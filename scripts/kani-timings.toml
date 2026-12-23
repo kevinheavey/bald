@@ -106,7 +106,6 @@ bald-args-pe-conflicts = 45
 bald-args-pe-mingw = 45
 bald-codeview-reindex = 5
 bald-driver-options = 55
-bald-elf-replace-reach = 50
 bald-gc-unwind = 40
 bald-input-name = 50
 bald-lld-lto-options = 15
@@ -121,8 +120,6 @@ bald-validate-slots = 10
 # Avoid assigning half a minute to each of the shortest suites.
 bald-elf-replace-copies = 8
 bald-elf-replace-first = 8
-bald-elf-replace-reloc-aarch64 = 8
-bald-elf-replace-reloc-riscv64 = 8
 bald-gc-edges = 8
 bald-layout-bin-chunks = 8
 bald-macho-chain-encoding = 8

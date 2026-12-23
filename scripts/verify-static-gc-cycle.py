@@ -539,10 +539,6 @@ def proofs():
     for crate, target, harnesses, covers in [
         ("bald-gc-edges", "--lib", ["reachable_sections_are_exactly_the_least_closed_set"],
          ["an unrooted mutual cycle stays dead"]),
-        ("bald-elf-replace-reach", "--tests", ["positional_members_match_fresh_command_line_scan",
-         "winning_definition_agrees_with_ranking_the_loaded_owners", "elf_relocation_rows_determine_live_sections"],
-         ["a backward demand misses a passed archive", "two selected strong definitions conflict",
-         "reachable truncated relocation table"]),
         ("bald-elf-replace-moves", "--tests", ["archive_patch_matches_fresh_scans_after_two_edits",
          "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction",
          "saved_selection_round_trips", "elf_archive_edit_selects_the_live_weak_provider",

@@ -22,3 +22,33 @@ modules = { Straight = [], EhHeaderSort = ["header_sorted", "header_refused"] }
 roots = ["crate::write_members", "crate::read_members"]
 cases = "MemberTrailerCases"
 modules = { Straight = [], MemberTrailer = ["write_exact", "read_exact", "read_sound"] }
+
+[riscv-encoding]
+roots = ["crate::fits_branch", "crate::set_branch", "crate::set_jal", "crate::set_rvc_branch", "crate::set_rvc_jump", "crate::patch_hi20", "crate::patch_lo12_i", "crate::patch_lo12_s", "crate::stubs_reach"]
+cases = "RiscvCases"
+modules = { Straight = [], RiscvBranch = ["set_jal_field", "pair_reaches"] }
+
+[elf-replace-reloc-riscv64]
+uses = ["riscv-encoding"]
+include = ["bald_riscv_encoding::_"]
+roots = ["crate::code::stub", "crate::code::thunk", "crate::code::entry_slot"]
+cases = "RiscvPatchCases"
+modules = { StubBytes = [], LeFields = [], CodeRun = [], RiscvRun = [], MessageText = [], WordBytes = [], RiscvPatchCode = ["stub_calls", "thunk_jumps", "entry_slot_exact"] }
+
+[aarch64-encoding]
+roots = ["crate::patch_adr", "crate::adr_immediate", "crate::thunk::xo_words", "crate::thunk::xo_size"]
+cases = "AdrCases"
+modules = { Straight = [], AdrField = ["patch_adr_field"] }
+
+[elf-replace-reloc-aarch64]
+uses = ["aarch64-encoding"]
+include = ["bald_aarch64_encoding::_"]
+roots = ["crate::code::stub", "crate::code::thunk"]
+cases = "ArmPatchCases"
+modules = { StubBytes = [], LeFields = [], CodeRun = [], ArmRun = [], MessageText = [], WordBytes = [], ArmPatchCode = ["thunk_jumps", "stub_calls"] }
+
+[elf-replace-reach]
+include = ["bald_elf_replace_elf::_", "bald_elf_types::_", "bald_gc_edges::walk::Stack"]
+roots = ["crate::archive::select", "crate::input::edge", "crate::archive::ordered::Definition::with"]
+cases = "RelinkReachCases"
+modules = { Straight = [], ArchiveSelect = ["loaded_scan", "select_exact"], ReachRows = ["edge_exact", "winner_exact"] }

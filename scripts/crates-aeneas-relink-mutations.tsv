@@ -5,3 +5,25 @@ MemberCount	elf-replace-state	src/lib.rs	write(&(members.len() as u64).to_le_byt
 MemberLength	elf-replace-state	src/lib.rs	write(&(bytes.len() as u64).to_le_bytes());	write(&(bytes.len() as u64 + 8).to_le_bytes());	[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	[1, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 7, 9]	MemberTrailer	write_exact
 MemberUnknown	elf-replace-state	src/lib.rs	return Some(false);	return Some(true);	(some false, [])	(some true, [])	MemberTrailer	read_exact
 MemberTail	elf-replace-state	src/lib.rs	r.0.is_empty().then_some(true)	Some(true)	(none, [])	(some true, [])	MemberTrailer	read_sound
+PairCarry	riscv-encoding	src/lib.rs	((value + 0x800) >> 12)	((value + 0x7ff) >> 12)	some 4096	some 0	RiscvBranch	pair_reaches
+ThunkLink	elf-replace-reloc-riscv64	src/code.rs	set_jal(0x0000_006f	set_jal(0x0000_00ef	some (4207, 0)	some (4335, 0)	RiscvPatchCode	thunk_jumps
+ThunkReach	elf-replace-reloc-riscv64	src/code.rs	(-(1 << 20)..(1 << 20))	(-(1 << 21)..(1 << 21))	some (1576471, 917607)	some (2148008047, 0)	RiscvPatchCode	thunk_jumps
+ThunkHalf	elf-replace-reloc-riscv64	src/code.rs	distance & 1 == 0	distance & 3 == 0	some (2097263, 0)	none	RiscvPatchCode	thunk_jumps
+StubEdge	elf-replace-reloc-riscv64	src/code.rs	distance.checked_add(0x800)?	distance.checked_add(0x7ff)?	none	some (2147487255, 2148417027)	RiscvPatchCode	stub_calls
+EntryOffset	elf-replace-reloc-riscv64	src/code.rs	word(8) != 0x000e_0367	word(8) & 0xf_ffff != 0x000e_0367	none	some 4096	RiscvPatchCode	entry_slot_exact
+EntrySign	elf-replace-reloc-riscv64	src/code.rs	word(4) as i32 >> 20	word(4) >> 20	some 8184	some 12280	RiscvPatchCode	entry_slot_exact
+AdrKept	aarch64-encoding	src/lib.rs	(instruction & 0x9f00_001f) |	(instruction & 0x9f00_001e) |	some 1	some 0	AdrField	patch_adr_field
+BranchFrom	elf-replace-reloc-aarch64	src/code.rs	at.wrapping_add(thunk_size(guarded) - 4)	at.wrapping_add(thunk_size(guarded) & 3)	[3573752927, 335545343]	[3573752927, 335545344]	ArmPatchCode	thunk_jumps
+BranchReach	elf-replace-reloc-aarch64	src/code.rs	(-(1 << 27)..(1 << 27))	(-(1 << 28)..(1 << 28))	[]	[369098752]	ArmPatchCode	thunk_jumps
+SlotAdd	elf-replace-reloc-aarch64	src/code.rs	0x9100_0210 | (low << 10)	0x9100_0210 | ((low >> 3) << 10)	[3489660944, 4181724689, 2432721424, 3592356384]	[3489660944, 4181724689, 2432699920, 3592356384]	ArmPatchCode	stub_calls
+SlotAlign	elf-replace-reloc-aarch64	src/code.rs	slot & 7 != 0	slot & 3 != 0	[]	[3489660944, 4181721617, 2432700944, 3592356384]	ArmPatchCode	stub_calls
+StubPages	elf-replace-reloc-aarch64	src/code.rs	(-(1 << 20)..(1 << 20))	(-(1 << 21)..(1 << 21))	[]	[2424307728, 4181721617, 2432696848, 3592356384]	ArmPatchCode	stub_calls
+BackwardMember	elf-replace-reach	src/archive.rs	positions[i] <= positions[j]	positions[i] <= positions[j] || i != j	[0, 1, 1, 0]	[1, 1, 1, 1]	ArchiveSelect	select_exact
+PassedMember	elf-replace-reach	src/archive.rs	return Some(false);	return Some(true);	[0, 1, 1, 0]	[1, 1, 1, 0]	ArchiveSelect	select_exact
+SameArchive	elf-replace-reach	src/archive.rs	positions[i] <= positions[j]	positions[i] < positions[j]	[1, 1, 1, 1]	[0, 1, 1, 0]	ArchiveSelect	select_exact
+MissingProvider	elf-replace-reach	src/archive.rs	let j = provider(i, k)?;	let Some(j) = provider(i, k) else { continue };	[9, 1, 0, 1]	[1, 1, 0, 1]	ArchiveSelect	select_exact
+LocalRow	elf-replace-reach	src/input.rs	ask(local(symbol.shndx as usize)?);	ask(local(index)?);	some [5]	some [0]	ReachRows	edge_exact
+WeakRow	elf-replace-reach	src/input.rs	symbol.shndx != 0 {	symbol.shndx == 0 {	some []	none	ReachRows	edge_exact
+StrongRow	elf-replace-reach	src/input.rs	symbol.binding() != STB_WEAK || symbol	symbol	none	some []	ReachRows	edge_exact
+WeakLater	elf-replace-reach	src/archive/ordered.rs	(_, Binding::Weak) => Some(self)	(_, Binding::Weak) => Some(incoming)	some 1	some 2	ReachRows	winner_exact
+StrongTwice	elf-replace-reach	src/archive/ordered.rs	(Binding::Strong, Binding::Strong) => None	(Binding::Strong, Binding::Strong) => Some(self)	none	some 1	ReachRows	winner_exact

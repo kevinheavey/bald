@@ -415,6 +415,19 @@ The suite replaced 210 Kani harnesses:
   the writer makes.
 - [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
   whether two images have equal bytes, for any division among [threads](#parallel-code).
+- [RiscvPatchCode](../verification/aeneas/RiscvPatchCode.lean) and
+  [ArmPatchCode](../verification/aeneas/ArmPatchCode.lean): the jumps and stubs that an ELF
+  patch writes, run one instruction at a time ([RISC-V](../verification/aeneas/RiscvRun.lean),
+  [AArch64](../verification/aeneas/ArmRun.lean)). A jump is made exactly if the body is in
+  reach. It ends at the body and changes no register, except `t3` for a far RISC-V body. A stub
+  ends at the address in its slot. On AArch64 it leaves the slot's address in `x16`, as lazy
+  binding needs. A RISC-V linkage entry is read as the slot that it loads.
+- [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean): the archive members that a
+  relink selects are those that a scan of the command line loads, for any inputs, archives and
+  references (Kani checked three owners).
+  [ReachRows](../verification/aeneas/ReachRows.lean): the section that one relocation keeps
+  alive, and which of the loaded definitions of a name wins. The theorems do not cover how
+  `Rela::visit` cuts a table into rows, nor `walk` in `bald-gc-edges`, which has its own proof.
 - [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean): a replaced `.eh_frame_hdr` lists its
   functions by address, with the same rows for every schedule of the [sort](#parallel-code).
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
