@@ -86,9 +86,17 @@ pub enum ParserDriver {
     Gnu,
     Ld,
     GnuPe(GnuPeTable),
-    Elf { bfd_semantics: bool },
-    Macho { pe_emulation: bool },
-    Coff { pe_emulation: bool },
+    Elf {
+        bfd_semantics: bool,
+    },
+    /// `lld` is off for an `ld` that was given Mach-O options.
+    Macho {
+        pe_emulation: bool,
+        lld: bool,
+    },
+    Coff {
+        pe_emulation: bool,
+    },
     Mingw,
 }
 
@@ -98,10 +106,11 @@ impl ParserDriver {
         let emulation = emulation(origin, program, argv, default_pe, environment);
         let driver = scan::selected_driver(origin, argv, emulation.is_pe());
         // A flavor-bearing alias can also end in -ld.bfd.
-        Self::of(driver, emulation, program.is_some_and(bald_args_spelling::names_ld_bfd))
+        let bfd = program.is_some_and(bald_args_spelling::names_ld_bfd);
+        Self::of(driver, emulation, bfd, origin == ProgramDriver::Macho)
     }
 
-    fn of(driver: Driver, emulation: Emulation, bfd_semantics: bool) -> Self {
+    fn of(driver: Driver, emulation: Emulation, bfd_semantics: bool, lld: bool) -> Self {
         let pe_emulation = emulation.is_pe();
         match driver {
             Driver::Native => Self::Native,
@@ -113,7 +122,7 @@ impl ParserDriver {
                 Emulation::Other | Emulation::Pe => GnuPeTable::Unspecified,
             }),
             Driver::Elf => Self::Elf { bfd_semantics },
-            Driver::Macho => Self::Macho { pe_emulation },
+            Driver::Macho => Self::Macho { pe_emulation, lld },
             Driver::Coff => Self::Coff { pe_emulation },
             Driver::Mingw => Self::Mingw,
         }
@@ -185,7 +194,7 @@ impl ParserDriver {
     pub fn is_pe(self) -> bool {
         matches!(
             self,
-            Self::GnuPe(_) | Self::Mingw | Self::Coff { pe_emulation: true } | Self::Macho { pe_emulation: true }
+            Self::GnuPe(_) | Self::Mingw | Self::Coff { pe_emulation: true } | Self::Macho { pe_emulation: true, .. }
         )
     }
 
@@ -230,6 +239,11 @@ impl ParserDriver {
 
     pub fn lld_semantics(self) -> bool {
         matches!(self, Self::Native | Self::Ld | Self::Mingw | Self::Elf { bfd_semantics: false })
+    }
+
+    /// Whether the program itself is ld64.lld.
+    pub fn lld_macho(self) -> bool {
+        matches!(self, Self::Macho { lld: true, .. })
     }
 
     pub fn gnu_pe_i386(self) -> Option<bool> {

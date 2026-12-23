@@ -311,17 +311,17 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     ⟨inputs.argv,by simp [inputs.settings],inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,
       inputs.depth,inputs.items⟩
   have room' (t) : Room {input with link_static := t} stack k := ⟨room.inputs,room.stack,room.ordinal,room.depth⟩
-  obtain ⟨args,threads,icf,m0,hash,orders,trace,repro,version,print,grammar,cross,goldOrMold,gold,ppc,info,map⟩ := common
+  obtain ⟨args,threads,icf,m0,hash,orders,trace,repro,version,print,grammar,apart,cross,goldOrMold,gold,ppc,info,map⟩ := common
   simp only at ld64 out mode output entry finish
   subst mode
   have start {b' : Bald σ} (run : ∀ {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (j : I),
       bald_args_plain.step it gnu a j input stack ⟨args,threads,icf,.Gnu g,hash,orders,trace,repro,version,print,
-        grammar,cross,goldOrMold,gold,ppc,info,map⟩ layout link dynamic macho =
+        grammar,apart,cross,goldOrMold,gold,ppc,info,map⟩ layout link dynamic macho =
         ok (.Ok .Handled,b'.input,b'.common,j,b'.stack,b'.layout,b'.link,b'.dynamic,b'.macho)) :
       Took a ws ⟨input,stack,⟨args,threads,icf,.Gnu g,hash,orders,trace,repro,version,print,
-        grammar,cross,goldOrMold,gold,ppc,info,map⟩,layout,link,dynamic,macho⟩ ws b' := fun it j reads => ⟨j,reads,run it j⟩
+        grammar,apart,cross,goldOrMold,gold,ppc,info,map⟩,layout,link,dynamic,macho⟩ ws b' := fun it j reads => ⟨j,reads,run it j⟩
   let common (g) : bald_args_state.CommonState := ⟨args,threads,icf,.Gnu g,hash,orders,trace,repro,version,print,
-    grammar,cross,goldOrMold,gold,ppc,info,map⟩
+    grammar,apart,cross,goldOrMold,gold,ppc,info,map⟩
   have whole : bald_args_output_mode.OutputMode.relocatable (.Gnu g) = ok false := by
     generalize s.job.kind = q at kind
     cases kind <;> simp [bald_args_output_mode.OutputMode.relocatable,bald_args_output_mode.OutputMode.requests,

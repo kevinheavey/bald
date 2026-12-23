@@ -113,6 +113,8 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         }
         // clang 21 passes its own level on (`-Os`, `-Oz`, `-Ofast`, `-Og`).
         // Apple's ld takes any spelling, and every one but `-O0` deduplicates.
+        // A bare `-O` has no value there, but ld64.lld reads one, which the shared handler does.
+        "-O" if common.lld_macho => return Ok(false),
         s if s.starts_with("-O") && s != "-ObjC" && state.macho.uses_macho_options() => state.macho.optimize = 1,
         // Room reserved after the load commands, so install_name_tool can
         // rewrite an install name to a longer path in place.

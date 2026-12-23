@@ -144,7 +144,7 @@ cases = "PeExclusionCases"
 modules = { CliText = [], PeExclusions = ["names_exact"] }
 
 [args-pe-gnu]
-roots = ["crate::header_switch", "crate::Emulation::named", "crate::ParserDriver::of", "crate::ParserDriver::grammar", "crate::ParserDriver::is_pe", "crate::ParserDriver::script_search", "crate::ParserDriver::elf_lld_syntax", "crate::ParserDriver::lld_semantics", "crate::ParserDriver::gnu_pe_i386"]
+roots = ["crate::header_switch", "crate::Emulation::named", "crate::ParserDriver::of", "crate::ParserDriver::grammar", "crate::ParserDriver::is_pe", "crate::ParserDriver::script_search", "crate::ParserDriver::elf_lld_syntax", "crate::ParserDriver::lld_semantics", "crate::ParserDriver::lld_macho", "crate::ParserDriver::gnu_pe_i386"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_driver_options::Driver"]
 opaque = ["crate::now", "crate::strtoul"]
 functions = ["now", "strtoul", "bald_driver_options.scan.pe_emulation"]
