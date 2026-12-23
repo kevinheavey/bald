@@ -433,6 +433,7 @@ def load [Disk m] (style : Style) (bfd visual : Bool) (searches args : List Stri
   for path in definitions do
     o ← Disk.lift (label path (o.define (← Disk.text path)))
   let g ← o.gather
-  return {g with resolved.files := lowerCommons g.options.job.alignments g.resolved.table g.resolved.files}
+  let limit := if !bfd then 32 else if g.options.job.target == .x64 then 16 else 4
+  return {g with resolved.files := lowerCommons limit g.options.job.alignments g.resolved.table g.resolved.files}
 
 end PeLink.Meaning

@@ -56,8 +56,8 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 ## What is left free
 
 - Order, padding, and things that nothing leads to. They may be kept or removed, and are not checked if kept.
-- Bald's incremental links leave a jump at the old address of each function that moved. Every use of the
-  function's name must then lead to the same address, so that pointers to it stay equal. References by the name of the
+- Bald's incremental links leave a jump at the old address of each function that moved. Every pointer to the
+  function must be the address of that jump, so that pointers stay equal. A call may skip it. References by the name of the
   section, such as jump tables, lead to the new place.
 - Branches of ARM64 can go through a stub if they are too far.
 - The import address table in the file. Windows fills it from the other table before the program starts.
@@ -74,6 +74,8 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
   undefined, Bald looks in all libraries once more.
 - GNU ld searches libraries until it has a strong definition of a name that something needs, going past objects and members
   that define it weakly. It sees only what the index lists, and Windows libraries list each name once. LLD takes the first.
+- LLD aligns common symbols by their size, up to 32 bytes. GNU ld stops at 16 for x64 and 4 for i386. An `-aligncomm`
+  directive can ask for more.
 - The name `link` stands for Microsoft's linker, whose defaults Bald has under its own name. Its `/incremental` keeps
   unused sections, and `/opt:ref` folds equal ones unless `/opt:noicf` is given. LLD ignores both rules.
 - `-u name` makes GNU ld load a library member even if objects have only weak references to the name. LLD

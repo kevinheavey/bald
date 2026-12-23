@@ -138,16 +138,17 @@ def changeObject (files : Array Loaded) (f : Nat) (change : ObjectFile → Objec
     | .import i => .import i
 
 /-- Tentative storage without an alignment of its own gets the largest power
-of two that is at most its size, up to 32 as in LLD. -/
-private def commonAlign (alignments : Array (String × Nat)) (name : String) (size : Nat) : Nat :=
-  max (min 32 (2^size.log2)) ((alignments.filter (·.1 == name)).foldl (fun a x => max a (2^x.2)) 1)
+of two that is at most its size, up to `limit`. -/
+private def commonAlign (limit : Nat) (alignments : Array (String × Nat)) (name : String) (size : Nat) : Nat :=
+  max (min limit (2^size.log2)) ((alignments.filter (·.1 == name)).foldl (fun a x => max a (2^x.2)) 1)
 
-/-- Give each tentative definition that was chosen a section of zeros. -/
-def lowerCommons (alignments : Array (String × Nat)) (t : Table Claim) (files : Array Loaded) : Array Loaded := Id.run do
+/-- Give each tentative definition that was chosen a section of zeros. Without a
+directive it is aligned up to `limit`, which is 32 in LLD. -/
+def lowerCommons (limit : Nat) (alignments : Array (String × Nat)) (t : Table Claim) (files : Array Loaded) : Array Loaded := Id.run do
   let mut files := files
   for g in t.globals do
     if let some ⟨f,k,.common n⟩ := g.chosen then
-      let storage : Section := ⟨".bss",0xc0000080,some (commonAlign alignments g.name n),n,.empty,#[],none⟩
+      let storage : Section := ⟨".bss",0xc0000080,some (commonAlign limit alignments g.name n),n,.empty,#[],none⟩
       files := changeObject files f fun o => { o with
         sections := o.sections.push storage
         symbols := o.symbols.modify k fun s => { s with location := .inside o.sections.size, value := 0 } }
@@ -312,7 +313,7 @@ def prepare (j : Job) (r : Resolved) : Result Prepared := do
   let j ← movable j
   checkDelayed j r.files
   let (files,records) := lowerImports j r.files
-  let files := lowerCommons j.alignments r.table files
+  let files := lowerCommons 32 j.alignments r.table files
   let r ← lowerTls j.target (lowerAutomatic j.target {r with files})
   let (job,resolved) ← lowerHandlers j r
   return ⟨job,resolved,records⟩
