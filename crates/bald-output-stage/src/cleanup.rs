@@ -178,7 +178,7 @@ pub fn forget(working: &Path) {
 pub static ROLLBACK: bald_par::Once<fn(Option<&std::ffi::CStr>)> = bald_par::Once::new();
 
 #[cfg(unix)]
-extern "C" fn on_interrupt(signal: libc::c_int) {
+extern "C" fn on_interrupt(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     use std::sync::atomic::Ordering;
     let before = CHANGES.fetch_or(INTERRUPTING, Ordering::AcqRel);
     // Other threads may fault on the same full file system; one tells of it.
@@ -194,6 +194,11 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
     }
     slots::unlink_all();
     bald_process_lifetime::room::fail(full);
+    #[cfg(target_os = "linux")]
+    // SAFETY: the kernel fills `info` in for a handler with SA_SIGINFO.
+    bald_process_lifetime::fault::fail(unsafe { &*info });
+    #[cfg(not(target_os = "linux"))]
+    let _ = info;
     bald_process_lifetime::unix::end_by(signal);
 }
 
@@ -224,7 +229,7 @@ pub fn remove_working_files_on_interrupt() {
     {
         use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal};
         let action: libc::sigaction =
-            SigAction::new(SigHandler::Handler(on_interrupt), SaFlags::empty(), SigSet::empty()).into();
+            SigAction::new(SigHandler::SigAction(on_interrupt), SaFlags::SA_SIGINFO, SigSet::empty()).into();
         for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP, Signal::SIGBUS] {
             // SAFETY: the handler only performs async-signal-safe calls.
             // No previous action is needed on the one-shot startup path.

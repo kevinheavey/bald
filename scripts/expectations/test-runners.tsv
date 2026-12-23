@@ -10,6 +10,7 @@ ignored	bald-macho-incr-exports/lib	scripts/bench-private-components.py
 ignored	bald-output-dyn-relocs/relr_file_history	scripts/check-relr-proof.sh
 ignored	bald-output-dyn-relocs/relr_trace	scripts/check-relr-proof.sh
 ignored	bald-output-dyn-relocs/relr_writes	scripts/check-relr-proof.sh
+ignored	bald-output-stage/fault	crates/bald-output-stage/tests/fault.rs
 ignored	bald-pdb-globals/lib	manual: component timing, not a check
 ignored	bald-pdb-msf-write/lib	manual: component timing, not a check
 ignored	bald-pdb-msf/lib	manual: component timing, not a check

@@ -346,8 +346,9 @@ without the fix.
   `bald-llvm-irsymtab-check` must run before LLVM opens a bitcode input.
 - After the parent has returned, a build may rewrite an input in place (rustc,
   llvm-mc and cp do) while the child still has it mapped. The SIGBUS now ends the
-  child quietly. Before the parent returns, such a rewrite still ends the link:
-  see "a safe wrapper for read-only file mappings" above.
+  child quietly. Before the parent returns, a rewrite that shortens the file ends
+  the link with an error that names it: see "a safe wrapper for read-only file
+  mappings" above.
 - A plugin's fatal message ended the process with `exit`, which destroyed LLVM's
   globals under its other backend threads: about one failing ThinLTO link in
   eight lost its plugin host to a crash. `abandon` runs no exit handlers.

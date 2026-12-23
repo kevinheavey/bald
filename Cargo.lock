@@ -17073,6 +17073,7 @@ dependencies = [
  "bald-path-exchange",
  "bald-process-lifetime",
  "libc",
+ "memmap2",
  "nix",
  "rustix",
  "tempfile",
