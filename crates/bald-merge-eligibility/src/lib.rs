@@ -34,6 +34,9 @@ pub fn is_mergeable(shdr: &Shdr, data: &[u8], has_relocs: bool) -> bool {
     if f & SHF_STRINGS != 0 {
         data.len().is_multiple_of(entsize as usize) && data[data.len() - entsize as usize..].iter().all(|&b| b == 0)
     } else {
-        (data.len() as u64).is_multiple_of(entsize)
+        // `-r` pads each input to the alignment. Unless that is whole entries,
+        // the ones after it do not start at multiples of their size.
+        let align = shdr.sh_addralign.max(1);
+        (data.len() as u64).is_multiple_of(entsize) && (entsize.is_multiple_of(align) || align.is_multiple_of(entsize))
     }
 }
