@@ -528,10 +528,8 @@ as well as numeric diagnostics and information requests.
   defines ("relocation R_WASM_MEMORY_ADDR_TLS_SLEB cannot be used against
   an undefined symbol"), as it does in a final link. Bald keeps the
   relocation for the final link, where both linkers resolve it.
-- **`--wrap` of a weakly referenced function.** If nothing defines
-  `__wrap_NAME`, wasm-ld 23 reports it as undefined even when every reference to
-  `NAME` is weak. In Bald the references stay weak, so the address is
-  null. PIC output with `--unresolved-symbols=ignore-all` imports it.
+- **`--wrap` without a wrapper.** If nothing defines `__wrap_NAME`, PIC output with
+  `--unresolved-symbols=ignore-all` imports it in Bald. In wasm-ld 23, calls to it trap.
 - **Undefined exception tags as warnings.** With `--warn-unresolved-symbols`
   and no definition of `__cpp_exception`, wasm-ld 23 writes a module that no
   engine accepts. Bald still reports the error, since nothing can stand in for a tag.
