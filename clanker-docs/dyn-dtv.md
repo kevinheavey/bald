@@ -45,20 +45,15 @@ across both access models.
 
 ## Lean-linked instruction fields
 
-[The reference linker proofs](../verification/LinkReferenceDynamicDtv.lean)
-use the [dynamic TLS consumer certificate](link-tls.md#dynamic-consumers).
-For one provider, `Paired` checks that a GD reference and a descriptor
-reference to the same symbol occupy the consecutive slots decoded by
-`Dtv.decode`. `dynamicAddress` follows their two physical RIP displacements
-at any bias. The targets are the runtime plan's GD pair and descriptor.
-Given valid installation and a successful demand, the published seven
-words and both calculated addresses agree with the current thread block.
+[`SystemLinkTlsFirst`](../verification/SystemLinkTlsFirst.lean) covers the code of any
+[planned link](system-link.md#in-memory). `Both` describes a pair of accesses, one by GD and one by descriptor, to the
+variable that `Dtv.decode` reads from the file. `Both.reach` follows the operands of both at any load address to the
+words that the call reads. By `dynamic_address`, a call that succeeds leaves the thread with the module's current block
+and returns the variable's address in it.
 
-`firstDynamic` covers a missing or stale slot. For an in-bounds provider
-definition and a valid allocation, the first demand succeeds. The byte
-at the definition comes from the current provider's PT_TLS file image or
-its zero tail. The loader supplies the live module ID and generation.
-These can differ from the witness used to check the DSO at link time.
+`first_dynamic` covers a missing or stale block: the first call of a thread succeeds, and the block starts with the bytes
+that the library's file has now, and zeros behind them. The loader chooses the module's number, its generation and the
+block. The [access models](link-tls.md#dynamic-consumers) have the instructions.
 
 ## Native evidence
 
@@ -66,10 +61,11 @@ With the pinned Lean compiler and a debug build of Bald, run
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain --exe DynDtvReplay LinkReferenceDynamicDtv)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceLinker --exe LinkReferenceCompare \
+    --exe DynDtvReplay SystemLinkTlsFirst)
 export BALD_LEAN_BIN="$LEAN_PATH"
 python3 verification/dyn_dtv.py --linker target/debug/bald-elf
-python3 verification/dyn_dtv.py --reference "$LEAN_PATH/LinkReferenceDynamicMain"
+python3 verification/dyn_dtv.py --reference "$LEAN_PATH/LinkReferenceLinker"
 ```
 
 On Linux x86-64 the two runs link the same GNU as inputs with Bald
@@ -95,12 +91,10 @@ words, observed addresses and bytes. Additional checks reject duplicate
 loads, stale generation references, invalid placement and out-of-range
 accesses.
 
-The reference run also checks each DSO against its object file and
-reopens the consumer's input and provider in the replay. It verifies
-both instruction pairs, the linker's versioned dependency on the glibc
-interpreter for `__tls_get_addr`, and the decoded TLS symbols. Additional
-mutations redirect each form of access to the other slot for the same
-symbol or remove the resolver's version requirement.
+With `--reference`, `LinkReferenceCompare` also compares each DSO with
+the plan of its command. It has to refuse the damaged relocations, and
+copies in which an instruction reads the other pair of words for
+the same symbol.
 
 ## Assumptions
 

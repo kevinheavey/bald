@@ -1,8 +1,8 @@
 # Checking unwind ranges after static relinking
 
-For ordinary C++ and Rust programs, see [system links](system-link.md#language-runtimes). What the
-[older dynamic command](link-dynamic.md) proves below about frames, handlers and classes holds for them too, with
-[one check for the files of every linker](system-link.md#in-memory).
+This document has two parts: static files, and [dynamic programs and libraries](#dynamic-images) with C++ exceptions and
+Rust panics. [System links](system-link.md#language-runtimes) describe how the linker reads unwind records, and
+[what is proved](system-link.md#in-memory) about frames, handlers and classes in the files of every linker.
 
 A moved function can leave its old frame description in the file with
 a range of zero. A live record that still describes the old address is
@@ -274,918 +274,303 @@ python3 verification/link_reference_cfa.py "$LEAN_PATH/LinkReferenceMain" --bald
 
 ## Dynamic images
 
-The [dynamic linker](link-dynamic.md) accepts the same GNU and LLVM
-x86-64 zR records for shared objects and PIEs, including
-[glibc startup](link-tls.md#glibc-startup). It retains every code
-contribution in this profile. The [index builder](../verification/LinkReferenceDynamicFrames.lean)
-reserves space for the records and header, places the code and then
-fills both sections. The final layout must preserve the reserved
-sizes, all code addresses and the start of each unwind section.
-
-The dynamic and glibc executable checkers reopen the finished ET_DYN
-image through its section headers and SHT_DYNSYM. Both require the
-same physical scan, load permissions and search-table agreement as
-the static writer. `FrameIndex.lookup` shows that searching with a
-PC minus its load bias recovers precisely the ranges covering that
-PC after rebasing. No unwind program header is emitted without records.
-
-Build the dynamic front end as in [dynamic ELF output](link-dynamic.md).
-For the C++ and Rust handler replays below, include both personality
-drivers in the same build. On x86-64 Linux with glibc 2.34 or later,
-the following commands build the tools and run the shared-library
-and libc replays. The full dynamic suite in
-[`scripts/check-relr-proof.sh --dynamic`](../scripts/check-relr-proof.sh)
-also runs the individual tests below.
+A loader finds `.eh_frame_hdr` through `PT_GNU_EH_FRAME`, so nothing has to register the records. An executable or
+library only has this header if it is linked with `--eh-frame-hdr`, which compiler drivers pass.
 
 ```sh
 export LEAN_PATH="$(mktemp -d)"
 cargo build --locked -p bald-elf --no-default-features
-(cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain --exe LinkReferenceCompare \
-    --exe SystemLinkUnwindMain --exe DynTlsLocalReplay DynCheck DynAuditAll)
-python3 verification/link_reference_unwind.py "$LEAN_PATH/LinkReferenceDynamicMain" --shared --bald target/debug/bald-elf
-python3 verification/link_libc.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceLinker --exe LinkReferenceCompare \
+    --exe SystemLinkUnwindMain SystemLinkUnwindBoth)
+ref="$LEAN_PATH/LinkReferenceLinker"
+python3 verification/link_reference_unwind.py "$ref" --shared --bald target/debug/bald-elf
 ```
 
-The shared replay uses dlopen and dlsym. The C++ library calls a Rust
-library across a PLT slot. Both exceptions traverse both shared objects,
-with lazy and immediate binding. In this test the system unwinder
-discovers the indexes without explicit frame registration. The host
-provides the throw, panic and handlers. The linked libraries need no
-personality routines or language-specific exception tables. The glibc
-replay separately omits frame pointers and uses backtrace to recover
-the exact return addresses of two nested calls in a PIE.
+[This test](../verification/link_reference_unwind.py) sends a C++ exception and a Rust panic through a C++ and a Rust
+library that have no handlers of their own, with and without section headers. All tests below take the same arguments,
+and the C++ ones also `--clang PROGRAM`. `scripts/check-relr-proof.sh --dynamic` runs them all. Most link with the
+Lean linker, GNU ld and Bald, run the program with late, immediate and repeated binding, and damage the file.
 
 ### Collecting a glibc PIE or runtime library
 
-Use `--gc-sections` with `--glibc` or an unversioned, self-contained
-code or TLS library. `LinkReferenceDynamicGcRuntime` resolves COMDAT
-and regular definitions before marking sections. Process entry, shared
-exports, requested executable exports, retained sections, callback
-arrays and definitions used by reachable DSOs are roots. Section
-references and link-order dependencies extend the graph. As-needed
-selection precedes collection for GNU order. LLD order uses live
-requests when retaining libraries.
-
-Each FDE follows its code section. A live exception record reaches its
-own personality and catch types. When several records share a section,
-`LinkReferenceDynamicGcTables` packs just the live LSDAs and places
-their PC-relative type fields again. An LLVM array of private RTTI
-pointers may drop individual relocations when every cell belongs to
-a verified handler and ordinary code and data cannot reference the array.
-Other data is collected at section granularity. The reader validates
-all input records before collection.
-
-`LinkReferenceDynamicGcRuntimeProofs` relates ordinary FDEs, exceptional
-FDEs and retained sections to graph reachability. It proves that the
-rebuilt records preserve payloads and order, fit the table, and have
-disjoint ranges and aligned typed fields. The usual frame audit checks
-the final search table and exception edges. `link_libc_gc.py` exercises
-live and dead catches in both orders within one section, TLS templates,
-callbacks through direct and indirect dependencies, exports, and
-corrupted outputs. `link_libc_interop.py` also runs both personalities
-through collection in both object orders.
+With `--gc-sections`, a record in `.eh_frame` stays exactly if its function does. It then keeps its exception table
+and its personality routine alive. The linker keeps a needed exception table as the object has it. If a compiler put
+the tables of several functions in one section, the types that dead functions catch stay too.
+[The test](../verification/link_libc_gc.py) covers this, thread-local variables, constructors, callbacks from
+libraries and `--as-needed`.
 
 ### Comparing dynamic unwind tables
 
-Compare another linker's program or library with
-[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) and the command that
-made it. For example:
+`LinkReferenceCompare` checks the records, tables and references of another linker's file. `SystemLinkUnwindMain`
+compares what an unwinder finds with them:
 
 ```sh
 echo 'int main(void) {return 42;}' | gcc -O2 -fPIE -fasynchronous-unwind-tables -x c -c -o main.o -
 gcc -pie -o other main.o
-"$LEAN_PATH/LinkReferenceCompare" other \
-  $(gcc -pie -o other main.o -### 2>&1 | grep collect2 | tail -1 | cut -d' ' -f3- | tr -d '"')
-python3 verification/link_libc_unwind_compare.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+args=$(gcc -pie -o other main.o -### 2>&1 | grep collect2 | tail -1 | cut -d' ' -f3- | tr -d '"')
+"$LEAN_PATH/LinkReferenceCompare" other $args
+"$LEAN_PATH/SystemLinkUnwindMain" other $args
 ```
 
-The [unwind replay](../verification/link_libc_unwind_compare.py) runs backtraces
-after GC with and without section headers. It changes the register
-rules, retargets calls, and moves an FDE and its index key together. It also changes
-the advance and the register that mark the end of the stack at the glibc entry point.
-The [exception replay](../verification/link_libc_exception_compare.py)
-runs real throws and catches after removing section headers. It must reject
-changed action records, landing pads, type requests and LSDA aliases.
-The [data replay](../verification/link_libc_data_compare.py) changes initial
-bytes, redirects table entries, and points a symbol and its instruction at the wrong
-storage.
+| Option of `SystemLinkUnwindMain` | What it prints |
+| --- | --- |
+| None | The number of functions, exception tables and classes, and the tables that it could not read |
+| `--search=TYPE` | For each call site, [what happens](#searching-a-c-action-chain) to a thrown C++ type such as `_ZTIi` |
+| `--convert=TYPE:BASE` | [Whether a handler](#class-handler-selection) for the second class catches the first |
+| `--panics` | [What Rust's routine does](#rust-personality-decisions) at each offset |
+| `--imports` | The C++ library's types that the model knows, with versions and sizes. Takes no file |
+| `--lsda FILE SIZE` | The same as `--panics` for a single table |
 
-The audit of [clients of an incremental library](link-dynamic-history.md) uses
-[an older comparison](../verification/LinkReferenceDynamicRuntimeUnwind.lean) of a
-library with its fresh link. It pairs the functions, calls, frames,
-[handlers](../verification/LinkReferenceDynamicRuntimeHandlers.lean) and
-[data](../verification/LinkReferenceDynamicRuntimeDataProofs.lean) of both images.
-Its proofs show that both images select the same
-[call site and CFA rule](../verification/LinkReferenceDynamicRuntimeHandlerProofs.lean)
-at each offset, for any order of the loader's writes. The
-[resolver contract](../verification/LinkReferenceDynamicRuntimeClassProofs.lean)
-states how system ABI requests bind, including interposition and COPY.
-Personality execution is left to the runtime.
+A linker copies tables without reading them. So a damaged object can link and compare equal, and this command is what
+refuses it.
 
-For a library whose frames all use the plain `zR` form, the
-[ordinary comparison](../verification/LinkReferenceDynamicCompareUnwind.lean)
-also requires consistent local references and the same functions at imported PLT and GOT
-targets. The [PLT proof](../verification/LinkReferenceDynamicPltCfa.lean)
-decodes a lazy stub's frame. It recovers the caller at RSP+8 before the push completes and at
-RSP+16 from byte 11 onward, with RIP read from the word below that
-address. [Protected entries](#split-plt-frames) change the transition
-point and can have a separate frame for bound calls.
+| Test | What it covers |
+| --- | --- |
+| [system_link_unwind.py](../verification/system_link_unwind.py) | C++ and Rust programs and libraries of all four linkers |
+| [link_libc_unwind_compare.py](../verification/link_libc_unwind_compare.py) | Records of plain C code. Changed rules, a record moved with its key, calls to an equal function |
+| [link_libc_exception_compare.py](../verification/link_libc_exception_compare.py) | Exception tables without section headers. Exchanged types, changed actions and landing pads |
+| [link_libc_data_compare.py](../verification/link_libc_data_compare.py) | Global data and tables of functions next to such code |
+| [link_libc_cfa.py](../verification/link_libc_cfa.py) | An exception through a frame with [DWARF expressions](#recovering-the-caller) |
 
 ### Split PLT frames
 
-When the [merged x86 properties](link-tls.md#gnu-properties-and-protected-tls-calls)
-enable IBT, GNU ld and Bald can emit two PLT frames. The
-[code check](../verification/LinkReferenceDynamicRuntimeExtra.lean)
-matches the lazy entries to JUMP_SLOT order and the separate bound
-entries to their indirect jumps. The [expression proof](../verification/LinkReferenceDynamicPltCfa.lean)
-executes the GNU DWARF program for both forms of lazy stub. A
-four-byte ENDBR64 precedes the five-byte push in the protected stub.
-Its CFA therefore changes from RSP+8 to RSP+16 at byte nine.
-A bound entry keeps RSP+8 throughout. PLT0 starts with the index on
-the stack and pushes the link map, changing its CFA from RSP+16 to
-RSP+24 at byte six.
+GNU ld and Bald describe their PLT to unwinders. LLD and our linker do not. In a lazy entry, the rule changes once the
+number of the function is on the stack:
 
-For an ordinary helper DSO the [zR reader](../verification/LinkReferenceDynamicCompareUnwind.lean)
-allows a separate index entry for each of `.plt`, `.plt.sec` and
-`.plt.got`. It checks all remaining rows against the original object.
-`Scan.splitRule` proves which rule the loaded index selects at each
-offset of every extra frame.
+| Code | Distance of the caller's stack pointer |
+| --- | --- |
+| Ordinary entry, a six-byte jump and a five-byte push | 8, and 16 from byte 11 on |
+| Entry with [`endbr64`](link-tls.md#gnu-properties-and-protected-tls-calls), which is four bytes, and the push | 8, and 16 from byte 9 on |
+| Entry in `.plt.sec` or `.plt.got`, which pushes nothing | 8 |
+| First entry, which pushes the loader's word | 16, and 24 from byte 6 on |
 
-The [caller proofs](../verification/LinkReferenceDynamicRuntimeIbtProofs.lean)
-look up each PC through the physical index and decode the FDE after
-loader writes. They recover the saved RIP from the word below the
-CFA. The [replay](../verification/link_dynamic_tls_properties.py)
-removes section headers and changes the stack transition, bound jump,
-relocation index or cold address independently. A classic PLT rule
-in a protected stub fails even when every instruction byte is intact.
+[`LinkReferenceDynamicPltCfa`](../verification/LinkReferenceDynamicPltCfa.lean) runs the DWARF programs of both lazy
+entries, and [`SystemLinkPltFrames`](system-link.md#in-memory) applies this to whole files.
+[The test](../verification/link_dynamic_tls_properties.py) puts the rule of an ordinary entry on one with `endbr64`,
+among others.
 
 ## C++ exceptions in a PIE
 
-The x86-64 [glibc frontend](link-tls.md#glibc-startup) links GCC
-and Clang objects with a zPLR CIE alongside ordinary C and C++ code.
-Cleanups, typed handlers and a final catch-all can all execute inside
-the PIE, including across translation units.
+A function with a handler or cleanup has a record with the augmentation `zPLR`. It leads to the personality routine,
+through a pointer that the loader fills in, and to the function's exception table (LSDA). Facts about these that tests
+and theorems use:
 
-```sh
-python3 verification/link_libc_cxx.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
-python3 verification/link_libc_types.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
-python3 verification/link_libc_mixed.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
-python3 verification/link_libc_cxx_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
-python3 verification/link_libc_throw.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-python3 verification/link_libc_builtin.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-python3 verification/link_libc_exception_ptr.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-python3 verification/link_libc_inline.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-python3 verification/link_libc_rtti.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-```
+- The pointers to the personality routine and to types (`DW.ref.*`) are weak, hidden and in COMDAT groups. All objects
+  of a link share the first copy.
+- A call site without an action but with a landing pad is a cleanup. An action has a filter: 0 for a cleanup, a
+  positive number for a type, counted from the end of the table, and a negative one for an exception specification. It
+  also has a distance to the next action. A type that is null catches everything.
+- GCC can split a function into a hot and a cold part, each with a record and a table. The hot part's table can have
+  types and no call sites.
+- An object can mix `zR` and `zPLR` records in any order, and a record can refer past another CIE to an earlier one.
+- In code for a PIE, GCC takes the address of an imported type with `lea`. The program then gets a copy of the type:
+  32 bytes for a pointer type and 16 for a plain one.
 
-The [reader](../verification/LinkReferenceDynamicExceptionInput.lean) checks
-the indirect CIE personality reference, its weak hidden COMDAT pointer
-and the PC32 relocations for each function and its language-specific
-data area (LSDA). [Each LSDA](../verification/LinkReferenceDynamicLsda.lean)
-in `.gcc_except_table` uses the function start as its base and a ULEB128
-call-site table. Calls must be ordered and disjoint, with landing pads
-inside the same function. An action of zero can designate a cleanup.
-Nonzero actions can select different entry points into a common
-[action table](../verification/LinkReferenceDynamicActions.lean).
-Each record contains two single-byte signed LEBs. A filter of zero
-runs a cleanup. A positive filter selects the type entry. A zero
-displacement ends the chain. A negative one must lead from the
-displacement byte to the start of an earlier action. This permits
-nested handlers and a cleanup on the path of a rethrow.
+The C++ library's types have these versions. A pointer type has that of the type it points to.
 
-The [ABI reader](../verification/LinkReferenceDynamicExceptionAbi.lean)
-counts type fields backwards from the end of the LSDA. A null catch-all type must end
-every chain which uses it. Each typed field uses PC32 to reach a pointer
-with one absolute relocation to the RTTI object. GCC supplies a weak
-hidden reference in a COMDAT group. Clang can use a section symbol and
-a byte offset into local data. The reader checks alignment, bounds and
-the relocation on that specific word. Multiple type pointers can share
-one section.
+| Version | Types |
+| --- | --- |
+| `CXXABI_1.3` | Ordinary scalars |
+| `CXXABI_1.3.3` | `char16_t`, `char32_t` |
+| `CXXABI_1.3.4` | Decimal floating point |
+| `CXXABI_1.3.5` | `nullptr_t`, 128-bit integers |
+| `CXXABI_1.3.12` | `char8_t` |
+| `CXXABI_FLOAT128` | `__float128` |
+| `GLIBCXX_3.4` | Standard exceptions such as `std::bad_alloc`, and their destructors. Constructors from a C string are `GLIBCXX_3.4.21` |
 
-The external ABI includes fundamental types, pointers to those types and
-pointer-to-const forms. The [type table](../verification/LinkReferenceDynamicClassNames.lean)
-uses CXXABI_1.3 for ordinary scalars, CXXABI_1.3.3 for `char16_t` and
-`char32_t`, CXXABI_1.3.4 for decimal floating point, CXXABI_1.3.5 for
-`nullptr_t` and 128-bit integers, CXXABI_1.3.12 for `char8_t`, and
-CXXABI_FLOAT128 for `__float128`. Each pointer form uses its pointee's
-version. Standard exceptions such as `std::out_of_range`, `std::length_error`,
-`std::bad_alloc` and `std::exception` use GLIBCXX_3.4. For a direct
-`throw`, the compiler calls `__cxa_allocate_exception` and passes a
-type pointer to `__cxa_throw`. The [mixed compiler replay](../verification/link_libc_throw.py)
-compiles separate throwers and handlers with GCC and Clang, links all
-four combinations and checks the types, catch-all and cleanup. It uses
-`-fPIC` and initial-exec TLS. [`TlsStartup.typeAgreement`](../verification/LinkReferenceDynamicImportProofs.lean) proves that when
-the thrower's GOT operand selects the handler's type, the two physical
-slots receive identical addresses under every valid relocation order.
-
-GCC's PIE code may use a seven-byte RIP-relative LEA with a PC32
-relocation for an imported type address. The [conversion](../verification/LinkReferenceDynamicLea.lean)
-changes its opcode to MOV and targets the same GOT slot as an ordinary
-GOTPCREL load. This avoids copying RTTI or writing code at load time.
-The replacement keeps the instruction length, register and frame PCs.
-`TlsStartup.importedAddress` connects the original LEA to the physical MOV,
-its register bytes and its relocated pointer. The replay checks both
-low and high registers and rejects malformed instructions.
-
-[The pointer replay](../verification/link_libc_builtin.py) checks
-throwing an ordinary pointer into a pointer-to-const handler, a null
-pointer conversion and versioned scalar catches across GCC, Clang and
-shared-library boundaries. For a native COPY relocation the
-[ABI check](../verification/LinkReferenceDynamicRuntimeAbiProofs.lean)
-requires 32 bytes for a pointer descriptor, including its qualifier
-and pointee fields, and 16 for a fundamental type. The replay changes
-these extents, ABI versions and symbol indices independently.
-The personality handles C++ qualification and null conversions.
-
-GCC can split a function into hot and cold parts. Each FDE keeps its
-own LSDA and code range. Either partition can have an empty call-site
-table, even with a typed catch. GCC can move all throwing calls into
-the cold partition while retaining an action graph and type relocations
-in both. The reader checks the stored filters and indirections even
-with no roots. [`Libc.dormant`](../verification/LinkReferenceDynamicActionProofs.lean)
-gives a terminating chain for every retained type in such a table.
-The replay covers both PIC and PIE inputs and rejects damage to the
-unused copy.
-
-Ordinary zR and personality zPLR records may occur in either order.
-An FDE can refer past a different CIE to the earlier one. The reader
-checks each backlink and consumes the matching relocation rows.
-Output groups all ordinary records first, keeping the original order
-within each group. [The position proof](../verification/LinkReferenceDynamicExceptionProofs.lean)
-relates the new offset to the exact sizes of preceding records and
-preserves the input function, CFA program and LSDA target. The
-[mixed replay](../verification/link_libc_mixed.py) checks both orders,
-interleaved FDEs, optimized code partitions and wrong-group mutations.
-It also rethrows `std::bad_alloc` through a guard and distinguishes this
-path from a different exception and a normal return. Negative cases
-include cyclic, misaligned and out-of-range action displacements.
-
-The [writer](../verification/LinkReferenceDynamicExceptions.lean) packs the
-read-only tables and rewrites the signed displacements to the functions,
-LSDAs and indirection slots. It emits absolute relocations in writable
-data to `__gxx_personality_v0@CXXABI_1.3` and each distinct RTTI object.
-The ABI also includes begin/end catch, rethrow, libstdc++'s
-out-of-range and bad-allocation throw helpers and libgcc_s's
-`_Unwind_Resume@GCC_3.0`. All dependencies carry version requirements.
-[`TlsStartup.reached`, `dispatch` and `exceptionTable`](../verification/LinkReferenceDynamicTlsLanguageProofs.lean)
-connect a rebased lookup to the physical frame, the original CFA program,
-the relocated LSDA and the indirect personality relocation.
-[`Libc.filters`](../verification/LinkReferenceDynamicActionProofs.lean)
-proves that every accepted call-site entry point terminates within the
-record count, with bounded filters and no edges into the type table. `TlsStartup.handler` connects a positive
-filter to the versioned RTTI reference and the address installed in the
-slot under any valid relocation schedule, given a resolving scope.
-The system loader, CFA interpreter and exception handling algorithm are
-external.
-
-The [replay](../verification/link_libc_cxx.py) compares Lean, GNU ld
-and Bald on normal returns and exceptions, including function sections
-and both lazy and eager binding. A destructor increments thread-local
-state during unwinding. The handler sees exactly one increment after
-a failed vector access or an allocation exception. Input and output
-mutations exercise the frame edges, type entry, call sites, personality
-slot and dynamic symbol version. The [typed replay](../verification/link_libc_types.py)
-distinguishes two different exceptions by exit status, including a
-base-class catch and a fallback handler. It also follows the physical
-type fields to the dynamic relocations and damages the action chain,
-RTTI pointers, symbol versions and input relocations.
+| Test | What it covers |
+| --- | --- |
+| [link_libc_cxx.py](../verification/link_libc_cxx.py) | A cleanup that counts in a thread-local variable, and a catch-all |
+| [link_libc_types.py](../verification/link_libc_types.py) | Handlers for several types, a base class and a fallback |
+| [link_libc_mixed.py](../verification/link_libc_mixed.py) | Hot and cold parts, rethrown exceptions and mixed records |
+| [link_libc_throw.py](../verification/link_libc_throw.py) | Direct throws, with GCC and Clang on either side |
+| [link_libc_builtin.py](../verification/link_libc_builtin.py) | Versioned scalars, `const` pointers and `nullptr` |
+| [link_libc_exception_ptr.py](../verification/link_libc_exception_ptr.py) | `std::exception_ptr` from a thread that has ended, for nine standard exceptions |
 
 ### Exceptions across translation units
 
-Supply the regular objects in argument order with `--glibc`. The
-[exception input pass](../verification/LinkReferenceDynamicExceptionObjects.lean)
-checks each pointer group before dropping any duplicates. File ordinals
-keep section numbers distinct. The first copy of each weak hidden
-personality or RTTI reference supplies the pointer for all its users.
-[The proofs](../verification/LinkReferenceDynamicExceptionObjectProofs.lean)
-establish that selection rule and preserve the handler index and type
-when redirecting each LSDA reference. All code, TLS, arrays and exception
-data then go through the regular multi-object placement and resolution
-passes. Each personality contributes one exception CIE and one
-absolute relocation. Both `-fno-plt` and direct calls are supported.
+[The test](../verification/link_libc_cxx_objects.py) throws through a C frame built with `-fexceptions`. Further
+objects clean up, rethrow and catch. It uses three input orders and checks that all share one pointer for each type.
 
-[The multi-object replay](../verification/link_libc_cxx_objects.py)
-runs a C++ throw through a C frame compiled with `-fexceptions`.
-Separate translation units run a destructor, a typed catch that
-rethrows, a second destructor and the final handler. They share
-a thread-local counter. The replay checks three input orders, follows
-the relocated type fields to the common pointer and compares executions
-with GNU ld and Bald. It also damages a losing COMDAT member to test
-that input validation precedes group selection.
+[`LinkReferenceDynamicActionProofs`](../verification/LinkReferenceDynamicActionProofs.lean) shows that the actions of
+an accepted table end from each call site, with filters in range (`filters`, `rustFilters`), also if no call site uses
+them (`dormant`).
 
 ### Inline functions and their frames
 
-A C++ inline function can have a weak definition in each object.
-[The reader](../verification/LinkReferenceDynamicCodeGroups.lean)
-accepts a COMDAT with one code section, its weak function symbols
-(including destructor aliases), an optional exception table and the
-corresponding relocation sections. It checks that every FDE referring
-to a grouped LSDA describes code in that same group, and conversely.
-The static linker's signature selection drops later copies before
-packing the code or generating the unwind index. This also removes
-ordinary frames such as those for duplicate Clang termination helpers.
+Each object has its own weak copy of an inline function in a COMDAT group, together with its exception table. The
+losing copies go away with their records, whatever they hold. GCC puts the complete and base destructor of a class
+(`D1`, `D2`) and the deleting one (`D0`) in one `D5` group, and Clang can use separate groups.
 
-[The proofs](../verification/LinkReferenceDynamicCodeGroupProofs.lean)
-characterize retained records by absence of a preceding group with
-the same signature. They show that the function and LSDA survive or
-disappear together, then follow each retained exception record to its
-placed code span, table address and frame instructions.
-
-[The replay](../verification/link_libc_inline.py) compiles two uses
-of a common inline function and a TLS destructor with GCC and Clang.
-It derives the expected frame lengths and augmentation kinds from
-input group signatures and frame relocations, then checks the output
-index. A normal return, an exception, and an exception escaping a
-`noexcept` destructor exercise the different paths. The last reaches a
-handler registered with `std::set_terminate`. It compares all four
-compiler pairings with GNU ld and Bald and corrupts the losing groups
-and a retained FDE to check rejection. The older audit
-allows two differently sized destructor bodies with one weak name if
-their group signatures differ. When the final symbol names only one
-of them, the checker finds the other in the loaded index and verifies
-its code, frame and handler at a separate address.
-
-GCC can put a virtual destructor's aliased complete and base bodies
-(`D1` and `D2`) and a separate deleting body (`D0`) in one `D5`
-COMDAT group. [The reader](../verification/LinkReferenceDynamicCodeGroups.lean)
-checks the class spelling, weak definitions, section sizes and the
-relocations of both code sections. The deleting body can call sized
-delete at CXXABI_1.3.9 or ordinary delete at GLIBCXX_3.4. Clang can
-place the bodies in separate groups.
-[Frame selection](../verification/LinkReferenceDynamicDestructorProofs.lean)
-keeps each original frame in an exclusively owned section exactly when
-its group signature is first. [The replay](../verification/link_libc_displaced.py)
-switches the two GCC definitions, changes names in a losing group and
-checks catches through bases displaced by the vptr. It also links a
-shared thrower and a garbage-collected PIE with packed relocations.
-
-### Retaining exceptions across threads
-
-The [ABI table](../verification/LinkReferenceDynamicExceptionAbi.lean)
-includes the nine standard logic and runtime error classes, their
-constructors from C strings, their complete destructors and the
-libstdc++ operations for `std::exception_ptr`. Their versions differ.
-For instance the constructors require GLIBCXX_3.4.21, while the
-destructor pointers require GLIBCXX_3.4. The [import
-proofs](../verification/LinkReferenceDynamicImportProofs.lean)
-connect the import index to the physical undefined function, version
-request and provider requirement. They follow an indirect operand to
-its GOT word after any sequence of lazy bindings. The loader supplies
-the runtime definitions.
-
-[The replay](../verification/link_libc_exception_ptr.py) mixes GCC and
-Clang across three files. A worker unwinds through two guards and saves
-the exception. After joining the worker, the main thread rethrows it,
-checks the selected handler and message and verifies a separate TLS
-cleanup count. The test also takes the normal return path. It compares
-GNU ld, Bald and Lean and corrupts a destructor's symbol index and
-version to check rejection. The C++ library owns the object's lifetime
-and the unwinder executes the cleanup code.
+| Test | What it covers |
+| --- | --- |
+| [link_libc_inline.py](../verification/link_libc_inline.py) | Which copies and records stay, and a `noexcept` destructor that throws, which must end in `std::terminate` |
+| [link_libc_displaced.py](../verification/link_libc_displaced.py) | Virtual destructors, and a base that the class's own vtable pointer moves away from the start |
 
 ### User-defined exception types
 
-The [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
-checks weak class descriptors and their mangled name groups for simple,
-qualified and [template class names](#template-exception-types).
-A class can have no base, one
-public nonvirtual base at offset zero, or a VMI descriptor. Single
-private, protected and virtual bases also use VMI. A derived class
-introducing its own vptr can put a single public nonvirtual base at
-a positive offset. That case uses VMI as well. When no fixed base
-occupies offset zero, each fixed base must leave the eight bytes at
-the start available for the vptr. For each parent the
-reader retains the access bit as well as the virtual bit.
-All copies must agree on the ordered bases and their offsets. The first
-complete copy wins, including when the throwing file has no handlers.
-The reader checks every branch of the hierarchy and rejects cycles
-and overlapping copies of the same base subobject type.
+A class descriptor has a pointer to a vtable of the C++ library, 16 bytes in, a pointer to its name, and its bases:
 
-The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
-requires one definition for each descriptor and name. A class vptr
-points 16 bytes into the runtime vtable at CXXABI_1.3. The local name,
-base and handler pointers use RELATIVE relocations. With `-z relro`,
-the descriptors sit in the protected `.data.rel.ro` pages. The
-[proofs](../verification/LinkReferenceDynamicRttiProofs.lean) cover
-group selection, termination, and agreement between the base pointer
-of a derived type and the address in the handler after relocation.
-The runtime calls libstdc++ to perform the actual conversion.
+| Kind | Bases |
+| --- | --- |
+| `__class_type_info` | None |
+| `__si_class_type_info` | One pointer: a public, non-virtual base at offset 0. No flags |
+| `__vmi_class_type_info` | Flags, a count, and a pointer and a word for each base |
 
-The [replay](../verification/link_libc_rtti.py) mixes GCC and Clang
-across three levels of inheritance and tests an unrelated scalar catch.
-It follows the output relocations and corrupts input and output fields,
-including a base cycle and a conflicting definition in a discarded
-group.
+The word has the offset of the base and two bits, for public and virtual. The offset of a virtual base is negative and
+says where in the vtable the distance is. Bit 0 of the flags is for a class that occurs twice as separate objects, bit
+1 for a virtual base that is reached in two ways. The descriptor of a derived class with one base has no flags, so
+those of the base can matter.
+
+[`LinkReferenceDynamicRtti`](../verification/LinkReferenceDynamicRtti.lean) reads these graphs and rejects cycles,
+wrong flags and overlapping copies of a class. [Its theorems](../verification/LinkReferenceDynamicRttiProofs.lean) say
+that the reading ends and that two ways to one object add up to the same place (`distinct`, `diamond`).
+[`LinkReferenceDynamicRttiPath`](../verification/LinkReferenceDynamicRttiPath.lean) follows the pointers in memory,
+and [`LinkReferenceDynamicVirtualPath`](../verification/LinkReferenceDynamicVirtualPath.lean) the vtable of a thrown
+object. The access bits count on the way.
+[`LinkReferenceDynamicVtableProofs`](../verification/LinkReferenceDynamicVtableProofs.lean) has the same for tables
+that are used during construction.
 
 ### Template exception types
 
-[The name reader](../verification/LinkReferenceDynamicClassNames.lean)
-keeps the complete Itanium spelling as the key for a class descriptor
-and its name object. It accepts nested class templates, scalar and
-qualified type arguments, pointers and references, and integer arguments
-within the x86-64 type's range. Substitutions must refer to earlier
-components. A template name can introduce a new argument list. A
-finished specialization cannot. The reader handles this subset of the
-ABI, leaving expression arguments and parameter packs outside the profile.
-
-In a construction vtable the compiler can reuse components of the
-enclosing class to spell the base. The linker parses the standalone
-base name with fresh substitution slots. It then parses the suffix of
-the construction vtable with the enclosing class's slots. Both must
-select the same type in a shared table of components. Repeated uses
-refer to table indices to avoid expanding the same tree many times.
-
-[The proofs](../verification/LinkReferenceDynamicClassNameProofs.lean)
-cover table insertion, substitution bounds, construction base identity
-and the distinction between local descriptors and runtime imports.
-For two independently relocated images, the local NUL-terminated
-names match exactly when the descriptor keys match, including after
-arbitrary PLT calls. Resolution of an interposable name pointer still
-depends on the runtime lookup.
-
-[The replay](../verification/link_libc_templates.py) throws a virtual
-diamond across GCC and Clang code in both directions. It distinguishes
-a shared base from two specializations with different integer arguments,
-checks repeated type and template names, and runs TLS cleanup in a
-PIE and a shared thrower. It corrupts argument encodings, the name
-terminator and substitution indices, including a reference to a
-different valid type.
+The name of a class is its identity, so `T<1>` and `T<2>` must stay apart. Compilers shorten repeated parts of a name
+with numbers that count from its start. In the name of a construction vtable, the numbers count from the enclosing
+class, so the same base is spelled differently there.
+[`LinkReferenceDynamicClassNames`](../verification/LinkReferenceDynamicClassNames.lean) reads both. It knows nested
+templates with types and integers as arguments, but no expressions or parameter packs. Equal names mean equal
+descriptors, [in two files too](../verification/LinkReferenceDynamicClassNameProofs.lean) (`runtimeName`).
 
 ### Multiple inheritance
 
-A `__vmi_class_type_info` descriptor has a hierarchy flags word, a direct
-base count and one pair per base. The second word of each pair combines
-a signed displacement with the public and virtual bits. An ordinary
-base uses a nonnegative offset within its enclosing subobject. A
-virtual base uses a negative, pointer-aligned offset from the vtable
-address point to a signed displacement. The linker checks the descriptor and
-name sizes in the physical symbol table, the selected vtable, each base
-pointer and the words that must remain unchanged during relocation.
+These tests throw from GCC's code into Clang's and the other way round. The values they return show that the pointer
+to the base was adjusted and that a cleanup ran:
 
-[The path proof](../verification/LinkReferenceDynamicRttiPath.lean)
-reads the installed pointers and offset fields at any load bias and
-after any valid relocation order. For a path ending at the type named
-by a handler, the pointers lead to that handler's type descriptor and
-the adjustment equals the sum of the fixed offsets along an ordinary
-path. The personality routine chooses the path. Private and protected
-edges contribute to layout. [The path check](../verification/LinkReferenceDynamicVirtualPath.lean)
-decodes the access bit from the loaded descriptor and rejects a
-conversion through any nonpublic edge. Another path to the same
-virtual base can still be public. External user-defined RTTI imports
-remain outside this profile.
-
-[Repeated bases](../verification/LinkReferenceDynamicRtti.lean) retain
-their enclosing subobject identities until a virtual edge starts a
-shared identity. The low hierarchy bit records distinct copies of one
-type, including a fixed and a virtual copy. The diamond bit also covers
-a virtual edge inherited through multiple copies of its owner.
-[Fixed paths](../verification/LinkReferenceDynamicRttiProofs.lean) to
-different subobjects of the same type must have different sums of
-offsets, even when the class has no vtable. For classes with vtables the
-same separation check includes the signed virtual adjustments.
-
-The [vtable reader](../verification/LinkReferenceDynamicVtables.lean)
-checks GCC's grouped complete, construction and VTT objects and Clang's
-separate groups. Every VTT pointer must select an address point just
-past an RTTI field. Secondary vptrs use the offset to top to locate the
-enclosing subobject. Construction displacements are checked against
-its position in the complete object, including negative adjustments.
-The [layout proof](../verification/LinkReferenceDynamicVtableProofs.lean)
-shows that every pair of paths to the same subobject gives the same
-byte position. In a VMI descriptor repeated virtual targets require
-the diamond bit. Clang can also mark a repeated ordinary ancestor
-within that shared base.
-
-For independently placed programs the [table comparison](../verification/LinkReferenceDynamicRuntimeVtables.lean)
-follows GOT loads and direct LEAs to the selected table or descriptor.
-It checks every constant word, local pointer and symbolic request. If a
-hidden construction table lost its name, the VTT's relocated address
-points must establish a unique location. The
-[loaded-word proof](../verification/LinkReferenceDynamicRuntimeVtableProofs.lean)
-preserves the signed offset or the original target plus addend for
-each word. The replay changes a virtual method, construction offset,
-VTT entry and diamond arm independently of the exception tables.
-
-The [virtual path proof](../verification/LinkReferenceDynamicVirtualPath.lean)
-uses the relocated descriptor and handler words, the thrown object's
-vptr and the signed contents of each selected slot. It checks the
-result at every step for an ordinary or TLS-backed executable given
-those runtime memory observations. The [native replay](../verification/link_libc_virtual.py)
-mixes GCC and Clang, exercises two virtual levels, secondary bases,
-`dynamic_cast`, virtual dispatch and TLS cleanup, and compares GNU ld
-and Bald. It corrupts input and output pointers, flags, vtable slots,
-construction offsets and VTT targets.
-
-The same path proof covers [executables importing TLS](link-tls.md#exceptions-with-imported-tls).
-[`TlsStartup.handlerPath`](../verification/LinkReferenceDynamicTlsRtti.lean)
-reads the signed type displacement in the loaded exception table and
-then follows the catch and base pointers. The proof derives their
-values from the runtime's RELATIVE rule. The header, base offsets and
-flags remain unchanged even with two-word descriptor writes and lazy
-PLT calls elsewhere in that memory.
-
-[The multiple-inheritance test](../verification/link_libc_vmi.py)
-mixes GCC and Clang across translation units and compares Lean with
-GNU ld and Bald. A catch through two bases adjusts by 8 + 8 bytes.
-A catch through the third direct base of another type adjusts by 12.
-The observed return values also count the destructor's TLS write.
-The same cases run with packed relative relocations.
-
-```sh
-python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-python3 verification/link_libc_displaced.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-python3 verification/link_libc_repeated.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-```
+| Test | What it covers |
+| --- | --- |
+| [link_libc_rtti.py](../verification/link_libc_rtti.py) | Three levels with one base each |
+| [link_libc_vmi.py](../verification/link_libc_vmi.py) | Two and three bases, nested |
+| [link_libc_virtual.py](../verification/link_libc_virtual.py) | Virtual and private bases, diamonds, `dynamic_cast`, and a thrower in a library |
+| [link_libc_repeated.py](../verification/link_libc_repeated.py) | The same base twice, as a plain one, a virtual one or both |
+| [link_libc_templates.py](../verification/link_libc_templates.py) | Template classes that only differ in an argument, and a renamed one |
 
 ### Class handler selection
 
-[The conversion search](../verification/LinkReferenceDynamicCatch.lean)
-starts at the thrown class. It keeps every path to the handler type,
-including private paths. A match requires at least one public path
-and exactly one subobject identity across all paths. In particular,
-a private second copy makes a public copy ambiguous. A private path
-to the same virtual base leaves a public conversion available. An
-unknown thrown type or incomplete traversal produces a separate error.
+A handler for a base catches a class if some way to that base is public throughout and all ways, also the private
+ones, lead to one object. So a second private copy hides a public one, but a private way to the same virtual base does
+no harm.
 
-A compact `__si_class_type_info` stores one public base pointer at
-offset 16. It has no hierarchy flags, even if the base contains
-several copies of an ancestor or a virtual diamond. The validator
-checks each VMI header on the descriptor that owns it.
-[The single-base proof](../verification/LinkReferenceDynamicSingleBase.lean)
-shows that descending a public edge preserves the ancestor selection
-and prepends that edge to a successful path.
-
-[The proofs](../verification/LinkReferenceDynamicCatchProofs.lean)
-show that a successful traversal enumerates exactly the reachable paths.
-[Placement](../verification/LinkReferenceDynamicCatchPlacement.lean)
-of the complete validated graph bounds the search depth by the number
-of retained classes. For a match, the selected base rows lead from
-the thrown descriptor to the handler pointer in an ordinary or
-TLS-importing PIE. Object addresses and virtual offsets come from
-observations of the live object. [Two placements of one graph](../verification/LinkReferenceDynamicCatchCompare.lean)
-agree on the conversion, including the row indices of the selected path, after erasing ELF addresses.
-The selected path describes the conversion for one typed catch.
-
-[The replay](../verification/link_libc_catch.py) reads a compared PIE
-and compares conversion results with GCC and Clang handlers. It
-exercises exact types, unrelated types, mixed-access diamonds in both
-orders, a fixed base within a shared base and distinct copies reached
-through private and public edges. It also checks single-base classes
-above each kind of hierarchy and rejects corrupt flags in the
-underlying VMI descriptors. Native controls check the observed value
-and TLS cleanup in the executable and across a DSO boundary.
+[`LinkReferenceDynamicCatch`](../verification/LinkReferenceDynamicCatch.lean) computes this.
+[It finds exactly the possible ways](../verification/LinkReferenceDynamicCatchProofs.lean) (`paths_exact`),
+[does not depend on addresses](../verification/LinkReferenceDynamicCatchCompare.lean) (`conversionSame`), and
+[always ends](../verification/LinkReferenceDynamicCatchPlacement.lean) for a graph that has been read
+(`completeSearch`). [The test](../verification/link_libc_catch.py) compares it with real handlers for many
+hierarchies, in the program and across a library.
 
 ### Searching a C++ action chain
 
-[The search](../verification/LinkReferenceDynamicSearch.lean) takes a
-thrown type and a PC offset inside the throwing call. It reads the
-call-site interval and follows each signed displacement from the
-second byte of its action record. The first matching positive filter
-selects the handler, its selector and the landing-pad offset. A zero
-filter records a cleanup to run if no catch matches. A call site with
-a pad and no action also runs a cleanup. A site without a pad permits
-propagation. An uncovered PC is a separate result.
-
-For a user-defined class the test uses the conversion above. For
-imported types the model knows the listed standard exception bases,
-exact scalar matches, adding const to a pointer, conversion to a
-suitably qualified void pointer and conversion of a thrown nullptr.
-An unknown thrown type fails the search. These rules assume the
-libstdc++ type hierarchy and the linker's closed user-class graph.
-
-[The proofs](../verification/LinkReferenceDynamicSearchProofs.lean)
-connect the executable traversal to the finite action chain for
-each validated root. They show that every earlier filter was skipped,
-a chosen pad is inside the frame and a null catch-all is terminal.
-Two accepted images give the same decision from their loaded control
-bytes under independent relocation and lazy-binding histories.
-The search models one C++ frame. Stack traversal, tests for foreign
-exceptions and installation of the landing-pad context stay with
+[`LinkReferenceDynamicSearch`](../verification/LinkReferenceDynamicSearch.lean) takes a thrown type and an address
+inside a call. It goes through the actions of the call site and returns the first handler that matches, a cleanup, or
+that the exception goes on. An address outside of all call sites is a case of its own, in which the C++ library ends
+the program. Besides classes it knows the standard exceptions, equal scalars, added `const`, `void*` and `nullptr`.
+[Its theorems](../verification/LinkReferenceDynamicSearchProofs.lean) say that no earlier action matches (`firstOf`,
+`missed`). It covers one frame of C++. The stack walk, foreign exceptions and the jump to the landing pad belong to
 the runtime.
 
-[The replay](../verification/link_libc_search.py) compares a
-PIE's selections for thirteen thrown types with native execution.
-Reversing the handlers for `const int*` and `void*` changes the first
-match for both an `int*` and a thrown `nullptr`. The test checks the
-nine distinct selectors, shared pad and cleanup effect with GCC and
-Clang at two optimization levels.
-
-The same replay asks the [Lean command](../verification/SystemLinkUnwindMain.lean)
-for the imported type table with `--imports`. It resolves each name
-and version in libstdc++ with `dlvsym` and reads the definition's size
-with `dladdr1`. It then asks libstdc++'s `type_info::__do_catch` about
-all 9,025 ordered pairs of the 95 descriptors and compares each answer
-with the Lean matcher. This checks the ABI even for descriptors such
-as `void` that cannot appear as thrown values in C++ source.
-
-```sh
-ref="$LEAN_PATH/LinkReferenceDynamicMain"
-python3 verification/link_libc_catch.py "$ref" --bald target/debug/bald-elf --clang clang
-python3 verification/link_libc_search.py "$ref" --bald target/debug/bald-elf --clang clang
-```
+[The test](../verification/link_libc_search.py) compares it with programs that throw thirteen types, with the handlers
+in two orders. It also asks libstdc++ about all pairs of the 95 types that `--imports` lists, and looks up their
+versions and sizes.
 
 ## Exceptions in shared libraries
 
-The [shared linker](../verification/LinkReferenceDynamicSharedLanguage.lean)
-accepts PIC objects with C++ exception groups. It derives the needed
-libstdc++ and libgcc_s versions from the imports. For Rust code built
-with `-Cprefer-dynamic`, put `--rust-std PATH` after the SONAME. Both
-languages can unwind through the same shared object.
-
 ```sh
-echo 'extern "C" int answer() { try { throw 42; } catch (int n) { return n; } }' |
-    g++ -O2 -fPIC -c -x c++ - -o answer.o
-"$ref" -o answer.so -shared -soname answer.so answer.o
-echo 'extern int answer(void); int main(void) {return answer();}' |
-    gcc -O2 -fPIE -c -x c - -o main.o
-"$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o answer.so
+echo 'extern "C" int answer() { try { throw 42; } catch (int n) { return n; } }' | g++ -O2 -fPIC -c -x c++ - -o answer.o
+mkdir -p bin && ln -sf "$ref" bin/ld
+g++ -Bbin/ -shared -Wl,-soname,answer.so -o answer.so answer.o
+echo 'extern int answer(void); int main(void) {return answer();}' | gcc -O2 -fPIE -c -x c - -o main.o
+gcc -Bbin/ -pie -Wl,-rpath,'$ORIGIN' -o client main.o answer.so
 ./client || test "$?" = 42
 ```
 
-The binary has no interpreter or entry stub. Its `DW.ref` objects stay
-private. Default-visible weak class descriptors use symbolic references
-so that a definition in the caller can win. With `-Bsymbolic`, local
-references use relative relocations. The [proofs](../verification/LinkReferenceDynamicSharedLanguageProofs.lean)
-recover the selected pointer after loader writes and PLT calls. The
-descriptor graph proof assumes local winners. The [mixed loader](../verification/LinkReferenceDynamicTlsScope.lean)
-checks a dependency's system ABI imports against their names, types,
-versions and providers before delegating them to the interpreter.
+A library's class descriptors have symbol relocations, so that the program's definition can win and both sides mean
+the same class. With `-Bsymbolic`, a library uses its own. The pointers `DW.ref.*` stay private.
 
-[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) takes the command that
-made another linker's library.
-
-[The replay](../verification/link_dynamic_exceptions.py) propagates C++
-exceptions in both directions across the library boundary, checks
-destructor counts and catches a second base subobject. A worker retries
-a failed TLS constructor and destroys the object at thread exit in a
-library with both public and private TLS. A Lean-linked PIE also runs
-Rust and C++ personalities in a PIC library on two threads. Supply the
-same `--rust-std PATH` when linking that client so its checks cover
-the DSO's imports. Only the library needs a direct libstd dependency.
-GNU ld and Bald supply independent clients and control libraries in
-a separate search directory with the same SONAME. Each native library
-is compared on its own. The native client is also compared against
-the Lean link with `--against native/library.so` to check its actual
-dependency graph. Lean links a fresh client directly against the
-native library and runs it in all three binding modes. These tests
-cover the reopened dependency, version, startup callback, CIE, LSDA,
-personality and RTTI checks. [Virtual base catches](../verification/link_libc_virtual.py)
-also exercise both sides of the shared library boundary with GCC and
-Clang on opposite sides. Catches skip a private virtual base and a
-protected fixed base, but succeed through a second public arm of a
-diamond. The replay rejects a conflicting access bit in another
-translation unit and a changed access bit in a linked image.
-
-[Repeated-base tests](../verification/link_libc_repeated.py) cover
-multiple nonvirtual copies, virtual and fixed copies of one type,
-shared diamonds, and a class whose primary dynamic base is declared
-after an earlier base. They also reject overlapping object offsets and
-construction tables assigned to the wrong repeated subobject.
+[The test](../verification/link_dynamic_exceptions.py) throws in both directions between a program and a library,
+retries a thread-local constructor, and runs C++ and Rust code in one library. It mixes programs and libraries of all
+linkers. [Virtual bases](../verification/link_libc_virtual.py) and
+[repeated ones](../verification/link_libc_repeated.py) are also tested across a library.
 
 ## Rust panics in a PIE
 
-On x86-64 Linux with glibc 2.34 or later, the
-[Rust fixture](../verification/link_libc_rust.rs) uses an ordinary
-`fn main() -> ExitCode`. The compiler-generated C ABI wrapper calls
-`lang_start_internal` in Rust std. The application reads the argument
-count through `std::env::args_os`. A guard increments
-a `thread_local!` counter on normal return and during panic cleanup.
-`catch_unwind` handles either `panic!` or `resume_unwind` and drops the
-payload. Both the cleanup and handler execute in the Lean-linked PIE.
-
-Use the same rustc and shared standard library for compilation and linking.
-With the dynamic front end built as [above](#dynamic-images), run
+`rustc` can call the Lean linker like any other. With `-Cprefer-dynamic` the program uses the shared `libstd` of the
+toolchain, so it needs that directory at run time:
 
 ```sh
-ref="$LEAN_PATH/LinkReferenceDynamicMain"
 libdir=$(rustc --print target-libdir)
-rustc --edition=2024 --emit=obj -Cprefer-dynamic -Cpanic=unwind -Copt-level=2 \
-    -Crelocation-model=pie verification/link_libc_rust.rs -o rust.o
-"$ref" -o rust-pie -rpath "$libdir" -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
-    --glibc --rust-std "$libdir"/libstd-*.so rust.o
+rustc --edition=2024 -Cprefer-dynamic -Cpanic=unwind -Copt-level=2 -Clinker=gcc \
+    -Clink-arg=-B"$PWD/bin/" -Clink-arg=-Wl,-rpath,"$libdir" verification/link_libc_rust.rs -o rust-pie
 ./rust-pie || test "$?" = 57
 ./rust-pie panic || test "$?" = 42
-python3 verification/link_libc_rust.py "$ref" --bald target/debug/bald-elf
 ```
 
-[The Rust reader](../verification/LinkReferenceDynamicRustStd.lean)
-reads the SONAME, hash tables, dynamic symbols and versions of the
-supplied libstd. It selects public unversioned Rust functions and
-[sized data objects](link-tls.md#rust-threads-and-tls-destruction)
-by their actual mangled names, plus `rust_eh_personality`. The system loader
-locates this library and its dependencies at execution time. rustc's
-LLVM zPLR encoding uses the same indirect personality and LSDA fields
-as GCC. The reader also checks LLVM's catch and negative filter actions.
-
-[PIE relocations](../verification/LinkReferenceDynamicFixups.lean)
-allocate a GLOB_DAT slot for each distinct function used by GOTPCREL
-indirect calls, tail jumps or RIP-relative pointer loads. Pointer loads
-preserve the output register, including the REX.R bit. Vtables and panic source
-locations use RELATIVE pointers to local code and data.
-[`TlsStartup.pointer`](../verification/LinkReferenceDynamicImportProofs.lean) connects the instruction and
-its dynamic request to the word that the loader installs.
-The [replay](../verification/link_libc_rust.py) also runs the objects
-with GNU ld and Bald, including immediate binding and repeated resolution.
-
-One object can contain a group of zR startup frames followed by a group
-of zPLR frames with exception tables. Each FDE links to the CIE for
-its group. One sorted header covers both, even when the order of code
-differs from the order of the frames. The replay also links the same
-body with an explicit C ABI entry point and just the zPLR group.
-It checks register loads and calls against their original input slots,
-and rejects an FDE targeting the other group's valid CIE.
+[The program](../verification/link_libc_rust.rs) counts in a thread-local variable from a `Drop`, on return and while
+unwinding, and catches the panic. [The test](../verification/link_libc_rust.py) links the object itself, also with
+`resume_unwind`, and with a `main` of C type. LLVM's records use the same pointers and tables as GCC's.
 
 ### Rust personality decisions
 
-[The model](../verification/LinkReferenceDynamicRustPersonality.lean)
-uses the pinned Rust 1.100 [DWARF reader](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/sys/personality/dwarf/eh.rs)
-and [phase rules](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/sys/personality/gcc.rs)
-for x86-64 Linux. A gap is fatal. A call site without a pad
-continues unwinding. A pad without an action or with a single
-zero filter runs a cleanup. A single positive filter catches the
-panic. A single negative filter acts like a catch except during
-forced unwinding, which skips it. In Rust 1.100 a record with
-a successor is a catch even if its first filter is zero.
+`rust_eh_personality` of Rust 1.100 (its
+[reader](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/sys/personality/dwarf/eh.rs)
+and
+[rules](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/sys/personality/gcc.rs))
+decides like this:
 
-[The proofs](../verification/LinkReferenceDynamicRustPersonalityProofs.lean)
-derive the action from the accepted chain, bound the installed pad
-by the function extent and give the same reply at corresponding PCs
-after relocation in either image. An install reply carries the
-offset from the current function start. The model covers one
-personality invocation after the unwinder adjusts the return PC.
+| Call site | What it does |
+| --- | --- |
+| None for this address | Ends the program |
+| No landing pad | Goes on |
+| Landing pad without an action, or a single filter 0 | Cleanup |
+| A single positive filter | Catches |
+| A single negative filter | Catches, except in a forced unwind, which skips it |
+| An action with a successor | Catches, even if the first filter is 0 |
 
-[The replay](../verification/link_rust_personality.py) reads the
-actual PIE tables and calls libstd's `rust_eh_personality` through
-[a test context](../verification/link_rust_personality.c). It tries
-every byte offset with both IP conventions and two load addresses.
-It compares the three phase replies, repeats cleanup with the handler
-flag at a selected frame and checks the installed PC,
-exception pointer and zero selector. Additional small tables exercise
-linked actions, skipped negative filters and gaps. Malformed records
-are rejected before invoking libstd.
-
-```sh
-python3 verification/link_rust_personality.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
-```
+[`LinkReferenceDynamicRustPersonality`](../verification/LinkReferenceDynamicRustPersonality.lean) is a model of one
+call of it, and [its theorems](../verification/LinkReferenceDynamicRustPersonalityProofs.lean) connect it with the
+table (`classified`) and bound the landing pad by the function (`landing`).
+[The test](../verification/link_rust_personality.py) calls the real routine for each offset of all tables of a
+program, in three phases and at two addresses, and for seven small tables.
 
 ### Rust panics across codegen units
 
-Pass the regular objects in order after `--rust-std LIBSTD`. The
-[object pass](../verification/LinkReferenceDynamicExceptionObjects.lean)
-coalesces the weak hidden personality references and keeps each
-LSDA with its own function. The [action reader](../verification/LinkReferenceDynamicActions.lean)
-follows LLVM chains with cleanups, a catch-all and the signed filter
--1 for an empty exception specification. `Libc.rustFilters` proves
-that every accepted root terminates, each byte represents one of
-these filters and the exception list ends at the type base.
-
-The [replay](../verification/link_libc_rust_objects.py) compiles
-[the same source](../verification/link_libc_rust_objects.rs) twice.
-A Rust main built with one or four codegen units calls a C relay
-compiled by GCC or Clang. A second crate exports the callee through
-`extern "C-unwind"`. The program checks a normal result, a boxed
-`u32` from `resume_unwind` and a string from `panic!`. Two separate
-thread-local counters record the two cleanups. The replay follows
-relative GOT pointers and the common personality, damages filters
-and the discarded pointer, and compares executions with GNU ld
-and Bald, including lazy and immediate binding.
-
-```sh
-python3 verification/link_libc_rust_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-```
-
-This executable uses a shared libstd. The following replays also
-exercise archive extraction and a bundled runtime. Rust language
-semantics and the panic implementation are outside the proof.
+[The test](../verification/link_libc_rust_objects.py) builds [a program](../verification/link_libc_rust_objects.rs)
+with one or several codegen units. It calls a C function that calls another Rust library, and catches a boxed value
+and a string. Both libraries count their cleanups. LLVM's tables have the filter -1 for an empty exception
+specification.
 
 ### Indexed Rust libraries
 
-A glibc PIE or shared library can take indexed GNU archives, including
-rustc `.rlib` and `--crate-type=staticlib` output, in the regular input
-list. Both frontends use the same [file reader](../verification/LinkReferenceArchiveIO.lean)
-for thin archives. It resolves relative names from the archive directory
-and reads each referenced path once per archive. A nested reference
-must identify a physical member header in a regular GNU archive.
-BSD inputs accept short and inline names and little-endian 32-bit or
-64-bit ranlib tables in physical or sorted order.
-The [archive reader](../verification/LinkReferenceDynamicArchives.lean)
-checks the index against physical members, including the symbol tables
-in rustc's metadata objects. Only extracted ELF members contribute
-sections and frames. GNU mode searches at each archive position and
-rescans until demands close. LLD mode makes earlier members available
-to later requests. A weak undefined name alone cannot extract a member.
-The startup stub provides the initial demand for `main`.
-Extraction precedes COMDAT selection and section collection.
+An `.rlib` and a `staticlib` are archives, also with thin, nested or BSD ones.
+[System links](system-link.md#which-inputs-it-has) say which members enter a link. A weak reference alone does not
+extract one. The linker reads the symbols of the members and does not trust the archive's index.
 
-A static library with an independent TLS accessor can link with just
-`--glibc`. To use shared Rust allocation and panic support, put
-`--rust-std LIBSTD` before the inputs. Its checked exports participate
-in selection, so matching runtime members bundled in a staticlib stay
-unselected. Use the same rustc for the archive, caller and standard
-library. This route still requires that shared library at run time.
-
-[The proofs](../verification/LinkReferenceDynamicArchivesProofs.lean)
-connect archive positions to ELF declarations and the exact extraction
-order. `memberInput` identifies the physical bytes and ELF declarations
-at each slot. `selectedInput` recovers the original member when multiple
-archives share a lazy extraction pool. A set of satisfied definitions
-speeds up large staticlib searches.
-The indexed search agrees with the ordinary resolver on every step.
-After extraction the linker shares name buckets and GOT slot orders
-between accesses. It copies packed sections using the array implementation
-of the write queue. Lean checks these replacements against the original
-list operations, including the order of weak definitions.
-`link_libc_rust_archives.py` exercises the bundled and shared cases,
-pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
-and truncated members against GNU ld and Bald. It compares
-each independent executable with the plan. For an unresolved weak function, the
-[guard check](../verification/LinkReferenceDynamicRuntimeWeak.lean)
-follows the displacement from the end of the instruction, including
-any trailing immediate. The guard and call must request the same weak
-symbol with the original version. The replay supplies the function
-with `LD_PRELOAD`, also runs without it and rejects a redirected guard.
-
-The [archive replay](../verification/link_runtime_archives.py) combines
-a nested Rust rlib with a C++ handler and a TLS accessor. It exercises
-both extraction orders, a shared library, a packed PIE and repair after
-a change to an external TLS initializer. It compares execution and the
-TLS and unwind checks with Bald and GNU ld. For sorted and 64-bit BSD
-indexes, GNU ld receives the same objects in a regular GNU archive.
-Corrupt indexes, invalid nested offsets, missing files and stale
-exports in unselected members must fail before publication.
+| Test | What it covers |
+| --- | --- |
+| [link_libc_rust_archives.py](../verification/link_libc_rust_archives.py) | `rlib` and `staticlib` with a shared or a bundled `libstd`, and long chains of members |
+| [link_runtime_archives.py](../verification/link_runtime_archives.py) | Thin, nested and BSD archives with 32- and 64-bit indexes, wrong indexes, and members that changed |
 
 ### Rust panic support from a staticlib
 
-For rustc's bundled runtime, compile the library with `-Cpanic=unwind`
-and link the C caller followed by its archive with
-`--gc-sections -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc`.
-Omit `--rust-std`. The linker extracts std, alloc, core, compiler builtins
-and the panic runtime on demand. It checks the headers of non-allocated
-debug relocation sections and excludes their contents from the image.
-The executable supplies a private handle even when std references
-`__dso_handle` weakly.
-
-The personality lives in executable memory. `TlsStartup.staticDispatch` follows
-a frame search and the CIE indirection to its relative relocation and
-proves the rebased target for all valid loader schedules. This path
-still uses glibc and the system unwinder in `libgcc_s.so.1`. Their
-imports use explicit symbol versions. The profile covers the checked
-compiler and runtime inputs, with the reachable libc and unwinder APIs
-listed in `LinkReferenceDynamicLibcInput`.
-
-`link_libc_rust_static.py` exercises both normal return and a boxed
-panic through a destructor on two pthreads, and checks the caught payload.
-It checks the function, the dynamic dependencies, the frame index
-and the relative addend in explicit and packed relocation formats.
-It also compares GNU ld and Bald executables that use
-the same static library. Both the code and unwind metadata can move.
-
-GNU ld sometimes keeps extra hidden weak functions such as `__udivti3`
-when linking against libgcc_s. During GC [the reader](../verification/LinkReferenceDynamicGcHelpers.lean)
-keeps comparison evidence for a whole function with one plain FDE
-and no code relocations. [The liveness proof](../verification/LinkReferenceDynamicGcRuntimeProofs.lean)
-restricts these records to discarded code in selected objects.
-The candidate must keep the symbol hidden, weak and absent from the
-dynamic symbol table. The [loaded range proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
-requires the complete original function bytes and decoded CFA program.
-The replay changes an instruction in a retained helper and checks rejection.
+A C program can link a `staticlib` built with `-Cpanic=unwind`. `libstd` and the panic code then come from the
+archive, and only libc and `libgcc_s` stay shared. The personality routine is in the program itself, so its pointer
+has a RELATIVE relocation. The library reads `__dso_handle` through a weak reference, and the startup files define it.
+GNU ld can keep hidden helpers such as `__udivti3` that no reference needs.
+[The test](../verification/link_libc_rust_static.py) checks both forms of the relocation and panics on two threads.
 
 ### Unwinding between Rust and C++
 
-With `--glibc --rust-std LIBSTD`, supply C++ and Rust regular objects
-in either order. The [reader](../verification/LinkReferenceDynamicExceptionObjects.lean)
-checks each object's personality reference and its relocation before
-applying the corresponding LSDA rules. Each object can name one
-personality. After discarding duplicate code, the writer emits a shared
-zR group if needed and a separate zPLR group for each live personality.
-One PC-sorted search index covers the entire stream.
-
-[`groupedLanguages`](../verification/LinkReferenceDynamicExceptionObjectProofs.lean)
-establishes one group per language and preserves its record order.
-[`TlsStartup.reached` and `dispatch`](../verification/LinkReferenceDynamicTlsLanguageProofs.lean)
-follow a rebased PC through the index, FDE backlink and CIE pointer to
-the selected runtime symbol and its version. Once the loader has
-resolved that symbol, its address is in the slot.
-The C++ personality is versioned against libstdc++. The Rust personality
-comes from the supplied shared libstd.
-
-The [interop replay](../verification/link_libc_interop.py) links
-[a Rust crate](../verification/link_libc_interop.rs) and
-[a C++ caller](../verification/link_libc_interop.cc) compiled with GCC
-or Clang. A C++ exception crosses a Rust `Drop` before a typed C++ catch.
-A boxed Rust panic crosses a C++ destructor before `catch_unwind`.
-The calls use `extern "C-unwind"` at the Rust boundary. Each thread
-checks both TLS counters after every normal and exceptional return.
-The replay compares GNU ld and Bald with Lean, switches the input order,
-and rejects crossed backlinks, personality pointers and symbol indices.
-It leaves catching a foreign exception outside the supported behavior.
-
-[The imported TLS replay](link-tls.md#exceptions-with-imported-tls)
-also runs this unwinding sequence with a Lean-linked provider. The
-cleanup code updates thread-local state in both the executable and
-the library. `TlsStartup.dispatch` and `TlsStartup.exceptionTable`
-cover the frame references in the presence of the extra loader writes.
-
-```sh
-python3 verification/link_libc_interop.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
-```
+A program with both languages has a CIE for each personality routine, and one table for all records.
+[The test](../verification/link_libc_interop.py) sends a C++ exception through a
+[Rust](../verification/link_libc_interop.rs) `Drop` and a Rust panic through a
+[C++](../verification/link_libc_interop.cc) destructor, on two threads, with calls that are `extern "C-unwind"`. It
+connects records with the other language's CIE and routine, which the comparison must refuse. Catching the other
+language's exceptions is not supported behavior and is not tested.
+[Another test](link-tls.md#exceptions-with-imported-tls) does this with the variables of a library.

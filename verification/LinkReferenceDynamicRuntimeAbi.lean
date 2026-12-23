@@ -1,8 +1,7 @@
-import LinkReferenceDynamicRuntimeFixed
+import LinkReferenceDynamicRuntimeImage
+import LinkReferenceDynamicRuntimeFields
 
-/-! PC-relative references to RTTI supplied by libstdc++ can be an
-address of a COPY destination or a load from an imported GOT slot.
-Check the same symbol, version and destination register in both cases. -/
+/-! A file's own copy of a variable that libstdc++ supplies. -/
 namespace LinkReference.Dynamic.RuntimeCompare
 open Relr.Elf
 open Relr.Dynamic.Mixed (Image)
@@ -18,23 +17,5 @@ def Copy (o : Image) (rs : List Record) (name : Name) (addr : Nat) :=
   (∃ d ∈ o.raw[i]?, d.name = name ∧ (d.info = 0x11 ∨ d.info = 0x21) ∧ d.visibility = 0 ∧
     0 < d.shndx ∧ d.shndx < 0xff00 ∧ d.value = addr) ∧
   Record.mk addr 5 i 0 false ∈ rs
-
-instance (o rs name addr) : Decidable (Copy o rs name addr) := by unfold Copy; infer_instance
-
-def TypeUse.Installed (u : TypeUse) (o : Image) (rs : List Record) (p : Position) :=
-  let field := p.pc u.offset
-  let n := u.encoding.length
-  let bytes := read (initial o) (field-n) n
-  let addr := dest o field
-  let i := o.raw.findIdx (·.name == u.name)
-  u.offset ≥ n ∧ n ≤ field ∧ Code o rs (field-n) (n+4) ∧ Target o field addr ∧
-  ((bytes = u.encoding ∧
-     (Imported o i (typeImport u.name) ∨ ∃ d ∈ o.raw[i]?, Copy o rs u.name d.value) ∧
-     Record.mk addr 6 i 0 false ∈ rs) ∨
-   (u.whenZero = none ∧ bytes = [u.rex,0x8d,u.modrm] ∧ Copy o rs u.name addr))
-
-instance TypeUse.decideInstalled (u : TypeUse) (o rs p) : Decidable (u.Installed o rs p) := by
-  unfold TypeUse.Installed
-  infer_instance
 
 end LinkReference.Dynamic.RuntimeCompare

@@ -181,7 +181,7 @@ def compare_file(reference, path, *args, failure=None):
 
 
 def check_link(reference, path, *args, failure=None):
-    """Check a file with the audit that belongs to the command which links here."""
+    """Check a file with the comparison, or with the audit of LinkReferenceMain if that links here."""
     if Path(reference).name == "LinkReferenceLinker":
         return compare_file(reference, path, *args, failure=failure)
     return run(reference, "--check", path, *args, failure=failure)

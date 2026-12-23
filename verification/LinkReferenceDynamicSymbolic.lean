@@ -22,9 +22,6 @@ def Matches (mode : LocalBinding) (o : Relr.Dynamic.Dso) :=
   ∀ t ∈ o.raw.indexed, t.2.shndx ≠ 0 → mode.includes (t.2.info%16) →
     ∀ s ∈ o.symbols[t.1]?.toList, ∀ r ∈ o.rs, r.expr.ref ≠ some s
 
-instance (mode o) : Decidable (Matches mode o) := by
-  unfold Matches
-  infer_instance
-
 end LocalBinding
+
 end LinkReference.Dynamic

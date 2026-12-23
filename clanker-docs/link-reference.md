@@ -12,8 +12,8 @@ This document covers the command and static x86-64 output. For the rest, see
   `gcc`, `g++` and `rustc` programs, on x86-64, AArch64, RV64, LoongArch64
   and PowerPC64 ELFv2
 * [x86-64 PIC](link-pic.md) for GOTPCREL and relaxation in static output
-* [dynamic ELF output](link-dynamic.md) and [glibc startup](link-tls.md#glibc-startup)
-  for the older dynamic command, whose proofs cover execution as well
+* [dynamic ELF output](link-dynamic.md), [thread-local storage](link-tls.md) and [unwinding](link-unwind.md)
+  for the details of glibc and of other linkers, with their tests
 * [instruction relocations and audits](link-arch.md) for freestanding static AArch64, RV64,
   LoongArch64 and PowerPC64 ELFv2
 * [debug information, symbol tables and output options](link-output.md)
@@ -67,13 +67,11 @@ and compares them with GNU ld, LLD and Bald.
 python3 verification/link_reference_driver.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
-`LinkReferenceMain` and `LinkReferenceDynamicMain` are older front ends with
-the same parser. The first runs the same static stages. The second has
-[stages of its own](link-dynamic.md), which the command no longer uses.
-They keep the shorter command lines the other tests
-use, refuse to overwrite a file, and add the modes that check
-or compare images from other linkers. New tests should use
-`LinkReferenceLinker` unless they need an audit.
+`LinkReferenceMain` is an older front end with the same parser and the same
+static stages. It keeps the shorter command lines that many static tests
+use, refuses to overwrite a file, and adds the modes that check
+images from other linkers. New tests should use
+`LinkReferenceLinker` and [`LinkReferenceCompare`](system-link.md#comparing-other-linkers).
 
 ## From inputs to output
 
@@ -92,7 +90,7 @@ machine, ordered inputs and options. It passes through six stages.
 [StaticLink](../verification/LinkReferenceStaticLink.lean) and
 [System](../verification/LinkReferenceSystem.lean) run these stages. Checks of an existing
 file live in [StaticAudit](../verification/LinkReferenceStaticAudit.lean) and
-[DynamicAudit](../verification/LinkReferenceDynamicAudit.lean). They import the
+the [comparison](system-link.md#comparing-other-linkers). They import the
 producers and not the other way round. A placement script can depend on
 sizes another linker chose, so the static stages take a `View` of the sizes
 to measure. The default measures the link itself.

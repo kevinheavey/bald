@@ -54,26 +54,12 @@ def operand (o : Dso) (code : Fetch) (p : Nat) (viaPlt : Bool) : Except String B
   need (q == site) "PLT site differs"
   return ⟨site,s,true⟩
 
-def fromInput (pc width : Nat) : Operand → Bool
-  | .inr r => width == 5 && r.offset == pc+1
-  | .inl a => a.operand.opcode.length+4 == width && a.offset+4 == pc+width
-
 /-- What is known of a program before it runs: where its own code is, and what the inputs
 ask for in each call and load. It says nothing about how the files were made. -/
 class Program (src : Source) (files : List Source) where
   /-- The address of the code, its size and the position where it starts running. -/
   locate : Dso → Fetch → Except String (Nat × Nat × Nat)
   check : Dso → Fetch → (base pc width : Nat) → Binding → Except String Unit
-
-instance (j : Job) (b : ByteArray) : Program (j.root b) j.libraries where
-  locate o code := do
-    let some (_,pc) := j.startup | throw "expected a PIE entry point"
-    let some p := j.pieces.find? (·.label == ".text") | throw "missing caller"
-    return (← callerAt j o code (Code.fields j),p.content.length,pc)
-  check o code base pc width e := do
-    let some op := (operands j).find? (fromInput pc width) | throw "missing input operand"
-    let expected ← decode j o code base op
-    need (expected.request == e.request) "redirected input operand"
 
 /-- Read the function or object extent from this provider's own
 symbol table. A numeric match alone cannot identify the winning row. -/

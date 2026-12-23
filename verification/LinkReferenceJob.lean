@@ -76,8 +76,6 @@ structure Loading where
   soname : Option String := none
   init : String := "_init"
   fini : String := "_fini"
-  /-- Attached to each export that has no version of its own. -/
-  defaultVersion : Option String := none
   versionScript : Option String := none
   /-- Names that the version script makes public must have a definition. -/
   strictVersions : Bool := false
@@ -120,12 +118,6 @@ structure Loading where
   definitions : List Definition := []
   required : List String := []
   missing : Missing := {}
-  host : Option String := none
-  /-- Bind to the fixed table of glibc functions instead of a file. -/
-  glibc : Bool := false
-  rustStd : Option String := none
-  /-- Libraries reached only through another library's DT_NEEDED. -/
-  runtime : List String := []
 
 /-- What a link tells the caller besides its output. -/
 structure Notes where

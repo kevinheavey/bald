@@ -102,23 +102,4 @@ structure Twin {src dst : Source} {files others : List Source} [Code.Caller src 
   one : observe left values 1024 = .ok (trace,status)
   two : observe right values 1024 = .ok (trace,status)
 
-structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile) (status : Nat)
-    extends Code.Agreement j b libs where
-  trace : List Code.Function
-  invoked : trace ≠ []
-  first : observe left values 1024 = .ok (trace,status)
-  second : observe right values 1024 = .ok (trace,status)
-
-def compare (j : Job) (other : ByteArray) (libs : List InputFile) (status : Nat) :
-    Except String (Agreement j other libs status) := do
-  let a ← Code.compare j other libs
-  match l : observe a.left a.values 1024, r : observe a.right a.values 1024 with
-  | .error e,_ | _,.error e => throw e
-  | .ok (xs,m),.ok (ys,n) =>
-    if calls : xs ≠ [] then
-      if ok : xs = ys ∧ m = status ∧ n = status then
-        return ⟨a,xs,calls,ok.2.1 ▸ l,by rw [r,ok.1,ok.2.2]⟩
-      throw "different call trace or exit status"
-    throw "expected an executed imported call"
-
 end LinkReference.Dynamic.Compare.Exit

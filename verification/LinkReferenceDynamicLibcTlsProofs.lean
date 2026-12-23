@@ -1,4 +1,5 @@
-import LinkReferenceDynamicLibcProofs
+import LinkReferenceDynamicRelrProofs
+import LinkReferenceDynamicLibc
 import LinkReferenceTlsProofs
 
 /-! Find the byte that a thread-relative address in the executable

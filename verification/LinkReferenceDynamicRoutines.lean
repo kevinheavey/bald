@@ -38,25 +38,4 @@ def appendRoutine (files : List ObjectFile) (t : Text) (tag : Nat)
   let routine : Routine := ⟨p.sec.size,slots.flatMap fieldsOf⟩
   return ⟨⟨piece,all⟩,t.routines ++ [(tag,routine)]⟩
 
-def packText (files : List ObjectFile) (parts : List LinkObjects.Part)
-    (space : Nat) : Except String Text := do
-  let (fragments,ordinary) := parts.partition fun p => LinkObjects.startup p.name p.flags
-  let g ← if ordinary.any (fun p => family p == ".text") then pack files ordinary ".text" space
-    else do
-      let first :: _ := fragments | throw "missing startup code"
-      let sec : Section := ⟨first.block.id,1,6,0,space,0,0,0⟩
-      pure ⟨⟨".text",sec,1,List.replicate space 0⟩,[]⟩
-  let t ← appendRoutine files ⟨g,[]⟩ 12 (fragments.filter (·.name == ascii ".init"))
-  appendRoutine files t 13 (fragments.filter (·.name == ascii ".fini"))
-
-def packAll (files : List ObjectFile) (parts : List LinkObjects.Part) (space : Nat) :
-    Except String (List Group × List (Nat × Routine)) := do
-  let names := (parts.map family).eraseDups
-  if !parts.any (fun p => LinkObjects.startup p.name p.flags) then
-    return (← names.mapM (packGroup files parts space),[])
-  let t ← packText files parts space
-  let groups ← names.mapM fun label =>
-    if label == ".text" then pure t.group else packGroup files parts space label
-  return (groups,t.routines)
-
 end LinkReference.Dynamic.Batch

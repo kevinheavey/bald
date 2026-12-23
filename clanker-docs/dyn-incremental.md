@@ -67,7 +67,7 @@ normalized warm and cold observations at every revision.
 ## Fresh Lean shared objects
 
 [The differential driver](../verification/link_dynamic_history.py) runs two
-histories against the [Lean shared-object linker](link-dynamic.md). Each
+histories against the [Lean linker](link-dynamic.md). Each
 revision gets a new Lean image. Each glibc load uses a new process.
 Both linkers request eager binding. The Bald output, cache and placement
 records persist across edits. At each step [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) locates the

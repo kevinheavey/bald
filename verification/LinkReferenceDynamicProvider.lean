@@ -42,11 +42,4 @@ def read (src : Source) : Except String Library := do
     need (resolvers o rs) "invalid IRELATIVE resolver"
     return ⟨o,true⟩
 
-def offersOf (o : Mixed.Image) : List Offer :=
-  ((symbolsOf o.src o.dir o.ver o.raw).zip o.raw).filterMap fun (s,r) =>
-    if publicRow s && r.shndx < 0xff00 then
-      let k := r.info%16
-      some ⟨⟨s.name,if k == 10 then 2 else k,o.dir.soname,s.versionName⟩,s.hiddenVersion⟩
-    else none
-
 end LinkReference.Dynamic.Provider

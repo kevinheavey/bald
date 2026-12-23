@@ -47,11 +47,4 @@ instance (o rs p indirect slot i) : Decidable (Branch o rs p indirect slot i) :=
   unfold Branch
   infer_instance
 
-def Interpreter (o : Image) (loader : Name) :=
-  ∃ h ∈ o.dir.ss, o.dir.ss.filter (·.kind == 3) = [h] ∧
-    h.filesz = loader.length+1 ∧ h.offset+h.filesz ≤ o.src.bytes.size ∧
-    read (bytes o.src.bytes) h.offset h.filesz = loader ++ [0]
-
-instance (o loader) : Decidable (Interpreter o loader) := by unfold Interpreter; infer_instance
-
 end LinkReference.Dynamic.RuntimeCompare
