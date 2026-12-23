@@ -161,7 +161,7 @@ fun s =>
 # Instructions that fill a slot's slack. No theorem reaches them.
 "preview.padding" = "fun _ _ _ _ _ => fail .panic"
 # A `Vec` of borrowed pieces, which gives each back when its borrow ends.
-"no_pieces" = "fun _ => ok (.new _, fun _ => ())"
+"no_pieces" = "fun _ => ok (.new _)"
 "keep_piece" = """
 fun pieces piece width =>
     if h : pieces.val.length < Usize.max then
