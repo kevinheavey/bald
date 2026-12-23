@@ -28,6 +28,15 @@ impl Tls<'_> {
     pub fn cooperative(&self) -> Option<Cooperative<'_>> {
         Some(Cooperative { tls: self, setter: self.set? })
     }
+    /// The main thread's block in output without PIC, where no loader calls
+    /// `__wasm_init_tls` for it: pointers to imported symbols that its
+    /// template cannot hold.
+    fn main_stores(&self, body: &mut Vec<u8>, memory64: bool) -> Checked<()> {
+        for (offset, value) in self.stores {
+            crate::shared::emit_stores(body, &[(self.base + offset, *value)], None, memory64)?;
+        }
+        Ok(())
+    }
     fn update_got(&self, body: &mut Vec<u8>, memory64: bool) -> Checked<()> {
         for &(global, offset) in self.got {
             body.push(0x23);
@@ -143,6 +152,9 @@ pub fn init_memory(
             uint(&mut body, tls.global);
         }
         tls.update_got(&mut body, memory64)?;
+        if memory_base.is_none() {
+            tls.main_stores(&mut body, memory64)?;
+        }
     }
     flag_address(&mut body)?;
     i32(&mut body, 2);
@@ -305,6 +317,9 @@ pub fn init_memory_cooperative(
             }
             _ => {}
         }
+    }
+    if memory_base.is_none() {
+        tls.main_stores(&mut body, memory64)?;
     }
     body.push(0x0b);
     Ok(body)
