@@ -11,6 +11,7 @@ mod common_providers;
 mod default_merges;
 mod displaced_entries;
 mod dropped_uses;
+mod empty_section_symbols;
 mod export_directives;
 mod fixed_section_members;
 mod guard_publics;
