@@ -43,6 +43,7 @@ fn reused_output_clears_large_unaligned_gaps_and_preserves_neighbors() {
                         upfront: &ranges,
                         upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
                         stored: &[],
+                        tail: None,
                     },
                 )
             })

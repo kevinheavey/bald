@@ -994,6 +994,7 @@ bald-output-retain-sparse = { path = "crates/bald-output-retain-sparse", version
 bald-output-section-bits = { path = "crates/bald-output-section-bits", version = "3.0.0" }
 bald-output-side = { path = "crates/bald-output-side", version = "9.0.0" }
 bald-output-spare = { path = "crates/bald-output-spare", version = "9.0.0" }
+bald-output-split-map = { path = "crates/bald-output-split-map", version = "1.0.0" }
 bald-output-stage = { path = "crates/bald-output-stage", version = "4.1.0" }
 bald-output-stat = { path = "crates/bald-output-stat", version = "16.0.0" }
 bald-output-superseded = { path = "crates/bald-output-superseded", version = "1.0.1" }

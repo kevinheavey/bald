@@ -94,6 +94,7 @@ pub fn finish_link_expanded<'link>(
     if args.elf.layout.content.zero_to_bss && !args.elf.output_kind.is_relocatable() {
         bald_elf_section_edits::zero_to_bss(par, storage, &mut files)?;
     }
+    let split_debug = bald_output_split_map::while_writing(args.elf);
     let total_file_bytes = files.iter().fold(0u64, |total, obj| total.saturating_add(obj.data.len() as u64));
     if layout_prepopulate.is_none()
         && !args.elf.layout.gc_sections
@@ -102,7 +103,7 @@ pub fn finish_link_expanded<'link>(
         && total_file_bytes >= 2 << 30
     {
         let estimate = (total_file_bytes / 4 + (48 << 20)).min(2 << 30) as usize;
-        let start = if args.common.strip_debug || args.common.strip_all {
+        let start = if args.common.strip_debug || args.common.strip_all || split_debug.is_some() {
             LayoutPrepopulate::start_stripped
         } else {
             LayoutPrepopulate::start
@@ -685,74 +686,73 @@ pub fn finish_link_expanded<'link>(
         },
     )?;
     let index_inputs = bald_par::Mutex::new(Vec::new());
-    let debug_blobs =
-        if opts.sections.compress_debug == Default::default() && opts.sections.compress_sections.is_empty() {
-            Vec::new()
-        } else {
-            // A partial link can leave too few inputs for early preparation.
-            // Fault in the uncompressed part of a fresh image (including
-            // retained relocations) while compressing debug sections.
-            // Explicit rules can compress those other sections too.
-            if cfg!(target_os = "linux")
-                && layout_prepopulate.is_none()
-                && opts.sections.compress_sections.is_empty()
-                && layout.image.file_data_end >= 256 << 20
-                && !args.common.output.exists()
-            {
-                let sizes = layout.sections.order.iter().filter_map(|&id| {
-                    let section = &layout.sections.outsecs[id];
-                    let debug = section.flags & bald_elf_types::SHF_ALLOC == 0 && section.name.starts_with(b".debug");
-                    (!section.is_nobits()).then_some((debug, section.size))
-                });
-                if let Some(len) = PRODUCTION.compression_prepopulate_bytes(sizes) {
-                    layout_prepopulate =
-                        LayoutPrepopulate::start_sparse(output_transaction.staging(), &args.common.output, len, 1)?;
-                }
+    let debug_blobs = if opts.sections.compress_debug == Default::default()
+        && opts.sections.compress_sections.is_empty()
+    {
+        Vec::new()
+    } else {
+        // A partial link can leave too few inputs for early preparation.
+        // Fault in the uncompressed part of a fresh image (including
+        // retained relocations) while compressing debug sections.
+        // Explicit rules can compress those other sections too.
+        if cfg!(target_os = "linux")
+            && layout_prepopulate.is_none()
+            && opts.sections.compress_sections.is_empty()
+            && layout.image.file_data_end >= 256 << 20
+            && !args.common.output.exists()
+        {
+            let sizes = layout.sections.order.iter().filter_map(|&id| {
+                let section = &layout.sections.outsecs[id];
+                let debug = section.flags & bald_elf_types::SHF_ALLOC == 0 && section.name.starts_with(b".debug");
+                (!section.is_nobits()).then_some((debug, section.size))
+            });
+            if let Some(len) = PRODUCTION.compression_prepopulate_bytes(sizes) {
+                layout_prepopulate =
+                    LayoutPrepopulate::start_sparse(output_transaction.staging(), &args.common.output, len, 1)?;
             }
-            let keep_index = bald_elf_post::requested(args.elf)
-                && args.elf.diagnostics.gdb_index
-                && !args.elf.diagnostics.debug_names
-                && args.elf.diagnostics.separate_debug_file.is_none();
-            let blobs = bald_output_compress::compress_sections_with_sources(
-                par,
-                storage,
-                &files,
-                &resolution,
-                bald_output_compress::CompressionLayout {
-                    jobs: bald_output_build::JobLayout {
-                        linker_contents: &[],
-                        script_writes: &[],
-                        ..bald_output_build::JobLayout::of(&layout)
-                    },
-                    relocation: bald_output_apply_types::RelocationLayout::from_layout(&layout, &files),
-                    merge: &layout.sections.merge,
-                    script_writes: &layout.script.script_writes,
+        }
+        let keep_index =
+            bald_elf_post::requested(args.elf) && args.elf.diagnostics.gdb_index && !args.elf.diagnostics.debug_names;
+        let blobs = bald_output_compress::compress_sections_with_sources(
+            par,
+            storage,
+            &files,
+            &resolution,
+            bald_output_compress::CompressionLayout {
+                jobs: bald_output_build::JobLayout {
+                    linker_contents: &[],
+                    script_writes: &[],
+                    ..bald_output_build::JobLayout::of(&layout)
                 },
-                opts.sections.compress_debug,
-                &opts.sections.compress_sections,
-                (input_context.cache_recorder(), args.common.stats, args.elf.linking.incremental),
-                &|id, name, raw| {
-                    if keep_index && bald_elf_post::index_input(name, raw.len()) {
-                        // A script can repeat section names. Keep at most one
-                        // buffer per source, with the encoded bytes checked
-                        // against the final image before use.
-                        index_inputs.with(|inputs| {
-                            if !inputs.iter().any(|(prior, _, _)| prior == name) {
-                                inputs.push((name.to_vec(), id, raw));
-                            }
-                        });
-                    }
-                },
-            )?;
-            bald_output_compress::apply_compressed_sections(
-                &blobs,
-                &mut layout.sections.outsecs,
-                &layout.sections.order,
-                &mut layout.image.file_data_end,
-                bald_output_compress::compressed_alignment(layout.target.lld, layout.target.arch),
-            )?;
-            blobs
-        };
+                relocation: bald_output_apply_types::RelocationLayout::from_layout(&layout, &files),
+                merge: &layout.sections.merge,
+                script_writes: &layout.script.script_writes,
+            },
+            opts.sections.compress_debug,
+            &opts.sections.compress_sections,
+            (input_context.cache_recorder(), args.common.stats, args.elf.linking.incremental),
+            &|id, name, raw| {
+                if keep_index && bald_elf_post::index_input(name, raw.len()) {
+                    // A script can repeat section names. Keep at most one
+                    // buffer per source, with the encoded bytes checked
+                    // against the final image before use.
+                    index_inputs.with(|inputs| {
+                        if !inputs.iter().any(|(prior, _, _)| prior == name) {
+                            inputs.push((name.to_vec(), id, raw));
+                        }
+                    });
+                }
+            },
+        )?;
+        bald_output_compress::apply_compressed_sections(
+            &blobs,
+            &mut layout.sections.outsecs,
+            &layout.sections.order,
+            &mut layout.image.file_data_end,
+            bald_output_compress::compressed_alignment(layout.target.lld, layout.target.arch),
+        )?;
+        blobs
+    };
     timer.phase("compress-debug");
     if args.elf.linking.z_flags.report_relative {
         let output = args.common.output_name.display().to_string();
@@ -767,6 +767,7 @@ pub fn finish_link_expanded<'link>(
         layout_prepopulate.as_ref().is_some_and(LayoutPrepopulate::streaming_supported),
     );
     let retained_build_id = bald_par::Once::new();
+    let split_request = split_debug.map(bald_output_split_map::Request::new);
     let raw_image = bald_par::Once::new();
     let executable = !args.elf.output_kind.is_shared() || layout.synthetic.interp_phdr.is_some();
     let write = |par: &bald_par::Par| {
@@ -792,6 +793,7 @@ pub fn finish_link_expanded<'link>(
                 dynamic_linker: effective_interp,
                 debug_blobs: &debug_blobs,
                 prepared_output: layout_prepopulate,
+                debug_file: split_request.as_ref(),
                 tail_follows: bald_elf_link_options::omit_gnu_pubnames(args, arch),
                 retained_build_id: Some(&retained_build_id),
                 final_bytes: bald_elf_link_options::output_final_at_write(args),
@@ -799,7 +801,7 @@ pub fn finish_link_expanded<'link>(
                 teardown_after_release: !cfg!(target_os = "macos") && storage.is_one_shot() && !executable,
             },
             args.common.stats,
-            args.elf.optimization.oformat.is_some().then_some(&raw_image),
+            (args.elf.optimization.oformat.is_some() || split_request.is_some()).then_some(&raw_image),
         )
     };
     let collect_pubs = |par: &bald_par::Par| {
@@ -823,14 +825,15 @@ pub fn finish_link_expanded<'link>(
     } else {
         par.join(write, collect_pubs)
     };
-    let (pending_unmap, input_pubs) = (written?, input_pubs?);
+    let (mut pending_unmap, input_pubs) = (written?, input_pubs?);
+    let mut raw_image = raw_image.into_inner();
     let staged = output_transaction.resolve(&args.common.output);
     let (outsecs, placements) = (&layout.sections.outsecs, &layout.sections.placements);
     let output_name = args.common.output.to_string_lossy();
     if let Some(format) = args.elf.optimization.oformat {
         use bald_args_elf_formats::RawFormat;
         use bald_output_binary::Image;
-        let mut image = raw_image.into_inner().context("missing raw output mapping")?;
+        let mut image = raw_image.take().context("missing raw output mapping")?;
         let elf = image.bytes_mut();
         let replace = |image: bald_output_unmap::FinishedImage, parts: &[&[u8]]| {
             image.replace_parts(parts, |file| {
@@ -880,7 +883,8 @@ pub fn finish_link_expanded<'link>(
                 Some(bald_elf_post::IndexSource { encoded: &blob.parts, raw })
             })
             .collect();
-        post_process_debug_with_sources(
+        let split = split_request.as_ref().and_then(|request| Some((raw_image.take()?, request.tail()?)));
+        let unmapping = post_process_debug_with_sources(
             par,
             diagnostics,
             &args.common.output,
@@ -889,8 +893,9 @@ pub fn finish_link_expanded<'link>(
             input_pubs.as_ref(),
             retained_build_id.into_inner(),
             (input_context.cache_read(), args.common.stats, storage),
-            &sources,
+            (&sources, split),
         )?;
+        pending_unmap = unmapping.or(pending_unmap);
         timer.phase("debug-split");
     }
     // A fork parent is released first: only an output nothing executes may outlive it.
