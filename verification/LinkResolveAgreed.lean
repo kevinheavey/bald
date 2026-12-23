@@ -1,14 +1,14 @@
 import LinkResolveOrder
 
 /-! Names with several providers. A linker that loads members in its own
-order often still ends with the members of GNU ld. It can tell from the
-members that it loaded: for each name that one of them wants, one loaded
-member has it, and GNU ld's scan reaches that member first. The scan goes on
-from the file that wants the name to the end of the archive, and then from
-the start. -/
+order often still ends with the members that one search of GNU ld loads. It
+can tell from the members that it loaded: for each name that one of them
+wants, one loaded member has it, and GNU ld's scan reaches that member first.
+The scan goes on from the file that wants the name to the end of the archive,
+and then from the start. -/
 namespace LinkResolve
 
-/-- What a result must satisfy to be the reference's. -/
+/-- What a result must satisfy to be that of one search of the reference. -/
 structure Agreed (reg pool xs : List Object) : Prop where
   once : ∀ p ∈ reg ++ xs, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served reg d →
     ∀ o ∈ xs, (∃ x ∈ o.defs, Answers d x) → ∀ q ∈ xs, (∃ x ∈ q.defs, Answers d x) → q = o
@@ -280,6 +280,17 @@ theorem two_providers : Agreed [main] [users,near,far] [users,near] ∧ ¬Agreed
     (by decide) (by decide)) ⟨users,⟨2,false⟩,false⟩ (by decide) rfl (by decide) near (by decide) (by decide) far (by decide) (by decide)
   exact absurd this (by decide)
 
+private def early := file 1 [2] []
+private def wants := file 2 [1] [2]
+
+/-- Two archives of a group are not one pool. GNU ld searches the first one
+until it adds nothing, so a name goes to an earlier member of the same
+archive. In one pool the scan would reach the second archive first. -/
+theorem archives_apart : select ⟨[main],[early,wants],.gnu⟩ = [main,wants,early] ∧
+    select ⟨[main],[early,wants,far],.gnu⟩ = [main,wants,far] := by
+  constructor <;> decide
+
 #print axioms Agreed.same
+#print axioms archives_apart
 #print axioms two_providers
 end LinkResolve
