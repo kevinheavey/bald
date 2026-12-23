@@ -93,11 +93,11 @@ cases = "ArgsCommonCases"
 modules = { EntryName = ["cli", "shown"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }
 
 [response-bytes]
-roots = ["crate::quoting::posix_word", "crate::quoting::windows_word", "crate::quoting::write_argument", "crate::quoting::response_word", "crate::read"]
+roots = ["crate::quoting::posix_word", "crate::quoting::windows_word", "crate::quoting::write_argument", "crate::quoting::response_word", "crate::quoting::posix_words", "crate::read"]
 functions = ["utf8", "utf16"]
 opaque = ["crate::utf8", "crate::utf16"]
 cases = "ResponseCases"
-modules = { Straight = [], ResponseTable = [], ResponseSteps = ["posix", "quoted_step", "windows_other"], ResponseWords = ["posix_loop", "windows_loop"], ResponseFiles = ["write_exact", "written_word_reads_back"], ResponseQuoted = ["quoted_word_exact"], ResponseMark = ["mark_is_dropped"] }
+modules = { Straight = [], ResponseTable = [], ResponseSteps = ["posix", "quoted_step", "windows_other"], ResponseWords = ["posix_loop", "windows_loop"], ResponseFiles = ["write_exact", "written_word_reads_back"], ResponseQuoted = ["quoted_word_exact"], ResponseSplit = ["posix_words_exact"], ResponseReference = ["reads_reference"], ResponseMark = ["mark_is_dropped"] }
 
 [driver-options]
 roots = ["crate::scan::gnu_emulation_option", "crate::scan::next_library_path"]

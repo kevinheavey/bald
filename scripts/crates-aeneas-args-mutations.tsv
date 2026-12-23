@@ -12,6 +12,8 @@ ReadRun	response-bytes	src/quoting.rs	(slashes / 2, step)	(slashes, step)	some (
 ReadEscape	response-bytes	src/quoting.rs	None | Some(b'\\' | b'"' | b'$'	None | Some(b'\\' | b'$'	some ("a'b", 6)	some ("a/b c", 8)	ResponseSteps	posix
 QuoteAfterRun	response-bytes	src/quoting.rs	(at == 0 || bytes[at - 1] != b'\\')	at < bytes.len()	some ("a'b", 4)	some ("a/b c", 7)	ResponseQuoted	quoted_word_exact
 QuoteThenText	response-bytes	src/quoting.rs	response_whitespace(bytes[at + 1], false)	bytes[at + 1] != quote	some ("ab", 4)	some ("a", 3)	ResponseQuoted	quoted_word_exact
+SplitPlain	response-bytes	src/quoting.rs	words.push(Word::Input(start..at));	words.push(Word::Input(start..bytes.len()));	some ["ab", "c"]	some ["ab  c", "c"]	ResponseSplit	posix_words_exact
+SplitSpaces	response-bytes	src/quoting.rs	at = kind_end::<GNU>(bytes, at, PosixByte::Space);	at = kind_end::<GNU>(bytes, at + 1, PosixByte::Plain);	some ["ab", "c"]	some ["ab"]	ResponseSplit	posix_words_exact
 MarkDropped	response-bytes	src/lib.rs	bytes.split_off(3)	bytes.split_off(2)	some "x"	some "¿x"	ResponseMark	mark_is_dropped
 FarOwner	driver-options	driver-option-bounds:src/lib.rs	maximum.min(cut - floor)	maximum.min(cut - floor).min(2)	some ["real"]	some ["ghost", "real"]	LibraryPathScan	may_be_owned_exact
 OwnedPath	driver-options	src/scan.rs	restart(args, driver, at, target)	restart(args, driver, target, target)	some ["-Lone", "three"]	some ["-Lone", "two"]	LibraryPathScan	paths_exact

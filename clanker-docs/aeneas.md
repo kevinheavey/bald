@@ -1798,7 +1798,9 @@ option tables themselves, and its theorems replaced several harnesses of
 
 - [ResponseWords](../verification/aeneas/ResponseWords.lean),
   [ResponseFiles](../verification/aeneas/ResponseFiles.lean),
-  [ResponseQuoted](../verification/aeneas/ResponseQuoted.lean) and
+  [ResponseQuoted](../verification/aeneas/ResponseQuoted.lean),
+  [ResponseSplit](../verification/aeneas/ResponseSplit.lean),
+  [ResponseReference](../verification/aeneas/ResponseReference.lean) and
   [ResponseMark](../verification/aeneas/ResponseMark.lean):
   [response files](response-replay-verification.md#what-is-proved) in each dialect.
 - [OptionGroups](../verification/aeneas/OptionGroups.lean): an option takes the words it

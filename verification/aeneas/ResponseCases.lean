@@ -36,6 +36,12 @@ def finish (windows : Bool) (text : String) (cursor : Std.Usize) : Option (Strin
       | .Input at_ => shown (((bytes text).take at_.end.val).drop at_.start.val)
       | .Decoded at_ => shown ((r.2.2.val.take at_.end.val).drop at_.start.val),r.2.1.val)
 
+/-- Split a whole file. -/
+def split (text : String) : Option (List String) :=
+  value (posix_words true (slice (bytes text)) (alloc.vec.Vec.new Std.U8)) fun r => r.1.val.map fun
+    | .Input at_ => shown (((bytes text).take at_.end.val).drop at_.start.val)
+    | .Decoded at_ => shown ((r.2.val.take at_.end.val).drop at_.start.val)
+
 def WriteQuote := written true "a\\\"b"
 def WriteEscape := written false "a\\b"
 def ReadRun := word true "\"a\\\\\\\"b\" c"
@@ -43,6 +49,8 @@ def ReadEscape := word false "\"a\\\"b\" c"
 def ReadPair := word true "\"a\"\"b\" c"
 def QuoteAfterRun := finish true "a\\\"b c\" d" 2#usize
 def QuoteThenText := finish false "\"a\"b c" 0#usize
+def SplitPlain := split "ab  c"
+def SplitSpaces := split "ab  c"
 
 def MarkDropped : Option String :=
   match (read (.from ([239#u8,187#u8,191#u8] ++ bytes "x") (by simp [bytes]; scalar_tac)) false false).match with

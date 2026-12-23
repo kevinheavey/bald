@@ -27,6 +27,10 @@ checked single steps, and the loops on arguments of one byte.
   a word up to its first quote and finishes it from there. `quoted_word_exact` says
   that this gives the text and the end that the whole decoder gives, also when the
   text is borrowed from the input.
+- [ResponseSplit](../verification/aeneas/ResponseSplit.lean): the loader splits a whole POSIX
+  file with `posix_words`. `posix_words_exact` gives its words, for a file of at most half the address space.
+  [ResponseReference](../verification/aeneas/ResponseReference.lean) shows in `reads_reference` that they are the words
+  of `splitGnu`, with which the reference linker reads response files like GNU ld 2.44.
 - [ResponseMark](../verification/aeneas/ResponseMark.lean): a file with a UTF-8 byte
   order mark is read as the file without it, whether it is text or native bytes. The old
   loader put the mark into the first argument when it took the native path. A real ELF
@@ -40,7 +44,7 @@ tokenizer drops that word. Replaying empty operands in Bald therefore differs
 from replaying them with that reference. Native filenames follow the host's argv
 rules. The word-level theorem stops before nested `@` expansion, typed
 native-path transport, option parsing, path rewriting and filesystem access.
-The loader's scan up to the first quote, allocation, and storage of spans have
+The scan of a Windows file up to the first quote and the storage of spans have
 integration coverage rather than a proof of the whole loader.
 
 ## Running the checks
