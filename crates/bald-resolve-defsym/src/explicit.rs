@@ -331,7 +331,7 @@ pub fn inject<'link>(
             }
         } else {
             // Take up PROVIDEs transitively read by the script.
-            let reads = inputs.script_reads;
+            let (reads, mut provided) = (inputs.script_reads, None);
             let mut work: Vec<&[u8]> = reads.always().to_vec();
             for (name, read) in &reads.provides {
                 if taken.contains(name) {
@@ -342,7 +342,7 @@ pub fn inject<'link>(
             while let Some(name) = work.pop() {
                 if taken.contains(name)
                     || assigned.contains(name)
-                    || !reads.provides.iter().any(|(n, _)| *n == name)
+                    || !provided.get_or_insert_with(|| reads.provided()).contains(name)
                     || lookup_gidx(shards, name_hash_keys, name)
                         .is_some_and(|index| globals[index.index()].rank != RANK_UNDEF)
                 {
@@ -430,7 +430,7 @@ pub fn inject<'link>(
             }
         }
     });
-    let mut decisions = FxHashMap::default();
+    let (mut decisions, mut provided) = (FxHashMap::default(), None);
     if !inputs.lld {
         for (name, _) in &inputs.script_reads.provides {
             if let Some(index) = lookup_gidx(shards, name_hash_keys, name)
@@ -454,7 +454,7 @@ pub fn inject<'link>(
             .chain(inputs.defsyms.iter().map(|(name, _)| name.as_bytes()))
             .chain(inputs.aliases.iter().map(|(name, _)| name.as_bytes()));
         for name in overwritten {
-            if inputs.script_reads.provides.iter().any(|(provided, _)| *provided == name)
+            if provided.get_or_insert_with(|| inputs.script_reads.provided()).contains(name)
                 && let Some(index) = lookup_gidx(shards, name_hash_keys, name)
             {
                 decisions

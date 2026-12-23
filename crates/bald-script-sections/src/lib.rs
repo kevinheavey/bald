@@ -430,6 +430,8 @@ pub type Classes = rustc_hash::FxHashMap<Name, bald_script_class_state::Class<In
 #[derive(Clone, Debug, Default)]
 pub struct Sections {
     outputs: bald_par::Once<rustc_hash::FxHashMap<Name, Vec<usize>>>,
+    /// Each assigned name, and whether every assignment to it reads that name.
+    assigned: bald_par::Once<rustc_hash::FxHashMap<Name, bool>>,
     at_effects: bald_par::Once<bald_layout_script_loadaddr::effects::Index>,
     pub cli_defined: bald_script_assignments::cli::Definitions,
     pub type_observations: bald_par::Once<Option<Box<rustc_hash::FxHashSet<AssignId>>>>,
@@ -573,6 +575,7 @@ impl Sections {
     }
     fn rebuild(&mut self) {
         self.outputs.take();
+        self.assigned.take();
         self.at_effects.take();
         self.insert_ends.take();
         self.assignment_dependencies.take();
@@ -740,6 +743,24 @@ impl Sections {
     }
     pub fn symbols(&self) -> Vec<(&[u8], bool, bool)> {
         self.effective_assignments().map(|a| (a.name.as_bytes(), a.provide, a.hidden)).collect()
+    }
+
+    fn assigned(&self) -> &rustc_hash::FxHashMap<Name, bool> {
+        self.assigned.get_or_init(|| {
+            let mut names = rustc_hash::FxHashMap::default();
+            for assign in self.symbol_assignments() {
+                *names.entry(assign.name.clone()).or_insert(true) &= assign.expr.reads_value(assign.name.as_bytes());
+            }
+            names
+        })
+    }
+    /// Whether [`Self::symbols`] has `name`: it leaves out only PROVIDEs of names it has already.
+    pub fn assigns(&self, name: &[u8]) -> bool {
+        self.assigned().contains_key(name)
+    }
+    /// Whether the script assigns `name`, and only from itself.
+    pub fn assigns_from_itself(&self, name: &[u8]) -> bool {
+        self.assigned().get(name) == Some(&true)
     }
 
     /// Does the script mark where the RELRO region ends? Without the mark
