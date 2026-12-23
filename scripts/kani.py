@@ -34,8 +34,7 @@ MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no
 EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
-    "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b",
-    "bald-args-values", "bald-elf-incr-endbr",
+    "bald-args-parse-a", "bald-args-parse-b", "bald-elf-incr-endbr",
 }
 ARRAY_CRATES = {"bald-output-patch"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -166,13 +165,6 @@ def harness_options(harness, report, cbmc_args):
             if function == "bald_elf_stack_policy::gnu" or "closure@bald_elf_stack_policy::gnu::" in function:
                 bounds.append(f"{loop}:4")
             elif "closure@bald_elf_stack_policy::contributes::" in function:
-                bounds.append(f"{loop}:2")
-        elif harness == "joined_operand_is_returned_once_before_any_following_input":
-            # split_once('=') needs one candidate for an ASCII delimiter.
-            # The longest spelling is 17 bytes, so the two-word scan on
-            # x86-64 can run just once. Keep the full bound on byte loops.
-            if function == "core::slice::memchr::memchr_aligned::runtime" or (
-                    "CharSearcher" in function and function.endswith("::next_match")):
                 bounds.append(f"{loop}:2")
         elif lookup:
             # The string table needs up to 17 byte visits, but only the
@@ -333,8 +325,7 @@ def main() -> int:
             # Two workers unless a suite is known to fit more: each MiniSat
             # proof can use several GiB.
             workers = {
-                "bald-args-diagnostics": "4", "bald-args-parse-a": "4",
-                "bald-args-parse-b": "3",
+                "bald-args-parse-a": "4", "bald-args-parse-b": "3",
             }.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
@@ -345,7 +336,7 @@ def main() -> int:
             # than solving. The remaining seven use the default encoding.
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
                                          workers=4, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
-        elif crate in {"bald-args-spelling", "bald-pdb-msf"}:
+        elif crate == "bald-pdb-msf":
             rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel)
         elif crate == "bald-elf-stack-policy":
             rc = verify_with_loop_bounds(command, env, expected=expected)

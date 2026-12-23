@@ -71,12 +71,6 @@
 # Moving all items of a vector to the end of another.
 "alloc.vec.Vec.append" = "fun v w => if h : (v.val ++ w.val).length ≤ Usize.max then ok (alloc.vec.Vec.from (v.val ++ w.val) h, alloc.vec.Vec.new T) else fail .panic"
 
-[args-output-mode]
-roots = ["crate::OutputMode::new", "crate::OutputMode::select", "crate::OutputMode::resolve", "crate::OutputMode::saw_shared"]
-include = ["bald_args_elf::OutputKind", "bald_args_elf::_::resolve", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable"]
-cases = "OutputModeCases"
-modules = { OutputMode = ["gnu_request", "gnu_history", "lld_history", "lld_resolves"] }
-
 [args-unresolved]
 roots = ["crate::UnresolvedPolicy::objects", "crate::UnresolvedPolicy::libraries", "crate::UnresolvedPolicy::set_mode", "crate::UnresolvedPolicy::set_defs", "crate::UnresolvedPolicy::set_undefs", "crate::UnresolvedPolicy::set_allow_shlib_undefined", "crate::UnresolvedPolicy::resolve", "crate::ResolvedPolicy::mode", "crate::ResolvedPolicy::no_undefined", "crate::ResolvedPolicy::libraries", "bald_args_elf::Unresolved::checks_object_undefined", "bald_args_elf::Unresolved::checks_shlib_undefined"]
 include = ["bald_args_elf::_"]
@@ -84,9 +78,9 @@ cases = "UnresolvedPolicyCases"
 modules = { UnresolvedPolicy = ["switched", "history", "checked"] }
 
 [args-common]
-roots = ["crate::MultipleDefinitions::set_long_option", "crate::MultipleDefinitions::allow_from_z", "crate::MultipleDefinitions::allowed", "crate::EntryPoint::set_cli", "crate::EntryPoint::set_explicit", "crate::EntryPoint::explicit", "crate::EntryPoint::from_script", "crate::EntryPoint::requested", "crate::EntryPoint::as_bytes", "crate::EntryPoint::text", "crate::GcReport::from_operand", "crate::GcReport::enabled", "crate::GcReport::uses_default_stream", "crate::GcReport::path", "crate::side_output::SideOutput::set_name", "crate::side_output::SideOutput::enabled", "crate::side_output::SideOutput::trace_path", "crate::side_output::SideOutput::into_trace", "crate::side_output::SideOutput::into_debug"]
+roots = ["crate::EntryPoint::set_cli", "crate::EntryPoint::set_explicit", "crate::EntryPoint::explicit", "crate::EntryPoint::from_script", "crate::EntryPoint::requested", "crate::EntryPoint::as_bytes", "crate::EntryPoint::text", "crate::GcReport::from_operand", "crate::GcReport::enabled", "crate::GcReport::uses_default_stream", "crate::GcReport::path", "crate::side_output::SideOutput::set_name", "crate::side_output::SideOutput::enabled", "crate::side_output::SideOutput::trace_path", "crate::side_output::SideOutput::into_trace", "crate::side_output::SideOutput::into_debug"]
 cases = "ArgsCommonCases"
-modules = { DuplicatePolicy = ["history"], EntryName = ["cli", "shown"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }
+modules = { EntryName = ["cli", "shown"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }
 
 [response-bytes]
 roots = ["crate::quoting::posix_word", "crate::quoting::windows_word", "crate::quoting::write_argument", "crate::quoting::response_word", "crate::read"]
@@ -128,6 +122,7 @@ functions = ["text_length", "identity", "native_path"]
 opaque = ["crate::text_length", "crate::identity", "crate::native_path"]
 cases = "NativeWordCases"
 modules = { Straight = [], OwnedText = [], IteratorStream = [], NativeOptions = ["classified"], NativeHex = ["payload_exact"], NativeMarks = ["embedded_exact"], NativePrefix = ["prefix_exact", "kept"], NativeWords = ["text_returns", "native_exact", "token_found"], NativeReads = ["bytes_exact", "word_exact", "finish_exact"], NativeLine = ["token_native", "line_exact", "reference_exact"] }
+
 [args-pe]
 roots = ["crate::entry::Request::coff_name", "crate::entry::Request::omit", "crate::entry::Request::mingw_name", "crate::entry::Request::resolve", "crate::entry::Selection::omitted", "crate::entry::Selection::validate_name", "crate::EmulationOptions::check_or_record", "crate::EmulationOptions::invalid_for", "crate::HeaderArgs::choice", "crate::coff_name"]
 cases = "PeStateCases"
@@ -196,3 +191,39 @@ roots = ["crate::merge_definition", "crate::append_definition_directives"]
 include = ["bald_pe_definition_types::_", "bald_input_format::DefinitionOrigin", "bald_input_format::_::eq"]
 cases = "PeDefinitionCases"
 modules = { Straight = [], PeDefinitions = ["directives_exact"] }
+
+[args-state]
+roots = ["crate::ordering::Requests::symbols", "crate::ordering::Requests::call_graph", "crate::ordering::Requests::take", "crate::pe_sizes::SizeErrors::set_llvm", "crate::pe_sizes::SizeErrors::finish", "crate::ElfLayoutState::set_short_section_start", "crate::ElfLayoutState::check_short_section_starts", "crate::ElfLayoutState::set_section_start", "crate::precedence::entry", "crate::precedence::script_format", "crate::precedence::raw_format", "crate::DefaultScript::choose", "crate::require_anchors"]
+include = ["bald_args_common::_::explicit", "bald_call_graph_types::_::enabled", "bald_call_graph_types::{impl core::cmp::PartialEq<_> for bald_call_graph_types::CallGraphProfileSort}::eq", "bald_layout_control::_::name", "bald_layout_control::_::from_name", "bald_script_clause_policy::_"]
+types = ["anyhow.Error", "getrandom.error.Error", "bald_symbol_list.SymbolList", "bald_script_sections.Sections", "bald_args_pe.EmulationOptions", "bstr.bstring.BString", "bald_pe_write_types.characteristics.ExtendedCharacteristics", "bald_llvm_lto_types.index_only.IndexOnly", "bald_call_graph_types.SymbolName"]
+cases = "ArgsStateCases"
+modules = { Straight = [], OrderRequests = ["history"], SizeErrors = ["winners", "values"], ScriptPrecedence = ["entry_exact", "first_format", "raw_exact"], SectionStarts = ["addresses", "refused"], ScriptHistory = ["default_scripts", "anchors"] }
+
+[args-values]
+roots = ["crate::parse_section_address"]
+cases = "ArgsValuesCases"
+modules = { SectionAddress = ["parsed"] }
+
+[args-z-switches]
+roots = ["crate::Switch::parse", "crate::Switch::set"]
+types = ["bald_args_unresolved.UnresolvedPolicy"]
+cases = "OptionSwitchCases"
+modules = { OptionSwitch = ["words", "one", "history"] }
+
+[args-elf-formats]
+roots = ["crate::relocation_packing::PackingFormat::set", "crate::relocation_packing::PackingFormat::resolve", "crate::relocation_packing::ResolvedPacking::relr", "crate::relocation_packing::ResolvedPacking::android", "crate::relocation_packing::ResolvedPacking::glibc"]
+cases = "PackingModeCases"
+modules = { PackingMode = ["history", "strict", "unset"] }
+
+[args-build-id]
+roots = ["crate::Selection::apply", "crate::Selection::resolve"]
+include = ["bald_args_elf::_"]
+types = ["getrandom.error.Error"]
+functions = ["getrandom.fill"]
+cases = "BuildIdCases"
+modules = { Straight = [], BuildIdHex = ["gnu_hex", "lld_hex"], BuildIdStyle = ["replaced", "random", "resolved"] }
+
+[args-diagnostics]
+roots = ["crate::terminal::ansi_name", "crate::color_mode_with_operands", "crate::ColorMode::parse", "crate::ColorMode::resolved", "crate::input_errors::finish", "crate::input_errors::finish_errors", "crate::input_errors::finish_rejected"]
+cases = "DiagnosticsCases"
+modules = { Straight = [], TermNames = ["colors"], ColorChoice = ["color_word", "color_choice", "color_shown"], InputErrors = ["finish_exact", "finish_early", "rejected"] }

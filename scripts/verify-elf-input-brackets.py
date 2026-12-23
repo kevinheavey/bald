@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require, section
 
 
 OPTIONS = ("--start-group", "--end-group", "--start-lib", "--end-lib")
@@ -44,10 +44,6 @@ def main():
     reference = shutil.which("ld.lld")
     require(reference, "ld.lld must be on PATH")
     if args.linker is None:
-        verify_policy_harnesses(
-            ("lld_input_bracket_defaults", "lld_input_bracket_step"),
-            ("a lazy file outside a group", "an ungrouped lazy file can rejoin a group"),
-        )
         linker = build_linker()
     else:
         linker = args.linker.resolve(strict=True)

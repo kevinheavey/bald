@@ -61,29 +61,22 @@ bald-elf-replace-eh = 150
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
 # local ratios for thread selection (209 / 411) and diagnostics
 # (median of three runs, 198 seconds against a 343-second baseline).
-bald-args-diagnostics = 125
 bald-elf-replace-population = 80
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
 bald-elf-replace-unwind = 100
-bald-args-state = 97
 bald-pe-incr-ordered-state = 87
-bald-args-script-command = 76
-bald-args-spelling = 20
 bald-macho-driver-ld64 = 72
-bald-args-parser = 71
 bald-macho-incr-state = 48
 
 # Median of runs 49653928728, 49661498055, 49670538548, 49746684828
 # and 49751306657 for estimates off by at least 45 seconds and 20%.
-bald-args-values = 60
 bald-elf-replace-symtab = 55
 
 # Replace the 20-second default for short suites sharing an invocation
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-args-build-elf = 50
 bald-codeview-reindex = 5
 bald-elf-replace-reach = 50
 bald-gc-unwind = 40

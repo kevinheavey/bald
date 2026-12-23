@@ -102,7 +102,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 263 Kani harnesses:
+The suite replaced 302 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -137,8 +137,7 @@ The suite replaced 263 Kani harnesses:
   ten bytes).
 - [ArchiveBrackets](../verification/aeneas/ArchiveBrackets.lean): one archive
   bracket from any state, in GNU and LLD order, with its group number, laziness
-  and first error. `bald-args-brackets` keeps `src/arbitrary.rs` because the
-  Kani proofs of `bald-args-state` start from arbitrary groups.
+  and first error.
 - [LazyBudget](../verification/aeneas/LazyBudget.lean): the patch budget picks
   the limit of the full driver scan, and runs that scan only when it matters.
   Even a scan that would fail changes nothing otherwise.
@@ -505,17 +504,37 @@ The suite replaced 263 Kani harnesses:
   questions, and the sweep which finds a byte with two owners. Kani still checks
   the insertion of the first range into the ordered trees of `Taken`, which use
   operations that the fork does not model.
-- [OutputMode](../verification/aeneas/OutputMode.lean): the kind of output after any
-  number of `-shared`, `-pie`, `-no-pie` and `-r`. GNU ld refuses a conflict and keeps the
-  kind in force. LLD records every request and refuses at the end.
-  [UnresolvedPolicy](../verification/aeneas/UnresolvedPolicy.lean): which undefined
-  references are checked after any options that change it, for every kind of output.
-- [DuplicatePolicy](../verification/aeneas/DuplicatePolicy.lean): duplicate definitions
-  after any options, where LLD looks for `-z muldefs` apart from the long options.
-  [EntryName](../verification/aeneas/EntryName.lean): an option replaces any earlier entry
+- [UnresolvedPolicy](../verification/aeneas/UnresolvedPolicy.lean): which undefined
+  references are checked after any options that change it, for every kind of output. A plain
+  test takes every policy and kind through `build_elf_args`, which Aeneas does not translate.
+- [EntryName](../verification/aeneas/EntryName.lean): an option replaces any earlier entry
   and keeps every byte of its operand (Kani checked names of four bytes).
   [ReportPaths](../verification/aeneas/ReportPaths.lean): where a garbage collection report,
   a time trace and a separate debug file go, for any names.
+- The parser's state after any options in any order:
+  [OrderRequests](../verification/aeneas/OrderRequests.lean) (symbol order files and call graphs),
+  [SizeErrors](../verification/aeneas/SizeErrors.lean) (which invalid PE size is reported),
+  [SectionStarts](../verification/aeneas/SectionStarts.lean) (`-Ttext` and `--section-start`),
+  [PackingMode](../verification/aeneas/PackingMode.lean) (`--pack-dyn-relocs`) and
+  [OptionSwitch](../verification/aeneas/OptionSwitch.lean) (the on and off `-z` keywords).
+  [SectionAddress](../verification/aeneas/SectionAddress.lean) reads an address of any length as
+  LLD or as `strtoull` does.
+- [ScriptPrecedence](../verification/aeneas/ScriptPrecedence.lean): whether an option or a script
+  names the entry and the raw output format.
+  [ScriptHistory](../verification/aeneas/ScriptHistory.lean): which of any number of default scripts
+  counts, and which INSERTs of any number of scripts wait for a section. Plain tests read real
+  scripts through `apply` and `finish_default`, whose trait objects Aeneas does not translate.
+- [BuildIdStyle](../verification/aeneas/BuildIdStyle.lean) and
+  [BuildIdHex](../verification/aeneas/BuildIdHex.lean): what the last `--build-id` chooses, for any
+  style and any number of digits. The system's random bytes are an arbitrary function.
+- [InputErrors](../verification/aeneas/InputErrors.lean): which input errors are printed, in what
+  order, and which one ends the link, for any inputs, donors, limit and callback (Kani checked
+  eight inputs). An input past the limit is never asked for.
+- [ColorChoice](../verification/aeneas/ColorChoice.lean): which color option counts on a command line
+  of any length, for any rule about which options take an operand. A plain test checks that a link asks the
+  terminal at most once, because the answer is kept in an atomic.
+- The command-line suite (`check-aeneas.sh --cli`) already proved the output mode, duplicate
+  definitions, input scopes, deferred options and the COFF error limit, so their Kani proofs are gone too.
 
 - PE command lines, from the 34 Kani harnesses of eleven crates:
   - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a

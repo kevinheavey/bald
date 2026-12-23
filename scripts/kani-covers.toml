@@ -17,9 +17,3 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 
 [bald-eh-frame-rewrite]
 "cie_proofs::conversion_preserves_signed_data_alignment" = 1
-
-[bald-args-state]
-file_requests_conflict_by_kind_and_only_read_the_active_winner = 4
-
-[bald-args-last-wins]
-forwarded_assignment_only_replaces_a_translated_base_when_claimed_and_matching = 3
