@@ -62,6 +62,11 @@ fn is_tlv(context: &RelocContext<'_>, definition: Option<Def>) -> bool {
     }
 }
 
+/// Whether a name is for where a section or segment starts or ends.
+fn is_bound(name: &[u8]) -> bool {
+    name.starts_with(b"section$") || name.starts_with(b"segment$")
+}
+
 fn check_section(
     context: &RelocContext<'_>,
     scan: &Scan,
@@ -110,7 +115,8 @@ fn check_section(
         // An external symbol resolves to its global definition, else its own.
         let thread_local = match name {
             Some(name) if external && own_tlv => is_tlv(context, context.globals.get(&name).copied().or(own)),
-            Some(name) if external => tlv_globals.contains(&name),
+            // A bound of a section is a place, not a variable that may be there.
+            Some(name) if external => tlv_globals.contains(&name) && !is_bound(object.sym_name(symbol)),
             _ => !external && own_tlv,
         };
         if thread_local {
