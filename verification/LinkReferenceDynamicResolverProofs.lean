@@ -36,7 +36,7 @@ theorem definition (c : Extended.Checked j main b) {i : Nat} {e : Export}
 
 variable {ctx : Extended.Context}
 
-theorem physical (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
+theorem physical {j : Extended.Object} (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
     (row : r ∈ Records o) (app : Extended.application j main o r ctx) :
     PhysicalRecord o r ∧ ∃ cell ∈ g.batches.flatten, cell.site = o.src.bias+r.offset ∧
       lower (Extended.config answer) (ctx.hosts ++ root::g.libs) [] o r = .ok cell.action := by
@@ -61,7 +61,7 @@ theorem physical (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g
 
 /-- IRELATIVE always invokes bias plus the encoded addend. The
 resolver's result occupies the destination even after later calls. -/
-theorem irelative (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
+theorem irelative {j : Extended.Object} (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
     (row : r ∈ Records o) (kind : r.kind = 37) (idx : r.index = 0) :
     let site := o.src.bias+r.offset
     PhysicalRecord o r ∧ ∀ h, Relr.Store.read (memoryAfter g h) site 8 =
@@ -99,7 +99,7 @@ theorem slot (c : Extended.Checked j main b) (g : Extended.Group j main c.root a
   simpa only [c.resolvers.1,Nat.zero_add,Nat.mod_eq_of_lt fit] using
     irelative g (List.mem_cons_self ..) row rfl rfl
 
-theorem named (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
+theorem named {j : Extended.Object} (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
     (row : r ∈ Records o) (app : Extended.application j main o r ctx)
     {ref x : Entry} (kind : r.kind = 1 ∨ r.kind = 6 ∨ r.kind = 7)
     (index : atIndex o r.index = some ref) (global : ref.sym.bindLocal = false)

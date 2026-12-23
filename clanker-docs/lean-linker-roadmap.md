@@ -869,17 +869,16 @@ The interpreter of `Chain*` and its theorems hold for any program with a `Progra
 work the same way, with `Caller` instances.
 [`SystemLinkScope`](../verification/SystemLinkScope.lean) has the symbol search, and
 [`SystemLinkNames`](../verification/SystemLinkNames.lean) has the results of `Version*`, `Visibility*` and `Symbolic*`.
+[`SystemLinkHost`](../verification/SystemLinkHost.lean) and [`SystemLinkResolver`](../verification/SystemLinkResolver.lean) have those of `Host*` and `Resolver*`.
+Their old modules take only what a link asks of the loader (`Host.Asked`, `Extended.Object`), and a `Job` converts to both.
 
-About 720 of the 1050 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
+About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
 link. The others do not mention it, but some are about functions that only the older command uses. No theorem has
 been dropped.
 
 **Next**
 - See what stream 1 landed last. It was moving the scripts that run `--compare-scope`,
   `--compare-code`, `--compare-exit` and `--compare-publication`.
-- Port `HostIndirect*` under the [rules below](#rules-for-porting-these-proofs), with the ifunc resolvers that it needs
-  (`Extended`, `Resolver*`): shared objects with ifuncs that leave names to the program that opens them.
-  [`SystemLinkHost`](../verification/SystemLinkHost.lean) covers shared objects without ifuncs.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
 - Once streams 110 to 112 are finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from

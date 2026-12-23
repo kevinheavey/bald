@@ -1,5 +1,5 @@
 import SystemLinkMachineProofs
-import SystemLinkHost
+import SystemLinkResolver
 import SystemLinkScope
 import SystemLinkScriptProofs
 import SystemLinkUnwindBoth

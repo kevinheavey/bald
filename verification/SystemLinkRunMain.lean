@@ -1,5 +1,5 @@
 import LinkReferenceUnfold
-import SystemLinkHost
+import SystemLinkResolver
 import SystemLinkScope
 
 /-! Run a freestanding program from another linker beside our own link of the same command,
@@ -45,11 +45,30 @@ def checkNames (args : List String) : IO Unit := do
 /-- Link a shared object and look up its names in the program after `--host=`. -/
 def openIn (args : List String) : IO Unit := do
   let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map fun (r : String.Slice) => r.toString
-  let (x,_) ← System.plan (← interpret (args.filter fun a => !a.startsWith "--with=" && !a.startsWith "--host=")).job.unfolded
+  let (x,_) ← System.plan (← interpret (args.filter fun a => !a.startsWith "--with=" && !a.startsWith "--host=" && a != "--indirect")).job.unfolded
   let host ← (named "--host=").head?.mapM fun (p : String) => IO.FS.readBinFile p
-  let r ← IO.ofExcept (SystemLink.opened x (← IO.ofExcept x.emit) (2^44) (← libraries (named "--with=")) host)
+  let b ← IO.ofExcept x.emit
+  let files ← libraries (named "--with=")
   let open_ := x.open_.rows.filter fun q => x.open_.required q.2
-  IO.println s!"{if r.scope.hosts.isEmpty then "Left" else "Found"} {open_.length} names in the host."
+  if args.contains "--indirect" then
+    let _ ← IO.ofExcept (SystemLink.openedIndirect x b (2^44) files host)
+  else
+    let _ ← IO.ofExcept (SystemLink.opened x b (2^44) files host)
+  IO.println s!"{if host.isNone then "Left" else "Found"} {open_.length} names in the host."
+
+/-- Link, run the resolvers of the result and its libraries, and print each site with its
+resolver and result. A first call at a site can follow, or several without a cache. -/
+def resolveAll (fuel : Nat) (args : List String) : IO Unit := do
+  let own := fun (a : String) => a.startsWith "--with=" || a.startsWith "--call=" || a == "--uncached" || a == "--libc"
+  let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map fun (r : String.Slice) => r.toString
+  let (x,_) ← System.plan (← interpret (args.filter (!own ·))).job.unfolded
+  let sites ← (named "--call=").mapM fun (s : String) => match s.toNat? with
+    | some n => pure n
+    | none => throw (IO.userError "expected an address")
+  let ⟨_,r⟩ ← IO.ofExcept (SystemLink.ran x (← IO.ofExcept x.emit) 0 (← libraries (named "--with=")) (args.contains "--libc") fuel sites
+    (!args.contains "--uncached"))
+  for a in r.report.startup.answers do IO.println s!"eager {a.job.site} {a.job.pc} {a.result}"
+  for d in r.report.demands.log do IO.println s!"{if d.hit then "cached" else "lazy"} {d.site} {d.pc} {d.target}"
 
 /-- Compare a file with our link of the same command, both loaded with the libraries after `--with=`. -/
 def loadBoth (path : String) (args : List String) : IO Unit := do
@@ -66,9 +85,12 @@ def main (args : List String) : IO UInt32 := do
     match args with
     | "names"::rest => LinkReference.Command.checkNames rest; return 0
     | "opens"::rest => LinkReference.Command.openIn rest; return 0
+    | "resolves"::fuel::rest =>
+      let some n := fuel.toNat? | throw (IO.userError "expected a number of instructions")
+      LinkReference.Command.resolveAll n rest; return 0
     | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
     | _ => pure ()
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain opens [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
     LinkReference.Command.runBoth status path rest
     return 0

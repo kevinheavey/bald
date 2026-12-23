@@ -157,7 +157,16 @@ the reader of the search theorems. [It shows](../verification/SystemLinkNames.le
 **Names left to the program.** A shared object can use names that no input defines. `SystemLinkRunMain opens --host=FILE ARGUMENT...`
 reads our output together with a program that opens it. [Each such name](../verification/SystemLinkHost.lean) is then found in the program or
 a library that it starts with, has the right type, and gives every reference its address (`Opened.binding`). Without `--host`,
-the names are plain requests without a version (`Opened.obligation`).
+the names are plain requests without a version (`Opened.obligation`). With `--indirect`, any of the files can
+have indirect functions (`OpenedIndirect.binding`).
+
+**Indirect functions.** `SystemLinkRunMain resolves LIMIT --with=LIBRARY... ARGUMENT...` reads our output with its libraries and
+[runs each resolver](../verification/LinkReferenceDynamicResolverExecution.lean) from the bytes of the files. [Then](../verification/SystemLinkResolver.lean):
+
+- the slot of each PLT entry holds what its resolver returned, in the state that the earlier ones left, and
+  later calls do not change it (`Ran.slot`). The same holds for functions of a library (`Ran.named`).
+- no resolver runs before the file's plain data has been relocated (`Ran.ordered`)
+- other modules find an indirect function with its resolver and size (`Ran.published`).
 
 **Programs that run the same way.** [`SystemLinkRunMain`](../verification/SystemLinkRunMain.lean) takes an exit
 status, the file of another linker, the libraries of both programs (`--with=` for ours) and the linker command:

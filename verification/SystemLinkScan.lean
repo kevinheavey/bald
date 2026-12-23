@@ -335,7 +335,7 @@ def resolutions : Array Action :=
 loaders do not expect them there. -/
 def lateResolvers : Bool := ![.power,.loongarch,.arm,.sh,.sparc,.ppc32].contains p.machine || p.options.static
 
-/-- Everything in the main relocation table, relative ones first. -/
+/-- Everything in the main relocation table: relative ones first, and those that can run a resolver last. -/
 def actions : Array Action :=
   let table := p.slots.flatMap fun (s,k,n) => (p.entry s k n).2.toArray
   let copies := p.copies.mapIdx fun i c => Action.mk (.copy i) .copy (some c.key) .zero
@@ -344,7 +344,9 @@ def actions : Array Action :=
     if p.distant k then Action.mk (.jump i) .jump (some k) (.entry i)
     else ⟨.jump i,if p.machine.distant then .slot else .jump,some k,.zero⟩
   let all := if p.machine.eager then all ++ calls else all
-  all.filter (·.request == .relative) ++ all.filter (·.request != .relative) ++
+  -- A resolver can read data that the loader has to fill first.
+  let resolves := fun (a : Action) => a.symbol.any fun k => p.kind k == 10
+  all.filter (·.request == .relative) ++ all.filter (fun a => a.request != .relative && !resolves a) ++ all.filter resolves ++
     if p.lateResolvers then #[] else p.resolutions
 
 /-- The PLT relocations follow the entries. Indirect functions come
