@@ -393,6 +393,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   position-dependent executable's canonical PLT address for such a function
   differs from the library's (glibc warns), as with any protected function.
   `--retain-symbols-file` keeps only the imports it names.
+- Deliberate difference from LLD: an executable's `foo@@V` is exported when a
+  library asks for `foo@V`, in both modes, as GNU ld does. LLD 23 exports it
+  only if a library of the command also defines `foo` or asks for it without
+  a version, although it exports a definition spelled `foo@V`. So with LLD
+  the library uses another definition of `foo@V`, or the program does not
+  start if there is none.
+  (`elf_dynamic_links/lld_exports_that_change_programs.rs`.)
+- Known gap: LLD 23 exports `_end` with `-E -u _end`. Bald's LLD mode does
+  not, so `dlsym` finds no `_end` there. Neither exports it with `-E` alone.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
 - Deliberate difference: copy relocations give each library address one slot
@@ -404,6 +413,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   names (`s2` copied, the library's `w2` left alone): after `s2 = 12` the
   library's `w2` still reads 2 (LLD and Bald export `w2`; Wild's
   `copy-relocations` test).
+- Deliberate difference from LLD: such a name is not exported if an earlier
+  library defines it too (nor by GNU ld). Without a copy the loader would
+  bind it to the earlier library's variable. LLD 23 exports the copy under
+  that name, which also replaces the earlier library's own variable for that
+  library's code. (`elf_dynamic_links/lld_exports_that_change_programs.rs`.)
 - Under `--gc-sections` a `--defsym` alias of a `__start_`/`__stop_` symbol
   keeps its sections (GNU ld and lld refuse the link).
 - Under `--gc-sections` a name only collected code referenced is no import,
@@ -954,6 +968,17 @@ fingerprint leaves out, its code bytes and code relocations, so every body
 keeps its ordinal and all data its address. It re-stamps the re-place
 state of the image it patched, and the next edit that only a re-place
 takes no longer links in full first.
+
+An ELF patch puts new code and data behind the image, outside the ranges
+that end at `etext`, `_edata`, `__bss_start` and `_end`. If anything can read
+one of these names, such an edit links in full: an object that refers to it, or
+any library or plugin where the image exports it. GNU mode's `-rdynamic`
+exports the last three, so an edit there that needs new room for writable data
+links in full, and other edits are patched. A program whose object or
+library reads `etext` links in full for each function that needs new room.
+The names are not moved, because the old and new ranges are not contiguous.
+Neither glibc's `sbrk` nor the kernel uses `_end`: the heap starts behind the
+last segment.
 
 An ELF patch moves a function that outgrew its place and leaves a jump
 there. A jump serves only references to the entry, so a full link that

@@ -1416,23 +1416,23 @@ In the comparison, one difference is left. A GNU ld that writes DT_RPATH by defa
 
 ## Stream 115: differences in Bald's dynamic names
 
-Streams 74 and 114 saw these on 2026-12-23. Nobody has looked for the cause yet.
+**Finished.**
 
-- **`_end` after an incremental link.** If the link adds data, the `_end` that Bald exports with `-rdynamic` keeps its old
-  value, although `.bald.data` now lies behind it. Check `_edata`, `__bss_start` and the other boundary names too.
-- **Versions, as ld.lld.** Bald exports a definition `x@@V` that a library only asks for as `x@V`.
-- **Copies, as ld.lld.** Bald leaves the name of a copied variable to an earlier library that defines it.
+- **`_end` after an incremental link.** The end of the text had the same fault. A plugin, a library or the edited object itself
+  could read `etext`, `_edata`, `__bss_start` or `_end` and miss code or data that a patch had added. Such an edit now
+  [links in full](compatibility.md#incremental-layout).
+- **Versions and copies, as ld.lld.** Both differences are [deliberate](compatibility.md#dynamic-linking-and-symbols). Bald does what GNU ld does,
+  because with LLD 23 a library can use another definition than it would find without the difference.
+
+**Next**
+
 - **Another pass over an archive.** GNU ld goes through an archive again only if a member that it loaded added a new undefined
   or COMMON name. A COMMON symbol that replaces a weak definition adds none. Bald and the Lean linker go on until nothing is
   added. So for an archive with a strong, a weak and a COMMON definition of `f`, in this order, of which the last two are
   loaded for other names, both load the strong one and GNU ld does not. Stream 80 found this with random links.
+  It is not about dynamic names, and needs a change in Bald and in the Lean linker.
 
-The last one is not about dynamic names. It needs a change in Bald and in the Lean linker.
-
-For the two as ld.lld, first test LLD and read its source. Where Bald differs on purpose, say why in
-[compatibility.md](compatibility.md). Otherwise fix it.
-
-**Done when** each has a test and is fixed, or is recorded as deliberate.
+**Done when** the last one has a test and is fixed, or is recorded as deliberate.
 
 ## Stream 116: a faster Lean checker
 
