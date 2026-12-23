@@ -1125,6 +1125,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   becomes zero. The renderer gets a slice of one record, so Rust's borrow checker keeps it from the others.
   This proof and FrameRuns take the offset and length of each record from a list. It is not proved that `Written`
   in `bald-output-apply-eh` gives those of the plan, nor what its `Renderer` writes in a record.
+- [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
+  changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
+  header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
+  that these lie inside is assumed.
 - [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
   encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
   cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are
