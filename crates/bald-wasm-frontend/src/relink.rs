@@ -126,9 +126,14 @@ pub(crate) fn side_effects(opts: &Options) -> bool {
         || opts.dependency_file.as_deref().is_some_and(bald_special_output::is_special)
         || opts.lto_object.is_some()
         || opts.lto_adapter.save_temps
-        || opts.lto_adapter.debug_pass_manager
+        || reports_modules(opts)
         || bald_wasm_options::thin_outputs::requested(&opts.lto_adapter)
         || matches!(opts.build_id, Some(bald_wasm_binary::build_id::BuildId::Uuid))
+}
+
+/// Whether LTO reports on each module it compiles, to the terminal or a file.
+pub(crate) fn reports_modules(opts: &Options) -> bool {
+    opts.lto_adapter.debug_pass_manager || opts.llvm_args.iter().any(|arg| bald_lto_cache_dir::reports_modules(arg))
 }
 
 /// Whether a full link records where it put each object's chunks, for a

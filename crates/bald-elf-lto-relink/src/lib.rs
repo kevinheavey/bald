@@ -153,7 +153,7 @@ pub fn thinlto_cache(
                 // A cached module skips the backend and so writes none of its
                 // temporaries, DWARF objects or remarks: options for those
                 // must see every module compiled.
-                || options::reports_modules(option)
+                || bald_lto_cache_dir::reports_modules(option)
                 || matches!(
                     bald_lto_control::Control::parse(option),
                     Some(

@@ -1960,6 +1960,7 @@ dependencies = [
  "bald-input-format",
  "bald-input-load",
  "bald-input-name",
+ "bald-lto-cache-dir",
  "bald-output-io",
  "bald-output-stage",
  "bald-par",
@@ -11137,7 +11138,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-cache-dir"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "bald-input-cache-io",
  "tempfile",

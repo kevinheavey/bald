@@ -176,6 +176,7 @@ fn link_inner<'scope, 'link: 'scope>(
         && !index_only
         && !emit_llvm
         && !lto.save_temps
+        && !lto.debug_pass_manager
         && macho_args.dependency_info.is_none()
         && print_symbol_order.is_none()
         && !macho_args.warn_unused_dylibs
@@ -690,6 +691,7 @@ fn link_inner<'scope, 'link: 'scope>(
     // A later link may patch this output only if the link writes nothing
     // a patch would leave stale, and folds no code by content.
     let side_outputs = lto.save_temps
+        || lto.debug_pass_manager
         || macho_args.object_path_lto.is_some()
         || macho_args.dependency_info.is_some()
         || macho_args.warn_unused_dylibs
