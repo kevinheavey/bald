@@ -278,6 +278,10 @@ start at the functions that read one option. Stream 90 should remove all of thes
 - `bald-args` changes nothing between `step` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
 
+**Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
+name itself. The keys of the hash are random for each link. So the theorem is about links in which no
+two names share both (`Clear` in [BaldStages](../verification/aeneas/BaldStages.lean)).
+
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
 

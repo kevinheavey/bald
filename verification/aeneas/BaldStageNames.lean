@@ -56,12 +56,28 @@ inductive Offers (d : Demand) (own : List Nat → Prop) : LinkOptions → Prop
   | chosen {c j} : d.mode = .ordinary → Named.Resolves d.request c j → Offers d own (c.request d.request).options
   | supplied {opt} : Supplied d own opt → Offers d own opt
 
+/-- The section with this ID belongs to a group that lost, or it is an
+associated section (SHF_LINK_ORDER) of one that Bald drops. The reference
+has no list of the second kind. It refuses the link if live code needs one. -/
+inductive Lost (i : Input) (ps : List Part) : Nat → Prop
+  | group {id} : id ∈ discarded i → Lost i ps id
+  | follower {p id} : p ∈ ps → p.block.linkOrder = some id → Lost i ps id → Lost i ps p.block.id
+
+/-- The reference counts this definition, although the program cannot
+contain it: its section is lost, or the linker leaves it out (SHF_EXCLUDE). -/
+def Unplaced (i : Input) (ps : List Part) (t : Defn) : Prop :=
+  Lost i ps t.sectionId ∨
+    (t.sectionId % LinkIndex.stride < 2^32 ∧ t.sectionId ≠ 0 ∧ ∀ p ∈ ps, p.block.id ≠ t.sectionId)
+
 /-- The definition that Bald binds a name to is the winner of the reference. -/
 def SameDefinition (us : List (Parsed σ)) (m : Match) (i : Input) (ps : List Part) (n : List Nat) :
     bald_resolve_types.Definition → Prop
   | .Section s => ∃ t u x v k, oracle i (key n) = some t ∧ us[s.file.val]? = some u ∧
       u.file.symbols.val[s.sym.val]? = some x ∧ v.val = s.sym.val ∧ u.file.sym_shndx v = .ok k ∧
-      t.sectionId = m.section s.file.val (index x k.val) ∧ t.value = x.st_value.val ∧ t.size = x.st_size.val
+      t.value = x.st_value.val ∧
+      ((t.sectionId = m.section s.file.val (index x k.val) ∧ t.size = x.st_size.val) ∨
+        -- Bald accepts two absolute definitions with one value. The reference refuses them.
+        (index x k.val = inputAbs ∧ t.sectionId % LinkIndex.stride = inputAbs))
   | .Common size align => ∃ t, oracle i (key n) = some t ∧ t.value = 0 ∧ t.size = size.val ∧
       ∃ p ∈ ps, p.block.id = t.sectionId ∧ p.size = size.val ∧ p.zeroFill = true ∧
         max 1 p.alignment = max 1 align.val
@@ -91,10 +107,14 @@ once the linker's own names are fixed. -/
 structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ)
     (opt : LinkOptions) (i : Input) (ps : List Part) : Prop where
   names : ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 →
-    ∃ g, b.of us file sym = some g ∧ SameDefinition us m i ps s.name g.def
+    ∃ g, b.of us file sym = some g ∧ (SameDefinition us m i ps s.name g.def ∨
+      ∃ t, oracle i (key s.name) = some t ∧ Unplaced i ps t)
   undefined : Supplied d b.Own opt → ∀ g ∈ b.globals, (g.def = .WeakUndef ∨ g.def = .DeferredUndef) →
-    ∀ s, bald_resolve_types.Global.impl.name g = .ok s → oracle i (key (s.val.map (·.val))) = none
-  groups : ∀ file sec, file < us.length → (b.dropped file sec = true ↔ m.section file sec ∈ discarded i)
+    ∀ s, bald_resolve_types.Global.impl.name g = .ok s →
+      ∀ t, oracle i (key (s.val.map (·.val))) = some t → Unplaced i ps t
+  groups : ∀ file sec, file < us.length →
+    (m.section file sec ∈ discarded i → b.dropped file sec = true) ∧
+    (b.dropped file sec = true → Lost i ps (m.section file sec))
 
 /-! ## Stage 82: live sections -/
 
