@@ -925,7 +925,14 @@ Port the theorems about unwinding, exceptions and class descriptors: `RuntimeRan
 ### Stream 112: input selection proofs
 
 Port the theorems about selecting inputs, collection and archives. Many use no profile, and need the
-same statement about `SystemLinkResolve` and `SystemLinkLive`. Start by listing the modules here, since no other stream names them.
+same statement about `SystemLinkResolve` and `SystemLinkLive`.
+
+The modules, without `LinkReferenceDynamic` in front:
+- As-needed libraries: `Selection`, `SelectionProofs` and `ProgramRetention`.
+- Archives: `Archives` and `ArchivesProofs`.
+- Which definition wins: `RegularIndex`, `Weak`, `WeakProofs`, `Common` and `CommonProofs`.
+- Collection: `GcData`, `GcHelpers`, `GcTables`, `GcOrdinary`, `GcOrdinaryProofs`, `GcRuntime` and `GcRuntimeProofs`.
+- What can be a library, and what a program publishes for its libraries: `Admission`, `PieExports` and `PieExportProofs`.
 
 **Done when** each of them holds for planned images and none of these modules uses `Job`.
 
