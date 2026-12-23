@@ -23,9 +23,9 @@ what they accept. `1373bc11a8` is the last commit with the Rust crates and their
 - After TLS data grew, initialized data overlapped and a section lost its alignment (`204637fdff`, `615b1e9e73`).
 - A moved function was exported with its new size at its old address, beyond the end of `.text`.
   Bald now exports the size of the jump.
-- `--build-id=fast` can miss a change. In one program an exit status changed from 11 to 29, and both files had the ID
-  `d870eb49e5865c9f`. The first output word of the hash uses `h0` twice, and the two uses cancel, so a byte that only affects `h0` is
-  lost. The 16 and 20 byte IDs differed.
+- `--build-id=fast` could miss a change. In one program an exit status changed from 11 to 29, and both files had the ID
+  `d870eb49e5865c9f`. The first word of the hash used `h0` twice, and the two uses canceled. The other two words also lost
+  a few bits. Now each word depends on every accumulator and the length (`elf_options_output/fast_build_ids.rs`).
 
 ## The seven Mold workloads
 
