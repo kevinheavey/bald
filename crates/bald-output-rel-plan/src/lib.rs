@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, bail};
 use bald_elf_abi::{Rela, Sym};
 use bald_elf_types::{
-    EM_PPC, EM_PPC64, EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP, STT_SECTION,
+    EM_LOONGARCH, EM_PPC, EM_PPC64, EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP,
+    STT_SECTION,
 };
 use bald_error::implementation::integer_context as integer;
 use bald_input_storage::LinkStorage;
@@ -466,6 +467,19 @@ fn plan_for<'link, const LLD: bool>(
                         }
                         (mapped != 0).then_some((mapped, 0))
                     }
+                };
+                // That an R_LARCH_ALIGN has a symbol says how to read its addend
+                // (log2 of the alignment). Which symbol does not matter: keep
+                // one, and the addend, if this one is dropped or a section.
+                let target = if obj.e_machine == EM_LOONGARCH
+                    && rela.rtype() == 102
+                    && si != 0
+                    && (target.is_none() || sym.sym_type() == STT_SECTION)
+                {
+                    mapped_addend = rela.r_addend;
+                    Some((section_symbol(p.out_sec.output_index() as u32)?, 0))
+                } else {
+                    target
                 };
                 let relaxed = deletions.remap(input_id, rela.r_offset.into()).get();
                 let relaxed = legacy.as_ref().map_or(relaxed, |array| array.offset(relaxed));

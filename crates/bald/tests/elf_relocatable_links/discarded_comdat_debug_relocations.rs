@@ -110,3 +110,42 @@ fn gnu_partial_links_drop_toc_entries_of_discarded_comdat_functions() {
         assert_eq!(count("_ADDR64") + count("_ADDR32"), 3, "{arch}: {rows:?}");
     }
 }
+
+/// GCC's LoongArch objects name one label in every `R_LARCH_ALIGN`, and that
+/// label can be in a COMDAT function (libubsan's sancov_flags.o). Whether there
+/// is a symbol decides what the addend means, so losing it with a discarded
+/// copy made the next link misread the alignment or refuse the file. So did
+/// adding a section's new offset to the addend.
+#[test]
+fn partial_links_keep_what_a_loongarch_alignment_marker_says() {
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
+    // Clang turns the temporary label into the section symbol. GNU ld, and so
+    // GNU mode, refuses a marker that names a discarded section.
+    for (personality, label) in [("ld.lld", "align"), ("ld.lld", ".Lalign"), ("ld.lld", ".text"), ("ld.bfd", ".text")] {
+        let linker = t.bald(personality);
+        let object = |name: &str| {
+            let define = if label == ".text" { String::new() } else { format!("{label}:") };
+            let source = format!(
+                ".section .text.foo,\"axG\",@progbits,foo,comdat\n.globl foo\n{define}foo: ret\n\
+                 .text\n.balign 16\n.globl {name}\nnop\n.reloc .,R_LARCH_ALIGN,{label}+4\nnop\nnop\nnop\n\
+                 {name}: ret\n"
+            );
+            t.obj_for(name, "loongarch64-linux-gnu", &[], &source)
+        };
+        let (a, b) = (object("first"), object("second"));
+        t.link_to_ok(&linker, "partial.o", &["-r", &a, &b], false);
+        let records = rows(&t, "partial.o");
+        let kept = records.iter().filter(|row| {
+            row.get(2).is_some_and(|kind| kind == "R_LARCH_ALIGN") && row.len() == 7 && row[5] == "+" && row[6] == "4"
+        });
+        assert_eq!(kept.count(), 2, "{personality} {label}: {records:?}");
+        t.link_to_ok(&linker, "final", &["-e", "first", "partial.o"], false);
+        let symbols = readelf_stdout(&["-sW"], &t.path("final"));
+        for name in ["first", "second"] {
+            let suffix = format!(" {name}");
+            let row = symbols.lines().find(|line| line.ends_with(&suffix)).expect("a function");
+            let address = u64::from_str_radix(row.split_whitespace().nth(1).unwrap(), 16).unwrap();
+            assert_eq!(address % 16, 0, "{personality} {label} {name}: {symbols}");
+        }
+    }
+}
