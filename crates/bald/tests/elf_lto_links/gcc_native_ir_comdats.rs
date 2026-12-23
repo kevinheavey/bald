@@ -203,3 +203,26 @@ fn write_thunk_sources(dir: &Path) {
     std::fs::write(dir.join("a.cc"), "#include \"h.h\"\nint main() { return make()->f(2) - 3; }\n").unwrap();
     std::fs::write(dir.join("b.cc"), "#include \"h.h\"\nA *make() { return new B; }\n").unwrap();
 }
+
+/// `ld -r` of a native and a GCC LTO object keeps the native part in
+/// `.gnu_object_only`. When both define a weak `f`, GNU ld 2.44 takes the
+/// native one in the final link, whatever the `-r` order was; Bald took the
+/// IR's, though it gave a COMDAT group in both to the native part.
+#[test]
+fn the_native_part_of_a_mixed_partial_link_wins_a_weak_tie() {
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
+    let dir = paired_linkers(&gnu_ld());
+    let native = "__attribute__((weak, noipa)) int f(void) { return 1; }\nint main(void) { return f() - 1; }\n";
+    let ir = "__attribute__((weak, noipa)) int f(void) { return 2; }\nint g(void) { return f(); }\n";
+    skip_unless!(cc(&dir, "native", &[], native) && cc(&dir, "ir", &["-flto"], ir), "skipping: gcc -flto unavailable");
+    for inputs in [["native.o", "ir.o"], ["ir.o", "native.o"]] {
+        for linker in ["ref", "bald"] {
+            command_in(dir.join(linker).join("ld"), &dir).args(["-r", "-o", "mixed.o"]).args(inputs).checked_output();
+            uncached_in("gcc", &dir)
+                .arg(format!("-B{}", dir.join(linker).display()))
+                .args(["-O2", "-flto", "mixed.o", "-o", "out"])
+                .checked_output();
+            ok(&mut Command::new(dir.join("out")), &format!("{linker} {inputs:?}"));
+        }
+    }
+}

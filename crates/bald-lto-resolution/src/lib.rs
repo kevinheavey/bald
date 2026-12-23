@@ -494,7 +494,8 @@ fn settle(
             if definition.rank != rank || rank == RANK_COMMON {
                 return definition.rank > rank;
             }
-            definition.position.before(claimed[claim].position)
+            // One input holds both only after a mixed `ld -r`; its native part goes first, as for COMDAT groups.
+            !claimed[claim].position.before(definition.position)
         });
         let winner = if native_wins {
             Winner::Native
