@@ -11637,6 +11637,7 @@ dependencies = [
  "bald-binary-write",
  "bald-macho-chain-encoding",
  "bald-macho-ids",
+ "bald-macho-opcodes",
  "bald-macho-trie-node",
  "bald-macho-types",
  "bald-par",
@@ -11822,6 +11823,7 @@ dependencies = [
  "bald-macho-layout",
  "bald-macho-link-util",
  "bald-macho-names",
+ "bald-macho-opcodes",
  "bald-macho-types",
  "bald-output-field",
  "bald-par",
@@ -12536,6 +12538,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-link-util",
  "bald-macho-names",
+ "bald-macho-opcodes",
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-macho-unwind",
@@ -12748,11 +12751,11 @@ dependencies = [
  "bald-error-core",
  "bald-macho-chain-encoding",
  "bald-macho-core",
- "bald-macho-dyld",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-loh",
  "bald-macho-names",
+ "bald-macho-opcodes",
  "bald-macho-read",
  "bald-macho-types",
  "bald-par",
@@ -12918,6 +12921,16 @@ dependencies = [
  "bald-macho-names",
  "bald-par",
  "bald-rayon",
+]
+
+[[package]]
+name = "bald-macho-opcodes"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-write",
+ "bald-macho-chain-encoding",
+ "bald-macho-ids",
+ "bald-macho-types",
 ]
 
 [[package]]

@@ -1,8 +1,8 @@
 use crate::relocate::Fixup;
 use bald_binary_read::leb128::{read_sleb128, read_uleb128};
-use bald_macho_dyld::{Bind, Rebase};
 use bald_macho_ids::{DylibOrdinal, OutputSegmentId};
 use bald_macho_incr_image::image::OutputImage;
+use bald_macho_opcodes::{Bind, Rebase};
 
 fn uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {
     read_uleb128(bytes, at).ok()
@@ -197,7 +197,8 @@ pub fn restream(
 #[cfg(test)]
 mod tests {
     use super::{OutputSegmentId, Rebase, decode_rebases, decode_weak_binds};
-    use bald_macho_dyld::{WeakBind, encode_rebase, encode_weak_bind};
+    use bald_macho_dyld::{encode_rebase, encode_weak_bind};
+    use bald_macho_opcodes::WeakBind;
 
     #[test]
     fn reversed_rebases_round_trip_across_run_boundaries_and_segments() {

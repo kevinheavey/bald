@@ -67,3 +67,16 @@ TrieLayout	macho-trie-node	src/lib.rs	positions[i] = end;	positions[i] = start;	
 TrieRun	macho-trie-node	src/lib.rs	&node.edges, positions, false)	&node.edges, positions, true)	some (9,[2,0,1,0,0,1,97,0,3,0,0,0,0])	some (13,[2,0,1,0,0,1,97,0,131,128,128,128,0])	MachoTrieLayout	put_nodes
 TrieAppend	macho-trie-node	src/lib.rs	{ 5 * edges.len() }	{ 6 * edges.len() }	some [5,0,1,97,0,135,128,128,128,0]	some [5,0,1,97,0,135,128,128,128,0,0]	MachoTrieExport	append_node
 TrieTerminal	macho-trie-node	src/lib.rs	uleb_size(flags) + uleb_size(value)	uleb_size(flags) + uleb_size(value) + 1	some [4,0]	some [4,0,0]	MachoTrieExport	terminal_bytes
+LebUnsigned	binary-write	src/lib.rs	if value >= 0x80 {	if value > 0x80 {	some [128, 1]	some [128]	LebPut	write_uleb128_put
+LebSigned	binary-write	src/lib.rs	while !(-8192..8192)	while !(-8193..8192)	some [255, 191, 127]	some [255, 63]	SignedLeb	write_sleb128_encodes
+OpcodeRun	macho-opcodes	src/lib.rs	    if count <= 15 {	    if count <= 16 {	some [96,16]	some [80]	MachoOpcodeRebase	put_run
+OpcodeNext	macho-opcodes	src/lib.rs	if count > 15 ||	if count > 16 ||	some [96,16,33,8]	some [80,33,8]	MachoOpcodeRebase	put_next_run
+OpcodeSegment	macho-opcodes	src/lib.rs	if segment > 15 {	if segment > 16 {	none	some [48,8]	MachoOpcodeWrite	refuses
+OpcodePad	macho-opcodes	src/lib.rs	next_multiple_of(8)	next_multiple_of(4)	some [17,0,0,0,0,0,0,0]	some [17,0,0,0]	MachoOpcodeRebase	put_rebases
+OpcodeGap	macho-opcodes	src/lib.rs	!= segment ||	!= segment &&	some [17,33,0,81,34,8,81,0]	some [17,33,0,82,0,0,0,0]	MachoOpcodeRebase	put_rebases
+OpcodeLibrary	macho-opcodes	src/lib.rs	ordinal >= -15	ordinal >= -16	none	some [48]	MachoOpcodeBinds	refuses_library
+OpcodeAddend	macho-opcodes	src/lib.rs	if addend != old {	if addend != old && addend != 0 {	some [96,0,113,8,144]	some [113,8,144]	MachoOpcodeBinds	put_pointer
+OpcodeImports	macho-opcodes	src/lib.rs	if library != Some(ordinal) {	if library.is_none() {	some [81,32,1,65,97,0,113,8,144,32,2,65,97,0,113,8,144,0,0,0,0,0,0,0]	some [81,32,1,65,97,0,113,8,144,65,97,0,113,8,144,0]	MachoOpcodeBinds	put_binds
+OpcodeBefore	macho-opcodes	src/lib.rs	strong[i] < name	!(name < strong[i])	some (1,[72,97,0])	some (2,[72,97,0,72,98,0])	MachoOpcodeWeak	put_strong_before
+OpcodeDefined	macho-opcodes	src/lib.rs	return next + 1;	return next;	some (2,[72,98,0])	some (1,[72,98,0])	MachoOpcodeWeak	put_weak_name
+OpcodeAfter	macho-opcodes	src/lib.rs	while next < strong.len() {	while next + 1 < strong.len() {	some [81,72,97,0,72,98,0,113,8,144,72,99,0,0,0,0]	some [81,72,97,0,72,98,0,113,8,144,0,0,0,0,0,0]	MachoOpcodeWeak	put_weak_binds

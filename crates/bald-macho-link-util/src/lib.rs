@@ -2,11 +2,11 @@ use anyhow::{Result, bail};
 use bald_binary_read::FixedRecord;
 use bald_macho_chain_encoding::Auth;
 use bald_macho_core::{Def, MachoPlacements, OutSec, SegOut};
-use bald_macho_dyld::{Bind, Rebase, WeakBind};
 use bald_macho_ids::{AtomId, DylibOrdinal, InputSymbolId, ObjectId, OutputSegmentId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_loh::import_ord;
 use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_opcodes::{Bind, Rebase, WeakBind};
 use bald_macho_read::pairs::{Pairing, paired_relocations};
 use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_UNSIGNED, RelocationInfo, S_THREAD_LOCAL_VARIABLES,

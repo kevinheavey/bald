@@ -3,61 +3,26 @@
 //! interprets these at load time to slide internal pointers (rebase), resolve
 //! imports (bind), and answer `dlsym`/two-level lookups (exports).
 
-use bald_binary_write::{write_sleb128 as sleb, write_uleb128 as uleb};
-use bald_macho_chain_encoding::{Auth, DiagnosticResult, unsupported};
-use bald_macho_ids::{DylibOrdinal, OutputSegmentId};
+use bald_binary_write::write_uleb128 as uleb;
+use bald_macho_chain_encoding::{DiagnosticResult, unsupported};
+use bald_macho_opcodes::{Bind, Rebase, Unencodable, WeakBind, put_binds, put_rebases, put_weak_binds};
 use bald_macho_trie_node::{Node, Terminal, export_flags, fixed_size, lay_out, put_node, put_nodes, uleb_size};
 use bald_macho_types::{
-    BIND_OPCODE_DO_BIND, BIND_OPCODE_DONE, BIND_OPCODE_SET_ADDEND_SLEB, BIND_OPCODE_SET_DYLIB_ORDINAL_ULEB,
-    BIND_OPCODE_SET_DYLIB_SPECIAL_IMM, BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB,
-    BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM, BIND_OPCODE_SET_TYPE_IMM, BIND_SYMBOL_FLAGS_NON_WEAK_DEFINITION,
-    BIND_TYPE_POINTER, EXPORT_SYMBOL_FLAGS_KIND_ABSOLUTE, EXPORT_SYMBOL_FLAGS_KIND_REGULAR,
-    EXPORT_SYMBOL_FLAGS_KIND_THREAD_LOCAL, REBASE_OPCODE_DO_REBASE_IMM_TIMES, REBASE_OPCODE_DO_REBASE_ULEB_TIMES,
-    REBASE_OPCODE_DONE, REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB, REBASE_OPCODE_SET_TYPE_IMM, REBASE_TYPE_POINTER,
+    EXPORT_SYMBOL_FLAGS_KIND_ABSOLUTE, EXPORT_SYMBOL_FLAGS_KIND_REGULAR, EXPORT_SYMBOL_FLAGS_KIND_THREAD_LOCAL,
 };
 use rayon::prelude::*;
 
-/// One pointer-sized location to rebase (slide by the load bias).
-#[derive(Clone)]
-pub struct Rebase {
-    /// Output segment index (0-based, in load-command emission order).
-    pub seg: OutputSegmentId,
-    /// Offset of the pointer within that segment.
-    pub seg_off: u64,
-    /// arm64e: how dyld must sign the pointer it writes here.
-    pub auth: Option<Auth>,
-}
-
-/// `opcode` naming segment `seg` in its 4-bit immediate, which reaches
-/// only the first 16 segments.
-#[inline]
-fn with_segment<const OPCODE: u8>(seg: OutputSegmentId) -> Result<u8, u8> {
-    let raw = seg.raw();
-    if raw > 0x0f {
-        return Err(raw);
-    }
-    Ok(OPCODE | raw)
-}
-
 #[cold]
-fn invalid_segment<T>(raw: u8) -> DiagnosticResult<T> {
-    Err(unsupported(format!(
-        "a pointer in segment {raw} needs a rebase or bind, but the classic dyld \
-         opcodes name only segments 0 to 15; target a release with chained fixups"
-    )))
+fn unencodable<T>(what: Unencodable) -> DiagnosticResult<T> {
+    Err(unsupported(match what {
+        Unencodable::Segment(raw) => format!(
+            "a pointer in segment {raw} needs a rebase or bind, but the classic dyld \
+             opcodes name only segments 0 to 15; target a release with chained fixups"
+        ),
+        Unencodable::Library(n) => format!("classic bind ordinal {n} does not fit a special immediate"),
+    }))
 }
 
-struct SortedRebases<'a> {
-    first: &'a Rebase,
-    tail: &'a [Rebase],
-}
-impl<'a> SortedRebases<'a> {
-    fn new(rows: &'a mut [Rebase]) -> Option<Self> {
-        rows.sort_by_key(|r| (r.seg, r.seg_off));
-        let (first, tail) = rows.split_first()?;
-        Some(Self { first, tail })
-    }
-}
 /// Distance between consecutive pointer rebases in the target image.
 #[derive(Clone, Copy)]
 pub enum PointerWidth {
@@ -72,138 +37,22 @@ pub fn encode_rebase(rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
 }
 
 pub fn encode_rebase_for_width(mut rebases: Vec<Rebase>, width: PointerWidth) -> DiagnosticResult<Vec<u8>> {
-    let Some(rows) = SortedRebases::new(&mut rebases) else {
+    rebases.sort_by_key(|r| (r.seg, r.seg_off));
+    let Some((first, rest)) = rebases.split_first() else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
-    encode_sorted_rebases(&mut out, rows, width).or_else(invalid_segment)?;
-    while out.len() % 8 != 0 {
-        out.push(0);
-    }
+    put_rebases(&mut out, first, rest, width as u64).or_else(unencodable)?;
     Ok(out)
 }
 
-#[inline(always)]
-fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: SortedRebases<'_>, width: PointerWidth) -> Result<(), u8> {
-    let stride = width as u64;
-    out.push(REBASE_OPCODE_SET_TYPE_IMM | REBASE_TYPE_POINTER);
-    let first = rebases.first;
-    let mut segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(first.seg)?;
-    out.push(segment_opcode);
-    uleb(out, first.seg_off);
-    let mut cur_seg = first.seg;
-    let mut cur_off = first.seg_off + stride;
-    let mut pending = 1u64;
-    for r in rebases.tail {
-        if r.seg != cur_seg || r.seg_off != cur_off {
-            if r.seg != cur_seg {
-                segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(r.seg)?;
-                cur_seg = r.seg;
-            }
-            if pending <= 15 {
-                // One append for the run and the next location's opcode.
-                out.extend_from_slice(&[REBASE_OPCODE_DO_REBASE_IMM_TIMES | pending as u8, segment_opcode]);
-            } else {
-                rebase_run(out, pending);
-                out.push(segment_opcode);
-            }
-            uleb(out, r.seg_off);
-            cur_off = r.seg_off;
-            pending = 0;
-        }
-        pending += 1;
-        cur_off += stride;
-    }
-    rebase_run(out, pending);
-    out.push(REBASE_OPCODE_DONE);
-    Ok(())
-}
-
-#[inline]
-fn rebase_run(out: &mut Vec<u8>, count: u64) {
-    let opcode =
-        if count <= 15 { REBASE_OPCODE_DO_REBASE_IMM_TIMES | count as u8 } else { REBASE_OPCODE_DO_REBASE_ULEB_TIMES };
-    out.push(opcode);
-    if count > 15 {
-        uleb(out, count);
-    }
-}
-
-/// One imported symbol to bind at a pointer location.
-#[derive(Clone)]
-pub struct Bind {
-    pub seg: OutputSegmentId,
-    pub seg_off: u64,
-    pub dylib_ordinal: DylibOrdinal,
-    pub name: Vec<u8>,
-    pub addend: i64,
-    pub weak: bool,
-    /// arm64e: how dyld must sign the bound pointer.
-    pub auth: Option<Auth>,
-}
-
-enum ClassicOrdinal {
-    Regular(u64),
-    Special(u8),
-}
-impl ClassicOrdinal {
-    fn new(ordinal: DylibOrdinal) -> DiagnosticResult<Self> {
-        match ordinal.raw() {
-            n @ 0.. => Ok(Self::Regular(n as u64)),
-            n @ -15..=-1 => Ok(Self::Special(n.to_le_bytes()[0] & 15)),
-            n => Err(unsupported(format!("classic bind ordinal {n} does not fit a special immediate"))),
-        }
-    }
-}
 /// Encode a bind opcode stream (non-lazy binds; one DO_BIND per location).
 pub fn encode_bind(binds: &[Bind]) -> DiagnosticResult<Vec<u8>> {
     let mut out = Vec::new();
-    if binds.is_empty() {
-        return Ok(out);
-    }
-    out.push(BIND_OPCODE_SET_TYPE_IMM | BIND_TYPE_POINTER);
-    let mut cur_ord = None;
-    let mut cur_addend = 0i64;
-    for b in binds {
-        if Some(b.dylib_ordinal) != cur_ord {
-            match ClassicOrdinal::new(b.dylib_ordinal)? {
-                ClassicOrdinal::Regular(n) => {
-                    out.push(BIND_OPCODE_SET_DYLIB_ORDINAL_ULEB);
-                    uleb(&mut out, n);
-                }
-                ClassicOrdinal::Special(imm) => out.push(BIND_OPCODE_SET_DYLIB_SPECIAL_IMM | imm),
-            }
-            cur_ord = Some(b.dylib_ordinal);
-        }
-        let flags = if b.weak { 0x01 } else { 0x00 };
-        out.push(BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM | flags);
-        out.extend_from_slice(&b.name);
-        out.push(0);
-        if b.addend != cur_addend {
-            out.push(BIND_OPCODE_SET_ADDEND_SLEB);
-            sleb(&mut out, b.addend);
-            cur_addend = b.addend;
-        }
-        out.push(with_segment::<BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(b.seg).or_else(invalid_segment)?);
-        uleb(&mut out, b.seg_off);
-        out.push(BIND_OPCODE_DO_BIND);
-    }
-    out.push(BIND_OPCODE_DONE);
-    while out.len() % 8 != 0 {
-        out.push(0);
+    if !binds.is_empty() {
+        put_binds(&mut out, binds).or_else(unencodable)?;
     }
     Ok(out)
-}
-
-/// One location holding a pointer to a weak definition that dyld must
-/// re-resolve to the definition every loaded image agrees on (coalescing).
-pub struct WeakBind {
-    pub seg: OutputSegmentId,
-    pub seg_off: u64,
-    pub name: Vec<u8>,
-    pub addend: i64,
-    /// Chained arm64e weak lookups must retain the pointer's signing scheme.
-    pub auth: Option<Auth>,
 }
 
 /// Encode the weak-bind opcode stream. dyld merges the streams of all images
@@ -220,59 +69,8 @@ pub fn encode_weak_bind(mut binds: Vec<WeakBind>, strong_definitions: &[&[u8]]) 
     strong.sort_unstable();
     strong.dedup();
     binds.sort_by(|a, b| (&a.name, a.seg, a.seg_off).cmp(&(&b.name, b.seg, b.seg_off)));
-    encode_sorted_weak(&mut out, &binds, strong.into_iter()).or_else(invalid_segment)?;
-    while out.len() % 8 != 0 {
-        out.push(0);
-    }
+    put_weak_binds(&mut out, &binds, &strong).or_else(unencodable)?;
     Ok(out)
-}
-
-#[inline(always)]
-fn encode_sorted_weak<'a>(
-    out: &mut Vec<u8>,
-    binds: &[WeakBind],
-    strong: impl Iterator<Item = &'a [u8]>,
-) -> Result<(), u8> {
-    let mut strong = strong.peekable();
-    if !binds.is_empty() {
-        out.push(BIND_OPCODE_SET_TYPE_IMM | BIND_TYPE_POINTER);
-    }
-    let mut current: Option<&[u8]> = None;
-    let mut addend = 0i64;
-    for bind in binds {
-        while strong.peek().is_some_and(|name| *name < bind.name.as_slice()) {
-            write_weak_symbol(out, strong.next().unwrap(), true);
-        }
-        if current != Some(bind.name.as_slice()) {
-            let non_weak = strong.peek().is_some_and(|name| *name == bind.name.as_slice());
-            if non_weak {
-                strong.next();
-            }
-            write_weak_symbol(out, &bind.name, non_weak);
-            current = Some(bind.name.as_slice());
-        }
-        if bind.addend != addend {
-            out.push(BIND_OPCODE_SET_ADDEND_SLEB);
-            sleb(out, bind.addend);
-            addend = bind.addend;
-        }
-        out.push(with_segment::<BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(bind.seg)?);
-        uleb(out, bind.seg_off);
-        out.push(BIND_OPCODE_DO_BIND);
-    }
-    for name in strong {
-        write_weak_symbol(out, name, true);
-    }
-    out.push(BIND_OPCODE_DONE);
-    Ok(())
-}
-
-fn write_weak_symbol(out: &mut Vec<u8>, name: &[u8], non_weak: bool) {
-    out.push(
-        BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM | if non_weak { BIND_SYMBOL_FLAGS_NON_WEAK_DEFINITION } else { 0 },
-    );
-    out.extend_from_slice(name);
-    out.push(0);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -783,12 +581,21 @@ mod function_starts_tests {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
-
 #[test]
-fn special_ordinal_must_round_trip() {
-    assert!(matches!(ClassicOrdinal::new(DylibOrdinal::from_raw(-15)), Ok(ClassicOrdinal::Special(1))));
-    assert!(ClassicOrdinal::new(DylibOrdinal::from_raw(-16)).is_err());
-    assert!(matches!(ClassicOrdinal::new(DylibOrdinal::SELF), Ok(ClassicOrdinal::Regular(0))));
+fn only_special_libraries_from_minus_15_fit_an_opcode() {
+    let encode = |ordinal| {
+        encode_bind(&[Bind {
+            seg: bald_macho_ids::OutputSegmentId::from_usize_unchecked(1),
+            seg_off: 8,
+            dylib_ordinal: bald_macho_ids::DylibOrdinal::from_raw(ordinal),
+            name: b"a".to_vec(),
+            addend: 0,
+            weak: false,
+            auth: None,
+        }])
+    };
+    assert_eq!(encode(-15).unwrap(), [0x51, 0x31, 0x40, b'a', 0, 0x71, 8, 0x90, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(encode(0).unwrap()[1..3], [0x20, 0]);
+    let error = format!("{:?}", encode(-16).unwrap_err());
+    assert!(error.contains("ordinal -16 does not fit"), "{error}");
 }

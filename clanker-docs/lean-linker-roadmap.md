@@ -71,7 +71,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
 | **Bald's own code** | | |
-| [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 is finished |
+| [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 64 and 65 are finished |
 
 Stream 1 moves code the other streams edit, so it should land in small
@@ -442,7 +442,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | 49 | PE relocations | `bald-pe-write-reloc` | `PeLinkReloc*` |
 | 50 | PE imports, exports and base relocations ([finished](aeneas.md#crates-against-the-reference-linkers)) | | `PeLinkTables*`, `PeLinkReloc*` |
 | 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
-| 52 | Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
+| 52 | **Finished.** Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
 | 53 | **Finished.** Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
 | 54 | **Finished.** Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `MachoLinkRuntimeSha` |
 | 55 | Wasm relocations and number encoding | `bald-wasm-input-relocs`, `bald-wasm-code-relocs` | `WasmLinkReloc*`, `CoreLink*` |
@@ -450,6 +450,10 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 
 A stream is finished when every function of its part that writes output bytes
 has a theorem, or a recorded reason why it cannot have one yet.
+
+**Stream 52** is finished. [Its theorems](aeneas.md#crates-against-the-reference-linkers) cover the
+chained fixups, the opcode streams of older releases and the export trie, as a full link and a
+patch write them. The same section lists the functions without a theorem, and why.
 
 **Stream 53** is finished. [Its theorems](aeneas.md#mach-o-unwind-tables-and-frames) cover the encoded table, the
 compaction and encodings of its entries, and the padding of `__eh_frame`. The same section lists

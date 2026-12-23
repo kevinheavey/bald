@@ -4,6 +4,14 @@
 # All arrays of a slice as one slice, which they already are in memory.
 [models]
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
+# Rust's order of slices: the first two elements that differ, then the lengths.
+"Slice.Insts.CoreCmpPartialOrdSlice.lt" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Bool) (p : T × T) => if known.isSome then ok known else do let less ← cmpPartialOrdInst.lt p.1 p.2; if less then ok (some true) else do let more ← cmpPartialOrdInst.lt p.2 p.1; if more then ok (some false) else ok none) none; ok (first.getD (decide (a.val.length < b.val.length)))"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fail"
+
+[binary-write]
+roots = ["crate::write_uleb128", "crate::write_sleb128"]
+cases = "LebCases"
+modules = { Straight = [], WireDigits = [], WireBits = [], SignedLeb = ["write_sleb128_encodes"], LinkBytes = [], LebPut = ["write_uleb128_put", "write_sleb128_put"] }
 
 [macho-stubs]
 roots = ["crate::encode_stub", "crate::write_objc_stub", "crate::encode_objc_stub_small", "crate::write_objc_stub_x86_64", "crate::write_objc_stub_arm"]
@@ -91,3 +99,20 @@ MachoTrieRead = ["node_reads"]
 MachoTrieLayout = ["lay_out", "put_nodes"]
 MachoTrieWhole = ["trie_reads"]
 MachoTrieExport = ["export_flags", "payload_exports", "terminal_bytes", "append_node"]
+
+[macho-opcodes]
+uses = ["binary-write"]
+include = ["bald_macho_types::_", "bald_binary_write::_", "bald_macho_ids::_", "bald_macho_chain_encoding::_"]
+roots = ["crate::put_rebases", "crate::put_binds", "crate::put_weak_binds"]
+cases = "MachoOpcodeCases"
+
+[macho-opcodes.modules]
+OrFields = []
+MachoOctets = []
+MachoOpcodeWrite = ["put_place", "refuses"]
+MachoOpcodeRebase = ["put_run", "put_next_run", "put_rebases"]
+MachoOpcodeReads = ["stream_reads", "rebases_read"]
+MachoOpcodeBinds = ["put_symbol", "put_library", "refuses_library", "put_pointer", "put_binds"]
+MachoOpcodeWeak = ["precedes", "put_strong_before", "put_weak_name", "put_weak_binds"]
+MachoOpcodeBindReads = ["binds_read", "weak_binds_read"]
+MachoOpcodeSorted = ["steps_sorted"]

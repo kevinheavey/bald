@@ -5,10 +5,10 @@ use crate::{
     relocate::Fixup,
 };
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_dyld::WeakBind;
 use bald_macho_ids::OutputSegmentId;
 use bald_macho_incr_image::{image::OutputImage, overlay::Overlay};
 use bald_macho_incr_ranges::Ranges;
+use bald_macho_opcodes::WeakBind;
 use rustc_hash::FxHashSet;
 
 pub fn restream(

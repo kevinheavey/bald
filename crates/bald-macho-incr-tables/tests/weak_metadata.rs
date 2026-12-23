@@ -1,9 +1,9 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_dyld::WeakBind;
 use bald_macho_ids::OutputSegmentId;
 use bald_macho_incr_image::{image::OutputImage, overlay::Overlay};
 use bald_macho_incr_tables::weak::{mark_header, restream};
 use bald_macho_incr_tables::{classic::decode_weak_binds, relocate::Fixup};
+use bald_macho_opcodes::WeakBind;
 use rustc_hash::FxHashSet;
 use std::fs::File;
 use std::io::Write;

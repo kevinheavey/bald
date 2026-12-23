@@ -432,6 +432,23 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
 - `bald-macho-trie-splice` writes a changed node with the proved `append_node`. The code
   that finds the changed nodes and moves their children is not translated: it recurses
   through boxed nodes in vectors, with closures and iterator chains.
+- `bald-macho-opcodes` writes the opcodes for releases before chained fixups.
+  [MachoOpcodeRebase](../verification/aeneas/MachoOpcodeRebase.lean),
+  [MachoOpcodeBinds](../verification/aeneas/MachoOpcodeBinds.lean) and
+  [MachoOpcodeWeak](../verification/aeneas/MachoOpcodeWeak.lean): the bytes of each
+  stream, for any number of pointers.
+  [MachoOpcodeReads](../verification/aeneas/MachoOpcodeReads.lean) and
+  [MachoOpcodeBindReads](../verification/aeneas/MachoOpcodeBindReads.lean): the
+  reference's reader finds in them exactly the pointers, imports and definitions that
+  the writers were given. For the rebases this holds for 64-bit pointers, the only ones
+  that the reference reads, and for the binds from library -3 on.
+  [MachoOpcodeSorted](../verification/aeneas/MachoOpcodeSorted.lean): if the pointers and
+  definitions are sorted by name, so are the names in the weak stream. The callers in
+  `bald-macho-dyld` sort them with the standard library, which is not translated.
+- The catalog's model of `<` on byte slices compares the first bytes that differ, then the
+  lengths. A loop over the bytes needs no model, but made the weak stream slower to write.
+- `encode_function_starts` in `bald-macho-dyld` is neither a fixup nor part of the trie,
+  and has no theorem yet. The reference for it is `MachoLinkRuntimeStarts`.
 - Aeneas rejects a loop that borrows an element which itself holds borrows ("Cannot
   destructure a projected shared borrow"). The loops of these crates pass the slice and the
   index to a helper function instead.

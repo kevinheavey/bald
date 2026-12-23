@@ -97,7 +97,6 @@ bald-args-spelling = 20
 bald-response-bytes = 74
 bald-macho-driver-ld64 = 72
 bald-args-parser = 71
-bald-macho-dyld = 67
 bald-macho-incr-next = 50
 bald-macho-incr-state = 48
 
