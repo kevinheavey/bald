@@ -894,6 +894,9 @@ proved which sections Bald merges, that a scan cuts one exactly into its strings
 keeps their order, that the shards of a name do not overlap, that two results either do not overlap or share a place
 and have equal bytes, and that a relocation is given the place of the fragment it points into.
 
+Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections are found and the gap in `planOf`.
+**84b** has the parallel scan, the grouped route, the removal of dead fragments, and `complete`.
+
 **Next**
 - Prove the fields of `Computed`. `rests` follows from `exact_rests` and `hashed_rests` once `dedup_frags`
   translates. With the coming pin of the fork two errors are left there: its `&dyn Fn` argument, which needs a
@@ -909,6 +912,9 @@ and have equal bytes, and that a relocation is given the place of the fragment i
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and both find
 the same library for a name.
+
+Two sessions share what is left. **90a** has `Opens`, `parse_options` and the statement of `ArgumentsClaim`.
+**90b** has the other options of `LinkReferenceOptions`.
 
 **Next**
 - Prove `Opens`: `bald_input::expand_inputs` opens the named files in order. It reads files in parallel, so
