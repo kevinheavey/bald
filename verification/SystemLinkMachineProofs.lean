@@ -14,8 +14,17 @@ def Rule.tidy (r : Rule) : Bool :=
 
 set_option maxRecDepth 100000 in
 /-- Every rule of the tables is like that. -/
-theorem rules_tidy : ∀ m ∈ [Machine.x86,.aarch64,.riscv,.loongarch,.power], ∀ code ∈ List.range 640,
+theorem rules_tidy : ∀ m ∈ Machine.all, ∀ code ∈ List.range 640,
     (m.rule code).all Rule.tidy = true := by decide +kernel
+
+/-- A field gives back the addend of a branch that was stored in it. -/
+theorem swap_twice (v : Int) : swapSigns (swapSigns v) = v := by
+  have bit (w : Int) (n : Nat) : w/2^n%2 = 0 ∨ w/2^n%2 = 1 := by omega
+  obtain ⟨w,def_⟩ : ∃ w, w = swapSigns v := ⟨_,rfl⟩
+  rw [← def_]
+  simp only [swapSigns] at def_ ⊢
+  rcases bit v 22 with a | a <;> rcases bit v 23 with b | b <;> rcases bit v 24 with c | c <;> rw [a,b,c] at def_ <;>
+    rcases bit w 22 with d | d <;> rcases bit w 23 with e | e <;> rcases bit w 24 with f | f <;> rw [d,e,f] <;> omega
 
 /-- A part reads back as the bits that were stored in it. -/
 theorem Part.read_store (p : Part) (word : Nat) (v : Int) :

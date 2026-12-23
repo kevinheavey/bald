@@ -829,24 +829,16 @@ AArch64 runtime or untested targets.
 **X2 evidence.** The [Lean audit](link-arch.md#programs-from-other-linkers)
 replaced the Rust RV64 profile. It checks relaxed and unrelaxed direct links, paired references, alignment,
 compressed and ordinary branches across shortened calls, and edits with
-reserved slots. The [ELF32 profile](../crates/bald-validate-elf32)
-checks implicit addends in i386 assembly and compiler output and eight
-combinations of ARM and Thumb code across the entry, bridge and C body.
-QEMU ran the outputs from Bald and LLD. The ARM cases cover simple
-CANTUNWIND records only. Each 32-bit target also has a six-publication
-edit history covering changed inputs, a no-op and full fallbacks.
-Only i386 demonstrated in-place data patches in this pair. These profiles
-exclude dynamic loading.
+reserved slots. The [Lean comparison](system-link.md#static-files-of-other-machines)
+replaced the Rust ELF32 profile. It checks implicit addends in i386 assembly and
+compiler output and eight combinations of ARM and Thumb code across the entry,
+bridge and C body, with outputs from GNU ld, LLD and Bald that QEMU ran. The unwind
+table of ARM may describe frames. Each target also has a history of five edits.
 
-The [ELF32 zlib probe](../scripts/verify-validator-elf32.py) checks
-12 three-object links across i386 and ARMv7, Bald and LLD and three
-wrapper variants. All 108 checksums matched Python under QEMU. Switching
-from `adler32` to `adler32_z` kept the results unchanged. All four stale
-calls still failed validation. The ARM input has consecutive functions
-and explicit CANTUNWIND records. The terminal entry used to point inside
-the last contribution even though the checksum code ran correctly.
+The terminal entry of ARM's unwind table used to point inside
+the last contribution even though the program ran correctly.
 [The LLD-mode correction](https://github.com/kevinheavey/bald/commit/56d4c2d37a)
-places it at the end of text. Keep the short-index control to detect a
+places it at the end of text. The test ends the table too early to detect a
 recurrence.
 
 **W1 evidence.** [The Lean checker](wasm-link-meaning.md) replaced the Rust one. It checks

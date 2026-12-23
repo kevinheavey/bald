@@ -30,6 +30,9 @@ inductive Amount where
   | block (key : Key)
   /-- The symbol relative to the thread pointer. -/
   | thread (key : Key)
+  /-- What the loader has to add to the address of the function of this PLT
+  entry, on machines where the slot holds a distance. -/
+  | entry (index : Nat)
   deriving DecidableEq, Repr, Inhabited
 
 /-- One dynamic relocation. -/
@@ -178,6 +181,10 @@ private def addSlot (s : Slot) (k : Key) : Plan :=
     {p with slots := p.slots.push (s,k,word), slotAt := p.slotAt.insert (s,k) word
             words := word+s.words, staticThread := p.staticThread || s == .threadOffset}
 
+/-- If the address of a function is that of its PLT entry, only a jump slot leads past the entry.
+Otherwise SPARC uses a GOT entry, as the loader calls resolvers wrongly for a distance. -/
+def distant (k : Key) : Bool := p.machine.distant && p.canonical.contains k
+
 private def addCall (k : Key) : Plan :=
   if p.calls.contains k then p else {p with calls := p.calls.push k}
 
@@ -216,6 +223,7 @@ private def fix (what : String) (k : Key) : Result (List Need) := do
   match p.place k with
   | .shared l i =>
     let kind := p.link.source.libraries[l]!.symbols[i]!.kind
+    require (kind != 10 || !p.machine.distant) s!"{what} cannot hold the address of the indirect function {p.label k}, recompile with -fPIC"
     if kind == 2 || kind == 10 then return [.call k,.canonical k]
     p.needCopy l i k
   | _ =>
@@ -244,6 +252,8 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) 
     require (rule.value.tls == p.threadLocal k) s!"{what} disagrees about whether {p.label k} is thread-local"
   let dynamic := p.dynamic k
   if let some s := rule.value.slot then
+    if let .slotAddress _ := rule.value then
+      require (!p.options.kind.pic) s!"{what} is not position-independent, recompile with -fPIC"
     return [.resolver k,.slot s k]
   if rule.value == .difference then
     -- Both labels must move together or not at all. The second is local.
@@ -272,12 +282,12 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) 
     let field := fun (request : LoaderRequest) (symbol : Option Key) (addend : Amount) =>
       [own,.field ⟨.field atom r.offset,request,symbol,addend⟩]
     if dynamic then
-      if rule.width == p.machine.word && a.data.writes then return field .pointer (some k) (.constant r.addend)
+      if rule.pointer p.machine.word && a.data.writes then return field .pointer (some k) (.constant r.addend)
       -- The address of a PLT entry or copy still moves with the image.
       require (!p.options.kind.pic) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
       return own :: (← p.fix what k)
     if !p.moves k then return [own]
-    require (rule.width == p.machine.word) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
+    require (rule.pointer p.machine.word) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
     require a.data.writes s!"{what} needs a run-time relocation in read-only storage"
     return field .relative none (.address k r.addend)
   | _ => throw s!"{what} is not supported here"
@@ -323,20 +333,24 @@ def resolutions : Array Action :=
 
 /-- Whether these follow the PLT relocations. With lazy binding, some
 loaders do not expect them there. -/
-def lateResolvers : Bool := !(p.machine == .power || p.machine == .loongarch) || p.options.static
+def lateResolvers : Bool := ![.power,.loongarch,.arm,.sh,.sparc,.ppc32].contains p.machine || p.options.static
 
 /-- Everything in the main relocation table, relative ones first. -/
 def actions : Array Action :=
   let table := p.slots.flatMap fun (s,k,n) => (p.entry s k n).2.toArray
   let copies := p.copies.mapIdx fun i c => Action.mk (.copy i) .copy (some c.key) .zero
   let all := p.fields ++ table ++ copies
+  let calls := p.calls.mapIdx fun i k =>
+    if p.distant k then Action.mk (.jump i) .jump (some k) (.entry i)
+    else ⟨.jump i,if p.machine.distant then .slot else .jump,some k,.zero⟩
+  let all := if p.machine.eager then all ++ calls else all
   all.filter (·.request == .relative) ++ all.filter (·.request != .relative) ++
     if p.lateResolvers then #[] else p.resolutions
 
 /-- The PLT relocations follow the entries. Indirect functions come
 last, so a resolver runs when everything else is in place. -/
 def jumps : Array Action :=
-  p.calls.mapIdx (fun i k => ⟨.jump i,.jump,some k,.zero⟩) ++
+  (if p.machine.eager then #[] else p.calls.mapIdx fun i k => ⟨.jump i,.jump,some k,.zero⟩) ++
     if p.lateResolvers then p.resolutions else #[]
 
 end Plan

@@ -15,43 +15,53 @@ pub fn decode(bytes: Vec<u8>, gnu: bool) -> Result<(String, bool)> {
     }
 }
 
-/// One UTF-8 validation on ordinary files; retain invalid bytes only for the
-/// native tokenizer. GNU's discarded suffix is read if it reveals PE quoting.
+/// Split a file into text or native bytes. A byte order mark is not part of
+/// the first argument, whichever of the two the rest turns out to be.
 pub fn read(mut bytes: Vec<u8>, gnu: bool, infer_quoting: bool) -> Result<Content> {
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
-        if !bytes.len().is_multiple_of(2) {
-            bail!("truncated UTF-16 response file");
-        }
-        let little = bytes[0] == 0xff;
-        let words: Vec<u16> = bytes[2..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|b| if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) })
-            .collect();
-        Ok(Content::Text(String::from_utf16(&words)?, false))
-    } else {
-        if bytes.starts_with(b"\xef\xbb\xbf") {
-            bytes.drain(..3);
-        }
-        let (text, truncated) = match String::from_utf8(bytes) {
-            Ok(text) => (text, false),
-            Err(error)
-                if gnu
-                    && nul_len(error.as_bytes()) < error.utf8_error().valid_up_to()
-                    && !(infer_quoting
-                        && error.as_bytes().windows(5).any(|head| {
-                            head.eq_ignore_ascii_case(b"/out:") || head.eq_ignore_ascii_case(b"-out:")
-                        })) =>
-            {
-                let mut bytes = error.into_bytes();
-                bytes.truncate(nul_len(&bytes));
-                (String::from_utf8(bytes)?, true)
-            }
-            Err(error) => return Ok(Content::Native(error.into_bytes())),
-        };
-        Ok(Content::Text(text, truncated))
+        return utf16(&bytes);
     }
+    if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+        bytes = bytes.split_off(3);
+    }
+    utf8(bytes, gnu, infer_quoting)
+}
+
+fn utf16(bytes: &[u8]) -> Result<Content> {
+    if !bytes.len().is_multiple_of(2) {
+        bail!("truncated UTF-16 response file");
+    }
+    let little = bytes[0] == 0xff;
+    let words: Vec<u16> = bytes[2..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) })
+        .collect();
+    Ok(Content::Text(String::from_utf16(&words)?, false))
+}
+
+/// One UTF-8 validation on ordinary files; retain invalid bytes only for the
+/// native tokenizer. GNU's discarded suffix is read if it reveals PE quoting.
+fn utf8(bytes: Vec<u8>, gnu: bool, infer_quoting: bool) -> Result<Content> {
+    let (text, truncated) = match String::from_utf8(bytes) {
+        Ok(text) => (text, false),
+        Err(error)
+            if gnu
+                && nul_len(error.as_bytes()) < error.utf8_error().valid_up_to()
+                && !(infer_quoting
+                    && error
+                        .as_bytes()
+                        .windows(5)
+                        .any(|head| head.eq_ignore_ascii_case(b"/out:") || head.eq_ignore_ascii_case(b"-out:"))) =>
+        {
+            let mut bytes = error.into_bytes();
+            bytes.truncate(nul_len(&bytes));
+            (String::from_utf8(bytes)?, true)
+        }
+        Err(error) => return Ok(Content::Native(error.into_bytes())),
+    };
+    Ok(Content::Text(text, truncated))
 }
 
 #[inline]

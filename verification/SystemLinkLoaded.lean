@@ -66,6 +66,14 @@ theorem written_eight (usual : v.Usual) : v.machine.word = 8 := by
   unfold Machine.word
   rw [usual]
 
+theorem whole_usual (usual : v.Usual) : v.machine.distant = false := by
+  unfold Usual at usual
+  cases m : v.machine <;> rw [m] at usual <;> first | rfl | exact absurd usual (by decide)
+
+theorem slot_eight (usual : v.Usual) : v.machine.slot = 8 := by
+  unfold Usual at usual
+  cases m : v.machine <;> rw [m] at usual <;> first | rfl | exact absurd usual (by decide)
+
 theorem number_usual (usual : v.Usual) (b : ByteArray) (p n : Nat) : v.machine.read b p n = number b p n := by
   unfold Machine.read
   rw [usual]
@@ -79,7 +87,7 @@ theorem cell_size (usual : v.Usual) (e : Entry) : (v.cell b l e).size = v.writte
   unfold cell action written Cell.size
   cases v.machine.request e.code with
   | none => simp [written_eight usual]
-  | some r => cases r <;> simp [Machine.written,Machine.slot,written_eight usual]
+  | some r => cases r <;> simp [Machine.written,slot_eight usual,written_eight usual]
 
 theorem cell_spans (usual : v.Usual) : (v.entries.map (v.cell b l) ++ v.reserved b l).map (fun c => (c.site,c.size)) =
     (v.writes b).map fun w => (l.bias+w.1,w.2) := by

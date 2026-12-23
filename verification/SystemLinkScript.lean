@@ -60,7 +60,7 @@ def tableOf (s : Source) (files : Array ObjectFile) (extra : List String) : Tabl
   Table.make s (files.toList.map (·.path)) (extra ++ "COMMON" :: files.toList.flatMap fun f => f.sections.toList.map (·.name))
 
 /-- GNU ld's names for sections that the linker makes. -/
-def aliases (static : Bool) (name : String) : List String :=
+def aliases (m : Machine) (static : Bool) (name : String) : List String := List.map m.spell <|
   match name with
   -- GNU ld names these tables after the sections that they relocate.
   | ".rela.dyn" => [name,".rela.got",".rela.data"]
@@ -119,10 +119,10 @@ private def Step.add (ms : List Member) : Step → Step
 
 /-- Give every member to the first description that takes it. The result
 includes the members that none takes. -/
-def distribute (t : Table) (static : Bool) (all : Array Member) : List Step × List Member := Id.run do
+def distribute (t : Table) (machine : Machine) (static : Bool) (all : Array Member) : List Step × List Member := Id.run do
   let find := fun (m : Member) => (match m.piece with
     | .atom _ => t.slots m.file m.name
-    | .made _ => (((aliases static m.name).map (t.slots m.file)).find? fun s => !s.isEmpty).getD [] : List Slot)
+    | .made _ => (((aliases machine static m.name).map (t.slots m.file)).find? fun s => !s.isEmpty).getD [] : List Slot)
   let mut waiting : List (Member × List Slot) := (all.map fun m => (m,find m)).toList
   let mut steps : Array Step := #[]
   -- The statements outside of the INSERT block that is open.
@@ -307,15 +307,15 @@ private def shape (o : Output) (ps : List Part) (ms : List Member) : Nat × Bool
   let bytes := ps.any fun | .item (.bytes ..) => true | _ => false
   (if ms.isEmpty then 3 else ms.foldl (fun f m => f ||| m.flags) 0,o.storage == .reserved || (ms.all (·.zero) && !bytes))
 
-private def kindOf (w : Nat) (o : Output) (zero : Bool) (ms : List Member) : Nat × Nat :=
+private def kindOf (w : Nat) (table : Option Nat) (o : Output) (zero : Bool) (ms : List Member) : Nat × Nat :=
   if zero then (8,0) else
   match o.name with
   | ".init_array" => (14,w)
   | ".fini_array" => (15,w)
   | ".preinit_array" => (16,w)
   | _ => match ms with
-    | [m] => (if m.kind == 0x70000001 then 1 else m.kind,m.stride)
-    | _ => (if !ms.isEmpty && ms.all (·.kind == 7) then 7 else 1,0)
+    | [m] => (if m.kind == 0x70000001 && table.isNone then 1 else m.kind,m.stride)
+    | _ => (if !ms.isEmpty && ms.all (table == some ·.kind) then 0x70000001 else if !ms.isEmpty && ms.all (·.kind == 7) then 7 else 1,0)
 
 /-- Where an output section goes: its alignment, address and load address. -/
 structure Berth where
@@ -336,7 +336,7 @@ def finish (m : Machine) (before e : Env) (cmd : Script.Command) (o : Output) (m
     {s with env := {before with symbols := s.env.symbols, sections}}
   else
   let tls := cmd.flags &&& 0x400 != 0
-  let (kind,stride) := kindOf m.word o w.zero ms
+  let (kind,stride) := kindOf m.word m.unwindTable o w.zero ms
   let region := if cmd.flags &&& 1 != 0 then Region.data else if cmd.flags &&& 4 != 0 then .code else .constant
   let row : OutputSection := {
     name := o.name, kind, flags := cmd.flags, align := at_.align, stride, region, pieces := w.pieces, made := w.made

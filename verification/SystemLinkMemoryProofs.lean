@@ -113,11 +113,15 @@ private theorem denotes_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b
 /-- Each pointer in the inputs holds the run-time address of its symbol plus the addend,
 whichever functions have been bound. -/
 theorem pointer_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice address) {f : Image.Field}
-    (mem : f ∈ x.fields) (kind : f.rule.value = .address) (wide : f.rule.width = 8) (present : ¬x.absent f)
+    (mem : f ∈ x.fields) (whole : f.rule.pointer x.machine.word = true) (present : ¬x.absent f)
     (history : List Call) (ready : View.Ready v l history f.addr) :
     (peek 8 (v.memory b l history) (l.bias+f.addr) : Int) = (address (x.fieldKey f)+f.reloc.addend) % 2^64 := by
   have mem := Array.mem_toList_iff.mpr mem
-  refine denotes_loaded usual h r ok ((h.words f mem kind (wide.trans (word_eight usual h).symm)).resolve_right fun a => present a.1) history ready fun none_ => ?_
+  have wide : f.rule.width = 8 := by
+    unfold Rule.pointer at whole
+    simp only [Bool.and_eq_true,beq_iff_eq] at whole
+    exact whole.1.2.trans (word_eight usual h)
+  refine denotes_loaded usual h r ok ((h.words f mem whole).resolve_right fun a => present a.1) history ready fun none_ => ?_
   obtain ⟨lt,stored,low,high⟩ := h.inside f mem
   cases w : (x.plan.atoms[f.atom]!).data.writes with
   | false =>
@@ -158,7 +162,11 @@ theorem call_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (ok : Bou
     peek 8 (v.memory b l history) (l.bias+x.jumpSlot n) = address k % 2^64 := by
   obtain ⟨dynamic,row,eq⟩ := h.jumps _ mem
   obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp row
-  have value : v.word b (x.jumpSlot n) = some (.found i 0) := by simpa [Image.target,dynamic,hi] using eq
+  have near : x.plan.distant k = false := by
+    have := View.whole_usual usual
+    rw [h.machine] at this
+    simp [Plan.distant,show x.plan.machine.distant = false from this]
+  have value : v.word b (x.jumpSlot n) = some (.found i 0) := by simpa [Image.bound,near,Image.target,dynamic,hi] using eq
   have := ok.found k i dynamic hi
   rw [View.word_loaded usual r value history ready ?_,View.Word.eval,this,Nat.add_zero]
   intro none_
@@ -166,7 +174,7 @@ theorem call_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (ok : Bou
 
 private theorem stub_byte (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {n : Nat} (inside : n < x.plan.calls.size+x.plan.resolvers.size)
     (history : List Call) {i : Nat} (lt : i < x.machine.stubSize) {y : UInt8}
-    (code : (Plt.entry x.plt x.machine (x.stub n) (x.jumpSlot n)).data[i]? = some y) :
+    (code : (Plt.entry x.plt x.machine (x.stub n) (x.jumpSlot n) ((x.plan.calls[n]?).any x.plan.distant)).data[i]? = some y) :
     v.memory b l history (l.bias+x.stub n+i) = y.toNat := by
   obtain ⟨_,p,at_,same⟩ := h.stubs n (List.mem_range.mpr inside)
   have mem : (x.stub n,x.machine.stubSize) ∈ x.constant :=
@@ -190,7 +198,7 @@ theorem stub_goes (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86) 
   have near := (h.stubs n (List.mem_range.mpr inside)).1 machine
   simp only [CoreLink.Patch.Fit.within,decide_eq_true_eq] at near
   generalize eq : (((x.jumpSlot n : Int) - ((x.stub n+6 : Nat)+4)) % 2^32).toNat = d
-  simp only [Plt.entry_x86 _ _ _ eq] at at_
+  simp only [Plt.entry_x86 _ _ _ _ eq] at at_
   refine .land (fun i hi => ?_) ?_
   · have hi := List.mem_range.mp hi
     match i, hi with
@@ -255,11 +263,11 @@ private theorem four_value {m : File} {a d : Nat} (small : d < 2^32) (at_ : ∀ 
 
 private theorem gap_small (t f : Nat) : Plt.gap t f < 2^32 := by unfold Plt.gap; omega
 
-private theorem lazy_byte (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (some_ : x.plan.calls.isEmpty = false) (history : List Call)
+private theorem lazy_byte (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (late : x.machine.eager = false) (some_ : x.plan.calls.isEmpty = false) (history : List Call)
     {i : Nat} (lt : i < x.machine.lazySize x.plan.calls.size) {y : UInt8}
     (code : (Plt.lazy x.plt x.machine).data[i]? = some y) :
     v.memory b l history (l.bias+x.plt.start+i) = y.toNat := by
-  obtain ⟨⟨p,at_,same⟩,_⟩ := h.resolver some_
+  obtain ⟨⟨p,at_,same⟩,_⟩ := h.resolver late some_
   have mem : (x.plt.start,x.machine.lazySize x.plan.calls.size) ∈ x.constant :=
     List.mem_append_right _ (by simp [some_])
   rw [constant_loaded usual h r mem at_ history lt]
@@ -285,7 +293,7 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
   simp only [CoreLink.Patch.Fit.within,decide_eq_true_eq] at one two
   have size : x.machine.lazySize x.plan.calls.size = 16*(x.plan.calls.size+1) := by rw [machine]; rfl
   have at_ := fun {i : Nat} (lt : i < 16*(x.plan.calls.size+1)) {y : UInt8} code =>
-    lazy_byte (l := l) usual h r some_ history (i := i) (by omega) (y := y) code
+    lazy_byte (l := l) usual h r (by rw [machine]; rfl) some_ history (i := i) (by omega) (y := y) code
   rw [machine] at at_ cold
   simp only [Plt.unbound] at cold
   have entry := fun {j : Nat} (small : j < 16) {y : UInt8} code =>

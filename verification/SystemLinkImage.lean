@@ -36,7 +36,7 @@ PowerPC lies inside its table, to reach more of it. -/
 def table : Nat :=
   let got := x.layout.addr (([".got",".toc"].find? x.layout.has).getD ".got.plt")
   match x.machine with
-  | .x86 => x.layout.addr ".got.plt"
+  | .x86 | .x32 | .i386 | .arm | .s390 => x.layout.addr ".got.plt"
   | .power =>
     -- A script can put .toc in front of .got in one section.
     let first := ([".got",".toc",".got.plt"].findSome? (x.layout.at_[·]?)).map fun i => x.layout.sections[i]!.addr
@@ -48,6 +48,7 @@ def plt : Plt.Place where
   entries := x.layout.addr ".plt.sec"
   slots := x.layout.addr ".got.plt"
   toc := x.table
+  moves := x.plan.options.kind.pic
   count := x.plan.calls.size
 
 def copyAddr (n : Nat) : Nat :=
@@ -77,8 +78,13 @@ def boundary (name : String) : Nat :=
   | "__fini_array_end" => l.stop ".fini_array"
   -- The startup code of a static PIE has already called the resolvers
   -- when libc.a looks here, so its range is empty.
-  | "__rela_iplt_start" => if x.plan.options.static then l.addr ".rela.plt" else 0
-  | "__rela_iplt_end" => if x.plan.options.static then l.stop ".rela.plt" else 0
+  | "__rela_iplt_start" | "__rel_iplt_start" => if x.plan.options.static then l.addr ".rela.plt" else 0
+  | "__rela_iplt_end" | "__rel_iplt_end" => if x.plan.options.static then l.stop ".rela.plt" else 0
+  -- The middle of the data that code reaches from r13, by relocations that are
+  -- not supported. Startup code only loads the register.
+  | "_SDA_BASE_" => (if l.has ".sdata" then l.addr ".sdata" else l.addr ".got.plt")+0x8000
+  | "__exidx_start" => l.addr ".ARM.exidx"
+  | "__exidx_end" => l.stop ".ARM.exidx"
   | "__GNU_EH_FRAME_HDR" => l.addr ".eh_frame_hdr"
   | "_TLS_MODULE_BASE_" => l.template
   | _ =>
@@ -114,7 +120,7 @@ def branch (k : Key) : Nat :=
   match x.callAt[k]?, x.resolverAt[k]? with
   | some n, _ => call n
   | none, some n => call (x.plan.calls.size+n)
-  | none, none => x.symbol k + ((x.plan.link.definition k).map fun (_,s) => x.machine.entryOffset s.other).getD 0
+  | none, none => x.machine.codeAddress (x.symbol k) + ((x.plan.link.definition k).map fun (_,s) => x.machine.entryOffset s.other).getD 0
 
 def size (k : Key) : Nat :=
   match x.plan.libraryRow k, x.plan.link.definition k with
@@ -146,6 +152,8 @@ def amount : Amount → Int
   | .template k => (x.symbol k : Int) - x.layout.template
   | .block k => (x.symbol k : Int) - x.layout.block
   | .thread k => (x.symbol k : Int) - x.layout.thread
+  -- The PLT code counts from its second instruction.
+  | .entry n => -((x.stub n : Int)+4)
 
 /-- A dynamic relocation as the loader reads it. -/
 structure Entry where
@@ -218,7 +226,9 @@ def dynamic : List (Nat × Nat) :=
     array 32 33 ".preinit_array" ++ array 25 27 ".init_array" ++ array 26 28 ".fini_array" ++
     when (has ".hash") [(4,l.addr ".hash")] ++ when (has ".gnu.hash") [(0x6ffffef5,l.addr ".gnu.hash")] ++
     [(5,l.addr ".dynstr"),(6,l.addr ".dynsym"),(10,l.size ".dynstr"),(11,x.machine.format.symbol)] ++
-    when (!x.plan.shared) [(21,0)] ++ [(3,l.addr ".got.plt")] ++
+    when (!x.plan.shared) [(21,0)] ++
+    -- The loader of 32-bit PowerPC finds the table by a tag of its own, and the first slot by this one.
+    [(3,l.addr ".got.plt" + if x.machine == .ppc32 then 12 else 0)] ++ when (x.machine == .ppc32) [(0x70000000,l.addr ".got.plt")] ++
     when (has ".rela.plt") [(2,l.size ".rela.plt"),(20,if x.machine.inPlace then 17 else 7),(23,l.addr ".rela.plt")] ++
     when (has ".rela.dyn") ([(main,l.addr ".rela.dyn"),(main+1,l.size ".rela.dyn"),(main+2,x.machine.relocation)] ++
       -- The count covers only entries which stay in this table.
@@ -282,11 +292,14 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   when (explicit != 0) (lead ".rela.dyn" table row (row*explicit) 7) ++
   when (packs p) (lead ".relr.dyn" 19 w (w*relr) 8) ++
   when (!p.jumps.isEmpty) (lead ".rela.plt" table row (row*p.jumps.size) 9) ++
-  when (p.calls.size != 0) (generated ".plt" 1 6 16 (p.machine.lazySize p.calls.size) 16 .code 1) ++
+  when (p.calls.size != 0 && !m.eager) (generated ".plt" 1 6 16 (p.machine.lazySize p.calls.size) 16 .code 1) ++
   when (jumps != 0) (generated ".plt.sec" 1 6 16 (p.machine.stubSize*jumps) p.machine.stubSize .code 2) ++
   when (o.frameHeader && frames != 0) (generated ".eh_frame_hdr" 1 2 4 (12+8*frames) 0 .constant 7) ++
   when (!o.static) (generated ".dynamic" 6 3 w (2*w*tags) (2*w) guarded 4) ++
-  when (p.words != 0) (generated ".got" 1 3 slot (slot*p.words) slot guarded 5) ++
+  when (p.words != 0) (
+    -- Displacements of s390x code from the first word have no sign, so .got comes after .got.plt.
+    let (region,order) := if m == .s390 then (if o.now then guarded else .data,3) else (guarded,5)
+    generated ".got" 1 3 slot (slot*p.words) slot region order) ++
   when (ro != 0) (generated ".dynrelro" 1 3 64 ro 0 .sealed 3) ++
   when (tabled p) (generated ".got.plt" 1 3 slot (slot*(m.slotHeader+jumps)) slot (if o.now then guarded else .data) 2) ++
   when (rw != 0) (generated ".dynbss" 8 3 64 rw 0 .data 8)

@@ -12,3 +12,27 @@ ReportStream	args-common	src/lib.rs	"-" => Self::DefaultStream,	"--" => Self::De
 TraceEmpty	args-common	src/side_output.rs	self.0 = if name.is_empty() { Destination::BesideImage }	self.0 = if !name.is_empty() { Destination::BesideImage }	some true	some false	ReportPaths	last_name
 TraceStream	args-common	src/side_output.rs	Path::new("out")	Path::new("-")	some true	some false	ReportPaths	trace
 DebugMoves	args-common	src/side_output.rs	beside(image, ".dbg")	beside(image, ".db")	(some (some 2), some (some 6))	(some (some 2), some (some 5))	ReportPaths	debug
+WriteQuote	response-bytes	src/quoting.rs	slashes * 2 + 1	slashes * 2	some "'a///'b';"	some "'a//'b';"	ResponseFiles	write_exact
+ReadRun	response-bytes	src/quoting.rs	(slashes / 2, step)	(slashes, step)	some ("a/'b", 8)	some ("a///'b", 8)	ResponseSteps	quoted_step
+ReadEscape	response-bytes	src/quoting.rs	None | Some(b'\\' | b'"' | b'$'	None | Some(b'\\' | b'$'	some ("a'b", 6)	some ("a/b c", 8)	ResponseSteps	posix
+QuoteAfterRun	response-bytes	src/quoting.rs	(at == 0 || bytes[at - 1] != b'\\')	at < bytes.len()	some ("a'b", 4)	some ("a/b c", 7)	ResponseQuoted	quoted_word_exact
+QuoteThenText	response-bytes	src/quoting.rs	response_whitespace(bytes[at + 1], false)	bytes[at + 1] != quote	some ("ab", 4)	some ("a", 3)	ResponseQuoted	quoted_word_exact
+MarkDropped	response-bytes	src/lib.rs	bytes.split_off(3)	bytes.split_off(2)	some "x"	some "¿x"	ResponseMark	mark_is_dropped
+FarOwner	driver-options	driver-option-bounds:src/lib.rs	maximum.min(cut - floor)	maximum.min(cut - floor).min(2)	some ["real"]	some ["ghost", "real"]	LibraryPathScan	may_be_owned_exact
+OwnedPath	driver-options	src/scan.rs	restart(args, driver, at, target)	restart(args, driver, target, target)	some ["-Lone", "three"]	some ["-Lone", "two"]	LibraryPathScan	paths_exact
+OwnedEmulation	driver-options	driver-option-bounds:src/lib.rs	arity.min(end - start)	(arity + 1).min(end - start)	some (some "a")	some (some "missing")	OptionGroups	next_option
+LastEmulation	driver-options	src/scan.rs	last.saturating_add(2).min(args.len())	last.saturating_add(1).min(args.len())	some (some "b")	some (some "missing")	EmulationScan	last_selection
+X124	relink-args	src/lib.rs	natvis_file(a)?;	natvis_file(a)?; hashed.push(file_path(path));	some (none, false)	some (none, true)	NatvisNotes	key_records_file
+OtherOption	relink-args	src/lib.rs	name.eq_ignore_ascii_case(b"natvis:")	name.len() == 7	some (none, false)	some (some "#", true)	NatvisNotes	key_records_file
+LimitNotice	args-native	src/elf_output.rs	if self.limit != 0 && self.count > self.limit	if self.limit != 0 && self.count >= self.limit	some ["-F", "to"]	some ["to", "to"]	OutputConflicts	conflicts_exact
+SharedFilter	args-native	src/elf_output.rs	report.add(!r.shared && r.filter, FILTER)	report.add(r.filter, FILTER)	some ["-s"]	some ["-s", "-F"]	OutputConflicts	conflicts_exact
+ProbeMode	args-native	src/information.rs	wasm(self.frontend.is_none())	wasm(self.frontend.is_some())	some true	some false	VersionHandoff	reject_exact
+KeptBanner	args-native	src/information.rs	Some(slot) => *slot = Some(version)	Some(slot) => *slot = None	some (some (some "v"))	some (some none)	VersionHandoff	settle_exact
+X144	native-argv	src/lib.rs	if bytes.iter().find(|&&b| b != b'-').is_some_and(|b| b.is_ascii()) && recognized() {	if recognized() {	some 2	some 1	NativeOptions	classified
+ReferenceRole	native-argv	src/lib.rs	if expand_responses && bytes.starts_with(b"@")	if !expand_responses && bytes.starts_with(b"@")	some [64, 0, 45, 45, 52, 48, 102, 102]	some [45, 45, 98, 97, 52, 48, 102, 102]	NativeLine	token_native
+OptionText	native-argv	src/lib.rs	{ Some(text_length(bytes)) }	{ Some(text_length(bytes) - 1) }	some [45, 111, 120, 61, 101, 61, 102, 102]	some [45, 111, 120, 45, 61, 51, 100, 102, 102]	NativeWords	native_exact
+WholeOutput	native-argv	src/lib.rs	prefix.as_bytes().to_vec()	prefix.as_bytes()[1..].to_vec()	some ([45, 79, 117, 84, 58, 255], 1)	some ([79, 117, 84, 58, 255], 1)	NativeReads	word_exact
+ReadOnce	native-argv	src/lib.rs	self.consumed += 1;	self.consumed += 2;	some ([45, 255], 1)	some ([45, 255], 2)	NativeReads	bytes_exact
+NulPath	native-argv	src/lib.rs	bytes.contains(&0)	bytes.contains(&1)	none	some ([255, 0], 1)	NativeHex	payload_exact
+ReferenceName	native-argv	src/response.rs	hex.strip_prefix("40")	hex.strip_prefix("")	some [255]	some [64, 255]	NativeLine	reference_exact
+HeaderPlace	native-argv	src/lib.rs	"-run" | "--run" => 1	"-run" | "--run" => 0	some [4, 27, 1, 30]	some [27, 4, 1, 30]	NativeLine	line_exact

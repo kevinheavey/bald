@@ -211,6 +211,23 @@ def action (machine kind : Nat) : Option Action :=
   | 21 => match kind with
     | 38 => some (.set 8) | 1 => some (.set 4) | 3 => some (.set 2)
     | 44 => some (.pcrel 8) | 26 => some (.pcrel 4) | 78 => some (.dtprel 8 0x8000) | _ => none
+  | 3 => match kind with
+    | 1 => some (.set 4) | 20 => some (.set 2) | 22 => some (.set 1) | 2 => some (.pcrel 4) | 32 => some (.dtprel 4 0)
+    | 38 => some (.size 4) | _ => none
+  | 40 => match kind with
+    | 2 => some (.set 4) | 5 => some (.set 2) | 8 => some (.set 1) | 3 => some (.pcrel 4) | 106 => some (.dtprel 4 0) | _ => none
+  | 22 => match kind with
+    | 22 => some (.set 8) | 4 => some (.set 4) | 3 => some (.set 2) | 1 => some (.set 1)
+    | 23 => some (.pcrel 8) | 5 => some (.pcrel 4) | 52 => some (.dtprel 4 0) | 53 => some (.dtprel 8 0) | _ => none
+  | 4 => match kind with
+    | 1 => some (.set 4) | 2 => some (.set 2) | 3 => some (.set 1) | 4 => some (.pcrel 4) | 31 => some (.dtprel 4 0x8000) | _ => none
+  | 42 => match kind with
+    | 1 => some (.set 4) | 2 => some (.pcrel 4) | 146 => some (.dtprel 4 0) | _ => none
+  | 20 => match kind with
+    | 1 | 24 => some (.set 4) | 3 | 25 => some (.set 2) | 26 => some (.pcrel 4) | 78 => some (.dtprel 4 0x8000) | _ => none
+  | 43 => match kind with
+    | 32 | 54 => some (.set 8) | 3 | 23 => some (.set 4) | 2 | 55 => some (.set 2) | 1 => some (.set 1)
+    | 46 => some (.pcrel 8) | 6 => some (.pcrel 4) | 76 => some (.dtprel 4 0) | 77 => some (.dtprel 8 0) | _ => none
   | _ => none
 
 inductive Target where

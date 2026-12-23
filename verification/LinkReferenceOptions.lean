@@ -156,7 +156,9 @@ private def State.tag (s : State) (tag : Nat) (value : String) :=
 
 def emulations : List (String × Nat) :=
   [("elf_x86_64",62),("aarch64linux",183),("aarch64elf",183),("elf64lriscv",243),
-   ("elf64lppc",21),("elf64loongarch",258)]
+   ("elf64lppc",21),("elf64loongarch",258),("elf32_x86_64",0x1003e),("elf_i386",3),
+   ("armelf_linux_eabi",40),("elf64_s390",22),("m68kelf",4),("shlelf_linux",42),("shlelf",42),
+   ("elf32ppclinux",20),("elf32ppc",20),("elf64_sparc",43)]
 
 /-- Options without an argument, named without their leading dashes. -/
 def nullary (name : String) : Option (State → ResultOf State) :=
@@ -209,6 +211,8 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "relax-fast" => flag (·.relaxation ({· with relax := some true, fast := true}))
   | "relax" => flag (·.relaxation ({· with relax := some true, fast := false}))
   | "no-relax" => flag (·.relaxation ({· with relax := some false, fast := false}))
+  -- The code of our PLT for 32-bit PowerPC is always read-only.
+  | "secure-plt" => flag id
   | "no-undefined" => flag (·.loading ({· with noUndefined := true}))
   | "allow-shlib-undefined" => flag (·.loading ({· with openLibraries := some true}))
   | "no-allow-shlib-undefined" => flag (·.loading ({· with openLibraries := some false}))

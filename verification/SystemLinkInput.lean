@@ -138,12 +138,14 @@ private def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Ar
       let p := t.start+row*i
       let offset := form.address b p
       let (symbol,code) := form.info (form.address b (p+form.word))
-      let addend ← if !m.inPlace then pure (form.signed (form.address b (p+2*form.word))) else
+      let code := if m == .sparc then Sparc.canonical code else code
+      let own := if m.inPlace then 0 else form.signed (form.address b (p+2*form.word))
+      let addend ← if !(m.inPlace || m == .sh && Sh.held code) then pure own else
         match m.rule code with
         | none => pure 0
         | some rule =>
           require (offset+rule.width ≤ s.size && s.kind != 8) "relocation outside its section"
-          pure (m.implicit code rule (m.read b (s.start+offset) rule.width))
+          pure (own + m.implicit code rule (m.read b (s.start+offset) rule.width))
       let r : Reloc := {offset, code, symbol, addend}
       require (r.symbol < f.symbols.size || r.code == 0) "invalid relocation symbol"
       if r.code != 0 then out := out.push r
@@ -169,8 +171,10 @@ private def location (raw : Nat) : Location :=
   else if raw == 0x10000fff2 || raw == 0x10000ff02 then .common
   else .inside raw
 
-private def readSymbol' (sections : Array Contribution) (i : Nat) (s : Symbol) : Result InputSymbol := do
+private def readSymbol' (m : Machine) (sections : Array Contribution) (i : Nat) (s : Symbol) : Result InputSymbol := do
   let name := ofLetters s.name
+  -- SPARC notes which global registers the code uses as symbols without a value.
+  if m == .sparc && s.kind == 13 then return ⟨"",0,0,0,.absolute,0,0,0⟩
   let place := if i == 0 then .undefined else location s.sect
   require ([0,1,2,10].contains s.binding) s!"unsupported binding of {name}"
   require (s.kind ≤ 6 || s.kind == 10) s!"unsupported type of {name}"
@@ -188,7 +192,7 @@ def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label
   let f ← machine.format.readInfo 1 machine.code b
   let some names := f.sections[machine.format.sectionNames b]? | throw "missing section names"
   let sections ← f.sections.mapM (readSection machine b f (relocTables f) names)
-  let symbols ← (Array.range f.symbols.size).mapM fun i => readSymbol' sections i f.symbols[i]!
+  let symbols ← (Array.range f.symbols.size).mapM fun i => readSymbol' machine sections i f.symbols[i]!
   if sections.any (·.name.startsWith ".gnu.lto_") then
     -- A fat object also has ordinary code. Only slim ones need the compiler.
     require (!symbols.any fun s => s.name == "__gnu_lto_slim") "LTO input needs compiling first"
@@ -305,7 +309,7 @@ def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := 
   let mut symbols := #[]
   for i in [1:f.symbols.size] do
     let s := f.symbols[i]!
-    if s.binding == 0 then continue
+    if s.binding == 0 || machine == .sparc && s.kind == 13 then continue
     let raw := (versions.map fun v => number b (v.start+2*i) 2).getD 1
     let idx := raw % 0x8000
     let defined := s.sect != 0

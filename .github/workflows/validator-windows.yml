@@ -7,7 +7,6 @@ on:
     paths:
       - 'scripts/pe-app/**'
       - 'scripts/verify-pe-app.py'
-      - 'scripts/validator_adler.py'
       - '.github/workflows/validator-windows.yml'
 
 permissions:

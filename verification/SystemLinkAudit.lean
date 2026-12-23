@@ -209,6 +209,9 @@ inductive Word where
   | moved (value : Nat)
   /-- The definition that the loader finds for a symbol row. -/
   | found (row addend : Nat)
+  /-- The distance of the definition for a symbol row from the place in this
+  file that the addend is the negative of. -/
+  | distance (row addend : Nat)
   /-- The TLS module of a symbol row. Row zero is this file. -/
   | module (row : Nat)
   /-- The offset of a symbol in the TLS block of its module. -/
@@ -231,6 +234,7 @@ def Word.eval (c : Choice) : Word → Nat
   | .fixed n => n % 2^64
   | .moved n => (c.bias+n) % 2^64
   | .found row addend => (c.find row+addend) % 2^64
+  | .distance row addend => (((c.find row : Int)+addend-c.bias) % 2^64).toNat
   | .module row => c.module row % 2^64
   | .block row addend => (c.block row+addend) % 2^64
   | .thread row addend => (c.thread row+addend) % 2^64
@@ -243,7 +247,8 @@ def word (a : Nat) : Option Word :=
     match v.machine.request e.code with
     | some .relative => some (.moved e.addend)
     | some .pointer => some (.found e.row e.addend)
-    | some .slot | some .jump => some (.found e.row 0)
+    | some .slot => some (.found e.row 0)
+    | some .jump => some (if v.machine.distant then .distance e.row e.addend else .found e.row 0)
     | some .module => some (.module e.row)
     | some .block => some (.block e.row e.addend)
     | some .thread => some (.thread e.row e.addend)
@@ -278,7 +283,7 @@ for descriptors, which older versions of glibc use. -/
 def writes : List (Nat × Nat) :=
   v.entries.map (fun e => (e.site,v.written b e)) ++
     if v.eager then [] else
-      ((v.tags.lookup 23).bind fun _ => v.tags.lookup 3).toList.map
+      ((v.tags.lookup 23).bind fun _ => v.tags.lookup (if v.machine == .ppc32 then 0x70000000 else 3)).toList.map
           (fun t => (if v.machine.slotHeader == 3 then t+v.machine.word else t,2*v.machine.word)) ++
         (v.tags.lookup 0x6ffffef7).toList.map fun a => (a,v.machine.word)
 
@@ -343,6 +348,13 @@ def zeros (a n : Nat) : Bool :=
 /-- The TLS template, as address, stored size, total size and alignment. -/
 def template : Option (Nat × Nat × Nat × Nat) :=
   (v.access.find? (·.1.kind == 7)).map fun (s,_,a) => (s.vaddr,s.filesz,s.memsz,a)
+
+/-- The code addresses of the unwind table of ARM, in order. Each is a distance of 31
+bits from its place. -/
+def exidx : List Nat :=
+  ((v.segments.filter (·.kind == 0x70000001)).flatMap fun s => (List.range (s.filesz/8)).map fun i =>
+    let raw := v.machine.read b (s.offset+8*i) 4 % 2^31
+    (s.vaddr+8*i+raw+if raw < 2^30 then 0 else v.machine.space-2^31) % v.machine.space)
 
 /-- The table for unwinding: the address of `.eh_frame`, then rows with
 absolute addresses. Entries are 4-byte offsets from the table. -/
@@ -438,6 +450,11 @@ def variables : List (Nat × Nat) :=
 def descriptor (k : Key) (n : Nat) : Entry :=
   if x.plan.dynamic k then ⟨x.word n,x.machine.number .descriptor,(x.tables.rowOf[k]?).getD 0,0⟩
   else ⟨x.word n,x.machine.number .descriptor,0,(((x.symbol k : Int)-x.layout.template) % x.machine.space).toNat⟩
+
+/-- What the slot of an imported function holds once it is bound. -/
+def bound (k : Key) (n : Nat) : View.Word :=
+  if x.plan.distant k then .distance ((x.tables.rowOf[k]?).getD 0) ((-((x.stub n : Int)+4)) % x.machine.space).toNat
+  else x.target k 0
 
 /-- The place that a field refers to is part of the output. Unwind records
 can move apart, so only the start of their section can have a label. -/
@@ -594,11 +611,11 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
     x.layout.block = t.1+x.machine.blockBias ∧ t.1 % t.2.2.2 = 0
   /-- Address words in the inputs mean the same after loading. Read-only
   storage can only say that a weak name was absent from the link. -/
-  words : ∀ f ∈ x.fields.toList, f.rule.value = .address → f.rule.width = x.machine.word →
+  words : ∀ f ∈ x.fields.toList, f.rule.pointer x.machine.word = true →
     x.denotes (v.word b f.addr) (x.fieldKey f) f.reloc.addend ∨
       x.absent f ∧ v.word b f.addr = some (.fixed (f.reloc.addend % x.machine.space).toNat)
-  /-- Shorter address fields only name symbols that cannot move. -/
-  narrow : ∀ f ∈ x.fields.toList, f.rule.value = .address → f.rule.width ≠ x.machine.word →
+  /-- Other address fields only name symbols that cannot move. -/
+  narrow : ∀ f ∈ x.fields.toList, f.rule.value = .address → f.rule.pointer x.machine.word = false →
     x.here (x.fieldKey f) 0 = .fixed (x.symbol (x.fieldKey f) % x.machine.space)
   /-- A distance from the code or the GOT survives loading, as both
   ends move together. So does a position in a page, as the loader moves
@@ -623,10 +640,12 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   /-- The unwinder finds the record of each function in the inputs. -/
   unwind : x.layout.has ".eh_frame_hdr" = true → ∃ t ∈ v.unwind b, ∃ fs ∈ x.frames.toOption,
     t.1 = x.layout.addr ".eh_frame" ∧ t.2.size ≠ 0 ∧ Unwind.sorted t.2 = true ∧ Image.findable t.2 fs = true
+  /-- An unwinder can search the table of ARM by halves. -/
+  indexed : (v.exidx b).Pairwise (· ≤ ·)
   /-- The jump slot of a PLT entry receives the function's address,
   never the address of the entry itself. -/
   jumps : ∀ s ∈ x.plan.calls.toList.zipIdx, x.plan.dynamic s.1 = true ∧ (x.tables.rowOf[s.1]?).isSome = true ∧
-    v.word b (x.jumpSlot s.2) = some (x.target s.1 0)
+    v.word b (x.jumpSlot s.2) = some (x.bound s.1 s.2)
   /-- The loader performs exactly the planned relocations, each at its
   own writable place. -/
   planned : ∀ e ∈ (x.entries ++ x.jumps).toList, v.sites[e.site]? = some e
@@ -646,13 +665,13 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   /-- Each PLT entry has the code that jumps through its slot. -/
   stubs : ∀ n ∈ List.range (x.plan.calls.size+x.plan.resolvers.size),
     (x.machine = .x86 → CoreLink.Patch.Fit.within .signed 32 ((x.jumpSlot n : Int)-(x.stub n+10)) = true) ∧ ∃ p ∈ v.offset b (x.stub n) x.machine.stubSize,
-      (b.extract p (p+x.machine.stubSize)).data = (Plt.entry x.plt x.machine (x.stub n) (x.jumpSlot n)).data
+      (b.extract p (p+x.machine.stubSize)).data = (Plt.entry x.plt x.machine (x.stub n) (x.jumpSlot n) ((x.plan.calls[n]?).any x.plan.distant)).data
   /-- The code that calls the loader on x86-64 is near enough to the words that it reads. -/
   reach : x.machine = .x86 → x.plan.calls.isEmpty = false → 16*(x.plan.calls.size+1) < 2^31 ∧
     CoreLink.Patch.Fit.within .signed 32 ((x.plt.slots+8 : Int)-(x.plt.start+6)) = true ∧
       CoreLink.Patch.Fit.within .signed 32 ((x.plt.slots+16 : Int)-(x.plt.start+12)) = true
   /-- The code that calls the loader is there, and each slot leads to it at first. -/
-  resolver : x.plan.calls.isEmpty = false →
+  resolver : x.machine.eager = false → x.plan.calls.isEmpty = false →
     (∃ p ∈ v.offset b x.plt.start (x.machine.lazySize x.plan.calls.size),
       (b.extract p (p+x.machine.lazySize x.plan.calls.size)).data = (Plt.lazy x.plt x.machine).data) ∧
     ∀ n ∈ List.range x.plan.calls.size, ∃ p ∈ v.offset b (x.jumpSlot n) x.machine.word,
@@ -696,6 +715,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let descriptors ← need _ "TLS descriptor"
     let erratum ← need _ "erratum"
     let unwind ← need _ "unwind table"
+    let indexed ← need _ "unwind index"
     let jumps ← need _ "PLT"
     let planned ← need _ "dynamic relocation"
     let once ← need _ "relocation count"
@@ -716,7 +736,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let alone ← need _ "startup relocation"
     return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
       anchors.down,stream.down,thread.down,
-      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
+      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
       needed.down,hashed.down,directory.down,fun s hs => (View.read_sound seen).1.beside (constant.down s hs),
       fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),stubs.down,reach.down,resolver.down,alone.down⟩⟩
 

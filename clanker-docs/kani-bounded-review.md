@@ -156,7 +156,6 @@ cargo test --locked -p bald-eh-frame-read -p bald-eh-frame-rewrite
 cargo kani --lib -Z stubbing -p bald-eh-frame-read --harness signed_data_alignment_agrees_in_scan_and_replacement
 cargo kani --lib -Z stubbing -p bald-eh-frame-rewrite --harness conversion_preserves_signed_data_alignment
 python3 scripts/kani-mutations.py --exact PE2.direct X92 X93 X97 X99
-python3 scripts/kani-mutations.py --exact X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 python3 scripts/kani-mutations.py --exact X140 X142 X143 X146 X147 X148 X152 X153 X154 X156 X157 X159 X160 X161
 python3 scripts/kani-mutations.py --exact X166 X167 X168 X169 X170 X188 X189 X190 X191 X193 X194 X195 X196 X197 X213
@@ -225,7 +224,7 @@ other proofs in the same crates and checks the companion counts in
 
 ```sh
 python3 scripts/kani-mutations.py --exact WAS4 X44 X46 X47 X49 X50 X51 X86 X87
-python3 scripts/kani-mutations.py --exact X101 X102 X103 X113 X144
+python3 scripts/kani-mutations.py --exact X101 X102 X103 X113
 python3 scripts/kani-mutations.py --exact X149 X155 X164 X185 X187
 python3 scripts/kani.py bald-wasm-replace-check bald-pe-incr-suffix-order bald-pe-driver-lld-options bald-relink-lazy-layout
 ```

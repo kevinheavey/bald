@@ -2581,7 +2581,6 @@ dependencies = [
  "bald-elf-memory",
  "bald-elf-prepare",
  "bald-elf-relink",
- "bald-elf-relink-map",
  "bald-env",
  "bald-error",
  "bald-error-core",
@@ -3625,29 +3624,11 @@ dependencies = [
 name = "bald-elf-relink-map"
 version = "1.0.0"
 dependencies = [
- "anyhow",
- "bald-atomic-write",
- "bald-binary-read",
  "bald-elf-types",
  "bald-elf64-view",
- "bald-env",
  "bald-fast-relink-plan",
- "bald-input-cache-format",
- "bald-input-cache-io",
  "bald-input-cache-patch",
- "bald-input-cache-state",
- "bald-input-cache-store",
- "bald-input-fingerprint",
- "bald-input-load",
- "bald-input-name",
- "bald-input-storage",
  "bald-input-types",
- "bald-output-io",
- "bald-output-stat",
- "bald-par",
- "bald-relink-artifact",
- "bald-test-support-par",
- "tempfile",
 ]
 
 [[package]]
@@ -20872,6 +20853,7 @@ dependencies = [
  "bald-cache-output-identity",
  "bald-env",
  "bald-fast-relink-plan",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-notes",
  "bald-input-cache-state",
@@ -20881,6 +20863,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-output-io",
+ "bald-output-stat",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
@@ -24487,18 +24470,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-elf32"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "bald-validate-placement",
- "bald-validate-section-family",
- "object",
- "tempfile",
-]
-
-[[package]]
 name = "bald-validate-evidence"
 version = "0.1.0"
 dependencies = [
@@ -25386,6 +25357,7 @@ dependencies = [
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
+ "bald-input-cache-format",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-load",

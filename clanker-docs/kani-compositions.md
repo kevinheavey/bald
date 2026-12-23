@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 27 harnesses with 138 goals. Native
+goals. The current Kani catalog covers 25 harnesses with 125 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -894,13 +894,9 @@ does not unwind the entire linker over an unbounded input.
   Oversize output must be rejected before writing. Encoding the payload is outside
   the proof.
 
-* [X124](../crates/bald-relink-args/src/proofs.rs) checks the normalization used
-  by `hash_with_natvis`, then the resulting key, recorded path and either
-  candidate note from `noted`. A prior unrelated digest can put the match
-  second. For one option spelling it varies temporary status, direct input
-  treatment, readability and a byte of content. The Unix model unrolls the
-  seven-byte prefix comparison, classifies the path, models reads, observes the
-  hash call, represents the formatted key and compares single-component names.
+* X124, now the [NatvisNotes](../verification/aeneas/NatvisNotes.lean) proof, says when
+  a Natvis file goes without a dependency note, for any option, any files recorded
+  before and any comparison of paths: exactly if its contents went into a key.
 
 * [X125](../crates/bald-link-lto/tests/kani/dso.rs) checks
   `forget_hidden_dso_references` with two names, either or both of which can
@@ -986,11 +982,10 @@ than one bucket, a later first row and the order of name lookups.
   remained empty. Success returns the staged revision when saved and the
   unpublished marker when optional state could not be saved.
 
-* [X144](../crates/bald-native-argv/src/proofs.rs) classifies native option words of
-  up to twelve arbitrary bytes, including UTF-8 spellings and empty input. A
-  symbolic answer models driver recognition. It checks classification, whether
-  recognition runs at all and the exact borrowed directory span for non-Mach-O
-  joined `-L`.
+* X144, now the [NativeOptions](../verification/aeneas/NativeOptions.lean) proof,
+  classifies native option words of any length, including UTF-8 spellings and empty
+  input, for any driver table. It says whether the table is consulted at all and gives the
+  bytes of the directory for a non-Mach-O joined `-L`.
 
 * [X145](../verification/aeneas/WasmPublish.lean) follows a successful
   `DataExtent::for_image` through publication and `reserve_aligned` for
@@ -1403,22 +1398,24 @@ python3 scripts/kani-mutations.py --exact X192 X193 X194 X195 X196 X197 X198
 
 X139–X170 address 30 distinct fixes in the [original sample](kani-regression-audit.md).
 The page-mapping and RISC-V relocation fixes each have two proofs.
-The current catalog retains four Kani checks in this range. Run
+The current catalog retains three Kani checks in this range. Run
 the [WebAssembly proofs](aeneas.md#webassembly-sections-and-memory-layout)
 to replay X145 along with X83–X85, X95–X96 and WAS6.
 
 ```sh
 scripts/check-wasm-aeneas.sh /path/to/aeneas
 scripts/check-spans-aeneas.sh /path/to/aeneas
-python3 scripts/kani-mutations.py --exact X144 X151
+python3 scripts/kani-mutations.py --exact X151
+scripts/check-crates-aeneas.py --format args /path/to/aeneas native-argv
 ```
 
-X108–X125 each cover one historical decision. Run X120 through Aeneas and the rest with
+X108–X125 each cover one historical decision. Run X120 and X124 through Aeneas and the rest with
 Kani 0.68.0 from a committed revision.
 
 ```sh
 python3 scripts/kani-mutations.py --exact X113 X114
-python3 scripts/kani-mutations.py --exact X122 X124
+python3 scripts/kani-mutations.py --exact X122
+scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 

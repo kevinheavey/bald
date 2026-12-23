@@ -1,325 +1,243 @@
-#![forbid(unsafe_code)]
-
-//! The link map of an ELF link that reuses the last one's output.
-//!
-//! A record beside the cache ties the map to the recording (its generation,
-//! new for each full link) and to the output's bytes. It holds a copy of the
-//! map, so that a map a build deleted or edited comes back. A map too large
-//! to copy is only named by its file's identity: it is reused where it is,
-//! if nothing has written to it since, and otherwise the link is a full one.
-
-mod rewrite;
-
-use anyhow::Result;
-use bald_binary_read::endian::{ByteOrder, Le};
+//! Refresh input and symbol sizes in the retained ELF map. Patch plans keep
+//! output sections, addresses and input order fixed inside an incremental slot.
+use bald_elf_types::{SHT_STRTAB, SHT_SYMTAB};
+use bald_elf64_view::{Elf64View, SymbolTable};
 use bald_fast_relink_plan::FastPatchPlan;
-use bald_input_cache_format::Generation;
-use bald_input_cache_state::CacheRead;
-use bald_input_load::InputContext;
-use bald_output_io::OutputTransaction;
-use bald_par::Par;
-use bald_relink_artifact::{output_digest, record_path};
-use std::path::Path;
+use bald_input_cache_patch::PatchMode;
+use bald_input_types::SectionId;
+use std::collections::BTreeMap;
 
-const MAGIC: &[u8; 8] = b"BRLELFMP";
-/// Magic, checksum, generation, output digest and the map's identity.
-const HEADER: usize = 8 + 8 + 16 + 20 + 40;
-/// A larger map is not copied.
-const COPY_LIMIT: u64 = 64 << 20;
-/// Output and map bytes up to which a link writes the record before it
-/// releases the build: about a millisecond's work, where a relink right after
-/// it may not wait for what is left to do (`bald-teardown-marker`).
-const AT_ONCE: u64 = 4 << 20;
-
-type Digest = [u8; 20];
-/// A file's size, modification time, inode, device and change time.
-type Identity = [u64; 5];
-
-/// The map of the last link, as its record has it.
-pub enum Map {
-    Copy(Vec<u8>),
-    /// The file is as that link left it.
-    InPlace {
-        digest: Digest,
-    },
-}
-
-/// Follows no link: one put in the map's place names another file. An edit
-/// of the same size within a clock tick of the link shows in none of these,
-/// but only maps that take longer than that to write are told by them alone.
-fn identity(map: &Path) -> Option<Identity> {
-    if !std::fs::symlink_metadata(map).ok()?.is_file() {
-        return None;
+pub fn rewrite(bytes: &[u8], plan: &FastPatchPlan) -> Option<Vec<u8>> {
+    if !plan.output.files.iter().any(|file| {
+        !file.symsize_commits.is_empty()
+            || (plan.output.lld && file.symbol_sizes_changed)
+            || file.outputs().any(|patch| matches!(patch.mode, PatchMode::Resize { .. }))
+    }) {
+        return Some(bytes.to_vec());
     }
-    let stat = bald_output_stat::stat_output(map)?;
-    let file = stat.identity;
-    Some([file.size, file.mtime_ns, file.inode, file.device, stat.change_ns])
-}
-
-/// The map of the link the cache describes, for an output the cache's own
-/// proof found unchanged.
-pub fn load(par: &Par, cache: CacheRead<'_>, map: &Path) -> Option<Map> {
-    let generation = Generation(cache.loaded()?.generation);
-    let path = record_path(cache.cache_path()?);
-    if std::fs::metadata(&path).ok()?.len() > HEADER as u64 + COPY_LIMIT {
-        return None;
-    }
-    let mut bytes = bald_input_cache_io::read_regular(&path).ok()?;
-    if bytes.len() < HEADER
-        || !bytes.starts_with(MAGIC)
-        || Le::read::<u64>(&bytes, 8)? != bald_input_fingerprint::probe_hash(&bytes[16..])
-        || generation == Generation::default()
-        || bytes[16..32] != generation.0
-    {
-        return None;
-    }
-    let digest: Digest = bytes[32..52].try_into().ok()?;
-    let mut recorded = Identity::default();
-    for (index, word) in recorded.iter_mut().enumerate() {
-        *word = Le::read::<u64>(&bytes, 52 + 8 * index)?;
-    }
-    let copied = (bytes.len() - HEADER) as u64 == recorded[0];
-    if !copied && (bytes.len() > HEADER || identity(map) != Some(recorded)) {
-        return None;
-    }
-    // Last, as it reads the whole output.
-    if output_digest(par, cache.output_path()?)? != digest {
-        return None;
-    }
-    if !copied {
-        return Some(Map::InPlace { digest });
-    }
-    bytes.drain(..HEADER);
-    Some(Map::Copy(bytes))
-}
-
-/// The map after `plan` patches the output, or none if its rows need a new
-/// layout.
-pub fn patched(retained: Map, map: &Path, plan: &FastPatchPlan) -> Option<Map> {
-    let bytes = match retained {
-        Map::Copy(bytes) => bytes,
-        Map::InPlace { .. } => {
-            let before = identity(map)?;
-            let bytes = bald_input_cache_io::read_regular(map).ok()?;
-            (identity(map)? == before).then_some(bytes)?
-        }
-    };
-    rewrite::rewrite(&bytes, plan).map(Map::Copy)
-}
-
-/// Before the output is patched: the record describes what it was.
-pub fn before_patch(cache: CacheRead<'_>) {
-    if let Some(cache) = cache.cache_path() {
-        let _ = std::fs::remove_file(record_path(cache));
-    }
-}
-
-/// Publish the map of a link that reused the output `unchanged`, or patched
-/// it after [`before_patch`].
-pub fn replay(
-    par: &Par,
-    context: &InputContext<'_>,
-    (output, map): (&Path, &Path),
-    retained: Map,
-    unchanged: bool,
-    transaction: &OutputTransaction,
-) -> Result<()> {
-    let cache = context.cache_read();
-    let Some(generation) = cache.loaded().map(|loaded| Generation(loaded.generation)) else {
-        anyhow::bail!("the recorded map became unavailable");
-    };
-    match retained {
-        Map::Copy(bytes) => {
-            bald_output_io::write_artifact(par, map, &bytes, transaction)?;
-            // The record of an unchanged link still holds.
-            if !unchanged {
-                keep(context, (output, map), generation, transaction);
-            }
-        }
-        Map::InPlace { digest } => {
-            transaction.check_artifact(par, map)?;
-            // A build system compares its outputs' times with its inputs'.
-            if bald_input_cache_io::touch_modified(map).is_ok()
-                && let Some(cache) = cache.cache_path()
-            {
-                save(cache, generation, digest, map, COPY_LIMIT);
-            }
-        }
-    }
-    Ok(())
-}
-
-/// After a full link: record its map for the next one.
-pub fn after_link(context: &InputContext<'_>, output: &Path, map: &Path, transaction: &OutputTransaction) {
-    // A cache no later link may reuse has no use for the map.
-    if bald_input_cache_state::null_allowed(context.cache_read()) {
-        let generation = context.cache_recorder().next_generation();
-        keep(context, (output, map), generation, transaction);
-    }
-}
-
-/// Record the map once it and the output are published, or, if that takes
-/// long, once the build is released. A map changed since the link wrote it
-/// is not this link's, and is not recorded.
-fn keep(
-    context: &InputContext<'_>,
-    (output, map): (&Path, &Path),
-    generation: Generation,
-    transaction: &OutputTransaction,
-) {
-    let Some(cache) = context.cache_read().cache_path().map(Path::to_path_buf) else { return };
-    let size = |path: &Path| std::fs::metadata(transaction.resolve(path)).map_or(0, |metadata| metadata.len());
-    // Publication renames the file, which moves its change time.
-    let written =
-        |path: &Path| identity(path).map(|[size, modified, inode, device, _]| [size, modified, inode, device]);
-    let Some(before) = written(&transaction.resolve(map)) else { return };
-    let at_once = size(output) + size(map) <= AT_ONCE;
-    let (output, map) = (output.to_owned(), map.to_owned());
-    let retract = record_path(&cache);
-    let record = move |par: &Par| {
-        if written(&map) == Some(before)
-            && let Some(digest) = output_digest(par, &output)
-        {
-            save(&cache, generation, digest, &map, COPY_LIMIT);
-        }
-    };
-    if at_once {
-        transaction.after_publish(record, move || {
-            let _ = std::fs::remove_file(retract);
-        });
-    } else {
-        // Before the cache is written, so that a link which finds the cache
-        // finds the map.
-        context.defer_before_cache(move |par, _| record(par));
-    }
-}
-
-/// Write the record of `map` as it is now, with a copy of up to `limit`
-/// bytes. If that fails there is none.
-fn save(cache: &Path, generation: Generation, digest: Digest, map: &Path, limit: u64) {
-    let path = record_path(cache);
-    let write = || -> Option<()> {
-        let before = identity(map)?;
-        let mut bytes = vec![0; 16];
-        bytes[..8].copy_from_slice(MAGIC);
-        bytes.extend_from_slice(&generation.0);
-        bytes.extend_from_slice(&digest);
-        bytes.extend(before.iter().flat_map(|word| word.to_le_bytes()));
-        if before[0] <= limit {
-            bytes.extend(bald_input_cache_io::read_regular(map).ok()?);
-            if (bytes.len() - HEADER) as u64 != before[0] || identity(map)? != before {
+    let mut lines: Vec<String> = std::str::from_utf8(bytes).ok()?.lines().map(str::to_owned).collect();
+    let rows = Rows::new(&lines, plan.output.lld);
+    for file in &plan.output.files {
+        let Ok(view) = Elf64View::parse(&file.data) else {
+            // A regular archive combines members into one transaction. Until
+            // its per-member report names are carried by the plan, only its
+            // equal-size changes can reuse the old map.
+            if !file.symsize_commits.is_empty() || file.outputs().any(|s| matches!(s.mode, PatchMode::Resize { .. })) {
                 return None;
             }
+            continue;
+        };
+        let symbols =
+            if plan.output.lld && file.symbol_sizes_changed { Some(symbol_sizes(&file.data, view)?) } else { None };
+        let mut patches = BTreeMap::new();
+        for patch in file.outputs().filter(|patch| patch.out_off.is_some()) {
+            patches.entry(patch.src_off).and_modify(|old| *old = None).or_insert(Some(patch));
         }
-        let checksum = bald_input_fingerprint::probe_hash(&bytes[16..]);
-        bytes[8..16].copy_from_slice(&checksum.to_le_bytes());
-        bald_atomic_write::replace(&path, &bytes).ok()
-    };
-    if write().is_none() {
-        let _ = std::fs::remove_file(&path);
+        for section in &file.drifted {
+            let header = view.section(section.index())?;
+            let Some(range) = header.file_range(file.data.len()) else { continue };
+            let Some(patch) = patches.get(&range.start) else { continue };
+            let patch = (*patch)?;
+            let resized = matches!(patch.mode, PatchMode::Resize { .. });
+            if !resized && symbols.is_none() {
+                continue;
+            }
+            // Existing instruction deletions affect both symbol sizes and
+            // relative values. Their map rows need the full layout's remapping.
+            if !resized && symbols.is_some() && patch.size != header.size() {
+                return None;
+            }
+            let name = String::from_utf8_lossy(view.section_name(header)?);
+            let row = rows.get(&file.path, &name)?;
+            if plan.output.lld {
+                lld(&mut lines, row, *section, resized.then_some(header.size()), symbols.as_ref())?;
+            } else {
+                lines[row.index].replace_range(row.size, &format!("{:#10x}", header.size()));
+            }
+        }
     }
+    Some((lines.join("\n") + "\n").into_bytes())
+}
+
+/// Numeric column boundaries, including the field's leading alignment spaces.
+fn column<const INDEX: usize>(text: &str) -> Option<std::ops::Range<usize>> {
+    let mut end = 0;
+    for position in 0..=INDEX {
+        let start = end + usize::from(position != 0);
+        let digits = text.get(start..)?.find(|c: char| !c.is_ascii_whitespace())? + start;
+        end = text[digits..].find(char::is_whitespace).map_or(text.len(), |n| digits + n);
+        if position == INDEX {
+            return Some(start..end);
+        }
+    }
+    None
+}
+
+#[derive(Clone)]
+struct Row {
+    index: usize,
+    address: u64,
+    size: std::ops::Range<usize>,
+}
+
+struct Rows {
+    files: BTreeMap<String, BTreeMap<String, Option<Row>>>,
+}
+
+impl Rows {
+    fn new(lines: &[String], lld: bool) -> Self {
+        let mut rows = Self { files: BTreeMap::new() };
+        for (index, line) in lines.iter().enumerate() {
+            let parsed =
+                if lld { lld_row(line) } else { gnu_row(line, index.checked_sub(1).map(|i| lines[i].as_str())) };
+            let Some((path, name, address, size)) = parsed else { continue };
+            let sections = rows.files.entry(path.to_owned()).or_default();
+            let row = Row { index, address, size };
+            sections.entry(name.to_owned()).and_modify(|old| *old = None).or_insert(Some(row));
+        }
+        rows
+    }
+
+    fn get(&self, path: &str, name: &str) -> Option<Row> {
+        self.files.get(path)?.get(name)?.clone()
+    }
+}
+
+type ParsedRow<'a> = (&'a str, &'a str, u64, std::ops::Range<usize>);
+
+fn gnu_row<'a>(line: &'a str, previous: Option<&'a str>) -> Option<ParsedRow<'a>> {
+    let (name, fields) = if let Some(fields) = line.strip_prefix("                ") {
+        let name = previous?.strip_prefix(' ')?;
+        if name.len() <= 14 {
+            return None;
+        }
+        (name, fields)
+    } else {
+        let name = line.strip_prefix(' ')?.split_ascii_whitespace().next()?;
+        if name.len() > 14 {
+            return None;
+        }
+        (name, line.strip_prefix(&format!(" {name:<14} "))?)
+    };
+    let size = column::<1>(fields)?;
+    let address = u64::from_str_radix(fields[..column::<0>(fields)?.end].trim().strip_prefix("0x")?, 16).ok()?;
+    u64::from_str_radix(fields[size.clone()].trim().strip_prefix("0x")?, 16).ok()?;
+    let path = fields[size.end..].strip_prefix(' ')?;
+    let start = line.len() - fields.len();
+    Some((path, name, address, start + size.start..start + size.end))
+}
+
+fn lld_row(line: &str) -> Option<ParsedRow<'_>> {
+    let align = column::<3>(line)?;
+    let label = line[align.end..].strip_prefix("         ")?;
+    if label.starts_with(' ') {
+        return None;
+    }
+    let (path, name) = label.rsplit_once(":(")?;
+    let name = name.strip_suffix(')')?;
+    let address = u64::from_str_radix(line.split_ascii_whitespace().next()?, 16).ok()?;
+    Some((path, name, address, column::<2>(line)?))
+}
+
+type Sizes<'a> = BTreeMap<(SectionId, u64, &'a [u8]), Option<u64>>;
+
+fn symbol_sizes<'a>(data: &'a [u8], view: Elf64View<'_>) -> Option<Sizes<'a>> {
+    let mut sizes = BTreeMap::new();
+    for header in view.sections().filter(|header| header.section_type() == SHT_SYMTAB) {
+        SymbolTable::parse(data, header).ok()?;
+        let strings = view.section(header.link() as usize)?;
+        if strings.section_type() != SHT_STRTAB {
+            return None;
+        }
+        let strings = data.get(strings.file_range(data.len())?)?;
+        for symbol in data.get(header.file_range(data.len())?)?.as_chunks::<24>().0 {
+            let offset = u32::from_le_bytes(symbol[..4].try_into().ok()?) as usize;
+            let name = strings.get(offset..)?;
+            let name = &name[..name.iter().position(|&byte| byte == 0)?];
+            let section = SectionId::from_u32(u16::from_le_bytes(symbol[6..8].try_into().ok()?).into());
+            let value = u64::from_le_bytes(symbol[8..16].try_into().ok()?);
+            let size = u64::from_le_bytes(symbol[16..24].try_into().ok()?);
+            sizes
+                .entry((section, value, name))
+                .and_modify(|old| {
+                    if *old != Some(size) {
+                        *old = None;
+                    }
+                })
+                .or_insert(Some(size));
+        }
+    }
+    Some(sizes)
+}
+
+fn lld(lines: &mut [String], row: Row, id: SectionId, size: Option<u64>, symbols: Option<&Sizes<'_>>) -> Option<()> {
+    if let Some(size) = size {
+        lines[row.index].replace_range(row.size, &format!("{size:>8x}"));
+    }
+    if let Some(symbols) = symbols {
+        for line in &mut lines[row.index + 1..] {
+            let align = column::<3>(line)?;
+            let Some(name) = line[align.end..].strip_prefix("                 ") else { break };
+            let value = u64::from_str_radix(line.split_ascii_whitespace().next()?, 16).ok()?;
+            let size = (*symbols.get(&(id, value.checked_sub(row.address)?, name.as_bytes()))?)?;
+            let range = column::<2>(line)?;
+            line.replace_range(range, &format!("{size:>8x}"));
+        }
+    }
+    Some(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use bald_env::CacheMode;
-    use bald_input_cache_state::{CacheHandles, finish_recording, mark_cache_stale, note_input, open_for_output};
-    use bald_input_name::NoteTime;
-    use bald_input_storage::LinkStorage;
-    use bald_test_support_par::par;
-
-    const MAP: &[u8] = b"input.o:(.text)\n";
-
-    fn with_cache<T>(root: &Path, run: impl FnOnce(CacheHandles<'_>) -> T) -> T {
-        let storage = LinkStorage::new();
-        let mode = CacheMode::Path(root.join("cache"));
-        let session = open_for_output(&storage, &mode, &root.join("out"), 7, 8, 0, false);
-        run(CacheHandles::new(session.as_ref()))
-    }
-
-    /// What a full link of `out` leaves: a cache, the map and its record.
-    fn link(root: &Path, limit: u64) {
-        std::fs::write(root.join("map"), MAP).unwrap();
-        with_cache(root, |handles| {
-            mark_cache_stale(handles.recorder());
-            note_input::<false>(handles.recorder(), "input.o", b"data", NoteTime { mtime_ns: 10, stamp: 1 });
-            let generation = handles.recorder().next_generation();
-            par(|par| {
-                let digest = output_digest(par, &root.join("out")).unwrap();
-                save(&root.join("cache"), generation, digest, &root.join("map"), limit);
-                let recording = finish_recording(handles.commit(), Vec::new()).unwrap();
-                bald_input_cache_store::persist_best_effort(par, recording, true);
-            });
-        });
-    }
-
-    /// The map found: a copy's bytes, or none for one reused in place.
-    fn found(root: &Path) -> Option<Option<Vec<u8>>> {
-        let map = with_cache(root, |handles| par(|par| load(par, handles.recorder().read(), &root.join("map"))))?;
-        Some(match map {
-            Map::Copy(bytes) => Some(bytes),
-            Map::InPlace { .. } => None,
-        })
-    }
+    use super::{Rows, SectionId, lld};
+    use std::collections::BTreeMap;
+    const TEXT: SectionId = SectionId::from_u32(1);
 
     #[test]
-    fn a_copied_map_outlives_its_file_but_not_its_link() {
-        let root = tempfile::tempdir().unwrap();
-        let root = root.path();
-        std::fs::write(root.join("out"), b"image").unwrap();
-        link(root, 1000);
-        std::fs::remove_file(root.join("map")).unwrap();
-        assert_eq!(found(root), Some(Some(MAP.to_vec())));
-        // The output's bytes are part of what the record proves.
-        std::fs::write(root.join("out"), b"another").unwrap();
-        assert_eq!(found(root), None);
-        std::fs::write(root.join("out"), b"image").unwrap();
-        assert!(found(root).is_some());
-        // So is the recording, where another link made the same bytes.
-        let record = std::fs::read(record_path(&root.join("cache"))).unwrap();
-        link(root, 1000);
-        assert!(found(root).is_some());
-        std::fs::write(record_path(&root.join("cache")), &record).unwrap();
-        assert_eq!(found(root), None);
-        for at in [0, 20, 40, 60, record.len() - 1] {
-            link(root, 1000);
-            let mut damaged = std::fs::read(record_path(&root.join("cache"))).unwrap();
-            damaged[at] ^= 1;
-            std::fs::write(record_path(&root.join("cache")), damaged).unwrap();
-            assert_eq!(found(root), None, "byte {at}");
+    fn gnu_contributions_keep_addresses_and_paths_in_both_name_layouts() {
+        for name in [".text", ".text.a_long_function_name"] {
+            let prefix = if name.len() <= 14 { format!(" {name:<14} ") } else { "                ".to_owned() };
+            let mut lines =
+                vec![format!(" {name}"), format!("{prefix}0x00000000000012d0       0x14 dir with spaces/a.o")];
+            let row = Rows::new(&lines, false).get("dir with spaces/a.o", name).unwrap();
+            lines[row.index].replace_range(row.size, &format!("{:#10x}", 12));
+            assert_eq!(lines[1], format!("{prefix}0x00000000000012d0        0xc dir with spaces/a.o"));
         }
     }
 
     #[test]
-    fn a_large_map_is_reused_only_where_nothing_touched_it() {
-        let root = tempfile::tempdir().unwrap();
-        let root = root.path();
-        let map = root.join("map");
-        std::fs::write(root.join("out"), b"image").unwrap();
-        let spoiled = |spoil: &dyn Fn()| {
-            link(root, 4);
-            assert_eq!(found(root), Some(None));
-            assert_eq!(std::fs::metadata(record_path(&root.join("cache"))).unwrap().len(), HEADER as u64);
-            // A kernel dates files by its clock tick.
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            spoil();
-            assert_eq!(found(root), None);
-        };
-        spoiled(&|| std::fs::remove_file(&map).unwrap());
-        spoiled(&|| std::fs::write(&map, b"input.o:(.data)\n").unwrap());
-        // Another file with the same bytes, name and time.
-        spoiled(&|| {
-            let modified = std::fs::metadata(&map).unwrap().modified().unwrap();
-            std::fs::write(root.join("copy"), MAP).unwrap();
-            let copy = std::fs::File::options().write(true).open(root.join("copy")).unwrap();
-            copy.set_modified(modified).unwrap();
-            std::fs::rename(root.join("copy"), &map).unwrap();
-        });
-        #[cfg(unix)]
-        spoiled(&|| {
-            std::fs::rename(&map, root.join("moved")).unwrap();
-            std::os::unix::fs::symlink("moved", &map).unwrap();
-        });
+    fn lld_refreshes_contribution_and_symbol_sizes_without_changing_other_rows() {
+        let mut lines = vec![
+            "            12d0             12d0       14     1         a.o:(.text)".to_owned(),
+            "            12d0             12d0       14     1                 work".to_owned(),
+            "            1300             1300        4     4         b.o:(.data)".to_owned(),
+        ];
+        let sizes = BTreeMap::from([((TEXT, 0, b"work".as_slice()), Some(12))]);
+        let row = Rows::new(&lines, true).get("a.o", ".text").unwrap();
+        lld(&mut lines, row, TEXT, Some(12), Some(&sizes)).unwrap();
+        assert!(lines[0].contains("        c     1         a.o:(.text)"));
+        assert!(lines[1].contains("        c     1                 work"));
+        assert!(lines[2].contains("        4     4         b.o:(.data)"));
+    }
+
+    #[test]
+    fn ambiguous_or_missing_contributions_decline_replay() {
+        let row = " .text          0x00000000000012d0       0x14 a.o".to_owned();
+        assert!(Rows::new(&[row.clone(), row], false).get("a.o", ".text").is_none());
+        assert!(Rows::new(&[], false).get("a.o", ".text").is_none());
+    }
+
+    #[test]
+    fn lld_equal_size_contributions_still_refresh_symbol_sizes() {
+        let mut lines = vec![
+            "            12d0             12d0       14     1         a.o:(.text)".to_owned(),
+            "            12d0             12d0       14     1                 work".to_owned(),
+        ];
+        let original = lines[0].clone();
+        let sizes = BTreeMap::from([((TEXT, 0, b"work".as_slice()), Some(12))]);
+        let row = Rows::new(&lines, true).get("a.o", ".text").unwrap();
+        lld(&mut lines, row, TEXT, None, Some(&sizes)).unwrap();
+        assert_eq!(lines[0], original);
+        assert!(lines[1].contains("        c     1                 work"));
     }
 }

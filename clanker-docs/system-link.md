@@ -4,7 +4,7 @@
 that `gcc`, `g++`, `clang` or `rustc` passes to `ld`. This document covers
 the stages it uses for a dynamic Linux executable (PIE or not),
 a shared object, a static PIE or a static executable that uses
-a C library, on x86-64 and [four other machines](#other-machines). They read the installed
+a C library, on x86-64 and [twelve other machines](#other-machines). They read the installed
 `libc.so.6` and other libraries, the C startup files (`Scrt1.o`, `crti.o`,
 `crtbeginS.o` and so on), archives and library scripts such as `libc.so`.
 For `-static-pie` they take `rcrt1.o` and `libc.a` instead, and for `-static`
@@ -69,6 +69,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
 | `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareScript`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
+| `SystemLinkComparePlain` | The same for [static files of other machines](#static-files-of-other-machines) |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
@@ -260,7 +261,7 @@ Not compared:
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
 - GNU properties other than processor features. At most, a loader refuses a file because of them.
-- Other machines, and LLD's conversion of `.ctors`.
+- Other machines, except for [static files](#static-files-of-other-machines), and LLD's conversion of `.ctors`.
 - The order of sections that `--symbol-ordering-file`, or `--shuffle-sections` in the other linker, changes.
 
 [The test](../verification/system_link_compare.py) compares GNU ld, LLD and Bald
@@ -394,6 +395,28 @@ export, a library function, a resolver or a table entry.
 [`check-relinked-elf.py`](../scripts/check-relinked-elf.py) lets the relink fuzzer use the comparison
 for [long random histories](../scripts/README.md#relink-fuzzing). It also compares the file
 from before each edit. If that prints something else than the current one, it has to be rejected.
+
+### Static files of other machines
+
+For i386, ARM and the other machines `LinkReferenceCompare` takes static programs
+without thread-local storage, records in `.eh_frame` or tables of addresses, such as freestanding
+ones. All that a linker chooses for them is the place of each section.
+[The comparison](../verification/SystemLinkComparePlain.lean) puts our own plan at the addresses
+of the file and applies [the audit of our own output](#what-a-successful-link-means). So the same
+facts hold for the other linker's file: each section has its input bytes and access,
+and each field the value of its ABI formula. Symbols and references only suggest
+where a section is.
+
+It also requires that each named symbol of the inputs has its value, size and type, and that there
+are no others. The unwind table of ARM must mean the same for every address, so
+linkers may join equal entries. Constants that another linker has merged, veneers and
+sections that nothing leads to are `unsupported`. Padding, `.ARM.attributes` and
+unused program headers are not checked, as they change nothing for the program.
+
+[The test](../verification/system_link_compare_plain.py) compares files of GNU ld, LLD, Bald and the Lean linker for i386,
+and for all eight combinations of ARM and Thumb code in three objects. It changes each byte of
+the headers, code, data and symbols that matters, and expects a rejection. It also compares files
+that Bald has patched.
 
 ## Language runtimes
 
@@ -531,11 +554,23 @@ left out of a fixed-address program that does not use it.
 
 ## Other machines
 
-AArch64, 64-bit RISC-V, LoongArch64 and little-endian PowerPC64 (ELFv2) use the
-same stages and theorems. The machine comes from `-m`, a script or the first
-input, and files for two machines never mix. A static program comes here
+| Words | Machines |
+| --- | --- |
+| 64 bits, little-endian | AArch64, RISC-V, LoongArch64, PowerPC64 (ELFv2) |
+| 64 bits, big-endian | s390x, SPARC V9 |
+| 32 bits, little-endian | i386, x32, ARM (EABI version 5, with Thumb), SH-4 |
+| 32 bits, big-endian | PowerPC (secure PLT), m68k |
+
+All use the same stages and theorems. The machine comes from `-m`, a script or the first
+input, and files for two machines never mix. A static program for the first row comes here
 if it has thread-local storage, an indirect function or a C library. Others keep the
 [older stages](link-arch.md), which know relaxation and overlays.
+
+[`Relr.Elf.Format`](../verification/ElfFormat.lean) says how wide words are and which byte comes
+first. Everything that reads or writes ELF takes it, and addresses count modulo 2^32 or 2^64.
+i386 and ARM keep addends in the relocated field (`Machine.inPlace`): the reader takes them
+out, so that the later stages see the same relocations as elsewhere. SH-4 does so for
+whole words, and adds the addend of the relocation.
 
 A relocation of an instruction is a list of parts: which bits of the value go
 where. The writer fills them in, and the audit compares each part and all
@@ -571,12 +606,32 @@ Some work depends on the machine:
   own address, zero, can be out of reach.
 - A function that uses more registers than usual (`.variant_pcs`, `.variant_cc`)
   gets the dynamic tag that makes the loader bind it early.
+- The address of a Thumb function has its lowest bit set, in every table and field that
+  can be jumped through. A call becomes `BL` or `BLX` after the state of its target. A plain branch cannot
+  switch, so it goes through a veneer. One before the ARM entry of the PLT switches for Thumb code.
+- `.ARM.exidx` follows the order of the code, with a CANTUNWIND entry after
+  code that has none, and the audit checks that it is sorted.
+- The static C libraries of i386, x32, s390x and SPARC have no `__tls_get_addr`, so thread-local accesses of static
+  programs become direct. An i386 descriptor keeps its addend in its second word.
+- Functions of SH-4 and SPARC are bound when the program starts, whatever `-z lazy` says. To bind them
+  later, SH-4 needs registers of the caller, and the loader of SPARC changes the PLT code.
+- 32-bit PowerPC code has a register for the `.got2` section of its own file, which other linkers' PLT code
+  uses. Ours finds its slot from its own address, so all files share it. Long calls load the slot by its distance from `.got2`.
+- A PLT entry of SPARC loads a GOT entry, as the loader calls resolvers wrongly for a jump slot with an
+  addend. It only gets such a slot, with the distance from its code, if its address stands for the function.
+- The first GOT word is the address of `.dynamic`, which static PIEs of s390x need to start.
 
 Known differences from the other linkers: LLD 18 links some of the RISC-V and
 LoongArch tests wrongly, so they need LLD 23. LLD 23 does not read the `-mlongcall` or
 `-fno-plt` code of PowerPC, lacks `_savefpr_20` and its siblings, and rejects the
 static LoongArch `libstdc++`. With `--no-relax`, GNU ld 2.42 and LLD 23 fail on
 LoongArch objects made for relaxation, or their programs crash.
+On s390x, GNU ld 2.42 gives a PIE a wrong address for its own indirect function, and the static PIEs of LLD 23 crash.
+LLD does not link m68k and SH-4, nor most x32 and SPARC programs of GCC. `WRONG` and `NO_LLD` in
+[the test](../verification/system_link_arch.py) list these cases.
+
+QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows x32 with
+`syscall.x32=y`. On another kernel the test only links and audits them.
 
 ## Behavior worth knowing
 
@@ -614,7 +669,10 @@ LoongArch objects made for relaxation, or their programs crash.
 
 These fail with an error, except where noted.
 
-- 32-bit and big-endian targets, LTO objects that still need compiling, and
-  compressed allocated sections.
+- LTO objects that still need compiling, and compressed allocated sections.
+- `-r` and `--icf` on 32-bit or big-endian machines, and `--emit-relocs` on anything but x86-64.
+- PowerPC small data (`_SDA_BASE_`) and the older PLT that is written by the loader, `R_386_TLS_IE_32` and
+  `R_386_TLS_LE_32`, which only old compilers use, and `SPECIAL` in scripts.
+- A PIE for SH-4, as the C library's own startup file has absolute addresses in its code.
 - The [options out of scope](link-options.md#out-of-scope).
-- `.riscv.attributes` is dropped without an error. Only tools such as `objdump` read it.
+- `.riscv.attributes` and `.ARM.attributes` are dropped without an error. Only tools such as `objdump` read them.

@@ -151,6 +151,8 @@ private def automatic (o : Options) (c : Context) (s : State) (headers : Nat) : 
   let mut back := (x.block 2 6 o.machine.word ".dynamic").toArray
   for t in x.sections do
     if t.kind == 7 && t.size != 0 then back := back.push (viewOf 4 4 t.align [t])
+  for t in x.sections do
+    if o.machine.unwindTable == some t.kind && t.size != 0 then back := back.push (viewOf 0x70000001 4 4 [t])
   back := back ++ (x.block 0x6474e553 4 o.machine.word propertyName).toArray ++ (x.block 0x6474e550 4 4 ".eh_frame_hdr").toArray
   if x.sections.any (·.tls) then back := back.push (← thread x c 4)
   back := back.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,o.stack,16,0⟩
@@ -292,6 +294,24 @@ private def frames (p : Plan) (l : Layout) : Result (Option (Nat × Nat)) := do
   require (first+size == l.stop ".eh_frame.end") "linker script: the .eh_frame records are not kept together"
   return some (first,size)
 
+/-- Put the unwind table of ARM in the order of the code. -/
+private def indexed (p : Plan) (steps : List Step) : List Step := Id.run do
+  let some kind := p.machine.unwindTable | return steps
+  let mut rank : HashMap (Nat × Nat) Nat := {}
+  for s in steps do
+    for m in s.members do
+      if let .atom i := m.piece then
+        if m.code then rank := rank.insert (p.atoms[i]!.file,p.atoms[i]!.data.index) rank.size
+  let place := fun (m : Member) => match m.piece with
+    | .atom i => rank.getD (p.atoms[i]!.file,p.atoms[i]!.data.link) 0
+    | _ => 0
+  return steps.map fun
+    | .output o ps => .output o <| ps.map fun
+      | .members ms =>
+        .members (if ms.all (·.kind == kind) then ms.mergeSort fun a b => decide (place a ≤ place b) else ms)
+      | q => q
+    | s => s
+
 /-- Place the atoms of the plan and the linker's own sections. Also
 return the names of sections that the script does not mention. -/
 def arrange (o : Options) (source : Source) (p : Plan) (made : Array OutputSection) :
@@ -302,11 +322,12 @@ def arrange (o : Options) (source : Source) (p : Plan) (made : Array OutputSecti
       require (!reserved.contains m.name)
         s!"{p.link.source.files[p.atoms[i]!.file]!.path}: input section {m.name} is reserved for the linker"
       require (!m.tls || m.writes) s!"read-only thread-local section {m.name}"
-  let table := tableOf source p.link.source.files (made.toList.flatMap fun s => aliases o.static s.name)
+  let table := tableOf source p.link.source.files (made.toList.flatMap fun s => aliases o.machine o.static s.name)
   for s in made do
-    if let some slot := ((aliases o.static s.name).flatMap (table.slots table.linker)).head? then
+    if let some slot := ((aliases o.machine o.static s.name).flatMap (table.slots table.linker)).head? then
       require (!(table.output slot).discards) s!"linker script: /DISCARD/ takes {s.name}, which the output needs"
-  let (steps,orphans) := distribute table o.static all
+  let (steps,orphans) := distribute table o.machine o.static all
+  let steps := indexed p steps
   let tlsAlign := all.foldl (fun n m => if m.tls then max n m.align else n) 1
   let c : Context := ⟨steps,source.banks,o.pageSize,o.relro,imports p source,tlsAlign,o.machine⟩
   let start := (source.headers.map fun hs => o.machine.headers hs.length).getD o.machine.format.header

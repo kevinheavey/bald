@@ -23,9 +23,8 @@ import subprocess
 import tarfile
 import tempfile
 
-from validator_adler import ZLIB_SHA256
-
-
+# Debian zlib_1.3.dfsg+really1.3.1.orig.tar.gz
+ZLIB_SHA256 = "60dd315c07f616887caa029408308a018ace66e3d142726a97db164b3b8f69fb"
 SOURCES = Path(__file__).resolve().with_name("pe-app")
 CODEC = ("deflate", "inflate", "crc32", "zutil")
 AUX = ("inffast", "inftrees", "trees", "adler32")

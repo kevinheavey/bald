@@ -16,7 +16,6 @@
 bald-macho-commands = 60
 bald-pe-driver-load = 55
 bald-script-dot-offset = 20
-bald-relink-args = 10
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
@@ -63,7 +62,6 @@ bald-args-pe-options = 200
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
 bald-args-parse-b = 70
 bald-args-parse-pe = 95
-bald-args-native = 75
 bald-layout-dyn-strings = 120
 # Two checked map slots and a separate memcmp bound for X196.
 bald-elf-replace-eh = 150
@@ -82,7 +80,6 @@ bald-pe-incr-ordered-state = 87
 bald-args-script-command = 76
 bald-macho-incr-exports = 76
 bald-args-spelling = 20
-bald-response-bytes = 74
 bald-macho-driver-ld64 = 72
 bald-args-parser = 71
 bald-macho-incr-next = 50
@@ -101,7 +98,6 @@ bald-args-build-elf = 50
 bald-args-pe-conflicts = 45
 bald-args-pe-mingw = 45
 bald-codeview-reindex = 5
-bald-driver-options = 55
 bald-elf-replace-reach = 50
 bald-gc-unwind = 40
 bald-lld-lto-options = 15
@@ -138,7 +134,6 @@ bald-wasm-compress = 50
 bald-args-macho = 110
 bald-args-pe-compat = 100
 bald-elf-replace-reloc = 135
-bald-native-argv = 105
 
 # Three PE name and placement proofs share one invocation.
 
@@ -173,7 +168,6 @@ library_bounds_decline_only_escaping_writable_placements = 5
 lld_low_uses_its_label_without_the_addend = 5
 module_header_preserves_every_field = 5
 module_index_survives_dbi_encoding_without_aliasing_nil = 10
-native_option_distinguishes_names_values_and_library_paths = 10
 ordinary_shards_preserve_file_order_and_winner = 60
 overlapping_repairs_still_require_valid_fields = 75
 padding_keeps_the_full_count_or_preserves_the_old_setting = 60
@@ -226,7 +220,6 @@ permuted_definitions_follow_their_original_owners_once = 35
 separate_symbol_operands_follow_the_dialect_and_file_kind = 105
 section_symbol_assert_preserves_the_counter = 15
 rewritten_unwind_table_is_visible_in_full_and_reserve_is_zeroed = 20
-only_successfully_hashed_natvis_paths_omit_their_notes = 10
 only_dso_references_to_nonexportable_claims_are_removed = 25
 exidx_merge_respects_every_boundary_and_terminal = 35
 only_mapped_nonempty_tables_reach_the_planner = 25
