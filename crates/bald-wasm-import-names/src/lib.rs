@@ -524,7 +524,7 @@ pub fn reached_absolutely(
         code.map(|(oi, ci)| (oi, &objects[oi].code[ci])).chain(data.map(|(oi, di)| (oi, &objects[oi].data[di])));
     let mut reached = HashSet::new();
     for (oi, chunk) in chunks {
-        for rel in objects[oi].relocs(chunk).iter().filter(|rel| rel.kind != 23) {
+        for rel in objects[oi].relocs(chunk).iter().filter(|rel| !matches!(rel.kind, 23 | 27)) {
             if let Some(index) = rel.symbol_index() {
                 reached.insert(resolve(bald_wasm_resolution::link::symbol_ref(oi, index)));
             }
