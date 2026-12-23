@@ -53,8 +53,11 @@ pub struct MemoryRegionUsage {
     pub origin: u64,
     pub length: u64,
     pub used: u64,
+    /// Messages about sections that do not lie in the region.
+    pub misplaced: Vec<String>,
 }
-const _: [(); std::mem::size_of::<(String, u64, u64, u64)>()] = [(); std::mem::size_of::<MemoryRegionUsage>()];
+const _: [(); std::mem::size_of::<(String, u64, u64, u64, Vec<String>)>()] =
+    [(); std::mem::size_of::<MemoryRegionUsage>()];
 #[derive(Clone, Debug)]
 pub enum ScriptItem {
     /// Position of a section-class input selector, including empty later references.

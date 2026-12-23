@@ -944,7 +944,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
     fn finish(mut self, defer_regions: bool, arch: bald_elf_types::Arch) -> Result<PassResult> {
         let inputs = self.inputs;
         pass::validate_phdr_names(inputs, self.outsecs)?;
-        self.region_checks.finish_in(&self.regions, defer_regions, inputs.layout.sections)?;
+        let regions = self.region_checks.finish(&self.regions, defer_regions, inputs.layout.sections)?;
         self.dot_sections.finish_pending(&mut self.symbol_sections);
         let mut replayed =
             Replayed::collect(self.replay, self.outsecs, self.commons_base, &self.absorbed, inputs.linker_made)?;
@@ -970,7 +970,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             symbol_sections: self.symbol_sections,
             relro: laid.relro,
             replayed,
-            regions: bald_layout_script_regions::spent(&self.regions),
+            regions,
             assigned_regions: self.loads.assigned,
             assertion_failures: self.effects.assertions.into_inner(),
         })
