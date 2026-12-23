@@ -203,6 +203,72 @@ theorem collect_ok {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs
   obtain ⟨v,run,is⟩ := vec_ok room
   exact ⟨v,by simp only [collect.default,drive,bind_ok]; exact run,is⟩
 
+theorem each_join {f : α → Result β} : ∀ {xs ys : List α} {a b : List β}, each f xs = ok a → each f ys = ok b →
+    each f (xs ++ ys) = ok (a ++ b)
+  | [], _, a, _, one, two => by
+    obtain rfl : [] = a := by simpa [each] using one
+    exact two
+  | x :: xs, _, a, _, one, two => by
+    simp only [each,List.cons_append] at one ⊢
+    cases head : f x using Result.cases with
+    | ret y =>
+      cases tail : each f xs using Result.cases with
+      | ret l =>
+        obtain rfl : y :: l = a := by simpa [head,tail] using one
+        simp [each_join tail two]
+      | vis e k => simp [head,tail] at one
+      | div => simp [head,tail] at one
+    | vis e k => simp [head] at one
+    | div => simp [head] at one
+
+/-- If a mapped iterator has a result, the closure returned for each item. -/
+theorem collect_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)
+    (fn : core.ops.function.Fn F Item R) (f : F) {v : alloc.vec.Vec R}
+    (ran : collect.default (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn)
+      (alloc.vec.Vec.Insts.RayonIterFromParallelIterator R) ⟨i,f⟩ = ok v) : each (fn.call f) xs = ok v.val := by
+  have back : ∀ (r : Runs Item) (n : Nat) (r' : Runs R), r.mapRuns (fun _ => each (fn.call f)) n = ok r' →
+      each (fn.call f) r.items = ok r'.items := by
+    intro r
+    induction r with
+    | one xs =>
+      intro n r' run
+      simp only [Runs.mapRuns] at run
+      cases one : each (fn.call f) xs using Result.cases with
+      | ret ys =>
+        obtain rfl : Runs.one ys = r' := by simpa [one] using run
+        exact one
+      | vis e k => simp [one] at run
+      | div => simp [one] at run
+    | two l r il ir =>
+      intro n r' run
+      simp only [Runs.mapRuns] at run
+      cases one : l.mapRuns (fun _ => each (fn.call f)) n using Result.cases with
+      | ret a =>
+        cases two : r.mapRuns (fun _ => each (fn.call f)) (n + l.items.length) using Result.cases with
+        | ret b =>
+          obtain rfl : Runs.two a b = r' := by simpa [one,two] using run
+          exact each_join (il _ _ one) (ir _ _ two)
+        | vis e k => simp [one,two] at run
+        | div => simp [one,two] at run
+      | vis e k => simp [one] at run
+      | div => simp [one] at run
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,bind_ok,Items.mapRuns] at ran
+  cases one : r.runs.mapRuns (fun _ => each (fn.call f)) 0 using Result.cases with
+  | ret r' =>
+    simp only [one,bind_ok] at ran
+    have made : vec r'.items = ok v := ran
+    have : v.val = r'.items := by
+      unfold vec at made
+      split at made
+      · have := show _ = v by simpa using made
+        rw [← this]; simp
+      · simp at made
+    rw [this]
+    exact back _ _ _ one
+  | vis e k => simp [one] at ran
+  | div => simp [one] at ran
+
 theorem unzip_ok {inst : rayon.iter.ParallelIterator Self (α × β)} {i : Self} {xs : List (α × β)}
     {newA : core.default.Default (alloc.vec.Vec α)} {newB : core.default.Default (alloc.vec.Vec β)} (h : Gives inst i xs)
     (emptyA : newA.default = ok (alloc.vec.Vec.new α)) (emptyB : newB.default = ok (alloc.vec.Vec.new β))

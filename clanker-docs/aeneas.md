@@ -2268,16 +2268,19 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-equal`, `layout-bin-merge-dedup`, `layout-bin-merge-parts` and `layout-bin-merge-finish`. The second translates
-functions of six crates together, since one table passes through all of them.
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-equal` and `layout-bin-merge-finish`. The second translates
+functions of nine crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
 - [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
   reports the strings or constants of a section in order, with their hashes. They cover the section, and
   each string ends at its first zero unit, for units of any size.
 - [MergeParts](../verification/aeneas/MergeParts.lean): a section of 2 MiB or more is cut only between strings, and the scans
-  of its parts together are a scan of the whole. Sorting the parts into shards (`bucket`) is not covered: it
-  keeps mutable borrows in a vector.
+  of its parts together are a scan of the whole.
+- [MergeFill](../verification/aeneas/MergeFill.lean), [MergeDeal](../verification/aeneas/MergeDeal.lean) and
+  [MergeParallel](../verification/aeneas/MergeParallel.lean): several workers scan those parts and sort them into shards (`bucket`).
+  On every schedule this gives a good scan of the section, as one worker does, and of the same fragments,
+  since a section can be cut in only one way.
 - [MergeBucket](../verification/aeneas/MergeBucket.lean) and [MergeOrder](../verification/aeneas/MergeOrder.lean): the
   counting sort by shard gives every fragment its own record, and `in_order` finds them in input order again.
   [MergeLength](../verification/aeneas/MergeLength.lean): a record has its fragment's length, also above 2,046 bytes.
@@ -2288,24 +2291,40 @@ functions of six crates together, since one table passes through all of them.
 - [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
 - [MergeStarts](../verification/aeneas/MergeStarts.lean): the compact table for lookups has the same results. If a
   lookup answers, the answer is right, whatever the radix index says. That it answers for each offset is not proved.
+  [MergeRadix](../verification/aeneas/MergeRadix.lean): the compact index never needs more than 16 bits for an entry.
 - [MergeClasses](../verification/aeneas/MergeClasses.lean): sections share a table exactly if they have one representative.
   After the garbage collector has dropped some of them, that is the first one left of the same class. That the
   sections of a class have equal bytes is in [MergeEqual](../verification/aeneas/MergeEqual.lean), for a hash table
   that calls `WholeKey::same` before it reports an earlier section.
+  [MergeKept](../verification/aeneas/MergeKept.lean): Bald finds the scans
+  of the sections that are left, exactly if only others were dropped. It always drops whole sections and never single fragments.
+- [MergeGroups](../verification/aeneas/MergeGroups.lean), [MergeShelf](../verification/aeneas/MergeShelf.lean) and
+  [MergeGrouped](../verification/aeneas/MergeGrouped.lean): the route for giant links, which sorts and places the records of many
+  sections at once (`bald-layout-bin-merge-grouped`). Each fragment has a row of its own, and it
+  rests in its shard as on the other route. The table compares whole second hashes here, so its keys differ (`PairOf`).
+  [MergeRecorded](../verification/aeneas/MergeRecorded.lean): the scan gives each fragment one record, with its section, number and start.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
-  aligned. An empty shard gets no place, so `Laid` says nothing about it.
+  aligned. An empty shard gets no place, so `Laid` says nothing about it. `rebase` then adds the base of a row's shard.
+  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) makes the `Pool` of a name from the shards of the grouped route.
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
   `Honest`. The two that Bald uses hold `hashbrown`'s table and lists of borrowed bytes, so they are modeled in Lean
   (`exactMerge`, `hashedMerge`).
+- These functions also return, on what the stage gives them. For the scan, the sort and the class tables the theorems above say so.
+  [MergeProbe](../verification/aeneas/MergeProbe.lean) proves that a probe of the hash table ends, since a free slot is always left,
+  and [MergeDedupEnds](../verification/aeneas/MergeDedupEnds.lean), [MergeExactEnds](../verification/aeneas/MergeExactEnds.lean),
+  [MergeLengthEnds](../verification/aeneas/MergeLengthEnds.lean), [MergeShelfEnds](../verification/aeneas/MergeShelfEnds.lean),
+  [MergeStartsEnds](../verification/aeneas/MergeStartsEnds.lean) and [MergeShardEnds](../verification/aeneas/MergeShardEnds.lean) cover the
+  two loops, the lengths, the grouped route, the tables for lookups and a whole shard. The model of a result word says what it ends up as, so the loops return for some words, not for all.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 
 [What they assume](lean-linker-roadmap.md#stream-10-rust-equivalence) is in the roadmap. They use
 [PartialLoop](../verification/aeneas/PartialLoop.lean), whose `Gives m p` says that whatever `m` returns has the property `p`. A loop then
 needs an invariant but no measure. It says nothing about a function that fails or runs forever.
+[LoopEnds](../verification/aeneas/LoopEnds.lean) has `Ends m p`, which says that `m` returns such a value. Its loops need a measure too.
 
 The Rust was changed for this. On a million strings the times of the loops stayed within the noise, and the exact loop
 runs 2 to 4% more instructions:
@@ -2313,6 +2332,11 @@ runs 2 to 4% more instructions:
 - The two loops take their hash table and list of writes as private traits, because Aeneas rejects `entry` and
   a loop that pushes borrows. Give each constant parameter its own table type: with one type for both values of `CHECK_ALIGN`, rustc no longer
   inlined the probe, and the loop took 65% longer.
+- `bucket` gave each worker a vector of `&mut` slices, which Aeneas rejects. The loop of one worker now writes through a private
+  trait, and only `fill_all`, which cuts the slices and starts the workers, has a [model](../scripts/crates-aeneas-elf.toml) instead of a translation.
+  The sort runs 12% more instructions, in the same time.
+- The closure of `scan_group` is a method of a small struct (`Recorder`). The scan runs 3% fewer instructions.
+- The table for giant links has no lifetime any more. It never held a borrow, and Aeneas rejects a slice of tables that have one.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
 
 `seconds` in a catalog entry is the time that a crate added to its CI job in a measured run. Only crates with much slower

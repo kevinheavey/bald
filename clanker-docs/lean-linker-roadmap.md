@@ -386,15 +386,19 @@ are about single functions. Stream 84 should remove the last of these:
 
 - From 65,536 fragments on, unless most are distinct, Bald takes two strings for equal if their two hashes (117 bits) and
   lengths are equal. It never compares the bytes, so the theorems are about links without such a collision.
-- `hashbrown`'s `entry` finds an entry that the closure accepts, or inserts the new one and keeps the others.
+- `hashbrown`'s `entry` finds an entry that the closure accepts, or inserts the new one and keeps the others. It returns (`Finds`), and so do the hash functions (`Hashable`).
 - `scan_merge_string_hash` finds the first zero and returns the hashes that `merge_hash` and `merge_hash2` give, and
   `wide_zeros_16` marks the zero units of 16 bytes. [SimdMerge](../verification/aeneas/SimdMerge.lean) and
   [SimdWide](../verification/aeneas/SimdWide.lean) prove this in a translation of their own. What is assumed is that both translations mean the same function.
 - A new allocation is a list of zeros, a `Vec` that moves into the arena keeps its elements, and a prefetch does nothing.
-- Each result is stored once, by one worker, and read after the shards have joined.
+- Each result is stored once, by one worker, and read after the shards have joined. On the grouped route the rows go through
+  `SharedMut`, and [places_apart](../verification/aeneas/MergeGroups.lean) proves that no two fragments share a slot.
+- A shard has fewer than 2^29 fragments, so the merge functions return ([MergeLimits](../verification/aeneas/MergeLimits.lean)). Bald does not check this.
+  Its records alone would take 12 GiB.
+- `fill_all` in `bald-layout-bin-merge-parts` cuts the records with `split_at_mut` by shard and then by part, as its model does.
 - `dedup_frags` and `finish_merge_dedup` meet `Computed` in [MergeStage](../verification/aeneas/MergeStage.lean): a table comes from
-  a scan of its own section, and each row is the result of its fragment, moved by the base of its shard. This also covers
-  the parallel scan of a large section (`bald-layout-bin-merge-parts`) and the grouped route (`bald-layout-bin-merge-grouped`).
+  a scan of its own section, and each row is the result of its fragment, moved by the base of its shard. On the
+  grouped route (`bald-layout-bin-merge-grouped`) `scan_group` calls `split` for each section in turn, and its closure only calls `note` (`noting`).
 
 **Assumptions about unwind records.** The theorems in
 [FrameImage](../verification/aeneas/FrameImage.lean) assume these of the Rust around the
@@ -951,7 +955,8 @@ keeps their order, that the shards of a name do not overlap, that two results ei
 and have equal bytes, and that a relocation is given the place of the fragment it points into.
 
 Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections are found and the gap in `planOf`.
-**84b** has the parallel scan, the grouped route, the removal of dead fragments, and `complete`.
+**84b** has the parallel scan, the grouped route, the sections that the garbage collector leaves, and that the functions return.
+These are proved about the functions. Bald never removes single fragments.
 
 **Next**
 - Prove the fields of `Computed`. What is left of `rests` is the rest of `dedup_frags` and `finish_merge_dedup`: they
@@ -960,9 +965,10 @@ Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections 
 - What is left of `cut`: `part_bytes` in [BaldStageBytes](../verification/aeneas/BaldStageBytes.lean) covers a section that
   `stored` in `bald-input-types` reads. Missing are that no merged section of an x86-64 link has an entry in `decompressed`, or
   what its bytes are then, and that the reference's changes to a file (`Prepared`) keep the bytes, flags and entry size.
-- Cover the removal of dead fragments, the grouped route, and `bucket` in
-  `bald-layout-bin-merge-parts`, which sorts the fragments of a parallel scan.
-- The theorems say what a function returns, if it returns. Prove that it does (`complete`).
+- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. Both are proved, but `Computed` still
+  has to be derived from them. For the grouped route `grouped_pool` does most of this. What is left is that `scan_reusing`, `dedup` and
+  `finish_merge_dedup` pass the results on as that theorem expects.
+- [These functions return](aeneas.md#merged-strings-and-constants). Derive the `Steps` of `merge_shard_ends` from the theorems about the two loops.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same

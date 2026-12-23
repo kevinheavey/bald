@@ -1,18 +1,16 @@
-import LayoutBinMergeParts
 import MergeWide
+import MergeEnds
 
 /-! A large string section is cut between two strings, so that several workers
 can scan it. Their fragments together are a scan of the whole section. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop
-namespace bald_layout_bin_merge_parts
+namespace bald_layout_bin_merge_dedup
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open bald_layout_bin_merge_dedup (Cut Piece Hashed startOf zeroAt start_append start_step)
-open bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (FragStage)
-
-variable {τ : Type} [bald_layout_bin_merge_dedup.Foreign τ]
+open bald_layout_bin_merge_core bald_layout_bin_merge_parts
+variable {σ : Type} [Foreign σ]
 
 /-- These ranges cover the bytes from s to e, and each ends with a NUL. -/
 def Runs (data : List Std.U8) : Nat → List (Nat × Nat) → Nat → Prop
@@ -28,24 +26,29 @@ theorem Runs.push {data : List Std.U8} {t : Nat} (some_ : ∀ {s : Nat}, s < t �
 
 def span (r : core.ops.range.Range Std.Usize) : Nat × Nat := (r.start.val,r.end.val)
 
-theorem cut_sound (strings : Slice Std.U8) (part : Std.Usize) (room : strings.val.length + part.val ≤ Std.Usize.max)
+theorem cut_sound (strings : Slice Std.U8) (part : Std.Usize) (some_ : 0 < part.val)
+    (room : strings.val.length + part.val ≤ Std.Usize.max)
     (ends : strings.val ≠ [] → strings.val[strings.val.length - 1]? = some 0#u8) :
-    Gives (cut strings part) fun ps => Runs strings.val 0 (ps.val.map span) strings.val.length := by
+    Ends (cut strings part) fun ps => Runs strings.val 0 (ps.val.map span) strings.val.length := by
   unfold cut
-  refine Gives.step fun _ _ => ?_
-  try simp only [lift,bind_ok]
-  try refine Gives.step (m := (_ + _ : Result _)) fun _ _ => ?_
+  obtain ⟨n,quotient,vn⟩ := UScalar.div_spec (Slice.len strings) (y := part) (by omega)
+  have less : n.val ≤ strings.val.length := by rw [vn]; simpa using Nat.div_le_self strings.val.length part.val
+  refine Ends.step (mid := fun q => q = n) ⟨n,quotient,rfl⟩ fun q eq => ?_
+  subst eq
+  obtain ⟨n1,added,wrapped,_⟩ := Straight.plusSize q 1#usize (by have : (1#usize : Std.Usize).val = 1 := rfl; omega)
+  simp only [added,wrapped,lift,bind_ok]
   unfold cut_loop
-  refine Gives.loops (fun x => x.2.val ≤ strings.val.length ∧ Runs strings.val 0 (x.1.val.map span) x.2.val) ?_
-    ⟨Nat.zero_le _,by simp [alloc.vec.Vec.with_capacity,Runs]⟩
-  rintro ⟨parts,start⟩ ⟨inside,runs⟩
-  dsimp only at inside runs ⊢
+  refine Ends.loops (fun x : alloc.vec.Vec (core.ops.range.Range Std.Usize) × Std.Usize => x.2.val ≤ strings.val.length ∧
+      Runs strings.val 0 (x.1.val.map span) x.2.val ∧ x.1.val.length ≤ x.2.val) (fun x => strings.val.length - x.2.val) ?_
+    ⟨Nat.zero_le _,by simp [alloc.vec.Vec.with_capacity,Runs],by simp [alloc.vec.Vec.with_capacity]⟩
+  rintro ⟨parts,start⟩ ⟨inside,runs,few⟩
+  dsimp only at inside runs few ⊢
   unfold cut_loop.body
   dsimp only
   split
   swap
   · rename_i past
-    refine Gives.ret ?_
+    refine Ends.ret ?_
     have : start.val = strings.val.length := by
       have : ¬start.val < strings.val.length := by simpa [UScalar.lt_equiv] using past
       omega
@@ -57,24 +60,29 @@ theorem cut_sound (strings : Slice Std.U8) (part : Std.Usize) (room : strings.va
   obtain ⟨from_,run,wraps,sum⟩ := Straight.plusSize start part (by omega)
   simp only [run,wraps,lift,bind_ok]
   have done_ (e : Std.Usize) (lt : start.val < e.val) (le : e.val ≤ strings.val.length) (nul : strings.val[e.val - 1]? = some 0#u8) :
-      ∀ w, alloc.vec.Vec.push parts ⟨start,e⟩ = ok w → e.val ≤ strings.val.length ∧ Runs strings.val 0 (w.val.map span) e.val := by
+      ∀ w, alloc.vec.Vec.push parts ⟨start,e⟩ = ok w → (e.val ≤ strings.val.length ∧ Runs strings.val 0 (w.val.map span) e.val ∧
+        w.val.length ≤ e.val) ∧ strings.val.length - e.val < strings.val.length - start.val := by
     intro w put_
-    refine ⟨le,?_⟩
-    rw [pushed w put_,List.map_append]
-    exact Runs.push (fun _ => ⟨le,nul⟩) runs lt
+    refine ⟨⟨le,?_,?_⟩,by omega⟩
+    · rw [pushed w put_,List.map_append]
+      exact Runs.push (fun _ => ⟨le,nul⟩) runs lt
+    · rw [pushed w put_,List.length_append]
+      simp only [List.length_cons,List.length_nil]
+      omega
+  have fits : parts.val.length < Std.Usize.max := by omega
   have last : strings.val ≠ [] := by intro h; rw [h] at before; simp at before
   simp only [core.slice.Slice.get,core.slice.index.SliceIndexRangeFromUsizeSlice.get]
   by_cases near : from_.val ≤ strings.length
   swap
   · simp only [near,ite_false,bind_ok,core.option.Option.and_then,core.option.Option.map_or]
-    exact Gives.step fun w put_ => Gives.ret (done_ strings.len (by simpa using before) (by simp) (by simpa using ends last) w put_)
+    exact (push_returns fits).step fun w put_ => Ends.ret (done_ strings.len (by simpa using before) (by simp) (by simpa using ends last) w put_)
   simp only [near,ite_true,bind_ok,core.option.Option.and_then,cut.closure.Insts.CoreOpsFunctionFnOnceTupleShared1SliceU8OptionUsize.call_once,memchr_1.memchr.memchr]
   have rest : (strings.drop from_).val = strings.val.drop from_.val := by simp [Slice.drop]
   generalize strings.drop from_ = after at rest ⊢
   by_cases hit : after.val.findIdx (· == 0#u8) < after.val.length
   swap
   · simp only [hit,_root_.dite_false,bind_ok,core.option.Option.map_or]
-    exact Gives.step fun w put_ => Gives.ret (done_ strings.len (by simpa using before) (by simp) (by simpa using ends last) w put_)
+    exact (push_returns fits).step fun w put_ => Ends.ret (done_ strings.len (by simpa using before) (by simp) (by simpa using ends last) w put_)
   simp only [hit,_root_.dite_true,bind_ok,core.option.Option.map_or]
   generalize pos : Usize.ofNatCore (after.val.findIdx (· == 0#u8)) _ = nul
   have pos : nul.val = after.val.findIdx (· == 0#u8) := by rw [← pos]; rfl
@@ -92,7 +100,7 @@ theorem cut_sound (strings : Slice Std.U8) (part : Std.Usize) (room : strings.va
     simp only [run,wraps,run2,wraps2,run3,wraps3,lift,bind_ok]
   simp only [call,bind_ok]
   have one : (1#usize : Std.Usize).val = 1 := rfl
-  refine Gives.step fun w put_ => Gives.ret (done_ c (by omega) (by omega) ?_ w put_)
+  refine (push_returns fits).step fun w put_ => Ends.ret (done_ c (by omega) (by omega) ?_ w put_)
   rw [rest,List.getElem?_drop] at zero
   rw [show c.val - 1 = from_.val + nul.val by omega]
   exact zero
@@ -169,4 +177,4 @@ theorem part_ends {data : List Std.U8} : ∀ {ps : List (Nat × Nat)} {s e : Nat
 #print axioms cut_sound
 #print axioms whole
 #print axioms part_ends
-end bald_layout_bin_merge_parts
+end bald_layout_bin_merge_dedup

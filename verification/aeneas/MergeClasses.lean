@@ -1,4 +1,4 @@
-import MergeBucket
+import MergeProbe
 
 /-! Merged sections with equal bytes share one table. When the garbage collector
 drops some of them, the first one left stands for the others. -/
@@ -14,27 +14,19 @@ variable {σ : Type} [Foreign σ]
 /-- The input that an ID names. -/
 def place (id : MergeInputId) : Nat := id.inner.val.val - 1
 
-theorem index_place (id : MergeInputId) : Gives (MergeInputId.index id) fun i => i.val = place id := by
+theorem index_place (id : MergeInputId) : Ends (MergeInputId.index id) fun i => i.val = place id := by
   unfold MergeInputId.index
   have some_ := id.inner.property
   obtain ⟨z,run,wraps,sub⟩ := Straight.minus32 id.inner.val 1#u32 (by scalar_tac)
   simp only [core.num.nonzero.NonZero.get,lift,bind_ok,run,wraps]
-  refine Gives.ret ?_
+  refine Ends.ret ?_
   rw [small_size,sub]
   rfl
 
-theorem made_place (i : Std.Usize) : Gives (MergeInputId.from_usize_unchecked i) fun id => place id = i.val := by
+theorem made_place (i : Std.Usize) (small : i.val < 2^32 - 1) : Ends (MergeInputId.from_usize_unchecked i) fun id => place id = i.val := by
   unfold MergeInputId.from_usize_unchecked
   simp only [lift,bind_ok]
-  refine Gives.step fun _ small => ?_
-  have small : i.val < 2^32 - 1 := by
-    unfold massert at small
-    split at small
-    · rename_i lt
-      have lt := (UScalar.lt_equiv ..).mp lt
-      rw [small_size] at lt
-      exact lt
-    · simp at small
+  refine Returns.step ⟨_,Straight.holds _ ((UScalar.lt_equiv ..).mpr (by rw [small_size]; exact small))⟩ fun _ _ => ?_
   have cast : (UScalar.cast .U32 i : Std.U32).val = i.val := by
     rw [UScalar.cast_val_eq]
     exact Nat.mod_eq_of_lt (by show i.val < 2^32; omega)
@@ -43,7 +35,7 @@ theorem made_place (i : Std.Usize) : Gives (MergeInputId.from_usize_unchecked i)
   rw [cast] at sum
   have some_ : z.val ≠ 0 := by rw [sum]; exact Nat.succ_ne_zero _
   simp only [some_,_root_.dite_false,Option.map_some,core.option.Option.unwrap,ofOption,bind_ok]
-  refine Gives.ret ?_
+  refine Ends.ret ?_
   show z.val - 1 = i.val
   rw [sum]
   rfl
@@ -63,10 +55,14 @@ def Knows (classes : List MergeInputId) (keep : List Std.Usize) (k : Nat) (first
     | none => ∀ j < k, ¬member j
     | some id => place id < k ∧ member (place id) ∧ ∀ j < place id, ¬member j
 
-theorem first_kept_sound (classes : Slice MergeInputId) (keep : Slice Std.Usize) :
-    Gives (first_kept classes keep) fun kept => Firsts classes.val keep.val keep.val.length kept.val := by
+theorem first_kept_sound (classes : Slice MergeInputId) (keep : Slice Std.Usize) (few : keep.val.length < 2^32 - 1)
+    (inside : ∀ old ∈ keep.val, old.val < classes.val.length) (named : ∀ c ∈ classes.val, place c < classes.val.length) :
+    Ends (first_kept classes keep) fun kept => Firsts classes.val keep.val keep.val.length kept.val := by
   unfold first_kept
-  refine Gives.step fun first made => ?_
+  refine Returns.step ?_ fun first made => ?_
+  · obtain ⟨v,run,_⟩ := Straight.result (alloc.vec.from_elem_global_spec (core.clone.CloneOption
+      MergeInputId.Insts.CoreCloneClone) none (Slice.len classes) rfl)
+    exact ⟨v,run⟩
   have filled : first.val = List.replicate classes.val.length none := by
     obtain ⟨v,run,all,_⟩ := Straight.result (alloc.vec.from_elem_global_spec (core.clone.CloneOption
       MergeInputId.Insts.CoreCloneClone) none (Slice.len classes) rfl)
@@ -75,8 +71,8 @@ theorem first_kept_sound (classes : Slice MergeInputId) (keep : Slice Std.Usize)
     rw [this,all]
     simp
   unfold first_kept_loop
-  refine Gives.loops (fun x => ∃ k, k ≤ keep.val.length ∧ x.1.start.val = k ∧ x.1.end.val = keep.val.length ∧
-      Knows classes.val keep.val k x.2.1.val ∧ Firsts classes.val keep.val k x.2.2.val) ?_
+  refine Ends.loops (fun x => ∃ k, k ≤ keep.val.length ∧ x.1.start.val = k ∧ x.1.end.val = keep.val.length ∧
+      Knows classes.val keep.val k x.2.1.val ∧ Firsts classes.val keep.val k x.2.2.val) (fun x => keep.val.length - x.1.start.val) ?_
     ⟨0,Nat.zero_le _,rfl,by simp,⟨by rw [filled]; simp,fun u e at_ => ?_⟩,rfl,fun k _ _ _ _ _ at_ => by
       simp [alloc.vec.Vec.with_capacity] at at_⟩
   swap
@@ -88,27 +84,33 @@ theorem first_kept_sound (classes : Slice MergeInputId) (keep : Slice Std.Usize)
   dsimp only at at_ stop len knows size each
   unfold first_kept_loop.body
   dsimp only [uncurry]
-  refine Gives.step fun x next => ?_
+  refine (range_returns _).step fun x next => ?_
   obtain ⟨over,go⟩ := next_range x next
   obtain ⟨o,range1⟩ := x
   dsimp only at over go
   cases o with
   | none =>
     obtain rfl : k = keep.val.length := by have := over rfl; omega
-    exact Gives.ret ⟨size,each⟩
+    exact Ends.ret ⟨size,each⟩
   | some new =>
     obtain ⟨rfl,lt,next_,same⟩ := go _ rfl
-    refine Gives.step fun old old_ => Gives.step fun c c_ => Gives.step fun u u_ => Gives.step fun e e_ => ?_
+    refine (read_slice (by omega)).step fun old old_ => ?_
     have old_ := at_slice old old_
+    refine (read_slice (inside old (List.mem_of_getElem? old_))).step fun c c_ => ?_
     have c_ := at_slice c c_
-    have u_ := index_place c u u_
+    refine Ends.step (index_place c) fun u u_ => ?_
+    have low := named c (List.mem_of_getElem? c_)
+    refine (got_returns (by rw [len]; omega)).step fun e e_ => ?_
     have e_ := got e e_
     rw [at_] at old_
     have now := knows u.val e e_
-    refine Gives.step fun id id_ => ?_
+    refine Returns.step ?_ fun id id_ => ?_
+    · cases e with
+      | none => exact Returns.of (made_place range.start (by omega))
+      | some id => exact ⟨id,rfl⟩
     have found : (place id = k ∧ e = none) ∨ e = some id := by
       cases e with
-      | none => exact .inl ⟨(made_place _ id id_).trans at_,rfl⟩
+      | none => exact .inl ⟨((made_place _ (by omega)).gives' id id_).trans at_,rfl⟩
       | some id1 => exact .inr (by have : id1 = id := by simpa using id_
                                    rw [this])
     have mine : ∃ (old : Std.Usize) (c' : MergeInputId), keep.val[k]? = some old ∧ classes.val[old.val]? = some c' ∧ place c' = u.val :=
@@ -119,7 +121,8 @@ theorem first_kept_sound (classes : Slice MergeInputId) (keep : Slice Std.Usize)
       · rw [eq]
         exact ⟨Nat.lt_succ_self _,mine,now⟩
       · exact ⟨by have := now.1; omega,now.2⟩
-    refine Gives.step fun r r_ => Gives.step fun kept1 kept_ => Gives.ret ⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,⟨?_,?_⟩,?_,?_⟩
+    refine (got_mut_returns (by rw [len]; omega)).step fun r r_ => (push_returns (by scalar_tac)).step fun kept1 kept_ =>
+      Ends.ret ⟨⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,⟨?_,?_⟩,?_,?_⟩,by dsimp only; omega⟩
     · dsimp only
       rw [(got_mut r r_).2,List.length_set]
       exact len
@@ -190,35 +193,37 @@ structure Numbered (reps : List MergeInputId) (k : Nat) (tables : List FragTable
   below : ∀ o ∈ owners, place o < k
 
 theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length < 2^32)
-    (fixed : ∀ (i : Nat) (r r' : MergeInputId), reps.val[i]? = some r → reps.val[place r]? = some r' → place r' = place r) :
-    Gives (number_tables reps) fun x => Numbered reps.val reps.val.length x.1.val x.2.val := by
+    (fixed : ∀ (i : Nat) (r r' : MergeInputId), reps.val[i]? = some r → reps.val[place r]? = some r' → place r' = place r)
+    (back : ∀ (i : Nat) (r : MergeInputId), reps.val[i]? = some r → place r ≤ i) :
+    Ends (number_tables reps) fun x => Numbered reps.val reps.val.length x.1.val x.2.val := by
   unfold number_tables
   dsimp only
   unfold number_tables_loop
-  refine Gives.loops (fun x => ∃ k, k ≤ reps.val.length ∧ x.1.start.val = k ∧ x.1.end.val = reps.val.length ∧
-      Numbered reps.val k x.2.1.val x.2.2.val) ?_
+  refine Ends.loops (fun x => ∃ k, k ≤ reps.val.length ∧ x.1.start.val = k ∧ x.1.end.val = reps.val.length ∧
+      Numbered reps.val k x.2.1.val x.2.2.val) (fun x => reps.val.length - x.1.start.val) ?_
     ⟨0,Nat.zero_le _,rfl,by simp,rfl,by simp [alloc.vec.Vec.new],fun _ _ _ _ at_ => by simp [alloc.vec.Vec.with_capacity] at at_,
       fun _ _ _ _ at_ => by simp [alloc.vec.Vec.new] at at_,fun _ m => by simp [alloc.vec.Vec.new] at m⟩
   rintro ⟨range,tables,owners⟩ ⟨k,within,at_,stop,h⟩
   dsimp only at at_ stop h
   unfold number_tables_loop.body
   dsimp only [uncurry]
-  refine Gives.step fun x next => ?_
+  refine (range_returns _).step fun x next => ?_
   obtain ⟨over,go⟩ := next_range x next
   obtain ⟨o,range1⟩ := x
   dsimp only at over go
   cases o with
   | none =>
     obtain rfl : k = reps.val.length := by have := over rfl; omega
-    exact Gives.ret h
+    exact Ends.ret h
   | some input =>
     obtain ⟨rfl,lt,next_,same⟩ := go _ rfl
-    refine Gives.step fun r r_ => Gives.step fun i i_ => ?_
+    refine (read_slice (by omega)).step fun r r_ => Ends.step (index_place r) fun i i_ => ?_
     have r_ := at_slice r r_
     rw [at_] at r_
-    have i_ := index_place r i i_
+    have before := back k r r_
+    have most := reps.property
     -- The table and the owners after this input.
-    have pick : Gives (if i = range.start then do
+    have pick : Ends (if i = range.start then do
         let owners2 ← alloc.vec.Vec.push owners r
         ok (owners2,(UScalar.cast .U32 (alloc.vec.Vec.len owners) : Std.U32))
       else do
@@ -229,9 +234,9 @@ theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length
       split
       · rename_i mine
         have mine : place r = k := by rw [← i_,mine,at_]
-        refine Gives.step fun w put_ => Gives.ret ?_
-        have put_ := pushed w put_
         have few := h.few
+        refine (push_returns (by omega)).step fun w put_ => Ends.ret ?_
+        have put_ := pushed w put_
         have cast : (UScalar.cast .U32 (alloc.vec.Vec.len owners) : Std.U32).val = owners.val.length := by
           rw [UScalar.cast_val_eq]
           simp only [alloc.vec.Vec.len_val]
@@ -257,7 +262,9 @@ theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length
         · rcases List.mem_append.mp mo with mo | mo
           · have := h.below o mo; omega
           · rw [List.mem_singleton.mp mo]; omega
-      · refine Gives.step fun t t_ => Gives.ret ?_
+      · rename_i other
+        have other : i.val ≠ range.start.val := fun h => other (UScalar.eq_of_val_eq h)
+        refine (got_returns (by rw [h.size]; omega)).step fun t t_ => Ends.ret ?_
         have t_ := got t t_
         rw [i_] at t_
         have low : place r < k := by rw [← h.size]; exact (List.getElem?_eq_some_iff.mp t_).1
@@ -265,11 +272,13 @@ theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length
         obtain ⟨o,own,eq⟩ := h.each _ _ t there t_
         exact ⟨by have := h.few; dsimp only; omega,List.prefix_refl _,⟨o,own,eq.trans (fixed k r _ r_ there)⟩,h.apart,
           fun o mo => by have := h.below o mo; omega⟩
-    refine Gives.step fun y y_ => ?_
-    obtain ⟨few,grows,⟨o,own,eq⟩,apart,below⟩ := pick y (by simpa [lift] using y_)
+    refine Ends.step (mid := fun y => y.1.val.length ≤ k + 1 ∧ owners.val <+: y.1.val ∧ (∃ o, y.1.val[y.2.val]? = some o ∧ place o = place r) ∧
+          (∀ (x z : Nat) (o p : MergeInputId), y.1.val[x]? = some o → y.1.val[z]? = some p → place o = place p → x = z) ∧
+          ∀ o ∈ y.1.val, place o < k + 1) (by simpa [lift] using pick) fun y ⟨few,grows,⟨o,own,eq⟩,apart,below⟩ => ?_
     obtain ⟨owners1,t⟩ := y
     dsimp only at few grows own apart below ⊢
-    refine Gives.step fun tables1 put_ => Gives.ret ⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,?_⟩
+    refine (push_returns (by rw [h.size]; omega)).step fun tables1 put_ =>
+      Ends.ret ⟨⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,?_⟩,by dsimp only; omega⟩
     have put_ := pushed tables1 put_
     dsimp only
     refine ⟨by rw [put_,List.length_append,h.size]; rfl,few,fun j r' x a b => ?_,apart,below⟩

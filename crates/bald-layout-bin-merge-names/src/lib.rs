@@ -1,4 +1,6 @@
 //! Canonical output names of SHF_MERGE inputs, shared by the dedup routes.
+pub mod kept;
+
 use anyhow::Result;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
