@@ -403,3 +403,19 @@ fn lld_243297_fde_pc_begin_outside_sections_is_rejected() {
         assert!(stderr.contains("error"), "failed without an error:\n{stderr}");
     }
 }
+
+/// dyld binds only 8-byte pointers. A 4-byte reference to a dylib's symbol
+/// was refused, but a 1- or 2-byte one was left zero without a word.
+#[test]
+fn narrow_references_to_imports_are_rejected() {
+    let Some(lab) = Lab::new() else { return };
+    for arch in ["arm64", "x86_64"] {
+        for (directive, linked) in [(".quad", true), (".long", false), (".short", false), (".byte", false)] {
+            let name = format!("import{directive}-{arch}");
+            let source = format!(".data\n.p2align 3\n.globl _data\n_data: {directive} _imported\n.space 8\n");
+            let object = lab.asm(&format!("{arch}-apple-macos11"), &name, &source);
+            let out = lab.link(arch, &format!("{name}.dylib"), &[&object], &dylib_flags());
+            assert_eq!(out.status.success(), linked, "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+    }
+}

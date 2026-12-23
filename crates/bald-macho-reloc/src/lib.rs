@@ -270,6 +270,7 @@ pub fn apply_relocs_arm64(
             }
             (Some(_), ARM64_RELOC_UNSIGNED | ARM64_RELOC_AUTHENTICATED_POINTER) => {
                 // Bound by dyld; leave the field (dyld writes symbol + addend).
+                unsigned_width(r, &obj.name)?;
                 continue;
             }
             _ => None,
@@ -512,6 +513,7 @@ pub fn apply_relocs_x86_64(
             (Some(n), X86_64_RELOC_BRANCH) if zero_branch_addend => Some(imports.stub[&n]),
             (Some(n), X86_64_RELOC_GOT_LOAD | X86_64_RELOC_GOT) => Some(imports.got[&n]),
             (Some(_), X86_64_RELOC_UNSIGNED) => {
+                unsigned_width(r, &obj.name)?;
                 continue; // bound by dyld
             }
             _ => None,
