@@ -958,16 +958,18 @@ Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections 
 These are proved about the functions. Bald never removes single fragments.
 
 **Next**
-- Prove the fields of `Computed`. What is left of `rests` is the rest of `dedup_frags` and `finish_merge_dedup`: they
-  give `merge_shard` empty tables and separate results, and expand these. `merge_shard_sound` and `lay_shards_sound`
-  cover the loops. `dedup_frags` needs the closures of stream 75, and `FragScan` in the `include` of its entry.
+- Prove the fields of `Computed`. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `section_computed` lead from
+  `merge_shard_sound` to what `rests` asks of a row (84a). What is left is that `dedup_frags` and `finish_merge_dedup` call the
+  proved functions as these theorems expect. `dedup_frags` needs the closures of stream 75.
 - What is left of `cut`: `part_bytes` in [BaldStageBytes](../verification/aeneas/BaldStageBytes.lean) covers a section that
   `stored` in `bald-input-types` reads. Missing are that no merged section of an x86-64 link has an entry in `decompressed`, or
   what its bytes are then, and that the reference's changes to a file (`Prepared`) keep the bytes, flags and entry size.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. Both are proved, but `Computed` still
   has to be derived from them. For the grouped route `grouped_pool` does most of this. What is left is that `scan_reusing`, `dedup` and
   `finish_merge_dedup` pass the results on as that theorem expects.
-- [These functions return](aeneas.md#merged-strings-and-constants). Derive the `Steps` of `merge_shard_ends` from the theorems about the two loops.
+- [These functions return](aeneas.md#merged-strings-and-constants). Derive the `Steps` of `merge_shard_ends` from the theorems about the
+  two loops (84a). In the model a slot already holds the word that will be stored in it, and `dedup_hashed_ends` and `dedup_exact_ends` say that
+  fitting words exist for one call. So first show that one list of words fits the calls of all sections and shards.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same
