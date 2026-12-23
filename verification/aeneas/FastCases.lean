@@ -21,6 +21,18 @@ def FastCount : Option (List Nat) :=
   | .ok out => some (out.val.map (·.val))
   | _ => none
 
+def spans : List (core.ops.range.Range Std.Usize) := [⟨9#usize,12#usize⟩,⟨2#usize,5#usize⟩,⟨5#usize,7#usize⟩]
+
+/-- The sites that three disjoint ranges leave, and the ranges after the sort. -/
+def discarded : Option (List Nat × List Nat) :=
+  match (discard_rewritten (.from [11#usize,0#usize,7#usize,5#usize,2#usize,12#usize] (by simp; scalar_tac))
+      (.from spans (by simp [spans]; scalar_tac))).match with
+  | .ok (kept,sorted) => some (kept.val.map (·.val),sorted.val.map (·.start.val))
+  | _ => none
+
+def FinalSites := discarded
+def FinalOrder := discarded
+
 def pads (n : Nat) (h : n ≤ 28 := by decide) : Slice Std.U8 := .from (List.replicate n 0xcc#u8) (by simp; scalar_tac)
 
 def code (m : Result (core.result.Result Unit thunk.Fault × Slice Std.U8)) : Option (List Nat) :=

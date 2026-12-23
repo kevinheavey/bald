@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 144 Kani harnesses:
+The suite replaced 147 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -284,6 +284,16 @@ The suite replaced 144 Kani harnesses:
 - [DynamicFlags](../verification/aeneas/DynamicFlags.lean): `DT_FLAGS` and
   `DT_FLAGS_1` for every architecture, any requested bits and a GOT of any size
   (Kani checked two slots).
+- [ScatterSlots](../verification/aeneas/ScatterSlots.lean): the stable parallel
+  scatter gives every item its own slot. The slots cover the output, buckets are in
+  order, and equal buckets keep the input order, for any number of chunks, items and
+  buckets (Kani checked two chunks of two). `Plan::count` and
+  `PositionedRow::destinations` are not extracted. The proof covers the step they
+  share, `advance`, run over each chunk's buckets.
+- [MemberTrailer](../verification/aeneas/MemberTrailer.lean): the archive members
+  saved in a replacement record read back in order, for any number and length (Kani
+  checked two short ones). The reader accepts nothing but the empty trailer and what
+  the writer makes.
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
@@ -576,6 +586,17 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   symbols count `.reloc` once it exists.
   [FastFields](../verification/aeneas/FastFields.lean): the writers of one RVA or
   wrapping address do the same.
+  [FinalSections](../verification/aeneas/FinalSections.lean): some debug sections are
+  written again after `.reloc` is counted. Their SECTION fields do not
+  grow twice, for any fields and any disjoint ranges in any order.
+- [StepCache](../verification/aeneas/StepCache.lean): the steps that a section's
+  relocations share are never those of another section, even after the 32-bit
+  generation wraps. A symbol keeps its first two types and refuses the
+  others, which the caller puts in a hash map outside the proof.
+  [SectionNumbers](../verification/aeneas/SectionNumbers.lean): a header number must
+  fit 16 bits, while the field of an absolute symbol wraps. With `FinalSections`
+  this replaced three Kani harnesses. The one for the count had checked two fields
+  and three ranges.
 - [GnuReach](../verification/aeneas/GnuReach.lean): GNU ld's overflow check refuses
   exactly the i386 and x64 fields that integer arithmetic puts out of reach, and
   its REL32 fast path stores the exact displacement or leaves the file alone.
@@ -611,7 +632,8 @@ These parts of PE imports, exports and base relocations have no theorem:
   choose names and ordinals, or find spans, for the writers above, and work on whole
   `Prepared` links and hash maps.
 - `bald-pe-image-relocations` runs sections in parallel through shared raw memory and
-  looks symbols up in hash maps, which the fork cannot model. Each field it stores is
+  looks symbols up in hash maps, which the fork cannot model. `StepCache` covers only
+  its cache. Each field it stores is
   written by `bald-pe-fast-reloc` or, for range thunks and
   every other relocation, `bald-pe-write-reloc`.
 - The callers in `bald-pe-write-image`, `bald-pe-image-metadata`, `bald-pe-local-imports` and

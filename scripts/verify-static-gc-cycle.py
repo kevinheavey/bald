@@ -557,8 +557,6 @@ def proofs():
          "demand in dead code extracts the member and the weak observer keeps its definition live"]),
         ("bald-elf-replace-spans", "--tests", ["exclusive_entries_cannot_share_a_byte_with_another_owner"],
          ["both owners claim the last address"]),
-        ("bald-elf-replace-state", "--tests", ["published_membership_recovers_exactly_the_selected_owners"],
-         ["authoritative empty ledger survives publication"]),
         ("bald-elf-replace-resolve", "--lib", ["symbol_bindings_reach_the_serialized_pointer"],
          ["replaced definition overrides stale address"]),
         ("bald-elf-replace-symtab", "--lib", ["live_owners_publish_the_winning_body_and_pin"],

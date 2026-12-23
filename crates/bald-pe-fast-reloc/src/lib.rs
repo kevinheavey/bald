@@ -125,6 +125,21 @@ pub fn write_address(file: &mut [u8], field: usize, value: u64, pe32: bool) -> b
     true
 }
 
+/// Drop the SECTION sites inside file ranges written again after the section
+/// count was final. The ranges must be disjoint.
+#[inline(always)]
+pub fn discard_rewritten(sites: &mut Vec<usize>, rewritten: &mut [std::ops::Range<usize>]) {
+    if !sites.is_empty() {
+        // Disjoint file ranges: a sorted search keeps a DWARF link with many
+        // deferred sections linear in its sites.
+        rewritten.sort_unstable_by_key(|range| (range.start, range.end));
+        sites.retain(|&at| {
+            let next = rewritten.partition_point(|range| range.start <= at);
+            next == 0 || rewritten[next - 1].end <= at
+        });
+    }
+}
+
 /// Include the generated .reloc header in SECTION's absolute-symbol sentinel.
 pub fn finish_absolute_sections(file: &mut [u8], sites: &[usize], has_reloc: bool) {
     if has_reloc {

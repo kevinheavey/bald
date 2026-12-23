@@ -44,3 +44,11 @@ ReachWrap	pe-gnu-reach	src/lib.rs	a.checked_add(field.addend).is_none()	(a.check
 ReachWeak	pe-gnu-reach	src/lib.rs	IMAGE_REL_AMD64_REL32 if field.undefined_weak	IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5 if field.undefined_weak	true	false	GnuReach	overflows_exact
 PE8	pe-gnu-reach	src/lib.rs	*field = (value as u32)	*field = (a as u32)	true	false	GnuReach	relative_exact
 ReachSite	pe-gnu-reach	src/lib.rs	(target | site) > u64::from(u32::MAX)	target > u64::from(u32::MAX)	true	false	GnuReach	relative_exact
+FinalSites	pe-fast-reloc	src/lib.rs	rewritten[next - 1].end <= at	rewritten[next - 1].end < at	some ([0, 7, 12], [2, 5, 9])	some ([0], [2, 5, 9])	FinalSections	discard_exact
+FinalOrder	pe-fast-reloc	src/lib.rs	(range.start, range.end)	(range.start % 8, range.end)	some ([0, 7, 12], [2, 5, 9])	some ([11, 0, 7, 12], [9, 2, 5])	FinalSections	final_fields
+CacheWrap	pe-image-relocations	src/relocations.rs	self.pairs.fill(Pairs::default());	self.pairs.truncate(symbols);	some (1, [none, none])	some (1, [some 123, none])	StepCache	start_exact
+CacheStale	pe-image-relocations	src/relocations.rs	self.generation.wrapping_add(1)	self.generation.wrapping_add(0)	some (8, [none, none])	some (7, [some 123, none])	StepCache	start_exact
+CacheFill	pe-image-relocations	src/relocations.rs	= (generation, 0);	= (generation, self.filled);	some ([true, true, false], [none, some 0, some 1, none])	some ([false, false, false], [some 123, none, none, none])	StepCache	insert_exact
+CacheKind	pe-image-relocations	src/relocations.rs	*kind == rtype	*kind >= rtype	some ([true, true, false], [none, some 0, some 1, none])	some ([true, true, false], [some 0, some 0, some 1, none])	StepCache	find_exact
+SectionLimit	pe-image-relocations	pe-image-section-layout:src/lib.rs	u16::try_from(index.saturating_add(1))	u16::try_from(index)	[some (some 65535), some none]	[some (some 65534), some (some 65535)]	SectionNumbers	next_exact
+SectionSentinel	pe-image-relocations	pe-relocation-routing:src/lib.rs	(count as u16).wrapping_add(1)	(count as u16).saturating_add(1)	[some (some 4), some (some 0), some none]	[some (some 4), some (some 65535), some none]	SectionNumbers	absolute_exact

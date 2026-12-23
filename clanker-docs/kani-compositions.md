@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 32 harnesses with 166 goals. Native
+goals. The current Kani catalog covers 31 harnesses with 157 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -828,13 +828,13 @@ does not unwind the entire linker over an unbounded input.
   checks the length, section name and flag of each directive after appending
   the merged result and then an empty definition.
 
-* [X115](../crates/bald-pe-image-relocations/src/relocations/proofs.rs) checks
-  header numbering before and after appending a relocation section for arbitrary
-  section counts. At 65,535 sections the absolute SECTION sentinel wraps to
-  zero. Two unsplit SECTION fields pass through the deferred rewrite filter and
-  `finish_absolute_sections` in seven bytes. Check retained sites, final bytes
-  and padding with zero to three disjoint ranges in any order. This excludes
-  scheduling and allocation of the image.
+* X115, now the [FinalSections](../verification/aeneas/FinalSections.lean) and
+  [SectionNumbers](../verification/aeneas/SectionNumbers.lean) proofs, checks
+  header numbering for arbitrary section counts. At 65,535 sections the absolute
+  SECTION sentinel wraps to zero. Any number of unsplit SECTION fields pass through
+  the deferred rewrite filter and `finish_absolute_sections`, with any disjoint
+  ranges in any order. Each field ends with the final number and no other byte
+  changes. This excludes scheduling and allocation of the image.
 
 * [X116](../crates/bald-pe-driver-inputs/src/proofs.rs) routes one `-u` with or
   without a preceding distinct optional request through `driver_optional_includes`
@@ -1426,7 +1426,7 @@ harnesses require 47 named witnesses. Run X120 through Aeneas and the rest with
 Kani 0.68.0 from a committed revision.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X106 X107 X109 X113 X114 X115
+python3 scripts/kani-mutations.py --exact X106 X107 X109 X113 X114
 python3 scripts/kani-mutations.py --exact X118 X122 X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```

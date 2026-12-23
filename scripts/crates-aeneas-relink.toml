@@ -1,3 +1,8 @@
 # Crates that patch an earlier ELF output, and the relink cache, proved by
 # scripts/check-crates-aeneas.py --format relink. See scripts/crates-aeneas.toml and
 # scripts/crates-aeneas-wasm.toml for the keys.
+
+[elf-replace-state]
+roots = ["crate::write_members", "crate::read_members"]
+cases = "MemberTrailerCases"
+modules = { Straight = [], MemberTrailer = ["write_exact", "read_exact", "read_sound"] }

@@ -1,6 +1,10 @@
 # PE/COFF crates proved by scripts/check-crates-aeneas.py --format pe.
 # See scripts/crates-aeneas.toml and scripts/crates-aeneas-wasm.toml for the keys.
 
+[models]
+"Pair.Insts.CoreDefaultDefault.default" = "do let a ← defaultDefaultInst.default; let b ← defaultDefaultInst1.default; ok (a, b)"
+"U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => core.num.tryFromUScalar .U16 x"
+
 [pe-directory-merge]
 roots = ["crate::place_alias"]
 include = ["bald_pe_write_plan::OutSec"]
@@ -50,14 +54,20 @@ cases = "DelayCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"] }
 
 [pe-fast-reloc]
-roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::write_local_rva", "crate::add_wrapping", "crate::write_address", "crate::finish_absolute_sections", "crate::thunk::write_import_thunk", "crate::thunk::write_i386", "crate::thunk::write_check"]
+roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::write_local_rva", "crate::add_wrapping", "crate::write_address", "crate::finish_absolute_sections", "crate::discard_rewritten", "crate::thunk::write_import_thunk", "crate::thunk::write_i386", "crate::thunk::write_check"]
 include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64"]
 uses = ["pe-delay-import"]
 cases = "FastCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"] }
 
 [pe-gnu-reach]
 roots = ["crate::overflows", "crate::apply_relative"]
 include = ["bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_I386", "bald_coff_types::IMAGE_REL_AMD64_ADDR32", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_coff_types::IMAGE_REL_I386_REL32", "bald_coff_types::Reloc", "bald_coff_types::SymbolId"]
 cases = "GnuReachCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], GnuReach = ["overflows_exact", "relative_exact"] }
+
+[pe-image-relocations]
+roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number"]
+include = ["bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::OutputSectionId", "bald_pe_fast_reloc::Fast"]
+cases = "StepCacheCases"
+modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "insert_exact", "start_exact"], SectionNumbers = ["next_exact", "absolute_exact"] }

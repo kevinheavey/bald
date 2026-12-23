@@ -50,7 +50,7 @@ fn saved_members(selected: [bool; 2]) -> ([u8; 26], usize) {
     let count = usize::from(selected[0]) + usize::from(selected[1]);
     let mut bytes = [0; 26];
     let mut at = 0;
-    bald_elf_replace_state::write_members(Some(&keys[..count]), |part| {
+    bald_elf_replace_state::write_members(Some(&keys[..count]), &mut |part| {
         match part {
             [key] => bytes[at] = *key,
             [a, b, c, d, e, f, g, h] => bytes[at..at + 8].copy_from_slice(&[*a, *b, *c, *d, *e, *f, *g, *h]),
@@ -63,7 +63,7 @@ fn saved_members(selected: [bool; 2]) -> ([u8; 26], usize) {
 
 fn loaded_members(bytes: &[u8]) -> [bool; 2] {
     let mut seen = [false; 2];
-    let known = bald_elf_replace_state::read_members(bytes, |key| {
+    let known = bald_elf_replace_state::read_members(bytes, &mut |key| {
         let i = match key {
             b"m" => 0,
             b"n" => 1,

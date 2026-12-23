@@ -1,3 +1,8 @@
 # Crates of a fresh ELF link, proved by
 # scripts/check-crates-aeneas.py --format elf. See scripts/crates-aeneas.toml and
 # scripts/crates-aeneas-wasm.toml for the keys.
+
+[bucket-sort]
+roots = ["crate::prefixes", "crate::advance"]
+cases = "ScatterSlotsCases"
+modules = { Straight = [], ScatterSlots = ["slot_order", "slots_perm", "walk_exact", "prefixes_exact", "scatter_exact"] }

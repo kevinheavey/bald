@@ -1,1 +1,5 @@
 case	crate	file	before	after	clean	mutant	module	theorem
+MemberCount	elf-replace-state	src/lib.rs	write(&(members.len() as u64).to_le_bytes());	write(&(members.len() as u64 + 1).to_le_bytes());	[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	[2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	MemberTrailer	write_exact
+MemberLength	elf-replace-state	src/lib.rs	write(&(bytes.len() as u64).to_le_bytes());	write(&(bytes.len() as u64 + 8).to_le_bytes());	[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	[1, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 7, 9]	MemberTrailer	write_exact
+MemberUnknown	elf-replace-state	src/lib.rs	return Some(false);	return Some(true);	(some false, [])	(some true, [])	MemberTrailer	read_exact
+MemberTail	elf-replace-state	src/lib.rs	r.0.is_empty().then_some(true)	Some(true)	(none, [])	(some true, [])	MemberTrailer	read_sound
