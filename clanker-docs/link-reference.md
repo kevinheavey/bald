@@ -354,6 +354,42 @@ borrowed tables, which Aeneas rejects at every version tried.
 Bald refuses, for example with a string table that does not start and end with a zero byte.
 It needs an exception for such files, like `Unmergeable`.
 
+### Relocated contents
+
+Claim 87 is not proved yet. [applied](../verification/aeneas/BaldStageFields.lean) derives its `Applied` from what
+the writer does. `Fillings` says that each section was copied and then took the reference's step for each of its
+relocations, that every value fits, and that the fields of a section lie inside it, apart from each other. `Padded` says that no-ops
+fill the gaps in `.init` and `.fini`. `Touches` says that nothing else changed. Its assumption `Sited` is proved above.
+
+These functions of Bald have a theorem, with both settings of overflow checks:
+
+| Function | Theorem | What it says |
+| --- | --- | --- |
+| `x86_64::run`, the loop over the relocations of a section | [section_planned](../verification/aeneas/ApplySection.lean) | It writes the fields that the reference plans for the section. These are `run` and `holds` of `Relocated` |
+| `code_fill_for` | [decodes](../verification/aeneas/CodeFill.lean) | GNU ld's padding for x86-64 is whole no-ops, for a gap of any length |
+| `validate_jobs` | [jobs_apart](../verification/aeneas/ContentRanges.lean) | The copy jobs that it accepts go up in the file, do not overlap and end inside it. By `one_job`, no byte has two jobs |
+| `validate_spans` | [jobs_placed](../verification/aeneas/ContentRanges.lean) | Each job that it accepts lies in the output section of its span |
+
+The last two assume that `start + len` of a job fits in a `usize`, which the only constructor, `OutputRange::within`, checks.
+They cover the planned jobs. Without a plan for ordered writing, `run_fresh` makes its own jobs from the placements. It checks
+that each lies in its output section, but not that they do not overlap.
+
+The first theorem covers fields with a plain value and offsets from the thread pointer (codes 18 and 23). For code that is rewritten, such
+as a GOT load that becomes a `lea`, [the loop's theorem](aeneas.md#small-crates-from-one-catalog) compares with
+the system reference instead, and the step to the fields of `LinkLayout` is missing. Also missing:
+
+* The writer around the loop. `JobWriter::run` in `bald-output-content` copies a section into a shared buffer
+  through raw pointers, which Aeneas cannot translate. So `Touches`, `Relocated.copied` and `Relocated.stored` are assumptions about it,
+  which [stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists.
+* The tables that the loop reads. For a static executable, `Section::new` takes
+  [those of the section's own file](../verification/aeneas/ApplyImage.lean) (`new_settled`), and an ordinary symbol gets its address from
+  them (`static_known`). That they hold what the earlier stages decided, and what `Lookups` returns for merged and
+  discarded symbols, is an assumption.
+* `complete`: that the loop reports an error only if a field is out of reach.
+
+Two parts of the crate do not matter for the claim, since they are only for debug sections: the shares of one huge
+section (`parts.rs`), and tombstones.
+
 ## Static links and audits
 
 With Lean 4.36.0, Python 3.11+, GNU binutils and GCC on Linux x86-64,

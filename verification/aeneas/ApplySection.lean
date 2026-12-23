@@ -1,6 +1,7 @@
 import ApplyRun
 import ApplyMerged
 import SystemLinkMachine
+import SectionFields
 
 /-! A section of a static executable. Every relocation against an ordinary
 symbol stores the field that the reference stores. -/
@@ -43,17 +44,6 @@ theorem number_small (l : List Std.U8) (p n : Nat) (fits : p + n ≤ l.length) :
   rw [h]
   have := unsigned_small (Stub.field l p n)
   rwa [show (Stub.field l p n).length = n by simp [Stub.field]; omega] at this
-
-/-- A field of the reference: `Image.fields` gives its rule and its value, and
-`at_` is its offset in the section. -/
-structure Field where
-  at_ : Nat
-  rule : SystemLink.Rule
-  value : Int
-
-/-- The reference's step for a field, in `Image.body`. -/
-def Field.put (b : ByteArray) (f : Field) : CoreLink.Result ByteArray :=
-  CoreLink.Patch.put b f.at_ (SystemLink.Machine.x86.store f.rule.width (f.rule.insert (SystemLink.Machine.x86.read b f.at_ f.rule.width) f.value))
 
 /-- A relocation with what the reference knows about it. For a symbol in a
 merged section, `value` is the address of its fragment. -/
@@ -163,6 +153,74 @@ theorem section_written (D I : Bool) (same : S.values.val.length = S.symbol_flag
   obtain ⟨u, _, turns, puts⟩ := fields_written D I same relas stop all first s false count read rfl big
   exact ⟨u, turns.run, puts⟩
 
+/-- The field that the static reference (`LinkLayout`) plans for a relocation: the same place and addend, and a
+target that the linker's tables name. An offset from the thread pointer becomes an address with another addend. -/
+inductive Planned (start : Nat) (x : Known) (f : LinkLayout.Field) : Prop
+  | plain (kind : LinkObjects.kindOf x.type.val = .ok f.kind) (file : f.file = start + x.offset.val) (place : f.place = x.address)
+      (addend : f.addend = x.addend.val) (names : Names x.meaning f)
+  | thread (kind : (x.type.val = 18 ∧ f.kind = .abs64) ∨ (x.type.val = 23 ∧ f.kind = .signed32)) (file : f.file = start + x.offset.val)
+      (place : f.place = x.address) (addend : f.addend = LinkLayout.signed64 (x.addend.val - x.meaning.thread))
+      (target : x.meaning.symbol = f.target)
+
+theorem Planned.like {start : Nat} {x : Known} {f : LinkLayout.Field} (h : Planned start x f)
+    (rule : SystemLink.X86.rule x.type.val = some x.rule) : x.field.Like (fieldOf start f) := by
+  cases h with
+  | plain kind file place addend names =>
+    have real : f.kind ≠ .literal := by
+      intro lit
+      rw [lit] at kind
+      unfold LinkObjects.kindOf at kind
+      split at kind <;> cases kind
+    have same := rule_kind kind
+    rw [rule] at same
+    have eq : x.field = fieldOf start f := by
+      rw [← field_known names file real]
+      unfold Known.field
+      rw [Option.some.inj same, addend, place]
+    rw [eq]
+    exact ⟨fun _ => rfl, rfl⟩
+  | thread kind file place addend target =>
+    unfold Known.field
+    rw [← place]
+    exact field_thread kind rule target addend file
+
+theorem Follows.agree {xs : List Known} {l l' : L} (h : Follows M look S size xs l l') : ∀ x ∈ xs, Agrees S size x := by
+  induction h with
+  | nil => simp
+  | cons a _ _ ih => exact List.forall_mem_cons.mpr ⟨a, ih⟩
+
+/-- The loop stores the fields that the static reference plans for the section, and all of them fit. These are
+`run` and `holds` of `Relocated` in BaldStageFields. -/
+theorem section_planned (D I : Bool) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)
+    (first stop : Std.Usize) {xs : List Known} {l l' : L} (s : Slice Std.U8) (all : Follows M look S s.val.length xs l l')
+    (count : first.val + xs.length = stop.val)
+    (read : ∀ j (h : j < xs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok xs[j].rela)
+    (big : Roomy s) (start : Nat) {fs : List LinkLayout.Field} (plan : List.Forall₂ (Planned start) xs fs) :
+    ∃ u : Slice Std.U8, run M D I look S l s relas first stop = ok (.Ok false, l', u) ∧
+      (fs.map (fieldOf start)).foldlM Field.put (bytes s.val) = .ok (bytes u.val) ∧
+      ∀ f ∈ fs, (fieldOf start f).rule.holds (fieldOf start f).value = true := by
+  obtain ⟨u, runs, puts⟩ := section_written D I same relas first stop s all count read big
+  have agree := all.agree
+  refine ⟨u, runs, ?_, ?_⟩
+  · rw [← puts]
+    generalize bytes s.val = b
+    clear puts runs read count all
+    induction plan generalizing b with
+    | nil => rfl
+    | @cons x f xs fs h _ ih =>
+      simp only [List.map_cons, List.foldlM_cons]
+      rw [(h.like (agree x (by simp)).rule).put b]
+      congr 1
+      funext c
+      exact ih (fun y m => agree y (List.mem_cons_of_mem _ m)) c
+  · intro f m
+    obtain ⟨x, mx, h⟩ := (List.forall₂_iff_get.mp plan |> fun ⟨len, each⟩ => by
+      obtain ⟨i, lt, rfl⟩ := List.mem_iff_getElem.mp m
+      exact ⟨xs[i], List.getElem_mem (by omega), each i (by omega) lt⟩ : ∃ x ∈ xs, Planned start x f)
+    rw [← (h.like (agree x mx).rule).holds]
+    exact (agree x mx).holds
+
 #print axioms section_written
+#print axioms section_planned
 
 end Apply

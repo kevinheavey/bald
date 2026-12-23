@@ -561,6 +561,24 @@ def find_map_first.default {Self P R Item : Type} (inst : rayon.iter.ParallelIte
   let found ← kept (fn.call p) items.all
   ok found.head?
 
+/-- What Rayon asks of a `Result` in `try_for_each`: whether it goes on, and the value of a run without a failure. -/
+structure _root_.rayon.iter.private.Try (Self Output : Type) where
+  goes_on : Self → Bool
+  from_output : Output → Self
+
+def _root_.core.result.Result.Insts.RayonIterPrivateTryTResultNeverE (T E : Type) :
+    rayon.iter.private.Try (core.result.Result T E) T where
+  goes_on | .Ok _ => true | .Err _ => false
+  from_output := .Ok
+
+/-- Some failure, if there is one: the schedule decides which. -/
+def try_for_each.default {Self F R Item : Type} (inst : rayon.iter.ParallelIterator Self Item)
+    (fn : core.ops.function.Fn F Item R) (stops : rayon.iter.private.Try R Unit) (i : Self) (f : F) : Result R := do
+  let i ← inst.drive i
+  let all ← each (fn.call f) i.all
+  let failed := all.filter fun r => !stops.goes_on r
+  ok ((failed[i.par.pick failed.length]? <|> failed.head?).getD (stops.from_output ()))
+
 /-- `for_each` gives a closure that writes its items back to the iterator. -/
 class ForEach (Closure Self F Item : Type) (Out : outParam Type) where
   run : Closure → rayon.iter.ParallelIterator Self Item → Self → F → Result Out

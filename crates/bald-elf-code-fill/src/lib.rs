@@ -93,9 +93,7 @@ pub fn code_fill_for(arch: Arch, lld: bool, dst: &mut [u8], at: u64) {
             };
             let (_, dst) = unaligned_lead(dst, at, 4);
             let (chunks, tail) = dst.as_chunks_mut::<4>();
-            for c in chunks {
-                *c = nop;
-            }
+            chunks.fill(nop);
             tail.fill(0);
         }
         // LLD deliberately uses 0707, a no-op on s390x: glibc joins

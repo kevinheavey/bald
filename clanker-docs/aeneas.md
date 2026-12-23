@@ -468,6 +468,10 @@ The suite replaced 349 Kani harnesses:
   The reference has no form for the x32 rewrites and none for the instructions of codes 47, 48 and 51.
   Not translated: the split into Rayon parts (`parts.rs`), `relas_scratch`, the caches behind
   `Lookups`, what replaces a discarded symbol, and the loop for other architectures.
+- [CodeFill](../verification/aeneas/CodeFill.lean): the padding between executable sections on x86-64 is a run of
+  whole no-ops, for a gap of any length.
+- [ContentRanges](../verification/aeneas/ContentRanges.lean): the copy jobs that `bald-output-content` accepts do not
+  overlap, and each lies in its output section. Not proved: the check of a job's length against its source.
 - [Got32Write](../verification/aeneas/Got32Write.lean): the bytes of every rewritten i386 GOT32X
   instruction, at any offset of any section. A direct branch reaches its target wherever the
   image is loaded, and an instruction that keeps its slot addresses the slot.
@@ -903,14 +907,15 @@ the compiler. Proofs of these functions show how to use the model:
 | `reduce` | `defined_types` in `bald-resolve-dso-types` | [DefinedTypes](../verification/aeneas/DefinedTypes.lean) |
 | Stable sort | `build_reloc` in `bald-pe-write-reloc` | [BaseSort](../verification/aeneas/BaseSort.lean) |
 | Unstable sort | `header` in `bald-elf-replace-eh` | [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean) |
+| `any` with `enumerate` and `with_min_len` | `validate_jobs` in `bald-output-content-validate` | [ContentRanges](../verification/aeneas/ContentRanges.lean) |
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
 | Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
 
 The other sorts share the definitions of these two. `ParLaws` also has lemmas for `filter`,
-`filter_map`, `any`, `find_first` and `find_any`, which no translated function uses yet.
-`count`, `find_map_first`, `extend` and `windows` have a model but no lemma.
+`filter_map`, `find_first` and `find_any`, which no translated function uses yet.
+`count`, `find_map_first`, `try_for_each`, `extend` and `windows` have a model but no lemma.
 
 Aeneas rejects the signatures of `scope` and `Scope::spawn`, whose lifetimes are higher-ranked.
 Keep the body of a spawned job in a function that takes what it spawns with as a closure, like

@@ -331,3 +331,7 @@ MergeHashes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	publish(slot
 MergeBytes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	*local = fresh + len as u64;	*local = fresh + 1;	some 4	none	MergeExact	dedup_exact_sound
 MergeUnits	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	mask &= mask - 1;	mask = 0;	some (true, [4, 6, 26])	some (true, [4, 32])	MergeWide	split_sound
 MergeConstants	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	for i in 0..data.len() / entsize {	for i in 1..data.len() / entsize {	some (true, [2, 2])	some (true, [2])	MergeWide	split_sound
+FillLong	elf-code-fill	src/lib.rs	chunks.fill([0x66, 0x2e,	chunks.fill([0x66, 0x66,	some [102, 46, 15]	some [102, 102, 15]	CodeFill	filled
+FillShort	elf-code-fill	src/lib.rs	&[0x0f, 0x1f, 0x00],	&[0x0f, 0x1f, 0x04],	some [15, 31, 0]	some [15, 31, 4]	CodeFill	filled
+RangeApart	output-content-validate	src/lib.rs	job.output.start() < consumed	job.output.start() + 1 < consumed	[some true, some false, some false]	[some true, some true, some false]	ContentRanges	misplaced
+RangePlaced	output-content-validate	src/lib.rs	job.output.start() < section_start	job.output.start() + 1 < section_start	[some true, some false, some false]	[some true, some true, some false]	ContentRanges	outside
