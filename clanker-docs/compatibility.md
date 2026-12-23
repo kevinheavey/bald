@@ -1838,7 +1838,9 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   groups is the word-aligned start of the symbol's load segment.
 - **Unwind tables.** Code without unwind information more than 1 GiB from
   `.ARM.exidx` gets no `EXIDX_CANTUNWIND` entry, in both modes: a PREL31 field
-  cannot name it. Described code out of reach is an error.
+  cannot name it. A row up to a table's length out of reach of code it only
+  marks names the lowest address it can. Described code out of reach of its
+  sorted row is an error.
 - A conditional Thumb B.W to an import uses the PLT entry's Thumb stub and
   must be within ±1 MiB.
 - **TLS**: an executable's GD/LD `tls_index` for its own TLS gets a dynamic

@@ -19,6 +19,8 @@
 //! code section the input describes, plus an addend, and its description
 //! is no reference to `.ARM.extab`.
 
+pub mod reach;
+
 use bald_elf_arm::{R_ARM_NONE, R_ARM_PREL31, SHT_ARM_EXIDX};
 use bald_elf_types::STB_LOCAL;
 use bald_input_types::{FileRef, InputSectionId};
