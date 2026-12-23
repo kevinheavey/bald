@@ -19,10 +19,17 @@ pub fn mapped<'link>(context: &InputContext<'link>, path: &str) -> Mapped<'link>
     (path.to_owned(), bald_input_load::shared::read_raw(context, std::path::Path::new(path)).ok())
 }
 
-pub fn thin(path: &std::path::Path) -> bool {
+/// Whether `path` is a thin archive that nests a regular one (or that may, being
+/// malformed), if it is a thin archive.
+pub fn thin(path: &std::path::Path) -> Option<bool> {
     use std::io::Read as _;
-    let mut magic = [0; 8];
-    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut magic).is_ok() && &magic == b"!<thin>\n")
+    let mut data = vec![0; bald_ar::THIN_MAGIC.len()];
+    let mut file = std::fs::File::open(path).ok()?;
+    file.read_exact(&mut data).ok().filter(|()| data == bald_ar::THIN_MAGIC)?;
+    let mut nests = false;
+    let whole =
+        file.read_to_end(&mut data).is_ok() && bald_ar::thin_members(&data, |_, nested| nests |= nested).is_some();
+    Some(nests || !whole)
 }
 
 pub struct Others<'l, 'c, 'link> {

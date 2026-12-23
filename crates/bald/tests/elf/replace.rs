@@ -2098,6 +2098,34 @@ fn an_edit_of_an_archive_a_thin_one_nests_reaches_the_image() {
     }
 }
 
+/// The link records the members of an archive that a thin one nests under
+/// the thin archive, where a patch did not look for them: an edit that moved
+/// a weak definition out of one object found no other copy of it, and the
+/// member that still called it jumped to a trap, or to what took its place.
+#[test]
+fn a_weak_definition_moves_to_a_member_of_a_nested_archive() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let main = t.pie(
+        "main.c",
+        "#include <stdio.h>\nint one(int), two(int);\n\
+         int main(int argc, char **argv) { printf(\"%d\\n\", one(argc) + two(argc)); return 0; }\n",
+    );
+    let unit = |name: &str, shared: &str, add: i32| {
+        format!(
+            "__attribute__((weak, noinline)) int {shared}(int x) {{ return x + {add}; }}\n\
+             int {name}(int x) {{ return {shared}(x) * 3; }}\n"
+        )
+    };
+    let one = t.pie("one.c", &unit("one", "shared", 7));
+    let two = t.pie("two.c", &unit("two", "shared", 7));
+    let nested = pack_archive(&t, "libinner.a", &[two], "pack the nested archive");
+    let outer = t.path("libouter.a");
+    output_ok(Command::new("ar").arg("rcsT").arg(&outer).arg(&nested), "pack the thin archive");
+    let inputs = initial_link([main, one, outer], &t);
+    relink_edit(&mut t, &inputs, "one.c", &unit("one", "other", 700), "full");
+}
+
 /// `--shuffle-sections` orders a table's members by the seed, the table's
 /// name and how many they are: an edit that gives another object a section
 /// an earlier input did not have, so that the link meets its output
