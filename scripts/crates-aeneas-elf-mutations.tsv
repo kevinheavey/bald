@@ -184,3 +184,10 @@ ScanBlocks	resolve-scan-order	src/lib.rs	self.skip_backward && !self.lld && self
 PickFirst	resolve-lazy-table	src/lib.rs	.min_by_key(|member| self.order.key(member.index(), referrer))	.min_by_key(|member| self.order.key(member.index(), referrer * 0))	[some 1, some 2, some 3]	[some 1, some 1, some 1]	ProviderPick	pick_first
 PickOnly	resolve-lazy-table	src/lib.rs	return self.slots.metadata(entry.ordinal.index()).real_member;	return Some(self.slots.metadata(entry.ordinal.index()).any_member);	(some 3, some none)	(some 3, some (some 3))	ProviderPick	pick_only
 PickUpgrade	resolve-lazy-table	src/lib.rs	self.pick_among(entry, referrer, |provider| provider.strong)	self.pick_among(entry, referrer, |provider| provider.strong.or(Some(provider.member)))	[some (some 2), some (some 2), some (some 3)]	[some (some 1), some (some 1), some (some 3)]	ProviderPick	pick_upgrade
+FramePcSign	eh-frame-pc-begin	src/lib.rs	DW_EH_PE_SDATA4 => (u32_at(bytes)? as i32 as i64, empty4(bytes)),	DW_EH_PE_SDATA4 => (u32_at(bytes)? as i64, empty4(bytes)),	some (4198416, false)	some (4299165712, false)	FramePc	decodes
+FramePcBase	eh-frame-pc-begin	src/lib.rs	DW_EH_PE_PCREL => (field_addr as i64).wrapping_add(raw) as u64,	DW_EH_PE_PCREL => (field_addr as i64).wrapping_sub(raw) as u64,	some (4198416, false)	some (4198448, false)	FramePc	decodes
+FramePcEmpty	eh-frame-pc-begin	src/lib.rs	bald_binary_read::read_u32_le(bytes, 4).is_some_and(|v| v == 0)	bald_binary_read::read_u32_le(bytes, 4).is_some_and(|v| v != 0)	some (4198416, false)	some (4198416, true)	FramePc	decodes
+FramePcRange	eh-frame-pc-begin	src/lib.rs	let at = record + 8 + size;	let at = record + size;	some 7	some 28	FramePc	covers
+FrameHeaderStart	eh-frame-hdr	src/lib.rs	address.wrapping_add(4)	address	[252, 15, 0, 0]	[0, 16, 0, 0]	FrameHeader	refers
+FrameHeaderCode	eh-frame-hdr	src/lib.rs	word::<WRAPS>(code.wrapping_sub(address))	word::<WRAPS>(record.wrapping_sub(address))	[0, 240, 255, 255]	[16, 16, 0, 0]	FrameHeader	written
+FrameHeaderStep	eh-frame-hdr	src/lib.rs	put::<BIG>(out, row * 8 + 4, fde)	put::<BIG>(out, row * 8, fde)	[64, 240, 255, 255, 0, 16, 0, 0]	[0, 16, 0, 0, 0, 0, 0, 0]	FrameHeader	written

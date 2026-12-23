@@ -783,6 +783,11 @@ A stage is finished when its statement is proved for the shipped code, apart fro
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86 and 87:
 read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
 
+**Stream 88 so far.** [Proved](aeneas.md#small-crates-from-one-catalog): how the code address and size of
+an FDE are read, and every byte of a narrow `.eh_frame_hdr` for a sorted table. Left: which records
+are kept and where they go, their relocated fields, the sorted table itself, the rewriting of absolute
+encodings, and the stage statement.
+
 ### Parts of an incremental link
 
 | Stream | Claim | Start with |

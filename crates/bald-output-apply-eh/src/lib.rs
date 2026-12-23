@@ -1,6 +1,7 @@
 use anyhow::Result;
-use bald_binary_read::endian::{ByteOrder, Le, Order};
+use bald_binary_read::endian::{ByteOrder, Order};
 use bald_binary_write::{signed32, unsigned32};
+use bald_eh_frame_hdr::Far;
 use bald_eh_frame_policy::errors::{absolute_in_pic, range_error};
 use bald_elf_abi::Rela;
 use bald_elf_types::Arch;
@@ -15,7 +16,7 @@ use bald_layout_script_types::{EhFrames, Frag, FragKind};
 use bald_layout_types::Layout;
 use bald_output_compare::scratch::clear_gap;
 use bald_output_eh_reloc::{EhReloc, Field, RvKind, kind as eh_reloc_kind};
-use bald_par::{Par, ParIteratorExt};
+use bald_par::Par;
 use bald_parallel_write::image::ImageMut;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::GF_DYNAMIC;
@@ -768,15 +769,15 @@ pub fn write_eh_frame<'link>(
     let h = usize::try_from(hdr.offset).map_err(|e| integer(e, ".eh_frame_hdr offset exceeds usize"))?;
     let header_end = clear_header_tail(out, h, fde_table.len(), layout.eh.fde_count, format)?;
     let header = out.get_mut(h..header_end).ok_or_else(|| missing(".eh_frame_hdr output range exceeds the image"))?;
-    header[0] = 1;
-    header[2] = 0x03; // DW_EH_PE_udata4
     let eh_addr = osec.addr + layout.eh.base;
     let eh_pointer = eh_addr.wrapping_sub(hdr.addr.wrapping_add(4));
     let fde_count =
         u32::try_from(fde_table.len()).map_err(|e| integer(e, ".eh_frame_hdr contains more than u32::MAX FDEs"))?;
     let big = layout.arch.big_endian();
     if matches!(format, HeaderFormat::Wide) {
+        header[0] = 1;
         header[1] = 0x1c; // DW_EH_PE_pcrel | sdata8
+        header[2] = 0x03; // DW_EH_PE_udata4
         header[3] = 0x3c; // DW_EH_PE_datarel | sdata8
         let put = |bytes: &mut [u8], at: usize, value: u64| {
             let value = if big { value.to_be_bytes() } else { value.to_le_bytes() };
@@ -791,60 +792,22 @@ pub fn write_eh_frame<'link>(
         }
         return Ok(());
     }
-    header[1] = 0x1b; // DW_EH_PE_pcrel | sdata4
-    header[3] = 0x3b; // DW_EH_PE_datarel | sdata4
-    let modulo32 = !layout.lld && layout.arch.is_32bit();
-    let eh_pointer = if modulo32 { header_offset32::<true>(eh_pointer) } else { header_offset32::<false>(eh_pointer) }
-        .ok_or_else(|| missing(".eh_frame pointer is out of .eh_frame_hdr's signed 32-bit range"))?;
-    Le::put_at::<u32>(header, 4, eh_pointer);
-    Le::put_at::<u32>(header, 8, fde_count);
-    if modulo32 {
-        write_header_entries::<true>(par, &mut header[12..], &fde_table, hdr.addr, big)?;
-    } else {
-        write_header_entries::<false>(par, &mut header[12..], &fde_table, hdr.addr, big)?;
-    }
-    if big {
-        bald_elf_byteorder::swap_words(par, &mut header[4..12], 4);
-    }
-    Ok(())
-}
-
-#[inline]
-fn header_offset32<const MODULO32: bool>(offset: u64) -> Option<u32> {
-    if MODULO32 { Some(offset as u32) } else { signed32(offset as i64) }
-}
-// Select wrapping once per table; ordinary 64-bit entries keep the same
-// signed-range checks without a target-policy branch inside their loop.
-fn write_header_entries<const MODULO32: bool>(
-    par: &Par,
-    entries: &mut [u8],
-    fde_table: &[(u64, u64)],
-    header_addr: u64,
-    big: bool,
-) -> Result<()> {
-    par.chunks_mut(entries, 8 * 4096).zip(par.chunks(fde_table, 4096)).try_for_each_par(
-        |par, (entries, table)| -> Result<()> {
-            for (i, (pc, fde)) in table.iter().enumerate() {
-                let pc = header_offset32::<MODULO32>(pc.wrapping_sub(header_addr)).ok_or_else(|| {
-                    // An FDE's own encoding gives its address: an object's.
-                    bald_error::message(
-                        bald_error_core::ErrorKind::InvalidInput,
-                        format!("an FDE's address {pc:#x} is too far from .eh_frame_hdr for its table"),
-                    )
-                    .into_anyhow()
-                })?;
-                let fde = header_offset32::<MODULO32>(fde.wrapping_sub(header_addr))
-                    .ok_or_else(|| missing("FDE record is out of .eh_frame_hdr's signed 32-bit range"))?;
-                Le::put_at::<u32>(entries, i * 8, pc);
-                Le::put_at::<u32>(entries, 4 + i * 8, fde);
-            }
-            // Everything after the four encoding bytes is a 32-bit word.
-            if big {
-                bald_elf_byteorder::swap_words(par, entries, 4);
-            }
-            Ok(())
-        },
-    )
+    let write = match (!layout.lld && layout.arch.is_32bit(), big) {
+        (false, false) => bald_eh_frame_hdr::write::<false, false>,
+        (false, true) => bald_eh_frame_hdr::write::<false, true>,
+        (true, false) => bald_eh_frame_hdr::write::<true, false>,
+        (true, true) => bald_eh_frame_hdr::write::<true, true>,
+    };
+    write(par, header, hdr.addr, eh_addr, &fde_table, fde_count).map_err(|far| match far {
+        Far::Frames => missing(".eh_frame pointer is out of .eh_frame_hdr's signed 32-bit range"),
+        // An FDE's own encoding gives its address: an object's.
+        Far::Code(pc) => bald_error::message(
+            bald_error_core::ErrorKind::InvalidInput,
+            format!("an FDE's address {pc:#x} is too far from .eh_frame_hdr for its table"),
+        )
+        .into_anyhow(),
+        Far::Record => missing("FDE record is out of .eh_frame_hdr's signed 32-bit range"),
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -884,16 +847,6 @@ fn eh_header_size(rows: usize, format: HeaderFormat) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn gnu_elf32_header_offsets_wrap_at_the_target_address_width() {
-        let offset = 0xfff0_0000u64.wrapping_sub(0x0804_9000);
-        assert_eq!(header_offset32::<true>(offset), Some(0xf7eb_7000));
-        assert_eq!(header_offset32::<false>(offset), None);
-        let reverse = 0x10000u64.wrapping_sub(0xfff0_0000);
-        assert_eq!(header_offset32::<true>(reverse), Some(0x0011_0000));
-        assert_eq!(header_offset32::<false>(reverse), None);
-        assert_eq!(header_offset32::<false>((-16i64) as u64), Some(0xffff_fff0));
-    }
     #[test]
     fn unused_header_rows_clear_without_touching_input_payload() {
         for format in [HeaderFormat::Narrow, HeaderFormat::Wide] {
