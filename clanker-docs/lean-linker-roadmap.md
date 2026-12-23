@@ -93,7 +93,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. Only 51 is left |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now. Only 74 is left |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -101,7 +101,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Finished |
-| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished |
+| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished, except for one found since |
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Now |
 
 Stream 1 moves code the other streams edit, so it should land in small
@@ -698,13 +698,10 @@ too strict for some programs, which is fixed.
 programs](link-arch.md#programs-from-other-linkers), and `bald-validate-aarch64` and `-riscv64` are gone.
 [Stream 9](#stream-9-32-bit-and-big-endian-targets) replaced `bald-validate-elf32`, which covered i386 and ARM.
 
-`bald-validate` and its companion crates check finished links in Rust. The Lean
-checkers cover much of the same ground, and what they accept is backed by theorems.
-Move the rest to Lean and delete each Rust crate when nothing depends on it.
-[The validator plan](translation-validation-plan.md) and [contract](../crates/bald-validate/README.md)
-say what the Rust side checks today. Add nothing new there: new checks go here.
+`bald-validate` and its companion crates checked finished links in Rust. Lean checkers have replaced
+them, and [a short record](translation-validation.md) says what the Rust side found and what is no longer checked.
 
-All but 74 are finished, and it can start now.
+All are finished.
 
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
@@ -716,7 +713,7 @@ All but 74 are finished, and it can start now.
 | [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | Finished |
 | [73](#stream-73-build-ids-and-debug-information) | Build IDs and debug information | `SystemLinkCompareDebug*` | Finished |
 | [109](#stream-109-retire-the-pe-validator) | Retire the PE validator | `bald-validate-pdb` | Finished |
-| [74](#stream-74-retire-the-x86-64-validator) | Switch the large tests over | The `verify-validator-*` scripts and `validator-*` workflows | The x86-64 crates |
+| [74](#stream-74-retire-the-x86-64-validator) | Switch the large tests over | The `verify-validator-*` scripts and `validator-*` workflows | Finished |
 
 Rules for these streams, besides [the ones above](#rules-for-these-streams). ELF
 streams may import ELF modules.
@@ -773,12 +770,11 @@ of the relink fuzzer pass, and files from before an edit that changed the output
 `bald-validate-capture` records a link: the command, every file it looked for, including missing ones, and the output.
 It runs the real linker, so it stays in Rust. Only the replay moves.
 
-**Finished.** [`LinkReferenceCaptureMain`](link-capture.md) takes the arguments of `bald-validate --replay-capture`
-and prints the same kind of JSON summary. It checks every digest, then compares the output with
+**Finished.** [`LinkReferenceCaptureMain`](link-capture.md) replays a capture
+and prints a JSON summary. It checks every digest, then compares the output with
 our plan of the recorded command. It opens nothing outside the captures, and a lookup that was not recorded is an error.
 
-It judges what `LinkReferenceCompare` can, so static programs are unsupported (exit status 2) until
-stream 69. The recorder keeps `bald-validate-invocation`, which
+The recorder keeps `bald-validate-invocation`, which
 [knows the lookups](link-capture.md#the-recorder).
 
 #### Stream 72: PE files against their inputs
@@ -808,19 +804,10 @@ an import library. `pe_link_meaning.py` and `pe_link_pdb.py` keep the damaged fi
 
 #### Stream 74: Retire the x86-64 validator
 
-- Run both validators on the same captures: the Cargo, ripgrep, Ninja, minigzip and musl scripts
-  (`scripts/verify-validator-*.py`), the corpus and the generated histories in `crates/bald-test-support-fuzz`. Explain
-  every difference in verdict.
-- Compare time and memory on Bald's own link, and report them before switching. `LinkReferenceCompare` takes
-  [2.5 to 3.5 minutes](system-link.md#comparing-other-linkers), so speed it up first if that is too slow for CI.
-- Point the scripts, fuzzers and workflows at Lean, one at a time.
-- Remove `replay` from `bald-validate-capture` once only Lean replays, with what only the validators use of
-  `bald-validate-invocation`. Keep [the lookups](link-capture.md#the-recorder).
-- Delete the x86-64 crates, their Kani harnesses, and `scripts/check-validators-aeneas.sh` with its
-  proofs, which only show that parts of the Rust validators are right.
-- Turn the validator plan and pilot into a short record.
-
-**Done when** only the recorder with its list of lookups, and the LTO and PDB checks remain in Rust.
+**Finished.** The scripts, fuzzers and workflows use the Lean checkers, and the x86-64 crates are gone with their
+Kani and Aeneas proofs. Only [the recorder with its list of lookups](link-capture.md#the-recorder), and the LTO and PDB
+checks remain in Rust. [The record](translation-validation.md) compares time and memory and lists what is no longer rejected.
+The largest Mold workloads need more memory than a hosted runner has, and have not been run in Lean.
 
 ## Streams 75 to 95: prove an ELF link
 
@@ -965,8 +952,7 @@ These parts of it have no proof about Rust yet:
 ## Streams 96 to 106: move Kani proofs to Lean
 
 Replace each remaining Kani proof with a theorem about the shipped Rust, then delete
-the Kani proof. The proofs in `bald-validate-*` are left out, since
-[streams 66 to 74](#streams-66-to-74-replace-the-rust-validators) delete those crates. [The method](aeneas.md#moving-kani-properties-to-lean) and
+the Kani proof. [The method](aeneas.md#moving-kani-properties-to-lean) and
 [many finished examples](aeneas.md#small-crates-from-one-catalog) are in `aeneas.md`.
 Counts are from 2026-12-23. Count again with
 `git grep -c 'kani::proof' -- crates/bald-NAME`.
@@ -1318,6 +1304,9 @@ Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another 
 - **Resolvers that read too early.** Stream 108 found that a library linked by Bald as ld.lld, or patched in either mode,
   could run its own IFUNC resolver before relocating what the resolver reads. [The order](dyn-order.md#sorting-and-publication)
   is now GNU ld's in full links and patches. LLD still has this fault.
+
+**Found since, not fixed.** After an incremental link that adds data, the `_end` that Bald exports with `-rdynamic` keeps its old
+value, although `.bald.data` now lies behind it. Stream 74 found this while replaying edits.
 
 ## Stream 114: dynamic links like GNU ld and LLD
 

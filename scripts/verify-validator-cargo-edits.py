@@ -61,10 +61,10 @@ def cargo_identity(dep, libs, env, bootstrap_macros):
 
 
 def helper_edit(source):
-    marker = 'env!("CARGO_PKG_VERSION")'
-    require(source.count(marker) == 1 and "edited_version" not in source, "unexpected version definition")
-    return (source.replace(marker, "edited_version()")
-            + '\n#[inline(never)]\nfn edited_version() -> &\'static str { env!("CARGO_PKG_VERSION") }\n')
+    """Call a new function from main. Nothing else may change, so that the count of functions does."""
+    changed, count = re.subn(r"(?m)^(fn main\([^)]*\)[^{]*\{)$", r"\1\n    edited_helper();", source)
+    require(count == 1 and "edited_helper" not in source, "unexpected main function")
+    return changed + "\n#[inline(never)]\nfn edited_helper() {\n    unsafe { std::arch::asm!(\"\") }\n}\n"
 
 
 def prepare(args, original):

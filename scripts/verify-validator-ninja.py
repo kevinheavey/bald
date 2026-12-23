@@ -29,12 +29,7 @@ NINJA_SHA256 = "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a
 
 
 def read_manifest(capture):
-    manifest = json.loads((capture / "manifest.json").read_bytes())
-    # Ubuntu drivers request RELRO and sometimes eager binding. Hosted
-    # replay checks both against the linked image, after capture.
-    unexpected = set(manifest["unchecked"]) - {"-z relro", "-z now"}
-    require(not unexpected, f"{capture}: unexpected options {sorted(unexpected)}")
-    return manifest
+    return json.loads((capture / "manifest.json").read_bytes())
 
 
 def build(args, cc, source, jobs):

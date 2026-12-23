@@ -44,37 +44,8 @@ ignored	bald-test-support-relink-macho/checked	manual: verification/macho_link_h
 ignored	bald-test-support-relink-wasm/checked	manual: verification/wasm_link_histories.py, which no workflow runs
 ignored	bald-test-support-relink/riscv_relaxation	.github/workflows/ci-linux.yml
 ignored	bald-test-support-relink/wasm_relink	.github/workflows/wasm.yml
-ignored	bald-validate-application/parallel	.github/workflows/deep-validation.yml
 ignored	bald-validate-lto/hosted	.github/workflows/deep-validation.yml
 ignored	bald-validate-lto/interactions	.github/workflows/deep-validation.yml
-ignored	bald-validate/edits	.github/workflows/deep-validation.yml
-ignored	bald-validate/executable_exports	.github/workflows/deep-validation.yml
-ignored	bald-validate/forwarding	.github/workflows/deep-validation.yml
-ignored	bald-validate/glibc	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_archive_graph	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_cpp	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_cpp_release	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_dynamic	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_ifunc	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_order	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_publication	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_replacement	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_rust	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_script	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_service	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_shared	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_tls	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_totals	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_transitive	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_versions	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_vtables	.github/workflows/deep-validation.yml
-ignored	bald-validate/hosted_winner	.github/workflows/deep-validation.yml
-ignored	bald-validate/inventory	.github/workflows/deep-validation.yml
-ignored	bald-validate/musl	.github/workflows/deep-validation.yml
-ignored	bald-validate/pie_local	.github/workflows/deep-validation.yml
-ignored	bald-validate/proc_macro	.github/workflows/deep-validation.yml
-ignored	bald-validate/retained_modes	.github/workflows/deep-validation.yml
-ignored	bald-validate/static_cpp	.github/workflows/deep-validation.yml
 ignored	bald-wasm-data-order/lib	manual: component timing, not a check
 ignored	bald/elf_debug_unwind	manual: writes benchmark inputs, not a check
 ignored	bald/elf_gcc_c_lto	manual: needs several GiB of scratch space

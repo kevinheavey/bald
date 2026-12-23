@@ -126,8 +126,7 @@ class CargoEdits(unittest.TestCase):
         rows = [dict(sha256=original.name), dict(sha256=mutable)]
         (current / "manifest.json").write_text(json.dumps(dict(files=rows, output_sha256="d" * 64)))
 
-        def check(name, path, pin, args, *, after):
-            self.assertIsNone(after)
+        def check(name, path, pin, args):
             self.assertEqual(sha256_file(path / "manifest.json"), pin)
             self.assertEqual(json.loads((path / "manifest.json").read_bytes())["output_sha256"], old)
             self.assertEqual(edits.input_identity(paths), identity)
@@ -141,23 +140,22 @@ class CargoEdits(unittest.TestCase):
 
     def test_a_helper_edit_requires_the_expected_change_in_live_unwind_records(self):
         def stage(n, status="verified", route="replace-link"):
-            return dict(route=route, validation=dict(status=status, diagnostic=f"{n} unwind records, 0 dynamic fields"))
+            return dict(route=route, validation=dict(status=status, diagnostic=f"0 references and {n} frames"))
 
         for direction, n in [("add", 11), ("remove", 9)]:
             edits.check_function_edit(direction, stage(10), stage(n))
             for wrong in [stage(10), stage(n, "unsupported"), stage(n, route="startup"), stage(20 - n)]:
                 with self.assertRaises(ValueError):
                     edits.check_function_edit(direction, stage(10), wrong)
-        marker = 'env!("CARGO_PKG_VERSION")'
-        changed = edits.helper_edit(f"show({marker})")
-        self.assertIn("show(edited_version())", changed)
+        changed = edits.helper_edit("fn main() -> ExitCode {\n    run()\n}\n")
+        self.assertIn("ExitCode {\n    edited_helper();\n    run()", changed)
         self.assertIn("#[inline(never)]", changed)
         with self.assertRaises(ValueError):
             edits.helper_edit(changed)
 
     def test_fallback_requires_independent_route_and_control_evidence(self):
         def stage(n, route, **kwargs):
-            return dict(route=route, validation=dict(status="verified", diagnostic=f"{n} unwind records,"), **kwargs)
+            return dict(route=route, validation=dict(status="verified", diagnostic=f"0 references and {n} frames"), **kwargs)
 
         before = stage(5, "null-link")
         fallback = stage(6, "startup", fallback="cannot patch", stale=dict(status="contradiction"))
@@ -168,50 +166,6 @@ class CargoEdits(unittest.TestCase):
                        {"stale": {"status": "unsupported"}}, {"validation": before["validation"]}):
             with self.assertRaises(ValueError):
                 edits.check_function_edit("add", before, dict(fallback, **change), expect_fallback=True)
-
-    def test_growing_leaf_uses_cold_slots_only_for_replacement(self):
-        stages = [dict(stage=name, pin=name) for name in edits.STAGES]
-        stages[4]["route"] = "patch-link"
-        for route in ["replace-link", "patch-link", "startup"]:
-            stages[3]["route"] = route
-            expected = (self.args.work / "cold", "cold") if route == "replace-link" else None
-            self.assertEqual(edits.baseline(self.args, stages, "leaf", growing=True), expected)
-            if route == "replace-link":
-                self.assertEqual(edits.baseline(self.args, stages, "dependency", growing=True), expected)
-
-    def test_a_full_rebuild_discards_prior_structural_evidence(self):
-        stages = [dict(stage=name, pin=name) for name in edits.STAGES]
-        stages[3]["route"] = "replace-link"
-        for dependency, restart in [("startup", "null-link"), ("replace-link", "startup")]:
-            stages[4]["route"] = dependency
-            stages[5]["route"] = restart
-            if dependency == "startup":
-                self.assertIsNone(edits.baseline(self.args, stages, "dependency", growing=True))
-            self.assertIsNone(edits.baseline(self.args, stages, "restart", growing=True))
-
-    def test_after_only_for_replaced_self_dependency_and_its_noop(self):
-        stages = [dict(stage=name, pin=name) for name in edits.STAGES]
-        stages[3]["route"] = "patch-link"
-        for package in ["bald", "bald-lto-build"]:
-            self.args.package = package
-            for dep in ["replace-link", "patch-link", "startup"]:
-                stages[-2]["route"] = dep
-                for restart in ["null-link", "startup"]:
-                    stages[-1]["route"] = restart
-                    for name in edits.STAGES:
-                        needed = package == "bald" and dep == "replace-link" and (
-                            name == "dependency" or name == "restart" and restart == "null-link"
-                        )
-                        expected = (self.args.work / "cold", "cold") if needed else None
-                        self.assertEqual(edits.baseline(self.args, stages, name), expected)
-
-    def test_a_full_leaf_resets_the_baseline_for_a_replaced_dependency(self):
-        stages = [dict(stage=name, pin=name) for name in edits.STAGES]
-        stages[3]["route"] = "startup"
-        stages[4]["route"] = "replace-link"
-        stages[5]["route"] = "null-link"
-        for label in ["dependency", "restart"]:
-            self.assertEqual(edits.baseline(self.args, stages, label, growing=True), (self.args.work / "leaf", "leaf"))
 
     def publication(self, label):
         index = edits.STAGES.index(label)
@@ -293,15 +247,15 @@ class CargoEdits(unittest.TestCase):
         args.replay_only = sha256_file(path)
         return path, report
 
-    def test_frozen_history_uses_trusted_initial_stage_without_relinking(self):
+    def test_frozen_history_is_checked_without_relinking(self):
         args = self.args
         path, report = self.frozen()
         stages = report["stages"]
         trusted = args.replay_only
-        seen = {}
+        seen = []
 
-        def check(name, directory, pin, args, *, after):
-            seen[name] = after
+        def check(name, directory, pin, args):
+            seen.append(name)
             self.assertEqual(sha256_file(directory / "manifest.json"), pin)
             return dict(status="contradiction" if name.endswith("-stale") else "verified", blockers={})
 
@@ -338,51 +292,28 @@ class CargoEdits(unittest.TestCase):
         self.assertEqual(sha256_file(path), trusted)
         self.assertEqual(json.loads(args.json.read_text())["history_sha256"], trusted)
         self.assertEqual(json.loads(args.json.read_text())["validator_sha256"], sha256_file(args.validator))
-        needed = {name: pair for name, pair in seen.items() if pair is not None}
-        after = (args.work / "cold", stages[1]["pin"])
-        self.assertEqual(needed, dict.fromkeys(["dependency", "dependency-stale", "restart"], after))
+        self.assertEqual(sorted(seen), sorted([*edits.STAGES, "leaf-stale", "dependency-stale"]))
 
-    def test_structural_fallback_rechecks_the_new_baseline_and_both_controls(self):
+    def test_structural_fallback_runs_both_controls(self):
         args = self.args
-        _, report = self.frozen(leaf="startup", share_inputs=True, edit_function="add")
+        self.frozen(leaf="startup", share_inputs=True, edit_function="add")
         args.expect_function_fallback = True
         args.stale_controls = False
-        leaf = (args.work / "leaf", report["stages"][3]["pin"])
 
-        def validate(label, directory, pin, args, *, after):
-            self.assertEqual(after, leaf if label in ("dependency", "restart") else None)
+        def validate(label, directory, pin, args):
             frames = 11 if label in ("leaf", "dependency", "restart") else 10
-            return dict(status="verified", blockers={}, diagnostic=f"{frames} unwind records,")
+            return dict(status="verified", blockers={}, diagnostic=f"0 references and {frames} frames")
 
         with patch.object(edits.survey, "replay", side_effect=validate), patch.object(
                 edits, "stale_control", return_value=dict(status="contradiction")) as stale:
             self.assertEqual(edits.history(args), 0)
             self.assertEqual(stale.call_count, 2)
-            self.assertIsNone(stale.call_args_list[0].kwargs["after"])
-            stale.assert_called_with(args, args.work / "leaf", args.work / "dependency", after=leaf)
+            stale.assert_called_with(args, args.work / "leaf", args.work / "dependency")
             stale.side_effect = [dict(status="contradiction"), dict(status="verified")]
             self.assertEqual(edits.history(args), 1)
             stale.side_effect = lambda *a, **kw: args.validator.write_bytes(b"different checker")
             with self.assertRaisesRegex(ValueError, "validator changed"):
                 edits.history(args)
-
-    def test_dependency_fallback_resets_layout_only_for_the_current_publication(self):
-        args = self.args
-        _, report = self.frozen(dependency="startup", share_inputs=True, edit_function="add")
-        cold = (args.work / "cold", report["stages"][1]["pin"])
-        seen = {}
-
-        def validate(label, directory, pin, args, *, after):
-            seen[label] = after
-            status = "contradiction" if label.endswith("-stale") else "verified"
-            frames = 11 if label in ("leaf", "dependency", "restart") else 10
-            return dict(status=status, blockers={}, diagnostic=f"{frames} unwind records,")
-
-        with patch.object(edits.survey, "replay", side_effect=validate):
-            self.assertEqual(edits.history(args), 0)
-        self.assertIsNone(seen["dependency"])
-        self.assertIsNone(seen["restart"])
-        self.assertEqual(seen["dependency-stale"], cold)
 
     def test_wrong_origin_rejected_before_any_subprocess(self):
         require_linux_x86_64(self)

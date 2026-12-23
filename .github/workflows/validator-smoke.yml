@@ -63,7 +63,7 @@ jobs:
       - name: Speed up capture and replay
         # Each capture hashes the entire linker before and after the link.
         # Keep debug assertions and optimize only SHA-256. Drop the linker's
-        # symbol table without stripping the validator or test harnesses.
+        # symbol table without stripping the test harnesses.
         run: |
           cat >> "$CARGO_HOME/config.toml" <<'EOF'
           [profile.dev.package.sha2]
@@ -96,7 +96,6 @@ jobs:
             if [[ "$rc" != 0 ]]; then failed=$rc; fi
           done
           exit "$failed"
-      # Keep target/ fresh so --built checks the dependency files from this run.
       - name: Restore compiler cache
         id: compiler-cache
         uses: actions/cache/restore@v5
@@ -111,60 +110,22 @@ jobs:
           echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           sccache --start-server
-      - name: Validate GNU links and reject malformed records and stale fields
-        # Apply the limits only to test processes, leaving the compiler unrestricted.
-        env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'timeout 45s prlimit --as=1073741824 --'
+      - name: Test the recorder and the LTO checks
         run: |
           # A child spawned by a sibling snapshot test can hold a fixture
           # writer open until exec. Its delayed CLOSE_WRITE invalidates capture.
-          cargo test --locked -p bald-validate-elf -p bald-validate-capture -p bald-validate-merge -p bald-validate \
-            --test records --test snapshot --test pool --test merge --test static_link --test inventory -- --test-threads=1
-          cargo test --locked -p bald-validate-invocation -p bald-validate-replacement --tests
-          cargo test --locked -p bald-validate --test client composition
-      - name: Check actual Bald output and edits against the same validator
+          cargo test --locked -p bald-validate-capture --test snapshot -- --test-threads=1
+          cargo test --locked -p bald-validate-invocation -p bald-validate-bitcode -p bald-validate-lto
+      - name: Check actual Bald output and edits
         env:
           TMPDIR: /tmp
           CARGO_PROFILE_DEV_DEBUG: '0'
           BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
         run: |
           set -o pipefail
-          cargo build --locked --no-default-features -p bald-elf -p bald-validate
+          cargo build --locked --no-default-features -p bald-elf
           export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf"
           cargo build --locked -p bald-validate-capture --example link_snapshot
-          smoke_bins=$(cargo test --locked --no-run --message-format=json -p bald-validate \
-            --test client \
-            --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph \
-            --test command_options --test groups --test relocatable --test retained_modes \
-            --test static_capture --test dynamic_history --test mixed --test got --test shared |
-            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable) | "\(.target.name)\t\(.executable)"')
-          cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-slots -p bald-validate-report -p bald-validate-application
-          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
-            python3 - "$smoke_bins" <<'PY'
-          from concurrent.futures import ThreadPoolExecutor, as_completed
-          import subprocess, sys
-          bins = dict(line.split("\t", 1) for line in sys.argv[1].splitlines() if line)
-          hosted = ("hosted_winner", "hosted_versions", "hosted_order", "hosted_archive_graph")
-          regular = ("command_options", "groups", "relocatable", "retained_modes",
-                     "static_capture", "dynamic_history", "mixed", "got", "shared")
-          expected = {"client", *hosted, *regular}
-          assert set(bins) == expected, f"unexpected binaries: {sorted(bins)}"
-          tasks = [("client", [bins["client"], "composition"])]
-          tasks.extend((name, [bins[name], "--ignored", "--test-threads=1"]) for name in hosted)
-          tasks.extend((name, [bins[name]]) for name in regular)
-          def run_one(item):
-              name, cmd = item
-              proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-              return name, proc.returncode, proc.stdout
-          failed = 0
-          with ThreadPoolExecutor(max_workers=4) as pool:
-              for future in as_completed([pool.submit(run_one, item) for item in tasks]):
-                  name, rc, out = future.result()
-                  print(f"=== {name} (exit {rc}) ===\n{out}", end="", flush=True)
-                  if rc != 0:
-                      failed = rc
-          sys.exit(failed)
-          PY
           verify_dir="$(mktemp -d)"
           trap 'rm -rf "$verify_dir"' EXIT
           python3 scripts/verify-validator-archive-alias.py \

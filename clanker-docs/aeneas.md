@@ -74,18 +74,6 @@ keep their IDs and Rust edits. A failed translation or an unrelated
 compiler error does not count as detecting the intended fault. Native
 tests continue to exercise the surrounding Rust interfaces.
 
-Run `scripts/check-validators-aeneas.sh /path/to/aeneas` with the same
-fork as the RELR suite. It checks [X28–X36](kani-compositions.md#what-can-survive-an-edit)
-and [X133–X138](kani-compositions.md#what-can-survive-an-edit)
-on fresh translations of the validators. The proofs cover RELR tails,
-moved TLS templates, retired unwind rows, section gaps, jump forwarding
-and [relocation fields](../verification/aeneas/FieldDecode.lean).
-[SysV](../verification/aeneas/BucketSysv.lean) and
-[GNU](../verification/aeneas/BucketHeader.lean) lookup start with the actual
-table bytes and follow every link through the final coverage check in the
-two-symbol fixture. Both overflow modes require the theorem audits,
-clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
-
 ### Small crates from one catalog
 
 Run `scripts/check-crates-aeneas.py /path/to/aeneas [CRATE...]` for crates
@@ -169,21 +157,6 @@ The suite replaced 377 Kani harnesses:
   not covered.
 - [PoolRoutes](../verification/aeneas/PoolRoutes.lean): the worker-routing
   policy for any workload and any capacity (Kani stopped at 4,096).
-- [DispatchStub](../verification/aeneas/DispatchStub.lean),
-  [IpltStub](../verification/aeneas/IpltStub.lean) and
-  [ResolverStub](../verification/aeneas/ResolverStub.lean): the output validator
-  accepts a lazy PLT entry, an IRELATIVE stub or the TLS descriptor resolver
-  exactly when its opcodes match and its displacements reach their words, for
-  any bytes. [StubBytes](../verification/aeneas/StubBytes.lean) reads the fields.
-- [MergeSpan](../verification/aeneas/MergeSpan.lean): a merged span is live,
-  inactive or corrupt for sections of any length (Kani stopped at eight bytes).
-- [BindingChoice](../verification/aeneas/BindingChoice.lean): the only strong
-  definition wins, otherwise the first weak one, for any number of definitions
-  (Kani checked three).
-- [ReplacementBase](../verification/aeneas/ReplacementBase.lean): a recovered
-  section base is the unique unwrapped solution of the relocation expression.
-- [VersionChoice](../verification/aeneas/VersionChoice.lean): an unversioned
-  lookup over any list of candidates (Kani checked two).
 - [IcfClasses](../verification/aeneas/IcfClasses.lean): every item joins the
   earliest equal item, whatever the hash, for any number of items (Kani checked
   four).
@@ -230,9 +203,6 @@ The suite replaced 377 Kani harnesses:
   describes the sorted, distinct globals for any number of them in any order
   (Kani checked four). It trusts Rust to sort the pairs
   ([PairSort](../verification/aeneas/PairSort.lean)).
-- [SweepSpan](../verification/aeneas/SweepSpan.lean): one step of the merged-string
-  sweep yields the bytes that one interval covers alone, and an atom start is the
-  exact difference if it is aligned and past the plain bytes.
 - [RangeCuts](../verification/aeneas/RangeCuts.lean): the clearing passes call their
   callback once for each gap between owned ranges, in order, for any number of
   ranges and any callback (Kani checked three).

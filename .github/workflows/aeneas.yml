@@ -105,8 +105,6 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
-      - name: Verify ELF histories, relocation fields and symbol lookup in both overflow modes
-        run: scripts/check-validators-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify RELR and mixed RELA in both overflow modes
         run: scripts/check-relr-aeneas.sh "$RUNNER_TEMP/aeneas"
 

@@ -1,5 +1,8 @@
-use crate::Symbolic;
-use crate::{Driver, Error, Error::Unsupported, HashStyle, Icf, State};
+//! Which files the arguments name, and with which switches in force.
+//!
+//! An option outside these lists is an error. It could name more files, or take the next argument.
+use crate::{Driver, Error, Error::Unsupported, State};
+
 pub(crate) struct Operand<'a> {
     pub name: &'a str,
     pub library: bool,
@@ -9,91 +12,118 @@ pub(crate) struct Operand<'a> {
 
 #[derive(Default)]
 pub(crate) struct Flags<'a> {
-    pub symbols: bald_validate_paths::symbols::Rules,
     pub layout: Option<&'a str>,
-    pub placement: bald_validate_paths::placement::Placement,
     pub nostdlib: bool,
     pub chroot: Option<&'a str>,
     pub sysroot: Option<&'a str>,
     pub directories: Vec<&'a str>,
     pub operands: Vec<Operand<'a>>,
     pub output: Option<&'a str>,
-    pub entry: Option<&'a str>,
-    pub gc_sections: bool,
-    pub stripped: bool,
-    pub emit_relocs: bool,
-    pub relocatable: bool,
-    pub icf: Option<Icf>,
-    pub keep_unique: Vec<String>,
-    pub incremental: Option<bool>,
-    pub build_id: bald_validate_build_id::BuildId,
-    pub pie: bool,
-    pub shared: bool,
-    pub symbolic: Option<Symbolic>,
-    pub hash_style: Option<HashStyle>,
-    pub rpath: Vec<&'a str>,
-    pub legacy_rpath: bool,
-    pub relr: bool,
-    pub execstack: Option<bool>,
-    pub eh_frame_hdr: bool,
-    pub interpreter: Option<&'a str>,
-    pub soname: Option<&'a str>,
     pub version_script: Option<&'a str>,
-    pub unchecked: Vec<String>,
 }
 
-// No abbreviation, arbitrary option clusters, or plugin options. Unknown
-// switches can change the set of inputs or the meaning of the whole link.
+/// Options with a value, behind it or after `=`, that name no input. One dash does for two.
+const VALUES: &[&str] = &[
+    "--Ttext",
+    "--Tdata",
+    "--Tbss",
+    "--section-start",
+    "-u",
+    "--undefined",
+    "--wrap",
+    "--defsym",
+    "-e",
+    "--entry",
+    "-h",
+    "--soname",
+    "--rpath",
+    "--dynamic-linker",
+    "--compress-debug-sections",
+];
+
+/// Options whose value always follows `=`.
+const JOINED: &[&str] = &[
+    "--hash-style",
+    "--image-base",
+    "--build-id",
+    "--icf",
+    "--keep-unique",
+    "--export-dynamic-symbol",
+    "--pack-dyn-relocs",
+    "--threads",
+];
+
+/// Options without a value.
+const SWITCHES: &[&str] = &[
+    "--as-needed",
+    "--no-as-needed",
+    "--no-undefined",
+    "--warn-common",
+    "--discard-all",
+    "-x",
+    "-Bsymbolic",
+    "-Bsymbolic-functions",
+    "--gc-sections",
+    "--no-gc-sections",
+    "--emit-relocs",
+    "-q",
+    "-s",
+    "--strip-all",
+    "--strip-debug",
+    "--incremental",
+    "--no-incremental",
+    "--build-id",
+    "-pie",
+    "--pie",
+    "-no-pie",
+    "--no-pie",
+    "-shared",
+    "--shared",
+    "--enable-new-dtags",
+    "--disable-new-dtags",
+    "--no-dynamic-linker",
+    "--eh-frame-hdr",
+    "--no-eh-frame-hdr",
+    "-export-dynamic",
+    "-E",
+    "--export-dynamic",
+    "--no-export-dynamic",
+    "--no-undefined-version",
+    "-O0",
+    "-O1",
+    "-O2",
+    "-O3",
+    "--relax",
+    "--no-relax",
+    "--no-fork",
+    "--stats",
+    "--fatal-warnings",
+    "--color-diagnostics",
+];
+
 pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error> {
     let mut flags = Flags::default();
     let gnu = driver == Driver::Gnu;
-    let mut hash = None;
-    let mut base = None;
     let mut stack = Vec::new();
     let mut state = State::default();
     let mut groups = Vec::new();
-    let mut no_interpreter = false;
+    let mut partial = false;
     let mut args = words.iter().map(String::as_str).enumerate();
     while let Some((pos, arg)) = args.next() {
+        let (name, value) = arg.split_once('=').map_or((arg, None), |(name, value)| (name, Some(value)));
+        if value.is_some() && name.len() == 2 && name.starts_with('-') && !matches!(name, "-L" | "-l") {
+            return Err(Unsupported(format!("ambiguous option {arg}")));
+        }
         let mut next = || {
-            args.next()
-                .map(|(_, v)| v)
-                .filter(|v| !v.starts_with('-'))
-                .ok_or_else(|| Unsupported(format!("expected operand after {arg}")))
+            value
+                .or_else(|| args.next().map(|(_, v)| v).filter(|v| !v.starts_with('-')))
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| Unsupported(format!("expected a value for {arg}")))
         };
-        let joined = arg.split_once('=');
         match arg {
-            _ if let (
-                opt @ ("-Ttext" | "--Ttext" | "-Tdata" | "--Tdata" | "-Tbss" | "--Tbss" | "--section-start"
-                | "-section-start"),
-                value,
-            ) = joined.map_or((arg, None), |(o, v)| (o, Some(v))) =>
-            {
-                flags.placement.start(opt, value.map_or_else(next, Ok)?).map_err(Unsupported)?;
-            }
-            "-r" | "--relocatable" => flags.relocatable = true,
-            "-u" | "--undefined" => flags.symbols.force(next()?, false)?,
-            "--require-defined" if gnu => flags.symbols.force(next()?, true)?,
-            _ if gnu && let Some(n) = arg.strip_prefix("--require-defined=") => flags.symbols.force(n, true)?,
-            _ if let Some(n) = arg.strip_prefix("--undefined=") => flags.symbols.force(n, false)?,
-            "--wrap" => flags.symbols.wrap(next()?)?,
-            _ if let Some(n) = arg.strip_prefix("--wrap=") => flags.symbols.wrap(n)?,
-            "--no-undefined" => flags.symbols.no_undefined = true,
-            "-T" | "--script" if flags.layout.is_none() => flags.layout = Some(next()?),
-            _ if flags.layout.is_none()
-                && let Some(name) = arg.strip_prefix("--script=") =>
-            {
-                flags.layout = Some(name)
-            }
-            "--warn-common" => {}
-            "--discard-all" | "-x" => flags.placement.discard_all = true,
-            "--defsym" => flags.placement.defsym(next()?)?,
-            _ if let Some(value) = arg.strip_prefix("--defsym=") => flags.placement.defsym(value)?,
-            "-Bsymbolic" => flags.symbolic = Some(Symbolic::All),
-            "-Bsymbolic-functions" => flags.symbolic = Some(Symbolic::Functions),
+            "-r" | "--relocatable" => partial = true,
             "-static" | "--static" | "-Bstatic" => state.static_only = true,
             "-Bdynamic" => state.static_only = false,
-            "--as-needed" | "--no-as-needed" => state.as_needed = arg == "--as-needed",
             "--whole-archive" | "--no-whole-archive" => state.whole_archive = arg == "--whole-archive",
             "--push-state" => stack.push(state),
             "--pop-state" => state = stack.pop().ok_or_else(|| Unsupported("unmatched --pop-state".into()))?,
@@ -102,114 +132,27 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             "--end-group" | "-)" => {
                 groups.pop().ok_or_else(|| Unsupported("unmatched --end-group".into()))?;
             }
-            "--chroot" | "-chroot" => flags.chroot = Some(next()?),
-            _ if let Some(("--chroot" | "-chroot", value)) = joined => flags.chroot = Some(value),
-            "--sysroot" => flags.sysroot = Some(next()?),
-            _ if let Some(value) = arg.strip_prefix("--sysroot=") => flags.sysroot = Some(value),
-            "-L" | "--library-path" => flags.directories.push(next()?),
+            "-nostdlib" => flags.nostdlib = true,
+            "--no-build-id" | "-nopie" | "--nopie" if gnu => {}
+            "--no-call-graph-profile-sort" | "--undefined-version" if !gnu => {}
+            "-m" if next()? == "elf_x86_64" => {}
+            // The loader's options, and others that name no file.
+            "-z" => drop(next()?),
+            _ if SWITCHES.contains(&arg) => {}
+            _ if JOINED.contains(&name) && value.is_some_and(|v| !v.is_empty()) => {}
+            _ if arg.starts_with('-') && VALUES.iter().any(|o| *o == name || o[1..] == *name) => drop(next()?),
+            _ if gnu && name == "--require-defined" => drop(next()?),
+            // GNU ld searches for the libraries of libraries there.
+            _ if !gnu && matches!(name, "-rpath-link" | "--rpath-link") => drop(next()?),
+            _ if matches!(name, "-T" | "--script") && flags.layout.is_none() => flags.layout = Some(next()?),
+            _ if matches!(name, "--chroot" | "-chroot") => flags.chroot = Some(value.map_or_else(next, Ok)?),
+            _ if name == "--sysroot" => flags.sysroot = Some(value.map_or_else(next, Ok)?),
+            _ if matches!(name, "-o" | "--output") => flags.output = Some(next()?),
+            _ if name == "--version-script" && flags.version_script.is_none() => flags.version_script = Some(next()?),
+            _ if matches!(arg, "-L" | "--library-path") => flags.directories.push(next()?),
             _ if let Some(dir) = arg.strip_prefix("-L").or_else(|| arg.strip_prefix("--library-path=")) => {
                 flags.directories.push(dir)
             }
-            "-o" | "--output" => flags.output = Some(next()?),
-            _ if let Some(value) = arg.strip_prefix("--output=") => flags.output = Some(value),
-            "-e" | "--entry" => flags.entry = Some(next()?),
-            _ if let Some(value) = arg.strip_prefix("--entry=") => flags.entry = Some(value),
-            "--gc-sections" | "--no-gc-sections" => flags.gc_sections = arg == "--gc-sections",
-            "--emit-relocs" | "-q" => flags.emit_relocs = true,
-            "--icf=safe" if flags.icf.is_none() => flags.icf = Some(Icf::Safe),
-            "--icf=all" if flags.icf.is_none() => flags.icf = Some(Icf::All),
-            _ if let Some(("--keep-unique", name)) = joined
-                && !name.is_empty() =>
-            {
-                flags.keep_unique.push(name.into())
-            }
-            "-s" | "--strip-all" => flags.stripped = true,
-            "--incremental" | "--no-incremental" => flags.incremental = Some(arg == "--incremental"),
-            "--build-id" => flags.build_id = "sha1".parse().map_err(Unsupported)?,
-            _ if let Some(("--build-id", style)) = joined => flags.build_id = style.parse().map_err(Unsupported)?,
-            "--no-build-id" if gnu => flags.build_id = Default::default(),
-            // GNU selects one mode. LLD checks shared against the final PIE setting.
-            "-pie" | "--pie" => (flags.pie, flags.shared) = (true, !gnu && flags.shared),
-            "-no-pie" | "--no-pie" => (flags.pie, flags.shared) = (false, !gnu && flags.shared),
-            "-nopie" | "--nopie" if gnu => (flags.pie, flags.shared) = (false, false),
-            "-shared" | "--shared" => (flags.pie, flags.shared) = (!gnu && flags.pie, true),
-            "-h" | "-soname" | "--soname" => flags.soname = Some(next()?),
-            _ if let Some(("--soname" | "-soname", name)) = joined => flags.soname = Some(name),
-            "--version-script" if flags.version_script.is_none() => flags.version_script = Some(next()?),
-            _ if let Some(("--version-script", v)) = joined
-                && flags.version_script.is_none() =>
-            {
-                flags.version_script = Some(v)
-            }
-            "--enable-new-dtags" => flags.legacy_rpath = false,
-            "--disable-new-dtags" => flags.legacy_rpath = true,
-            "-rpath" | "--rpath" => flags.rpath.push(next()?),
-            _ if let Some(("-rpath" | "--rpath", value)) = joined => flags.rpath.push(value),
-            // Only GNU searches for indirect DT_NEEDED libraries. LLD never adds this path to the runtime string.
-            "-rpath-link" | "--rpath-link" if !gnu => {
-                next()?;
-            }
-            _ if !gnu && matches!(joined, Some(("-rpath-link" | "--rpath-link", _))) => {}
-            // GNU diagnoses each occurrence. LLD reads the final value
-            // after complete argument expansion, including response files.
-            _ if let Some(value) = arg.strip_prefix("--hash-style=") => {
-                if gnu {
-                    hash_style(value)?;
-                }
-                hash = Some(value);
-            }
-            _ if let Some(value) = arg.strip_prefix("--image-base=") => {
-                if gnu {
-                    flags.placement.base(value)?;
-                }
-                base = Some(value);
-            }
-            "--pack-dyn-relocs=relr" => flags.relr = true,
-            "-z" => match next()? {
-                "defs" => flags.symbols.no_undefined = true,
-                "nodynamic-undefined-weak" => flags.symbols.dynamic_weak = Some(false),
-                "dynamic-undefined-weak" => flags.symbols.dynamic_weak = Some(true),
-                "retpolineplt" => flags.symbols.retpoline = true,
-                "separate-code" => flags.placement.separate_code = true,
-                "pack-relative-relocs" => flags.relr = true,
-                opt @ ("execstack" | "noexecstack") => flags.execstack = Some(opt == "execstack"),
-                opt @ ("relro" | "now" | "lazy" | "text" | "nocopyreloc") => flags.unchecked.push(format!("-z {opt}")),
-                opt => return Err(Unsupported(format!("linker option -z {opt}"))),
-            },
-            "-dynamic-linker" | "--dynamic-linker" => flags.interpreter = Some(next()?),
-            _ if let Some(("-dynamic-linker" | "--dynamic-linker", name)) = joined => flags.interpreter = Some(name),
-            "--no-dynamic-linker" => no_interpreter = true,
-            "--eh-frame-hdr" | "--no-eh-frame-hdr" => flags.eh_frame_hdr = arg == "--eh-frame-hdr",
-            "-export-dynamic" => flags.unchecked.push("--export-dynamic".into()),
-            "-E" | "--export-dynamic" | "--no-export-dynamic" => flags.unchecked.push(arg.to_owned()),
-            // Exact names only. Preserve the frozen flag list for old captures.
-            _ if let Some(name) = arg.strip_prefix("--export-dynamic-symbol=")
-                && !name.is_empty()
-                && name.bytes().all(|c| c == b'_' || c.is_ascii_alphanumeric()) =>
-            {
-                flags.unchecked.push(arg.to_owned())
-            }
-            "--no-undefined-version" | "--strip-debug" | "-O1" | "--relax" | "--no-relax" => {
-                flags.unchecked.push(arg.into())
-            }
-            _ if matches!(arg, "--compress-debug-sections" | "-compress-debug-sections")
-                || matches!(joined, Some(("--compress-debug-sections" | "-compress-debug-sections", _))) =>
-            {
-                let mode = joined.map_or_else(next, |(_, v)| Ok(v))?;
-                let name = if gnu { mode.to_ascii_lowercase() } else { mode.to_owned() };
-                let codec = match name.as_str() {
-                    "zlib" | "zstd" | "none" => name.as_str(),
-                    "zlib-gabi" | "zlib-gnu" if gnu => "zlib",
-                    _ => return Err(Unsupported(format!("debug compression {mode}"))),
-                };
-                flags.unchecked.push(format!("--compress-debug-sections={codec}"));
-            }
-            "-m" if next()? == "elf_x86_64" => {}
-            "-nostdlib" => flags.nostdlib = true,
-            "--no-fork" | "--threads=1" | "--stats" | "--fatal-warnings" | "--color-diagnostics" => {}
-            // Layout is checked by contribution, without prescribing a function order.
-            "--no-call-graph-profile-sort" if !gnu => {}
-            "--undefined-version" if !gnu => flags.unchecked.push(arg.into()),
             _ => {
                 let (name, library) = match arg {
                     "-l" | "--library" => (next()?, true),
@@ -227,53 +170,20 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             }
         }
     }
-    flags.hash_style = hash.map(hash_style).transpose()?;
-    if let Some(value) = base {
-        flags.placement.base(value)?;
-    }
-    if flags.symbolic.is_some() && (!flags.shared || flags.relocatable) {
-        return Err(Unsupported("symbolic binding requires a shared library".into()));
-    }
     if !stack.is_empty() || !groups.is_empty() {
         return Err(Unsupported("unclosed group or input state".into()));
     }
-    if flags.interpreter == Some("") || flags.interpreter.is_some() && no_interpreter {
-        return Err(Unsupported("empty or conflicting dynamic linker option".into()));
-    }
-    if !flags.shared && (flags.soname.is_some() || flags.version_script.is_some() && (gnu || !flags.pie)) {
-        return Err(Unsupported("expected a shared link or an LLD PIE export script".into()));
-    }
-    if flags.soname == Some("")
-        || flags.version_script == Some("")
-        || flags.directories.contains(&"")
-        || flags.output == Some("")
-        || flags.entry == Some("")
-    {
+    if flags.directories.contains(&"") {
         return Err(Unsupported("empty option value".into()));
     }
     if flags.operands.is_empty() {
         return Err(Unsupported("expected at least one link input".into()));
     }
-    if flags.pie && flags.shared {
-        return Err(Unsupported("LLD shared output with PIE enabled".into()));
-    }
-    if flags.relr && !flags.pie && !flags.shared {
-        return Err(Unsupported("RELR outside PIE or shared link".into()));
-    }
     // Partial links search static libraries even when -r follows -l.
-    if flags.relocatable {
+    if partial {
         for op in &mut flags.operands {
             op.state.static_only = true;
         }
     }
     Ok(flags)
-}
-
-fn hash_style(value: &str) -> Result<HashStyle, Error> {
-    match value {
-        "gnu" => Ok(HashStyle::Gnu),
-        "sysv" => Ok(HashStyle::Sysv),
-        "both" => Ok(HashStyle::Both),
-        _ => Err(Unsupported(format!("linker option --hash-style={value}"))),
-    }
 }

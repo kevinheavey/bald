@@ -150,7 +150,7 @@ def manifests(replay, good, output, where):
     case("inconsistent", twice, 3, "inconsistent observations")
     case("undefined", lambda m: file(m, "/second/libfar.a").pop("sha256"), 3, "missing field sha256")
     case("surplus", lambda m: m.update(note="x"), 3, "unknown field note")
-    case("version", lambda m: m.update(version=2), 3, "version")
+    case("version", lambda m: m.update(version=1), 3, "version")
     case("setting", lambda m: m["record"]["environment"].update(LD_RUN_PATH="/x"), 3, "LD_RUN_PATH")
     case("option", lambda m: m["record"]["argv"].append("--no-such-option"), 2, "--no-such-option")
     case("linker", lambda m: m.update(driver="/usr/bin/mold"), 2, "unknown linker")

@@ -68,7 +68,7 @@ class Mutations(unittest.TestCase):
         jobs = planner["matrix"](selected, cases)["include"]
         # A full sweep can need fewer runners as Lean takes over proofs.
         self.assertLessEqual(len(jobs), 18)
-        self.assertEqual(len(jobs), 2)
+        self.assertEqual(len(jobs), 1)
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
             self.assertCountEqual([name for group in groups for name in group], names)
@@ -376,22 +376,6 @@ class Mutations(unittest.TestCase):
                 mutated = project["project"](row)
                 self.assertEqual(sum(clean[k] != v for k, v in mutated.items()), 1)
                 self.assertNotEqual(row["clean"], row["mutant"])
-
-    def test_validator_edits_moved_to_lean(self):
-        root = runner["ROOT"]
-        project = runpy.run_path(str(root / "scripts/extract-aeneas-validators.py"))
-        rows = project["catalog"]()
-        names = [row["case"] for row in rows]
-        self.assertEqual(names, [f"X{i}" for i in (*range(28, 37), *range(133, 139))])
-        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
-        clean = project["project"]()
-        for row in rows:
-            with self.subTest(case=row["case"]):
-                mutated = project["project"](row)
-                self.assertEqual(sum(clean[k] != v for k, v in mutated.items()), 1)
-                self.assertNotEqual(row["clean"], row["mutant"])
-                if row["file"] != "fields.rs":
-                    self.assertEqual(row["clean"] == "some true", row["case"] in {"X33", "X36"})
 
     def test_relr_edits_moved_to_lean(self):
         root = runner["ROOT"]

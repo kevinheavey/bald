@@ -14,10 +14,8 @@ validator="$PWD/target/lean-checkers/LinkReferenceCaptureMain"
 
 They judge each link by its own command and inputs, never by an earlier link.
 
-The original Mold suite measures scalability separately from the Linux
-x86-64 V1 application checks. See the [exit criteria](../clanker-docs/translation-validation-plan.md#linux-x86-64-v1-exit-criteria)
-and [fresh Cargo build](#check-the-native-links-in-a-fresh-cargo-build)
-for the local campaign.
+The original Mold suite measures scalability separately from the smaller
+application checks. See the [fresh Cargo build](#check-the-native-links-in-a-fresh-cargo-build).
 
 Every completed report includes a `scorecard`. It counts pinned sequences and
 their constituent links separately. `--baseline previous.json` compares the
@@ -43,8 +41,7 @@ coverage.
 
 ## Link and validate the seven benchmark workloads
 
-See the [per-workload results](../clanker-docs/translation-validation-plan.md#original-mold-workload-results)
-for verified images, stale-input controls and remaining work.
+See the [earlier results and expected memory](../clanker-docs/translation-validation.md#the-seven-mold-workloads).
 
 Use a trusted prepared corpus from [the preparation script](prepare-large-cpp-corpus.py)
 and the [snapshot tool](../crates/bald-validate-capture/README.md).

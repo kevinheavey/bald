@@ -406,7 +406,7 @@ def scan(check, where):
 
 
 def separate(check, where, cc):
-    """The damaged files of `bald-validate-debug`."""
+    """Damaged pairs of a program and its debug file."""
     a, b = compiled(where, cc, "-gdwarf-5")
     argv = [*PLAIN, "--separate-debug-file=app.debug", "a.o", "b.o"]
     here = {"cwd": where}

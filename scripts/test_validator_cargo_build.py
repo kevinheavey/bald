@@ -124,7 +124,7 @@ class NativeLinks(unittest.TestCase):
         output = self.root / "build/bald-validate-capture/1234/out/link_snapshot"
         self.assertEqual(build.artifact_key(programs, output, None), file)
         with self.assertRaises(ValueError):
-            build.artifact_key(programs, output, "bald-validate")
+            build.artifact_key(programs, output, "bald-elf")
         with self.assertRaises(ValueError):
             build.artifact_key(programs, self.root / "build/other/1234/out/link_snapshot", None)
 

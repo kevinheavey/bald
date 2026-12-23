@@ -64,7 +64,7 @@ class RequiredCovers(unittest.TestCase):
 
     def test_deleted_crate_cannot_disappear_from_selection(self):
         with TemporaryDirectory() as root, patch.object(kani, "ROOT", Path(root)), \
-                self.assertRaisesRegex(ValueError, "bald-validate-pie"):
+                patch.dict(REQUIRED, {"bald-deleted": {"a": 1}}), self.assertRaisesRegex(ValueError, "bald-deleted"):
             kani.crates_with_proofs()
 
     def test_required_suite_runs_separately_from_shared_workers(self):
@@ -76,7 +76,7 @@ class RequiredCovers(unittest.TestCase):
     def test_batching_does_not_drop_package_specific_flags(self):
         # Run eligible packages individually to catch overrides bypassed
         # when the runner handles a multi-package group.
-        selected = sorted(kani.SHARED_RUN - REQUIRED.keys())
+        selected = kani.crates_with_proofs()
         with patch.object(sys, "argv", ["kani.py", "--parallel", *selected]), \
                 patch.object(kani, "SHARED_RUN", set()), \
                 patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
