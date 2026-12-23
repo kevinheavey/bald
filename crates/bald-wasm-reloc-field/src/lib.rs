@@ -173,34 +173,23 @@ pub fn read_leb(kind: u8, field: &[u8]) -> Option<Number> {
     }
 }
 
-/// What a memory field stores for `address`, or `None` if it cannot.
+/// What a memory field stores for `number`, or `None` if it cannot. That is
+/// an address, or its distance from a base or from the field itself.
 ///
 /// Signed and fixed-width fields wrap modulo the address width, as in
 /// wasm-ld: `i32.const arr-1200` may encode a negative offset. An unsigned
 /// memarg offset cannot, and a 32-bit field cannot hold a wider memory64
 /// address, so those values are out of range.
 #[inline]
-pub fn address(kind: u8, address: i128, limit: u64) -> Option<u64> {
+pub fn address(kind: u8, number: i128, limit: u64) -> Option<u64> {
     let fits = match kind {
-        3 | 14 => (0..=i128::from(limit)).contains(&address),
-        4 | 11 | 21 if limit > 0xffff_ffff => (-0x8000_0000..=0xffff_ffff).contains(&address),
-        5 if limit > 0xffff_ffff => (0..=0xffff_ffff).contains(&address),
+        3 => (0..=0xffff_ffff).contains(&number),
+        14 => (0..=i128::from(limit)).contains(&number),
+        4 | 11 | 21 | 23 if limit > 0xffff_ffff => (-0x8000_0000..=0xffff_ffff).contains(&number),
+        5 if limit > 0xffff_ffff => (0..=0xffff_ffff).contains(&number),
         _ => true,
     };
-    if fits { Some(address as u64) } else { None }
-}
-
-/// What a field at `place` stores for its distance to `address`. The range
-/// applies to the distance and not to the address.
-#[inline]
-pub fn distance(kind: u8, address: u64, place: u64, limit: u64) -> Option<u64> {
-    let value = address.wrapping_sub(place);
-    let signed = value as i64;
-    if kind == 27 || limit <= 0xffff_ffff || (-0x8000_0000..=0xffff_ffff).contains(&signed) {
-        Some(value)
-    } else {
-        None
-    }
+    if fits { Some(number as u64) } else { None }
 }
 
 /// What a field stores for a slot of the function table. The code adds
