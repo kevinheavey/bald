@@ -35,5 +35,10 @@ bald-output-plt.workspace = true
 
 bald-tlsdesc.workspace = true
 
+[dev-dependencies]
+bald-address-domains.workspace = true
+bald-test-support-output-section.path = "../bald-test-support-output-section"
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

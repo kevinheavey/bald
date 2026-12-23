@@ -15093,6 +15093,7 @@ name = "bald-output-dyn"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-address-domains",
  "bald-android-relocs",
  "bald-binary-read",
  "bald-elf-byteorder",
@@ -15115,6 +15116,8 @@ dependencies = [
  "bald-relink-reuse",
  "bald-reloc",
  "bald-resolve-types",
+ "bald-test-support-output-section",
+ "bald-test-support-par",
  "bald-tlsdesc",
 ]
 
