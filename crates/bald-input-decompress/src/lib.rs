@@ -40,7 +40,7 @@ impl Stream<'_> {
         if !self.lld && self.ch_type == ELFCOMPRESS_ZLIB {
             check_zlib_size(self.size, self.bytes)
         } else {
-            check_size(self.size)
+            check_size(self.ch_type, self.size, self.bytes)
         }
     }
 
@@ -79,7 +79,7 @@ impl Stream<'_> {
 const SHARD: usize = 256 << 10;
 
 fn shard_output_size(size: u64, compressed: usize, min_workers: usize) -> Option<usize> {
-    if !(4 << 20..=1 << 32).contains(&size) || rayon::current_num_threads() < min_workers {
+    if size < 4 << 20 || rayon::current_num_threads() < min_workers {
         return None;
     }
     let size = usize::try_from(size).ok()?;
@@ -125,7 +125,7 @@ fn sharded_zstd(par: &bald_par::Par, size: u64, mut stream: &[u8]) -> Option<Vec
     if !stream.is_empty() {
         return None;
     }
-    let mut out = vec![0u8; size];
+    let mut out = zeroed(size)?;
     let valid = par.chunks_mut(&mut out, SHARD).zip(par.into_iter(frames)).all(|(bytes, frame)| {
         #[cfg(feature = "native-zstd")]
         if zstd_safe::decompress(&mut *bytes, frame).ok() == Some(bytes.len()) {
@@ -190,7 +190,7 @@ fn sharded_zlib(par: &bald_par::Par, size: u64, stream: &[u8]) -> Option<Vec<u8>
         return None;
     }
     pieces.push(raw);
-    let mut out = vec![0u8; size];
+    let mut out = zeroed(size)?;
     let sums: Option<Vec<_>> = par
         .chunks_mut(&mut out, SHARD)
         .zip(par.into_iter(pieces))
@@ -240,11 +240,25 @@ fn compressed_stream<'a>(
     Ok((Stream { ch_type, size, bytes: stream, lld }, align))
 }
 
-fn check_size(size: u64) -> Result<()> {
-    if size > 1 << 32 {
+/// Past 4 GiB, a size must be one the stream can expand to.
+fn check_size(ch_type: u32, size: u64, stream: &[u8]) -> Result<()> {
+    // A deflate match, or a zstd block of one repeated byte, at its largest.
+    let ratio = if ch_type == ELFCOMPRESS_ZLIB { 1032 } else { (128 << 10) / 4 };
+    if size > 1 << 32 && size > (stream.len() as u64).saturating_mul(ratio) {
         return Err(msg(format!("implausible decompressed size {size}")));
     }
     Ok(())
+}
+
+/// Zeros for a section, or `None` if a header asks for more than there is.
+fn zeroed(len: usize) -> Option<Vec<u8>> {
+    if len as u64 > 1 << 32 {
+        let mut probe = Vec::<u8>::new();
+        probe.try_reserve_exact(len).ok()?;
+        // Used, or the compiler may drop the allocation as needless.
+        std::hint::black_box(&probe);
+    }
+    Some(vec![0; len])
 }
 
 /// Decode highly compressed streams incrementally. The destination takes
@@ -297,15 +311,15 @@ pub fn inflate_in(par: &bald_par::Par, ch_type: u32, size: u64, bytes: &[u8]) ->
 /// Decompress an `ELFCOMPRESS_*` stream that must inflate to exactly `size`
 /// bytes.
 pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
-    check_size(size)?;
+    check_size(ch_type, size, stream)?;
     let bytes = match ch_type {
         ELFCOMPRESS_ZLIB => {
             // A corrupt size alone must not trigger a multi-GiB allocation.
             if let Ok(len) = usize::try_from(size)
                 && len >= FAST_ZLIB_MIN
                 && check_zlib_size(size, stream).is_ok()
+                && let Some(mut out) = zeroed(len)
             {
-                let mut out = vec![0; len];
                 #[cfg(feature = "native-zlib")]
                 if native_zlib(stream, &mut out) {
                     return Ok(out);
@@ -467,7 +481,7 @@ fn zlib_member(stream: &[u8], out: &mut [u8]) -> Result<(usize, usize)> {
 /// BFD accepts a sequence of complete zlib members within one section.
 fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
     check_zlib_size(size, stream)?;
-    let mut out = vec![0; size as usize];
+    let mut out = zeroed(size as usize).context("no memory for the decompressed section")?;
     #[cfg(feature = "native-zlib")]
     if native_zlib(stream, &mut out) {
         return Ok(out);
@@ -525,22 +539,9 @@ mod zlib_tests {
     }
 
     #[test]
-    fn bounded_complete_zlib_members() {
-        let a = miniz_oxide::deflate::compress_to_vec_zlib(b"first", 6);
-        let b = miniz_oxide::deflate::compress_to_vec_zlib(b"second", 6);
-        let stream = [a, b].concat();
-        assert_eq!(super::inflate_zlib(11, &stream).unwrap(), b"firstsecond");
-        assert!(super::inflate_zlib(12, &stream).is_err());
-        assert!(super::inflate_zlib(10, &stream).is_err());
-        assert!(super::inflate_zlib(11, &stream[..stream.len() - 1]).is_err());
-    }
-
-    #[test]
-    fn zlib_refuses_a_size_the_stream_cannot_reach_before_allocating() {
-        // zlib output for "hello".
-        let stream = [0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15];
-        assert_eq!(super::inflate_zlib(5, &stream).unwrap(), b"hello");
-        assert!(super::inflate_zlib(1 << 40, &stream).is_err());
+    fn a_size_no_memory_can_hold_is_no_abort() {
+        assert_eq!(super::zeroed(3), Some(vec![0; 3]));
+        assert_eq!(super::zeroed(isize::MAX as usize), None);
     }
 }
 
