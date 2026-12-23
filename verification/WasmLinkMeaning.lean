@@ -539,17 +539,17 @@ def Link.section_ (l : Link) (name : String) : List (Nat × Nat) :=
 def Link.flagged (l : Link) (p : Nat × Nat) : Bool :=
   (l.files[p.1]?.bind (·.segments[p.2]?)).any fun s => s.flags &&& 4 ≠ 0
 
-/-- Definitions that stay though nothing leads to them, as `used` asks. That
+/-- Whether a definition stays though nothing leads to it, as `used` asks. That
 goes for global symbols. wasm-ld ignores it on local ones and Bald does not. -/
-def Link.pinned (l : Link) : List Row :=
-  l.rows.filter fun r => (l.symbol? r).any fun s =>
-    Symbol.noStrip s && !Symbol.isLocal s && l.chosen[s.name]? == some r
+def Link.pins (l : Link) (r : Row) : Bool :=
+  (l.symbol? r).any fun s => Symbol.noStrip s && !Symbol.isLocal s && l.chosen[s.name]? == some r
 
 /-- Whether a segment has to stay without anything leading to it. -/
 def Link.retains (l : Link) (live : List Nat) (p : Nat × Nat) : Bool :=
   !l.options.gc || live.contains p.1 && l.flagged p ||
-    l.pinned.any fun r => r.1 = p.1 ∧ (l.symbol? r).any fun s => match s.definition with
-      | .data segment _ _ => segment = p.2
+    (l.files[p.1]?.map (·.symbols)).any fun symbols => symbols.zipIdx.any fun (s, i) =>
+      match s.definition with
+      | .data segment _ _ => segment = p.2 && l.pins (p.1, i)
       | _ => false
 
 def Image.places (im : Image) (p : Nat × Nat) : Bool := (im.at (.data p.1 p.2 0)).isSome
