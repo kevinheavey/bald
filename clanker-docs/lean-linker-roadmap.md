@@ -93,7 +93,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 and 71 are finished |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66, 67 and 71 are finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -586,18 +586,22 @@ too strict for some programs, which is fixed.
 
 ### Streams 66 to 74: replace the Rust validators
 
+**Stream 67 is finished.** `LinkReferenceMain --audit` checks [freestanding AArch64 and RV64
+programs](link-arch.md#programs-from-other-linkers), and `bald-validate-aarch64` and `-riscv64` are gone.
+`bald-validate-elf32` covers i386 and ARM. It stays until [stream 9](#stream-9-32-bit-and-big-endian-targets)
+supports them.
+
 `bald-validate` and its companion crates check finished links in Rust. The Lean
 checkers cover much of the same ground, and what they accept is backed by theorems.
 Move the rest to Lean and delete each Rust crate when nothing depends on it.
 [The validator plan](translation-validation-plan.md) and [contract](../crates/bald-validate/README.md)
 say what the Rust side checks today. Add nothing new there: new checks go here.
 
-66 is finished. All others but 74 can start now, each in its own session.
+66 and 67 are finished. All others but 74 can start now, each in its own session.
 
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
 | [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | Finished |
-| [67](#stream-67-freestanding-aarch64-and-rv64) | Freestanding AArch64 and RV64 | `link_arch_audit.py`, `LinkReferenceArch*Audit*` | `bald-validate-aarch64`, `-riscv64` |
 | [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | |
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | |
 | [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
@@ -635,22 +639,6 @@ The failures below were seen on 2026-12-23 at `9861d2a9`, on Ubuntu 24.04 with G
 **Finished.** [`wasm_link_meaning.py`](wasm-link-meaning.md) links the programs that `bald-validate-wasm` tested and
 rejects the same damage, except where no program or host can tell. CI's `formats` job runs it. A Bald test
 checks the exact room for edits and that no unused function is kept.
-
-#### Stream 67: Freestanding AArch64 and RV64
-
-**Now:** `LinkReferenceMain --audit` accepts small programs that Bald links for both machines with
-`--incremental`. All of those were full links. Files that Bald patched are untested.
-
-**Next**
-- Run `--audit` on the programs in both crates' `tests/`, linked by Bald and LLD: veneers in both
-  directions, GOT slots, ADR relaxation, branch protection, compressed code and `--no-relax`.
-- Do the same for their edit tests, which need patched files.
-- Move their damaged files to `link_arch_audit.py`, then delete both crates.
-
-`bald-validate-elf32` covers i386 and ARM. It stays until [stream 9](#stream-9-32-bit-and-big-endian-targets)
-supports them.
-
-**Done when** both crates are gone and CI rejects the same damage.
 
 #### Stream 68: Real dynamic programs
 

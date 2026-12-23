@@ -24245,18 +24245,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-aarch64"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "bald-validate-placement",
- "bald-validate-section-family",
- "object",
- "tempfile",
-]
-
-[[package]]
 name = "bald-validate-application"
 version = "0.1.0"
 dependencies = [
@@ -24703,17 +24691,6 @@ name = "bald-validate-reserve"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
-]
-
-[[package]]
-name = "bald-validate-riscv64"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "bald-validate-placement",
- "object",
- "tempfile",
 ]
 
 [[package]]
