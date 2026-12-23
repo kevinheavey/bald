@@ -12,7 +12,8 @@ use anyhow::Result;
 use bald_elf_ppc64::toc_switch::{ADDRESS_LIMIT, MAX_TOCS};
 use bald_elf_ppc64::{
     R_PPC64_GOT_DTPREL16_DS, R_PPC64_GOT_TLSGD16, R_PPC64_GOT_TLSLD16, R_PPC64_GOT_TPREL16_DS, R_PPC64_GOT16,
-    R_PPC64_GOT16_DS, R_PPC64_REL24, V1_DESCRIPTOR, rtype_name, toc_relative16,
+    R_PPC64_GOT16_DS, R_PPC64_REL14, R_PPC64_REL14_BRNTAKEN, R_PPC64_REL14_BRTAKEN, R_PPC64_REL24, V1_DESCRIPTOR,
+    rtype_name, toc_relative16,
 };
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR};
 use bald_got_key::GotEntry;
@@ -275,7 +276,11 @@ fn toc_users<'link>(
                     if uses {
                         break;
                     }
-                    if rela.rtype() != R_PPC64_REL24 || rela.sym() as usize >= object.symbols.len() {
+                    let branch = matches!(
+                        rela.rtype(),
+                        R_PPC64_REL24 | R_PPC64_REL14 | R_PPC64_REL14_BRTAKEN | R_PPC64_REL14_BRNTAKEN
+                    );
+                    if !branch || rela.sym() as usize >= object.symbols.len() {
                         continue;
                     }
                     let symbol = SymbolId::from_u32(rela.sym());

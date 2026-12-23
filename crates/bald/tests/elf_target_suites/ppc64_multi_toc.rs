@@ -345,3 +345,47 @@ fn a_script_with_the_toc_in_the_got_links() {
     let output = Command::new(p.qemu).arg(&image).output().unwrap();
     assert_eq!(output.status.code(), Some(6), "{output:?}");
 }
+
+/// A function that only branches on a condition to one that uses r2 needs
+/// its TOC pointer too.
+#[test]
+fn a_conditional_branch_needs_the_toc_pointer() {
+    conditional_branch(".align 3");
+}
+
+fn conditional_branch(align: &str) {
+    let Some(p) = Cross::new(&LE) else { return };
+    let assembly = format!(
+        " .abiversion 2
+ .section .toc,\"aw\"
+ {align}
+ .space 40001
+ .text
+ .globl either
+ .type either,@function
+either: cmpdi 3,0
+ beq other
+ li 3,1
+ blr
+ .size either,.-either
+ .section .text.other,\"ax\"
+ .type other,@function
+other: addis 2,12,(.TOC.-other)@ha
+ addi 2,2,(.TOC.-other)@l
+ .localentry other,.-other
+ ld 3,shared@got(2)
+ lwa 3,0(3)
+ blr
+"
+    );
+    let source = write_fixture(p.t.path("either.s"), assembly);
+    let object = source.with_extension("o");
+    Command::new(LE.gcc).arg("-c").input_output(source, &object).checked_as("PPC64 assembler");
+    let main = "#include <stdio.h>\nint shared = 77; int either(long);\n\
+                int main(void) { printf(\"%d %d\\n\", either(0), either(1)); }";
+    for (mode, compile) in [("-static", "-fno-pie"), ("-pie", "-fPIE")] {
+        let main = p.small("main.c", main, &[compile]);
+        let image = p.link(LE.gcc, &[mode], &[&main, &object], "conditional");
+        assert_eq!(p.output(&image), "77 1\n", "{mode}");
+    }
+}
