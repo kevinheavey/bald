@@ -322,6 +322,7 @@ functions of Bald have a theorem, for any input:
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
+| `file_targets` | [targets_exact](../verification/aeneas/TargetTable.lean) | The table of targets has a row for each symbol that an edge refers to, with the section that its definition names. The shared cache is assumed to return only what a lookup of the same global stored |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
 | `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
@@ -330,8 +331,8 @@ functions of Bald have a theorem, for any input:
 
 * `scan_records` as a whole, `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section`
   only fetches the data.
-* `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and calls
-  `pin_is_root` for each pinned section. It is one parallel closure over several tables.
+* That `prepare_gc` calls `file_targets` for each file and `pin_is_root` for each pinned section.
+* `chase_indexed`, which finishes links with long chains of conditional edges, and the loop in `fde_fixpoint`.
 * `StartStop`, for references to `__start_x`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 
@@ -341,8 +342,8 @@ functions of Bald have a theorem, for any input:
   no name that the driver binds later leads to a section, which it tests with `versions_bind_no_sections`,
   and `gc_finish` visits the marked sections again if an alias from a script changes an edge.
 
-Aeneas rejects `prepare_gc` and `StartStop`, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
-They need rewrites in Bald like the one of `scan_section`: loops that carry an index and not a borrowed item, and small functions in place
+Aeneas rejects `StartStop`, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
+It needs a rewrite in Bald like those of `scan_section` and `file_targets`: loops that carry an index and not a borrowed item, and small functions in place
 of closures and of iterators that hold closures.
 
 ### Reading objects

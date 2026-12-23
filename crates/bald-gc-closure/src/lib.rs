@@ -2,6 +2,8 @@
 
 //! The GC mark closure: ordinary edges drained by work stealing, then the
 //! conditional FDE edges re-applied until nothing changes.
+pub mod targets;
+
 use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
 use bald_gc_pre::GcPre;
 use bald_gc_state::{GroupRing, Live};

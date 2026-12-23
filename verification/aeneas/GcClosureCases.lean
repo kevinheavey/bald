@@ -110,7 +110,10 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
 
 /-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun s _ => ok s⟩
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+
+/-- The cache of targets is always empty. -/
+instance : Calls Unit := ⟨fun s _ => ok s,fun _ _ => ok none,fun _ _ _ => ok ()⟩
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
@@ -174,6 +177,17 @@ def ScannedRows : Option (List Nat) :=
   let rows := [row 1 0 (by decide),row 2 1 (by decide),row 2 1 (by decide),row 3 1 (by decide)]
   match (bald_gc_section_scan.scan_rows plain list file (.from rows (by simp [rows]; scalar_tac)) false []).match with
   | .ok out => some out.2
+  | _ => none
+
+/-- Every global symbol is its own global, defined by symbol 3 of file 0. -/
+private def symbols : targets.Definitions Unit :=
+  ⟨fun _ _ s => ok (some s),fun _ _ => ok (.Section ⟨0#u32,3#u32⟩)⟩
+
+/-- The targets of symbol 3 and of number 200, which the file does not have. -/
+def TargetRows : Option (List Nat) :=
+  match (targets.file_targets symbols (.from [file] (by simp; scalar_tac)) 0#u32 (.from [8#u64,0#u64,0#u64,256#u64] (by simp; scalar_tac))
+      () (.new _) (.new _) (.from [0#u64,0#u64] (by simp; scalar_tac))).match with
+  | .ok out => some (out.val.map (UScalar.val (ty := .U64)))
   | _ => none
 
 end GcClosureCases

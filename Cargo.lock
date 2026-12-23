@@ -5529,6 +5529,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-resolve-types",
  "bald-test-support-par",
  "bytemuck",
 ]
@@ -5566,7 +5567,6 @@ dependencies = [
  "bald-section-class",
  "bald-test-support-par",
  "bald-version-script",
- "bytemuck",
 ]
 
 [[package]]

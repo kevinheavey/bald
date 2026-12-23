@@ -5,7 +5,7 @@ use bald_elf_types::STB_WEAK;
 use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_input_types::{FileId, FileRef, GlobalId};
+use bald_input_types::{FileRef, GlobalId};
 use bald_parallel_write::{atomic_u32s, prefetch_ahead};
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory};
@@ -309,13 +309,6 @@ pub struct ResolveMid<'link> {
     pub def_sections: Vec<u32>,
 }
 impl ResolveMid<'_> {
-    /// The global slot and phase-2 definition of `symbols[first_global + local_idx]` of `file`.
-    #[inline]
-    pub fn peek_def(&self, file: FileId, local_idx: usize) -> (usize, &Definition) {
-        let slot = self.file_globals[file.index()][local_idx].index();
-        (slot, &self.globals[slot].def)
-    }
-
     /// Phase-2 lookup by name. Section definitions are final; anything else
     /// may still be refined by the finish tail.
     pub fn lookup_def(&self, name: &[u8]) -> Option<&Definition> {

@@ -214,6 +214,8 @@ private theorem source_total (c : bald_section_class.SectionClass) : ∃ b, bald
 private theorem root_total (n : bald_section_class.features.NameFlags) : ∃ b, bald_section_class.features.NameFlags.binary_root n = ok b := by
   simp [bald_section_class.features.NameFlags.binary_root,lift]
 
+variable [Calls σ]
+
 /-- The part of `start_section` for a section that GC reads. -/
 private theorem noted {sink : Sink S} {pins free : S → Set Nat} (marks : Marks sink pins free) (obj : bald_input_types.ObjectFile)
     (si : Std.Usize) (small : si.val < 2^32) (c : bald_section_class.SectionClass) (alloc root : Bool) {s s' : S} {walk : Walk}
