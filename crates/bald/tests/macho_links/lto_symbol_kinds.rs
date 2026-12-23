@@ -201,3 +201,36 @@ fn reselection_after_code_generation_keeps_later_inputs_definitions() {
         }
     }
 }
+
+/// A visible weak copy keeps the name exported although the prevailing copy
+/// comes from a -load_hidden archive, also when LTO removed the visible one.
+#[test]
+fn visible_bitcode_copy_exports_a_weak_definition_of_a_hidden_archive() {
+    let Some(links) = Links::new("_unused") else { return };
+    let copy = |index: u32| {
+        format!(
+            "__attribute__((weak)) int both(void) {{ return {index}; }}\nint use{index}(void) {{ return both(); }}\n"
+        )
+    };
+    for arch in ARCHES {
+        let caller = links.cc(arch, "caller", "int use1(void);\nint api(void) { return use1(); }\n", &[]);
+        let archive = links.archive(&format!("hidden_{arch}.a"), &[&links.cc(arch, "hidden", &copy(1), &[])]);
+        let native = links.cc(arch, "native", &copy(3), &[]);
+        for mode in MODES {
+            let bitcode = links.cc(arch, "bitcode", &copy(2), &[mode]);
+            for native in [None, Some(&native)] {
+                let mut args =
+                    vec!["-dylib".as_ref(), caller.as_os_str(), "-load_hidden".as_ref(), archive.as_os_str()];
+                args.push(bitcode.as_os_str());
+                args.extend(native.map(|path| path.as_os_str()));
+                args.push("-lSystem".as_ref());
+                for linker in [reference_lld_path(Flavor::Ld64Lld), bald_executable()] {
+                    let exports = exports_text(&links.link(&linker, arch, &args, "hidden.dylib"));
+                    let context = format!("{} {arch} {mode} {native:?}: {exports}", linker.display());
+                    assert!(exports.contains("_both"), "{context}");
+                    assert!(!exports.contains("_use1"), "{context}");
+                }
+            }
+        }
+    }
+}

@@ -401,6 +401,7 @@ pub fn run_lto<'link>(
         state.objects.drain(native_count..generated_end);
         state.lto_objects.clear();
     }
+    bald_macho_lto_weak::hide_archives(state, &native_visible);
     phase("lto");
     Ok(())
 }

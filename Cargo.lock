@@ -13249,6 +13249,7 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-llvm-lto",
+ "bald-macho-driver-ld64",
  "bald-macho-load-types",
  "bald-macho-types",
  "rustc-hash",
