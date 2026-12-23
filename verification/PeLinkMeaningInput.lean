@@ -325,6 +325,8 @@ structure Candidate where
   file : Input
   /-- Load it even if nothing needs it. -/
   whole : Bool
+  /-- The names by which the library lists it. -/
+  names : List String
   /-- The library, and the position in it. -/
   id : String × Nat
 
@@ -332,7 +334,7 @@ structure Candidate where
 group until that gives nothing more. A name that is still missing afterwards is an error for it. Bald then
 looks in all libraries. -/
 def bfdSearch : Search (Resolved × HashSet (String × Nat)) Candidate where
-  wants | (r,loaded), x => x.whole || !loaded.contains x.id && x.file.names.any fun name =>
+  wants | (r,loaded), x => x.whole || !loaded.contains x.id && x.names.any fun name =>
     -- Unlike LLD, it takes a definition from a library over the fallback of a weak external.
     let open_ := fun name => (r.table.find? name).any fun g => g.chosen.all (·.claim matches .fallback) && g.strict
     open_ name || name.startsWith "__imp_" && open_ (name.drop 6).toString && !(r.table.find? name).any (·.chosen.isSome)
@@ -367,15 +369,19 @@ def gatherBfd [Disk m] (rules : Rules m) (added : Machine → ObjectFile) (j : J
     | _ => none)
   let j ← Disk.lift (j.settle (machine.getD .x64))
   let (entry,subsystem) ← Disk.lift (rules.start j inputs)
-  let members := fun (path : String) (ms : Array Input) (whole : Bool) => ms.toList.zipIdx.map fun (x,i) => (⟨x,whole,path,i⟩ : Candidate)
+  let members := fun (path : String) (ms : Array Input) (whole sorted : Bool) =>
+    -- The sorted index of a Windows library lists only the first member with a name.
+    (ms.foldl (init := (([] : List Candidate),({} : HashSet String))) fun (l,seen) x =>
+      let names := if sorted then x.names.filter (!seen.contains ·) else x.names
+      (⟨x,whole,names,path,l.length⟩::l,if sorted then seen.insertMany names else seen)).1.reverse
   let pool : Input → List Candidate := fun
-    | .archive path ms whole _ => members path ms whole
-    | x => [⟨x,true,"",0⟩]
+    | .archive path ms whole sorted => members path ms whole sorted
+    | x => [⟨x,true,[],"",0⟩]
   let groups := grouped [] none (files.map (·.map pool id))
   let r ← Disk.lift (do (← ({} : Resolved).load (.object (added j.target))).ask (j.roots.toList ++ entry.toList))
   let (r,loaded) ← Disk.lift (bfdSearch.run (r,{}) groups)
   let libraries := files.filterMap fun
-    | .inl (.archive path ms false _) => some (members path ms false)
+    | .inl (.archive path ms false sorted) => some (members path ms false sorted)
     | _ => none
   let r ← if (r.table.undefined).isEmpty then pure r else
     Disk.lift do return (← bfdSearch.run (r,loaded) [libraries]).1

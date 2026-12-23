@@ -72,7 +72,8 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
   asks libraries as each name comes up. They choose different members of `libstdc++.a`, so the checker has
   both ways. Bald does as the linker does whose name it is called by. If GNU ld's way leaves a name
   undefined, Bald looks in all libraries once more.
-- If an object defines a name weakly and another needs it, GNU ld still loads a library's definition, which then wins. LLD does not look for one.
+- GNU ld searches libraries until it has a strong definition of a name that something needs, going past objects and members
+  that define it weakly. It sees only what the index lists, and Windows libraries list each name once. LLD takes the first.
 - The name `link` stands for Microsoft's linker, whose defaults Bald has under its own name. Its `/incremental` keeps
   unused sections, and `/opt:ref` folds equal ones unless `/opt:noicf` is given. LLD ignores both rules.
 - `-u name` makes GNU ld load a library member even if objects have only weak references to the name. LLD
