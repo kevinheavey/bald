@@ -262,7 +262,7 @@ def addComdat (b : ByteArray) (h : Header) (sections : Array Section) (rows : Ar
     let high ← if h.width == 20 then field b (p+16) 2 else pure 0
     let choice ← label s!"section {i+1} {s.name}" do
       selection (← field b (p+14) 1) ((← field b (p+12) 2)+2^16*high)
-    return done.set! i (some { selection := choice, leader := none, checksum := ← field b (p+8) 4 })
+    return done.set! i (some { selection := choice, leader := none, length := ← field b p 4, checksum := ← field b (p+8) 4 })
   | some c =>
     match c.selection, c.leader with
     | .associative _, _ | _, some _ => return done
