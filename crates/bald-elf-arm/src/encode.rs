@@ -29,6 +29,10 @@ pub(crate) fn read(field: Field, word: u32) -> i64 {
         Field::Prel31 => sign_extend::<31>(word),
         Field::ArmBranch => sign_extend::<24>(word & 0x00ff_ffff) << 2,
         Field::ArmMov => sign_extend::<16>((bits::<19, 16>(word) << 12) | bits::<11, 0>(word)),
+        Field::ArmLdc => {
+            let value = i64::from(word & 0xff) << 2;
+            if bit::<23>(word) == 0 { -value } else { value }
+        }
         Field::ThumbBranch25 => {
             let s = bit::<10>(lo);
             let i1 = 1 ^ bit::<13>(hi) ^ s;
@@ -89,6 +93,10 @@ pub fn write(field: Field, word: u32, val: u32) -> u32 {
         Field::Prel31 => (word & 0x8000_0000) | (val & 0x7fff_ffff),
         Field::ArmBranch => (word & 0xff00_0000) | bits::<25, 2>(val),
         Field::ArmMov => (word & 0xfff0_f000) | (bits::<15, 12>(val) << 16) | bits::<11, 0>(val),
+        Field::ArmLdc => {
+            let up = u32::from(val as i32 >= 0) << 23;
+            (word & 0xff7f_ff00) | up | ((val as i32).unsigned_abs() >> 2 & 0xff)
+        }
         Field::ThumbBranch25 => {
             let s = bit::<24>(val);
             let j1 = (1 ^ bit::<23>(val)) ^ s;
@@ -144,6 +152,7 @@ mod tests {
         let cases: &[(Field, u32, &[i64])] = &[
             (Field::ArmBranch, 0xeb00_0000, &[-8, 0, 0x1ff_fffc, -0x200_0000]),
             (Field::ArmMov, 0xe300_0000, &[0, 0x1234, -1, -0x8000]),
+            (Field::ArmLdc, 0xed10_1100, &[0, 4, -8, 0x3fc, -0x3fc]),
             (Field::ThumbBranch25, 0xd000_f000, &[-4, 2, 0xff_fffe, -0x100_0000]),
             (Field::ThumbBranch21, 0x8000_f000, &[-4, 2, 0xf_fffe, -0x10_0000]),
             (Field::ThumbMov, 0x0000_f240, &[0, 0x1234, -1, 0x7fff]),

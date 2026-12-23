@@ -87,9 +87,9 @@ pub fn widen32<const BE: bool>(machine: u16, rel: bool, entry: &[u8], target: &[
     let addend = if machine == EM_SH {
         if bald_elf_sh4::addend_in_place(rtype) {
             target.get(at..at.saturating_add(4)).map_or(0, |b| i64::from(Order::<BE>::get32(b) as i32))
-        } else if rtype == bald_elf_sh4::R_SH_IND12W && !rel {
+        } else if !rel && !bald_elf_sh4::addend_in_field(rtype) {
             // Unlike SH's word relocations, a relaxable branch carries its
-            // target offset in the RELA addend.
+            // target offset in the RELA addend, and a marker its operand.
             i64::from(word(8) as i32)
         } else {
             0

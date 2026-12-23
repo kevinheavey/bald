@@ -3,9 +3,9 @@
 //! SH-4 relocations are RELA in form but not in practice: objects store the
 //! addend in the relocated word and leave `r_addend` zero, and GNU ld and
 //! mold both read it from there. Dynamic relocations follow the ordinary
-//! RELA convention. Only the types listed in [`addend_in_place`] carry such an
-//! addend. Relaxable `R_SH_IND12W` branches use the explicit RELA addend;
-//! the other relaxation-support instructions keep their displacement in place.
+//! RELA convention. Only the types listed in [`addend_in_field`] carry such an
+//! addend; relaxable `R_SH_IND12W` branches and the relaxation markers use the
+//! explicit RELA addend.
 
 pub const R_SH_NONE: u32 = 0;
 pub const R_SH_DIR32: u32 = 1;
@@ -59,6 +59,27 @@ pub const fn addend_in_place(rtype: u32) -> bool {
             | R_SH_GOTPC
             | R_SH_GOTPLT32
     )
+}
+
+/// Whether an object keeps the addend of this type in the bytes it relocates,
+/// so that its record says zero: [`addend_in_place`]'s words, and the 8-bit
+/// displacements and loop bounds of relaxable instructions. Any other record,
+/// a relaxation marker's among them, carries its own.
+pub const fn addend_in_field(rtype: u32) -> bool {
+    addend_in_place(rtype) || matches!(rtype, R_SH_DIR8WPN | R_SH_DIR8WPL | R_SH_DIR8WPZ | 10 | 11)
+}
+
+/// The addend an output record says, from the input record's and that value
+/// `rebased` to the output section. A marker's counts bytes, uses or an
+/// alignment, whichever section symbol the record names.
+pub const fn record_addend(rtype: u32, input: i64, rebased: i64) -> i64 {
+    if relaxation_marker(rtype) {
+        input
+    } else if addend_in_field(rtype) {
+        0
+    } else {
+        rebased
+    }
 }
 
 pub fn rtype_name(rtype: u32) -> String {

@@ -69,8 +69,6 @@ not only a fix.
   script whose `OUTPUT_ARCH` is another machine, forward references in
   `SUBALIGN(LOADADDR(.data))` and `.text ADDR(.text) :`, and `-T` of a file that
   an earlier `-T` script INCLUDEs; GNU ld refuses each.
-- ARM `-r` zeroes the rebased addend of an R_ARM_ABS12 or R_ARM_BREL_ADJ; GNU ld
-  keeps it.
 - lld-link gives no "/machine is not specified" warning for a DLL made of a
   `.res` file and an import library it loads nothing from.
 - wasm-ld mode reads only a shared library's interface, so it accepts a damaged

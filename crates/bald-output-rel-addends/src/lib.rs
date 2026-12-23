@@ -16,7 +16,7 @@ use bald_layout_merge_types::OutputSection;
 
 fn field_width(arch: Arch, rtype: u32) -> Option<usize> {
     if arch.is_arm() {
-        bald_elf_arm::field(rtype).map(bald_elf_arm::Field::width).filter(|&width| width != 0)
+        bald_elf_arm::relocatable_field(rtype).map(bald_elf_arm::Field::width).filter(|&width| width != 0)
     } else if arch.is_sh4() {
         bald_elf_sh4::addend_in_place(rtype).then_some(4)
     } else {
@@ -51,6 +51,17 @@ pub fn write_rel_addends(
             *section_offsets.get(section_index).context("REL relocation layout is missing an output section")?;
         for relocation in relocations {
             let Some(width) = field_width(arch, relocation.rtype()) else {
+                if relocation.r_addend != 0
+                    && arch.is_arm()
+                    && bald_elf_arm::relocatable_field(relocation.rtype()).is_none()
+                {
+                    bail!(
+                        "{} at {:#x} in section {}: a relocatable link cannot move the addend of this type",
+                        bald_elf_arm::names::rtype_name(relocation.rtype()),
+                        { relocation.r_offset },
+                        name()
+                    );
+                }
                 continue;
             };
             let offset = relocation.r_offset;
@@ -66,7 +77,7 @@ pub fn write_rel_addends(
             let addend = relocation.r_addend;
             if arch.is_arm() {
                 let rtype = relocation.rtype();
-                let kind = bald_elf_arm::field(rtype).context("ARM relocation without a field")?;
+                let kind = bald_elf_arm::relocatable_field(rtype).context("ARM relocation without a field")?;
                 let kept = if arch.big_endian() {
                     rewrite_arm::<true>(field, kind, rtype, addend)
                 } else {

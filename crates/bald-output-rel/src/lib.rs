@@ -801,10 +801,7 @@ pub fn write<'link>(
     }
     if sh4 {
         plan.out_relas.iter_mut().flatten().for_each(|r| {
-            // Relaxable short branches use an explicit target offset.
-            if r.rtype() != bald_elf_sh4::R_SH_IND12W {
-                r.r_addend = 0;
-            }
+            r.r_addend = bald_elf_sh4::record_addend(r.rtype(), r.r_addend, r.r_addend);
         });
     }
     bald_output_rel_metadata::write(bin, &layout.payload.sections, note_offsets, arch, options.lld, &mut output)?;

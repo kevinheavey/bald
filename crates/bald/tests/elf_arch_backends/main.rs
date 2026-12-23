@@ -65,6 +65,7 @@ mod loongarch_m68k_sh4;
 mod minor_arch_outputs;
 mod non_x86_generated_programs;
 mod non_x86_runtime_differential;
+mod partial_link_addends_of_final_only_types;
 mod plt_and_weak_repair_neighbours;
 mod powerpc_toc_and_stub_groups;
 mod ppc32_and_sparc;

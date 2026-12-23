@@ -337,9 +337,8 @@ fn plan_for<'link, const LLD: bool>(
                 }
                 // SH relaxation markers describe boundaries, including the
                 // end of a section; they do not name a field to write there.
-                let end_marker = obj.e_machine == EM_SH
-                    && bald_elf_sh4::relaxation_marker(rela.rtype())
-                    && rela.r_offset == input_size;
+                let marker = obj.e_machine == EM_SH && bald_elf_sh4::relaxation_marker(rela.rtype());
+                let end_marker = marker && rela.r_offset == input_size;
                 if rela.rtype() != R_X86_64_NONE && rela.r_offset >= input_size && !end_marker {
                     bail!(
                         "{}: relocation offset {:#x} is outside section {} of size {:#x}",
@@ -370,7 +369,8 @@ fn plan_for<'link, const LLD: bool>(
                         String::from_utf8_lossy(obj.section_name(input_section))
                     );
                 }
-                let mut mapped_addend = rela.r_addend;
+                let operand = rela.r_addend;
+                let mut mapped_addend = operand;
                 let target = 'target: {
                     if discarded_alloc {
                         None
@@ -504,7 +504,11 @@ fn plan_for<'link, const LLD: bool>(
                 } else {
                     (rela, target)
                 };
-                let relocation = bald_elf_partial_reuse::rewrite(source, r_offset, rewritten_target, got2, reuse)?;
+                let mut relocation = bald_elf_partial_reuse::rewrite(source, r_offset, rewritten_target, got2, reuse)?;
+                if marker && relocation.r_info != 0 {
+                    // Its operand, not an offset into the section it names.
+                    relocation.r_addend = operand;
+                }
                 records.push(relocation);
             }
             Ok(())
