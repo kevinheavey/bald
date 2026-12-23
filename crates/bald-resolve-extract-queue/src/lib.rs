@@ -147,6 +147,24 @@ impl<'table> QueueEntry<'table> {
         }
     }
 
+    /// The reference to queue for an undefined name of the extracted member
+    /// `referrer`; none if its provider is extracted already.
+    #[inline]
+    pub fn from_member(
+        lazy: &LazyTable,
+        entry: EntryRef<'table>,
+        referrer: usize,
+        live: &[bool],
+        local: bool,
+    ) -> Option<Self> {
+        let provider = lazy.pick(entry, referrer);
+        if live[provider.index()] {
+            return None;
+        }
+        let blocked = lazy.order().blocks(provider.index(), referrer);
+        Some(Self { blocked, local, ..Self::picked(entry, provider) })
+    }
+
     /// The member a plain reference extracts.
     #[inline]
     pub fn target(&self) -> usize {

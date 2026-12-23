@@ -423,6 +423,9 @@ The suite replaced 377 Kani harnesses:
   [LateSettled](../verification/aeneas/LateSettled.lean): under the same assumptions the drain
   drops a queued reference (`QueueEntry::settled`) if it is blocked, or if it comes after its
   provider's archive or from a script and a loaded definition serves it.
+  [MemberReference](../verification/aeneas/MemberReference.lean): for an undefined name of a
+  loaded member, `QueueEntry::from_member` queues a reference to the provider that the scan
+  reaches first from there, or nothing if that one is loaded.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
   each loaded file of a GNU link a number of its own, and the smaller one to the file that GNU
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.
