@@ -48,6 +48,7 @@ mod loaded_member_metadata;
 mod local_symbol_identity;
 mod lto_fuzzing;
 mod lto_local_weak_copy;
+mod lto_symbol_kinds;
 mod missing_alias_target_warning;
 mod missing_search_directory_warning;
 mod namespace_options;
