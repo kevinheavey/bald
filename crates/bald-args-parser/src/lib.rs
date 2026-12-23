@@ -98,7 +98,9 @@ pub fn parse_options<'arg>(
     let search = selected.script_search();
     let script_dirs = std::cell::OnceCell::new();
     state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
-    let mut rest = words.iter().copied();
+    // A compiler's line for GNU ld needs no other handler.
+    let read = if driver == Driver::Gnu { bald_args_plain::words::front(words, &mut state) } else { 0 };
+    let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
     state.common.llvm_grammar = driver.llvm();
@@ -313,9 +315,7 @@ pub fn parse_options<'arg>(
             continue;
         }
         // GNU ld looks for a library called `ldmingw`.
-        if driver != Driver::Gnu
-            && (arg.eq_ignore_ascii_case("-lldmingw") || arg.eq_ignore_ascii_case("/lldmingw"))
-        {
+        if driver != Driver::Gnu && (arg.eq_ignore_ascii_case("-lldmingw") || arg.eq_ignore_ascii_case("/lldmingw")) {
             state.pe.use_lld_mingw();
             continue;
         }
