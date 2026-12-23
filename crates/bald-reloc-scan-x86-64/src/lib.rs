@@ -810,7 +810,8 @@ pub(crate) fn scan_file_in(
     }
     // A single large object's section ranges scan in parallel; their demands
     // concatenate in section order, so `finish`'s first-occurrence dedup gives
-    // the serial result.
+    // the serial result. Every range runs to its end or first error, and the
+    // first range's error is the one reported, whichever thread ended first.
     let parallel = |par: &bald_par::Par| {
         par.into_iter(ranges)
             .map(|sections| {
@@ -818,12 +819,12 @@ pub(crate) fn scan_file_in(
                 scan_sections(&mut { scan }, &cx, placements, sections, &mut demands)?;
                 Ok(demands)
             })
-            .collect::<Result<Vec<_>>>()
+            .collect::<Vec<Result<_>>>()
     };
-    let parts = parallel(par)?;
+    let parts = parallel(par);
     let mut demands = new_demands();
     for part in parts {
-        demands.extend(part);
+        demands.extend(part?);
     }
     Ok(demands.finish())
 }

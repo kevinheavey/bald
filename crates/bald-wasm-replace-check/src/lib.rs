@@ -22,13 +22,15 @@ fn defined<'o>(object: &'o Object<'_>) -> impl Iterator<Item = (&'o str, Binding
 /// them would leave it; else why not.
 /// `exports` are the command line's: (`--export-all`, names it exports,
 /// and, with `--export-dynamic`, the names the image exports).
+/// Returns the witnesses that hold, and the archive members a full link
+/// would no longer select.
 pub fn bindings(
     state: &State,
     replaced: &HashSet<&str>,
     inputs: &[&Object<'_>],
     (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
     archives: &dyn Inputs<'_>,
-) -> Result<Vec<bald_wasm_replace_state::Witness>, String> {
+) -> Result<(Vec<bald_wasm_replace_state::Witness>, HashSet<String>), String> {
     exported(all, named, state, replaced, inputs)?;
     if let Some(exports) = dynamic {
         exported_dynamic(exports, state, replaced, inputs)?;
@@ -73,10 +75,10 @@ pub fn bindings(
         return Err("an import, or a member with constructors or retained data, has no witness".into());
     };
     let witnesses = bald_wasm_import_witness::hold(witnesses, replaced, inputs)?;
-    {
+    let retired = {
         let stays = bald_wasm_import_witness::members(&witnesses);
-        lost_requests((&old, &unchanged, &stays), inputs, &had, (all, named, dynamic), archives)?;
-    }
+        lost_requests((&old, &unchanged, &stays), inputs, (all, named, dynamic), archives)?
+    };
     let mut before: Vec<u64> = old.iter().flat_map(|o| o.interface.iter().copied()).collect();
     let mut after: Vec<u64> = inputs.iter().flat_map(|o| interface(o)).collect();
     before.sort_unstable();
@@ -121,7 +123,7 @@ pub fn bindings(
     let gone: HashSet<&str> =
         old.iter().flat_map(|o| strengths(o)).map(|(name, _)| name).filter(|n| !now.contains(n)).collect();
     if changed.is_empty() && gone.is_empty() {
-        return Ok(witnesses);
+        return Ok((witnesses, retired));
     }
     for o in &unchanged {
         // Its copies the link left out (a COMDAT another input's won) too.
@@ -133,7 +135,7 @@ pub fn bindings(
             return Err(format!("the edit removes `{name}`, which another input uses"));
         }
     }
-    Ok(witnesses)
+    Ok((witnesses, retired))
 }
 
 /// The link chooses among several definitions of a name by strength, input
@@ -172,37 +174,69 @@ fn several(
     }
 }
 
+/// What selecting a member adds to the link, as the state would record it.
+fn record(member: &Object<'_>) -> bald_wasm_replace_state::Object {
+    let (interface, uses, weak_uses) = link_facts(member);
+    let (features, disallowed) = bald_wasm_replace_facts::features(member);
+    let name = bald_input_name::stable_input_name(&member.name).into_owned();
+    let (dead, producers) = (defined(member).map(|(name, _)| name.to_owned()).collect(), producers(member));
+    let facts =
+        bald_wasm_replace_state::Object { interface, uses, weak_uses, features, disallowed, ..Default::default() };
+    bald_wasm_replace_state::Object { name, dead, producers, ..facts }
+}
+
 /// Removing a request can retire an import or a member. Unused private
-/// code may stay, but a constructor or an override cannot.
+/// code may stay, but a constructor, an override, or a feature or producer
+/// of its own cannot. Returns the members that retire.
 fn lost_requests(
     (old, unchanged, stays): (&[&bald_wasm_replace_state::Object], &[&bald_wasm_replace_state::Object], &HashSet<&str>),
     inputs: &[&Object<'_>],
-    had: &Definers<'_>,
     (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
     archives: &dyn Inputs<'_>,
-) -> Result<(), String> {
+) -> Result<HashSet<String>, String> {
     let mut lost: HashSet<_> = old.iter().flat_map(|o| o.uses.iter().map(String::as_str)).collect();
     if lost.is_empty() {
-        return Ok(());
+        return Ok(HashSet::new());
     }
     for s in inputs.iter().flat_map(|o| &o.symbols).filter(|s| s.undefined() && !s.weak()) {
         lost.remove(s.name);
     }
     if lost.is_empty() {
-        return Ok(());
+        return Ok(HashSet::new());
     }
     // Other inputs stay, and so do the members they request, and those a
     // witness keeps live. Batch the rest: one pass over the definitions.
     for o in unchanged.iter().filter(|o| !o.name.ends_with(')')) {
         o.uses.iter().filter(|n| !o.weak_uses.contains(n)).for_each(|name| _ = lost.remove(name.as_str()));
     }
-    let gone = selection::holds(unchanged, inputs, had, &lost, archives)?;
+    // A replaced member goes like the others when nothing requests it.
+    let (replaced, direct): (Vec<_>, Vec<_>) = inputs.iter().partition(|o| o.name.ends_with(')'));
+    let replaced: Vec<_> = replaced.into_iter().map(record).collect();
+    let unchanged: Vec<_> = unchanged.iter().copied().chain(&replaced).collect();
+    let gone = selection::holds(&unchanged, &direct, &selection::definers(&unchanged), &lost, archives)?;
     let mut retiring = HashMap::new();
+    let mut retired = HashSet::new();
     for member in gone.into_iter().map(|i| unchanged[i]).filter(|o| !stays.contains(o.name.as_str())) {
         if !member.interface.is_empty() {
             return Err("a member with link-time effects may no longer be selected".into());
         }
         retiring.extend(definitions(member).map(|n| (n, &member.name)));
+        retired.insert(member.name.clone());
+    }
+    if !retired.is_empty() {
+        let kept = unchanged.iter().filter(|o| !retired.contains(&o.name));
+        let (features, producers): (Vec<_>, Vec<_>) = (direct.iter())
+            .map(|o| (bald_wasm_replace_facts::features(o).0, producers(o)))
+            .chain(kept.map(|o| (o.features.clone(), o.producers)))
+            .unzip();
+        let features: HashSet<String> = features.into_iter().flatten().collect();
+        for member in unchanged.iter().filter(|o| retired.contains(&o.name)) {
+            if member.features.iter().any(|feature| !features.contains(feature))
+                || (member.producers != 0 && !producers.contains(&member.producers))
+            {
+                return Err("a member with a feature or producer of its own may no longer be selected".into());
+            }
+        }
     }
     // A full link no longer exports what a member it stops selecting defined.
     let exported = |n: &&str| named.contains(n) || dynamic.is_some_and(|e| e.contains(n));
@@ -217,13 +251,13 @@ fn lost_requests(
         if let Some(name) = weak.find(|name| retiring.contains_key(name)) {
             return Err(format!("a member defining `{name}`, which is referred to weakly, may no longer be selected"));
         }
-        for other in old.iter().chain(unchanged) {
+        for other in old.iter().chain(&unchanged) {
             if definitions(other).any(|n| retiring.get(n).is_some_and(|owner| **owner != other.name)) {
                 return Err("a member overriding another definition may no longer be selected".into());
             }
         }
     }
-    Ok(())
+    Ok(retired)
 }
 
 /// Whether the names the `replaced` objects of `state` define and those

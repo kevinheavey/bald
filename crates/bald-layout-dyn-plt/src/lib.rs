@@ -19,9 +19,10 @@ pub struct PltLayout {
 #[derive(Clone, Copy)]
 pub struct PltProtection {
     pub pads: bool,
-    /// GNU position-independent outputs (shared libraries and PIEs) need BTI
-    /// on PLT0 only: bfd pads entries only in position-dependent executables.
-    pub aarch64_shared: bool,
+    /// A GNU shared library whose code all reaches the PLT needs BTI on PLT0
+    /// only. A veneer's `br` to an entry needs a pad, and so does an address
+    /// an executable takes.
+    pub aarch64_near: bool,
     pub pac: bool,
     /// ARM `--long-plt`: four ARM instructions reach any `.got.plt` slot.
     pub arm_long: bool,
@@ -133,7 +134,7 @@ pub fn configure_plt_relocations(
     // AArch64's `bti c` and `autia1716` do not fit the 16-byte entry; like
     // GNU ld, every entry then takes 24 bytes.
     let aarch64 = arch.is_aarch64();
-    let entry_pads = ibt && !(aarch64 && protection.aarch64_shared);
+    let entry_pads = ibt && !(aarch64 && protection.aarch64_near);
     let entry_size = if retpoline {
         retpoline_entry
     } else if split_ibt {

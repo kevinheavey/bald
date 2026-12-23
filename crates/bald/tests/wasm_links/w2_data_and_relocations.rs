@@ -3,6 +3,7 @@ use crate::harness::{
     uleb, width,
 };
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_wasm_objects::{LINKERS, Linker, Scratch};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -232,6 +233,50 @@ fn local_relative_64_bit_data_relocation() {
             }
         }
     }
+}
+
+/// A 32-bit field of a memory64 object has to hold the number itself. For a
+/// thread-local variable that is its offset, however high the block is.
+/// Clang always writes the 64-bit types here, so the objects are changed.
+#[test]
+fn narrow_fields_above_4_gib() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let long = [&[0x80; 9][..], &[0]].concat();
+    let short = [0x80, 0x80, 0x80, 0x80, 0];
+    let options = ["-O1", "--target=wasm64-unknown-unknown", "-matomics", "-mbulk-memory"];
+    let narrow = |name: &str, source: &str, kinds: [u8; 2], before: &[u8], after: &[u8]| {
+        let object = t.compile(name, source, &options);
+        let mut data = read(&object);
+        let before = [before, &long].concat();
+        // Fill the rest of the longer field with `nop`.
+        let mut code = after.to_vec();
+        code.resize(before.len(), 1);
+        let at = data.windows(before.len()).position(|window| window == before).unwrap();
+        data[at..at + code.len()].copy_from_slice(&code);
+        let records = data.windows(10).position(|window| window == b"reloc.CODE").unwrap() + 12;
+        let kind = records + data[records..].iter().position(|&byte| byte == kinds[0]).unwrap();
+        data[kind] = kinds[1];
+        std::fs::write(&object, data).unwrap();
+        object
+    };
+    let high = ["-mwasm64", "--no-entry", "--export=run", "--global-base=5368709120", "--max-memory=8589934592"];
+
+    // i32.const and i64.extend_i32_u in place of i64.const.
+    let constant = [&[0x41][..], &short, &[0xad]].concat();
+    let source = "_Thread_local int x=5; int *run(void){return &x;}";
+    let thread = narrow("thread", source, [25, 21], &[0x42], &constant);
+    let before = t.compile("before", "_Thread_local int y=4;", &options);
+    let flags = [&high[..], &["--shared-memory", "--no-gc-sections"]].concat();
+    for linker in LINKERS {
+        let out = t.link_with(linker, &[before.clone(), thread.clone()], &flags, "thread.wasm");
+        let filled = [0x41, 0x84, 0x80, 0x80, 0x80, 0, 0xad];
+        assert!(read(&out).windows(7).any(|window| window == filled), "{linker:?}");
+    }
+
+    let load = [&[0x28, 2][..], &short].concat();
+    let plain = narrow("plain", "int x=6; int run(void){return x;}", [14, 3], &[0x28, 2], &load);
+    let error = t.link_error_with(Linker::Bald, &[plain], &high);
+    assert!(error.contains("memory relocation overflow"), "{error}");
 }
 
 #[test]

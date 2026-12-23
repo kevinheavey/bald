@@ -93,10 +93,12 @@ pub fn link<'arg: 'link, 'link>(
         }
     }
     let args = &configuration.view();
+    // A relink that reused the output has kept its map already.
     if result.is_ok()
+        && !input_cache::fast_relink_committed(input_context.cache_read())
         && let Some(map) = &args.common.map_file
     {
-        bald_relink_artifact::after_publish(input_context.cache_read(), &args.common.output, map, output_transaction);
+        bald_relink_artifact::after_link(par, input_context, &args.common.output, map, output_transaction);
     }
     result
 }

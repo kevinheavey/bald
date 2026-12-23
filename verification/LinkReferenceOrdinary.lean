@@ -25,7 +25,7 @@ def ordinarySection (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind
   match flags &&& 0x407, kind with
   | 0x403, 1 => family ".tdata"
   | 0x403, 8 => family ".tbss"
-  | 6, 1 => family ".text" || custom
+  | 6, 1 => family ".text" || (rs.isNone && startup n flags) || custom
   | 2, 1 => family ".rodata" || (riscv && family ".srodata") || isUnwind n || custom
   | 2, 0x70000001 => isUnwind n
   | 2, 8 => machine == 62 && (family ".rodata" || custom)

@@ -185,6 +185,19 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
     // data keeps its address: `buf + 1` is not a Thumb function pointer.
     let thumb_target = !plt_entry && branch::target_is_thumb(s as u64, place_state) || branch && layout.arm_thumb_only;
     let zero_tls = layout.lld && undef_weak && layout.weak_tls(obj, resolution, target_id);
+    if rtype == bald_elf_arm::R_ARM_PREL31
+        && obj.sections[job.section.section().index()].sh_type == bald_elf_arm::SHT_ARM_EXIDX
+        && rela.r_offset % 8 == 0
+    {
+        // Sorting the table can move the row by up to its size.
+        let offset = s.wrapping_add(addend & !(s & 1)).wrapping_sub(place) as i32;
+        let word = bald_elf_arm::encode::unsorted_row(offset);
+        if word >> 31 != 0 && offset.unsigned_abs() < 0x4100_0000 {
+            let word = if BE { word.to_be_bytes() } else { word.to_le_bytes() };
+            dst[off..off + 4].copy_from_slice(&word);
+            return Ok(());
+        }
+    }
     bald_output_apply_arm::apply::<BE>(
         dst,
         bald_output_apply_arm::ApplyInput {

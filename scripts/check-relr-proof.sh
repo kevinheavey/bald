@@ -194,6 +194,7 @@ check_dynamic_programs() {
     linker=$1 clang=$2 run_pool 4 <<'CHECKS'
     python3 verification/link_libc_rust_static.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_compare_contract.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
@@ -201,6 +202,7 @@ check_dynamic_programs() {
     python3 verification/link_dynamic_project.py "$out/LinkReferenceDynamicMain" --linker "$linker" --replay "$out/LinkHistoryDynamicReplay" --tls-replay "$out/LinkHistoryTlsReplay" --guard-replay "$out/LinkGuardDynamicReplay" --client-replay "$out/LinkHistoryClientsReplay"
     python3 verification/link_reference_capture.py "$out/LinkReferenceCaptureMain" --bald "$linker" --snapshot "${CARGO_TARGET_DIR:-target}/debug/examples/link_snapshot"
     python3 verification/system_link_compare_static.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/system_link_compare_damage.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_output.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_scripts.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker"
@@ -347,7 +349,7 @@ CHECKS
 check_dynamic_images() {
     local cross=()
     local clang
-    clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
+    clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     if [[ -n "${BALD_CROSS_SYSROOTS:-}" ]]; then
         cross=(--sysroots "$BALD_CROSS_SYSROOTS")
     fi
@@ -592,13 +594,14 @@ check_static_images() (
     check_static_histories "$linker" &
     histories=$!
     # Start the longest probes first, so that none is left running alone.
-    export out linker
-    export clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
+    export out linker reference_lld
+    reference_lld=$(cd scripts && python3 -c 'from reference_lld import reference_lld_dir; print(reference_lld_dir() / "ld.lld")')
+    export clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     run_pool 2 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
-    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker" --lld "$reference_lld"
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"
     "$out/LinkReferenceExtendedOutput"
     python3 verification/link_static_repair.py "$out/LinkReferenceMain"

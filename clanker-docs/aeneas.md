@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 186 Kani harnesses:
+The suite replaced 210 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -347,10 +347,41 @@ The suite replaced 186 Kani harnesses:
   same words in the same order. A delimiter that an option owns starts no literal tail. The
   number of words an option owns is a parameter of the theorem: `CliArityRefines` covers the
   driver tables, and plain tests check the output and search options of each driver.
+- [FileRanges](../verification/aeneas/FileRanges.lean): the records and unwind data that an
+  incremental link keeps lie inside their section and inside the file, for any sizes. The
+  sums are those of unbounded numbers, so an overflow never passes as a small range.
+- [RecordWrites](../verification/aeneas/RecordWrites.lean): a copy that compares first leaves
+  the source bytes, for any length and chunk size. Runs of any number and length land one
+  after another and keep the bytes around them, or none is written because one has no room.
+  The queue keeps the pieces that still need a store, in file order. Iterators over the runs
+  and the thread pool are outside the theorems. Plain tests cover `write_runs` at every start
+  offset around the end of a short output, with one worker and with four.
+- [OrdinalRanks](../verification/aeneas/OrdinalRanks.lean): for any number of ordinals and
+  any block size, distinct ordinals below the total get distinct output slots with no gap, and
+  the check refuses a repeated or too large ordinal. The marks are a serial fold of ORs. The
+  atomic OR, the thread pool and the raw writes of `in_ordinal_order` are outside the theorems.
+- [MergeScanBlob](../verification/aeneas/MergeScanBlob.lean): the merge-scan blob of a cache
+  record, for any number of sections and tables of any length. The planner accepts exactly
+  the well-formed sections whose blob fits, and each field can be read back from its place.
+  The theorems assume that the bytes of each table fit in `usize`, as they do in memory.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
   first protection boundary, for any header size (Kani assumed whole words).
+- [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
+  sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
+  sections, and their permissions are the union of what the sections need. File contents
+  never follow zero-filled memory directly. If NOBITS sections are writable, no
+  LOAD mixes writable sections with others. With separate code, sections of a LOAD that is
+  not writable all need the same permissions. A Rust test compares this path
+  with the loop for placed sections.
+- [LoadCounts](../verification/aeneas/LoadCounts.lean): a program header is counted, and
+  a LOAD is kept, exactly if some section owns memory in it or it holds the headers. The
+  file ends with the last byte of a kept LOAD.
+- [SectionPlaces](../verification/aeneas/SectionPlaces.lean): a section's header number is
+  its position plus one. If the overlap scan finds nothing in sections sorted by address,
+  no two of them share a byte, even if one ends at 2^64.
+  The sort itself is the standard library's.
 - [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
   the slot that a serial walk over the output sections and then the files gives it, for
   any files, sections and chunks (Kani checked two files with two copies each).
@@ -432,6 +463,17 @@ The suite replaced 186 Kani harnesses:
   questions, and the sweep which finds a byte with two owners. Kani still checks
   the insertion of the first range into the ordered trees of `Taken`, which use
   operations that the fork does not model.
+- [OutputMode](../verification/aeneas/OutputMode.lean): the kind of output after any
+  number of `-shared`, `-pie`, `-no-pie` and `-r`. GNU ld refuses a conflict and keeps the
+  kind in force. LLD records every request and refuses at the end.
+  [UnresolvedPolicy](../verification/aeneas/UnresolvedPolicy.lean): which undefined
+  references are checked after any options that change it, for every kind of output.
+- [DuplicatePolicy](../verification/aeneas/DuplicatePolicy.lean): duplicate definitions
+  after any options, where LLD looks for `-z muldefs` apart from the long options.
+  [EntryName](../verification/aeneas/EntryName.lean): an option replaces any earlier entry
+  and keeps every byte of its operand (Kani checked names of four bytes).
+  [ReportPaths](../verification/aeneas/ReportPaths.lean): where a garbage collection report,
+  a time trace and a separate debug file go, for any names.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.
@@ -579,6 +621,21 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   section frames, memory types and address constants are written as the
   corresponding codecs write them, and the size field before a function body
   holds the shortest encoding.
+- [WasmRoomSize](../verification/aeneas/WasmRoomSize.lean): sizes that leave room for
+  growth are written as `CoreLink.padded`.
+- [WasmFieldKinds](../verification/aeneas/WasmFieldKinds.lean),
+  [WasmFieldWrite](../verification/aeneas/WasmFieldWrite.lean),
+  [WasmFieldRange](../verification/aeneas/WasmFieldRange.lean) and
+  [WasmFieldRead](../verification/aeneas/WasmFieldRead.lean): what Bald does for each
+  relocation type agrees with the reference's `rule`, and so do the bytes
+  and the range of its field.
+- [WasmShorten](../verification/aeneas/WasmShorten.lean): `rewrite` replaces a
+  module's fields in order and records how far each has moved.
+  [WasmShortenFill](../verification/aeneas/WasmShortenFill.lean): with
+  `--compress-relocations` that gives the bytes of the reference.
+  [WasmOffsetPatch](../verification/aeneas/WasmOffsetPatch.lean): incremental links patch
+  function offsets in data as the reference writes them.
+  [What is left out](link-wasm-reloc.md#what-is-proved-about-bald) and why.
 - [WasmTypeKeys](../verification/aeneas/WasmTypeKeys.lean): two function types
   get the same key exactly when they are the same type with the same indices.
   [WasmTypeGroups](../verification/aeneas/WasmTypeGroups.lean): `encode_group`

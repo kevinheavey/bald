@@ -167,6 +167,40 @@ fn inputs_missing_a_forced_feature_are_reported_and_plts_land() {
     }
 }
 
+/// A script that discards the property notes, as Linux's do, says nothing of
+/// the code: without its landing pad, a far call into a function that has no
+/// `bti` faulted on guarded pages, and `-z force-bti` named objects that had
+/// the property.
+#[test]
+fn landing_pads_survive_a_discarded_property_note() {
+    let Some(links) = AsmLinks::ready(&["ar"], true) else { return };
+    let note = ".section .note.gnu.property,\"a\"\n.balign 8\n.word 4,16,5\n.asciz \"GNU\"\n\
+                .word 0xc0000000,4,1,0\n";
+    let target = "aarch64-linux-gnu";
+    let main = links.obj_for("main", target, &[], &format!(".text\n.globl _start\n_start:bl far\nret\n{note}"));
+    let far = ".section .far,\"ax\"\nnop\n.globl far\n.type far,@function\nfar:ret\n";
+    let far = links.obj_for("far", target, &[], &format!("{far}{note}"));
+    let script = links.path("far.x");
+    std::fs::write(
+        &script,
+        "SECTIONS { /DISCARD/ : { *(.note.gnu.property) } . = 0x400000;\n\
+         .text : { *(.text) } . = 0x10000000; .far : { *(.far) } }\n",
+    )
+    .unwrap();
+    for gnu in [true, false] {
+        let [_, bald] = pair(&links, gnu);
+        for flags in [&[][..], &["-z", "force-bti"]] {
+            let args = [flags, &["--fatal-warnings", "-T", script.to_str().unwrap(), &main, &far]].concat();
+            links.link_to_ok(&bald, "out", &args, false);
+            let elf = Image::read(&links.path("out"));
+            assert!(elf.sections.iter().all(|section| section.name != ".note.gnu.property"), "gnu {gnu}");
+            let code = elf.contents(elf.expect(".far"));
+            let pads = code.as_chunks::<4>().0.iter().filter(|word| **word == [0x5f, 0x24, 0x03, 0xd5]).count();
+            assert_eq!(pads, 1, "gnu {gnu} {flags:?}");
+        }
+    }
+}
+
 /// `-z force-bti` still gives AArch64 PLT entries their landing pads when a
 /// script discards `.note.gnu.property`, as in GNU ld and LLD: the merged
 /// properties decide, not the note that would have carried them.

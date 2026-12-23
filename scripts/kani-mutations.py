@@ -177,8 +177,7 @@ def replay(root, case, verified):
     crate = case.proof.parts[1]
     # These proofs need integration tests or cfg(test) helpers.
     test_crates = {
-        "bald-input-cache-index", "bald-input-cache-merge-scan",
-        "bald-parallel-write",
+        "bald-input-cache-index",
         "bald-elf-replace-imports-kept",
         "bald-output-patch", "bald-pdb-msf",
     }

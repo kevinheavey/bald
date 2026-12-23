@@ -2,9 +2,9 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;
-use bald_wasm_binary::binary::RelocEncoding;
 use bald_wasm_compress::compress::locations::Locations;
 use bald_wasm_object::object::{Chunk, RelocIndex};
+use bald_wasm_reloc_field::RelocEncoding;
 type Ref = (usize, usize);
 /// Data fields whose function offsets must follow the finalized synthetic prefix.
 pub type FunctionOffsets = Vec<(usize, usize, bald_wasm_object::object::Reloc)>;
@@ -289,7 +289,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                 && let Some(value) = self.function_value(resolve((oi, r.index())))
             {
                 let field = &mut bytes[r.offset..r.offset + r.width()];
-                r.write_value(field, r.encoding().truncate(value))?;
+                r.store(field, value)?;
                 continue;
             }
             // A data symbol defined here but reached through its GOT entry.
@@ -408,7 +408,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                         Some(&index) => index,
                         None => tombstone.value(r.addend as u64),
                     };
-                    r.write_value(field, r.encoding().truncate(value))?;
+                    r.store(field, value)?;
                     continue;
                 }
                 (None, None) if matches!(r.kind, 8 | 22) => r.addend as u64,
@@ -438,7 +438,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                     || preemptible_data
                     || !target.is_some_and(|r| dynamic_got.contains_key(&r))
                     || matches!(r.kind, 0 | 7 | 13 | 20)
-                    || (matches!(r.kind, 11 | 12 | 17 | 21 | 23 | 24 | 25)
+                    || (bald_wasm_reloc_field::module_relative(r.kind)
                         && target.is_some_and(|r| !objects[r.0].symbols[r.1].undefined())),
                 "dynamic data import requires a GOT relocation; compile input with -fPIC"
             );
@@ -451,13 +451,35 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                 // Code adds __table_base to a relative index, so a null
                 // address is minus that base. wasm-ld writes 0, which then
                 // names the first function in the table.
-                let base = if matches!(r.kind, 12 | 24) { opts.module.table_base } else { 0 };
                 let slot = match table_ids.for_symbol(target, value) {
                     Some(&index) if !is_stub(value) => index,
                     None if !debug && !is_stub(value) => bail!("missing function table index"),
                     _ => 0,
                 };
-                value = slot.wrapping_sub(base);
+                value = bald_wasm_reloc_field::slot(r.kind, slot, opts.module.table_base);
+            }
+            if matches!(r.kind, 21 | 25)
+                && !debug
+                && opts.multithreaded()
+                && let Some(t) = target
+                && let symbol = &objects[t.0].symbols[t.1]
+                && symbol.kind == 1
+                && !symbol.undefined()
+                && !symbol.absolute()
+                && !symbol.common()
+                && !objects[t.0].data[symbol.index as usize].tls
+            {
+                bail!(
+                    "{}: relocation R_WASM_MEMORY_ADDR_TLS_SLEB{} cannot be used against `{}` in non-TLS section: {}",
+                    member(&objects[oi].name),
+                    if r.kind == 25 { "64" } else { "" },
+                    symbol.name,
+                    bald_wasm_segments::segments::name(
+                        objects[t.0].data_names[symbol.index as usize],
+                        false,
+                        opts.module.merge_data_segments
+                    )
+                );
             }
             if matches!(r.kind, 3..=5 | 9 | 11 | 14..=17 | 21 | 23 | 25 | 27)
                 && !target.is_some_and(|target| {
@@ -487,79 +509,32 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                         u64::try_from(i128::from(address) + i128::from(r.addend)).ok()
                     })
                 };
-                // Signed and fixed-width fields wrap modulo the address
-                // width, as in wasm-ld: `i32.const arr-1200` may encode a
-                // negative offset. An unsigned memarg offset cannot, and a
-                // 32-bit field cannot hold a wider memory64 address, so
-                // keep rejecting those out-of-range values.
                 let n = merged.map_or(i128::from(value) + i128::from(r.addend), i128::from);
-                ensure!(
-                    match r.kind {
-                        3 | 14 => (0..=i128::from(address_limit)).contains(&n),
-                        4 | 5 | 11 | 21 if address_limit > u64::from(u32::MAX) => {
-                            (i128::from(if r.signed() { i32::MIN } else { 0 })..=i128::from(u32::MAX)).contains(&n)
-                        }
-                        _ => true,
-                    },
-                    "memory relocation overflow"
-                );
-                value = n as u64;
+                // The range applies to the distance and not to the address.
+                let mut base = 0;
+                if matches!(r.kind, 21 | 25)
+                    || (opts.shared_memory()
+                        && !debug
+                        && target.is_some_and(|t| {
+                            let s = &objects[t.0].symbols[t.1];
+                            s.kind == 1
+                                && !s.undefined()
+                                && !s.absolute()
+                                && !s.common()
+                                && objects[t.0].data[s.index as usize].tls
+                        }))
+                {
+                    base += i128::from(tls_base);
+                }
+                if matches!(r.kind, 23 | 27) {
+                    let di = data_index.context("local-relative memory relocation outside data")?;
+                    let place = data_addrs[oi][di].expect("missing data address") + r.offset as u64;
+                    base += i128::from(place);
+                }
+                value = bald_wasm_reloc_field::address(r.kind, n - base, address_limit)
+                    .context("memory relocation overflow")?;
             }
-            if matches!(r.kind, 21 | 25)
-                && !debug
-                && opts.multithreaded()
-                && let Some(t) = target
-                && let symbol = &objects[t.0].symbols[t.1]
-                && symbol.kind == 1
-                && !symbol.undefined()
-                && !symbol.absolute()
-                && !symbol.common()
-                && !objects[t.0].data[symbol.index as usize].tls
-            {
-                bail!(
-                    "{}: relocation R_WASM_MEMORY_ADDR_TLS_SLEB{} cannot be used against `{}` in non-TLS section: {}",
-                    member(&objects[oi].name),
-                    if r.kind == 25 { "64" } else { "" },
-                    symbol.name,
-                    bald_wasm_segments::segments::name(
-                        objects[t.0].data_names[symbol.index as usize],
-                        false,
-                        opts.module.merge_data_segments
-                    )
-                );
-            }
-            if (matches!(r.kind, 21 | 25)
-                || (opts.shared_memory()
-                    && !debug
-                    && !matches!(r.kind, 7 | 13)
-                    && target.is_some_and(|t| {
-                        let s = &objects[t.0].symbols[t.1];
-                        s.kind == 1
-                            && !s.undefined()
-                            && !s.absolute()
-                            && !s.common()
-                            && objects[t.0].data[s.index as usize].tls
-                    })))
-                && !target.is_some_and(|r| objects[r.0].symbols[r.1].undefined())
-            {
-                value = value.wrapping_sub(tls_base);
-            }
-            if matches!(r.kind, 23 | 27) && !target.is_some_and(|r| objects[r.0].symbols[r.1].undefined()) {
-                let di = data_index.context("local-relative memory relocation outside data")?;
-                value = value.wrapping_sub(data_addrs[oi][di].expect("missing data address") + r.offset as u64);
-                // The field holds the distance to the target, so range-check
-                // that rather than the absolute address.
-                ensure!(
-                    r.kind == 27
-                        || address_limit <= u64::from(u32::MAX)
-                        || (i64::from(i32::MIN)..=i64::from(u32::MAX)).contains(&(value as i64)),
-                    "memory relocation overflow"
-                );
-            }
-            if r.kind == 23 {
-                value &= u64::from(u32::MAX);
-            }
-            r.write_value(field, r.encoding().truncate(value))?;
+            r.store(field, value)?;
         }
         if debug && self.tls_debug {
             self.tls_relative_debug(oi, c, bytes)?;
@@ -591,7 +566,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             } else {
                 u64::from_le_bytes(field.try_into()?)
             };
-            r.write_value(field, r.encoding().truncate(value.wrapping_sub(self.tls_base)))?;
+            r.store(field, value.wrapping_sub(self.tls_base))?;
         }
         Ok(())
     }

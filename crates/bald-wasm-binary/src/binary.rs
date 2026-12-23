@@ -342,34 +342,3 @@ mod tests {
         assert!(Reader::new(&[0]).take(usize::MAX).is_err());
     }
 }
-
-/// On-disk relocation storage. Signedness affects only the LEB payload.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u8)]
-pub enum RelocEncoding {
-    Fixed32 = 4,
-    Fixed64 = 8,
-    Leb32 = 5,
-    Leb64 = 10,
-}
-impl RelocEncoding {
-    #[inline]
-    pub fn for_kind(kind: u8) -> Self {
-        match kind {
-            2 | 5 | 8 | 9 | 13 | 23 | 26 => Self::Fixed32,
-            16 | 19 | 22 | 27 => Self::Fixed64,
-            14 | 15 | 17 | 18 | 24 | 25 => Self::Leb64,
-            _ => Self::Leb32,
-        }
-    }
-    pub const fn width(self) -> usize {
-        self as usize
-    }
-    /// wasm-ld writes the low half of a computed value to 32-bit fields.
-    pub fn truncate(self, value: u64) -> u64 {
-        match self {
-            Self::Fixed32 | Self::Leb32 => value & u64::from(u32::MAX),
-            Self::Fixed64 | Self::Leb64 => value,
-        }
-    }
-}

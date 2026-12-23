@@ -37,14 +37,27 @@ theorem stack_limit (os : List Object) (n : Nat) :
     value stackSize os ≤ n ↔ ∀ o ∈ os, word stackSize o ≤ n := by
   simp [value,maximum]
 
-theorem feature (os : List Object) (bit : Nat) :
-    (value feature1 os).testBit bit = true ↔
-      os ≠ [] ∧ ∀ o ∈ os, (word feature1 o).testBit bit = true := by
-  cases os <;> simp [value,show feature1 ≠ stackSize by decide,and_bits]
+/-- Shadow stacks on x86-64, and branch targets and signed returns on
+AArch64, are declared only when every selected file supports them. -/
+theorem feature (os : List Object) (bit : Nat) {k : Nat} (kind : k ∈ featureKinds) :
+    (value k os).testBit bit = true ↔
+      os ≠ [] ∧ ∀ o ∈ os, (word k o).testBit bit = true := by
+  have size : k ≠ stackSize := (by decide : ∀ n ∈ featureKinds, n ≠ stackSize) k kind
+  cases os <;> simp [value,size,kind,and_bits]
+
+/-- Machines never share a processor-specific row, even where their
+types have the same number in the file. -/
+theorem machines_apart : ∀ k ∈ x86Kinds, k ∈ armKinds → k < 0xc0000000 := by decide
+
+/-- No two types that a file can hold have the same number there. -/
+theorem numbers_distinct (machine : Nat) :
+    ((kindsFor machine).map (· % 2^32)).Pairwise (· < ·) := by
+  unfold kindsFor
+  split <;> decide
 
 theorem needed (os : List Object) (bit : Nat) {k : Nat} (kind : k ∈ neededKinds) :
     (value k os).testBit bit = true ↔ ∃ o ∈ os, (word k o).testBit bit = true := by
-  have independent : ∀ n ∈ neededKinds, n ≠ stackSize ∧ n ≠ feature1 ∧ n ∉ usedKinds := by decide
+  have independent : ∀ n ∈ neededKinds, n ≠ stackSize ∧ n ∉ featureKinds ∧ n ∉ usedKinds := by decide
   obtain ⟨size,feature,used⟩ := independent k kind
   simp [value,size,feature,used,or_bits]
 
@@ -52,7 +65,7 @@ theorem used (os : List Object) (bit : Nat) {k : Nat} (kind : k ∈ usedKinds) :
     (value k os).testBit bit = true ↔
       (∀ o ∈ os, (o.properties.lookup k).isSome) ∧
       ∃ o ∈ os, (word k o).testBit bit = true := by
-  have independent : ∀ n ∈ usedKinds, n ≠ stackSize ∧ n ≠ feature1 := by decide
+  have independent : ∀ n ∈ usedKinds, n ≠ stackSize ∧ n ∉ featureKinds := by decide
   obtain ⟨size,feature⟩ := independent k kind
   rw [← List.all_eq_true]
   cases present : os.all (fun o => (o.properties.lookup k).isSome) <;>
@@ -188,10 +201,10 @@ theorem merge_bytes {j : Job} {xs : List Sharing.Alias} {b : ByteArray}
     bytes b (noteStart (Sharing.physical j xs) + i) = x :=
   literal_read (Present.append (Present.append file.2).1).2 atByte
 
-theorem observed {rows : LinkProperty.Rows} {b : ByteArray} {s : Segment}
-    (ok : program rows b = .ok (some s)) :
+theorem observed {rows : LinkProperty.Rows} {b : ByteArray} {s : Segment} {machine : Nat}
+    (ok : program rows b machine = .ok (some s)) :
     ∃ p, (loads b).filter property = [p] ∧ p.segment = s ∧ Valid b p ∧
-      LinkProperty.decode b s.offset s.filesz = .ok rows := by
+      LinkProperty.decode b s.offset s.filesz machine = .ok rows := by
   unfold program at ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   dsimp only at ok

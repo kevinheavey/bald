@@ -30,14 +30,7 @@ pub fn refresh(
         let field = bytes
             .get_mut(at..at.checked_add(relocation.width()).context("function-offset range overflow")?)
             .context("function-offset field exceeds data segment")?;
-        relocation.write_value(
-            field,
-            if relocation.encoding() == bald_wasm_binary::binary::RelocEncoding::Fixed32 {
-                value & u64::from(u32::MAX)
-            } else {
-                value
-            },
-        )?;
+        relocation.store(field, value)?;
     }
     Ok(())
 }

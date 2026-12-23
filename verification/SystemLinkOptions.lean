@@ -35,7 +35,7 @@ inductive Orphans where
   deriving DecidableEq, Repr, Inhabited
 
 structure Options where
-  /-- Search archives and optional libraries in LLD's order. -/
+  /-- Search archives and optional libraries in LLD's order, and collect sections by its rules. -/
   lazy : Bool := false
   machine : Machine := .x86
   output : String := "a.out"

@@ -5,7 +5,7 @@ use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_replace_moves::Closure;
 use bald_elf_replace_refused::Movement;
-use bald_elf_types::{SHF_TLS, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY};
+use bald_elf_types::{SHF_TLS, SHN_UNDEF, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY, STB_LOCAL, STT_TLS};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
 
@@ -35,12 +35,13 @@ impl<'a> TemplateChecked<'a> {
     pub fn apply(
         &mut self,
         par: &bald_par::Par,
-        image: &Image<'_>,
+        (image, required): (&Image<'_>, &FxHashSet<Vec<u8>>),
         shelf: &'a Shelf<'_, '_, '_>,
         gc: &crate::gc::Collection<'a>,
         unused: &mut FxHashSet<Vec<u8>>,
         hidden: &bald_elf_replace_state::calls::Proof,
     ) -> Result<(), String> {
+        self.0.iter().try_for_each(|c| hooks(c, required))?;
         if let crate::gc::Collection::Direct(population) = gc {
             population.apply(par, image, shelf, &mut self.0, unused)?;
         }
@@ -88,7 +89,24 @@ impl<'a> TemplateChecked<'a> {
 }
 /// Check the previous link's template backoff once, before planning can
 /// record a new attempt and restart with the template's other users.
-pub fn template<'a>(changed: Vec<Changed<'a>>, shelf: &Shelf<'_, '_, '_>) -> Result<TemplateChecked<'a>, String> {
+///
+/// Another name the link gave a thread-local (`required` has its target)
+/// would keep the old offset, and unchanged objects read through it.
+pub fn template<'a>(
+    changed: Vec<Changed<'a>>,
+    shelf: &Shelf<'_, '_, '_>,
+    (par, image, required): (&bald_par::Par, &Image<'_>, &FxHashSet<Vec<u8>>),
+) -> Result<TemplateChecked<'a>, String> {
+    let thread_local = |c: &Changed<'_>| {
+        c.old.tls_shape.is_some() || c.object.elf.sections.iter().any(|section| section.flags & SHF_TLS != 0)
+    };
+    let names = || required.iter().map(Vec::as_slice).collect();
+    if !required.is_empty()
+        && edited(&changed).any(thread_local)
+        && image.globals(par, &names()).values().any(|symbol| symbol.is_none_or(|symbol| symbol.kind() == STT_TLS))
+    {
+        return Err("a thread-local name the link itself refers to may move".into());
+    }
     let new = |c: &Changed<'_>| c.old.tls_shape.is_none() && c.old.ranges.is_empty() && c.old.globals.is_empty();
     let reshaped = |c: &Changed<'_>| {
         let has = c.object.elf.sections.iter().any(|section| section.flags & SHF_TLS != 0);
@@ -102,6 +120,27 @@ pub fn template<'a>(changed: Vec<Changed<'a>>, shelf: &Shelf<'_, '_, '_>) -> Res
         crate::template::few(shelf.loaded, shelf.state)?;
     }
     Ok(TemplateChecked(changed))
+}
+
+/// `-init` and `-fini` name symbols (`_init` and `_fini` by default) that
+/// need not exist: the dynamic table has a tag only for one that does. An
+/// object that starts or stops defining one of the names the link itself
+/// refers to (`required`) would leave the table as it was.
+fn hooks(c: &Changed<'_>, required: &FxHashSet<Vec<u8>>) -> Result<(), String> {
+    let refers = |name: &[u8]| matches!(name, b"_init" | b"_fini") || required.contains(name);
+    let symbols = c.object.symbols.iter().enumerate();
+    let defines: FxHashSet<&[u8]> = symbols
+        .filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.shndx != u32::from(SHN_UNDEF))
+        .map(|(i, _)| c.object.symbol_name(i))
+        .filter(|name| refers(name))
+        .collect();
+    let defined = |name: &[u8]| c.old.globals.contains_key(name);
+    let starts = defines.iter().copied().find(|name| !defined(name));
+    let stops = || c.old.globals.keys().map(Vec::as_slice).find(|name| refers(name) && !defines.contains(name));
+    match starts.or_else(stops) {
+        Some(name) => Err(format!("{} is a name the link itself refers to", String::from_utf8_lossy(name))),
+        None => Ok(()),
+    }
 }
 
 /// An array of initializers is in the link's order. A changed object's

@@ -312,3 +312,30 @@ fn a_thousand_script_data_sections_keep_their_flags() {
         assert_eq!(image.expect(".after").flags, after, "{}", linker.display());
     }
 }
+
+/// Each `. = <symbol> + N` places the symbol the next one reads, and one in the
+/// middle of its input was last seen below the counter. The second pass refused
+/// that as a counter moving backwards before the addresses had settled. When
+/// the sections after did not move, layout stopped with the last one ignored.
+#[test]
+fn a_chain_of_counters_set_from_symbols_settles() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let inputs: String =
+        (0..12).map(|i| format!("\t.section .t{i},\"ax\"\n\t.space 4\n\t.globl c{i}\nc{i}:\t.space 28\n")).collect();
+    t.write("chain.s", &format!("\t.globl _start\n_start:\tret\n{inputs}"));
+    t.tool("as", &["chain.s", "-o", "chain.o"]);
+    for depth in [3, 6, 12] {
+        let body: String = (0..depth).map(|i| format!("*(.t{i}) . = c{i} + 0x100; ")).collect();
+        for (linker, end) in
+            t.gnu_lld_and_bald().iter().flat_map(|linker| [(linker, ""), (linker, ".data 0x20000 : { *(.data) }")])
+        {
+            t.write("script.ld", &format!("SECTIONS {{ .text 0x10000 : {{ {body} *(.text) *(.t*) }} {end} }}"));
+            let output = t.run(linker, &["-T", "script.ld", "chain.o", "-o", "out"]);
+            assert!(output.status.success(), "{depth} {}: {output:?}", linker.display());
+            for i in 0..depth {
+                assert_eq!(t.symbol_value(&format!("c{i}")), 0x10004 + i * 0x104, "{depth} {}", linker.display());
+            }
+            assert_eq!(t.symbol_value("_start"), 0x10004 + (depth - 1) * 0x104 + 0x100, "{depth} {}", linker.display());
+        }
+    }
+}

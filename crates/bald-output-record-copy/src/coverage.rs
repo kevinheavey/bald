@@ -105,6 +105,3 @@ mod tests {
         assert!(expected_end((u64::MAX, 1, 24)).is_err());
     }
 }
-
-#[cfg(all(test, kani))]
-mod proofs;

@@ -210,3 +210,27 @@ fn thread_locals_keep_a_weak_definition_after_a_library() {
         }
     }
 }
+
+/// Data that holds its own distance to a variable (`.int32 x-d`) reaches this
+/// module's definition, in the 32-bit field and in the 64-bit one.
+#[test]
+fn self_relative_data_keeps_a_weak_definition_after_a_library() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let library = library(&t, "int x=7;");
+    let data = "__asm__(\".section .data.x,\\\"\\\",@\\n.weak x\\n.p2align 2\\nx:\\n.int32 5\\n.size x,4\\n\
+                .section .data.d,\\\"\\\",@\\n.globl d\\n.p2align 3\\nd:\\n.int32 x-d\\n.int32 0\\n.size d,8\\n\");";
+    let data = t.compile("data", data, PIC);
+    let user = "__attribute__((visibility(\"hidden\"))) extern int d; int run(void){return *(int*)((char*)&d+d);}";
+    let user = t.compile("user", user, PIC);
+    for kind in [23, 27] {
+        // Clang writes only R_WASM_MEMORY_ADDR_LOCREL_I32.
+        let mut bytes = std::fs::read(&data).unwrap();
+        let record = bytes.windows(10).position(|window| window == b"reloc.DATA").unwrap() + 10 + 2;
+        assert!(matches!(bytes[record], 23 | 27));
+        bytes[record] = kind;
+        std::fs::write(&data, bytes).unwrap();
+        let objects = [library.clone(), data.clone(), user.clone()];
+        let out = t.link_with(Linker::Bald, &objects, &["-Bdynamic", "--export=run"], "out.wasm");
+        assert_eq!(execute(&out, "e.run()", "{}"), json!(5), "{kind}");
+    }
+}

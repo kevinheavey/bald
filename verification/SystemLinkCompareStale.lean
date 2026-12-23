@@ -1,4 +1,4 @@
-import SystemLinkAudit
+import SystemLinkCompareScript
 
 /-! What an old link can leave in a file besides references: names for other modules,
 requests to the loader, and symbols for the start and end of a section. Nothing in
@@ -28,7 +28,12 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
       let own := ["_edata","__bss_start","_end"].contains name || name.startsWith "__start_" || name.startsWith "__stop_"
       let made := ((v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24).any fun p =>
         own && bytes b (p+4) % 16 == 0 || v.own.any (·.2 == s.name) && number b (p+6) 2 == 0xfff1
-      require (made || exports.contains s.name) s!"unexpected export `{show_ s.name}'"
+      -- It also exports symbols of sections that are not in memory, such as Rust's metadata.
+      let unloaded := fun (_ : Unit) => x.plan.link.source.files.any fun f => f.symbols.any fun s =>
+        s.name == name && s.binding != 0 && match s.location with
+          | .inside j => f.sections[j]!.flags &&& 2 == 0
+          | _ => false
+      require (made || exports.contains s.name || unloaded ()) s!"unexpected export `{show_ s.name}'"
       continue
     if !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"
@@ -61,7 +66,7 @@ which have no tags. -/
 def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false) : Result (List (Nat × Nat)) := do
   let l := x.layout
   let expect := fun ok => require ok s!"reference to `{name}' differs"
-  if l.defined.contains name then return []
+  if (scripted x name).isSome then return landmark x name a
   let within := fun (name : String) (start : Nat) => ((do
     let s := l.sections[← l.at_[name]?]!
     guard (s.made.isEmpty && s.data.isEmpty)
@@ -84,7 +89,7 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
     if name == s!"__{array}_array_start" then expect (v.tags.lookup start == some a)
     if name == s!"__{array}_array_end" then expect ((do return (← v.tags.lookup start)+(← v.tags.lookup size)) == some a)
   match name with
-  | "_GLOBAL_OFFSET_TABLE_" => expect (v.tags.lookup 3 == some a)
+  | "_GLOBAL_OFFSET_TABLE_" => expect ((v.tags.lookup 3).all (· == a))
   | "_DYNAMIC" => expect (if alone then a == 0 else v.segments.any fun s => s.kind == 2 && s.vaddr == a)
   | "__ehdr_start" | "__executable_start" => expect (v.segments.any fun s => s.kind == 1 && s.offset == 0 && s.vaddr == a)
   | "__GNU_EH_FRAME_HDR" => expect (v.segments.any fun s => s.kind == 0x6474e550 && s.vaddr == a)
@@ -97,6 +102,7 @@ def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (secti
   let ends := (known["__rela_iplt_start"]?,known["__rela_iplt_end"]?)
   require (startup.1 == startup.2 || ends == (some startup.1,some startup.2)) "the program does not apply its relocations"
   for name in if startup.1 == startup.2 then "__rela_iplt"::empty else empty do
+    if (scripted x (name++"_start")).isSome then continue
     if let (some start,some stop) := (known[name++"_start"]?,known[name++"_end"]?) then
       require (start == stop) s!"reference to `{name}_end' differs"
   let bss := fun (d : Contribution) => d.writes && d.zero && !d.tls && outputName d.name == ".bss"

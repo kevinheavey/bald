@@ -326,7 +326,7 @@ impl PendingPayload {
     }
     fn save(self, par: &bald_par::Par, cache: CacheRead<'_>) {
         if self.belongs_to(cache)
-            && let Some(manifest) = bald_relink_artifact::input_manifest(cache)
+            && let Some(manifest) = bald_relink_artifact::input_manifest(par, cache)
         {
             let _ = bald_relink_artifact::save_payload(par, &self.cache, &self.output, &self.payload, manifest);
         }
@@ -365,7 +365,7 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
     // input notes the manifest is made of.
     context.defer_before_cache(move |par, context| {
         let record = || -> Option<()> {
-            let manifest = bald_relink_artifact::input_manifest(context.cache_read());
+            let manifest = bald_relink_artifact::input_manifest(par, context.cache_read());
             let proof = output_proof(&paths)?;
             let payload = args_hash.and_then(|args| {
                 cache_path

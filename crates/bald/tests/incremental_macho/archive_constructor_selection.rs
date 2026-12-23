@@ -339,3 +339,62 @@ fn retaining_old_members_must_not_select_an_extra_provider() {
         assert!(log.contains("duplicate symbol"), "{arch}: {log}");
     }
 }
+
+/// Members load at the first reference to what they define. A reference
+/// the edit adds or drops changes that order, and with it the order of
+/// their initializers and the weak copy that wins, though every member
+/// stays: a patch kept both as they were.
+#[test]
+fn a_moved_reference_reorders_initializers_and_weak_copies() {
+    skip_unless!(have_tools());
+    for arch in ["arm64", "x86_64"] {
+        for initializers in [true, false] {
+            let r = Relinks::new(arch);
+            let member = |name: &str, value: u32, refers: &str| {
+                let shows = if initializers {
+                    format!("{CTOR}.quad _{name}\n")
+                } else {
+                    format!(".data\n.p2align 3\n.globl _weak\n.weak_definition _weak\n_weak: .quad {value}\n")
+                };
+                let refers = if refers.is_empty() { "0" } else { refers };
+                r.asm(
+                    &format!("{name}.s"),
+                    &format!(
+                        ".text\n.globl _{name}\n_{name}: ret\n{shows}.data\n.p2align 3\n.globl _{name}_refers\n\
+                         _{name}_refers: .quad {refers}\n.subsections_via_symbols\n"
+                    ),
+                )
+            };
+            // `_second` is the first name of the archive, and `_user`, which
+            // loads `_first` before it, the last.
+            let members = [member("second", 2, ""), member("first", 1, ""), member("user", 3, "_first")];
+            let archive = r.archive("order.a", &[&members[0], &members[1], &members[2]]);
+            let pad = r.t.asm(arch, PAD);
+            let bridge = r.asm("bridge.s", ".data\n.p2align 3\n.globl _bridge\n_bridge: .quad _second\n");
+            let last = r.archive("last.a", &[&bridge]);
+            let inputs: [&Path; 4] = [&pad, &r.t.path("main.o"), &archive, &last];
+            let read = |image: &Image| {
+                if initializers {
+                    let table = image.sections().into_iter().find(|s| s.flags & 0xff == 9).unwrap();
+                    (table.address..table.address + table.size)
+                        .step_by(8)
+                        .map(|at| image.u64(at))
+                        .map(|at| ["_first", "_second", "_user"].into_iter().find(|name| image.value(name) == at))
+                        .map(|name| name.unwrap().to_owned())
+                        .collect::<Vec<_>>()
+                } else {
+                    vec![image.u64(image.value("_weak")).to_string()]
+                }
+            };
+            let mut seen = std::collections::BTreeSet::new();
+            for wanted in ["_user, _bridge", "_user, _bridge, _second", "_user, _bridge"] {
+                r.asm("main.s", &format!(".data\n.p2align 3\n.globl _main_refers\n_main_refers: .quad {wanted}\n"));
+                let ([warm, cold, reference], _) = r.all(&inputs, PATCHABLE);
+                assert_eq!(read(&warm), read(&cold), "{arch} {initializers} {wanted}");
+                assert_eq!(read(&warm), read(&reference), "{arch} {initializers} {wanted}");
+                seen.insert(read(&warm));
+            }
+            assert_eq!(seen.len(), 2, "{arch} {initializers}: the edit must change the order");
+        }
+    }
+}

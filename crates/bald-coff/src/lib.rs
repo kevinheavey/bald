@@ -31,8 +31,8 @@ pub struct CoffObject<'a> {
     /// LLVM codegen definitions participate in LLD's auto-export policy even
     /// when COFF represents a source weak definition as a fallback alias.
     pub lto_generated: bool,
-    /// A directive-only view retained for a selected LLVM IR input.
-    pub lto_summary: bool,
+    /// A directive-only view of a selected LLVM IR input: the names it defines.
+    pub lto_summary: Option<Box<[&'a [u8]]>>,
     pub symbols: Vec<Symbol>,
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
@@ -118,7 +118,7 @@ impl<'a> CoffObject<'a> {
                 selected_comdats: Vec::new(),
                 hotpatch_padding: 0,
                 lto_generated: false,
-                lto_summary: false,
+                lto_summary: None,
                 symbol_records: &[],
                 symbol_format,
                 defined_external_count: 0,
@@ -368,7 +368,7 @@ impl<'a> ParsedHeaders<'a> {
             selected_comdats: Vec::new(),
             hotpatch_padding: 0,
             lto_generated: false,
-            lto_summary: false,
+            lto_summary: None,
             symbol_records,
             symbol_format,
             defined_external_count,
@@ -897,7 +897,7 @@ impl<'a> CoffObject<'a> {
             selected_comdats: Vec::new(),
             hotpatch_padding: 0,
             lto_generated: false,
-            lto_summary: false,
+            lto_summary: None,
             symbol_records: &[],
             symbol_format: SymbolFormat::Regular,
             defined_external_count: 0,

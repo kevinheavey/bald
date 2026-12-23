@@ -378,14 +378,12 @@ pub fn complete(
             session.save();
         }
         if let Some(map) = map {
-            bald_relink_artifact::replay(
-                par,
-                cache.read(),
-                output,
-                map,
-                plan.map.as_deref().context("the recorded map became unavailable")?,
-                transaction,
-            )?;
+            let bytes = plan.map.as_deref().context("the recorded map became unavailable")?;
+            if null {
+                bald_relink_artifact::replay_unchanged(par, map, bytes, transaction)?;
+            } else {
+                bald_relink_artifact::replay(par, cache.read(), output, map, bytes, transaction)?;
+            }
         }
         if null {
             bald_elf_replace_verified::preserve_null(par, cache);

@@ -1,3 +1,4 @@
+pub mod elements;
 pub mod flags;
 pub mod options;
 

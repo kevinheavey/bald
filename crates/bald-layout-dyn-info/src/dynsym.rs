@@ -4,7 +4,7 @@ use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_dyn_common::{dynamic_symbol_hashes, split_symver};
 use bald_layout_types::{CopyRelocation, DynStringOffset, DynamicSymbolHash, DynsymMap, GlobalSet};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_types::Resolution;
+use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -22,8 +22,9 @@ pub(super) struct DynsymPolicy {
     pub lld: bool,
     pub shared: bool,
     pub scripted: bool,
-    pub export_dynamic: bool,
     pub hash_style: HashStyle,
+    /// Whether an input defines a `name@VERSION` symbol.
+    pub versioned: bool,
 }
 pub(super) struct DynsymInputs<'a> {
     pub copies: &'a [CopyRelocation],
@@ -110,17 +111,7 @@ pub(super) fn build(
         unhashed_exports,
     };
     if cached_hashes {
-        let export_count = if policy.lld { 0 } else { exports.len() - unhashed_exports };
-        build_large(
-            par,
-            &mut symbols,
-            resolution,
-            policy,
-            inputs.explicit_versions,
-            export_count,
-            participating,
-            order,
-        )?;
+        build_large(par, &mut symbols, resolution, policy, inputs.explicit_versions, participating, order)?;
     } else {
         build_small(&mut symbols, resolution, participating, order)?;
         if policy.scripted && policy.shared && !policy.lld {
@@ -130,32 +121,32 @@ pub(super) fn build(
     insert_participating(&mut symbols, resolution, participating, undefined_imports.len(), policy.hash_style);
     Ok(symbols)
 }
-#[expect(clippy::too_many_arguments, reason = "the large build's inputs and the Par it runs with")]
 fn build_large(
     par: &bald_par::Par,
     symbols: &mut BuiltSymbols,
     resolution: &Resolution,
     policy: DynsymPolicy,
     explicit_versions: &FxHashMap<GlobalId, (Vec<u8>, bool)>,
-    export_count: usize,
     participating: &[GlobalId],
     order: Vec<GlobalId>,
 ) -> Result<()> {
     symbols.map.make_dense(resolution.globals.len());
-    let names: Vec<&[u8]> = if (policy.shared || policy.export_dynamic) && explicit_versions.is_empty() {
-        let export_start = order.len() - export_count;
-        let (prefix, exports) = order.split_at(export_start);
-        par.iter(prefix)
-            .map(|&global| split_symver(resolution.globals[global.index()].name()).0)
-            .chain(par.iter(exports).map(|&global| {
-                let name = resolution.globals[global.index()].name();
+    // An unversioned definition can take over a versioned one's global, which
+    // then has no explicit version, so an empty map alone proves nothing.
+    let unversioned = explicit_versions.is_empty() && !policy.versioned;
+    let names: Vec<&[u8]> = par
+        .iter(&order)
+        .map(|&global| {
+            let global = &resolution.globals[global.index()];
+            let name = global.name();
+            // Imports and names a script assigns can still carry a version.
+            if unversioned && matches!(global.def, Definition::Section(_)) {
                 debug_assert!(!name.contains(&b'@'));
-                name
-            }))
-            .collect()
-    } else {
-        par.iter(&order).map(|&global| split_symver(resolution.globals[global.index()].name()).0).collect()
-    };
+                return name;
+            }
+            split_symver(name).0
+        })
+        .collect();
     crate::base::validate_dynstr_growth(
         symbols.dynstr.len(),
         names

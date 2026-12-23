@@ -27,7 +27,9 @@ the actual loads and damage individual fields. The
 [audit tests](../verification/link_arch_audit.py) check independent Bald
 and LLD links when supplied or installed. With `qemu-aarch64`,
 `qemu-riscv64`, `qemu-loongarch64` and `qemu-ppc64le` on PATH the suite
-executes the corresponding images. It reports missing LoongArch or
+executes the corresponding images. The `-static` names of Debian's
+`qemu-user-static` work too. CI's `static` job has QEMU and the pinned
+reference LLD. The suite reports missing LoongArch or
 PowerPC targets in Clang and requests a Power10 CPU for PCREL34 code.
 Each linker chooses its own layout. To run the Rust frame tests,
 install the cross targets in the repository toolchain.
@@ -212,6 +214,37 @@ candidate's PT_LOAD segments. It also proves agreement with a fresh
 full write at the recovered addresses and encoding choices. Discovery
 can reject unfamiliar optimizations or ambiguous layouts. Validation
 is independent of how the candidate placement was found.
+
+### Programs from other linkers
+
+The [program tests](../verification/link_arch_programs.py) link the same
+objects with the reference, Bald and LLD, audit each file, run it and then
+damage it. Each damaged file must be rejected for the expected reason.
+They cover calls and veneers in both directions, address pairs, ADR
+relaxation, GOT slots, branch protection and RV64 code with and without
+compression and relaxation.
+
+The [edit tests](../verification/link_arch_edits.py) check files that Bald
+patched in place. Each must match its current inputs, and the file it
+replaced must fail. They also check the spare program headers and code
+space that Bald leaves for edits. The audit does not require these, since
+other linkers have no such rule.
+
+- **Startup code.** `.init` and `.fini` are accepted on every machine and
+  kept by GC. Their fragments must stay in input order without gaps.
+- **Property notes.** AArch64 objects can carry `FEATURE_1_AND` with the BTI,
+  PAC and GCS bits. The output must keep only the bits that every input
+  has. The same type number means something else on x86-64, so the
+  [reader](../verification/LinkProperty.lean) records the machine with it.
+  The [proofs](../verification/LinkReferenceArchPropertyProofs.lean) cover
+  the audited note.
+- **Fallthrough.** Without a script, code at the end of an output section
+  has no neighbor to fall into, so no guard branch is demanded there.
+
+The audit accepts some differences that do no harm: the name of a veneer
+symbol, bytes in padding that nothing reaches, GOT slots left over after
+relaxation, and the size of `PT_GNU_RELRO` in a static program with no
+loader to apply it.
 
 ## Script values after instruction layout
 

@@ -1,6 +1,6 @@
 import PeLinkSystem
 
-/-! A linker for Windows programs. It takes the arguments that compiler
+/-! A linker for Windows programs and DLLs. It takes the arguments that compiler
 drivers give to `ld`, `ld.lld` or `lld-link`, and acts as the one that it is
 called by. -/
 open CoreLink PeLink.Link
@@ -16,13 +16,13 @@ private def run (name : String) (style : Style) (args : List String) : IO Unit :
   let searches := match style, ← IO.getEnv "LIB" with
     | .microsoft, some dirs => (dirs.splitOn ";").filter (!·.isEmpty)
     | _, _ => []
-  let (job,b) ← link style searches args
+  let (job,files) ← link style searches args
   for w in job.warnings do IO.eprintln s!"{name}: warning: {w}"
-  IO.FS.writeBinFile (output job) b
+  for (path,b) in files do IO.FS.writeBinFile path b
   -- As a compiler driver would leave it.
   let all : IO.AccessRight := ⟨true,true,true⟩
   let others : IO.AccessRight := ⟨true,false,true⟩
-  IO.setAccessRights (output job) ⟨all,others,others⟩
+  IO.setAccessRights job.output ⟨all,others,others⟩
 
 def main (args : List String) : IO UInt32 := do
   let name ← called

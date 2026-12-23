@@ -42,6 +42,12 @@ impl Wrappers {
     }
 }
 
+/// The names that active objects reference or define.
+pub fn globals<'a>(objects: &'a [Object], active: &[bool]) -> HashSet<&'a str> {
+    let active = objects.iter().zip(active).filter(|(_, active)| **active);
+    active.flat_map(|(o, _)| &o.symbols).filter(|s| !s.local()).map(|s| s.name).collect()
+}
+
 /// Whether an active object references or defines `name`.
 pub fn in_objects(objects: &[Object], active: &[bool], name: &str) -> bool {
     (objects.iter().zip(active)).any(|(o, &active)| active && o.symbols.iter().any(|s| !s.local() && s.name == name))

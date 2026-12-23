@@ -88,3 +88,25 @@ fn friend_classes_and_virtual_function_offsets_have_their_own_sizes() {
     let parsed = parse_record(&bytes, &mut references).unwrap();
     assert_eq!(parsed.references(&references).iter().map(|r| r.at).collect::<Vec<_>>(), [8, 16, 28]);
 }
+
+/// Types no C++ compiler emits today must not fail a link: `__based`
+/// pointers, and leaves that only older or other compilers use.
+#[test]
+fn based_pointers_and_rare_leaves_are_kept() {
+    let typed = |leaf: u16, payload: &[u32]| {
+        let mut out = (payload.len() as u16 * 4 + 2).to_le_bytes().to_vec();
+        out.extend(leaf.to_le_bytes());
+        payload.iter().for_each(|word| out.extend(word.to_le_bytes()));
+        out
+    };
+    for (kind, places) in [(3, &[4][..]), (7, &[4]), (8, &[4, 12]), (9, &[4]), (12, &[4])] {
+        let bytes = typed(0x1002, &[0x1000, kind, 0x1001]);
+        let mut references = Vec::new();
+        let parsed = parse_record(&bytes, &mut references).unwrap();
+        let at: Vec<_> = parsed.references(&references).iter().map(|r| usize::from(r.at)).collect();
+        assert_eq!(at, places, "pointer kind {kind}");
+    }
+    for leaf in [0x1508, 0x1518, 0x151b] {
+        assert!(parse_record(&typed(leaf, &[0x74, 0x74, 4, 0]), &mut Vec::new()).is_ok(), "{leaf:#x}");
+    }
+}

@@ -147,14 +147,9 @@ impl Fixups {
         }
         let mut seen: FxHashSet<&[u8]> = FxHashSet::default();
         let mut directives = Vec::new();
-        let roots: Vec<&[u8]> = if self.undecorated_only {
-            objects
-                .iter()
-                .flat_map(|object| object.directive_values(bald_coff_directive_option::DirectiveOption::Include))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let roots: Vec<&[u8]> = (objects.iter())
+            .flat_map(|object| object.directive_values(bald_coff_directive_option::DirectiveOption::Include))
+            .collect();
         let exports: Vec<Vec<u8>> = exports
             .map(|name| {
                 if !self.x64 && !name.starts_with(b"_") && !name.starts_with(b"@") {

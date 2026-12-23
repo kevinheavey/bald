@@ -249,7 +249,9 @@ main:
   xor shown@GOTPCREL(%rip),%r12
   sub shown@GOTPCREL(%rip),%rcx
   test value@GOTPCREL(%rip),%rcx
-  # The older relocation, for a load and a call.
+  # The older relocation, for a load and a call. An AVX-512 instruction also starts with 0x62.
+  test $0x62,%al
+  xchg %ax,%ax
   .byte 0x4c,0x8b,0x05
   .reloc .,R_X86_64_GOTPCREL,shown-4
   .long 0

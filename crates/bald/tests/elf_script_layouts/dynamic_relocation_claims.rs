@@ -478,12 +478,13 @@ fn claimed_authenticated_records_keep_their_input() {
 #[test]
 fn file_qualified_claim_of_crel_inputs() {
     let Some(t) = AsmLinks::ready(&[], true) else { return };
-    skip_unless!(have(&["clang-22"]));
+    let clang = if have(&["clang-23"]) { "clang-23" } else { "clang-22" };
+    skip_unless!(have(&[clang]));
     let crel = |name: &str, source: &str| {
         t.write(&format!("{name}.s"), source);
         let object = format!("{name}.o");
         let flags = ["--target=x86_64-linux-gnu", "-Wa,--allow-experimental-crel,--crel", "-c"];
-        t.tool("clang-22", &[&flags[..], &[&format!("{name}.s"), "-o", &object]].concat());
+        t.tool(clang, &[&flags[..], &[&format!("{name}.s"), "-o", &object]].concat());
         object
     };
     let rt = ".section .rt,\"aw\",@progbits\n.quad _start\n";

@@ -233,7 +233,7 @@ pub fn prepare<'link>(
         dyn_info,
         ifunc_sections,
         eh,
-        eh_sec,
+        mut eh_sec,
         eh_hdr_sec,
         got_sec,
         ..
@@ -244,7 +244,7 @@ pub fn prepare<'link>(
         &mut script_plans,
         opts.script,
     );
-    bald_layout_script_input_order::own::script_hosts(&mut outsecs, &mut script_plans);
+    bald_layout_script_input_order::own::script_hosts(&mut outsecs, &mut script_plans, &mut eh_sec);
     let (emit_reloc_secs, mut named) = bald_layout_emit_relocs::plan_sections_with_pool(
         Some(par),
         (opts.emit_relocs, opts.lld),

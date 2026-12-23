@@ -57,3 +57,15 @@ ItemHeap	wasm-const-expr	src/lib.rs	i64::from(index)	i64::from(index) + 1	some [
 SegmentShort	wasm-const-expr	src/lib.rs	out.extend([1, 0]);	out.extend([2, 0]);	some [1, 0, 1, 11]	some [2, 0, 1, 11]	WasmElements	element_put
 SegmentLong	wasm-const-expr	src/lib.rs	out.push(5);	out.push(7);	some [5, 112, 1, 1, 11, 11]	some [7, 112, 1, 1, 11, 11]	WasmElements	element_put
 SegmentTyped	wasm-const-expr	src/lib.rs	bald_wasm_value_types::remap_value(self.ty, types)?	self.ty	some [5, 99, 199, 0, 1, 1, 11, 11]	some [5, 99, 1, 1, 1, 11, 11]	WasmElements	element_put
+RoomEnd	wasm-room	src/lib.rs	if i < 4 { 0x80 }	if i < 5 { 0x80 }	some [133, 128, 128, 128, 0]	some [133, 128, 128, 128, 128]	WasmRoomSize	padded_ok
+FieldKind	wasm-reloc-field	src/lib.rs	13 | 23 | 26 =>	13 | 23 =>	some 4	some 5	WasmFieldKinds	encoding_ok
+FieldHeap	wasm-reloc-field	src/lib.rs	kind, 1 | 4 | 6 |	kind, 1 | 4 |	some true	some false	WasmFieldKinds	signed_ok
+FieldOperand	wasm-reloc-field	src/lib.rs	symbol <= 2	symbol <= 1	some true	some false	WasmFieldKinds	operand_ok
+FieldRelative	wasm-reloc-field	src/lib.rs	24 | 25 | 27)	24 | 25)	some true	some false	WasmFieldKinds	module_relative_ok
+FieldSign	wasm-reloc-field	src/lib.rs	{ 0x70 }	{ 0x60 }	some [128, 128, 128, 128, 120]	some [128, 128, 128, 128, 104]	WasmFieldWrite	write_field
+FieldAddress	wasm-reloc-field	src/lib.rs	3 => (0..=0xffff_ffff)	3 => (0..=0x1_ffff_ffff)	some none	some (some 4294967296)	WasmFieldRange	address_ok
+FieldSlot	wasm-reloc-field	src/lib.rs	kind, 12 | 24)	kind, 12)	some 4	some 5	WasmFieldRange	slot_ok
+FieldRead	wasm-reloc-field	src/lib.rs	last >= 0x78	last >= 0x70	some none	some (some (-4294967296))	WasmFieldRead	read_leb_ok
+ShortCopy	wasm-compress	src/compress.rs	&bytes[previous..start]	&bytes[previous..end]	some [16, 65, 127]	some [16, 65, 255, 255, 255, 255, 127, 127]	WasmShorten	shorten_ok
+ShortSign	wasm-compress	src/compress.rs	bald_binary_write::write_sleb128(&mut out, value)	bald_binary_write::write_uleb128(&mut out, value as u64)	some [16, 65, 127]	some [16, 65, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1]	WasmShorten	shorten_ok
+OffsetRange	wasm-incr-state	src/offsets.rs	ensure!(value <= u64::from(u32::MAX),	ensure!(value <= u64::from(u32::MAX) + 1,	none	some [0, 0, 0, 0]	WasmOffsetPatch	value_ok

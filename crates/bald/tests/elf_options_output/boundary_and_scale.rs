@@ -377,3 +377,31 @@ fn a34_scale_06_gnu_shared_output_with_xindex_dynamic_symbols() {
          (GNU ld 2.42 refuses this link)"
     );
 }
+
+/// An object with 8 MiB of sections scans its relocations in parts, on
+/// several threads. Of several bad relocations the first one is reported,
+/// not the one whose part ended first.
+#[test]
+fn a_large_object_reports_its_first_bad_relocation_every_time() {
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc is missing");
+    let dir = scratch("split-scan-error");
+    let mut source = String::from(".globl _start\n.text\n_start: ret\n");
+    for section in 0..16 {
+        writeln!(source, ".section .d{section},\"aw\",@progbits").unwrap();
+        // The first part has the most work before its bad relocation.
+        if section == 0 {
+            source.push_str(".rept 100000\n.quad _start\n.endr\n");
+        }
+        write!(source, ".long g{section}\n.zero 1500000\n.globl g{section}\ng{section}: .quad 0\n").unwrap();
+    }
+    let object = assemble(&dir, "x86_64-linux-gnu", "a", &source);
+    for run in 0..24 {
+        let output = uncached_in(bald_as(&dir, "ld.bfd"), &dir)
+            .args(["-pie", "--threads=4", "-o", "out"])
+            .arg(&object)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains("against `g0`"), "run {run}: {error}");
+    }
+}

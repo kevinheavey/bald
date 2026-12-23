@@ -1,5 +1,4 @@
-import CoreLinkCommand
-import PeLinkInput
+import PeLinkExports
 
 /-! The command line of a link, in the words of `ld` and `ld.lld` or in those
 of `lld-link`. An option that would change the program and is not supported is
@@ -28,13 +27,34 @@ structure Job where
   /-- Directories to search, in order. -/
   searches : Array String := #[]
   entry : Option String := none
+  /-- The image starts no code of its own, as a DLL may. -/
+  entryless : Bool := false
+  /-- The output is a DLL. -/
+  library : Bool := false
+  /-- What a DLL calls itself, if not by the name of the file. -/
+  module : Option String := none
+  /-- After all files are read, each has its ordinal and they are in order. -/
+  exports : Array Offered := #[]
+  /-- Export every definition. If this is not given, a DLL of MinGW does so when nothing else is exported. -/
+  exportAll : Option Bool := none
+  /-- What not to export then: names, and libraries. -/
+  unexported : Array String := #[]
+  privates : Array String := #[]
+  /-- DLLs that are only loaded by the first call to them. -/
+  delayed : Array String := #[]
+  /-- Where to write the import library. -/
+  importLibrary : Option String := none
+  /-- `lld-link` writes one next to each DLL. -/
+  noImportLibrary : Bool := false
+  /-- Module definition files. -/
+  definitions : Array String := #[]
   /-- IMAGE_SUBSYSTEM_*. -/
   subsystem : Option Nat := none
   version : Nat × Nat := (6,0)
   /-- That of the subsystem unless it is given. -/
   system : Option (Nat × Nat) := none
   image : Nat × Nat := (0,0)
-  /-- Zero until `settle` chooses one. -/
+  /-- Zero until `settle` chooses one, unless it is given. -/
   base : Nat := 0
   /-- Reserve, then commit. -/
   stack : Nat × Nat
@@ -66,6 +86,8 @@ structure Job where
   banned : Array (Option String) := #[]
   /-- Whether an i386 function can be found by the name of another calling convention. -/
   conventions : Bool := true
+  /-- Export i386 functions without the size of their arguments. -/
+  killAt : Bool := false
   /-- What a name means if nothing defines it. -/
   alternates : Array (String × String) := #[]
   /-- Use data of DLLs that no file defines. -/
@@ -137,10 +159,12 @@ def setSubsystem (j : Job) (s separator : String) : Result Job := do
   if rest.isEmpty then return j
   return {j with version := ← release (separator.intercalate rest)}
 
+def checkBase (n : Nat) : Result Nat := do
+  require (65536 ∣ n && 0 < n && n < 2^47) s!"unsupported image base {n}"
+  return n
+
 def setBase (j : Job) (s : String) : Result Job := do
-  let n ← number s
-  require (65536 ∣ n && 0 < n && n < 2^47) s!"unsupported image base {s}"
-  return {j with base := n}
+  return {j with base := ← checkBase (← number s)}
 
 /-- The machine that the output is for, once `settle` knows it. -/
 def target (j : Job) : Machine := j.machine.getD .x64
@@ -153,7 +177,13 @@ def settle (j : Job) (m : Machine) : Result Job := do
   require (j.base < 2^(8*m.width)) s!"unsupported image base {j.base}"
   -- Addresses above 4 GiB are only for 64-bit programs.
   let j := if wide then j else j.withFlag 0x20 false
-  return { j with machine := some m, base := if j.base != 0 then j.base else if wide then 0x140000000 else 0x400000 }
+  let base := if j.base != 0 then j.base else match wide, j.library with
+    | true, true => 0x180000000
+    | true, false => 0x140000000
+    | false, true => 0x10000000
+    | false, false => 0x400000
+  return { j with machine := some m, base
+                  exports := (j.exports.map (·.decorate m (j.style == .gnu) false)).foldl addExport #[] }
 
 /-- A number that has to be a power of two in a range. -/
 def power (what s : String) (low high : Nat) : Result Nat := do
@@ -164,6 +194,17 @@ def power (what s : String) (low high : Nat) : Result Nat := do
 end Job
 
 /-! ### GNU style -/
+
+def Job.addDelayed (j : Job) (library : String) : Job :=
+  if j.delayed.any (·.toLower == library.toLower) then j else {j with delayed := j.delayed.push library}
+
+/-- An operand that is a definition file is not linked. -/
+def addFile (j : Job) (path : String) (whole : Bool) : Job :=
+  if path.toLower.endsWith ".def" then {j with definitions := j.definitions.push path}
+  else {j with inputs := j.inputs.push (.file path whole)}
+
+/-- Names between commas or colons. -/
+private def names (s : String) : Array String := ((s.splitOn ",").flatMap (·.splitOn ":")).toArray.filter (!·.isEmpty)
 
 /-- What `-Bstatic` and `--whole-archive` set for the operands after them. -/
 structure Mode where
@@ -179,11 +220,11 @@ private def harmless : List String :=
    "no-insert-timestamp","no-build-id","color-diagnostics","no-color-diagnostics","fatal-warnings","no-fatal-warnings",
    "no-warnings","w","warn-duplicate-exports","no-allow-shlib-undefined",
    "allow-shlib-undefined","warn-common","no-dynamic-linker","no-undefined","g","enable-reloc-section",
-   "stats","no-map-whole-files","exclude-all-symbols","export-dynamic-symbol","O","O0","O1","O2","O3"]
+   "enable-auto-image-base","disable-auto-image-base","stats","no-map-whole-files","export-dynamic-symbol","O","O0","O1","O2","O3"]
 
 /-- Harmless too, but with a value. -/
 private def harmlessValues : List String :=
-  ["plugin","plugin-opt","threads","color-diagnostics","thinlto-cache-dir","thinlto-jobs","exclude-libs","error-limit"]
+  ["plugin","plugin-opt","threads","color-diagnostics","thinlto-cache-dir","thinlto-jobs","error-limit"]
 
 private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mode) :=
   let j? := match name with
@@ -204,12 +245,16 @@ private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mod
     | "no-bind" => some (j.withFlag 0x800 true)
     | "large-address-aware" => some {j with large := some true}
     | "disable-large-address-aware" => some {j with large := some false}
+    | "kill-at" | "k" => some {j with killAt := true}
     | "enable-stdcall-fixup" => some {j with conventions := true}
     | "disable-stdcall-fixup" => some {j with conventions := false}
     | "enable-auto-import" => some {j with automatic := true}
     | "disable-auto-import" => some {j with automatic := false}
     | "enable-runtime-pseudo-reloc" | "enable-runtime-pseudo-reloc-v2" => some {j with corrects := true}
     | "disable-runtime-pseudo-reloc" => some {j with corrects := false}
+    | "shared" | "Bshareable" | "dll" => some {j with library := true}
+    | "export-all-symbols" => some {j with exportAll := some true}
+    | "exclude-all-symbols" => some {j with exportAll := some false}
     | "disable-reloc-section" => some {j with fixed := true}
     | _ => if harmless.contains name then some j else none
   match j?, name with
@@ -238,6 +283,10 @@ private def gnuValue (j : Job) (mode : Mode) (name value : String) : Option (Res
     | _ => .error s!"unsupported machine {value}"
   | "subsystem" => some (j.setSubsystem value ":")
   | "image-base" => some (j.setBase value)
+  | "delayload" => some (.ok (j.addDelayed value))
+  | "out-implib" => some (.ok {j with importLibrary := some value})
+  | "exclude-symbols" => some (.ok {j with unexported := j.unexported ++ (names value).map named})
+  | "exclude-libs" => some (.ok {j with privates := j.privates ++ names value})
   | "stack" => some do return {j with stack := ← sizes j.stack value}
   | "heap" => some do return {j with heap := ← sizes j.heap value}
   | "section-alignment" => some do return {j with sectionAlign := ← Job.power "section alignment" value 4096 (2^20)}
@@ -259,7 +308,7 @@ def parseGnu (j : Job) (mode : Mode) : List String → Result Job
   | [] => .ok j
   | arg::rest => do
     if !arg.startsWith "-" || arg == "-" then
-      return ← parseGnu {j with inputs := j.inputs.push (.file arg mode.whole)} mode rest
+      return ← parseGnu (addFile j arg mode.whole) mode rest
     let long := arg.startsWith "--"
     let name := (arg.drop (if long then 2 else 1)).toString
     if let some (j,mode) := gnuFlag j mode name then return ← parseGnu j mode rest
@@ -294,7 +343,7 @@ private def switches : List (String × Nat) :=
 with any value, and the second only with these. -/
 private def silent : List String :=
   ["nologo","ignore","verbose","incremental","pdb","pdbaltpath","natvis","timestamp","brepro","threads","errorlimit",
-   "wx","lldignoreenv","editandcontinue","throwingnew","guardsym","exclude-symbols","demangle","time","ltcg","opt:lbr"]
+   "wx","lldignoreenv","editandcontinue","throwingnew","guardsym","demangle","time","ltcg","opt:lbr"]
 /-- Only i386 has the table that `/safeseh` is about. -/
 private def silentAlone : List String := ["safeseh"]
 private def silentWith : List (String × String) :=
@@ -317,6 +366,14 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
   | "include", some v => some (.ok {j with roots := j.roots.push (named v)})
   | "subsystem", some v => some (j.setSubsystem v ",")
   | "base", some v => some (j.setBase v)
+  | "dll", none => some (.ok {j with library := true})
+  | "noentry", none => some (.ok {j with entryless := true})
+  | "export", some v => some do return {j with exports := addExport j.exports (← Offered.parse (named v))}
+  | "exclude-symbols", some v => some (.ok {j with unexported := j.unexported ++ (names v).map named})
+  | "def", some v => some (.ok {j with definitions := j.definitions.push v})
+  | "delayload", some v => some (.ok (j.addDelayed v))
+  | "implib", some v => some (.ok {j with importLibrary := some v})
+  | "noimplib", none => some (.ok {j with noImportLibrary := true})
   | "stack", some v => some do return {j with stack := ← sizes j.stack v}
   | "heap", some v => some do return {j with heap := ← sizes j.heap v}
   | "align", some v => some do return {j with sectionAlign := ← Job.power "section alignment" v 4096 (2^20)}
@@ -395,21 +452,43 @@ def parseMicrosoft (j : Job) (args : List String) : Result Job := do
       | o => o}
   return j
 
-def parse (style : Style) (args : List String) : Result Job := do
-  let j ← match style with
-    | .gnu => parseGnu style.job {} args
-    | .microsoft => parseMicrosoft style.job args
+/-- Check a job once definition files have added to it. -/
+def finish (j : Job) : Result Job := do
+  require (j.library || !j.entryless) "a program needs an entry point"
   require (j.stack.2 ≤ j.stack.1 && j.heap.2 ≤ j.heap.1) "more stack or heap is committed than reserved"
   require ([j.version,j.system.getD j.version,j.image].all fun v => v.1 < 65536 && v.2 < 65536) "invalid version"
   require (!j.inputs.isEmpty) "no input files"
   return if j.fixed then j.withFlag 0x40 false else j
+
+def parse (style : Style) (args : List String) : Result Job :=
+  match style with
+  | .gnu => parseGnu style.job {} args
+  | .microsoft => parseMicrosoft style.job args
+
+/-- Where the output goes. -/
+def Job.output (j : Job) : String := j.out.getD <| match j.style, (j.inputs[0]? : Option Operand) with
+  | .microsoft, some (Operand.file path _) =>
+    ((System.FilePath.mk path).withExtension (if j.library then "dll" else "exe")).toString
+  | _, _ => "a.exe"
+
+/-- What the command line asks for comes before a definition file, except that
+the file's sizes stand, as in LLD. -/
+def define (j : Job) (d : Definition) : Result Job := do
+  let sizes := fun (old : Nat × Nat) (new : Option (Nat × Option Nat)) => (new.map fun n => (n.1,n.2.getD old.2)).getD old
+  let base ← match d.base with
+    | some n => if j.base == 0 then Job.checkBase n else pure j.base
+    | none => pure j.base
+  return {j with
+    base, module := j.module <|> d.name, out := j.out <|> d.name
+    exports := d.exports.foldl addExport j.exports, stack := sizes j.stack d.stack, heap := sizes j.heap d.heap
+    image := if j.image == (0,0) then d.version.getD j.image else j.image}
 
 /-- One option of a `.drectve` section. MinGW compilers write these too. -/
 def directive (j : Job) (arg : String) : Result Job := do
   let (name,value) := splitOption arg
   -- The files chosen already contain what `/include` names.
   if name == "include" then return j
-  if name == "export" then throw s!"exports are not supported: {arg}"
+  if let ("export",some v) := (name,value) then return {j with exports := addExport j.exports ((← Offered.parse v).decorate j.target (j.style == .gnu) true)}
   match microsoft j arg with
   | some r =>
     -- The command line comes first.

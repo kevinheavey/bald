@@ -317,6 +317,11 @@ fn prepass_file<'link, const COMMON: bool>(
             }
             continue;
         }
+        // GC may still drop this section: `pack_file` refuses the survivors.
+        if naming.lld && shdr.sh_flags & SHF_LINK_ORDER != 0 && excluded_final_metadata(obj, shndx, true).is_err() {
+            link_order_secs.push(SectionId::from_usize_unchecked(shndx));
+            continue;
+        }
         let class = match walk.decide::<COMMON>(obj, shndx, &mut stack_exec, &mut script_names, &mut warning_secs)? {
             Decision::Skip => continue,
             Decision::Merge => PreSec::Merge,
@@ -421,7 +426,8 @@ impl<'script, 'link> Walk<'script, 'link> {
         // walk for why).
         let placed = script_placement::<COMMON>(script, obj, shndx, in_name)?;
         if placed == Some(Place::Discard) {
-            return Ok(Decision::Skip);
+            // What a property note says of its object's code stays true.
+            return Ok(if is_gnu_property_section(in_name) { Decision::Property } else { Decision::Skip });
         }
         let ordered = placed
             .is_none()
@@ -538,6 +544,13 @@ pub fn pack_file<'link>(
 ) -> Result<&'link mut FileBin<'link>> {
     let Packing { storage, script, fragment, deletions, incremental } = *packing;
     let PreFile { active, names, naming, .. } = pre;
+    if naming.lld {
+        for section in pre.link_order_secs {
+            if !comdat_mask.is_some_and(|mask| mask[section.index()]) {
+                excluded_final_metadata(obj, section.index(), true)?;
+            }
+        }
+    }
     let (classes, fb) = allocate_bin(storage, obj.sections.len(), Some(&pre));
     // Few sections per file merge or are special: lists of exactly those,
     // not section-count buffers, which spread a file's pages out.
@@ -770,12 +783,15 @@ fn pack_section<'link>(
         shdr.sh_type,
         lookup.lld() && rank.spec().is_none(),
     );
+    let private = if lookup.lld() { bald_layout_bin_chunks::PRIVATE_FLAGS } else { 0 };
     let wx = || {
         shdr.sh_flags
             & (SHF_ALLOC
                 | SHF_WRITE
                 | SHF_EXECINSTR
                 | SHF_TLS
+                | SHF_MERGE
+                | private
                 | if obj.e_machine == bald_elf_types::EM_X86_64 { 0x1000_0000 } else { 0 })
     };
     let advance = || {
@@ -794,7 +810,7 @@ fn pack_section<'link>(
         }
         Ok(PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(ci), rel }))
     };
-    let ci = match lookup.find(chunks, folded, rank, shdr.sh_flags) {
+    let first = match lookup.find(chunks, folded, rank, shdr.sh_flags) {
         Some(ci) => ci,
         None if let Some(ci) = lookup.find_default(chunks, folded, rank, shdr.sh_flags) => ci,
         None => {
@@ -804,6 +820,11 @@ fn pack_section<'link>(
             return packed(ci, 0);
         }
     };
+    let mut ci = chunks.latest(first);
+    if align > chunks.as_slice()[ci].align {
+        let run = chunks.as_slice()[ci].next_run(align);
+        ci = chunks.continue_run(first, run);
+    }
     let c = &mut chunks.as_mut_slice()[ci];
     // The first contributor already supplied these bits for this file.
     if c.first_flags != shdr.sh_flags {
@@ -813,7 +834,6 @@ fn pack_section<'link>(
         c.wx |= wx();
     }
     lookup.merge_type(c, folded);
-    c.align = c.align.max(align);
     let start = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
     if start > u32::MAX as u64 {
         return Err(bald_error::unsupported(format!(

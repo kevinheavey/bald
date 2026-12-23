@@ -34,7 +34,7 @@ fn rewriting_unwind_inputs_preserves_adjacent_output_contents() {
 
 #[test]
 fn prel31_range_checks_signed_bounds_and_32_bit_wrap() {
-    use super::in_prel31;
+    use bald_arm_exidx_elide::reach::in_prel31;
     for (target, place, fits) in [
         (0x3fff_ffff, 0, true),
         (0x4000_0000, 0, false),

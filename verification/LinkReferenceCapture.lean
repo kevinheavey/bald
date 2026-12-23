@@ -19,11 +19,11 @@ inductive Fault where
 /-- The output `b` has the meaning of our own link of the same files. -/
 structure Verified (disk : Files) (args : List String) (b : ByteArray) where
   state : State
-  plan : Planned
   image : SystemLink.Image
+  stage : LinkFinish.Stage
+  notes : Notes
   read : (interpret args : Snapshot State).run disk = .ok state
-  planned : (state.job.unfolded.prepare : Snapshot Planned).run disk = .ok plan
-  system : plan.image = .system image
+  planned : (System.plan state.job.unfolded : Snapshot _).run disk = .ok (image,stage,notes)
   agreement : SystemLink.Compare.Agreement image b state.job.folding
 
 /-- The verdict holds wherever the recorded lookups have the recorded results. No other
@@ -45,16 +45,14 @@ def judge (disk : Files) (args : List String) (b : ByteArray) : Except Fault (Ve
   match read : (interpret args : Snapshot State).run disk with
   | .error e => .error (planning e)
   | .ok state =>
-    match planned : (state.job.unfolded.prepare : Snapshot Planned).run disk with
+    if state.job.finish.relocatable then .error (.unsupported "a relocatable file") else
+    -- Static links have other stages too, but only this one has a plan to compare with.
+    match planned : (System.plan state.job.unfolded : Snapshot _).run disk with
     | .error e => .error (planning e)
-    | .ok plan =>
-      match system : plan.image with
-      | .static _ => .error (.unsupported "a static program")
-      | .system image =>
-        if image.machine != .x86 || image.plan.options.alone then
-          .error (.unsupported "expected an x86-64 file with a dynamic loader")
-        else match SystemLink.Compare.run image b {folds := state.job.folding} with
-          | .error e => .error (comparing e)
-          | .ok agreement => .ok ⟨state,plan,image,read,planned,system,agreement⟩
+    | .ok (image,stage,notes) =>
+      if image.machine != .x86 then .error (.unsupported "expected an x86-64 file")
+      else match SystemLink.Compare.run image b {folds := state.job.folding} with
+        | .error e => .error (comparing e)
+        | .ok agreement => .ok ⟨state,image,stage,notes,read,planned,agreement⟩
 
 end LinkReference.Captured

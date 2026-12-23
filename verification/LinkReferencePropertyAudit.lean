@@ -33,7 +33,7 @@ instance (b : ByteArray) (p : Program) : Decidable (Valid b p) := by
   unfold Valid
   infer_instance
 
-def program (rows : LinkProperty.Rows) (b : ByteArray) : ResultOf (Option Segment) := do
+def program (rows : LinkProperty.Rows) (b : ByteArray) (machine : Nat := 62) : ResultOf (Option Segment) := do
   need (Stripped.bounded b) "invalid program table extent"
   let ps := loads b
   let props := ps.filter property
@@ -43,13 +43,13 @@ def program (rows : LinkProperty.Rows) (b : ByteArray) : ResultOf (Option Segmen
   let [p] := props | throw "missing or duplicate GNU property segment"
   need (decide (Valid b p)) "invalid GNU property mapping"
   let s := p.segment
-  let actual ← LinkProperty.decode b s.offset s.filesz
+  let actual ← LinkProperty.decode b s.offset s.filesz machine
   need (actual == rows) "GNU property mismatch"
   return some s
 
 def directoryRow (b : ByteArray) (span : Option Segment) (kind : Nat := 2)
-    (tableKind : Nat := 2) : ResultOf Unit := do
-  let f ← readInfoFor 8 kind 62 b tableKind
+    (tableKind : Nat := 2) (machine : Nat := 62) : ResultOf Unit := do
+  let f ← readInfoFor 8 kind machine b tableKind
   if span.isNone && !f.sections.any (·.kind == 7) then return ()
   let some strings := f.sections[sectionNames b]? | throw "missing output section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "invalid output section names"
@@ -63,8 +63,9 @@ def directoryRow (b : ByteArray) (span : Option Segment) (kind : Nat := 2)
     s.start == p.offset && s.size == p.filesz && number b (off s.index + 16) 8 == p.vaddr &&
     number b (off s.index + 48) 8 == 8) "invalid GNU property section"
 
-def verify (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2) : ResultOf Unit := do
-  let span ← program j.propertyRows b
-  if !stripped then directoryRow b span kind
+def verify (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2)
+    (machine : Nat := 62) : ResultOf Unit := do
+  let span ← program j.propertyRows b machine
+  if !stripped then directoryRow b span kind (machine := machine)
 
 end LinkReference.PropertyAudit

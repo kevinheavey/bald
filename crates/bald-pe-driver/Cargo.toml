@@ -18,6 +18,7 @@ bald-pe-incr-selection.workspace = true
 bald-execution.workspace = true
 bald-pe-relink-artifact.workspace = true
 bald-output-io.workspace = true
+bald-output-stat.workspace = true
 bald-pe-driver-types.workspace = true
 bald-error.workspace = true
 bald-input-cache-state.workspace = true
