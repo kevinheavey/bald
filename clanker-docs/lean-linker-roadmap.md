@@ -74,7 +74,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74 |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 is finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -531,11 +531,11 @@ Move the rest to Lean and delete each Rust crate when nothing depends on it.
 [The validator plan](translation-validation-plan.md) and [contract](../crates/bald-validate/README.md)
 say what the Rust side checks today. Add nothing new there: new checks go here.
 
-All but 74 can start now, each in its own session.
+66 is finished. All others but 74 can start now, each in its own session.
 
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
-| [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | `bald-validate-wasm` |
+| [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | Finished |
 | [67](#stream-67-freestanding-aarch64-and-rv64) | Freestanding AArch64 and RV64 | `link_arch_audit.py`, `LinkReferenceArch*Audit*` | `bald-validate-aarch64`, `-riscv64` |
 | [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | |
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | |
@@ -570,18 +570,9 @@ The failures below were seen on 2026-12-23 at `9861d2a9`, on Ubuntu 24.04 with G
 
 #### Stream 66: WebAssembly
 
-**Now:** `WasmLinkMeaningReplay` accepts the direct-call programs of the Rust
-crate's tests, for wasm32 and wasm64, with and without `--gc-sections` and with `--incremental`. It
-rejects a call that was pointed at the wrong function, and an old file after an edit.
-
-**Next**
-- Go through the remaining tests in `crates/bald-validate-wasm/tests`: arrays, wide indices,
-  recursion and memory64. Move what `wasm_link_meaning.py` lacks.
-- The Rust crate also checks the exact room Bald leaves for edits (`src/reserved.rs`) and
-  that no unused function is kept. Lean allows any. Move these to a Bald test if none covers them.
-- Delete the crate and its step in `deep-validation.yml`.
-
-**Done when** the crate is gone and CI's `formats` job covers its cases.
+**Finished.** [`wasm_link_meaning.py`](wasm-link-meaning.md) links the programs that `bald-validate-wasm` tested and
+rejects the same damage, except where no program or host can tell. CI's `formats` job runs it. A Bald test
+checks the exact room for edits and that no unused function is kept.
 
 #### Stream 67: Freestanding AArch64 and RV64
 

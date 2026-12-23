@@ -847,28 +847,11 @@ the last contribution even though the checksum code ran correctly.
 places it at the end of text. Keep the short-index control to detect a
 recurrence.
 
-**W1 evidence.** The [Wasm validator](../crates/bald-validate-wasm)
-checks unstripped static direct calls, signatures, GC, function identity,
-exports, integer bodies, stack and memory layout and incremental slots.
-A type-correct call to the wrong function still ran under Node. It
-returned 19 instead of 42 and failed the relocation check. The wide
-case crosses index 127, swaps names with calls, and accepts an equivalent
-reordering when the bodies move too. A disconnected recursive pair
-tests both retention and removal. The [Adler-32 harness](../scripts/verify-validator-wasm.py)
-uses four cold links and five incremental stages for each of wasm32 and
-memory64. Calling `adler32_z` directly preserves all nine checksums
-but the previous image has an extra live function. This is a real
-zlib routine with a wrapper.
-
-The [array cases](../crates/bald-validate-wasm/tests/array/mod.rs)
-check the sole live wasm32 byte array from a separate object. The
-relocation and active segment must independently point to the ABI base.
-Changing both together would let the code read the correct data at a
-wrong address. The checker rejects that image, a changed unused tail
-byte and a shortened signed LEB disguised by a no-op. A separate local
-Adler-32 probe linked this form across Bald, incremental Bald and LLD
-with GC enabled and disabled. Full application captures, general data
-initialization, indirect calls and shared modules remain open.
+**W1 evidence.** [The Lean checker](wasm-link-meaning.md) replaced the Rust one. It checks
+wasm32 and wasm64 programs from LLD and Bald, with their data, archives and
+indirect calls, and Bald's incremental links. Its test rejects a type-correct call to
+the wrong function, and accepts two functions that changed places along with their
+calls. Shared modules remain open.
 
 **P1 evidence.** The [Windows x64 profile](../crates/bald-validate-pe)
 checks direct COFF objects, COMDATs, both import-library indexes, named
