@@ -835,13 +835,6 @@ fn pack_section<'link>(
     }
     lookup.merge_type(c, folded);
     let start = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
-    if start > u32::MAX as u64 {
-        return Err(bald_error::unsupported(format!(
-            "{}: sections named {} exceed 4GiB in one object",
-            obj.name,
-            String::from_utf8_lossy(c.name())
-        )));
-    }
     c.size = start.checked_add(advance()).context("input section size overflows u64")?;
-    packed(ci, start as u32)
+    packed(ci, start)
 }

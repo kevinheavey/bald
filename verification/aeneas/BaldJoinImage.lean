@@ -27,8 +27,8 @@ theorem join_parts (j : LinkObjects.Job) (ids : List Nat) : (Named.join j ids).p
 
 theorem joined_flags {ps : List Part} {f : Part → Part} (same : ∀ p, SameShape p (f p)) (ids : List Nat) (p : Part) :
     (Named.joined (ps.map f) ids (f p)).flags = (Named.joined ps ids p).flags := by
-  have fold (qs : List Part) (n : Nat) : ((qs.map f).filter (·.name == (f p).name)).foldl (fun x q => x ||| (q.flags &&& 5)) n =
-      (qs.filter (·.name == p.name)).foldl (fun x q => x ||| (q.flags &&& 5)) n := by
+  have fold (qs : List Part) (n : Nat) : ((qs.map f).filter (fun q => Named.outputName q.name == Named.outputName (f p).name)).foldl (fun x q => x ||| (q.flags &&& 5)) n =
+      (qs.filter (fun q => Named.outputName q.name == Named.outputName p.name)).foldl (fun x q => x ||| (q.flags &&& 5)) n := by
     induction qs generalizing n with
     | nil => rfl
     | cons q qs ih =>
@@ -42,7 +42,7 @@ theorem joined_flags {ps : List Part} {f : Part → Part} (same : ∀ p, SameSha
   rw [(same p).id]
   split
   · dsimp only
-    rw [fold,(same p).flags]
+    rw [fold,(same p).flags,(same p).called]
   · exact (same p).flags
 
 theorem permissions {p q : Part} (same : p.flags = q.flags) : partPermissions p = partPermissions q := by
@@ -305,9 +305,9 @@ theorem kept (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
   have at_ {p : Part} (mem : p ∈ (g.cut t).parts) : atId (g.layout a t) p.block.id = g.base a p :=
     at_part merged (List.mem_append_left _ mem)
   refine ⟨?_,placed.linked,?_⟩
-  · intro p left family q right same before
+  · intro numbered p left family q right same before
     unfold Order.precedes
-    rcases arranged.arrays p left family q right same before with h | h | h
+    rcases arranged.arrays numbered p left family q right same before with h | h | h
     · exact .inl h
     · exact .inr (.inl h)
     · rw [at_ left,at_ right]

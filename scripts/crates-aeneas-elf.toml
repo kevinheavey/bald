@@ -433,12 +433,12 @@ cases = "SectionAssertCases"
 modules = { LoopRounds = [], SectionAssert = ["recognized", "kept", "assigned"] }
 
 [layout-bin-chunks]
-roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::_::first", "bald_layout_bin_names::_::classify"]
+roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::_::first", "crate::PackedClass::new", "crate::PackedClass::get", "bald_layout_bin_names::_::classify"]
 include = ["bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq"]
 types = ["bald_arithmetic.Pow2Alignment"]
 opaque = ["crate::lookup::same_name"]
 cases = "ChunkTypesCases"
-modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"] }
+modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ClassWords = ["read_back"] }
 
 [elf-stack-policy]
 roots = ["crate::default_execstack", "crate::verdict", "crate::note"]
@@ -536,3 +536,9 @@ roots = ["crate::visit_843419", "crate::visit_835769", "crate::write", "crate::a
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_aarch64_errata_types::_"]
 cases = "ErrataCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], ErrataWords = [], ErrataScan = ["scan_843419_exact", "scan_835769_exact"], ErrataStub = ["write_exact", "adr_fix_exact"] }
+
+[layout-bin-serial]
+roots = ["crate::append"]
+include = ["bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]
+cases = "SectionAppendCases"
+modules = { Straight = [], RunPacking = ["placeAll_exact"], SectionAppend = ["append_exact", "filled_apart"] }

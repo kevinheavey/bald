@@ -38,4 +38,10 @@ def ChunkFolded : Option Nat :=
   | .ok s => some s.sh_type.val
   | _ => none
 
+/-- An offset past 4 GiB, written to the class table and read back. -/
+def ClassHigh : Option (Nat × Nat) :=
+  match (do let p ← PackedClass.new (.Normal 7#u32 6442450945#u64); p.get).match with
+  | .ok (.Normal chunk rel) => some ((let c : Std.U32 := chunk; c.val),rel.val)
+  | _ => none
+
 end ChunkTypesCases

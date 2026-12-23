@@ -19,7 +19,7 @@ use bald_layout_bin_names::{
 use bald_layout_bin_script::{Contrib, ContribRank, apply_script_order};
 use bald_layout_bin_types::BinCore;
 use bald_layout_bin_types::options::BinOptions;
-use bald_layout_merge_types::MergeMapId;
+use bald_layout_merge_types::{MergeMapId, OutputSection};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::LinkWarning;
@@ -409,18 +409,13 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             return Err(bald_elf_section_contracts::tls_mismatch(&osec.name));
         }
         bald_layout_bin_types::flags::add(osec, flags, entsize, obj.e_machine, relocatable, opts.mode.lld());
-        if osec.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS {
-            osec.sh_type = sh_type;
-        }
-        osec.align = osec.align.max(align.get());
         let advance = if opts.incremental && incremental_pad_eligible(sh_type, flags, &osec.name) {
             incremental_slot(sec_size)
         } else {
             sec_size
         };
-        let (offset, end) = crate::place(osec.size, align, advance).map_err(anyhow::Error::msg)?;
+        let offset = append(osec, sh_type, align, advance).map_err(anyhow::Error::msg)?;
         file_placements[shndx] = Placement { out_sec: idx.into(), offset };
-        osec.size = end;
         if script.is_some() {
             contribs.push(Contrib {
                 out_sec: idx,
@@ -498,6 +493,25 @@ pub fn place(cursor: u64, align: Pow2Alignment, advance: u64) -> Result<(u64, u6
     let offset = align.checked_align_up(cursor).ok_or("output section alignment overflows u64")?;
     let end = offset.checked_add(advance).ok_or("output section size overflows u64")?;
     Ok((offset, end))
+}
+
+/// Put an input (or a packed chunk) at the end of its output section and
+/// return its offset. The section keeps the strictest alignment, and any
+/// stored input gives a zero-filled section contents in the file.
+#[inline]
+pub fn append(
+    output: &mut OutputSection,
+    sh_type: u32,
+    align: Pow2Alignment,
+    advance: u64,
+) -> Result<u64, &'static str> {
+    if output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS {
+        output.sh_type = sh_type;
+    }
+    output.align = output.align.max(align.get());
+    let (offset, end) = place(output.size, align, advance)?;
+    output.size = end;
+    Ok(offset)
 }
 
 #[cfg(test)]

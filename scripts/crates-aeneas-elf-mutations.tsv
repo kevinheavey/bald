@@ -253,3 +253,7 @@ ErrataEnd	aarch64-errata	src/lib.rs	end - off >= 16	end - off > 16	some [(0, 12)
 ErrataFilter	aarch64-errata	src/lib.rs	at % 4 == 0 &&	at % 8 == 0 &&	some [8]	some []	ErrataScan	scan_835769_exact
 ErrataBack	aarch64-errata	src/lib.rs	branch(patch.stub + 4, patch.site + 4)	branch(patch.stub + 4, patch.site)	some [2, 0, 0, 20, 0, 0, 0, 0, 2, 0, 64, 249, 254, 255, 255, 23]	some [2, 0, 0, 20, 0, 0, 0, 0, 2, 0, 64, 249, 253, 255, 255, 23]	ErrataStub	write_exact
 ErrataAdr	aarch64-errata	src/lib.rs	(1 << 20)..1 << 20)	(1 << 20)..1 << 21)	some false	some true	ErrataStub	adr_fix_exact
+AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.align.min(align.get())	some (some 8, 11, 8, 1)	some (some 8, 11, 4, 1)	SectionAppend	append_exact
+AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
+AppendSize	layout-bin-serial	src/lib.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact
+ClassHigh	layout-bin-chunks	src/lib.rs	high: (rel >> 32) as u32	high: 0	some (7, 6442450945)	some (7, 2147483649)	ClassWords	read_back
