@@ -955,9 +955,10 @@ Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections 
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same
-files, also through library scripts such as glibc's `libm.a`.
+files, also through library scripts such as glibc's `libm.a`. `CommandClaim.claim` states this as `ArgumentsClaim` with one extra
+condition, `Handled`. The stream is finished when `Handled` holds for every command of `Asks`.
 
-Two sessions share what is left. **90a** has `Opens`, `parse_options` and the statement of `ArgumentsClaim`.
+Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **90b** has the other options of `LinkReferenceOptions`.
 
 **Next**
@@ -967,7 +968,10 @@ Two sessions share what is left. **90a** has `Opens`, `parse_options` and the st
 - Cover the other options of `LinkReferenceOptions`, 99 of its 143 long names: first other values of `-m`, `-z`
   and `--build-id=`, then `--defsym` and `--no-dynamic-linker`. Add each to `bald_args_plain::words`, whose
   first unknown word sends the rest of the line to handlers without proofs. For more keywords of
-  `-z`, extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
+  `-z`, extend `keywords` and `Switches` in `CommandOptions`. Each one makes `Handled` hold for more commands.
+- `Handled.objects` assumes that `LinkEdit.Archives.collect` takes the files between `--start-lib` and `--end-lib`. The reference
+  calls it after its edits. An option such as `--strip-debug` can bring files below its limit of 4 GB, so a link that the reference
+  makes does not imply this. Give `Opens.lib` a definition without that limit first.
 
 ### Open parts of stream 85
 

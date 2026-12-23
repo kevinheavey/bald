@@ -311,6 +311,9 @@ theorem symbol_bytes {x : String} {n : LinkObjects.SymbolName} (h : symbol x = .
   · cases h; rfl
   · cases h
 
+/-- Where both programs look for libraries: the directories of the command, then the usual ones. -/
+def searched (dirs : List String) : List String := (dirs ++ standardDirs .x86).map (LinkReference.ScriptSource.rooted "")
+
 /-- **Stage 90, for the options of covered lines.** They say the same in both programs, and so do the
 inputs and search directories. `raw` is the command without response files, and `words` has
 each value in a word of its own. -/
@@ -321,7 +324,7 @@ theorem options {files : Files} {args raw words : List String}
     {b : Bald σ} (start : Default b) :
     ∃ b' last, ReadAll rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
-      Path b'.common.args.output s.job.output ∧ s.job.sysroot = "" := by
+      Path b'.common.args.output s.job.output ∧ s.job.sysroot = "" ∧ s.job.searchDirs = searched s.job.dirs := by
   have steps : (interpret args : Snapshot State).run files =
       ((CoreLink.Command.expand .gnu 16 args : Snapshot _).run files >>= fun w =>
         (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files) := rfl
@@ -340,7 +343,12 @@ theorem options {files : Files} {args raw words : List String}
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
   rw [closed,shut] at items
-  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact plain.2.2.2.2.1⟩
+  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact plain.2.2.2.2.1,?_⟩
+  rotate_left
+  · rw [same]
+    unfold Job.searchDirs searched
+    simp only [plain.2.2.2.2.1,plain.2.2.2.2.2.1]
+    rcases plain.2.2.2.1 with m | m <;> rw [m] <;> rfl
   rw [same]
   refine ⟨?_,?_,?_,h.gc,h.header,?_⟩
   · have e := h.entry
