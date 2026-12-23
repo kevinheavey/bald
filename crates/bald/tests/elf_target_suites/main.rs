@@ -1,6 +1,7 @@
 //! Whole-target ELF suites, one module per architecture or ABI variant.
 
 mod arm32;
+mod arm32_unwind_tables;
 mod big_endian_variants;
 mod loongarch32;
 mod loongarch64;
