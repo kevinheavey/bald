@@ -54,12 +54,12 @@ theorem place_checked (x a size : Std.U64) (power : valid a.val) :
     let offset := Mir.up x.val a.val
     if offset < bound then
       if offset + size.val < bound then
-        ∃ off next, Contribution.place x a size = ok (.Ok (off,next)) ∧
+        ∃ off next, Contribution.bald_arithmetic.offsets.place x a size = ok (.Ok (off,next)) ∧
           off.val = offset ∧ next.val = offset + size.val
-      else Contribution.place x a size = ok (.Err (toStr "output section size overflows u64"))
-    else Contribution.place x a size = ok (.Err (toStr "output section alignment overflows u64")) := by
+      else Contribution.bald_arithmetic.offsets.place x a size = ok (.Err (toStr "output section size overflows u64"))
+    else Contribution.bald_arithmetic.offsets.place x a size = ok (.Err (toStr "output section alignment overflows u64")) := by
   obtain ⟨res,run,eq⟩ := LinkRepair.Extracted.returns (Extracted.alignChecked x a power)
-  simp only [Contribution.place,checked x a power,run,bind_ok]
+  simp only [Contribution.bald_arithmetic.offsets.place,checked x a power,run,bind_ok]
   split at eq
   · rename_i fits
     rw [ite_eq_left fits]
@@ -88,7 +88,7 @@ theorem place_checked (x a size : Std.U64) (power : valid a.val) :
       core.convert.FromSame.from]
 
 def advance (cursor alignment size : Nat) : Result (Std.U64 × Std.U64) := do
-  let r ← Contribution.place (scalar cursor) (scalar alignment) (scalar size)
+  let r ← Contribution.bald_arithmetic.offsets.place (scalar cursor) (scalar alignment) (scalar size)
   match r with
   | .Ok pair => ok pair
   | .Err _ => fail .panic

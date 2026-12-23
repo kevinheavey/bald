@@ -57,7 +57,7 @@ run_cmd do
   for thm in [``LinkReference.Binding.row_values, ``decoded, ``anonymous_section, ``FileNames.anonymous,
       ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
-      ``Contribution.place, ``LinkReference.Native.place_checked, ``LinkReference.Native.advance_ok,
+      ``Contribution.bald_arithmetic.offsets.place, ``LinkReference.Native.place_checked, ``LinkReference.Native.advance_ok,
       ``LinkReference.Native.alignStart_ok, ``LinkReference.Native.separate_ok,
       ``LinkReference.Native.section_ok, ``LinkReference.Native.emit_region,
       ``LinkReference.Native.advanceLoad_ok, ``LinkReference.Native.sectionsFor_ok, ``LinkReference.Native.built,
