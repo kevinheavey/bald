@@ -85,6 +85,3 @@ pub fn populate_read(bytes: &[u8]) {
     #[cfg(not(target_os = "linux"))]
     let _ = bytes;
 }
-
-#[cfg(kani)]
-mod proofs;

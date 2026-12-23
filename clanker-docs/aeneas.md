@@ -86,7 +86,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 73 Kani harnesses:
+The suite replaced 75 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -216,6 +216,10 @@ The suite replaced 73 Kani harnesses:
   literals and source references describe, for any number of runs.
 - [AdlerJoin](../verification/aeneas/AdlerJoin.lean): combining two Adler-32
   checksums gives the checksum of the joined bytes, for any lengths.
+- [AdviceRanges](../verification/aeneas/AdviceRanges.lean): the memory advised
+  for read-only input mappings is exactly the pages under the acceptable ranges,
+  in ordered chunks of at most 32 MiB, for any number of ranges and any
+  power-of-two page size (Kani checked two ranges and one page size).
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

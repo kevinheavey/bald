@@ -149,3 +149,10 @@ FrameMinimum	debug-compress	src/store.rs	len < minimum	len > minimum	none	some [
 FrameVersion	debug-compress	src/store.rs	if kind != 1 {	if kind == 1 {	none	some [9]	RunRestore	unpacked
 AdlerLow	debug-compress	src/lib.rs	u64::from(second & 0xffff) + BASE - 1	u64::from(second & 0xffff) + BASE	some 393220	some 393221	AdlerJoin	combined
 AdlerHigh	debug-compress	src/lib.rs	sum1 | sum2 << 16	sum1 | sum2 << 15	some 393220	some 196612	AdlerJoin	combined
+AdviceChunk	memory-advice	src/pages.rs	32 << 20	32 << 19	some 33554432	some 16777216	AdviceChunks	split
+AdviceTail	memory-advice	src/pages.rs	(len - offset).min(CHUNK)	(len - offset).max(CHUNK)	some [(16, 16)]	some [(16, 33554432)]	AdviceChunks	split
+AdviceTouch	memory-advice	src/pages.rs	start <= *base + *bytes	start < *base + *bytes	some [(0, 32)]	some [(0, 16), (16, 16)]	AdviceRanges	merge
+AdviceNested	memory-advice	src/pages.rs	end.max(*base + *bytes) - *base	end - *base	some [(0, 64)]	some [(0, 32)]	AdviceRanges	merge
+AdviceAligned	memory-advice	src/pages.rs	start % page != 0	start % page == 1	some []	some [(24, 16)]	AdviceRanges	merge
+AdviceRound	memory-advice	src/pages.rs	len.div_ceil(page.get())	(len / page.get())	some [(16, 32)]	some [(16, 16)]	AdviceRanges	merge
+AdviceOrder	memory-advice	src/pages.rs	|&(start, _)| start	|&(_, len)| len	some [(0, 48)]	some [(32, 16)]	AdviceRanges	advised

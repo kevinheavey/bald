@@ -137,7 +137,6 @@ bald-llvm-lto-types = 10
 bald-macho-core = 40
 bald-macho-fat = 60
 bald-macho-incr-thunks = 45
-bald-memory-advice = 15
 bald-output-patch-windows = 50
 bald-pe-gnu-reach = 15
 bald-pe-lto-support = 10

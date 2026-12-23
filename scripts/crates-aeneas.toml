@@ -236,3 +236,8 @@ modules = { Straight = [], StubBytes = [], LeFields = [], ScalarWord = ["encoded
 roots = ["crate::store::unpack", "crate::adler32_combine"]
 cases = "RunRestoreCases"
 modules = { Straight = [], StubBytes = [], RunRestore = ["unpacked"], AdlerJoin = ["combined"] }
+
+[memory-advice]
+roots = ["crate::pages::merge_page_range", "crate::pages::discard_chunks", "crate::pages::input_discard_chunks"]
+cases = "AdviceRangesCases"
+modules = { Straight = [], AdviceChunks = ["split"], AdviceRanges = ["merge", "advised"] }
