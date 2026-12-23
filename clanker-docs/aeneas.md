@@ -121,7 +121,7 @@ load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 343 Kani harnesses:
+The suite replaced 347 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -682,6 +682,10 @@ The suite replaced 343 Kani harnesses:
 - [TargetRecords](../verification/aeneas/TargetRecords.lean): code folding tells two relocation
   targets apart exactly if they differ, for any targets (Kani checked two candidates and small files).
   The proof sees the locked pool as the value it holds at each comparison.
+- [ScriptNumbers](../verification/aeneas/ScriptNumbers.lean): a linker script's integer literals. For
+  GNU ld the scanner takes the longest text that a rule of its lexer matches, with the value that
+  `strtoul` gives; for lld it takes one word, and fails exactly on the words that lld refuses.
+  [ScriptTokens](../verification/aeneas/ScriptTokens.lean) states the rules.
 
 - PE command lines, from the 34 Kani harnesses of eleven crates:
   - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a

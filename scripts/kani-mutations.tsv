@@ -1,2 +1,1 @@
 case	source	harness	before	after	expected assertion
-LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected

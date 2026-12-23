@@ -3,6 +3,7 @@
 # scripts/crates-aeneas-wasm.toml for the keys.
 
 [models]
+"core.char.methods.Char.is_digit" = "fun c r => do let d ← core.char.methods.Char.to_digit c r; ok d.isSome"
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
@@ -547,3 +548,10 @@ roots = ["crate::targets_equal", "bald_icf_types::target_record::CompactTarget::
 include = ["bald_icf_types::_", "bald_input_types::_"]
 cases = "TargetRecordsCases"
 modules = { Straight = [], LoopRounds = [], TargetRecords = ["starts_exact", "view_exact", "packed_back", "pool_exact", "equal_exact"] }
+
+[script-number]
+roots = ["crate::scan_for"]
+opaque = ["crate::malformed", "crate::overflow"]
+functions = ["malformed", "overflow"]
+cases = "ScriptNumbersCases"
+modules = { Straight = [], LoopRounds = [], ScriptTokens = ["scaled_longest", "suffix_longest", "apart", "lld_one"], ScriptNumbers = ["leading_exact", "strtoul_exact", "c_exact", "inner_exact", "suffix_exact", "dollar_exact", "gnu_exact", "gnu_dollar", "digits_exact", "lld_exact", "lld_dollar"] }

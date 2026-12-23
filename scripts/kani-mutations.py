@@ -48,8 +48,9 @@ def catalog(root):
             claims[key] = dict(re.findall(r"\[(\w+)\]\(\.\./(crates/[^#]+)#L\d+\)", links))
             if status == "Sufficient":
                 required.add(key)
-    if not required:
-        raise ValueError("No sufficient properties found in roadmap")
+    # No property may need Kani, but the table must be there.
+    if not claims:
+        raise ValueError("No properties found in roadmap")
     cases = {}
 
     def add(name, location, proof, harness, before, after, assertion, covers=1):

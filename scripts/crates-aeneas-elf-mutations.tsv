@@ -257,3 +257,9 @@ RES4	icf-refine	src/lib.rs	classes[left.index()] == classes[right.index()] && le
 RES4.inline	icf-refine	icf-types:src/target_record.rs	self.head == other.head && self.value == other.value	self.head == other.head	some false	some true	TargetRecords	equal_exact
 RES4.pool	icf-refine	icf-types:src/target_record.rs	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	some false	some true	TargetRecords	equal_exact
 TargetExtra	icf-refine	icf-types:src/target_record.rs	(4 | (u64::from(namespace) << 4) | (extra << 36), offset)	(4 | (u64::from(namespace) << 4) | (extra << 37), offset)	some 18446743936270598164	some 18446743798831644692	TargetRecords	view_exact
+LAY5	script-number	src/lib.rs	run.iter().rposition(	run.iter().position(	some (1, 3)	some (1, 2)	ScriptNumbers	inner_exact
+NumberLonger	script-number	src/lib.rs	suffix_form.1 > c_form.1	suffix_form.1 < c_form.1	some (15, 3)	some (17, 2)	ScriptNumbers	gnu_exact
+NumberOctal	script-number	src/lib.rs	if end > 1 && src[0] == b'0' { 8 }	if end > 1 && src[0] == b'0' { 10 }	some (8, 3)	some (10, 3)	ScriptNumbers	c_exact
+NumberName	script-number	src/lib.rs	if src.get(len).is_some_and	if src.get(end).is_some_and	some (1024, 3)	none	ScriptNumbers	dollar_exact
+NumberLarge	script-number	src/lib.rs	unwrap_or(u64::MAX)	unwrap_or(0)	some (18446744073709551615, 18)	some (0, 18)	ScriptNumbers	strtoul_exact
+NumberWord	script-number	src/lib.rs	if len < text.len()	if len + 1 < text.len()	none	some (1, 2)	ScriptNumbers	digits_exact
