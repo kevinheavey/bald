@@ -99,6 +99,11 @@ jobs:
             g++-14-loongarch64-linux-gnu g++-i686-linux-gnu g++-x86-64-linux-gnux32 g++-arm-linux-gnueabihf
             g++-s390x-linux-gnu g++-m68k-linux-gnu g++-sh4-linux-gnu g++-powerpc-linux-gnu g++-sparc64-linux-gnu
             qemu-user-static' || '' }}
+      # GNU nm, ranlib and ar load every plugin in this directory each time they start,
+      # and LLVM's takes over 10 ms. The checks run them thousands of times, and never on
+      # Clang's bitcode. Clang names the plugin itself when it links.
+      - name: Keep the GNU tools from loading LLVM
+        run: rm -f /usr/lib/bfd-plugins/LLVMgold-*.so
       # Ubuntu's Node 18 cannot give a WASI module its imports.
       - uses: actions/setup-node@v6
         if: matrix.suite == 'formats wasm macho'
