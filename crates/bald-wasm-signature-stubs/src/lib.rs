@@ -7,6 +7,7 @@ use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_object::object::{Chunk, Object, Symbol, TRAP_BODY};
 use bald_wasm_resolution::link::{encounter, function_type_index, resolve, same_function_type, signature_mismatch};
+use bald_wasm_types::types::InputTypes;
 use hashbrown::{HashMap, HashSet};
 use std::collections::BTreeMap;
 
@@ -18,14 +19,29 @@ pub fn function_signature_is(objects: &[Object<'_>], r: Ref, params: &[u32]) -> 
 // Address-only declarations can use that signature too, without changing the
 // independent call_indirect types at their use sites. Normalize the input import
 // types so final and partial output share the existing import/resolution paths.
-pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], defs: &Definitions<'_>) -> Result<()> {
+// `shared` gives the type of a function a shared library defines: wasm-ld
+// checks only direct calls against it, and imports the function with it.
+pub fn normalize_import_signatures<'t>(
+    objects: &mut [Object<'_>],
+    active: &[bool],
+    defs: &Definitions<'_>,
+    shared: impl Fn(&str) -> Option<(&'t InputTypes, u32)>,
+) -> Result<()> {
     let mut groups = HashMap::<&str, Vec<Ref>>::new();
     for (oi, object) in objects.iter_mut().enumerate().filter(|(i, _)| active[*i]) {
         crate::discarded::normalize(object, defs, |name, si| groups.entry(name).or_default().push((oi, si)));
     }
     let mut changes = Vec::new();
     let mut respelled = Vec::new();
-    for refs in groups.values_mut() {
+    let mut library_types = Vec::new();
+    for (name, refs) in &mut groups {
+        if let Some((types, ty)) = shared(name) {
+            for &r in refs.iter().filter(|r| !objects[r.0].is_called_directly(r.1)) {
+                if !types.equivalent(ty, &objects[r.0].type_info, function_type_index(objects, r)?) {
+                    library_types.push((r, types, ty));
+                }
+            }
+        }
         if refs.iter().all(|&r| same_function_type(objects, r, refs[0]).unwrap_or(false)) {
             continue;
         }
@@ -63,23 +79,33 @@ pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], 
         let target = &mut objects[oi].imports[index];
         (target.module, target.name) = (import.module, import.name);
     }
+    // Library types come last: a call of another type fails later.
     for ((oi, si), selected) in changes {
         let source = &objects[selected.0];
-        let import = &source.imports[source.symbols[selected.1].index as usize];
-        let source_ty = import.ty;
-        let existing = (0..objects[oi].type_info.len())
-            .find(|&i| objects[oi].type_info.equivalent(i as u32, &source.type_info, source_ty));
-        let ty = if let Some(ty) = existing {
-            ty
+        let source_ty = source.imports[source.symbols[selected.1].index as usize].ty;
+        if let Ok([object, source]) = objects.get_disjoint_mut([oi, selected.0]) {
+            retype(object, si, &source.type_info, source_ty)?;
         } else {
-            let base = objects[oi].type_info.len();
-            let bytes = source.type_info.shifted_section(base as u32)?;
-            objects[oi].type_info.read(&bytes)?;
-            base + source_ty as usize
-        };
-        let object = &mut objects[oi];
-        object.imports[object.symbols[si].index as usize].ty = ty as u32;
+            let object = &mut objects[oi];
+            object.imports[object.symbols[si].index as usize].ty = source_ty;
+        }
     }
+    for ((oi, si), types, ty) in library_types {
+        retype(&mut objects[oi], si, types, ty)?;
+    }
+    Ok(())
+}
+/// Give the import behind symbol `si` the type `ty` of `types`.
+fn retype(object: &mut Object<'_>, si: usize, types: &InputTypes, ty: u32) -> Result<()> {
+    let base = object.type_info.len() as u32;
+    let ty = match (0..base).find(|&i| object.type_info.equivalent(i, types, ty)) {
+        Some(existing) => existing,
+        None => {
+            object.type_info.read(&types.shifted_section(base)?)?;
+            base + ty
+        }
+    };
+    object.imports[object.symbols[si].index as usize].ty = ty;
     Ok(())
 }
 pub fn recover_signature_mismatches<'a>(

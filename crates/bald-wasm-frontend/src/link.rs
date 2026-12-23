@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
+use bald_wasm_dso::dso::ExportType;
 use bald_wasm_features::features;
 use bald_wasm_options::Options;
 use bald_wasm_output::output::Linked;
@@ -361,7 +362,14 @@ fn link_impl<'a>(
             }
         }
     }
-    normalize_import_signatures(&mut objects, &active, &defs)?;
+    normalize_import_signatures(&mut objects, &active, &defs, |name| {
+        let name = wrap::output_name(opts, name);
+        let library = &libraries[*shared_definitions.get(name)?];
+        match library.exports[name].kind {
+            ExportType::Function(ty) if opts.diagnostics.check_shared_signatures => Some((&library.types, ty)),
+            ExportType::Function(_) | ExportType::Global(_) | ExportType::Tag(_) => None,
+        }
+    })?;
     if opts.relocatable() {
         recover_signature_mismatches(&mut objects, &active, &defs, diagnostics, storage, (None, None), &ir_references)?;
         // As in wasm-ld, a partial link holds --export to the same
