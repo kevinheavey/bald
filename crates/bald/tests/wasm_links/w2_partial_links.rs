@@ -486,3 +486,25 @@ fn unterminated_strings_are_refused_in_partial_links() {
         t.link(std::slice::from_ref(&object), &["-r", "-O0"], linker);
     }
 }
+
+/// A stub library's functions need what it lists for them, whatever the
+/// unresolved-symbol policy; `-r` dropped the names nothing defines.
+#[test]
+fn stub_library_dependencies_are_checked_in_partial_links() {
+    let Some(t) = W::new() else { return };
+    let object = t.cc("stub_user", "int host(void);\nint here = 1;\nint run(void) { return host(); }");
+    let stub = |name: &str, needs: &str| {
+        let path = t.path(name);
+        std::fs::write(&path, format!("#STUB\nhost: {needs}\n")).unwrap();
+        path
+    };
+    let (missing, present) = (stub("missing.so", "nowhere"), stub("present.so", "here"));
+    for linker in [BALD, LLD] {
+        for flags in [&["-r"][..], &["-r", "--allow-undefined"]] {
+            let out = t.try_link(linker, &[&object, &missing], flags, &t.path("stub.wasm"));
+            assert!(!out.ok(), "{linker:?} {flags:?} linked");
+            assert!(out.stderr.contains("undefined symbol: nowhere. Required by"), "{linker:?}: {}", out.stderr);
+            t.link(&[&object, &present], flags, linker);
+        }
+    }
+}
