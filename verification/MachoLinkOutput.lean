@@ -260,8 +260,24 @@ def indirect : List Indirect :=
     | .global name => (rows[name]?).elim .unnamed .symbol
     | .own .. => .unnamed
 
-/-- A row for each function, and rows without an encoding between them. -/
-def unwindRows : Result (List Unwind × Nat) := do
+/-- What the unwinder has to find from each address between the row's start and `stop`. -/
+structure Rule where
+  row : Unwind
+  stop : Nat
+  /-- The unwind program, if it is in `__eh_frame`. -/
+  program : Option ByteArray
+  deriving DecidableEq, Inhabited
+
+/-- The encoding of a function whose record in `__eh_frame` is this piece. It
+has 24 bits for the record's place. Zero makes the unwinder search all records. -/
+def deferring (encoding record : Nat) : Result Nat := do
+  let some a := x.spot (record,0) | throw "an unwind record is not in the output"
+  let some s := x.layout.find? "__TEXT" "__eh_frame" | throw "there is no __eh_frame"
+  let offset := a-s.address
+  return encoding+if offset < 2^24 then offset else 0
+
+/-- A rule for each function, and rules without an encoding between them. -/
+def unwindRows : Result (List Rule × Nat) := do
   let rows ← x.plan.functions.toList.mapM fun f => do
     let some start := x.spot (f.piece,f.offset) | throw "an unwind record is about a function that is not in the output"
     let personality ← match f.personality with
@@ -274,15 +290,18 @@ def unwindRows : Result (List Unwind × Nat) := do
       | some s => match x.spot s with
         | some a => pure (some a)
         | none => throw "an exception table is not in the output"
-    return ((⟨start,f.encoding,personality,lsda⟩ : Unwind),start+f.length)
-  let sorted := rows.mergeSort fun a b => a.1.start ≤ b.1.start
+    let encoding ← match f.frame with
+      | none => pure f.encoding
+      | some (record,_) => x.deferring f.encoding record
+    return (⟨⟨start,encoding,personality,lsda⟩,start+f.length,f.frame.map (·.2)⟩ : Rule)
+  let sorted := rows.mergeSort fun a b => a.row.start ≤ b.row.start
   let mut out := []
   let mut finish := 0
-  for (r,stop) in sorted do
-    require (finish ≤ r.start) s!"two unwind records are about the code at {r.start}"
-    if finish != 0 && finish < r.start then out := ⟨finish,0,none,none⟩ :: out
+  for r in sorted do
+    require (finish ≤ r.row.start) s!"two unwind records are about the code at {r.row.start}"
+    if finish != 0 && finish < r.row.start then out := ⟨⟨finish,0,none,none⟩,r.row.start,none⟩ :: out
     out := r :: out
-    finish := stop
+    finish := r.stop
   return (out.reverse,finish)
 
 /-- Starts of functions, for debuggers: whatever a symbol names in the code, and what has an unwind record. -/

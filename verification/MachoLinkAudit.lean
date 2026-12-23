@@ -44,10 +44,11 @@ deriving instance DecidableEq for Segment
 
 /-- A row of the unwind table. The upper bits of a stored encoding only say
 where to find the personality function and the exception table. -/
-def seen (r : Runtime.Compact.Row) : Unwind := { r.view with encoding := r.found.encoding%2^28 }
+def seen (r : Runtime.Compact.Row) : Rule :=
+  ⟨{ r.view with encoding := r.found.encoding%2^28 },r.stop,r.found.program⟩
 
 /-- What a file and the checkers' view of it have to do with the inputs. -/
-structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Effect) (rows : List Unwind × Nat) : Prop where
+structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Effect) (rows : List Rule × Nat) : Prop where
   arch : v.arch = x.job.arch
   kind : v.kind = x.job.options.kind.code
   platforms : v.platforms = [x.job.platform]
@@ -96,10 +97,8 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   /-- dyld learns which definitions here replace a library's weak ones. -/
   strong : v.strong = (if x.plan.chained then [] else x.replacing.mergeSort (· ≤ ·)) ∧
     (x.replacing ≠ [] → Image.bit v.flags 15 = true)
-  /-- The unwinder finds the record of each function. -/
+  /-- The unwinder finds the record of each function, up to its end, with its own unwind program. -/
   unwind : c.unwind.map seen = rows.1
-  /-- No function loses its unwind record because the image has no frames. -/
-  framed : (x.plan.pieces.frameless x.files).toOption = some []
   starts : c.starts = x.functionStarts
   signed : c.signature.isSome = x.job.signed
 
@@ -152,7 +151,6 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     let exports ← need _ "export"
     let strong ← need _ "weak definition"
     let unwind ← need _ "unwind table"
-    let framed ← need _ "unwind frame"
     let starts ← need _ "function start"
     let signed ← need _ "signature"
     return ⟨v,c,es,rows,(check_sound read).1,(check_sound read).2,valid,effects,unwindRows,
@@ -162,7 +160,7 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
         live := live.down, placed := placed.down, apart := apart.down, inside := inside.down
         copied := copied.down, pointers := pointers.down, stored := stored.down, separate := separate.down
         stubs := stubs.down, symbols := symbols.down, exports := exports.down, strong := strong.down
-        unwind := unwind.down, framed := framed.down, starts := starts.down, signed := signed.down }⟩
+        unwind := unwind.down, starts := starts.down, signed := signed.down }⟩
 
 end Output
 

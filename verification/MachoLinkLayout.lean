@@ -99,7 +99,7 @@ def gather (x : Plan) (protects : Bool) : Result (Array Part) := do
       | some k => pure k
       | none =>
         index := index.insert key parts.size
-        parts := parts.push { segment := key.1, name := key.2, flags := plainFlags p.flags, align := 1 }
+        parts := parts.push { segment := key.1, name := key.2, flags := plainFlags p.flags, align := if p.isFrame then 8 else 1 }
         pure (parts.size-1)
     parts := parts.set! k (← Part.push parts[k]! i p)
   return parts
@@ -132,6 +132,7 @@ def rank (p : Part) : Nat :=
     | "__text" => 0
     | "__stubs" => 2
     | "__unwind_info" => 4
+    | "__eh_frame" => 5
     | _ => if p.code then 1 else 3
   else
     match p.type with

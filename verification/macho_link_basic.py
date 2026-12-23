@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Check the Lean linker for Mach-O, `MachoLinkMain`.
 
-It has to link the C and C++ programs of macho_link_programs.py for arm64
-and x86-64 from Clang's own commands, and they have to run. They must define, import
-and export the same names as with LLD. Further cases check single options,
+It has to link the C, C++ and Rust programs of macho_link_programs.py for arm64
+and x86-64 from the compilers' own commands, and they have to run if Linux can run them.
+They must define, import and export the same names as with LLD, and each function must
+unwind in the same way. Further cases check single options,
 errors, and that the audit of the output notices damage.
 """
 
 import argparse
+import bisect
 from concurrent.futures import ThreadPoolExecutor
 import itertools
 import os
@@ -22,15 +24,50 @@ import macho_link_programs as corpus
 LEAN = Path(os.environ["LEAN_PATH"]).resolve()
 LINKER = (LEAN / "MachoLinkMain").resolve(strict=True)
 AUDIT = (LEAN / "MachoLinkAuditReplay").resolve(strict=True)
+RUNTIME = (LEAN / "MachoLinkRuntimeMain").resolve(strict=True)
 # LLD defines or asks for these even if nothing uses them.
 PRIVATE = {"dyld_stub_binder", "__dyld_private"}
 
 
+def unwinding(image, arch):
+    """What the unwinder finds at each named function: the encoding, the program from `__eh_frame`,
+    whether there is a handler, and the start of the exception table."""
+    rows = [line.split(" ")[1:] for line in corpus.run([RUNTIME, image]).splitlines() if line.startswith("unwind ")]
+    starts = [int(r[0]) for r in rows]
+    data, sections = image.read_bytes(), {}
+    for name, size, address in re.findall(r"^ +\d+ (\S+) +(\w+) (\w+)", corpus.run(["llvm-objdump", "-h", image]), re.M):
+        sections[name] = int(address, 16), int(size, 16)
+    # UNWIND_ARM64_MODE_DWARF and UNWIND_X86_64_MODE_DWARF.
+    dwarf = {"arm64": 3, "x86_64": 4}[arch]
+    base = min((a for a, _ in sections.values()), default=0) & ~0xffffffff
+
+    def table(address):
+        first, size = sections["__gcc_except_tab"]
+        # The call sites come first. Relocated pointers to types follow them.
+        return data[address - base:first + size - base][:12]
+
+    out, repeated = {}, set()
+    for line in corpus.run(["llvm-nm", "--defined-only", image]).splitlines():
+        address, kind, name = line.split(" ", 2)
+        address = int(address, 16)
+        k = bisect.bisect_right(starts, address) - 1
+        if kind not in "tT" or k < 0 or address >= int(rows[k][1]):
+            continue
+        _, _, encoding, handler, exceptions, program = rows[k]
+        encoding = int(encoding) & 0x0fffffff
+        if name in out:
+            repeated.add(name)
+        # The low bits of a DWARF encoding are a place in the image.
+        out[name] = ("DWARF" if encoding >> 24 == dwarf else encoding, program, handler != "-",
+                     exceptions != "-" and table(int(exceptions)))
+    return {name: rule for name, rule in out.items() if name not in repeated}
+
+
 def programs(work):
-    subprocess.run([sys.executable, corpus.__file__, "--only", "^c(xx)?-", "--keep", work,
+    subprocess.run([sys.executable, corpus.__file__, "--only", "^(c|cxx|rust)(-|$)", "--keep", work,
                     "--linker", f"lean={LINKER}", "--linkers", "lld,lean"], check=True)
-    images = [p for p in work.glob("c*-*/*-lean/*") if p.suffix == ".dylib" or p.name == "out"]
-    if len(images) < 60:
+    images = [p for p in work.glob("*/*-lean/*") if p.suffix == ".dylib" or p.name == "out"]
+    if len(images) < 80:
         sys.exit(f"found only {len(images)} images")
 
     def compare(image):
@@ -39,9 +76,18 @@ def programs(work):
             ours, theirs = (set(corpus.run(["llvm-nm", kind, "-j", p]).split()) - PRIVATE for p in (image, other))
             if ours != theirs:
                 sys.exit(f"{image}: llvm-nm {kind} differs from LLD in {sorted(ours ^ theirs)}")
+        ours, theirs = (unwinding(p, image.parent.name.removesuffix("-lean")) for p in (image, other))
+        for name in ours.keys() & theirs.keys():
+            if ours[name] != theirs[name]:
+                sys.exit(f"{image}: {name} unwinds with {ours[name]}, not {theirs[name]}")
+        rules = [ours[name] for name in ours.keys() & theirs.keys()]
+        return len(rules), sum(rule[0] == "DWARF" for rule in rules)
 
     with ThreadPoolExecutor() as pool:
-        list(pool.map(compare, images))
+        seen, frames = map(sum, zip(*pool.map(compare, images)))
+    if seen < 5000 or frames < 1000:
+        sys.exit(f"compared only {seen} functions, of which {frames} have DWARF records")
+    print(f"{seen} functions unwind as with LLD, {frames} of them by DWARF records")
 
 
 def damage(work):
@@ -64,7 +110,7 @@ def damage(work):
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(check, [(name, link, arch) for arch in corpus.ARCHES
                               for name, link in [("c-basic", 1), ("c-basic-old", 1), ("c-dylib", 2)]] +
-                      [("c-instructions", 1, "x86_64")]))
+                      [("cxx-dwarf", 1, "arm64"), ("cxx-dwarf", 1, "x86_64"), ("c-instructions", 1, "x86_64")]))
 
 
 OPTIONS = [
@@ -156,8 +202,6 @@ def errors(work, setup, linker):
     cc("main.c", "bitcode.o", "-flto")
     intel = ["clang", "--target=x86_64-apple-macos13.0", "-c"]
     corpus.run([*intel, "main.c", "-o", "other.o"], work)
-    # Clang has no compact record for this function, but only a frame.
-    corpus.run([*intel, "-O2", "-fomit-frame-pointer", "main.c", "-o", "frame.o"], work)
     corpus.run([*intel, "words.c", "-o", "words-x86_64.o"], work)
     os.link(work / "words.o", work / "words-arm64.o")
     (work / "text.o").write_text("not an object")
@@ -170,8 +214,7 @@ def errors(work, setup, linker):
     cases += [(BASIC[2:] + ["main.o"], "missing -arch"), (BASIC[:2] + ["main.o"], "missing -platform_version"),
               (["-arch", "arm64e", *BASIC[2:], "main.o"], "linking for arm64e is unsupported"),
               (INTEL + ["main.o"], "main.o"),
-              (INTEL + ["other.o", "-stack_size", "0x800"], "page size"),
-              (INTEL + ["frame.o"], "frame.o: _main needs DWARF unwind records")]
+              (INTEL + ["other.o", "-stack_size", "0x800"], "page size")]
     for args, message in cases:
         text = link(args, 1)
         if message not in text or "internal error" in text or not text.startswith("ld64.lean: error: "):
@@ -195,6 +238,48 @@ def errors(work, setup, linker):
             sys.exit(f"words {arch} {flag} printed {output!r} and exited with {status} {error}")
 
 
+def frame_source(compact, gap):
+    """Three functions whose records in `__eh_frame` state every distance as a number. `gap` bytes that
+    nothing reads can move the last two past the 24 bits of a compact row."""
+    names = ("first", "second", "third")
+    lines = [".text", *(f".globl _{name}\n_{name}: nop\n ret" for name in names),
+             ".section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support", ".p2align 3",
+             ".long 20, 0\n.byte 1\n.asciz \"zR\"\n.byte 1, 120, 30, 1, 16, 12, 31, 0, 0, 0, 0, 0"]
+    at = 24
+    for i in range(3):
+        # The code has 24 bytes, and this section starts after them.
+        extra = gap if i == 0 else 0
+        length = 4 + 16 + 4 + extra + 2 + 6
+        lines.append(f".long {length}, {at + 4}\n.quad {8 * i - (24 + at + 8)}, 8\n"
+                     f".byte {extra & 127 | 128}, {extra >> 7 & 127 | 128}, {extra >> 14 & 127 | 128}, {extra >> 21}\n"
+                     f".space {extra}\n.byte 14, {16 * i + 16}\n.space 6")
+        at += 4 + length
+    if compact:
+        lines += [".section __LD,__compact_unwind,regular,debug", ".p2align 3",
+                  *(f".quad _{name}\n.long 8, 0x3000000\n.quad 0, 0" for name in names)]
+    return "\n".join([*lines, ".subsections_via_symbols", ""])
+
+
+def frames(work):
+    """Records without relocations, without compact ones that refer to them, and far from the first."""
+    work.mkdir()
+    for name, compact, gap in [("plain", True, 0), ("alone", False, 0), ("far", True, 1 << 24)]:
+        (work / f"{name}.s").write_text(frame_source(compact, gap))
+        corpus.run(["clang", "--target=arm64-apple-macos13.0", "-c", f"{name}.s"], work)
+        for flags, wanted in [([], [16, 32, 48]), (["-dead_strip", "-exported_symbol", "_second"], [32])]:
+            corpus.run([LINKER, *BASIC, "-dylib", *flags, f"{name}.o"], work)
+            rules = unwinding(work / "out", "arm64")
+            programs = [rules[f"_{n}"][1] for n, k in (("first", 16), ("second", 32), ("third", 48)) if k in wanted]
+            if len(rules) != len(wanted) or not all(re.search(f"0c1f00.*0e{k:02x}", p) for k, p in zip(wanted, programs)):
+                sys.exit(f"{name} {flags}: the unwinder finds {rules}")
+    # Clang has no compact record for this function on x86-64, but only a frame.
+    (work / "main.c").write_text(SOURCES["main.c"])
+    corpus.run(["clang", "--target=x86_64-apple-macos13.0", "-O2", "-fomit-frame-pointer", "-c", "main.c"], work)
+    corpus.run([LINKER, *INTEL, "main.o"], work)
+    if (rule := unwinding(work / "out", "x86_64").get("_main")) is None or rule[0] != "DWARF":
+        sys.exit(f"the unwinder finds {rule} for a function without a prologue")
+
+
 def main():
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary).resolve()
@@ -204,7 +289,7 @@ def main():
         linker = setup.linker("lean", LINKER, True)
         with ThreadPoolExecutor() as pool:
             jobs = [pool.submit(damage, work / "programs"), pool.submit(options, setup, linker),
-                    pool.submit(errors, work / "errors", setup, linker)]
+                    pool.submit(errors, work / "errors", setup, linker), pool.submit(frames, work / "frames")]
             for job in jobs:
                 job.result()
     print(f"checked {len(OPTIONS)} sets of options and {len(ERRORS) + 6} errors, and the audit noticed the damage")

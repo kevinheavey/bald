@@ -83,6 +83,21 @@ drop d1
 drop d2
 Some("bottom") true
 """
+FRAMES = """~bottom
+~shared
+~bottom
+~shared
+~middle
+~bottom
+~shared
+~middle
+~bottom
+~shared
+~middle
+3 700 8
+~bottom
+~shared
+"""
 LIBRARY = """0:3,1:3,2:3,3.1415927ff
 411
 ~deep
@@ -165,6 +180,9 @@ def programs():
             f"cxx {options} -dynamiclib -install_name @rpath/libproblem.dylib library.cc -o libproblem.dylib",
             f"cxx {options} main.cc libproblem.dylib -Wl,-rpath,@executable_path -o out",
         ], "caught 2\nlibrary frame unwound\ncaught 4\n504\n", libraries=["libproblem.dylib"], minimum=minimum)
+        # Functions that only DWARF unwind records can describe, and others that call them.
+        yield Program(f"cxx-dwarf{name}", "cxx_dwarf", [f"cxx {options} main.cc frames.cc -o out"], FRAMES, 1,
+                      minimum=minimum)
         yield Program(f"cxx-library{name}", "cxx_library", [f"cxx {options} main.cc join.cc -o out"], LIBRARY, 9,
                       linux=NOTHING, minimum=minimum)
 

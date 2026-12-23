@@ -206,6 +206,9 @@ def functionStarts (base : Nat) (starts : List Nat) : List UInt8 :=
 
 def unwindTable (x : Output) : Result (List UInt8) := do
   let (rows,finish) ← x.unwindRows
+  -- The unwinder takes the personality and exception table from the record in `__eh_frame`, if there is
+  -- one. Leaving them out here leaves more of the three numbers for other personalities.
+  let rows := rows.map fun r => if r.program.isSome then { r.row with personality := none, lsda := none } else r.row
   if rows.isEmpty then return [] else Tables.writeUnwind x.layout.base ⟨rows,finish⟩
 
 def aligned (n : Nat) (b : ByteArray) : ByteArray := b ++ ⟨Array.replicate ((n-b.size%n)%n) 0⟩
