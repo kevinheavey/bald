@@ -1221,8 +1221,13 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   the CIE as the reference does.
 - [FrameCells](../verification/aeneas/FrameCells.lean): the cells of `Frames.encodeGroups`,
   without loops.
-- [FrameImage](../verification/aeneas/FrameImage.lean): `image` joins these. If the reference
-  encodes some CIEs with their live FDEs, Bald's `.eh_frame` and `.eh_frame_hdr` hold every cell that it writes.
+- [FrameCollect](../verification/aeneas/FrameCollect.lean): the steps of the collector for small links
+  keep records without gaps, number the CIEs, and give each FDE an earlier CIE.
+- [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
+  encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
+  cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are
+  often apart. By `image_in_any_order`, each record is then as the reference writes it for that place, and the
+  search table lists the same ranges in the same order.
   [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what this assumes of the
   Rust between the proved functions.
 
