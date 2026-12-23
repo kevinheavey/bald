@@ -1,5 +1,6 @@
 //! Stable graph validation; fixture creation and fingerprinting are untimed.
-use bald_codeview_types::{FIRST, Index, Map, Space, stable_graph_records};
+use bald_codeview_incremental::stable::stable_graph_records;
+use bald_codeview_types::{FIRST, Index, Map, Space};
 use std::{hint::black_box, time::Instant};
 
 fn main() {

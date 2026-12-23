@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
-use bald_graph_components::Components;
+use bald_graph_components::{Components, Edge};
+use bald_shared_prefix::Prefixed;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::{
@@ -466,7 +467,7 @@ impl Table {
 /// stored together and shared by every object referring to that PDB.
 #[derive(Clone, Default)]
 pub struct Map {
-    pub records: Arc<[Index]>,
+    pub records: Prefixed<Index>,
     pub id_start: Option<usize>,
 }
 impl Map {
@@ -474,10 +475,13 @@ impl Map {
         Self { records: records.into(), id_start: None }
     }
     pub fn remap(&self, value: u32, space: Space) -> Result<u32> {
+        let (own, prefix) = (self.records.own(), self.records.prefix());
         let records = match self.id_start {
-            Some(start) if space == Space::Id => &self.records[start..],
-            Some(start) => &self.records[..start],
-            None => &self.records,
+            Some(start) if space == Space::Id => &own[start..],
+            Some(start) => &own[..start],
+            None if prefix.is_empty() => own,
+            None if value < FIRST + prefix.len() as u32 => prefix,
+            None => return remap(own, value - prefix.len() as u32, space),
         };
         remap(records, value, space)
     }
@@ -513,7 +517,8 @@ pub fn merge_records(
     tpi: &mut Table,
     ipi: &mut Table,
 ) -> Result<Vec<Index>> {
-    merge_records_seeded(records, references, id_start, tpi, ipi, &[])
+    let map = vec![MergeState::Unseen; records.len()];
+    merge_from(records, references, Targets { prefix: &[], id_start }, tpi, ipi, map)
 }
 
 #[derive(Clone, Copy)]
@@ -554,19 +559,23 @@ impl MergeState {
 }
 const _: () = assert!(size_of::<MergeState>() == size_of::<Option<Index>>());
 
-pub fn merge_records_seeded(
+/// `merge_records`, of records that follow others merged already, at the
+/// indices `prefix`, as those after a precompiled header's do. `known` has
+/// the indices of records here that are merged too. Returns these records'
+/// indices only.
+pub fn merge_records_after(
+    prefix: &[Index],
     records: &[Record<'_>],
     references: &[Reference],
-    id_start: Option<usize>,
     tpi: &mut Table,
     ipi: &mut Table,
-    prefix: &[Index],
+    known: &[(usize, Index)],
 ) -> Result<Vec<Index>> {
     let mut map = vec![MergeState::Unseen; records.len()];
-    for (slot, &index) in map.iter_mut().zip(prefix) {
-        *slot = MergeState::seeded(index);
+    for &(at, index) in known {
+        map[at] = MergeState::seeded(index);
     }
-    merge_from(records, references, id_start, tpi, ipi, map)
+    merge_from(records, references, Targets { prefix, id_start: None }, tpi, ipi, map)
 }
 
 /// `merge_records`, of only the records `known` has no index for: the rest
@@ -582,20 +591,64 @@ pub fn merge_records_known(
 ) -> Result<Vec<Index>> {
     ensure!(known.len() == records.len(), "known type indices do not match the records");
     let map = known.iter().map(|index| index.map_or(MergeState::Unseen, MergeState::seeded)).collect();
-    merge_from(records, references, id_start, tpi, ipi, map)
+    merge_from(records, references, Targets { prefix: &[], id_start }, tpi, ipi, map)
+}
+
+/// What a stream's references name: a record merged before it (`prefix`),
+/// then its own. An item reference's record is `id_start` further on.
+#[derive(Clone, Copy)]
+struct Targets<'p> {
+    prefix: &'p [Index],
+    id_start: Option<usize>,
+}
+impl Targets<'_> {
+    /// The own record, or else the merged one, that `value` names.
+    #[inline]
+    fn named(self, value: u32, space: Space) -> Result<usize, Index> {
+        let at = (value - FIRST) as usize + if space == Space::Id { self.id_start.unwrap_or(0) } else { 0 };
+        self.prefix.get(at).map_or_else(|| Ok(at - self.prefix.len()), |&index| Err(index))
+    }
+    fn merged(self, map: &[MergeState], value: u32, space: Space) -> Result<Index> {
+        self.named(value, space).map_or_else(MergeState::seeded, |at| map[at]).dependency()
+    }
+    /// The own record a reference leads to, if any, checking the reference.
+    #[inline]
+    fn next(self, records: &[Record<'_>], record: &Record<'_>, reference: Reference) -> Result<Option<usize>> {
+        let value = u32_at(record.bytes, reference.at as usize)?;
+        if value < FIRST {
+            ensure!(reference.space == Space::Type || value == 0, "nonzero simple item ID {value:#x}");
+            return Ok(None);
+        }
+        let named = self.named(value, reference.space);
+        let (space, removed) = match named {
+            Ok(target) => {
+                let found = records.get(target).context("CodeView type index is out of range")?;
+                (found.space, is_precompiled_end(found.bytes))
+            }
+            Err(index) => (index.space, index.value == u32::MAX),
+        };
+        ensure!(space == reference.space, "CodeView type/item index namespace mismatch");
+        ensure!(!removed, "removed CodeView type referenced");
+        Ok(named.ok())
+    }
+    /// Each record's references in turn, for `Components::search`.
+    fn edges(self, records: &[Record<'_>], references: &[Reference]) -> impl Fn(usize, usize) -> Result<Edge> {
+        move |index, i| {
+            let record = &records[index];
+            let reference = record.references(references).get(i);
+            reference.map_or(Ok(Edge::End), |&reference| self.next(records, record, reference).map(Edge::from_target))
+        }
+    }
 }
 
 fn merge_from(
     records: &[Record<'_>],
     references: &[Reference],
-    id_start: Option<usize>,
+    targets: Targets<'_>,
     tpi: &mut Table,
     ipi: &mut Table,
     mut map: Vec<MergeState>,
 ) -> Result<Vec<Index>> {
-    let dependency = |value: u32, space: Space| {
-        (value - FIRST) as usize + if space == Space::Id { id_start.unwrap_or(0) } else { 0 }
-    };
     // Explicit DFS supports non-topological inputs without recursive
     // call-stack growth or repeated whole-stream retry passes.
     let mut stack = Vec::new();
@@ -621,7 +674,7 @@ fn merge_from(
             let rec = &records[index];
             if let Some(&reference) = rec.references(references).get(*next_ref) {
                 *next_ref += 1;
-                let Some(dependency) = target(records, id_start, rec, reference)? else { continue };
+                let Some(dependency) = targets.next(records, rec, reference)? else { continue };
                 match map[dependency] {
                     MergeState::Done(Settled::Merged(_)) => {}
                     MergeState::Done(Settled::Removed) => bail!("removed CodeView type referenced"),
@@ -637,7 +690,7 @@ fn merge_from(
                 continue;
             }
             let table = if rec.space == Space::Type { &mut *tpi } else { &mut *ipi };
-            merge_one(rec, references, &dependency, &mut map, table, &mut bytes, index)?;
+            merge_one(rec, references, targets, &mut map, table, &mut bytes, index)?;
             if let Some((_, done)) = search.as_mut() {
                 done[index] = true;
             }
@@ -653,12 +706,12 @@ fn merge_from(
         let (state, done) = search.get_or_insert_with(|| {
             (Components::new(records.len()), map.iter().map(|s| matches!(s, MergeState::Done(_))).collect())
         });
-        search_components(state, records, references, id_start, root, done, |members, cycle| {
+        state.search(root, done, targets.edges(records, references), |members, cycle| {
             let table = if records[members[0]].space == Space::Type { &mut *tpi } else { &mut *ipi };
             if cycle {
-                merge_cycle(records, references, members, &dependency, &mut map, table)
+                merge_cycle(records, references, members, targets, &mut map, table)
             } else {
-                merge_one(&records[members[0]], references, &dependency, &mut map, table, &mut bytes, members[0])
+                merge_one(&records[members[0]], references, targets, &mut map, table, &mut bytes, members[0])
             }
         })?;
     }
@@ -669,7 +722,7 @@ fn merge_from(
 fn merge_one(
     rec: &Record<'_>,
     references: &[Reference],
-    dependency: &impl Fn(u32, Space) -> usize,
+    targets: Targets<'_>,
     map: &mut [MergeState],
     table: &mut Table,
     bytes: &mut Vec<u8>,
@@ -680,7 +733,7 @@ fn merge_one(
     for reference in rec.references(references) {
         let value = u32_at(bytes, reference.at as usize)?;
         if value >= FIRST {
-            let target = map[dependency(value, reference.space)].dependency()?;
+            let target = targets.merged(map, value, reference.space)?;
             Le::put_at::<u32>(bytes, reference.at as usize, target.value);
         }
     }
@@ -699,16 +752,7 @@ pub fn target(
     record: &Record<'_>,
     reference: Reference,
 ) -> Result<Option<usize>> {
-    let value = u32_at(record.bytes, reference.at as usize)?;
-    if value < FIRST {
-        ensure!(reference.space == Space::Type || value == 0, "nonzero simple item ID {value:#x}");
-        return Ok(None);
-    }
-    let target = (value - FIRST) as usize + if reference.space == Space::Id { id_start.unwrap_or(0) } else { 0 };
-    let found = records.get(target).context("CodeView type index is out of range")?;
-    ensure!(found.space == reference.space, "CodeView type/item index namespace mismatch");
-    ensure!(!is_precompiled_end(found.bytes), "removed CodeView type referenced");
-    Ok(Some(target))
+    Targets { prefix: &[], id_start }.next(records, record, reference)
 }
 
 /// Pass each strongly connected component of the records reachable from
@@ -724,17 +768,7 @@ pub fn search_components(
     done: &mut [bool],
     emit: impl FnMut(&[usize], bool) -> Result<()>,
 ) -> Result<()> {
-    state.search(
-        root,
-        done,
-        |index, i| {
-            let record = &records[index];
-            record.references(references).get(i).map_or(Ok(bald_graph_components::Edge::End), |&reference| {
-                target(records, id_start, record, reference).map(bald_graph_components::Edge::from_target)
-            })
-        },
-        emit,
-    )
+    state.search(root, done, Targets { prefix: &[], id_start }.edges(records, references), emit)
 }
 
 /// Merge a cycle's records as one unit. Its canonical encoding gives each
@@ -746,7 +780,7 @@ fn merge_cycle(
     records: &[Record<'_>],
     references: &[Reference],
     members: &[usize],
-    dependency: &impl Fn(u32, Space) -> usize,
+    targets: Targets<'_>,
     map: &mut [MergeState],
     table: &mut Table,
 ) -> Result<()> {
@@ -764,12 +798,12 @@ fn merge_cycle(
             if value < FIRST {
                 continue;
             }
-            let target = dependency(value, reference.space);
-            let value = if let Ok(position) = members.binary_search(&target) {
+            let member = targets.named(value, reference.space).ok().and_then(|at| members.binary_search(&at).ok());
+            let value = if let Some(position) = member {
                 internal.push(at);
                 position as u32
             } else {
-                map[target].dependency()?.value
+                targets.merged(map, value, reference.space)?.value
             };
             Le::put_at::<u32>(&mut bytes, at, value);
         }
@@ -933,60 +967,6 @@ pub fn stream_after(
     Le::put_at::<u32>(&mut out, 48, hash_size);
     hashes.extend_from_slice(&offsets);
     Ok((out, hashes))
-}
-
-/// Preserve the existing DFS/dedup order only when the input graph is unchanged.
-/// Payloads may grow, but references must retain their positions and indices.
-pub struct StableRecord {
-    pub index: Index,
-    pub old: Vec<u8>,
-    pub new: Vec<u8>,
-}
-pub fn stable_graph_records(old: &[u8], new: &[u8], map: &Map) -> Result<Vec<StableRecord>> {
-    if old.is_empty() && new.is_empty() {
-        return Ok(Vec::new());
-    }
-    ensure!(u32_at(old, 0)? == 4 && u32_at(new, 0)? == 4, "unsupported incremental type signature");
-    let shared = std::ptr::eq(old, new);
-    let old = records(&old[4..])?;
-    // Identical immutable input needs only one validated record-view table.
-    let new =
-        if shared { std::borrow::Cow::Borrowed(old.as_slice()) } else { std::borrow::Cow::Owned(records(&new[4..])?) };
-    ensure!(old.len() == new.len() && old.len() == map.records.len(), "type graph size changed");
-    let mut output = Vec::with_capacity(old.len());
-    let (mut a, mut b) = (Vec::new(), Vec::new());
-    for (i, (old, new)) in old.iter().zip(new.iter()).enumerate() {
-        a.clear();
-        b.clear();
-        let ra = parse_record(old, &mut a)?;
-        let rb = parse_record(new, &mut b)?;
-        ensure!(ra.space == rb.space && a.len() == b.len(), "type graph shape changed");
-        ensure!(map.records[i].space == ra.space, "type graph map namespace mismatch");
-        for (a, b) in a.iter().zip(&b) {
-            ensure!(
-                a.at == b.at
-                    && a.space == b.space
-                    && (u32_at(old, a.at as usize)? == u32_at(new, b.at as usize)?
-                        || (a.space == Space::Type
-                            && u32_at(old, a.at as usize)? < FIRST
-                            && u32_at(new, b.at as usize)? < FIRST)),
-                "type graph edge changed"
-            );
-        }
-        let remap_record = |record: &[u8]| -> Result<Vec<u8>> {
-            let mut bytes = record.to_vec();
-            for r in &a {
-                let v = map.remap(u32_at(record, r.at as usize)?, r.space)?;
-                Le::put_at::<u32>(&mut bytes, r.at as usize, v);
-            }
-            pad_record(&mut bytes);
-            let len = u16::try_from(bytes.len() - 2)?;
-            Le::put_at::<u16>(&mut bytes, 0, len);
-            Ok(bytes)
-        };
-        output.push(StableRecord { index: map.records[i], old: remap_record(old)?, new: remap_record(new)? });
-    }
-    Ok(output)
 }
 
 pub fn is_precompiled_end(record: &[u8]) -> bool {

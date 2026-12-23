@@ -2,6 +2,7 @@
 //! Their deduplication tables must index the existing records as the full
 //! merge did: each cycle as a unit, every other record in the hash chains.
 pub mod known;
+pub mod stable;
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};

@@ -29,6 +29,7 @@ harness = false
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
+bald-shared-prefix.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dev-dependencies]

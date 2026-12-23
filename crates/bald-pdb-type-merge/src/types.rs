@@ -11,13 +11,14 @@ use crate::type_server::{Dependency, Resolutions, Server};
 use anyhow::{Context, Result, ensure};
 #[cfg(test)]
 use bald_pdb_model::Module;
+use bald_shared_prefix::Prefixed;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bald_codeview_types::{
     FIRST, Index, Map, Merged, Record, ServerFacts, Space, Table, cstring_end, is_precompiled_end, merge_records,
-    merge_records_seeded, parse_record, record_iter, u32_at,
+    merge_records_after, parse_record, record_iter, u32_at,
 };
 
 #[cfg(test)]
@@ -171,12 +172,9 @@ fn merge_sequential<const IFC: bool>(
                 unusable.push((index, why.to_owned()));
                 return Ok(Map::default());
             }
-            let (raw, prefix) = plan.input(index, module.types, &maps)?;
+            let (raw, header) = plan.input(index, module.types, &maps)?;
             let mut references = Vec::new();
-            let mut records: Vec<_> = prefix
-                .iter()
-                .map(|index| Record { bytes: &[], refs_start: 0, refs_len: 0, space: index.space })
-                .collect();
+            let mut records = Vec::new();
             let mut ifc_indices = Vec::new();
             let mut has_end = false;
             for bytes in record_iter(raw) {
@@ -194,24 +192,14 @@ fn merge_sequential<const IFC: bool>(
                     records.push(parse_record(bytes, &mut references)?);
                 }
             }
-            if !ifc_indices.is_empty() {
-                let mut known = vec![None; records.len()];
-                for (slot, &index) in known.iter_mut().zip(prefix) {
-                    *slot = Some(index);
-                }
-                for (slot, index) in ifc_indices {
-                    known[slot] = Some(index);
-                }
-                return Ok(Map::embedded(bald_codeview_types::merge_records_known(
-                    &records,
-                    &references,
-                    None,
-                    &mut tpi,
-                    &mut ipi,
-                    &known,
-                )?));
-            }
-            Ok(Map::embedded(merge_records_seeded(&records, &references, None, &mut tpi, &mut ipi, prefix)?))
+            let Some((header, count)) = header else {
+                let own = merge_records_after(&[], &records, &references, &mut tpi, &mut ipi, &ifc_indices)?;
+                return Ok(Map::embedded(own));
+            };
+            let own = merge_records_after(&header[..count], &records, &references, &mut tpi, &mut ipi, &ifc_indices)?;
+            // Each user of a header has its map's entries: share them.
+            let records = Prefixed::new(header.clone(), count, own).expect("a prefix of the header's map");
+            Ok(Map { records, id_start: None })
         })()
         .with_context(|| format!("{}: merging CodeView types", module.name))?;
         maps[index] = result;

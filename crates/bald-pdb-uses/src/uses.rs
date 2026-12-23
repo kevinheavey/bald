@@ -13,7 +13,7 @@
 
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{FIRST, Map, Space};
+use bald_codeview_types::{FIRST, Index, Map, Space};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -35,18 +35,20 @@ pub type FileWrites = (Vec<(u64, Vec<u8>)>, u64);
 /// Each TPI record's count of type-map entries naming it, over `maps`.
 pub fn count_types(par: &bald_par::Par, maps: &[Map], len: usize) -> Vec<u16> {
     let counts: Vec<AtomicU32> = par.into_iter(0..len).map(|_| AtomicU32::new(0)).collect();
-    // Modules naming one compiler PDB share its map, of up to millions of
-    // entries: count each map once, for all the modules that have it.
-    let mut shared: FxHashMap<*const bald_codeview_types::Index, (usize, u32)> = FxHashMap::default();
-    for (at, map) in maps.iter().enumerate() {
-        let entry = shared.entry(map.records.as_ptr()).or_insert((at, 0));
-        entry.1 = entry.1.saturating_add(1);
+    // Modules naming one compiler PDB share its map, and those using one
+    // precompiled header the start of its map, of up to millions of entries:
+    // count each once, for all the modules that have it.
+    let mut shared: FxHashMap<(*const Index, usize), (&[Index], u32)> = FxHashMap::default();
+    for list in maps.iter().flat_map(|map| [&map.records.own()[..], map.records.prefix()]) {
+        if !list.is_empty() {
+            let entry = shared.entry((list.as_ptr(), list.len())).or_insert((list, 0));
+            entry.1 = entry.1.saturating_add(1);
+        }
     }
-    // Empty maps share a dangling pointer, and count nothing.
-    let distinct: Vec<(usize, u32)> = shared.into_values().collect();
-    par.iter(&distinct).for_each(|&(at, modules)| {
+    let distinct: Vec<(&[Index], u32)> = shared.into_values().collect();
+    par.iter(&distinct).for_each(|&(list, modules)| {
         let modules = modules.min(u32::from(SATURATED));
-        for index in maps[at].records.iter() {
+        for index in list {
             if index.space == Space::Type
                 && index.value != u32::MAX
                 && let Some(count) = counts.get((index.value - FIRST) as usize)

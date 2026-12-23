@@ -1,4 +1,5 @@
-use bald_codeview_types::{FIRST, Index, Map, Space, stable_graph_records};
+use bald_codeview_incremental::stable::stable_graph_records;
+use bald_codeview_types::{FIRST, Index, Map, Space};
 
 /// An LF_ARGLIST naming `args`.
 fn arglist(args: &[u32]) -> Vec<u8> {

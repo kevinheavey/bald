@@ -1486,6 +1486,7 @@ bald-section-class = { path = "crates/bald-section-class", version = "2.1.0" }
 bald-section-hints = { path = "crates/bald-section-hints", version = "12.0.0" }
 bald-sframe = { path = "crates/bald-sframe", version = "19.0.0" }
 bald-sha256 = { path = "crates/bald-sha256", version = "1.0.0" }
+bald-shared-prefix = { path = "crates/bald-shared-prefix", version = "1.0.0" }
 bald-special-output = { path = "crates/bald-special-output", version = "5.0.0" }
 bald-stack-work = { path = "crates/bald-stack-work", version = "2.0.0" }
 bald-subprocess = { path = "crates/bald-subprocess", version = "3.0.0" }

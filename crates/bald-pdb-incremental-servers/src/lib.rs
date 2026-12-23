@@ -128,7 +128,7 @@ pub fn grow(
             {
                 // Each module's map counted the old records; the new ones
                 // are used now too.
-                let added = map.records[entry.counts[0]..counts[0]].to_vec();
+                let added = map.records.own()[entry.counts[0]..counts[0]].to_vec();
                 uses.move_types(&Map::default(), &Map::embedded(added), types[0].len())?;
             }
             directory

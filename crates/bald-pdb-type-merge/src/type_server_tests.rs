@@ -63,7 +63,7 @@ mod tests {
         let name = format!("{}(member at 0x40)", dir.path().join("input.lib").display());
         let modules = [module(name.clone(), &a), module(name, &b)];
         let merged = types::merge(&modules, None).unwrap();
-        assert!(std::sync::Arc::ptr_eq(&merged.maps[0].records, &merged.maps[1].records));
+        assert!(std::sync::Arc::ptr_eq(merged.maps[0].records.own(), merged.maps[1].records.own()));
         assert_eq!(merged.types.len(), 1);
         assert_eq!(merged.ids.len(), 1);
         assert_eq!(merged.maps[0].remap(FIRST, Space::Type).unwrap(), FIRST);

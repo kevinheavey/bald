@@ -1728,6 +1728,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-shared-prefix",
  "bald-test-support-par",
  "memchr",
  "rustc-hash",
@@ -17422,6 +17423,7 @@ dependencies = [
  "bald-pdb-type-parallel",
  "bald-pdb-type-server",
  "bald-rayon",
+ "bald-shared-prefix",
  "bald-test-support-par",
  "rustc-hash",
  "tempfile",
@@ -17471,6 +17473,7 @@ dependencies = [
  "bald-codeview-types",
  "bald-par",
  "bald-rayon",
+ "bald-shared-prefix",
  "bald-test-support-par",
  "mold-mimalloc-sys",
  "rustc-hash",
@@ -24466,6 +24469,10 @@ dependencies = [
  "bald-x86-features",
  "bytemuck",
 ]
+
+[[package]]
+name = "bald-shared-prefix"
+version = "1.0.0"
 
 [[package]]
 name = "bald-source-lines"

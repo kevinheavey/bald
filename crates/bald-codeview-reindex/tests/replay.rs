@@ -55,7 +55,7 @@ fn replay_keeps_baseline_identities_through_growth_and_shrinkage() {
         replay(&stream(&[2]), &baseline, &map, &old, &[identity.clone(), identity.clone()], before, after).unwrap();
     assert_eq!(same.mapping, [identity.clone(), identity.clone()]);
     assert_eq!(same.after, [3, 3]);
-    assert_eq!(*same.local.records, *indices(&[FIRST + 2]));
+    assert_eq!(**same.local.records.own(), *indices(&[FIRST + 2]));
     for space in 0..2 {
         assert_eq!(records(&same, space), (0..4).map(|i| record(space, i)).collect::<Vec<_>>());
     }
@@ -67,7 +67,7 @@ fn replay_keeps_baseline_identities_through_growth_and_shrinkage() {
     let moved = vec![FIRST, FIRST + 1, FIRST + 2, FIRST + 8];
     assert_eq!(grown.mapping, [moved.clone(), moved]);
     assert_eq!(grown.after, [8, 8]);
-    assert_eq!(*grown.local.records, *indices(&(2..8).map(|i| FIRST + i).collect::<Vec<_>>()));
+    assert_eq!(**grown.local.records.own(), *indices(&(2..8).map(|i| FIRST + i).collect::<Vec<_>>()));
     for space in 0..2 {
         let order = [0, 1, 2, 4, 5, 6, 7, 8, 3];
         assert_eq!(records(&grown, space), order.map(|i| record(space, i)));

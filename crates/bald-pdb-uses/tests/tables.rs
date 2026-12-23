@@ -247,11 +247,29 @@ fn shared_maps_count_once_per_module() {
     let mut maps = vec![server.clone(), own.clone(), server.clone(), Map::default(), Map::default()];
     let copies = |maps: &[Map]| {
         let copied: Vec<Map> =
-            maps.iter().map(|m| Map { records: m.records.to_vec().into(), id_start: m.id_start }).collect();
+            maps.iter().map(|m| Map { records: m.records.own().to_vec().into(), id_start: m.id_start }).collect();
         bald_test_support_par::par(|par| count_types(par, &copied, 5))
     };
     assert_eq!(bald_test_support_par::par(|par| count_types(par, &maps, 5)), [2, 5, 1, 2, 0]);
     assert_eq!(bald_test_support_par::par(|par| count_types(par, &maps, 5)), copies(&maps));
     maps.extend(std::iter::repeat_n(server, 70_000));
     assert_eq!(bald_test_support_par::par(|par| count_types(par, &maps, 5)), [u16::MAX, u16::MAX, 1, u16::MAX, 0]);
+}
+
+/// So does the start of a map that the users of a precompiled header share.
+#[test]
+fn shared_map_prefixes_count_once_per_module() {
+    use bald_pdb_uses::uses::count_types;
+    use bald_shared_prefix::Prefixed;
+    let header = map([0, 1, 1, 3]);
+    let user = |count, own: &[usize]| {
+        let own = map(own.iter().copied()).records.own().to_vec();
+        Map { records: Prefixed::new(header.records.own().clone(), count, own).unwrap(), id_start: None }
+    };
+    let maps = [header.clone(), user(4, &[2]), user(4, &[]), user(3, &[4, 4]), user(0, &[2]), user(3, &[])];
+    let copied =
+        maps.clone().map(|m| Map { records: m.records.iter().copied().collect::<Vec<_>>().into(), id_start: None });
+    let counts = bald_test_support_par::par(|par| count_types(par, &maps, 5));
+    assert_eq!(counts, [5, 10, 2, 3, 2]);
+    assert_eq!(counts, bald_test_support_par::par(|par| count_types(par, &copied, 5)));
 }

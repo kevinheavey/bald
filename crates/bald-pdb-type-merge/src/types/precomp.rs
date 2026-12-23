@@ -1,8 +1,11 @@
 //! MSVC /Yc providers and /Yu consumers share a prefix of the object type map.
 use super::{
-    Context, FIRST, FxHashMap, Index, Map, Result, cstring_end, ensure, is_precompiled_end, parse_record, record_iter,
-    u32_at,
+    Arc, Context, FIRST, FxHashMap, Index, Map, Result, cstring_end, ensure, is_precompiled_end, parse_record,
+    record_iter, u32_at,
 };
+
+/// The map that starts with a header's records, and their count.
+pub(super) type Header<'m> = (&'m Arc<[Index]>, usize);
 
 pub(super) fn uses(raw: &[u8]) -> bool {
     raw.get(6..8) == Some(&0x1509u16.to_le_bytes())
@@ -114,12 +117,19 @@ impl Plan {
         let providers: rustc_hash::FxHashSet<_> = self.providers.iter().map(|p| p.module).collect();
         self.providers.iter().map(|p| p.module).chain((0..count).filter(move |i| !providers.contains(i)))
     }
-    pub fn input<'a, 'm>(&self, index: usize, raw: &'a [u8], maps: &'m [Map]) -> Result<(&'a [u8], &'m [Index])> {
+    /// The module's own records, and those of its header.
+    pub fn input<'a, 'm>(
+        &self,
+        index: usize,
+        raw: &'a [u8],
+        maps: &'m [Map],
+    ) -> Result<(&'a [u8], Option<Header<'m>>)> {
         if let Some((provider, skip)) = self.imports.get(&index) {
-            let prefix = maps[provider.module].records.get(..provider.count).context("missing PCH type map")?;
-            Ok((&raw[4 + skip..], prefix))
+            let map = maps[provider.module].records.own();
+            ensure!(provider.count <= map.len(), "missing PCH type map");
+            Ok((&raw[4 + skip..], Some((map, provider.count))))
         } else {
-            Ok((&raw[4..], &[]))
+            Ok((&raw[4..], None))
         }
     }
 }

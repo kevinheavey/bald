@@ -1197,6 +1197,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-shared-prefix",
  "memchr",
  "rustc-hash",
 ]
@@ -4500,6 +4501,7 @@ dependencies = [
  "bald-pdb-type-parallel",
  "bald-pdb-type-server",
  "bald-rayon",
+ "bald-shared-prefix",
  "rustc-hash",
 ]
 
@@ -5517,6 +5519,10 @@ dependencies = [
  "bald-x86-features",
  "bytemuck",
 ]
+
+[[package]]
+name = "bald-shared-prefix"
+version = "1.0.0"
 
 [[package]]
 name = "bald-special-output"

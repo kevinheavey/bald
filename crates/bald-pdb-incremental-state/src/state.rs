@@ -74,7 +74,7 @@ pub fn record_modules(
     let mut firsts = rustc_hash::FxHashMap::default();
     let first: Vec<usize> = (all.iter().enumerate())
         .map(|(mi, map)| match map.id_start {
-            Some(_) => *firsts.entry(map.records.as_ptr()).or_insert(mi),
+            Some(_) => *firsts.entry(map.records.own().as_ptr()).or_insert(mi),
             None => mi,
         })
         .collect();
@@ -349,7 +349,7 @@ pub fn supersede(state: &State<'_>, map: &Map, start: [usize; 2]) -> Vec<bool> {
 // or extend the final type range. No unrelated type index may change.
 pub fn rebuild_graph(raw: &[u8], state: &mut State<'_>, old: &[types::Records; 2]) -> Result<[types::Records; 2]> {
     ensure!(state.total == [old[0].len(), old[1].len()], "type allocation changed since snapshot");
-    for record in types::stable_graph_records(state.types, state.types, &state.map)? {
+    for record in bald_codeview_incremental::stable::stable_graph_records(state.types, state.types, &state.map)? {
         let (space, i) = position(&record.index);
         ensure!(i < state.after[space] && old[space].get(i) == Some(record.old.as_slice()), "type predecessor changed");
     }
