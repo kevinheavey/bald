@@ -29,7 +29,7 @@ def value (mode : Mode) (map : Native.SectionMap) (l : Layout) (x : Winning.Row)
     | .general => ordinary
 
 def destination (v size : Std.U64) : Batch.Destination :=
-  ⟨v,size,false,none,none,false,false,false,false,false,none⟩
+  ⟨v,size,false,none,none,none,false,false,false,false,false,none⟩
 
 def fromRow (mode : Mode) (j : Job) (l : Layout) (x : Winning.Row) :
     Result Batch.Destination := do
