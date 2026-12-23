@@ -3431,6 +3431,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-llvm-assembly-symbols"
+version = "1.0.0"
+dependencies = [
+ "bald-llvm-irsymtab",
+]
+
+[[package]]
 name = "bald-llvm-glob"
 version = "1.0.0"
 dependencies = [
@@ -3526,6 +3533,7 @@ dependencies = [
  "bald-dynamic-library",
  "bald-error",
  "bald-execution",
+ "bald-llvm-assembly-symbols",
  "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",

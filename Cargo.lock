@@ -10908,6 +10908,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-llvm-assembly-symbols"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-llvm-irsymtab",
+ "bald-test-support-bitcode",
+]
+
+[[package]]
 name = "bald-llvm-deplibs"
 version = "1.0.0"
 dependencies = [
@@ -11022,6 +11031,7 @@ dependencies = [
  "bald-dynamic-library",
  "bald-error",
  "bald-execution",
+ "bald-llvm-assembly-symbols",
  "bald-llvm-irsymtab",
  "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",

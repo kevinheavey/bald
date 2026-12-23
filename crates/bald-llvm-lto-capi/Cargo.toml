@@ -15,6 +15,7 @@ bald-execution.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 bald-dynamic-library.workspace = true
+bald-llvm-assembly-symbols.workspace = true
 bald-llvm-lto-core.workspace = true
 bald-llvm-lto-types.workspace = true
 bald-sha256.workspace = true
