@@ -3,11 +3,16 @@
 use anyhow::{Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, validate_string_table};
-use bald_macho_types::{LC_LINKER_OPTION, LC_SYMTAB, MH_MAGIC, MH_OBJECT, Nlist, Nlist64, SymtabCommand};
+use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, section_headers, validate_string_table};
+use bald_macho_types::{
+    LC_LINKER_OPTION, LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, Nlist, Nlist64,
+    S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS, SymtabCommand,
+};
 
 pub struct ArchiveSymbols<'data> {
     pub defined: Vec<&'data [u8]>,
+    /// Whether each of `defined` is data, which alone overrides a common.
+    pub data: Vec<bool>,
     pub undefined: Vec<&'data [u8]>,
 }
 
@@ -31,10 +36,18 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
         bail!("{name}: not a Mach-O relocatable object (filetype {})", header.filetype);
     }
     let mut symtab = None;
+    let mut code = vec![true]; // Section 0 is none.
     for (off, command, bytes) in command_iter(data, &header)? {
         let size = bytes.len();
         match command.cmd {
             LC_LINKER_OPTION => return Ok(None),
+            LC_SEGMENT | LC_SEGMENT_64 => {
+                // The full parser reports a bad header, if the member loads.
+                if let Ok(sections) = section_headers(bytes, command.cmd == LC_SEGMENT) {
+                    let instructions = S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS;
+                    code.extend(sections.map(|s| s.is_ok_and(|section| section.flags & instructions != 0)));
+                }
+            }
             LC_SYMTAB => {
                 if symtab.is_some() || size < std::mem::size_of::<SymtabCommand>() {
                     return Ok(None);
@@ -55,7 +68,7 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
     let strings_end = array_bounds::<1>(data, table.stroff as usize, table.strsize as usize, "string table")?;
     let strings = &data[table.stroff as usize..strings_end];
     validate_string_table(name, strings, "string table")?;
-    let mut result = ArchiveSymbols { defined: Vec::new(), undefined: Vec::new() };
+    let mut result = ArchiveSymbols { defined: Vec::new(), data: Vec::new(), undefined: Vec::new() };
     let records = &data[table.symoff as usize..symbols_end];
     for chunk in records.chunks(entry_size) {
         let symbol: Nlist64 = if is32 {
@@ -85,6 +98,7 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
         };
         if defined {
             result.defined.push(symbol_name);
+            result.data.push(symbol.is_defined_sect() && code.get(usize::from(symbol.n_sect)) == Some(&false));
             if symbol.n_type_field() == bald_macho_types::N_INDR {
                 let target = usize::try_from(symbol.n_value)
                     .ok()

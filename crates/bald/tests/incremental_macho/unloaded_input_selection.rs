@@ -581,3 +581,25 @@ fn dead_absolute_symbols_leave_the_image() {
         t.agrees(&["anchor.o", "holder.o", "-dead_strip", "-exported_symbol", "_anchor"], true);
     }
 }
+
+/// A common is searched for in archives once more, for a member that defines
+/// it as data. A member the link left out can come to do so without its
+/// names changing: a patch kept the common, and the program read zero.
+#[test]
+fn unused_members_can_start_overriding_a_common() {
+    skip_unless!(have_arm64_clang());
+    for incremental in [false, true] {
+        let t = Project::new();
+        t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: ret\n.comm _shared,8,3\n");
+        for shared in [
+            ".comm _shared,8,3\n",
+            ".data\n.globl _shared\n_shared: .quad 42\n",
+            ".globl _shared\n_shared: ret\n",
+            ".data\n.globl _shared\n_shared: .quad 42\n",
+        ] {
+            t.compile("unused", "arm64", &format!(".text\n.globl _unused\n_unused: ret\n{shared}"));
+            t.archive();
+            t.agrees(&["anchor.o", "libunused.a"], incremental);
+        }
+    }
+}

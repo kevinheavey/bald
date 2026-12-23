@@ -360,7 +360,11 @@ mod archive_hash_tests {
         let member = ArchiveMember::Lazy {
             name: "member".into(),
             data: b"",
-            symbols: macho_input::archive::ArchiveSymbols { defined: names.to_vec(), undefined: vec![b"unused"] },
+            symbols: macho_input::archive::ArchiveSymbols {
+                defined: names.to_vec(),
+                data: vec![false; names.len()],
+                undefined: vec![b"unused"],
+            },
         };
         let mut names_iter = member.defined_names();
         assert_eq!(names_iter.size_hint(), (4, Some(4)));

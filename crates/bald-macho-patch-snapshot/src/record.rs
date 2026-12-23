@@ -155,8 +155,9 @@ pub fn member_name(archive: &str, full: &str) -> String {
         .to_owned()
 }
 
-/// What archive selection reads of a member: its external names. A member
-/// the link left out stays out while these are unchanged.
+/// What archive selection reads of a member: its external names, and which
+/// of them are data. A member the link left out stays out while these are
+/// unchanged.
 pub fn selection_symbols(name: &str, data: &[u8], providers: Option<&mut Providers>) -> u64 {
     selection_digest(name, data, providers).unwrap_or(u64::MAX)
 }
@@ -171,8 +172,9 @@ pub fn selection_digest(name: &str, data: &[u8], mut providers: Option<&mut Prov
     };
     match bald_macho_input::archive::scan_archive_symbols(name, data) {
         Ok(Some(symbols)) => {
-            for defined in symbols.defined {
-                add(b"D");
+            for (defined, data) in symbols.defined.into_iter().zip(symbols.data) {
+                // Only data overrides a common that a loaded object declares.
+                add(if data { b"D" } else { b"T" });
                 let provider = add(defined);
                 if let Some(providers) = providers.as_mut() {
                     providers.push(provider);
