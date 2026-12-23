@@ -87,6 +87,57 @@ mod tests {
         assert!(types::merge(&[no_parent], Some(dir.path())).is_ok());
     }
 
+    /// Every module is held to the compiler PDB it names, in any order, and
+    /// one that is refused leaves nothing of the PDB in the output.
+    #[test]
+    fn modules_that_do_not_match_a_compiler_pdb_are_each_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (good, damaged) = (dir.path().join("good.pdb"), dir.path().join("damaged.pdb"));
+        std::fs::write(&good, fixture()).unwrap();
+        std::fs::write(&damaged, &fixture()[..5000]).unwrap();
+        let (good, damaged) = (good.to_str().unwrap(), damaged.to_str().unwrap());
+        let mut other = dependency(good, 7);
+        other[8] ^= 1;
+        let kinds = [dependency(good, 7), dependency(good, 8), other, dependency(damaged, 7)];
+        for order in [&[1usize, 0, 2][..], &[0, 1, 2, 0], &[2, 1], &[3, 1, 3, 0, 3], &[2, 0, 3, 1, 0]] {
+            let modules: Vec<_> = order.iter().map(|&kind| module("a.obj".into(), &kinds[kind])).collect();
+            let merged = types::merge(&modules, None).unwrap();
+            let refused: Vec<_> = (0..order.len()).filter(|&at| order[at] != 0).collect();
+            assert_eq!(merged.unusable.iter().map(|&(at, _)| at).collect::<Vec<_>>(), refused, "{order:?}");
+            for (at, why) in &merged.unusable {
+                assert_eq!(why, &types::merge(&modules[*at..=*at], None).unwrap().unusable[0].1);
+            }
+            assert_eq!(merged.types.len(), usize::from(order.contains(&0)));
+            assert_eq!(merged.ids.len(), merged.types.len());
+        }
+    }
+
+    /// Far too slow if each refused module reads and merges the PDB.
+    #[test]
+    fn many_modules_can_be_refused_by_one_large_compiler_pdb() {
+        let mut state = 0x74u32;
+        let types: Vec<_> = (0..200_000)
+            .map(|_| {
+                state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+                record(
+                    0x1201,
+                    &[1u32.to_le_bytes(), 0x74u32.to_le_bytes(), (state % 0x1000).to_le_bytes()].concat()[..12],
+                )
+            })
+            .collect();
+        let info = bald_pdb_model::info_stream([0xab; 16], &[]).unwrap();
+        let streams = [vec![], info, type_stream(&types, 5), vec![], type_stream(&[], 6)];
+        let bytes = bald_test_support_par::par(|par| bald_pdb_msf_write::write::build_msf(par, &streams)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("large.pdb");
+        std::fs::write(&path, bytes).unwrap();
+        let mut other = dependency(path.to_str().unwrap(), 0);
+        other[8] ^= 1;
+        let modules: Vec<_> = (0..20_000).map(|_| module("a.obj".into(), &other)).collect();
+        let merged = types::merge(&modules, None).unwrap();
+        assert_eq!((merged.unusable.len(), merged.types.len()), (modules.len(), 0));
+    }
+
     #[test]
     fn resolutions_probe_each_candidate_path_once() {
         let dir = tempfile::tempdir().unwrap();
