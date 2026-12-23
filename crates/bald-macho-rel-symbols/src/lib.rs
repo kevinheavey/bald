@@ -300,11 +300,11 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
     };
 
     // Where an input address lands, for a debug map carried over as it is.
+    let atoms: Vec<_> = objects.iter().map(bald_macho_atom_lookup::AtomLookup::new).collect();
     let translate = |oi: usize, value: u64| -> Option<(u8, u64)> {
-        let sections = &objects[oi].sections;
-        let isect = sections.iter().position(|sec| value >= sec.addr && value - sec.addr < sec.size)?;
+        let isect = atoms[oi].section_containing(value)?.index();
         let placement = place.get(AtomId::from_indices_unchecked(oi, isect))?;
-        let within = carved_off(oi, isect, value - sections[isect].addr)?;
+        let within = carved_off(oi, isect, value - atoms[oi].sections[isect].addr)?;
         Some((
             out_number[placement.out_sec.index()] as u8,
             out[placement.out_sec.index()].addr + placement.offset + within,
