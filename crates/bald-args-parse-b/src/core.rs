@@ -189,10 +189,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_link.set_plugin(path.to_string(), lld);
         }
         "--sysroot" => linking.sysroot = Some(PathBuf::from(next(arg)?)),
-        "-dynamic-linker" | "--dynamic-linker" => {
-            layout.dynamic_linker = next(arg)?.to_string();
-            layout.dynamic_linker_given = true;
-        }
         "--relax" => optimization.relax = true,
         "--no-relax" => optimization.relax = false,
         "--relax-gp" => optimization.relax_gp = true,

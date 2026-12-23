@@ -305,7 +305,7 @@ types = ["bald_call_graph_types.SymbolName", "bald_script_sections.Sections", "b
 functions = ["bald_symbol_list.SymbolList.Insts.CoreDefaultDefault.default"]
 uses = ["output-apply-types", "input-selection"]
 cases = "CommandCases"
-modules = { CommandWords = ["parse_scope", "parse_mode"], CommandInputs = ["change", "push_ok'"], CommandOptions = ["took_scope", "took_section", "took_removal", "took_mode", "took_value", "parse_switch", "set_switch"], CommandRead = [], CommandLine = ["runs"], CommandStart = ["input", "common", "layout", "link", "dynamic", "macho"], CommandSpelled = ["covered", "same_line", "clang_spelled"], CommandPlain = ["plain", "finish_plain"], BaldStageCommand = ["command", "options", "builds", "settles", "archives"] }
+modules = { CommandWords = ["parse_scope", "parse_mode"], CommandInputs = ["change", "push_ok'"], CommandOptions = ["took_scope", "took_section", "took_removal", "took_mode", "took_loader", "took_value", "parse_switch", "set_switch"], CommandRead = [], CommandLine = ["runs"], CommandStart = ["input", "common", "layout", "link", "dynamic", "macho"], CommandSpelled = ["covered", "same_line", "clang_spelled", "clang_pie_spelled"], CommandPlain = ["plain", "finish_plain"], BaldStageCommand = ["command", "options", "builds", "settles", "archives"] }
 
 [archive-providers]
 roots = ["crate::enter_unique", "crate::group", "crate::_::first_unselected_provider", "crate::_::select_member", "crate::_::deselect", "crate::_::is_selected"]

@@ -145,6 +145,7 @@ StaticShared	args	args-output-mode:src/lib.rs	&& !args.common.shared	&& args.com
 IdentityOff	args	args-plain:src/lib.rs	layout.build_id.apply(BuildId::Disable, false)	layout.build_id.apply(BuildId::DefaultStyle, false)	some true	some false	CommandOptions	took_section
 KeywordLast	args	args-z-switches:src/lib.rs	"lazy" => (Self::Now, false)	"lazy" => (Self::Now, true)	some (false, true, false)	some (true, true, false)	CommandOptions	parse_switch
 RelroOff	args	args-z-switches:src/lib.rs	z.relro = on;	z.relro |= on;	some (true, false, true)	some (true, true, true)	CommandOptions	set_switch
+LoaderNamed	args	args-plain:src/lib.rs	layout.args.dynamic_linker_given = true;	layout.args.dynamic_linker_given = arg.is_empty();	some (true, [99])	some (false, [99])	CommandOptions	took_loader
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact

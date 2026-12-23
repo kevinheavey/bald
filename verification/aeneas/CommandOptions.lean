@@ -91,6 +91,14 @@ def told (k : bald_args_z_switches.Switch × Bool) (l : LinkReference.Command.Lo
 def Switches (z : bald_args_state.ZOptions) (l : LinkReference.Command.Loading) : Prop :=
   z.now = l.now ∧ z.relro = l.output.relro ∧ z.flags.no_copy_reloc = !l.copies
 
+/-- Whether the command names a dynamic linker, and which. -/
+def Loader (a : bald_args_elf.LayoutArgs (σ := σ)) (l : LinkReference.Command.Loading) : Prop :=
+  a.dynamic_linker_given = l.interpreter.isSome ∧ ∀ x, l.interpreter = some x → a.dynamic_linker = x
+
+theorem told_loader {a : bald_args_elf.LayoutArgs (σ := σ)} {k l} (h : Loader a l) : Loader a (told k l) := by
+  unfold told
+  split <;> exact h
+
 /-- Bald's `Switch::set` keeps the two alike, and touches no format of relocations. -/
 theorem set_switch {w k} (m : (w,k) ∈ keywords) {z : bald_args_state.ZOptions} {l}
     (h : Switches z l) : ∃ z', bald_args_z_switches.Switch.set k.1 z k.2 = ok z' ∧ Switches z' (told k l) ∧
@@ -118,6 +126,7 @@ structure Carries (s : State) (b : Bald σ) : Prop where
   header : b.layout.args.eh_frame_hdr = s.job.frameHeader
   finish : s.job.finish = finishing b.common.args b.layout.build_id
   switches : Switches b.link.z s.job.loading
+  loader : Loader b.layout.args s.job.loading
 
 /-- Room for `k` more words. -/
 structure Spare (b : Bald σ) (k : Nat) : Prop where
@@ -256,12 +265,16 @@ theorem took_removal {a : Str} {ws : List Str} {b : Bald σ} {o g} (n1 : pick sc
   simp only [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,bind_ok,ld64,leave_some p mode]
   rfl
 
+/-- `step` itself reads the value of these words. -/
+def Free (a : Str) : Prop :=
+  a ≠ str "-u" ∧ a ≠ str "--undefined" ∧ a ≠ str "-dynamic-linker" ∧ a ≠ str "--dynamic-linker"
+
 /-- The words that none of these tables has. -/
 structure Later (a : Str) : Prop where
   scope : pick scopes a = none
   section_ : pick sections a = none
   removal : pick removals a = none
-  forced : a ≠ str "-u" ∧ a ≠ str "--undefined"
+  forced : Free a
 
 theorem select_ok {g : bald_args_output_mode.Gnu} {k : Kind} (h : Kinds k g) :
     (∃ x, bald_args_output_mode.Gnu.select g .Executable = ok (.Ok (),.Executable x)) ∧
@@ -283,7 +296,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     (plain : m ≠ .Shared true ∧ ∀ c, m ≠ .Relocatable c) :
     ∃ b', Took a ws b ws b' ∧ Carries (chosen m s) b' ∧ Spare b' k := by
   obtain ⟨input,stack,common,layout,link,dynamic,macho⟩ := b
-  obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches⟩ := h
+  obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩ := h
   obtain ⟨room,r1,r2⟩ := r
   obtain ⟨⟨x,ex⟩,⟨y,pie⟩,shared⟩ := select_ok kind
   have quiet : Inputs {s with flags.static := true} {input with link_static := true} stack :=
@@ -317,52 +330,52 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     refine ⟨⟨{input with link_static := true},stack,common g,
       {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,
       {macho with static_executable := true}⟩,start fun it j => ?_,
-      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches⟩,⟨room' _,r1,r2⟩⟩
+      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
-      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
       core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,whole,alloc.vec.Vec.is_empty,core.result.Result.Insts.CoreOpsTry.branch]
   | Archive =>
     refine ⟨⟨{input with link_static := true},stack,common g,
       {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,macho⟩,
       start fun it j => ?_,
-      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches⟩,⟨room' _,r1,r2⟩⟩
+      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
-      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
       core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
       bald_args_output_mode.OutputMode.lld,alloc.vec.Vec.is_empty]
   | Dynamic =>
     refine ⟨⟨{input with link_static := false},stack,common g,layout,link,dynamic,macho⟩,start fun it j => ?_,
-      ⟨loud,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches⟩,⟨room' _,r1,r2⟩⟩
+      ⟨loud,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
-      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
       core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch]
   | Pie =>
     refine ⟨⟨input,stack,common (.Pie y),layout,link,dynamic,
       {macho with pie := true}⟩,start fun it j => ?_,
-      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.pie y⟩,output,entry,dirs,forced,gc,header,finish,switches⟩,⟨room,r1,r2⟩⟩
+      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.pie y⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
-      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,pie,
       core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
       bald_args_output_mode.OutputMode.select]
     split <;> simp_all
   | Executable =>
     refine ⟨⟨input,stack,common (.Executable x),layout,link,dynamic,macho⟩,start fun it j => ?_,
-      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.executable x⟩,output,entry,dirs,forced,gc,header,finish,switches⟩,⟨room,r1,r2⟩⟩
+      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.executable x⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
-      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,ex,
       core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
       bald_args_output_mode.OutputMode.select]
   | Shared dll =>
     cases dll
     · refine ⟨⟨input,stack,common .Shared,layout,link,dynamic,macho⟩,start fun it j => ?_,
-        ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.shared⟩,output,entry,dirs,forced,gc,header,finish,switches⟩,⟨room,r1,r2⟩⟩
+        ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.shared⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2⟩⟩
       simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
-        core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+        core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
       simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,shared,
         core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
         bald_args_output_mode.OutputMode.select]
@@ -370,10 +383,11 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
   | Relocatable c => exact (plain.2 c rfl).elim
 
 /-- What an option does with the word after it. -/
-inductive Want | output | entry | directory | library | forced
+inductive Want | output | entry | directory | library | forced | loader
 
 def operands : List (String × Want) :=
-  [("-u",.forced),("--undefined",.forced),("-o",.output),("--output",.output),("-e",.entry),("--entry",.entry),
+  [("-u",.forced),("--undefined",.forced),("-dynamic-linker",.loader),("--dynamic-linker",.loader),
+   ("-o",.output),("--output",.output),("-e",.entry),("--entry",.entry),
    ("-L",.directory),("--library-path",.directory),("-l",.library),("--library",.library)]
 
 /-- What the reference does for them. -/
@@ -387,6 +401,7 @@ def wanted : Want → State → String → LinkObjects.ResultOf State
   | .forced, s, x => do
     let n ← symbol x
     return s.options fun o => {o with forced := o.forced ++ [n]}
+  | .loader, s, x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
 
 open bald_args_state.operand (Operand)
 
@@ -395,13 +410,13 @@ def operand (x : Str) : Want → Option Operand
   | .entry => some (.Entry x)
   | .directory => some (.Directory x)
   | .library => some (.Library x)
-  | .forced => none
+  | .forced | .loader => none
 
 theorem take_eq {I : Type} (it : core.iter.traits.iterator.Iterator I Str) {j j' : I} {a x : Str} {w : Want} {o}
     (p : pick operands a = some w) (e : operand x w = some o)
-    (later : a ≠ str "-u" ∧ a ≠ str "--undefined") (n : it.next j = ok (some x,j')) :
+    (later : Free a) (n : it.next j = ok (some x,j')) :
     Operand.take it a j false false false = ok (some o,j') := by
-  simp only [operands,pick,later.1,later.2,↓reduceIte] at p
+  simp only [operands,pick,later.1,later.2.1,later.2.2.1,later.2.2.2,↓reduceIte] at p
   simp only [Operand.take,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_eq_true_eq,n,
     Bool.false_eq_true,↓reduceIte,ite_self]
   repeat' split at p
@@ -432,7 +447,7 @@ theorem symbol_bytes {w : String} {n : LinkObjects.SymbolName} (h : symbol w = .
 theorem route_value {I : Type} (it : core.iter.traits.iterator.Iterator I Str) {j j' : I} {a x : Str} {w : Want} {o}
     {g : bald_args_output_mode.Gnu} (n : pick modes a = none)
     (p : pick operands a = some w) (e : operand x w = some o)
-    (later : a ≠ str "-u" ∧ a ≠ str "--undefined") (step : it.next j = ok (some x,j')) :
+    (later : Free a) (step : it.next j = ok (some x,j')) :
     bald_args_plain.link_mode.route it (.Gnu g) a j false false false =
       ok (some (.Value o),.Gnu g,j') := by
   simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,n,core.option.Try.branch,
@@ -444,16 +459,83 @@ theorem reads_next {I : Type} {next : I → Result (Option Str × I)} {j : I} {x
   cases h with
   | cons step rest => exact ⟨_,step,rest⟩
 
-theorem not_forced {a : Str} {w : Want} (p : pick operands a = some w) (e : w ≠ .forced) :
-    a ≠ str "-u" ∧ a ≠ str "--undefined" := by
-  constructor <;> rintro rfl <;> simp [operands,pick] at p <;> simp_all
+theorem not_forced {a : Str} {w : Want} (p : pick operands a = some w) (e : w ≠ .forced) (f : w ≠ .loader) :
+    Free a := by
+  refine ⟨?_,?_,?_,?_⟩ <;> rintro rfl <;> simp only [operands,pick,↓reduceIte,ite_self] at p <;>
+    (repeat' split at p) <;> cases p <;> first | exact e rfl | exact f rfl
+
+theorem pick_mem {α : Type} {rows : List (String × α)} {a : Str} {x : α} (p : pick rows a = some x) :
+    ∃ w, (w,x) ∈ rows ∧ a = str w := by
+  induction rows with
+  | nil => cases p
+  | cons r rows ih =>
+    simp only [pick] at p
+    split at p
+    · rename_i e
+      cases p
+      exact ⟨_,List.mem_cons_self,e⟩
+    · obtain ⟨w,m,e⟩ := ih p
+      exact ⟨w,List.mem_cons_of_mem _ m,e⟩
+
+theorem free_none {a : Str} (p : pick operands a = none) : Free a := by
+  have all {rows : List (String × Want)} (p : pick rows a = none) : ∀ r ∈ rows, a ≠ str r.1 := by
+    induction rows with
+    | nil => nofun
+    | cons r rows ih =>
+      simp only [pick] at p
+      split at p
+      · cases p
+      · rename_i no
+        exact List.forall_mem_cons.mpr ⟨no,ih p⟩
+  have := all p
+  simp only [operands,List.forall_mem_cons] at this
+  exact ⟨this.1,this.2.1,this.2.2.1,this.2.2.2.1⟩
+
+theorem took_loader {a x : Str} {w : String} {ws : List Str} {b : Bald σ} (n1 : pick scopes a = none)
+    (n2 : pick sections a = none) (n4 : pick removals a = none)
+    (p : pick operands a = some .loader) (text : Text x w) :
+    Took a (x::ws) b ws {b with layout := {b.layout with
+      args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true}}} := by
+  intro I it j reads
+  obtain ⟨j',step,rest⟩ := reads_next reads
+  refine ⟨j',rest,?_⟩
+  have made : alloc.string.String.Insts.CoreConvertFromShared0Str.from x = ok w := text
+  have one : a ≠ str "-u" := by
+    rintro rfl; simp only [operands,pick,↓reduceIte] at p; cases p
+  have two : a ≠ str "--undefined" := by
+    rintro rfl; simp only [operands,pick,↓reduceIte,ite_self] at p; cases p
+  have word : a = str "-dynamic-linker" ∨ a = str "--dynamic-linker" := by
+    obtain ⟨w,m,rfl⟩ := pick_mem p
+    simp only [operands,List.mem_cons,Prod.mk.injEq,reduceCtorEq,and_false,and_true,List.not_mem_nil,or_false,
+      false_or] at m
+    rcases m with rfl | rfl <;> simp
+  have is : (decide (a = str "-dynamic-linker") = true) = True ∨ (decide (a = str "-dynamic-linker") = true) = False ∧
+      (decide (a = str "--dynamic-linker") = true) = True := by
+    by_cases first : a = str "-dynamic-linker"
+    · exact .inl (by simp [first])
+    · exact .inr ⟨by simp [first],by simp [word.resolve_left first]⟩
+  simp only [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,core.str.traits.PartialEqStr.eq,
+    toStr_str,bind_ok,step,core.convert.IntoFrom.into,one,two,decide_false,Bool.false_eq_true,↓reduceIte,
+    Option.isSome_none,Option.map_none,Option.getD_none]
+  have done : (alloc.string.String.Insts.CoreConvertFromShared0Str.from x >>= fun w =>
+      ok (core.result.Result.Ok (E := bald_args_plain.Refusal) bald_args_plain.Step.Handled,b.input,b.common,j',b.stack,
+        ({b.layout with args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true}} :
+          bald_args_state.ElfLayoutState (σ := σ)),b.link,b.dynamic,b.macho)) = ok (.Ok .Handled,b.input,b.common,j',b.stack,
+        {b.layout with args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true}},
+        b.link,b.dynamic,b.macho) := by rw [made]; exact bind_ok _ _
+  refine Eq.trans ?_ done
+  rcases is with is | ⟨no,is⟩
+  · simp only [is,↓reduceIte,bind_ok]
+    rfl
+  · simp only [no,is,↓reduceIte,bind_ok]
+    rfl
 
 theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t : State} {k : Nat} (h : Carries s b)
     (r : Spare b (k+1)) (n1 : pick scopes a = none) (n2 : pick sections a = none) (n3 : pick modes a = none)
     (n4 : pick removals a = none) {want : Want} (p : pick operands a = some want) (text : Text x w) (e : wanted want s w = .ok t) :
     ∃ b', Took a (x::ws) b ws b' ∧ Carries t b' ∧ Spare b' k := by
   obtain ⟨input,stack,common,layout,link,dynamic,macho⟩ := b
-  obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches⟩ := h
+  obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩ := h
   obtain ⟨room,r1,r2⟩ := r
   simp only at ld64 out mode output entry dirs forced gc header finish r1 r2 inputs room
   have less : Room input stack k := by
@@ -464,24 +546,24 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
     · have := room.depth d gnu; omega
   have same : ({common with mode := .Gnu g} : bald_args_state.CommonState) = common := by rw [← mode]
   have route {I : Type} (it : core.iter.traits.iterator.Iterator I Str) {j j' : I} {o} (e : operand x want = some o)
-      (later : a ≠ str "-u" ∧ a ≠ str "--undefined") (step : it.next j = ok (some x,j')) :=
+      (later : Free a) (step : it.next j = ok (some x,j')) :=
     route_value it (g := g) n3 p e later step
   cases want with
   | output =>
     cases e
-    have later := not_forced p nofun
+    have later := not_forced p nofun nofun
     refine ⟨⟨input,stack,{common with args := {common.args with output := x.val, output_explicit := true}},layout,link,
       dynamic,macho⟩,fun it j reads => ?_,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
-        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,⟨x,text,rfl⟩,entry,dirs,forced,gc,header,finish,switches⟩,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,⟨x,text,rfl⟩,entry,dirs,forced,gc,header,finish,switches,loader⟩,
       ⟨less,by simp only; omega,by simp only; omega⟩⟩
     obtain ⟨j',step,rest⟩ := reads_next reads
     refine ⟨j',rest,?_⟩
-    simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2,ld64,out,gnu,mode,
+    simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2.1,later.2.2.1,later.2.2.2,ld64,out,gnu,mode,
       route it rfl later step,output_path inputs.argv,core.result.Result.map_err,
       core.result.Result.Insts.CoreOpsTry.branch]
   | entry =>
-    have later := not_forced p nofun
+    have later := not_forced p nofun nofun
     cases y : symbol w with
     | error m => simp only [wanted,y] at e; cases e
     | ok start =>
@@ -490,25 +572,25 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
     refine ⟨⟨input,stack,{common with args := {common.args with entry := .CommandLine w}},layout,link,
       dynamic,macho⟩,fun it j reads => ?_,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
-        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,⟨w,rfl,y⟩,dirs,forced,gc,header,finish,switches⟩,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,⟨w,rfl,y⟩,dirs,forced,gc,header,finish,switches,loader⟩,
       ⟨less,by simp only; omega,by simp only; omega⟩⟩
     obtain ⟨j',step,rest⟩ := reads_next reads
     refine ⟨j',rest,?_⟩
-    simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2,ld64,out,gnu,mode,
+    simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2.1,later.2.2.1,later.2.2.2,ld64,out,gnu,mode,
       route it rfl later step,core.str.Str.is_empty,bald_args_output_mode.OutputMode.lld,
       bald_args_common.EntryPoint.set_cli,bald_args_common.EntryPoint.set_explicit,core.convert.IntoFrom.into,
       show alloc.string.String.Insts.CoreConvertFromShared0Str.from x = ok w from text]
   | directory =>
     cases e
-    have later := not_forced p nofun
+    have later := not_forced p nofun nofun
     obtain ⟨v,pushed,val⟩ := push_ok input.lib_dirs x.val (by omega)
     refine ⟨⟨{input with lib_dirs := v},stack,common,layout,link,dynamic,macho⟩,fun it j reads => ?_,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
-        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,?_,forced,gc,header,finish,switches⟩,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,?_,forced,gc,header,finish,switches,loader⟩,
       ⟨⟨less.inputs,less.stack,less.ordinal,less.depth⟩,?_,by simp only; omega⟩⟩
     · obtain ⟨j',step,rest⟩ := reads_next reads
       refine ⟨j',rest,?_⟩
-      simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2,ld64,out,gnu,mode,
+      simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2.1,later.2.2.1,later.2.2.2,ld64,out,gnu,mode,
         route it rfl later step,output_path inputs.argv,core.result.Result.map_err,pushed,
         core.result.Result.Insts.CoreOpsTry.branch,same]
     · simp only [val]
@@ -517,16 +599,16 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
       omega
   | library =>
     cases e
-    have later := not_forced p nofun
+    have later := not_forced p nofun nofun
     obtain ⟨y,v,made,pushed,is,room⟩ := push_ok' inputs room false (.library w)
     refine ⟨⟨{input with inputs := v},stack,common,layout,link,dynamic,macho⟩,fun it j reads => ?_,?_,
       ⟨room,by simp only; omega,by simp only; omega⟩⟩
     · obtain ⟨j',step,rest⟩ := reads_next reads
       refine ⟨j',rest,?_⟩
-      simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2,ld64,out,gnu,mode,
+      simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2.1,later.2.2.1,later.2.2.2,ld64,out,gnu,mode,
         route it rfl later step,core.convert.IntoFrom.into,bald_args_state.InputState.push,made,pushed,same,
         show alloc.string.String.Insts.CoreConvertFromShared0Str.from x = ok w from text]
-    · refine ⟨is,⟨ld64,out,packs⟩,⟨g,mode,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> rw [State.add,addInput_eq] <;> assumption
+    · refine ⟨is,⟨ld64,out,packs⟩,⟨g,mode,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> rw [State.add,addInput_eq] <;> assumption
   | forced =>
     cases y : symbol w with
     | error m => simp only [wanted,y] at e; cases e
@@ -536,15 +618,13 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
     obtain ⟨z,copied,same'⟩ := Straight.result (alloc.slice.Slice.to_vec_spec core.clone.CloneU8 x (fun _ _ => rfl))
     obtain ⟨v,pushed,val⟩ := push_ok dynamic.args.undefined z (by omega)
     have word : a = str "-u" ∨ a = str "--undefined" := by
-      by_contra no
-      simp only [not_or] at no
-      simp only [operands,pick,no.1,no.2,↓reduceIte] at p
-      repeat' split at p
-      all_goals cases p
+      obtain ⟨w,m,rfl⟩ := pick_mem p
+      simp only [operands,List.mem_cons,Prod.mk.injEq,reduceCtorEq,and_false,and_true,List.not_mem_nil,or_false] at m
+      rcases m with rfl | rfl <;> simp
     refine ⟨⟨input,stack,common,layout,link,{dynamic with args := {dynamic.args with undefined := v}},macho⟩,
       fun it j reads => ?_,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
-        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,?_,gc,header,finish,switches⟩,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,?_,gc,header,finish,switches,loader⟩,
       ⟨less,by simp only; omega,?_⟩⟩
     · obtain ⟨j',step,rest⟩ := reads_next reads
       refine ⟨j',rest,?_⟩
@@ -553,19 +633,46 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
         refine (bind_ok (x : Slice Std.U8) _).trans ?_
         simp only [copied,bind_ok]
       simp only [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,core.str.traits.PartialEqStr.eq,toStr_str,
-        bind_ok,step,core.convert.IntoFrom.into]
-      rcases word with word | word <;> by_cases first : a = str "-u" <;> simp_all
+        bind_ok,step,core.convert.IntoFrom.into,Option.isSome_none,Option.map_none,Option.getD_none]
+      have is : decide (a = str "-u") = true ∨ decide (a = str "-u") = false ∧ decide (a = str "--undefined") = true := by
+        by_cases first : a = str "-u"
+        · exact .inl (by simp [first])
+        · exact .inr ⟨by simp [first],by simp [word.resolve_left first]⟩
+      have done : (bald_script_name.Name.Insts.CoreConvertFromShared0Str.from x >>= fun n =>
+          alloc.vec.Vec.push dynamic.args.undefined n >>= fun v =>
+          ok (core.result.Result.Ok (E := bald_args_plain.Refusal) bald_args_plain.Step.Handled,input,common,j',stack,layout,link,
+            ({dynamic with args := {dynamic.args with undefined := v}} : bald_args_state.ElfDynamicState (σ := σ)),macho)) =
+          ok (.Ok .Handled,input,common,j',stack,layout,link,
+            {dynamic with args := {dynamic.args with undefined := v}},macho) := by
+        rw [made]
+        refine (bind_ok _ _).trans ?_
+        rw [pushed]
+        exact bind_ok _ _
+      refine Eq.trans ?_ done
+      rcases is with is | ⟨no,is⟩
+      · simp only [is,↓reduceIte,bind_ok]
+        rfl
+      · simp only [no,is,Bool.false_eq_true,↓reduceIte,bind_ok]
+        rfl
     · simp only [val]
       refine List.rel_append forced (.cons ?_ .nil)
       have : z.val = x.val := by rw [same']; rfl
       simpa only [Symbol,this] using symbol_bytes y text
     · simp only [val,List.length_append,List.length_singleton]
       omega
+  | loader =>
+    cases e
+    exact ⟨_,took_loader n1 n2 n4 p text,
+      ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,
+        rfl,fun _ e => by cases e; rfl⟩,
+      ⟨less,by simp only; omega,by simp only; omega⟩⟩
 
 #print axioms took_scope
 #print axioms took_section
 #print axioms took_removal
 #print axioms took_mode
+#print axioms took_loader
 #print axioms took_value
 #print axioms parse_switch
 #print axioms set_switch

@@ -191,7 +191,52 @@ theorem clang_spelled : ∃ words, Spelled clang words := ⟨_,
   .file (by decide +kernel) <|
   .nil⟩
 
+/-- What the same Clang runs for `clang main.o`: a PIE that uses shared libraries. -/
+def clang_pie : List String :=
+  ["-z","relro","--hash-style=gnu","--build-id","--eh-frame-hdr","-m","elf_x86_64","-pie","-dynamic-linker",
+   "/lib64/ld-linux-x86-64.so.2","-o","a.out","/lib/x86_64-linux-gnu/Scrt1.o","/lib/x86_64-linux-gnu/crti.o",
+   "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtbeginS.o","-L/usr/bin/../lib/gcc/x86_64-linux-gnu/13",
+   "-L/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64","-L/lib/x86_64-linux-gnu","-L/lib/../lib64",
+   "-L/usr/lib/x86_64-linux-gnu","-L/usr/lib/../lib64","-L/lib","-L/usr/lib","main.o","-lgcc","--as-needed",
+   "-lgcc_s","--no-as-needed","-lc","-lgcc","--as-needed","-lgcc_s","--no-as-needed",
+   "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtendS.o","/lib/x86_64-linux-gnu/crtn.o"]
+
+theorem clang_pie_spelled : ∃ words, Spelled clang_pie words := ⟨_,
+  .keyword (k := (.Relro,true)) (by simp [keywords]) <|
+  .kept rfl <|
+  .kept rfl <|
+  .kept rfl <|
+  .machine <|
+  .kind rfl <|
+  .value rfl <|
+  .value rfl <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .scope rfl <|
+  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .scope rfl <|
+  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .scope rfl <|
+  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .scope rfl <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .nil⟩
+
 #print axioms covered
 #print axioms same_line
 #print axioms clang_spelled
+#print axioms clang_pie_spelled
 end CommandSpelled
