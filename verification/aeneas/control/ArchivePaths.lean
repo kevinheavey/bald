@@ -93,7 +93,7 @@ def serial : IO Unit := do
       (31,bit (b 4)),(35,arm (b 5) "Some" "*"),(37,bit (b 6)),(39,bit (!b 7)),(41,bit (b 8))])
     (fun b => if Mir.commit (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6) (b 7) (b 8)
       then [true] else [])
-    [(45,"const true",true)] {entry := 7,stop := [33,44,45,135]} [8,11,17,21,31,35,37,39,41]
+    [(45,"const true",true)] {entry := 7,stop := [33,44,45,143]} [8,11,17,21,31,35,37,39,41]
   rejectChanges data_fn_serial selects [
     (45,"(*_8)[copy _78]",.use (.bool false)),(45,"_78",.use (.copy "_70" .usize))]
 

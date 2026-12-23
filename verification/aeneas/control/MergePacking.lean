@@ -121,8 +121,9 @@ def verify : IO Unit := do
     [(124,"::place(",0),(129,"::into<",1),(130,"(*_212).size = move _268",2)]
     {entry := 124,stop := [131,138]} [127]
   sequences "chunk lookup" fn_find 1 (fun b => [(1,arm (b 0) "Some" "*")])
-    (fun b => if b 0 then [0,2,3] else [0,7,8])
-    [(0,"::parts",0),(2,"::rank_key",2),(3,"::get",3),(7,"::iter",7),(8,"::position",8)] {} [1]
+    (fun b => if b 0 then [0,2,3] else [0,7])
+    [(0,"::parts",0),(2,"::rank_key",2),(3,"::get",3),(7,"::first_match",7)] {} [1]
+  check "chunk scan" fn_firstMatch [[0,1]] [(0,"::iter",0),(1,"::position",1)]
   check "one packed section" fn_place [[8,9,14,15]]
     [(8,"::input_geometry",8),(9,"::align_up_pow2",9),(14,".offset",14),(14,"panic.+",15)] []
     {entry := 8,stop := [2]}
