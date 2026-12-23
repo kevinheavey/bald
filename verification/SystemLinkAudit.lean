@@ -625,6 +625,10 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   stubs : ∀ n ∈ List.range (x.plan.calls.size+x.plan.resolvers.size),
     (x.machine = .x86 → CoreLink.Patch.Fit.within .signed 32 ((x.jumpSlot n : Int)-(x.stub n+10)) = true) ∧ ∃ p ∈ v.offset b (x.stub n) x.machine.stubSize,
       (b.extract p (p+x.machine.stubSize)).data = (Plt.entry x.plt x.machine (x.stub n) (x.jumpSlot n)).data
+  /-- The code that calls the loader on x86-64 is near enough to the words that it reads. -/
+  reach : x.machine = .x86 → x.plan.calls.isEmpty = false → 16*(x.plan.calls.size+1) < 2^31 ∧
+    CoreLink.Patch.Fit.within .signed 32 ((x.plt.slots+8 : Int)-(x.plt.start+6)) = true ∧
+      CoreLink.Patch.Fit.within .signed 32 ((x.plt.slots+16 : Int)-(x.plt.start+12)) = true
   /-- The code that calls the loader is there, and each slot leads to it at first. -/
   resolver : x.plan.calls.isEmpty = false →
     (∃ p ∈ v.offset b x.plt.start (x.machine.lazySize x.plan.calls.size),
@@ -685,12 +689,13 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let quiet ← need (∀ s ∈ x.variables, v.sites[s.1]? = none → ∀ w ∈ Compare.beside writes s.1 s.2,
       w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1) "neighbour of a relocation"
     let stubs ← need _ "PLT entry"
+    let reach ← need _ "PLT distance"
     let resolver ← need _ "lazy binding"
     let alone ← need _ "startup relocation"
     return ⟨v,seen,⟨kind.down,start.down,interp.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
       anchors.down,stream.down,thread.down,
       words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
       needed.down,hashed.down,directory.down,fun s hs => (View.read_sound seen).1.beside (constant.down s hs),
-      fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),stubs.down,resolver.down,alone.down⟩⟩
+      fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),stubs.down,reach.down,resolver.down,alone.down⟩⟩
 
 end SystemLink

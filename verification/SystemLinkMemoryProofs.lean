@@ -210,6 +210,142 @@ theorem call_goes (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice addr
   simp only [call_loaded h r ok mem history ready] at this
   exact this
 
+/-! ## The first call of a function -/
+
+/-- Running code from an address with a stack, by way of instructions that change no
+register. Pushes go to the stack, given as a list. -/
+inductive Enters (memory : Nat → Nat) : Nat → List Nat → Nat → List Nat → Prop where
+  | goes {a c st} : Compare.Goes memory a c → Enters memory a st c st
+  /-- `push` of a number below 2^31. -/
+  | number {a c st out} : memory a = 0x68 → value (Store.read memory (a+1) 4) < 2^31 →
+      Enters memory (a+5) (value (Store.read memory (a+1) 4)::st) c out → Enters memory a st c out
+  /-- `push` of a word in memory, whose displacement counts from the end of the instruction. -/
+  | word {a c st out} : memory a = 0xff → memory (a+1) = 0x35 →
+      Enters memory (a+6) (value (Store.read memory (Compare.jumpTarget (a+1) (value (Store.read memory (a+2) 4))) 8)::st) c out →
+      Enters memory a st c out
+  | trans {a d c st mid out} : Enters memory a st d mid → Enters memory d mid c out → Enters memory a st c out
+
+private theorem four_value {m : File} {a d : Nat} (small : d < 2^32) (at_ : ∀ j < 4, m (a+j) = ((Plt.four d)[j]!).toNat) :
+    value (Store.read m a 4) = d := by
+  have b0 := at_ 0 (by decide)
+  have b1 := at_ 1 (by decide)
+  have b2 := at_ 2 (by decide)
+  have b3 := at_ 3 (by decide)
+  simp only [Plt.four,List.getElem!_cons_zero,List.getElem!_cons_succ] at b0 b1 b2 b3
+  simp only [Store.read,List.range,List.range.loop,List.map_cons,List.map_nil,value,b0,b1,b2,b3]
+  simp only [Nat.toUInt8,UInt8.toNat_ofNat']
+  omega
+
+private theorem gap_small (t f : Nat) : Plt.gap t f < 2^32 := by unfold Plt.gap; omega
+
+private theorem lazy_byte (h : Facts x b v) (r : v.Read b) (some_ : x.plan.calls.isEmpty = false) (history : List Call)
+    {i : Nat} (lt : i < x.machine.lazySize x.plan.calls.size) {y : UInt8}
+    (code : (Plt.lazy x.plt x.machine).data[i]? = some y) :
+    v.memory b l history (l.bias+x.plt.start+i) = y.toNat := by
+  obtain ⟨⟨p,at_,same⟩,_⟩ := h.resolver some_
+  have mem : (x.plt.start,x.machine.lazySize x.plan.calls.size) ∈ x.constant :=
+    List.mem_append_right _ (by simp [some_])
+  rw [constant_loaded h r mem at_ history lt]
+  apply bytes_get
+  rw [← extract_get (Mapping.mapRange_sound at_).2 lt,same,code]
+
+/-- Before a function is bound, its PLT entry leads to the code of the loader named by the
+third word of the GOT, with the number of the entry and the second word on the stack. -/
+theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86) {k : Key} {n : Nat}
+    (mem : (k,n) ∈ x.plan.calls.toList.zipIdx) (history : List Call) (stack : List Nat)
+    (cold : peek 8 (v.memory b l history) (l.bias+x.jumpSlot n) = l.bias+Plt.unbound x.plt x.machine n)
+    (small : l.bias+x.jumpSlot n < 2^64) (low : l.bias+x.plt.start+16*(x.plan.calls.size+1) < 2^64)
+    (table : l.bias+x.plt.slots+24 < 2^64) :
+    let memory := v.memory b l history
+    Enters memory (l.bias+x.stub n) stack (peek 8 memory (l.bias+x.plt.slots+16))
+      (peek 8 memory (l.bias+x.plt.slots+8)::n::stack) := by
+  intro memory
+  have lt : n < x.plan.calls.size := by have := List.snd_lt_of_mem_zipIdx mem; simpa using this
+  have some_ : x.plan.calls.isEmpty = false := by
+    rw [Array.isEmpty_eq_false_iff]; intro e; simp [e] at lt
+  obtain ⟨near,one,two⟩ := h.reach machine some_
+  simp only [CoreLink.Patch.Fit.within,decide_eq_true_eq] at one two
+  have size : x.machine.lazySize x.plan.calls.size = 16*(x.plan.calls.size+1) := by rw [machine]; rfl
+  have at_ := fun {i : Nat} (lt : i < 16*(x.plan.calls.size+1)) {y : UInt8} code =>
+    lazy_byte (l := l) h r some_ history (i := i) (by omega) (y := y) code
+  rw [machine] at at_ cold
+  simp only [Plt.unbound] at cold
+  have entry := fun {j : Nat} (small : j < 16) {y : UInt8} code =>
+    at_ (i := 16*(n+1)+j) (by omega) (y := y) ((Plt.lazy_x86 x.plt (i := n) (by simpa [Image.plt] using lt) small).trans code)
+  have head := fun {j : Nat} (small : j < 16) {y : UInt8} code =>
+    at_ (i := j) (by omega) (y := y) ((Plt.lazy_x86_start x.plt small).trans code)
+  generalize back : Plt.gap x.plt.start (x.plt.start+16*(n+1)+10) = d at entry
+  generalize first : Plt.gap (x.plt.slots+8) (x.plt.start+2) = d1 at head
+  generalize second : Plt.gap (x.plt.slots+16) (x.plt.start+8) = d2 at head
+  have dl : d < 2^32 := back ▸ gap_small _ _
+  have d1l : d1 < 2^32 := first ▸ gap_small _ _
+  have d2l : d2 < 2^32 := second ▸ gap_small _ _
+  unfold Plt.gap at back first second
+  have cut : ∀ j, l.bias+x.plt.start+(16*(n+1)+j) = l.bias+x.plt.start+16*(n+1)+j := by intro j; omega
+  simp only [cut] at entry
+  have start := stub_goes (l := l) h r machine (n := n) (by omega) history small
+  simp only at start
+  rw [cold,show l.bias+(x.plt.start+16*(n+1)) = l.bias+x.plt.start+16*(n+1) by omega] at start
+  refine .trans (.goes start) (.trans (.goes (.land (fun i hi => ?_) (.stay _))) ?_)
+  · match i, List.mem_range.mp hi with
+    | 0, _ => exact entry (j := 0) (by decide) rfl
+    | 1, _ => exact entry (j := 1) (by decide) rfl
+    | 2, _ => exact entry (j := 2) (by decide) rfl
+    | 3, _ => exact entry (j := 3) (by decide) rfl
+  have number : value (Store.read memory (l.bias+x.plt.start+16*(n+1)+4+1) 4) = n := by
+    refine four_value (by omega) fun j hj => ?_
+    rw [show l.bias+x.plt.start+16*(n+1)+4+1+j = l.bias+x.plt.start+16*(n+1)+(5+j) by omega]
+    match j, hj with
+    | 0, _ => exact entry (j := 5) (by decide) rfl
+    | 1, _ => exact entry (j := 6) (by decide) rfl
+    | 2, _ => exact entry (j := 7) (by decide) rfl
+    | 3, _ => exact entry (j := 8) (by decide) rfl
+  refine .number (entry (j := 4) (by decide) rfl) (by rw [number]; omega) ?_
+  rw [number]
+  have leap : value (Store.read memory (l.bias+x.plt.start+16*(n+1)+4+5+1) 4) = d := by
+    refine four_value dl fun j hj => ?_
+    rw [show l.bias+x.plt.start+16*(n+1)+4+5+1+j = l.bias+x.plt.start+16*(n+1)+(10+j) by omega]
+    match j, hj with
+    | 0, _ => exact entry (j := 10) (by decide) rfl
+    | 1, _ => exact entry (j := 11) (by decide) rfl
+    | 2, _ => exact entry (j := 12) (by decide) rfl
+    | 3, _ => exact entry (j := 13) (by decide) rfl
+  refine .trans (.goes (.jump (entry (j := 9) (by decide) rfl) (.stay _))) ?_
+  rw [leap]
+  have to : Compare.jumpTarget (l.bias+x.plt.start+16*(n+1)+4+5) d = l.bias+x.plt.start := by
+    unfold Compare.jumpTarget
+    split <;> omega
+  rw [to]
+  have disp : value (Store.read memory (l.bias+x.plt.start+2) 4) = d1 := by
+    refine four_value d1l fun j hj => ?_
+    rw [Nat.add_assoc]
+    match j, hj with
+    | 0, _ => exact head (j := 2) (by decide) rfl
+    | 1, _ => exact head (j := 3) (by decide) rfl
+    | 2, _ => exact head (j := 4) (by decide) rfl
+    | 3, _ => exact head (j := 5) (by decide) rfl
+  refine .word (head (j := 0) (by decide) rfl) (head (j := 1) (by decide) rfl) ?_
+  rw [disp]
+  have link : Compare.jumpTarget (l.bias+x.plt.start+1) d1 = l.bias+x.plt.slots+8 := by
+    unfold Compare.jumpTarget
+    split <;> omega
+  rw [link]
+  have disp : value (Store.read memory (l.bias+x.plt.start+6+2) 4) = d2 := by
+    refine four_value d2l fun j hj => ?_
+    rw [show l.bias+x.plt.start+6+2+j = l.bias+x.plt.start+(8+j) by omega]
+    match j, hj with
+    | 0, _ => exact head (j := 8) (by decide) rfl
+    | 1, _ => exact head (j := 9) (by decide) rfl
+    | 2, _ => exact head (j := 10) (by decide) rfl
+    | 3, _ => exact head (j := 11) (by decide) rfl
+  refine .goes (.through (head (j := 6) (by decide) rfl) (head (j := 7) (by decide) rfl) ?_)
+  rw [disp]
+  have loader : Compare.jumpTarget (l.bias+x.plt.start+6+1) d2 = l.bias+x.plt.slots+16 := by
+    unfold Compare.jumpTarget
+    split <;> omega
+  rw [loader]
+  exact .stay _
+
 /-! ## Binding at the first call -/
 
 private theorem queue_same {m : File} {cs : List Runtime.Cell} {src : File} {h k : List Call} {p : Nat}

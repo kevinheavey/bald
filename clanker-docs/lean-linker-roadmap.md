@@ -907,12 +907,11 @@ command have not been ported. Most are about its `Job`, `TlsUse.Image`, `TlsStar
   1. Symbol search: tie `View.Choice.find` to the breadth-first search of `Relr.Dynamic.resolve`, and show that two
      compared files with the same libraries find the same definitions (`CompareScopeProofs`, `Version*`, `Visibility*`,
      `Host*`). It needs the exports in `Agreement`.
-  2. The first call of a function through `.plt`. `Facts.resolver` has the code and the slots' first values.
-  3. Programs that run the same way (`ExitProofs`, `Chain*`). Their interpreter reads code
+  2. Programs that run the same way (`ExitProofs`, `Chain*`). Their interpreter reads code
      and data through a small `View` of its own, so it can take memory from `View.memory` instead.
-  4. Thread-local accesses in code (`Tls*`, `RuntimeTls*`, `RuntimePrivate*`, `RuntimeStatic*`).
-  5. Unwinding, exceptions and class descriptors (`RuntimeRange*`, `RuntimeHandler*`, `Catch*`, `Rtti*`, `Search*`).
-  6. Selection of inputs, collection and archives. Many of these theorems use no profile, and
+  3. Thread-local accesses in code (`Tls*`, `RuntimeTls*`, `RuntimePrivate*`, `RuntimeStatic*`).
+  4. Unwinding, exceptions and class descriptors (`RuntimeRange*`, `RuntimeHandler*`, `Catch*`, `Rtti*`, `Search*`).
+  5. Selection of inputs, collection and archives. Many of these theorems use no profile, and
      need the same statement about `SystemLinkResolve` and `SystemLinkLive`.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.

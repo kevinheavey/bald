@@ -154,4 +154,76 @@ theorem entry_x86 (stub slot : Nat) {d : Nat} (far : (((slot : Int) - ((stub+6 :
   subst far
   simp [entry,x86Stub,next,join,ByteArray.data_append,le_four]
 
+
+/-! ## The first call -/
+
+/-- The displacement of a four-byte operand that ends its instruction. -/
+def gap (target field : Nat) : Nat := (((target : Int) - (field+4)) % 2^32).toNat
+
+/-- Four bytes, lowest first. -/
+def four (n : Nat) : List UInt8 := [n.toUInt8,(n/256).toUInt8,(n/256/256).toUInt8,(n/256/256/256).toUInt8]
+
+private theorem fold_keep {α : Type} {f : α → ByteArray} (xs : List α) (a : ByteArray) {k : Nat} (lt : k < a.size) :
+    (xs.foldl (fun o x => o ++ f x) a).data[k]? = a.data[k]? := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.foldl_cons,ih _ (by rw [ByteArray.size_append]; omega),ByteArray.data_append,
+      Array.getElem?_append_left (show k < a.data.size from lt)]
+
+private theorem fold_get {α : Type} {f : α → ByteArray} {n : Nat} (xs : List α) (size : ∀ x, (f x).size = n) (a : ByteArray)
+    {i j : Nat} {x : α} (at_ : xs[i]? = some x) (small : j < n) :
+    (xs.foldl (fun o x => o ++ f x) a).data[a.size+n*i+j]? = (f x).data[j]? := by
+  induction xs generalizing a i with
+  | nil => simp at at_
+  | cons y xs ih =>
+    rw [List.foldl_cons]
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero,Option.some.injEq] at at_
+      subst at_
+      have := size y
+      rw [fold_keep _ _ (by rw [ByteArray.size_append]; omega),ByteArray.data_append,
+        Array.getElem?_append_right (show a.data.size ≤ _ from by change a.size ≤ _; omega)]
+      congr 1
+      change a.size+n*0+j-a.size = j
+      omega
+    | succ i =>
+      have := ih (a ++ f y) (i := i) (by simpa using at_)
+      rw [ByteArray.size_append,size y] at this
+      rw [← this]
+      congr 1
+      rw [Nat.mul_succ]
+      omega
+
+/-- The code that an entry leads to before its function is bound: ENDBR64, a push of the
+number of the entry, and a jump to the start of `.plt`. -/
+theorem lazy_x86 {i j : Nat} (lt : i < p.count) (small : j < 16) : (lazy p .x86).data[16*(i+1)+j]? =
+    ([0xf3,0x0f,0x1e,0xfa,0x68] ++ four i ++ [0xe9] ++ four (gap p.start (p.start+16*(i+1)+10)) ++ [0x66,0x90])[j]? := by
+  have made := fold_get (n := 16) (f := fun i => join [⟨#[0xf3,0x0f,0x1e,0xfa,0x68]⟩,le 4 i,⟨#[0xe9]⟩,
+      next p.start (p.start+16*(i+1)+10),⟨#[0x66,0x90]⟩]) (List.range' 0 p.count)
+    (fun i => by simp [join,ByteArray.size,next,le_four]) (join [⟨#[0xff,0x35]⟩,next (p.slots+8) (p.start+2),⟨#[0xff,0x25]⟩,
+      next (p.slots+16) (p.start+8),⟨#[0x0f,0x1f,0x40,0x00]⟩]) (i := i) (j := j) (x := i) (by simp [lt]) small
+  have first : (join [⟨#[0xff,0x35]⟩,next (p.slots+8) (p.start+2),⟨#[0xff,0x25]⟩,
+      next (p.slots+16) (p.start+8),⟨#[0x0f,0x1f,0x40,0x00]⟩]).size = 16 := by simp [join,ByteArray.size,next,le_four]
+  rw [first,show 16+16*i+j = 16*(i+1)+j by omega] at made
+  simp only [lazy,x86Lazy,Id.run,Std.Legacy.Range.forIn_eq_forIn_range',List.forIn_pure_yield_eq_foldl,pure_bind]
+  refine Eq.trans ?_ (made.trans ?_)
+  · simp [pure]
+  · rw [← Array.getElem?_toList]
+    simp [join,next,le_four,four,gap]
+
+/-- The start of `.plt` pushes the second word of the GOT and jumps through the third. -/
+theorem lazy_x86_start {j : Nat} (small : j < 16) : (lazy p .x86).data[j]? =
+    ([0xff,0x35] ++ four (gap (p.slots+8) (p.start+2)) ++ [0xff,0x25] ++ four (gap (p.slots+16) (p.start+8)) ++
+      [0x0f,0x1f,0x40,0x00])[j]? := by
+  have made := fold_keep (f := fun i => join [⟨#[0xf3,0x0f,0x1e,0xfa,0x68]⟩,le 4 i,⟨#[0xe9]⟩,
+      next p.start (p.start+16*(i+1)+10),⟨#[0x66,0x90]⟩]) (List.range' 0 p.count) (join [⟨#[0xff,0x35]⟩,next (p.slots+8) (p.start+2),⟨#[0xff,0x25]⟩,
+      next (p.slots+16) (p.start+8),⟨#[0x0f,0x1f,0x40,0x00]⟩]) (k := j) (by simpa [join,ByteArray.size,next,le_four] using small)
+  simp only [lazy,x86Lazy,Id.run,Std.Legacy.Range.forIn_eq_forIn_range',List.forIn_pure_yield_eq_foldl,pure_bind]
+  refine Eq.trans ?_ (made.trans ?_)
+  · simp [pure]
+  · rw [← Array.getElem?_toList]
+    simp [join,next,le_four,four,gap]
+
 end SystemLink.Plt
