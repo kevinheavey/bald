@@ -411,6 +411,11 @@ The suite replaced 349 Kani harnesses:
   ([ParseSections](../verification/aeneas/ParseSections.lean)) and the symbol table
   ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). Relocations, COMDAT groups, section
   classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
+- [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
+  reference decodes it to the same rows, for any table, and no symbol is above the maximum that
+  it returns. The model of `MaybeUninit` fails on a slot that was not written.
+  [CrelCompact](../verification/aeneas/CrelCompact.lean): the same for `try_decode_compact_into`,
+  whose twelve-byte rows expand to the reference's rows.
 - [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
   member that defines a symbol, in archive order, for any members and symbols. The index with
   one provider per symbol accepts exactly distinct IDs inside its domain.
