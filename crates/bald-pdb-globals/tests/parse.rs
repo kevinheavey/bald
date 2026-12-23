@@ -181,3 +181,22 @@ fn alias_flags_follow_the_named_provider_at_a_shared_address() {
     .unwrap();
     assert_eq!(publics[2..].iter().map(|p| p.function).collect::<Vec<_>>(), [false, true, false, true, true, false]);
 }
+
+/// An alias resolves to the jump at its target's old place; its public is
+/// where the target's is, in this patch's publics or the old ones.
+#[test]
+fn alias_publics_follow_a_provider_whose_code_moved() {
+    use bald_pdb_globals::globals::PublicAliases;
+    use bald_pdb_model::PublicSymbol;
+    let public = |name: &'static [u8], offset, function| PublicSymbol { name, function, section: 1, offset };
+    let mut publics = vec![public(b"now", 40, true)];
+    let mut records = vec![18, 0, 0x0e, 0x11, 2, 0, 0, 0, 50, 0, 0, 0, 1, 0];
+    records.extend_from_slice(b"early\0");
+    let mut psi = vec![0; 32];
+    Le::put_at::<u32>(&mut psi, 4, 4);
+    let key = |name: &[u8]| name.iter().fold(0, |key, &byte| key << 8 | u128::from(byte));
+    let symbols = vec![(public(b"x", 9, false), key(b"now")), (public(b"y", 9, false), key(b"early"))];
+    PublicAliases { symbols, name_key: key }.append(&mut publics, &psi, &records).unwrap();
+    let places: Vec<_> = publics[1..].iter().map(|p| (p.name, p.offset, p.function)).collect();
+    assert_eq!(places, [(b"x".as_slice(), 40, true), (b"y".as_slice(), 50, true)]);
+}
