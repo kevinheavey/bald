@@ -87,9 +87,13 @@ theorem inputs :
       (41,"_56",.use (.copy "_58.0" .bool)), (41,"_63",.use (.copy "_56" .bool)),
       (47,"_66",.use (.copy "_56" .bool)), (53,"_69",.use (.copy "_56" .bool))] &&
     allocation data_fn_sections &&
-    writes data_fn_relocs [
-      (29,"_63",.use (.copy "_5" .bool)), (65,"_110",.use (.copy "_5" .bool)),
-      (70,"_119",.use (.copy "_5" .bool))] &&
+    writes data_fn_row [
+      (0,"_9",.use (.copy "_4.0" .bool)), (0,"_10",.use (.copy "_4.1" .bool)),
+      (2,"_17",.use (.copy "_10" .bool)), (25,"_56",.use (.copy "_9" .bool)), (33,"_80",.use (.copy "_9" .bool))] &&
+    writes data_fn_word [(1,"_5",.use (.copy "_3" .bool))] &&
+    writes data_fn_reference [
+      (0,"_8",.use (.copy "(*_3).alloc" .bool)), (26,"_39",.use (.copy "_8" .bool)),
+      (31,"_48",.use (.copy "_8" .bool))] &&
     writes data_fn_collect [(0,"_1",.construct "bald_reloc_scan_loop::Ifunc" (some 0) [])] &&
     writes data_fn_ppc32 [(0,"_1",.construct "bald_elf_types::Arch" (some 19) [])] &&
     writes data_fn_ppcV1 [(0,"_1",.construct "bald_elf_types::Arch" (some 11) [])] := by
@@ -144,20 +148,20 @@ def deferredSite (t : Table) := writes t [
   (20,"_31",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_32" .other,.move "_35" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (351,"_705",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (364,"_729",.use (.copy "_722" .bool)),
-  (365,"_731",.other "&_712"),
-  (365,"_730",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_731" .other]),
-  (368,"_740",.other "&_712"),
-  (369,"_742",.use (.copy "_56" .bool)),
-  (369,"_741",.not (.move "_742" .bool)),
-  (369,"_732",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_733" .other,.move "_734" .other,.move "_735" .other,.move "_736" .other,
-     .move "_737" .other,.move "_741" .bool]),
-  (370,"_744",.other "&two-phase-mut _635"),
-  (370,"_745",.use (.move "_732" .other)),
-  (370,"_743",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_744" .other,.move "_745" .other])]
+  (366,"_722",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (379,"_746",.use (.copy "_739" .bool)),
+  (380,"_748",.other "&_729"),
+  (380,"_747",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_748" .other]),
+  (383,"_757",.other "&_729"),
+  (384,"_759",.use (.copy "_56" .bool)),
+  (384,"_758",.not (.move "_759" .bool)),
+  (384,"_749",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_750" .other,.move "_751" .other,.move "_752" .other,.move "_753" .other,
+     .move "_754" .other,.move "_758" .bool]),
+  (385,"_761",.other "&two-phase-mut _652"),
+  (385,"_762",.use (.move "_749" .other)),
+  (385,"_760",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_761" .other,.move "_762" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -178,14 +182,18 @@ def sections : IO Unit := do
     (fun b => Scan.Mir.sectionRoute (b 0) (b 1) (b 2) (b 3) (b 4 && b 5))
     [(5,"::next",0),(19,"::eh_frame",1),(39,"::relas_for",2)]
     {entry := 8,stop := [5,19,39]} [11,14,18,37,38]
-  require fn_relocs [(6,"::sym"),(7,"::len"),(8," >= "),(28,"::DEBUG"),(30,"::absolute")]
-  decisions "bad symbol" fn_relocs 2
-    (fun b => [(5,bit (b 0)),(8,bit (b 1))]) (fun b => Scan.Mir.bad (b 0) (b 1))
-    [(9,"::sym",true),(23,"::classify",false)] {entry := 5,stop := [9,23]} [5,8]
-  sequences "remember absolute" fn_relocs 3
-    (fun b => [(28,bit (b 0)),(29,bit (b 1)),(31,bit (b 2))])
-    (fun b => if Scan.Mir.remember (b 0) (b 1) (b 2) then [true] else [])
-    [(33,"::push",true)] {entry := 28,stop := [36]} [28,29,31]
+  require fn_row [(3,"::sym"),(4,"::len"),(5," >= ")]
+  decisions "bad symbol" fn_row 2
+    (fun b => [(2,bit (b 0)),(5,bit (b 1))]) (fun b => Scan.Mir.bad (b 0) (b 1))
+    [(6,"::sym",true),(20,"::classify",false)] {entry := 2,stop := [6,20]} [2,5]
+  -- The loop asks `Scanner`, which leaves out debug sections before it asks the target.
+  require fn_word [(0,"::DEBUG")]
+  decisions "ask about absolute" fn_word 2
+    (fun b => [(0,bit (b 0)),(1,bit (b 1))]) (fun b => Scan.Mir.remember (b 0) (b 1) true)
+    [(2,"const false",false),(3,"::absolute",true)] {} [0,1]
+  sequences "remember absolute" fn_row 1
+    (fun b => [(26,bit (b 0))]) (fun b => if b 0 then [true] else [])
+    [(28,"::push",true)] {entry := 25,stop := [31]} [26]
   require fn_note [(6,"::global"),(9,"GF_DYNAMIC"),(10,".relaxed_imports"),
     (13,".resolution).globals"),(19,".consumed_deferred"),(19,"::get_or_insert_with")]
   sequences "note consumed" fn_note 3
@@ -218,43 +226,48 @@ def sections : IO Unit := do
     (85,"_117",.call "bald_undefined_references::{bald_undefined_references::Locations}::push"
       [.move "_118" .other,.move "_119" .other,.int .usize 0]),
     (35,"_153",.construct "bald_resolve_types::Definition" (some 0) [])]
-  require fn_gather [(363,"::any"),(365,"::is_empty")]
+  require fn_gather [(378,"::any"),(380,"::is_empty")]
   sequences "non-allocated imports" fn_gather 3
-    (fun b => [(351,bit (b 0)),(364,bit (b 1)),(366,bit (b 2))])
+    (fun b => [(366,bit (b 0)),(379,bit (b 1)),(381,bit (b 2))])
     (fun b => if b 0 && b 1 && !b 2 then ["find","extend"] else [])
-    [(369,"::nonalloc::referenced","find"),(370,"::extend","extend")]
-    {entry := 351,stop := [384]} [351,364,366]
+    [(384,"::nonalloc::referenced","find"),(385,"::extend","extend")]
+    {entry := 366,stop := [399]} [366,379,381]
   rejectChanges data_fn_gather nonallocInputs [
-    (351,"_705",.use (.bool true)),(369,"_741",.use (.move "_742" .bool))]
+    (366,"_722",.use (.bool true)),(384,"_758",.use (.move "_759" .bool))]
 
 def collect : IO Unit := do
-  require fn_relocs [(38,"const IFUNCS"),(39,"::collect_ifunc"),(45,"EM_PPC64"),(46,"const 2u32"),
-    (48,"GF_RELAXABLE"),(50,"::absolute"),(53,"::is_some_and"),(61,"::IFUNC"),(62,"::eq"),
-    (68,"::ifunc_target"),(71,".lld"),(72,".pic"),(73,"::absolute"),(75,"::direct_ifunc_word")]
+  -- Only the loop for links with an IFUNC asks what one needs, and the target's hook runs after that.
+  decisions "IFUNC loop" fn_hook 1 (fun b => [(0,bit (b 0))]) (· 0)
+    [(1,"::scan_ifunc",true),(18,"::scan",false)] {stop := [1,18]} [0]
+  decisions "hook after IFUNC" fn_hook 1 (fun b => [(3,residual (b 0))]) (! · 0)
+    [(18,"::scan",true),(6,"::from_residual",false)] {entry := 1,stop := [18,6]} [3]
+  require fn_reference [(0,"::collect_ifunc"),(6,"EM_PPC64"),(7,"const 2u32"),
+    (9,"GF_RELAXABLE"),(11,"::absolute"),(14,"::is_some_and"),(22,"::IFUNC"),(23,"::eq"),
+    (29,"::ifunc_target"),(32,".lld"),(33,".pic"),(34,"::absolute"),(36,"::direct_ifunc_word")]
   rejectChanges data_fn_globalIfunc globalTest [
     (1,"_0",.binary .ne (.move "_4" .u8) (.move "_9" .u8))]
   let direct := ["3u16","40u16","62u16","243u16"]
   for label in direct ++ ["*"] do
-    check "direct machine set" fn_relocs [[label != "*"]]
-      [(42,"const true",true),(43,"const false",false)] []
-      {entry := 41,stop := [44],choices := [[(41,label)]]}
-  decisions "collect IFUNC" fn_relocs 8
-    (fun b => [(38,bit (b 0)),(40,bit (b 1)),(41,arm (b 2) "3u16" "*"),(44,bit (b 2)),
-      (45,bit (b 3)),(46,bit (b 4)),(48,bit (b 5)),(51,bit (b 6)),(54,bit (b 7))])
-    (fun b => Scan.Mir.collect (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6) (b 7))
-    [(61,"::IFUNC",true),(185,"::scan",false)]
-    {entry := 38,stop := [61,185]} [38,40,44,45,46,48,51,54]
-  sequences "IFUNC target" fn_relocs 8
-    (fun b => [(61,arm (b 0) "Collect" "CollectAllocated"),(63,bit (b 0)),(65,bit (b 1)),
-      (69,arm (b 2) "Some" "*"),(70,bit (b 1)),(71,bit (b 3)),(72,bit (b 4)),
-      (74,bit (b 5)),(77,residual (b 7)),(78,bit (b 6))])
+    check "direct machine set" fn_reference [[label != "*"]]
+      [(3,"const true",true),(4,"const false",false)] []
+      {entry := 2,stop := [5],choices := [[(2,label)]]}
+  decisions "collect IFUNC" fn_reference 7
+    (fun b => [(1,bit (b 0)),(2,arm (b 1) "3u16" "*"),(5,bit (b 1)),
+      (6,bit (b 2)),(7,bit (b 3)),(9,bit (b 4)),(12,bit (b 5)),(15,bit (b 6))])
+    (fun b => Scan.Mir.collect true (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6))
+    [(22,"::IFUNC",true),(83,"Result::Ok",false)]
+    {entry := 0,stop := [22,83]} [1,5,6,7,9,12,15]
+  sequences "IFUNC target" fn_reference 8
+    (fun b => [(22,arm (b 0) "Collect" "CollectAllocated"),(24,bit (b 0)),(26,bit (b 1)),
+      (30,arm (b 2) "Some" "*"),(31,bit (b 1)),(32,bit (b 3)),(33,bit (b 4)),
+      (35,bit (b 5)),(38,residual (b 7)),(39,bit (b 6))])
     (fun b =>
       if b 1 && b 2 && !b 3 && b 4 && b 5 && b 7 then ["error"]
       else if Scan.Mir.push (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6) then ["push"] else [])
-    [(83,"::from_residual","error"),(96,"::push","push")]
-    {entry := 61,stop := [83,96,170,171]} [63,65,69,70,71,72,74,77,78]
-  rejectExchange fn_relocs 61 "Collect" "Refuse" [[true]]
-    [(62,"::eq",true),(172,"::gidx",false)] {entry := 61,stop := [62,172],choices := [[(61,"Collect")]]}
+    [(44,"::from_residual","error"),(57,"::push","push")]
+    {entry := 22,stop := [44,57,68,69]} [24,26,30,31,32,33,35,38,39]
+  rejectExchange fn_reference 22 "Collect" "Refuse" [[true]]
+    [(23,"::eq",true),(70,"::gidx",false)] {entry := 22,stop := [23,70],choices := [[(22,"Collect")]]}
 
 def direct : IO Unit := do
   require fn_direct [(0,".r_addend"),(0,"const 0i64"),(4,".e_flags"),(4,"const 2u32"),
