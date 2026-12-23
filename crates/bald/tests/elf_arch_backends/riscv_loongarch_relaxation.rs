@@ -260,6 +260,23 @@ fn riscv_gp_leaves_a_label_in_an_empty_section_before_its_anchor_alone() {
     }
 }
 
+/// crtbegin's `__TMC_END__` labels an empty `.tm_clone_table`, aligned as
+/// `.sdata` after it is: the two cannot part, so gp reaches the label. That
+/// it is dropped does not keep gp from the other data either.
+#[test]
+fn riscv_gp_reaches_a_label_in_an_empty_section_that_stays_at_its_anchor() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n_start: lla a0, end\n lla a1, zero\n lla a2, word\n.rept 9\n call f\n.endr\n ret\nf: ret\n.data\n.space 1000\n\
+                  .section .tm_clone_table,\"aw\"\n.p2align 3\nend:\n\
+                  .section .sdata,\"aw\"\n.p2align 3\nword: .space 8\n.bss\nzero: .space 8192\n";
+    let object = assemble(dir, "riscv64", "+relax", "stays", source);
+    linked(dir, "ld", &[object.to_str().unwrap(), "-o", "stays"]);
+    let code = disassemble(&dir.join("stays"));
+    for access in ["a0, gp, -0x800", "a1, gp, -0x7f8", "a2, gp, -0x800"] {
+        assert!(code.contains(access), "{access}: {code}");
+    }
+}
+
 /// Two of the places GNU ld may put gp at agree before relaxation, 2 KiB past
 /// `.sdata` and 2 KiB before the end of `.sbss`, or nearly so. Here `.sdata`
 /// is read-only, so a page boundary between them lets either one win.

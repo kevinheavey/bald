@@ -7573,6 +7573,7 @@ dependencies = [
  "bald-layout-script-state",
  "bald-layout-script-types",
  "bald-layout-section-overlap",
+ "bald-layout-segment-numbers",
  "bald-layout-segments",
  "bald-layout-types",
  "bald-layout-unloaded",
@@ -10023,6 +10024,14 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-segments",
  "bald-script-sections",
+]
+
+[[package]]
+name = "bald-layout-segment-numbers"
+version = "1.0.0"
+dependencies = [
+ "bald-layout-merge-types",
+ "bald-layout-placement",
 ]
 
 [[package]]

@@ -33,6 +33,7 @@ bald-layout-script-input-order.workspace = true
 bald-layout-builtin-segments.workspace = true
 bald-arm-exidx.workspace = true
 bald-layout-placement.workspace = true
+bald-layout-segment-numbers.workspace = true
 bald-layout-segments.workspace = true
 bald-layout-control.workspace = true
 bald-layout-types.workspace = true

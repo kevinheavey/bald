@@ -262,6 +262,27 @@ impl RelaxLayout<'_, '_> {
         segment.is_none() || segment != self.drift.segment_of(b) || relro(a) != relro(b)
     }
 
+    /// Whether what starts where the empty section `empty` does still will
+    /// after relaxation: none of it is aligned to more than that section is,
+    /// and no page boundary or script comes in between.
+    fn empty_stays_at(&self, empty: usize) -> bool {
+        let section = &self.outsecs[empty];
+        let placed = || {
+            self.outsecs
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.flags & SHF_ALLOC != 0 && !(s.flags & SHF_TLS != 0 && s.is_nobits()))
+        };
+        let before = placed()
+            .filter(|(_, s)| s.size != 0 && s.addr + s.size <= section.addr)
+            .max_by_key(|(_, s)| s.addr + s.size);
+        let Some((before, _)) = before.filter(|_| !self.drift.pinned()) else { return false };
+        placed().filter(|(_, s)| s.addr == section.addr).all(|(i, s)| {
+            // Only sections with contents belong to a segment.
+            s.align <= section.align && (s.size == 0 || !self.page_between(before, i))
+        })
+    }
+
     /// By less than what the distance between sections `a` and `b` can change.
     fn drift_between(&self, a: usize, b: usize) -> u64 {
         match self.drift.segment_of(a).filter(|_| !self.page_between(a, b)) {
@@ -648,7 +669,7 @@ impl Section<'_, '_, '_> {
 
     /// Whether the output section `sym` is defined in starts at `start`, or
     /// is not told by its input section alone. An empty one there is not the
-    /// section whose bytes are: its own alignment places it.
+    /// section whose bytes are, and has to be sure to stay with it.
     #[cold]
     #[inline(never)]
     fn lies_in_section_at(&self, sym: usize, start: u64) -> bool {
@@ -657,8 +678,10 @@ impl Section<'_, '_, '_> {
                 let section = self.layout.files[file].sym_real_section(index)?;
                 self.layout.placements[file].get(section.index())?.out_sec.output_section()
             })
-            .map(|id| &self.layout.outsecs[id.index()])
-            .is_none_or(|section| section.addr == start && section.size != 0)
+            .is_none_or(|id| {
+                let section = &self.layout.outsecs[id.index()];
+                section.addr == start && (section.size != 0 || self.layout.empty_stays_at(id.index()))
+            })
     }
 
     /// The file and symbol table index of the section symbol `sym` names.
