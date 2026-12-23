@@ -117,8 +117,8 @@ impl Pe {
             .stdin(Stdio::null())
             .output()
             .is_ok_and(|o| o.status.success());
-        if !clang || !available("llvm-lib") || !available("llvm-dlltool") {
-            eprintln!("skipping: needs clang for COFF, llvm-lib and llvm-dlltool");
+        if !clang || !["llvm-lib", "llvm-dlltool", "llvm-rc"].into_iter().all(available) {
+            eprintln!("skipping: needs clang for COFF, llvm-lib, llvm-dlltool and llvm-rc");
             return None;
         }
         let run = target.run && (cfg!(windows) || available("wine"));
@@ -258,6 +258,16 @@ impl Format for Pe {
             let text = names.join("\n") + "\n";
             bald_test_support_base::fs::write_if_changed(&path, &text).map_err(|e| e.to_string())?;
         }
+        if self.target.gnu.is_none() {
+            // A resource for each unit, so that edits add and remove some.
+            let (script, compiled) = (spec.aux.join("units.rc"), spec.aux.join("units.res"));
+            let units = spec.program.units.iter().map(|unit| unit.id);
+            let text: String = units.map(source::resource).collect();
+            if !std::fs::read_to_string(&script).is_ok_and(|old| old == text) {
+                std::fs::write(&script, text).map_err(|e| e.to_string())?;
+                checked(Command::new("llvm-rc").arg("/fo").arg(compiled).arg(script), 60)?;
+            }
+        }
         Ok(())
     }
 
@@ -302,7 +312,8 @@ impl Format for Pe {
             .args(spec.objects)
             .args(spec.archive)
             .arg(spec.aux.join("kernel32.lib"))
-            .arg(spec.aux.join("ntdll.lib"));
+            .arg(spec.aux.join("ntdll.lib"))
+            .arg(spec.aux.join("units.res"));
         command.args(LIBRARIES.map(|dll| spec.aux.join(format!("{dll}.lib")))).arg(format!("/delayload:{DELAYED}.dll"));
         let mut run = LinkRun::default();
         run.run(&mut command);
@@ -345,6 +356,10 @@ impl Format for Pe {
             if a != b {
                 return Err(format!("{} exports {a:?}, not {b:?}", live.display()));
             }
+            let (a, b) = (resources(live)?, resources(scratch)?);
+            if a != b {
+                return Err(format!("{} holds the resources {a:#?}, not {b:#?}", live.display()));
+            }
         }
         Ok(Same::Behaviour)
     }
@@ -384,6 +399,13 @@ fn exported_names(image: &Path) -> Result<Vec<String>, String> {
         text.lines().filter_map(|l| l.trim().strip_prefix("Name: ")).map(str::to_owned).collect();
     names.sort();
     Ok(names)
+}
+
+/// The tree and the bytes of an image's resources, without their places.
+fn resources(image: &Path) -> Result<Vec<String>, String> {
+    let text = checked(Command::new("llvm-readobj").arg("--coff-resources").arg(image), 60)?;
+    let placed = |line: &&str| ["File:", "Base Table Address:", "DataRVA:"].iter().any(|key| line.starts_with(key));
+    Ok(text.lines().map(str::trim).filter(|line| !placed(line)).map(str::to_owned).collect())
 }
 
 fn check(target: &'static Target) {

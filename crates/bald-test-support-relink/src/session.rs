@@ -249,7 +249,7 @@ impl<'f> Session<'f> {
         let program = Program::generate(&mut rng, format.dialect());
         let config = LinkConfig {
             flags: format.link_flags().iter().map(|f| rng.chance(25) && allowed(f)).collect(),
-            order: (format.has_order() && rng.chance(25)).then(|| rng.next_u64()),
+            order: (format.has_order() && rng.chance(25) && allowed("Order")).then(|| rng.next_u64()),
             script: 0,
             version: 0,
         };
@@ -553,7 +553,8 @@ impl<'f> Session<'f> {
             if let Err(e) = check(&live_dir) {
                 // The scratch link's answer tells a patch's fault from one of
                 // every link, or of the checker.
-                let scratch = check(&scratch_dir).map_or_else(|e| format!("refused too: {e}"), |_| "accepted".to_owned());
+                let scratch =
+                    check(&scratch_dir).map_or_else(|e| format!("refused too: {e}"), |_| "accepted".to_owned());
                 return Err(format!("the checker refused the live output: {e}\nscratch output {scratch}\n{notes}"));
             }
         }
