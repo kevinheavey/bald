@@ -592,13 +592,14 @@ check_static_images() (
     check_static_histories "$linker" &
     histories=$!
     # Start the longest probes first, so that none is left running alone.
-    export out linker
+    export out linker reference_lld
+    reference_lld=$(cd scripts && python3 -c 'from reference_lld import reference_lld_dir; print(reference_lld_dir() / "ld.lld")')
     export clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     run_pool 2 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
-    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker" --lld "$reference_lld"
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"
     "$out/LinkReferenceExtendedOutput"
     python3 verification/link_static_repair.py "$out/LinkReferenceMain"

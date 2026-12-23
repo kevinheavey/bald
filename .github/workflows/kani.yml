@@ -82,6 +82,7 @@ jobs:
           i386: ${{ matrix.suite == 'formats pe' }}
           packages: >-
             clang gdb llvm-dev python3-pycparser ${{ matrix.suite == 'dynamic' && 'gnu-efi' || '' }}
+            ${{ matrix.suite == 'static' && 'qemu-user-static' || '' }}
             ${{ matrix.suite == 'formats pe' && 'llvm mingw-w64 wine wine32:i386 wine64 qemu-user-static' || '' }}
             ${{ matrix.suite == 'formats wasm macho' && 'llvm python3-yaml mingw-w64 wasi-libc
             libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32' || '' }}

@@ -2,6 +2,7 @@ import LinkReferenceArchInfer
 import LinkReferenceArchFrameExtent
 import LinkReferencePPC64Omit
 import LinkReferencePPC64Short
+import LinkReferencePropertyAudit
 import LinkReferenceRiscVAttributeAudit
 import LinkReferenceRiscVReturn
 
@@ -245,13 +246,14 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
   if target == r.destination j l then return ← AArch64.encode j [] r l
   need (target ≥ 0) "negative AArch64 veneer address"
   let via := target.toNat
-  let some (dest,n) := v.veneer via true | throw "missing AArch64 veneer"
+  let some (dest,n) := v.veneer via true | throw "AArch64 branch reaches neither its target nor a veneer"
   let some caller := j.parts.find? (·.block.id == r.owner) | throw "missing caller"
   need (partPermissions caller == 5 && dest % 4 == 0 && (dest : Int) == r.destination j l &&
     (loads b).any fun h => h.flags == 5 && h.segment.kind == 1 && h.segment.vaddr ≤ via &&
       via+n ≤ h.segment.vaddr+h.segment.filesz) "invalid AArch64 veneer"
   if r.relax && (p.arch.extend r.code ||
-      !(AArch64.Returns.continues j l caller || AArch64.Returns.terminal p.rows caller)) then
+      !(AArch64.Returns.continues j l caller || AArch64.Returns.terminal p.rows caller ||
+        AArch64.Returns.detached j caller)) then
     let base := (atId l r.owner).address
     if let some stop := r.leadingEnd then
       need (base+4 ≤ via && via+n ≤ base+stop) "misplaced leading island"
@@ -343,6 +345,9 @@ def auditAttributes (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf
 def audit (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × Layout) := do
   let (j,rs,l) ← Infer.locate p b stripped
   auditAttributes p b stripped
+  -- The kernel enforces branch targets if the note asks for them. The
+  -- note must therefore be the intersection of the selected inputs.
+  PropertyAudit.verify p.job b stripped (machine := p.arch.machine)
   return (← Audit.check {p with job := j, rows := rs} l b,l)
 
 end LinkReference.Arch

@@ -54,6 +54,7 @@ theorem accepted (ok : Arch.audit p b stripped = .ok (j,l)) :
       materialize input rs (encode {p with job := input, rows := rs} l b) = .ok j := by
   obtain ⟨⟨input,rs,k⟩,found,next⟩ := bind_read ok
   obtain ⟨_,_,next⟩ := bind_read next
+  obtain ⟨_,_,next⟩ := bind_read next
   obtain ⟨out,pass,done⟩ := bind_read next
   cases done
   obtain ⟨enc,contract⟩ := (check_iff ..).mp pass
