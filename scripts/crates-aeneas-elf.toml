@@ -714,6 +714,12 @@ functions = ["bald_section_hints.HintedName.bytes"]
 cases = "HintedNamesCases"
 modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_exact", "requests_exact", "same_as_ordinary"] }
 
+[layout-common-storage]
+roots = ["crate::pack_checked"]
+include = ["bald_arithmetic::_", "bald_input_types::GlobalId"]
+cases = "CommonPackCases"
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], CommonPack = ["pack_exact"] }
+
 [layout-bin-serial]
 roots = ["crate::append", "bald_arithmetic::offsets::assign"]
 include = ["bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]

@@ -552,12 +552,14 @@ The suite replaced 377 Kani harnesses:
   section, is proved whole, with and without the table. Sections of one output name, script rule
   and type class never go to an earlier run than the ones before them, and each run holds its
   sections back to back. If a file's runs of one name are placed in order, each section gets the
-  offset that it gets if they are placed one by one. The proof assumes less than 2^32 runs, models the `SmallVec` of runs as a
-  slice and the hash table as a list of entries. It found two errors where GNU ld's default script
-  puts NOBITS and other sections into one output: a section could join a run before the latest one.
+  offset that it gets if they are placed one by one. The proof assumes less than 2^32 runs, and
+  models the `SmallVec` of runs as a slice and the hash table as a list of entries. It found two
+  errors where GNU ld's default script puts NOBITS and other sections into one output: a section
+  could join a run before the latest one.
   [OffsetAssign](../verification/aeneas/OffsetAssign.lean): after any sort, the inputs get the
   offsets that binning would give them in the new order. If its padding no longer fits in 64 bits,
   the link fails. LLD 18 wraps the size and writes overlapping symbols.
+  [CommonPack](../verification/aeneas/CommonPack.lean): the same for COMMON symbols in one block.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A

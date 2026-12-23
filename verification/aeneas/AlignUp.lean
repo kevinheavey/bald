@@ -37,6 +37,31 @@ theorem masked {a x m y : Std.U64} (h : Power a) (mv : m.val = a.val - 1) (sum :
   unfold up
   rw [← pow,sum,mv]
 
+/-- `is_power_of_two` decides the invariant. -/
+theorem power_iff (a : Std.U64) : a.val.isPowerOfTwo ↔ Power a := by
+  constructor
+  · rintro ⟨k,h⟩
+    refine ⟨k,?_,h⟩
+    have := a.hBounds
+    exact (Nat.pow_lt_pow_iff_right (by omega : 1 < 2)).mp (by rw [← h]; scalar_tac)
+  · rintro ⟨k,_,h⟩
+    exact ⟨k,h⟩
+
+/-- Rounding up fails only if the padded offset does not fit in 64 bits. -/
+theorem checked {a x m : Std.U64} (h : Power a) (mv : m.val = a.val - 1) :
+    ((Std.U64.checked_add x m).map fun y => (y &&& ~~~m).val) =
+      if x.val + (a.val - 1) < 2^64 then some (up a.val x.val) else none := by
+  have sum := Std.U64.checked_add_bv_spec x m
+  cases e : Std.U64.checked_add x m with
+  | none =>
+    rw [e] at sum
+    rw [ite_eq_right (by simp only at sum; scalar_tac)]
+    rfl
+  | some y =>
+    rw [e] at sum
+    simp only at sum
+    rw [ite_eq_left (by have := y.hBounds; scalar_tac),Option.map_some,masked h mv sum.2.1]
+
 /-- Of two powers of two, the smaller divides the larger. -/
 theorem Power.dvd {a b : Std.U64} (ha : Power a) (hb : Power b) (le : a.val ≤ b.val) : a.val ∣ b.val := by
   obtain ⟨j,_,ha⟩ := ha
