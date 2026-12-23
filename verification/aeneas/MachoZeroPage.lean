@@ -3,7 +3,7 @@ import CoreLinkSha
 
 /-! The reference's SHA-256 of a page of zeros. A block of zeros has a
 message schedule of zeros, so that only its rounds are left to compute. -/
-open private block constants rotr initial from CoreLinkSha
+open private block rounds constants rotr initial from CoreLinkSha
 open CoreLink.Sha
 namespace MachoZeroPage
 
@@ -45,20 +45,13 @@ private def extend (words : Array UInt32) : Array UInt32 := Id.run do
 
 private def schedule (m : ByteArray) (p : Nat) : Array UInt32 := extend (fill m p)
 
-private def rounds (h w : Array UInt32) : Array UInt32 := Id.run do
-  let mut (a,b,c,d) := (h[0]!,h[1]!,h[2]!,h[3]!)
-  let mut (e,f,g,k) := (h[4]!,h[5]!,h[6]!,h[7]!)
-  for i in [:64] do
-    let s1 := rotr e 6 ^^^ rotr e 11 ^^^ rotr e 25
-    let t1 := k+s1+((e &&& f) ^^^ (~~~e &&& g))+constants[i]!+w[i]!
-    let s0 := rotr a 2 ^^^ rotr a 13 ^^^ rotr a 22
-    let t2 := s0+((a &&& b) ^^^ (a &&& c) ^^^ (b &&& c))
-    (e,f,g,k) := (d+t1,e,f,g)
-    (a,b,c,d) := (t1+t2,a,b,c)
-  return #[h[0]!+a,h[1]!+b,h[2]!+c,h[3]!+d,h[4]!+e,h[5]!+f,h[6]!+g,h[7]!+k]
+private def after (h w : Array UInt32) : Array UInt32 := rounds h w 64 h[0]! h[1]! h[2]! h[3]! h[4]! h[5]! h[6]! h[7]!
 
-private theorem parts (h : Array UInt32) (m : ByteArray) (p : Nat) : block h m p = rounds h (schedule m p) := by
-  unfold block; rfl
+private theorem parts (h : Array UInt32) (m : ByteArray) (p : Nat) : block h m p = after h (schedule m p) := by
+  unfold block after
+  -- Comparing the rounds step by step would take too long.
+  generalize rounds = r
+  rfl
 
 private theorem fold_same {α β : Type} {f g : β → α → β} : ∀ (l : List α) (b : β), (∀ b, ∀ a ∈ l, f b a = g b a) →
     l.foldl f b = l.foldl g b
@@ -81,37 +74,25 @@ private def zeros (n : Nat) : ByteArray := ⟨(List.replicate n 0).toArray⟩
 
 private theorem schedule_zeros : schedule (zeros 64) 0 = Array.replicate 64 0 := by decide +kernel
 
-private abbrev Tuple := UInt32 × UInt32 × UInt32 × UInt32 × UInt32 × UInt32 × UInt32 × UInt32
+private def finish (h : Array UInt32) (s : State) : Array UInt32 :=
+  #[h[0]!+s.a,h[1]!+s.b,h[2]!+s.c,h[3]!+s.d,h[4]!+s.e,h[5]!+s.f,h[6]!+s.g,h[7]!+s.k]
 
-private def State.tuple (s : State) : Tuple := (s.a,s.b,s.c,s.d,s.e,s.f,s.g,s.k)
+private theorem rounds_from (h : Array UInt32) : ∀ (n : Nat) (s : State), n ≤ 64 →
+    rounds h (Array.replicate 64 0) n s.a s.b s.c s.d s.e s.f s.g s.k =
+      finish h ((constants.toList.drop (64-n)).foldl round s)
+  | 0, _, _ => rfl
+  | n+1, s, le => by
+    have size : constants.toList.length = 64 := rfl
+    have none : (Array.replicate 64 (0 : UInt32))[63-n]! = 0 := by
+      rw [getElem!_def]; simp [show 63-n < 64 by omega]
+    have next : constants[63-n]! = constants.toList[63-n] := by
+      rw [getElem!_pos constants (63-n) (by change 63-n < 64; omega)]; rfl
+    rw [show 64-(n+1) = 63-n by omega,List.drop_eq_getElem_cons (by omega),show 63-n+1 = 64-n by omega,
+      List.foldl_cons,← rounds_from h n _ (by omega)]
+    simp only [rounds,none,UInt32.add_zero,next,round]
 
-private def advance (t : Tuple) (i : Nat) : Tuple :=
-  let (a,b,c,d,e,f,g,k) := t
-  let t1 := k+(rotr e 6 ^^^ rotr e 11 ^^^ rotr e 25)+((e &&& f) ^^^ (~~~e &&& g))+constants[i]!
-  let t2 := (rotr a 2 ^^^ rotr a 13 ^^^ rotr a 22)+((a &&& b) ^^^ (a &&& c) ^^^ (b &&& c))
-  (t1+t2,a,b,c,d+t1,e,f,g)
-
-private def finish (h : Array UInt32) (t : Tuple) : Array UInt32 :=
-  let (a,b,c,d,e,f,g,k) := t
-  #[h[0]!+a,h[1]!+b,h[2]!+c,h[3]!+d,h[4]!+e,h[5]!+f,h[6]!+g,h[7]!+k]
-
-private theorem folded : ∀ (l : List Nat) (s : State),
-    l.foldl advance s.tuple = ((l.map (constants[·]!)).foldl round s).tuple
-  | [], _ => rfl
-  | i :: l, s => folded l (round s constants[i]!)
-
-private theorem all_constants : (List.range' 0 64).map (constants[·]!) = constants.toList := by decide +kernel
-
-private theorem rounds_zeros (s : State) : rounds s.words (Array.replicate 64 0) = (step s).words := by
-  have size : [:64].size = 64 := rfl
-  have none (i : Nat) : (Array.replicate 64 (0 : UInt32))[i]! = 0 := by
-    rw [getElem!_def]
-    by_cases h : i < 64 <;> simp [h]; rfl
-  unfold rounds
-  simp only [Id.run,Std.Legacy.Range.forIn_eq_forIn_range',List.forIn_pure_yield_eq_foldl,size,none,UInt32.add_zero]
-  generalize whole : List.range' 0 64 = l
-  change finish s.words (l.foldl advance s.tuple) = _
-  rw [folded,← whole,all_constants]; rfl
+private theorem rounds_zeros (s : State) : after s.words (Array.replicate 64 0) = (step s).words :=
+  rounds_from s.words 64 s (Nat.le_refl _)
 
 private theorem get_zeros (n j : Nat) : (zeros n).get! j = 0 := by
   change (List.replicate n (0 : UInt8)).toArray[j]! = 0
@@ -258,7 +239,7 @@ theorem zero_page : (sha256 ⟨(List.replicate 4096 0).toArray⟩).data.toList =
     rw [get_append,size_zeros,ite_eq_right (by change ¬ 64*64+j < 4096; omega)]
     exact congrArg tail.get! (show 64*64+j-4096 = 0+j by omega)
   have start : initial = State.words ⟨0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19⟩ := by decide +kernel
-  have last : rounds (states.getLastD ⟨0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19⟩).words (schedule tail 0) =
+  have last : after (states.getLastD ⟨0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19⟩).words (schedule tail 0) =
       #[0xad7facb2,0x586fc6e9,0x66c004d7,0xd1d16b02,0x4f5805ff,0x7cb47c7a,0x85dabd8b,0x48892ca7] := by decide +kernel
   rw [hashed,size,page,List.range'_concat,List.foldl_append,start,
     blocks_zeros states _ 0 states_chain (fun j hj => blank j hj)]
