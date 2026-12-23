@@ -1966,6 +1966,13 @@ fn print_search_paths_lists_lld_links_order() {
     let bald = listing(t.as_lld_link());
     assert_eq!(bald, ["Library search paths:", "  (cwd)", "  /first", "  /lib/one", "  (cwd)", "  /lib/two", ""]);
     assert_eq!(bald, listing(reference_lld(Flavor::LldLink)));
+    // A relink lists them too, whether or not an input changed.
+    for value in [0, 0, 1] {
+        t.cc("m.c", &format!("int mainCRTStartup(void){{ return {value}; }}\n"));
+        let mut relink = t.as_lld_link();
+        relink.arg("/incremental").env("BALD_CACHE", t.path("cache"));
+        assert_eq!(bald, listing(relink));
+    }
 }
 
 /// lld-link's `/SECTIONLAYOUT:file`: the sections the file names (a name per
