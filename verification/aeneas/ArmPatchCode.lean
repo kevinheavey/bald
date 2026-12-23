@@ -245,6 +245,57 @@ theorem spans (pc slot : Std.U64) (fits : Within pc slot) (w : BitVec 32)
     simp only [AdrField.adrField,BitVec.getLsbD_append,BitVec.getLsbD_setWidth,BitVec.getLsbD_sshiftRight] at this ⊢
     interval_cases k <;> simp_all
 
+/-- The four words that a stub in range is made of. -/
+theorem stub_words (pc slot : Std.U64) (fits : Within pc slot) (a low : Std.U32) (v : alloc.vec.Vec Std.U8)
+    (is : UScalar.cast .U32 (slot &&& 4095#u64) = low)
+    (made : bald_elf_replace_reloc_aarch64.bald_aarch64_encoding.patch_adr 0x90000010#u32
+      ⟨(gap pc slot).sshiftRight 12⟩ = ok a)
+    (run_ : code.words (Array.to_slice (Array.make 4#usize [a,
+      ⟨0xf9400211#32 ||| (low.bv >>> 3) <<< 10⟩,
+      ⟨0x91000210#32 ||| low.bv <<< 10⟩,0xd61f0220#u32])) = ok v) :
+    code.stub pc slot = ok (.Ok v) := by
+  obtain ⟨eight,near⟩ := fits
+  have same : core.num.I64.wrapping_sub (UScalar.hcast .I64 (slot &&& ~~~4095#u64)) (UScalar.hcast .I64 (pc &&& ~~~4095#u64)) =
+      ⟨gap pc slot⟩ := by
+    apply (IScalar.eq_equiv_bv_eq _ _).mpr
+    change (slot.bv &&& ~~~0xfff#64).setWidth 64 - (pc.bv &&& ~~~0xfff#64).setWidth 64 = _
+    simp only [BitVec.setWidth_eq]; rfl
+  have value : (⟨(gap pc slot).sshiftRight 12⟩ : Std.I64).val = (gap pc slot).toInt / 4096 := by
+    change (BitVec.sshiftRight _ 12).toInt = _
+    rw [BitVec.toInt_sshiftRight,Int.shiftRight_eq_div_pow]; rfl
+  have down : (⟨gap pc slot⟩ : Std.I64) >>> 12#i32 = ok ⟨(gap pc slot).sshiftRight 12⟩ := Straight.sar _ _ (by decide)
+  have down' : Std.I64.wrapping_shr (⟨gap pc slot⟩ : Std.I64) (IScalar.hcast .U32 12#i32) = ⟨(gap pc slot).sshiftRight 12⟩ :=
+    Straight.shrI64 _ _ (by decide)
+  have parity : (slot &&& 7#u64 = 0#u64) ↔ slot.val % 8 = 0 := by
+    rw [UScalar.eq_equiv_bv_eq,← BitVec.toNat_inj]
+    change (slot.bv &&& 7#64).toNat = 0 ↔ _
+    rw [BitVec.toNat_and,show (7#64).toNat = 2^3 - 1 from rfl,Nat.and_two_pow_sub_one_eq_mod]; rfl
+  have shift : (1#i64 <<< 20#i32 : Result Std.I64) = ok 1048576#i64 := rfl
+  have shift' : Std.I64.wrapping_shl 1#i64 (IScalar.hcast .U32 20#i32) = 1048576#i64 := rfl
+  have minus : Std.I64.wrapping_neg 1048576#i64 = (-1048576)#i64 := rfl
+  have least : massert (¬(1048576#i64 = (-9223372036854775808)#i64)) = ok () := Straight.holds _ (by decide)
+  have odd : massert ((IScalar.hcast .U32 20#i32 : Std.U32) < 64#u32) = ok () := Straight.holds _ (by decide)
+  have in_ := within (-1048576)#i64 1048576#i64 ⟨(gap pc slot).sshiftRight 12⟩
+  have reach : ((-1048576)#i64 : Std.I64).val ≤ (⟨(gap pc slot).sshiftRight 12⟩ : Std.I64).val ∧
+      (⟨(gap pc slot).sshiftRight 12⟩ : Std.I64).val < (1048576#i64 : Std.I64).val ↔
+      -2^32 ≤ (gap pc slot).toInt ∧ (gap pc slot).toInt < 2^32 := by
+    rw [value]; change -1048576 ≤ _ ∧ _ < (1048576 : Int) ↔ _; omega
+  simp only [reach] at in_
+  subst is
+  let low : Std.U32 := UScalar.cast .U32 (slot &&& 4095#u64)
+  have up : (UScalar.cast .U32 (slot &&& 4095#u64) : Std.U32) >>> 3#i32 = ok ⟨low.bv >>> 3⟩ := Straight.shr _ _ (by decide)
+  have up' : (⟨low.bv >>> 3⟩ : Std.U32) <<< 10#i32 = ok ⟨(low.bv >>> 3) <<< 10⟩ := Straight.shl _ _ (by decide)
+  have up'' : (UScalar.cast .U32 (slot &&& 4095#u64) : Std.U32) <<< 10#i32 = ok ⟨low.bv <<< 10⟩ := Straight.shl _ _ (by decide)
+  have wrap : Std.U32.wrapping_shr (UScalar.cast .U32 (slot &&& 4095#u64)) (IScalar.hcast .U32 3#i32) = ⟨low.bv >>> 3⟩ :=
+    Straight.shrU32 _ _ (by decide)
+  have wrap' : Std.U32.wrapping_shl ⟨low.bv >>> 3⟩ (IScalar.hcast .U32 10#i32) = ⟨(low.bv >>> 3) <<< 10⟩ :=
+    Straight.shlU32 _ _ (by decide)
+  have wrap'' : Std.U32.wrapping_shl (UScalar.cast .U32 (slot &&& 4095#u64)) (IScalar.hcast .U32 10#i32) = ⟨low.bv <<< 10⟩ :=
+    Straight.shlU32 _ _ (by decide)
+  simp only [code.stub,lift,bind_ok,same,down,down',parity.mpr eight,bne_self_eq_false,Bool.false_eq_true,ite_false,
+    shift,shift',minus,least,odd,in_,near,and_self,decide_true,ite_true,made,up,up',up'',wrap,wrap',wrap'']
+  exact Straight.pass run_ _
+
 theorem stub_calls (pc slot : Std.U64) : ∃ r, code.stub pc slot = ok r ∧
     if Within pc slot then ∃ v, r = .Ok v ∧ v.val.length = 16 ∧ Calls (words v.val) pc slot
     else ∃ message, r = .Err message := by
@@ -289,20 +340,9 @@ theorem stub_calls (pc slot : Std.U64) : ∃ r, code.stub pc slot = ok r ∧
       obtain ⟨v,run_,is⟩ := emitted (Array.to_slice (Array.make 4#usize [a,b,c,0xd61f0220#u32]))
         (by simp [Array.to_slice,Array.make]; scalar_tac)
       replace is : v.val = bytes [a,b,c,0xd61f0220#u32] := by simpa [Array.to_slice,Array.make] using is
-      have up : (UScalar.cast .U32 (slot &&& 4095#u64) : Std.U32) >>> 3#i32 = ok ⟨low.bv >>> 3⟩ := Straight.shr _ _ (by decide)
-      have up' : (⟨low.bv >>> 3⟩ : Std.U32) <<< 10#i32 = ok ⟨(low.bv >>> 3) <<< 10⟩ := Straight.shl _ _ (by decide)
-      have up'' : (UScalar.cast .U32 (slot &&& 4095#u64) : Std.U32) <<< 10#i32 = ok ⟨low.bv <<< 10⟩ := Straight.shl _ _ (by decide)
-      have wrap : Std.U32.wrapping_shr (UScalar.cast .U32 (slot &&& 4095#u64)) (IScalar.hcast .U32 3#i32) = ⟨low.bv >>> 3⟩ :=
-        Straight.shrU32 _ _ (by decide)
-      have wrap' : Std.U32.wrapping_shl ⟨low.bv >>> 3⟩ (IScalar.hcast .U32 10#i32) = ⟨(low.bv >>> 3) <<< 10⟩ :=
-        Straight.shlU32 _ _ (by decide)
-      have wrap'' : Std.U32.wrapping_shl (UScalar.cast .U32 (slot &&& 4095#u64)) (IScalar.hcast .U32 10#i32) = ⟨low.bv <<< 10⟩ :=
-        Straight.shlU32 _ _ (by decide)
       simp only [ite_eq_left fits]
       refine ⟨.Ok v,?_,v,rfl,by rw [is,bytes_length]; rfl,?_⟩
-      · simp only [code.stub,lift,bind_ok,same,down,down',parity.mpr eight,bne_self_eq_false,Bool.false_eq_true,ite_false,
-          shift,shift',minus,least,odd,in_,near,and_self,decide_true,ite_true,made,up,up',up'',wrap,wrap',wrap'']
-        exact Straight.pass run_ _
+      · exact stub_words pc slot fits a low v rfl made run_
       · rw [is,words_bytes]
         intro load m start
         obtain ⟨a1,a2,a3,a4,a5⟩ := adrp_fields kept
