@@ -460,6 +460,85 @@ def tables(root):
     return f"tables: {len(cases)} tables checked for full and incremental links"
 
 
+def malformed(root):
+    """Objects that no compiler writes, given for a program that was linked from a good one."""
+    work = root / "malformed"
+    work.mkdir()
+
+    def coff(*fields, row=0):
+        """A function of 16 bytes with relocations (offset, type) of its own symbol."""
+        size = 10 * len(fields)
+        header = struct.pack("<HHIIIHH", 0x8664, 1, 0, 76 + size, 1, 0, 0)
+        section = struct.pack("<8s6IHHI", b".text", 0, 0, 16, 60, 76 if fields else 0, 0, len(fields), 0, 0x60500020)
+        return b"".join((header, section, b"\x56" + bytes(15), *(struct.pack("<IIH", at, row, kind) for at, kind in fields),
+                         struct.pack("<8sIhHBB", b"start", 0, 1, 0x20, 2, 0), struct.pack("<I", 4)))
+
+    args = ["/nodefaultlib", "/entry:start", "/subsystem:console", "/fixed:no", "/out:app.exe", "main.obj"]
+    good, count = coff((1, 4)), 0
+    # REL32 and REL32_1 to REL32_5 count from different places.
+    for kind in range(4, 10):
+        (work / "main.obj").write_bytes(coff((1, kind)))
+        run(LINKERS["lld"], *args, where=work)
+        expect(work, f"relocation type {kind}", True, "app.exe", args)
+        image = Image(work / "app.exe")
+        start = image.sections[".text"][1]
+        for at in 1, 5:
+            (work / "bad.exe").write_bytes(image.add(start + at, 1))
+            expect(work, f"relocation type {kind} with another byte {at}", False, "bad.exe", args)
+            count += 1
+    (work / "main.obj").write_bytes(good)
+    run(LINKERS["lld"], *args, where=work)
+    expect(work, "a small object", True, "app.exe", args)
+    cases = {"a field past the end": coff((9, 1)), "fields that overlap": coff((1, 1), (8, 4)), "a repeated field": coff((1, 4), (1, 4)),
+             "an unknown relocation": coff((1, 17)), "a missing symbol": coff((1, 4), row=1)}
+    # The last four bytes are the size of an empty string table, which nothing needs.
+    cases |= {f"the first {n} bytes": good[:n] for n in range(len(good) - 4)}
+
+    def attempt(item):
+        i, (name, raw) = item
+        (work / f"{i}.obj").write_bytes(raw)
+        expect(work, name, False, "app.exe", [*args[:-1], f"{i}.obj"])
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(attempt, enumerate(cases.items())))
+    return f"malformed: {count + len(cases)} changes rejected"
+
+
+def folds(root):
+    """Functions with equal bytes may share an address only if their relocations agree too."""
+    work = root / "folds"
+    work.mkdir()
+    (work / "main.c").write_text("""
+#define F __attribute__((noinline))
+volatile int log;
+F int one(int x) { return log += x; }
+F int two(int x) { return log -= x; }
+F int first(int x) { return one(x) + 0x1234; }
+F int same(int x) { return one(x) + 0x1234; }
+F int other(int x) { return two(x) + 0x1234; }
+int start(void) { return first(1) + same(2) * 3 + other(3) * 5; }
+""")
+    run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-ffreestanding", "-ffunction-sections", "-c", "main.c", "-o", "main.obj", where=work)
+    args = ["/nodefaultlib", "/entry:start", "/subsystem:console", "/out:app.exe", "main.obj"]
+    for linker in LINKERS:
+        run(LINKERS[linker], "/opt:ref,icf", *args, where=work)
+        expect(work, f"the folded program of {linker}", True, "app.exe", ["/opt:ref,icf", *args])
+        expect(work, f"folding by {linker} without leave", False, "app.exe", ["/opt:ref,noicf", *args])
+        image = Image(work / "app.exe")
+        text, start, size, _ = image.sections[".text"]
+        code = image.raw[start:start + size]
+        # `first` and `other` are the two functions that contain the number.
+        calls = [i for i in range(size - 5) if code[i] == 0xE8]
+        target = lambda i: i + 5 + int.from_bytes(code[i + 1:i + 5], "little", signed=True)
+        entry = image.number(image.optional + 16) - text
+        first, same, other = [i for i in calls if i > entry][:3]
+        assert target(first) == target(same) != target(other), linker
+        wrong = image.add(start + other + 1, target(first) - target(other))
+        (work / "bad.exe").write_bytes(wrong)
+        expect(work, f"{linker} with functions folded that call different ones", False, "bad.exe", ["/opt:ref,icf", *args])
+    return f"folds: {2 * len(LINKERS)} programs rejected"
+
+
 def main():
     os.environ["PATH"] += f"{os.pathsep}{arm64_windows.llvm_mingw()}"
     needed = [CLANG, "llvm-ar", *(f"{clang}-w64-mingw32-windres" for clang in MACHINES.values())]
@@ -470,7 +549,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
-        jobs.append(pool.submit(tables, root))
+        jobs += [pool.submit(test, root) for test in (tables, malformed, folds)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:

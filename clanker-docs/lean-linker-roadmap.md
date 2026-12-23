@@ -93,7 +93,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 to 69, 71 and 72 are finished |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 to 69, 71, 72 and 109 are finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -604,7 +604,7 @@ Move the rest to Lean and delete each Rust crate when nothing depends on it.
 [The validator plan](translation-validation-plan.md) and [contract](../crates/bald-validate/README.md)
 say what the Rust side checks today. Add nothing new there: new checks go here.
 
-66 to 69, 71 and 72 are finished. All others but 74 can start now, each in its own session.
+66 to 69, 71, 72 and 109 are finished. All others but 74 can start now, each in its own session.
 
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
@@ -615,7 +615,7 @@ say what the Rust side checks today. Add nothing new there: new checks go here.
 | [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
 | [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | Finished |
 | [73](#stream-73-build-ids-and-debug-information) | Build IDs and debug information | `SystemLinkCompareDebug*` | Finished |
-| [109](#stream-109-retire-the-pe-validator) | Retire the PE validator | `bald-validate-pdb` | |
+| [109](#stream-109-retire-the-pe-validator) | Retire the PE validator | `bald-validate-pdb` | Finished |
 | [74](#stream-74-retire-the-x86-64-validator) | Switch the large tests over | The `verify-validator-*` scripts and `validator-*` workflows | The x86-64 crates |
 
 Rules for these streams, besides [the ones above](#rules-for-these-streams). ELF
@@ -705,13 +705,10 @@ compiler's native objects. The check of LLVM's resolution choices stays in `bald
 
 #### Stream 109: Retire the PE validator
 
-Split from stream 72, whose [checker](pe-link-meaning.md) replaced the Rust one. The damaged files have moved to its
-tests, and only the PDB checks remain in Rust, in [`bald-validate-pdb`](../crates/bald-validate-pdb/README.md).
-
-**Next**
-- Confirm that the new tests and crate reject what the deleted scripts did, above all the damaged and stale PDBs.
-
-**Done when** Lean rejects every damaged file and only the PDB checks remain in Rust.
+**Finished.** Split from stream 72, whose [checker](pe-link-meaning.md) replaced the Rust one. It and
+[`bald-validate-pdb`](../crates/bald-validate-pdb/README.md), which has the PDB checks, were run on every file that the
+deleted scripts rejected. They reject the same ones, except for changes that do no harm, such as a damaged index of
+an import library. `pe_link_meaning.py` and `pe_link_pdb.py` keep the damaged files, and CI's `formats` job runs both.
 
 #### Stream 74: Retire the x86-64 validator
 
