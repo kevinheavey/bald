@@ -196,9 +196,13 @@ def words(command):
     return [w.replace("S/", f"{SOURCES}/", 1) if w.startswith("S/") else w for w in shlex.split(command)]
 
 
-def capture(driver, where):
+def capture(driver, where, lld):
     """The link command a driver would run, as a list of words."""
-    log = succeed([*words(driver), "-###"], where).stderr.decode()
+    command = words(driver)
+    # Clang refuses -fuse-ld=lld unless it finds an LLD, which -B names.
+    if "-fuse-ld=lld" in command:
+        command.append(f"-B{lld}")
+    log = succeed([*command, "-###"], where).stderr.decode()
     commands = [shlex.split(l) for l in log.splitlines() if l.startswith(" ")]
     if len(commands) != 1:
         raise AssertionError(f"expected one command from {driver}:\n{log}")
@@ -235,7 +239,7 @@ def check(case, root, linkers, wine):
         try:
             commands = []
             for driver in case.link:
-                command = capture(driver, where)
+                command = capture(driver, where, linkers["lld"])
                 commands.append(command)
                 (where / "links.json").write_text(json.dumps(commands, indent=1))
                 succeed([program(linker, command, linkers), *command[1:]], where, setting)
