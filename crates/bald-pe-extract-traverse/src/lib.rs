@@ -362,9 +362,6 @@ pub fn extract<'a>(
         eager.undefined.push(names.intern(entry.as_bytes()));
         eager.undefined.push(names.intern(if exports.i386 { b"__load_config_used" } else { b"_load_config_used" }));
         eager.undefined.extend(decorated_roots.ordered.iter().copied());
-        if !exports.gnu {
-            eager.undefined.extend(alternate_roots.ordered.iter().copied());
-        }
         eager.undefined.extend(runtime_roots.iter().copied());
 
         // Continue the completed graph instead of rebuilding every loaded member's
@@ -433,12 +430,7 @@ pub fn extract<'a>(
                 .filter(|id| !archive_claims.contains(id) && !weak.contains(id))
                 .collect();
             // The queue references fallbacks and optional roots at lld-link's points.
-            let queued: rustc_hash::FxHashSet<usize> =
-                aliases.alternates().iter().filter_map(|(_, to)| names.lookup(to)).chain(optional.clone()).collect();
-            let stage_two: Vec<usize> = (eager.undefined.iter().copied())
-                .filter(|id| !(alternate_roots.ordered.contains(id) && queued.contains(id)))
-                .chain(helper_root)
-                .collect();
+            let stage_two: Vec<usize> = eager.undefined.iter().copied().chain(helper_root).collect();
             PreparedWalk::Lld {
                 symbol_count: names.symbol_count(),
                 eager_parsed,
