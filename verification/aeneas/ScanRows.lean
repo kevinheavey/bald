@@ -28,7 +28,7 @@ structure Keeps (sink : Sink S) (log : S → Set Nat) : Prop where
   edge : ∀ s e s', sink.edge s e = ok s' → log s' = insert (Edge.raw e) (log s)
   referenced : ∀ s i s', sink.referenced s i = ok s' → log s' = log s
 
-private theorem split {α β : Type} {m : Result α} {f : α → Result β} {y : β} (h : (do let x ← m; f x) = ok y) :
+private theorem ran {α β : Type} {m : Result α} {f : α → Result β} {y : β} (h : (do let x ← m; f x) = ok y) :
     ∃ x, m = ok x ∧ f x = ok y := by
   cases m with
   | ret x => exact ⟨x,rfl,by simpa using h⟩
@@ -109,8 +109,8 @@ theorem row_exact {sink : Sink S} {log : S → Set Nat} (keeps : Keeps sink log)
         · rw [here,Set.union_singleton,Set.insert_eq_of_mem there]
       | true =>
         simp only [ite_true,lift,bind_ok] at run
-        obtain ⟨s1,ref,run⟩ := split run
-        obtain ⟨s2,put,run⟩ := split run
+        obtain ⟨s1,ref,run⟩ := ran run
+        obtain ⟨s2,put,run⟩ := ran run
         simp only [ok.injEq,Prod.mk.injEq] at run
         obtain ⟨rfl,rfl⟩ := run
         have stays : log s1 = log s := by
@@ -182,9 +182,9 @@ theorem rows_exact {R : Type} (row : Row R) {sink : Sink S} {log : S → Set Nat
       simp only [scan_rows_loop.body,h,bind_ok,uncurry]) (by
       intro it it' x s f m y h step
       simp only [scan_rows_loop.body,h,bind_ok,uncurry] at step
-      obtain ⟨r,reads,step⟩ := split step
-      obtain ⟨⟨f1,s1⟩,row,step⟩ := split step
-      obtain ⟨m1,-,step⟩ := split step
+      obtain ⟨r,reads,step⟩ := ran step
+      obtain ⟨⟨f1,s1⟩,row,step⟩ := ran step
+      obtain ⟨m1,-,step⟩ := ran step
       exact ⟨r,s1,f1,m1,reads,row,(ok_injective step).symm⟩) _ 0 s s' f (0#u32,0#u64) maxima rfl ⟨∅,fresh,by simp⟩ run
 
 /-- Where a sink keeps its pins and the sections that GC can collect. -/
@@ -196,7 +196,7 @@ structure Marks (sink : Sink S) (pins free : S → Set Nat) : Prop where
 structure Facts where
   (pinned frames sframe : Bool)
 
-private theorem indexed {α : Type} {xs : Slice α} {i : Std.Usize} {x : α} (h : Slice.index_usize xs i = ok x) : xs.val[i.val]? = some x := by
+private theorem found_at {α : Type} {xs : Slice α} {i : Std.Usize} {x : α} (h : Slice.index_usize xs i = ok x) : xs.val[i.val]? = some x := by
   unfold Slice.index_usize at h
   split at h
   · simp at h
@@ -241,12 +241,12 @@ private theorem noted {sink : Sink S} {pins free : S → Set Nat} (marks : Marks
       pins s' = (if f.pinned ∨ root ∧ alloc then insert si.val (pins s) else pins s) ∧
       free s' = (if alloc ∧ ¬f.frames ∧ ¬f.sframe then insert si.val (free s) else free s) ∧
       walk = if f.sframe then .Nothing else if f.frames then .Frames else .Rows (!alloc) := by
-  obtain ⟨⟨pin,eh,sf⟩,facts,run⟩ := split run
+  obtain ⟨⟨pin,eh,sf⟩,facts,run⟩ := ran run
   refine ⟨⟨pin,eh,sf⟩,facts,?_⟩
   have number : (UScalar.cast .U32 si : Std.U32).val = si.val := by
     rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt small
   simp only [uncurry,isAlloc,isRoot,bind_ok] at run
-  obtain ⟨s1,first,run⟩ := split run
+  obtain ⟨s1,first,run⟩ := ran run
   have pinned : pins s1 = (if pin ∨ root ∧ alloc then insert si.val (pins s) else pins s) ∧ free s1 = free s := by
     have put (h : sink.pin s (UScalar.cast .U32 si) = ok s1) := marks.pin _ _ _ h
     rw [number] at put
@@ -254,7 +254,7 @@ private theorem noted {sink : Sink S} {pins free : S → Set Nat} (marks : Marks
   cases sf
   · cases eh
     · simp only [Bool.false_eq_true,ite_false] at run
-      obtain ⟨s2,second,run⟩ := split run
+      obtain ⟨s2,second,run⟩ := ran run
       simp only [ok.injEq,Prod.mk.injEq] at run
       obtain ⟨rfl,rfl⟩ := run
       cases alloc
@@ -285,13 +285,13 @@ theorem start_exact {sink : Sink S} {pins free : S → Set Nat} (marks : Marks s
       (¬(source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0) →
         walk = .Nothing ∧ s' = s) := by
   unfold start_section at run
-  obtain ⟨c,here,run⟩ := split run
+  obtain ⟨c,here,run⟩ := ran run
   obtain ⟨source,isSource⟩ := source_total c
   obtain ⟨alloc,isAlloc⟩ := alloc_total c
   obtain ⟨root,isRoot⟩ := root_total obj.name_flags
   have bit : bald_elf_types.SHF_LINK_ORDER = ok 128#u64 := by
     rw [bald_elf_types.SHF_LINK_ORDER,Straight.shl _ _ (by decide)]; rfl
-  refine ⟨c,source,alloc,root,indexed here,isSource,isAlloc,isRoot,?_⟩
+  refine ⟨c,source,alloc,root,found_at here,isSource,isAlloc,isRoot,?_⟩
   rw [isSource,bind_ok] at run
   cases source with
   | true =>
@@ -305,7 +305,7 @@ theorem start_exact {sink : Sink S} {pins free : S → Set Nat} (marks : Marks s
       exact ⟨by simp,fun _ => ⟨run.1.symm,run.2.symm⟩⟩
     | true =>
       simp only [may,ite_true] at run
-      obtain ⟨h,header,run⟩ := split run
+      obtain ⟨h,header,run⟩ := ran run
       simp only [bit,bind_ok,lift] at run
       have flag : (h.sh_flags &&& 128#u64 != 0#u64) = decide (h.sh_flags.val &&& 0x80 ≠ 0) := by
         have value : (h.sh_flags &&& 128#u64).val = h.sh_flags.val &&& 0x80 := UScalar.val_and ..
@@ -314,7 +314,7 @@ theorem start_exact {sink : Sink S} {pins free : S → Set Nat} (marks : Marks s
         apply Bool.eq_iff_iff.mpr
         simp only [bne_iff_ne,ne_eq,decide_eq_true_eq,same]
       rw [flag] at run
-      have is := indexed header
+      have is := found_at header
       by_cases ordered : h.sh_flags.val &&& 0x80 ≠ 0
       · rw [decide_eq_true ordered] at run
         simp only [ite_true] at run

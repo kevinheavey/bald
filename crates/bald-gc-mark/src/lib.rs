@@ -6,6 +6,8 @@ use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
 use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, exported_section_roots};
 use bald_gc_state::{FramePolicy, GroupRing, Live, group_ring, sweep_pre};
+use bald_gc_unwind::late::{Late, mark_late};
+use bald_gc_unwind::roots::{Roots, mark_roots};
 use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Fde, append_link_order_edges, arm_fdes};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, ObjectFile, SectionId, SymbolId};
@@ -111,24 +113,8 @@ fn prepare_gc<'link, D: Definitions>(
         });
     }
     let rings = par.iter(files).map(|obj| group_ring(obj)).collect();
-    for &section in &pre.pinned {
-        if discarded[section.file().index()].as_ref().is_some_and(|mask| mask[section.section().index()]) {
-            continue;
-        }
-        let object = files[section.file().index()];
-        let index = section.section().index();
-        let (name, header) = (object.section_name_at(index), &object.sections[index]);
-        let alloc = object.sec_class[index].alloc();
-        if !bald_section_class::pin_is_root(name, header, alloc, lld, replacing, relocatable) {
-            continue;
-        }
-        if bald_section_class::unlinked_patchable_entries(name, header) {
-            warn_unlinked_patchable_entries(object);
-        }
-        if live.mark_root(section) {
-            worklist.push(section);
-        }
-    }
+    let pins = &mut Pins { files, discarded, live: &live, lld, replacing, relocatable };
+    mark_roots(&pre.pinned, &mut worklist, pins);
     GcEarly {
         storage,
         pre,
@@ -139,6 +125,52 @@ fn prepare_gc<'link, D: Definitions>(
         fdes: ArmedFdes::default(),
         cache,
         def_sections: Vec::new(),
+    }
+}
+
+/// Which of the sections that the scan notes as pinned are roots of this link.
+struct Pins<'a, 'link> {
+    files: &'a [FileRef<'link>],
+    discarded: &'a [Option<Vec<bool>>],
+    live: &'a Live,
+    lld: bool,
+    replacing: bool,
+    relocatable: bool,
+}
+
+impl Roots for Pins<'_, '_> {
+    fn is_root(&self, section: InputSectionId) -> bool {
+        if self.discarded[section.file().index()].as_ref().is_some_and(|mask| mask[section.section().index()]) {
+            return false;
+        }
+        let object = self.files[section.file().index()];
+        let index = section.section().index();
+        let (name, header) = (object.section_name_at(index), &object.sections[index]);
+        let alloc = object.sec_class[index].alloc();
+        if !bald_section_class::pin_is_root(name, header, alloc, self.lld, self.replacing, self.relocatable) {
+            return false;
+        }
+        if bald_section_class::unlinked_patchable_entries(name, header) {
+            warn_unlinked_patchable_entries(object);
+        }
+        true
+    }
+
+    fn mark(&mut self, section: InputSectionId) -> bool {
+        self.live.mark_root(section)
+    }
+}
+
+/// The roots that only the final resolution can name.
+struct LateRoots<'a>(&'a Live);
+
+impl Roots for LateRoots<'_> {
+    fn is_root(&self, _: InputSectionId) -> bool {
+        true
+    }
+
+    fn mark(&mut self, section: InputSectionId) -> bool {
+        self.0.mark_root(section)
     }
 }
 
@@ -443,29 +475,12 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
         fdes.start_stop = true;
         changed = true;
     }
-    for section in late_roots {
-        if live.mark_root(section) {
-            worklist.push(section);
-            changed = true;
-        }
-    }
-    if changed {
-        let graph = GcGraphView::new(&pre, &targets, &rings, files);
-        drain_pre(par, graph, &live, &mut worklist);
-        fde_fixpoint(par, graph, &live, &fdes, &mut worklist);
-    }
-    loop {
-        if !lld {
-            let roots = bald_gc_state::kept_metadata_targets(&live, files, resolution, discarded);
-            worklist.extend(roots.into_iter().filter(|&s| live.mark(s)));
-        }
-        if worklist.is_empty() {
-            break;
-        }
-        let graph = GcGraphView::new(&pre, &targets, &rings, files);
-        drain_pre(par, graph, &live, &mut worklist);
-        fde_fixpoint(par, graph, &live, &fdes, &mut worklist);
-    }
+    let before = worklist.len();
+    mark_roots(&late_roots, &mut worklist, &mut LateRoots(&live));
+    changed |= worklist.len() > before;
+    let graph = GcGraphView::new(&pre, &targets, &rings, files);
+    let mut marks = LateMarks { par, graph, live: &live, fdes: &fdes, files, resolution, discarded, worklist };
+    mark_late(&mut marks, changed, !lld);
     if !lld {
         let policy = if script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
             FramePolicy::PruneUnrooted
@@ -496,6 +511,31 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
         }
     }
     Ok((live.into_parents().map(Box::new), dead))
+}
+
+/// The marks of [`gc_finish`], with every root that it adds.
+struct LateMarks<'a, 'link> {
+    par: &'a bald_par::Par,
+    graph: GcGraphView<'a, 'link>,
+    live: &'a Live,
+    fdes: &'a ArmedFdes,
+    files: &'a [FileRef<'link>],
+    resolution: &'a Resolution<'link>,
+    discarded: &'a [Option<Vec<bool>>],
+    worklist: Vec<InputSectionId>,
+}
+
+impl Late for LateMarks<'_, '_> {
+    fn settle(&mut self) {
+        drain_pre(self.par, self.graph, self.live, &mut self.worklist);
+        fde_fixpoint(self.par, self.graph, self.live, self.fdes, &mut self.worklist);
+    }
+
+    fn metadata(&mut self) -> bool {
+        let named = bald_gc_state::kept_metadata_targets(self.live, self.files, self.resolution, self.discarded);
+        self.worklist.extend(named.into_iter().filter(|&section| self.live.mark(section)));
+        !self.worklist.is_empty()
+    }
 }
 
 /// `dead_globals` for every global, from the walk's note of each section

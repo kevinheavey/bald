@@ -234,4 +234,54 @@ def MergeEdges : Option (List Nat) :=
   | .ok out => some out.2
   | _ => none
 
+/-- Section 1 is on the list and keeps section 2, which keeps section 3. Both ranges can be shared. -/
+def Chased : Option (List Nat) :=
+  let group : bald_gc_unwind.ArmedFdeGroup :=
+    ⟨.from [⟨⟨0#u32,1#u32⟩,0#u32,1#u32⟩,⟨⟨0#u32,2#u32⟩,1#u32,1#u32⟩] (by simp; scalar_tac),.from [⟨0#u32,2#u32⟩,⟨0#u32,3#u32⟩] (by simp; scalar_tac)⟩
+  match (bald_gc_unwind.chase.chase_waiting marks (.from [group] (by simp; scalar_tac)) 0#usize
+      (.from [((⟨0#u32,1#u32⟩ : InputSectionId),0#u32,0#u32),(⟨0#u32,2#u32⟩,0#u32,1#u32)] (by simp; scalar_tac))
+      (.from [false,false] (by simp; scalar_tac)) (.from [⟨0#u32,1#u32⟩] (by simp; scalar_tac)) [1]).match with
+  | .ok (_,_,m) => some m
+  | _ => none
+def Chased.claim := Chased
+def Chased.list := Chased
+
+/-- The steps when each pass marks something: a pass is 1, a drain is 2, and the end is 3. How many there are, and the last. -/
+def LastRound : Option (Nat × Option Nat) :=
+  let steps : bald_gc_unwind.chase.Rounds (List Nat) := ⟨fun s => ok (true,s ++ [1]),fun s => ok (s ++ [2]),fun s => ok (s ++ [3])⟩
+  match (bald_gc_unwind.chase.settle steps []).match with
+  | .ok s => some (s.length,s.getLast?)
+  | _ => none
+
+/-- One step over the group in which 1 keeps 2, and 3 keeps 4, when 1 is live. -/
+def FollowedGroup : Option (List Nat) :=
+  match (bald_gc_unwind.chase.follow_group marks group (.new _) [1]).match with
+  | .ok (_,m) => some m
+  | _ => none
+
+def FollowedShared : Option (List Nat) :=
+  match (bald_gc_unwind.chase.follow_shared marks group (.from [false,false] (by simp; scalar_tac)) (.new _) [1]).match with
+  | .ok (_,_,m) => some m
+  | _ => none
+
+/-- The function and the index of each record that waits. -/
+def WaitingRows : Option (List (Nat × Nat)) :=
+  match (bald_gc_unwind.chase.waiting_records marks group 0#u32 [1]).match with
+  | .ok rows => some (rows.val.map fun r => (r.1.section.val,r.2.2.val))
+  | _ => none
+
+/-- The last marking when metadata names a section once: 1 is `settle`, and 2 is `metadata`. -/
+def LateSteps : Option (List Nat) :=
+  let steps : bald_gc_unwind.late.Late (List Nat) := ⟨fun s => ok (s ++ [1]),fun s => ok (decide (s.length < 2),s ++ [2])⟩
+  match (bald_gc_unwind.late.mark_late steps [] true true).match with
+  | .ok s => some s
+  | _ => none
+
+/-- The marks from a list of sections 1 and 2, of which the link keeps 1. -/
+def RootsOnly : Option (List Nat) :=
+  let odd : bald_gc_unwind.roots.Roots (List Nat) := ⟨fun _ s => ok (decide (s.section.val % 2 = 1)),fun m s => ok (true,m ++ [s.section.val])⟩
+  match (bald_gc_unwind.roots.mark_roots odd (.from [⟨0#u32,1#u32⟩,⟨0#u32,2#u32⟩] (by simp; scalar_tac)) (.new _) []).match with
+  | .ok (_,m) => some m
+  | _ => none
+
 end GcClosureCases

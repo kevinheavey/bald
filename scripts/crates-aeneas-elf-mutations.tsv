@@ -466,3 +466,12 @@ Selected.start	gc-start-stop	src/selection.rs	while section < AHEAD {	while sect
 Selected.length	gc-start-stop	src/selection.rs	&& lengths & length_bit(length) == 0	&& lengths & length_bit(length) != 0	some [1,7,10]	some []	SelectedSections	candidate_exact
 TerminatorEdges	gc-closure	gc-section-scan:src/lib.rs	rows[index].rela().r_offset < (offset + 4) as u64	rows[index].rela().r_offset <= (offset + 4) as u64	some [3,5]	some [3,5,2147483651]	FrameEdges	terminator_exact
 MergeEdges	gc-closure	gc-section-scan:src/lib.rs	obj.sec_class[section.index()].merge()	obj.sec_class[section.index()].alloc()	some []	some [3]	FrameEdges	merge_sound
+Chased	gc-closure	gc-unwind:src/chase.rs	waiting[middle].0 < section	waiting[middle].0 <= section	some [1,2,3]	some [1]	ChaseWaiting	first_waiting_exact
+Chased.claim	gc-closure	gc-unwind:src/chase.rs	if record.lsda_len == 0 {	if record.lsda_len != 0 {	some [1,2,3]	some [1]	ChaseWaiting	follow_exact
+Chased.list	gc-closure	gc-unwind:src/chase.rs	if marks.mark(section, target) {	if !marks.mark(section, target) {	some [1,2,3]	some [1,2]	ChaseWaiting	mark_all_exact
+LastRound	gc-closure	gc-unwind:src/chase.rs	    rounds.finish();	    rounds.drain();	some (17,some 3)	some (17,some 2)	ChaseWaiting	settle_exact
+FollowedGroup	gc-closure	gc-unwind:src/chase.rs	if marks.live(record.func) {	if !marks.live(record.func) {	some [1,2]	some [1,4]	ChaseSteps	follow_group_exact
+FollowedShared	gc-closure	gc-unwind:src/chase.rs	&& !done[start] &&	&& done[start] &&	some [1,2]	some [1]	ChaseSteps	follow_shared_exact
+WaitingRows	gc-closure	gc-unwind:src/chase.rs	if !marks.live(func) {	if marks.live(func) {	some [(3,1)]	some [(1,0)]	ChaseSteps	waiting_exact
+LateSteps	gc-closure	gc-unwind:src/late.rs	            late.settle();	            late.metadata();	some [1,2,1,2]	some [1,2,2,2]	LateMarks	mark_late_exact
+RootsOnly	gc-closure	gc-unwind:src/roots.rs	roots.is_root(section) && roots.mark(section)	roots.is_root(section) || roots.mark(section)	some [1]	some [2]	RootMarks	mark_roots_exact
