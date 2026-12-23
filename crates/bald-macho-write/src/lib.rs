@@ -74,24 +74,28 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
         (Ok(builder), gather_later(par))
     } else if rayon::current_num_threads() < 2 || bald_execution::parallelism() < 2 {
         let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
-        let events =
-            records::per_object(par, input, bald_macho_debug::OsoPathResolver::default, |paths, id, object| {
-                records::debug_map(input, &common_owners, paths, id, object)
-            })?;
+        let paths = bald_macho_debug::OsoPathResolver::default();
+        let events = records::per_object(
+            par,
+            input,
+            || paths.clone(),
+            |paths, id, object| records::debug_map(input, &common_owners, paths, id, object),
+        )?;
         (builder.write_debug_map(par, input, events), gather_later(par))
     } else {
         let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
         let slots: Vec<Once<Result<Vec<Event<'_>>>>> = input.objects.iter().map(|_| Once::new()).collect();
         let later = Once::new();
+        let paths = bald_macho_debug::OsoPathResolver::default();
         let (ready, gathered) = std::sync::mpsc::channel();
         let placed = par.in_place_scope(|par, scope| {
-            let (slots, later, common_owners) = (&slots, &later, &common_owners);
+            let (slots, later, common_owners, paths) = (&slots, &later, &common_owners, &paths);
             scope.spawn(move |par, _| {
                 let gather_debug = move |par: &Par| {
                     // Objects are taken in order, so they finish about in
                     // the order they are placed.
                     par.bridge(0..slots.len()).for_each_init(
-                        || (bald_macho_debug::OsoPathResolver::default(), ready.clone()),
+                        || (paths.clone(), ready.clone()),
                         |(paths, ready), index| {
                             let object = &input.objects[index];
                             let id = ObjectId::from_usize_unchecked(index);

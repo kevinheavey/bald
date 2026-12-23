@@ -12027,6 +12027,10 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-sans-debug",
  "bald-macho-types",
+ "bald-par",
+ "memmap2",
+ "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]

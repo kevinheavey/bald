@@ -1,4 +1,5 @@
 pub mod address;
+mod archive;
 
 use bald_macho_input::MachoObject;
 use std::path::{Path, PathBuf};
@@ -11,13 +12,17 @@ use std::path::{Path, PathBuf};
 /// context; relative inputs resolve the current directory once through
 /// this resolver and propagate a failed lookup rather than writing a broken
 /// map.
+///
+/// Clones share the archives whose dates they have read.
+#[derive(Clone)]
 pub struct OsoPathResolver {
     cwd: Option<PathBuf>,
     zero_dates: bool,
+    archives: archive::Archives,
 }
 impl Default for OsoPathResolver {
     fn default() -> Self {
-        Self { cwd: None, zero_dates: bald_env::macho_zero_ar_date() }
+        Self { cwd: None, zero_dates: bald_env::macho_zero_ar_date(), archives: Default::default() }
     }
 }
 
@@ -43,35 +48,8 @@ impl OsoPathResolver {
                 .find(|(archive, _)| is_file(archive))
         });
         if let Some((archive, member)) = split {
-            let file = std::fs::read(bald_input_file_name::path(archive))?;
-            let bytes = if bald_macho_fat::is_fat(&file) {
-                bald_macho_fat::fat_slice_for(archive, &file, object.cputype, Some(object.cpusubtype))
-                    .map_err(std::io::Error::other)?
-            } else {
-                &file[..]
-            };
-            let thin = bytes.starts_with(bald_ar::THIN_MAGIC);
-            let wanted = bald_input_file_name::restore(member.as_bytes());
-            let (mut offset, mut names, mut first) = (8, &[][..], None);
-            while let Ok(header) = bald_ar::Header::at(bytes, offset) {
-                let found =
-                    if thin { header.thin_member(bytes, &mut names) } else { header.regular_member(bytes, &mut names) };
-                let Some(found) = found else {
-                    break;
-                };
-                if found.name == Some(wanted.as_ref()) {
-                    let date = std::str::from_utf8(&bytes[offset + 16..offset + 28])
-                        .ok()
-                        .and_then(|value| value.trim().parse().ok())
-                        .unwrap_or(0);
-                    if found.data.starts_with(object.data) && found.data.len() - object.data.len() < 8 {
-                        return Ok(date);
-                    }
-                    first.get_or_insert(date);
-                }
-                offset = found.next;
-            }
-            return first.ok_or_else(|| std::io::Error::other("debug-map archive member is missing"));
+            let member = bald_input_file_name::restore(member.as_bytes());
+            return self.archives.date(archive, &member, object);
         }
         let metadata = match std::fs::metadata(bald_input_file_name::path(name)) {
             Ok(metadata) => metadata,
