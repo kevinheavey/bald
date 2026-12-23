@@ -2366,6 +2366,10 @@ calls it before its own loop, which then has nothing left to do for a covered li
   [ScriptLists](../verification/aeneas/ScriptLists.lean) gives the commands, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) shows that
   `ScriptSource.resolve` reads the same names with the same `AS_NEEDED` and groups. The Rust test `library_scripts` compares it
   with the general parser on 200,000 texts.
+- [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
+  ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
+  its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in
+  [InputRanks](../verification/aeneas/InputRanks.lean) says the same.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.

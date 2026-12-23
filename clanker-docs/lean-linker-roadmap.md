@@ -268,9 +268,11 @@ start at `words::read`. Stream 90 should remove all of these except the last:
   its end, it changes nothing that the theorems use.
 - Both programs expand response files to the same words, and nothing in the environment adds options.
 - `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
-- `bald-input` searches the directories in the order of `Job.searchDirs`, opens what `bald_input_selection::find` returns, and joins
-  the inputs with one number to a group, as `CommandOpens.tree` does. It skips no library for another target. For a library script
-  it opens the names that `bald_library_script::read` returns, in order, and gives each GROUP outside a bracket a number of its own.
+- `bald-input` searches the directories in the order of `Job.searchDirs` and opens what `bald_input_selection::find` returns. It
+  skips no library for another target. For a library script it opens the names that `bald_library_script::read` returns, in order.
+- Each input gets its rank from `bald_input_rank::scan_ranks`, and each name in a script from `EntryRanks::next`. Later stages
+  take the inputs of one rank as a group. [The proofs](aeneas.md#command-lines-of-an-ordinary-elf-link) show that these ranks
+  make the groups of `CommandOpens.tree`.
 - A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
 
 **Assumptions about the archive drain.** [DrainRun](../verification/aeneas/DrainRun.lean) proves the drain's choices
@@ -969,8 +971,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **90b** has the other options of `LinkReferenceOptions`.
 
 **Next**
-- Remove what `Search` and `tree` assume about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in
-  parallel, so move its choice of files and groups into pure functions.
+- Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
+  move its choice of files into pure functions.
 - Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered.
 - Cover the other options of `LinkReferenceOptions`, 99 of its 143 long names: first other values of `-m`, `-z`
   and `--build-id=`, then `--defsym` and `--no-dynamic-linker`. Add each to `bald_args_plain::words`, whose

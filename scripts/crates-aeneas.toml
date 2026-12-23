@@ -66,10 +66,10 @@ cases = "RiscvFlagCases"
 modules = { RiscvFlags = ["combine_consensus"] }
 
 [input-rank]
-roots = ["crate::Renumber::place", "crate::scan_ranks"]
+roots = ["crate::Renumber::place", "crate::scan_ranks", "crate::EntryRanks::next"]
 types = ["std.path.PathBuf"]
 cases = "InputRankCases"
-modules = { Straight = [], InputRanks = ["scan_ranks_count", "place_least"] }
+modules = { Straight = [], InputRanks = ["scan_ranks_count", "place_least"], ScriptRanks = ["next_exact", "next_outer", "ranks_alike"] }
 
 [binary-write]
 roots = ["crate::write_sleb128", "crate::write_uleb128_fixed"]
