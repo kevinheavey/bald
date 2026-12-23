@@ -1,6 +1,6 @@
 # The Lean linker for Mach-O
 
-`MachoLinkMain` links arm64 programs, dylibs and bundles from the command that `clang`
+`MachoLinkMain` links arm64 and x86-64 programs, dylibs and bundles from the command that `clang`
 passes to `ld` or `ld64.lld`. It joins the [readers](macho-link.md),
 the [relocations](macho-link-relocations.md), the [table writers](macho-tables.md) and the
 checkers of [images](macho-image-check.md) and [runtime tables](macho-runtime.md).
@@ -9,7 +9,7 @@ checkers of [images](macho-image-check.md) and [runtime tables](macho-runtime.md
 cd verification
 export LEAN_PATH=$(mktemp -d)
 python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain
-python3 macho_link_programs.py --only '^c-' --arch arm64 --linkers lean \
+python3 macho_link_programs.py --only '^c-' --linkers lean \
   --linker "lean=$LEAN_PATH/MachoLinkMain"
 ```
 
@@ -22,6 +22,7 @@ Run the last command where `clang` is the system's. Lean's own Clang has no head
 | `MachoLinkOptions` | Read the command line, export lists and the options inside objects |
 | `MachoLinkInputs` | Find and read files, choose archive members, and repeat while objects ask for more libraries |
 | `MachoLinkResolve` | Choose one definition for each name |
+| `MachoLinkFrames` | List the functions that an object's `__eh_frame` describes |
 | `MachoLinkLive` | Divide sections into pieces and find those that something needs |
 | `MachoLinkPlan` | Decide which symbols need a stub, a GOT cell or an import. Report undefined ones |
 | `MachoLinkLayout` | Give every piece an address |
@@ -39,10 +40,13 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 - Each chosen definition is a global definition of that name in its object.
 - The image contains exactly the pieces that something needs. Each is in the
   right section, aligned, and apart from the others.
-- Bytes between relocated fields are those of the input. Other storage is zero.
+- Bytes between relocated fields are those of the input, apart from the opcodes of x86-64
+  loads that became `leaq`. Other storage is zero.
 - dyld fills in exactly the pointers that the relocations and cells ask for.
   Other fields hold their numbers, and no two fields share a byte.
 - The symbol table, export trie, function starts and unwind table match the inputs.
+- Every function with a frame in `__eh_frame` has a compact record that replaces it.
+- The file has a signature exactly if the command or the machine asks for one.
 
 `MachoLinkProofs` says what follows for a running program. Memory there is what
 `Loader.memory` describes, for any slide and any choices of dyld:
@@ -51,6 +55,7 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 | --- | --- |
 | `field_exact` | Each relocated field holds the value of its [formula](macho-link-relocations.md), as an operand, a number or a pointer |
 | `cell_exact`, `stub_exact` | A GOT cell holds its symbol's address, and a stub jumps to the address in its symbol's cell |
+| `load_exact` | An x86-64 `movq` from a cell that became `leaq` puts the symbol's address in the register |
 | `byte_exact`, `pieces_apart` | Other input bytes arrive in memory unchanged |
 | `live_exact` | A piece is in the image if and only if a chain of references leads to it from a root |
 | `unwind_exact` | The unwinder finds a function's record from every address in it |
@@ -64,8 +69,12 @@ right files were found and that resolution follows LLD's
 
 ## Choices
 
-- **Chained fixups** are the default from macOS 12, as in Bald. LLD starts with
+- **Chained fixups** are the default from macOS 12 on arm64 and 13 on x86-64, as in Bald. LLD starts with
   13 on arm64. Older systems get the opcode streams, without lazy binding.
+- **Frames.** x86-64 objects describe most functions twice, in `__eh_frame` and in a compact
+  record. The unwinder reads only one, so the frames are left out, as in LLD.
+- **Signatures.** arm64 images are signed and x86-64 ones are not, unless `-adhoc_codesign` or
+  `-no_adhoc_codesign` says otherwise.
 - **Pointers with a tag.** The top byte of a pointer can hold anything. Clang sets
   its top bit in C++ type information.
 - **Weak definitions.** Only visible ones are shared between images. A strong
@@ -77,8 +86,10 @@ right files were found and that resolution follows LLD's
 
 These are errors:
 
-- DWARF unwind records, which Rust's libraries and C++ built with Apple's headers have (stream 45), Objective-C (46),
-  and x86-64 (47).
+- Functions that only a DWARF unwind record describes, which Rust's libraries and C++ built with Apple's headers
+  have (stream 45), and Objective-C (46). On x86-64 this includes functions without a prologue that
+  are compiled with `-fomit-frame-pointer`.
+- arm64e.
 - Aliases, symbols with a resolver and LTO.
 - Branches beyond 128 MB, since there are no range extension thunks.
 - Unknown options.
@@ -90,7 +101,7 @@ These only make the output larger or harder to debug:
 
 ## Tests
 
-`macho_link_basic.py` runs the C and C++ programs of [the corpus](macho-programs.md) and
+`macho_link_basic.py` runs the C and C++ programs of [the corpus](macho-programs.md) for both machines and
 compares the names in every image with LLD's. It checks options, errors, and that equal
 inputs give equal files. `MachoLinkAuditReplay` changes one byte of an image at a time, signs
 it again, and runs the audit. The test allows it to miss only changes to bytes that nothing
@@ -98,8 +109,16 @@ reads, such as padding after names and the UUID.
 
 `macho_link_random.py` links random C programs, split between a program, an archive and a
 dylib, and compares what they print with LLD's. It found that Clang can leave thread-local
-descriptors unaligned, so the linker aligns them.
+descriptors unaligned, so the linker aligns them. Half of the programs are for x86-64.
+
+Larger x86-64 programs can be [compared with LLD's files](macho-apps.md). On 2026-12-23, Lua, its library
+and ninja agreed, with and without `-dead_strip`. Here `--bald` names the Lean linker:
+
+```sh
+scripts/difftest-macho-apps.py WORK lua-x86_64 liblua-x86_64 ninja-x86_64 --variant plain --variant dead \
+  --bald "$LEAN_PATH/MachoLinkMain"
+```
 
 The `lean` job of `macho-programs.yml` links the same programs, and the C ones that need
-the real libraries or a bundle, against the macOS SDK. It runs them on Apple silicon. It leaves out
+the real libraries or a bundle, against the macOS SDK. It runs them on Apple silicon, with Rosetta for x86-64. It leaves out
 `cxx-library`, which needs DWARF unwind records.

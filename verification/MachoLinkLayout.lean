@@ -48,8 +48,6 @@ structure Layout where
 
 namespace Layout
 
-def page : Nat := 0x4000
-
 /-- Contents that only need to change before the program starts. -/
 def constant : List String :=
   ["__const","__cfstring","__mod_init_func","__mod_term_func","__objc_classlist"]
@@ -198,8 +196,8 @@ def make (x : Plan) (parts : Array Part) (headers : Nat) : Layout := Id.run do
       for (i,k) in p.pieces do places := places.set! i (some (at_+k))
       at_ := at_+p.size
       if !p.zero then stored := at_
-    let size := Layout.alignUp (max (at_-start) 1) page
-    let inFile := Layout.alignUp (stored-start) page
+    let size := Layout.alignUp (max (at_-start) 1) x.job.arch.page
+    let inFile := Layout.alignUp (stored-start) x.job.arch.page
     segments := segments.push (segment name start size offset inFile)
     address := start+size
     offset := offset+inFile

@@ -403,6 +403,9 @@ and resolvers in 44, DWARF unwind records and range extension thunks in 45, and 
 Objective-C and Swift in 46. No stream has the debug map for `-g` or the merging of equal
 literals yet.
 
+**Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that
+it links for arm64. The rest of the corpus waits for streams 45 and 46 on both machines.
+
 ### Streams 35 to 47: features
 
 Give each its own modules and tests when it starts. Every one is done when
@@ -413,7 +416,7 @@ its programs in the corpus link, run and pass in CI.
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions | 44 Dylibs and bundles |
 | 36 Exceptions and unwinding | 41 Rust | 45 C++ and unwinding |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
-| 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 |
+| 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 (finished) |
 | 39 i386 | | |
 
 **Stream 36 is finished** for x64. [The PE linker](pe-linker.md#exceptions) links programs with C++

@@ -1,3 +1,4 @@
+import MachoLinkFrames
 import MachoLinkInputs
 import MachoLinkReloc
 import CoreLinkLive
@@ -54,9 +55,10 @@ def Section.type (s : Section) : Nat := s.flags%256
 
 def isUnwind (s : Section) : Bool := s.segment == "__LD" && s.name == "__compact_unwind"
 
-/-- Sections that say something to linkers and debuggers. S_ATTR_DEBUG marks the last. -/
+/-- Sections that say something to linkers and debuggers. S_ATTR_DEBUG marks the last.
+Frames are left out too, because `frameless` makes sure that none is needed. -/
 def Section.dropped (s : Section) : Bool :=
-  s.flags &&& 0x2000000 != 0 || ["__DWARF","__LD","__LLVM"].contains s.segment
+  s.flags &&& 0x2000000 != 0 || ["__DWARF","__LD","__LLVM"].contains s.segment || Read.isFrames s
 
 /-- S_REGULAR, S_ZEROFILL, literals, pointers to initializers, S_COALESCED,
 S_INTERPOSING and the thread-local kinds. -/
@@ -67,7 +69,6 @@ def ObjectFile.supported (f : ObjectFile) : Result Unit := label f.path do
   for s in f.sections do
     if s.dropped then continue
     let name := s!"{s.segment},{s.name}"
-    require (!Read.isFrames s || s.size == 0) s!"{name}: DWARF unwind records are unsupported"
     require (known.contains s.type) s!"{name}: unsupported section type {s.type}"
     require (!s.name.startsWith "__objc_") s!"{name}: Objective-C is unsupported"
   for s in f.symbols do
@@ -91,6 +92,9 @@ def of (x : Pieces) (r : Resolved) : Home → Option (Nat × Nat)
   | .inside f s a => x.locate r f s a
   | .common name => (x.commons[name]?).map (·,0)
   | _ => none
+
+/-- The compact encoding which says that the function needs its frame. -/
+def framed (arch : Arch) (encoding : Nat) : Bool := encoding/2^24%16 == if arch == .x64 then 4 else 3
 
 /-- The function, personality and exception table of a record. -/
 private def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (a : Atom) (data : ByteArray) :
@@ -122,8 +126,17 @@ private def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFil
     | some q => do
       let some p ← place q | throw "an exception table is not in the output"
       pure (some p)
-  require (encoding/2^24%16 != 3) "a function needs DWARF unwind records, which are unsupported"
+  require (!framed f.arch encoding) "a function needs DWARF unwind records, which are unsupported"
   return some ⟨file,piece,offset,← field data (a.start+8) 4,encoding%2^28,personality,lsda⟩
+
+/-- Files and addresses of functions that have a frame, but no compact record to
+unwind them by. -/
+def frameless (x : Pieces) (files : Array ObjectFile) : Result (List (Nat × Nat)) := do
+  let known : HashSet (Nat × Nat) := x.functions.foldl (init := {}) fun out y =>
+    if y.encoding == 0 then out else out.insert (y.file,x.all[y.piece]!.address+y.offset)
+  let all ← (List.range files.size).mapM fun k => do
+    return (← label files[k]!.path files[k]!.frames).map (k,·)
+  return all.flatten.filter fun y => !known.contains y
 
 def make (r : Resolved) : Result Pieces := do
   let mut x : Pieces := {}
@@ -155,6 +168,9 @@ def make (r : Resolved) : Result Pieces := do
           if a.size == 0 then continue
           if let some y ← label f.path (readFunction x r file f a s.data) then
             x := { x with functions := x.functions.push y }
+  if let (file,address)::_ ← x.frameless r.files then
+    let name := (r.files[file]!.symbols.find? fun s => s.location matches .inside _ && s.value == address).elim s!"{address}" (·.name)
+    throw s!"{r.files[file]!.path}: {name} needs DWARF unwind records, which are unsupported"
   return x
 
 end Pieces
@@ -162,12 +178,15 @@ end Pieces
 /-! ### What a fixup refers to -/
 
 /-- The ends of a fixup's formula. A number with a symbol counts from the
-symbol, and one with a section is an address in the object. -/
-def ends (f : ObjectFile) (q : Fixup) (stored : Nat) : List (Target × Int) :=
-  let form : Reloc.Form := if q.kind.code == 0 then .number q.kind.width else .branch
+symbol, and one with a section is an address in the object, or for an x86-64
+instruction at `source` the distance to one. -/
+def ends (f : ObjectFile) (q : Fixup) (source stored : Nat) : List (Target × Int) :=
+  let form := ((Reloc.rule f.arch q.kind).map (·.form)).getD (.number q.kind.width)
   let addend := Reloc.implicit f.arch q.kind.code form stored+q.addend
   match q.kind.minus with
-  | none => [(q.target,addend)]
+  | none => match q.target, form with
+    | .section_ k, .relative _ => [(.section_ k,addend+source+4)]
+    | t, _ => [(t,addend)]
   | some (.symbol i) => [(q.target,addend),(.symbol i,0)]
   | some (.section_ k) =>
     let start : Int := ((f.sections[k]?).map (·.address)).getD 0
@@ -236,7 +255,7 @@ def targets (j : Job) (x : Pieces) (p : Piece) : List Nat :=
   match p.file with
   | none => []
   | some file => p.fixups.toList.flatMap fun q =>
-    (ends j.resolved.files[file]! q ((field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
+    (ends j.resolved.files[file]! q (p.address+q.offset) ((field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
       (x.reach j.resolved file e).map (·.1)
 
 /-- What each piece needs. A function needs its personality and exception

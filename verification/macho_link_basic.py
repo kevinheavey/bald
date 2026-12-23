@@ -2,13 +2,14 @@
 """Check the Lean linker for Mach-O, `MachoLinkMain`.
 
 It has to link the C and C++ programs of macho_link_programs.py for arm64
-from Clang's own commands, and they have to run. They must define, import
+and x86-64 from Clang's own commands, and they have to run. They must define, import
 and export the same names as with LLD. Further cases check single options,
 errors, and that the audit of the output notices damage.
 """
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import itertools
 import os
 from pathlib import Path
 import re
@@ -26,14 +27,14 @@ PRIVATE = {"dyld_stub_binder", "__dyld_private"}
 
 
 def programs(work):
-    subprocess.run([sys.executable, corpus.__file__, "--only", "^c(xx)?-", "--arch", "arm64", "--keep", work,
+    subprocess.run([sys.executable, corpus.__file__, "--only", "^c(xx)?-", "--keep", work,
                     "--linker", f"lean={LINKER}", "--linkers", "lld,lean"], check=True)
-    images = [p for p in work.glob("c*-*/arm64-lean/*") if p.suffix == ".dylib" or p.name == "out"]
-    if len(images) < 30:
+    images = [p for p in work.glob("c*-*/*-lean/*") if p.suffix == ".dylib" or p.name == "out"]
+    if len(images) < 60:
         sys.exit(f"found only {len(images)} images")
 
     def compare(image):
-        other = image.parent.with_name("arm64-lld") / image.name
+        other = image.parent.with_name(image.parent.name.replace("-lean", "-lld")) / image.name
         for kind in ("-gU", "-u", "-U"):
             ours, theirs = (set(corpus.run(["llvm-nm", kind, "-j", p]).split()) - PRIVATE for p in (image, other))
             if ours != theirs:
@@ -45,19 +46,25 @@ def programs(work):
 
 def damage(work):
     """The audit may only miss changes to bytes that nothing reads."""
-    for name, link in [("c-basic", 1), ("c-basic-old", 1), ("c-dylib", 2)]:
-        where = work / name / "arm64-lean"
+    def check(case):
+        name, link, arch = case
+        where = work / name / f"{arch}-lean"
         lines = (where / f"link-{link}/args").read_text().splitlines()
         seen = corpus.run([AUDIT, "250", *(line[1:-1] for line in lines)], where)
         *missed, last = seen.splitlines()
         noticed = int(re.fullmatch(r"(\d+) of 250 changes noticed", last)[1])
         # Load commands are mostly padding. Slots have unused initial values in the older format.
-        allowed = r"header |__TEXT,__unwind_info |(chained fixups|bind|rebase|exports|names|function starts) " + \
+        allowed = r"header |.* padding |__TEXT,__unwind_info |(chained fixups|bind|rebase|exports|names|function starts) " + \
             (r"|__DATA_CONST,__got |__DATA_CONST,__const |__DATA,__data " if name.endswith("-old") else "")
         if wrong := [m for m in missed if not re.match(allowed, m)]:
-            sys.exit(f"{name}: the audit missed changes to {wrong}")
+            sys.exit(f"{name} {arch}: the audit missed changes to {wrong}")
         if noticed < 190:
-            sys.exit(f"{name}: the audit noticed only {noticed} of 250 changes")
+            sys.exit(f"{name} {arch}: the audit noticed only {noticed} of 250 changes")
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(check, [(name, link, arch) for arch in corpus.ARCHES
+                              for name, link in [("c-basic", 1), ("c-basic-old", 1), ("c-dylib", 2)]] +
+                      [("c-instructions", 1, "x86_64")]))
 
 
 OPTIONS = [
@@ -72,21 +79,24 @@ OPTIONS = [
     ("-Wl,-exported_symbol,_main", r"cmd LC_DYLD_EXPORTS_TRIE", None),
     ("-Wl,-no_fixup_chains", r"LC_DYLD_INFO_ONLY", r"LC_DYLD_CHAINED_FIXUPS"),
     ("-Wl,-fixup_chains", r"LC_DYLD_CHAINED_FIXUPS", r"LC_DYLD_INFO_ONLY"),
+    ("-Wl,-adhoc_codesign", r"LC_CODE_SIGNATURE", None),
+    ("-Wl,-no_adhoc_codesign", r"cmd LC_MAIN", r"LC_CODE_SIGNATURE"),
 ]
 
 
 def options(setup, linker):
-    def check(i):
+    def check(case):
+        arch, i = case
         flags, present, absent = OPTIONS[i]
         name = f"options-{i}"
         setup.check(corpus.Program(name, "c_basic", [f"cc -O1 main.c table.c -o out {flags}"], corpus.BASIC, 3),
-                    linker, "arm64")
-        text = corpus.run(["llvm-objdump", "--macho", "--private-headers", setup.root / name / "arm64-lean/out"])
+                    linker, arch)
+        text = corpus.run(["llvm-objdump", "--macho", "--private-headers", setup.root / name / f"{arch}-lean/out"])
         if not re.search(present, text) or absent and re.search(absent, text):
-            sys.exit(f"{flags}: unexpected load commands\n{text}")
+            sys.exit(f"{arch} {flags}: unexpected load commands\n{text}")
 
     with ThreadPoolExecutor() as pool:
-        list(pool.map(check, range(len(OPTIONS))))
+        list(pool.map(check, [(arch, i) for arch in corpus.ARCHES for i in range(len(OPTIONS))]))
 
 
 SOURCES = {
@@ -106,6 +116,7 @@ int main(void) { return printf("%d %d %lx\\n", *(int *)((unsigned long)tagged <<
 """,
 }
 BASIC = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-o", "out"]
+INTEL = ["-arch", "x86_64", *BASIC[2:]]
 ERRORS = [
     (["main.o", "-frobnicate"], "unsupported option -frobnicate"),
     (["main.o", "-Ox"], "unsupported option -Ox"),
@@ -143,7 +154,12 @@ def errors(work, setup, linker):
     for name in SOURCES:
         cc(name, Path(name).with_suffix(".o"))
     cc("main.c", "bitcode.o", "-flto")
-    corpus.run(["clang", "--target=x86_64-apple-macos13.0", "-c", "main.c", "-o", "other.o"], work)
+    intel = ["clang", "--target=x86_64-apple-macos13.0", "-c"]
+    corpus.run([*intel, "main.c", "-o", "other.o"], work)
+    # Clang has no compact record for this function, but only a frame.
+    corpus.run([*intel, "-O2", "-fomit-frame-pointer", "main.c", "-o", "frame.o"], work)
+    corpus.run([*intel, "words.c", "-o", "words-x86_64.o"], work)
+    os.link(work / "words.o", work / "words-arm64.o")
     (work / "text.o").write_text("not an object")
     (work / "cut.o").write_bytes((work / "main.o").read_bytes()[:-40])
 
@@ -152,7 +168,10 @@ def errors(work, setup, linker):
 
     cases = [(BASIC + args, message) for args, message in ERRORS]
     cases += [(BASIC[2:] + ["main.o"], "missing -arch"), (BASIC[:2] + ["main.o"], "missing -platform_version"),
-              (["-arch", "x86_64", *BASIC[2:], "main.o"], "linking for x86_64 is unsupported")]
+              (["-arch", "arm64e", *BASIC[2:], "main.o"], "linking for arm64e is unsupported"),
+              (INTEL + ["main.o"], "main.o"),
+              (INTEL + ["other.o", "-stack_size", "0x800"], "page size"),
+              (INTEL + ["frame.o"], "frame.o: _main needs DWARF unwind records")]
     for args, message in cases:
         text = link(args, 1)
         if message not in text or "internal error" in text or not text.startswith("ld64.lean: error: "):
@@ -168,11 +187,12 @@ def errors(work, setup, linker):
     link(BASIC + ["uses.o", "-U", "_gone"], 0)
     if (work / "out").read_bytes() != first:
         sys.exit("two links of the same inputs differ")
-    for flag in ("-fixup_chains", "-no_fixup_chains"):
-        link(BASIC + ["words.o", "-syslibroot", setup.sdk, "-lSystem", flag], 0)
-        output, status, error = setup.start(corpus.Program("words", "", []), "arm64", work)
+    link(INTEL + ["other.o", "-stack_size", "0x1000"], 0)
+    for arch, flag in itertools.product(corpus.ARCHES, ("-fixup_chains", "-no_fixup_chains")):
+        link(["-arch", arch, *BASIC[2:], f"words-{arch}.o", "-syslibroot", setup.sdk, "-lSystem", flag], 0)
+        output, status, error = setup.start(corpus.Program("words", "", []), arch, work)
         if (output, status) != ("2 4 1\n", 0):
-            sys.exit(f"words {flag} printed {output!r} and exited with {status} {error}")
+            sys.exit(f"words {arch} {flag} printed {output!r} and exited with {status} {error}")
 
 
 def main():
@@ -187,7 +207,7 @@ def main():
                     pool.submit(errors, work / "errors", setup, linker)]
             for job in jobs:
                 job.result()
-    print(f"checked {len(OPTIONS)} sets of options and {len(ERRORS) + 3} errors, and the audit noticed the damage")
+    print(f"checked {len(OPTIONS)} sets of options and {len(ERRORS) + 6} errors, and the audit noticed the damage")
 
 
 if __name__ == "__main__":

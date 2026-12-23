@@ -439,6 +439,18 @@ theorem ask_exact {e : Effect} (he : e ∈ es) {a : Nat} {r : Referent} {n : Int
   · rw [one_exact H ok h l he one start value,eq]
   · rw [two_exact H ok h l he two start later same value,eq]
 
+omit H ok h in
+/-- A field is as far into the output as into its piece. -/
+theorem field_start {f : Field} (mem : f ∈ x.fields) : f.fixup.offset ≤ f.address := by
+  unfold fields at mem
+  obtain ⟨i,_,mem⟩ := List.mem_flatMap.mp mem
+  dsimp only at mem
+  split at mem
+  · obtain ⟨q,_,rfl⟩ := List.mem_map.mp mem
+    dsimp only
+    omega
+  · simp at mem
+
 /-- **Every field with a relocation means what its formula says.** Its value
 follows from `Reloc.aim`, and the memory of the running program holds it: as
 the instruction's operand or number, or as a pointer that dyld filled in. -/
@@ -453,15 +465,7 @@ theorem field_exact (plain : x.job.arch ≠ .arm64e) {f : Field} (mem : f ∈ x.
   obtain ⟨out,result,done⟩ := bind_ok.mp (label_ok done)
   obtain ⟨_,stored,r,aim,read,aimed,_,means⟩ := Reloc.apply_means result
   refine ⟨stored,r,aim,read,aimed,?_⟩
-  have start : f.address-f.fixup.offset+f.fixup.offset = f.address := by
-    unfold fields at mem
-    obtain ⟨i,_,mem⟩ := List.mem_flatMap.mp mem
-    dsimp only at mem
-    split at mem
-    · obtain ⟨q,_,rfl⟩ := List.mem_map.mp mem
-      dsimp only
-      omega
-    · simp at mem
+  have start : f.address-f.fixup.offset+f.fixup.offset = f.address := by have := field_start mem; omega
   cases out with
   | store patches =>
     cases done
@@ -489,6 +493,30 @@ theorem field_exact (plain : x.job.arch ≠ .arm64e) {f : Field} (mem : f ∈ x.
       cases done
       exact ask_exact H ok h l he asked
 
+/-- **An x86-64 load without a cell puts the symbol's address in the register.**
+Its opcode is now that of `leaq`, and its operand leads to the symbol wherever the
+image is. `memory` is what a `movq` would load from. -/
+theorem load_exact {f : Field} (mem : f ∈ x.fields) (arch : x.job.arch = .x64) {stored : Nat} {r : Reloc.Rule} {t : Int}
+    (read : field (f.source x).data f.fixup.offset f.fixup.kind.width = .ok stored)
+    (aimed : Reloc.aim (x.context f.file) (f.site x) f.fixup stored = .ok (r,.address t true)) (form : r.form = .relative 4)
+    (memory : Reloc.Memory) :
+    Reloc.moveValue memory ((l.memory b v []).read (f.address-2) 1) ((l.memory b v []).read f.address 4) (f.address+l.slide) =
+      some (t+l.slide) := by
+  obtain ⟨e,he,done⟩ := field_effect ok mem
+  obtain ⟨out,result,done⟩ := bind_ok.mp (label_ok done)
+  obtain ⟨room,word,rfl,reads⟩ := Reloc.apply_opcode result arch read aimed form
+  have start := field_start mem
+  cases done
+  have opcode := stored_exact H ok h l he List.mem_cons_self
+  have operand := stored_exact H ok h l he (List.mem_cons_of_mem _ List.mem_cons_self)
+  dsimp only at opcode operand
+  rw [show f.address-f.fixup.offset+(f.fixup.offset-2) = f.address-2 by omega] at opcode
+  rw [show f.address-f.fixup.offset+f.fixup.offset = f.address by omega] at operand
+  rw [opcode,operand]
+  simp only [Reloc.Form.read,Field.site,Option.some.injEq] at reads
+  simp [Reloc.moveValue,Reloc.Form.read]
+  omega
+
 /-- **Each cell holds the address of its symbol**, or the number that an
 absolute symbol stands for. -/
 theorem cell_exact {a : Nat} {r : Referent} (mem : (a,r) ∈ x.cells) :
@@ -514,7 +542,7 @@ theorem cell_exact {a : Nat} {r : Referent} (mem : (a,r) ∈ x.cells) :
 /-- **A call through a stub reaches the symbol.** The stub's code jumps to
 the address in a cell, and the cell holds the symbol's. -/
 theorem stub_exact {r : Referent} (mem : r ∈ x.plan.stubs.all.toList) :
-    ∃ a at_ s, x.stub r = some a ∧ v.position a 12 = some at_ ∧ stubSlot b x.job.arch a at_ = some (s,none) ∧
+    ∃ a at_ s, x.stub r = some a ∧ v.position a (Tables.stubSize x.job.arch) = some at_ ∧ stubSlot b x.job.arch a at_ = some (s,none) ∧
       (l.memory b v []).read s 8 = match (x.resolve r).map Reloc.Resolved.home with
         | some (.constant n) => (n%2^64).toNat
         | _ => x.held l r 0 := by
@@ -530,25 +558,22 @@ section
 variable (H : x.Facts b v c es rows) (h : MachoLink.Facts b v) (l : Loader)
 include H
 
-/-- **Bytes of the inputs between the fields arrive in memory unchanged.** -/
+/-- **Bytes of the inputs arrive in memory unchanged**, except for the fields and the
+opcodes that become `leaq`. -/
 theorem byte_exact {i a k : Nat} (lt : i < x.plan.pieces.all.size) (placed : (x.layout.places[i]?).join = some a)
     (inside : k < (x.plan.pieces.all[i]!).data.size)
-    (between : ∀ f ∈ (x.plan.pieces.all[i]!).fixups, k < f.offset ∨ f.offset+f.kind.width ≤ k)
+    (between : ∀ s ∈ x.covered x.plan.pieces.all[i]!, k < s.1 ∨ s.1+s.2 ≤ k)
     (out : ∀ p ∈ v.pointers.toList, a+k < p.address ∨ p.address+8 ≤ a+k) (h : MachoLink.Facts b v) :
     l.memory b v [] (a+k) = (x.plan.pieces.all[i]!).data.get! k := by
   rw [MachoLink.byte_exact l (by simp [MachoLink.Calls]) out]
   have copied := H.copied i (List.mem_range.mpr lt) a placed
   dsimp only at copied
   generalize x.plan.pieces.all[i]! = p at *
-  have free : ∀ s ∈ covered p, k < s.1 ∨ s.1+s.2 ≤ k := by
-    intro s hs
-    obtain ⟨f,hf,rfl⟩ := List.mem_map.mp hs
-    exact between f (Array.mem_toList_iff.mp hf)
   rcases copied with none | ⟨size,at_,here,same⟩ | ⟨none,_⟩
   · omega
   · rw [mapped_position h here (by omega)]
     have same := congrArg (·[k]?) same
-    simp only [Patch.wipe_outside _ _ _ free] at same
+    simp only [Patch.wipe_outside _ _ _ between] at same
     have fits : at_+p.size ≤ b.size := by
       obtain ⟨t,ht,found⟩ := List.exists_of_findSome?_eq_some here
       have := (h.fits t ht).2.1

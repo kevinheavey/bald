@@ -50,20 +50,27 @@ structure Wants where
   deriving Repr, Inhabited
 
 /-- A load of an address that is settled can compute it instead. That is
-only possible for `ldr` of a 64-bit register without an addend. -/
+only possible for `ldr` or `movq` of a 64-bit register without an addend. -/
 def wants (j : Job) (p : Piece) (q : Fixup) (r : Referent) : Wants :=
   let settled := j.settled r
   let outside := j.resolved.home r matches .outside _
   let shared := match r with | .global name => j.shared name | _ => false
-  match q.kind.code with
-  | 2 => { stub := outside || shared }
-  | 5 => { slot := !settled || q.addend != 0 }
-  | 6 =>
+  -- An x86-64 field holds its addend. `movq` can become `leaq`.
+  let direct := settled && j.arch == .x64 && (Reloc.loadToLea p.data q.offset).isOk &&
+    ((field p.data q.offset q.kind.width).toOption.getD 0 : Int)+q.addend == 0
+  match j.arch, q.kind.code with
+  | _, 2 => { stub := outside || shared }
+  | .x64, 3 => { slot := !direct }
+  | .x64, 4 => { slot := true }
+  | .x64, 9 => { thread := !direct }
+  | .x64, _ => {}
+  | _, 5 => { slot := !settled || q.addend != 0 }
+  | _, 6 =>
     let word := (field p.data q.offset 4).toOption.getD 0
     { slot := !settled || q.addend != 0 || !Reloc.isLoad (BitVec.ofNat 32 word) }
-  | 7 => { slot := true }
-  | 8 | 9 => { thread := !settled }
-  | _ => {}
+  | _, 7 => { slot := true }
+  | _, 8 | _, 9 => { thread := !settled }
+  | _, _ => {}
 
 end Job
 
@@ -154,7 +161,7 @@ def dependencies : Array Dependency := x.loaded.all.map fun k =>
   let l := x.job.linked[k]!.library
   ⟨l.installName,x.loading k,l.current,l.compatibility⟩
 
-def chained : Bool := x.job.options.chains.getD (Options.chained x.job.platform)
+def chained : Bool := x.job.options.chains.getD (Options.chained x.job.arch x.job.platform)
 
 /-- Live functions with their unwind records. -/
 def functions : Array Function := x.pieces.functions.filter fun f => x.live[f.piece]! && f.length != 0

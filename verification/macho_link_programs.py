@@ -114,6 +114,10 @@ def programs():
         yield Program(f"c-basic{name}", "c_basic", [f"{basic} {options}"], BASIC, 3, minimum=minimum)
     yield Program("c-common", "c_common", ["cc -fcommon one.c two.c -o out"], "42 1 5 0\n")
 
+    for name, options in [("", ""), ("-dead-strip", "-Wl,-dead_strip")]:
+        yield Program(f"c-instructions{name}", "c_instructions", [f"cc -O1 {options} main.c -o out"],
+                      "2 203 4050607 1 1234 1234567b 0\n102030407002b0e\n103 6 16\n1 1\n")
+
     objects = "cc -c first.c second.c register.c count.c broken.c"
     yield Program("c-archive", "c_archive", [objects, "ar libparts.a first.o second.o register.o count.o broken.o",
                                              "cc main.c -L. -lparts -o out"], "11 0\n")
