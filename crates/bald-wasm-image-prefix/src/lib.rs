@@ -94,15 +94,6 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
             p.push(2);
             blob(&mut p, &info);
         }
-        if !opts.runtime_paths.is_empty() {
-            info.clear();
-            uint(&mut info, opts.runtime_paths.len().try_into()?);
-            for path in &opts.runtime_paths {
-                name(&mut info, path);
-            }
-            p.push(5);
-            blob(&mut p, &info);
-        }
         // LLVM's assembler marks other kinds of symbol TLS too; as in
         // wasm-ld, only exported data is listed.
         let tls = |s: &bald_wasm_object::object::Symbol| s.kind == 1 && s.flags & 0x100 != 0;
@@ -188,6 +179,15 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
                 uint(&mut info, flags);
             }
             p.push(4);
+            blob(&mut p, &info);
+        }
+        if !opts.runtime_paths.is_empty() {
+            info.clear();
+            uint(&mut info, opts.runtime_paths.len().try_into()?);
+            for path in &opts.runtime_paths {
+                name(&mut info, path);
+            }
+            p.push(5);
             blob(&mut p, &info);
         }
         section(&mut output, 0, &p);
