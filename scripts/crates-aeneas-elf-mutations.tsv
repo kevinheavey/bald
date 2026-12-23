@@ -128,6 +128,17 @@ PublishRename	atomic-write	src/lib.rs	rename(&self)?;	let _ = rename(&self);	som
 PublishDisarm	atomic-write	src/lib.rs	self.disarm();	if false { self.disarm(); }	none	some none	PublishOnce	ordinary
 PublishRegular	atomic-write	src/lib.rs	matches!(regular(), Ok(true))	regular().is_ok()	some (some 4)	some none	PublishOnce	irregular
 PublishFallback	atomic-write	src/lib.rs	exchange(&file).is_ok()	{ exchange(&file)?; true }	some none	some (some 3)	PublishOnce	fallback
+ArgsScopeWord	args	args-state:src/scope.rs	Self::WholeArchive(false)	Self::WholeArchive(true)	some (some [false, false, false, false])	some (some [false, true, false, false])	CommandWords	parse_scope
+ScopeApply	args	args-state:src/scope.rs	self.whole_archive = on	self.as_needed = on	some (some [false, true, false, false])	some (some [true, false, false, false])	CommandInputs	change
+SectionSwitch	args	args-plain:src/lib.rs	"--no-gc-sections" => layout.args.gc_sections = false	"--no-gc-sections" => layout.args.gc_sections = true	some false	some true	CommandOptions	took_section
+ArgsSearchStatic	args	args-plain:src/link_mode.rs	LinkMode::Dynamic => input.link_static = false	LinkMode::Dynamic => input.link_static = true	some (some [false, false, false, false])	some (some [false, false, false, true])	CommandOptions	took_mode
+ForcedName	args	args-plain:src/lib.rs	dynamic.args.undefined.push(name.into())	let _ = name; dynamic.args.undefined.push("".into())	some [[99]]	some [[]]	CommandOptions	took_value
+Settled	args	args-output-mode:src/lib.rs	return Ok(gnu.kind());	let _ = gnu; return Ok(OutputKind::Shared);	true	false	BaldStageCommand	settles
+IndexRefused	args	args-build-elf:src/lib.rs	&& !eh_frame_hdr_explicit	&& eh_frame_hdr_explicit	some (false, false)	some (false, true)	BaldStageCommand	builds
+StripLast	args	args-plain:src/lib.rs	common.args.strip_all &= ld64;	common.args.strip_all &= !ld64;	some [false, true]	some [true, true]	CommandOptions	took_removal
+DiscardLast	args	args-plain:src/lib.rs	common.args.temporaries = Temporaries::All;	common.args.temporaries = Temporaries::None;	some (false, true)	some (false, false)	CommandOptions	took_removal
+StaticShared	args	args-output-mode:src/lib.rs	&& !args.common.shared	&& args.common.shared	some [true, false]	some [false, true]	BaldStageCommand	archives
+IdentityOff	args	args-plain:src/lib.rs	layout.build_id.apply(BuildId::Disable, false)	layout.build_id.apply(BuildId::DefaultStyle, false)	some true	some false	CommandOptions	took_section
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact
@@ -184,3 +195,19 @@ ScanBlocks	resolve-scan-order	src/lib.rs	self.skip_backward && !self.lld && self
 PickFirst	resolve-lazy-table	src/lib.rs	.min_by_key(|member| self.order.key(member.index(), referrer))	.min_by_key(|member| self.order.key(member.index(), referrer * 0))	[some 1, some 2, some 3]	[some 1, some 1, some 1]	ProviderPick	pick_first
 PickOnly	resolve-lazy-table	src/lib.rs	return self.slots.metadata(entry.ordinal.index()).real_member;	return Some(self.slots.metadata(entry.ordinal.index()).any_member);	(some 3, some none)	(some 3, some (some 3))	ProviderPick	pick_only
 PickUpgrade	resolve-lazy-table	src/lib.rs	self.pick_among(entry, referrer, |provider| provider.strong)	self.pick_among(entry, referrer, |provider| provider.strong.or(Some(provider.member)))	[some (some 2), some (some 2), some (some 3)]	[some (some 1), some (some 1), some (some 3)]	ProviderPick	pick_upgrade
+SeedPlain	resolve-extract-worklist	resolve-lazy-table:src/lib.rs	if upgrade_common { self != Self::Real } else { !self.is_defined() }	if upgrade_common { self != Self::Real } else { self != Self::Real }	[some true, some false, some false, some false]	[some true, some true, some true, some false]	SeedNeeds	keeps_exact
+SeedUpgrade	resolve-extract-worklist	src/lib.rs	entry.definition_state(lazy).needs_provider(entry.upgrade_common)	entry.definition_state(lazy).needs_provider(false)	[some true, some true, some true, some false]	[some true, some false, some false, some false]	SeedNeeds	keeps_exact
+SeedHidden	resolve-extract-worklist	src/lib.rs	return entry.entry.regular_state(lazy).needs_provider(false);	return entry.entry.regular_state(lazy).needs_provider(true);	[some true, some false, some false, some false]	[some true, some true, some true, some false]	SeedNeeds	keeps_exact
+MEM2	layout-assign-symbols	src/lib.rs	self.order[p]	self.order[self.order.len() - 1 - p]	some 0	some 3	SymbolRuns	take_exact
+RunCount	layout-assign-symbols	src/lib.rs	locals += local;	locals += record.max(local);	some [1, 1, 2, 1]	some [1, 1, 2, 2]	SymbolRuns	count_exact
+RunStarts	layout-assign-symbols	src/lib.rs	next += if local { locals } else { present - locals };	next += if local { present - locals } else { locals };	some [0, 1, 2, 2, 3]	some [0, 0, 1, 2, 3]	SymbolRuns	starts_exact
+RES6	dso-gnu-hash	src/lib.rs	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	some (some 3)	some (some 2)	HashedNames	choice_exact
+HashChain	dso-gnu-hash	src/lib.rs	if value | 1 == self.hash | 1 {	if value == self.hash {	some [some 1, some 2, some 3]	some [some 1, some 2, none]	HashedNames	chain_exact
+HashPrefix	dso-gnu-hash	src/lib.rs	self.strtab.get(end) != Some(&0)	self.strtab.get(end).is_none()	some false	some true	HashedNames	named_exact
+HashFilter	dso-gnu-hash	src/lib.rs	(1u64 << ((hash >> self.shift) % 64))	(1u64 << ((hash >> self.shift) % 1))	some false	some true	HashedNames	admits_exact
+LAY2	layout-dyn-gnu-order	src/lib.rs	(start + offset) as u32	(start + (offset & !1)) as u32	some [(1, 2), (0, 3)]	some [(1, 2), (0, 2)]	ExportOrder	scatter_exact
+OrderCounts	layout-dyn-gnu-order	src/lib.rs	for &bucket in run {	for &bucket in &run[1..] {	some [1, 2]	some [0, 2]	ExportOrder	counts_exact
+OrderEnds	layout-dyn-gnu-order	src/lib.rs	next += count;	next = next.max(count);	some [2, 4]	some [2, 2]	ExportOrder	prefixes_exact
+OrderLow	layout-dyn-gnu-order	src/lib.rs	starts[bucket] += starts[bucket - 1];	starts[bucket] += starts[0];	some [1, 0, 2]	some [2, 0, 2]	ExportOrder	fine_exact
+SymbolTls	input-elf32	elf-abi:src/lib.rs	s.st_info & 0xf == 6 && (	s.st_info & 0xf == 1 && (	(some 4294967295, none)	(none, some 4294967295)	SymbolRecords	narrow_exact
+SymbolFields	input-elf32	src/lib.rs	u16_at::<BE, 14>(e)?	u16_at::<BE, 12>(e)?	some [50462976, 117835012, 185207048, 3854]	some [50462976, 117835012, 185207048, 3340]	SymbolRecords	widened_exact

@@ -63,8 +63,20 @@ impl<'a> GnuHash<'a> {
     }
 
     /// Indices of the symbols whose GNU hash is `hash`, ascending.
-    fn candidates(&self, hash: u32) -> impl Iterator<Item = usize> + 'a {
-        let hit = match self.bloom {
+    fn candidates(&self, hash: u32) -> Candidates<'a> {
+        let start = if self.may_have(hash) { self.buckets[(hash % self.buckets.len() as u32) as usize] } else { 0 };
+        Candidates {
+            chains: self.chains,
+            symoffset: self.symoffset as usize,
+            next: (start as usize >= self.symoffset as usize && start != 0).then_some(start as usize),
+            hash,
+        }
+    }
+
+    /// Whether the bloom filter has both bits of `hash`.
+    #[inline]
+    fn may_have(&self, hash: u32) -> bool {
+        match self.bloom {
             Bloom::Wide(bloom) => {
                 let word = bloom[(hash / 64) as usize % bloom.len()];
                 let mask = (1u64 << (hash % 64)) | (1u64 << ((hash >> self.shift) % 64));
@@ -75,20 +87,32 @@ impl<'a> GnuHash<'a> {
                 let mask = (1u32 << (hash % 32)) | (1u32 << ((hash >> self.shift) % 32));
                 word & mask == mask
             }
-        };
-        let start = if hit { self.buckets[(hash % self.buckets.len() as u32) as usize] } else { 0 };
-        let (chains, symoffset) = (self.chains, self.symoffset as usize);
-        let mut next = (start as usize >= symoffset && start != 0).then_some(start as usize);
-        std::iter::from_fn(move || {
-            loop {
-                let index = next?;
-                let value = *chains.get(index - symoffset)?;
-                next = (value & 1 == 0).then_some(index + 1);
-                if value | 1 == hash | 1 {
-                    return Some(index);
-                }
+        }
+    }
+}
+
+/// The rest of one bucket's chain, whose words hold hashes with the low bit
+/// replaced by an end mark.
+struct Candidates<'a> {
+    chains: &'a [u32],
+    symoffset: usize,
+    next: Option<usize>,
+    hash: u32,
+}
+
+impl Iterator for Candidates<'_> {
+    type Item = usize;
+
+    #[inline]
+    fn next(&mut self) -> Option<usize> {
+        while let Some(index) = self.next {
+            let value = *self.chains.get(index - self.symoffset)?;
+            self.next = (value & 1 == 0).then_some(index + 1);
+            if value | 1 == self.hash | 1 {
+                return Some(index);
             }
-        })
+        }
+        None
     }
 }
 
@@ -245,6 +269,24 @@ impl<'a> Lookup<'a> {
         true
     }
 
+    /// The first strong definition of `name` among `candidates` with a
+    /// default version, else the first weak one.
+    #[inline]
+    fn default_definition(&self, candidates: impl Iterator<Item = usize>, name: &[u8]) -> Option<usize> {
+        let mut weak = None;
+        for index in candidates {
+            if self.named(index, name).is_some_and(|raw| raw & VERSYM_HIDDEN == 0) {
+                if self.syms[index].binding() != STB_WEAK {
+                    return Some(index);
+                }
+                if weak.is_none() {
+                    weak = Some(index);
+                }
+            }
+        }
+        weak
+    }
+
     /// The symbol index `name` resolves to, as `SharedObject::defs` would;
     /// None as well without a covering table (see [`Lookup::hashed`]).
     pub fn find(&self, name: &[u8]) -> Option<usize> {
@@ -255,17 +297,8 @@ impl<'a> Lookup<'a> {
     /// that asks many libraries about one name.
     pub fn find_hashed(&self, name: &[u8], name_hash: u32) -> Option<usize> {
         let hash = self.hash?;
-        let mut weak = None;
-        for index in hash.candidates(name_hash) {
-            if self.named(index, name).is_some_and(|raw| raw & VERSYM_HIDDEN == 0) {
-                if self.syms[index].binding() != STB_WEAK {
-                    return Some(index);
-                }
-                weak.get_or_insert(index);
-            }
-        }
-        if weak.is_some() {
-            return weak;
+        if let Some(index) = self.default_definition(hash.candidates(name_hash), name) {
+            return Some(index);
         }
         let at = memchr::memchr(b'@', name)?;
         let (base, version) = (&name[..at], &name[at + 1..]);
@@ -318,17 +351,5 @@ mod tests {
         let mut words = table(1, 4);
         words[3] = 40;
         assert!(GnuHash::parse(bytemuck::cast_slice(&words), 2, true).is_none());
-    }
-}
-
-#[cfg(kani)]
-mod proofs;
-
-// memchr's inlined CPU feature dispatch reaches CPUID even under a
-// function stub. Keep the same first-byte search without SIMD in Kani.
-#[cfg(kani)]
-mod memchr {
-    pub(super) fn memchr(needle: u8, bytes: &[u8]) -> Option<usize> {
-        bytes.iter().position(|&byte| byte == needle)
     }
 }

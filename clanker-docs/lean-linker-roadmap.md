@@ -265,6 +265,19 @@ cannot prove these about Rust:
   asks for the number of threads or its own index is outside the model.
 - rustc and LLVM keep the meaning of the Rust that Aeneas translated, on every thread.
 
+**Assumptions about command lines.** The [theorems](aeneas.md#command-lines-of-an-ordinary-elf-link)
+start at the functions that read one option. Stream 90 should remove all of these except the last:
+
+- `parse_options` gives each covered option to `step` and each other word to `push_file`, in order. No
+  handler before `step` claims such a word, and none changes the state that `step` uses.
+- It splits a joined value such as `-L/usr/lib` as the reference does.
+  [CliJoinedRoute](../verification/aeneas/CliJoinedRoute.lean) proves this for three long options.
+- Both programs expand response files to the same words, and nothing in the environment adds options.
+- `z_option` only turns RELRO on for `-z relro`, and `emulation` changes nothing that the theorems use for
+  `-m elf_x86_64`.
+- `bald-args` changes nothing between `step` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
+- A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
+
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
 
@@ -562,7 +575,7 @@ output than the tests do. No Lean linker is needed.
 | --- | --- | --- | --- |
 | Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | [63, finished](macho-relink-histories.md) |
 | Large real programs | [58, finished](pe-real-programs.md) | 61 | [64, finished](macho-apps.md) |
-| Unusual options and generated inputs | 59 | [62, finished](wasm-option-fuzzing.md) | [65, finished](macho-fuzzing.md) |
+| Unusual options and generated inputs | [59, finished](pe-link-options.md) | [62, finished](wasm-option-fuzzing.md) | [65, finished](macho-fuzzing.md) |
 
 - **Histories.** Add the checkers to the [relink fuzzers](../scripts/README.md#relink-fuzzing).
   Some patches move code, so the fuzzers compare those by behavior or symbols
@@ -767,7 +780,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | Stream | Stage | Start with |
 | --- | --- | --- |
 | 79 | Read objects: sections, symbols, relocations and names | `bald-input-section-classify`, then `bald-input-parse::parse_object` |
-| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key` and `LazyTable::pick` are proved. `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. `bald-resolve-extract-queue` translates and is next. Loops and closures over borrows stop the index reader, the symbol walk and the drain |
+| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick` and `keeps_seed` are proved, but nothing yet about the drain that uses them, so `ExtractClaim` is open. `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. Next are `QueueEntry::settled` and `bald-resolve-load-order`. Loops and closures over borrows stop the index reader, the symbol walk and `serial_step`, and a `break` to an outer loop stops `take_late_references` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
 | 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
 | 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, `bald-layout-bin-serial`, then `bald-layout-bin-core` |
@@ -780,8 +793,21 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
 A stage is finished when its statement is proved for the shipped code, apart from
-assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86 and 87:
+assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
 read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
+
+**Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
+reference read the same inputs, directories, output and options from a line of any length, and both find
+the same library for a name.
+
+**Next**
+- Prove `Opens`: `bald_input::expand_inputs` opens the named files in order. It reads files in parallel, so
+  start by moving its choice of files and groups into pure functions.
+- Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
+  large to translate, so split off the choice of a handler.
+- Cover the other options of `LinkReferenceOptions`, 107 of its 148 long names: first other values of
+  `-m`, `-z` and `--build-id=`, then `--defsym`, `--dynamic-linker` and GCC's `-plugin`. `-z` and `-m` first need
+  their handlers in `bald-args-plain`. Then state `ArgumentsClaim` for all.
 
 ### Parts of an incremental link
 
@@ -810,10 +836,10 @@ Counts are from 2026-12-23. Count again with
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 0 | Finished |
 | 101 | PE, PDB and CodeView | `pe` | 12 | `codeview-reindex`, `pdb-msf`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` |
-| 102 | Mach-O and WebAssembly | `macho` or `wasm` | 14 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` |
+| 102 | Mach-O and WebAssembly | `macho` or `wasm` | 7 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `wasm-compress` |
 | 103 | ELF patches: relocations and unwind records | `relink` | 0 | Finished |
 | 104 | ELF patches: symbols, imports and tables | `relink` | 24 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
-| 105 | ELF layout, scripts and dynamic tables | `elf` | 20 | `dso-gnu-hash`, `icf-refine`, `layout-assign-symbols`, `layout-bin-hinted`, `layout-dyn-gnu-order`, `script-number` |
+| 105 | ELF layout, scripts and dynamic tables | `elf` | 9 | `icf-refine`, `layout-bin-hinted`, `script-number` |
 | 106 | ELF relocations and unwind records | `elf` | 14 | `aarch64-errata`, `arm-exidx`, `eh-frame-read`, `eh-frame-rewrite`, `output-patch` |
 
 - **Only your own crates.** If a theorem needs a change in another stream's crate, tell that

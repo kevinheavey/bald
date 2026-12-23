@@ -1193,6 +1193,12 @@ prefix and takes three bytes when replaced by a NOP.
 - `-current_version` and `-compatibility_version` are checked in any link and
   recorded only in a dylib, as in ld-1267. LLD refuses them elsewhere, but
   SQLite's configure tests for them by linking an executable.
+- Without `-platform_version` or a `-<platform>_version_min`, the first object
+  file on the command line that states a platform gives it, with its minimum
+  system and SDK, as in ld-1267. LLD refuses such a link, but Redis's test
+  modules call `ld` this way. Bitcode and archive members are not read for it.
+  The option is still needed when only an input shows that the link is Mach-O,
+  and a malformed dylib version is reported after a missing platform.
 - Exported and unexported symbol lists cannot be combined.
 - A `-alias` name is global even when its target is hidden, as in ld64
   (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld

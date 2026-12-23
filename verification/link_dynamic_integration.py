@@ -12,7 +12,7 @@ from link_dynamic_chain import PIE
 from link_dynamic_scope import execute
 from link_dynamic_startup import START
 from link_dynamic_unique import cpp
-from link_reference_tools import assemble, compare_file, require, run
+from link_reference_tools import assemble, compare_file, compare_runs, require, run
 
 
 LIBRARIES = ["extra.so", "bump.so", "state.so"]
@@ -95,8 +95,6 @@ def graph(ref, tool, flavor, gc, packed, value):
         cmd = [tool] if tool == flavor else [tool, "--flavor", flavor]
         run(*cmd, "-o", name, *args)
         compare_file(ref, name, "--flavor", flavor, *args)
-        if tool == ref:
-            run(*cmd, "--check", name, *args)
 
     flags = ["--hash-style=both", "-z", "relro", "-z", "now" if packed else "lazy"]
     shared = ["-shared", "-rpath", "$ORIGIN", "-z", "origin", "-z", "nodelete", "-z", "nodlopen", *flags]
@@ -129,11 +127,10 @@ def compare(ref, bald, base):
                 other.mkdir()
                 with chdir(other):
                     graph(ref, tool, flavor, gc, packed, value)
-                    cmd = [ref, "--flavor", flavor]
                     # Both 15 + 27 and 271 + 27 have exit byte 42.
                     # The first observed data load distinguishes them.
                     fail = "event 2 (load values 15 and 271)" if value == 271 else None
-                    run(*cmd, "--compare-exit", "app", "42", *args, failure=fail)
+                    compare_runs(ref, "app", "42", *args, flavor=["--flavor", flavor], failure=fail)
 
 
 def main():

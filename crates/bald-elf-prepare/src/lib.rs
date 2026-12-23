@@ -300,7 +300,7 @@ pub fn prepare_link_expanded<'link>(
                         // Plugin libraries inherit final flags, including
                         // positional -Bstatic (also passed by GCC -static).
                         link_static: args.elf.linking.late_static,
-                        static_output: bald_elf_driver_inputs::static_output(args),
+                        static_output: bald_args_output_mode::static_output(args),
                     },
                 },
             )?;

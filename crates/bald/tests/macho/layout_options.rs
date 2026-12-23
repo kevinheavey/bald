@@ -5,8 +5,8 @@ use bald_test_support_macho::image::{
     LC_ID_DYLIB, Segment, dylib_commands, macho_sections, read_at_vmaddr, section, section_size, segments, symbol_table,
 };
 use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_tools, ld64, nm,
-    nm_has, objdump_d, sym_addr,
+    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_tools, ld64,
+    llvm_tool, nm, nm_has, objdump_d, sym_addr,
 };
 use std::{
     path::{Path, PathBuf},
@@ -323,6 +323,34 @@ fn dylib_versions_are_ignored_for_other_outputs() {
     t.link_to_ok("v.bundle", &[&o], &sdk.with(&[&["-bundle"][..], &versions].concat()));
     let (_, out) = t.link_to("bad.out", &[&o], &sdk.with(&["-current_version", "bad"]));
     assert!(!out.status.success(), "a malformed version was accepted");
+}
+
+/// With no `-platform_version`, the first object that names a platform gives
+/// it, with its minimum system and SDK (checked against ld-1267).
+#[test]
+fn the_first_object_gives_a_missing_platform() {
+    let Some((t, _)) = link_fixture() else { return };
+    let object =
+        |name: &str, minimum: &str, source: &str| t.cc_for(&format!("arm64-apple-macos{minimum}"), name, source);
+    let main = object("p13.c", "13.0", "int f(void); int main(void){ return f(); }\n");
+    let library = object("p14.c", "14.0", "int f(void){ return 42; }\n");
+    let link = |name: &str, inputs: [&Path; 2]| {
+        let exe = t.path(name);
+        let output = Command::new(bald_test_support_base::bald_executable())
+            .args(["-arch", "arm64", "-dynamic", "-bundle"])
+            .args(inputs)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert_success(&output, name);
+        let headers = llvm_tool("llvm-objdump").args(["-m", "--private-headers"]).arg(&exe).output().unwrap();
+        let headers = String::from_utf8(headers.stdout).unwrap();
+        let minimum = headers.lines().find_map(|line| line.trim().strip_prefix("minos "));
+        minimum.map(str::to_owned)
+    };
+    assert_eq!(link("first13", [&main, &library]), Some("13.0".into()));
+    assert_eq!(link("first14", [&library, &main]), Some("14.0".into()));
 }
 
 /// Mach-O flags beginning with `-m` are not ELF `-m<emulation>` flags, and

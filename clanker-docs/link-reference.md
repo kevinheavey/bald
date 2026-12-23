@@ -201,6 +201,8 @@ not proved yet that the driver runs these functions, which is part of stream 10.
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
 
+Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the common options.
+
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
 the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.
 

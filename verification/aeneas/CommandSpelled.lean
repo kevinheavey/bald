@@ -1,0 +1,197 @@
+import CommandLine
+
+/-! An option and its value in one word, such as `-L/usr/lib` or `--output=x`.
+The reference reads it like two words. Bald's driver splits it before `step`. -/
+open LinkReference.Command CommandWords CommandOptions CommandLine CommandRead
+namespace CommandSpelled
+
+theorem cut_joined {n : String} (x : String) (plain : '=' ∉ n.toList) : cut (n ++ "=" ++ x) = (n,some x) := by
+  have before : ∀ c ∈ n.toList, (c != '=') = true := fun c m => by
+    simp only [bne_iff_ne,ne_eq]
+    rintro rfl
+    exact plain m
+  unfold cut
+  simp only [String.toList_append,show "=".toList = ['='] from rfl,List.append_assoc,
+    List.takeWhile_append_of_pos before,List.dropWhile_append_of_pos before]
+  simp
+
+/-- A long option with its value after `=`. -/
+theorem read_long {s : State} {w n : String} {f} (x : String) (rest : List String) (dash : w = "--" ++ n)
+    (plain : '=' ∉ n.toList) (long : ¬ n.length < 2) (v : optionalValue.contains n = false) (k : valued n = some f)
+    (h : longName w = some n) (c : cut n = (n,none)) :
+    parse s ((w ++ "=" ++ x)::rest) = parse s (w::x::rest) := by
+  subst dash
+  have spelt : longName ("--" ++ n ++ "=" ++ x) = some (n ++ "=" ++ x) := by
+    unfold longName
+    rw [ite_eq_left (by simp [String.append_assoc])]
+    simp only [String.append_assoc,Option.some.injEq]
+    exact String.toList_inj.mp (by simp)
+  rw [read_valued x rest h c long v k,parse]
+  · simp only [spelt,cut_joined x plain,long,k]
+    simp
+  · intro e
+    have := congrArg List.length (congrArg String.toList e)
+    simp only [String.toList_append,List.length_append,show "=".toList = ['='] from rfl,List.length_cons] at this
+    omega
+
+/-- A short option with its value in the same word. -/
+theorem read_attached {s : State} {w n : String} {d : Char} {f} (x : String) (rest : List String) (some_ : x ≠ "")
+    (letters : w.toList = ['-',d]) (h : longName (w ++ x) = none) (dash : d ≠ '-') (o : d ≠ 'O')
+    (c : shortNullary.lookup (w ++ x) = none) (b : short.lookup d = some n) (k : valued n = some f)
+    (h' : longName w = none) (c' : shortNullary.lookup w = none) :
+    parse s ((w ++ x)::rest) = parse s (w::x::rest) := by
+  have one : "-".toList = ['-'] := rfl
+  have two : "-O".toList = ['-','O'] := rfl
+  have l : w.startsWith "-" = true := by simp [letters,one]
+  have l' : (w ++ x).startsWith "-" = true := by simp [letters,one]
+  have z : w.startsWith "-O" = false := by simp [letters,two,o.symm]
+  have y : (w ++ x).startsWith "-O" = false := by simp [letters,two,o.symm]
+  have size : w.length = 2 := by rw [← String.length_toList,letters]; rfl
+  have more : 0 < x.length := by simpa [Nat.pos_iff_ne_zero] using some_
+  have ne : w ≠ "-" := by rintro rfl; simp [one] at letters
+  have ne' : w ++ x ≠ "-" := by
+    intro e
+    have := congrArg List.length (congrArg String.toList e)
+    simp [letters,one] at this
+  have rest_ : ((w ++ x).drop 2).toString = x := String.toList_inj.mp (by simp [letters])
+  rw [read_short_valued x rest h' (by simp only [l,beq_eq_false_iff_ne.mpr ne]; rfl) z (by omega) c'
+    (by simpa [letters] using b) k,parse]
+  · simp only [h,l',c,y,beq_eq_false_iff_ne.mpr ne',String.toList_append,letters,List.cons_append,
+      List.getElem?_cons_succ,List.getElem?_cons_zero,Option.bind_some,b,k,rest_,String.length_append,size,
+      show 2 + x.length > 2 by omega]
+    simp
+  · intro e
+    have := congrArg String.toList e
+    simp only [String.toList_append,letters,List.cons_append,List.nil_append,show "--".toList = ['-','-'] from rfl,
+      List.cons.injEq] at this
+    exact dash this.2.1
+
+/-- The first line spells some options of the second, a covered one, with their value in the same word. -/
+inductive Spelled : List String → List String → Prop
+  | nil : Spelled [] []
+  | file {w raw ws} : isFile w = true → Spelled raw ws → Spelled (w::raw) (w::ws)
+  | scope {w o raw ws} : scopes.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
+  | kept {w o raw ws} : sections.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
+  | removal {w o raw ws} : removals.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
+  | kind {w m raw ws} : kinds.lookup w = some m → Spelled raw ws → Spelled (w::raw) (w::ws)
+  | value {w o x raw ws} : operands.lookup w = some o → Spelled raw ws → Spelled (w::x::raw) (w::x::ws)
+  | relro {raw ws} : Spelled raw ws → Spelled ("-z"::"relro"::raw) ("-z"::"relro"::ws)
+  | machine {raw ws} : Spelled raw ws → Spelled ("-m"::"elf_x86_64"::raw) ("-m"::"elf_x86_64"::ws)
+  | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library"] →
+      Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
+  /-- A name such as `-undefined` is a long option with one dash. -/
+  | short {w o x raw ws} : operands.lookup w = some o → w ∈ ["-u","-o","-e","-L","-l"] → x ≠ "" → longName (w ++ x) = none →
+      Spelled raw ws → Spelled ((w ++ x)::raw) (w::x::ws)
+
+theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
+  induction h with
+  | nil => exact .nil
+  | file a _ ih => exact .file a ih
+  | scope a _ ih => exact .scope a ih
+  | kept a _ ih => exact .kept a ih
+  | removal a _ ih => exact .removal a ih
+  | kind a _ ih => exact .kind a ih
+  | value a _ ih => exact .value a ih
+  | relro _ ih => exact .relro ih
+  | machine _ ih => exact .machine ih
+  | long a _ _ ih => exact .value a ih
+  | short a _ _ _ _ ih => exact .value a ih
+
+local macro "in_long " n:term : tactic => `(tactic| exact read_long (n := $n) _ _ rfl (by decide +kernel)
+  (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel))
+
+/-- The reference reads both lines alike. -/
+theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s raw = parse s ws := by
+  have none_ {w x : String} (two : w.length = 2) (some_ : x ≠ "") : shortNullary.lookup (w ++ x) = none := by
+    have keys : ∀ r ∈ shortNullary, r.1.length = 2 := by decide +kernel
+    cases e : shortNullary.lookup (w ++ x) with
+    | none => rfl
+    | some n =>
+      have := keys _ (lookup_mem e)
+      have more : x.length ≠ 0 := by simpa using some_
+      simp only [String.length_append,two] at this
+      omega
+  induction h with
+  | nil => exact fun _ => rfl
+  | file a _ ih => intro s; rw [read_file _ a,read_file _ a,ih]
+  | scope a _ ih => intro s; obtain ⟨n,read⟩ := read_scope (lookup_mem a); rw [read,read,funext ih]
+  | kept a _ ih => intro s; obtain ⟨n,read⟩ := read_section (lookup_mem a); rw [read,read,ih]
+  | removal a _ ih => intro s; obtain ⟨n,read⟩ := read_removal (lookup_mem a); rw [read,read,ih]
+  | kind a _ ih => intro s; obtain ⟨n,read⟩ := read_kind (lookup_mem a); rw [read,read,ih]
+  | value a _ ih => intro s; obtain ⟨n,read⟩ := read_value (lookup_mem a); rw [read,read,funext ih]
+  | relro _ ih => intro s; rw [read_relro,read_relro,ih]
+  | machine _ ih => intro s; rw [read_machine,read_machine,ih]
+  | long o a _ ih =>
+    intro s
+    obtain ⟨n,read⟩ := read_value (lookup_mem o)
+    refine Eq.trans ?_ (((read s _ _).trans (congrArg _ (funext ih))).trans (read s _ _).symm)
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at a
+    obtain rfl | rfl | rfl | rfl | rfl := a
+    · in_long "undefined"
+    · in_long "output"
+    · in_long "entry"
+    · in_long "library-path"
+    · in_long "library"
+  | @short _ _ _ raw _ o a some_ other _ ih =>
+    intro s
+    obtain ⟨n,read⟩ := read_value (lookup_mem o)
+    refine Eq.trans ?_ (((read s _ _).trans (congrArg _ (funext ih))).trans (read s _ _).symm)
+    have at_once := fun n d letters dash plain b h c {f} (k : valued n = some f) =>
+      read_attached (s := s) (n := n) (d := d) _ raw some_ letters other dash plain
+        (none_ (by rw [← String.length_toList,letters]; rfl) some_) b k h c
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at a
+    obtain rfl | rfl | rfl | rfl | rfl := a
+    · exact at_once "undefined" 'u' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "output" 'o' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+
+/-- What Clang 18 runs on Ubuntu for `clang -static main.o`. -/
+def clang : List String :=
+  ["-z","relro","--hash-style=gnu","--build-id","--eh-frame-hdr","-m","elf_x86_64","-static","-o","a.out",
+   "/lib/x86_64-linux-gnu/crt1.o","/lib/x86_64-linux-gnu/crti.o",
+   "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtbeginT.o","-L/usr/bin/../lib/gcc/x86_64-linux-gnu/13",
+   "-L/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64","-L/lib/x86_64-linux-gnu","-L/lib/../lib64",
+   "-L/usr/lib/x86_64-linux-gnu","-L/usr/lib/../lib64","-L/lib","-L/usr/lib","main.o","--start-group","-lgcc",
+   "-lgcc_eh","-lc","--end-group","/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtend.o",
+   "/lib/x86_64-linux-gnu/crtn.o"]
+
+private theorem joined {j w x o raw ws} (e : j = w ++ x) (a : operands.lookup w = some o)
+    (b : w ∈ ["-u","-o","-e","-L","-l"]) (c : x ≠ "") (d : longName (w ++ x) = none) (h : Spelled raw ws) :
+    Spelled (j::raw) (w::x::ws) := e ▸ .short a b c d h
+
+/-- The theorems cover it. -/
+theorem clang_spelled : ∃ words, Spelled clang words := ⟨_,
+  .relro <|
+  .kept rfl <|
+  .kept rfl <|
+  .kept rfl <|
+  .machine <|
+  .kind rfl <|
+  .value rfl <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .scope rfl <|
+  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc_eh") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .scope rfl <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .nil⟩
+
+#print axioms covered
+#print axioms same_line
+#print axioms clang_spelled
+end CommandSpelled

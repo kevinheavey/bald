@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from link_reference_tools import assemble, compare_file, require, run
+from link_reference_tools import assemble, check_link, compare_file, require, run
 
 
 def sections(image):
@@ -63,7 +63,7 @@ def damaged(ref, path, args, label, delta, reason, mode="--check"):
     if mode == "file":
         compare_file(ref, "damaged", *args, failure=reason)
     else:
-        run(ref, mode, "damaged", *args, failure=reason)
+        check_link(ref, "damaged", *args, failure=reason)
 
 
 def observe(path, code, expected):

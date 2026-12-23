@@ -29,10 +29,18 @@ while (($#)); do
     esac
 done
 
+format=
 fail() {
+    [[ -z "$format" ]] || kill "$format" 2>/dev/null
     echo "check-before-commit: FAILED: $*" >&2
     exit 1
 }
+
+# Formatting takes about as long as the other checks together: run it beside them.
+format_log=$(mktemp)
+trap 'rm -f "$format_log"' EXIT
+python3 scripts/check-format.py >"$format_log" 2>&1 &
+format=$!
 
 for check in check-crate-size check-wildcard-imports check-path-attributes check-include-macros \
     check-env-reads check-pub-use check-rayon-in-once check-publish-deps check-git-size; do
@@ -46,6 +54,12 @@ if ! plan=$(scripts/check-kani-plan.sh 2>&1); then
     grep -E ' line [0-9]+ |^[\w.-]+\.md:|Error|^FAIL|FAILED' <<<"$plan" >&2 || echo "$plan" >&2
     fail "check-kani-plan"
 fi
+
+echo "check-before-commit: check-format"
+wait "$format" || {
+    cat "$format_log" >&2
+    fail "check-format"
+}
 
 if ! $quick; then
     echo "check-before-commit: cargo clippy --release --workspace --all-targets"

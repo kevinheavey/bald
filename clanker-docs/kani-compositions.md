@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 15 harnesses with 66 goals. Native
+goals. The current Kani catalog covers 12 harnesses with 53 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -362,17 +362,14 @@ validate against the current objects at every stage.
 
 ## Rollback and retry
 
-X22 and X23 cover a Mach-O archive with one unlinked member, fixed
-names and arbitrary 64-bit content and symbol digests. X23 checks each
-call to `Saved::edit` that builds the two undo records. It preserves the
-earlier record on the second call. X22 starts with those records, rolls
-back two edits to the same member, then accepts a content-only retry.
-It checks the member against the last committed name and digests after
-rollback and the expected new state after retry. The caller supplies
-the refusal decision. The model reserves log capacity and omits final
-snapshot destruction. A native test also compares serialized snapshots
-with fresh records across an earlier commit, a refusal and a retry,
-including linked section data and an unlinked member rename.
+X22 and X23 are now the
+[MachoSavedRecords](../verification/aeneas/MachoSavedRecords.lean) proof. X23 is
+`saved_exact`: an edit saves the name, content and section hashes of every member. X22 is
+`undo_exact`: after any number of edits of any files, a refusal gives the records as
+they were before the first. An accepted patch keeps the edited snapshot, and nothing of
+the log. A native test also compares serialized snapshots with fresh records across an
+earlier commit, a refusal and a retry, including linked section data and an unlinked
+member rename.
 
 X24 carries a six-byte ELF image through two accepted edits of a
 four-byte relocation separated by a stale preimage. Any nonempty proper
@@ -735,16 +732,13 @@ does not unwind the entire linker over an unbounded input.
 
 ### Mach-O string offsets and PE function padding
 
-* [X101](../crates/bald-macho-linkedit/src/proofs.rs) computes the
-  end of nine independently sized streams (0–16 bytes each) and checks
-  the first eight-byte boundary at or above both that end and a 32-bit
-  reservation. It checks all ten output ranges and slice identities,
-  the optional signature's offset and size, and the final file and
-  segment sizes. The start, caller-written string length and reservation
-  span their full types. Signing uses the fallback name `a.out`.
-  The shared payload size conversion is also checked for every `usize`,
-  including the first length above 32 bits. The proof substitutes
-  diagnostic formatting and backtrace handling.
+* X101, now the [MachoLinkeditPlace](../verification/aeneas/MachoLinkeditPlace.lean) proof, covers
+  nine streams of any size, any start and any reservation. `place_exact` puts the string
+  table at the first eight-byte boundary at or above both the streams' end and the
+  reservation, and the signature at the next sixteen-byte boundary behind the strings.
+  It refuses exactly if that offset exceeds 32 bits. `pieces_exact` pairs each stream with its
+  own offset. Native tests check the signature's size and the file's.
+
 ### Further historical replays
 
 * X107 checked the real redirect
@@ -1374,11 +1368,11 @@ scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 
-For X97 and X101, run
+For X97, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-arm-exidx bald-macho-linkedit
-python3 scripts/kani-mutations.py --exact X97 X101
+python3 scripts/kani.py --parallel bald-arm-exidx
+python3 scripts/kani-mutations.py --exact X97
 ```
 
 For X88–X93, run
@@ -1429,7 +1423,7 @@ scripts/check-relr-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-elf-relr
 python3 scripts/kani.py bald-output-dyn-relocs
 python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
-python3 scripts/kani.py bald-macho-patch-saved bald-elf-incr-endbr-scalar
+python3 scripts/kani.py bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib
 python3 scripts/kani.py bald-elf-replace-imports-kept
 cargo test --locked -p bald-gc-closure --test closure

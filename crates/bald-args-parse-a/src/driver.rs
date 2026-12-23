@@ -88,17 +88,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-s" if state.macho.ld64_syntax => {
             state.macho.warnings.push("Option `-s' is obsolete. Please modernize your usage.".into())
         }
-        "-s" | "--strip-all" => {
-            state.common.args.strip_all = true;
-            bald_args_values::retain_mode::<false>(state.common, state.elf_link);
-        }
-        // GNU ld and lld keep one strip mode: a later -S undoes -s. ld64
-        // ignores its obsolete -s anyway.
-        "-S" | "--strip-debug" => {
-            state.common.args.strip_debug = true;
-            bald_args_values::retain_mode::<false>(state.common, state.elf_link);
-            state.common.args.strip_all &= state.macho.ld64_syntax;
-        }
         "--no-fork" | "-no-fork" => state.common.args.fork = false,
         "--fork" | "-fork" => state.common.args.fork = true,
         // mold's --perf prints its per-pass timers; bald's per-phase timers

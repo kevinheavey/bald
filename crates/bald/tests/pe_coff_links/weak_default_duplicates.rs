@@ -47,11 +47,15 @@ fn differing_absolutes_beside_a_collected_regular_definition_link() {
         run(lld_link("start", &p.path("lld.exe")).arg(opt).args(&inputs));
         run(bald_msvc("start", &p.path("bald.exe")).arg(opt).args(&inputs).env("BALD_CACHE", "0"));
     }
-    // Without the regular definition the absolutes still conflict.
-    let output = bald_msvc("start", &p.path("bald.exe"))
-        .args([&inputs[0], &inputs[2], &inputs[3]])
-        .env("BALD_CACHE", "0")
-        .output()
-        .unwrap();
-    assert!(String::from_utf8_lossy(&output.stderr).contains("conflicting absolute symbol foo"));
+    // Between the absolutes it settles the name in time as well.
+    let between = [&inputs[0], &inputs[2], &inputs[1], &inputs[3]];
+    run(lld_link("start", &p.path("lld.exe")).args(between));
+    run(bald_msvc("start", &p.path("bald.exe")).args(between).env("BALD_CACHE", "0"));
+    // Without the regular definition, or before it, the absolutes conflict.
+    for conflicting in [&[0, 2, 3][..], &[0, 2, 3, 1]] {
+        let objects: Vec<_> = conflicting.iter().map(|&i| &inputs[i]).collect();
+        assert!(!lld_link("start", &p.path("lld.exe")).args(&objects).output().unwrap().status.success());
+        let output = bald_msvc("start", &p.path("bald.exe")).args(&objects).env("BALD_CACHE", "0").output().unwrap();
+        assert!(String::from_utf8_lossy(&output.stderr).contains("conflicting absolute symbol foo"));
+    }
 }

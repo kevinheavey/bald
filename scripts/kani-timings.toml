@@ -25,12 +25,10 @@ bald-eh-frame-rewrite = 120
 # Local solver costs for unwind table checks.
 bald-arm-exidx = 45
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
-bald-macho-linkedit = 50
 # Local suite time with two concurrent cache decoder checks.
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
 # with four workers and no preprocessing on the two lookups.
-bald-layout-dyn-gnu-order = 155
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 bald-pdb-msf = 80
 # X17 and X19 now exercise a preceding record and route emission, respectively.
@@ -41,7 +39,6 @@ bald-elf-replace-imports-kept = 90
 bald-elf-incr-endbr = 105
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
-bald-macho-patch-saved = 55
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
@@ -196,7 +193,6 @@ add_sub_bases_and_wrapped_coordinates = 75
 align_interval_counts_only_surviving_bytes = 45
 all_consumers_receive_one_aligned_shift = 20
 between_returns_every_overlapping_bin = 10
-both_scatter_passes_preserve_stable_ranks = 25
 both_vectors_publish_only_complete_tables = 30
 cache_path_matches_wide_endpoint = 5
 capped_representatives_across_words = 10
@@ -293,5 +289,4 @@ two_records_require_the_entire_wire_range = 15
 two_reserved_sites_have_one_writer_and_one_destination = 85
 two_runs_publish_each_hash_and_byte_once = 20
 variable_gaps_follow_the_rank_of_surviving_bytes = 10
-visible_chain_prefers_first_strong_then_first_weak = 20
 wide_bounds_match_every_fragment_search = 60

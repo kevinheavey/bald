@@ -542,6 +542,8 @@ dependencies = [
  "bald-args-values",
  "bald-elf-error-policy",
  "bald-input-format",
+ "bald-macho-read",
+ "bald-macho-types",
  "bald-native-argv",
  "bald-par",
 ]
@@ -579,7 +581,6 @@ name = "bald-args-parse-a"
 version = "13.0.0"
 dependencies = [
  "anyhow",
- "bald-args-build-id",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -858,6 +859,7 @@ name = "bald-args-plain"
 version = "1.0.0"
 dependencies = [
  "bald-args-brackets",
+ "bald-args-build-id",
  "bald-args-common",
  "bald-args-elf",
  "bald-args-macho",
@@ -2631,6 +2633,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-args-native",
+ "bald-args-output-mode",
  "bald-binary-read",
  "bald-dynamic",
  "bald-elf-abi",
@@ -3514,6 +3517,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-args-output-mode",
  "bald-arm-cmse",
  "bald-elf-archive-prepare",
  "bald-elf-driver-inputs",

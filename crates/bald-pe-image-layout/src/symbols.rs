@@ -270,8 +270,9 @@ pub fn resolve_with_synthetics<'a>(
                         {
                             continue;
                         }
-                        // A regular definition /OPT:REF collected won over both.
-                        if old != value && prepared.collected_definition(objects, name) {
+                        // An earlier regular definition /OPT:REF collected won
+                        // over this one. lld-link meets a later one too late.
+                        if old != value && prepared.collected_definition(&objects[..object_index], name) {
                             continue;
                         }
                         ensure!(

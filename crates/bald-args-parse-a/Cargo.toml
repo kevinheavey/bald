@@ -14,7 +14,6 @@ bald-native-argv.workspace = true
 
 [dependencies]
 bald-args-plain.workspace = true
-bald-args-build-id.workspace = true
 bald-error.workspace = true
 bald-args-targets.workspace = true
 bald-layout-control.workspace = true

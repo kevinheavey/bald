@@ -124,11 +124,11 @@ Run on x86-64 Linux with the pinned Lean toolchain and executable tmpfs.
 cargo build --locked -p bald-elf --no-default-features
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-  DynLoaded DynIncrementalExports DynIncrementalBare --exe LinkReferenceDynamicMain)
+  DynLoaded DynIncrementalExports DynIncrementalBare --exe LinkReferenceLinker --exe LinkReferenceCompare)
 TMPDIR=/dev/shm python3 verification/link_dynamic_history.py \
-  "$LEAN_PATH/LinkReferenceDynamicMain" --linker target/debug/bald-elf
+  "$LEAN_PATH/LinkReferenceLinker" --linker target/debug/bald-elf
 TMPDIR=/dev/shm python3 verification/link_plt_history.py \
-  "$LEAN_PATH/LinkReferenceDynamicMain" --linker target/debug/bald-elf
+  "$LEAN_PATH/LinkReferenceLinker" --linker target/debug/bald-elf
 ```
 
 ## Standalone requirements
