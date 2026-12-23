@@ -1567,6 +1567,34 @@ fn partial_scripts_write_data_and_fill_in_nonallocated_sections() {
     }
 }
 
+/// `INPUT_SECTION_FLAGS(SHF_EXECINSTR) *(*)` took common symbols, which it does
+/// not match, into the read-only code segment.
+#[test]
+fn flagged_wildcards_do_not_take_leftover_commons() {
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
+    let object = t.object(
+        "wild-common.s",
+        ".text\n.globl _start\n_start: movl $5, datum(%rip)\nmovl $60, %eax\nmovl datum(%rip), %edi\nsyscall\n\
+         .comm datum,8,8\n.data\n.quad 1\n",
+    );
+    for bss in ["", ".bss : { *(.bss) }", ".bss : { *(.bss COMMON) }"] {
+        let script = t.write(
+            "wild-common.ld",
+            format!(
+                "ENTRY(_start) PHDRS {{ code PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }} SECTIONS {{ . = 0x400000;
+                 .code : {{ INPUT_SECTION_FLAGS(SHF_EXECINSTR) *(*) }} :code . = 0x500000;
+                 .init : {{ INPUT_SECTION_FLAGS(SHF_WRITE) *(*) }} :data {bss} }}"
+            ),
+        );
+        for linker in [PathBuf::from(ld), bald_bfd_executable()] {
+            let output = script_output(&mut Command::new(linker), &script, &[&object]);
+            assert!(symbol_value(&output, "datum").unwrap() >= 0x500000, "{bss}");
+            assert_eq!(contents(&output, ".init"), 1u64.to_le_bytes(), "{bss}");
+            assert_eq!(Command::new(&output).status().unwrap().code(), Some(5), "{bss}");
+        }
+    }
+}
+
 #[test]
 fn common_placement_honors_input_section_flags() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
