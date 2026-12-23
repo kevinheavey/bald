@@ -475,8 +475,9 @@ pub fn detail(
     let pinned = pinned
         .iter()
         .map(|&(si, rva, name)| {
+            // A jump runs only in code: a name that was data leaves no room.
             let code = object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0
-                && run_of(rva).is_some()
+                && run_of(rva).is_some_and(|at| state.outputs[runs[at].0 as usize].chars & IMAGE_SCN_CNT_CODE != 0)
                 && !state
                     .roots
                     .as_ref()

@@ -3,8 +3,9 @@
 
 use crate::support::CONSOLE;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_pe::pe::{P, export_rva, pe_data_directory, pe_section, read_at_rva, run, stderr, tools};
+use bald_test_support_pe::pe::{P, export_rva, read_at_rva, run, stderr, tools};
 use std::process::Command;
 
 const X64: &str = "x86_64-pc-windows-msvc";
@@ -60,4 +61,26 @@ fn switch_table_entries_are_not_function_addresses() {
     let log = link(&t, &inputs, &exports);
     assert!(log.contains("patch-link"), "{log}");
     check();
+}
+
+/// A jump at a name's old address runs only if that address is code.
+#[test]
+fn data_that_becomes_a_function_leaves_no_jump_behind() {
+    skip_unless!(tools());
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+    t.cc_flags(X64, "main.s", ".text\n.globl entry\nentry: ret\n.data\n.globl pointer\npointer: .quad subject\n", &[]);
+    let member = |source: &str| {
+        t.cc_flags(X64, "member.s", source, &[]);
+        let _ = std::fs::remove_file(t.path("members.lib"));
+        run(command_in("llvm-ar", t.path("")).args(["crsD", "members.lib", "member.obj"]));
+    };
+    let inputs = ["main.obj", "members.lib"];
+    let exports = ["/export:pointer,DATA"];
+    member(".data\n.globl subject\nsubject: .quad 1,2,3,4\n");
+    link(&t, &inputs, &exports);
+    member(".text\n.globl subject\nsubject: mov $42,%eax; ret\n");
+    link(&t, &inputs, &exports);
+    let image = t.path("app.exe");
+    let pointer = u64::from_le_bytes(read_at_rva(&image, export_rva(&image, "pointer"), 8).try_into().unwrap());
+    assert_eq!(read_at_rva(&image, pointer - 0x1_4000_0000, 6), RETURNS_42);
 }
