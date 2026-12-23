@@ -5124,7 +5124,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf64-view"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -11287,7 +11287,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-coalesce"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-macho-atoms",
  "bald-macho-ids",
@@ -13430,7 +13430,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-symtab-events"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-macho-names",
  "bald-macho-types",

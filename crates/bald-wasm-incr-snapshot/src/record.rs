@@ -226,6 +226,7 @@ fn replace_symbols(
     );
     let (interface, uses, weak_uses) = bald_wasm_replace_facts::link_facts(object);
     let (name, data) = (String::new(), placed_data);
+    let (features, disallowed) = bald_wasm_replace_facts::features(object);
     bald_wasm_replace_state::Object {
         name,
         functions,
@@ -238,7 +239,8 @@ fn replace_symbols(
         weak_uses,
         content: 0,
         bound,
-        features: bald_wasm_replace_facts::used_features(object),
+        features,
+        disallowed,
         producers: bald_wasm_replace_facts::producers(object),
     }
 }

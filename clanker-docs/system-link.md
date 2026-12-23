@@ -143,6 +143,10 @@ outside relocated fields. Each reference must reach
 - a GOT word, pointer or PLT entry that the loader fills with the same name,
   library and version.
 
+With `--eh-frame-hdr`, each compared function must also have its frame record in the
+search table. Its exception table and personality routine are references like any
+others. Records that a linker makes for its PLT must describe the code there.
+
 A PLT entry may use its own slot or a shared GOT word. If the slot is bound
 lazily, its first value must lead to the loader with that slot's relocation.
 `mov` and indirect calls through the GOT may have been relaxed. The libraries,
@@ -158,6 +162,9 @@ the references under test. The theorems say what a successful comparison means:
 - `loaded_byte`: the other bytes of a section are the input bytes in memory
   too, whichever functions have been bound.
 - `sections_apart`: compared sections do not share memory.
+- `frame_found`: an unwinder stopped anywhere in a function finds the function's
+  frame record. The record has the input's bytes outside relocated fields, or
+  the same instructions if GNU ld trimmed its padding.
 
 To compare a program together with its libraries, compare each file with its own
 command.
@@ -166,15 +173,15 @@ Not compared:
 
 - Thread-local accesses, and up to 16 bytes after each, which linkers rewrite.
   The output counts them.
-- Sections that nothing leads to. The output lists them, apart from unwind
-  tables and merged constants.
+- Sections that nothing leads to, and their frame records. The output lists the
+  sections, apart from merged constants.
 - Bytes that never run, such as the padding of a PLT entry.
 - Static files, other machines, and LLD's conversion of `.ctors`.
 
 [The test](../verification/system_link_compare.py) compares GNU ld, LLD and Bald
 on the programs of `system_link.py` and on shared libraries. It then damages
-calls, code, slots, relocations, permissions and search paths, and expects each
-to be rejected.
+calls, code, slots, relocations, permissions, search paths and unwind tables, and
+expects each to be rejected.
 
 ## Language runtimes
 

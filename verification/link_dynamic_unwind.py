@@ -6,7 +6,7 @@ import struct
 import subprocess
 
 from link_reference_frame_audit import without_sections
-from link_reference_tools import assemble, at, require, run
+from link_reference_tools import assemble, at, compare_file, require, run
 
 
 def records(data):
@@ -21,16 +21,14 @@ def records(data):
         yield base+start, key, at(data, base+record)
 
 
-def compare(ref, out, args, alternatives=()):
+def compare(ref, out, args):
     image = out.read_bytes()
     data = without_sections(image)
     stripped = out.parent / "bare" / out.name
     stripped.parent.mkdir(exist_ok=True)
     stripped.write_bytes(data)
-    run(ref, "--compare-unwind", out, *args)
-    if alternatives:
-        args = [*args, "--against", *alternatives]
-    run(ref, "--compare-unwind", stripped, *args)
+    compare_file(ref, out, *args)
+    compare_file(ref, stripped, *args)
     for pc, key, fde in records(data):
         size, = struct.unpack_from("<I", data, fde)
         # A shifted FDE/key pair still agrees internally. The original
@@ -44,14 +42,14 @@ def compare(ref, out, args, alternatives=()):
                     delta, = struct.unpack_from("<i", data, p)
                     struct.pack_into("<i", bad, p, delta+1)
             Path("changed").write_bytes(bad)
-            run(ref, "--compare-unwind", "changed", *args, failure="uncaught exception")
+            compare_file(ref, "changed", *args, failure="link-reference: ")
         if b"\x0f\x0b\x77\x08" in data[fde+17:fde+size+4]:
             # A GNU PLT frame needs both the exact rule and its stubs.
             for p in [fde+size+3, at(data, pc+16)+12]:
                 bad = bytearray(data)
                 bad[p] ^= 1
                 Path("changed").write_bytes(bad)
-                run(ref, "--compare-unwind", "changed", *args, failure="uncaught exception")
+                compare_file(ref, "changed", *args, failure="link-reference: ")
 
 
 START = """
@@ -79,17 +77,17 @@ def pie(ref, tools):
     for tool in tools:
         root = Path(tool).name
         dso = Path(root, "libboth.so")
-        flags = [] if tool == ref else ["--eh-frame-hdr", "--hash-style=both"]
-        create = ["-shared", "-soname", dso.name, "both.o"]
+        flags = [] if tool == ref else ["--hash-style=both"]
+        create = ["--eh-frame-hdr", "-shared", "-soname", dso.name, "both.o"]
         run(tool, "-o", dso, *flags, *create)
         compare(ref, dso, create)
         for i, start in enumerate(starts):
             out = Path(root, f"entry-{i}")
-            inputs = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", start]
+            inputs = ["--eh-frame-hdr", "-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", start]
             run(tool, "-o", out, *flags, *inputs, dso)
             other = Path(root, "bare", dso.name)
             args = [*inputs, Path(ref.name, dso.name)]
-            compare(ref, out, args, [other])
+            compare(ref, out, args)
             for now in ["", "1"]:
                 image = Path(root, "bare", out.name)
                 image.chmod(0o755)
@@ -102,4 +100,4 @@ def pie(ref, tools):
             pc, _, _ = next(records(bad))
             bad[at(bad, pc)] ^= 1
             Path("wrong.so").write_bytes(bad)
-            run(ref, "--compare-unwind", out, *args, "--against", "wrong.so", failure="different called functions")
+            compare_file(ref, "wrong.so", *create, failure="changed caller instructions")

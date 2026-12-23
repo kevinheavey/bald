@@ -130,6 +130,15 @@ def extent (b : ByteArray) (enc p : Nat) : Result Nat := do
   let some n := pointerSize enc | throw "unsupported frame address encoding"
   return number b (p+n) n
 
+/-- Where the instructions of a frame description start, counted from the
+record. Its header at `cie` says whether there is augmentation data. -/
+def instructions (b : ByteArray) (cie enc p : Nat) : Result Nat := do
+  let some n := pointerSize enc | throw "unsupported frame address encoding"
+  let at_ := p+8+2*n
+  if bytes b (cie+9) == 0 then return at_-p
+  let (size,next) := leb b at_
+  return next+size-p
+
 /-- A frame description by address. -/
 structure Row where
   code : Nat

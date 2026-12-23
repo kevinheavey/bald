@@ -465,3 +465,71 @@ fn a_loaded_member_loads_what_its_dead_code_requests() {
     let after = format!("int f(void); {VAL} {{ return f(); }}");
     edit(&others, &["rcs lib.a first.o second.o"], &args, &format!("{VAL} {{ return 8; }}"), &after);
 }
+
+/// Without atomics, thread-locals become plain data and the unit disallows
+/// shared memory, as rustc's do: a full link's check of that still passes.
+#[test]
+fn units_that_disallow_a_feature_nothing_uses_are_re_placed() {
+    if !tools() {
+        return;
+    }
+    let local = "_Thread_local int t = 3; int *p(void) { return &t; }";
+    let returns = |value: &str| format!("{local} {VAL} {{ return {value}; }}");
+    let args = ["--no-entry", "a.rcgu.o"];
+    // (A new function, or the edit would be patched where the unit lies.)
+    let more = "__attribute__((noinline)) int more(void) { return t * 5; }";
+    let after = format!("{local} {more} {VAL} {{ return more() + *p(); }}");
+    assert!(edit(&[], &[], &args, &returns("*p()"), &after));
+    assert!(edit(&[], &[], &args, &format!("{VAL} {{ return 1; }}"), &returns("*p() + 2")));
+    // One the edit loads from an archive may disallow it too.
+    let member = [("m", "_Thread_local int t = 4; int *q(void) { return &t; } int N(void) { return *q(); }")];
+    assert!(calls_n(&member, &["rcs lib.a m.o"], &["lib.a"]));
+}
+
+/// A full link refuses a feature that one input uses and another disallows,
+/// whichever of them the edit adds.
+#[test]
+fn an_edit_may_use_a_feature_another_input_disallows() {
+    if !tools() {
+        return;
+    }
+    let policy = |prefix: char| {
+        format!(
+            ".globl b\n.type b,@function\nb:\n.functype b () -> (i32)\ni32.const 4\nend_function\n\
+             .section .custom_section.target_features,\"\",@\n.int8 1\n.int8 {}\n.int8 7\n.ascii \"simd128\"\n",
+            prefix as u32
+        )
+    };
+    let plain = format!("int b(void); {VAL} {{ return b(); }}");
+    let simd = format!("__attribute__((target(\"simd128\"))) {plain}");
+    let disallows = policy('-');
+    for args in [&["--no-entry", "a.rcgu.o", "b.o"][..], &["--no-entry", "--no-check-features", "a.rcgu.o", "b.o"]] {
+        edit(&[("b", &disallows)], &[], args, &plain, &simd);
+    }
+    // The edited unit is the one that disallows it.
+    let unit = |prefix, n: u32| policy(prefix).replace("const 4", &format!("const {n}"));
+    let user = format!("__attribute__((target(\"simd128\"))) {plain}");
+    let (uses, disallows) = (unit('+', 4), unit('-', 5));
+    edit(&[("c", &user)], &[], &["--no-entry", "a.rcgu.o", "c.o"], &uses, &disallows);
+}
+
+/// rustc's std embeds bitcode, which no image keeps: members that have it
+/// share no section whose order or contents an edit could change.
+#[test]
+fn members_with_embedded_bitcode_are_re_placed() {
+    if !tools() {
+        return;
+    }
+    let embed = "__asm__(\".section .custom_section..llvmbc,\\\"\\\",@\\n.int8 1\\n\
+        .section .custom_section..llvmcmd,\\\"\\\",@\\n.int8 2\\n\");";
+    let first = format!("{embed} int m(void) {{ return 3; }}");
+    let second = format!("{embed} int f(void) {{ return 4; }}");
+    let third = format!("{embed} int N(void) {{ return 5; }}");
+    let others = [("first", first.as_str()), ("second", &second), ("third", &third)];
+    let archive = ["rcs lib.a first.o second.o third.o"];
+    let args = ["--no-entry", "a.rcgu.o", "lib.a"];
+    let calls = |sum: &str| format!("int m(void), f(void), N(void); {VAL} {{ return {sum}; }}");
+    // Another order of requests, and a member the link did not have.
+    assert!(edit(&others, &archive, &args, &calls("m() + 2 * f()"), &calls("f() + 3 * m()")));
+    assert!(edit(&others, &archive, &args, &calls("m() + f()"), &calls("m() + f() + N()")));
+}

@@ -72,6 +72,8 @@ pub struct Object {
     /// The target features it uses: a re-place that drops the last user of
     /// one leaves it in the output's `target_features`.
     pub features: Vec<String>,
+    /// Those it disallows: a full link refuses an input that uses one.
+    pub disallowed: Vec<String>,
     /// A hash of its `producers` section, 0 for none: a full link merges
     /// them, and a patch that changes them must link in full.
     pub producers: u64,
@@ -153,7 +155,7 @@ pub struct Facts {
     pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPLD";
+const MAGIC: &[u8; 8] = b"BWAREPLE";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 type Checksum = bald_cache_codec::Checksum<0>;
 
@@ -242,6 +244,8 @@ impl State {
             object.bound.iter().for_each(|name| out.blob(name.as_bytes()));
             out.num(object.features.len());
             object.features.iter().for_each(|name| out.blob(name.as_bytes()));
+            out.num(object.disallowed.len());
+            object.disallowed.iter().for_each(|name| out.blob(name.as_bytes()));
             out.word(object.producers);
         }
         out.word(u64::from(self.witnesses.is_some()));
@@ -314,6 +318,7 @@ impl State {
             let content = input.word()?;
             let bound = input.list::<8, _>(Cursor::string)?;
             let features = input.list::<8, _>(Cursor::string)?;
+            let disallowed = input.list::<8, _>(Cursor::string)?;
             let producers = input.word()?;
             Some(Object {
                 name,
@@ -328,6 +333,7 @@ impl State {
                 content,
                 bound,
                 features,
+                disallowed,
                 producers,
             })
         })?;
@@ -578,6 +584,7 @@ mod tests {
                 content: 77,
                 bound: vec!["_RNvCs1_2rg4dead".into()],
                 features: vec!["simd128".into()],
+                disallowed: vec!["shared-mem".into()],
                 producers: 99,
             }],
             ordered: vec!["lib.a(at 8:m.o)".into()],
