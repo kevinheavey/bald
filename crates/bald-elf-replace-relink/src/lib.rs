@@ -568,7 +568,7 @@ fn place(
             complete::gc::Collection::Archive(s) => Some(s.rebound()),
             complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,
         };
-        checked.apply(par, &parsed, &shelf, &gc, &mut unused, calls.proof())?;
+        checked.apply(par, (&parsed, &attempt.required), &shelf, &gc, &mut unused, calls.proof())?;
         let changed = checked.changes();
         bald_elf_replace_imports::defined(&hidden, changed)?;
         visibility.kept(

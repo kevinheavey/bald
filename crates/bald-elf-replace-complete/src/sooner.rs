@@ -5,7 +5,7 @@ use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_replace_moves::Closure;
 use bald_elf_replace_refused::Movement;
-use bald_elf_types::{SHF_TLS, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY, STT_TLS};
+use bald_elf_types::{SHF_TLS, SHN_UNDEF, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY, STB_LOCAL, STT_TLS};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
 
@@ -35,12 +35,13 @@ impl<'a> TemplateChecked<'a> {
     pub fn apply(
         &mut self,
         par: &bald_par::Par,
-        image: &Image<'_>,
+        (image, required): (&Image<'_>, &FxHashSet<Vec<u8>>),
         shelf: &'a Shelf<'_, '_, '_>,
         gc: &crate::gc::Collection<'a>,
         unused: &mut FxHashSet<Vec<u8>>,
         hidden: &bald_elf_replace_state::calls::Proof,
     ) -> Result<(), String> {
+        self.0.iter().try_for_each(|c| hooks(c, required))?;
         if let crate::gc::Collection::Direct(population) = gc {
             population.apply(par, image, shelf, &mut self.0, unused)?;
         }
@@ -119,6 +120,27 @@ pub fn template<'a>(
         crate::template::few(shelf.loaded, shelf.state)?;
     }
     Ok(TemplateChecked(changed))
+}
+
+/// `-init` and `-fini` name symbols (`_init` and `_fini` by default) that
+/// need not exist: the dynamic table has a tag only for one that does. An
+/// object that starts or stops defining one of the names the link itself
+/// refers to (`required`) would leave the table as it was.
+fn hooks(c: &Changed<'_>, required: &FxHashSet<Vec<u8>>) -> Result<(), String> {
+    let refers = |name: &[u8]| matches!(name, b"_init" | b"_fini") || required.contains(name);
+    let symbols = c.object.symbols.iter().enumerate();
+    let defines: FxHashSet<&[u8]> = symbols
+        .filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.shndx != u32::from(SHN_UNDEF))
+        .map(|(i, _)| c.object.symbol_name(i))
+        .filter(|name| refers(name))
+        .collect();
+    let defined = |name: &[u8]| c.old.globals.contains_key(name);
+    let starts = defines.iter().copied().find(|name| !defined(name));
+    let stops = || c.old.globals.keys().map(Vec::as_slice).find(|name| refers(name) && !defines.contains(name));
+    match starts.or_else(stops) {
+        Some(name) => Err(format!("{} is a name the link itself refers to", String::from_utf8_lossy(name))),
+        None => Ok(()),
+    }
 }
 
 /// An array of initializers is in the link's order. A changed object's

@@ -248,3 +248,21 @@ fn a_static_images_symbols_stay_global_under_a_version_script() {
         });
     }
 }
+
+/// The dynamic table names the `-init` and `-fini` functions only while they
+/// exist: a patch left one an edit adds uncalled, and the tag of one it
+/// drops in place, with the address that function had.
+#[test]
+fn the_dynamic_table_follows_an_initializer_an_edit_adds_or_drops() {
+    let none = "int f(int x) { return x; }";
+    let both = "#include <unistd.h>\nint f(int x) { return x; }\n\
+        void begin(void) { write(1, \"begin\\n\", 6); } void end(void) { write(1, \"end\\n\", 4); }";
+    let files =
+        [("main.c", MAIN), ("f.c", none), ("g.c", "#include <unistd.h>\nint g(void) { return write(1, \"\", 0); }")];
+    let link = ["-Wl,-init,begin,-fini,end"];
+    let edits = [("f.c", both), ("f.c", none)];
+    compare((&["-O1", "-fPIE"], &link), &files, &edits, |image, _| {
+        let tags = told("readelf", &["-dW"], image);
+        (printed(image), ["(INIT)", "(FINI)"].map(|tag| tags.contains(tag)))
+    });
+}
