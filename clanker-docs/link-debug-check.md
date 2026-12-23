@@ -46,6 +46,28 @@ place anything where the other linker did.
    both files together pass all of the other checks. The build ID is that of the file before the split.
 8. **Link map.** Each row says what is in the file, and no section or name is missing. Both the GNU and the LLD format work.
 
+## Objects from `-r`
+
+With `-r` in the command, the file is an object, and the check is another one: a later link has to find in it
+what it would find in the inputs. `Report.held` states this for the bytes of every section whose constants are not merged.
+
+1. **Choice of inputs.** The archive members are those that this linker takes. GNU ld and LLD each have
+   their own search here, because its order shows in the file. LLD can go back to an earlier archive.
+2. **Section contents.** Each section is the inputs' sections with only padding between them. LLD merges equal strings,
+   GNU ld does not, and both are accepted. Bald as LLD puts members in an order of its own, so its sections can
+   have any order. Which of two weak definitions counts still follows LLD.
+3. **Relocations.** Every record has the type, place and target of one input record, and none is extra. Two names of one
+   address are different targets. The order of records and the numbers of symbols have no meaning.
+4. **Unwind records.** Linkers share and pad common records, so each function's record is compared on its own.
+5. **Symbols, groups, notes and headers.** One copy of each group stays. The names that only a dropped copy defined are gone (GNU ld)
+   or undefined (LLD). The stack note follows the linker too: without one in every input, GNU ld asks for an executable stack.
+
+`-S`, `-x` and `-X` work. `-r` with `--strip-all`, `--gc-sections`, `--icf`, `-shared`, `-pie`, a build ID or a map is unsupported.
+
+Bald as `ld.lld` differs from LLD when two members that need each other both define a weak name. LLD keeps the
+definition of the member that it read first, and Bald the one that comes first in the archives.
+The checker reports this as wrong.
+
 ## What is not checked
 
 - Program headers and `.eh_frame`, which [streams 68 to 70](lean-linker-roadmap.md) check.
@@ -58,7 +80,8 @@ place anything where the other linker did.
 ## Tests
 
 [`system_link_compare_debug.py`](../verification/system_link_compare_debug.py) links C and C++ programs from GCC and Clang
-with GNU ld, LLD and Bald, as PIE, fixed and static programs, and accepts them all. It then damages files in every way that the
+with GNU ld, LLD and Bald, as PIE, fixed and static programs, and accepts them all. For `-r`, it adds 60 random
+projects with archives, and a program with all that it needs from `libc.a`. It then damages files in every way that the
 tests of `bald-validate-build-id` and `bald-validate-debug` do, and changes every seventh byte of a small
-program outside its loaded headers, padding and unwind table. Each one has to fail with status 1.
+program outside its loaded headers, padding and unwind table, and every fifth byte of small objects from `-r`. Each one has to fail with status 1.
 `scripts/check-relr-proof.sh --dynamic` runs it.
