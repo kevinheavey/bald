@@ -499,6 +499,24 @@ fn walk(trie: &[u8], mut stack: Vec<(usize, Vec<u8>)>, out: &mut Entries, limit:
     Some(())
 }
 
+/// A private-extern definition an export pattern names, which a full link
+/// warns it cannot export: a patch, which replays the cached link's
+/// warnings, would stay silent about it.
+pub fn hidden_export(
+    exported: Option<&[bald_symbol_pattern::bytes::BytePattern]>,
+    objects: &[bald_macho_input::MachoObject<'_>],
+) -> Option<String> {
+    let patterns = bald_symbol_pattern::bytes::PatternSet::new(exported?);
+    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(
+        |(object, symbol)| {
+            let defined = symbol.is_defined_sect() || symbol.is_absolute();
+            let name = object.sym_name(symbol);
+            (!symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext() && defined && patterns.matches(name))
+                .then(|| String::from_utf8_lossy(name).into_owned())
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests;
 

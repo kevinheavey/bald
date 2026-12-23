@@ -23,8 +23,10 @@ pub fn check(
     required: &[&str],
     candidates: bool,
 ) -> Result<bool, String> {
-    let demands = demands(par, state, parsed);
-    crate::check_new_references(state, inputs.1, archives, changed, &demands)?;
+    let demands = globals(par, state, parsed, bald_macho_types::Nlist64::is_undef);
+    let defines = globals(par, state, parsed, |symbol| !symbol.is_undef());
+    let moved = moved(state, changed, defines, removed);
+    crate::check_new_references(state, inputs.1, archives, changed, &demands, &moved)?;
     let result = unchanged(state, changed, parsed, removed, inputs.2.churn.is_some());
     // A new weak definition could make the old winning-copy proof stale.
     let weak = parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()));
@@ -38,14 +40,40 @@ pub fn check(
     result.map(|()| false).or_else(|error| if candidates && !weak { Ok(true) } else { Err(error) })
 }
 
-/// The recorded globals each changed object leaves undefined, looked up at
-/// once: rustc's units name tens of thousands.
-fn demands(par: &bald_par::Par, state: &StateView<'_>, parsed: &[MachoObject<'_>]) -> Vec<Vec<usize>> {
+/// The recorded globals that a changed object defines in place of the changed
+/// or removed one that did, as `(global, old definer, new one)`.
+fn moved(
+    state: &StateView<'_>,
+    changed: &[Changed],
+    mut defines: Vec<Vec<usize>>,
+    removed: &[usize],
+) -> Vec<(usize, usize, usize)> {
+    defines.iter_mut().for_each(|globals| globals.sort_unstable());
+    let positions: rustc_hash::FxHashMap<_, _> = changed.iter().enumerate().map(|(at, c)| (c.index, at)).collect();
+    let lost = |global: usize, old: usize| match positions.get(&old) {
+        Some(&at) => defines[at].binary_search(&global).is_err(),
+        None => removed.contains(&old),
+    };
+    (changed.iter().zip(&defines))
+        .flat_map(|(changed, globals)| globals.iter().map(|&global| (global, changed.index)))
+        .filter_map(|(global, new)| Some((global, state.global_at(global).definer?.index(), new)))
+        .filter(|&(global, old, new)| old != new && lost(global, old))
+        .collect()
+}
+
+/// The recorded globals among each changed object's external symbols that
+/// are `wanted`, looked up at once: rustc's units name tens of thousands.
+fn globals(
+    par: &bald_par::Par,
+    state: &StateView<'_>,
+    parsed: &[MachoObject<'_>],
+    wanted: impl Fn(&bald_macho_types::Nlist64) -> bool + Copy,
+) -> Vec<Vec<usize>> {
     use rayon::prelude::*;
     let names: Vec<(usize, &[u8])> = (parsed.iter().enumerate())
         .flat_map(|(index, object)| {
             (object.symbols.iter())
-                .filter(|symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef())
+                .filter(move |symbol| !symbol.is_stab() && symbol.is_ext() && wanted(symbol))
                 .map(move |symbol| (index, object.sym_name(symbol)))
         })
         .collect();

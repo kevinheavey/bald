@@ -141,28 +141,35 @@ pub fn check_archive_imports(
 /// Refuse a new reference to a name another object defines where an archive
 /// before that object has a member the link left out that defines it too: a
 /// full link loads the member as soon as it has read the archive and the
-/// reference, and then finds the object's definition a second one.
+/// reference, and then finds the object's definition a second one. So too for
+/// a definition that `moved` from an object before the archive to one after.
 fn check_new_references(
     state: &StateView<'_>,
     snapshot: &Snapshot,
     archives: &[(String, Vec<ArchiveMember>)],
     changed: &[Changed],
     demands: &[Vec<usize>],
+    moved: &[(usize, usize, usize)],
 ) -> Result<(), String> {
     let unlinked = |kind: &MemberKind| matches!(kind, MemberKind::Unlinked { .. });
     let lazy = |file: &FileRecord| file.archive && file.members.iter().any(|m| unlinked(&m.kind));
     let Some(first) = snapshot.files.iter().position(lazy) else { return Ok(()) };
-    let mut wanted: rustc_hash::FxHashMap<u64, (&str, usize)> = rustc_hash::FxHashMap::default();
+    // Each name with its definer, and with the one before if it moved.
+    let mut wanted: rustc_hash::FxHashMap<u64, (&str, usize, Option<usize>)> = rustc_hash::FxHashMap::default();
+    let mut want = |global: usize, definer, before| {
+        let name = state.global_at(global).name;
+        wanted.insert(bald_input_fingerprint::probe_hash(name.as_bytes()), (name, definer, before));
+    };
+    let moves: rustc_hash::FxHashMap<usize, usize> = moved.iter().map(|&(global, _, new)| (global, new)).collect();
+    moved.iter().for_each(|&(global, old, new)| want(global, new, Some(old)));
     for (changed, demands) in changed.iter().zip(demands) {
         let known: rustc_hash::FxHashSet<usize> =
             if changed.index < state.object_count() { state.refs(changed.index).collect() } else { Default::default() };
         for &global in demands.iter().filter(|global| !known.contains(global)) {
-            let global = state.global_at(global);
-            let Some(definer) = global.definer.map(bald_id::NonMaxU32::index).filter(|&d| d < state.object_count())
-            else {
-                continue;
-            };
-            wanted.insert(bald_input_fingerprint::probe_hash(global.name.as_bytes()), (global.name, definer));
+            let definer = state.global_at(global).definer.map(bald_id::NonMaxU32::index);
+            if let Some(definer) = moves.get(&global).copied().or(definer.filter(|&d| d < state.object_count())) {
+                want(global, definer, None);
+            }
         }
     }
     if wanted.is_empty() {
@@ -174,11 +181,15 @@ fn check_new_references(
         places.entry(file.path.as_str()).or_insert(at);
     }
     let place = |object: usize| {
+        if object >= state.object_count() {
+            return usize::MAX;
+        }
         let name = state.object_name(object);
-        let archive = || name.strip_suffix(')').and_then(|rest| rest.split_once('(')).map(|(archive, _)| archive);
-        places.get(name).or_else(|| places.get(archive()?)).copied().unwrap_or(usize::MAX)
+        // Either part of `archive(member)` may hold parentheses.
+        let archive = || name.match_indices('(').find_map(|(at, _)| places.get(&name[..at]));
+        places.get(name).or_else(archive).copied().unwrap_or(usize::MAX)
     };
-    wanted.retain(|_, &mut (_, definer)| place(definer) >= first);
+    wanted.retain(|_, &mut (_, definer, _)| place(definer) >= first);
     if wanted.is_empty() {
         return Ok(());
     }
@@ -191,12 +202,13 @@ fn check_new_references(
                 .collect(),
             None => file.members.iter().filter(|member| unlinked(&member.kind)).map(|m| &m.providers).collect(),
         };
-        // An archive read after the definition offers nothing for its name.
+        // An archive read after the definition offers nothing for its name,
+        // nor does one read before the last link's.
         let hit = (providers.iter().flat_map(|p| p.as_slice()))
             .filter_map(|key| wanted.get(key))
-            .find(|&&(_, definer)| at <= place(definer));
-        if let Some((name, _)) = hit {
-            return Err(format!("a new reference to {name} may select an archive member the link left out"));
+            .find(|&&(_, definer, before)| at <= place(definer) && before.is_none_or(|old| at > place(old)));
+        if let Some((name, ..)) = hit {
+            return Err(format!("a full link may select an archive member the link left out for {name}"));
         }
     }
     Ok(())
@@ -529,24 +541,6 @@ pub fn changed_objects(
     drop(previous);
     renamed.extend(member_renames);
     Ok(Changes { objects, removed, archives, renamed, unlinked_defines, candidates })
-}
-
-/// A private-extern definition an export pattern names, which a full link
-/// warns it cannot export: a patch, which replays the cached link's
-/// warnings, would stay silent about it.
-pub fn hidden_export(
-    exported: Option<&[bald_symbol_pattern::bytes::BytePattern]>,
-    objects: &[bald_macho_input::MachoObject<'_>],
-) -> Option<String> {
-    let patterns = bald_symbol_pattern::bytes::PatternSet::new(exported?);
-    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(
-        |(object, symbol)| {
-            let defined = symbol.is_defined_sect() || symbol.is_absolute();
-            let name = object.sym_name(symbol);
-            (!symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext() && defined && patterns.matches(name))
-                .then(|| String::from_utf8_lossy(name).into_owned())
-        },
-    )
 }
 
 /// Parse changed inputs and apply the same archive visibility as a full link.

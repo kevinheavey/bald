@@ -12283,7 +12283,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-rustc-unit-name",
- "bald-symbol-pattern",
  "rustc-hash",
 ]
 
@@ -12337,6 +12336,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-trie-node",
  "bald-macho-trie-splice",
