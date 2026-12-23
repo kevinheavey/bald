@@ -11802,6 +11802,7 @@ dependencies = [
  "bald-llvm-irsymtab",
  "bald-llvm-lto",
  "bald-macho-driver-selection",
+ "bald-macho-fat",
  "bald-macho-input",
  "bald-macho-load-types",
  "bald-macho-names",

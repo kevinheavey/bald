@@ -663,7 +663,8 @@ fn load_resolved_input<'link>(
             bald_input_cache_state::veto_rename(input_context.cache_recorder());
             return Ok(LoadedInput::Archive(Vec::new()));
         };
-        return load_archive(par, input_context, path, data, whole, objc_load, Some(target_cputype), diagnostics);
+        let flags = (objc_load, arch_errors_fatal);
+        return load_archive(par, input_context, path, data, whole, flags, Some(target_cputype), diagnostics);
     }
 
     Ok(LoadedInput::Object(
