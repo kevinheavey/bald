@@ -15,6 +15,7 @@ mod dependency_precision;
 mod diagnostic_policy;
 mod elf_relink_fuzzing;
 mod elf_replace_admitted_edits;
+mod elf_replace_discarded;
 mod elf_replace_exhaustive_harness;
 mod elf_replace_gc_survivors;
 mod elf_replace_icf_safe;

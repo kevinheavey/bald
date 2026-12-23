@@ -34,6 +34,10 @@ pub struct Old {
     pub debug: Vec<(Vec<u8>, u64, u64)>,
     /// Unchanged objects' existing sections; patches only add sections to them.
     pub present: Option<FxHashMap<usize, u64>>,
+    /// `present` names every zero-filled section of it that the image has:
+    /// one it does not name, the full link discarded. Without this the image
+    /// may hold one that nothing tells of, which a patch must not add again.
+    pub zeroed: bool,
     /// Zero-filled TLS ranges in the template, possibly sharing other sections' addresses.
     pub tls: Vec<(u64, u64)>,
     /// Where it has entries in an initializer array that a priority, or a
@@ -860,7 +864,8 @@ fn lay_out(
             ));
         }
         let zeroed = section.kind == SHT_NOBITS || object.section_name(i).starts_with(b".bss");
-        if old.present.is_some() && section.flags & SHF_WRITE != 0 && zeroed {
+        let told = old.zeroed && section.kind == SHT_NOBITS && section.size != 0;
+        if old.present.is_some() && section.flags & SHF_WRITE != 0 && zeroed && !told {
             return Err(format!(
                 "an unchanged object's writable data would be added: {}",
                 String::from_utf8_lossy(object.section_name(i))

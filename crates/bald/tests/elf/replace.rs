@@ -1696,10 +1696,25 @@ fn newly_reached_providers_form_a_transitive_closure() {
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// Links the `lib.c` of [`an_unchanged_objects_dropped_data_is_added`] as it
+/// was before it used zero-filled data, loses the record of where that is,
+/// and relinks with the use. Returns the relink's log.
+fn inputs_without_zeroed_record(t: &mut TestDir, inputs: &[PathBuf]) -> String {
+    let library = |body: &str| format!("int tally(int);\nint value(int x) {{ return {body}; }}\n{GREET}");
+    std::fs::remove_file(t.path("cache")).unwrap();
+    for body in ["x", "x + 1"] {
+        t.pie("lib.c", &library(body));
+        link(t, inputs, false);
+    }
+    std::fs::remove_file(t.path("cache.elf-zeroed")).unwrap();
+    t.pie("lib.c", &library("tally(x)"));
+    link(t, inputs, false).1
+}
+
 /// An edit first calls a function of an unchanged object the full link
-/// dropped, whose initialized data the image lacks too: it is added. Its
-/// zero-filled data may be in the image without a record of where, so a
-/// function using that links in full.
+/// dropped, whose data the image lacks too: it is added. So is zero-filled
+/// data, which the link's own record shows the image lacks; without that
+/// record the image may hold it unseen, and the edit links in full.
 #[test]
 fn an_unchanged_objects_dropped_data_is_added() {
     let Some((mut t, main)) = replacement_main() else { return };
@@ -1719,10 +1734,11 @@ fn an_unchanged_objects_dropped_data_is_added() {
         "lib.c",
         &format!("int bump(int);\nint tally(int);\nint value(int x) {{ return bump(x) + tally(x); }}\n{GREET}"),
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert!(log.contains("zero-filled") || log.contains("writable data would be added"), "{log}");
-    assert!(log.contains("early writable-data refusal"), "{log}");
-    assert_runs_like_fresh(&t, &inputs, &log, "full");
+    relink_and_compare(&t, &inputs, "replace");
+    let lost = inputs_without_zeroed_record(&mut t, &inputs);
+    assert!(lost.contains("writable data would be added"), "{lost}");
+    assert!(lost.contains("early writable-data refusal"), "{lost}");
+    assert_runs_like_fresh(&t, &inputs, &lost, "full");
 }
 
 fn value_library(declarations: &str, body: &str) -> String {

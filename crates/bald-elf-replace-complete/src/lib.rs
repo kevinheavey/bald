@@ -252,6 +252,9 @@ pub fn complete<'a>(
                 None => Old::default(),
             };
             old.takes = takes;
+            if held.selected {
+                bald_elf_replace_old::note_zeroed(par, loaded, &held.key, &mut old);
+            }
             changed.push(Changed { key, hash: bald_input_fingerprint::probe_hash(held.data), object, old });
         }
     }

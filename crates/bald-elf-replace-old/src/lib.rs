@@ -100,6 +100,24 @@ pub fn orders<'l>(par: &bald_par::Par, loaded: &Loaded<'l>) -> FxHashMap<&'l [u8
     par.iter(&entries).filter_map(|&(&key, entry)| Some((key, order_of(entry)?))).collect()
 }
 
+/// Complete `old`, of the unchanged object recorded as `key`, with the
+/// zero-filled sections the full link noted: the image has no others of it.
+pub fn note_zeroed(par: &bald_par::Par, loaded: &Loaded<'_>, key: &str, old: &mut Old) {
+    let owner = order(par, loaded, key).and_then(|first| u32::try_from(first).ok());
+    let (Some(noted), Some(owner), Some(present)) =
+        (bald_elf_replace_zeroed::of(&loaded.generation), owner, old.present.as_mut())
+    else {
+        return;
+    };
+    // (A thread-local one's address is the template's, and its place is
+    // told by its symbols.)
+    let plain = noted.get(&owner).into_iter().flatten().filter(|s| s.0 & bald_elf_replace_zeroed::THREAD_LOCAL == 0);
+    for &(section, address, _) in plain {
+        present.entry(section as usize).or_insert(address);
+    }
+    old.zeroed = true;
+}
+
 pub fn from_state(state: &State, key: &str) -> Option<Old> {
     let record = state.objects.iter().find(|o| o.key == key)?;
     let mut old = Old {
