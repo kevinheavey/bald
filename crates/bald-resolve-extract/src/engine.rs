@@ -232,6 +232,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             &mut file_seeds,
             definitions,
             values,
+            (undefined, expressions.map_or(&[], |plan| &plan.externs)),
             |key, position| shadows.regular_definition(key, position),
         );
     let mut codegen = CodegenSeeds::default();

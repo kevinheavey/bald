@@ -328,9 +328,10 @@ pub fn seed_definitions<'link, 'table>(
     seeds: &mut [bald_resolve_extract_seed_inputs::FileSeed<'link, 'table>],
     definitions: &[(Vec<u8>, usize, bool)],
     values: &[Provide],
+    (undefined, externs): (&[Name], &[Read]),
     mut shadow: impl FnMut(usize, usize),
 ) -> bool {
-    let deferred = deferred_assignments(values);
+    let deferred = deferred_assignments(values, undefined, externs);
     let mut conditional = false;
     let mut commons = None;
     for (name, position, provide) in definitions {
@@ -492,13 +493,30 @@ pub fn wrapped_roots<'link, T: ExtractionInput<'link>>(
     }
 }
 
-/// Assignments whose operands need the ordered script-opening readiness check.
-fn deferred_assignments(values: &[bald_resolve_extract_types::expressions::Provide]) -> FxHashSet<(&[u8], usize)> {
-    values
-        .iter()
-        .filter(|value| value.unconditional && !value.reads.is_empty())
-        .map(|value| (value.name.as_bytes(), value.position))
-        .collect()
+/// Assignments that leave their name open until an operand is defined. One
+/// ahead of every input claims its name at once, so that no archive member is
+/// read for it, unless something already asked for the name: `-u`, `EXTERN`,
+/// an earlier expression, or its own (`f = f + 4`).
+fn deferred_assignments<'a>(
+    values: &'a [Provide],
+    undefined: &[Name],
+    externs: &[Read],
+) -> FxHashSet<(&'a [u8], usize)> {
+    let mut read = FxHashSet::default();
+    let mut deferred = FxHashSet::default();
+    for value in values {
+        read.extend(value.reads.iter().map(|read| &read.name));
+        if value.unconditional
+            && !value.reads.is_empty()
+            && (value.position != 0
+                || read.contains(&value.name)
+                || undefined.contains(&value.name)
+                || externs.iter().any(|name| name.name == value.name))
+        {
+            deferred.insert((value.name.as_bytes(), value.position));
+        }
+    }
+    deferred
 }
 
 fn read_enabled(read: &Read, definitions: &FxHashMap<Vec<u8>, usize>) -> bool {
