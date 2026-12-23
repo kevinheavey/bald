@@ -244,7 +244,11 @@ pub fn prune_eh_frame(
             Le::put_at::<u32>(&mut out, new_start, grown);
             out.resize(out.len() + pad, 0);
         }
-        out.extend_from_slice(&bytes[tail..]);
+        // A terminator with no records before it would only end the output
+        // section before later objects' frames.
+        if keep.contains(&true) || bytes[tail..].iter().any(|&byte| byte != 0) {
+            out.extend_from_slice(&bytes[tail..]);
+        }
 
         // Where a label in this section goes: along with its entry, or to the
         // one that follows a dropped entry. The section's start stays put.

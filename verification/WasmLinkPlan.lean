@@ -160,7 +160,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let made (n : String) := r.things.filter (· == .made n)
   let wraps := l.wrapsCommands r.live
   let commands := if !wraps then #[] else offers.toArray.filterMap fun o =>
-    match l.exportClaim r.live o.space o.what with
+    match exportClaim wraps o.space o.what with
     | some (.thing (.command t) _) => some (Thing.command t)
     | _ => none
   let commands := commands.foldl (fun a t => if a.contains t then a else a.push t) #[]
@@ -239,7 +239,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
     stackTop := some top }
   let mut constants := #[]
   let mut constantAt : Std.HashMap Nat Nat := {}
-  let exported := offers.filterMap fun o => l.exportClaim r.live o.space o.what
+  let exported := offers.filterMap fun o => exportClaim wraps o.space o.what
   for c in r.pointers.toList ++ exported.filter fun | .pointer .. | .fixedPointer _ => true | _ => false do
     let a ← image.pointed c
     if !constantAt.contains a then

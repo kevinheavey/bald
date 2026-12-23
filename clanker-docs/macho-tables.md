@@ -9,6 +9,7 @@ the unwinder and the kernel use, and read each one back.
 | `MachoLinkTablesTrie`, `MachoLinkTablesExport` | The export trie |
 | `MachoLinkTablesStubs` | Import stubs for x86-64, arm64 and arm64e |
 | `MachoLinkTablesUnwind` | `__unwind_info` |
+| `MachoLinkTablesUnwindPages` | The same table with any division into regular and compressed pages, as Bald writes it |
 | `MachoLinkTablesChain`, `MachoLinkTablesChainProofs` | Chained fixups: the table and the pointers in the image |
 | `MachoLinkTablesSign` | The ad-hoc signature, with the SHA-256 of the [runtime checker](macho-runtime.md) |
 
@@ -19,7 +20,8 @@ contents:
 - `readExports_write`: the written trie holds the same exports. Their order
   can differ.
 - `readStubs_write`: each stub jumps through the slot it was made for.
-- `readUnwind_write`: the rows and the end address come back.
+- `readUnwind_write`: the rows and the end address come back. `readUnwind_table`
+  says so for any division into pages.
 - `readFixups_store`: after storing the pointers, reading the table and the
   image gives the same pointers, and no other byte of the image has changed.
   It assumes that the stored words lie in the file and do not overlap, which

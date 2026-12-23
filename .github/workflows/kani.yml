@@ -168,6 +168,12 @@ jobs:
           CARGO_INCREMENTAL: '0'
           SUITE: ${{ matrix.suite }}
         run: scripts/check-relr-proof.sh "--$SUITE"
+      # clanker-docs/macho-apps.md. The step above built Bald.
+      - name: Compare larger Mach-O programs
+        if: matrix.suite == 'formats'
+        run: |
+          scripts/difftest-macho-apps.py "$RUNNER_TEMP/macho-apps" lua-x86_64 liblua-x86_64 ninja-x86_64 \
+            --variant plain --variant icf --variant dead --bald target/debug/bald-macho
 
   kani:
     needs: plan

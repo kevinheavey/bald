@@ -42,8 +42,14 @@ pub(crate) fn library_source(dll: &str) -> String {
         + &data
 }
 
+fn hash_of(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, b| (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
 /// A unit's source with import calls: each function picks none, one or two
-/// by a hash of its text, so the edits that change a body change them.
+/// by a hash of its name, and one body in sixteen by its whole text. An edit
+/// that changes what a unit imports mostly gets a full link, so if each edit
+/// of a body did, a history would hardly patch.
 pub(crate) fn with_imports(source: &str, gnu: bool) -> String {
     let mut declarations = BTreeSet::new();
     let mut body = String::new();
@@ -54,9 +60,10 @@ pub(crate) fn with_imports(source: &str, gnu: bool) -> String {
         }
         function.push_str(line);
         if line.trim() == "a += fuzz_walk();" {
-            let hash = function
-                .bytes()
-                .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+            let mut hash = hash_of(&function);
+            if hash >> 60 != 0 {
+                hash = hash_of(function.split("unsigned ").nth(1).unwrap_or_default());
+            }
             let picks: &[usize] = match hash % 10 {
                 0..=3 => &[],
                 4 => &[(hash >> 8) as usize % 3],
@@ -119,4 +126,11 @@ pub(crate) fn with_exports(source: &str, gnu: bool, prefix: &str) -> String {
         text.push('\n');
     }
     text + &exports
+}
+
+/// A resource script's entry for a unit: by number or by name, and of a size
+/// of its own.
+pub(crate) fn resource(unit: u32) -> String {
+    let name = if unit.is_multiple_of(3) { format!("unit{unit}") } else { unit.to_string() };
+    format!("{name} RCDATA\nBEGIN\n  {unit}L, \"{}\"\nEND\n", "r".repeat(unit as usize % 13))
 }

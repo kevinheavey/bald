@@ -7,7 +7,7 @@ use std::process::Command;
 
 /// A scratch directory and whether the external tools the tests need exist.
 fn setup() -> Option<tempfile::TempDir> {
-    setup_with(&["clang", "llvm-mc"])
+    setup_with(&["clang", "llvm-ar", "llvm-mc"])
 }
 
 /// Assembles wasm32 `source` into `dir/name.o`.
@@ -55,6 +55,35 @@ fn linker_functions_are_numbered_before_input_functions() {
     assert!(position("undefined_weak:maybe") < position("run"), "{expected:?}");
     assert!(position("__wasm_init_memory") < position("run"), "{expected:?}");
     assert_eq!(names(&bald, 1), expected);
+}
+
+/// `-u __wasm_call_ctors` tells wasm-ld 23 that the program runs its own
+/// constructors, as code that names the function does: it then wraps no
+/// exports in calls of them, and looks for no `__wasm_call_dtors`.
+#[test]
+fn undefined_constructors_leave_exports_unwrapped() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let main = compile(
+        dir,
+        "main",
+        "volatile int seen;\n\
+         __attribute__((constructor)) static void init(void) { seen += 7; }\n\
+         int get(void) { return seen; }\n",
+        &["-O1"],
+    );
+    let dtors = compile(dir, "dtors", "void __wasm_call_dtors(void) {}\n", &["-O1"]);
+    let archive = dir.join("libdtors.a");
+    Command::new("llvm-ar").arg("rc").arg(&archive).arg(&dtors).checked_output();
+    let inputs = [main, archive];
+    for (options, wrapped) in [(&[][..], true), (&["-u", "__wasm_call_ctors"][..], false)] {
+        let options = [&["--no-entry", "--export=get"], options].concat();
+        let (reference, bald) = link_both(dir, &options, &inputs);
+        let expected = names(&reference, 1);
+        assert_eq!(expected.iter().any(|name| name == "get.command_export"), wrapped, "{expected:?}");
+        assert_eq!(expected.iter().any(|name| name == "__wasm_call_dtors"), wrapped, "{expected:?}");
+        assert_eq!(names(&bald, 1), expected, "{options:?}");
+    }
 }
 
 /// When a function is called with a signature other than its definition's,

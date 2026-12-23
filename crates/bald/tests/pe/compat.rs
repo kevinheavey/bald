@@ -825,30 +825,28 @@ addresses:
         // The named cold->hot edge dominates the embedded entry->hot edge.
         let first = dump.lines().find(|line| line.contains(':') && line.contains("\tret")).unwrap();
         assert!(first.contains(if target.starts_with("aarch64") { "1004:" } else { "1001:" }), "{dump}");
-        // Patch a valid object so only the profile's symbol index is malformed.
-        let mut bad_bytes = std::fs::read(&object).unwrap();
-        let profile_offset = {
-            let parsed = bald_coff::CoffObject::parse("callgraph.obj", &bad_bytes).unwrap();
-            let section = parsed
-                .sections
-                .iter()
-                .enumerate()
-                .find(|(i, _)| parsed.section_name_at(*i) == b".llvm.call-graph-profile")
-                .unwrap()
-                .1;
-            assert!(section.size_of_raw_data >= 16);
-            section.pointer_to_raw_data as usize
+        // `llvm-strip` renumbers symbols and leaves the profile alone, as in
+        // MSYS2's LLVM libraries. Stale indices must not fail the link.
+        let mut stale = std::fs::read(&object).unwrap();
+        let (profile_offset, auxiliary) = {
+            let parsed = bald_coff::CoffObject::parse("callgraph.obj", &stale).unwrap();
+            let profile = (0..parsed.sections.len())
+                .find(|&i| parsed.section_name_at(i) == b".llvm.call-graph-profile")
+                .map(|i| &parsed.sections[i])
+                .unwrap();
+            assert!(profile.size_of_raw_data >= 16);
+            let auxiliary = parsed.symbols.iter().position(|symbol| symbol.storage_class == 0).unwrap();
+            (profile.pointer_to_raw_data as usize, auxiliary as u32)
         };
-        bad_bytes[profile_offset..profile_offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        let bad = t.path("bad-callgraph.obj");
-        std::fs::write(&bad, bad_bytes).unwrap();
-        let error = run_err(
-            Command::new(bald_executable())
+        let object = t.path("stale-callgraph.obj");
+        for index in [auxiliary, u32::MAX] {
+            stale[profile_offset..profile_offset + 4].copy_from_slice(&index.to_le_bytes());
+            std::fs::write(&object, &stale).unwrap();
+            run(Command::new(bald_executable())
                 .args(["--no-fork", "/entry:entry", "/subsystem:console"])
                 .path_arg("/out", &image)
-                .arg(bad),
-        );
-        assert!(error.contains("call-graph symbol index is out of range"), "{error}");
+                .arg(&object));
+        }
     }
 }
 

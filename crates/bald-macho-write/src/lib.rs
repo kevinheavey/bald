@@ -30,10 +30,16 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
     let input = &View::new(input);
     let builder = SymtabBuilder::new();
     let header_name = input.header_symbol;
-    let text_section = input
-        .out_secs
-        .iter()
-        .position(|section| section.in_segment(bald_macho_types::Segment::Text) && section.sectname == "__text")
+    // Any section will do: a header symbol without one is absolute, so it
+    // would not slide with the image.
+    let in_text = |name: Option<&str>| {
+        input.out_secs.iter().position(|section| {
+            section.in_segment(bald_macho_types::Segment::Text) && name.is_none_or(|name| section.sectname == name)
+        })
+    };
+    let text_section = in_text(Some("__text"))
+        .or_else(|| in_text(None))
+        .or_else(|| (!input.out_secs.is_empty()).then_some(0))
         .map(|index| output_section_number(input, OutputSectionId::from_usize_unchecked(index)))
         .transpose()?
         .unwrap_or(0);

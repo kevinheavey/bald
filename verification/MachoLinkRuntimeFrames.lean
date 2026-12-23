@@ -36,14 +36,17 @@ structure Record where
 /-- An unsigned number and the position after it. -/
 def leb (b : ByteArray) (stop p : Nat) : Result (Nat × Nat) := (getUnsigned 64).within stop b p
 
+/-- The size of a pointer by the low half of its encoding. -/
+def width : Nat → Result Nat
+  | 0 | 4 | 12 => .ok 8
+  | 3 | 11 => .ok 4
+  | 2 | 10 => .ok 2
+  | _ => .error "unsupported unwind pointer encoding"
+
 /-- Read the value at file position `p`, which is loaded at `at_`. The
 flag for an indirect pointer is left to the caller. -/
 def value (b : ByteArray) (encoding p at_ stop : Nat) : Result (Nat × Nat) := do
-  let n ← match encoding%16 with
-    | 0 | 4 | 12 => pure 8
-    | 3 | 11 => pure 4
-    | 2 | 10 => pure 2
-    | _ => throw "unsupported unwind pointer encoding"
+  let n ← width (encoding%16)
   require (p+n ≤ stop) "truncated unwind pointer"
   let raw := number b p n
   let raw := if encoding%16 ≥ 8 && raw ≥ 2^(8*n-1) then raw+2^64-2^(8*n) else raw
@@ -52,41 +55,46 @@ def value (b : ByteArray) (encoding p at_ stop : Nat) : Result (Nat × Nat) := d
   | 1 => return ((raw+at_)%2^64,p+n)
   | _ => throw "unsupported unwind pointer base"
 
-private def common (b : ByteArray) (t : Table) (p stop : Nat) : Result Common := do
+/-- What one letter of a CIE's augmentation says, and the position after
+its data, which ends at `last`. -/
+def letter (b : ByteArray) (t : Table) (last : Nat) (s : Common × Nat) (c : Char) : Result (Common × Nat) := do
+  let (out,q) := s
+  match c with
+  | 'R' => require (q < last) "truncated CIE"; return ({out with pointer := (b.get! q).toNat},q+1)
+  | 'L' => require (q < last) "truncated CIE"; return ({out with lsda := (b.get! q).toNat},q+1)
+  | 'P' =>
+    require (q < last) "truncated CIE"
+    let encoding := (b.get! q).toNat
+    require (encoding/128 == 1) "personality function without a pointer to it"
+    let (v,next) ← value b encoding (q+1) (t.address+(q+1-t.offset)) last
+    return ({out with personality := some v},next)
+  | 'S' | 'B' | 'G' => return s
+  | _ => throw "unsupported CIE augmentation"
+
+/-- The position after the return address register, which is one byte in
+version 1. -/
+def register (b : ByteArray) (version : UInt8) (stop p : Nat) : Result Nat :=
+  if version == 1 then .ok (p+1) else (·.2) <$> leb b stop p
+
+def common (b : ByteArray) (t : Table) (p stop : Nat) : Result Common := do
   let version := b.get! p
   require (p < stop && (version == 1 || version == 3)) "unsupported CIE version"
-  let letters := text b (p+1) (stop-p-1)
-  let mut q := p+letters.length+2
-  require (q ≤ stop) "truncated CIE"
-  let factors := q
+  let letters := (text b (p+1) (stop-p-1)).toList
+  let factors := p+letters.length+2
+  require (factors ≤ stop) "truncated CIE"
   -- The alignment factors of code and data, and the return address register.
-  q := (← leb b stop q).2
-  q := (← (getSigned 64).within stop b q).2
-  q ← if version == 1 then pure (q+1) else (·.2) <$> leb b stop q
-  let chars := letters.toList
-  if chars.isEmpty then return ⟨0,255,none,false,b.extract factors stop⟩
-  require (chars.head? == some 'z') "unsupported CIE augmentation"
+  let (_,q) ← leb b stop factors
+  let (_,q) ← (getSigned 64).within stop b q
+  let q ← register b version stop q
+  if letters.isEmpty then return ⟨0,255,none,false,b.extract factors stop⟩
+  require (letters.head? == some 'z') "unsupported CIE augmentation"
   let (n,start) ← leb b stop q
   let last := start+n
   require (last ≤ stop) "CIE augmentation outside its record"
-  q := start
-  let mut out : Common := ⟨0,255,none,true,b.extract factors (start-1) ++ b.extract last stop⟩
-  for c in chars.tail do
-    match c with
-    | 'R' => require (q < last) "truncated CIE"; out := {out with pointer := (b.get! q).toNat}; q := q+1
-    | 'L' => require (q < last) "truncated CIE"; out := {out with lsda := (b.get! q).toNat}; q := q+1
-    | 'P' =>
-      require (q < last) "truncated CIE"
-      let encoding := (b.get! q).toNat
-      require (encoding/128 == 1) "personality function without a pointer to it"
-      let (v,next) ← value b encoding (q+1) (t.address+(q+1-t.offset)) last
-      out := {out with personality := some v}
-      q := next
-    | 'S' | 'B' | 'G' => pure ()
-    | _ => throw "unsupported CIE augmentation"
-  return out
+  let (out,_) ← letters.tail.foldlM (letter b t last) (⟨0,255,none,true,.empty⟩,start)
+  return {out with program := b.extract factors (start-1) ++ b.extract last stop}
 
-private def frame (b : ByteArray) (t : Table) (c : Common) (p stop : Nat) : Result Frame := do
+def frame (b : ByteArray) (t : Table) (c : Common) (p stop : Nat) : Result Frame := do
   let (start,q) ← value b c.pointer p (t.address+(p-t.offset)) stop
   let (size,q) ← value b (c.pointer%16%8) q 0 stop
   require (0 < size && start+size ≤ 2^64) "invalid code range in __eh_frame"
@@ -101,28 +109,37 @@ private def frame (b : ByteArray) (t : Table) (c : Common) (p stop : Nat) : Resu
   let (lsda,_) ← value b c.lsda q (t.address+(q-t.offset)) (q+n)
   return ⟨start,start+size,c.personality,some lsda,program⟩
 
+/-- The CIEs read so far, by position. -/
+abbrev Commons := List (Nat × Common)
+
+/-- The record that starts at `p` and ends at `next`. -/
+def record (b : ByteArray) (t : Table) (commons : Commons) (p next : Nat) : Result (Option Frame × Commons) := do
+  let id := number b (p+4) 4
+  if id == 0 then return (none,(p,← common b t (p+8) next) :: commons)
+  let some c := if id ≤ p+4 then commons.lookup (p+4-id) else none | throw "FDE without a CIE"
+  return (some (← frame b t c (p+8) next),commons)
+
+/-- Read on from `p`, after the records in `out`. -/
+def walk (b : ByteArray) (t : Table) (stop p : Nat) (commons : Commons) (out : Array Record) :
+    Result (Array Record) :=
+  if p < stop then
+    if p+4 ≤ stop then
+      let n := number b p 4
+      if n = 0 then do
+        require ((List.range (stop-p)).all fun i => b.get! (p+i) == 0) "records after the end of __eh_frame"
+        return out
+      else if 4 < n ∧ n < 0xfffffff0 ∧ p+4+n ≤ stop then
+        match record b t commons p (p+4+n) with
+        | .ok (f,commons) => walk b t stop (p+4+n) commons (out.push ⟨p-t.offset,f⟩)
+        | .error e => .error e
+      else .error "invalid __eh_frame record"
+    else .error "truncated __eh_frame record"
+  else .ok out
+termination_by stop-p
+
 /-- Every record up to the terminator, or the end of the section. -/
-def read (b : ByteArray) (t : Table) : Result (List Record) := do
-  let stop := t.offset+t.size
-  let mut out := #[]
-  let mut commons : List (Nat × Common) := []
-  let mut p := t.offset
-  while p < stop do
-    let n ← if p+4 ≤ stop then pure (number b p 4) else throw "truncated __eh_frame record"
-    if n == 0 then
-      require ((List.range (stop-p)).all fun i => b.get! (p+i) == 0) "records after the end of __eh_frame"
-      break
-    require (4 < n && n < 0xfffffff0 && p+4+n ≤ stop) "invalid __eh_frame record"
-    let next := p+4+n
-    let id := number b (p+4) 4
-    if id == 0 then
-      commons := (p,← common b t (p+8) next) :: commons
-      out := out.push ⟨p-t.offset,none⟩
-    else
-      let some c := if id ≤ p+4 then commons.lookup (p+4-id) else none | throw "FDE without a CIE"
-      out := out.push ⟨p-t.offset,some (← frame b t c (p+8) next)⟩
-    p := next
-  return out.toList
+def read (b : ByteArray) (t : Table) : Result (List Record) :=
+  Array.toList <$> walk b t (t.offset+t.size) t.offset [] #[]
 
 def Frame.covers (f : Frame) (pc : Nat) : Bool := f.start ≤ pc && pc < f.stop
 
@@ -285,5 +302,75 @@ theorem disjoint {rs : List Record} (h : apart (sorted rs) = true) : Disjoint rs
   · have := order i j hi hj lt; omega
   · rfl
   · have := order j i hj hi gt; omega
+
+private theorem dropWhile_at {hint : Nat} : ∀ (rs : List Record) (i : Nat) (lt : i < rs.length),
+    (rs.map (·.offset)).Pairwise (· < ·) → rs[i].offset = hint →
+    rs.dropWhile (fun r => decide (r.offset < hint)) = rs[i] :: rs.drop (i+1)
+  | r :: rs, 0, _, _, eq => by
+    simp only [List.getElem_cons_zero] at eq
+    simp [eq]
+  | r :: rs, i+1, lt, order, eq => by
+    have lt : i < rs.length := by simpa using lt
+    simp only [List.map_cons,List.pairwise_cons] at order
+    simp only [List.getElem_cons_succ] at eq
+    have before := order.1 rs[i].offset (List.mem_map.mpr ⟨_,List.getElem_mem _,rfl⟩)
+    rw [eq] at before
+    simp only [List.dropWhile_cons,before,decide_true,↓reduceIte,List.getElem_cons_succ,List.drop_succ_cons]
+    exact dropWhile_at rs i lt order.2 eq
+
+/-- The records as arrays, for bisection. `lookup` reads the list from its
+start, which takes too long to do for each function of a large program. -/
+structure Finder (rs : List Record) where
+  records : Array Record
+  same : records.toList = rs
+  order : (rs.map (·.offset)).Pairwise (· < ·)
+  frames : Array Frame
+  inside : ∀ f ∈ frames, some f ∈ rs.map (·.frame)
+
+def Finder.new (rs : List Record) : Result (Finder rs) := do
+  let ⟨order⟩ ← CoreLink.need (increasing (rs.map (·.offset)) = true) "records of __eh_frame are out of order"
+  return ⟨rs.toArray,rfl,increasing_pairwise _ order,(sorted rs).toArray,
+    fun _ mem => sorted_mem (List.mem_toArray.mp mem)⟩
+
+/-- `lookup`, by bisection where that finds the frame. -/
+def Finder.lookup {rs : List Record} (x : Finder rs) (d : Disjoint rs) (hint pc : Nat) :
+    {o : Option Frame // Frames.lookup rs hint pc = o} :=
+  if zero : hint = 0 then
+    let n := x.frames.size
+    let i := bisect (fun i => x.frames[i]!.start) pc (n-1) n 0 n
+    if lt : i < n then
+      if hit : x.frames[i].covers pc = true then
+        ⟨some x.frames[i],by
+          rw [Frames.lookup,ite_eq_left zero,d.scan (x.inside _ (Array.getElem_mem lt)) hit]⟩
+      else ⟨_,rfl⟩
+    else ⟨_,rfl⟩
+  else match exact_ (fun i => x.records[i]!.offset) hint x.records.size 0 x.records.size with
+  | none => ⟨_,rfl⟩
+  | some i =>
+    if found : ∃ lt : i < x.records.size, x.records[i].offset = hint then
+      match eq : (x.records[i]'found.1).frame with
+      | none => ⟨_,rfl⟩
+      | some f =>
+        if hit : f.covers pc = true then ⟨some f,by
+          obtain ⟨records,rfl,order,_,_⟩ := x
+          obtain ⟨lt,here⟩ := found
+          have first := dropWhile_at records.toList i (by simpa using lt) order (by simpa using here)
+          simp only [Array.getElem_toList] at first
+          rw [Frames.lookup,ite_eq_right zero,first]
+          simp [here,scan,Record.covers,eq,hit]⟩
+        else ⟨_,rfl⟩
+    else ⟨_,rfl⟩
+
+private def Finder.upTo {rs : List Record} (x : Finder rs) (stop i : Nat) :
+    List {f : Frame // some f ∈ rs.map (·.frame)} :=
+  if lt : i < x.frames.size then
+    if x.frames[i].start < stop then ⟨x.frames[i],x.inside _ (Array.getElem_mem lt)⟩ :: x.upTo stop (i+1) else []
+  else []
+termination_by x.frames.size-i
+
+/-- The frames that start between two addresses, in order. -/
+def Finder.between {rs : List Record} (x : Finder rs) (start stop : Nat) : List {f : Frame // some f ∈ rs.map (·.frame)} :=
+  let n := x.frames.size
+  (x.upTo stop (bisect (fun i => x.frames[i]!.start) start (n-1) n 0 n)).filter fun f => start < f.val.start
 
 end MachoLink.Runtime.Frames

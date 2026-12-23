@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_types::UNWIND_SECOND_LEVEL_REGULAR;
-use bald_macho_unwind::{UnwindEntry, encode, section_size};
+use bald_macho_unwind_table::{UnwindEntry, encode, section_size};
 
 fn word(bytes: &[u8], at: usize) -> u32 {
     Le::get_at::<u32>(bytes, at)
@@ -68,4 +68,13 @@ fn regular_pages_and_lsda_indexes_preserve_every_wire_word() {
             }
         }
     }
+}
+
+#[test]
+fn rejects_invalid_unwind_table_shape() {
+    let entry = UnwindEntry { func_off: 4, encoding: 0, lsda_off: None };
+    assert!(encode(&[entry; 2], &[], 8).is_err());
+    assert!(encode(&[entry], &[], 3).is_err());
+    assert!(section_size(1, 2, 0).is_err());
+    assert!(section_size(usize::MAX, 0, 0).is_err());
 }

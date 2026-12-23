@@ -12536,6 +12536,7 @@ dependencies = [
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-macho-unwind",
+ "bald-macho-unwind-table",
  "bald-macho-unwind-write",
  "bald-par",
  "memmap2",
@@ -12685,7 +12686,7 @@ dependencies = [
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-macho-unwind-bound",
- "bald-macho-unwind-compressed",
+ "bald-macho-unwind-table",
  "bald-par",
  "bald-process-lifetime",
  "bald-rayon",
@@ -12729,7 +12730,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-section-renames",
  "bald-macho-types",
- "bald-macho-unwind",
+ "bald-macho-unwind-table",
  "bald-symbol-pattern",
  "rustc-hash",
 ]
@@ -13500,13 +13501,12 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-unwind"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
- "anyhow",
  "bald-binary-read",
  "bald-eh-frame-read",
- "bald-error",
  "bald-macho-types",
+ "bald-macho-unwind-table",
 ]
 
 [[package]]
@@ -13520,19 +13520,9 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-names",
  "bald-macho-types",
- "bald-macho-unwind-compressed",
+ "bald-macho-unwind-table",
  "bald-par",
  "bald-rayon",
- "rustc-hash",
-]
-
-[[package]]
-name = "bald-macho-unwind-compressed"
-version = "2.0.0"
-dependencies = [
- "anyhow",
- "bald-macho-types",
- "bald-macho-unwind",
  "rustc-hash",
 ]
 
@@ -13568,6 +13558,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-unwind-table"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-macho-types",
+]
+
+[[package]]
 name = "bald-macho-unwind-write"
 version = "8.0.0"
 dependencies = [
@@ -13581,7 +13580,7 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-types",
  "bald-macho-unwind",
- "bald-macho-unwind-compressed",
+ "bald-macho-unwind-table",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
@@ -17780,6 +17779,7 @@ name = "bald-pe-icf-targets"
 version = "4.0.0"
 dependencies = [
  "bald-coff",
+ "bald-coff-archive",
  "bald-coff-types",
  "bald-par",
  "bald-pe-comdat",
@@ -17788,6 +17788,7 @@ dependencies = [
  "bald-pe-section-gc",
  "bald-pe-write-types",
  "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -19810,6 +19811,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-coff",
+ "bald-coff-archive",
  "bald-coff-types",
  "bald-par",
  "bald-pe-auto-export",

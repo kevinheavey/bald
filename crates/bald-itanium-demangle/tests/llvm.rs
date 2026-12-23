@@ -91,3 +91,46 @@ fn tagged_constructors_and_empty_packs_follow_llvm() {
         assert_eq!(bald_itanium_demangle::demangle_llvm(symbol.as_bytes()).as_deref(), Some(expected), "{symbol}");
     }
 }
+
+/// Clang's `enable_if` attribute, which libc++'s `isnan` has, follows the
+/// parameters.
+#[test]
+fn enable_if_attributes_follow_llvm() {
+    for (symbol, expected) in [
+        (
+            "_ZNSt3__26__math5isnanB9nqn220100EUa9enable_ifILb1EEd",
+            "std::__2::__math::isnan[abi:nqn220100](double) [enable_if:true]",
+        ),
+        ("_Z1fIiEUa9enable_ifIXaagtLm4ELi2EgtfL0p_Li1EEEiT_", "int f<int>(int) [enable_if:(4ul > 2) && (fp > 1)]"),
+        ("_ZN1SC2IiEEUa9enable_ifILb1EET_", "S::S<int>(int) [enable_if:true]"),
+        ("_ZNK1S1gEUa9enable_ifIXfL0p_EXltfL0p0_Li3EEEii", "S::g(int, int) const [enable_if:fp, fp0 < 3]"),
+    ] {
+        assert_eq!(bald_itanium_demangle::demangle_llvm(symbol.as_bytes()).as_deref(), Some(expected), "{symbol}");
+    }
+}
+
+/// Names from LLVM's and the C++ libraries' own objects, as llvm-cxxfilt
+/// prints them.
+#[test]
+fn library_names_follow_llvm() {
+    for (symbol, expected) in [
+        // The last `_` ends the reference temporary; it is no discriminator.
+        (
+            "_ZGRZN4llvm5NVPTX12packed_typesEvE11PackedTypes_",
+            "reference temporary for llvm::NVPTX::packed_types()::PackedTypes",
+        ),
+        ("_ZGRZ1gvE1x0_", "reference temporary for g()::x"),
+        ("_ZZ1gvE1x_1", "g()::x"),
+        ("_ZZ1gvE1x__12_", "g()::x"),
+        ("_ZZ1gvE1x12", "g()::x"),
+        // A constructor takes the name of a substituted class.
+        ("_Z1gN1A1BENS_1CEPZNS0_C1EvEUlvE_", "g(A::B, A::C, A::B::B()::'lambda'()*)"),
+        // An exception specification follows the other qualifiers.
+        ("_Z1fM1SKDoFvvE", "f(void (S::*)() const noexcept)"),
+        ("_Z1fM1SKDoFvvOE", "f(void (S::*)() const && noexcept)"),
+        ("_Z1fPDxFvvE", "f(void (*)())"),
+    ] {
+        assert_eq!(bald_itanium_demangle::demangle_llvm(symbol.as_bytes()).as_deref(), Some(expected), "{symbol}");
+    }
+    assert_eq!(bald_itanium_demangle::demangle_llvm(b"_ZZ1gvE1x_"), None);
+}

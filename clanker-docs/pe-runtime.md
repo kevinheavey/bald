@@ -46,7 +46,8 @@ LLD, Bald and, for MinGW, GNU ld. For each file it
 
 - **Overlapping functions.** A search inside the overlap could find either
   row. LLD and Bald copy such rows if an object has them. LLVM 18 writes
-  them for `.seh_startchained`. Compilers do not.
+  them for `.seh_startchained`. Compilers do not. LLD 23 also makes them when it
+  [folds catch blocks](pe-real-programs.md#what-it-found).
 - **Resource names out of UTF-16 order.** LLD 23 sorts names by UTF-8, so it
   puts U+E000 before U+10000 and Windows can miss one. Bald sorts them correctly.
 - **Pointers without a base relocation** in an image that can move.

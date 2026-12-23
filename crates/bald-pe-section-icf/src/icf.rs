@@ -29,6 +29,7 @@ pub fn fold_reusing<'a>(
         &mut candidates,
         phase,
         options.command_absolute_values,
+        options.imports,
     );
     bald_pe_icf_refine::fold_reusing(
         par,

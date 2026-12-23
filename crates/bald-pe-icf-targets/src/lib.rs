@@ -7,6 +7,22 @@ use bald_pe_icf_types::{Candidates, Target};
 use bald_pe_section_gc::gc;
 use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
+
+mod weak;
+
+/// The section of the function that an unwind row starts at.
+///
+/// MSVC gives a `catch` block a section of its own, but associates that
+/// block's unwind data with the function around it. Blocks with the same code
+/// can need different cleanups, so a row also belongs to the code it describes.
+/// (LLD goes by association alone and folds such blocks.)
+fn described_function(object: &CoffObject<'_>, row: usize) -> Option<usize> {
+    let start = object.relocs(row).find(|reloc| reloc.virtual_address == 0)?;
+    let symbol = object.symbols.get(start.symbol.index())?;
+    let section = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
+    (section < object.sections.len()).then_some(section)
+}
+
 #[expect(clippy::too_many_arguments, reason = "resolve's arguments and the Par its work needs")]
 pub fn resolve<'a>(
     par: &bald_par::Par,
@@ -17,6 +33,7 @@ pub fn resolve<'a>(
     candidates: &mut Candidates<'a>,
     phase: &mut dyn FnMut(&str),
     command_absolute_values: &[u64],
+    imports: &[bald_coff_archive::ShortImport],
 ) -> Vec<Target<'a>> {
     let Candidates { ids, nodes, classes, .. } = candidates;
     let mut sizes = vec![0u32; nodes.len()];
@@ -199,10 +216,12 @@ pub fn resolve<'a>(
             }
         });
     };
+    weak::follow(par, objects, &definitions, imports, &mut targets);
     drop(definitions);
     phase("pe-icf-relocations");
 
-    // Each associative section a foldable parent carries, found in parallel
+    // Each associative section a foldable parent carries, and each unwind row
+    // of a foldable function associated with another one, found in parallel
     // over every section of every object (serially, most of this function's
     // 100 ms on Chromium's link thread); attached in input order.
     let classes = &*classes;
@@ -211,19 +230,26 @@ pub fn resolve<'a>(
         .enumerate()
         .flat_map_iter(|(oi, object_roles)| {
             let (sizes, kept, ids, section_target) = (&sizes, &kept, &*ids, &section_target);
-            object_roles.iter().enumerate().filter_map(move |(si, role)| {
-                let Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) = role else {
-                    return None;
+            object_roles.iter().enumerate().flat_map(move |(si, role)| {
+                let object = &objects[oi];
+                let owners = match role {
+                    Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => {
+                        let parent = parent.index();
+                        let name = object.section_name_at(si);
+                        let described = (name == b".pdata").then(|| described_function(object, si)).flatten();
+                        let ignored = matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y");
+                        [(!ignored).then_some(parent), described.filter(|&function| function != parent)]
+                    }
+                    _ => [None, None],
                 };
-                let parent_id = ids[oi][parent.index()].get()?;
-                if sizes[classes[parent_id as usize] as usize] == 1
-                    || !kept[oi][si]
-                    || objects[oi].is_droppable_section(si)
-                    || matches!(objects[oi].section_name_at(si), b".gfids$y" | b".giats$y" | b".gljmp$y")
-                {
-                    return None;
-                }
-                Some((parent_id, section_target(InputSectionRef::from_indices_unchecked(oi, si), 0)))
+                owners.into_iter().flatten().filter_map(move |owner| {
+                    let owner = ids[oi][owner].get()?;
+                    if sizes[classes[owner as usize] as usize] == 1 || !kept[oi][si] || object.is_droppable_section(si)
+                    {
+                        return None;
+                    }
+                    Some((owner, section_target(InputSectionRef::from_indices_unchecked(oi, si), 0)))
+                })
             })
         })
         .collect();

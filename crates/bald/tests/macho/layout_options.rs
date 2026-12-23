@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::image::{
-    LC_ID_DYLIB, Segment, dylib_commands, macho_sections, read_at_vmaddr, section, section_size, segments,
+    LC_ID_DYLIB, Segment, dylib_commands, macho_sections, read_at_vmaddr, section, section_size, segments, symbol_table,
 };
 use bald_test_support_macho::macho::{
     ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_tools, ld64, nm,
@@ -399,6 +399,23 @@ fn exported_symbols_list_demotes_everything_else_to_local() {
             .map(|(n, k)| (n.to_string(), k.to_string()))
             .collect();
     assert_eq!(defined, want, "uppercase means still external:\n{syms}");
+}
+
+/// `__mh_execute_header` stays in a section when the program has no
+/// `__TEXT,__text`. An absolute symbol would not slide with the image.
+#[test]
+fn the_header_symbol_is_never_absolute() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let o = t.cc("header.c", "int main(void){ return 42; }\n");
+    let renamed = sdk.with(&["-rename_section", "__TEXT", "__text", "__TEXT", "__code"]);
+    let exe = t.link_to_ok("header.out", &[&o], &renamed);
+    let header = symbol_table(&std::fs::read(&exe).unwrap())
+        .into_iter()
+        .find(|symbol| symbol.name == "__mh_execute_header")
+        .expect("a program names its header");
+    // N_SECT | N_EXT
+    assert_eq!((header.n_type, header.n_sect, header.n_value), (0x0f, 1, 0x1_0000_0000));
+    check_exit(&exe, 42);
 }
 
 /// `-sectcreate <seg> <sect> <file>` embeds a file's bytes (how a tool carries
@@ -899,6 +916,35 @@ fn unchosen_weak_copies_are_discarded_without_dead_stripping() {
     check_exit(&exe, 0x12);
     let text = objdump_d(&exe);
     assert!(!text.contains("#0x5678"), "the unchosen copy was placed:\n{text}");
+}
+
+/// A dylib does not export the auto-hidden weak definitions of inline
+/// functions, so `-dead_strip` drops the unused ones, as ld64 does. Bald
+/// kept them all.
+#[test]
+fn dead_strip_drops_unused_auto_hidden_functions_of_a_dylib() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let functions = weak_functions(&[
+        ("_used", true, 1),
+        ("_unused", true, 2),
+        ("_visible", false, 3),
+        ("_mixed", true, 4),
+        ("_listed", true, 5),
+    ]);
+    let first = t.cc("first.S", &functions);
+    let second = t.cc("second.S", &weak_functions(&[("_mixed", false, 4)]));
+    let user = t.cc("user.c", "int used(void); int user(void){ return used(); }");
+    let link = |flags: &[&str]| {
+        let flags = [&["-dylib", "-dead_strip"], flags].concat();
+        nm(&t.link_to_ok("lib.dylib", &[&first, &second, &user], &sdk.with(&flags)))
+    };
+    let symbols = link(&[]);
+    for (name, kept) in [("_used", true), ("_unused", false), ("_visible", true), ("_mixed", true), ("_listed", false)]
+    {
+        assert_eq!(symbols.contains(&format!(" {name}\n")), kept, "{name}: {symbols}");
+    }
+    // An export list can still ask for one.
+    assert!(link(&["-exported_symbol", "_listed"]).contains(" T _listed\n"));
 }
 
 /// When a fold class's representative is a discarded weak copy, a live

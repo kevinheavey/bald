@@ -311,6 +311,7 @@ pub fn prepare_timed<'a>(
             mode: opts.icf,
             exports: &export_requests,
             export_all: export_options.all_symbols,
+            imports: source_imports,
             filter: export_options.filter,
         },
         discovery,

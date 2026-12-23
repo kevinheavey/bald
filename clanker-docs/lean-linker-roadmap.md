@@ -72,7 +72,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 is finished |
-| [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once |
+| [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 58 is finished |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 come
@@ -443,13 +443,17 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | 50 | PE imports, exports and base relocations | `bald-pe-write-exports`, `bald-pe-import`, `bald-pe-image-relocations` | `PeLinkTables*`, `PeLinkImage*` |
 | 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
 | 52 | Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
-| 53 | Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-compressed` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
+| 53 | **Finished.** Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
 | 54 | Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `MachoLinkRuntimeSign` |
 | 55 | Wasm relocations and number encoding | `bald-wasm-input-relocs`, `bald-wasm-code-relocs` | `WasmLinkReloc*`, `CoreLink*` |
 | 56 | Wasm types, imports and index spaces | `bald-wasm-types`, `bald-wasm-imports` | `WasmLinkTables*`, `WasmLinkMeaning*` |
 
 A stream is finished when every function of its part that writes output bytes
 has a theorem, or a recorded reason why it cannot have one yet.
+
+**Stream 53** is finished. [Its theorems](aeneas.md#mach-o-unwind-tables-and-frames) cover the encoded table, the
+compaction and encodings of its entries, and the padding of `__eh_frame`. The same section lists
+the functions without a theorem, and why.
 
 The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-linkers)
 lists each format's catalog, how to import the reference's definitions, and the
@@ -469,7 +473,7 @@ output than the tests do. No Lean linker is needed.
 | | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- | --- |
 | Long histories of incremental edits | 57 | 60 | 63 |
-| Large real programs | 58 | 61 | 64 |
+| Large real programs | [58, finished](pe-real-programs.md) | 61 | 64 |
 | Unusual options and generated inputs | 59 | 62 | 65 |
 
 - **Histories.** Add the checkers to the [relink fuzzers](../scripts/README.md#relink-fuzzing).
@@ -491,6 +495,10 @@ inputs out of Git. Add a short run with a fixed seed to CI if it finds bugs quic
 
 A stream is finished when its corpus or generator covers the format's main
 features and a long run finds nothing new.
+
+**Stream 61 is finished.** [25 real projects](wasm-projects.md) for WASI, Emscripten and no
+system found one bug in Bald, C++ names left mangled in the `name` section. The checkers were too slow and
+too strict for some programs, which is fixed.
 
 ## Not planned
 

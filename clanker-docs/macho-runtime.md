@@ -10,10 +10,15 @@ way to accept an image without one.
 | --- | --- |
 | `__unwind_info`, `__eh_frame` | Rows that libunwind's own bisections and scans find from every address in them: `Contents.Valid.unwinds` |
 | Thread-locals | Descriptors that dyld can prepare, whose variables are inside a template that dyld copies whole and aligned |
-| LC_FUNCTION_STARTS | Increasing addresses of instructions, with every function that has an unwind row |
+| LC_FUNCTION_STARTS | Increasing addresses of instructions or ends of code sections, with every function that has an unwind row |
 | LC_CODE_SIGNATURE | The right SHA-256 hash for each page before the signature, and nothing after it: `Contents.Valid.admits` |
 
 ## Unwinding
+
+`Frames.read` ends at a zero length, so zeros between two objects' parts of
+`__eh_frame` would hide the later ones. `MachoLinkRuntimePadding` proves that a CIE
+without functions, or a longer last record, can cover them without changing any
+frame but for added `DW_CFA_nop`s.
 
 `Tables.find` is the specification. It follows
 `UnwindCursor::setInfoBasedOnIPRegister` in LLVM's libunwind. It bisects the
@@ -26,11 +31,15 @@ The check also requires that:
 - a personality function's pointer leads to a function, and an exception table
   is stored data;
 - each frame lies within one row that has the same handler and table;
-- frames that overlap are equal, including their unwind programs. With
-  `--icf=all`, Bald leaves a copy of the frame for each folded function.
+- frames that overlap are equal, including their unwind programs.
 
 A function can share the row of the function before it if both unwind alike and
 neither handles exceptions.
+
+A row has 24 bits for the offset of its frame. For frames beyond the first
+16 MiB of `__eh_frame`, linkers write zero, which makes libunwind search every
+frame for the address. Neighbouring functions then have equal rows, and linkers
+keep only the first. The checker reports a row for each of their frames.
 
 ## Spare thread-local descriptors
 
@@ -61,3 +70,7 @@ table, signs the image again and expects the right complaint. Run it with
 On 2026-12-22 the checker also accepted all 318 images of the
 [program corpus](macho-programs.md), and 30 histories of 25
 random edits that Bald patched or linked again.
+
+[Large programs](macho-apps.md) are checked separately. The frame of each
+unwind row is found by bisection, so that a debug build of rust-analyzer
+(192 MiB) takes under a minute.

@@ -17,6 +17,7 @@ bald-relink-reuse.workspace = true
 bald-pe-export-request.workspace = true
 bald-binary-read.workspace = true
 bald-coff.workspace = true
+bald-coff-archive.workspace = true
 bald-coff-types.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-icf-candidates.workspace = true

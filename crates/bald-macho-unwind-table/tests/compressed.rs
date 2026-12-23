@@ -1,8 +1,6 @@
 //! The compressed encoder against a decoder of both page kinds.
 
-use bald_macho_unwind::UnwindEntry;
-use bald_macho_unwind_compressed::{Counts, encode, folds, size_bound};
-
+use bald_macho_unwind_table::{Counts, UnwindEntry, encode_compressed as encode, folds, size_bound};
 
 fn word(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())

@@ -47,6 +47,10 @@ property, with its reason. In short:
   addresses, libraries and which names are weak or optional. A program may
   leave out exports that `rustc` named, as Bald does. The check cannot tell
   whether such an export was wanted.
+- A program that dyld cannot move, linked with `-no_pie`, stores its final
+  pointers and tells dyld nothing about them. Any other image needs a fixup
+  for each. A static program, which has no dyld, may also leave out the
+  indirect symbol table.
 - The header flags mention the weak definitions, thread-locals and
   re-exports that dyld looks for only when they are set.
 

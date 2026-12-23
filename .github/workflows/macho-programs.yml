@@ -7,6 +7,9 @@ on:
       only:
         description: Check only the programs whose names match this pattern
         default: ''
+      apps:
+        description: Also run large programs. Give their names, or all
+        default: ''
   schedule:
     - cron: '17 22 * * *'
 
@@ -65,3 +68,34 @@ jobs:
         run: |
           python3 verification/macho_link_programs.py --only '^c(-|xx-(?!library))' --arch arm64 \
             --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean
+
+  apps:
+    # Large programs, each given some work. Their links were captured with Xcode
+    # 26.1 for macOS 26, so they need that image. See clanker-docs/macho-apps.md.
+    if: github.event_name == 'schedule' || inputs.apps != ''
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Select the Xcode and Rust of the captures
+        run: |
+          sudo ln -sfn /Applications/Xcode_26.1.1.app /Applications/Xcode.app
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          rustup toolchain install 1.99.0 --profile minimal
+          rustup target add x86_64-apple-darwin
+      - run: cargo build -p bald-macho --no-default-features
+      - name: Link and run the large programs
+        env:
+          # `all`, or the names of the programs.
+          APPS: ${{ inputs.apps }}
+        run: |
+          read -ra cases <<< "${APPS#all}"
+          scripts/verify-macho-apps.py "$RUNNER_TEMP/apps" "${cases[@]}" --bald target/debug/bald-macho

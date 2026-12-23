@@ -159,10 +159,6 @@ The suite replaced 83 Kani harnesses:
   It trusts Rust to sort integers and to compare neighbours in `Vec::dedup`.
 - [RetpolineEntry](../verification/aeneas/RetpolineEntry.lean): every byte of an
   x86-64 retpoline PLT entry, and the target of each of its displacements.
-- [UnwindMerge](../verification/aeneas/UnwindMerge.lean): kept and added compact
-  unwind entries merge in the order of a stable sort, for any number of entries
-  (Kani checked one kept and two added). The first entry at each address is a
-  function if there is one.
 - [IcfCounters](../verification/aeneas/IcfCounters.lean): the duplicate filter
   keeps a hash exactly when both of its counters are shared, so a repeated hash
   always stays, for any table size and any number of hashes (Kani checked four).
@@ -359,6 +355,63 @@ The hash map lookup of an export's address in `addresses` is outside the theorem
 stored one after another and do not overlap are all there in the end.
 To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
 formats.
+
+#### Mach-O unwind tables and frames
+
+The table of compact unwind entries, from `bald-macho-unwind-table`, for any
+number of entries, pages and encodings. The entries' offsets must increase and stay
+within the end of the code.
+
+- [UnwindTable](../verification/aeneas/UnwindTable.lean): for any division of
+  the entries into pages that hold them, the writer appends the reference's
+  `table`.
+- [UnwindRegular](../verification/aeneas/UnwindRegular.lean): `readUnwind`
+  reads the entries back from what the regular encoder writes, and
+  `regular_size` is the size of its table.
+- [UnwindPlan](../verification/aeneas/UnwindPlan.lean): the compressed encoder's
+  pages hold all entries and name their encodings, whatever its probe table and
+  counts contain.
+- [UnwindCompressed](../verification/aeneas/UnwindCompressed.lean): `readUnwind`
+  reads back the entries left after folding, and every address finds the
+  rules that it had before.
+
+The entries themselves, from `bald-macho-unwind-write`:
+
+- [UnwindMerge](../verification/aeneas/UnwindMerge.lean): kept and added compact
+  unwind entries merge in the order of a stable sort, for any number of entries
+  (Kani checked one kept and two added). The first entry at each address is a
+  function if there is one.
+- [UnwindFinish](../verification/aeneas/UnwindFinish.lean): of the sorted
+  entries, those that `compact` keeps have increasing offsets, and up to the end
+  every address finds the rules of the first entry at the last offset before it.
+- [UnwindEncoding](../verification/aeneas/UnwindEncoding.lean): the reference's
+  `load` finds the personality, the LSDA flag and the compiler's bits in an
+  encoding, and its `lookup` in `__eh_frame` starts at the given record, or reads
+  them all if the offset needs more than 24 bits.
+
+The gaps between the objects' parts of `__eh_frame`, from `bald-macho-unwind`:
+
+- [UnwindPad](../verification/aeneas/UnwindPad.lean): if the reference reads each
+  part, then after the padding it reads the whole section, and every address
+  finds the frame that it had, up to added `DW_CFA_nop`s. The first part that takes
+  any space must have a record or 13 bytes, which is room for a CIE. The proof
+  found that a part with only a terminator hid all the later ones.
+
+These functions of the same part have no theorem yet. Tests cover them:
+
+- `write_unwind_info`, `object_entries`, `complete_entries`, `complete_added` and
+  `personalities` in `bald-macho-unwind-write` collect the entries and pass them to
+  the proved functions. They use `FxHashMap`, `dyn Fn`, Rayon's sort and the types of
+  the whole link, which Aeneas does not translate. No theorem says that they find
+  every entry. `UnwindFinish` assumes that its input is sorted.
+- `publish_table` in `bald-macho-incr-tables` copies the proved table into an
+  image, and `pad_frames` in `bald-macho-incr-clear` pads a patched one. Both work on an
+  `Overlay` of a mapped file. `pad_frames` writes the CIE that `UnwindPad` covers, but has its
+  own loop to grow a record.
+- `prune_eh_frame` and `resolve_cie_pointers` in `bald-macho-eh-prune` rewrite an
+  input's `__eh_frame`. The reference has no definition of that yet, because it
+  does not link DWARF frames before stream 45. They also change whole `MachoObject`s
+  through closures and iterators.
 
 ### WebAssembly inline operands
 

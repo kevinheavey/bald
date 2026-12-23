@@ -525,9 +525,9 @@ theorem checkDistinct_sound {im} (h : checkDistinct im = .ok ()) {t u n s}
 /-! ## The whole module -/
 
 /-- The first claim that holds is enough. -/
-def Link.checkExport (l : Link) (out : Module) (im : Image) (e : Export) : Result Unit :=
+def Link.checkExport (l : Link) (out : Module) (im : Image) (wraps : Bool) (e : Export) : Result Unit :=
   require ((e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
-      (l.exportClaims im.live e).any fun c => (c.check out im 32 e.index).isOk)
+      (l.exportClaims wraps e).any fun c => (c.check out im 32 e.index).isOk)
     s!"export {e.name} is not what the inputs define"
 
 def check (l : Link) (out : Module) (im : Image) : Result Unit := do
@@ -541,8 +541,9 @@ def check (l : Link) (out : Module) (im : Image) : Result Unit := do
   require (l.direct.all im.live.contains) "a file's constructors do not run"
   checkAll (fun (t, _) => require (t.file?.all im.live.contains) s!"{repr t} is in a file without constructors")
     im.place.toList
-  checkAll (l.checkExport out im) out.exports.toList
-  checkAll (fun name => require (out.exports.toList.any (·.name = name)) s!"{name} is not exported") l.required
+  checkAll (l.checkExport out im (l.wrapsCommands im.live)) out.exports.toList
+  let names := Std.HashSet.ofList (out.exports.toList.map (·.name))
+  checkAll (fun name => require (names.contains name) s!"{name} is not exported") l.required
   checkAll (fun o => require (o.symbols.all (·.kind != .table) → im.table = 0)
     s!"{o.path} needs function addresses in table 0") l.files.toList
 
@@ -588,8 +589,10 @@ theorem check_sound {l : Link} {out im} (h : check l out im = .ok ()) : Preserve
       | ok u => rfl
       | error _ => simp [hk, Except.isOk, Except.toBool] at h
   · intro name hn
-    obtain ⟨e, he, h⟩ := List.any_eq_true.mp (require_ok.mp (checkAll_sound h9 name hn))
-    exact ⟨e, Array.mem_toList_iff.mp he, of_decide_eq_true h⟩
+    have h := require_ok.mp (checkAll_sound h9 name hn)
+    rw [Std.HashSet.contains_ofList, List.contains_iff_mem] at h
+    obtain ⟨e, he, h⟩ := List.mem_map.mp h
+    exact ⟨e, Array.mem_toList_iff.mp he, h⟩
   · exact require_ok.mp h3
   · exact fun o ho => require_iff (checkAll_sound h o (Array.mem_toList_iff.mpr ho))
   · exact require_iff h2

@@ -29,6 +29,7 @@ bald-macho-link-util.workspace = true
 bald-macho-names.workspace = true
 bald-macho-thunks.workspace = true
 bald-macho-unwind.workspace = true
+bald-macho-unwind-table.workspace = true
 bald-macho-unwind-write.workspace = true
 memmap2.workspace = true
 rustc-hash.workspace = true

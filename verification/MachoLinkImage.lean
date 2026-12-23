@@ -220,15 +220,19 @@ def Offered (answers : String × Nat × Bool → Prop) (exported : String → Pr
 instance {answers exported} [DecidablePred answers] [DecidablePred exported] :
     DecidablePred (v.Offered answers exported) := fun _ => by unfold Offered; infer_instance
 
+/-- A static program has no dyld. It can leave out the indirect symbol table,
+and then its slots and stubs are like any other bytes. -/
+def alone : Bool := v.kind == 2 && v.loader.isNone && v.indirect.isEmpty
+
 /-- The slots of the sections that the indirect symbol table describes,
 with their entries. -/
 def slots : List (Nat × Option Indirect) :=
-  (v.sections.toList.filter fun i => i.type ∈ [6,7,0x14]).flatMap fun i =>
+  if v.alone then [] else (v.sections.toList.filter fun i => i.type ∈ [6,7,0x14]).flatMap fun i =>
     (List.range (i.size/8)).map fun k => (i.address+8*k,v.indirect[i.reserved1+k]?)
 
 /-- The addresses of the stubs, with their entries in that table. -/
 def stubs : List (Nat × Option Indirect) :=
-  (v.sections.toList.filter fun i => i.type == 8).flatMap fun i =>
+  if v.alone then [] else (v.sections.toList.filter fun i => i.type == 8).flatMap fun i =>
     (List.range (i.size/i.reserved2)).map fun k => (i.address+i.reserved2*k,v.indirect[i.reserved1+k]?)
 
 /-- Slots that hold pointers to functions to call at load or at exit. -/
@@ -238,6 +242,17 @@ def callbacks : List Nat :=
 
 /-- A number that the file stores at an address. -/
 def stored (address : Nat) : Option Nat := (v.position address 8).map fun p => Relr.Elf.number b p 8
+
+/-- A program without MH_PIE always loads where it was linked, so a linker
+can store addresses that dyld need not change. -/
+def fixed : Bool := v.kind == 2 && !Image.bit v.flags 21
+
+/-- The running program finds an address of this image here. -/
+def Leading (has : Nat × Word → Prop) (address target : Nat) : Prop :=
+  has (address,Word.rebase target) ∨ v.fixed = true ∧ v.stored b address = some target
+
+instance (has : Nat × Word → Prop) [DecidablePred has] (a t : Nat) : Decidable (v.Leading b has a t) :=
+  inferInstanceAs (Decidable (_ ∨ _))
 
 /-- dyld puts at this slot what the indirect symbol table says. `has` tells
 which words it puts where at some stage. -/
@@ -249,7 +264,7 @@ def Filled (has : Nat × Word → Prop) (s : Nat × Option Indirect) : Prop :=
     | none => False
     | some y => match y.place with
       | .undefined o w => has (s.1,Word.bind o y.name 0 w) ∨ has (s.1,Word.bind .weak y.name 0 w)
-      | .inside _ a => has (s.1,Word.rebase a) ∨
+      | .inside _ a => v.Leading b has s.1 a ∨
         -- Another image may replace the definition.
         ∃ o ∈ [Origin.weak,.flat,.self], has (s.1,Word.bind o y.name 0 false)
       | .absolute a => v.stored b s.1 = some a
@@ -283,13 +298,21 @@ def Calls (p : Pointer) : Prop :=
 
 instance (p : Pointer) : Decidable (v.Calls p) := by unfold Calls; split <;> infer_instance
 
+/-- An initializer slot is filled in, or in a program with a fixed address
+already leads to code. -/
+def Ready (filled : Nat → Prop) (address : Nat) : Prop :=
+  filled address ∨ v.fixed = true ∧ ∃ t ∈ v.stored b address, v.runs t
+
+instance (filled : Nat → Prop) [DecidablePred filled] (a : Nat) : Decidable (v.Ready b filled a) := by
+  unfold Ready; infer_instance
+
 /-- Until its first call, a lazy pointer leads to code that asks dyld for
 that pointer. -/
 def Deferred (has : Nat × Word → Prop) (p : Pointer) : Prop :=
   match p.stage with
   | .call n => match v.stored b p.address with
     | none => False
-    | some t => has (p.address,Word.rebase t) ∧ v.runs t ∧
+    | some t => v.Leading b has p.address t ∧ v.runs t ∧
       ((v.position t 12).bind (helper b v.arch)) = some n
   | _ => True
 
@@ -355,7 +378,7 @@ structure Facts (b : ByteArray) (v : View) : Prop where
   imported : ∀ p ∈ v.pointers.toList, p.Imported (· ∈ v.imports) (· ∈ v.names)
   slots : ∀ s ∈ v.slots, v.Filled b (· ∈ v.words) s
   stubs : ∀ s ∈ v.stubs, v.Jumps b (· ∈ v.signed) s
-  callbacks : (∀ a ∈ v.callbacks, a ∈ v.places.map (·.1)) ∧
+  callbacks : (∀ a ∈ v.callbacks, v.Ready b (· ∈ v.places.map (·.1)) a) ∧
     ∀ p ∈ v.pointers.toList, p.address ∈ v.callbacks → v.Calls p
   /-- dyld merges weak definitions only if the flags ask for it. -/
   weak : ((v.exports.any (·.weak)) = true → Image.bit v.flags 15 = true) ∧
@@ -443,7 +466,7 @@ def facts (b : ByteArray) (v : View) : Result (PLift (Facts b v)) := do
     s!"the slot at {s.1} does not hold what its indirect symbol says"
   let stubs ← needAll v.stubs (v.Jumps b (· ∈ signed)) fun s =>
     s!"the stub at {s.1} does not jump through its symbol's slot"
-  let callbacks ← needAll v.callbacks (· ∈ filled) fun a => s!"the initializer slot at {a} holds no pointer"
+  let callbacks ← needAll v.callbacks (v.Ready b (· ∈ filled)) fun a => s!"the initializer slot at {a} holds no pointer"
   let functions := HashSet.ofList v.callbacks
   let calls ← needAll v.pointers.toList (fun p => p.address ∈ functions → v.Calls p) fun p =>
     s!"the initializer slot at {p.address} does not lead to code"
@@ -463,7 +486,7 @@ def facts (b : ByteArray) (v : View) : Result (PLift (Facts b v)) := do
     imported := by have h := imported.down; simp only [imports,names,same_members] at h; exact h
     slots := by have h := slots.down; simp only [words,same_members] at h; exact h
     stubs := by have h := stubs.down; simp only [signed,same_members] at h; exact h
-    callbacks := ⟨fun a ha => listed_mem.mp (callbacks.down a ha),fun p hp ha => calls.down p hp (listed_mem.mpr ha)⟩
+    callbacks := ⟨by have h := callbacks.down; simp only [filled,same_members] at h; exact h,fun p hp ha => calls.down p hp (listed_mem.mpr ha)⟩
     weak := weak.down, threads := threads.down, passes := passes.down, linked := linked.down
     moves := moves.down }⟩
 

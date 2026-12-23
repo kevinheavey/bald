@@ -34,6 +34,28 @@ theorem matched_mem {ok : α → β → Bool} : ∀ as bs, matched ok as bs = tr
       exact ⟨c,List.mem_cons_of_mem _ mem,hit⟩
 termination_by as bs => as.length+bs.length
 
+/-- The first member that `matched` finds no partner for, to name in an error. -/
+def unmatched (ok : α → β → Bool) : List α → List β → Option α
+  | [], _ => none
+  | a :: _, [] => some a
+  | a :: as, b :: bs => if ok a b then unmatched ok as (b :: bs) else unmatched ok (a :: as) bs
+termination_by as bs => as.length+bs.length
+
+def increasing : List Nat → Bool
+  | a :: b :: rest => a < b && increasing (b :: rest)
+  | _ => true
+
+theorem increasing_pairwise : ∀ xs, increasing xs = true → xs.Pairwise (· < ·)
+  | [], _ => .nil
+  | [_], _ => List.pairwise_singleton _ _
+  | a :: b :: rest, h => by
+    simp only [increasing,Bool.and_eq_true,decide_eq_true_eq] at h
+    have tail := increasing_pairwise (b :: rest) h.2
+    refine List.pairwise_cons.mpr ⟨fun c mem => ?_,tail⟩
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact h.1
+    · exact Nat.lt_trans h.1 ((List.pairwise_cons.mp tail).1 c mem)
+
 /-- The last key at or below `q`, where `last` is the last position. -/
 def bisect (key : Nat → Nat) (q last : Nat) : Nat → Nat → Nat → Nat
   | 0, low, _ => low

@@ -313,13 +313,14 @@ impl Options {
         self.unresolved.action == Action::ImportDynamic
     }
     /// wasm-ld looks up the command destructor dispatcher only when input
-    /// code and explicit exports leave constructor dispatch to the linker.
+    /// code, -u and explicit exports leave constructor dispatch to the linker.
     pub fn command_dtors(&self, ctors_used: bool) -> bool {
+        let mut named = self.exports.iter().chain(&self.export_if_defined).chain(&self.undefined);
         !self.relocatable()
             && !self.shared()
             && !ctors_used
             && self.module.entry.as_deref() != Some("__wasm_call_ctors")
-            && !self.exports.iter().chain(&self.export_if_defined).any(|name| name == "__wasm_call_ctors")
+            && !named.any(|name| name == "__wasm_call_ctors")
     }
     /// As in wasm-ld, shared memory and cooperative threading give each
     /// thread its own TLS block, which `__wasm_init_tls` initializes.

@@ -12,7 +12,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
-abbrev Item := bald_macho_unwind.UnwindEntry
+abbrev Item := bald_macho_unwind_table.UnwindEntry
 
 /-- An entry that only ends the function before it. -/
 def Boundary (e : Item) : Bool := e.encoding.val = 0 ∧ e.lsda_off = none

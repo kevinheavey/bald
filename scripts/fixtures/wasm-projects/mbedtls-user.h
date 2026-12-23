@@ -1,0 +1,2 @@
+#undef MBEDTLS_NET_C
+#undef MBEDTLS_TIMING_C

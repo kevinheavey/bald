@@ -482,7 +482,7 @@ pub fn link<'link>(
             personality_indices: &pers_idx,
         };
         let counts = bald_macho_unwind_bound::counts(par, &inputs, span, pers_names.len());
-        let size = u64::try_from(bald_macho_unwind_compressed::size_bound(counts))?;
+        let size = u64::try_from(bald_macho_unwind_table::size_bound(counts))?;
         // The bound covers compressed pages, which can outgrow a regular
         // reserve of one or two entries by their table.
         out_secs[section.index()].extent = if size > 0 { size.into() } else { reserve };

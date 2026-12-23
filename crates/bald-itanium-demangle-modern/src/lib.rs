@@ -244,6 +244,12 @@ pub fn print(p: &mut Printer<'_, '_>, id: Id) {
             p.s(" requires ");
             p.comp(node.right);
         }
+        Kind::EnableIf => {
+            p.comp(node.left);
+            p.s(" [enable_if:");
+            p.comp(node.right);
+            p.c(b']');
+        }
         Kind::TemplateHead => {
             p.c(b'<');
             let mut parm = node.left;

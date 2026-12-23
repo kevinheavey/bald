@@ -23,6 +23,11 @@ pub fn key<const CONTENTS: bool>(
     if CONTENTS {
         referenced = objects.iter().map(|object| vec![false; object.symbols.len()]).collect();
         for (oi, object) in objects.iter().enumerate() {
+            // ICF follows weak names, through others, to a definition.
+            referenced_names.extend((0..object.symbols.len()).filter_map(|index| {
+                let fallback = object.weak_fallback_index(SymbolId::from_usize_unchecked(index))?;
+                Some(object.symbol_name(object.symbols.get(fallback.index())?))
+            }));
             for si in 0..object.sections.len() {
                 if !kept[oi][si]
                     || unique.is_some_and(|mask| mask[oi][si])

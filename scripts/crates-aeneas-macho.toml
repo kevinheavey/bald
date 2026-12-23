@@ -1,11 +1,6 @@
 # Mach-O crates proved by scripts/check-crates-aeneas.py --format macho.
 # See scripts/crates-aeneas.toml and scripts/crates-aeneas-wasm.toml for the keys.
 
-[macho-unwind-write]
-roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key"]
-cases = "UnwindMergeCases"
-modules = { Straight = [], UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"] }
-
 [macho-stubs]
 roots = ["crate::encode_stub", "crate::write_objc_stub", "crate::encode_objc_stub_small", "crate::write_objc_stub_x86_64", "crate::write_objc_stub_arm"]
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch"]
@@ -21,3 +16,35 @@ modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarg
 roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen"]
 cases = "MachoChainCases"
 modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"] }
+
+[macho-unwind-table]
+roots = ["crate::regular", "crate::compressed", "crate::regular_size"]
+include = ["bald_macho_types::_"]
+cases = "UnwindTableCases"
+
+[macho-unwind-table.modules]
+Straight = []
+StubBytes = []
+LeFields = []
+UnwindBytes = []
+UnwindTable = ["table_written"]
+UnwindRegular = ["regular_written", "regular_reads", "regular_sized"]
+UnwindPlan = ["pages_divide"]
+UnwindCompressed = ["compressed_written", "compressed_reads"]
+
+[macho-unwind-write]
+roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key", "crate::compact", "crate::linked", "crate::deferred"]
+include = ["bald_macho_types::_"]
+cases = "UnwindMergeCases"
+
+[macho-unwind-write.modules]
+Straight = []
+UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"]
+UnwindFinish = ["compacted"]
+UnwindEncoding = ["linked_loads", "deferred_finds"]
+
+[macho-unwind]
+roots = ["crate::pad_contribution_gaps"]
+include = ["bald_binary_read::_"]
+cases = "UnwindPadCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], UnwindPad = ["padded"] }

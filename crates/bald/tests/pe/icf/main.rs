@@ -299,6 +299,108 @@ fn icf_distinguishes_addends_symbol_offsets_and_associated_metadata() {
     assert_ne!(symbols["rw_a"], symbols["rw_b"]);
 }
 
+/// MSVC associates a `catch` block's unwind data with the function around it,
+/// not with the block's own section. LLD 23 folds blocks that differ only there,
+/// which leaves two rows for one address. Found in Blender's openxr_loader.lib.
+#[test]
+fn icf_keeps_catch_blocks_with_different_unwind_data_apart() {
+    let Some(t) = available().then(P::new) else { return };
+    let mut source = String::from(".text\n.globl mainCRTStartup\nmainCRTStartup: movl $42, %eax\nretq\n");
+    for (name, value, cleanup) in [("a", 1, 7), ("b", 2, 7), ("c", 3, 8)] {
+        source += &comdat(name, &format!("movl ${value}, %eax\nretq"));
+        source += &format!(
+            r#".section .text$x,"xr",associative,{name}
+.globl catch_{name}
+catch_{name}: subq $40, %rsp
+addq $40, %rsp
+retq
+catch_{name}_end:
+.section .xdata,"dr",associative,{name}
+.p2align 2
+unwind_{name}: .byte 0x19, 4, 1, 0, 4, 0x42, 0, 0
+.rva handler
+.long {cleanup}
+.section .pdata,"dr",associative,{name}
+.rva catch_{name}, catch_{name}_end, unwind_{name}
+.text
+"#
+        );
+    }
+    source += "handler: movl $1, %eax\nretq\n";
+    let object = t.cc("catches.s", &source);
+    let names = ["a", "b", "c", "catch_a", "catch_b", "catch_c"];
+    for optimization in ["/OPT:REF,ICF", "/OPT:NOREF,ICF"] {
+        link(&t, "catches.exe", &[&object], &[optimization], &names);
+        let image = t.path("catches.exe");
+        let symbols = exports(&image);
+        assert_eq!(symbols["catch_a"], symbols["catch_b"]);
+        assert_ne!(symbols["catch_a"], symbols["catch_c"]);
+        let (_, rows) = pe_section(&image, b".pdata");
+        let rows: BTreeMap<u32, u32> =
+            rows.as_chunks::<12>().0.iter().map(|row| (Le::get_at(row, 0), Le::get_at(row, 8))).collect();
+        for (name, cleanup) in [("catch_a", 7), ("catch_b", 7), ("catch_c", 8)] {
+            let record = rows[&(symbols[name] as u32)];
+            assert_eq!(Le::get_at::<u32>(&read_at_rva(&image, record.into(), 16), 12), cleanup, "{name}");
+        }
+        let starts: Vec<_> =
+            readobj(&["--unwind"], &image).lines().filter(|l| l.contains("StartAddress")).map(str::to_owned).collect();
+        assert_eq!(starts.len(), 2, "{starts:?}");
+    }
+}
+
+/// MSVC's vtables name the destructor `??_E`, a weak alias of `??_G`, so the
+/// destructors of two alike classes fold only if ICF looks behind that alias.
+/// Found by comparing Bald's and LLD's links of LLD itself.
+#[test]
+fn icf_follows_weak_destructor_aliases() {
+    let Some(t) = available().then(P::new) else { return };
+    let mut source = String::new();
+    for (class, value) in [("A", 1), ("B", 1), ("C", 2)] {
+        source += &comdat(
+            &format!("\"??_G{class}\""),
+            &format!("leaq \"??_7{class}\"(%rip), %rax\nmovl ${value}, %edx\nretq"),
+        );
+        source += &format!(
+            r#".section .rdata,"dr",discard,"??_7{class}"
+.globl "??_7{class}"
+"??_7{class}": .quad "??_E{class}"
+.weak "??_E{class}"
+.set "??_E{class}", "??_G{class}"
+"#
+        );
+    }
+    // Objects disagree about these names, or define them.
+    for (name, target) in [("direct_a", "??_GA"), ("direct_c", "??_GC"), ("split", "?split"), ("strong", "?strong")] {
+        source += &comdat(name, &format!("leaq \"{target}\"(%rip), %rax\nretq"));
+    }
+    source += ".weak \"?split\"\n.set \"?split\", \"??_GA\"\n.weak \"?strong\"\n.set \"?strong\", \"??_GA\"\n";
+    let classes = t.cc("classes.s", &source);
+    let other = t.cc(
+        "other.s",
+        ".weak \"?split\"\n.set \"?split\", \"??_GC\"\n.text\n.globl \"?strong\"\n\"?strong\": movl $9, %eax\nretq\n",
+    );
+    let start = entry(&t);
+    let names = ["??_GA", "??_GB", "??_GC", "??_7A", "??_7B", "??_7C", "direct_a", "direct_c", "split", "strong"];
+    for optimization in ["/OPT:REF,ICF", "/OPT:NOREF,ICF"] {
+        link(&t, "weak.exe", &[&start, &classes, &other], &[optimization, "/FORCE:MULTIPLE"], &names);
+        let image = t.path("weak.exe");
+        let symbols = exports(&image);
+        assert_eq!(symbols["??_GA"], symbols["??_GB"]);
+        assert_eq!(symbols["??_7A"], symbols["??_7B"]);
+        assert_ne!(symbols["??_GA"], symbols["??_GC"]);
+        assert_ne!(symbols["??_7A"], symbols["??_7C"]);
+        let target = |name: &str| {
+            let at = symbols[name];
+            (at as i64 + 7 + i64::from(Le::get_at::<i32>(&read_at_rva(&image, at, 7), 3))) as u64
+        };
+        assert_eq!(target("direct_a"), symbols["??_GA"]);
+        assert_eq!(target("direct_c"), symbols["??_GC"]);
+        // The first alias wins, as with LINK.
+        assert_eq!(target("split"), symbols["??_GA"]);
+        assert_movl_eax(&image, target("strong"), 9);
+    }
+}
+
 #[test]
 fn folded_clang_and_msvc_functions_keep_debug_aliases_and_execute() {
     bald_test_support_host_tools::skip_unless!(available() && has("llvm-pdbutil"));

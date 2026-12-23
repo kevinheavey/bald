@@ -149,7 +149,12 @@ CASES = [
     ("umbrella", "library", NEW, ["-dylib", "-install_name", "/lib/a.dylib", "-umbrella", "Whole"], None),
     ("init", "library", NEW, ["-dylib", "-install_name", "/lib/a.dylib", "-init", "_pre"], ["bald"]),
     ("incremental", "small", NEW, ["--incremental", "--no-fork"], ["bald"]),
+    # A program with a fixed address stores its own addresses without fixups.
+    ("fixed", "small", OLD, ["-no_pie"], ["bald"]),
+    ("fixed-new", "small", NEW, ["-no_pie", "-no_fixup_chains"], ["bald"]),
     ("static", "static", NEW, ["-static", "-e", "_start"], ["bald"]),
+    # Its slots have no indirect symbols.
+    ("static-incremental", "static", NEW, ["-static", "-e", "_start", "--incremental", "--no-fork"], ["bald"]),
 ]
 
 

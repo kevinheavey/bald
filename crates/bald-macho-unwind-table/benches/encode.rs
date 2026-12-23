@@ -1,5 +1,5 @@
 //! Compact-unwind encoding, including allocation and destruction; setup is untimed.
-use bald_macho_unwind::{UnwindEntry, encode, section_size};
+use bald_macho_unwind_table::{UnwindEntry, encode, section_size};
 use std::{hint::black_box, time::Instant};
 
 fn main() {

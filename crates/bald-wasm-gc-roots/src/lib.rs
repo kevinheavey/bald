@@ -165,7 +165,8 @@ pub fn prepare<'ctx, 'a>(
         .map(|pool| resolution_cache.prefill(par, pool, |r| resolve(&objects, &defs, r)));
     // Remember references before section GC, even in functions it removes.
     let mut heap_referenced = false;
-    let mut ctors_used = false;
+    // To wasm-ld, `-u` is the same as input code naming the symbol.
+    let mut ctors_used = opts.undefined.iter().any(|name| name == "__wasm_call_ctors");
     for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
         for (si, s) in o.symbols.iter().enumerate() {
             if s.kind == 1 && s.undefined() && s.name == "__heap_base" {

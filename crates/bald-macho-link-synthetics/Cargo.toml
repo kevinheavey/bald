@@ -20,7 +20,7 @@ bald-macho-types.workspace = true
 bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-names.workspace = true
-bald-macho-unwind.workspace = true
+bald-macho-unwind-table.workspace = true
 
 [lints]
 workspace = true

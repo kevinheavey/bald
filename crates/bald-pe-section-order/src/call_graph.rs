@@ -63,15 +63,17 @@ pub(super) fn order(
             }
         }
     }
-    let target = |oi: usize, index: u32| -> Result<Option<NodeId>> {
+    // A profile only suggests an order. `llvm-strip` renumbers symbols without
+    // updating it, so an index may be past the table or in an auxiliary record.
+    // Like lld-link, ignore an edge that names no symbol.
+    let target = |oi: usize, index: u32| {
         let object = &objects[oi];
-        let symbol = object.symbols.get(index as usize).context("COFF call-graph symbol index is out of range")?;
-        ensure!(symbol.storage_class != 0, "COFF call graph references an auxiliary symbol");
-        Ok(if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
-            globals.get(object.symbol_name(symbol)).copied()
-        } else {
-            section_node(oi, symbol)
-        })
+        let symbol = object.symbols.get(index as usize)?;
+        match symbol.storage_class {
+            0 => None,
+            IMAGE_SYM_CLASS_EXTERNAL => globals.get(object.symbol_name(symbol)).copied(),
+            _ => section_node(oi, symbol),
+        }
     };
     let mut weights: FxHashMap<(NodeId, NodeId), u64> = FxHashMap::default();
     let mut add = |from: Option<NodeId>, to: Option<NodeId>, weight: u64| {
@@ -87,8 +89,8 @@ pub(super) fn order(
         ensure!(data.len().is_multiple_of(16), "{}: malformed COFF call-graph profile", objects[oi].name);
         for record in data.as_chunks::<16>().0 {
             add(
-                target(oi, Le::get_at::<u32>(record, 0))?,
-                target(oi, Le::get_at::<u32>(record, 4))?,
+                target(oi, Le::get_at::<u32>(record, 0)),
+                target(oi, Le::get_at::<u32>(record, 4)),
                 u64::from_le_bytes(record[8..].try_into().unwrap()),
             );
         }

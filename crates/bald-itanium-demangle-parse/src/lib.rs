@@ -142,7 +142,16 @@ impl<'a> Parser<'a> {
             }
             return Some(name);
         }
-        let mut function = self.bare_function_type(self.has_return_type(name))?;
+        let mut conditions = None;
+        if self.llvm && self.rest().starts_with(b"Ua9enable_ifI") {
+            self.pos += b"Ua9enable_if".len();
+            conditions = Some(self.template_args()?);
+        }
+        let mut function =
+            self.bare_function_type(bald_itanium_context::has_return_type(&self.tree, name, self.llvm))?;
+        if conditions.is_some() {
+            function = self.add(Kind::EnableIf, Some(function), conditions);
+        }
 
         if !self.llvm
             && !top_level
@@ -168,24 +177,6 @@ impl<'a> Parser<'a> {
             return Some(id);
         }
         Some(self.add(Kind::Constraints, Some(id), Some(e?)))
-    }
-    #[expect(clippy::wildcard_enum_match_arm)]
-    fn has_return_type(&self, id: Id) -> bool {
-        match self.tree.kind(id) {
-            Kind::LocalName => self.tree.right(id).is_some_and(|r| self.has_return_type(r)),
-            Kind::Template => self.tree.left(id).is_some_and(|l| !self.is_ctor_dtor_or_conversion(l)),
-            kind if kind.is_function_qualifier() => self.tree.left(id).is_some_and(|l| self.has_return_type(l)),
-            _ => false,
-        }
-    }
-    #[expect(clippy::wildcard_enum_match_arm)]
-    fn is_ctor_dtor_or_conversion(&self, id: Id) -> bool {
-        let named = |n: Option<Id>| n.is_some_and(|n| self.is_ctor_dtor_or_conversion(n));
-        match self.tree.kind(id) {
-            Kind::QualName | Kind::LocalName => named(self.tree.right(id)),
-            Kind::TaggedName | Kind::ModuleEntity if self.llvm => named(self.tree.left(id)),
-            kind => matches!(kind, Kind::Ctor | Kind::Dtor | Kind::Conversion),
-        }
     }
     pub fn name(&mut self) -> R<Id> {
         self.enter()?;
@@ -370,6 +361,9 @@ impl<'a> Parser<'a> {
                         return None;
                     }
                     ret = Some(sub);
+                    if self.llvm && self.tree.kind(sub) != Kind::SubStd {
+                        self.last_name = bald_itanium_context::base_name(&mut self.tree, sub).or(self.last_name);
+                    }
                     continue;
                 }
                 ret = Some(self.module_entity(ret, Some(sub))?);
@@ -644,7 +638,11 @@ impl<'a> Parser<'a> {
     fn ty_inner(&mut self) -> R<Id> {
         let c = self.peek();
         if matches!(c, b'r' | b'V' | b'K') || (c == b'D' && matches!(self.peek_next(), b'x' | b'o' | b'O' | b'w')) {
-            let qualifiers = self.cv_qualifiers::<false>()?;
+            // LLVM prints an exception specification after the cv-qualifiers
+            // and the ref-qualifier, and leaves out `transaction_safe`.
+            let (exceptions, mut qualifiers): (Vec<_>, Vec<_>) = (self.cv_qualifiers::<false>()?.into_iter())
+                .partition(|q| self.llvm && matches!(q.0, Kind::Noexcept | Kind::ThrowSpec));
+            qualifiers.retain(|q| !self.llvm || q.0 != Kind::TransactionSafe);
             let inner = if self.peek() == b'F' { self.function_type()? } else { self.ty()? };
             // A ref-qualifier moves outside the cv-qualifiers, so they print
             // in the right order.
@@ -657,6 +655,7 @@ impl<'a> Parser<'a> {
                 }
                 _ => self.wrap(qualifiers, inner),
             };
+            let ret = self.wrap(exceptions, ret);
             self.add_substitution(ret);
             return Some(ret);
         }
