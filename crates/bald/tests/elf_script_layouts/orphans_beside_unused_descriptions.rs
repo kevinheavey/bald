@@ -209,3 +209,33 @@ fn large_lld_links_with_an_insert_script_change_a_mixed_array_to_progbits() {
         }
     }
 }
+
+/// Orphans named like two descriptions all join one of them. Bald sent each
+/// to whichever description its own object had fed last, so the order of the
+/// inputs split them.
+#[test]
+fn orphans_of_a_twice_described_name_stay_together() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let object = |name: &str, fed: &str, tag: u32| {
+        let source = format!(
+            ".globl _start\n.weak _start\n.text\n_start: ret\n.section {fed},\"aw\"\n.long {tag}\n\
+             .section foo,\"aw\"\n.long {tag}0\n.section .note.GNU-stack,\"\",@progbits\n"
+        );
+        t.obj(name, &source)
+    };
+    let (first, second) = (object("a", ".b", 1), object("b", ".a", 2));
+    t.write("t.ld", "SECTIONS { foo : { *(.a) } .text : { *(.text) } foo : { *(.b) } }");
+    for [reference, bald] in t.pairs() {
+        let sizes = |linker: &std::path::Path| {
+            t.link_ok(linker, &["-T", "t.ld", &first, &second]);
+            let sections = t.readelf("-SW");
+            let sizes: Vec<_> = (sections.lines())
+                .filter_map(|line| line.split_once("] foo ")?.1.split_whitespace().nth(3).map(str::to_owned))
+                .collect();
+            sizes
+        };
+        let sizes = [sizes(&bald), sizes(&reference)];
+        assert_eq!(sizes[0], sizes[1]);
+        assert_eq!(sizes[0], ["00000c", "000004"]);
+    }
+}
