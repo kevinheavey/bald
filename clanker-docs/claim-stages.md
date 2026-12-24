@@ -161,9 +161,10 @@ writes the instructions uses the same function, so scan and writer cannot disagr
 and that one slot serves all relocations of the same kind and name.
 
 The scan's own result can't be printed without a change to Bald, so the test reads the slots from finished files: the words in the sections of the GOT, the entries in the
-sections of the PLT, and the loader's relocations. It does not follow the code to find them. On 2026-12-24 the slots of 750 files of Bald and 738 of GNU ld were
-enough: small C and C++ programs in most kinds of output, and random links. Then it leaves out one slot at a time. That breaks a relocation for 2,690 of 4,953 slots of Bald, for
-example. The rest have another way or are not used by the kept code. For one file of Bald and 12 of GNU ld, the search for the places of sections fails, so the test says nothing about them.
+sections of the PLT, and the loader's relocations. The sections that a file keeps and their addresses come from the linker's map, so sections that the program cannot reach
+count too. On 2026-12-25 the slots of 137 files of Bald and 134 of GNU ld were enough: small C and C++ programs in most kinds of output, and random links. That includes
+about 50,600 sections that nothing reaches. Then the test leaves out one slot at a time. That breaks a relocation for 4,148 of 7,985 slots of Bald. The rest have another way
+or are not used by the kept code. For three files of GNU ld the search for the places of sections fails, so the test says nothing about them.
 
 ## Selection
 
