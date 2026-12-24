@@ -27,7 +27,10 @@ structure FromSection (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : Objects
   markers : ∀ m ∈ p.block.markers, ∃ pos ∈ rowOffsets f s, Uses idx b f pos m.key
   order : p.block.linkOrder = orderedOwner idx s
   unwind : p.block.unwind = isUnwind p.name
-  retain : p.block.retain = true → retainedFlag s = true ∨ (LinkArrays.legacy p.name).isSome = true ∨ startup p.name s.flags = true
+  /-- It has no SHF_EXCLUDE. -/
+  stays : s.flags &&& 0x80000000 = 0
+  retain : p.block.retain = true → s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags = 2 ∨ (LinkArrays.family p.name).isSome ∨
+    startup p.name s.flags = true
   slot : p.block.object.fileSlot = some idx
   groups : ∀ g ∈ p.block.object.sectionGroups, ∃ t ∈ f.sections.toList, t.kind = 17 ∧
     g.sections = (Edited.membersOf b t).map (· + LinkIndex.stride * idx) ∧ ∀ n ∈ Edited.membersOf b t, 0 < n ∧ n < f.sections.size
@@ -265,7 +268,7 @@ private theorem part_origin {mode idx b f md s p extra} (static : Targets.Static
   have zero : ∀ sym : Objects.Symbol, f.symbols[0]? = some sym → sym.binding = 0 := fun sym at_ => first_empty static meta_ at_
   have types := checked types
   simp only [Bool.and_eq_true] at types
-  refine ⟨file,here,rfl,fun h => kept (by simp [h]),?_,?_,sites_use zero static read,markers_use zero static marks,rfl,rfl,fun h => ?_,
+  refine ⟨file,here,rfl,fun h => kept (by simp [h]),?_,?_,sites_use zero static read,markers_use zero static marks,rfl,rfl,?_,fun h => ?_,
     (object_facts static meta_).1,(object_facts static meta_).2,local_first static meta_,md,meta_,rfl,called⟩
   · have flags := types.1.2
     exact not_compressed static flags
@@ -281,12 +284,39 @@ private theorem part_origin {mode idx b f md s p extra} (static : Targets.Static
     · have h := h.2
       simp only [LinkArrays.valid,LinkArrays.isArray,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at h
       rcases h.1.1.1.1.1.1 with (h | h) | h <;> simp [h]
+  · have not_ : (mode != .certificate) = true := by rcases static with rfl | rfl <;> rfl
+    exact Decidable.byContradiction fun out => kept (by simp [excluded,out,not_])
   have hook : (mode == .picRuntime) = false := by rcases static with rfl | rfl <;> rfl
   simp only [hook,Bool.false_and,Bool.false_or,Bool.or_eq_true,Bool.and_eq_true] at h
   rcases h with (h | h) | h
-  · exact .inl h
-  · exact .inr (.inl h.2)
-  · exact .inr (.inr h.1.2)
+  · simp only [retainedFlag,Bool.or_eq_true,bne_iff_ne,beq_iff_eq] at h
+    rcases h with (h | array) | note
+    · exact .inl h
+    · refine .inr (.inr (.inl ?_))
+      have kinds := types.1.1
+      rw [Bool.or_eq_true] at kinds
+      rcases kinds with kinds | valid
+      · exfalso
+        simp only [LinkArrays.isArray,Bool.or_eq_true,beq_iff_eq] at array
+        simp only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at kinds
+        unfold Cfi.x86Unwind at kinds
+        omega
+      · simp only [LinkArrays.valid,Bool.and_eq_true] at valid
+        have := valid.2.1.1.1.1.2
+        revert this
+        cases LinkArrays.family name <;> simp
+    · refine .inr (.inl ⟨note,?_⟩)
+      have kinds := types.1.1
+      simp only [LinkArrays.valid,LinkArrays.isArray,Cfi.x86Unwind,note,Bool.or_eq_true,Bool.and_eq_true] at kinds
+      simp only [LinkNote.valid,Bool.and_eq_true,beq_iff_eq] at kinds
+      simp at kinds
+      grind
+  · refine .inr (.inr (.inl ?_))
+    unfold LinkArrays.family LinkArrays.classify
+    have := h.2
+    revert this
+    cases LinkArrays.modern name <;> cases LinkArrays.legacy name <;> simp
+  · exact .inr (.inr (.inr h.1.2))
 
 /-- Every part of a link is storage for a COMMON symbol or a section of an input file. -/
 theorem part_source {reg arc opt mode i ps xs} (static : Targets.Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) :
@@ -320,7 +350,7 @@ theorem part_source {reg arc opt mode i ps xs} (static : Targets.Static mode) (o
     obtain ⟨⟨q,extra⟩,m,rfl⟩ := List.mem_map.mp present
     obtain ⟨s,here,made⟩ := (read_map mapped _).mp (by simpa using m : some (q,extra) ∈ rows)
     have o := part_origin static whole meta_ here made
-    exact .inr ⟨idx,b,f,s,file,⟨o.read,o.here,o.id,o.loaded,o.plain,o.lasting,o.sites,o.markers,o.order,o.unwind,o.retain,o.slot,o.groups,o.sorted,o.named⟩⟩
+    exact .inr ⟨idx,b,f,s,file,⟨o.read,o.here,o.id,o.loaded,o.plain,o.lasting,o.sites,o.markers,o.order,o.unwind,o.stays,o.retain,o.slot,o.groups,o.sorted,o.named⟩⟩
   · obtain ⟨c,here,rfl⟩ := List.mem_map.mp common
     exact .inl ⟨c,here,rfl⟩
 

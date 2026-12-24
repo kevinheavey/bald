@@ -584,6 +584,58 @@ private theorem symbol_count {mode idx b f md} (static : Static mode) (ok : cata
   obtain ⟨_,count,_⟩ := bind_read ok
   exact of_decide_eq_true (checked count)
 
+/-- Each definition is one of the command, or a symbol of a file. -/
+private theorem stems {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {d} (mem : d ∈ (select i).flatMap Object.defs) : (∃ a ∈ opt.definitions, d = a.defn) ∨
+      ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) (s : Objects.Symbol), (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ f.symbols[n]? = some s ∧ f.symbols.size ≤ 2^32 ∧
+        Stands idx (n,s) d ∧ ∀ x ∈ d.common, d.key = key x ∧ ∀ c ∈ x, c < 256 := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨input,rfl,rfl⟩ := assembled
+  have extra : opt.extra mode = [opt.command] := by rcases static with rfl | rfl <;> rfl
+  obtain ⟨o,chosen,here⟩ := List.mem_flatMap.mp mem
+  have pool : o ∈ i.regular ++ i.archive := select_subset chosen
+  rw [← input] at pool
+  simp only [unitInput,extra,List.mem_append,List.mem_cons,List.not_mem_nil,or_false,or_assoc] at pool
+  rcases pool with rfl | h | h
+  · obtain ⟨a,given,eq⟩ := List.mem_map.mp here
+    exact .inl ⟨a,given,eq.symm⟩
+  all_goals
+    have : o ∈ units.map UnitFile.object := by first | exact List.mem_of_mem_take h | exact List.mem_of_mem_drop h
+    obtain ⟨u,unit,rfl⟩ := List.mem_map.mp this
+    obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map mapped _).mp unit
+    obtain ⟨f,md,file,info,obj,_⟩ := input_facts parsed
+    obtain ⟨n,s,row,stands⟩ := defined_by static file info d (obj ▸ here)
+    exact .inr ⟨idx,b,f,n,s,List.mk_mem_indexed_iff_getElem?.mp at_,file,row,symbol_count static info,stands,
+      ((catalogued static file info).1 d (obj ▸ here)).common⟩
+
+/-- A name that leads to a section of a file is that of a global symbol there. -/
+theorem global_defn {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {w : List Nat} {d : Defn} (small : ∀ c ∈ w, c < 256) (win : oracle i (key w) = some d) (file : d.sectionId ≠ 0)
+    (own : d.sectionId % LinkIndex.stride ≠ inputCommon) :
+    ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) (s : Objects.Symbol), (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ f.symbols[n]? = some s ∧ s.binding ≠ 0 ∧ s.name = w ∧
+      d.sectionId = s.sect + LinkIndex.stride * idx := by
+  have mem : d ∈ candidates i (key w) := by
+    unfold oracle at win
+    rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩
+    · exact (List.mem_filter.mp (List.mem_of_mem_head? h)).1
+    · exact List.mem_of_mem_head? h
+  obtain ⟨mem,named⟩ := List.mem_filter.mp mem
+  have named : d.key = key w := by simpa using named
+  rcases List.mem_append.mp mem with h | h
+  · rcases stems static ok (List.mem_filter.mp (List.mem_filter.mp h).1).1 with ⟨a,_,rfl⟩ | ⟨idx,b,f,n,s,at_,read,row,_,⟨_,rfl,_⟩,_⟩
+    · exact absurd rfl file
+    · simp only [fromSymbol] at named
+      split at named
+      · exact absurd named.symm (separate_names small idx n)
+      · rename_i global
+        obtain ⟨_,_,_,_,_,_,_,_,short⟩ := (tables read).symbol row
+        exact ⟨idx,b,f,n,s,at_,read,row,by simpa using global,key_unique short small named,rfl⟩
+  · obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    exact absurd (by simp only [Common.defn]; unfold LinkIndex.stride inputCommon; omega) own
+
 /-- A name of one file stands for its symbol there, and for nothing in another file. -/
 theorem local_defn {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
     {idx n : Nat} {b : ByteArray} {f : FileInfo} {s : Objects.Symbol} {d : Defn} (member : (reg ++ arc)[idx]? = some b)
@@ -596,25 +648,7 @@ theorem local_defn {reg arc opt mode i ps xs} (static : Static mode) (ok : decod
   obtain ⟨input,rfl,rfl⟩ := assembled
   obtain ⟨len,slot⟩ := read_slots mapped
   have extra : opt.extra mode = [opt.command] := by rcases static with rfl | rfl <;> rfl
-  -- Each definition is one of the command, or a symbol of a file.
-  have from_ {d} (mem : d ∈ (select i).flatMap Object.defs) : (∃ a ∈ opt.definitions, d = a.defn) ∨
-      ∃ idx' b' f' n' s', (reg ++ arc)[idx']? = some b' ∧ readInfoAs 8 1 b' = .ok f' ∧ f'.symbols[n']? = some s' ∧ f'.symbols.size ≤ 2^32 ∧
-        Stands idx' (n',s') d ∧ ∀ x ∈ d.common, d.key = key x ∧ ∀ c ∈ x, c < 256 := by
-    obtain ⟨o,chosen,here⟩ := List.mem_flatMap.mp mem
-    have pool : o ∈ i.regular ++ i.archive := select_subset chosen
-    rw [← input] at pool
-    simp only [unitInput,extra,List.mem_append,List.mem_cons,List.not_mem_nil,or_false,or_assoc] at pool
-    rcases pool with rfl | h | h
-    · obtain ⟨a,given,eq⟩ := List.mem_map.mp here
-      exact .inl ⟨a,given,eq.symm⟩
-    all_goals
-      have : o ∈ units.map UnitFile.object := by first | exact List.mem_of_mem_take h | exact List.mem_of_mem_drop h
-      obtain ⟨u,unit,rfl⟩ := List.mem_map.mp this
-      obtain ⟨⟨idx',b'⟩,at_,parsed⟩ := (read_map mapped _).mp unit
-      obtain ⟨f',md,file',info,obj,_⟩ := input_facts parsed
-      obtain ⟨n',s',row',stands⟩ := defined_by static file' info d (obj ▸ here)
-      exact .inr ⟨idx',b',f',n',s',List.mk_mem_indexed_iff_getElem?.mp at_,file',row',symbol_count static info,stands,
-        ((catalogued static file' info).1 d (obj ▸ here)).common⟩
+  have from_ {d} (mem : d ∈ (select i).flatMap Object.defs) := stems static ok mem
   have mem : d ∈ candidates i (localKey idx n) := by
     unfold oracle at win
     rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩

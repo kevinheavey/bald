@@ -15,6 +15,44 @@ inductive Reason (opt : LinkOptions) (s : Source) (start : Defn) (es : List Edge
   | edge {x y} : Reason opt s start es x → (x,y) ∈ edges s (oracle s.input) → Reason opt s start es y
   | bound {b e id} : Reason opt s start es b.id → b ∈ selected s → e ∈ es → e.use b = true → id ∈ e.ids → Reason opt s start es id
 
+/-- Each reason is one for the marking of the reference, if it starts at what the names stand for. -/
+theorem Reason.reached {opt : LinkOptions} {i : Input} {ps : List Part} {start : Defn} {es : List Edge}
+    (hints : ∀ e ∈ es, ∀ id ∈ e.ids, id ∈ opt.hints.map Prod.fst) {x : Nat} (h : Reason opt (Broken.rooted true opt i ps start) start es x) :
+    LinkResolve.Reach (Broken.rooted true opt i ps start).roots (edges (Broken.rooted true opt i ps start) (oracle i)) x := by
+  have hint {e id} (me : e ∈ es) (inside : id ∈ e.ids) : id ∈ (Broken.rooted true opt i ps start).roots :=
+    List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_append_right _ (hints e me id inside)))
+  induction h with
+  | entry => exact .root (List.mem_append_left _ List.mem_cons_self)
+  | @forced n d mem win =>
+    refine .root (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_filterMap.mpr ⟨n,mem,?_⟩))))
+    rw [lookup_oracle,show oracle i (key n.bytes) = some d from win]
+    rfl
+  | retained mem keep =>
+    exact .root (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.mpr ⟨_,List.mem_filter.mpr ⟨mem,keep⟩,rfl⟩)))
+  | named me _ inside => exact .root (hint me inside)
+  | edge _ step ih => exact .step ih step
+  | bound _ _ me _ inside => exact .root (hint me inside)
+
+/-- Without names like `__start_x`, every section has a reason anyway. -/
+theorem reasons {opt : LinkOptions} {i : Input} {ps : List Part} {start : Defn} (script : opt.script = none) (markers : opt.markers = []) {x : Nat}
+    (reached : LinkResolve.Reach (Broken.rooted true opt i ps start).roots (edges (Broken.rooted true opt i ps start) (oracle i)) x) :
+    Reason opt (Broken.rooted true opt i ps start) start [] x := by
+  induction reached with
+  | step _ step ih => exact .edge ih step
+  | @root x here =>
+    rcases List.mem_append.mp here with here | here
+    · rcases List.mem_cons.mp here with rfl | here
+      · exact .entry
+      rcases List.mem_append.mp here with here | here
+      · obtain ⟨n,mem,eq⟩ := List.mem_filterMap.mp here
+        obtain ⟨d,win,rfl⟩ := Option.map_eq_some_iff.mp eq
+        exact .forced mem (by rw [← lookup_oracle]; exact win)
+      · simp [LinkOptions.hints,markers] at here
+    · simp only [LinkOptions.scriptRoots,script,Option.bind_none,List.append_nil] at here
+      obtain ⟨b,mem,rfl⟩ := List.mem_map.mp here
+      obtain ⟨mem,keep⟩ := List.mem_filter.mp mem
+      exact .retained mem keep
+
 /-- The names that a choice adds. -/
 def Choice.added (c : Choice) : List Assignment :=
   (if c.dynamic then [WeakDynamic.zero] else []) ++ (c.omitted.map SectionBounds.dormant ++ c.bounds.map SectionBounds.Binding.assignment) ++
@@ -250,6 +288,20 @@ theorem Resolves.reasons {r : Request} {c : Choice} {j : Job} (found : Resolves 
       obtain ⟨mem,keep⟩ := List.mem_filter.mp mem
       exact .retained mem keep
 
+/-- What the names stand for are roots. -/
+theorem Resolves.hints {r : Request} {c : Choice} {j : Job} (found : Resolves r c j) :
+    ∀ e ∈ c.bounds.map SectionBounds.Binding.edge, ∀ id ∈ e.ids, id ∈ (c.request r).options.hints.map Prod.fst := by
+  obtain ⟨_,_,_,_,_,_,_,bases,_,_,_⟩ := found
+  intro e me id inside
+  obtain ⟨x,mx,rfl⟩ := List.mem_map.mp me
+  rw [← bases x mx] at inside
+  obtain ⟨a,ma,rfl⟩ := List.mem_map.mp inside
+  refine List.mem_map.mpr ⟨a,List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨x.marker,?_,ma⟩),rfl⟩
+  exact List.mem_append_right _ (List.mem_append_right _ (List.mem_map_of_mem mx))
+
 #print axioms Resolves.reasons
+#print axioms Resolves.hints
+#print axioms reasons
+#print axioms Reason.reached
 
 end LinkReference.Named

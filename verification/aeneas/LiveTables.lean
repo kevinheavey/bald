@@ -1,4 +1,5 @@
 import BaldStages
+import LinkReferenceNamedLive
 import Mathlib.Logic.Relation
 
 /-! Stage 82, from what Bald's tables hold to its claim. The drain marks what the roots
@@ -24,13 +25,25 @@ def Marked (roots : Set Place) (edges : Place → Place → Prop) (n : Place) : 
 def Real (us : List (Parsed σ)) (n : Place) : Prop :=
   ∃ u, us[n.1]? = some u ∧ n.2 < u.file.sections.val.length
 
-/-- The tables of one link. The first two fields are about sections that the reference keeps,
-and the next two about those that only Bald keeps. -/
+/-- A section that the reference keeps for itself: for the entry point, for -u, because of SHF_GNU_RETAIN or its name, or because a name like
+`__start_x` was asked for on the command line. -/
+inductive First (opt : LinkOptions) (i : Input) (start : Defn) (es : List SectionBounds.Edge) (p : Part) : Prop
+  | entry : p.block.id = start.sectionId → First opt i start es p
+  | forced {n d} : n ∈ opt.forced → oracle i (key n.bytes) = some d → p.block.id = d.sectionId → First opt i start es p
+  | retained : p.block.retain = true → First opt i start es p
+  | named {e} : e ∈ es → e.forced opt = true → p.block.id ∈ e.ids → First opt i start es p
+
+/-- The tables of one link. The first three fields are about sections that the reference keeps,
+and the next two about those that only Bald keeps. `es` are the names like `__start_x` that the reference defines. -/
 structure Tables (d : Demand) (us : List (Parsed σ)) (m : Match) (opt : LinkOptions) (i : Input) (ps : List Part)
-    (start : Defn) (roots : Set Place) (edges : Place → Place → Prop) : Prop where
-  /-- From the entry point, -u, retained sections and __start_x. -/
+    (start : Defn) (es : List SectionBounds.Edge) (roots : Set Place) (edges : Place → Place → Prop) : Prop where
   rooted : ∀ p ∈ ps, p.block.unwind = false → ¬Lost i ps p.block.id → belongs (Broken.rooted d.request.gc opt i ps start) p.block = true →
-    p.block.id ∈ (Broken.rooted d.request.gc opt i ps start).roots → ∀ n, Real us n → p.block.id = m.section n.1 n.2 → n ∈ roots
+    First opt i start es p → ∀ n, Real us n → p.block.id = m.section n.1 n.2 → n ∈ roots
+  /-- From code that uses __start_x. -/
+  bounds : ∀ q ∈ ps, ∀ p ∈ ps, q.block.unwind = false → p.block.unwind = false → ¬Lost i ps p.block.id →
+    belongs (Broken.rooted d.request.gc opt i ps start) q.block = true → belongs (Broken.rooted d.request.gc opt i ps start) p.block = true →
+    ∀ e ∈ es, e.use q.block = true → p.block.id ∈ e.ids →
+      ∀ n, Real us n → p.block.id = m.section n.1 n.2 → ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n
   /-- From relocations, COMDAT groups and SHF_LINK_ORDER. -/
   followed : ∀ q ∈ ps, ∀ p ∈ ps, q.block.unwind = false → p.block.unwind = false → ¬Lost i ps p.block.id →
     belongs (Broken.rooted d.request.gc opt i ps start) q.block = true → belongs (Broken.rooted d.request.gc opt i ps start) p.block = true →
@@ -45,8 +58,9 @@ def Swept (dropped collectable : Place → Prop) (marked : Place → Prop) (us :
     (live : Nat → Nat → Bool) : Prop :=
   ∀ n, live n.1 n.2 = true ↔ ¬Real us n ∨ (¬dropped n ∧ (collectable n → marked n))
 
-/-- Unwind records take no part in groups, have no followers, and all their relocations are fields. -/
-structure Lone (ps : List Part) : Prop where
+/-- Unwind records take no part in groups, have no followers, use no name like `__start_x`, and all their relocations are fields. -/
+structure Lone (es : List SectionBounds.Edge) (ps : List Part) : Prop where
+  bounds : ∀ p ∈ ps, p.block.unwind = true → ∀ e ∈ es, e.use p.block = false
   markers : ∀ p ∈ ps, p.block.unwind = true → p.block.markers = []
   groups : ∀ p ∈ ps, p.block.unwind = true → ∀ g ∈ p.block.object.sectionGroups, p.block.id ∉ g.sections
   owners : ∀ p ∈ ps, p.block.unwind = true → ∀ q ∈ ps, q.block.linkOrder ≠ some p.block.id
@@ -96,7 +110,7 @@ theorem owned_of_select {mode : ReadMode} {xs : List Absolute} {j : Job} (ok : s
 
 /-- Every step of the marking to a section that is no unwind record comes from another kept one. -/
 private theorem source_kept (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p ∈ ps, ∀ a ∈ p.block.sites, a.owner = p.block.id)
-    (lone : Lone ps) (owners : Owned gc opt i ps start) {x y : Nat} (reached : Reach (Broken.rooted gc opt i ps start).roots
+    {es : List SectionBounds.Edge} (lone : Lone es ps) (owners : Owned gc opt i ps start) {x y : Nat} (reached : Reach (Broken.rooted gc opt i ps start).roots
       (LinkPlan.edges (Broken.rooted gc opt i ps start) (winners i).find) x)
     (edge : (x,y) ∈ LinkPlan.edges (Broken.rooted gc opt i ps start) (winners i).find) {p : Part} (mem : p ∈ alive gc opt i ps start)
     (code : p.block.unwind = false) (is : p.block.id = y) : ∃ q ∈ alive gc opt i ps start, q.block.unwind = false ∧ q.block.id = x := by
@@ -150,14 +164,17 @@ private theorem source_kept (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p 
     | true => exact absurd (eq ▸ link) (lone.owners o (there mo) h q here)
 
 theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match}
-    {roots : Defn → Set Place} {edges : Defn → Place → Place → Prop} {dropped collectable : Place → Prop} {live : Nat → Nat → Bool}
+    {es : List SectionBounds.Edge} {roots : Defn → Set Place} {edges : Defn → Place → Place → Prop} {dropped collectable : Place → Prop} {live : Nat → Nat → Bool}
     (on : d.request.gc = true)
-    (tables : ∀ start, (winners i).find (key opt.start.bytes) = some start → Tables d us m opt i ps start (roots start) (edges start))
+    (tables : ∀ start, (winners i).find (key opt.start.bytes) = some start → Tables d us m opt i ps start es (roots start) (edges start))
+    (reasons : ∀ start, (winners i).find (key opt.start.bytes) = some start → ∀ x,
+      Reach (Broken.rooted true opt i ps start).roots (LinkPlan.edges (Broken.rooted true opt i ps start) (oracle i)) x ↔
+        Named.Reason opt (Broken.rooted true opt i ps start) start es x)
     (swept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
       Swept dropped collectable (Marked (roots start) (edges start)) us live)
     (groups : ∀ n, Real us n → (∃ p ∈ ps, p.block.id = m.section n.1 n.2) → dropped n → Lost i ps (m.section n.1 n.2))
     (loaded : ∀ p ∈ ps, p.block.unwind = false → ∀ n, Real us n → p.block.id = m.section n.1 n.2 → collectable n)
-    (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p ∈ ps, ∀ a ∈ p.block.sites, a.owner = p.block.id) (lone : Lone ps) :
+    (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p ∈ ps, ∀ a ∈ p.block.sites, a.owner = p.block.id) (lone : Lone es ps) :
     Live d us opt m live i ps := by
   constructor
   · intro start found owners p mem code file sec _ same
@@ -171,21 +188,57 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match}
       have all : ∀ q ∈ alive d.request.gc opt i ps start, q.block.unwind = false → q.block.id = p.block.id → ∀ n, Real us n →
           q.block.id = m.section n.1 n.2 → Marked (roots start) (edges start) n := by
         have whole : ∀ q ∈ alive d.request.gc opt i ps start, ¬Lost i ps q.block.id := fun q mem lost => kept_whole ids owners lost q mem rfl
+        have resolve : (winners i).find = oracle i := lookup_oracle i
+        have find {id : Nat} {b : Block} (mb : b ∈ selected (Broken.rooted true opt i ps start)) (is : b.id = id)
+            (way : Named.Reason opt (Broken.rooted true opt i ps start) start es id) : ∃ q ∈ alive d.request.gc opt i ps start, q.block = b := by
+          obtain ⟨mem,chosen⟩ := List.mem_filter.mp mb
+          obtain ⟨q,here,rfl⟩ := List.mem_map.mp (show b ∈ ps.map Part.block from mem)
+          refine ⟨q,List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨here,by rw [on]; exact chosen⟩,?_⟩,rfl⟩
+          simp only [Function.comp_apply,reachable,Bool.or_eq_true,List.contains_iff_mem,live_exact,on,resolve]
+          exact .inr ((reasons start found _).mpr (is ▸ way))
+        have path : Named.Reason opt (Broken.rooted true opt i ps start) start es p.block.id := (reasons start found _).mp (by
+          rw [resolve,on] at path; exact path)
         clear same real there mem code
+        have first : ∀ q ∈ alive d.request.gc opt i ps start, q.block.unwind = false → First opt i start es q → ∀ n, Real us n →
+            q.block.id = m.section n.1 n.2 → Marked (roots start) (edges start) n := by
+          intro q kept code why n real e
+          obtain ⟨mem,chosen⟩ := List.mem_filter.mp (List.mem_filter.mp kept).1
+          exact ⟨n,(tables start found).rooted q mem code (whole q kept) chosen why n real e,.refl⟩
         generalize p.block.id = id at path ⊢
         induction path with
-        | root r =>
-          intro q kept code is n real e
-          obtain ⟨mem,chosen⟩ := List.mem_filter.mp (List.mem_filter.mp kept).1
-          exact ⟨n,(tables start found).rooted q mem code (whole q kept) chosen (is ▸ r) n real e,.refl⟩
-        | step before edge ih =>
+        | entry => exact fun q kept code is => first q kept code (.entry is)
+        | forced mem win => exact fun q kept code is => first q kept code (.forced mem win is)
+        | named me force inside => exact fun q kept code is => first q kept code (.named me force (is ▸ inside))
+        | @retained b mb keep =>
+          intro q kept code is
+          obtain ⟨mem,_⟩ := List.mem_filter.mp mb
+          obtain ⟨p,here,rfl⟩ := List.mem_map.mp (show b ∈ ps.map Part.block from mem)
+          obtain rfl := one_part ids (List.mem_filter.mp (List.mem_filter.mp kept).1).1 here is
+          exact first q kept code (.retained keep)
+        | edge before edge ih =>
           intro q mem code is n real e
+          have before := (reasons start found _).mpr before
+          have edge : _ ∈ LinkPlan.edges _ (oracle i) := edge
+          rw [← resolve,← on] at before edge
           obtain ⟨o,mo,plain,at_⟩ := source_kept ids owned lone owners before edge mem code is
           have safe := whole q mem
           obtain ⟨mem,chosen⟩ := List.mem_filter.mp (List.mem_filter.mp mem).1
           obtain ⟨mem',chosen'⟩ := List.mem_filter.mp (List.mem_filter.mp mo).1
           obtain ⟨a,there,e',follows⟩ := (tables start found).followed o mem' q mem plain code safe chosen' chosen (by rw [at_,is]; exact edge) n real e
           obtain ⟨r,root,path⟩ := ih o mo plain at_ a there e'
+          exact ⟨r,root,path.trans follows⟩
+        | bound before mb me use inside ih =>
+          intro q mem code is n real e
+          obtain ⟨o,mo,rfl⟩ := find mb rfl before
+          have safe := whole q mem
+          obtain ⟨mem,chosen⟩ := List.mem_filter.mp (List.mem_filter.mp mem).1
+          obtain ⟨mem',chosen'⟩ := List.mem_filter.mp (List.mem_filter.mp mo).1
+          have plain : o.block.unwind = false := by
+            cases h : o.block.unwind with
+            | false => rfl
+            | true => rw [lone.bounds o mem' h _ me] at use; cases use
+          obtain ⟨a,there,e',follows⟩ := (tables start found).bounds o mem' q mem plain code safe chosen' chosen _ me use (is ▸ inside) n real e
+          obtain ⟨r,root,path⟩ := ih o mo plain rfl a there e'
           exact ⟨r,root,path.trans follows⟩
       exact all p mem code rfl (file,sec) real same
     · exact .inl real
