@@ -42,13 +42,13 @@ lines. On 2026-12-24:
 
 | Statement | Lines |
 | --- | --- |
-| `Equivalent`, the claim before stream 118 | 26,780 |
-| `Equivalence`, the claim for all kinds | 26,849 |
-| The reference linker, which both include | 26,120 |
-| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,182 |
-| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,791 |
-| `Means` alone | 2,335 |
-| `Meets` alone | 6,755 |
+| `Equivalent`, the claim before stream 118 | 26,976 |
+| `Equivalence`, the claim for all kinds | 27,045 |
+| The reference linker, which both include | 26,308 |
+| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,370 |
+| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,911 |
+| `Means` alone | 2,349 |
+| `Meets` alone | 6,761 |
 
 So the general half says more and takes less than half as much reading. Almost all of the rest of the reference counts for
 one word, "succeeds". The first half needs more because `Asks` names the finished plan of the reference, layout included.
@@ -118,14 +118,14 @@ The checker prints `means`, `differs` with the conditions that fail, or `unknown
 
 Results on 2026-12-24:
 
-- **Eight programs in every kind of output**, and one more in a static program, with GNU ld 2.42, LLD, Bald in both modes and the reference, from `gcc` and `clang` commands: 426 files, all right
+- **Eight programs in every kind of output**, and two more in some kinds, with GNU ld 2.42, LLD, Bald in both modes and the reference, from `gcc` and `clang` commands: 450 files, all right
   except for the last fault of GNU ld below.
   All linkers refuse the only case without a file, `.preinit_array` in a shared object.
 - **Named damage** to each of these files, up to 28 kinds, such as a changed entry point, constructor count, symbol version, hash table,
   record in `.eh_frame_hdr`, relocation, RELRO segment, another copy of a string, or a variable in place of a GOT word. The statement refuses all of them at
   the places of the good file, so not only the search does. For these, no other condition refuses the file: writable constants, a relocation that writes to
-  read-only memory, a relocation that the startup code doesn't know, a PLT entry that ends in data, and no end of the registered unwind records. All but the
-  first crash when they run.
+  read-only memory, a relocation that the startup code doesn't know, a PLT entry that ends in data or jumps through a variable of the program, program headers
+  that aren't where startup code looks for them, and no end of the registered unwind records. All but the first crash when they run.
 - **Random flips**: 200 single bits in each of 15 files, compared with the older [comparison](system-link.md#comparing-other-linkers). Where they
   differ, the statement refuses a relocation without a symbol that names one, and accepts damage to unwind records of PLT code and to section headers.
 - **Random links** of objects, archives and libraries with a few names, in all kinds, half of them with less common options such as `--wrap`, `--defsym`,
