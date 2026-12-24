@@ -234,6 +234,16 @@ pub fn write_failure_reports(
     {
         write_dependency_file(par, path, named_output, dependencies, &args.common.aux_files, transaction)?;
     }
+    // Xcode reruns a failed link when a file this ledger lists as read or
+    // missed changes, so ld64.lld writes it whatever the inputs did wrong.
+    if !elf
+        && matches!(
+            error.kind(),
+            ErrorKind::InvalidInput | ErrorKind::SymbolResolution | ErrorKind::FatalWarnings | ErrorKind::Environment
+        )
+    {
+        bald_macho_dependency_info::write(par, diagnostics, &args.macho, dependencies, named_output, transaction)?;
+    }
     Ok(())
 }
 

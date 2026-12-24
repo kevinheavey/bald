@@ -2050,6 +2050,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-lto-cache-dir",
+ "bald-macho-dependency-info",
  "bald-output-io",
  "bald-output-stage",
  "bald-par",

@@ -489,3 +489,26 @@ fn macho_map_attributes_stubs_to_their_dylib() {
     assert_eq!(owners(" _k")[0], format!("{}]", listed("k.dylib")), "{map}");
     assert_eq!(owners(" _l")[0], format!("{}]", listed("l.dylib")), "{map}");
 }
+
+/// ld64.lld writes `-dependency_info` for a link its inputs fail, so Xcode
+/// knows which files to watch.
+#[test]
+fn a_failed_macho_link_still_writes_its_dependency_info() {
+    skip_unless!(available("clang"), "skipping: no clang");
+    let case = Case::new();
+    case.write("u.s", ".globl _u\n_u: b _missing\n");
+    command_in("clang", &case.dir).args(["-target", "arm64-apple-macos13", "-c", "u.s", "-o", "u.o"]).checked_output();
+    for input in ["u.o", "nosuch.o"] {
+        let _ = std::fs::remove_file(case.dir.join("dep"));
+        let out = command_in(bald_bfd_executable(), &case.dir)
+            .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib"])
+            .args(["u.o", input, "-o", "out.dylib", "-dependency_info", "dep"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let ledger = std::fs::read(case.dir.join("dep")).unwrap_or_else(|error| panic!("{input}: no ledger: {error}"));
+        let records: Vec<_> = ledger.split(|&byte| byte == 0).collect();
+        assert!(records.iter().any(|record| record.starts_with(b"\x10") && record.ends_with(b"u.o")), "{ledger:?}");
+        assert!(records.contains(&&b"\x40out.dylib"[..]), "{ledger:?}");
+    }
+}

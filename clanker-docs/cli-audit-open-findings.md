@@ -78,8 +78,6 @@ not only a fix.
   rule where the reference writes none, or the reverse.
 - ld.lld `--reproduce` writes nothing when a later option or script is
   invalid, which is when a reproducer is wanted. Needs a restructure.
-- Mach-O `-dependency_info` uses absolute paths and is not written when the
-  link fails.
 - ld64.lld `-object_path_lto` names ThinLTO objects `DIR/0.o`, where ld64.lld
   writes `DIR/<task>.arm64.lto.o`.
 - `--print-dylib-search` drops lines silently when stdout fails.
@@ -124,6 +122,9 @@ leave it.
   that the archive's own file does not show.
 - Mach-O map files list all objects and then all dylibs, where ld64.lld keeps
   command-line order. Only the numbers differ, and each names the right file.
+- Mach-O `-dependency_info` records absolute input paths, where ld64.lld
+  repeats the command line's. A reader need not know the link's directory, and
+  both name the same file.
 
 ## Policy questions
 

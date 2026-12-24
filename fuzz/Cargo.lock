@@ -1451,6 +1451,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-lto-cache-dir",
+ "bald-macho-dependency-info",
  "bald-output-io",
  "bald-output-stage",
  "bald-par",
@@ -3948,6 +3949,18 @@ dependencies = [
  "bald-binary-read",
  "bald-macho-read",
  "bald-macho-types",
+]
+
+[[package]]
+name = "bald-macho-dependency-info"
+version = "19.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-args-macho",
+ "bald-args-spelling",
+ "bald-output-io",
+ "bald-par",
 ]
 
 [[package]]
