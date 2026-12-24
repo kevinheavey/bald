@@ -128,16 +128,17 @@ def Traced (n : List Nat) : Prop := n = LinkReserved.ascii ".sframe" ∨ (LinkRe
 
 /-- Input sections that share an output section agree with each other.
 Linkers mix others in ways that the reference does not. -/
-structure Separate (files : List ByteArray) (i : LinkResolve.Input) : Prop where
+structure Separate (gc : Bool) (files : List ByteArray) (i : LinkResolve.Input) : Prop where
   /-- Otherwise one segment is writable and executable. -/
   access : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
     x.access &&& 1 ≠ 0 → y.access &&& 4 = 0
   /-- Bald refuses to mix thread-local and other data. -/
   threads : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
     x.header.flags &&& 0x400 = y.header.flags &&& 0x400
-  /-- The flags of an empty section count, but it is no part of the program. -/
-  empty : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
-    x.header.size = 0 → y.header.size ≠ 0 → x.access &&& y.access = x.access
+  /-- The flags of an empty section count, but it is no part of the program. The same can happen with
+  --gc-sections if GNU ld keeps a section that the reference drops. -/
+  spare : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
+    (x.header.size = 0 ∨ gc = true) → y.header.size ≠ 0 → x.access &&& y.access = x.access
   /-- Anything else in .init would lie between the pieces of the routine. -/
   routines : ∀ x, Contributes files i x → x.name ∈ [".init",".fini"].map LinkReserved.ascii → x.header.size ≠ 0 →
     startup x.name x.header.flags = true ∧ x.header.kind ≠ 8
@@ -221,7 +222,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       -- Only a script gives such names a value before the reference defines its own.
       r.options.markers = [] →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
-        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate (r.regular ++ ms) i ∧ Unread i ps ∧
+        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate r.gc (r.regular ++ ms) i ∧ Unread i ps ∧
           Unpooled r.options i ps ∧ ¬Passed files src.files r.options i ∧ ¬Overtaken i ∧ Unassigned r.options i) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 
