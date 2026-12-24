@@ -116,7 +116,7 @@ private abbrev body (r : bald_resolve_types.Resolution) (files : Slice bald_inpu
     r.gc_dead_globals r.undefined_assigned r.script_sections
     r.cross_ref_sections r.debug_unwraps x.1 x.2.1 x.2.2
 
-private theorem round (r : bald_resolve_types.Resolution) (files : Slice bald_input_types.ObjectFile) (targets : Slice GotTarget) (lld : Bool) (place : GotTarget → Option Place)
+private theorem joins (r : bald_resolve_types.Resolution) (files : Slice bald_input_types.ObjectFile) (targets : Slice GotTarget) (lld : Bool) (place : GotTarget → Option Place)
     {t : IpltTable} {places} (h : Shared place t places) (k : GotTarget) (few : t.keys.val.length < 2^32-1)
     (knows : (if lld then ok none else resolver_place files r k) = ok (place k))
     {it after : core.slice.iter.Iter GotTarget} (next : core.slice.iter.IteratorSliceIter.next it = ok (some k,after)) :
@@ -237,7 +237,7 @@ theorem shared (r : bald_resolve_types.Resolution) (files : Slice bald_input_typ
           by_contra out; rw [List.drop_eq_nil_of_le (by omega)] at d; cases d
         have small := gains.size
         rw [List.length_take] at small
-        obtain ⟨v,places'',run,own',more⟩ := round r files targets lld place own k (by simp only at small ⊢; omega) (knows k mem) next
+        obtain ⟨v,places'',run,own',more⟩ := joins r files targets lld place own k (by simp only at small ⊢; omega) (knows k mem) next
         refine .inl ⟨_,run,inside,rfl,own',?_⟩
         have : targets.val.take (n+1) = targets.val.take n ++ [k] := by
           rw [List.take_add_one]
