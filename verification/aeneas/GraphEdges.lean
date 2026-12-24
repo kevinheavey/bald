@@ -44,6 +44,16 @@ theorem scanned_length {obj : bald_input_types.ObjectFile} {stop at_ : Nat} {x y
     rw [List.length_append,List.length_singleton]
     omega
 
+theorem Prepared.offsets_length {obj : bald_input_types.ObjectFile} {words : List Std.U64} {c : bald_gc_section_scan.Chunk} {g : bald_gc_edges.GcFileEdges}
+    {targets : Slice GcTarget} {goes : Nat → Option bald_input_types.InputSectionId} {rows : List (Set Nat)} {f : Findings}
+    (made : Prepared obj words c g targets goes rows f) : g.offsets.val.length = obj.sections.val.length + 1 := by
+  obtain ⟨cs,_,cut,count,_⟩ := made.holds.cuts
+  have one := scanned_length made.scanned (Nat.zero_le _)
+  have two := congrArg List.length cut
+  have three := congrArg List.length made.offsets
+  simp at one two three count
+  omega
+
 /-- The row that the scan of section `si` left. -/
 def rowOf (rows : List (Set Nat)) (f : Findings) (si : Nat) : Set Nat := ((rows ++ [f.edges])[si+1]?).getD ∅
 
@@ -209,28 +219,49 @@ theorem word_known {obj : bald_input_types.ObjectFile (σ := σ)} (sound : ScanR
   · have := sound.sections k n h
     omega
 
-/-- The row of an ordinary section has the word of each of its relocations, and no other. The row of a section that GC does not read is empty. -/
+/-- GC reads the relocations of the section. -/
+def Readable (obj : bald_input_types.ObjectFile (σ := σ)) (si : Nat) : Prop :=
+  (∃ c, obj.sec_class.val[si]? = some c ∧ bald_section_class.SectionClass.gc_source c = ok true) ∨
+    obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0
+
+open Classical in
+/-- The row of an ordinary section has the word of each of its relocations, and no other. The row of a section that GC does not read is empty,
+and so is that of `.sframe`. -/
 theorem ordinary_row {obj : bald_input_types.ObjectFile (σ := σ)} {stop : Nat} {rows : List (Set Nat)} {f : Findings}
     (h : Scanned obj stop 0 ([],none_) (rows,f)) (si : Std.Usize) (lt : si.val < stop) {k : ScanRows.Facts}
     (facts : bald_gc_section_scan.section_facts obj si = ok (k.pinned,k.frames,k.sframe)) (plain : k.frames = false) :
-    rowOf rows f si.val = ∅ ∨ ∃ table rs, bald_input_types.ObjectFile.relas_for obj si = ok (.Ok table) ∧ Reads table rs ∧
-      rowOf rows f si.val = {n | ∃ r ∈ rs, SymbolEdge.target obj (ScanRows.symbolOf r) = some n} := by
+    if Readable obj si.val ∧ k.sframe = false then
+      ∃ table rs, bald_input_types.ObjectFile.relas_for obj si = ok (.Ok table) ∧ Reads table rs ∧
+        rowOf rows f si.val = {n | ∃ r ∈ rs, SymbolEdge.target obj (ScanRows.symbolOf r) = some n}
+    else rowOf rows f si.val = ∅ := by
   obtain ⟨f',g,section_,is⟩ := row_exact h si lt
-  obtain ⟨c,source,alloc,root,_,_,_,_,adds,other⟩ := section_
+  obtain ⟨c,source,alloc,root,class_,source_,_,_,adds,other⟩ := section_
   rw [is]
-  by_cases read : source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0
-  · obtain ⟨k',facts',adds⟩ := adds read
-    have same := ok_injective (facts.symm.trans facts')
-    simp only [Prod.mk.injEq] at same
-    obtain ⟨-,two,three⟩ := same
+  have same : Readable obj si.val ↔
+      (source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0) := by
+    refine or_congr_left ⟨?_,fun yes => ⟨c,class_,by rw [source_,yes]⟩⟩
+    rintro ⟨c',class',source'⟩
+    cases class_.symm.trans class'
+    exact ok_injective (source_.symm.trans source')
+  by_cases read : Readable obj si.val
+  · obtain ⟨k',facts',adds⟩ := adds (same.mp read)
+    have eq := ok_injective (facts.symm.trans facts')
+    simp only [Prod.mk.injEq] at eq
+    obtain ⟨-,two,three⟩ := eq
     unfold Adds at adds
     rw [← two,← three,plain] at adds
-    split at adds
-    · subst adds; exact .inl rfl
-    · simp only [Bool.false_eq_true,ite_false] at adds
+    cases trace : k.sframe with
+    | true =>
+      rw [trace] at adds
+      simp only [ite_true] at adds
+      rw [ite_eq_right (by simp),adds]
+    | false =>
+      rw [trace] at adds
+      simp only [Bool.false_eq_true,ite_false] at adds
       obtain ⟨table,rs,seen,loaded,decoded,rfl⟩ := adds
-      exact .inr ⟨table,rs,loaded,decoded,by simp [ScanRows.wanted]⟩
-  · rw [other read]; exact .inl rfl
+      rw [ite_eq_left ⟨read,rfl⟩]
+      exact ⟨table,rs,loaded,decoded,by simp [ScanRows.wanted]⟩
+  · rw [ite_eq_right fun h => read h.1,other fun h => read (same.mpr h)]
 
 #print axioms edges_lead
 #print axioms ordinary_row

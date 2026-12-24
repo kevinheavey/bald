@@ -437,7 +437,8 @@ These functions of Bald have a theorem, for any input:
   [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
   that the later steps change neither. The driver does not mark early where it knows that they would: see
   `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
-* The step from the theorems in this table to `Marking`. It needs `Bound` from
+* The step from the theorems in this table to `Marking`. [Graphed.uses and Graphed.edge](../verification/aeneas/GcStage.lean) have it for the edges of
+  relocations, in both directions, if the tables are those of the scan (`Graphed`). It needs `Bound` from
   [the binding of names](link-resolve.md#connection-to-bald-and-limits) and the facts about parsed files that ScanRows
   (`Sound`) and SelectedSections (`Tables`) assume.
 * The other assumptions of `live_of_bald`. A global that Bald takes from a file has the same definition in the reference even if the program does not
