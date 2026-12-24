@@ -22412,6 +22412,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-reloc",
+ "bald-reloc-records",
  "bald-reloc-recovery-records",
  "bald-reloc-scan",
  "bald-resolve-types",
