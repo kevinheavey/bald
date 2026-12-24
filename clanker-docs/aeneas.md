@@ -869,6 +869,13 @@ The suite replaced 379 Kani harnesses:
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
   thread-local block ends before the loaded part of the file does. `NoteStage` bounds the notes, but nothing joins its types yet.
+- [DefaultStage](../verification/aeneas/DefaultStage.lean): `assigned` proves the whole address stage of an ordinary link,
+  `bald_layout_default_addresses::assign`. It calls functions of three other crates. The translation leaves them arbitrary, and
+  [DefaultCalls](../verification/aeneas/DefaultCalls.lean) puts in their own translations. The result is `LayoutStage.Sited`, the
+  start of RELRO (`Fenced`, given `RelroPlace.Ahead`), and the places of the sections that the link does not load. It
+  assumes what `Ready` says about the sections and their order, and an image that ends below 2^47. `LayoutStage.refiled` allows for sections
+  without memory that go back to the end of the file. `assign_addresses` calls `assign` if `ordinary::options` accepts the
+  link. That condition is not translated.
 - [FilePlaces](../verification/aeneas/FilePlaces.lean): `placed` proves where `bald_layout_unloaded::place` puts the sections
   that a link does not load: after the loaded part of the file, aligned, in their order, and apart. Loaded sections keep
   their places, except those without bytes that lie past the loaded part. These go back to its end, aligned.
