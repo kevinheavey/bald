@@ -70,21 +70,12 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
-      SCCACHE_DIR: ${{ github.workspace }}/target/native-relinks-sccache
-      SCCACHE_CACHE_SIZE: 1G
-      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
-      - &windows_cache
-        uses: ./.github/actions/windows-rust-cache
-        with:
-          key-prefix: bald-native-relinks-sccache-v1
       - &windows_build
         # Optimized: how soon Bald is done decides what the next link finds.
         run: cargo build --locked --profile ci-test --no-default-features -p bald-pe
-        env:
-          RUSTC_WRAPPER: sccache
       - &windows_msvc
         name: Edit, relink, run and debug with MSVC
         shell: bash
@@ -104,9 +95,6 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
-      SCCACHE_DIR: ${{ github.workspace }}/target/native-relinks-sccache
-      SCCACHE_CACHE_SIZE: 1G
-      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
@@ -117,7 +105,6 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - *windows_cache
       - *windows_build
       - *windows_msvc
       - name: Edit, relink and run ARM64EC programs
