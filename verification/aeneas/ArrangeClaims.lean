@@ -29,7 +29,7 @@ structure Ran (d : BaldStage.Demand) (raw : List ByteArray) (sizes : List Nat) (
   /-- and go through the files in order, and through the sections of each file. -/
   visited : all.Pairwise fun a c => Loaded a → Loaded c → ConstructorOrder.earlier (spot (meant a)) (spot (meant c))
   /-- `meant` has the name, the flags and the size that the reference reads. -/
-  described : ∀ files, Equivalence.Contents d files → ∀ a ∈ all, Loaded a → BaldStage.Shows files t.job.source.input (meant a)
+  described : ∀ files, Equivalence.Contents d files → ∀ a ∈ all, Loaded a → BaldStage.SectionIn files t.job.source.input (meant a)
   /-- It is the part of the program, if the program has this section. -/
   own : ∀ a ∈ all, Loaded a → ∀ r ∈ t.job.parts ++ t.tls, r.block.id = (meant a).block.id → meant a = r
   /-- Bald drops sections with SHF_EXCLUDE and those of a group that lost, and keeps unwind records elsewhere. -/
@@ -115,7 +115,7 @@ theorem Ran.known {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)} {li
   exact fun p mp => (decoded.known (parts p (List.mem_append_left _ mp)).1).imp id fun h => ⟨h.1,h.2 files contents⟩
 
 theorem Ran.shown (R : Ran d raw sizes s m b t) (files : List ByteArray) (contents : Equivalence.Contents d files) :
-    ∀ a ∈ R.all, Loaded a → ∃ x, Equivalence.Contributes files t.job.source.input x ∧ BaldStage.Describes x (R.meant a) := fun a ma la =>
+    ∀ a ∈ R.all, Loaded a → ∃ x, Equivalence.Contributes files t.job.source.input x ∧ BaldStage.SectionOf x (R.meant a) := fun a ma la =>
   (R.described files contents a ma la).described (R.kept.means a ma la).plain.1
 
 theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)} {live : Nat → Nat → Bool} (R : Ran d raw sizes s m b t)
