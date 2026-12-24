@@ -44,6 +44,8 @@ impl Realigned {
         let mut found = Self::default();
         let (Some(script), Some(command)) = (script, section.script_id()) else { return found };
         let Command::Output(output) = command.lookup(script.commands()) else { return found };
+        let start = start_align(output, section.align);
+        found.alignments.extend((start < section.align).then_some(section.align));
         let (mut pending, mut started) = (Vec::new(), false);
         for command in &output.body {
             match command {
@@ -70,7 +72,7 @@ impl Realigned {
                 SecCommand::Fill(_) => continue,
             }
             started = true;
-            found.alignments.extend(pending.drain(..).filter(|&align| align > section.align));
+            found.alignments.extend(pending.drain(..).filter(|&align| align > start));
         }
         found
     }
@@ -174,6 +176,23 @@ pub(crate) fn slack(script: Option<&Sections>, section: &OutputSection) -> u64 {
     }
 }
 
+/// What the start of an output section aligned to `own` stays a multiple of as
+/// code before it shrinks. GNU ld takes an address in a script as it is, so
+/// after `.data . :` the padding inside moves too. A constant address stays.
+fn start_align(output: &bald_script_sections::OutputSection, own: u64) -> u64 {
+    let Some(address) = &output.addr else { return own };
+    if let Expr::Align(None, align) = address
+        && let Expr::Num(align) = &**align
+    {
+        return own.min(align & align.wrapping_neg());
+    }
+    let moves = |e: &Expr| {
+        let follows = matches!(e, Expr::Dot | Expr::Align(None, _) | Expr::Sym(_));
+        follows || matches!(e, Expr::Addr(_) | Expr::LoadAddr(_) | Expr::SizeOf(_))
+    };
+    if address.any(&moves) { 1 } else { own }
+}
+
 /// Which output sections a script puts one right after the other (firmware's
 /// `.data` and `.bss` in one memory region), so that they move together but
 /// for alignments between them: those with the same number, `NONE` for none.
@@ -249,8 +268,9 @@ pub(crate) fn follows(
     });
     let align = between(commands, &placed(commands, outsecs), first, last);
     let align = orphans.map(|s| s.align).max().unwrap_or(0).max(align);
-    // Both start on the first one's alignment before and after.
-    Some(if align > a.align { align } else { 0 })
+    // Both start on what the first one's start is a multiple of before and after.
+    let start = commands[first].output().map_or(1, |output| start_align(output, a.align));
+    Some(if align > start { align } else { 0 })
 }
 
 /// The largest alignment between the contents of the script's `owner_at`th
@@ -289,7 +309,8 @@ fn between(commands: &[Command], placed: &[Option<&OutputSection>], owner_at: us
                 if at == owner_at && at == last {
                     continue;
                 }
-                let mut inner = Vec::new();
+                let start = start_align(output, own);
+                let mut inner = vec![own];
                 for command in &output.body {
                     if let SecCommand::Assign(assign) = command
                         && assign.is_dot()
@@ -297,7 +318,7 @@ fn between(commands: &[Command], placed: &[Option<&OutputSection>], owner_at: us
                         alignments(&assign.expr, &mut inner);
                     }
                 }
-                found.extend(inner.into_iter().filter(|&align| align > own));
+                found.extend(inner.into_iter().filter(|&align| align > start));
             }
             Command::Assign(_) | Command::Discard(_) | Command::Assert(..) => {}
         }

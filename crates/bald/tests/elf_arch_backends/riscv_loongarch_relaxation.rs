@@ -429,6 +429,39 @@ fn riscv_gp_reaches_sections_the_script_puts_after_its_anchor() {
     }
 }
 
+/// `.data . :` starts where the code ends, on less than its alignment. How far
+/// `last` is behind that place depends on it, in `.data` and in what follows.
+#[test]
+fn riscv_gp_holds_back_where_the_script_starts_its_anchor_unaligned() {
+    let dir = &scratch_dir();
+    for (name, script) in [
+        ("behind", ".data . : { GP *(.data) } .bss : { *(.bss) }"),
+        ("inside", ".data . : { GP *(.data) *(.bss) }"),
+        ("less", ".data ALIGN(2) : { GP *(.data) } .bss : { *(.bss) }"),
+    ] {
+        let script = script.replace("GP", "__global_pointer$ = . + 0x800;");
+        let script = format!("SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} {script} }}");
+        std::fs::write(dir.join(format!("{name}.ld")), script).unwrap();
+    }
+    for (calls, odd) in (1..5).flat_map(|calls| [(calls, ""), (calls, "nop")]) {
+        for space in (4060..4092).step_by(2) {
+            let source = format!(
+                ".globl _start\n_start:\n.rept {calls}\n call f\n.endr\n {odd}\n lla a0, last\n ret\nf: ret\n\
+                 .data\n.p2align 3\n.dword 1\n.bss\n.p2align 3\n.space {space}\nlast: .byte 0\n"
+            );
+            let object = assemble(dir, "riscv64", "+c,+relax", "unaligned", &source);
+            for name in ["behind", "inside", "less"] {
+                let map = format!("{name}.ld");
+                linked(dir, "ld", &["-T", &map, object.to_str().unwrap(), "-o", "unaligned"]);
+                if space == 4060 {
+                    let code = disassemble(&dir.join("unaligned"));
+                    assert!(code.contains("a0, gp, "), "{name} {calls}: {code}");
+                }
+            }
+        }
+    }
+}
+
 /// The same for calls from one output section to another: embedded scripts
 /// give the vectors, the startup code and the rest one each.
 #[test]
