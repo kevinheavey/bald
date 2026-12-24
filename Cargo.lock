@@ -2310,7 +2310,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-runs"
-version = "1.3.0"
+version = "1.4.0"
 
 [[package]]
 name = "bald-eh-personality"
@@ -21805,7 +21805,7 @@ dependencies = [
 
 [[package]]
 name = "bald-process-lifetime"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-par",
  "nix",
@@ -22607,7 +22607,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-x86-64-classes"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-elf-types",
 ]

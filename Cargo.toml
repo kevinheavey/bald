@@ -212,7 +212,7 @@ bald-eh-frame-plan = { path = "crates/bald-eh-frame-plan", version = "20.0.0" }
 bald-eh-frame-policy = { path = "crates/bald-eh-frame-policy", version = "21.0.0" }
 bald-eh-frame-read = { path = "crates/bald-eh-frame-read", version = "2.0.0" }
 bald-eh-frame-rewrite = { path = "crates/bald-eh-frame-rewrite", version = "5.0.0" }
-bald-eh-frame-runs = { path = "crates/bald-eh-frame-runs", version = "1.3.0" }
+bald-eh-frame-runs = { path = "crates/bald-eh-frame-runs", version = "1.4.0" }
 bald-eh-personality = { path = "crates/bald-eh-personality", version = "1.0.0" }
 bald-elf-abi = { path = "crates/bald-elf-abi", version = "2.0.0" }
 bald-eh-field = { path = "crates/bald-eh-field", version = "1.0.0" }
@@ -1320,7 +1320,7 @@ bald-ppc64-save-restore = { path = "crates/bald-ppc64-save-restore", version = "
 bald-ppc64-toc-plan = { path = "crates/bald-ppc64-toc-plan", version = "1.0.0" }
 bald-ppc64-toc-setup = { path = "crates/bald-ppc64-toc-setup", version = "5.0.0" }
 bald-ppc64-tocs = { path = "crates/bald-ppc64-tocs", version = "2.0.0" }
-bald-process-lifetime = { path = "crates/bald-process-lifetime", version = "2.1.0" }
+bald-process-lifetime = { path = "crates/bald-process-lifetime", version = "2.2.0" }
 bald-ragged-table = { path = "crates/bald-ragged-table", version = "2.0.0" }
 bald-range-index = { path = "crates/bald-range-index", version = "1.0.0" }
 bald-relative-report = { path = "crates/bald-relative-report", version = "12.0.0" }
@@ -1365,7 +1365,7 @@ bald-reloc-scan-sh4 = { path = "crates/bald-reloc-scan-sh4", version = "13.0.0" 
 bald-reloc-scan-sparc64 = { path = "crates/bald-reloc-scan-sparc64", version = "14.0.0" }
 bald-reloc-scan-tls-rescan = { path = "crates/bald-reloc-scan-tls-rescan", version = "14.0.0" }
 bald-reloc-scan-x86-64 = { path = "crates/bald-reloc-scan-x86-64", version = "12.0.0" }
-bald-reloc-scan-x86-64-classes = { path = "crates/bald-reloc-scan-x86-64-classes", version = "2.0.0" }
+bald-reloc-scan-x86-64-classes = { path = "crates/bald-reloc-scan-x86-64-classes", version = "2.1.0" }
 bald-reproduce = { path = "crates/bald-reproduce", version = "6.0.0" }
 bald-reproduce-archive = { path = "crates/bald-reproduce-archive", version = "1.0.0" }
 bald-resolve-assign = { path = "crates/bald-resolve-assign", version = "2.0.0" }
