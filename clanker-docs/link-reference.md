@@ -445,7 +445,7 @@ These functions of Bald have a theorem, for any input:
   [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
   that the later steps change neither. The driver does not mark early where it knows that they would: see
   `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
-* The step from the theorems in this table to `Marking`. [Graphed.marking](../verification/aeneas/GcStage.lean) gives it from the least set that
+* The step from the theorems in this table to `Marking`. [Graphed.rooted](../verification/aeneas/GcRoots.lean) gives it from the least set that
   `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
   joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
   * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`), and a symbol leads
@@ -454,7 +454,8 @@ These functions of Bald have a theorem, for any input:
   * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
     one that `link_order_group` gives for each file, then the one of the markers. Missing is `Referred`: which sections refer to `__start_x`
     (`marked_exact`, `referring_exact`) and what it selects (`chosen`).
-  * The roots: names of the command and pinned sections, and nothing that GNU ld does not keep (`Origin`).
+  * The roots of a program: the scan lists each pinned section and `Pins::is_root` asks what its theorem assumes (`Pinned`), and a name of the
+    command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). The reference refuses such an object, but no theorem says so yet.
