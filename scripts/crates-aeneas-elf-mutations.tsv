@@ -510,6 +510,14 @@ FrameStoreWord	eh-frame-runs	src/stores.rs	Ok(Store::Word(at, value)) => word::<
 FrameStoreLast	eh-frame-runs	src/stores.rs	while row < last {	while row + 1 < last {	[7, 7, 7, 7, 1, 0, 0, 0, 4, 3, 2, 1, 7, 7, 7, 7]	[7, 7, 7, 7, 1, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7]	FrameStores	relocate_exact
 FrameStoreLink	eh-frame-runs	src/stores.rs	word::<BE>(out, 4, back);	word::<BE>(out, 5, back);	[7, 7, 7, 7, 1, 0, 0, 0, 4, 3, 2, 1, 7, 7, 7, 7]	[7, 7, 7, 7, 7, 1, 0, 0, 0, 3, 2, 1, 7, 7, 7, 7]	FrameStores	fde_exact
 FrameStorePointer	eh-frame-runs	src/stores.rs	long::<BE>(out, to, value);	long::<BE>(out, to - 1, value);	[5, 7, 7, 7, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1]	[5, 7, 7, 7, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 7]	FrameStores	relocate_exact
+FrameSpanFollow	eh-frame-runs	src/spans.rs	self.last < start	self.last <= start	[1, 0, 100, 100]	[1, 1, 100, 100]	FrameSpans	counts
+FrameSpanOverlap	eh-frame-runs	src/spans.rs	self.count <= 1 ||	self.count <= 2 ||	[1, 0, 100, 109]	[1, 1, 100, 109]	FrameSpans	counts
+FrameSpanEmpty	eh-frame-runs	src/spans.rs	apart && self.last < self.end	apart && self.last <= self.end	[0, 100, 0]	[1, 100, 0]	FrameSpans	counts
+FrameSpanHigh	eh-frame-runs	src/spans.rs	self.end.wrapping_sub(1)	self.end.wrapping_sub(2)	[1, 1, 100, 111]	[1, 1, 100, 110]	FrameSpans	covers
+FrameSpanPlace	eh-frame-runs	src/spans.rs	if offset >= size {	if offset > size {	[1, 1, 100, 0]	[1, 1, 100, 132]	FrameSpans	place_exact
+FrameSpanGrow	eh-frame-runs	src/spans.rs	spans[slot].high < incoming.low	spans[slot].high <= incoming.low	[0, 12]	[1, 12]	FrameSpans	grows
+FrameSpanSection	eh-frame-runs	src/spans.rs	spans[slot].section != incoming.section	spans[slot].section < incoming.section	[2, 9]	[1, 12]	FrameSpans	grows
+FrameSpanApart	eh-frame-runs	src/spans.rs	ranges[at].0 <= ranges[at - 1].1	ranges[at].0 < ranges[at - 1].1	[0]	[1]	FrameSpans	apart_exact
 FrameCollectOffset	eh-frame	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
 FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
 FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept

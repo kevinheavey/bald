@@ -66,14 +66,7 @@ pub(super) fn needed(layout: &Layout<'_>) -> bool {
         current = plan.next.as_deref();
     }
     intervals.sort_unstable();
-    let mut high = None;
-    for (low, end) in intervals {
-        if high.is_some_and(|previous| low <= previous) {
-            return true;
-        }
-        high = Some(end);
-    }
-    false
+    !bald_eh_frame_runs::spans::apart(&intervals)
 }
 
 pub(super) fn count<'link>(

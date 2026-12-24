@@ -1,5 +1,6 @@
 use bald_args_diagnostics::Diagnostics;
 use bald_eh_frame_policy::Policy;
+use bald_eh_frame_runs::spans::{Span, Starts, place};
 use bald_elf_arm::R_ARM_REL32;
 use bald_elf_types::{
     EM_386, EM_AARCH64, EM_ARM, EM_X86_64, R_386_32, R_386_PC32, R_386_PLT32, R_AARCH64_ABS64, R_AARCH64_PREL32,
@@ -133,11 +134,7 @@ pub struct Tracker {
 /// Consecutive FDEs whose `pc_begin` names the same known target.
 struct Run {
     coordinate: Coordinate,
-    first: i64,
-    last: i64,
-    end: i64,
-    ranges: bool,
-    count: usize,
+    starts: Starts,
     unordered: bool,
     exact: bool,
 }
@@ -190,14 +187,9 @@ impl Tracker {
                         return;
                     }
                     if self.decision == Decision::Proven {
-                        let addend = relocation.r_addend;
                         self.run = Some(Run {
                             coordinate,
-                            first: addend,
-                            last: addend,
-                            end: addend,
-                            ranges: !context.policy.lld,
-                            count: 0,
+                            starts: Starts::new(relocation.r_addend, !context.policy.lld),
                             unordered: false,
                             exact: false,
                         });
@@ -208,13 +200,8 @@ impl Tracker {
         let Some(run) = &mut self.run else {
             return;
         };
-        if run.count != 0 {
-            run.unordered |= relocation.r_addend <= run.last;
-        }
-        run.last = relocation.r_addend;
-        run.count += 1;
-        if run.unordered {
-            run.exact = true;
+        if !run.starts.follow(relocation.r_addend) {
+            run.unordered = true;
             self.flush();
             return;
         }
@@ -231,18 +218,11 @@ impl Tracker {
         } else {
             extent
         };
-        if run.ranges {
-            run.exact |= run.count > 1 && relocation.r_addend < run.end;
-            match extent.and_then(|size| relocation.r_addend.checked_add_unsigned(size)) {
-                Some(end) => run.end = end,
-                None => run.exact = true,
-            }
-        }
-        run.exact |= (relas.len() > 1
-            && (relas.iter().any(|row| {
-                row.r_offset >= at && row.r_offset < range + width as u64 && row.r_offset != relocation.r_offset
-            }) || relas.iter().filter(|row| row.r_offset == at).take(2).count() > 1))
-            || extent.is_none_or(|v| v == 0);
+        run.exact = !run.starts.extent(extent)
+            || (relas.len() > 1
+                && (relas.iter().any(|row| {
+                    row.r_offset >= at && row.r_offset < range + width as u64 && row.r_offset != relocation.r_offset
+                }) || relas.iter().filter(|row| row.r_offset == at).take(2).count() > 1));
         if run.exact {
             self.flush();
         }
@@ -253,30 +233,18 @@ impl Tracker {
         let Some(run) = self.run.take() else {
             return;
         };
-        let coordinate = run.coordinate;
-        // With a constant symbol/placement, signed-monotonic addends remain
-        // inside the same disjoint input byte interval if both endpoints do.
-        // Any reversal or endpoint, overflow, or end label uses writer replay.
-        let outside = |addend| {
-            coordinate
-                .value
-                .checked_add_signed(addend)
-                .is_none_or(|offset| offset >= coordinate.size || coordinate.base.checked_add(offset).is_none())
-        };
-        // Nonzero ranges in a proven monotonic run include the last start:
-        // first <= last < end. The two outer endpoints prove the whole run.
-        let high = if run.ranges { run.end.wrapping_sub(1) } else { run.last };
-        let exact = run.exact || run.unordered || outside(run.first) || outside(high);
+        let Coordinate { output, value, base, size, .. } = run.coordinate;
+        let starts = run.starts;
+        // The run is increasing, so all of it lies in the input section if
+        // both ends do. The writer replays anything else.
+        let (low, high) = (place(base, value, size, starts.first), place(base, value, size, starts.high()));
+        let exact = run.exact || run.unordered || low.is_none() || high.is_none();
         if exact && self.decision == Decision::Proven {
             self.decision = Decision::NeedsReplay;
         }
         self.builder.push_span(
-            run.count,
-            bald_eh_frame_policy::Span {
-                section: coordinate.output,
-                low: coordinate.base.wrapping_add(coordinate.value).wrapping_add_signed(run.first),
-                high: coordinate.base.wrapping_add(coordinate.value).wrapping_add_signed(high),
-            },
+            starts.count,
+            Span { section: output, low: low.unwrap_or(0), high: high.unwrap_or(u64::MAX) },
             exact,
             run.unordered,
         );

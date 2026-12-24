@@ -1497,6 +1497,7 @@ dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
  "bald-eh-frame-rewrite",
+ "bald-eh-frame-runs",
  "bald-elf-abi",
  "bald-elf-loongarch",
  "bald-elf-m68k",
@@ -1530,6 +1531,10 @@ dependencies = [
  "bald-eh-frame-read",
  "bald-error",
 ]
+
+[[package]]
+name = "bald-eh-frame-runs"
+version = "1.2.0"
 
 [[package]]
 name = "bald-elf-abi"

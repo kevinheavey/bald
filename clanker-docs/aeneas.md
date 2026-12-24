@@ -1394,6 +1394,13 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   stored in order. By `fde_exact`, an FDE whose only relocation is that of its code address gets the bytes that
   `FrameImage.Wrote` asks for. It is not proved that `Fields` takes the value from `EhReloc::value` with the right
   symbol and place. Rewritten records (`bald-eh-frame-rewrite`) and basic-block relaxation change more bytes.
+- [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
+  it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
+  span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
+  another one still holds its FDEs in order. `extend` checks the section of the span, so the hash map that finds it need
+  not be right. By `distinct`, if `apart` accepts the sorted ranges of all spans, all addresses differ. It is not proved
+  that `Tracker` in `bald-eh-frame-plan` starts a run when the symbol changes, that `classify` gives the right input
+  section, or that `needed` in `bald-layout-settle` passes the range of each span.
 - [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `parse_records` gives to a record of
   an input `.eh_frame` (`relocs::inside`), and the check after its walk (`relocs::ordered_after`). By `shares_exact`,
   if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By

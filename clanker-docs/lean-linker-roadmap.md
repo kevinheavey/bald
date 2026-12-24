@@ -1131,7 +1131,8 @@ the writer cuts. [FrameRelocs](../verification/aeneas/FrameRelocs.lean) proves t
 relocations inside it, or that the table is sorted first, and [FrameCies](../verification/aeneas/FrameCies.lean) that
 each FDE keeps its CIE. [FrameCursor](../verification/aeneas/FrameCursor.lean) proves that `Renderer` applies the
 relocations inside each record, and [FrameStores](../verification/aeneas/FrameStores.lean) that this changes only their
-fields. Left: show that the loads of the plan hold both sections and that the displacements reach, prove the rest of the
+fields. [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that a certain header plan counts distinct
+addresses. Left: show that the loads of the plan hold both sections and that the displacements reach, prove the rest of the
 claim (`sizes` and `complete`), and replace the assumptions with proofs, starting with `Fields` and the rest of
 `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so
 static links don't need that crate.

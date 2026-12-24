@@ -1,6 +1,7 @@
 pub mod errors;
 mod partial;
 use anyhow::Result;
+use bald_eh_frame_runs::spans::{self, Span};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId};
 use bald_resolve_types::{Definition, Global, Resolution};
 use rustc_hash::FxHashMap;
@@ -87,13 +88,6 @@ pub fn dead_target(
     }
 }
 
-/// Conservative function-PC coordinates, one entry per output section.
-#[derive(Clone)]
-pub struct Span {
-    pub section: usize,
-    pub low: u64,
-    pub high: u64,
-}
 #[derive(Clone)]
 pub enum Location {
     Omit,
@@ -182,10 +176,9 @@ impl HeaderPlanBuilder {
 
     #[inline]
     fn merge_span(&mut self, incoming: Span) {
-        if let Some(slot) = self.index.find(&self.spans, incoming.section) {
-            let span = &mut self.spans[slot];
-            self.unordered |= incoming.low <= span.high;
-            span.high = incoming.high;
+        let slot = self.index.find(&self.spans, incoming.section);
+        if let Some(follows) = slot.and_then(|slot| spans::extend(&mut self.spans, slot, &incoming)) {
+            self.unordered |= !follows;
         } else {
             self.spans.push(incoming);
             self.index.inserted(&self.spans);

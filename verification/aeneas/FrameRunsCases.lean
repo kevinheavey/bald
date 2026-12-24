@@ -131,4 +131,41 @@ def FrameStoreLast := record false 2#usize [.Nothing,.Word 8#usize 0x01020304#u3
 def FrameStoreLink := record false 1#usize [.Word 8#usize 0x01020304#u32]
 def FrameStorePointer := record true 1#usize [.Pointer (0#usize,5#u8) (8#usize,1#u64)]
 
+def results (r : Result (List Nat)) : List Nat :=
+  match r.match with
+  | .ok l => l
+  | _ => []
+
+/-- Whether each FDE keeps a run certain, and then the span of the run in 32 bytes at 100. -/
+def counted (ranges : Bool) (xs : List (Std.I64 × Std.U64)) : List Nat := results do
+  let start ← spans.Starts.new 0#i64 ranges
+  let (s,said) ← xs.foldlM (init := (start,[])) fun (s,said) (at_,size) => do
+    let (a,s) ← spans.Starts.follow s at_
+    let (b,s) ← spans.Starts.extent s (some size)
+    ok (s,said ++ [(a && b).toNat])
+  let high ← spans.Starts.high s
+  let low ← spans.place 100#u64 0#u64 32#u64 s.first
+  let high ← spans.place 100#u64 0#u64 32#u64 high
+  ok (said ++ [(low.map (·.val)).getD 0,(high.map (·.val)).getD 0])
+
+def FrameSpanFollow := counted false [(0#i64,8#u64),(0#i64,8#u64)]
+def FrameSpanOverlap := counted true [(0#i64,8#u64),(6#i64,4#u64)]
+def FrameSpanEmpty := counted true [(0#i64,0#u64)]
+def FrameSpanHigh := counted true [(0#i64,8#u64),(8#i64,4#u64)]
+def FrameSpanPlace := counted false [(0#i64,8#u64),(32#i64,4#u64)]
+
+/-- Add a span of a section to one of section 3 from 4 to 9: whether it follows, and the end. -/
+def grown (section_ : Std.Usize) (low high : Std.U64) : List Nat := results do
+  let all : Slice spans.Span := .from [⟨3#usize,4#u64,9#u64⟩] (by have := Std.Usize.max_def; simp; scalar_tac)
+  let (o,all) ← spans.extend all 0#usize ⟨section_,low,high⟩
+  ok ((match o with | none => 2 | some b => b.toNat) :: all.val.map (·.high.val))
+
+def FrameSpanGrow := grown 3#usize 9#u64 12#u64
+def FrameSpanSection := grown 2#usize 10#u64 12#u64
+
+def FrameSpanApart := results do
+  let l : Slice (Std.U64 × Std.U64) := .from [(4#u64,6#u64),(6#u64,7#u64)] (by have := Std.Usize.max_def; simp; scalar_tac)
+  let b ← spans.apart l
+  ok [b.toNat]
+
 end FrameRunsCases

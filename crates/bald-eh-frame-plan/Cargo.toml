@@ -8,6 +8,7 @@ version = "19.0.0"
 edition.workspace = true
 rust-version.workspace = true
 [dependencies]
+bald-eh-frame-runs.workspace = true
 bald-elf-arm.workspace = true
 bald-elf-abi.workspace = true
 bald-args-diagnostics.workspace = true
