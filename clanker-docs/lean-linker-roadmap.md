@@ -946,10 +946,24 @@ read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) fi
 **Stream 86, now:** Bald scans [a whole section](aeneas.md#small-crates-from-one-catalog) whose relocations the reference
 accepts without an error, and asks for no GOT slot. `ScanClaim` itself is open.
 
+The code of the scan should not get slower to suit Aeneas, so the fork changes instead. Branch `claude/scan-gaps-86` of the
+fork translates associated types with a lifetime, such as `RelocScan::Section<'a>`. The translations of all 209 catalog
+entries stay the same with it. Stream 75 has it for the pin after `68fef15d`.
+
 **Next**
+- Once that pin is on `main`, land Bald's branch `claude/scan-direct-86`: the loop calls `RelocScan` directly, without
+  `Rows` and `Scanner`. In a link of eight objects, each with 150,000 relocations in one section, it takes 0.7% fewer instructions than
+  `main`, as many as before `2520bcf15b`. The proofs of `ScanLoop` and `ScanPaths` have to follow it. The forwarding
+  to `X86::site` then needs no assumption.
+- Move the other proofs over from `claude/scan-rest-86`, whose code must not land: the class table of a link
+  (`classes_exact`), that `local_call` and `note_consumed` leave slots alone, and the whole file (`file_slots`). The
+  five-dimensional class table on `main` and `record_hidden_call` translate with the new fork as they are.
+- A reference to a value that holds borrows cannot stay alive in a loop yet.
+  [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-resolve-run`
   and `collect` in `bald-undefined-references`, before the scan. Both use closures that wait for stream 75. The proof
-  also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.
+  also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet, and that a
+  surviving reference to an undefined `__tls_get_addr` (`DeferredUndef`) is refused.
 
 **Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
 if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
