@@ -4228,6 +4228,7 @@ dependencies = [
  "bald-elf-replace-old",
  "bald-elf-replace-places",
  "bald-elf-replace-state",
+ "bald-elf-replace-thin-index",
  "bald-elf-types",
  "bald-fast-relink-plan",
  "bald-input-fingerprint",
@@ -5343,6 +5344,18 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-par",
  "bald-performance-policy",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-replace-thin-index"
+version = "1.0.0"
+dependencies = [
+ "bald-ar",
+ "bald-elf-replace",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-old",
+ "bald-elf-types",
  "rustc-hash",
 ]
 

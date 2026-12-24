@@ -133,6 +133,9 @@ pub fn transitions<'s>(
     changed: &[Changed<'_>],
     tables: &std::cell::OnceCell<Tables<'s>>,
 ) -> Result<(), String> {
+    if !shelf.context.lld() {
+        bald_elf_replace_thin_index::covers(shelf, changed)?;
+    }
     let (mut risky, mut given_up) = (FxHashSet::default(), FxHashSet::default());
     // The names that members define newly, or objects behind the first archive: what comes first may be another member's.
     let ahead = |key: &str| ahead(shelf.order, key);
