@@ -61,6 +61,8 @@ structure Request where
   defined : List (Name × Option Name × Int) := []
   /-- `--wrap` -/
   wrapped : List Name := []
+  /-- `-shared` -/
+  shared : Bool := false
 
 structure Command where
   request : Request := {}
