@@ -4448,6 +4448,7 @@ name = "bald-elf-replace-inputs-tables"
 version = "2.0.0"
 dependencies = [
  "bald-elf-replace",
+ "bald-elf-replace-eh",
  "bald-elf-replace-elf",
  "bald-elf-replace-index",
  "bald-elf-replace-old",
