@@ -705,6 +705,11 @@ The suite replaced 379 Kani harnesses:
   the linker defines itself are then reserved ones, since the walk leaves a name undefined, COMMON or defined by one of
   its symbols ([WalkKinds](../verification/aeneas/WalkKinds.lean)). The three crates are separate translations, so it assumes that
   their globals are the same (`Handled` and `Merged`), for links without versioned names and `--wrap`.
+- [BindLast](../verification/aeneas/BindLast.lean): the finished definition of a name is the `SameDefinition` that stage 81 has to
+  deliver, whether it comes from the objects (`definition`), from `--defsym` (`defsym`) or is one of GNU ld's default bounds
+  (`bound`). [LinkReferenceCommanded](../verification/LinkReferenceCommanded.lean) proves that the reference takes the command's definition
+  of a name. The command may define each name only once, and the objects no default bound, since
+  [the reference differs from the linkers there](link-reference.md#the-stages-of-bald).
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols

@@ -90,6 +90,7 @@ import LinkReferenceMoved
 import LinkReferenceTargets
 import LinkReferenceNameRows
 import LinkReferenceGroupRows
+import LinkReferenceCommanded
 import LinkFinishRead
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
