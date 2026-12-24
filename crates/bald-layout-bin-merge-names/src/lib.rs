@@ -91,6 +91,210 @@ impl<'link> NameIndex<'link> {
     }
 }
 
+/// What the names need of a merge input, and its bytes.
+struct Header<'link> {
+    name: &'link [u8],
+    meta: MergeMetadata,
+    align: u64,
+    size: u64,
+    data: &'link [u8],
+}
+
+fn read_header<'link>(
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    section: InputSectionId,
+    naming: OrphanNaming,
+) -> Result<Header<'link>> {
+    let obj = &files[section.file().index()];
+    let index = section.section().index();
+    let shdr = &obj.sections[index];
+    // output_name yields canonical constants for almost every
+    // merge section, so the pointer fast path resolves repeats;
+    // the content compare keeps two spellings of one name in one
+    // group (the dedup below MUST group exactly as get_sec's
+    // by-content map will).
+    // A legacy `.zdebug_*` section was decompressed at parse
+    // and is named `.debug_*`, as the placement pass names it.
+    let raw_name = obj.section_name(shdr);
+    let mbind = !naming.lld && shdr.sh_flags & bald_layout_mbind::FLAG != 0;
+    let identity = if mbind {
+        anyhow::ensure!(shdr.sh_flags & SHF_ALLOC != 0 && shdr.sh_info <= 4096, "invalid GNU MBIND merge section");
+        (shdr.sh_info + 1) | ((shdr.sh_flags as u32 & 0x405) << 16)
+    } else {
+        0
+    };
+    let name = if naming.relocatable {
+        decompressed_debug_name(storage, obj, index, raw_name).unwrap_or(raw_name)
+    } else if mbind {
+        bald_layout_mbind::output_name(shdr.sh_flags, shdr.sh_type)
+    } else {
+        match decompressed_debug_name(storage, obj, index, raw_name) {
+            Some(name) => output_name(name),
+            None if matches!(raw_name.get(1), Some(b's' | b'g')) => {
+                bald_layout_bin_names::scripted_orphan_name(obj, raw_name, shdr, naming)
+            }
+            None => output_name(raw_name),
+        }
+    };
+    let meta = MergeMetadata { flags: shdr.sh_flags, kind: shdr.sh_type, mbind: identity };
+    // A compressed section counts with the bytes that are merged, not with those in the file.
+    let (size, align) = obj.section_geometry(index);
+    Ok(Header { name, meta, align, size, data: obj.section_bytes(index)? })
+}
+
+/// The names of one chunk of merge inputs.
+#[derive(Default)]
+struct ChunkNames<'link> {
+    stats: Vec<NameStats<'link>>,
+    index_of: NameIndex<'link>,
+}
+
+impl<'link> ChunkNames<'link> {
+    /// Add an input, and return the number of its name. `own` counts the fragments of a representative.
+    #[inline]
+    fn add(&mut self, header: Header<'link>, own: Option<usize>) -> usize {
+        let local = self.index_of.find(
+            self.stats.len(),
+            |i| (self.stats[i].meta.mbind, self.stats[i].name),
+            (header.meta.mbind, header.name),
+        );
+        if local == self.stats.len() {
+            self.stats.push(NameStats {
+                name: header.name,
+                meta: header.meta,
+                align: 1,
+                frags: 0,
+                bytes: 0,
+                alloc: false,
+            });
+        }
+        let name = &mut self.stats[local];
+        name.meta.flags |= header.meta.flags;
+        name.align = name.align.max(header.align);
+        name.alloc |= header.meta.flags & SHF_ALLOC != 0;
+        if let Some(fragments) = own {
+            name.frags += fragments;
+            name.bytes += header.size;
+        }
+        local
+    }
+}
+
+/// Aeneas rejects this assignment in a loop that can return early.
+#[inline]
+fn store<'link>(slots: &mut [&'link [u8]], slot: usize, value: &'link [u8]) {
+    slots[slot] = value;
+}
+
+/// What a chunk of the header pass reads.
+#[derive(Clone, Copy)]
+struct NameInputs<'a, 'link> {
+    storage: &'link LinkStorage,
+    files: &'a [FileRef<'link>],
+    merge_inputs: &'a [InputSectionId],
+    naming: OrphanNaming,
+    representatives: &'a [MergeInputId],
+    fragments: &'a [usize],
+}
+
+impl<'link> NameInputs<'_, 'link> {
+    /// Read the merge inputs from `first` on, one for each slot.
+    fn read_chunk(
+        self,
+        first: usize,
+        aligns: &mut [u64],
+        data: &mut [&'link [u8]],
+        locals: &mut [u32],
+        found: &mut ChunkNames<'link>,
+    ) -> Result<()> {
+        for k in 0..aligns.len() {
+            let si = first + k;
+            let header = read_header(self.storage, self.files, self.merge_inputs[si], self.naming)?;
+            let own = if self.representatives[si].index() == si { Some(self.fragments[si]) } else { None };
+            aligns[k] = header.align;
+            store(data, k, header.data);
+            locals[k] = found.add(header, own) as u32;
+        }
+        Ok(())
+    }
+
+    /// Read all merge inputs in chunks.
+    fn read_all(
+        self,
+        par: &bald_par::Par,
+        aligns: &mut [u64],
+        data: &mut [&'link [u8]],
+        locals: &mut [u32],
+    ) -> Result<Vec<Vec<NameStats<'link>>>> {
+        par.chunks_mut(aligns, NAME_CHUNK)
+            .zip(par.chunks_mut(data, NAME_CHUNK))
+            .zip(par.chunks_mut(locals, NAME_CHUNK))
+            .enumerate()
+            .map(|(chunk, ((aligns, data), locals))| {
+                let mut found = ChunkNames::default();
+                self.read_chunk(chunk * NAME_CHUNK, aligns, data, locals, &mut found)?;
+                Ok(found.stats)
+            })
+            .collect()
+    }
+}
+
+/// The names of all chunks, in the order in which the inputs bring them.
+#[derive(Default)]
+struct NameGroups<'link> {
+    names: Vec<&'link [u8]>,
+    name_meta: Vec<MergeMetadata>,
+    name_align: Vec<u64>,
+    representative_frags_by_name: Vec<usize>,
+    name_alloc: Vec<bool>,
+    representative_bytes: u64,
+    index_of: NameIndex<'link>,
+}
+
+impl<'link> NameGroups<'link> {
+    /// Add what one chunk found about a name, and return the number of the name.
+    #[inline]
+    fn add(&mut self, stat: NameStats<'link>) -> MergeNameId {
+        let ni = self.index_of.find(
+            self.names.len(),
+            |i| (self.name_meta[i].mbind, self.names[i]),
+            (stat.meta.mbind, stat.name),
+        );
+        if ni == self.names.len() {
+            self.names.push(stat.name);
+            self.name_meta.push(stat.meta);
+            self.name_align.push(1);
+            self.representative_frags_by_name.push(0);
+            self.name_alloc.push(false);
+        }
+        self.name_align[ni] = self.name_align[ni].max(stat.align);
+        self.name_meta[ni].flags |= stat.meta.flags;
+        self.representative_frags_by_name[ni] += stat.frags;
+        self.name_alloc[ni] |= stat.alloc;
+        self.representative_bytes += stat.bytes;
+        MergeNameId::from_usize_unchecked(ni)
+    }
+
+    fn add_chunk(&mut self, stats: Vec<NameStats<'link>>) -> Vec<MergeNameId> {
+        let mut numbers = Vec::with_capacity(stats.len());
+        for stat in stats {
+            numbers.push(self.add(stat));
+        }
+        numbers
+    }
+}
+
+/// The names of the whole link, and the number of each chunk's names among them.
+fn join_chunks(chunks: Vec<Vec<NameStats<'_>>>) -> (NameGroups<'_>, Vec<Vec<MergeNameId>>) {
+    let mut groups = NameGroups::default();
+    let mut remap = Vec::with_capacity(chunks.len());
+    for stats in chunks {
+        remap.push(groups.add_chunk(stats));
+    }
+    (groups, remap)
+}
+
 /// Every merge input's canonical output name, alignment and bytes, and per
 /// name its first-seen metadata, alignment, representative fragment count
 /// and whether any contributor is allocated. `fragments` counts those
@@ -117,6 +321,7 @@ pub fn merge_names<'link>(
     fragments: &[usize],
 ) -> Result<MergeNames<'link>> {
     let nsec = merge_inputs.len();
+    let inputs = NameInputs { storage, files, merge_inputs, naming, representatives, fragments };
     // Each section's header, name and bytes are cold: read them in parallel
     // Each chunk interns
     // its names locally; merging the chunks' short lists in order then
@@ -125,112 +330,13 @@ pub fn merge_names<'link>(
     let mut sec_align = vec![0u64; nsec];
     let mut merge_data: Vec<&'link [u8]> = vec![&[]; nsec];
     let mut sec_local = vec![0u32; nsec];
-    let chunk_names: Vec<Vec<NameStats<'link>>> = par
-        .chunks_mut(&mut sec_align, NAME_CHUNK)
-        .zip(par.chunks_mut(&mut merge_data, NAME_CHUNK))
-        .zip(par.chunks_mut(&mut sec_local, NAME_CHUNK))
-        .enumerate()
-        .map(|(chunk, ((aligns, data), locals))| {
-            let mut stats: Vec<NameStats<'link>> = Vec::new();
-            let mut index_of = NameIndex::default();
-            for k in 0..aligns.len() {
-                let si = chunk * NAME_CHUNK + k;
-                let section = merge_inputs[si];
-                let obj = &files[section.file().index()];
-                let shdr = &obj.sections[section.section().index()];
-                // output_name yields canonical constants for almost every
-                // merge section, so the pointer fast path resolves repeats;
-                // the content compare keeps two spellings of one name in one
-                // group (the dedup below MUST group exactly as get_sec's
-                // by-content map will).
-                // A legacy `.zdebug_*` section was decompressed at parse
-                // and is named `.debug_*`, as the placement pass names it.
-                let raw_name = obj.section_name(shdr);
-                let index = section.section().index();
-                let mbind = !naming.lld && shdr.sh_flags & bald_layout_mbind::FLAG != 0;
-                let identity = if mbind {
-                    anyhow::ensure!(
-                        shdr.sh_flags & SHF_ALLOC != 0 && shdr.sh_info <= 4096,
-                        "invalid GNU MBIND merge section"
-                    );
-                    (shdr.sh_info + 1) | ((shdr.sh_flags as u32 & 0x405) << 16)
-                } else {
-                    0
-                };
-                let oname = if naming.relocatable {
-                    decompressed_debug_name(storage, obj, index, raw_name).unwrap_or(raw_name)
-                } else if mbind {
-                    bald_layout_mbind::output_name(shdr.sh_flags, shdr.sh_type)
-                } else {
-                    match decompressed_debug_name(storage, obj, index, raw_name) {
-                        Some(name) => output_name(name),
-                        None if matches!(raw_name.get(1), Some(b's' | b'g')) => {
-                            bald_layout_bin_names::scripted_orphan_name(obj, raw_name, shdr, naming)
-                        }
-                        None => output_name(raw_name),
-                    }
-                };
-                let align = obj.section_geometry(index).1;
-                let local = index_of.find(stats.len(), |i| (stats[i].meta.mbind, stats[i].name), (identity, oname));
-                if local == stats.len() {
-                    stats.push(NameStats {
-                        name: oname,
-                        meta: MergeMetadata { flags: shdr.sh_flags, kind: shdr.sh_type, mbind: identity },
-                        align: 1,
-                        frags: 0,
-                        bytes: 0,
-                        alloc: false,
-                    });
-                }
-                let name = &mut stats[local];
-                name.meta.flags |= shdr.sh_flags;
-                name.align = name.align.max(align);
-                name.alloc |= shdr.sh_flags & SHF_ALLOC != 0;
-                if representatives[si].index() == si {
-                    name.frags += fragments[si];
-                    name.bytes += shdr.sh_size;
-                }
-                aligns[k] = align;
-                data[k] = obj.section_bytes(section.section().index())?;
-                locals[k] = local as u32;
-            }
-            Ok(stats)
-        })
-        .collect::<Result<_>>()?;
-    let mut names: Vec<&'link [u8]> = Vec::new();
-    let mut name_meta: Vec<MergeMetadata> = Vec::new();
-    let mut name_align: Vec<u64> = Vec::new();
-    let mut representative_frags_by_name: Vec<usize> = Vec::new();
-    let mut name_alloc: Vec<bool> = Vec::new();
-    let mut representative_bytes = 0u64;
-    let mut index_of = NameIndex::default();
-    let remap: Vec<Vec<MergeNameId>> = chunk_names
-        .iter()
-        .map(|stats| {
-            stats
-                .iter()
-                .map(|stat| {
-                    let ni =
-                        index_of.find(names.len(), |i| (name_meta[i].mbind, names[i]), (stat.meta.mbind, stat.name));
-                    if ni == names.len() {
-                        names.push(stat.name);
-                        name_meta.push(stat.meta);
-                        name_align.push(1);
-                        representative_frags_by_name.push(0);
-                        name_alloc.push(false);
-                    }
-                    name_align[ni] = name_align[ni].max(stat.align);
-                    name_meta[ni].flags |= stat.meta.flags;
-                    representative_frags_by_name[ni] += stat.frags;
-                    name_alloc[ni] |= stat.alloc;
-                    representative_bytes += stat.bytes;
-                    MergeNameId::from_usize_unchecked(ni)
-                })
-                .collect()
-        })
-        .collect();
+    let chunk_names = inputs.read_all(par, &mut sec_align, &mut merge_data, &mut sec_local)?;
+    let (groups, remap) = join_chunks(chunk_names);
     let sec_ni: Vec<MergeNameId> =
         par.iter(&sec_local).enumerate().map(|(si, &local)| remap[si / NAME_CHUNK][local as usize]).collect();
+    let NameGroups {
+        names, name_meta, name_align, representative_frags_by_name, name_alloc, representative_bytes, ..
+    } = groups;
     Ok(MergeNames {
         sec_align,
         merge_data,

@@ -622,6 +622,10 @@ are about single functions. Stream 84 should remove the last of these:
 - `fill_all` in `bald-layout-bin-merge-parts` cuts the records with `split_at_mut` by shard and then by part, as its model does.
 - In `dedup_named`, a result word is what its writer stores (`hashed_words`, `exact_words`), an estimate of a table's size only sizes it, and the model
   leaves out the writes that are recorded for the output (`merge_hashed`, `merge_exact`).
+- `read_header` gives an alignment that is a power of two, and bytes that are not longer than the size beside them (`headers` in `fit_of_named`).
+- `NameInputs::read_all` runs `read_chunk` once for each chunk of `NAME_CHUNK` inputs, with that chunk's part of the three slices, and collects the
+  results in order. The model in `[layout-bin-merge-names.models]` does this one chunk after the other. It stands for the zipped `chunks_mut`,
+  `enumerate`, `map` and `collect` in Rust, which Aeneas rejects because the slices hold borrows.
 - `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both.
 - `finish_merge_dedup` calls `names_of_outputs`, `place_names`, `bases_in` and `rebase` in this order, with these shards and its output
   sections, and later steps only make the sections larger. [names_of_placed and rests_of_names](../verification/aeneas/MergeStageNames.lean) prove the rest.
@@ -1216,9 +1220,9 @@ These are proved about the functions. Bald never removes single fragments.
 - Prove the fields of `Computed`. `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
   `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows
-  of every table that `dedup_named` makes. What is left is `merge_names` before it, which has to
-  give what `NamesFit` asks for, and `finish_merge_dedup` after it. Aeneas rejects both: `merge_names` collects an iterator into a `Result` and
-  compares raw pointers, and `finish_merge_dedup` uses `ParIteratorExt`, whose methods return `impl Fn`.
+  of every table that `dedup_named` makes. `fit_of_named` in [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives what it needs of the names from the result of `merge_names`.
+  What is left is `read_header`, which reads one section's name, alignment and bytes, and `finish_merge_dedup`. Aeneas rejects the second, which
+  uses `ParIteratorExt`, whose methods return `impl Fn`.
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
   `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
   the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.

@@ -2601,7 +2601,7 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-equal` and `layout-bin-merge-finish`. The second translates
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-names`, `layout-bin-merge-dedup`, `layout-bin-merge-equal` and `layout-bin-merge-finish`. The third translates
 functions of nine crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
@@ -2663,6 +2663,11 @@ functions of nine crates together, since one table passes through all of them.
   [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean): each row of a table has the place where its shard keeps the same bytes. This
   holds for tables that compare bytes (`exact_named`) and for those that hash, whether they are expanded here or by `finish_merge_dedup` (`hashed_named`).
   `NamesFit` says what this needs from `merge_names`. It is not proved that `dedup_named` returns.
+- [MergeNamesJoin](../verification/aeneas/MergeNamesJoin.lean): `merge_names` gives every merge input the number of its output name, whose alignment
+  is at least as large, and no two numbers have the same name (`names_read`). It counts the fragments and bytes of all inputs that represent others.
+  [MergeNameIndex](../verification/aeneas/MergeNameIndex.lean) has the lookup, which compares the first 16 names one by one and keeps the others in a map.
+  [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives `NamesFit` from this. The headers are arbitrary: what `read_header` returns is not
+  proved, and `read_all`, which cuts the chunks and starts the workers, has a model.
 - These functions also return, on what the stage gives them. For the scan, the sort and the class tables the theorems above say so.
   [MergeProbe](../verification/aeneas/MergeProbe.lean) proves that a probe of the hash table ends, since a free slot is always left,
   and [MergeDedupEnds](../verification/aeneas/MergeDedupEnds.lean), [MergeExactEnds](../verification/aeneas/MergeExactEnds.lean),
@@ -2702,6 +2707,9 @@ The Rust was changed for this. Whole links run about as many instructions as bef
 - The table for giant links has no lifetime any more. It never held a borrow, and Aeneas rejects a slice of tables that have one.
 - `dedup_frags` calls `dedup_named` after `merge_names`. The closure of a shard owns its tables and gets the writes back, because Aeneas rejects a
   struct that borrows them. `ExactMerge` and `HashedMerge` choose the loop with an `if` instead of a function pointer. This costs nothing: six links ran 0.002% to 0.018% fewer instructions.
+- `merge_names` is split into the header of one input (`read_header`), a chunk and the join of the chunks. Aeneas rejects `slots[k] = value` in a
+  loop if the values are borrows and the loop can return early, but takes it in a function of its own (`store`). The split
+  costs no instructions: between none and −0.017% on six links.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
 
 `seconds` in a catalog entry is the time that a crate added to its CI job in a measured run. Only crates with much slower
