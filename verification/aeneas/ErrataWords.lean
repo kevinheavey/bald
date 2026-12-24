@@ -92,12 +92,23 @@ theorem branches_exact (w : Std.U32) : is_branch w = ok (branches w) := by
   unfold is_branch
   total
 
+private theorem writes (w r : Std.U32) : Total (writes_register w r) := by
+  simp only [writes_register,is_v8_load,has_writeback,rn,rt,is_load_store_exclusive,is_load_literal,is_load_exclusive,is_unsigned_immediate,is_single_register,
+    is_unscaled,is_immediate_post,is_unprivileged,is_immediate_pre,is_register_offset,is_stp_post,is_stp_offset,is_stp_pre,is_st1_multiple,is_st1_multiple_post,
+    is_st1_single,is_st1_single_post,is_st1_multiple_opcode,is_st1_single_opcode]
+  total
+
 theorem addressed_exact (a b c : Std.U32) : is_843419_sequence a b c = ok (addressed a b c) := by
   refine Total.yes ?_
-  simp only [is_843419_sequence,is_adrp,is_load_store_class,is_load_store_exclusive,is_load_literal,is_stp,is_stnp,is_st1,writes_register,is_unsigned_immediate,rn,rt,
-    is_single_register,is_v8_load,has_writeback,is_load_exclusive,is_unscaled,is_immediate_post,is_unprivileged,is_immediate_pre,is_register_offset,
+  simp only [is_843419_sequence,is_adrp,is_load_store_class,is_load_store_exclusive,is_load_literal,is_stp,is_stnp,is_st1,is_unsigned_immediate,rn,rt,
     is_stp_post,is_stp_offset,is_stp_pre,is_st1_multiple,is_st1_multiple_post,is_st1_single,is_st1_single_post,is_st1_multiple_opcode,is_st1_single_opcode]
-  total
+  repeat' first
+    | exact writes _ _
+    | exact ⟨_,rfl⟩
+    | exact ⟨_,Straight.shr _ _ (by decide)⟩
+    | (apply Total.bind; swap; intro _ _)
+    | apply Total.ite
+    | split
 
 private theorem bit (w n : Std.U32) (h : n.val < 32) : ∃ b, memory_operation.closure.Insts.CoreOpsFunctionFnTupleU32U32.call w n = ok b ∧ b.val ≤ 1 := by
   have low (y : Std.U32) : (y &&& 1#u32).val ≤ 1 := by rw [UScalar.val_and]; exact Nat.and_le_right

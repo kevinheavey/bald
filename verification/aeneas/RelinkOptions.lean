@@ -14,7 +14,7 @@ private theorem ne_of {T : Type} [DecidableEq T] {eq : core.cmp.PartialEq T T} {
   simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,same]
 
 deriving instance DecidableEq for bald_args_elf.OutputKind, bald_args_elf.Bsymbolic, bald_args_elf.CetReport,
-  bald_args_elf.DebugCompress, bald_args_common.IcfArg
+  bald_args_elf.DebugCompress, bald_args_common.IcfArg, bald_args_common.Temporaries
 
 private theorem kind_eq (a b) :
     bald_args_elf.OutputKind.Insts.CoreCmpPartialEqOutputKind.eq a b = ok (decide (a = b)) := by
@@ -36,6 +36,11 @@ private theorem icf_eq (a b) :
     bald_args_common.IcfArg.Insts.CoreCmpPartialEqIcfArg.eq a b = ok (decide (a = b)) := by
   cases a <;> cases b <;>
     simp [bald_args_common.IcfArg.Insts.CoreCmpPartialEqIcfArg.eq,Discriminant.read_discriminant,bald_args_common.IcfArg.read_discriminant]
+
+private theorem temporaries_eq (a b) :
+    bald_args_common.Temporaries.Insts.CoreCmpPartialEqTemporaries.eq a b = ok (decide (a = b)) := by
+  cases a <;> cases b <;>
+    simp [bald_args_common.Temporaries.Insts.CoreCmpPartialEqTemporaries.eq,Discriminant.read_discriminant,bald_args_common.Temporaries.read_discriminant]
 
 private theorem empty {T : Type} (v : alloc.vec.Vec T) : alloc.vec.Vec.is_empty v = ok (decide (v.val = [])) := by
   simp [alloc.vec.Vec.is_empty]
@@ -59,7 +64,7 @@ theorem refusal_known {args} (run : bald_elf_replace_admit.refusal args = ok non
     args.elf.optimization.fix_cortex_a53_835769 = false ∧ args.elf.linking.retain_symbols = none ∧
     (args.elf.output_kind = .Shared → args.elf.dynamic.bsymbolic = .Off ∧ args.elf.dynamic.dynamic_list = none) := by
   unfold bald_elf_replace_admit.refusal at run
-  simp only [kind_eq,empty,
+  simp only [kind_eq,temporaries_eq,empty,
     ne_of (eq := bald_args_elf.Bsymbolic.Insts.CoreCmpPartialEqBsymbolic) (symbolic_eq _ _),
     ne_of (eq := bald_args_elf.CetReport.Insts.CoreCmpPartialEqCetReport) (report_eq _ _)] at run
   -- The structure of all options is large. Only these values matter.
@@ -69,7 +74,8 @@ theorem refusal_known {args} (run : bald_elf_replace_admit.refusal args = ok non
     args.elf.optimization.fix_cortex_a53_835769 = fixed, args.elf.linking.retain_symbols = kept,
     args.elf.dynamic.bsymbolic = symbolic, args.elf.dynamic.dynamic_list = listed,
     args.elf.linking.z_flags.unique_locals = unique,
-    args.elf.linking.z_flags.cet.execute_only_report = report at run ⊢
+    args.elf.linking.z_flags.cet.execute_only_report = report, args.common.temporaries = labels,
+    args.common.strip_all = stripped at run ⊢
   clear args
   cases kind <;> simp [refuses_first,refuses_last] at run ⊢
   all_goals simp [run]
