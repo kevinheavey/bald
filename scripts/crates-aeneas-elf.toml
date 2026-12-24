@@ -1257,7 +1257,7 @@ types = [
 ]
 functions = ["got.add_site", "resolver_place"]
 cases = "GotTableCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "retained"], IfuncPlaces = ["shared"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "retained"], IfuncPlaces = ["shared"] }
 
 [layout-ifunc-aliases.models]
 "bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
@@ -1392,6 +1392,35 @@ modules = { Straight = [], AllPaths = [], GlobalFlags = ["global_flags"], Loader
 "alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
 "hashbrown_1.table.HashTable" = "List T"
 "bald_global_name.ShortBytes" = "Slice Std.U8"
+
+# Which copies share their room, and how large it is. What a name stands for in its library is an input of the theorem.
+[layout-dyn-copies]
+labels = true
+roots = ["crate::assign", "crate::share_with_aliases"]
+include = ["bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_dynamic::SharedObject", "bald_dso_definitions::DsoSym"]
+opaque = ["crate::copied_object"]
+types = [
+    "bald_dso_definitions.Definitions",
+    "bald_gc_edges.parent.ParentWord",
+    "bald_input_name.NameHashKeys",
+    "bald_input_storage.ArenaAlloc",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+]
+functions = ["copied_object"]
+cases = "CopyRoomsCases"
+modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], MapLooks = [], CopyRooms = ["assigned"] }
+
+[layout-dyn-copies.models]
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
+"std.collections.hash.map.OccupiedEntry.get" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (_, v) => ok v"
+"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
+"alloc.rcs.arc.Arc" = "T"
+"bald_global_name.ShortBytes" = "Slice Std.U8"
+"anyhow.Error" = "Unit"
+"hashbrown_1.table.HashTable" = "List T"
 
 # What the scan of a file returns: its lists without repeats. The hash of a key only decides where a set stores it.
 [reloc-scan-loop]

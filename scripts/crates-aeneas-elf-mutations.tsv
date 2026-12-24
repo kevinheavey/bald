@@ -795,3 +795,4 @@ RepeatsDense	reloc-scan-loop	reloc-scan:src/got_demands.rs	*word |= mask;	*word 
 RepeatsRelaxed	reloc-scan-loop	reloc-scan:src/lib.rs	dedup(&mut self.relaxed_imports);	self.relaxed_imports.clear();	some [7]	some []	ScanLists	deduped_same
 NumberedLibraries	dso-first-definition	src/lib.rs	_ => first_definition(self.dsos.iter().copied().enumerate(), name)	_ => first_definition(self.dsos.iter().copied().enumerate().map(|(at, dso)| (at + 1, dso)), name)	some 0	some 1	FirstLibrary	asks
 WeakFlags	reloc	src/lib.rs	&& global.visibility() == 0	&& global.visibility() != 0	[some 1, some 32]	[some 32, some 1]	GlobalFlags	global_flags
+CopyShared	layout-dyn-copies	src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
