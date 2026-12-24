@@ -994,6 +994,10 @@ The suite replaced 379 Kani harnesses:
 - [Renumbered](../verification/aeneas/Renumbered.lean): after a patch makes `.dynsym` again, each number that relocations use for a symbol
   leads to the row that now comes from it, or says that the symbol went. New imports and new exports have the numbers that relocations
   already gave them. It assumes fewer than 2³² symbols.
+- [HashTable](../verification/aeneas/HashTable.lean): the bytes of the `.gnu.hash` that a patch makes (`built`), and that the loader's
+  walk gets to each export (`finds`): its bits are in the filter, its bucket starts at or before it, no word before it ends the
+  walk, and its own word has its hash. It assumes that the exports are in the order of their buckets, which `sort_by_key` in
+  `rewrite` gives, a filter of a power of two words, and a shift below 32, which Bald's own tables have.
 - [ReservedRoom](../verification/aeneas/ReservedRoom.lean): the first patch keeps a table and the room
   after it exactly if one LOAD maps all of it from the file and no other section has a byte there, for
   any segments and sections (Kani checked one segment and two sections).

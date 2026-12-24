@@ -219,7 +219,7 @@ modules = { Straight = [], StubBytes = [], RunRestore = ["unpacked"], AdlerJoin 
 [memory-advice]
 roots = ["crate::pages::merge_page_range", "crate::pages::discard_chunks", "crate::pages::input_discard_chunks"]
 cases = "AdviceRangesCases"
-modules = { Straight = [], AdviceChunks = ["split"], AdviceRanges = ["merge", "advised"] }
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], AdviceChunks = ["split"], AdviceRanges = ["merge", "advised"] }
 
 [driver-options-trie]
 roots = ["crate::transition", "crate::exact", "crate::lookup"]

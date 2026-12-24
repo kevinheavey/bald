@@ -158,13 +158,16 @@ labels = true
 cases = "HolderCases"
 modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Holder = ["holder_exact"] }
 
-# Where a relocation finds its symbol after the dynamic symbol table was made again.
+# The dynamic symbol table that a patch makes again: where a relocation finds its symbol, and the hash table.
 [elf-replace-dynsym]
-roots = ["crate::symbol_indices"]
+roots = ["crate::symbol_indices", "crate::hash::_::build"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_unbind::GONE"]
 labels = true
 cases = "RenumberedCases"
-modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Renumbered = ["numbers_exact"] }
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Renumbered = ["numbers_exact"], HashTable = ["built", "finds"] }
+
+[elf-replace-dynsym.models]
+"Shared0U32.Insts.CoreOpsArithRemU32U32.rem" = "fun a b => a % b"
 
 [elf-replace-arch]
 roots = ["crate::Machine::stub", "crate::Machine::thunk", "crate::Machine::entry_slot", "crate::Machine::thunk_size", "crate::Machine::stub_size"]

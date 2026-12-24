@@ -7,7 +7,7 @@ import YieldLoop
 `numbers_exact` is what keeps each one on the same symbol. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_elf_replace_dynsym
 open PartialLoop (Gives)
-open YieldLoop (along numbered)
+open YieldLoop (along extended filled numbered same_value)
 namespace Renumbered
 -- Addition is a different function with and without overflow checks.
 set_option linter.unusedSimpArgs false
@@ -88,29 +88,6 @@ private theorem mapped (asks : ∀ e, fn.call f e = ok (place e)) (index : Slice
     obtain ⟨p,hp,rfl⟩ := List.mem_map.mp he
     exact b p hp
 end
-
-private theorem same_value {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b := by simpa using h
-
-private theorem extended {α : Type} (v w : alloc.vec.Vec α) :
-    Gives (alloc.vec.Vec.extend (core.iter.traits.collect.IntoIteratorVec α) v w) fun u => u.val = v.val ++ w.val := by
-  unfold alloc.vec.Vec.extend
-  refine Gives.step fun it start => ?_
-  obtain rfl := same_value start
-  refine along (core.iter.traits.iterator.Iterator.Yields.ofVec w) (fun i (u : alloc.vec.Vec α) => (u,i))
-    (fun before u => u.val = v.val ++ before) ?_ ?_ (by simp)
-  · intro i j x u before next _ here
-    have next : alloc.vec.into_iter.IteratorIntoIter.next i = ok (some x,j) := next
-    unfold alloc.vec.Vec.extendStep
-    show Gives (alloc.vec.into_iter.IteratorIntoIter.next i >>= _) _
-    rw [Straight.pass next]
-    refine Gives.step fun u' add => Gives.ret ⟨u',rfl,?_⟩
-    rw [show u'.val = _ from PartialLoop.pushed _ add,here,List.append_assoc]
-  · intro i j u next here
-    have next : alloc.vec.into_iter.IteratorIntoIter.next i = ok (none,j) := next
-    unfold alloc.vec.Vec.extendStep
-    show Gives (alloc.vec.into_iter.IteratorIntoIter.next i >>= _) _
-    rw [Straight.pass next]
-    exact Gives.ret here
 
 /-- The rows that stay get their numbers. -/
 private theorem kept (stay : Slice Std.Usize) (index : alloc.vec.Vec Std.U32) (few : stay.val.length ≤ 2^32) :
@@ -197,17 +174,10 @@ theorem numbers_exact (count named exported : Std.Usize) (stay : Slice Std.Usize
       (∀ k < named.val, ∃ x, v.val[count.val + imports + k]? = some x ∧
         ((∃ n e, entries.val[n]? = some e ∧ e.numbered.map (·.val) = some k ∧ x.val = exported.val + n) ∨
           x = 4294967295#u32 ∧ ∀ e ∈ entries.val, e.numbered.map (·.val) ≠ some k)) := by
-  have filled (n : Std.Usize) : Gives (alloc.vec.from_elem_global core.clone.CloneU32 4294967295#u32 n) fun v =>
-      v.val = List.replicate n.val 4294967295#u32 := by
-    intro v ran
-    obtain ⟨u,run,val,_⟩ := Straight.result (alloc.vec.from_elem_global_spec core.clone.CloneU32 4294967295#u32 n rfl)
-    rw [ran] at run
-    obtain rfl := same_value run
-    exact val
   unfold symbol_indices
   simp only [gone]
   refine Gives.step fun index made => ?_
-  have made := filled count index made
+  have made := filled core.clone.CloneU32 _ count (fun _ => rfl) index made
   refine Gives.step fun it start => Gives.step fun it' start' => ?_
   obtain rfl : (⟨stay,0⟩ : core.slice.iter.Iter Std.Usize) = it := by simpa [core.slice.Slice.iter] using start
   obtain rfl : (⟨⟨stay,0⟩,0#usize⟩ : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.Usize)) = it' := by
@@ -233,7 +203,7 @@ theorem numbers_exact (count named exported : Std.Usize) (stay : Slice Std.Usize
   refine Gives.step fun index3 ran => ?_
   obtain ⟨l,is3,vals⟩ := added stay.len exported _ (by omega) index3 ran
   refine Gives.step fun numbers made' => ?_
-  have made' := filled named numbers made'
+  have made' := filled core.clone.CloneU32 _ named (fun _ => rfl) numbers made'
   refine Gives.step fun ⟨o,s3⟩ ran => ?_
   have placed := mapped _ () (·.numbered) (fun _ => rfl) numbers.slice entries exported small _ ran
   dsimp only at placed

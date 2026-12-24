@@ -339,7 +339,7 @@ theorem advised (ranges : alloc.vec.Vec Span) (page : Std.Usize) (power : page.v
   obtain ⟨m,top,e2,inv,cover⟩ := merge_all p (Iterator.Yields.ofVec v) order
     (alloc.vec.Vec.with_capacity Span (alloc.vec.Vec.len v)) 0 ⟨by simp [alloc.vec.Vec.with_capacity],
       by simp [alloc.vec.Vec.with_capacity]⟩ (fun _ _ => Nat.zero_le _)
-  obtain ⟨ls,all,yields⟩ := flatMap
+  obtain ⟨ls,all,yields⟩ := YieldLoop.flatMap
     (into := core.iter.traits.collect.IntoIterator.Blanket pieces)
     (fn := P.Insts.CoreOpsFunctionFnMutTuplePairUsizeUsizeMapStepByRangeUsizeclosure)
     Split pages.discard_chunks (Iterator.Yields.ofVec m) (fun r mem => by
