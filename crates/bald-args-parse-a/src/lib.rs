@@ -1,7 +1,7 @@
 mod driver;
 mod elf;
 mod reporting;
-mod unresolved_action;
+pub mod unresolved_action;
 use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};
 use bald_args_elf::SectionOrder;

@@ -72,21 +72,6 @@ fn file_or_switch(arg: &str, pe: bool) -> WordRole {
     }
 }
 
-/// Pass on what the words that `front` read ask of the diagnostics and of the list of exports.
-fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<()> {
-    if state.common.args.no_warnings {
-        diagnostics.silence();
-        diagnostics.allow_recovered_errors();
-    }
-    if state.common.args.fatal_warnings {
-        diagnostics.begin_fatal_warnings();
-    }
-    let dynamic = &mut state.elf_dynamic;
-    let exports = std::mem::take(&mut dynamic.exports);
-    dynamic.dynamic_list_explicit |= bald_args_exports::add(exports, &mut dynamic.args.dynamic_list)?;
-    Ok(())
-}
-
 pub fn parse_options<'arg>(
     diagnostics: &Diagnostics,
     (chroot, mut pe_flags, selected): (Option<PathBuf>, slash::Flags, bald_args_pe_gnu::ParserDriver),
@@ -115,7 +100,7 @@ pub fn parse_options<'arg>(
     state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
     // A compiler's line for GNU ld needs no other handler.
     let read = if driver == Driver::Gnu { bald_args_plain::words::front(words, &mut state) } else { 0 };
-    settle_front(diagnostics, &mut state)?;
+    bald_args_parse_a::unresolved_action::settle_front(diagnostics, &mut state)?;
     note_resolution_files(&words[..read], &state.elf_link.args, &mut state.relink_ignored_args);
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);

@@ -1,5 +1,5 @@
 use bald_args_diagnostics::Diagnostics;
-use bald_args_state::{CommonState, ElfLinkState};
+use bald_args_state::{CommonState, ElfLinkState, ParseState};
 use bald_args_unresolved::DiagnosticPolicy;
 
 /// What an option changes in the link's shared diagnostics.
@@ -84,6 +84,21 @@ pub fn apply(
         diagnostics.begin_fatal_warnings();
     }
     true
+}
+
+/// Pass on what the words that `front` read ask of the diagnostics and of the list of exports.
+pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> anyhow::Result<()> {
+    if state.common.args.no_warnings {
+        diagnostics.silence();
+        diagnostics.allow_recovered_errors();
+    }
+    if state.common.args.fatal_warnings {
+        diagnostics.begin_fatal_warnings();
+    }
+    let dynamic = &mut state.elf_dynamic;
+    let exports = std::mem::take(&mut dynamic.exports);
+    dynamic.dynamic_list_explicit |= bald_args_exports::add(exports, &mut dynamic.args.dynamic_list)?;
+    Ok(())
 }
 
 #[cfg(test)]

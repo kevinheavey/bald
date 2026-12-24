@@ -134,7 +134,9 @@ fn outcome(words: &[&str]) -> String {
         None,
         (words, target, None),
     ) {
-        Ok(ControlFlow::Continue(state)) => format!("{}\nwarnings: {}", seen(&state, &diagnostics), diagnostics.warnings()),
+        Ok(ControlFlow::Continue(state)) => {
+            format!("{}\nwarnings: {}", seen(&state, &diagnostics), diagnostics.warnings())
+        }
         Ok(ControlFlow::Break(_)) => "information".into(),
         Err(error) => format!("{error:#}"),
     }
