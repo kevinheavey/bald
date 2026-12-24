@@ -59,7 +59,7 @@ spec.loader.exec_module(runtime)
 EXPECTED = [
     # clanker-docs/compatibility.md: an alias is global even if its target is hidden.
     (r"^view: (exports|defined): (\+\('_\w+_(alias|listed)\d+'.*?\) ?)+$", 'ld64.lld ignores -alias_list, and hides aliases'),
-    (r'^refused: .*undefined symbol', 'ld64.lld takes a dynamic_lookup name to be at address 0 in PC-relative code'),
+    (r'^refused: .*direct reference to \S+, which this image does not define', 'ld64.lld takes a dynamic_lookup name to be at address 0 in PC-relative code'),
     (r'^accepted: .*PLEASE submit a bug report', 'ld64.lld crashes'),
     (r'^accepted: .*relocation BRANCH26 is out of range', 'ld64.lld extends branches only in __text'),
     (r'^accepted: .*conflicts with synthetic section \S+__got', 'it does so even if the link needs no other'),
