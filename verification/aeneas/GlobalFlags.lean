@@ -93,7 +93,7 @@ def Symbol (files : Slice bald_input_types.ObjectFile) (o : bald_input_types.Inp
   ∃ file, files.val[o.file.val]? = some file ∧ file.symbols.val[o.sym.val]? = some s
 
 section
-variable (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : FlagPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
+variable (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : WeakPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
 
 /-- A constant from a script or an option, which stays the same wherever the image is loaded. -/
 def Constant : Prop := id ∈ r.absolute_assigned.val ∧ id ∉ r.moving_absolute_assigned.val
@@ -145,7 +145,7 @@ private theorem more (f : Std.U8) : (has (f ||| 1#u8) 8#u8 ↔ has f 8#u8) ∧ (
   exact ⟨(known _ _ _ a).trans (known _ _ _ rfl).symm,(known _ _ _ b).trans (known _ _ _ rfl).symm,(known _ _ _ c).trans (known _ _ _ rfl).symm,(known _ _ _ d).2 rfl⟩
 
 /-- The same, before the flag for the loader. -/
-private structure Part (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : FlagPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
+private structure Part (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : WeakPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
     (f : Std.U8) : Prop where
   library : has f 8#u8 ↔ Library g
   moves : has f 4#u8 ↔ Moves files r id g
@@ -169,7 +169,7 @@ theorem Symbol.unique {files o s t} (a : Symbol files o s) (b : Symbol files o t
   exact Option.some.inj (y.symm.trans y')
 
 section
-variable (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : FlagPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
+variable (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : WeakPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
 
 private theorem of_section (o : bald_input_types.InputSymbolId) (d : g.def = .Section o) :
     Every (section_flags files r id o (decide (preempt = true → g.visibility = 3#u8))) (Part files r policy id g preempt) := by
@@ -306,10 +306,12 @@ private theorem of_weak (weak_ : policy.loader_weak = 0#u8 ∨ policy.loader_wea
 end
 
 /-- The flags of a global say what `Says` claims, for every definition. -/
-theorem global_flags (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : FlagPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
-    (moving : r.moving_absolute_assigned.val.Pairwise fun a b => a.val < b.val) (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val)
-    (weak_ : policy.loader_weak = 0#u8 ∨ policy.loader_weak = 1#u8 ∨ policy.loader_weak = 129#u8) :
-    Every (global_flags_of files r policy (id,g) preempt) (Says files r policy id g preempt) := by
+theorem global_flags (policy : FlagPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
+    (moving : policy.resolution.moving_absolute_assigned.val.Pairwise fun a b => a.val < b.val) (assigned : policy.resolution.absolute_assigned.val.Pairwise fun a b => a.val < b.val)
+    (weak_ : policy.weak.loader_weak = 0#u8 ∨ policy.weak.loader_weak = 1#u8 ∨ policy.weak.loader_weak = 129#u8) :
+    Every (global_flags_of policy (id,g) preempt) (Says policy.files policy.resolution policy.weak id g preempt) := by
+  obtain ⟨files,r,policy,immediates⟩ := policy
+  dsimp only at moving assigned weak_ ⊢
   have last (f : Std.U8) (h : Part files r policy id g preempt f) : Every (do
       let i ← lift (f &&& 8#u8)
       if i != 0#u8 then ok (f ||| 1#u8) else if preempt then ok (f ||| 1#u8) else ok f) (Says files r policy id g preempt) := by
@@ -319,7 +321,7 @@ theorem global_flags (files : Slice bald_input_types.ObjectFile) (r : bald_resol
     · exact ⟨a.trans h.library,b.trans h.moves,c.trans h.own,by simp [d,dyn.1 x]⟩
     · exact ⟨a.trans h.library,b.trans h.moves,c.trans h.own,by simp [d,y]⟩
     · exact ⟨h.library,h.moves,h.own,h.left.trans (by simp [y,mt dyn.2 x])⟩
-  unfold global_flags_of
+  unfold global_flags_of definition_flags
   simp only [interposable,relaxable,base,dynamic,bind_ok,uncurry]
   refine Every.step fun f run => ?_
   have part : Part files r policy id g preempt f := by
@@ -331,7 +333,7 @@ theorem global_flags (files : Slice bald_input_types.ObjectFile) (r : bald_resol
       cases preempt <;> simpa using run
     case LinkerDefined => exact of_linker files r policy id g preempt moving assigned d _ f run
     case Absolute =>
-      cases h : policy.defsym_immediates <;> (rw [h] at run; simp only [Bool.false_eq_true,ite_true,ite_false,bind_ok] at run) <;>
+      cases h : immediates <;> (rw [h] at run; simp only [Bool.false_eq_true,ite_true,ite_false,bind_ok] at run) <;>
         exact of_constant files r policy id g preempt moving d _ f run
     case WeakUndef => exact of_weak files r policy id g preempt weak_ d f run
     all_goals first
