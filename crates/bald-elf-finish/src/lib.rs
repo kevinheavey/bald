@@ -132,12 +132,12 @@ pub fn finish_link_expanded<'link>(
         }?;
         Ok(resolution::GcWork::Ready(pre))
     };
-    let keyed = !args.elf.output_kind.is_shared();
+    // Not by name table key: a link that reuses its archive closure has no such table.
     let (discarded, (phase1, gc_work)) = dedup_comdats(par, storage, &files, args.elf.linking.ld_lld, |par| {
         bald_join::join(
             par,
             serial,
-            |par| resolve_phase1(par, storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, keyed),
+            |par| resolve_phase1(par, storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, false),
             gc_prepass,
         )
     });
