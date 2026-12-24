@@ -94,10 +94,66 @@ instance decidePacked (l : Layout) : (start : Nat) → (ps : List Part) → (sto
     have := decidePacked l ((atId l p.block.id).address + p.size) ps stop
     inferInstanceAs (Decidable (_ ∧ _))
 
-/-- A program can walk all inputs of the section between the two names.
-The linker chooses their order. -/
+/-- One output section of GNU ld's built-in script. -/
+structure Collected where
+  name : String
+  /-- Execute (4) and write (1). Assemblers add empty sections of these names
+  to every object, so the output section always has these flags. -/
+  flags : Nat
+  /-- Names that stand alone or in front of a dot. -/
+  names : List String
+  prefixes : List String := []
+
+/-- The first match counts. -/
+def collected : List Collected :=
+  [⟨".text",4,[".text",".stub"],[".gnu.linkonce.t."]⟩,
+   ⟨".rodata",0,[".rodata"],[".gnu.linkonce.r."]⟩,
+   ⟨".data.rel.ro",1,[".data.rel.ro"],[".gnu.linkonce.d.rel.ro."]⟩,
+   ⟨".data",1,[".data"],[".gnu.linkonce.d."]⟩,
+   ⟨".bss",1,[".bss"],[".gnu.linkonce.b."]⟩,
+   ⟨".tdata",1,[".tdata"],[".gnu.linkonce.td."]⟩,
+   ⟨".tbss",1,[".tbss"],[".gnu.linkonce.tb."]⟩,
+   ⟨".init_array",1,[".init_array",".ctors"],[]⟩,
+   ⟨".fini_array",1,[".fini_array",".dtors"],[]⟩,
+   ⟨".gcc_except_table",0,[".gcc_except_table"],[]⟩,
+   ⟨".ldata",1,[".ldata"],[".gnu.linkonce.l."]⟩,
+   ⟨".lrodata",0,[".lrodata"],[".gnu.linkonce.lr."]⟩,
+   ⟨".lbss",1,[".lbss"],[".gnu.linkonce.lb."]⟩]
+
+def collector (name : List Nat) : Option Collected :=
+  collected.find? fun r =>
+    (r.names.any fun n => name == LinkReserved.ascii n || (LinkReserved.ascii (n ++ ".")).isPrefixOf name) ||
+      r.prefixes.any fun n => (LinkReserved.ascii n).isPrefixOf name
+
+/-- The output section of an input section. Other names are their own. -/
+def outputName (name : List Nat) : List Nat := ((collector name).map fun r => LinkReserved.ascii r.name).getD name
+
+def usual (name : List Nat) : Nat := ((collector name).map Collected.flags).getD 0
+
+/-- The output sections that GNU ld's built-in script fills with inputs of any type. -/
+def listed : List String :=
+  [".text",".data",".data1",".data.rel.ro",".rodata",".rodata1",".tdata",".tbss",".bss",".srodata",".ldata",
+   ".lrodata",".lbss",".init_array",".fini_array",".preinit_array",".gcc_except_table"]
+
+def mixed (name : List Nat) : Bool := listed.any fun n => outputName name == LinkReserved.ascii n
+
+/-- The parts share an output section in GNU ld. Notes and zero-filled data
+called `.foo` do not go to the same `.foo` as other data. `SHF_EXCLUDE` and
+`SHF_GNU_MBIND` also set inputs apart. LLD has only one `.foo`. -/
+def together (p q : Part) : Bool :=
+  outputName q.name == outputName p.name &&
+    (mixed p.name || (q.note == p.note && q.zeroFill == p.zeroFill && q.flags &&& 0x81000000 == p.flags &&& 0x81000000))
+
+/-- The inputs that share the output section of the first one. It can be empty. -/
+def leading : List Part → List Part
+  | [] => []
+  | p :: ps => (p :: ps).filter (together p)
+
+/-- A program can walk inputs of the section between the two names: all of them, as in LLD, or
+those in the first output section of this name, as in GNU ld. The linker chooses their order. -/
 def Spans (j : Job) (l : Layout) (x : SectionBounds.Binding) : Prop :=
-  ∃ qs start stop, qs.Perm (j.parts.filter fun p => x.edge.ids.contains p.block.id) ∧
+  let ps := j.parts.filter fun p => x.edge.ids.contains p.block.id
+  ∃ qs start stop, (qs.Perm ps ∨ qs.Perm (leading ps)) ∧
     (∀ p ∈ qs, start % max 1 p.alignment = 0) ∧ Packed l start qs stop ∧
     x.target.value = (if x.edge.stop then stop else start) ∧
     x.target.bases = x.edge.ids.map fun id => (id,(atId l id).address)
@@ -164,56 +220,6 @@ records, and only an index that the command asks for leads to them. -/
 def unframed (j : Job) : Job :=
   let ps := j.parts.filter (!·.block.unwind)
   {j with parts := ps, source := {j.source with blocks := ps.map Part.block, gc := false}}
-
-/-- One output section of GNU ld's built-in script. -/
-structure Collected where
-  name : String
-  /-- Execute (4) and write (1). Assemblers add empty sections of these names
-  to every object, so the output section always has these flags. -/
-  flags : Nat
-  /-- Names that stand alone or in front of a dot. -/
-  names : List String
-  prefixes : List String := []
-
-/-- The first match counts. -/
-def collected : List Collected :=
-  [⟨".text",4,[".text",".stub"],[".gnu.linkonce.t."]⟩,
-   ⟨".rodata",0,[".rodata"],[".gnu.linkonce.r."]⟩,
-   ⟨".data.rel.ro",1,[".data.rel.ro"],[".gnu.linkonce.d.rel.ro."]⟩,
-   ⟨".data",1,[".data"],[".gnu.linkonce.d."]⟩,
-   ⟨".bss",1,[".bss"],[".gnu.linkonce.b."]⟩,
-   ⟨".tdata",1,[".tdata"],[".gnu.linkonce.td."]⟩,
-   ⟨".tbss",1,[".tbss"],[".gnu.linkonce.tb."]⟩,
-   ⟨".init_array",1,[".init_array",".ctors"],[]⟩,
-   ⟨".fini_array",1,[".fini_array",".dtors"],[]⟩,
-   ⟨".gcc_except_table",0,[".gcc_except_table"],[]⟩,
-   ⟨".ldata",1,[".ldata"],[".gnu.linkonce.l."]⟩,
-   ⟨".lrodata",0,[".lrodata"],[".gnu.linkonce.lr."]⟩,
-   ⟨".lbss",1,[".lbss"],[".gnu.linkonce.lb."]⟩]
-
-def collector (name : List Nat) : Option Collected :=
-  collected.find? fun r =>
-    (r.names.any fun n => name == LinkReserved.ascii n || (LinkReserved.ascii (n ++ ".")).isPrefixOf name) ||
-      r.prefixes.any fun n => (LinkReserved.ascii n).isPrefixOf name
-
-/-- The output section of an input section. Other names are their own. -/
-def outputName (name : List Nat) : List Nat := ((collector name).map fun r => LinkReserved.ascii r.name).getD name
-
-def usual (name : List Nat) : Nat := ((collector name).map Collected.flags).getD 0
-
-/-- The output sections that GNU ld's built-in script fills with inputs of any type. -/
-def listed : List String :=
-  [".text",".data",".data1",".data.rel.ro",".rodata",".rodata1",".tdata",".tbss",".bss",".srodata",".ldata",
-   ".lrodata",".lbss",".init_array",".fini_array",".preinit_array",".gcc_except_table"]
-
-def mixed (name : List Nat) : Bool := listed.any fun n => outputName name == LinkReserved.ascii n
-
-/-- The parts share an output section in GNU ld. Notes and zero-filled data
-called `.foo` do not go to the same `.foo` as other data. `SHF_EXCLUDE` and
-`SHF_GNU_MBIND` also set inputs apart. LLD has only one `.foo`. -/
-def together (p q : Part) : Bool :=
-  outputName q.name == outputName p.name &&
-    (mixed p.name || (q.note == p.note && q.zeroFill == p.zeroFill && q.flags &&& 0x81000000 == p.flags &&& 0x81000000))
 
 /-- Input sections with different names, such as `.gcc_except_table.a` and
 `.gcc_except_table.b`, share an output section. Read-only data in it gets the permissions of its
