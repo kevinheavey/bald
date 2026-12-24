@@ -70,7 +70,7 @@ fn relocated(object: &FileRef<'_>, name: &[u8], bases: &SectionBases, zdebug: bo
             },
         };
         let at = usize::try_from(relocation.r_offset).ok()?;
-        let field = bytes.get_mut(at..at + width)?;
+        let field = bytes.get_mut(at..)?.get_mut(..width)?;
         let read = |field: &[u8]| {
             let mut value = 0u64;
             for (index, &byte) in field.iter().enumerate() {
