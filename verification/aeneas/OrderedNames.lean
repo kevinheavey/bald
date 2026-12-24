@@ -137,9 +137,9 @@ structure Idle {O : Type} (inst : order.Others (σ := σ) O) : Prop where
 /-- What the binding of undefined names does to one global. `may` are the names that the linker can define itself.
 `all_exact` in UndefinedNames.lean proves this of `bind_all`. -/
 structure Left (spell : bald_global_name.ShortBytes (σ := σ) → List Nat) (may : List Nat → Prop) (g g' : Global (σ := σ)) : Prop where
-  «name» : g'.name = g.name
+  «name» : spell g'.name = spell g.name
   rank : g'.rank = g.rank
-  defined : g.rank ≠ 0#u8 → g' = g
+  defined : g.rank ≠ 0#u8 → g'.def = g.def
   «def» : g'.def = g.def ∨ g'.def = .LinkerDefined ∧ may (spell g.name) ∨ g'.def = .DeferredUndef
 
 def Binds {O : Type} (inst : order.Others (σ := σ) O) (spell : bald_global_name.ShortBytes (σ := σ) → List Nat) (may : List Nat → Prop) : Prop :=
@@ -183,7 +183,7 @@ private theorem at_join {shards : NameIndex (σ := σ)} {gs : List (Global (σ :
 omit [Calls σ] in
 /-- A step that changes no name and no number keeps the table. -/
 private theorem retabled {shards : NameIndex (σ := σ)} {gs gs' : List (Global (σ := σ))} (tabled : Tabled look spell shards gs)
-    (size : gs'.length = gs.length) (names : ∀ (i : Nat) g, gs[i]? = some g → ∃ g', gs'[i]? = some g' ∧ g'.name = g.name) :
+    (size : gs'.length = gs.length) (names : ∀ (i : Nat) g, gs[i]? = some g → ∃ g', gs'[i]? = some g' ∧ spell g'.name = spell g.name) :
     Tabled look spell shards gs' := by
   intro n i
   rw [tabled n i]
@@ -320,13 +320,13 @@ theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others 
     obtain ⟨g5,at5,def5,rank5,_⟩ := third.kept n g at_
     obtain ⟨g7,lf,at9⟩ := finish n g5 at5
     have e7 := lf.defined (by rw [rank5,rank]; decide)
-    exact ⟨g7,by simpa [stop free] using at9,by rw [e7,def5,def_],by rw [e7,rank5,rank]⟩
+    exact ⟨g7,by simpa [stop free] using at9,by rw [e7,def5,def_],by rw [lf.rank,rank5,rank]⟩
   · intro n g free value at_ defined
     have at3 : At look sh4 gs4.val n = some g := by rw [second.others n value,first.others n (stop free)]; exact at_
     obtain ⟨g5,at5,def5,rank5,_⟩ := third.kept n g at3
     obtain ⟨g7,lf,at9⟩ := finish n g5 at5
     have e7 := lf.defined (by rw [rank5]; exact defined)
-    exact ⟨g7,by simpa [stop free] using at9,by rw [e7,def5],by rw [e7,rank5]⟩
+    exact ⟨g7,by simpa [stop free] using at9,by rw [e7,def5],by rw [lf.rank,rank5]⟩
   · intro n g' free value open_ at9'
     obtain ⟨g5,at5⟩ := back n g' at9'
     obtain ⟨g7,lf,at9⟩ := finish n g5 at5

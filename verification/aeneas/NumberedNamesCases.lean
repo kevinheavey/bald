@@ -24,18 +24,18 @@ def NumberedNames : Option (Nat × List Nat) :=
   | .ok (added,s,_) => some (added.val,s)
   | _ => none
 
-/-- Three names, of shards 2, 0 and 2. It keeps their places. -/
-def file : scatter.Rows (List Nat) where
+/-- Three names, of shards 2, 0 and 2. The first has something for its slot. -/
+def file : scatter.Rows Unit Nat where
   counted s i := ok (if i.val = 1 then 0#usize else 2#usize,s)
-  shard _ i := ok (if i.val = 1 then 0#usize else 2#usize)
-  place s _ p := ok (s ++ [p.val])
+  next s i := ok (⟨if i.val = 1 then 0#usize else 2#usize,if i.val = 0 then 5#u32 else 0#u32,i.val⟩,s)
 
 /-- The first shard has one name, the third the other two. -/
-def ScatteredNames : Option (List Nat) :=
+def ScatteredNames : Option (Nat × List Nat × List Nat) :=
   match (do
-    let (_,s) ← scatter.count_shards file [] 3#usize
-    scatter.scatter file s 3#usize (Array.make 17#usize ([0#u32] ++ List.replicate 2 1#u32 ++ List.replicate 14 3#u32) (by simp)) : Result (List Nat)).match with
-  | .ok s => some s
+    let (_,s) ← scatter.count_shards file () 3#usize
+    scatter.scatter file s 3#usize (Array.make 17#usize ([0#u32] ++ List.replicate 2 1#u32 ++ List.replicate 14 3#u32) (by simp))
+      (Slice.from [9,9,9] (by scalar_tac)) (Slice.from [0#u32,0#u32,0#u32] (by scalar_tac)) : Result (Std.U16 × Unit × Slice Nat × Slice Std.U32)).match with
+  | .ok (empty,_,sorted,slots) => some (empty.val,sorted.val,slots.val.map (·.val))
   | _ => none
 
 end NumberedNamesCases

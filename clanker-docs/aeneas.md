@@ -674,6 +674,9 @@ The suite replaced 379 Kani harnesses:
 - [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
   groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
   [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
+  [BindEdits](../verification/aeneas/BindEdits.lean): its edits keep these groups, except for the numbers of relocation tables.
+  [BindDiscards](../verification/aeneas/BindDiscards.lean) joins this for all objects of a link (`discards_exact`), with the
+  [order of loading](link-comdat.md#from-rust-to-lean).
 - [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
   `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
   (`Together.definition`). The steps after the walk are the subject of OrderedNames.
@@ -700,6 +703,15 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [BindFinish](../verification/aeneas/BindFinish.lean) joins the walk, these steps and `bind_all` (`finished`). The names that
+  the linker defines itself are then reserved ones, since the walk leaves a name undefined, COMMON or defined by one of
+  its symbols ([WalkKinds](../verification/aeneas/WalkKinds.lean)). The three crates are separate translations, so it assumes that
+  their globals are the same (`Handled` and `Merged`), for links without versioned names and `--wrap`.
+- [BindLast](../verification/aeneas/BindLast.lean): the finished definition of a name is the `SameDefinition` that stage 81 has to
+  deliver, whether it comes from the objects (`definition`), from `--defsym` (`defsym`) or is one of GNU ld's default bounds
+  (`bound`). [LinkReferenceCommanded](../verification/LinkReferenceCommanded.lean) proves that the reference takes the command's definition
+  of a name. The command may define each name only once, and the objects no default bound, since
+  [the reference differs from the linkers there](link-reference.md#the-stages-of-bald).
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
@@ -709,6 +721,10 @@ The suite replaced 379 Kani harnesses:
 - [ScatteredNames](../verification/aeneas/ScatteredNames.lean): the first pass sorts the global names of a file by shard. Each
   shard gets the names that belong to it, in the order of the file (`scattered`, `listed`). Bald uses the same loops with
   --wrap, where the names of some symbols change first.
+- [FirstPass](../verification/aeneas/FirstPass.lean): the readers in `bald-resolve-shards` that these loops use, without
+  --wrap. After the first pass, a shard has the global symbols whose names belong to it, in the order of the file
+  (`shard_lists`), and each occurrence tells the hash and length of its name (`identity_reads`). The model of atomics
+  forgets what is stored, so the numbers that occurrences keep later are not covered.
 - [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.

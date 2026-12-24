@@ -531,6 +531,8 @@ RankClear	resolve-load-order	src/lib.rs	ordinal.fill(0);	ordinal.fill(9);	some [
 RankPass	resolve-load-order	resolve-scan-order:src/lib.rs	(u128::from(self.pass) << 64)	(u128::from(self.pass) << 32)	some [1, 5, 3, 4, 2]	some [1, 4, 3, 5, 2]	LoadRanks	ranks_exact
 LateAfter	resolve-extract-pipeline	resolve-extract-queue:src/lib.rs	((self.after_provider || self.expression) && state.is_defined())	((self.after_provider || self.expression) || state.is_defined())	[[some false, some false, some false], [some false, some true, some true]]	[[some false, some true, some true], [some true, some true, some true]]	LateSettled	settled_exact
 LateScript	resolve-extract-pipeline	resolve-extract-queue:src/lib.rs	((self.after_provider || self.expression) && state.is_defined())	(self.after_provider && state.is_defined())	[some false, some true, some true]	[some false, some false, some false]	LateSettled	settled_exact
+GroupPlace	resolve-load-order	src/groups.rs	order.push(members[next]);	order.push(members[next - next]);	some [2, 1, 3, 0]	some [2, 1, 2, 2]	GroupOrder	read_ordered
+GroupExtracted	resolve-load-order	src/lib.rs	Some(file.origin.extraction_order()).filter	Some(file.origin.extraction_order() & 0).filter	some [0, 2, 1]	none	GroupTurns	group_files_ordered
 INIT15	output-apply-merge	src/lib.rs	self.keys[slot] == cache_key	self.keys[slot] != 0	[some 201, some 201, some 233, some 201]	[some 201, some 201, some 201, some 201]	MergeLookup	resolve_exact
 INIT15.last	output-apply-merge	layout-merge-types:src/lib.rs	if delta <= u64::from(last.len) {	if delta <= u64::from(last.len) + 1 {	[some 103, some 48, none]	[some 103, some 48, some 49]	MergePlaces	offset_placed
 ScanAfter	reloc-scan-x86-64	reloc-scan-loop:src/lib.rs	    Ok(1 + consumed)	    Ok(2 + consumed)	some [2]	some []	ScanLoop	section_slots
@@ -656,8 +658,9 @@ FoundUses	undefined-collect	src/lib.rs	if dead || in_dead_record(&records, reloc
 SettledNames	resolve-assign	src/order.rs	if !wanted {	if wanted {	some [true, true, true, false]	some [false]	OrderedNames	settled
 ApplyDeferred	output-apply-x86-64-section	input-types:src/lib.rs	if flags & symbol_flags::DEFERRED != 0 { None }	if flags & symbol_flags::MERGE != 0 { None }	[some none, some (some 5)]	[some (some 5), some (some 5)]	ApplyDeferred	value_deferred
 VerdictLive	undefined-diagnose	src/verdict.rs	&& uses.live.is_none()	&& uses.live.is_some()	[some 1, some 3]	[some 3, some 1]	UndefinedVerdict	live_refused
-ScatteredNames	resolve-names	src/scatter.rs	cursor[shard] = at + 1;	cursor[shard] = at;	some [1, 0, 2]	some [1, 0, 1]	ScatteredNames	scattered
 NumberedNames	resolve-names	src/number.rs	symbols.number(at, local);	symbols.number(at, if local < keyed { local } else { keyed });	some (2, [7, 8, 7])	some (2, [7, 7, 7])	NumberedNames	numbered
+ScatteredNames	resolve-names	src/scatter.rs	cursor[shard] = at + 1;	cursor[shard] = at;	some (5, [1, 0, 2], [5, 0, 0])	some (5, [1, 2, 9], [5, 0, 0])	ScatteredNames	scattered
+FirstPass	resolve-shards	src/lib.rs	|keyed| Occ::original((self.first + row) as u32,	|keyed| Occ::original(row as u32,	some (4, 2, 2147483653)	some (1, 2, 2147483653)	FirstPass	file_rows
 ImportWord	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	let stays = section.writable || 	let stays = !section.writable || 	[some [5, 1], some [5]]	[some [5], some [5, 1]]	ImportNeeds	library_need
 ImportFull	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	word_need(s.shared() || section.writable,	word_need(s.shared() && section.writable,	[some [5, 1], some [5]]	[some [5, 1], some [5, 1]]	ImportNeeds	library_full
 ImportRepeat	reloc-scan-x86-64	reloc-scan:src/import_filter.rs	if self.0[slot] == key {	if self.0[slot] != key {	some 2	some 0	ImportAdds	import_adds
