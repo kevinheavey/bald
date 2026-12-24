@@ -26,6 +26,7 @@ fn objects_decide_when_nothing_else_does() {
     assert!(incremental(&[], unread));
     assert!(incremental(&["--incremental"], release));
     assert!(!incremental(&["-O2"], debug));
+    assert!(!incremental(&["--strip-debug"], debug));
     let paths: super::DebugProbe = |paths| {
         assert_eq!(paths, [std::path::Path::new("b.o"), std::path::Path::new("a.o")]);
         Some(false)

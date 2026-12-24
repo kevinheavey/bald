@@ -594,7 +594,7 @@ fn parse_with(
     if debug_info.is_some() {
         bald_env::check_incremental(explicit_incremental.is_some())?;
     }
-    let release = link.strip == output::link::Strip::All
+    let release = link.strip != output::link::Strip::None
         || opts.module.optimize >= 2
         || opts.lto_optimization.is_some_and(|level| level > 0);
     opts.incremental = explicit_incremental.unwrap_or_else(|| {
