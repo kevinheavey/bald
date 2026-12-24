@@ -496,7 +496,10 @@ The suite replaced 379 Kani harnesses:
   slot): a PLT entry for a call, a GOT slot, a word that the loader fills, or an address fixed in the executable. The filter for repeats never hides an
   import that is not listed. In GNU mode a PC-relative field of writable data that names a library's data stays with the loader.
   [ImportPlan](../verification/aeneas/ImportPlan.lean): the reference plans the same, apart from that case (`same_plan`).
-  Not covered: shared libraries, weak names without a definition, `-z nocopyreloc`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
+  [ImportShared](../verification/aeneas/ImportShared.lean): the same for a shared library with a symbol that another module can define
+  (`exported_need`, `exported_full`). A PC-relative field to it is refused, but GNU mode leaves it to the loader if that is
+  possible (`exported_distance`). The reference plans the same words and calls (`same_shared`) and refuses every such distance (`no_distance`).
+  Not covered: weak names without a definition in an executable, `-z nocopyreloc`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
   the slots themselves, and what the layout makes of the notes. `site` calls these functions, but no theorem joins them to the loop yet.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the

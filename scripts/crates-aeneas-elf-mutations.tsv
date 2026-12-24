@@ -630,3 +630,5 @@ VerdictLive	undefined-diagnose	src/verdict.rs	&& uses.live.is_none()	&& uses.liv
 ImportWord	reloc-scan-x86-64-imports	src/lib.rs	let stays = section.writable || 	let stays = !section.writable || 	[some [5, 1], some [5]]	[some [5], some [5, 1]]	ImportNeeds	library_need
 ImportFull	reloc-scan-x86-64-imports	src/lib.rs	word_need(s.shared() || section.writable,	word_need(s.shared() && section.writable,	[some [5, 1], some [5]]	[some [5, 1], some [5, 1]]	ImportNeeds	library_full
 ImportRepeat	reloc-scan-x86-64-imports	reloc-scan:src/import_filter.rs	if self.0[slot] == key {	if self.0[slot] != key {	some 2	some 0	ImportAdds	import_adds
+ImportPointer	reloc-scan-x86-64-imports	src/lib.rs	RK_ABSREF => out.import(global, ImportKind::AbsRef),	RK_ABSREF => out.import(global, ImportKind::Direct),	some [5]	some [1]	ImportShared	exported_need
+ImportRefuse	reloc-scan-x86-64-imports	src/lib.rs	&& (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx))	&& (s.cx.common.lld || !s.cx.ignored_undefined(s.gidx))	none	some [1]	ImportShared	exported_distance

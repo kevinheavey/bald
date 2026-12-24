@@ -75,4 +75,12 @@ def ImportRepeat := match (do
   | .ok d => some d.imports.val.length
   | _ => none
 
+/-- The same symbol, which a file needs, in a shared library -/
+def library : Full := { site 13#u32 with cx := { file with
+  shared := true
+  common := { common with shared := true, pic := true, resolution := { resolution with globals := alloc.vec.Vec.from [{ data with strong := 1#u32 }] (by simp; scalar_tac) } } } }
+/-- A 64-bit address in a shared library, and a 16-bit distance, which is refused (`none`) -/
+def ImportPointer := kinds (import_need options 32#u8 { library with rtype := 1#u32 } 0#u32 (text true) demands ⟨0#u32,0#u32⟩)
+def ImportRefuse := kinds (import_need options 16#u8 library 0#u32 (text true) demands ⟨0#u32,0#u32⟩)
+
 end ImportNeedCases
