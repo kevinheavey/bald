@@ -339,7 +339,7 @@ def SharedFile.tags (m : Machine) (b : ByteArray) (dyn : Section) : List (Nat ×
   ((List.range (dyn.size/(2*w))).map fun i => (m.read b (dyn.start+2*w*i) w,m.read b (dyn.start+2*w*i+w) w)).takeWhile (·.1 != 0)
 
 /-- The SONAME, the needed libraries and the search path for them. `name` is recorded for a library without
-a SONAME. DT_RUNPATH takes the place of DT_RPATH. -/
+a SONAME, or with an empty one. DT_RUNPATH takes the place of DT_RPATH. -/
 def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileInfo) : Result (String × List String × Option String) := do
   let some dyn := f.sections.toList.find? (·.kind == 6) | throw "missing dynamic section"
   let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
@@ -350,8 +350,8 @@ def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileI
   let path ← ((tags.find? (·.1 == 29)) <|> tags.find? (·.1 == 15)).mapM fun t => text b strings t.2
   let own ← match (tags.filter (·.1 == 14)).getLast? with
     | some t => text b strings t.2
-    | none => .ok name
-  return (own,needed,path)
+    | none => .ok ""
+  return (if own.isEmpty then name else own,needed,path)
 
 /-- The symbols with their versions, and the versions that the library defines. -/
 def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Result (Array SharedSymbol × List String) := do
@@ -381,7 +381,8 @@ def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Res
     require (idx ≤ 1 || version.isSome || !defined) s!"unknown version of {ofLetters s.name}"
     -- The definition of a version is not a symbol of the program.
     if defined && s.sect == 0xfff1 && s.kind == 1 && s.size == 0 && version == some (ofLetters s.name) then continue
-    let own := if s.sect < f.sections.size then machine.format.sectionAlign b (machine.format.sections b + machine.format.section_*s.sect) else 1
+    -- A section with alignment 0 asks for none.
+    let own := if s.sect < f.sections.size then max 1 (machine.format.sectionAlign b (machine.format.sections b + machine.format.section_*s.sect)) else 1
     symbols := symbols.push ⟨ofLetters s.name,version,raw ≥ 0x8000,s.binding,s.kind,s.other%4,
       defined,s.sect == 0xfff1,s.value,s.size,s.sect == 0xfff2 || s.size != 0 && f.sections[s.sect]?.any (·.kind == 8),
       Nat.gcd (Nat.gcd s.value own) (2^30)⟩
