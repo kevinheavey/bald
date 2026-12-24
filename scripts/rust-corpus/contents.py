@@ -18,8 +18,11 @@ from elf_facts import Elf  # noqa: E402
 
 RELATIVE, IRELATIVE = 8, 37
 
+# musl's start files register the first unwind record here, of which GNU ld loses track as it merges records.
+UNWINDING = {"__do_init", "__do_fini"}
+
 # Raise this when a change here can change a verdict: earlier results then count as missing.
-VERSION = 2
+VERSION = 3
 
 
 class Image:
@@ -190,7 +193,7 @@ class Pair:
         compared = 0
         for key in sorted(self.a.named.keys() & self.b.named.keys()):
             ours, theirs = self.a.named[key], self.b.named[key]
-            if len(set(ours)) != 1 or len(set(theirs)) != 1:
+            if len(set(ours)) != 1 or len(set(theirs)) != 1 or key[0] in UNWINDING:
                 continue
             a, b, size = ours[0], theirs[0], key[1]
             x, y = self.a.read(a, size), self.b.read(b, size)

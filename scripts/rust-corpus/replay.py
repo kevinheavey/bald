@@ -313,12 +313,12 @@ def reference(unit, linker, pool, work):
 def same_contents(unit, against, pool, work, rows, files, theirs):
     """Compare the code and data of our files with the reference's, which is linked again for that, unless both had the same bytes before.
 
-    Returns what `contents.examine` says of each link. GNU ld's files are left out: it relaxes other instructions.
+    Returns what `contents.examine` says of each link.
     """
     memos = {}
     for number, row in rows.items():
         other = theirs["links"][number]
-        if "sha" in row and "sha" in other and (against.path == "lld" or unit["links"][int(number)]["name"] == "ld.lld"):
+        if "sha" in row and "sha" in other:
             memos[number] = ROOT/"memo"/f"contents-{contents.VERSION}"/row["sha"][:2]/f"{row['sha']}-{other['sha']}.json"
     for numbers in groups(unit):
         chosen = [number for number in numbers if str(number) in memos and not memos[str(number)].exists()]
