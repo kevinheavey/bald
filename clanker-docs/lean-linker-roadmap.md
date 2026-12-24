@@ -1225,7 +1225,7 @@ absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so 
 What Aeneas says about the functions behind these assumptions, with the pin `3f1ae8db` on 2026-12-24. `--try` needs
 `--include` for `bald_eh_frame_runs::_`, `bald_eh_frame_read::_` and `bald_eh_frame_rewrite::Record`:
 
-- `retain_live_cies` translates and needs a proof.
+- `retain_live_cies` translates, and `FrameRetained.retained` proves it.
 - `collect_serial`: an internal error in `Option` of the standard library, and none in Bald's code. The map of CIEs
   needs a model of `HashMap::entry`.
 - `parse_records`: "Cannot join a value borrowed from inside another shared borrow" at `found.cfi |= ...` at its start.

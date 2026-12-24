@@ -29,4 +29,20 @@ def FrameCollectOffset := kept.map fun p => p.frags.val.map (·.out_off.val)
 def FrameCollectNumber := owner
 def FrameCollectOwner := owner
 
+/-- Four CIEs. FDEs name the second and the fourth. -/
+def pruned : Option (List Rec × List CieKey) :=
+  let records := [record 0#u32 20#u32 0#u32 .Cie,record 20#u32 20#u32 1#u32 .Cie,record 40#u32 20#u32 2#u32 .Cie,
+    record 60#u32 20#u32 3#u32 .Cie,record 80#u32 24#u32 1#u32 .Fde,record 104#u32 24#u32 3#u32 .Fde]
+  let keys := [1#u32,2#u32,3#u32,4#u32].map fun n => (⟨Slice.from [] (by simp),some ⟨0#u32,n⟩,alloc.vec.Vec.new _⟩ : CieKey)
+  if rs : records.length ≤ Usize.max then
+    if ks : keys.length ≤ Usize.max then
+      match (retain_live_cies ⟨Slice.from records rs⟩ ⟨Slice.from keys ks⟩).match with
+      | .ok (rs,ks) => some (rs.val,ks.val)
+      | _ => none
+    else none
+  else none
+
+def FrameRetainKeys := pruned.map fun p => p.2.filterMap fun k => k.opaque.map (·.2.val)
+def FrameRetainNumbers := pruned.map fun p => p.1.map (·.payload.val)
+
 end FrameCollectCases
