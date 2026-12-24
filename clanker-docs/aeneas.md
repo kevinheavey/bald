@@ -821,10 +821,10 @@ The suite replaced 379 Kani harnesses:
   offsets that binning would give them in the new order. If its padding no longer fits in 64 bits,
   the link fails. LLD 18 wraps the size and writes overlapping symbols.
   [CommonPack](../verification/aeneas/CommonPack.lean): the same for COMMON symbols in one block.
-  [OutputNames](../verification/aeneas/OutputNames.lean): `output_name` gives an input section the
-  output section of the reference linker, for every name but the ones in `Odd`. Among those, Bald
-  joins `.srodata.*` on every target, and in GNU mode `.gnu.linkonce.s.*` and `.sb.*` go to `.data` and
-  `.bss`. GNU ld for x86-64 keeps each of these apart. This changes no address that a program can rely on.
+  [OutputNames](../verification/aeneas/OutputNames.lean) and [OrphanNames](../verification/aeneas/OrphanNames.lean): in GNU
+  mode for x86-64, an input section goes to the output section of the reference linker, whatever its name. Bald also joins a few
+  names that GNU ld for x86-64 keeps apart, such as `.srodata.*`, and puts `.gnu.linkonce.s.*` and `.sb.*` into `.data` and
+  `.bss`. The reference allows both, since a linker can choose which sections it joins (`Named.collected`).
   [OutputLookup](../verification/aeneas/OutputLookup.lean): in GNU mode without a linker script, an input joins
   the first output section with its name and class (allocated, excluded, note, without bytes in the file), or adds one at the
   end. The class does not matter in the sections that GNU ld's own script writes. So a link has one section for each key, in the
