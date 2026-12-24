@@ -81,6 +81,14 @@ structure Final (secs : Slice OutputSection) (order : List OutputSectionId) : Pr
   front : order.Pairwise fun a b => ∀ s t, secs.val[a.val]? = some s → secs.val[b.val]? = some t → memory t → memory s
   threads : order.Pairwise fun a b => ∀ s t, secs.val[a.val]? = some s → secs.val[b.val]? = some t → zeros s → ¬ threads t
 
+/-- Loaded sections after a writable one are writable. -/
+def Behind (secs : Slice OutputSection) (order : List OutputSectionId) : Prop :=
+  order.Pairwise fun a b => ∀ s t, secs.val[a.val]? = some s → secs.val[b.val]? = some t → memory s → memory t →
+    s.flags &&& 1#u64 ≠ 0#u64 → t.flags &&& 1#u64 ≠ 0#u64
+
+/-- What notes follow is read-only, has the rank of `.interp`, or is `.rodata`. -/
+def Settled (s : OutputSection) : Prop := s.flags &&& 1#u64 = 0#u64 ∨ s.rank.val ≤ 3 ∨ is_rodata s = ok true
+
 /-- The numbers stand for output sections. -/
 def Known (secs : Slice OutputSection) (order : List OutputSectionId) : Prop := ∀ i ∈ order, i.val < secs.val.length
 
@@ -108,6 +116,18 @@ theorem final_insert {secs : Slice OutputSection} {a n b : List OutputSectionId}
       rcases List.mem_append.mp mj with mj | mj
       · exact (kind j mj t ht).2.2
       · exact tab i mi j mj s t hs ht z
+
+/-- Read-only notes can go where only read-only sections precede. -/
+theorem behind_insert {secs : Slice OutputSection} {a n b : List OutputSectionId} (f : Behind secs (a ++ b))
+    (notes : ∀ i ∈ n, ∀ s, secs.val[i.val]? = some s → memory s → s.flags &&& 1#u64 = 0#u64)
+    (before : ∀ i ∈ a, ∀ s, secs.val[i.val]? = some s → memory s → s.flags &&& 1#u64 = 0#u64) : Behind secs (a ++ n ++ b) := by
+  obtain ⟨fa,fb,fab⟩ := List.pairwise_append.mp f
+  unfold Behind
+  rw [List.append_assoc]
+  refine List.pairwise_append.mpr ⟨fa,List.pairwise_append.mpr ⟨?_,fb,?_⟩,?_⟩
+  · exact List.pairwise_of_forall_mem_list fun i mi _ _ s _ hs _ m _ w => absurd (notes i mi s hs m) w
+  · exact fun i mi _ _ s _ hs _ m _ w => absurd (notes i mi s hs m) w
+  · exact fun i mi _ _ s _ hs _ m _ w => absurd (before i mi s hs m) w
 
 private theorem alloc_flag : bald_elf_types.SHF_ALLOC = ok 2#u64 := by
   unfold bald_elf_types.SHF_ALLOC; rw [Straight.shl _ _ (by decide)]; rfl
@@ -518,36 +538,63 @@ private theorem rodata_run (s : OutputSection) : ∃ b, is_rodata s = ok b ∧ (
     exact ⟨b,run,fun _ => (has_memory s).mp m⟩
   · exact ⟨_,rfl,by simp⟩
 
+private theorem all_equal : ∀ a b : List Std.U8, a.length = b.length →
+    List.allM (fun (x, y) => core.cmp.PartialEqU8.eq x y) (a.zip b) = (ok (decide (a = b)) : Result Bool)
+  | [],[],_ => rfl
+  | x :: a,y :: b,h => by
+    simp only [List.length_cons,Nat.succ.injEq] at h
+    simp [all_equal a b h]
+    split <;> simp_all; rfl
+
+/-- That section is called `.rodata`. -/
+theorem rodata_named {s : OutputSection} (h : is_rodata s = ok true) : s.name.val.map UScalar.val = [46,114,111,100,97,116,97] := by
+  have same : ∀ (a : Slice Std.U8) (b : Array Std.U8 7#usize), core.array.equality.SliceArray.eq core.cmp.PartialEqU8 a b = ok true → a.val = b.val := by
+    intro a b run
+    unfold core.array.equality.SliceArray.eq at run
+    split at run
+    · rename_i len
+      rw [all_equal _ _ len] at run; simpa using run
+    · simp at run
+  unfold is_rodata at h
+  simp only [alloc_flag,lift,bind_ok] at h
+  split at h
+  · simp only [alloc.boxed.AsRefBox.as_ref,bind_ok] at h
+    rw [same _ _ h]; rfl
+  · simp at h
+
 /-- Notes only follow sections with memory. -/
 theorem follows_run (s : OutputSection) (at_ : Place) (rodata earlier : Bool) :
-    ∃ b, follows s at_ rodata earlier = ok b ∧ (b = true → memory s ∧ at_ ≠ .Front) := by
+    ∃ b, follows s at_ rodata earlier = ok b ∧
+    (b = true → memory s ∧ at_ ≠ .Front ∧ Settled s) := by
   obtain ⟨d,named⟩ := statement_total s.name
   obtain ⟨r,run,is⟩ := rodata_run s
   unfold follows
   simp only [alloc_flag,write_flag,lift,bind_ok,named,run]
   by_cases m : memory s
-  · refine Exists.imp (fun b h => ⟨h.1,fun e => ⟨m,h.2 e⟩⟩) (?_ : ∃ b, _ ∧ (b = true → at_ ≠ .Front))
-    have yes := (has_memory s).mpr m
-    obtain ⟨still,is_⟩ : ∃ b, (if s.flags &&& 1#u64 = 0#u64 then ok (s.sh_type != bald_elf_types.SHT_NOBITS) else ok false : Result Bool) = ok b := by
-      split <;> exact ⟨_,rfl⟩
-    simp only [yes,↓reduceIte,bind_ok,is_]
-    cases at_ with
-    | Front => exact ⟨false,rfl,by simp⟩
-    | AfterInterp => exact ⟨_,rfl,by simp⟩
-    | AfterRodata =>
-      dsimp only
-      repeat' first
-        | exact ⟨_,rfl,by simp⟩
-        | (simp only [bind_ok]; done)
-        | simp only [bind_ok]
-        | split
-    | ReadOnlyEnd =>
-      dsimp only
-      repeat' first
-        | exact ⟨_,rfl,by simp⟩
-        | (simp only [bind_ok]; done)
-        | simp only [bind_ok]
-        | split
+  · have yes := (has_memory s).mpr m
+    refine Exists.imp (fun b h => ⟨h.1,fun e => ⟨m,h.2 e⟩⟩) (?_ : ∃ b, _ ∧ (b = true → at_ ≠ .Front ∧ Settled s))
+    simp only [yes,↓reduceIte,bind_ok]
+    by_cases w : s.flags &&& 1#u64 = 0#u64
+    · have calm : Settled s := .inl w
+      simp only [w,↓reduceIte,bind_ok]
+      cases at_ with
+      | Front => exact ⟨false,rfl,by simp⟩
+      | _ =>
+        dsimp only
+        repeat' first
+          | exact ⟨_,rfl,fun _ => ⟨by simp,calm⟩⟩
+          | (simp only [bind_ok]; done)
+          | simp only [bind_ok]
+          | split
+    · simp only [w,↓reduceIte,bind_ok]
+      cases at_ with
+      | Front => exact ⟨false,rfl,by simp⟩
+      | AfterInterp => exact ⟨_,rfl,fun e => ⟨by simp,.inr (.inl (by simpa using e))⟩⟩
+      | AfterRodata =>
+        have calm : r = true → Settled s := fun e => .inr (.inr (by rw [run,e]))
+        cases rodata <;> cases earlier <;> cases r <;> simp [w] <;> exact calm rfl
+      | ReadOnlyEnd =>
+        simp [w]
   · have no : (s.flags &&& 2#u64 != 0#u64) = false := by
       cases h : (s.flags &&& 2#u64 != 0#u64) with
       | true => exact absurd ((has_memory s).mp h) m
@@ -559,7 +606,7 @@ theorem follows_run (s : OutputSection) (at_ : Place) (rodata earlier : Bool) :
 /-- The notes go before everything, or directly after a section with memory. -/
 theorem position_exact (secs : Slice OutputSection) (rest : Slice OutputSectionId) (known : Known secs rest.val) (at_ : Place)
     (first : Std.Usize) (ranks : Slice Std.Usize) : ∃ n, position secs rest at_ first ranks = ok n ∧ n.val ≤ rest.val.length ∧
-      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s := by
+      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s := by
   have iter : SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter rest = ok ⟨rest,0⟩ := rfl
   obtain ⟨rodata,one,_⟩ := walk (body := fun p => position_loop0.body secs p.1 p.2) rest (I := fun _ _ => True) (Q := fun _ => True)
     (fun i x xs st e _ => by
@@ -573,9 +620,9 @@ theorem position_exact (secs : Slice OutputSection) (rest : Slice OutputSectionI
   have len : (Slice.len rest).val = rest.val.length := by simp
   obtain ⟨n,two,is⟩ := count (body := fun p => position_loop1.body secs rest at_ first ranks rodata p.1 p.2) (Slice.len rest)
     (I := fun k n => n.val ≤ k ∧ k ≤ rest.val.length ∧
-      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s)
+      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s)
     (Q := fun n => n.val ≤ rest.val.length ∧
-      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s)
+      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s)
     (fun a n st lt nv next inv => by
       rw [len] at lt
       have mem : rest.val[a.val] ∈ rest.val := List.getElem_mem _
@@ -589,9 +636,9 @@ theorem position_exact (secs : Slice OutputSection) (rest : Slice OutputSectionI
       | true =>
         obtain ⟨z,plus,wrap,zv⟩ := Straight.plusSize a 1#usize (by have := rest.property; scalar_tac)
         have zv : z.val = a.val + 1 := by rw [zv]; simp
-        refine ⟨z,by simp only [↓reduceIte,plus,wrap,lift,bind_ok],by omega,by omega,fun f => absurd f (yes rfl).2,fun k e => ?_⟩
+        refine ⟨z,by simp only [↓reduceIte,plus,wrap,lift,bind_ok],by omega,by omega,fun f => absurd f (yes rfl).2.1,fun k e => ?_⟩
         obtain rfl : k = a.val := by omega
-        exact ⟨_,s,List.getElem?_eq_getElem lt,here,(yes rfl).1⟩)
+        exact ⟨_,s,List.getElem?_eq_getElem lt,here,(yes rfl).1,(yes rfl).2.2⟩)
     (fun a st next _ inv => ⟨st,by unfold position_loop1.body; simp only [next,bind_ok,uncurry],by omega,inv.2.2⟩)
     0#usize 0#usize ⟨by simp,by simp,by simp,by simp⟩
   refine ⟨n,?_,is⟩
@@ -722,12 +769,18 @@ private theorem before_memory {secs : Slice OutputSection} {l : List OutputSecti
   · obtain rfl : n = k := by omega
     rw [at_] at ht; cases ht; exact m
 
+/-- The notes that move are read-only, and so are `.rodata` and what has the rank of `.interp`. Bald puts the notes of a shared library
+after `.rodata` also if that is writable. -/
+def Calm (secs : Slice OutputSection) (order : List OutputSectionId) : Prop := ∀ i ∈ order, ∀ s, secs.val[i.val]? = some s →
+  moves secs i = true ∨ s.rank.val ≤ 3 ∨ is_rodata s = ok true → memory s → s.flags &&& 1#u64 = 0#u64
+
 /-- The new order has the same sections, and those that are no notes stay in order. It keeps what the layout of addresses needs. -/
 theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.vec.Vec Std.Usize)) (inputs : F)
     (ranks : Total (inst.call_once inputs ())) (secs : Slice OutputSection) (order : Slice OutputSectionId) (shared : Bool)
     (known : Known secs order.val) (final : Final secs order.val) :
     ∃ out, place inst secs order shared inputs = ok out ∧ out.val.Perm order.val ∧
-      out.val.filter (fun i => !moves secs i) = order.val.filter (fun i => !moves secs i) ∧ Final secs out.val := by
+      out.val.filter (fun i => !moves secs i) = order.val.filter (fun i => !moves secs i) ∧ Final secs out.val ∧
+      (Behind secs order.val → Calm secs order.val → Behind secs out.val) := by
   have dv : ∀ {α : Type} (v : alloc.vec.Vec α), (alloc.vec.Vec.deref v).val = v.val := fun v => by simp [alloc.vec.Vec.deref]
   obtain ⟨rest,notes,one,isRest,isNotes⟩ := split_exact secs order known
   obtain ⟨run,at_,script,two,perm,lead⟩ := plan_exact (alloc.vec.Vec.deref notes) shared
@@ -755,7 +808,7 @@ theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.ve
   rw [dv] at ln after
   obtain ⟨e,five,le_,after'⟩ : ∃ e : Std.Usize, (if script.val = [] then ok n else
       position secs (alloc.vec.Vec.deref rest) .ReadOnlyEnd 0#usize (alloc.vec.Vec.deref numbers)) = ok e ∧ n.val ≤ e.val ∧ e.val ≤ rest.val.length ∧
-      ∀ (k : Nat), e.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s := by
+      ∀ (k : Nat), e.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s := by
     by_cases none_ : script.val = []
     · exact ⟨n,by rw [ite_eq_left none_],Nat.le_refl _,ln,after⟩
     · obtain ⟨e,go,l,_,a⟩ := position_exact secs (alloc.vec.Vec.deref rest) (by rw [dv]; exact restKnown) .ReadOnlyEnd 0#usize
@@ -767,7 +820,7 @@ theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.ve
     (by rw [dv]; exact inside) (by rw [dv,dv,dv]; scalar_tac)
   rw [dv,dv,dv] at is
   have whole := cut rest.val le_
-  refine ⟨out,?_,?_,?_,?_⟩
+  refine ⟨out,?_,?_,?_,?_,fun behind calm => ?_⟩
   · have empty : alloc.vec.Vec.is_empty script = ok (decide (script.val = [])) := by simp [alloc.vec.Vec.is_empty]
     unfold place
     simp only [one,two,isPlace,bind_ok,uncurry]
@@ -792,11 +845,11 @@ theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.ve
     simp only [List.filter_append]
   · have marked : ∀ l : List Note, (∀ n ∈ l, moves secs n.id = true) → ∀ i ∈ l.map (·.id), Noted secs i := fun l h i m => by
       obtain ⟨n,mn,rfl⟩ := List.mem_map.mp m; exact moves_noted (h n mn)
-    have earlier : ∀ (m : Nat), (∀ (k : Nat), m = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s) →
+    have earlier : ∀ (m : Nat), (∀ (k : Nat), m = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s) →
         ∀ j ∈ rest.val.take m, ∀ t, secs.val[j.val]? = some t → memory t := fun m h => by
       cases m with
       | zero => simp
-      | succ k => obtain ⟨i,s,here,at_,mem⟩ := h k rfl; exact before_memory restFinal here at_ mem
+      | succ k => obtain ⟨i,s,here,at_,mem,-⟩ := h k rfl; exact before_memory restFinal here at_ mem
     -- First the notes of the script, then the run before them.
     have one_ : Final secs (rest.val.take e.val ++ script.val.map (·.id) ++ rest.val.drop e.val) :=
       final_insert (by rw [List.take_append_drop]; exact restFinal) (marked _ fun n m => noted n (by simp [m])) (earlier _ after')
@@ -806,6 +859,42 @@ theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.ve
     simp only [List.append_assoc]
     rw [← List.append_assoc]
     refine final_insert ?_ (marked _ fun n m => noted n (by simp [m])) (earlier _ after)
+    rw [parts] at one_
+    simpa only [List.append_assoc] using one_
+  · have restCalm : ∀ i ∈ rest.val, i ∈ order.val := fun i m => by rw [isRest] at m; exact (List.mem_filter.mp m).1
+    have restBehind : Behind secs rest.val := by rw [isRest]; exact behind.sublist List.filter_sublist
+    have quiet : ∀ l : List Note, (∀ n ∈ l, moves secs n.id = true ∧ n.id ∈ order.val) → ∀ i ∈ l.map (·.id), ∀ s, secs.val[i.val]? = some s →
+        memory s → s.flags &&& 1#u64 = 0#u64 := fun l h i m s hs mem => by
+      obtain ⟨n,mn,rfl⟩ := List.mem_map.mp m
+      exact calm _ (h n mn).2 s hs (.inl (h n mn).1) mem
+    have own : ∀ n ∈ run.val ++ script.val, moves secs n.id = true ∧ n.id ∈ order.val := fun n m =>
+      ⟨noted n m,same.subset (List.mem_append_right _ (List.mem_map_of_mem m))⟩
+    have earlier : ∀ (m : Nat), (∀ (k : Nat), m = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧
+        Settled s) →
+        ∀ j ∈ rest.val.take m, ∀ t, secs.val[j.val]? = some t → memory t → t.flags &&& 1#u64 = 0#u64 := fun m h => by
+      cases m with
+      | zero => simp
+      | succ k =>
+        obtain ⟨i,s,here,at_,mem,ro⟩ := h k rfl
+        have ro : s.flags &&& 1#u64 = 0#u64 := ro.elim id fun low => calm i (restCalm i (List.mem_of_getElem? here)) s at_ (.inr low) mem
+        intro j mj t ht mt
+        obtain ⟨n,lt,rfl⟩ := List.mem_iff_getElem.mp mj
+        rw [List.length_take] at lt
+        rw [List.getElem_take] at ht
+        obtain ⟨lk,rfl⟩ := List.getElem?_eq_some_iff.mp here
+        rcases Nat.lt_or_ge n k with less | ge
+        · by_contra w
+          exact List.pairwise_iff_getElem.mp restBehind n k (by omega) lk less t s ht at_ mt mem w ro
+        · obtain rfl : n = k := by omega
+          rw [at_] at ht; cases ht; exact ro
+    have one_ : Behind secs (rest.val.take e.val ++ script.val.map (·.id) ++ rest.val.drop e.val) :=
+      behind_insert (by rw [List.take_append_drop]; exact restBehind) (quiet _ fun n m => own n (by simp [m])) (earlier _ after')
+    have parts : rest.val.take e.val = rest.val.take n.val ++ (rest.val.take e.val).drop n.val := by
+      conv => lhs; rw [← List.take_append_drop n.val (rest.val.take e.val),List.take_take,Nat.min_eq_left le_]
+    rw [is]
+    simp only [List.append_assoc]
+    rw [← List.append_assoc]
+    refine behind_insert ?_ (quiet _ fun n m => own n (by simp [m])) (earlier _ after)
     rw [parts] at one_
     simpa only [List.append_assoc] using one_
 
@@ -900,7 +989,7 @@ theorem property_exact (secs : Slice OutputSection) (order : Slice OutputSection
     · obtain rfl := List.mem_singleton.mp m
       exact ⟨s,here,mem,by simpa [bald_elf_types.SHT_NOTE] using note⟩
     · obtain ⟨k,s',at_,is',mem'⟩ := after (e.val-1) (by omega)
-      refine before_memory final at_ is' mem' i ?_
+      refine before_memory final at_ is' mem'.1 i ?_
       rw [is,List.take_succ_cons]
       exact List.mem_cons_of_mem _ m
   · refine ⟨order,last ?_,.refl _,final⟩

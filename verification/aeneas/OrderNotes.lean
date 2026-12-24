@@ -1,6 +1,7 @@
 import NotePlaces
 import RankFits
 import PaddedBss
+import WritableLast
 
 /-! The final order of an x86-64 link in GNU mode without a script: the notes move after the sort, and the order still has all that
 the layout and RELRO need. -/
@@ -50,8 +51,23 @@ theorem final_iff {secs : Slice OutputSection} {secs' : Slice Placed} (same : se
   · refine fun f => ⟨f.front.imp fun h s t hs ht => ?_,f.threads.imp fun h s t hs ht => ?_⟩ <;>
     exact h (moved s) (moved t) (by rw [find same,hs]; rfl) (by rw [find same,ht]; rfl)
 
+/-- Loaded sections after a writable one are writable. -/
+def Behind (secs : Slice OutputSection) (order : List OutputSectionId) : Prop :=
+  order.Pairwise fun a b => ∀ s t, secs.val[a.val]? = some s → secs.val[b.val]? = some t → SectionKeys.memory s → SectionKeys.memory t →
+    s.flags &&& 1#u64 ≠ 0#u64 → t.flags &&& 1#u64 ≠ 0#u64
+
+theorem behind_iff {secs : Slice OutputSection} {secs' : Slice Placed} (same : secs'.val = secs.val.map moved) (order : List OutputSectionId) :
+    Behind secs order ↔ NotePlaces.Behind secs' order := by
+  constructor
+  · refine fun f => f.imp fun h s t hs ht => ?_
+    rw [find same,Option.map_eq_some_iff] at hs ht
+    obtain ⟨u,hu,rfl⟩ := hs
+    obtain ⟨v,hv,rfl⟩ := ht
+    exact h u v hu hv
+  · exact fun f => f.imp fun h s t hs ht => h (moved s) (moved t) (by rw [find same,hs]; rfl) (by rw [find same,ht]; rfl)
+
 /-- The sort and the moves return an order of the same sections. Sections without memory are last, `.tbss` comes before other zero-filled
-data, and writable sections are in the order of their ranks. The notes that move are read-only. -/
+data, and writable sections are in the order of their ranks, after all others that are loaded. The notes that move are read-only. -/
 theorem arranged (total : SectionKeys.Total σ)
     (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
     {now : Bool} {rules : bald_layout_builtin_step.plain.Rules} {T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits}
@@ -62,11 +78,13 @@ theorem arranged (total : SectionKeys.Total σ)
     (ready : ∀ i ∈ order.val, ∃ s, secs.val[i.val]? = some s ∧ SectionKeys.Ranked s ∧ SectionKeys.Sound s ∧ SectionKeys.Usual s)
     (all : ∀ (i : Nat) (s : LoadStage.Step.Section), secs.val[i]? = some (OrderStage.sorted s) → RankFits.Ordinary now s)
     (readonly : ∀ i ∈ order.val, NotePlaces.moves secs' i = true → ∀ s, secs.val[i.val]? = some s → s.flags &&& 1#u64 = 0#u64)
+    (rodata : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → SectionKeys.memory s → NameTests.bytes s.name = Relr.Dynamic.Merge.str ".rodata" →
+      s.flags &&& 1#u64 = 0#u64)
     {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.vec.Vec Std.Usize)) (inputs : F)
     (ranks : NotePlaces.Total (inst.call_once inputs ())) (shared : Bool) :
     ∃ mid out, bald_layout_builtin_order.sort false secs order none 62#u16 = ok mid ∧
       bald_layout_gnu_notes.place inst secs' mid shared inputs = ok out ∧ out.val.Perm order.val ∧
-      SectionOrder.Final secs out.val ∧ RankFits.Placed secs out.val := by
+      SectionOrder.Final secs out.val ∧ RankFits.Placed secs out.val ∧ Behind secs out.val := by
   have ready' : SectionOrder.Ready secs order.val := fun i m => by
     obtain ⟨s,hs,r,o,-⟩ := ready i m; exact ⟨s,hs,r,o⟩
   obtain ⟨mid,run,perm,final⟩ := SectionOrder.sort_exact false secs order ready' fun _ => ⟨total,fun i m s hs => by
@@ -76,11 +94,28 @@ theorem arranged (total : SectionKeys.Total σ)
   have inside : NotePlaces.Known secs' mid.val := fun i m => by
     obtain ⟨s,hs,-⟩ := ready i (perm.subset m)
     rw [same,List.length_map]; exact (List.getElem?_eq_some_iff.mp hs).1
-  obtain ⟨out,go,perm',stay,final'⟩ := NotePlaces.place_exact inst inputs ranks secs' mid shared inside ((final_iff same _).mp final)
-  refine ⟨mid,out,run,go,perm'.trans perm,(final_iff same _).mpr final',?_⟩
-  refine with_quiet (p := fun i => !NotePlaces.moves secs' i) (by rw [stay]; exact pairs.sublist List.filter_sublist) fun a m quiet b => ?_
-  have calm := readonly a ((perm'.trans perm).subset m) (by simpa using quiet)
-  exact ⟨fun s t hs _ ws _ => absurd (calm s hs) ws,fun s t _ ht _ wt => absurd (calm t ht) wt⟩
+  obtain ⟨out,go,perm',stay,final',behind⟩ := NotePlaces.place_exact inst inputs ranks secs' mid shared inside ((final_iff same _).mp final)
+  refine ⟨mid,out,run,go,perm'.trans perm,(final_iff same _).mpr final',?_,?_⟩
+  · refine with_quiet (p := fun i => !NotePlaces.moves secs' i) (by rw [stay]; exact pairs.sublist List.filter_sublist) fun a m quiet b => ?_
+    have calm := readonly a ((perm'.trans perm).subset m) (by simpa using quiet)
+    exact ⟨fun s t hs _ ws _ => absurd (calm s hs) ws,fun s t _ ht _ wt => absurd (calm t ht) wt⟩
+  · have side : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → WritableLast.Sides s := fun i _ s hs => by
+      obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
+      exact WritableLast.sides (all i.val t hs)
+    have before : Behind secs mid.val := WritableLast.sorted total secs order mid ready (fun i _ s hs w => by
+      obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
+      exact (RankFits.fits known on tests t (all i.val t hs)).2 w) side run
+    refine (behind_iff same _).mpr (behind ((behind_iff same _).mp before) fun i m s' hs' why mem => ?_)
+    have m := perm.subset m
+    rw [find same,Option.map_eq_some_iff] at hs'
+    obtain ⟨s,hs,rfl⟩ := hs'
+    rcases why with mv|low|named
+    · exact readonly i m mv s hs
+    · by_contra w
+      have := ((side i m s hs).high mem w).1
+      have low : s.rank.val ≤ 3 := low
+      omega
+    · exact rodata i m s hs mem ((NotePlaces.rodata_named named).trans (by decide))
 
 #print axioms arranged
 
