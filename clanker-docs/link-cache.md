@@ -127,7 +127,7 @@ proves what one operation does, for files and operations of any size.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
 
-**Tested** with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
+**Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
 PIE, fixed-address, shared and `-r` outputs. On 2026-12-24 about 1,800 patched files in LLD mode and 900 in GNU mode were compared
 with a full link byte by byte. `ld` starts Bald in LLD mode, like `ld.lld`; only `ld.bfd` is GNU mode. Found:
 
