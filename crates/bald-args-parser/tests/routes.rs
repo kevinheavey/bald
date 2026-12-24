@@ -101,6 +101,8 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         list.map(|list| names_.map(|name| (list.matches(name, false), list.matches(name, true)))),
         (dynamic.dynamic_list_explicit, dynamic.args.dynamic_list_symbolic, dynamic.args.dynamic_data),
         (&dynamic.args.exclude_libs, dynamic.exports.len()),
+        (&state.script.input_format_events, &common.information.output_format),
+        (state.optimization.args.oformat.is_some(), state.optimization.args.oformat_explicit),
         (common.args.no_warnings, diagnostics.recovering_errors(), diagnostics.silenced()),
         (dynamic.version_text.len(), &common.args.aux_files, common.aux_hash),
         (&dynamic.args.defsyms, &dynamic.args.defsym_aliases, &dynamic.defsym_exprs, dynamic.defsym_order.len()),
@@ -285,6 +287,13 @@ fn both_routes_read_warnings_and_exports_alike() {
         words.push(value.into());
     }
     words.extend(["--defsym".into(), "first.o".into(), "--start-group".into()]);
+    for option in ["format", "oformat"] {
+        for value in ["elf64-x86-64", "default", "elf", "binary", ""] {
+            words.push(format!("--{option}={value}"));
+        }
+        words.push(format!("--{option}"));
+    }
+    words.push("elf64-x86-64".into());
     words.push("--export-dynamic-symbol".into());
     words.push("--exclude-libs".into());
     for first in &words {

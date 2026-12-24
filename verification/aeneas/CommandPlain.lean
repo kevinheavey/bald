@@ -47,6 +47,14 @@ theorem plain_asked {w x : String} {s t : State} (h : Plain s) (e : CommandReque
   split at e
   · cases e; exact h
   split at e
+  · split at e
+    · cases e; exact h
+    · exact (invalid_not e).elim
+  split at e
+  · split at e
+    · cases e; exact h
+    · exact (invalid_not e).elim
+  split at e
   · obtain ⟨d,_,e⟩ := then_ok e
     split at e
     · cases e; exact h

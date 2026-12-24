@@ -101,7 +101,9 @@ theorem no_asker {n v : Str} (h : (!askers.any (n = lit ·)) = true) (i : bald_a
     str_lit (w := "--version-script") (by decide +kernel),str_lit (w := "--dynamic-list") (by decide +kernel),
     str_lit (w := "--export-dynamic-symbol-list") (by decide +kernel),
     str_lit (w := "--export-dynamic-symbol") (by decide +kernel),str_lit (w := "--exclude-libs") (by decide +kernel),
-    str_lit (w := "--defsym") (by decide +kernel),h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
+    str_lit (w := "--format") (by decide +kernel),str_lit (w := "--oformat") (by decide +kernel),
+    str_lit (w := "--defsym") (by decide +kernel),h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2.1,h.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
 
 theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (b : Bald σ) :
     ask a next b.input b.common b.link b.dynamic = ok (0#usize,b.common,b.link,b.dynamic) := by

@@ -65,10 +65,17 @@ pub fn valued(option: &str, value: &str, input: &InputState<'_>, dynamic: &mut E
         "--export-dynamic-symbol" => dynamic.exports.push(Export::Pattern(value.into())),
         // The other handler splits a list of archives.
         "--exclude-libs" if single(value) => dynamic.args.exclude_libs.push(value.into()),
+        "--format" if ordinary(value) => dynamic.exports.push(Export::InputFormat(input.inputs.len())),
+        "--oformat" if ordinary(value) => dynamic.exports.push(Export::OutputFormat(value.into())),
         "--defsym" => return define(value, input, dynamic),
         _ => return false,
     }
     true
+}
+
+/// The names of the format that needs no conversion.
+fn ordinary(format: &str) -> bool {
+    matches!(format, "elf64-x86-64" | "default")
 }
 
 /// Note `NAME=NUMBER`. The other handler reads other names and expressions.

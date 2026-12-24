@@ -2398,7 +2398,7 @@ calls it before its own loop, which then has nothing left to do for a covered li
   export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`,
   and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
   `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics, the version script,
-  `DynamicList` and the list of definitions. The theorems do not cover that step. `--exclude-libs` with a list of archives and `--defsym` with
+  `DynamicList`, the list of definitions and the settings for formats. The theorems do not cover that step. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.

@@ -50,7 +50,7 @@ theorem parse_request (a : Str) : Request.parse a = ok (pick requests a) := by
 /-- The options of `request::valued`. -/
 def askers : List String :=
   ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol","--exclude-libs",
-   "--defsym"]
+   "--format","--oformat","--defsym"]
 
 /-- The options of `Named::parse`. -/
 def names : List (String × Named) :=

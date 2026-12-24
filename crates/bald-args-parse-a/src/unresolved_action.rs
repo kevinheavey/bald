@@ -101,15 +101,29 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     let (args, hash) = (&mut state.common.args, &mut state.common.aux_hash);
     let (root, dynamic) = (args.chroot.as_deref(), &mut state.elf_dynamic);
     for export in std::mem::take(&mut dynamic.exports) {
-        if let Export::Definition(Definition { name, value, position, group }) = export {
-            push_number(dynamic, name, value, position, group);
-            continue;
-        }
-        if let Export::Versions(source) = export {
-            let places = (root, &state.input.lib_dirs[..source.dirs]);
-            load_version_script(&mut args.aux_files, places, &source.path, (&mut dynamic.version_text, false), hash)?;
-            continue;
-        }
+        let export = match export {
+            Export::Definition(Definition { name, value, position, group }) => {
+                push_number(dynamic, name, value, position, group);
+                continue;
+            }
+            Export::Versions(source) => {
+                let places = (root, &state.input.lib_dirs[..source.dirs]);
+                let text = (&mut dynamic.version_text, false);
+                load_version_script(&mut args.aux_files, places, &source.path, text, hash)?;
+                continue;
+            }
+            Export::InputFormat(position) => {
+                state.script.input_format_events.push((position, false));
+                continue;
+            }
+            Export::OutputFormat(name) => {
+                state.optimization.args.oformat = None;
+                state.optimization.args.oformat_explicit = true;
+                state.common.information.output_format = Some(name);
+                continue;
+            }
+            Export::Pattern(_) | Export::Data | Export::CppNew | Export::CppTypeinfo | Export::List(_) => export,
+        };
         dynamic.dynamic_list_explicit |= !matches!(export, Export::Data);
         let list = &mut dynamic.args.dynamic_list;
         if let Export::List(source) = export {

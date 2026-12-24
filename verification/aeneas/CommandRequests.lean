@@ -47,7 +47,7 @@ def defines (x : String) : Bool := match cut x with
 /-- The value names one thing. Bald sends a list of archives, or an empty one, to other handlers. -/
 def fine (w x : String) : Prop :=
   (w = "--exclude-libs" → x ≠ "" ∧ 44 ∉ x.toByteArray.data.toList ∧ 58 ∉ x.toByteArray.data.toList) ∧
-  (w = "--defsym" → defines x = true)
+  (w = "--defsym" → defines x = true) ∧ (w = "--format" ∨ w = "--oformat" → x = "elf64-x86-64" ∨ x = "default")
 
 instance (w x : String) : Decidable (fine w x) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -59,6 +59,12 @@ def asked (w : String) (s : State) (x : String) : LinkObjects.ResultOf State :=
   else if w = "--dynamic-list" then pure (s.loading fun l => {l with lists := l.lists ++ [(x,true)]})
   else if w = "--export-dynamic-symbol-list" then pure (s.loading fun l => {l with lists := l.lists ++ [(x,false)]})
   else if w = "--exclude-libs" then pure (s.finishing fun o => {o with excludeLibs := o.excludeLibs ++ [x]})
+  else if w = "--format" then do
+    unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --format={x}"
+    return s
+  else if w = "--oformat" then do
+    unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --oformat={x}"
+    return s
   else if w = "--defsym" then do
     let d ← definition x
     let s := s.loading fun l => {l with definitions := l.definitions ++ [d]}
@@ -95,8 +101,10 @@ theorem read_asked {w : String} (h : w ∈ askers) : ∃ n, ∀ (s : State) (x :
     parse s (w::x::rest) = asked w (noted s n) x >>= (parse · rest) ∧
     parse s ((w ++ "=" ++ x)::rest) = asked w (noted s n) x >>= (parse · rest) := by
   simp only [askers,List.mem_cons,List.not_mem_nil,or_false] at h
-  obtain rfl | rfl | rfl | rfl | rfl | rfl := h
-  rotate_right
+  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := h
+  rotate_right 3
+  · whole "format"
+  · whole "oformat"
   · whole "defsym"
   · whole "version-script"
   · whole "dynamic-list"
@@ -306,6 +314,7 @@ theorem set_defined {x : String} {v : Str} (t : Text v x) (f : defines x = true)
     unfold asked at e
     simp only [show "--defsym" ≠ "--version-script" by decide +kernel,show "--defsym" ≠ "--dynamic-list" by decide +kernel,
       show "--defsym" ≠ "--export-dynamic-symbol-list" by decide +kernel,show "--defsym" ≠ "--exclude-libs" by decide +kernel,
+      show "--defsym" ≠ "--format" by decide +kernel,show "--defsym" ≠ "--oformat" by decide +kernel,
       ↓reduceIte] at e
     obtain ⟨d,made,_⟩ := then_ok e
     unfold definition at made ⊢
@@ -320,6 +329,7 @@ theorem set_defined {x : String} {v : Str} (t : Text v x) (f : defines x = true)
     unfold asked at e
     simp only [show "--defsym" ≠ "--version-script" by decide +kernel,show "--defsym" ≠ "--dynamic-list" by decide +kernel,
       show "--defsym" ≠ "--export-dynamic-symbol-list" by decide +kernel,show "--defsym" ≠ "--exclude-libs" by decide +kernel,
+      show "--defsym" ≠ "--format" by decide +kernel,show "--defsym" ≠ "--oformat" by decide +kernel,
       ↓reduceIte,mine] at e
     obtain ⟨d,same,e⟩ := then_ok e
     cases same
@@ -329,9 +339,9 @@ theorem set_defined {x : String} {v : Str} (t : Text v x) (f : defines x = true)
   subst reads
   refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
   · have other : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
-        "--exclude-libs"], str "--defsym" ≠ str w := by
+        "--exclude-libs","--format","--oformat"], str "--defsym" ≠ str w := by
       have small : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
-        "--exclude-libs"], w.toByteArray.size ≤ 64 ∧ lit "--defsym" ≠ lit w := by decide +kernel
+        "--exclude-libs","--format","--oformat"], w.toByteArray.size ≤ 64 ∧ lit "--defsym" ≠ lit w := by decide +kernel
       intro w m
       rw [str_lit (small w m).1,str_lit (by decide +kernel)]
       exact (small w m).2
@@ -348,6 +358,41 @@ theorem set_defined {x : String} {v : Str} (t : Text v x) (f : defines x = true)
       simp [numbers,val,defining,named]
   · grown r val
 
+/-- `ordinary` knows both names of the format. -/
+theorem ordinary_eq {v : Str} {x : String} (t : Text v x) (h : x = "elf64-x86-64" ∨ x = "default") :
+    bald_args_tables.request.ordinary v = ok true := by
+  have small : ∀ x ∈ ["elf64-x86-64","default"], x.toByteArray.size ≤ 64 := by decide +kernel
+  have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
+  have other : str "default" ≠ str "elf64-x86-64" := by differ
+  rcases h with rfl | rfl
+  · obtain rfl := t.unique (text_str ((small _ (by simp)).trans max))
+    simp only [bald_args_tables.request.ordinary,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,↓reduceIte]
+  · obtain rfl := t.unique (text_str ((small _ (by simp)).trans max))
+    simp only [bald_args_tables.request.ordinary,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,other,decide_false,
+      Bool.false_eq_true,decide_true,↓reduceIte]
+
+theorem kept_format {w x : String} {s u : State} (e : asked w s x = .ok u) (h : w = "--format" ∨ w = "--oformat") : u = s := by
+  rcases h with rfl | rfl
+  all_goals
+    simp only [asked,String.reduceEq,↓reduceIte] at e
+    split at e
+    · cases e; rfl
+    · exact (invalid_not e).elim
+
+/-- A request that names nothing. -/
+theorem unnamed {s : State} {b : Bald σ} {v' : alloc.vec.Vec bald_args_exports.Export} {x : bald_args_exports.Export}
+    (old : More s b) (val : v'.val = b.dynamic.exports.val ++ [x])
+    (none_ : (exported x,listing x,versioning x,defining x) = ([],[],[],[])) :
+    More s {b with dynamic := {b.dynamic with exports := v'}} := by
+  simp only [Prod.mk.injEq] at none_
+  obtain ⟨n1,n2,n3,n4⟩ := none_
+  more old
+  · exact old.shown.trans (by simp [val,n1])
+  · exact old.lists.trans (by simp [val,n2])
+  · exact old.versions.trans (by simp [val,n3])
+  · exact old.definitions.trans (by simp [val,n4])
+  · exact old.assigned.trans (by simp [numbers,val,n4])
+
 /-- Bald's `request::valued` keeps the two alike. -/
 theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f : fine w x) {s u : State} {b : Bald σ} {k : Nat}
     (h : Carries s b) (r : Spare b (k+1)) (e : asked w s x = .ok u) :
@@ -362,9 +407,30 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
     have two := r.names b.dynamic.args.exclude_libs.val.length (by simp [lengths])
     omega
   simp only [askers,List.mem_cons,List.not_mem_nil,or_false] at m
-  obtain rfl | rfl | rfl | rfl | rfl | rfl := m
-  rotate_right
-  · exact set_defined t (f.2 rfl) h r e
+  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := m
+  rotate_right 3
+  · obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.InputFormat (alloc.vec.Vec.len b.input.inputs)) fits.1
+    obtain rfl := kept_format e (.inl rfl)
+    refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches (unnamed old val rfl),
+      ⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        (by differ : str "--format" ≠ str "--version-script"),(by differ : str "--format" ≠ str "--dynamic-list"),
+        (by differ : str "--format" ≠ str "--export-dynamic-symbol-list"),
+        (by differ : str "--format" ≠ str "--export-dynamic-symbol"),(by differ : str "--format" ≠ str "--exclude-libs"),
+        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2 (.inl rfl)),pushed]
+    · grown r val
+  · obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.OutputFormat x) fits.1
+    obtain rfl := kept_format e (.inr rfl)
+    refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches (unnamed old val rfl),
+      ⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        (by differ : str "--oformat" ≠ str "--version-script"),(by differ : str "--oformat" ≠ str "--dynamic-list"),
+        (by differ : str "--oformat" ≠ str "--export-dynamic-symbol-list"),
+        (by differ : str "--oformat" ≠ str "--export-dynamic-symbol"),(by differ : str "--oformat" ≠ str "--exclude-libs"),
+        (by differ : str "--oformat" ≠ str "--format"),
+        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2 (.inr rfl)),made,pushed]
+    · grown r val
+  · exact set_defined t (f.2.1 rfl) h r e
   · simp only [asked,↓reduceIte] at e
     split at e
     · exact (invalid_not e).elim

@@ -271,7 +271,7 @@ def exported : bald_args_exports.Export → List String
   | .Data => []
   | .CppNew => ["_Znw*","_Zna*","_Zdl*","_Zda*"]
   | .CppTypeinfo => ["_ZTI*","_ZTS*"]
-  | .List _ | .Versions _ | .Definition _ => []
+  | .List _ | .Versions _ | .Definition _ | .InputFormat _ | .OutputFormat _ => []
 
 /-- The list of names, or the version script, that a request reads. -/
 def listing : bald_args_exports.Export → List String

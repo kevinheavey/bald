@@ -30,6 +30,10 @@ pub enum Export {
     /// `--version-script`.
     Versions(Source),
     Definition(Definition),
+    /// `--format` with the name of the ordinary format, after this many inputs.
+    InputFormat(usize),
+    /// `--oformat` with such a name.
+    OutputFormat(String),
 }
 
 /// Add names that are not in a file to the list, as GNU ld reads them.
@@ -39,7 +43,11 @@ pub fn add(export: Export, list: &mut DynamicList) -> bald_error_core::Result<()
         Export::Data => list.add_all_data(),
         Export::CppNew => list.add_cpp_new(),
         Export::CppTypeinfo => list.add_cpp_typeinfo(),
-        Export::List(_) | Export::Versions(_) | Export::Definition(_) => {}
+        Export::List(_)
+        | Export::Versions(_)
+        | Export::Definition(_)
+        | Export::InputFormat(_)
+        | Export::OutputFormat(_) => {}
     }
     Ok(())
 }
