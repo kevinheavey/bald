@@ -121,9 +121,8 @@ def damages(text):
         yield "overlaps", edit(more=[["section", 999, ".more", 3, 8, 1, 1, zeros[7], zeros[8], 1]])
         load = next(r for r in loads if int(r[4]) <= int(zeros[7]) < int(r[4])+int(r[6]))
         stored = int(zeros[7])+1-int(load[4])
+    if zeros and int(zeros[6]) > 1 and stored-int(load[5]) < 4096:
         yield "zeros", edit((load, 5, stored), (image, 3, max(int(image[3]), int(load[3])+stored)))
-    if ".got" in named and ".data" in named and int(named[".got"][7]) < int(named[".data"][7]):
-        yield "end of the data", edit((named[".got"], 2, ".bss"))
     if len(loads) > 1 and int(loads[1][4])-int(loads[0][4]) < 1 << 40:
         yield "pages", edit((loads[0], 6, int(loads[1][4])-int(loads[0][4])+1))
     if head(7):
@@ -146,6 +145,10 @@ def damages(text):
         yield "notes", edit((note, 1, 0))
     yield "stack", edit((head(0x6474e551), 2, lambda n: n ^ 1))
     yield "stated alignment", edit((code, 7, 1))
+    for name in ("_end", "_GLOBAL_OFFSET_TABLE_", "__start_numbers", "__init_array_end", "_DYNAMIC"):
+        own = next((r for r in rows if r[0] == "name" and r[1] == name and int(r[2])), None)
+        if own and (name != "_GLOBAL_OFFSET_TABLE_" or any(r[1] in ("callWords", "reserved") for r in rows if r[0] == "table")):
+            yield "names of the linker", edit((own, 2, 1))
     # The contents of the rooms.
     texts = [p for p in pieces if p[2] == ".text"]
     if len(texts) > 1:

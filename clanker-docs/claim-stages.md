@@ -9,7 +9,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Ready to prove |
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
 | Dynamic tables (124) | Written by stream 124 | | |
-| Layout (125) | Written by stream 125 | | |
+| Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Tested. 120 checks that it fits the join |
 | Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
 | Selection (122), unwinding (127), arguments (128) | | | Next, in this order |
 
@@ -99,6 +99,45 @@ The scan's own result can't be printed without a change to Bald, so the test rea
 sections of the PLT, and the loader's relocations. It does not follow the code to find them. On 2026-12-24 the slots of 750 files of Bald and 738 of GNU ld were
 enough: small C and C++ programs in most kinds of output, and random links. Then it leaves out one slot at a time. That breaks a relocation for 2,690 of 4,953 slots of Bald, for
 example. The rest have another way or are not used by the kept code. For one file of Bald and 12 of GNU ld, the search for the places of sections fails, so the test says nothing about them.
+
+## Layout
+
+`LayoutClaim` is about a function from a `LayoutInput` to a `LayoutResult`, for every kind of output. It gets the setting (library or program, whether the image moves, RELRO,
+eager binding, stack), the input sections, the slots and tables that the linker adds, and the names of the linker that somebody uses. A slot or table is an `Extra`: which one it is, its size and its alignment.
+123 supplies the sizes of `words`, `callWords`, `callCode`, `resolverWords`, `resolverCode`, `copy` and so on, and 124 those of the dynamic tables. What follows from the kind
+is part of the statement: who writes there and when (`Table.change`), and which program header leads there (`Table.header`).
+
+The result has output sections (`Room`), the places of the contents in them, the places of the rooms in memory and in the file, the program headers, the thread pointer, and the values of the names.
+`LayoutResult.conditions` names what has to be right:
+
+- **Contents of the rooms**: everything has a place of its own, with its alignment, in a room with the right access. Constructors, `.init` and `.fini`, sections with `__start_x`,
+  and the tables of GCC's startup files are in order, and without gaps where somebody walks them.
+- **Places of the rooms**: alignment, access, bytes in the file or zeros from the loader, no overlap in memory or in the file, and nothing writable among constants.
+- **What the loader reads**: segments in order with pages of their own, the table of the program headers, PT_TLS with the thread pointer, notes, stack, RELRO, and a header for each table that needs one.
+- **Names of the linker**: `_etext`, `_edata`, `_end`, `__start_x`, `_DYNAMIC` and the others have the places that programs expect.
+
+`Change` says when contents can change: `never`, `early` (RELRO protects them), `always` (it must not) or `free` (both are fine). The three words before lazily bound slots are `free` in a room that is `always`.
+The statement asks for no address, no order of rooms and no choice of the reference. It is stricter than `Means` in these points:
+
+- The alignment that a LOAD states has to be a page or more, and offset and address have to agree modulo it, because glibc refuses other libraries. If the image moves, it has to cover the alignment of each room.
+  `Means` says nothing about this field.
+- A copied variable that the program can write is not under RELRO. `Case.guarded` leaves copies out.
+- Rooms do not share bytes of the file, which the writers need.
+
+**What it leaves to others.** Merged constants and unwind records have no `Piece`: 84 and 127 say where an entry is in its room (`Room.pool`). The values of ordinary symbols and the entry point follow from the places of the pieces
+(85b). 122 says which sections are kept, 89 that the file has these headers, and 126 that gaps in `.init` hold NOPs.
+
+[ImageStageProofs](../verification/ImageStageProofs.lean) shows that the statement is strong enough for a file with these headers: a loader can map it (`readable`, for `File.open`), and it meets `pages` and
+`program headers`.
+
+**The test.** A build with `--features bald-env/test-hooks` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
+The test compares it with the inputs and the options, for the programs of the tests about whole links, two with alignments and data of all kinds, and random links, in GNU and LLD mode and with options such as `-z separate-code`,
+`-z noseparate-code`, `-z norelro`, `-z now`, `-z max-page-size`, `-z rodynamic`, `-z pack-relative-relocs` and `--no-rosegment`. The sizes of rooms without inputs are Bald's own, so `sizes` only
+means something in a proof, and tentative definitions are not listed. On 2026-12-24 about 780 layouts were right, and each of 1,400 copies with one change broke exactly the condition that is about it.
+It found that a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss` in GNU mode.
+
+To prove it, stream 85's `OrdinaryStage.placed` is the start: it covers the order and the addresses of an ordinary GNU link for any image base. Missing are the end of RELRO, the headers besides the LOADs, PT_TLS of
+libraries, `.plt.got` and `.plt.sec`, `-z noseparate-code`, and LLD mode.
 
 ## Contents
 

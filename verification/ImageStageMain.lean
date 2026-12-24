@@ -13,6 +13,7 @@ private structure Dump where
   pieces : Array Piece := #[]
   pools : List String := []
   headers : Array Header := #[]
+  names : List (String × Nat) := []
 
 private def tables : List (String × Table) := [
   ("interpreter",.interpreter),("dynamic",.dynamic),("symbols",.symbols),("strings",.strings),("hashes",.hashes),("gnuHashes",.gnuHashes),
@@ -52,6 +53,7 @@ private def parse (text : String) : IO Dump := do
     | "header"::fields =>
       let some [kind,flags,offset,vaddr,filesz,memsz,align] := numbers fields | bad
       d := {d with headers := d.headers.push ({kind,offset,vaddr,filesz,memsz},flags,align)}
+    | ["name",name,value] => d := {d with names := (name,value.toNat!)::d.names}
     | [""] => pure ()
     | _ => bad
   return d
@@ -93,11 +95,11 @@ private def read (d : Dump) (o : Choices) : Option (LayoutInput × LayoutResult)
     extras := (copies.filter (here ·.2.2.2)).map (fun (table,extent,step,a) => ({table,size := extent,align := step},rooms.size,a-addr)) ++ extras
     copies := copies.filter (!here ·.2.2.2)
     rooms := rooms.push {name,size,align,code := flags &&& 4 != 0,zero := type == 8,thread := flags &&& 0x400 != 0,note := type == 7
-                         change,head := (own.map (·.head setting)).foldl max 0,far := flags &&& 0x10000000 != 0,pool := d.pools.contains name}
+                         change,head := (own.map (·.head setting)).foldl max 0,pool := d.pools.contains name}
     places := places.push ⟨addr,offset,size⟩
   let pieces := d.pieces.toList.filterMap fun p => (number[p.room]?).map fun k => {p with room := k}
-  return ({setting,parts := pieces.map (·.toLayoutPart),extras := extras.map (·.1)},
-    {rooms,pieces,seats := extras.map (·.2),image := {places,headers := d.headers.toList,finish := ← finish.toNat?,pointer := ← pointer.toNat?}})
+  return ({setting,parts := pieces.map (·.toLayoutPart),extras := extras.map (·.1),names := d.names.map (·.1)},
+    {rooms,pieces,seats := extras.map (·.2),names := d.names,image := {places,headers := d.headers.toList,finish := ← finish.toNat?,pointer := ← pointer.toNat?}})
 
 private def judge (path : String) (o : Choices) : IO Bool := do
   let d ← parse (← IO.FS.readFile path)

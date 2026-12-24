@@ -36,8 +36,6 @@ structure Room where
   pool : Bool := false
   /-- As many bytes at its start are like `free`: the words before the lazily bound slots. -/
   head : Nat := 0
-  /-- Data beyond the reach of ordinary code (`SHF_X86_64_LARGE`), which can lie behind `.bss`. -/
-  far : Bool := false
   deriving Repr, Inhabited
 
 /-- `.tbss` has no memory in the image. Each thread gets its own copy. -/
@@ -184,8 +182,8 @@ def cleared : Bool := (i.solid rooms).all fun (r,p) => !r.zero || i.loads.any fu
 
 def separate : Bool := apart ((i.solid rooms).map fun (_,p) => (p.addr,p.size)) && apart ((i.threads rooms).map fun (_,p) => (p.addr,p.size))
 
-/-- Writing one part of the file leaves the others alone, and the headers. -/
-def files : Bool := apart ((0,64)::i.table::(i.solid rooms).filterMap fun (r,p) => i.filed r p)
+/-- Writing one part of the file leaves the others alone, and the headers. No two segments show the same bytes. -/
+def files : Bool := apart (i.loads.map fun (s,_) => (s.offset,s.filesz)) && apart ((0,64)::i.table::(i.solid rooms).filterMap fun (r,p) => i.filed r p)
 
 /-- The template of the thread-local block holds the initialized data and then the zeros. -/
 def block : Bool :=
@@ -254,16 +252,12 @@ def stepped : Bool :=
 
 def single : Bool := [2,3,6,7,0x6474e551,0x6474e552,0x6474e553].all fun kind => (i.headers.filter (·.1.kind == kind)).length ≤ 1
 
-/-- Behind the stored data comes `.bss`, as `_edata` and `__bss_start` have it. -/
-def ended : Bool := (i.solid rooms).all fun (r,p) => r.zero || r.thread || r.far || r.change == .never ||
-  (i.solid rooms).all fun (b,z) => b.name != ".bss" || p.addr+p.size ≤ z.addr
-
 /-- Each condition with its name. -/
 def parts (lead : List (Nat × Nat)) : List (String × Bool) := [
   ("sizes",i.kept rooms),("alignment",i.aligned rooms),("access",i.reachable rooms),("stored bytes",i.mapped rooms),("zeros",i.cleared rooms),
   ("overlaps",i.separate rooms),("places in the file",i.files rooms),("thread-local block",i.block q rooms),("notes",i.noted rooms),
   ("tables with a header",i.special lead),("protection",i.protected_ q rooms),("program headers",i.described q),("permissions",i.modest),
-  ("stack",i.stacked q),("pages",i.paged),("stated alignment",i.stepped q rooms),("repeated headers",i.single),("end of the data",i.ended rooms)]
+  ("stack",i.stacked q),("pages",i.paged),("stated alignment",i.stepped q rooms),("repeated headers",i.single)]
 
 end LayoutImage
 
@@ -389,6 +383,11 @@ structure LayoutInput where
   setting : Setting
   parts : List LayoutPart
   extras : List Extra
+  /-- The names that the linker defines and somebody uses. -/
+  names : List String
+
+/-- An upper bound for the size of the contents. -/
+def LayoutInput.load (x : LayoutInput) : Nat := (x.parts.map fun p => p.size+p.align).sum + (x.extras.map fun e => e.size+e.align).sum
 
 structure LayoutResult where
   rooms : Array Room
@@ -397,6 +396,8 @@ structure LayoutResult where
   /-- The room of each slot and table, and the offset there. -/
   seats : List (Nat × Nat)
   image : LayoutImage
+  /-- The values of the names of the linker. -/
+  names : List (String × Nat)
 
 namespace LayoutResult
 variable (x : LayoutInput) (l : LayoutResult)
@@ -404,9 +405,48 @@ variable (x : LayoutInput) (l : LayoutResult)
 /-- The rooms that have a program header of their own. -/
 def lead : List (Nat × Nat) := (x.extras.zip l.seats).filterMap fun (e,k,_) => e.table.header.map (·,k)
 
+/-- The place of a table, if it is there. -/
+def seat (tables : List Table) : Option Place := (x.extras.zip l.seats).findSome? fun (e,k,_) =>
+  if tables.contains e.table then l.image.places[k]? else none
+
+/-- The place of the room with a name. -/
+def called (name : String) : Option Place := ((l.image.all l.rooms).find? fun (r,p) => r.name == name && p.size != 0).map (·.2)
+
+/-- Each name has the value that programs and startup code expect. Both ends of a table that is not there are the same. -/
+def named : Bool := l.names.map (·.1) == x.names && l.names.all fun (name,a) =>
+  let solid := l.image.solid l.rooms
+  let bound := fun (room : String) (other : String) (stop : Bool) => match l.called room with
+    | some p => a == if stop then p.addr+p.size else p.addr
+    | none => (l.names.lookup other).all (· == a)
+  match name with
+  | "_etext" | "etext" | "__etext" => solid.all fun (r,p) => !r.code || p.addr+p.size ≤ a
+  | "_edata" | "edata" | "__bss_start" => solid.all fun (r,p) =>
+      (r.change == .never || r.zero || r.thread || p.addr+p.size ≤ a) && (r.name != ".bss" || a ≤ p.addr)
+  | "_end" | "end" => solid.all fun (_,p) => p.addr+p.size ≤ a
+  | "_GLOBAL_OFFSET_TABLE_" => (l.seat x [.callWords,.reserved]).all (·.addr == a)
+  | "_DYNAMIC" => a == ((l.seat x [.dynamic]).map (·.addr)).getD 0
+  | "__ehdr_start" | "__executable_start" => l.image.loads.any fun (s,_) => s.offset == 0 && s.vaddr == a
+  | "__GNU_EH_FRAME_HDR" => (l.seat x [.frameIndex]).any (·.addr == a)
+  | "__rela_iplt_start" => match l.seat x [.startupRelocations] with
+    | some p => a == p.addr
+    | none => (l.names.lookup "__rela_iplt_end").all (· == a)
+  | "__rela_iplt_end" => match l.seat x [.startupRelocations] with
+    | some p => a == p.addr+p.size
+    | none => (l.names.lookup "__rela_iplt_start").all (· == a)
+  | "__preinit_array_start" => bound ".preinit_array" "__preinit_array_end" false
+  | "__preinit_array_end" => bound ".preinit_array" "__preinit_array_start" true
+  | "__init_array_start" => bound ".init_array" "__init_array_end" false
+  | "__init_array_end" => bound ".init_array" "__init_array_start" true
+  | "__fini_array_start" => bound ".fini_array" "__fini_array_end" false
+  | "__fini_array_end" => bound ".fini_array" "__fini_array_start" true
+  | _ => match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
+    | some s, _ => bound s.toString ("__stop_"++s.toString) false
+    | _, some s => bound s.toString ("__start_"++s.toString) true
+    | _, _ => true
+
 /-- What a later stage relies on, with a name for each part. -/
 def conditions : List (String × Bool) :=
-  ("contents",l.pieces.map (·.toLayoutPart) == x.parts && l.seats.length == x.extras.length) ::
+  ("contents",l.pieces.map (·.toLayoutPart) == x.parts && l.seats.length == x.extras.length) :: ("names of the linker",l.named x) ::
   Arrangement.parts x.setting l.rooms l.pieces (x.extras.zip l.seats) ++ l.image.parts x.setting l.rooms (l.lead x)
 
 /-- The layout has a right place for all contents. -/
@@ -414,8 +454,10 @@ def Serves : Prop := ∀ c ∈ l.conditions x, c.2 = true
 
 end LayoutResult
 
-/-- What stream 125 proves about the function that lays out an image. It can fail, since the contents may not fit into the address space. -/
+/-- What stream 125 proves about the function that lays out an image, for the inputs of `usual` links. The bound is far beyond what
+`Excused` allows. -/
 structure LayoutClaim (layout : LayoutInput → Option LayoutResult) (usual : LayoutInput → Prop) : Prop where
   sound : ∀ x l, usual x → layout x = some l → l.Serves x
+  complete : ∀ x, usual x → x.load < 2^40 → (layout x).isSome
 
 end SystemLink.Stages

@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use bald_dynamic::SharedObject;
 use bald_elf_abi::Phdr;
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, GlobalId};
 use bald_layout_types::Layout;
 use bald_resolve_types::{Definition, Resolution};
 use std::fmt::Write as _;
@@ -42,6 +42,12 @@ pub fn write(
     }
     for (name, id) in tables(layout) {
         writeln!(out, "table\t{name}\t{id}")?;
+    }
+    for (index, global) in resolution.globals.iter().enumerate() {
+        let value = global.value(resolution.values.get(GlobalId::from_usize_unchecked(index)));
+        if let (Definition::LinkerDefined, Some(value)) = (global.def, value) {
+            writeln!(out, "name\t{}\t{value}", global.name().escape_ascii())?;
+        }
     }
     for copy in layout.dynamic.info.iter().flat_map(|info| &info.metadata.copies).filter(|copy| !copy.duplicate) {
         let global = &resolution.globals[copy.global.index()];

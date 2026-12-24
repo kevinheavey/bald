@@ -117,6 +117,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. 120 and 129 follow it, and 121 to 128 are proposed |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
+| [125](#stream-125-layout-for-all-kinds) | Bald lays out every kind of x86-64 output as the claim asks | Now |
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 
 Streams 10 and 11 join
@@ -1936,6 +1937,22 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
 - `Means` could cover freestanding links as well. Write down what is in the way, but keep the first half for now.
 
 **Done when** each stage has a tested statement, and the join is proved from them.
+
+## Stream 125: layout for all kinds
+
+Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim`](claim-stages.md#layout) says.
+
+**Done.** The statement, tested on Bald's layouts of all kinds with the usual options. It gives `pages`, `program headers` and a file that the loader can map ([ImageStageProofs](../verification/ImageStageProofs.lean)).
+
+**Assumed.** Nothing yet: no theorem about Rust.
+
+**Next**
+- Agree with 120 that the statement fits the join.
+- Lift `OrdinaryStage.placed` (stream 85) to the statement: the end of RELRO, `.plt.got` and `.plt.sec`, the headers besides the LOADs, and PT_TLS of libraries.
+- The glue: `bald-layout-builtin-segments`, `bald-layout-assign-addresses`, `bald-layout-assign-sections`, `bald-layout-assign` and the rest of `bald-layout-assign-finish`. Stream 85b has the parts about symbol values.
+- Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.
+
+**Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
 
 ## Not planned
 
