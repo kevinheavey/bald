@@ -14,7 +14,8 @@ structure Notes (sink : Sink S) (log pins : S → Set Nat) : Prop where
   pin : ∀ s n s', sink.pin s n = ok s' → log s' = log s ∧ pins s' = insert n.val (pins s)
 
 /-- The edge of a relocation in the terminator, unless it has type 0. -/
-def fires (obj : bald_input_types.ObjectFile) (r : bald_elf_abi.Rela) : Option Nat := wanted obj true r
+def fires (obj : bald_input_types.ObjectFile) (r : bald_elf_abi.Rela) : Option Nat :=
+  if kindOf r = 0 then none else wanted obj r
 
 /-- The relocations from `start` on, up to the first at or after `stop`. -/
 def head (rs : List bald_elf_abi.Rela) (start stop : Nat) : List bald_elf_abi.Rela := (rs.drop start).takeWhile (·.r_offset.val < stop)

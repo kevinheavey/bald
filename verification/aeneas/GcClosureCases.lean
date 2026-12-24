@@ -171,11 +171,11 @@ def CieRuns : Option (List (Nat × Nat)) :=
     | .ok (a,b) => some (a.val,b.val)
     | _ => none
 
-/-- Relocations of type 0 against symbol 1 and of type 1 against symbols 2, 2 and 3, in a loaded section. -/
+/-- Relocations of type 0 against symbol 1 and of type 1 against symbols 2, 2 and 3. -/
 def ScannedRows : Option (List Nat) :=
   let row (symbol kind : Nat) (h : symbol * 2^32 + kind < 2^64) : bald_elf_abi.Rela := ⟨0#u64,UScalar.ofNatCore (symbol * 2^32 + kind) h,0#i64⟩
   let rows := [row 1 0 (by decide),row 2 1 (by decide),row 2 1 (by decide),row 3 1 (by decide)]
-  match (bald_gc_section_scan.scan_rows plain list file (.from rows (by simp [rows]; scalar_tac)) false []).match with
+  match (bald_gc_section_scan.scan_rows plain list file (.from rows (by simp [rows]; scalar_tac)) []).match with
   | .ok out => some out.2
   | _ => none
 

@@ -22,3 +22,26 @@ fn elf32_unallocated_gc_sources_with_relocations_link_under_gc_sections() {
         assert!(t.symbol("_start").len() > 1);
     }
 }
+
+/// GNU ld keeps what a note names, even with a relocation of type 0 that writes
+/// nothing. For a local symbol Bald once refused the link instead. LLD's notes
+/// keep nothing.
+#[test]
+fn a_none_relocation_in_a_note_keeps_its_section() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    for (name, binding) in [("local", ""), ("global", ".globl kept\n")] {
+        let object = t.obj(
+            name,
+            &format!(
+                ".text\n.globl _start\n_start: ret\n.section .data.kept,\"aw\",@progbits\n{binding}kept: .quad 42\n\
+                 .section .note.x,\"\",@note\n.reloc 0, R_X86_64_NONE, kept\n.quad 0\n"
+            ),
+        );
+        for (linkers, keeps) in t.pairs().iter().zip([true, false]) {
+            for linker in linkers {
+                t.link_ok(linker, &["--gc-sections", &object]);
+                assert_eq!(t.has_symbol("kept"), keeps, "{name} {}", linker.display());
+            }
+        }
+    }
+}
