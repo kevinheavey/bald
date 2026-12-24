@@ -511,7 +511,7 @@ include = ["bald_layout_user_placement::next_segment_start", "bald_layout_user_p
 labels = true
 cases = "SectionStepCases"
 uses = ["layout-segments", "output-apply-types"]
-modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"], RelroTests = ["tests"], NameTests = [], RelroNames = ["kept_exact", "header_exact"], RankLink = ["linked_exact"], HeadStage = ["headed"], RelroPlace = ["placed", "alone"], LayoutStage = ["sited", "framed"], IteratorStream = [], IteratorIndex = [], DynTlsFilter = [], DynTlsLoop = [], DynTlsRefines = ["segment"], TlsStage = ["template"] }
+modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"], RelroTests = ["tests"], NameTests = [], RelroNames = ["kept_exact", "bss_free", "header_exact"], RankLink = ["linked_exact"], HeadStage = ["headed"], RelroPlace = ["placed", "alone"], LayoutStage = ["sited", "framed"], IteratorStream = [], IteratorIndex = [], DynTlsFilter = [], DynTlsLoop = [], DynTlsRefines = ["segment"], TlsStage = ["template"] }
 
 [output-notes]
 roots = ["crate::notes", "crate::note_offset"]

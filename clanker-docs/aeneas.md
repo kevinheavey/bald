@@ -768,7 +768,7 @@ The suite replaced 379 Kani harnesses:
   `.data.rel.ro` and `.bss.rel.ro`, and that `order_sections`, which is not translated, stores the rank that it computes.
 - [OrderNotes](../verification/aeneas/OrderNotes.lean): GNU mode moves notes after the sort. `arranged` composes both calls: the
   final order still has what the layout needs (`SectionOrder.Final`), and writable sections in the order of their ranks.
-  `ahead` derives `RelroPlace.Ahead` from that. It assumes that the notes that move are read-only. Bald and GNU ld also move a
+  `ahead` derives `RelroPlace.Ahead` from that and from `LoadStage.Padded` (only the section that GNU ld pads changes its size). It assumes that the notes that move are read-only. Bald and GNU ld also move a
   writable note, for which the GNU assembler warns. Without a build ID, Bald then puts it into the LOAD of the RELRO
   data, and RELRO protects nothing, while GNU ld still protects its data.
 - [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
