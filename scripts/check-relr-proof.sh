@@ -123,7 +123,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages ContentsStage SelectionStage UnwindStage SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages ContentsStage SelectionStage UnwindStage UnwindDelivers UnwindRegistered SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
 }
 
 # The writer probes need this linker build anyway. Collect MIR while

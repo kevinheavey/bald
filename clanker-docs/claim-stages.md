@@ -145,20 +145,35 @@ explained all of them in 583 files of Bald. It also noticed each of 73 changed w
 ## Unwinding
 
 `described` lists the unwind records of the inputs that describe kept code. `UnwindClaim` is about two functions: `measure` gives the sizes of
-`.eh_frame` and `.eh_frame_hdr` before anything has an address, and `write` fills them. Then `Lists` has to hold:
+`.eh_frame` and `.eh_frame_hdr`, and `write` fills them. Then `Lists` has to hold:
 
 - Each record and its header say the same as in the input. Padding can differ.
 - With `--eh-frame-hdr`, a search of the table finds the record of each function, and no other record starts in it. Rows for the PLT can come in between.
 - In a static program, the same holds for the records that GCC's startup file registers.
 
-`delivers` is the condition `unwinding` of `Means`. It should follow from `Lists`, which asks for the same in smaller parts. That is not proved.
+Bald adds records for its own PLT. They depend on the slots, and they grow if a distance needs 64 bits or the PLT is not aligned to 16 bytes, which only the
+settled layout shows. So `measure` and `write` get what Bald adds as an argument (`γ`), which the layout supplies. `room` says what the inputs need.
+
+**Proved** for every kind of output:
+
+- [UnwindFound](../verification/UnwindFound.lean): a table whose rows are in order, for functions that share no address, finds each record
+  (`found_of_apart`, `indexed_of_tabled`).
+- [UnwindRead](../verification/UnwindRead.lean): the unwinder reads the rows from the bytes of the table (`unwind_tabled`).
+- [UnwindWalk](../verification/UnwindWalk.lean) and [UnwindRegistered](../verification/UnwindRegistered.lean): the records that the startup file of a static
+  program registers are found, whatever their order (`registered_of_follows`).
+- [UnwindDelivers](../verification/UnwindDelivers.lean): the condition `unwinding` of `Means` follows from `Lists` (`delivers_of_lists`), if only kept
+  sections have an address. So the claim does not ask for it.
 
 GNU ld and Bald rewrite absolute addresses in the records of an output that moves. The Lean linker refuses such inputs, as LLD does, so the claim does not cover them and 127 has nothing to prove about that.
 Nothing here says that the PLT has records of its own. Neither does `Means`.
 
-[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. On 2026-12-24 it held for 101 files of Bald and 101 of GNU ld, with 32,184 records each:
-C and C++ programs in every kind of output, also with `libc.a`, and random links. It noticed each of 1,363 changed bytes in Bald's files, in the address or header of a record, its instructions, or a row of the table. It does not test
-`measure`.
+[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. On 2026-12-24 it held for 48 files of Bald: C and C++ programs in every kind of
+output, also with `libc.a`. Each of 1,146 changed bytes in Bald's files was noticed, in the address or header of a record, its instructions, or a row of the table.
+Both sizes were exactly what the inputs and the PLT need. What `indexed_of_tabled` and `registered_of_follows` assume of a file held at all 52 places. What the test does not show:
+
+- The search for places finds only sections that the program can reach, so `Lists` is not tested for the records of other functions. The sizes count them all.
+- The random links have no unwind records.
+- GNU ld writes no end marker if no input has one. Without a search table the test can't find the records of such a file (`gcc-free-static`). `Means` holds for it.
 
 ## Differences that the tests of this stream found
 
