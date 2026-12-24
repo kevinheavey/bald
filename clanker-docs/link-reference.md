@@ -297,6 +297,9 @@ versions were wrong, and the same cases can come up in the proofs:
   the note, so the ID is zero at first because the file is new (`Blank`).
 * 89 compares the note with the one that the reference links, but no claim said what is in that object.
   `SameFiles.identity` says it now, for 80. `Merged.fresh` says that no new entry has the number of the note.
+  [Asks.note](../verification/LinkReferenceNoted.lean) proves that the note is the last file of the request and
+  that the reference selects it. For that the reference checks its request again after the planning stages
+  (`Target.noted`), and it refuses `--build-id` if the command has no object.
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.
