@@ -240,6 +240,14 @@ def Drops : Option (List Nat) := shown do
   let w ← w.discard_current 1#usize
   all 3 w
 
+/-- Two references to members that are not loaded, the second to the earlier one. -/
+def Waits : Option (List Nat) := shown do
+  let w ← Waiting.Insts.CoreDefaultDefault.default
+  let live := Slice.from [false,false,false,false] (by scalar_tac)
+  let (w, _) ← bald_resolve_extract_drain.wait (σ := Unit) w () live (at_ 10#u32 1#u32,0#u32) 3#usize 4#usize
+  let (w, _) ← bald_resolve_extract_drain.wait (σ := Unit) w () live (at_ 10#u32 1#u32,0#u32) 2#usize 5#usize
+  all 3 w
+
 /-- The next visits and sweeps after input 2 of `Providers.order`, for references to inputs 1 to 3. -/
 def Next : Option (List (Nat × Nat × Nat)) :=
   let next (i : Std.Usize) := match (Providers.order.next_sweep i (⟨4#u32,0#u32,2#u32⟩,0#u32) 2#usize).match with
@@ -279,6 +287,7 @@ abbrev WriteRaise := References.WriteRaise
 abbrev ScanTurns := Queue.Turns
 abbrev ScanLeast := Queue.Least
 abbrev ScanDrops := Queue.Drops
+abbrev ScanWaits := Queue.Waits
 abbrev ScanPass := Queue.Next
 abbrev ScanSweep := Queue.Sweeps
 
