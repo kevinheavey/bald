@@ -15,6 +15,7 @@ bald-pe-driver-directives.workspace = true
 bald-pe-driver-paths.workspace = true
 bald-pe-library-machine.workspace = true
 bald-par.workspace = true
+bald-process-lifetime.workspace = true
 bald-coff.workspace = true
 bald-coff-archive.workspace = true
 bald-coff-types.workspace = true

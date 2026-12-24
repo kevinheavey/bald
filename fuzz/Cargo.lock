@@ -4820,6 +4820,7 @@ dependencies = [
  "bald-par",
  "nix",
  "rustix",
+ "tempfile",
 ]
 
 [[package]]

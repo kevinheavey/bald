@@ -17,7 +17,6 @@ use bald_pe_msvc_inputs::manifest::Manifest;
 use bald_pe_msvc_inputs::thin;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 type Definition<'a> = Option<(&'a [u8], &'a bald_pe_definition_types::ModuleDefinition)>;
 
@@ -227,7 +226,7 @@ fn generate<'a>(
     } else {
         let link = link.context("missing MSVC LINK path")?;
         ensure!(link.is_absolute(), "MSVC LTCG requires an absolute backend path");
-        let mut cmd = Command::new(link);
+        let mut cmd = std::process::Command::new(link);
         cmd.current_dir(work.path()).env_remove("LINK").env_remove("_LINK_");
         cmd.args([
             "/nologo",
@@ -397,8 +396,9 @@ fn generate<'a>(
         (result.object, selected, Vec::new(), result.owners)
     } else {
         fs::write(work.path().join("inputs.rsp"), &files)?;
-        let cmd = command.as_mut().context("missing MSVC LINK command")?;
-        let output = cmd.arg("@inputs.rsp").output().with_context(|| format!("starting {:?}", cmd.get_program()))?;
+        let cmd = command.as_mut().context("missing MSVC LINK command")?.arg("@inputs.rsp");
+        let output =
+            bald_process_lifetime::child::output(cmd).with_context(|| format!("starting {:?}", cmd.get_program()))?;
         let detail = || {
             let mut text =
                 format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));

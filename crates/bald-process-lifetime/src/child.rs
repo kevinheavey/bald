@@ -1,10 +1,30 @@
 //! Wait for a child process rather than for the end of its output: a process
 //! it leaves behind can hold its pipes open for as long as it lives.
-use std::io;
+use std::io::{self, Read as _, Seek as _};
+use std::process::{Command, Output, Stdio};
+
+/// [`Command::output`], but it returns when the program ends. The output goes
+/// through files, so all the program itself wrote is in it.
+pub fn output(command: &mut Command) -> io::Result<Output> {
+    let (Ok(mut stdout), Ok(mut stderr)) = (tempfile::tempfile(), tempfile::tempfile()) else {
+        return command.output();
+    };
+    let status =
+        command.stdin(Stdio::null()).stdout(stdout.try_clone()?).stderr(stderr.try_clone()?).spawn()?.wait()?;
+    let read = |file: &mut std::fs::File| {
+        let mut bytes = Vec::new();
+        file.rewind()?;
+        file.read_to_end(&mut bytes)?;
+        Ok::<_, io::Error>(bytes)
+    };
+    Ok(Output { status, stdout: read(&mut stdout)?, stderr: read(&mut stderr)? })
+}
 
 /// The end of a process, to wait for beside a pipe it writes to.
+#[cfg(target_os = "linux")]
 pub struct Exit(std::os::fd::OwnedFd);
 
+#[cfg(target_os = "linux")]
 impl Exit {
     /// Of an unreaped child. Linux before 5.3 has none.
     pub fn of(child: u32) -> Option<Self> {
@@ -27,7 +47,7 @@ impl Exit {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
 mod tests {
     use std::process::{Command, Stdio};
 
@@ -35,6 +55,15 @@ mod tests {
         assert!(Command::new("kill").arg(process.trim()).status().unwrap().success());
     }
 
+    #[test]
+    fn a_process_left_behind_does_not_hold_back_the_output() {
+        let script = "sleep 600 & echo $!; echo error >&2; exit 3";
+        let output = super::output(Command::new("sh").args(["-c", script])).unwrap();
+        end(std::str::from_utf8(&output.stdout).unwrap());
+        assert_eq!((output.status.code(), &output.stderr[..]), (Some(3), &b"error\n"[..]));
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn what_an_ended_process_wrote_comes_before_its_end() {
         use std::io::BufRead as _;

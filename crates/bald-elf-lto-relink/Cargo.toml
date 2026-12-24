@@ -32,3 +32,4 @@ workspace = true
 [target.'cfg(unix)'.dependencies]
 bald-gcc-lto-discovery.workspace = true
 bald-input-probe.workspace = true
+bald-process-lifetime.workspace = true

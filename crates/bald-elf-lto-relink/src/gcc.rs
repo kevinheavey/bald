@@ -97,7 +97,7 @@ pub fn record(context: &InputContext<'_>, plugin: &Path, wrapper: Option<&str>) 
         for prefix in &prefixes {
             command.arg("-B").arg(prefix);
         }
-        let output = command.arg(question).stderr(std::process::Stdio::null()).output().ok()?;
+        let output = bald_process_lifetime::child::output(command.arg(question)).ok()?;
         output.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()))
     };
     for program in ["lto1", "as"] {
@@ -161,11 +161,8 @@ fn wrapper_major(wrapper: &Path) -> Option<u32> {
 fn driver_major() -> Option<u32> {
     let driver = bald_env::get(bald_env::Var::CollectGcc).map_or_else(|| PathBuf::from("gcc"), PathBuf::from);
     let path: Vec<PathBuf> = bald_env::get(bald_env::Var::Path).map(|path| std::env::split_paths(&path).collect())?;
-    let output = std::process::Command::new(resolve(&driver, &path)?)
-        .arg("-dumpversion")
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
+    let mut command = std::process::Command::new(resolve(&driver, &path)?);
+    let output = bald_process_lifetime::child::output(command.arg("-dumpversion")).ok()?;
     leading_major(String::from_utf8_lossy(&output.stdout).trim()).filter(|_| output.status.success())
 }
 

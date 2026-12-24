@@ -1526,6 +1526,7 @@ dependencies = [
  "bald-c2-toolset",
  "bald-input-name",
  "bald-par",
+ "bald-process-lifetime",
  "bald-rayon",
  "bald-test-support-par",
  "tempfile",
@@ -3502,6 +3503,7 @@ dependencies = [
  "bald-lto-cache-dir",
  "bald-lto-control",
  "bald-par",
+ "bald-process-lifetime",
  "bald-sha256",
  "bald-toolchain-proof",
 ]
@@ -6044,6 +6046,7 @@ dependencies = [
  "bald-file-ranges",
  "bald-llvm-irsymtab",
  "bald-llvm-locate",
+ "bald-process-lifetime",
  "tempfile",
 ]
 
@@ -18478,6 +18481,7 @@ dependencies = [
  "bald-pe-library-machine",
  "bald-pe-msvc-inputs",
  "bald-pe-msvc-ltcg",
+ "bald-process-lifetime",
  "bald-rayon",
  "bald-symbol-pattern",
  "rustc-hash",

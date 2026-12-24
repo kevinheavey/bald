@@ -17,6 +17,7 @@ bald-binary-read.workspace = true
 bald-elf-abi.workspace = true
 bald-llvm-irsymtab.workspace = true
 bald-llvm-locate.workspace = true
+bald-process-lifetime.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
