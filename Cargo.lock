@@ -6970,6 +6970,7 @@ dependencies = [
  "anyhow",
  "bald-ar",
  "bald-args-common",
+ "bald-args-gnu-defaults",
  "bald-binary-read",
  "bald-elf-types",
  "bald-error",
