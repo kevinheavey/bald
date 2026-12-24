@@ -187,14 +187,17 @@ class Session:
     """One program, linked again after each edit with a cache and without one."""
 
     def __init__(self, seed, linker, objects, work):
-        self.r = r = random.Random(seed)
-        self.work = work
-        self.kind, mode = r.choice(list(KINDS)), r.choice(["ld.bfd", "ld.lld"])
+        r = random.Random(seed)
+        kind, mode = r.choice(list(KINDS)), r.choice(["ld.bfd", "ld.lld"])
         flags = {"static": ["-fno-pie", "-fPIC"], "nopie": ["-fno-pie", "-fPIC"], "pie": ["-fPIE", "-fPIC"], "static-pie": ["-fPIE", "-fPIC"]}
-        flag = r.choice(flags.get(self.kind, ["-fPIC"]))
-        names = r.sample(["a", "b", "c"], 3)
-        self.clean = {f"{n}.o": objects[flag, n] for n in names}
+        flag = r.choice(flags.get(kind, ["-fPIC"]))
+        clean = {f"{n}.o": objects[flag, n] for n in r.sample(["a", "b", "c"], 3)}
         options = [w for o in r.sample(OPTIONS, r.choice([0, 1, 1, 2, 3])) for w in o.split()]
+        self.setup(r, kind, mode, clean, options, linker, work, r.random() < .85)
+
+    def setup(self, r, kind, mode, clean, options, linker, work, grows):
+        """`grows` leaves functions room to grow."""
+        self.r, self.kind, self.clean, self.work = r, kind, clean, work
         # `ld` would start Bald in LLD mode, like `ld.lld`. Only `ld.bfd` is GNU mode.
         (work / mode).symlink_to(linker)
         version = subprocess.run([work / mode, "--version"], text=True, capture_output=True, check=True).stdout
@@ -212,7 +215,7 @@ class Session:
             folders = [f"-L{os.path.dirname(path[begin])}", f"-L{os.path.dirname(path['crti.o'])}"]
             start = [path[first]] if first != "crti.o" else []
             inputs = [*dynamic, *start, path["crti.o"], path[begin], *folders, *inputs, "-lstdc++", "-lm", *libraries, path[end], path["crtn.o"]]
-        incremental = "--incremental" if r.random() < .85 else "--no-incremental"
+        incremental = "--incremental" if grows else "--no-incremental"
         self.command = [str(work / mode), *KINDS[self.kind], "-m", "elf_x86_64", *frames, *options, "--no-fork", "--threads=1", "--stats", incremental,
                         "-o", "x", *inputs]
         self.log = []
@@ -246,6 +249,8 @@ class Session:
             counts["programs refused"] += 1
             return
         for _ in range(steps):
+            before = objects
+            objects = dict(objects)
             if self.r.random() < .2:
                 objects = dict(self.clean)
                 self.log.append("the first version")
@@ -263,7 +268,8 @@ class Session:
             if route == "patch":
                 counts["patches that changed the file"] += warm != last
             if route == "replace":
-                # It moves code, so its layout is another one. It also takes some damaged unwind records.
+                # It moves code, so its layout is another one: replaced_link.py checks it. It also takes some damaged unwind records.
+                self.replaced(last, warm, before, objects, cold)
                 counts["re-placed, but refused by a full link"] += cold is None
                 self.forget("warm")
                 route, warm = self.link("warm")
@@ -276,6 +282,9 @@ class Session:
                 warm = self.link("warm")[1]
                 self.log.append("start again")
             last = warm
+
+    def replaced(self, old, new, before, objects, cold):
+        """For a test of files whose code moved."""
 
     def roomier(self, warm, cold):
         """A full link gives functions room to grow unless code runs on past its section. An edit can change that, and a
