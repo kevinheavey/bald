@@ -1,4 +1,5 @@
 //! Options whose value is one of a few words, or an address.
+use crate::identity;
 use crate::number::address;
 use bald_args_build_id::Selection;
 use bald_args_common::IcfArg;
@@ -20,7 +21,7 @@ pub enum Choice {
 }
 
 /// The styles that both GNU ld and LLD know, except those that depend on more than the name.
-fn identity(style: &str) -> Option<Option<BuildIdHash>> {
+fn hash(style: &str) -> Option<Option<BuildIdHash>> {
     Some(match style {
         "none" => None,
         "sha1" | "tree" => Some(BuildIdHash::Sha1),
@@ -66,7 +67,7 @@ impl Choice {
             "--hash-style" => Self::Hash(bald_args_values::hash_style(value)?),
             "--orphan-handling" => Self::Orphans(bald_args_values::orphans(value)?),
             "--unresolved-symbols" => Self::Undefined(bald_args_values::unresolved(value)?),
-            "--build-id" => Self::Identity(identity(value)?),
+            "--build-id" => Self::Identity(hash(value)?),
             "--compress-debug-sections" => Self::Compression(compression(value)?),
             "--pack-dyn-relocs" => Self::Packing(packing(value)?),
             _ => return None,
@@ -107,6 +108,12 @@ pub fn set(
     layout: &mut ElfLayoutState,
     link: &mut ElfLinkState,
 ) -> bool {
+    if option == "--build-id"
+        && let Some(bytes) = identity::bytes(value)
+    {
+        layout.build_id = Selection::Selected(BuildId::Hex(bytes));
+        return true;
+    }
     let Some(choice) = Choice::parse(option, value) else { return false };
     choice.set(input, common, layout, link);
     true

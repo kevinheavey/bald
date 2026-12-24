@@ -202,6 +202,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     rw [(read _ _ _ fine).1] at e
     obtain ⟨u,made,e⟩ := then_ok e
     exact ih e (plain_asked (note h n) made)
+  | identity made _ ih => intro s t e h; rw [CommandIdentity.read_identity _ _ _ made] at e; exact ih e h
   | base named _ _ ih =>
     intro s t e h
     obtain ⟨n,read⟩ := read_base named

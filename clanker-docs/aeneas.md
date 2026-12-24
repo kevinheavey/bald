@@ -2436,6 +2436,8 @@ calls it before its own loop, which then has nothing left to do for a covered li
   [CommandKeywords](../verification/aeneas/CommandKeywords.lean) shows it for the words after `-z`.
   [CommandNumbers](../verification/aeneas/CommandNumbers.lean): Bald reads each number that the reference accepts, decimal or
   hexadecimal, and gets the same value.
+- [CommandIdentity](../verification/aeneas/CommandIdentity.lean): Bald reads each `--build-id=0x...` that the reference accepts, and
+  gets the same bytes.
 - [CommandRequests](../verification/aeneas/CommandRequests.lean): `request` notes the options about warnings and about names to
   export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`,
   and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
@@ -2494,7 +2496,7 @@ The covered words are listed in the tables `scopes`, `sections`, `removals`, `ki
 lists those of `-z` without a value (`Keyword` adds `max-page-size=` and `stack-size=`), `targets` those of `-m`, and `bases`
 the two options for the address of the output. To cover another option without a value, or with a value that Bald keeps as it is,
 add a row to `Setting` or `Named` in Rust and to its table, and a case to the four theorems about it. `Choice` is for options
-that take one of a few words. An empty `-soname`, a style of `--build-id` that depends on more than its name (`uuid`, `0x...`),
+that take one of a few words. An empty `-soname`, `--build-id=uuid`,
 and `--icf` with its mode in the next word still go to the other handlers. `levels` has `-O1` to `-O3`, which
 the reference ignores, like GCC's `-plugin` and `-plugin-opt=`. Bald notes the plugin, for inputs that need LTO. The theorems do
 not say that it leaves the plugin alone without such inputs. `-O0` goes to the other handlers, because it turns off merging in Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
