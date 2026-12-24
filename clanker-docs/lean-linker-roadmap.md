@@ -1367,12 +1367,14 @@ These parts have no proof about Rust yet:
   `bald-layout-bin-ordering` gives `Packed`, which needs its parallel sort and the loops around `assign` and `store`, and `Climbs` for records
   that describe several output sections. For those, `bald-layout-assign-link-order` repeats the layout and sorts by the addresses of the last one
   until no record moves, so `Climbs` should follow from where that loop stops.
-- **How far the addresses go.** `OrdinaryStage.placed` bounds the end of all memory by the base, the headers, 20 page pairs, the sizes and
-  alignments of the output sections and what a lazy GOT needs. `LoadBody.spent` counts what each section can add,
-  [LoadCosts](../verification/aeneas/LoadCosts.lean) adds it up (RELRO ends once, one section is padded), and
-  [SortLevels](../verification/aeneas/SortLevels.lean) and `LoadGroups.Loads.few` show that there are at most 20 LOADs. For `compact`, the
-  sizes of the output sections still have to follow from those of the parts, with the tables that Bald adds.
-- **Fields of `Addressed` without a theorem.** `placed` and `compact`.
+- **How far the addresses go.** `OrdinaryStage.placed` puts the sections and LOADs between the base and the end of all memory (`Held`), and bounds
+  that end by the base, the headers, 20 page pairs, the sizes and alignments of the output sections and what a lazy GOT needs.
+  `LoadBody.spent` counts what each section can add, [LoadCosts](../verification/aeneas/LoadCosts.lean) adds it up (RELRO ends once, one
+  section is padded), and [SortLevels](../verification/aeneas/SortLevels.lean) and `LoadGroups.Loads.few` show that there are at most 20 LOADs.
+  `WindowStage.compact` derives the field `compact` from such a window. Open: that the thread-local block lies in it (`.tbss` can reach past the
+  end of memory), and that it is no larger than `room` (`sparing`), so that the tables that Bald adds are small. The reference takes neither
+  IFUNCs nor GOT relocations that survive relaxation, so there is no PLT or GOT that grows with the inputs.
+- **Fields of `Addressed` without a theorem.** `placed`.
 
 **Stream 88 so far.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the
 [assumptions about unwind records](#stream-10-rust-equivalence). `sound` joins [FrameIndexed](../verification/aeneas/FrameIndexed.lean)
