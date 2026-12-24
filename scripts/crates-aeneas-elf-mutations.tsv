@@ -140,6 +140,8 @@ HeadFirst	layout-builtin-step	src/plain.rs	segments.insert(0, header_load(*base,
 HeadLazy	layout-builtin-step	src/relro.rs	section.sh_type != SHT_NOBITS	section.sh_type == SHT_NOBITS	some (true, false)	some (false, true)	RelroTests	tests
 RelroFile	layout-builtin-step	src/relro.rs	section.offset + (start - section.addr)	section.offset + (start - start)	some 4112	some 4096	RelroPlace	placed
 RelroStart	layout-builtin-step	src/plain.rs	Some(at.relro_start.unwrap_or(section.addr))	Some(section.addr)	some (some 69632)	some (some 73704)	LoadPlace	put
+ForeignToc	layout-builtin-step	src/relro.rs	b".toc" => !rules.ppc64,	b".toc" => rules.ppc64,	some 37	some 34	RankLink	linked_exact
+EagerSlots	layout-builtin-step	src/relro.rs	if rules.now && matches!	if !rules.now && matches!	some 34	some 37	RankLink	linked_exact
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
 ValueInside	layout-assign-symbols	src/lib.rs	value - start));	value));	some (7, 1)	some (7, 6)	SymbolValues	last_exact
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact

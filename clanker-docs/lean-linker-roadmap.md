@@ -1193,7 +1193,8 @@ Two sessions share what is left:
 - **85a, layout:** glue, order, other layouts, the other fields, and the
   layout facts that [the header proof assumes](#stream-10-rust-equivalence). `RelroPlace` proves those about the start of
   PT_GNU_RELRO, but it assumes `Ahead`: protected sections come before other writable ones. `RelroOrder` derives that from the
-  key by which Bald sorts, if each section's rank fits its protection (`Fits`). `order_sections` gives the ranks and has no proof.
+  key by which Bald sorts, and `RankFits` proves that each section's rank fits its protection. Open: `Ahead` for the final
+  order (the moves of notes), and `RankFits.Ordinary` from the inputs of a link.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
 These parts have no proof about Rust yet:

@@ -152,4 +152,15 @@ def start (a b c : bald_layout_merge_types.OutputSection) : Option (Option Nat) 
 /-- The header of a lazy GOT after other protected data does not move the start. -/
 def RelroStart := start text (fixed 20#u64) (lazy 40#u64)
 
+/-- The ranks of a `.toc` on x86-64, and of `.igot` with eager binding. -/
+def link : relro.RankRules := { lld := false, now := true, scripted := false, ppc64 := false, ppc32 := false, aarch64 := false }
+
+def final (word : Slice Std.U8) (r : Std.U32) : Option Nat :=
+  match (relro.linked_rank r word 3#u64 1#u32 link).match with
+  | .ok a => some a.val
+  | _ => none
+
+def ForeignToc := final (Array.make 4#usize [46#u8,116#u8,111#u8,99#u8]).to_slice 34#u32
+def EagerSlots := final (Array.make 5#usize [46#u8,105#u8,103#u8,111#u8,116#u8]).to_slice 37#u32
+
 end SectionStepCases

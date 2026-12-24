@@ -5,6 +5,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
 use bald_layout_builtin_order::sort;
+use bald_layout_builtin_step::relro::{RankRules, linked_rank, ppc64_table};
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
@@ -53,6 +54,14 @@ pub fn order_sections(
     let mut large_code = false;
     // INSERT keeps GNU's default script, whose ppc64 `.got` is ALIGN(256).
     let default_script = script.is_none_or(|sc| sc.insert().is_some());
+    let rules = RankRules {
+        lld: opts.lld,
+        now: opts.now,
+        scripted: script.is_some(),
+        ppc64: opts.arch.is_ppc64(),
+        ppc32: opts.arch == Arch::Ppc32,
+        aarch64: opts.arch.is_aarch64(),
+    };
     for osec in &mut *outsecs {
         large_code |= osec.flags & (0x1000_0000 | SHF_EXECINSTR) == 0x1000_0000 | SHF_EXECINSTR;
         osec.rank = user_placement::large_data_rank(control, &osec.name, move_large_data)
@@ -64,32 +73,11 @@ pub fn order_sections(
             && script.is_none()
             && opts.arch.is_ppc64()
             && osec.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE
-            && matches!(osec.name.as_ref(), b".opd" | b".toc1" | b".tocbss")
+            && ppc64_table(&osec.name)
         {
             osec.align = osec.align.max(8);
-            if osec.sh_type != bald_elf_types::SHT_NOBITS {
-                osec.rank = 34;
-            }
         }
-        // AArch64 small-PIC loads use unsigned 15-bit Page(GOT) offsets.
-        // IFUNC slots resolve at startup even for lazy PLTs; keep .igot near .got in RELRO.
-        if opts.arch.is_aarch64() && matches!(osec.name.as_ref(), b".igot" | b".igot.plt") {
-            osec.rank = 34;
-        }
-        if !opts.lld
-            && opts.now
-            && osec.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE
-            && matches!(osec.name.as_ref(), b".igot" | b".igot.plt" | b".iplt")
-        {
-            osec.rank = 34;
-        }
-        if !opts.lld
-            && osec.rank == 34
-            && ((osec.name.as_ref() == b".toc" && !opts.arch.is_ppc64())
-                || (osec.name.as_ref() == b".got2" && opts.arch != Arch::Ppc32))
-        {
-            osec.rank = 37;
-        }
+        osec.rank = linked_rank(u32::from(osec.rank), &osec.name, osec.flags, osec.sh_type, rules) as u16;
         if !opts.lld
             && script.is_none()
             && !osec.inputs.unique()
