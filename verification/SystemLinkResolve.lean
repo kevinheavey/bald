@@ -543,6 +543,9 @@ private def assignments : List Scripted.Assign := ((q.source.map Scripted.Source
 def assigned : List String :=
   ((q.assignments.filter fun a => !a.provide && a.name != ".").map (·.name)).eraseDups
 
+/-- Without a script there are none. -/
+theorem assigned_none (h : q.source = none) : q.assigned = [] := by simp [assigned,assignments,h]
+
 private def offers : List String := (q.assignments.filter (·.provide)).map (·.name)
 
 private def boundaries : List String :=
@@ -586,10 +589,13 @@ def finish (r : Resolved) : Resolved × Option Scripted.Source := Id.run do
 
 end Request
 
-/-- Resolve in GNU ld's order: search an archive once, where it stands. -/
-def Resolved.run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do
+/-- Choose the files in GNU ld's order: search an archive once, where it stands. -/
+def Request.choose (q : Request) (inputs : List Input) : Result Choosing := do
   let c ← q.begin_
   let table ← c.table.need (q.wanted.map fun name => ⟨name,0,true,true⟩)
-  let c ← Choosing.search.run {c with table} (inputs.map (Input.pools q.supplied))
-  return q.finish (q.collect c)
+  Choosing.search.run {c with table} (inputs.map (Input.pools q.supplied))
+
+/-- Resolve in that order. -/
+def Resolved.run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do
+  return q.finish (q.collect (← q.choose inputs))
 end SystemLink

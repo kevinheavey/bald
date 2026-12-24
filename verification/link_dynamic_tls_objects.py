@@ -143,8 +143,10 @@ def main():
                             str(out.resolve()), "42", "1")
         obj = assemble("overlap", OVERLAP)
         args = ["-shared", "-soname", "bad.so", obj, lib]
-        run(ref, "-o", "invalid", *args)
-        compare_file(ref, "invalid", *args, failure="changed descriptor call")
+        # Two relocations change one instruction. No file can mean that, whoever writes it.
+        run(ref, "-o", "refused", *args, failure="the output does not mean what the command says")
+        run("ld.bfd", "-o", "invalid", *args)
+        compare_file(ref, "invalid", *args, failure="link-reference: ")
     print("Packed TLS consumers passed across objects, access models, constructors and threads")
 
 

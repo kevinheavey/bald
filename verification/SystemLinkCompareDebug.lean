@@ -68,7 +68,7 @@ def plan (linker : Linker) (args : List String) : IO (Check Plan) := do
     let job := {state.job with finish := {state.job.finish with map := some "-", emitRelocs := false, icf := none}}
     let p ← job.prepare
     let read : ResultOf (Linked × Array Symbol × Nat × Nat) := do
-      let own ← p.image.fresh
+      let own ← p.image.fresh p.notes.named
       let (l,symbols) ← p.stage.linked (← LinkFinish.Image.read own)
       return (l,symbols,number own 16 2,number own 24 8)
     match read with

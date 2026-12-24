@@ -55,11 +55,12 @@ private def held (m : Machine) (b : ByteArray) (ss : List Mapping.Segment) (site
 private def rela (m : Machine) (b : ByteArray) (ss : List Mapping.Segment) (t : Option Table) : List Entry :=
   match t with
   | none => []
-  | some t => (List.range (t.size/m.relocation)).map fun i =>
+  | some t => (List.range (t.size/m.relocation)).filterMap fun i =>
     let p := t.offset+m.relocation*i
     let site := m.format.address b p
     let (row,code) := m.format.info (m.format.address b (p+m.word))
-    ⟨site,code,row,if m.inPlace then held m b ss site code else m.format.address b (p+2*m.word)⟩
+    -- Every machine has zero for a relocation that does nothing. GNU ld can leave some.
+    if code == 0 then none else some ⟨site,code,row,if m.inPlace then held m b ss site code else m.format.address b (p+2*m.word)⟩
 
 private def needs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) :
     Result (List (Nat × List Nat × List Nat) × List Nat) := do
@@ -69,9 +70,10 @@ private def needs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (
   let mut out := []
   let mut weak := []
   let mut p := first
-  for _ in [:count] do
+  for i in [:count] do
     let n ← at_ p
-    require (number b n 2 == 1) "invalid version requirements"
+    -- The last record ends the list. A larger count would lead to it again and again.
+    require (number b n 2 == 1 && (i+1 == count || number b (n+12) 4 != 0)) "invalid version requirements"
     let library := text b (strings+number b (n+4) 4)
     let mut q := p+number b (n+8) 4
     for _ in [:number b (n+2) 2] do
@@ -165,7 +167,8 @@ private def parse (b : ByteArray) (machine : Machine) (startup : Option (Nat × 
     | _, _, _ => throw "incomplete version tags"
   -- The loader does not need them. Without a table, no first header holds a large count.
   require (f.sections b == 0 || f.sections b+f.section_*f.sectionCount b ≤ b.size) "truncated section headers"
-  let interp := (ss.find? (·.kind == 3)).map fun s => (List.range s.filesz).map fun i => bytes b (s.offset+i)
+  -- No name is longer than the file, whatever the header says.
+  let interp := (ss.find? (·.kind == 3)).map fun s => (List.range (min s.filesz b.size)).map fun i => bytes b (s.offset+i)
   return {machine, kind := number b 16 2, start := number b 24 w, segments := ss, access, physical, tags := ts, interp, entries
           sites := {}, versions, optional, own}
 

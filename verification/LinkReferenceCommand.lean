@@ -16,9 +16,11 @@ inductive Image where
   | static (target : StaticLink.Target)
   | system (image : SystemLink.Image)
 
-def Image.fresh : Image → ResultOf ByteArray
+/-- `named` has the places of the files that the command names itself. The system stages check that their file means
+what the command says. -/
+def Image.fresh (named : List Nat) : Image → ResultOf ByteArray
   | .static t => t.fresh
-  | .system x => x.emit
+  | .system x => SystemLink.Meaning.emit x named
 
 /-- A link up to placement, with the plan of the last stage. -/
 structure Planned where
@@ -42,7 +44,7 @@ where
 
 /-- The output of a plan. Only a `uuid` build ID uses the random bytes. -/
 def Planned.build (p : Planned) (random : ByteArray) : ResultOf LinkFinish.Outcome :=
-  p.image.fresh >>= p.stage.run random
+  p.image.fresh p.notes.named >>= p.stage.run random
 
 /-- Start from an earlier image, if one is given. -/
 def Planned.write (p : Planned) (random : ByteArray) : Option String → IO LinkFinish.Outcome

@@ -30,6 +30,6 @@ theorem system_sound {files : Files} {args : List String} {s : State} {x : Syste
     unfold Planned.build at h
     rw [system] at h
     obtain ⟨own,fresh,ran⟩ := LinkEdit.bind_read h
-    exact ⟨own,SystemLink.link_sound fresh,LinkFinish.Stage.run_extends ran⟩
+    exact ⟨own,SystemLink.link_sound (SystemLink.Meaning.emit_same fresh),LinkFinish.Stage.run_extends ran⟩
 
 end LinkReference.Command

@@ -156,8 +156,22 @@ def trim (inputs : List Input) (fate : Fate) (index : HashMap String Nat) : Resu
   | none => return (fate,atoms)
   | some fate => return (fate,← gather fate index)
 
-/-- The loader only runs the .preinit_array of the program. LLD puts it in a library all the same. -/
+/-- A library needs this name, and only a kept section of the program defines it, where the library cannot see it. -/
+def Resolved.secret (r : Resolved) (atoms : List Atom) : Option Global :=
+  let kept := HashSet.ofList (atoms.map fun a => (a.file,a.data.index))
+  r.globals.toList.find? fun g => g.wanted && g.own && [1,2].contains g.visibility &&
+    !(r.libraries.any fun l => l.symbols.any fun s => s.defined && s.name == g.name) &&
+    match g.owner with
+    | .regular f i => match r.files[f]!.symbols[i]!.location with
+      | .inside n => kept.contains (f,n)
+      | _ => true
+    | _ => true
+
+/-- What GNU ld refuses once files and sections are chosen. The loader only runs the .preinit_array of the program, and
+the libraries of a program have to find all names that they need. LLD allows both. -/
 def early (fate : Fate) (atoms : List Atom) : Result Unit := do
+  if fate.options.kind != .shared && !fate.options.lazy then
+    if let some g := fate.link.source.secret atoms then throw s!"hidden symbol {g.name} is referenced by a library"
   if fate.options.kind == .shared && !fate.options.lazy then
     if let some a := atoms.find? (·.data.kind == 16) then
       throw s!"{fate.link.source.files[a.file]!.path}: {a.data.name} is not allowed in a shared library"
