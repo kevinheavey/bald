@@ -12,6 +12,8 @@ use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 struct Entry<'a> {
     input: (usize, usize, usize),
     import: &'a [u8],
@@ -24,6 +26,53 @@ pub struct Table<'a> {
     relocator_reference: Option<(OutputSectionId, u64)>,
     loader: Option<Box<bald_pe_auto_import_loader::Reserved<'a>>>,
     record: Option<Box<record::Recorder<'a>>>,
+}
+/// How often [`follow_aliases`] passes over all aliases before it looks up
+/// those that wait for a name.
+const PASSES: usize = 4;
+
+/// Give each alias of a name in `imported` that name's import, as passes over
+/// `aliases` until one adds nothing would.
+fn follow_aliases<'n>(
+    imported: &mut FxHashMap<&'n [u8], &[u8]>,
+    aliases: impl Iterator<Item = (&'n [u8], &'n [u8])> + Clone,
+) {
+    if imported.is_empty() {
+        return;
+    }
+    for _ in 0..PASSES {
+        let before = imported.len();
+        for (from, to) in aliases.clone() {
+            if !imported.contains_key(from)
+                && let Some(&target) = imported.get(to)
+            {
+                imported.insert(from, target);
+            }
+        }
+        if imported.len() == before {
+            return;
+        }
+    }
+    // What the passes would add next, by pass and place in it.
+    let aliases: Vec<_> = aliases.filter(|(from, _)| !imported.contains_key(from)).collect();
+    let mut waiting = FxHashMap::<&[u8], Vec<usize>>::default();
+    let mut next = BinaryHeap::new();
+    for (at, (_, to)) in aliases.iter().enumerate() {
+        waiting.entry(to).or_default().push(at);
+        if imported.contains_key(to) {
+            next.push(Reverse((0, at)));
+        }
+    }
+    while let Some(Reverse((pass, at))) = next.pop() {
+        let (from, to) = aliases[at];
+        if imported.contains_key(from) {
+            continue;
+        }
+        imported.insert(from, imported[to]);
+        for &alias in waiting.get(from).into_iter().flatten() {
+            next.push(Reverse((pass + usize::from(alias <= at), alias)));
+        }
+    }
 }
 pub fn reserve<'a>(
     par: &bald_par::Par,
@@ -101,21 +150,10 @@ pub fn reserve<'a>(
         .filter(|name| !defined.contains(name.as_slice()))
         .map(|name| (name.as_slice(), name.as_slice()))
         .collect();
-    loop {
-        let before = imported.len();
-        for &(from, to) in prepared.weak_aliases.iter().chain(&prepared.directive_aliases) {
-            if defined.contains(from) || imported.contains_key(from) {
-                continue;
-            }
-            let to = prepared.coff_weak_by_source.get(from).copied().unwrap_or(to);
-            if let Some(&target) = imported.get(to) {
-                imported.insert(from, target);
-            }
-        }
-        if imported.len() == before {
-            break;
-        }
-    }
+    let aliases = (prepared.weak_aliases.iter().chain(&prepared.directive_aliases))
+        .filter(|(from, _)| !defined.contains(from))
+        .map(|&(from, to)| (from, prepared.coff_weak_by_source.get(from).copied().unwrap_or(to)));
+    follow_aliases(&mut imported, aliases);
     if let Some(recorder) = &mut table.record {
         recorder.aliases(&imported);
     }
@@ -392,5 +430,61 @@ impl Table<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::follow_aliases;
+    use rustc_hash::FxHashMap;
+
+    #[test]
+    fn aliases_take_the_import_that_repeated_passes_give_them() {
+        let mut state = 3u32;
+        let mut random = |below: usize| {
+            state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+            (state >> 16) as usize % below
+        };
+        let names: Vec<_> = (0..200).map(|at| at.to_string().into_bytes()).collect();
+        for _ in 0..3000 {
+            let size = 2 + random(40);
+            let used = &names[..size];
+            let mut aliases: Vec<_> = (0..random(2 * size))
+                .map(|_| {
+                    let from = random(size);
+                    // Mostly chains, so that many passes add a name.
+                    let to = if random(4) == 0 { random(size) } else { (from + 1) % size };
+                    (used[from].as_slice(), used[to].as_slice())
+                })
+                .collect();
+            if random(2) == 0 {
+                aliases.sort_unstable();
+            }
+            let mut imported: FxHashMap<&[u8], &[u8]> =
+                (0..1 + random(3)).map(|_| used[random(size)].as_slice()).map(|name| (name, name)).collect();
+            let mut plain = imported.clone();
+            loop {
+                let before = plain.len();
+                for &(from, to) in &aliases {
+                    if let Some(&target) = plain.get(to) {
+                        plain.entry(from).or_insert(target);
+                    }
+                }
+                if plain.len() == before {
+                    break;
+                }
+            }
+            follow_aliases(&mut imported, aliases.iter().copied());
+            assert_eq!(imported, plain);
+        }
+    }
+
+    #[test]
+    fn a_long_chain_in_reverse_order_is_followed() {
+        let names: Vec<_> = (0..200_000).map(|at| at.to_string().into_bytes()).collect();
+        let mut imported = FxHashMap::from_iter([(names[0].as_slice(), b"dll".as_slice())]);
+        follow_aliases(&mut imported, names.windows(2).rev().map(|pair| (pair[1].as_slice(), pair[0].as_slice())));
+        assert_eq!(imported.len(), names.len());
+        assert!(imported.values().all(|&import| import == b"dll"));
     }
 }
