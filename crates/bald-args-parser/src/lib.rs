@@ -87,19 +87,19 @@ pub fn parse_options<'arg>(
     let pe_gnu = selected.is_pe();
     let lld = selected.lld_semantics();
     let mut state = ParseState::default();
-    // BALD_INCREMENTAL precedes command-line switches, including /INCREMENTAL[:NO].
-    if let Some(on) = requested_incremental {
-        state.elf_link.set_incremental(on);
-    }
-    state.common.args.chroot = chroot;
-    state.script.file_remap = script_remap.map(bald_args_state::FileRemap);
-    state.input.native_argv = native_argv;
     let directories = || selected.script_directories(words);
     let search = selected.script_search();
     let script_dirs = std::cell::OnceCell::new();
-    state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
-    // A compiler's line for GNU ld needs no other handler.
-    let read = if driver == Driver::Gnu { bald_args_plain::words::front(words, &mut state) } else { 0 };
+    let before = bald_args_plain::words::Before {
+        incremental: requested_incremental,
+        chroot,
+        file_remap: script_remap.map(bald_args_state::FileRemap),
+        native_argv,
+        lib_dirs: if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() },
+        lld,
+        gnu: driver == Driver::Gnu,
+    };
+    let read = bald_args_plain::words::start(&mut state, before, words);
     bald_args_parse_a::unresolved_action::settle_front(diagnostics, &mut state)?;
     note_resolution_files(&words[..read], &state.elf_link.args, &mut state.relink_ignored_args);
     let mut rest = words[read..].iter().copied();

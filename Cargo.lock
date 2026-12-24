@@ -895,6 +895,7 @@ dependencies = [
  "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
+ "bald-native-argv",
 ]
 
 [[package]]

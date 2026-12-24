@@ -2560,8 +2560,9 @@ The entry `args` of the `elf` catalog proves part of stream 90's
 format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
 the output, its kind, the entry, the dynamic linker, forced names, kept sections, stripping and the build ID, and those
 that only choose a setting or give a name to keep, are therefore in a small crate, `bald-args-plain`. Its `step` handles one option. Its `words::read` reads a line from the
-start and stops at the first word that needs another handler. For the driver that follows GNU ld, `parse_options`
-calls it before its own loop, which then has nothing left to do for a covered line.
+start and stops at the first word that needs another handler. `parse_options` calls `words::start` before its own loop. This
+function prepares the new state and, for the driver that follows GNU ld, calls `words::read`. The loop then has nothing left to
+do for a covered line.
 
 - [CommandWords](../verification/aeneas/CommandWords.lean): each word selects the same option as in Rust, and
   [CommandRead](../verification/aeneas/CommandRead.lean) says what the reference does with it.
@@ -2590,7 +2591,8 @@ calls it before its own loop, which then has nothing left to do for a covered li
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
   [CommandStart](../verification/aeneas/CommandStart.lean) computes the first state from the `Default` impls.
-- [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
+- [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `readied` gives the state from which `words::start`
+  reads, and `command` joins these. `settles` gives the kind
   of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on (`Kept`). An incremental
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
   for a command after its response files are expanded. `archives` covers a `-static` before every input: where Bald

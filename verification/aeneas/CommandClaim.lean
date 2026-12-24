@@ -15,8 +15,9 @@ variable {σ : Type} [bald_args.Foreign σ]
 
 /-- What the driver supplies: the first state of the parser and the search for libraries. -/
 structure Driver (σ : Type) [bald_args.Foreign σ] where
-  first : CommandOptions.Bald σ
-  start : BaldStageCommand.Default first
+  first : bald_args_state.ParseState (σ := σ)
+  before : bald_args_plain.words.Before (σ := σ)
+  start : BaldStageCommand.First first before
   /-- After the directories `own` of the command, Bald searches its usual ones, whose names are `system`, or none
   after `-nostdlib`. -/
   search : ∀ files (own system : List String),
@@ -46,10 +47,10 @@ def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (ow
     · exact .inl rfl
     · exact .inr LibraryDirs.system_dirs)
 
-/-- `words::read` takes this command from the first state to `b`. The search directories are `dirs`. -/
+/-- `words::start` takes this command from the first state to `b`. The search directories are `dirs`. -/
 structure Took (d : Driver σ) (files : Files) (args : List String) (b : CommandOptions.Bald σ) (dirs : List String) : Prop where
   read : ∃ raw rust, (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw ∧
-    List.Forall₂ Text rust.val raw ∧ ReadAll rust d.first b
+    List.Forall₂ Text rust.val raw ∧ ReadAll rust d.first d.before b
   dirs : List.Forall₂ CommandOptions.Path b.input.lib_dirs.val dirs
 
 /-- Bald opens these files for the inputs. -/
@@ -98,14 +99,13 @@ theorem path_unique {p : List Std.U8} {v w : String} (x : CommandOptions.Path p 
 theorem line_unique {xs ys : List Str} {ws : List String} (a : List.Forall₂ Text xs ws) (b : List.Forall₂ Text ys ws) : xs = ys :=
   forall_unique a.flip b.flip fun _ _ _ _ x y => text_unique x y
 
-theorem read_unique {line : Slice Str} {b x y : CommandOptions.Bald σ} (h : ReadAll line b x) (k : ReadAll line b y) : x = y := by
-  obtain ⟨n,_,h⟩ := h
-  obtain ⟨m,_,k⟩ := k
-  have := h.symm.trans k
-  cases x
-  cases y
-  simp at this ⊢
-  tauto
+theorem read_unique {line : Slice Str} {s : bald_args_state.ParseState (σ := σ)} {w} {x y : CommandOptions.Bald σ}
+    (h : ReadAll line s w x) (k : ReadAll line s w y) : x = y := by
+  obtain ⟨_,_,h,_,rfl⟩ := h
+  obtain ⟨_,_,k,_,rfl⟩ := k
+  have e := h.symm.trans k
+  simp only [ok.injEq,Prod.mk.injEq] at e
+  rw [e.2]
 
 theorem Took.unique {d : Driver σ} {files : Files} {args : List String} {b c : CommandOptions.Bald σ} {xs ys : List String}
     (h : Took d files args b xs) (k : Took d files args c ys) : b = c ∧ xs = ys := by

@@ -9,8 +9,48 @@ open LinkReference.Command bald_args CommandWords CommandInputs CommandOptions C
 namespace BaldStageCommand
 variable {σ : Type} [Foreign σ]
 
-/-- `ParseState::default` for the parts that a covered option can change. The
-Mach-O part needs only its two settings that ELF drivers leave off. -/
+/-- The parts of the parser's state that a covered option can change. -/
+@[reducible] def parts (s : bald_args_state.ParseState (σ := σ)) : Bald σ :=
+  ⟨s.input,s.input_stack,s.common,s.elf_layout,s.elf_link,s.elf_dynamic,s.macho,s.optimization⟩
+
+/-- The driver follows GNU ld, all words are UTF-8, and nothing outside of the command adds settings. -/
+structure Quiet (w : bald_args_plain.words.Before (σ := σ)) : Prop where
+  incremental : w.incremental = none
+  root : w.chroot = none
+  native : w.native_argv.active = false
+  dirs : w.lib_dirs.val = []
+  lld : w.lld = false
+  gnu : w.gnu = true
+
+/-- `words::start` prepares this state before it reads the first word. -/
+@[reducible] def ready (s : bald_args_state.ParseState (σ := σ)) (w : bald_args_plain.words.Before (σ := σ)) : Bald σ :=
+  { stack := s.input_stack
+    macho := s.macho
+    input := {s.input with
+      native_argv := w.native_argv
+      lib_dirs := w.lib_dirs
+      groups := ⟨.Gnu 0#u32,0#u32,⟨.Outside,none,false,none⟩,none⟩}
+    common := {s.common with args := {s.common.args with chroot := none}, mode := .Gnu (.Executable false)}
+    layout := {s.elf_layout with args := {s.elf_layout.args with warn_symbol_ordering := false}}
+    link := {s.elf_link with
+      args := {s.elf_link.args with incremental := false, incremental_requested := false}
+      z := {s.elf_link.z with
+        execstack := none
+        flags := {s.elf_link.z.flags with symbols := {s.elf_link.z.flags.symbols with start_stop_gc := false}}}}
+    dynamic := {s.elf_dynamic with args := {s.elf_dynamic.args with no_undefined_version := false}}
+    optimization := {s.optimization with
+      args := {s.optimization.args with
+        call_graph_profile_sort := .Hfsort
+        relax_gp := true
+        arm := {s.optimization.args.arm with fix_arm1176 := true, fix_cortex_a8 := none}}
+      branch_to_branch := some false}}
+
+/-- What the parser starts from. -/
+structure First (s : bald_args_state.ParseState (σ := σ)) (w : bald_args_plain.words.Before (σ := σ)) : Prop where
+  fresh : bald_args_state.ParseState.Insts.CoreDefaultDefault.default = ok s
+  quiet : Quiet w
+
+/-- `ParseState::default` for these parts. -/
 structure Default (b : Bald σ) : Prop where
   input : bald_args_state.InputState.Insts.CoreDefaultDefault.default = ok b.input
   stack : b.stack.val = []
@@ -22,8 +62,53 @@ structure Default (b : Bald σ) : Prop where
   optimization : bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default = ok b.optimization
   macho : bald_args_macho.MachoArgs.Insts.CoreDefaultDefault.default = ok b.macho
 
+private theorem bind_ok_inv {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
+    ∃ a, m = ok a ∧ f a = ok out := by
+  cases m <;> simp_all
+
+theorem First.parts {s : bald_args_state.ParseState (σ := σ)} {w} (h : First s w) : Default (parts s) := by
+  have e := h.fresh
+  unfold bald_args_state.ParseState.Insts.CoreDefaultDefault.default at e
+  obtain ⟨_,_,e⟩ := bind_ok_inv e
+  obtain ⟨_,input,e⟩ := bind_ok_inv e
+  obtain ⟨_,common,e⟩ := bind_ok_inv e
+  obtain ⟨_,layout,e⟩ := bind_ok_inv e
+  obtain ⟨_,link,e⟩ := bind_ok_inv e
+  obtain ⟨_,dynamic,e⟩ := bind_ok_inv e
+  obtain ⟨_,_,e⟩ := bind_ok_inv e
+  obtain ⟨_,macho,e⟩ := bind_ok_inv e
+  obtain ⟨_,_,e⟩ := bind_ok_inv e
+  obtain ⟨_,_,e⟩ := bind_ok_inv e
+  obtain ⟨_,_,e⟩ := bind_ok_inv e
+  obtain ⟨_,_,e⟩ := bind_ok_inv e
+  obtain ⟨_,_,e⟩ := bind_ok_inv e
+  obtain ⟨_,_,e⟩ := bind_ok_inv e
+  obtain ⟨_,optimization,e⟩ := bind_ok_inv e
+  obtain ⟨v,stack,e⟩ := bind_ok_inv e
+  simp only [ok.injEq] at e
+  subst e
+  refine ⟨input,?_,common,layout,link,dynamic,?_,optimization,macho⟩
+  · have : alloc.vec.Vec.new bald_args_state.SavedInputState = v := by simpa [alloc.vec.Vec.Insts.CoreDefaultDefault.default] using stack
+    rw [← this]
+    rfl
+  · unfold bald_args_state.ElfLayoutState.Insts.CoreDefaultDefault.default at layout
+    obtain ⟨_,_,layout⟩ := bind_ok_inv layout
+    obtain ⟨_,args,_⟩ := bind_ok_inv layout
+    unfold bald_args_elf.LayoutArgs.Insts.CoreDefaultDefault.default at args
+    obtain ⟨_,_,args⟩ := bind_ok_inv args
+    obtain ⟨_,_,args⟩ := bind_ok_inv args
+    obtain ⟨_,_,args⟩ := bind_ok_inv args
+    obtain ⟨_,_,args⟩ := bind_ok_inv args
+    obtain ⟨_,_,args⟩ := bind_ok_inv args
+    obtain ⟨_,_,args⟩ := bind_ok_inv args
+    obtain ⟨l,names,_⟩ := bind_ok_inv args
+    exact ⟨l,names⟩
+
 /-- Both start alike. -/
-theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) : Carries defaults b ∧ Spare b k := by
+theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s w) {k : Nat} (short : k ≤ U32.max) :
+    Carries defaults (ready s w) ∧ Spare (ready s w) k := by
+  have d := first.parts
+  have q := first.quiet
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
@@ -32,22 +117,23 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨p,p0,p1,p2,p3⟩ := CommandStart.optimization
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
-  obtain rfl : i = b.input := by simpa using i0.symm.trans d.input
-  obtain rfl : c = b.common := by simpa using c0.symm.trans d.common
-  obtain rfl : l = b.layout := by simpa using l0.symm.trans d.layout
-  obtain rfl : z = b.link := by simpa using z0.symm.trans d.link
-  obtain rfl : y = b.dynamic := by simpa using y0.symm.trans d.dynamic
-  obtain rfl : p = b.optimization := by simpa using p0.symm.trans d.optimization
-  obtain rfl : m = b.macho := by simpa using m0.symm.trans d.macho
+  obtain rfl : i = (parts s).input := by simpa using i0.symm.trans d.input
+  obtain rfl : c = (parts s).common := by simpa using c0.symm.trans d.common
+  obtain rfl : l = (parts s).layout := by simpa using l0.symm.trans d.layout
+  obtain rfl : z = (parts s).link := by simpa using z0.symm.trans d.link
+  obtain rfl : y = (parts s).dynamic := by simpa using y0.symm.trans d.dynamic
+  obtain rfl : p = (parts s).optimization := by simpa using p0.symm.trans d.optimization
+  obtain rfl : m = (parts s).macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
-  have more : More defaults b := by
+  dsimp only [parts] at i2 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 p1
+  have more : More defaults (ready s w) := by
     constructor
     · rfl
     · rw [z9]; rfl
     · rw [y2]; rfl
     · rw [y3]; rfl
     · rw [z10]; rfl
-    · rw [y4]; rfl
+    · rfl
     · rw [z11]; exact ⟨⟨rfl,rfl⟩,rfl⟩
     · rw [z12]; rfl
     · rw [z13]; rfl
@@ -88,28 +174,28 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
     · rw [y12]; rfl
     · unfold numbers; rw [y12]; rfl
     · rw [y15]; rfl
-    · exact show b.layout.static_mode = false by assumption
-  refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
-    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
+    · exact show (ready s w).layout.static_mode = false from l3
+  refine ⟨⟨⟨q.native,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,rfl,.executable false⟩,
+    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
       by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,y13] using short⟩
   · simp [i2,i4,i5]; rfl
   · rw [d.stack]; exact .nil
-  · rw [i9]
-  · rw [i9]; rfl
-  · rw [i9]; exact ⟨rfl,rfl⟩
-  · rw [i9]
+  · rfl
+  · rfl
+  · exact ⟨rfl,rfl⟩
+  · rfl
   · rw [i7]; exact ⟨[],[],0,rfl,.nil,.nil,by simp [defaults],by simp [defaults],nofun⟩
   · rw [z1]; nofun
   · rw [c2,toStr_str]
   · exact c3
-  · rw [i8]; exact .nil
+  · rw [q.dirs]; exact .nil
   · rw [y1]; exact .nil
-  · simp only [finishing,c1,c4,c5,c6,c7,c8,c13,c14,l5,l7,l8,l10,y11,y13,p1]; rfl
+  · simp only [finishing,c4,c5,c6,c7,c8,c13,c14,l5,l7,l8,l10,y11,y13,p1]; rfl
   · simpa [i7] using short
   · simpa [d.stack] using short
-  · simpa [i9] using short
-  · rw [i9]; rintro _ ⟨⟩; simpa using short
-  · simpa [i8] using short
+  · simpa using short
+  · rintro _ ⟨⟩; simpa using short
+  · simpa [q.dirs] using short
   · simpa [y1] using short
 
 section parts
@@ -365,10 +451,42 @@ theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_e
       bald_args_elf.OutputKind.is_relocatable] at shared
   simp [CommandPlain.fixed,leading,linker,nobody,other,h.more.flavor]
 
+/-- `words::start` reads all of the line, and the parts of the state are then `b`. -/
+def ReadAll (line : Slice Str) (s : bald_args_state.ParseState (σ := σ)) (w : bald_args_plain.words.Before (σ := σ)) (b : Bald σ) : Prop :=
+  ∃ n t, bald_args_plain.words.start s w line = ok (n,t) ∧ n.val = line.val.length ∧ parts t = b
+
 /-- What `words::read` returns if it read all of the line. -/
-def ReadAll (line : Slice Str) (b b' : Bald σ) : Prop := ∃ n, n.val = line.val.length ∧
+def WordsRead (line : Slice Str) (b b' : Bald σ) : Prop := ∃ n, n.val = line.val.length ∧
   bald_args_plain.words.read line b.input b.stack b.common b.layout b.link b.dynamic b.macho b.optimization =
     ok (n,b'.input,b'.common,b'.stack,b'.layout,b'.link,b'.dynamic,b'.macho,b'.optimization)
+
+theorem front {line : Slice Str} {t : bald_args_state.ParseState (σ := σ)} (native : t.input.native_argv.active = false)
+    {n : Std.Usize} {b : Bald σ} (h : bald_args_plain.words.read line t.input t.input_stack t.common t.elf_layout t.elf_link t.elf_dynamic
+      t.macho t.optimization = ok (n,b.input,b.common,b.stack,b.layout,b.link,b.dynamic,b.macho,b.optimization)) :
+    ∃ u, bald_args_plain.words.front line t = ok (n,u) ∧ parts u = b := by
+  unfold bald_args_plain.words.front bald_native_argv.Parse.impl.active
+  simp only [native,h,bind_ok,Bool.false_eq_true,↓reduceIte]
+  exact ⟨_,rfl,rfl⟩
+
+theorem readied {line : Slice Str} {s : bald_args_state.ParseState (σ := σ)} {w} (q : Quiet w) :
+    ∃ t, bald_args_plain.words.start s w line = bald_args_plain.words.front line t ∧ parts t = ready s w := by
+  obtain ⟨incremental,root,_,_,lld,gnu⟩ := q
+  simp only [bald_args_plain.words.start,bald_args_state.ParseState.set_lld,
+    bald_args_output_mode.OutputMode.new,bald_args_brackets.InputGroups.new,core.bool.Bool.then_some,
+    bald_args_brackets.scan.Ordinal.Insts.CoreDefaultDefault.default,
+    bald_args_brackets.LldBrackets.Insts.CoreDefaultDefault.default,
+    bald_args_brackets.Position.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
+    core.option.Option.Insts.CoreDefaultDefault.default,incremental,root,lld,gnu,bind_ok,↓reduceIte,Bool.false_eq_true]
+  exact ⟨_,rfl,rfl⟩
+
+/-- What `words::read` reads, `words::start` reads. -/
+theorem read_all {line : Slice Str} {s : bald_args_state.ParseState (σ := σ)} {w} (q : Quiet w) {b : Bald σ}
+    (h : WordsRead line (ready s w) b) : ReadAll line s w b := by
+  obtain ⟨n,all,h⟩ := h
+  obtain ⟨t,run,same⟩ := readied (line := line) (s := s) q
+  rw [← same] at h
+  obtain ⟨u,read,rfl⟩ := front (congrArg (fun x : Bald σ => x.input.native_argv.active) same |>.trans q.native) h
+  exact ⟨n,u,run.trans read,all,rfl⟩
 
 /-- **The stage.** Bald reads each covered command line that the reference
 accepts to its end. Every list of inputs, setting and
@@ -376,12 +494,12 @@ option below then says the same as the reference's job, and no group is open. -/
 theorem command {raw words : List String} (spelled : CommandSpelled.Spelled raw words) {line : Slice Str}
     (texts : List.Forall₂ Text line.val raw)
     {t : State} (accepted : parse defaults words = .ok t) (short : words.length ≤ U32.max)
-    {b : Bald σ} (start : Default b) :
-    ∃ b', ReadAll line b b' ∧ Carries t b' ∧ t.groups = [] ∧
+    {s₀ : bald_args_state.ParseState (σ := σ)} {w₀} (start : First s₀ w₀) :
+    ∃ b', ReadAll line s₀ w₀ b' ∧ Carries t b' ∧ t.groups = [] ∧
       ∃ k, bald_args_output_mode.OutputMode.resolve b'.common.mode false = ok (.Ok k) ∧ same t.job k := by
   obtain ⟨carries,spare⟩ := starts start short
   obtain ⟨b',n,run,all,h,closed⟩ := CommandTaken.read_all spelled texts accepted carries spare
-  exact ⟨b',⟨n,all,run⟩,h,closed,settles h false⟩
+  exact ⟨b',read_all start.quiet ⟨n,all,run⟩,h,closed,settles h false⟩
 
 open LinkReference.Command (interpret absent)
 open CoreLink (Files Snapshot)
@@ -438,8 +556,8 @@ theorem options {files : Files} {args raw words : List String}
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
     (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : State}
     (accepted : (interpret args : Snapshot State).run files = .ok s) (short : words.length ≤ U32.max)
-    {b : Bald σ} (start : Default b) :
-    ∃ b' last, ReadAll rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
+    {s₀ : bald_args_state.ParseState (σ := σ)} {w₀} (start : First s₀ w₀) :
+    ∃ b' last, ReadAll rust s₀ w₀ b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
       Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs ∧
       s.job.wanted = wanted b' := by
@@ -498,6 +616,7 @@ theorem options {files : Files} {args raw words : List String}
   · exact h.more.assigned.symm
   · exact congrArg CommandPlain.finished h.finish.symm
 
+#print axioms readied
 #print axioms command
 #print axioms options
 #print axioms builds

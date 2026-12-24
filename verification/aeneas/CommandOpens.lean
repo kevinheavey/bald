@@ -499,10 +499,10 @@ theorem opened_arguments {σ : Type} [bald_args.Foreign σ] {args raw words : Li
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
     (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : Command.State}
     (accepted : (interpret args : Snapshot Command.State).run files = .ok s) (short : words.length ≤ U32.max)
-    {b : CommandOptions.Bald σ} (start : BaldStageCommand.Default b)
+    {s₀ : bald_args_state.ParseState (σ := σ)} {w₀} (start : BaldStageCommand.First s₀ w₀)
     {src : ScriptSource.State} {script : Option String} (read : (s.job.read : Snapshot _).run files = .ok (src,script))
     (flat : Equivalence.Flat src.files) :
-    ∃ b', BaldStageCommand.ReadAll rust b b' ∧ List.Forall₂ CommandOptions.Path b'.input.lib_dirs.val s.job.dirs ∧
+    ∃ b', BaldStageCommand.ReadAll rust s₀ w₀ b' ∧ List.Forall₂ CommandOptions.Path b'.input.lib_dirs.val s.job.dirs ∧
       s.job.searchDirs = BaldStageCommand.searched b' s.job.dirs ∧ ∀ S : Search files s.job.searchDirs, let is := b'.input.inputs.val
       BaldStageCommand.root b' = "" → BaldStageCommand.wanted b' = .x86 → (∀ i ∈ is, Usual i) → (∀ i ∈ is, Readable S i) → (∃ gs, List.Forall₂ (Opened S) is gs ∧
           (Joint files src.files → ∃ ts, tree (is.zip gs) = .ok ts)) ∧
