@@ -8,6 +8,7 @@
 //! guessing it from a numeric address. Only dynamic links whose script
 //! names an import reach this module.
 
+use bald_elf_types::Arch;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_state::ObjSym;
 use bald_layout_types::DynInfo;
@@ -257,11 +258,28 @@ pub fn reads_headers(
 #[cold]
 pub fn add_backend_symbols(
     resolution: &Resolution<'_>,
-    (got_base, ppc32_base): (Option<OutputSectionId>, u64),
-    dynamic: Option<OutputSectionId>,
-    toc: Option<ObjSym>,
+    section: impl Fn(&[u8]) -> Option<OutputSectionId>,
+    dynamic: Option<&DynInfo>,
+    got: Option<OutputSectionId>,
+    (arch, lld, ppc32_base): (Arch, bool, u64),
     symbols: &mut FxHashMap<Vec<u8>, ObjSym>,
 ) {
+    let mut got_base = got;
+    // LLD keeps the reserved `.got.plt` words without a `.got`.
+    if arch.is_x86_family() && (lld || got.is_some() || dynamic.is_some()) {
+        let plt = dynamic.map(|dynamic| &dynamic.layout.plt);
+        let table = plt.and_then(|plt| plt.entries().map(|plt| plt.got).or(plt.reserved()));
+        got_base = table.or_else(|| section(b".got.plt")).or(got);
+    }
+    // LLD always defines `.TOC.`, at the GOT; GNU ld only for a reference,
+    // where a `.toc` output can start it too.
+    let toc = got.filter(|_| arch.is_ppc64()).and_then(|got| {
+        if lld {
+            return Some(ObjSym::Output(got, 0x8000));
+        }
+        resolution.lookup(b".TOC.").map(|_| ObjSym::Toc(got, section(b".toc")))
+    });
+    let dynamic = dynamic.map(|dynamic| dynamic.layout.dynamic_sec);
     for (name, symbol) in [
         (b"_GLOBAL_OFFSET_TABLE_".as_slice(), got_base.map(|section| ObjSym::Output(section, ppc32_base))),
         (b"_DYNAMIC".as_slice(), dynamic.map(|section| ObjSym::Output(section, 0))),
@@ -275,27 +293,13 @@ pub fn add_backend_symbols(
     }
 }
 
-/// PowerPC64's `.TOC.` for a script's expressions. LLD always defines it, at
-/// the GOT; GNU ld only for a reference. A `.toc` output can start GNU's TOC
-/// too, which a script expression does not see yet.
-pub fn toc_symbol(
-    resolution: &Resolution<'_>,
-    got: OutputSectionId,
-    (lld, toc_output): (bool, bool),
-) -> Option<ObjSym> {
-    if lld {
-        return Some(ObjSym::Output(got, 0x8000));
-    }
-    (resolution.lookup(b".TOC.").is_some() && !toc_output).then_some(ObjSym::Toc(got))
-}
-
 /// The bounds a script's expressions read that neither it nor an object defines.
 pub fn linker_bounds(
     sc: &Sections,
     outsecs: &[bald_layout_merge_types::OutputSection],
     base: u64,
     objsyms: &FxHashMap<Vec<u8>, ObjSym>,
-    arch: bald_elf_types::Arch,
+    arch: Arch,
     order: &[OutputSectionId],
 ) -> Vec<(Vec<u8>, ObjSym)> {
     let assigned: FxHashSet<&[u8]> = sc.symbols().into_iter().map(|(name, ..)| name).collect();

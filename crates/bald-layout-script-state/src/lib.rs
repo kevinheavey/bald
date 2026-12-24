@@ -49,8 +49,8 @@ pub enum ObjSym {
     Abs(u64),
     Undefined(u64),
     Output(OutputSectionId, u64),
-    // GNU ld's `.TOC.`, which rounds the start of `.got` down to 256 bytes.
-    Toc(OutputSectionId),
+    // GNU ld's `.TOC.`, which rounds the start of `.got` or an earlier `.toc` down to 256 bytes.
+    Toc(OutputSectionId, Option<OutputSectionId>),
     // A linker bound, and whether the link references it so DEFINED holds.
     Bound(bald_layout_script_bounds::Bound, bool),
     Common { sec: OutputSectionId, off: u64, val: u64 },
@@ -72,7 +72,7 @@ impl ObjSym {
                 | Self::Common { .. }
                 | Self::Merged { .. }
                 | Self::Discarded
-                | Self::Toc(_)
+                | Self::Toc(..)
                 | Self::Bound(_, true)
         )
     }
@@ -88,7 +88,9 @@ impl ObjSym {
             ObjSym::Abs(v) | ObjSym::Undefined(v) => v,
             ObjSym::Discarded => 0,
             ObjSym::Bound(bound, _) => bound.value(outsecs),
-            ObjSym::Toc(sec) => (outsecs[sec].addr & !255).wrapping_add(0x8000),
+            ObjSym::Toc(got, toc) => {
+                bald_elf_ppc64::toc_pointer(outsecs[got].addr, toc.map(|toc| outsecs[toc].addr), false)
+            }
             ObjSym::Sec { sec, off, .. }
             | ObjSym::Common { sec, off, .. }
             | ObjSym::Merged { sec, off, .. }
@@ -98,9 +100,7 @@ impl ObjSym {
 }
 /// Keep COMMON expression values in step with the preceding replay pass.
 pub fn refresh_common_symbols(symbols: &mut FxHashMap<Vec<u8>, ObjSym>, block: Option<(OutputSectionId, u64)>) {
-    let Some((section, base)) = block else {
-        return;
-    };
+    let Some((section, base)) = block else { return };
     for symbol in symbols.values_mut() {
         if let ObjSym::Common { sec, off, val } = symbol
             && *sec == section
@@ -374,7 +374,7 @@ impl BaseEnv for LayoutEnv<'_> {
                 ObjSym::Sec { sec, .. }
                 | ObjSym::Common { sec, .. }
                 | ObjSym::Merged { sec, .. }
-                | ObjSym::Toc(sec)
+                | ObjSym::Toc(sec, _)
                 | ObjSym::Output(sec, _) => Some(SectionRef::Output(sec.index() as u32)),
             };
             let origin = if matches!(

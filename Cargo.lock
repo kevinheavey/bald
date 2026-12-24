@@ -10556,6 +10556,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
+ "bald-elf-ppc64",
  "bald-elf-types",
  "bald-error",
  "bald-input-types",
