@@ -1207,11 +1207,11 @@ modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_
 
 [output-eh-reloc]
 seconds = 50
-uses = ["eh-frame-hdr", "eh-frame"]
+uses = ["eh-frame-hdr", "eh-frame", "output-apply-types"]
 roots = ["crate::_::value", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32"]
 cases = "FrameFieldCases"
-modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"] }
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"] }
 
 [layout-note-groups]
 roots = ["crate::note_groups", "crate::note_segment"]

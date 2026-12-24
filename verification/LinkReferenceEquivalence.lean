@@ -234,15 +234,18 @@ inductive Places (d : Demand) (l : LinkPlan.Layout) (ps : List Program) :
       Places d l ps block (Tls.Audit.withParts (Frames.Audit.cut (Named.store x.job ids) es)
         ((Frames.Audit.cut (Named.store x.job ids) es).parts ++ Frames.Audit.moved x ids es) block)
 
+/-- The unwind index holds distances of 32 bits with a sign. They reach everything in a smaller program than this. -/
+def Wide (d : Demand) (j : LinkObjects.Job) : Prop := d.index = true ∧ 2^31 ≤ room j
+
 /-- Some compact placement puts a target out of reach of its field, for
-example a 16-bit distance between two sections. Linkers order sections
+example a 16-bit distance between two sections, or can do so for unwind records. Linkers order sections
 differently, so one can succeed where another has to refuse. -/
 def Crowded (d : Demand) : Prop :=
   ∃ l ps block j, Places d l ps block j ∧ Compact j l ps block ∧ LinkPlan.covered j.source l = true ∧
     -- Zero-filled thread-local data has no memory of its own.
     (j.parts.filter fun p => !isTls p.flags).Pairwise (fun p q => Apart l p q ∨ Sharing.shared l p q = true) ∧
-    ∃ f ∈ LinkPlan.plan j.source l (LinkPlan.oracle j.source.input),
-      f.kind.form.admit f.expression = false
+    ((∃ f ∈ LinkPlan.plan j.source l (LinkPlan.oracle j.source.input),
+      f.kind.form.admit f.expression = false) ∨ Wide d j)
 
 /-- The room that a part can take next to merged entries. Each entry can
 need padding of its own. -/

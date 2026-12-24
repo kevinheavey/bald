@@ -484,7 +484,7 @@ inputs in tables or across a loop:
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
   into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
 - Read-only loads hold both sections, a read-only header names the search table, and four zero bytes follow the
-  records. [FrameLoads](../verification/aeneas/FrameLoads.lean) takes the rest from the claims of streams 85 and 89.
+  records. [FrameLoaded](../verification/aeneas/FrameLoaded.lean) takes the rest from the claims of streams 85 and 89.
 - No live FDE has an empty range. The reference refuses such inputs ([FrameInputs](../verification/aeneas/FrameInputs.lean)),
   and Bald leaves those FDEs out of the header.
 
@@ -1102,6 +1102,12 @@ These parts have no proof about Rust yet:
   which `bald-layout-gnu-notes` puts notes has no proof, and a zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
 - **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable
   first LOAD, and large-model data after `.bss`.
+- **Read-only data in an executable LOAD.** `Carries` and the reference (`h.flags = partPermissions p`) ask each LOAD for
+  exactly the permissions of its sections. With `--no-rosegment` (LLD) or `-z noseparate-code` (GNU), Bald puts
+  read-only data in an `R E` LOAD. The reference accepts both options without effect, so the claim is false for them.
+  Let the reference refuse the options, or let its LOADs have more permissions. Its reader of unwind sections
+  (`Stream.readonly`) also asks for flags of exactly 4.
+- **Unwind sections.** `Addressed.framed`: `.eh_frame` and `.eh_frame_hdr` lie in read-only LOADs, apart from each other.
 - **Definitions.** `GlobalValues` proves which value `resolve_general` gives each kind of definition:
   COMMON symbols keep the address of their block, a weak name without a definition is zero, and a
   linker-defined name gets the result of `linker_value`. The functions that it calls stay arbitrary.
@@ -1132,7 +1138,8 @@ relocations inside it, or that the table is sorted first, and [FrameCies](../ver
 each FDE keeps its CIE. [FrameCursor](../verification/aeneas/FrameCursor.lean) proves that `Renderer` applies the
 relocations inside each record, and [FrameStores](../verification/aeneas/FrameStores.lean) that this changes only their
 fields. [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that a certain header plan counts distinct
-addresses. Left: show that the loads of the plan hold both sections and that the displacements reach, prove the rest of the
+addresses. [FrameLoaded](../verification/aeneas/FrameLoaded.lean) derives from
+stage 85's claim that loads hold both sections and that the displacements reach. Left: prove the rest of the
 claim (`sizes` and `complete`), and replace the assumptions with proofs, starting with `Fields` and the rest of
 `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so
 static links don't need that crate.

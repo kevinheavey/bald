@@ -127,7 +127,8 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * Acceptance cannot be equal. The reference refuses some working programs, for
   example without an entry point. Bald can also refuse where the reference
   succeeds, if a 16-bit field reaches its target only in the reference's order of
-  sections (`Crowded`). It also refuses uses past the end of a mergeable section and
+  sections, or if a program with an unwind index may take 2 GiB or more with padding (`Wide`, a case of `Crowded`).
+  It also refuses uses past the end of a mergeable section and
   merged strings next to gigabytes of other data. LLD refuses writable ones and
   strings without a terminator, too (`Unmergeable`).
 * The reference ignores faults in tables that it does not need, and Bald refuses them
@@ -299,6 +300,8 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Merged` allowed a plan without entries, for which 83 cannot give a place to a merged section.
   It now says that every section with a table is divided (`tabled`).
 * `Scanned` left out the fields of thread-local data. `Crowded` and 84 need them.
+* `Addressed` said nothing about the output sections for unwind records and their index, so nothing placed them in
+  loads (`Framed`). `UnwindClaim.complete` promised to write distances of 32 bits in a program of any size (`Wide`).
 * `HeaderClaim` said nothing about the old contents of the note for a build ID. Bald writes only the header of
   the note, so the ID is zero at first because the file is new (`Blank`).
 * 89 compares the note with the one that the reference links, but no claim said what is in that object.

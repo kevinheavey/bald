@@ -1432,7 +1432,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   and refuses a CIE that is directly followed by another or by the end. `Regular` states this.
 - [FrameLoads](../verification/aeneas/FrameLoads.lean) derives the program headers that `written` needs
   from loads that keep clear of each other. [FrameStages](../verification/aeneas/FrameStages.lean) derives those from the
-  claims of stages 85 and 89.
+  claims of stages 85 and 89. By `mapped` in [FrameLoaded](../verification/aeneas/FrameLoaded.lean), those claims lead
+  to `FrameIndexed.Loaded` if the first output section has room for the records and four zero bytes and the second one
+  for exactly the rows. By `reaches`, all distances in the index then fit, unless the program is `Wide`.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

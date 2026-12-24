@@ -252,6 +252,16 @@ structure Table (a : Addresses) (b : ByteArray) : Prop where
   index : ((loads b).filter (·.segment.kind == 0x6474e550)).map (fun h => (h.segment,h.flags)) =
     a.index.toList.map fun s => (⟨0x6474e550,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,4)
 
+/-- The unwind records and their index have bytes of the file in loads of their own permissions, apart from each other. The
+program header names the whole index. -/
+structure Framed (s : Sections) (a : Addresses) (p : bald_layout_placement.Segment)
+    (o e : bald_layout_merge_types.OutputSection) : Prop where
+  sections : ∃ i j, s.frames = [i,j] ∧ a.outputs[i]? = some o ∧ a.outputs[j]? = some e
+  /-- They are neither writable nor executable. -/
+  kinds : ∀ q ∈ [o,e], q.sh_type.val ≠ 8 ∧ access q.flags.val = 4 ∧ ∃ h ∈ a.loads, Carries q h
+  header : p.vaddr = e.addr ∧ p.offset = e.offset ∧ p.filesz = e.size ∧ p.memsz = e.size
+  apart : o.addr.val + o.size.val ≤ e.addr.val ∨ e.addr.val + e.size.val ≤ o.addr.val
+
 /-- Stage 85. Addresses keep the output sections apart, inside segments
 that a loader accepts, and symbols get the values of their definitions. -/
 structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Sections) (a : Addresses)
@@ -269,6 +279,7 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
   files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ n, n ≠ k → ¬Zone a n i
   segments : ∀ h ∈ a.loads, Sound h
   extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish
+  framed : ∀ p, a.index = some p → ∃ o e, Framed s a p o e
   /-- Only a script can choose another load address. -/
   thread : ∀ h ∈ a.tls, h.paddr = h.vaddr
   order : a.loads.Pairwise NextLoad

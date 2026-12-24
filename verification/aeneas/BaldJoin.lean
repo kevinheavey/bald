@@ -177,9 +177,9 @@ theorem meets (ok : Correct s) {files args d xs raw m p sizes o a t g out}
       ordered := order
       indexed := done.index x rfl }⟩⟩
 
-/-- A field out of reach in Bald's layout shows that the command is crowded. -/
+/-- A field out of reach in Bald's layout shows that the command is crowded. So does a program too large for its unwind index. -/
 theorem crowded {files args d xs raw m p sizes o a t g}
-    (h : Placed s files args d xs raw m p sizes o a t g) (far : OutOfReach a t g) :
+    (h : Placed s files args d xs raw m p sizes o a t g) (far : OutOfReach a t g ∨ LinkReference.Equivalence.Wide d (g.whole t a.block)) :
     LinkReference.Equivalence.Crowded d := by
   have arranged := h.planned.arranged
   have merged := h.planned.merged
@@ -245,12 +245,13 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
     obtain ⟨k,extent,room_⟩ := ok.headers.extent files args d xs raw m p sizes o a t g placed
     have room0 : a.finish ≤ (zeros k).size := by rwa [zeros_size]
     rcases ok.apply.complete files args d xs raw m p sizes o a t g (zeros k) placed room0 with some_ | far
-    case inr => exact .inr (.inl (crowded placed far))
+    case inr => exact .inr (.inl (crowded placed (.inl far)))
     obtain ⟨b1,first⟩ := Option.isSome_iff_exists.mp some_
     have one := ok.apply.sound files args d xs raw m p sizes o a t g _ b1 placed room0 first
     have size1 : b1.size = k := one.touches.1.trans (zeros_size k)
-    obtain ⟨b2,second⟩ := Option.isSome_iff_exists.mp
-      (ok.unwind.complete files args d xs raw m p sizes o a t g b1 placed (size1 ▸ room_))
+    rcases ok.unwind.complete files args d xs raw m p sizes o a t g b1 placed (size1 ▸ room_) with some_ | wide
+    case inr => exact .inr (.inl (crowded placed (.inr wide)))
+    obtain ⟨b2,second⟩ := Option.isSome_iff_exists.mp some_
     have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 placed (size1 ▸ room_) second
     have size2 : b2.size = k := two.touches.1.trans size1
     have blank := still_blank placed.planned.arranged placed.addressed one two (zeros_blank placed.addressed room_)
