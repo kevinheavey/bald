@@ -312,9 +312,10 @@ versions were wrong, and the same cases can come up in the proofs:
   relocation tables have no number of their own.
 * A symbol had the same number or one more. But each part with debug information gets a marker behind the local symbols, so the global ones move
   further. `Match.symbol` is the new number.
-* [Moved](../verification/LinkReferenceMoved.lean) says what an edit keeps. It leaves out the contents of groups, which list section numbers,
-  of `.eh_frame`, whose repeated CIEs are merged, and of code with relocations, where TLS accesses get shorter. The module checks
-  it on a GCC object. It also held for 2,240 objects of glibc and of C++ programs. That it holds for every edit is not proved.
+* [Moved](../verification/LinkMoved.lean) says what an edit keeps. It leaves out the contents of groups, which list section numbers,
+  of `.eh_frame`, whose repeated CIEs are merged, and of code with relocations, where TLS accesses get shorter. Each edit of the
+  reference checks this on its own result, so [prepared_moved](../verification/LinkReferenceMoved.lean) proves it for all of them. A test there runs the check on a
+  GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer.
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.

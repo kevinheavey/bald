@@ -61,6 +61,7 @@ theorem rewrite_checked {vs b f out} (ok : rewrite vs b f = .ok out) :
   obtain ⟨_,_,next⟩ := bind_read ok
   obtain ⟨g,read,next⟩ := bind_read next
   obtain ⟨_,cert,last⟩ := bind_read next
+  obtain ⟨_,_,last⟩ := bind_read last
   cases last
   have h := checked cert
   simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at h

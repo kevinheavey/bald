@@ -109,14 +109,13 @@ theorem same_bytes {b new : ByteArray} {s t size : Nat} (fits : s + size ≤ b.s
 theorem moved_bytes {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data got : Aeneas.Std.Slice Aeneas.Std.U8} {new : ByteArray}
     {h : bald_elf_abi.Shdr} {f g : FileInfo} {s : Relr.Elf.Objects.Section} (moved : Edited.Moved (bytesOf data) new f g place symbol) (read : readInfoAs 8 1 new = .ok g)
     (from_ : Sourced idx new p) (here : s ∈ f.sections.toList) (last : Edited.lasting s = true) (id : p.block.id = place s.index + LinkIndex.stride * idx)
-    (single : ∀ t ∈ g.sections.toList, ∀ u ∈ g.sections.toList, t.index + LinkIndex.stride * idx = u.index + LinkIndex.stride * idx → t = u)
-    (whole : ∀ t ∈ g.sections.toList, t.kind ≠ 8 → t.start + t.size ≤ new.size) (at_ : ∀ (n : Nat) (t : Relr.Elf.Objects.Section), g.sections[n]? = some t → t.index = n)
     (same : SameSection h s) (frame : Edited.unwinds (bytesOf data) f s = false) (group : s.kind ≠ 17)
     (alone : ∀ r ∈ f.sections.toList, r.relocations = true → r.info ≠ s.index)
     (inside : h.sh_offset.val + h.sh_size.val ≤ data.val.length) (plain : Sharing.eligible p = true) (ran : bald_input_types.stored data h = .ok got) :
     p.block.sites.map Site.addend = (got.val.map fun b => (b.val : Int)) ∧ got.val.length = p.size ∧
       h.sh_flags.val = p.flags ∧ h.sh_entsize.val = p.stride := by
-  obtain ⟨t,there,keep⟩ := moved.kept s here last
+  obtain ⟨t,there,at_,keep⟩ := moved.kept s here last
+  have some_ := Edited.lasting_index (Edited.keeps_lasting keep)
   unfold Edited.keeps at keep
   simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,frame,group,Bool.false_eq_true,false_or,List.any_eq_true] at keep
   obtain ⟨⟨⟨⟨⟨_,kind_⟩,flags_⟩,stride_⟩,_⟩,size_,contents⟩ := keep
@@ -126,7 +125,7 @@ theorem moved_bytes {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data go
   obtain ⟨g',u,read',mu,id',flags,stride,size,zero,kind,holds⟩ := from_
   rw [read] at read'
   cases read'
-  obtain rfl : t = u := single t mt u mu (by rw [at_ _ t there,← id,id'])
+  obtain rfl : t = u := Edited.read_single read mt mu (by rw [at_]; omega)
   unfold Sharing.eligible at plain
   simp only [Bool.and_eq_true] at plain
   have full : p.zeroFill = false := by simpa using plain.1.1.1.1.1.1.1.2
@@ -136,15 +135,15 @@ theorem moved_bytes {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data go
     exact this.1
   have loaded : t.kind ≠ 8 := by rw [full] at zero; simpa using zero.symm
   have contents : new.extract t.start (t.start+t.size) = (bytesOf data).extract s.start (s.start+s.size) := by
-    rcases contents with (eight | ⟨_,r,mr,table,info⟩) | same
+    rcases contents with (eight | same) | ⟨_,r,mr,table,info⟩
     · exact absurd (kind_.trans eight) loaded
-    · exact absurd info (alone r mr table)
     · exact same
+    · exact absurd info (alone r mr table)
   obtain ⟨range,length⟩ := stored_exact (by rw [same.kind,← kind_]; exact ⟨loaded,kind⟩) inside ran
   refine ⟨?_,by rw [length,same.size,size,size_],by rw [same.flags,← flags_,flags],by rw [same.stride,← stride_,stride]⟩
   rw [holds full literal_]
   rw [same.start,same.size] at inside range
-  have fits := whole t mt loaded
+  have fits := (Edited.read_shape read).2 t mt some_ loaded
   rw [size_] at fits contents
   have room : s.start + s.size ≤ (bytesOf data).size := by simpa [bytesOf,ByteArray.size] using inside
   apply List.ext_getElem

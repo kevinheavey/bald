@@ -67,10 +67,6 @@ def common := 0x100000000 + 0xfff2
 def Section.allocated (s : Section) := s.flags &&& 2 != 0
 def Section.zeroFill (s : Section) := s.kind == 8
 
-/-- Profile hints refer to symbols by table position. They cannot change
-the meaning of a link, so the model leaves them out. -/
-def hint (kind : Nat) := [0x6fff4c02,0x6fff4c03,0x6fff4c09].contains kind
-
 def cstring (b : ByteArray) (start stop : Nat) : ResultOf Name := do
   need (start < stop && stop ≤ b.size) "string outside its table"
   let mut p := start

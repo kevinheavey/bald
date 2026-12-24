@@ -1,151 +1,189 @@
-import LinkFinishStage
-import LinkStaticInputs
+import LinkReferenceEquivalence
 
-/-! The reference edits most objects before it links them. The editor writes the tables of
-relocations behind all other sections and the markers for debug information between the local
-and the global symbols. So sections and symbols get new numbers. `Moved` says which, and what
-stays the same. `moved` checks it, and the test below runs that on an object from GCC. -/
+/-! Whatever the reference does to an input keeps its sections and symbols, up to their
+numbers (`Moved`). Each step checks this itself, so here the steps are only put together. -/
 namespace LinkReference.Edited
-open Relr.Elf Relr.Elf.Objects
+open Relr.Elf Relr.Elf.Objects LinkObjects
 
-/-- A section that is not a table of relocations, symbols or names, nor a hint for profiles. -/
-def lasting (s : Section) : Bool :=
-  s.index != 0 && !s.relocations && ![2,3,18].contains s.kind && !LinkEdit.hint s.kind
+/-- The sections of a file are numbered from 0, and their contents lie in it. -/
+theorem read_shape {b : ByteArray} {f : FileInfo} (ok : readInfoAs 8 1 b = .ok f) : (∀ (i : Nat) (s : Section), f.sections[i]? = some s → s.index = i) ∧
+    ∀ s ∈ f.sections.toList, s.index ≠ 0 → s.kind ≠ 8 → s.start + s.size ≤ b.size := by
+  unfold readInfoAs readInfoFor at ok
+  dsimp only at ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  generalize all : Array.map _ (Array.mk (List.range _)) = sections at ok
+  have same : f.sections = sections ∧ ∀ s ∈ sections.toList, s.index ≠ 0 → s.kind ≠ 8 → s.start + s.size ≤ b.size := by
+    clear all
+    simp only [beq_self_eq_true,ite_true,pure,Except.pure] at ok
+    obtain ⟨_,extents,ok⟩ := bind_read ok
+    refine ⟨?_,fun s ms some_ loaded => ?_⟩
+    · split at ok
+      · obtain ⟨_,_,ok⟩ := bind_read ok
+        exact (congrArg FileInfo.sections (Except.ok.inj ok)).symm
+      split at ok
+      · split at ok
+        · obtain ⟨_,_,ok⟩ := bind_read ok
+          obtain ⟨_,_,ok⟩ := bind_read ok
+          exact (congrArg FileInfo.sections (Except.ok.inj ok)).symm
+        · cases ok
+      · cases ok
+    · have := List.all_eq_true.mp (checked extents) s ms
+      simp [some_,loaded] at this
+      exact this.2
+  refine ⟨fun i s at_ => ?_,by rw [same.1]; exact same.2⟩
+  rw [same.1,← all] at at_
+  simp only [Array.getElem?_map,Option.map_eq_some_iff] at at_
+  obtain ⟨n,at_,rfl⟩ := at_
+  have : n = i := by
+    obtain ⟨lt,eq⟩ := Array.getElem?_eq_some_iff.mp at_
+    simpa using eq.symm
+  rw [this]
+  rfl
 
-/-- The section has the name .eh_frame. -/
-def unwinds (b : ByteArray) (f : FileInfo) (s : Section) : Bool :=
-  (f.sections[sectionNames b]?).any fun t =>
-    match nameAt b t (number b (number b 40 8 + 64*s.index) 4) with
-    | .ok n => LinkObjects.isUnwind n
-    | .error _ => false
+theorem read_sections {b : ByteArray} {f : FileInfo} (ok : readInfoAs 8 1 b = .ok f) {i : Nat} {s : Section}
+    (at_ : f.sections[i]? = some s) : s.index = i := (read_shape ok).1 i s at_
 
-/-- Section `s` of the old file still has these contents in the new one, as `t`. -/
-def keeps (b new : ByteArray) (f g : FileInfo) (s t : Section) : Bool :=
-  lasting t && t.kind == s.kind && t.flags == s.flags && t.stride == s.stride && unwinds new g t == unwinds b f s &&
-    -- A group lists section numbers, and repeated CIEs are merged.
-    (s.kind == 17 || unwinds b f s || (t.size == s.size &&
-      -- TLS accesses in code get shorter forms.
-      (s.kind == 8 || (s.flags &&& 4 != 0 && f.sections.toList.any fun r => r.relocations && r.info == s.index) ||
-        new.extract t.start (t.start+t.size) == b.extract s.start (s.start+s.size))))
+theorem read_single {b : ByteArray} {f : FileInfo} (ok : readInfoAs 8 1 b = .ok f) {s t : Section} (ms : s ∈ f.sections.toList)
+    (mt : t ∈ f.sections.toList) (same : s.index = t.index) : s = t := by
+  obtain ⟨i,one⟩ := List.mem_iff_getElem?.mp ms
+  obtain ⟨j,two⟩ := List.mem_iff_getElem?.mp mt
+  rw [Array.getElem?_toList] at one two
+  rw [read_sections ok one,read_sections ok two] at same
+  subst same
+  rw [one] at two
+  exact Option.some.inj two
 
-/-- What an edited object keeps, and the new numbers of its sections and symbols. Names of symbols are not
-here, because --wrap and symbol versions change them. -/
-structure Moved (b new : ByteArray) (f g : FileInfo) (place symbol : Nat → Nat) : Prop where
-  /-- Reserved numbers, such as SHN_ABS, stay. -/
-  fixed : place 0 = 0 ∧ ∀ n, 2^32 ≤ n → place n = n
-  small : ∀ n < 2^32, place n < 2^32
-  /-- No other number, also outside the file, becomes that of a section with contents. -/
-  own : ∀ s ∈ f.sections.toList, lasting s = true → ∀ n, place n = place s.index → n = s.index
-  order : ∀ s ∈ f.sections.toList, ∀ t ∈ f.sections.toList, lasting s = true → lasting t = true → s.index < t.index →
-    place s.index < place t.index
-  onto : ∀ t ∈ g.sections.toList, lasting t = true → ∃ s ∈ f.sections.toList, lasting s = true ∧ t.index = place s.index
-  kept : ∀ s ∈ f.sections.toList, lasting s = true → ∃ t, g.sections[place s.index]? = some t ∧ keeps b new f g s t = true
-  symbols : ∀ (i : Nat) (s : Relr.Elf.Objects.Symbol), f.symbols[i]? = some s → ∃ t, g.symbols[symbol i]? = some t ∧
-    t.info = s.info ∧ t.value = s.value ∧ t.size = s.size ∧
-    -- An unused symbol of a table loses its section.
-    (s.sect = 0 ∨ 2^32 ≤ s.sect ∨ (∃ c ∈ f.sections.toList, c.index = s.sect ∧ lasting c = true) → t.sect = place s.sect)
+theorem Moved.refl {b : ByteArray} {f : FileInfo} (read : readInfoAs 8 1 b = .ok f) : Moved b b f f id id := by
+  have here : ∀ s ∈ f.sections.toList, f.sections[s.index]? = some s := fun s ms => by
+    obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem ms
+    have at_ : f.sections[i]? = some f.sections.toList[i] := by simp at lt; simp [lt]
+    rw [read_sections read at_]
+    exact at_
+  refine ⟨⟨rfl,fun _ _ => rfl⟩,fun _ lt => lt,fun _ _ _ _ eq => eq,fun _ _ _ _ _ _ less => less,fun t mt lt => ⟨t,mt,lt,rfl⟩,
+    fun s ms ls => ⟨s,here s ms,rfl,?_⟩,fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,rfl,rfl,rfl,fun _ => rfl⟩⟩
+  unfold keeps
+  simp [ls]
 
-/-! ## The numbers of the editor -/
+/-- An edit either leaves the file alone or ran the check. -/
+theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b : ByteArray} {s t : LinkFinish.Inputs} {new : Option ByteArray}
+    (ok : (o.object name hide b).run s = .ok (new,t)) : new = none ∨ ∃ c, new = some c ∧ moved b c = true := by
+  have one {y : LinkEdit.Object} {r : Option ByteArray} (ran : LinkFinish.edited b y = .ok r) : ∃ c, r = some c ∧ moved b c = true := by
+    unfold LinkFinish.edited at ran
+    obtain ⟨c,_,ran⟩ := bind_read ran
+    obtain ⟨_,ok,ran⟩ := bind_read ran
+    cases ran
+    exact ⟨c,rfl,checked ok⟩
+  have step {α β : Type} {x : LinkFinish.Edit α} {k : α → LinkFinish.Edit β} {u : LinkFinish.Inputs} {r : β × LinkFinish.Inputs}
+      (ran : (x >>= k).run u = .ok r) : ∃ a v, x.run u = .ok (a,v) ∧ (k a).run v = .ok r := by
+    obtain ⟨⟨a,v⟩,first,rest⟩ := bind_read ran
+    exact ⟨a,v,first,rest⟩
+  have lift {α : Type} {x : LinkObjects.ResultOf α} {u v : LinkFinish.Inputs} {a : α}
+      (ran : (liftM x : LinkFinish.Edit α).run u = .ok (a,v)) : x = .ok a := by
+    cases x with
+    | error e => cases ran
+    | ok y => cases ran; rfl
+  have last {r : Option ByteArray} {u v : LinkFinish.Inputs} (ran : (pure r : LinkFinish.Edit _).run u = .ok (new,v)) : r = new := by
+    cases ran; rfl
+  have plain {r : Option ByteArray} (ran : o.plain name hide b = .ok r) : r = none ∨ ∃ c, r = some c ∧ moved b c = true := by
+    unfold LinkFinish.Options.plain at ran
+    split at ran
+    · exact .inl (Except.ok.inj ran).symm
+    have rest (x : LinkEdit.Object) (ran : (do let y ← o.change hide x
+                                               if LinkFinish.unchanged x y then return none
+                                               LinkFinish.edited b y) = .ok r) : r = none ∨ ∃ c, r = some c ∧ moved b c = true := by
+      obtain ⟨y,_,ran⟩ := bind_read ran
+      split at ran
+      · exact .inl (Except.ok.inj ran).symm
+      · exact .inr (one ran)
+    dsimp only at ran
+    split at ran
+    · exact rest _ ran
+    · split at ran
+      · exact .inl (Except.ok.inj ran).symm
+      · cases ran
+  unfold LinkFinish.Options.object at ok
+  split at ok
+  · obtain ⟨r,_,first,ok⟩ := step ok
+    obtain ⟨_,_,_,ok⟩ := step ok
+    rw [← last ok]
+    exact plain (lift first)
+  split at ok
+  · exact .inl (last ok).symm
+  obtain ⟨_,_,_,ok⟩ := step ok
+  split at ok
+  · obtain ⟨_,_,_,ok⟩ := step ok
+    exact .inl (last ok).symm
+  obtain ⟨_,_,_,ok⟩ := step ok
+  obtain ⟨_,_,_,ok⟩ := step ok
+  dsimp only at ok
+  split at ok
+  · split at ok
+    · exact .inl (last ok).symm
+    · exact .inr (one (lift ok))
+  · obtain ⟨_,_,_,ok⟩ := step ok
+    obtain ⟨_,_,_,ok⟩ := step ok
+    exact .inr (one (lift ok))
 
-def pairs (f g : FileInfo) : List (Section × Section) := (f.sections.toList.filter lasting).zip (g.sections.toList.filter lasting)
-
-/-- Sections with contents stay in order. All other numbers become 0. -/
-def placeIn (ps : List (Section × Section)) (n : Nat) : Nat :=
-  if 2^32 ≤ n then n else ((ps.find? (·.1.index == n)).map (·.2.index)).getD 0
-
-/-- Local symbols move behind the marker of the file, and global ones behind all markers. -/
-def symbolIn (f g : FileInfo) (i : Nat) : Nat :=
-  let more := g.symbols.size - f.symbols.size
-  if i == 0 then 0 else if (f.symbols[i]?).any (·.binding == 0) then i + min 1 more else i + more
-
-def moved (b new : ByteArray) (f g : FileInfo) : Bool :=
-  let ps := pairs f g
-  let place := placeIn ps
-  let old := f.sections.toList.filter lasting
-  ps.all (fun (s,t) => 0 < s.index && t.index < 2^32) && old.all (fun s => s.index < 2^32) &&
-    old.all (fun s => (g.sections[place s.index]?).any fun t => t.index == place s.index && keeps b new f g s t) &&
-    (g.sections.toList.filter lasting).all (fun t => old.any fun s => t.index == place s.index) &&
-    old.all (fun s => ps.all fun (u,v) => (u.index < s.index || place s.index ≤ v.index) && (u.index == s.index || v.index != place s.index)) &&
-    (List.range f.symbols.size).all fun i => (f.symbols[i]?).all fun s => (g.symbols[symbolIn f g i]?).any fun t =>
-      t.info == s.info && t.value == s.value && t.size == s.size &&
-        (t.sect == place s.sect || !(s.sect == 0 || 2^32 ≤ s.sect || old.any (·.index == s.sect)))
-
-theorem place_cases (ps : List (Section × Section)) (n : Nat) : (2^32 ≤ n ∧ placeIn ps n = n) ∨
-    (n < 2^32 ∧ (placeIn ps n = 0 ∨ ∃ p ∈ ps, p.1.index = n ∧ placeIn ps n = p.2.index)) := by
-  unfold placeIn
-  by_cases big : 2^32 ≤ n
-  · exact .inl ⟨big,ite_eq_left big⟩
-  refine .inr ⟨Nat.lt_of_not_le big,?_⟩
-  rw [ite_eq_right big]
-  cases found : ps.find? (·.1.index == n) with
-  | none => exact .inl rfl
-  | some p => exact .inr ⟨p,List.mem_of_find?_eq_some found,by simpa using List.find?_some found,rfl⟩
-
-theorem moved_sound {b new : ByteArray} {f g : FileInfo} (ok : moved b new f g = true) :
-    Moved b new f g (placeIn (pairs f g)) (symbolIn f g) := by
-  unfold moved at ok
-  simp only [Bool.and_eq_true,List.all_eq_true,List.mem_filter,Option.any_eq_true,Option.all_eq_true,Bool.or_eq_true,beq_iff_eq,bne_iff_ne,
-    decide_eq_true_eq,List.any_eq_true,and_imp,Prod.forall,Bool.not_eq_true',List.mem_range] at ok
-  obtain ⟨⟨⟨⟨⟨bounds,tight⟩,kept⟩,onto⟩,order⟩,symbols⟩ := ok
-  have cases_ := place_cases (pairs f g)
-  have small : ∀ n < 2^32, placeIn (pairs f g) n < 2^32 := fun n lt => by
-    rcases cases_ n with ⟨big,_⟩ | ⟨_,none_ | ⟨p,mp,_,eq⟩⟩
-    · omega
-    · omega
-    · rw [eq]; exact (bounds _ _ mp).2
-  have some_ : ∀ s ∈ f.sections.toList, lasting s = true → placeIn (pairs f g) s.index ≠ 0 := fun s ms ls => by
-    obtain ⟨t,_,at_,keep⟩ := kept s ms ls
-    unfold keeps lasting at keep
-    simp only [Bool.and_eq_true,bne_iff_ne] at keep
-    rw [← at_]
-    exact keep.1.1.1.1.1.1.1.1
-  have paired : ∀ s ∈ f.sections.toList, lasting s = true → s.index < 2^32 → ∃ p ∈ pairs f g, p.1.index = s.index ∧
-      placeIn (pairs f g) s.index = p.2.index := fun s ms ls lt => by
-    rcases cases_ s.index with ⟨big,_⟩ | ⟨_,none_ | found⟩
-    · omega
-    · exact absurd none_ (some_ s ms ls)
-    · exact found
-  have own : ∀ s ∈ f.sections.toList, lasting s = true → ∀ n, placeIn (pairs f g) n = placeIn (pairs f g) s.index → n = s.index := by
-    intro s ms ls n same
-    obtain ⟨q,mq,_,eq⟩ := paired s ms ls (tight s ms ls)
-    have lt := (bounds _ _ mq).2
-    rcases cases_ n with ⟨big,eq'⟩ | ⟨_,none_ | ⟨p,mp,is,eq'⟩⟩
-    · omega
-    · exact absurd (same.symm.trans none_) (some_ s ms ls)
-    · rcases (order s ms ls _ _ mp).2 with done | ne
-      · exact is.symm.trans done
-      · exact absurd (eq'.symm.trans same) ne
-  refine ⟨⟨?_,fun n big => ?_⟩,small,own,fun s ms t mt ls lt less => ?_,?_,?_,?_⟩
-  · rcases cases_ 0 with ⟨big,_⟩ | ⟨_,none_ | ⟨p,mp,zero,_⟩⟩
-    · omega
-    · exact none_
-    · have := (bounds _ _ mp).1; omega
-  · rcases cases_ n with ⟨_,eq⟩ | ⟨lt,_⟩
-    · exact eq
-    · omega
-  · obtain ⟨q,mq,is,eq⟩ := paired t mt lt (tight t mt lt)
-    rcases (order s ms ls _ _ mq).1 with less' | le
-    · omega
-    · refine Nat.lt_of_le_of_ne (by rw [eq]; exact le) fun same => ?_
-      have := own t mt lt s.index same
-      omega
-  · intro t mt lt
-    obtain ⟨s,⟨ms,ls⟩,eq⟩ := onto t mt lt
-    exact ⟨s,ms,ls,eq⟩
-  · intro s ms ls
-    obtain ⟨t,here,_,keep⟩ := kept s ms ls
-    exact ⟨t,here,keep⟩
-  · intro i s here
-    obtain ⟨t,there,⟨⟨a,c⟩,d⟩,e⟩ := symbols i (Array.getElem?_eq_some_iff.mp here).1 s here
-    refine ⟨t,there,a,c,d,fun h => ?_⟩
-    rcases e with e | e
-    · exact e
-    · exfalso
-      simp only [Bool.or_eq_false_iff,beq_eq_false_iff_ne,decide_eq_false_iff_not,List.any_eq_false,beq_iff_eq,List.mem_filter,and_imp] at e
-      rcases h with h | h | ⟨c,mc,eq,lc⟩
-      · exact e.1.1 h
-      · exact e.1.2 h
-      · exact e.2 c mc lc eq
+theorem prepared_moved {o : LinkFinish.Options} {old new : ByteArray} (steps : Equivalence.Prepared o old new) {f : FileInfo}
+    (first : readInfoAs 8 1 old = .ok f) : ∀ {g : FileInfo}, readInfoAs 8 1 new = .ok g → ∃ place symbol, Moved old new f g place symbol := by
+  induction steps with
+  | edited ran =>
+    intro g last
+    rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
+    · rw [show (none.getD old : ByteArray) = old from rfl,first] at last
+      cases last
+      exact ⟨id,id,.refl first⟩
+    · exact ⟨_,_,moved_sound ok first last⟩
+  | @expanded b h x _ read ran ih =>
+    intro g last
+    obtain ⟨p,u,one⟩ := ih read
+    unfold StaticRelocations.expand at ran
+    dsimp only at ran
+    split at ran
+    · cases ran
+      rw [read] at last
+      cases last
+      exact ⟨p,u,one⟩
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,ok,ran⟩ := bind_read ran
+    cases ran
+    exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
+  | @relaxed b h x _ read ran ih =>
+    intro g last
+    obtain ⟨p,u,one⟩ := ih read
+    unfold TlsLower.lower at ran
+    split at ran
+    · cases ran
+      rw [read] at last
+      cases last
+      exact ⟨p,u,one⟩
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    split at ran
+    · obtain ⟨_,_,ran⟩ := bind_read ran
+      obtain ⟨_,_,ran⟩ := bind_read ran
+      obtain ⟨_,ok,ran⟩ := bind_read ran
+      cases ran
+      exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
+    · cases ran
+  | @renamed b h spelt c _ read ran ih =>
+    intro g last
+    obtain ⟨p,u,one⟩ := ih read
+    unfold StaticVersion.rewrite at ran
+    split at ran
+    · cases ran
+      rw [read] at last
+      cases last
+      exact ⟨p,u,one⟩
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,ok,ran⟩ := bind_read ran
+    cases ran
+    exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
 
 /-! ## A test
 
@@ -240,7 +278,8 @@ def outcome (b : ByteArray) : LinkObjects.ResultOf (Bool × List (Nat × Nat) ×
   let (_,new) ← prepare b
   let f ← readInfoAs 8 1 b
   let g ← readInfoAs 8 1 new
-  return (moved b new f g,(pairs f g).map fun (s,t) => (s.index,t.index),(List.range f.symbols.size).map (symbolIn f g))
+  let ps := (f.sections.toList.filter lasting).map fun s => (s.index,places f g s.index)
+  return (moved b new,ps,(List.range f.symbols.size).map (symbolIn f g))
 
 -- Section 4 is .data, 6 is .rodata.str1.1 and 20 is .eh_frame. Symbol 9 is the first global one.
 #guard (outcome sample).toOption = some (true,
@@ -251,12 +290,13 @@ def outcome (b : ByteArray) : LinkObjects.ResultOf (Bool × List (Nat × Nat) ×
 def damaged (b : ByteArray) (sect : Nat) : LinkObjects.ResultOf Bool := do
   let (_,new) ← prepare b
   let f ← readInfoAs 8 1 b
-  let g ← readInfoAs 8 1 new
   let some s := f.sections[sect]? | throw "no such section"
-  return moved (b.set! s.start (b.get! s.start + 1)) new f g
+  return moved (b.set! s.start (b.get! s.start + 1)) new
 
 #guard [4,6,17].all fun n => (damaged sample n).toOption = some false
 
-#print axioms moved_sound
+#print axioms read_shape
+#print axioms read_single
+#print axioms prepared_moved
 
 end LinkReference.Edited
