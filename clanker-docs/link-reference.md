@@ -455,8 +455,8 @@ These functions of Bald have a theorem, for any input:
     gives and the parsed groups are those of the file: [Ringed.rings and Ringed.sibling](../verification/aeneas/GcRings.lean).
   * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
     one that `link_order_group` gives for each file, then the one of the markers. [Referrers.referred](../verification/aeneas/GcMarkers.lean)
-    says which sections refer to `__start_x`, if the list holds what `referring_sections` finds in each file. What `__start_x` selects is an
-    assumption there, which `chosen` gives for a file.
+    says which sections refer to `__start_x`, if the list holds what `referring_sections` finds in each file. What `__start_x` selects comes
+    from [Selected.picks and Selected.picked](../verification/aeneas/GcSelected.lean), if `selected_by_name` joins the walks over all files.
   * The roots of a program: the scan lists each pinned section and `Pins::is_root` asks what its theorem assumes (`Pinned`), and a name of the
     command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
