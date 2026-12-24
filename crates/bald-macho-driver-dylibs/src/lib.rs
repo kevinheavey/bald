@@ -442,7 +442,10 @@ fn parse_inner<const EARLY: bool>(
                 let (from_path, from_data, _, _) = &froms[from];
                 locate(&install_name, (from_path.as_path(), *from_data), &exists)
             }) else {
-                if (!froms[from].2 && !flat_namespace) || umbrella.is_some() {
+                // As Apple's ld does, `-flat_namespace` goes without a dylib's
+                // missing dependency. Open MPI links programs with a library
+                // whose dependency is not installed yet; lld refuses that.
+                if !froms[from].2 || umbrella.is_some() {
                     continue;
                 }
                 bail!("{}: unable to locate re-export with install name {install_name}", froms[from].0.display());

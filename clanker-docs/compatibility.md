@@ -1384,6 +1384,9 @@ prefix and takes three bytes when replaced by a NOP.
   unsigned image gets room for `LC_CODE_SIGNATURE` too. LLD leaves 32. Homebrew
   could not lengthen the install names of unar's libraries, which Xcode links
   without padding options and signs afterwards.
+- `-flat_namespace` loads the dependencies of the dylibs it is given, and goes
+  without one that is not found, as ld-1230 does. LLD refuses the link, and so
+  Open MPI, whose libraries are not installed yet when it links with them.
 - Exported and unexported symbol lists cannot be combined.
 - A `-alias` name is global even when its target is hidden, as in ld64
   (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld
