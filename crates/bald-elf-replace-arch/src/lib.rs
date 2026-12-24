@@ -471,6 +471,11 @@ impl Machine {
         if target.absolute && context.pie && self.distance(relocation.0) {
             return Err("a PC-relative reference to an absolute symbol in a position-independent image".into());
         }
+        // The slot is an initial-exec access's to the same variable: it holds
+        // an offset, where this one passes the address of a pair of words.
+        if self == Machine::X86_64 && relocation.0 == R_X86_64_TLSGD && target.got.is_some() && !context.shared {
+            return Err("a general-dynamic access to a shared library's variable needs a full link".into());
+        }
         match self {
             Machine::X86_64 => bald_elf_replace_reloc::apply(section, base, executable, relocation, target, context),
             Machine::Aarch64 => bald_elf_replace_reloc_aarch64::apply(section, base, relocation, target, context),
@@ -496,6 +501,20 @@ mod tests {
         // RISC-V's is the template itself, which LLD takes to be aligned.
         assert_eq!(Machine::Riscv64.thread_pointer(false, 0x11298, 0x40, 64), 0x11298);
         assert_eq!(Machine::Riscv64.thread_pointer(true, 0x11298, 0x40, 64), 0x11280);
+    }
+
+    #[test]
+    fn a_general_dynamic_access_in_an_executable_does_not_take_an_offset_slot() {
+        use super::{Context, Paired, R_X86_64_TLSGD, Target};
+        let target = Target { got: Some(0x2000), import: Some(1), ..Target::default() };
+        let patch = |shared| {
+            let context = Context { thread_pointer: None, pie: true, shared, relax: true, lld: false };
+            let mut code = [0x66, 0x48, 0x8d, 0x3d, 0, 0, 0, 0, 0x66, 0x66, 0x48, 0xe8, 0, 0, 0, 0];
+            let relocation = (R_X86_64_TLSGD, 4, -4);
+            Machine::X86_64.apply(&mut code, 0x1000, true, relocation, &target, &context, &Paired::default())
+        };
+        assert!(patch(false).is_err());
+        assert_eq!(patch(true), Ok(None));
     }
 
     #[test]

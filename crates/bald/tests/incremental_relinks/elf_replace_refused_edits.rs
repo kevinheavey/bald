@@ -102,3 +102,35 @@ fn a_comdat_copy_the_image_holds_replaces_a_weak_definition_that_goes() {
     compile(dir, "value.c", value);
     run("11\n");
 }
+
+/// One object reads a library's variable by its offset and by a call, as
+/// `ld -r` of `-fPIE` and `-fPIC` code does. The slot of the offset is not
+/// what the call takes.
+#[test]
+fn an_edit_with_both_kinds_of_access_to_a_librarys_thread_local_runs() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    compile(dir, "main.c", MAIN);
+    compile(dir, "other.c", OTHER);
+    std::fs::write(dir.join("shared.c"), SHARED).unwrap();
+    assert!(gcc(dir, &["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).status.success());
+    let bin = format!("-B{}", dir.display());
+    let run = |value: &str| {
+        let text = format!(
+            "extern __thread int counter;\nextern __thread int same __asm__(\"counter\") \
+             __attribute__((tls_model(\"initial-exec\")));\nint value(void) {{ {value} }}\n"
+        );
+        std::fs::write(dir.join("value.c"), text).unwrap();
+        assert!(gcc(dir, &["-O1", "-fPIC", "-c", "value.c"]).status.success());
+        let inputs = ["-pie", &bin, "-fuse-ld=bfd", "main.o", "other.o", "value.o", "./libshared.so"];
+        let output = gcc(dir, &[&inputs[..], &["-Wl,--incremental", "-o", "out"]].concat());
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = Command::new(dir.join("out")).current_dir(dir).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert_eq!(run("return same + 4;"), "8\n");
+    assert_eq!(run("volatile int x = same; return x + 5;"), "9\n");
+    assert_eq!(run("volatile int x = same; return x + counter + 6;"), "11\n");
+}
