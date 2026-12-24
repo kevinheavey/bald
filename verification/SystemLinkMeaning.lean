@@ -190,6 +190,14 @@ def entryStart (d : Contribution) (offset : Nat) : Nat :=
   let step := max d.stride 1
   (if d.flags &&& 0x20 == 0 then offset/step else stringStart d.data step (offset/step))*step
 
+/-- Linkers put sections of one name into one output section, which can be written as a whole if one of them can. That one is in the file, is empty,
+or is one that the program does not need: a linker can keep those, and the places don't show it. -/
+def joined (d : Contribution) : Bool :=
+  let known := HashSet.ofArray (c.program.atoms.map fun a => (a.file,a.data.index))
+  (List.range c.link.source.files.size).any fun f => c.link.source.files[f]!.sections.any fun s =>
+    s.alloc && s.writes && outputName s.name == outputName d.name &&
+      (s.size == 0 || c.places.base.contains (f,s.index) || !known.contains (f,s.index))
+
 /-- The image has the string or constant of the input that starts at `first` at address `a`, for good, and aligned like the
 section if it is there. -/
 def keeps (d : Contribution) (first a : Nat) : Bool := (do
@@ -197,7 +205,7 @@ def keeps (d : Contribution) (first a : Nat) : Bool := (do
   guard (first % d.align != 0 || a % d.align == 0)
   let size ← if d.flags &&& 0x20 == 0 then some step else stringSize d.data first step
   let p ← c.near a size
-  guard (if d.writes then c.view.allows 6 a size && c.file.still a size else c.constant a size 4)
+  guard (if d.writes then c.view.allows 6 a size && c.file.still a size else c.constant a size 4 || c.joined d && c.view.allows 4 a size && c.file.still a size)
   return (c.bytes.extract p (p+size)).data == (d.data.extract first (first+size)).data).getD false
 
 /-- Address `a` is `offset` in the input. All references to a string or constant lead to the same one. -/
@@ -287,7 +295,7 @@ def copied (l i a : Nat) : Bool :=
   let s := lib.symbols[i]!
   (c.view.sites[a]?).any fun e => c.view.machine.request e.code == some .copy &&
     let size := c.view.written c.bytes e
-    (c.view.symbol c.bytes e.row).any fun y => y.value == a && c.view.allows 6 a size &&
+    (c.view.symbol c.bytes e.row).any fun y => y.value == a && c.view.allows 6 a size && a % s.align == 0 &&
       -- It can ask by another name of the variable.
       (lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == y.name && t.size == size &&
         y.version == t.version.map fun v => (letters lib.soname,letters v)) &&
@@ -620,7 +628,7 @@ def holds (i base : Nat) : Bool :=
   base % d.align == 0 && (d.size == 0 || c.noted d base && (!d.tls || c.threaded d base) &&
     (d.zero && d.tls || c.view.allows (4 ||| (if d.writes then 2 else 0) ||| if d.code then 1 else 0) base d.size) &&
     if d.zero then d.tls || c.view.zeros c.bytes base d.size && c.file.still base d.size else
-      (d.writes || !c.writable base d.size) &&
+      (d.writes || !c.writable base d.size || c.joined d) &&
       match c.changes base c.program.atoms[i]!.file d, c.near base d.size with
       | some changes, some p => c.copies d p changes &&
         (Compare.beside c.file.spans base d.size).all fun w => w.1+w.2 ≤ base || base+d.size ≤ w.1 ||
@@ -797,6 +805,14 @@ def applied : Bool := (c.places.startup.all fun (a,b) =>
 def fillable : Bool := (c.view.tags.lookup 22).isSome || (c.view.tags.lookup 30).getD 0 &&& 4 != 0 ||
   c.view.entries.all fun e => c.view.allows 2 e.site (c.view.written c.bytes e)
 
+/-- Loaders differ in what they do with an addend here. If they bind functions later, they only know three types in their table. Without a
+loader, the startup code goes through the whole table at once. -/
+def bindable : Bool :=
+  (c.view.entries.all fun e => ![some .jump,some .slot].contains (c.view.machine.request e.code) || e.addend == 0) &&
+  (!c.loaded || c.view.eager || match c.view.tags.lookup 23, c.view.tags.lookup 2 with
+    | some table, some size => (List.range (size/24)).all fun i => (c.number (table+24*i+8) 4).any [7,36,37].contains
+    | _, _ => true)
+
 /-- No word of the GOT that code or the PLT uses is also a variable of the program, which could change it. -/
 def slots : Bool :=
   let used := c.present.flatMap fun (i,base) =>
@@ -934,6 +950,8 @@ def manners : Bool :=
   c.view.tags.isEmpty || o.now == c.view.eager && (flags &&& 1 == 1) == o.origin &&
     bits.all (fun bit => (more &&& bit == bit) == (o.flags1 &&& bit == bit)) &&
     (c.shared || (more &&& 0x08000000 != 0) == (o.kind == .pie)) &&
+    -- Offsets from the thread pointer need a block at a fixed distance from it.
+    (!c.shared || flags &&& 0x10 != 0 || c.view.entries.all fun e => c.view.machine.request e.code != some .thread) &&
     ((c.view.tags.lookup 16).isSome || flags &&& 2 != 0) ==
       (o.symbolic == .all && c.shared && !o.exportData && o.patterns.isEmpty)
 
@@ -1118,6 +1136,9 @@ def guarded : Bool :=
     c.view.entries.all fun e => match c.view.machine.request e.code with
       | some .jump => if c.view.eager then !hard || closed e.site 8 else open_ e.site 8
       | some .slot => !hard || closed e.site 8
+      -- The program can write its copy, unless the library itself cannot.
+      | some .copy => open_ e.site (c.view.written c.bytes e) || (c.view.symbol c.bytes e.row).any fun y => c.link.source.libraries.any fun l =>
+        l.symbols.any fun t => t.defined && letters t.name == y.name && l.readonly.any fun (p,q) => p ≤ t.value && t.value < q
       | _ => true
 
 /-- An object says nothing about the stack. -/
@@ -1137,7 +1158,10 @@ def headers : Bool :=
     Elf.number c.bytes 32 8 + 56*Elf.number c.bytes 56 2 ≤ s.offset+s.filesz) &&
   (c.silent || c.view.access.any (·.1.kind == 0x6474e551)) &&
   c.view.access.all fun (s,f,align) =>
-    (s.kind != 1 || s.memsz == 0 || f &&& 3 != 3 && f &&& 4 != 0) &&
+    (s.kind != 1 || s.memsz == 0 || f &&& 3 != 3 && f &&& 4 != 0 &&
+      -- glibc refuses another alignment. If the image moves, it has to stay a multiple of what each section asks for.
+      align % 4096 == 0 && 2^align.log2 == align && s.vaddr % align == s.offset % align &&
+      (c.view.kind == 2 || c.present.all fun (i,base) => (c.data i).align ≤ 4096 || base < s.vaddr || s.vaddr+s.memsz ≤ base || align % (c.data i).align == 0)) &&
     (s.filesz == 0 || ![2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind || c.near s.vaddr s.filesz == some s.offset) &&
     (s.kind != 6 || s.offset == Elf.number c.bytes 32 8 && 56*Elf.number c.bytes 56 2 ≤ s.filesz) &&
     (s.kind != 7 || s.filesz ≤ s.memsz && align != 0 && s.vaddr % align == 0) &&
@@ -1156,7 +1180,7 @@ def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?)
 def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
-  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable),("GOT words",c.slots),("unwinding",c.unwinds),
+  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable),("GOT words",c.slots),("unwinding",c.unwinds),
   ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
   ("program headers",c.headers),("pages",c.pages)]
