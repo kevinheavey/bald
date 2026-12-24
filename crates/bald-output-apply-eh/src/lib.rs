@@ -1,13 +1,12 @@
 use anyhow::Result;
 use bald_eh_frame_hdr::Far;
-use bald_eh_frame_runs::in_order;
 use bald_error::implementation::{integer_context as integer, message, missing};
 use bald_input_cache_state as cache;
-use bald_input_cache_types::FdeOutputSlot;
 use bald_input_types::FileRef;
+use bald_layout_merge_types::OutputSection;
 use bald_layout_script_types::{Frag, FragKind};
-use bald_output_compare::scratch::clear_gap;
-use bald_output_eh_record::{EhLayout, FragContext, FrameSections, Written, WrittenRun, replay, write_mapped};
+use bald_output_eh_record::runs::write_records;
+use bald_output_eh_record::{EhLayout, FragContext, FrameSections, replay};
 use bald_par::Par;
 use bald_parallel_write::image::ImageMut;
 use rayon::prelude::*;
@@ -96,75 +95,9 @@ pub fn write_eh_frame<'link>(
         .ok_or_else(|| missing(".eh_frame address range overflows u64"))?;
     // Incremental recording retains each FDE's file slot for later body updates.
     let recording = cache::incremental_enabled(cache_session.read());
-    let frags = &layout.eh.frags;
-    let eh_out = &mut out[eh_start..eh_end];
-    // Records normally occupy ascending, disjoint output ranges. That lets
-    // fixed runs of records own disjoint slices of `.eh_frame`; anything
-    // else keeps the single serial run over the whole section.
-    // A fresh single-thread writer owns the whole zeroed section already.
-    // Keep its relocation cursor and FDE allocation across fragment chunks.
-    let partition = preserve || rayon::current_num_threads() > 1;
-    let records = Written::<true> { eh: layout.eh, frags };
-    let disjoint = partition && in_order(&records, layout.eh.size);
-    let compare_runs = preserve && disjoint;
-    if preserve && !disjoint {
-        // Irregular plans retain the original whole-region zero + serial writer.
-        eh_out.fill(0);
-    }
-    const RUN: usize = 4096;
-    let mut runs: Vec<(&[Frag], usize, &mut [u8])> = Vec::new();
-    if disjoint && frags.len() > RUN {
-        let mut rest = eh_out;
-        let mut base = 0usize;
-        let mut first = 0;
-        while first < frags.len() {
-            // Offsets are at most the size of this section, which fits.
-            let run = bald_eh_frame_runs::run(&records, first, RUN);
-            let (start, end) = (run.start as usize, run.end as usize);
-            let (gap, tail) = std::mem::take(&mut rest).split_at_mut(start - base);
-            if preserve {
-                clear_gap(gap);
-            }
-            let (bytes, tail) = tail.split_at_mut(end - start);
-            runs.push((&frags[first..run.last], start, bytes));
-            rest = tail;
-            base = end;
-            first = run.last;
-        }
-        if preserve {
-            clear_gap(rest);
-        }
-    } else {
-        runs.push((frags, 0, eh_out));
-    }
     let context = FragContext { files, layout: &layout, osec, recording };
-    let results = par
-        .into_iter(runs)
-        .map(|(chunk, base, run)| -> Result<WrittenRun> {
-            let render = |bytes: &mut [u8]| match (layout.arch.big_endian(), compare_runs) {
-                (true, true) => write_mapped::<true, true>(&context, chunk, base, bytes),
-                (false, true) => write_mapped::<false, true>(&context, chunk, base, bytes),
-                (true, false) => write_mapped::<true, false>(&context, chunk, base, bytes),
-                (false, false) => write_mapped::<false, false>(&context, chunk, base, bytes),
-            };
-            if compare_runs && let Some(written) = bald_output_compare::scratch::materialize(run, render)? {
-                return Ok(written);
-            }
-            render(run)
-        })
-        .collect::<Vec<_>>();
-    let header = eh_hdr_sec.is_some();
-    let mut fde_table = Vec::with_capacity(if header { layout.eh.fde_count } else { 0 });
-    let mut fde_slots: Vec<Vec<FdeOutputSlot>> = if recording { vec![Vec::new(); files.len()] } else { Vec::new() };
-    for result in results {
-        let written = result?;
-        if header {
-            fde_table.extend(written.fdes);
-        }
-        for (file, slot) in written.slots {
-            fde_slots[file].push(slot);
-        }
-    }
+    let (mut fde_table, fde_slots) =
+        write_records(par, &context, eh_hdr_sec.is_some(), preserve, &mut out[eh_start..eh_end])?;
     if recording {
         for (i, slots) in fde_slots.into_iter().enumerate() {
             if !slots.is_empty() {
@@ -173,7 +106,6 @@ pub fn write_eh_frame<'link>(
         }
     }
     bald_plt_unwind::write(out, layout.eh, osec, layout.outsecs, &mut fde_table)?;
-    // Header v1: frame pointer, count, PC/FDE pairs; wide pointers use sdata8.
     let Some(hdr_sec) = eh_hdr_sec else {
         return Ok(());
     };
@@ -181,57 +113,67 @@ pub fn write_eh_frame<'link>(
     if hdr.is_nobits() {
         return Ok(());
     }
-    let format = if layout.eh.wide_hdr { HeaderFormat::Wide } else { HeaderFormat::Narrow };
     bald_bucket_sort::sort_by_position(par, &mut fde_table, |&(pc, _)| pc);
     if layout.eh.table == bald_eh_frame_policy::Table::Unique {
         fde_table.dedup_by_key(|entry| entry.0);
     }
     if matches!(layout.eh.table, bald_eh_frame_policy::Table::Omit | bald_eh_frame_policy::Table::Empty) {
-        let width = format as usize;
-        let start = usize::try_from(hdr.offset).map_err(|e| integer(e, ".eh_frame_hdr offset exceeds usize"))?;
-        if layout.eh.table == bald_eh_frame_policy::Table::Empty {
-            out[start + 4 + width..start + 8 + width].fill(0);
-        }
-        let bytes = &mut out[start..start + 4 + width];
-        bytes[..4].copy_from_slice(&[1, if width == 8 { 0x1c } else { 0x1b }, 0xff, 0xff]);
-        let pointer = (osec.addr + layout.eh.base).wrapping_sub(hdr.addr + 4);
-        let pointer = if layout.arch.big_endian() { pointer.to_be_bytes() } else { pointer.to_le_bytes() };
-        bytes[4..].copy_from_slice(if layout.arch.big_endian() { &pointer[8 - width..] } else { &pointer[..width] });
-        return Ok(());
+        return write_empty_index(out, &layout, osec, hdr);
     }
+    write_index(par, out, &layout, osec, hdr, &fde_table)
+}
+
+/// Write the start of an index without rows, which a header flags as such.
+fn write_empty_index(
+    out: &mut ImageMut<'_>,
+    layout: &EhLayout<'_, '_>,
+    osec: &OutputSection,
+    hdr: &OutputSection,
+) -> Result<()> {
+    let width = if layout.eh.wide_hdr { 8 } else { 4 };
+    let start = usize::try_from(hdr.offset).map_err(|e| integer(e, ".eh_frame_hdr offset exceeds usize"))?;
+    if layout.eh.table == bald_eh_frame_policy::Table::Empty {
+        out[start + 4 + width..start + 8 + width].fill(0);
+    }
+    let bytes = &mut out[start..start + 4 + width];
+    bytes[..4].copy_from_slice(&[1, if width == 8 { 0x1c } else { 0x1b }, 0xff, 0xff]);
+    let pointer = (osec.addr + layout.eh.base).wrapping_sub(hdr.addr + 4);
+    let pointer = if layout.arch.big_endian() { pointer.to_be_bytes() } else { pointer.to_le_bytes() };
+    bytes[4..].copy_from_slice(if layout.arch.big_endian() { &pointer[8 - width..] } else { &pointer[..width] });
+    Ok(())
+}
+
+/// Write the index of the records at `osec`, with the sorted rows `fde_table`.
+fn write_index(
+    par: &Par,
+    out: &mut ImageMut<'_>,
+    layout: &EhLayout<'_, '_>,
+    osec: &OutputSection,
+    hdr: &OutputSection,
+    fde_table: &[(u64, u64)],
+) -> Result<()> {
+    // Header v1: frame pointer, count, PC/FDE pairs; wide pointers use sdata8.
+    let format = if layout.eh.wide_hdr { HeaderFormat::Wide } else { HeaderFormat::Narrow };
     let h = usize::try_from(hdr.offset).map_err(|e| integer(e, ".eh_frame_hdr offset exceeds usize"))?;
     let header_end = clear_header_tail(out, h, fde_table.len(), layout.eh.fde_count, format)?;
     let header = out.get_mut(h..header_end).ok_or_else(|| missing(".eh_frame_hdr output range exceeds the image"))?;
     let eh_addr = osec.addr + layout.eh.base;
-    let eh_pointer = eh_addr.wrapping_sub(hdr.addr.wrapping_add(4));
     let fde_count =
         u32::try_from(fde_table.len()).map_err(|e| integer(e, ".eh_frame_hdr contains more than u32::MAX FDEs"))?;
     let big = layout.arch.big_endian();
     if matches!(format, HeaderFormat::Wide) {
-        header[0] = 1;
-        header[1] = 0x1c; // DW_EH_PE_pcrel | sdata8
-        header[2] = 0x03; // DW_EH_PE_udata4
-        header[3] = 0x3c; // DW_EH_PE_datarel | sdata8
-        let put = |bytes: &mut [u8], at: usize, value: u64| {
-            let value = if big { value.to_be_bytes() } else { value.to_le_bytes() };
-            bytes[at..at + 8].copy_from_slice(&value);
-        };
-        put(header, 4, eh_pointer);
-        let count = if big { fde_count.to_be_bytes() } else { fde_count.to_le_bytes() };
-        header[12..16].copy_from_slice(&count);
-        for (entry, (pc, fde)) in header[16..].as_chunks_mut::<16>().0.iter_mut().zip(&fde_table) {
-            put(entry, 0, pc.wrapping_sub(hdr.addr));
-            put(entry, 8, fde.wrapping_sub(hdr.addr));
-        }
+        write_wide(header, hdr.addr, eh_addr, fde_table, fde_count, big);
         return Ok(());
     }
-    let write = match (!layout.lld && layout.arch.is_32bit(), big) {
-        (false, false) => bald_eh_frame_hdr::write::<false, false>,
-        (false, true) => bald_eh_frame_hdr::write::<false, true>,
-        (true, false) => bald_eh_frame_hdr::write::<true, false>,
-        (true, true) => bald_eh_frame_hdr::write::<true, true>,
+    let written = match (!layout.lld && layout.arch.is_32bit(), big) {
+        (false, false) => {
+            bald_eh_frame_hdr::write::<false, false>(par, header, hdr.addr, eh_addr, fde_table, fde_count)
+        }
+        (false, true) => bald_eh_frame_hdr::write::<false, true>(par, header, hdr.addr, eh_addr, fde_table, fde_count),
+        (true, false) => bald_eh_frame_hdr::write::<true, false>(par, header, hdr.addr, eh_addr, fde_table, fde_count),
+        (true, true) => bald_eh_frame_hdr::write::<true, true>(par, header, hdr.addr, eh_addr, fde_table, fde_count),
     };
-    write(par, header, hdr.addr, eh_addr, &fde_table, fde_count).map_err(|far| match far {
+    written.map_err(|far| match far {
         Far::Frames => missing(".eh_frame pointer is out of .eh_frame_hdr's signed 32-bit range"),
         // An FDE's own encoding gives its address: an object's.
         Far::Code(pc) => bald_error::message(
@@ -241,6 +183,25 @@ pub fn write_eh_frame<'link>(
         .into_anyhow(),
         Far::Record => missing("FDE record is out of .eh_frame_hdr's signed 32-bit range"),
     })
+}
+
+/// Write an index whose pointers have 8 bytes.
+fn write_wide(header: &mut [u8], hdr_addr: u64, eh_addr: u64, fde_table: &[(u64, u64)], fde_count: u32, big: bool) {
+    header[0] = 1;
+    header[1] = 0x1c; // DW_EH_PE_pcrel | sdata8
+    header[2] = 0x03; // DW_EH_PE_udata4
+    header[3] = 0x3c; // DW_EH_PE_datarel | sdata8
+    let put = |bytes: &mut [u8], at: usize, value: u64| {
+        let value = if big { value.to_be_bytes() } else { value.to_le_bytes() };
+        bytes[at..at + 8].copy_from_slice(&value);
+    };
+    put(header, 4, eh_addr.wrapping_sub(hdr_addr.wrapping_add(4)));
+    let count = if big { fde_count.to_be_bytes() } else { fde_count.to_le_bytes() };
+    header[12..16].copy_from_slice(&count);
+    for (entry, (pc, fde)) in header[16..].as_chunks_mut::<16>().0.iter_mut().zip(fde_table) {
+        put(entry, 0, pc.wrapping_sub(hdr_addr));
+        put(entry, 8, fde.wrapping_sub(hdr_addr));
+    }
 }
 
 #[derive(Clone, Copy)]

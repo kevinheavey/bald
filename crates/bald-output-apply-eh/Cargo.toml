@@ -16,15 +16,13 @@ bald-error-core.workspace = true
 bald-plt-unwind.workspace = true
 bald-eh-frame-hdr.workspace = true
 bald-eh-frame-policy.workspace = true
-bald-eh-frame-runs.workspace = true
-bald-output-compare.workspace = true
 bald-bucket-sort.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 bald-error.workspace = true
 bald-input-cache-state.workspace = true
-bald-input-cache-types.workspace = true
 bald-input-types.workspace = true
+bald-layout-merge-types.workspace = true
 bald-layout-script-types.workspace = true
 
 [lints]
