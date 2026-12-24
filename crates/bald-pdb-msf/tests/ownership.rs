@@ -1,7 +1,8 @@
 mod support;
 
 use bald_pdb_msf::msf::Reader;
-use bald_pdb_msf_write::write::{allocate_blocks, block_width, build_msf_with_block_size};
+use bald_pdb_msf_file::write::build_msf_with_block_size;
+use bald_pdb_msf_write::write::{allocate_blocks, block_width};
 use std::collections::{BTreeMap, BTreeSet};
 use support::word;
 

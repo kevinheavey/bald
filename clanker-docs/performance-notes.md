@@ -10547,3 +10547,35 @@ Clang 1,337 against 1,269.
 - The parser notes the `.debug$` sections, which five passes looked for among
   12.7 million headers: 2.5% of Debug Clang.
 - No gain: the image in its output file's mapping beside a PDB (3% slower).
+
+### Fourth round (2026-12-25)
+
+One run of nine interleaved rounds, medians: Debug Clang 1,189 ms against Mold's
+1,222 (1,271 before the round), Godot 587 against 586 (629). Chromium, three
+runs each: 6.4 s against 5.4 (8.6 to 9.0 when last timed, two rounds ago). Debug
+Clang without debug information: 855 against 611 (899).
+
+- **Compare phases with Mold's (`/time`), not only totals.** Bald used a quarter
+  less CPU time than Mold on Debug Clang and lost anyway. GC, ICF and section
+  and symbol planning are what is slower: together 530 ms against 230 there
+  without debug information. Loading and COMDAT selection are level.
+- **Module streams go to the file as they are built** (`bald-pdb-msf-file`'s
+  `place`), from the caches they are in. Kept in memory, they were written to
+  fresh pages, read again for the global symbols and again for the copy: 5 GB of
+  Chromium's. Rows get their blocks in order, so builders take modules in order
+  (`bald-par-in-order`). The layout and the digests are the same with no mapping
+  to copy to, so the PDB does not depend on the machine.
+- A module's stream is built when its symbols are collected, not in a pass
+  after. References to `/names`, which is known only later, are filled in then.
+- **Each source file's path is kept once** (`bald-pdb-source-names`): modules
+  had a string for each header they name, twice.
+- **Contributions are sorted by their few distinct keys** in one pass
+  (`bald_parallel_write::groups`). One section with a name of more than eight
+  bytes had sent all 2.9 million to a comparison sort: 71 -> 12 ms. Merged
+  sections move as blocks: 33 -> 9 ms.
+- The symbol index is noted as symbols are decoded, not in a pass over 720 MB.
+- A size hint after part of the output was lent out could cut the file and lose
+  what was written past the hint. `EarlyMap` now only ever lengthens it.
+- No gain: 20 to 32 workers for the PDB; copying it beside the symbol indexes
+  from extra threads, whose start alone took 5 to 11 ms while pages were being
+  faulted in; more early faulting while the copy was still a pass of its own.

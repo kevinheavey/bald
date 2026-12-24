@@ -36,12 +36,12 @@ pub(super) fn write(
     modules: &[Module<'_>],
     dbi: &[u8],
     public: PublicStreams<'_>,
-    name_ids: &super::NameIds,
+    name_ids: &bald_pdb_name_table::NameIds,
     page_size: Option<usize>,
     writer: &mut OutputWriter<'_>,
 ) -> Result<()> {
     let info = info_stream(guid, &[("/names".into(), 6)])?;
-    let (empty_types, _) = bald_codeview_types::stream(par, Default::default(), u16::MAX)?;
+    let (empty_types, _) = bald_codeview_type_stream::stream(par, Default::default(), u16::MAX)?;
     let globals = bald_pdb_index::index::hash_stream(par, &[])?;
 
     // The full /names table also holds source paths and private names. Copy
@@ -56,8 +56,10 @@ pub(super) fn write(
                 buffer.push(0);
             }
         }
-        let names =
-            bald_pdb_model::names::encode(&buffer, program_ids.iter().map(|(name, &id)| super::name_entry(name, id)))?;
+        let names = bald_pdb_model::names::encode(
+            &buffer,
+            program_ids.iter().map(|(name, &id)| bald_pdb_name_table::name_entry(name, id)),
+        )?;
         let remap: FxHashMap<_, _> =
             program_ids.into_iter().map(|(name, id)| (name_ids[name].get(), id.get())).collect();
         let mut frames = frames.to_vec();
@@ -84,5 +86,5 @@ pub(super) fn write(
     ];
     streams.extend(new_fpo.as_deref());
     streams.extend(public.old_fpo);
-    bald_pdb_msf_write::write::write_msf(par, &streams, page_size, writer)
+    bald_pdb_msf_file::write::write_msf(par, &streams, page_size, writer)
 }

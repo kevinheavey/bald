@@ -228,7 +228,7 @@ pub fn place(
     // Each external definition's name key, hashed once and in parallel: a
     // Debug object defines tens of thousands (0 for other symbols).
     let symbol_keys: Vec<u128> = par
-        .iter(&object.symbols)
+        .iter(&object.symbols[..])
         .map(|s| if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL { key(object.symbol_name(s)) } else { 0 })
         .collect();
     // Keeping a usable public entry avoids dirtying loader-table pages for

@@ -3,7 +3,7 @@ pub mod symbols;
 use anyhow::{Context, Result};
 use bald_codeview_types as types;
 use bald_error::implementation::integer_context as int_context;
-use bald_pdb_model::{Module, ModuleStream, begin_symbol_record, finish_symbol_record, push32};
+use bald_pdb_model::{Draft, Module, ModuleStream, begin_symbol_record, finish_symbol_record, push32};
 use rustc_hash::FxHashMap;
 /// Most symbols use their own module's map. In LTCG output, a high bit
 /// selects another module and a slot in its cross-scope import list. Keep
@@ -68,6 +68,18 @@ pub fn build_module_stream_keyed<'a, K: std::borrow::Borrow<str> + Eq + std::has
     type_map: impl Into<ModuleTypes<'a>>,
     ids: &types::Records,
 ) -> Result<ModuleStream> {
+    let sources = bald_pdb_source_names::Names::default().table(0, []);
+    let named = name_module_stream(module, draft_module_stream(par, module, type_map, ids)?, name_ids, &sources)?;
+    Ok(named.stream)
+}
+
+/// `module`'s stream, but for its references to the /names table.
+pub fn draft_module_stream<'a>(
+    par: &bald_par::Par,
+    module: &Module<'_>,
+    type_map: impl Into<ModuleTypes<'a>>,
+    ids: &types::Records,
+) -> Result<Draft> {
     let type_map = type_map.into();
     let mut bytes = build_module_symbols(module)?;
     let capacity = module
@@ -78,7 +90,7 @@ pub fn build_module_stream_keyed<'a, K: std::borrow::Borrow<str> + Eq + std::has
         .context("PDB module size overflow")?;
     bytes.reserve(capacity);
     let mut globals = Vec::new();
-    symbols::append_keyed(par, &mut bytes, &mut globals, module, name_ids, type_map, ids)?;
+    let symbol_names = symbols::append_drafts(par, &mut bytes, &mut globals, module, type_map, ids)?;
     let symbols_size = u32::try_from(bytes.len()).map_err(|e| int_context(e, "PDB module symbols are too large"))?;
     let c13_size = u32::try_from(module.c13.len()).map_err(|e| int_context(e, "PDB module lines are too large"))?;
     let extra = module.c13.len().checked_add(4).context("PDB module stream size overflows usize")?;
@@ -89,20 +101,65 @@ pub fn build_module_stream_keyed<'a, K: std::borrow::Borrow<str> + Eq + std::has
         let value = types::u32_at(&module.c13, offset)?;
         Le::put_at::<u32>(&mut bytes, c13_start + offset, type_map.remap(value, types::Space::Id)?);
     }
+    // Global-reference byte count; the writer lists `globals` here once
+    // their offsets in the global symbol stream are known.
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    Ok(Draft {
+        stream: ModuleStream { bytes, symbols_size, c13_size, globals, scan: None },
+        head: 0,
+        symbol_names,
+        c13_start,
+        debugless: module.is_debugless(),
+    })
+}
+
+/// A module's stream with its references to the /names table.
+pub struct Named {
+    pub stream: ModuleStream,
+    /// Every such reference, in one order.
+    pub words: Vec<u32>,
+    /// The offsets and values of those that `Draft::head` covers, which are
+    /// still to be written to the file.
+    pub in_file: Vec<(usize, u32)>,
+}
+
+/// `module`'s stream, its references to the /names table filled in.
+pub fn name_module_stream<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+    module: &Module<'_>,
+    draft: Draft,
+    name_ids: &FxHashMap<K, impl Copy + Into<u32>>,
+    source_ids: &bald_pdb_source_names::ByName<u32>,
+) -> Result<Named> {
+    let Draft { mut stream, head, symbol_names, c13_start, .. } = draft;
+    let mut words = Vec::with_capacity(symbol_names.len() + module.checksum_names.len() + module.checksum_ids.len());
+    let mut in_file = Vec::new();
+    // Neither the symbols nor the lines reach the global-reference count.
+    let end = c13_start + stream.c13_size as usize;
+    let mut fill = |start: usize, at: usize, id: u32| -> Result<()> {
+        let at = start
+            .checked_add(at)
+            .filter(|at| at.checked_add(4).is_some_and(|after| after <= end))
+            .with_context(|| format!("bad checksum-name patch in module `{}`", module.name))?;
+        words.push(id);
+        match at.checked_sub(head).and_then(|at| stream.bytes.get_mut(at..at + 4)) {
+            Some(slot) => slot.copy_from_slice(&id.to_le_bytes()),
+            None => in_file.push((at, id)),
+        }
+        Ok(())
+    };
+    for &(at, index) in &symbol_names {
+        fill(0, at, symbols::string_id(module, index, name_ids)?)?;
+    }
     for (at, name) in &module.checksum_names {
         let id = *name_ids
             .get(name.as_str())
             .with_context(|| format!("source file `{name}` is absent from the PDB name table"))?;
-        let dst = c13_start
-            .checked_add(*at)
-            .and_then(|start| bytes.get_mut(start..start.checked_add(4)?))
-            .with_context(|| format!("bad checksum-name patch in module `{}`", module.name))?;
-        dst.copy_from_slice(&id.into().to_le_bytes());
+        fill(c13_start, *at, id.into())?;
     }
-    // Global-reference byte count; the writer lists `globals` here once
-    // their offsets in the global symbol stream are known.
-    bytes.extend_from_slice(&0u32.to_le_bytes());
-    Ok(ModuleStream { bytes, symbols_size, c13_size, globals })
+    for &(at, source) in &module.checksum_ids {
+        fill(c13_start, at, source_ids.get(source))?;
+    }
+    Ok(Named { stream, words, in_file })
 }
 
 fn build_module_symbols(module: &Module<'_>) -> Result<Vec<u8>> {

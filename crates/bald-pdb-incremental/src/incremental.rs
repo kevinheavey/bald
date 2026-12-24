@@ -724,9 +724,9 @@ pub fn prepare_with_aliases(
                 Some(old) => old,
                 None => stream(usize::from(hash))?,
             };
-            types::stream_after(par, records, hash, before[space], &old)?
+            bald_codeview_type_stream::stream_after(par, records, hash, before[space], &old)?
         } else {
-            types::stream(par, records, hash)?
+            bald_codeview_type_stream::stream(par, records, hash)?
         };
         streams.insert(index, data);
         streams.insert(usize::from(hash), hashes);

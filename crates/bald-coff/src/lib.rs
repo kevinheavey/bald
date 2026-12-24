@@ -34,7 +34,7 @@ pub struct CoffObject<'a> {
     pub lto_generated: bool,
     /// A directive-only view of a selected LLVM IR input: the names it defines.
     pub lto_summary: Option<Box<[&'a [u8]]>>,
-    pub symbols: Vec<Symbol>,
+    pub symbols: Symbols,
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
     defined_external_count: usize,
@@ -55,7 +55,6 @@ pub struct CoffObject<'a> {
     name_ids: bald_par::Once<(u64, Box<[u32]>)>,
     /// `marker_references`, once asked.
     markers: bald_par::Once<bool>,
-    symbol_index: bald_par::Once<SymbolIndex>, // once asked (from section planning on), symbols must not change
     section_families: SectionFamilies,
     /// Directives `retain_gnu_directives` set aside, kept for GNU's warnings.
     non_gnu_directives: Vec<Directive<'a>>,
@@ -65,7 +64,7 @@ pub struct CoffObject<'a> {
 use bald_coff_directive_sources::SourceDirective as Directive;
 use bald_coff_index::raw_sections::RawSectionsCache;
 use bald_coff_index::section_headers::SectionHeaders;
-use bald_coff_index::{SectionFamilies, SymbolIndex, inline_name};
+use bald_coff_index::{Indexer, SectionFamilies, SymbolIndex, inline_name, symbols::Symbols};
 #[derive(Clone, Copy)]
 struct SectionName {
     start: usize,
@@ -87,7 +86,7 @@ impl<'a> CoffObject<'a> {
     /// symbol of a Debug object is most of parsing it.
     pub fn parse_light(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
         ParsedHeaders::read(name.into(), data)
-            .and_then(|headers| headers.finish((Vec::new(), 0)))
+            .and_then(|headers| headers.finish(Default::default()))
             .with_kind(ErrorKind::InvalidInput)
     }
     /// [`Self::parse_light`] of an archive member whose selection facts were
@@ -121,7 +120,7 @@ impl<'a> CoffObject<'a> {
                 data,
                 header,
                 sections: SectionHeaders::default(),
-                symbols: Vec::new(),
+                symbols: Symbols::default(),
                 selected_comdats: Vec::new(),
                 hotpatch_padding: 0,
                 lto_generated: false,
@@ -143,7 +142,6 @@ impl<'a> CoffObject<'a> {
                 raw_directives,
                 name_ids: Default::default(),
                 markers: Default::default(),
-                symbol_index: Default::default(),
                 section_families: Default::default(),
                 non_gnu_directives: Vec::new(),
                 non_gnu: Default::default(),
@@ -261,13 +259,14 @@ impl<'a> ParsedHeaders<'a> {
         let strings = StringTable::new(string_table_off, &data[string_table_off..string_table_end]);
         Ok(Self { name, data, header, sections, symbol_records, symbol_format, strings })
     }
-    fn decode_symbols(&mut self) -> Result<(Vec<Symbol>, usize)> {
+    fn decode_symbols(&mut self) -> Result<(Symbols, usize)> {
         let Self { ref name, ref header, symbol_records, symbol_format, strings, .. } = *self;
         let nsec = self.sections.len();
         let nsym = header.number_of_symbols as usize;
         let bigobj = symbol_format == SymbolFormat::BigObj;
         let mut symbols = vec![Symbol::placeholder(); nsym];
         let mut defined_external_count = 0usize;
+        let mut index = Indexer::default();
         let mut i = 0;
         while i < nsym {
             let mut sym = if bigobj {
@@ -314,14 +313,15 @@ impl<'a> ParsedHeaders<'a> {
             if sym.storage_class == IMAGE_SYM_CLASS_SECTION && sym.section_number == 0 {
                 declare_section(&mut self.sections, &mut sym, strings.bytes)?;
             }
+            index.note(i as u32, &sym);
             symbols[i] = sym;
             // The array was initialized with empty placeholders, so auxiliary
             // slots already line up with their raw symbol-table indices.
             i = next;
         }
-        Ok((symbols, defined_external_count))
+        Ok((Symbols::indexed(symbols, index.finish()), defined_external_count))
     }
-    fn finish(self, (symbols, defined_external_count): (Vec<Symbol>, usize)) -> Result<CoffObject<'a>> {
+    fn finish(self, (symbols, defined_external_count): (Symbols, usize)) -> Result<CoffObject<'a>> {
         let Self { name, data, header, sections, symbol_records, symbol_format, strings } = self;
         let mut long_section_names = Vec::new();
         let mut droppable_sections = Vec::with_capacity(sections.len());
@@ -410,7 +410,6 @@ impl<'a> ParsedHeaders<'a> {
             raw_directives,
             name_ids: Default::default(),
             markers: Default::default(),
-            symbol_index: Default::default(),
             section_families,
             non_gnu_directives: Vec::new(),
             non_gnu: Default::default(),
@@ -521,9 +520,7 @@ impl<'a> CoffObject<'a> {
         (target.section_number > 0 && (suffix == b".default" || suffix.starts_with(b".default."))).then_some(target)
     }
     pub fn symbol_index(&self) -> &SymbolIndex {
-        let index = self.symbol_index.get_or_init(|| SymbolIndex::of(&self.symbols));
-        debug_assert_eq!(index, &SymbolIndex::of(&self.symbols));
-        index
+        self.symbols.index()
     }
     /// The external symbols and their indices, in order; `named_symbols` has the weak externals too.
     pub fn externals(&self) -> impl Iterator<Item = (usize, &Symbol)> + Clone {

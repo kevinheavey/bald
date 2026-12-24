@@ -3,6 +3,7 @@
 //! storage may become `T` only after every exposed slot has been written
 //! exactly once. Call sites document the domain facts that prove this.
 
+pub mod groups;
 pub mod image;
 pub mod runs;
 
@@ -257,6 +258,53 @@ pub fn par_flatten_with_capacity<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>
     let runs = par.into_iter(parts).map(Vec::into_iter);
     par.extend(&mut out, runs::ordered(runs, &|i| offsets[i]));
     out
+}
+
+/// Append `bytes` to `out`, a large copy across the pool.
+pub fn append_bytes(par: &bald_par::Par, out: &mut Vec<u8>, bytes: &[u8]) {
+    use rayon::prelude::*;
+    const CHUNK: usize = 1 << 20;
+    if bytes.len() < 4 * CHUNK || rayon::current_num_threads() == 1 {
+        out.extend_from_slice(bytes);
+        return;
+    }
+    out.reserve(bytes.len());
+    let room = &mut out.spare_capacity_mut()[..bytes.len()];
+    (par.chunks_mut(room, CHUNK).zip(par.chunks(bytes, CHUNK))).for_each(|(room, bytes)| {
+        room.write_copy_of_slice(bytes);
+    });
+    // SAFETY: the chunks, each copied whole, cover the added length.
+    unsafe { out.set_len(out.len() + bytes.len()) };
+}
+
+/// A run of known length, for [`runs`], from an iterator that does not state
+/// its own: the wrong length panics there.
+pub struct Exactly<I>(pub I, pub usize);
+impl<I: Iterator> Iterator for Exactly<I> {
+    type Item = I::Item;
+    fn next(&mut self) -> Option<I::Item> {
+        let item = self.0.next()?;
+        self.1 = self.1.checked_sub(1).expect("a run is longer than it was to be");
+        Some(item)
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.1, Some(self.1))
+    }
+}
+impl<I: Iterator> ExactSizeIterator for Exactly<I> {}
+
+#[test]
+fn appended_bytes_and_counted_runs_are_those_given() {
+    bald_test_support_par::par(|par| {
+        for size in [0, 5, (4 << 20) - 1, (4 << 20) + 3] {
+            let bytes: Vec<u8> = (0..size).map(|at| (at % 251) as u8).collect();
+            let mut out = vec![7; 3];
+            append_bytes(par, &mut out, &bytes);
+            assert!(out[..3] == [7; 3] && out[3..] == bytes);
+        }
+    });
+    let even = Exactly((0..10).filter(|n| n % 2 == 0), 5);
+    assert_eq!((even.len(), even.collect::<Vec<_>>()), (5, vec![0, 2, 4, 6, 8]));
 }
 
 fn run_offsets(lengths: impl ExactSizeIterator<Item = usize>) -> Vec<usize> {

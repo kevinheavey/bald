@@ -77,7 +77,7 @@ impl Selection {
                 })
                 .collect::<Vec<_>>();
             for target in targets {
-                object.symbols[target.index()].storage_class = IMAGE_SYM_CLASS_STATIC;
+                object.symbols.change()[target.index()].storage_class = IMAGE_SYM_CLASS_STATIC;
             }
             for (index, section) in object.sections.iter().enumerate() {
                 if object.section_name_at(index) == b".drectve" {

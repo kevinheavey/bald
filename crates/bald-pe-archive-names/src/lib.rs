@@ -3,6 +3,7 @@
 //! symbols) intern in parallel while assigning exactly the IDs that serial
 //! interning in batch order would.
 
+use bald_parallel_write::{Exactly, runs};
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -247,28 +248,28 @@ impl<'a> ArchiveNames<'a> {
             .collect();
         // New IDs follow first occurrences in batch order.
         let first: Vec<bool> = first.into_iter().map(AtomicBool::into_inner).collect();
-        let starts: Vec<usize> = par
-            .chunks(&first, chunk)
+        let mut ends = 0;
+        let starts: Vec<usize> = (par.chunks(&first, chunk))
             .map(|chunk| chunk.iter().filter(|&&new| new).count())
             .collect::<Vec<_>>()
             .into_iter()
-            .scan(self.count, |next, count| {
-                let start = *next;
-                *next += count;
-                Some(start)
+            .map(|count| {
+                ends += count;
+                self.count + ends - count
             })
             .collect();
         let new_ids: Vec<usize> = par
             .chunks(&first, chunk)
-            .zip(starts)
-            .flat_map_iter(|(chunk, mut next)| {
+            .zip(&starts)
+            .flat_map_iter(|(chunk, &next)| {
+                let mut next = next;
                 chunk.iter().map(move |&new| {
                     next += usize::from(new);
                     next.wrapping_sub(1)
                 })
             })
             .collect();
-        let ids = (0..names.len()).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>();
+        let ids: Vec<AtomicUsize> = par.into_iter(0..names.len()).map(|_| AtomicUsize::new(0)).collect();
         par.iter_mut(&mut self.shards).zip(resolved).for_each(|(table, resolved)| {
             for (position, id) in resolved {
                 let id = if id & PENDING_ID != 0 { new_ids[(id & !PENDING_ID) as usize] } else { id as usize };
@@ -289,13 +290,19 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         self.import_names.extend(import_names.into_iter().flatten());
-        let new = first.iter().filter(|&&new| new).count();
-        self.hashes.reserve(new);
-        self.names.reserve(new);
-        self.hashes.extend(first.iter().zip(&hashes).filter(|&(&new, _)| new).map(|(_, &hash)| hash));
-        self.names.extend(first.iter().zip(names).filter(|&(&new, _)| new).map(|(_, name)| name));
-        self.count += new;
-        ids.into_iter().map(AtomicUsize::into_inner).collect()
+        // Appended in runs, each to where its first new ID puts it.
+        let before = |run: usize| starts.get(run).map_or(ends, |start| start - self.count);
+        let run = |run: usize| before(run + 1) - before(run);
+        let new = |at: usize| (first[at * chunk..]).iter().take(chunk).enumerate().filter(|(_, new)| **new);
+        let runs = || par.into_iter(0..starts.len());
+        let new_hashes =
+            runs().map(|at| Exactly(new(at).map(move |(i, _)| at * chunk + i).map(|i| hashes[i]), run(at)));
+        let new_names =
+            runs().map(|at| Exactly(new(at).map(move |(i, _)| at * chunk + i).map(|i| names[i].clone()), run(at)));
+        par.extend(&mut self.hashes, runs::ordered(new_hashes, &before));
+        par.extend(&mut self.names, runs::ordered(new_names, &before));
+        self.count += ends;
+        par.into_iter(ids).map(AtomicUsize::into_inner).collect()
     }
 }
 

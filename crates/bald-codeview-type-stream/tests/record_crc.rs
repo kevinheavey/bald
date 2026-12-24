@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{hash_value, record_crc};
+use bald_codeview_type_stream::{hash_value, record_crc};
 
 fn reference(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0u32, |mut crc, &byte| {

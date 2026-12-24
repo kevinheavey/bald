@@ -36,7 +36,7 @@ pub fn policy_change<'a>(
             state.patch_comdats.contains_key(&k) || state.added.get(k).is_some_and(|binding| binding.is_any_comdat())
         })
     };
-    par.iter(&object.symbols).zip(symbol_keys).find_map_first(|(symbol, &k)| {
+    par.iter(&object.symbols[..]).zip(symbol_keys).find_map_first(|(symbol, &k)| {
         let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || keep.get(si).copied().flatten().is_none() {
             return None;

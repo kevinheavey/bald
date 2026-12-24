@@ -33,6 +33,9 @@ use crate::map::EarlyMap;
 enum Early {
     Mapped(EarlyMap),
     Plain(std::fs::File),
+    /// `lend` has the mapping: a hint meanwhile changes nothing.
+    #[cfg(target_os = "linux")]
+    Lent,
     /// Creating the file failed: `write` reports it as it would have.
     Failed,
 }
@@ -138,6 +141,35 @@ impl<'a> PdbOutput<'a> {
         let _ = (par, lower);
     }
 
+    /// Run `run` once, with the first `size` bytes of the PDB, which is at
+    /// least `known` long, or with nothing where no mapping is there for it.
+    /// `write` finds what it wrote there.
+    pub fn lend(&self, par: &bald_par::Par, known: usize, size: usize, run: &mut dyn FnMut(Option<&mut [u8]>)) {
+        #[cfg(target_os = "linux")]
+        {
+            self.hint(par, known);
+            let taken = self.early.with(|early| match early.take() {
+                Some(Early::Mapped(map)) => {
+                    *early = Some(Early::Lent);
+                    Some(map)
+                }
+                other => {
+                    *early = other;
+                    None
+                }
+            });
+            if let Some(mut map) = taken {
+                // Past the mapping, the writer copies it all.
+                run(map.start(size).ok().flatten());
+                self.early.with(|early| *early = Some(Early::Mapped(map)));
+                return;
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (par, known, size);
+        run(None);
+    }
+
     #[cfg(windows)]
     fn begin(&self, par: &bald_par::Par) -> Early {
         let Ok(file) = bald_output_io::create_artifact(par, self.path, self.transaction) else {
@@ -176,6 +208,8 @@ impl<'a> PdbOutput<'a> {
             let early = self.early.with(Option::take);
             let file = match early {
                 None | Some(Early::Failed) => None,
+                #[cfg(target_os = "linux")]
+                Some(Early::Lent) => unreachable!("`lend` returns the mapping before the PDB is written"),
                 Some(Early::Plain(file)) => Some(file),
                 Some(Early::Mapped(mut map)) => {
                     map.stop_helpers();

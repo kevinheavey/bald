@@ -7,7 +7,8 @@ use bald_file_ranges::Ranges;
 use bald_par::Par;
 use rayon::prelude::*;
 
-use bald_pdb_msf_write::write::{BLOCK_SIZES, SIGNATURE, allocate_blocks, block_width, choose_block_size, write_msf};
+use bald_pdb_msf_file::write::write_msf;
+use bald_pdb_msf_write::write::{BLOCK_SIZES, SIGNATURE, allocate_blocks, block_width, choose_block_size};
 
 /// Checked MSF reader for compiler type-server PDBs. A stream is gathered only
 /// when requested; absent streams remain distinct from present empty streams.
@@ -700,7 +701,7 @@ mod tests {
     fn grown_streams_read_back_and_keep_the_others() {
         bald_test_support_par::par(|par| {
             let streams: Vec<Vec<u8>> = (0..6u8).map(|i| vec![i; 3000 + usize::from(i) * 700]).collect();
-            let mut file = bald_pdb_msf_write::write::build_msf_with_block_size(par, &streams, 512).unwrap();
+            let mut file = bald_pdb_msf_file::write::build_msf_with_block_size(par, &streams, 512).unwrap();
             for round in 0..3u8 {
                 let reader = super::Reader::new(&file).unwrap();
                 let mut updates = std::collections::BTreeMap::new();
@@ -796,7 +797,7 @@ mod tests {
         })
     }
 
-    use bald_pdb_msf_write::write::build_msf_with_block_size;
+    use bald_pdb_msf_file::write::build_msf_with_block_size;
 
     #[test]
     fn stream_growth_within_allocated_pages_matches_the_full_writer() {
@@ -912,7 +913,7 @@ mod tests {
     fn growing_adds_streams_past_the_last() {
         bald_test_support_par::par(|par| {
             let streams: Vec<Vec<u8>> = (0..3u8).map(|i| vec![i + 1; 700 * usize::from(i + 1)]).collect();
-            let file = bald_pdb_msf_write::write::build_msf_with_block_size(par, &streams, 512).unwrap();
+            let file = bald_pdb_msf_file::write::build_msf_with_block_size(par, &streams, 512).unwrap();
             let reader = super::Reader::new(&file).unwrap();
             let mut updates = std::collections::BTreeMap::new();
             updates.insert(4usize, vec![9; 1500]);

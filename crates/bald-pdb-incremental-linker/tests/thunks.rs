@@ -3,7 +3,7 @@ use bald_pdb_incremental_edits::modules::add_modules;
 use bald_pdb_incremental_linker::{LinkerEdits, NewThunk, append_thunks, import_stream, modules::existing_thunks};
 use bald_pdb_model::ImportThunk;
 use bald_pdb_msf::msf::Reader;
-use bald_pdb_msf_write::write::build_msf;
+use bald_pdb_msf_file::write::build_msf;
 use std::collections::BTreeMap;
 
 fn module(dbi: &mut Vec<u8>, name: &str, stream: u16) {

@@ -36,12 +36,12 @@ fn imported_local_rva_shortcut_rejects_other_routes_without_hiding_errors() {
     assert!(local(&object, 0, 0x8664, Locals::Listed(&[])).is_none());
     assert!(local(&object, 0, 0x8664, Locals::Listed(&[NO_RVA])).is_none());
     for class in [2, 105] {
-        object.symbols[0].storage_class = class;
+        object.symbols.change()[0].storage_class = class;
         assert!(local(&object, 0, 0x8664, Locals::Listed(&[0x1234])).is_none());
     }
-    object.symbols[0].storage_class = 3;
+    object.symbols.change()[0].storage_class = 3;
     for section in [0, -1] {
-        object.symbols[0].section_number = section;
+        object.symbols.change()[0].section_number = section;
         assert!(local(&object, 0, 0x8664, Locals::Listed(&[0x1234])).is_none());
     }
     for (name, count, kind) in

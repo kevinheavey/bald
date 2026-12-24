@@ -139,6 +139,12 @@ impl<'a> Sources<'a> {
         Self { objects, owner: bald_par::Once::new() }
     }
 
+    /// Whether an object names its sections in another, which its module's
+    /// types may then come from.
+    pub fn any(objects: &[CoffObject<'_>]) -> bool {
+        objects.iter().any(|object| object.sections.last().is_some_and(|section| &section.name == MAP))
+    }
+
     pub fn imports(&self, pdb_objects: &[usize]) -> Result<Vec<Vec<bald_pdb_model::TypeImport>>> {
         if self.owner.get().is_none() {
             return Ok(Vec::new());

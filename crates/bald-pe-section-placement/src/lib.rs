@@ -5,7 +5,8 @@ use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_parallel_write::SharedMut;
 use bald_pe_icf_types::folds::Folds;
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
-use bald_pe_write_plan::Placement;
+use bald_pe_write_plan::{OutSec, Placement};
+use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 pub mod guard;
@@ -34,6 +35,51 @@ pub fn place<'a>(
         slotted,
     )
 }
+/// Give the contribution with `needs` room in `os` from `start` on.
+fn give_room(os: &mut OutSec, start: u64, align: u64, needs: &Needs) -> u64 {
+    let off = align_up(start + u64::from(needs.padding), align);
+    os.has_raw |= needs.raw;
+    // Early merges cap the initialized range before chunks have offsets.
+    // Advance that cap for file-backed chunks; trailing BSS stays virtual.
+    if let Some(initialized) = &mut os.initialized_size
+        && needs.raw
+    {
+        *initialized = (*initialized).max(off + needs.reserved);
+    }
+    os.size = off + needs.reserved;
+    off
+}
+
+fn is_by_output(par: &bald_par::Par, contributions: &[(InputSectionRef, OutputSectionId, u64)]) -> bool {
+    par.windows(contributions, 2).with_min_len(1 << 14).all(|pair| pair[0].1 <= pair[1].1)
+}
+
+/// Each contribution's offset, where those of an output section are
+/// together: the sections are laid out beside each other.
+fn offsets_by_output(
+    par: &bald_par::Par,
+    contributions: &[(InputSectionRef, OutputSectionId, u64)],
+    needs: &[Needs],
+    outsecs: &mut [OutSec],
+) -> Vec<u64> {
+    let mut offsets = vec![0; needs.len()];
+    let mut rest = (contributions, needs, &mut offsets[..]);
+    let runs: Vec<_> = (outsecs.iter_mut().enumerate())
+        .map(|(index, os)| {
+            let count = rest.0.partition_point(|contribution| contribution.1.index() <= index);
+            rest.0 = &rest.0[count..];
+            let needs = rest.1.split_off(..count).expect("as many needs as contributions");
+            (os, needs, rest.2.split_off_mut(..count).expect("as many offsets as contributions"))
+        })
+        .collect();
+    par.into_iter(runs).with_max_len(1).for_each(|(os, needs, offsets)| {
+        for (needs, offset) in needs.iter().zip(offsets) {
+            *offset = give_room(os, os.size, 1 << needs.align, needs);
+        }
+    });
+    offsets
+}
+
 /// Place executable chunks with the additional entry and export CFG roots.
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the placement inputs")]
 pub fn place_with_roots<'a>(
@@ -54,7 +100,7 @@ pub fn place_with_roots<'a>(
     let incremental = slotted.is_some();
     let slotted: Vec<bool> =
         objects.iter().map(|object| slotted.is_some_and(|names| names.contains(&object.name))).collect();
-    let Discovered { outsecs, out_index, placements, contributions } = discovered;
+    let Discovered { outsecs, out_index, placements, contributions, .. } = discovered;
     let mut plan = SectionPlan {
         script_outputs: Vec::new(),
         contribution_order: contributions,
@@ -68,12 +114,7 @@ pub fn place_with_roots<'a>(
     };
     // Merge chunk ownership before choosing offsets: the destination's current
     // cursor, rather than the largest source alignment, governs each chunk.
-    if merge::apply(par, objects, &mut plan, (default_merges, arm64ec), attributes)? {
-        // Each key reads a placement anywhere in memory: read once each, in
-        // parallel (serially, 24 ms of Chromium's millions of contributions).
-        // Sorted beside their keys, stably, rather than by cached key: that
-        // applies its permutation serially, 19 ms of Godot's 520,000.
-        let placements = &plan.placements;
+    if let Some(moved) = merge::apply(par, objects, &mut plan, (default_merges, arm64ec), attributes)? {
         // Merged sections follow in the order of their rules, by name, with
         // zero storage last so that it need not be in the file.
         let mut names: Vec<_> = (plan.outsecs.iter().enumerate())
@@ -84,23 +125,7 @@ pub fn place_with_roots<'a>(
         for (rank, &(_, _, index)) in names.iter().enumerate() {
             ranks[index] = rank as u32;
         }
-        let mut keyed: Vec<_> = par
-            .into_iter(std::mem::take(&mut plan.contribution_order))
-            .map(|contribution| {
-                let input = contribution.0;
-                let out = placements[input.object().index()][input.section().index()].out;
-                let rank = if contribution.1 == out { 0 } else { 1 + ranks[contribution.1.index()] };
-                (out, rank, contribution)
-            })
-            .collect();
-        par.sort_by(&mut keyed, |a, b| (a.0, a.1).cmp(&(b.0, b.1)));
-        plan.contribution_order = par
-            .into_iter(keyed)
-            .map(|(out, _, mut contribution)| {
-                contribution.1 = out;
-                contribution
-            })
-            .collect();
+        plan.contribution_order = merge::regroup(par, &plan.contribution_order, &moved, &ranks);
     }
     // GNU's default PE scripts align the lookup table to the target word
     // after the descriptor terminator, even when dlltool declares ALIGN(4).
@@ -140,13 +165,13 @@ pub fn place_with_roots<'a>(
             };
             // `/FUNCTIONPADMIN`: room for a hot patch's jump ahead of the code.
             let padding = if sh.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 {
-                u64::from(objects[object].hotpatch_padding)
+                objects[object].hotpatch_padding
             } else {
                 0
             } + ec_padded
                 .as_ref()
                 .filter(|padded| padded.contains_key(&input))
-                .map_or(0, |_| bald_pe_arm64ec_thunks::OFFSET_SIZE);
+                .map_or(0, |_| bald_pe_arm64ec_thunks::OFFSET_SIZE as u32);
             let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
             let reserved = if slotted[object] {
                 bald_pe_write_plan::incremental_slot(&objects[object], section)
@@ -155,45 +180,47 @@ pub fn place_with_roots<'a>(
             } else {
                 u64::from(sh.contribution_size())
             };
-            Needs { align, group, padding, reserved, raw: !uninitialized && sh.size_of_raw_data != 0 }
+            Needs {
+                align: align.trailing_zeros() as u8,
+                group,
+                padding,
+                reserved,
+                raw: !uninitialized && sh.size_of_raw_data != 0,
+            }
         })
         .collect();
     // Offsets follow in order into one dense vector; written to the
     // placements, which lie anywhere in memory, in parallel afterwards
     // (serially, 9 ms of Godot's 520,000 contributions, 14 of O3DE's).
-    let mut offsets = Vec::with_capacity(needs.len());
-    for (index, (&(_, out, _), needs)) in contributions.iter().zip(&needs).enumerate() {
-        let os = &mut outsecs[out.index()];
-        let start = ec_ranges.as_mut().map_or(os.size, |ranges| ranges.start(index, out, os.size));
-        let mut align = needs.align;
-        // The script aligns each table group, not each native fragment:
-        // an eight-byte entry may span two four-byte contributions.
-        if needs.group != 0 && aligned_import_groups & needs.group == 0 {
-            aligned_import_groups |= needs.group;
-            align = align.max(import_word);
-            os.align = os.align.max(align);
+    let offsets = if ec_ranges.is_none() && gnu_idata.is_none() && is_by_output(par, contributions) {
+        offsets_by_output(par, contributions, &needs, outsecs)
+    } else {
+        let mut offsets = Vec::with_capacity(needs.len());
+        for (index, (&(_, out, _), needs)) in contributions.iter().zip(&needs).enumerate() {
+            let os = &mut outsecs[out.index()];
+            let start = ec_ranges.as_mut().map_or(os.size, |ranges| ranges.start(index, out, os.size));
+            let mut align = 1 << needs.align;
+            // The script aligns each table group, not each native fragment:
+            // an eight-byte entry may span two four-byte contributions.
+            if needs.group != 0 && aligned_import_groups & needs.group == 0 {
+                aligned_import_groups |= needs.group;
+                align = align.max(import_word);
+                os.align = os.align.max(align);
+            }
+            offsets.push(give_room(os, start, align, needs));
         }
-        let off = align_up(start + needs.padding, align);
-        os.has_raw |= needs.raw;
-        // Early merges cap the initialized range before chunks have offsets.
-        // Advance that cap for file-backed chunks; trailing BSS stays virtual.
-        if let Some(initialized) = &mut os.initialized_size
-            && needs.raw
-        {
-            *initialized = (*initialized).max(off + needs.reserved);
-        }
-        os.size = off + needs.reserved;
-        offsets.push(off);
-    }
+        offsets
+    };
     drop(needs);
     let writers: Vec<SharedMut<'_, Placement>> = placements.iter_mut().map(|object| SharedMut::new(object)).collect();
-    par.iter(&**contributions).zip(offsets).for_each(|(&(input, _, _), off)| {
+    par.iter(&**contributions).zip(offsets).for_each(|(&(input, out, _), off)| {
         let writer = writers[input.object().index()];
         let section = input.section().index();
         assert!(section < writer.len());
         // SAFETY: discovery lists each input section once, so each slot has
         // one writer, and the index is in bounds.
-        unsafe { (*writer.as_mut_ptr().add(section)).off = off };
+        let placement = unsafe { &mut *writer.as_mut_ptr().add(section) };
+        (placement.out, placement.off) = (out, off);
     });
     // Folded inputs are not contributions; each takes its representative's
     // placement, read before any is written.
@@ -242,11 +269,12 @@ fn attribute_conflicts(plan: &mut SectionPlan<'_>) {
 
 /// What placing one contribution needs to know of its section.
 struct Needs {
-    align: u64,
+    /// The logarithm of its alignment.
+    align: u8,
     /// The GNU import table group (1 or 2) it begins, if any.
     group: u8,
-    padding: u64,
-    reserved: u64,
     /// Whether it has file data.
     raw: bool,
+    padding: u32,
+    reserved: u64,
 }

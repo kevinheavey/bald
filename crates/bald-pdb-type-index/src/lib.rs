@@ -138,7 +138,7 @@ mod tests {
             for i in 0..20_000 {
                 built.push(&record(i)).unwrap();
             }
-            let (stream, hashes) = bald_codeview_types::stream(par, built, 9).unwrap();
+            let (stream, hashes) = bald_codeview_type_stream::stream(par, built, 9).unwrap();
             let serial = Records::from_stream(stream.clone()).unwrap();
             let parallel = records(par, stream.clone(), &hashes).unwrap();
             assert_eq!(parallel.offsets, serial.offsets);

@@ -21,21 +21,21 @@ impl Selection {
             for &index in commons {
                 // A real IR weak definition replaces tentative native storage.
                 // Retain the name as an undefined reference to the winner.
-                object.symbols[index].value = 0;
+                object.symbols.change()[index].value = 0;
             }
         }
         if let Some(losers) = self.losers.get(&(object.data.as_ptr() as usize)) {
             for &(alias, target) in losers {
-                object.symbols[alias].storage_class = IMAGE_SYM_CLASS_EXTERNAL;
-                object.symbols[alias].section_number = 0;
-                object.symbols[alias].value = 0;
+                object.symbols.change()[alias].storage_class = IMAGE_SYM_CLASS_EXTERNAL;
+                object.symbols.change()[alias].section_number = 0;
+                object.symbols.change()[alias].value = 0;
                 // The target may be a function in its own right, which an
                 // `alias` attribute gave the lost name as well. Only a
                 // fallback the compiler made for the alias goes with it.
                 if !object.symbol_name(&object.symbols[target]).starts_with(b".weak.") {
                     continue;
                 }
-                object.symbols[target].storage_class = IMAGE_SYM_CLASS_STATIC;
+                object.symbols.change()[target].storage_class = IMAGE_SYM_CLASS_STATIC;
                 let section = object.symbols[target].section_number;
                 if section > 0
                     && object.sections[section as usize - 1].characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT

@@ -1192,6 +1192,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-codeview-type-stream"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-error",
+ "bald-graph-components",
+ "bald-hash-slots",
+ "bald-par",
+ "bald-pdb-model",
+ "bald-rayon",
+ "bald-shared-prefix",
+ "memchr",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-codeview-types"
 version = "6.0.0"
 dependencies = [
@@ -1201,7 +1219,6 @@ dependencies = [
  "bald-graph-components",
  "bald-hash-slots",
  "bald-par",
- "bald-pdb-model",
  "bald-rayon",
  "bald-shared-prefix",
  "memchr",
@@ -1273,6 +1290,7 @@ version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
+ "bald-par",
  "bytemuck",
 ]
 
@@ -4468,9 +4486,11 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-par",
+ "bald-parallel-write",
  "bald-pdb-index",
  "bald-pdb-linker",
  "bald-pdb-model",
+ "bald-pdb-source-names",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -4503,7 +4523,6 @@ dependencies = [
  "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
- "bald-zeroed",
  "bytemuck",
  "rustc-hash",
 ]
@@ -4526,6 +4545,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-par",
+ "bald-pdb-source-names",
  "crc32fast",
  "rustc-hash",
 ]
@@ -4543,9 +4563,33 @@ dependencies = [
  "bald-par",
  "bald-parallel-reads",
  "bald-pdb-model",
+ "bald-pdb-msf-file",
  "bald-pdb-msf-write",
  "bald-rayon",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-pdb-msf-copy"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-pdb-msf-write",
+ "bald-rayon",
+ "twox-hash",
+]
+
+[[package]]
+name = "bald-pdb-msf-file"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+ "bald-par",
+ "bald-pdb-model",
+ "bald-pdb-msf-copy",
+ "bald-pdb-msf-write",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -4558,7 +4602,21 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
- "twox-hash",
+]
+
+[[package]]
+name = "bald-pdb-name-table"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+ "bald-input-file-name",
+ "bald-par",
+ "bald-pdb-index",
+ "bald-pdb-model",
+ "bald-pdb-source-names",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -4575,6 +4633,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pdb-source-names"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pdb-symbols"
 version = "9.0.0"
 dependencies = [
@@ -4585,6 +4652,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pdb-model",
+ "bald-pdb-source-names",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -4738,6 +4806,7 @@ version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-codeview-type-stream",
  "bald-codeview-types",
  "bald-error",
  "bald-execution",
@@ -4749,14 +4818,64 @@ dependencies = [
  "bald-pdb-linker",
  "bald-pdb-model",
  "bald-pdb-msf",
+ "bald-pdb-msf-file",
  "bald-pdb-msf-write",
+ "bald-pdb-name-table",
  "bald-pdb-sections",
+ "bald-pdb-source-names",
  "bald-pdb-symbols",
  "bald-pdb-type-facts",
  "bald-pdb-type-merge",
  "bald-pdb-type-server",
  "bald-pdb-uses",
+ "bald-pe-pdb-prepared",
+ "bald-pe-pdb-rows",
  "bald-pe-warning",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-pdb-prepared"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-error",
+ "bald-execution",
+ "bald-input-file-name",
+ "bald-par",
+ "bald-pdb-index",
+ "bald-pdb-model",
+ "bald-pdb-msf",
+ "bald-pdb-msf-file",
+ "bald-pdb-msf-write",
+ "bald-pdb-source-names",
+ "bald-pdb-symbols",
+ "bald-pdb-type-facts",
+ "bald-pdb-type-merge",
+ "bald-pdb-type-server",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-pdb-rows"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-error",
+ "bald-input-file-name",
+ "bald-par",
+ "bald-pdb-dbi",
+ "bald-pdb-index",
+ "bald-pdb-linker",
+ "bald-pdb-model",
+ "bald-pdb-sections",
+ "bald-pdb-source-names",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -7656,14 +7775,6 @@ version = "1.1.0"
 dependencies = [
  "bald-par",
  "cc",
-]
-
-[[package]]
-name = "bald-zeroed"
-version = "1.0.0"
-dependencies = [
- "bald-par",
- "bald-rayon",
 ]
 
 [[package]]

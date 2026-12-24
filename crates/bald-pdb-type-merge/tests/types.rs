@@ -6,13 +6,13 @@ use bald_codeview_types::Space;
 
 use bald_codeview_types::Table;
 
+use bald_codeview_type_stream::record_crc;
 use bald_codeview_types::parse_record;
-use bald_codeview_types::record_crc;
 use bald_codeview_types::record_iter;
 use bald_codeview_types::records;
 
-use bald_codeview_types::hash_value;
-use bald_codeview_types::stream;
+use bald_codeview_type_stream::hash_value;
+use bald_codeview_type_stream::stream;
 
 use bald_codeview_types::u16_at;
 use bald_codeview_types::u32_at;

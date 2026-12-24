@@ -79,23 +79,23 @@ fn prefixed_symbol_coordinates_names_and_presence_invalidate_shapes() {
             let bytes = symbol_object(name, class, false);
             let mut object = CoffObject::parse("prefix.obj", &bytes).unwrap();
             let shape = symbol_shape(&object);
-            object.symbols[0].value = 4;
+            object.symbols.change()[0].value = 4;
             assert_ne!(symbol_shape(&object), shape, "moved {name:?}, class {class}");
-            object.symbols[0].value = 0;
-            object.symbols[0].section_number = 2;
+            object.symbols.change()[0].value = 0;
+            object.symbols.change()[0].section_number = 2;
             assert_ne!(symbol_shape(&object), shape, "section {name:?}, class {class}");
-            object.symbols[0].section_number = 1;
-            object.symbols[0].sym_type = 0x20;
+            object.symbols.change()[0].section_number = 1;
+            object.symbols.change()[0].sym_type = 0x20;
             assert_ne!(symbol_shape(&object), shape, "type {name:?}, class {class}");
-            object.symbols[0].sym_type = 0;
-            object.symbols[0].name_raw[1] = b'r';
+            object.symbols.change()[0].sym_type = 0;
+            object.symbols.change()[0].name_raw[1] = b'r';
             assert_ne!(symbol_shape(&object), shape, "renamed {name:?}, class {class}");
-            object.symbols[0].name_raw[1] = name[1];
+            object.symbols.change()[0].name_raw[1] = name[1];
             assert_eq!(symbol_shape(&object), shape);
-            let symbol = object.symbols.pop().unwrap();
+            let symbol = object.symbols.change().pop().unwrap();
             let absent = symbol_shape(&object);
             assert_ne!(absent, shape, "removed or legacy-ignored {name:?}, class {class}");
-            object.symbols.push(symbol);
+            object.symbols.change().push(symbol);
             assert_ne!(symbol_shape(&object), absent, "added {name:?}, class {class}");
         }
     }
@@ -107,14 +107,14 @@ fn section_definition_auxiliaries_stay_out_of_symbol_shapes() {
     let mut object = CoffObject::parse("section.obj", &bytes).unwrap();
     assert!(object.first_aux_record(0).is_some());
     let section_shape = symbol_shape(&object);
-    object.symbols[0].value = 4;
-    object.symbols[0].name_raw[1] = b'r';
+    object.symbols.change()[0].value = 4;
+    object.symbols.change()[0].name_raw[1] = b'r';
     assert_eq!(symbol_shape(&object), section_shape);
-    object.symbols[0].sym_type = 0x20;
+    object.symbols.change()[0].sym_type = 0x20;
     assert_ne!(symbol_shape(&object), section_shape, "static function auxiliaries stay visible");
-    object.symbols[0].sym_type = 0;
-    object.symbols[0].storage_class = IMAGE_SYM_CLASS_EXTERNAL;
+    object.symbols.change()[0].sym_type = 0;
+    object.symbols.change()[0].storage_class = IMAGE_SYM_CLASS_EXTERNAL;
     assert_ne!(symbol_shape(&object), section_shape, "external auxiliaries stay visible");
-    object.symbols.clear();
+    object.symbols.change().clear();
     assert_eq!(symbol_shape(&object), section_shape);
 }

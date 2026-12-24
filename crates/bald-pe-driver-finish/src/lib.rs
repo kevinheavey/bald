@@ -701,6 +701,9 @@ pub fn finish<'link>(
             }
         };
         let hint = |par: &bald_par::Par, lower| pdb.hint(par, lower);
+        let early = |par: &bald_par::Par, known, size, run: &mut dyn FnMut(Option<&mut [u8]>)| {
+            pdb.lend(par, known, size, run);
+        };
         let mut write_stripped = pe_args.pdb_stripped.as_ref().map(|path| {
             move |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
                 bald_output_io::write_pdb_artifact(par, path, size, output_transaction, populate)
@@ -709,6 +712,7 @@ pub fn finish<'link>(
         });
         let writers = bald_pdb_model::OutputWriters {
             size_hint: &hint,
+            early: &early,
             full: &mut write_pdb,
             stripped: write_stripped.as_mut().map(|writer| writer as &mut bald_pdb_model::OutputWriter<'_>),
         };

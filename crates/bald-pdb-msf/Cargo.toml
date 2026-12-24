@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pdb-msf-file.workspace = true
 bald-file-ranges.workspace = true
 bald-fill-regions.workspace = true
 bald-binary-read.workspace = true

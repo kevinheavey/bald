@@ -324,7 +324,7 @@ pub fn retire_definitions(
         for &at in fields {
             bytes[at..at + 4].fill(0);
         }
-        let hash = types::hash_value(bytes)?;
+        let hash = bald_codeview_type_stream::hash_value(bytes)?;
         hashes
             .get_mut(ordinal * 4..ordinal * 4 + 4)
             .context("type hash stream is short")?
@@ -365,7 +365,7 @@ pub fn retire_source_lines(
         let start = records.offsets[ordinal] as usize;
         let end = start + records.get(ordinal).context("a source line record is missing")?.len();
         records.bytes[start + 4..start + 8].fill(0);
-        let hash = types::hash_value(&records.bytes[start..end])?;
+        let hash = bald_codeview_type_stream::hash_value(&records.bytes[start..end])?;
         hashes
             .get_mut(ordinal * 4..ordinal * 4 + 4)
             .context("ID hash stream is short")?

@@ -22,6 +22,8 @@ rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-pdb-msf-file.workspace = true
+bald-codeview-type-stream.workspace = true
 bald-test-support-par.workspace = true
 bald-pdb-msf-write = { path = "../bald-pdb-msf-write" }
 bald-pdb-incremental-state = { path = "../bald-pdb-incremental-state" }

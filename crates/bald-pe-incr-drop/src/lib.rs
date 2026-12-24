@@ -54,7 +54,7 @@ pub fn dropped(
         let now = par
             .iter(objects)
             .map_par(|par, (index, object)| {
-                par.iter(&object.symbols)
+                par.iter(&object.symbols[..])
                     .filter(|s| {
                         (s.section_number == 0 && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC)
                             || refers(object, s)

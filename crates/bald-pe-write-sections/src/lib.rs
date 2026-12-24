@@ -166,7 +166,7 @@ pub fn plan_with_security_timed<'a>(
         objects,
         &discovered.placements,
         &folds,
-        discovered.contributions,
+        (discovered.contributions, &discovered.long_names),
         call_graph,
         phase,
     )?;

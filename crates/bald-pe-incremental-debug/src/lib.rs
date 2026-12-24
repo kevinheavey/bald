@@ -893,6 +893,8 @@ impl Change {
             &bald_pe_local_rvas::LocalRvas::listed(vec![c.locals.clone()]),
             &c.outputs,
             bald_pe_write_debug::ModuleMetadata {
+                collected: None,
+                source_names: None,
                 record_patches: false,
                 relocation_target: &|_, reloc| {
                     c.defs.get(reloc.symbol.index())?.map(|(rva, out)| bald_pe_debug_relocations::retained(rva, out))

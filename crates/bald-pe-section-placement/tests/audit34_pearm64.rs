@@ -19,6 +19,7 @@ fn warnings(directives: &[u8], defaults: DefaultMerges) -> Vec<String> {
     let bytes = directive_object(directives);
     let objects = [CoffObject::parse("<command line>", &bytes).unwrap()];
     let discovered = Discovered {
+        long_names: Vec::new(),
         outsecs: Vec::new(),
         out_index: Default::default(),
         placements: vec![Vec::new().into()],

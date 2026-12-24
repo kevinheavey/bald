@@ -841,7 +841,7 @@ mod tests {
             let mut object = CoffObject::parse("invalid.obj", &bytes).unwrap();
             // Parsing rejects this on disk; exercise defensive graph handling
             // on an inconsistent in-memory object instead.
-            object.symbols[0].section_number = 2;
+            object.symbols.change()[0].section_number = 2;
             for eligible in [false, true] {
                 let graph = relocation_graph(&object, 0, &[eligible], &[None], &bindings);
                 assert_eq!(graph.offsets, [0, 0]);

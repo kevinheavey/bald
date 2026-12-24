@@ -1,6 +1,6 @@
 //! The MSF container of a PDB too large for one free page map page.
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pdb_msf_write::write::build_msf;
+use bald_pdb_msf_file::write::build_msf;
 
 const BLOCK: usize = 4096;
 

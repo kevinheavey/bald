@@ -28,7 +28,7 @@ mod tests {
         let ids = type_stream(&[record(0x1601, &function)], 6);
         let mut info = bald_pdb_model::info_stream([0xab; 16], &[]).unwrap();
         Le::put_at::<u32>(&mut info, 8, 7);
-        bald_test_support_par::par(|par| bald_pdb_msf_write::write::build_msf(par, &[vec![], info, types, vec![], ids]))
+        bald_test_support_par::par(|par| bald_pdb_msf_file::write::build_msf(par, &[vec![], info, types, vec![], ids]))
             .unwrap()
     }
 
@@ -37,7 +37,7 @@ mod tests {
         for record in records {
             packed.push(record).unwrap();
         }
-        bald_test_support_par::par(|par| bald_codeview_types::stream(par, packed, hash)).unwrap().0
+        bald_test_support_par::par(|par| bald_codeview_type_stream::stream(par, packed, hash)).unwrap().0
     }
 
     fn dependency(name: &str, age: u32) -> Vec<u8> {
@@ -127,7 +127,7 @@ mod tests {
             .collect();
         let info = bald_pdb_model::info_stream([0xab; 16], &[]).unwrap();
         let streams = [vec![], info, type_stream(&types, 5), vec![], type_stream(&[], 6)];
-        let bytes = bald_test_support_par::par(|par| bald_pdb_msf_write::write::build_msf(par, &streams)).unwrap();
+        let bytes = bald_test_support_par::par(|par| bald_pdb_msf_file::write::build_msf(par, &streams)).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("large.pdb");
         std::fs::write(&path, bytes).unwrap();
@@ -197,7 +197,7 @@ mod tests {
         names.extend_from_slice(strings);
         streams.push(names);
         let server = bald_test_support_par::par(|par| {
-            Server::read(par, &bald_pdb_msf_write::write::build_msf(par, &streams).unwrap())
+            Server::read(par, &bald_pdb_msf_file::write::build_msf(par, &streams).unwrap())
         })
         .unwrap();
         assert_eq!(u16_at(&server.ids[0], 2).unwrap(), 0x1606);
