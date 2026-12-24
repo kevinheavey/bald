@@ -508,3 +508,26 @@ fn stub_library_dependencies_are_checked_in_partial_links() {
         }
     }
 }
+
+/// `__real_` of a wrapped name that an input defines is that definition. The
+/// dependencies a stub library lists for the name do not apply.
+#[test]
+fn a_wrapped_definition_needs_no_stub_dependencies() {
+    let Some(t) = W::new() else { return };
+    let caller = t.cc(
+        "wrap_caller",
+        "int host(int);\nint __real_host(int);\nint __wrap_host(int x) { return __real_host(x) + 1; }\n\
+         int run(void) { return host(4); }",
+    );
+    let host = t.cc("wrap_host", "int host(int x) { return x * 2; }");
+    let stub = t.path("wrap_stub.so");
+    std::fs::write(&stub, "#STUB\nhost: nowhere\n").unwrap();
+    for linker in [BALD, LLD] {
+        for flags in [&["-r", "--wrap=host"][..], &["--no-entry", "--export=run", "--wrap=host"]] {
+            t.link(&[&caller, &host, &stub], flags, linker);
+            // Without the definition they do.
+            let out = t.try_link(linker, &[&caller, &stub], flags, &t.path("wrap_stub.wasm"));
+            assert!(out.stderr.contains("undefined symbol: nowhere. Required by"), "{linker:?}: {}", out.stderr);
+        }
+    }
+}
