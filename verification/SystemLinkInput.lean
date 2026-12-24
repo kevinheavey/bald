@@ -100,6 +100,8 @@ structure ObjectFile where
   bytes : ByteArray
   /-- Bytes that `SystemLinkTidy` removed from each section. -/
   cuts : Array (List Cut)
+  /-- Whether it is from an archive that --exclude-libs names. Other modules don't see the names that it defines. -/
+  withheld : Bool := false
   deriving Inhabited
 
 def propertyName := ".note.gnu.property"
@@ -252,7 +254,7 @@ def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
   let execStack := match sections.find? (·.name == ".note.GNU-stack") with
     | some s => s.code
     | none => false
-  return ⟨"",machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,markers,execStack,b,#[]⟩
+  return ⟨"",machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,markers,execStack,b,#[],false⟩
 
 def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile :=
   label path ((decode b).map fun f => {f with path, bytes := b})

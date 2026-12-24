@@ -29,8 +29,9 @@ def gnu_fault(args, row):
     if "--gc-sections" in args and row.startswith("unknown gnu: missing or ambiguous export"):
         return True
     # An alias with an offset has SHN_ABS, so the loader does not add the load address, and a word that names it has no
-    # relocation (Bald's test `exports_of_moving_and_static_programs`).
-    if any(a.startswith("moved=") for a in args) and re.match("differs gnu: exports$|unknown gnu: .*missing relocation for `moved'", row):
+    # relocation (Bald's test `exports_of_moving_and_static_programs`). An alias of a hidden name can be a local symbol there.
+    if any(a.startswith("moved=") for a in args) and re.match(
+            "differs gnu: exports$|unknown gnu: (.*missing relocation for `moved'|invalid symbol hash table$)", row):
         return True
     # For a name that an option lets it leave undefined, it can compute an address that moves with the image.
     if "--unresolved-symbols=ignore-all" in args and re.match("(differs|unknown) gnu:", row):

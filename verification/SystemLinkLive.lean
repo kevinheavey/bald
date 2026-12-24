@@ -45,7 +45,7 @@ def allocate (r : Resolved) : Resolved := Id.run do
       globals := globals.modify k fun g => {g with owner := .regular id n}
   if sections.size == 1 then return r
   return {r with globals, names := r.names.push names, dropped := r.dropped.push {}
-                 files := r.files.push ⟨"<common>",r.machine,0,sections,symbols,[],[],3,[],false,.empty,#[]⟩}
+                 files := r.files.push ⟨"<common>",r.machine,0,sections,symbols,[],[],3,[],false,.empty,#[],false⟩}
 
 def make (r : Resolved) : Linkage := Id.run do
   let source := allocate r

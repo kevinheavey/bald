@@ -153,12 +153,12 @@ private theorem inputs_opened {r : Reader} {disk : Files} : ∀ {xs : List Scrip
 end
 
 /-- Reading an object with the options that change its names leaves its sections alone, unless
---wrap, --version-exports-section or the hiding of an archive's names has rewritten the file first. -/
+--wrap or --version-exports-section has rewritten the file first. -/
 theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArray} {fin : LinkFinish.Options} {o : SystemLink.Options}
     (ok : SystemLink.Finish.edit fin o name hide b = .ok f) :
     ∃ c g, (fin.wrap.isEmpty = true → fin.exports = none → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
   unfold SystemLink.Finish.edit at ok
-  have last : ∀ {c}, (SystemLink.Finish.slim fin <$> SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
+  have last : ∀ {c}, ((fun x => {x with withheld := hide}) <$> SystemLink.Finish.slim fin <$> SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
       ∃ g, ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
     intro c ok
     cases read : ObjectFile.read name c with
@@ -187,7 +187,7 @@ theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArr
     split at ok <;>
     · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
       obtain ⟨g,rest⟩ := last ok
-      exact ⟨_,g,fun plain _ here => (special (by simp [plain,here])).elim,rest⟩
+      exact ⟨_,g,fun plain _ _ => (special (by simp [plain])).elim,rest⟩
 
 /-- The object with the note about the package has no relocations. -/
 private theorem package_bare {m : SystemLink.Machine} {text : ByteArray} {f : ObjectFile} (mem : f ∈ (package m text).objects) :
@@ -283,8 +283,7 @@ structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where
   hide : Bool
   stored : ByteArray
   there : OnDisk disk name stored
-  /-- The bytes that the linker reads. Only --wrap, --version-exports-section and the hiding of an archive's names
-  change them. -/
+  /-- The bytes that the linker reads. Only --wrap and --version-exports-section change them. -/
   file : ByteArray
   same : r.finish.wrap.isEmpty = true → r.finish.exports = none → hide = false → file = stored
   object : ObjectFile
