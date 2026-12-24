@@ -23,6 +23,11 @@ structure Plan where
   /-- The output section and offset of each part. -/
   place : Nat → Nat × Nat
 
+/-- The file stores zeros only next to other data, so in an output section
+that takes inputs of any type. -/
+def Mixes (t : Target) (stored : List Nat) : Prop :=
+  ∀ p ∈ t.job.parts, p.block.id ∈ stored → p.zeroFill = true → Named.mixed p.name = true
+
 def Plan.cut (g : Plan) (t : Target) : LinkObjects.Job := Frames.Audit.cut (Named.store t.job g.stored) g.entries
 
 /-- The thread-local parts. -/

@@ -15,8 +15,9 @@ structure SameShape (p q : Part) : Prop where
   zero : q.zeroFill = p.zeroFill
   called : q.name = p.name
   alignment : q.alignment = p.alignment
+  noted : q.note = p.note
 
-theorem SameShape.refl (p : Part) : SameShape p p := ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+theorem SameShape.refl (p : Part) : SameShape p p := ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 /-- The parts of the code, as a change to the fields of the parts before it. -/
 theorem code_parts (g : Plan) (t : Target) (block : Template) :
@@ -24,7 +25,7 @@ theorem code_parts (g : Plan) (t : Target) (block : Template) :
   unfold Plan.code
   split
   · exact ⟨id,by simp,SameShape.refl⟩
-  · exact ⟨_,rfl,fun p => ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
+  · exact ⟨_,rfl,fun p => ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
 
 theorem code_same (g : Plan) (t : Target) (block : Template) :
     (g.code t block).absoluteIds = (g.cut t).absoluteIds ∧ (g.code t block).options = (g.cut t).options ∧

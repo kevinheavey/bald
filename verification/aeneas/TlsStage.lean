@@ -97,7 +97,7 @@ theorem moved_shape (scanned : Scanned t) (merged : Merged s m b t g) {x : Frame
     have right : p.block.id ∈ t.tls.map (·.block.id) := tls ▸ List.mem_map_of_mem mem
     exact (List.nodup_append.mp unique).2.2 _ left _ (List.mem_append_left _ right) (owner.symm.trans same)
   refine ⟨fun p => {p with block.sites := p.block.sites.map (Entities.move (oracle x.job.source.input) g.entries)},?_,
-    fun p _ => ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
+    fun p _ => ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
   generalize Frames.Audit.initial x g.stored = ps at free
   induction ps with
   | nil => rfl

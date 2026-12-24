@@ -183,6 +183,11 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   `.gcc_except_table.a` and `.gcc_except_table.b`, share its permissions, so read-only data can
   become writable (`Named.join`). The first version joined only equal names, and the audit still does:
   it rejects such files from GNU ld and Bald with "load permissions".
+* Sections of one name can also have different output sections (`Named.together`). From read-only notes, code and
+  writable zero-filled data, all called `foo`, GNU ld 2.44 and Bald in GNU mode make three output sections with
+  their own permissions. LLD and Bald in LLD mode make one that is writable and executable. Only
+  the sections that GNU ld's script lists, such as `.data`, take inputs of any type. Zeros can be stored
+  in the file only there (`Mixes`), which stage 83 has to prove for its choice.
 * `Asks` leaves out inputs of one output section that do not agree (`Separate`): writable with
   executable, thread-local with other data, and data in `.init`. It also leaves out two inputs that the
   reference links in another way. An empty section can add a flag, so an empty writable `.foo`

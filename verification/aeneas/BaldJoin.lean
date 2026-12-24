@@ -95,10 +95,10 @@ theorem planned (ok : Correct s) {files args d xs raw m p n sizes o t}
     ∃ g, Planned d raw m p sizes o t g := by
   have knows := u.knows chosen
   have scanned := chosen.scanned u.asks
-  obtain ⟨stored,joined,place,whole⟩ :=
+  obtain ⟨stored,joined,place,mixes,whole⟩ :=
     ok.arrange.whole files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned
   obtain ⟨g,store,same,merged⟩ :=
-    ok.arrange.entries files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned stored joined place
+    ok.arrange.entries files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned stored joined place mixes
   exact ⟨g,knows,scanned,whole g store same merged,merged⟩
 
 theorem assigned (ok : Correct s) {files args d xs raw m p n sizes o a}

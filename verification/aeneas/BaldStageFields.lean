@@ -457,7 +457,7 @@ theorem fields_of_fillings (sited : Sited t) (scanned : Scanned t) (arranged : A
       rfl
     · intro q mq
       obtain ⟨p,mp,rfl⟩ := List.mem_map.mp mq
-      exact ⟨p,List.mem_append_right _ mp,rfl,rfl,rfl,rfl,rfl,rfl⟩
+      exact ⟨p,List.mem_append_right _ mp,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
     · rw [List.pairwise_map]
       exact h.clear.imp fun c _ _ => c
     · have all := everywhere a.block (g.whole t a.block) (by simp)
