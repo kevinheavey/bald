@@ -56,8 +56,7 @@ not only a fix.
   It does not warn about `-z force-ibt` on AArch64.
 - GNU mode accepts a positional
   script whose `OUTPUT_ARCH` is another machine, forward references in
-  `SUBALIGN(LOADADDR(.data))` and `.text ADDR(.text) :`, and `-T` of a file that
-  an earlier `-T` script INCLUDEs; GNU ld refuses each.
+  `SUBALIGN(LOADADDR(.data))` and `.text ADDR(.text) :`; GNU ld refuses each.
 - wasm-ld mode reads only a shared library's interface, so it accepts a damaged
   data section or initializer there; wasm-ld refuses the file. Left: nothing
   of those parts reaches the output.

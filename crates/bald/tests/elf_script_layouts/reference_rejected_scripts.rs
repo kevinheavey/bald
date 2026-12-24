@@ -45,7 +45,14 @@ fn gnu_reads_a_t_script_once() {
     let case = BinCase::assembled("a.o", SOURCE);
     case.write("x.ld", "x = 1;\n");
     case.write("y.ld", "y = 1;\n");
-    for options in [&["-T", "x.ld", "-T", "x.ld"][..], &["-T", "x.ld", "x.ld"], &["x.ld", "-T", "x.ld"]] {
+    case.write("include.ld", "INCLUDE x.ld\nz = 1;\n");
+    for options in [
+        &["-T", "x.ld", "-T", "x.ld"][..],
+        &["-T", "x.ld", "x.ld"],
+        &["x.ld", "-T", "x.ld"],
+        &["-T", "include.ld", "-T", "x.ld"],
+        &["-T", "x.ld", "-T", "include.ld"],
+    ] {
         let (linked, stderr) = link(&case, "ld", options);
         assert!(
             !linked && stderr.contains("linker script file 'x.ld' appears multiple times"),
@@ -54,7 +61,7 @@ fn gnu_reads_a_t_script_once() {
         let (linked, stderr) = link(&case, "ld.lld", options);
         assert!(linked, "ld.lld {options:?}: {stderr}");
     }
-    for options in [&["-T", "x.ld", "-T", "y.ld"][..], &["x.ld", "x.ld"]] {
+    for options in [&["-T", "x.ld", "-T", "y.ld"][..], &["x.ld", "x.ld"], &["-T", "include.ld", "x.ld"]] {
         let (linked, stderr) = link(&case, "ld", options);
         assert!(linked, "{options:?}: {stderr}");
     }

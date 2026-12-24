@@ -20,12 +20,20 @@ pub fn apply(mut state: State<'_, '_>, path: &str, default: bool) -> Result<()> 
     }
     state.script.explicit_script = true;
     if !state.common.mode.lld() {
-        if state.script.script_names.iter().any(|name| name == path) {
+        let script = &mut *state.script;
+        if script.script_names.iter().any(|name| name == path) || script.included_names.iter().any(|name| name == path)
+        {
             return Err(repeated(path));
         }
-        state.script.script_names.push(path.to_owned());
+        script.script_names.push(path.to_owned());
     }
-    apply_now::<false>(&mut state, path)
+    apply_now::<false>(&mut state, path)?;
+    let script = &*state.script;
+    match script.script_names.iter().find(|name| script.included_names.iter().any(|include| *include == name.as_str()))
+    {
+        Some(name) => Err(repeated(name)),
+        None => Ok(()),
+    }
 }
 
 /// GNU ld refuses to read a `-T` script again, also as an input file.
@@ -133,6 +141,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
             search_dirs: &mut state.script.search_dirs,
             aux_hash: &mut state.common.aux_hash,
             aux_files: &mut state.common.args.aux_files,
+            included_names: &mut state.script.included_names,
             targets: &mut state.script.script_targets,
             target_output: &mut state.script.target_output,
             format_events: &mut state.script.format_events,
