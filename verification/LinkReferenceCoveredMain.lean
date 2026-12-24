@@ -24,13 +24,14 @@ private def contributions (files : Array ByteArray) (i : LinkResolve.Input) : Li
       return (⟨h,← (Relr.Elf.Objects.nameAt b t (number b row 4)).toOption,number b (row+48) 8⟩ : Contribution)).getD []
 
 /-- The parts of `Separate` that fail. -/
-private def mixed (cs : List Contribution) : List String :=
+private def mixed (gc : Bool) (cs : List Contribution) : List String :=
   let pairs := fun (p : Contribution → Contribution → Bool) => cs.any fun x => cs.any fun y => x.output == y.output && p x y
   let isInit := fun (x : Contribution) => [".init",".fini"].any fun n => x.name == LinkReserved.ascii n
   (if pairs fun x y => x.access &&& 1 != 0 && y.access &&& 4 != 0 then ["access"] else []) ++
   (if pairs fun x y => x.header.flags &&& 0x400 != y.header.flags &&& 0x400 then ["threads"] else []) ++
-  (if pairs fun x y => x.header.size == 0 && y.header.size != 0 && x.access &&& y.access != x.access then ["empty"] else []) ++
+  (if pairs fun x y => (x.header.size == 0 || gc) && y.header.size != 0 && x.access &&& y.access != x.access then ["spare"] else []) ++
   (if cs.any fun x => isInit x && x.header.size != 0 && !(startup x.name x.header.flags && x.header.kind != 8) then ["routines"] else []) ++
+  (if cs.any fun x => x.name == LinkReserved.ascii ".sframe" || (LinkReserved.ascii ".eh_frame.").isPrefixOf x.name then ["traces"] else []) ++
   if cs.any fun x => (LinkArrays.family x.name).isSome && x.header.size != 0 && x.align != 8 then ["arrays"] else []
 
 /-- The conditions about the selected program that fail. `Passed` is left out: it needs a search of all archives. -/
@@ -45,7 +46,7 @@ private def about (r : Request) (mode : ReadMode) : ResultOf (List String) := do
   let assigned := ["_edata","__bss_start","_end"].map (key ∘ LinkReserved.ascii)
   let some_ := fun (b : Bool) (s : String) => if b then [s] else []
   return some_ (refs.any (·.key == etext)) "__etext" ++
-    (mixed (contributions (r.regular ++ ms).toArray i)).map ("Separate." ++ ·) ++
+    (mixed r.gc (contributions (r.regular ++ ms).toArray i)).map ("Separate." ++ ·) ++
     some_ (ps.any fun p => !p.block.unwind && p.block.sites.any fun a =>
       (a.key.bind index.find).any fun t => records.contains t.sectionId) "Unread" ++
     some_ ((SectionBounds.requests r.options i ps).any fun e => ps.any fun p => e.ids.contains p.block.id && p.flags &&& 16 != 0) "Unpooled" ++
