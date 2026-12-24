@@ -232,7 +232,7 @@ class Build:
     def links(self, name, result, bad):
         """Compare each link that link.exe did with Bald's and LLD's of the same inputs."""
         records = list(self.shim.records("link"))
-        jobs = [self.pool.submit(compare_link, place, record, self.capture and self.capture / name, self.work)
+        jobs = [self.pool.submit(compare_link, place, record, self.free(record) and self.capture / name, self.work)
                 for place, record in records]
         kinds = {"links": 0, "tests of the build system": 0}
         notes, seconds = [], {"link": 0, "bald": 0, "lld": 0}
@@ -251,6 +251,15 @@ class Build:
                     seconds[linker] += record[field]
         result["shadow"] = {**kinds, "seconds": {k: round(v, 2) for k, v in seconds.items()}}
         result["notes"] += notes
+
+    def free(self, record):
+        """Whether to keep a link's inputs. Artifacts are public, and some licences ask for the source beside objects."""
+        port = re.search(r"\\buildtrees\\([^\\]+)\\", record["output"])
+        about = self.root / "ports" / (port[1] if port else "") / "vcpkg.json"
+        if not self.capture or not port or not about.is_file():
+            return False
+        terms = json.loads(about.read_text(encoding="utf-8")).get("license") or "unknown"
+        return " OR " in terms or not re.search("GPL|MPL|unknown", terms)
 
     def proof(self, result, bad):
         """Bald did the links of the second build: by the shim's records, and by the images themselves."""

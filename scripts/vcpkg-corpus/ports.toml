@@ -1,4 +1,26 @@
-# Ports by batch, in the order to build them. `run.py build --batch NAME`.
-# What a batch adds at link time is in clanker-docs/vcpkg-corpus.md.
+# Ports by batch, in the order to build them.
 
+# Small C and C++ libraries as DLLs, with .def files and dllexport.
 pilot = ["zlib", "bzip2", "lz4", "zstd", "libpng", "fmt", "pugixml", "expat", "sqlite3[tool]", "pcre2", "libffi"]
+
+# Assembly, tools, and Meson beside CMake.
+images = ["libjpeg-turbo", "tiff[tools]", "libwebp", "openjpeg", "lcms", "freetype", "harfbuzz", "openexr", "giflib"]
+
+# nmake, long .def files, resources with versions, sockets.
+network = ["openssl[tools]", "c-ares", "nghttp2", "libssh2", "curl[tool]", "libuv", "libevent", "zeromq"]
+
+# Exceptions, thread-locals, many COMDATs, static-only libraries.
+cxx = ["boost-filesystem", "boost-thread", "boost-regex", "boost-program-options", "boost-serialization", "boost-context",
+       "gtest", "abseil", "protobuf", "re2", "spdlog", "glog", "yaml-cpp", "tbb", "snappy", "benchmark", "leveldb"]
+
+# Data exports, delay loading, generated .def files.
+text = ["libiconv", "libxml2", "libxslt", "gettext-libintl", "glib", "icu", "fontconfig", "cairo"]
+
+# Interpreters: MSBuild, nmake, code made at run time, extension modules.
+languages = ["lua[tools]", "luajit", "duktape", "python3", "tcl"]
+
+# Windows' own interfaces: windows, sound, resources, hooks.
+desktop = ["sdl2", "glfw3", "openal-soft", "libogg", "libvorbis", "libflac", "opus", "glew", "mimalloc", "detours", "libusb"]
+
+data = ["libpq", "hdf5", "rocksdb", "lmdb", "hiredis", "arrow"]
+large = ["ffmpeg", "opencv4", "qtbase"]
