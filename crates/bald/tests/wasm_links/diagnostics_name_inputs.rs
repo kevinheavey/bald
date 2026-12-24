@@ -230,6 +230,20 @@ fn missing_stub_dependencies_are_all_reported_in_order() {
     }
 }
 
+/// Undefined symbols come in the order the object refers to them, as
+/// wasm-ld's do, so `--error-limit` keeps the first ones.
+#[test]
+fn undefined_symbols_are_reported_in_reference_order() {
+    let Some(t) = setup_with_ar() else { return };
+    let source = "int u1(void), u2(void), u10(void); int _start(void) { return u1() + u2() + u10(); }";
+    let object = compile(t.path(), "refers", source, &[]);
+    let stderr = refused(t.path(), &[], &[&object]);
+    let places = ["u1", "u2", "u10"].map(|name| stderr.find(&format!("undefined symbol: {name}\n")));
+    assert!(places.iter().all(Option::is_some) && places.is_sorted(), "{stderr}");
+    let stderr = refused(t.path(), &["--error-limit=2"], &[&object]);
+    assert_mentions(&stderr, &["undefined symbol: u1\n", "undefined symbol: u2\n", "too many errors emitted"]);
+}
+
 /// A duplicate among definitions of a name with several signatures was
 /// reported by its mangled name.
 #[test]

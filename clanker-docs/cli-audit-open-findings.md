@@ -83,7 +83,7 @@ not only a fix.
   cet-report, orphan, multiple definitions. Prefix order differs too.
 - GNU's "DSO missing from command line" is missing, and a failed link does not
   add "needed by ... not found" to an undefined reference of an object.
-- Under `--error-limit`, ELF and wasm undefined symbols are sorted by name
+- Under `--error-limit`, ELF undefined symbols are sorted by name
   (u1, u10, u11) where LLD keeps reference order (u1, u2, u3); warnings
   promoted by `--fatal-warnings` do not count toward the limit.
 - Only the first missing input is reported (GNU). A code

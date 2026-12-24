@@ -257,7 +257,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             .map(|oi| {
                 let file = objects[oi].origin(objects[r.0].symbols[r.1].name);
                 let message = format!("{}: undefined symbol: {name}", member(file));
-                (oi, message)
+                ((oi, r.1), message) // In reference order, as wasm-ld reports them.
             })
             .collect::<Vec<_>>()
     };
@@ -574,9 +574,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         symbols.retain(|r| !address_only.contains(r));
     }
     let dynamic_errors = !opts.warns_unresolved() && !dynamic_unresolved.is_empty();
-    for (oi, message) in dynamic_unresolved {
+    for (at, message) in dynamic_unresolved {
         if !opts.warns_unresolved() {
-            unresolved_errors.insert((oi, message));
+            unresolved_errors.insert((at, message));
         } else if warned.insert(message.clone()) {
             diagnostics.warn(format_args!("{message}"));
         }
