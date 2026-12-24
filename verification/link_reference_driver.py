@@ -8,6 +8,8 @@ import argparse
 import ctypes
 import os
 from pathlib import Path
+import random
+import shlex
 import shutil
 import stat
 import subprocess
@@ -438,6 +440,61 @@ def roots(ref, bald):
     print(f"compared {len(lines)} searches below another root directory")
 
 
+def spellings(ref, bald):
+    """The words of library scripts. The reference may refuse a script, but what it accepts means the same to GNU ld."""
+    os.makedirs("top/own")
+    for name in ("Foo.o", "c++.o", "two words.o", "-lq", "~x$y.o", "a:b.o", "q.o", "top/own/r.o", "topn.o", "libk.a"):
+        run("gcc", "-c", "-ffreestanding", "-x", "c", "-", "-o", Path(name).absolute(), source="")
+    Path("libq.so").write_text("INPUT(q.o)\n")
+    Path("libtopq.so").write_text("INPUT(c++.o)\n")
+    here = Path.cwd()
+    # These have to be accepted, also by Bald's small reader.
+    certain = ["INPUT(Foo.o , c++.o)", 'INPUT("two words.o" "-lq" -lq)', "GROUP(-l:libk.a);INPUT(-l=q);", "INPUT(~x$y.o a:b.o)",
+               "# Copyright \u00e9\nGROUP(AS_NEEDED(q.o , Foo.o))", "OUTPUT_FORMAT(elf64-x86-64) INPUT(q.o) OUTPUT_FORMAT(elf64-x86-64)",
+               'OUTPUT_FORMAT("elf64-x86-64", "elf64-x86-64", elf64-x86-64)/**/INPUT(q.o)', f'INPUT("{here}/q.o")', "INPUT(=/own/r.o)",
+               "INPUT($SYSROOT/own/r.o)", "/* a * b **/INPUT(/* # */q.o)#x"]
+    words = ["q.o", "Foo.o", "-lq", '"-lq"', '"two words.o"', "c++.o", "-l=q", "-l:libk.a", "=/own/r.o", "$SYSROOT/own/r.o", '"$SYSROOT/own/r.o"',
+             "~x$y.o", "a:b.o", "/*x*/", f"{here}/q.o", "AS_NEEDED(q.o)", 'AS_NEEDED ( "-lq" , c++.o )']
+    odd = ["INPUT", "GROUP", "INPUT(", "AS_NEEDED(", "AS_NEEDED", "(", ")", ",", ";", "=n.o", "#x\n", '""', "1", "-x", "OUTPUT_FORMAT(elf32-i386)",
+           "@", "\\", "\u00e9", "\v"]
+    # Fixed choices, so that a failure comes back.
+    choose = random.Random(90)
+
+    def command():
+        if choose.random() < 0.15:
+            return choose.choice(["OUTPUT_FORMAT(elf64-x86-64)", "OUTPUT_FORMAT(elf32-i386)", "#x\n", "/*x*/"])
+        names = "".join(choose.choice(odd if choose.random() < 0.08 else words) + choose.choice([" ", " ", " ", "\n", " , ", ",", ""])
+                        for _ in range(choose.randrange(1, 5)))
+        return choose.choice(["INPUT(", "GROUP(", "INPUT ( "]) + names + ")" + choose.choice(["", " ", ";", "\n"])
+
+    scripts = certain + ["".join(command() for _ in range(choose.randrange(1, 4))) for _ in range(600)]
+    count = 0
+    for script in scripts:
+        Path("libodd.so").write_text(script)
+        # A marked path has to be absolute. The mark in -l=q only finds a file below a relative directory.
+        line = ["caller.o", "kept.o", f"--sysroot={'top' if '-l=' in script else here / 'top'}", "-L.", "-lodd", "-o", "found"]
+        Path("reads").unlink(missing_ok=True)
+        done = subprocess.run([ref, *line, "--dependency-file=reads"], capture_output=True, text=True)
+        if done.returncode != 0:
+            require(script not in certain, (script, done.stderr))
+            continue
+        files = shlex.split(Path("reads").read_text().replace("\\\n", " ").replace("$$", "$").splitlines()[0])[1:]
+        ours = [file for file in files if not file.endswith(".so")]
+
+        def traced(linker):
+            done = subprocess.run([linker, *line, "-t"], capture_output=True, text=True)
+            require(done.returncode == 0, (linker, script, done.stderr))
+            return [file for file in done.stdout.splitlines() if not file.endswith(".so")]
+
+        gnu = traced("ld.bfd")
+        require(list(dict.fromkeys(ours)) == list(dict.fromkeys(gnu)), (script, ours, gnu))
+        if bald:
+            require(gnu == (found := traced("./ld.bfd")), ("bald", script, gnu, found))
+        count += 1
+    require(count > 100, count)
+    print(f"compared the words of {count} library scripts")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -458,6 +515,7 @@ def main():
         machines(ref, bald)
         neighbours(ref, bald)
         roots(ref, bald)
+        spellings(ref, bald)
         os.chdir("/")
 
 

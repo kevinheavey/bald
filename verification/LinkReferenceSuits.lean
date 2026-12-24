@@ -182,10 +182,9 @@ decreasing_by
   · omega
 
 /-- The names of the machine's own format. -/
-def fits (wanted : SystemLink.Machine) (name : List UInt8) : Bool :=
-  match String.fromUTF8? ⟨name.toArray⟩ with
-  | some n => n.startsWith "elf" && target n == some wanted.key
-  | none => false
+def fitsName (wanted : SystemLink.Machine) (name : String) : Bool := name.startsWith "elf" && target name == some wanted.key
+
+def fits (wanted : SystemLink.Machine) (name : List UInt8) : Bool := (String.fromUTF8? ⟨name.toArray⟩).any (fitsName wanted)
 
 /-- What the first look at a file says. -/
 inductive Judged where

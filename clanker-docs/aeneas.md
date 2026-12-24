@@ -2806,8 +2806,8 @@ do for a covered line.
   file has to do, and `Beside` which file it opens for a member. `Lookup` in `CommandLookup` adds what `bald-input-libsearch`
   does around it: a file with fewer than 20 bytes is taken.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
-  `tree` makes the groups from the numbers in Bald's list. A script must be `Readable`: `bald_library_script::read` accepts
-  it and every script that it leads to.
+  `tree` makes the groups from the numbers in Bald's list. An input must be `Readable`: every library script that it
+  leads to has no commands other than `INPUT`, `GROUP` and `OUTPUT_FORMAT`, is smaller than 4 GiB, and has names that fit into memory (`Covered`).
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
   `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`. That the machine is x86-64 follows from the link of the
@@ -2815,10 +2815,13 @@ do for a covered line.
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
-  and `parse_with_memory_and_dirs` sends all others to the general parser. For every text that it accepts,
-  [ScriptLists](../verification/aeneas/ScriptLists.lean) gives the commands, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) shows that
-  `ScriptSource.resolve` reads the same names with the same `AS_NEEDED` and groups. The Rust test `library_scripts` compares it
-  with the general parser on 200,000 texts.
+  and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
+  with a small grammar of its own ([LinkReferenceLibraryScript](../verification/LinkReferenceLibraryScript.lean)) and refuses what GNU ld reads in
+  odd ways, such as `a.o,b.o` (one name) or a name that starts with a digit (GNU ld drops the digit). `ScriptLists.read_run` shows that Bald reads
+  each script of `INPUT`, `GROUP` and `OUTPUT_FORMAT` that the reference reads, with the same names, quotes, `AS_NEEDED`, groups and formats.
+  [ScriptWords](../verification/aeneas/ScriptWords.lean) has the words, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) says which files
+  `ScriptSource.resolve` opens for them. The Rust test `library_scripts` compares `read`
+  with the general parser on 200,000 texts, and the driver test compares random scripts with GNU ld and Bald.
 - [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
   ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
   its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in

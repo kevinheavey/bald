@@ -781,8 +781,10 @@ Like LLD, the reference refuses `--start-lib` inside a group. It ignores a list 
 A text file among the inputs is a library script, such as glibc's
 `libm.a`. [The reader](../verification/LinkReferenceScriptSource.lean)
 replaces it by the inputs that it names with `INPUT`, `GROUP` and
-`AS_NEEDED`. It follows `SEARCH_DIR` and checks the output format and
-architecture. Its `GROUP` becomes a nested group if the script is in one.
+`AS_NEEDED`. It follows `SEARCH_DIR` and refuses a script for another
+machine. GNU ld reads the words of these scripts with rules of their own, so
+[the grammar](../verification/LinkReferenceLibraryScript.lean) takes only
+those that mean the same everywhere. Its `GROUP` becomes a nested group if the script is in one.
 Any other command is an error.
 
 [The proofs](../verification/LinkReferenceMixedProofs.lean) show that

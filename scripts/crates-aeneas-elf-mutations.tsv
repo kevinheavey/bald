@@ -91,11 +91,15 @@ SearchDefault	input-selection	src/wasm.rs	Self::OutputDefault => !pic,	Self::Out
 MarkerOpens	input-selection	src/wasm.rs	!std::mem::replace(&mut self.lazy, true)	std::mem::replace(&mut self.lazy, true)	some true	some false	BinaryScope	markers_exact
 PlaceHere	input-selection	src/lib.rs	if let Some(found) = lookup(ScriptPlace::Here(here)) {	if let (Some(found), true) = (lookup(ScriptPlace::Here(here)), false) {	some [(0, 7), (1, 8)]	some [(0, 7), (1, 8), (2, 0)]	ScriptPlaces	places_in_order
 PlaceRoot	input-selection	src/lib.rs	while end > 0 && script[end - 1] == b'/' {	while end > 1 && script[end - 1] == b'/' {	some 0	some 1	ScriptPlaces	directory_exact
-ScriptNeeded	library-script	src/lib.rs	            as_needed = true;	            as_needed = false;	some (some (true, [("/lib/c.so.6", false, 1), ("/lib/ld.so", true, 1), ("c.a", false, 1)]))	some none	ScriptLists	read_run
-ScriptGroup	library-script	src/lib.rs	if group { groups } else { 0 }	groups	some (some (false, [("a.o", false, 1), ("b.o", false, 0), ("-lm", false, 2)]))	some (some (false, [("a.o", false, 1), ("b.o", false, 1), ("-lm", false, 2)]))	ScriptLists	read_run
-ScriptComment	library-script	src/lib.rs	return Some(at + 2);	return Some(at + 1);	some (some (false, [("b.o", false, 0)]))	some none	ScriptWords	words_run
-ScriptEmpty	library-script	src/lib.rs	            if empty {	            if !empty && at == 0 {	some none	some (some (false, [("b.o", false, 0)]))	ScriptLists	read_run
-ScriptName	library-script	src/lib.rs	first == b'_' || is_lower(first)	first == b'_' || in_name(first)	some none	some (some (false, [("A", false, 0)]))	ScriptLists	read_run
+ScriptNeeded	library-script	src/lib.rs	            as_needed = true;	            as_needed = false;	some (some ([0], [("/lib/c.so.6", false, false, 1), ("/lib/ld.so", false, true, 1), ("c.a", false, false, 1)]))	some none	ScriptLists	list_run
+ScriptGroup	library-script	src/lib.rs	            groups += 1;	            groups = groups / 2 + 1;	some (some ([], [("a.o", false, false, 1), ("b.o", false, false, 0), ("-lm", false, false, 2)]))	some (some ([], [("a.o", false, false, 1), ("b.o", false, false, 0), ("-lm", false, false, 1)]))	ScriptLists	read_run
+ScriptComment	library-script	src/lib.rs	return Some(at + 2);	return Some(at + 1);	some (some ([], [("b.o", false, false, 0)]))	some none	ScriptWords	words_run
+ScriptEmpty	library-script	src/lib.rs	let mut want = true;	let mut want = false;	some none	some (some ([], [("b.o", false, false, 0)]))	ScriptLists	list_run
+ScriptName	library-script	src/lib.rs	is_letter(first)	in_name(first)	some none	some (some ([], [("1", false, false, 0)]))	ScriptLists	file_run
+ScriptQuote	library-script	src/lib.rs	start: word.start + 1, end: word.end - 1	start: word.start, end: word.end	some (some ([], [("-l b", true, false, 0)]))	some (some ([], [("\"-l b\"", true, false, 0)]))	ScriptLists	list_run
+ScriptComma	library-script	src/lib.rs	} else if is(text, words, at, b",") {	} else if want && is(text, words, at, b",") {	some (some ([], [("a.o", false, false, 0), ("b.o", false, false, 0)]))	some none	ScriptLists	list_run
+ScriptGlued	library-script	src/lib.rs	text[end] == b','	text[end] == b';'	some none	some (some ([], [("a.o", false, false, 0), ("b.o", false, false, 0)]))	ScriptWords	words_run
+ScriptFormat	library-script	src/lib.rs	before: script.entries.len()	before: script.formats.len()	some (some ([1], [("a.o", false, false, 0)]))	some (some ([0], [("a.o", false, false, 0)]))	ScriptLists	read_run
 TargetPad	library-target	src/lib.rs	.checked_add(size % 2)	.checked_add(0)	some false	some true	LibraryMember	member_run
 TargetQuote	library-target	src/lib.rs	if said == 2 && !fits(&text[at + 1..end], format, alias) {	if said == 1 && !fits(&text[at + 1..end], format, alias) {	some false	some true	LibraryFormats	formats_exact
 TargetSecond	library-target	src/lib.rs	if said == 2 && !fits(word, format, alias) {	if said == 1 && !fits(word, format, alias) {	some false	some true	LibraryFormats	formats_exact

@@ -299,8 +299,11 @@ theorem names_x86 (w : List UInt8) : fits .x86 w = (w == "elf64-x86-64".toUTF8.d
   constructor
   · intro h
     unfold LinkReference.ScriptSource.fits at h
-    split at h
-    · rename_i n is_
+    cases is_ : String.fromUTF8? ⟨w.toArray⟩ with
+    | none => rw [is_] at h; cases h
+    | some n =>
+      rw [is_,Option.any_some] at h
+      unfold LinkReference.ScriptSource.fitsName at h
       have back : n.toUTF8 = ⟨w.toArray⟩ := by
         unfold String.fromUTF8? at is_
         split at is_
@@ -312,7 +315,6 @@ theorem names_x86 (w : List UInt8) : fits .x86 w = (w == "elf64-x86-64".toUTF8.d
       have key : LinkReference.ScriptSource.target n = some 62 := key
       unfold LinkReference.ScriptSource.target at key
       split at key <;> first | (cases key; done) | (exact w_) | (exact absurd pre (by decide +kernel))
-    · cases h
   · rintro rfl
     decide +kernel
 

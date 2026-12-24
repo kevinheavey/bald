@@ -307,9 +307,9 @@ start at `words::start`. Stream 90 should remove all of these except the last:
   `bald-response` also expands files inside it. Nothing in the environment adds options.
 - `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - `bald-input` passes `bald_input_selection::find` the directories of the command, with that of `--sysroot` for a leading `=` or
-  `$SYSROOT`, then `x86_64_dirs` below that directory. It puts it in front of an absolute name in a script below it as well, and opens what it returns. Its lookup accepts each file that is there, except those for another machine:
+  `$SYSROOT`, also in a library script, then `x86_64_dirs` below that directory. It puts it in front of an absolute name in a script below it as well, and opens what it returns. Its lookup accepts each file that is there, except those for another machine:
   `bald-input-libsearch` gives `bald_library_target::suits` the bytes of the file and follows its verdict
-  ([Lookup](../verification/aeneas/CommandLookup.lean)). The file with a member of a thin archive is next to the archive, unless its name is absolute. A name that is not UTF-8 names no file. For a library script it opens the names that `bald_library_script::read` returns, in order, and asks `find_script_input` for a relative one.
+  ([Lookup](../verification/aeneas/CommandLookup.lean)). The file with a member of a thin archive is next to the archive, unless its name is absolute. A name that is not UTF-8 names no file. For a library script it opens the names that `bald_library_script::read` returns, in order, and asks `find_script_input` for a relative one. A name in quotes is a file, even if it starts with `-l`.
 - Each input gets its rank from `bald_input_rank::scan_ranks`, and each name in a script from `EntryRanks::next`. Later stages
   take the inputs of one rank as a group. [The proofs](aeneas.md#command-lines-of-an-ordinary-elf-link) show that these ranks
   make the groups of `CommandOpens.tree`.
@@ -1257,8 +1257,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Library scripts that `bald_library_script::read` leaves to the general parser are not covered, such as those with quoted names, commas or
-  `INCLUDE`.
+- Library scripts with `INCLUDE`, `SEARCH_DIR`, `ASSERT`, `OUTPUT_ARCH` or `TARGET` are not covered: `bald_library_script::read` leaves them to
+  the general parser. `SEARCH_DIR` also changes where later libraries are found.
 - Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 124 the
   reference gives an error, so the claim says nothing, and 62 are outside the claim: `-T`, and those in `unshared`, which
   GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 46 are not proved. (Counted on 2026-12-24

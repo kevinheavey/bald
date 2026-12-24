@@ -418,7 +418,7 @@ roots = ["crate::read"]
 include = []
 uses = ["input-selection"]
 cases = "LibraryScriptCases"
-modules = { ScriptSplit = ["words_split"], ScriptWords = ["words_run", "chars_text"], ScriptLists = ["read_run"], ScriptResolve = ["resolved"] }
+modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "read_run"], ScriptResolve = ["resolved"] }
 
 [library-target]
 roots = ["crate::suits", "crate::script_suits", "crate::object_suits"]

@@ -1,7 +1,9 @@
 import ScriptLists
+import LinkReferenceScriptSource
 
 /-! The reference opens the files that the commands of a library script name. -/
-open LinkReference.ScriptSource LinkReference ScriptSplit ScriptLists
+open LinkReference.ScriptSource LinkReference ScriptLists
+open LinkReference.LibraryScript (Token Name Command word commands)
 open CoreLink (Files Snapshot Disk)
 open Relr.Dynamic
 open LinkObjects (ResultOf)
@@ -10,192 +12,41 @@ namespace ScriptResolve
 theorem bound_run {α β : Type} {x : Snapshot α} {f : α → Snapshot β} {files : Files} {y : β}
     (h : (x >>= f).run files = .ok y) : ∃ v, x.run files = .ok v ∧ (f v).run files = .ok y := CoreLink.bind_ok.mp h
 
-/-- A loop over a list whose elements do not matter. -/
-theorem loop_run {α σ : Type} {files : Files} {f : α → σ → Snapshot (ForInStep σ)} (I : Nat → σ → Prop) (final : σ → Prop)
-    (step : ∀ n a st r, I (n+1) st → (f a st).run files = .ok r → match r with | .done x => final x | .yield x => I n x)
-    (zero : ∀ st, I 0 st → final st) (xs : List α) {st out : σ} (start : I xs.length st)
-    (run : (forIn xs st f : Snapshot σ).run files = .ok out) : final out := by
-  induction xs generalizing st with
-  | nil => cases run; exact zero _ start
-  | cons x xs ih =>
-    rw [List.forIn_cons] at run
-    obtain ⟨r,one,more⟩ := bound_run run
-    have next := step _ _ _ _ start one
-    cases r with
-    | done => cases more; exact next
-    | yield => exact ih next more
-
-/-! ## The words of one list -/
-
-theorem closing_done (xs : List (Nat × String)) (d i : Nat) : xs.foldl Script.closing (d,some i) = (d,some i) := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => rw [List.foldl_cons,show Script.closing (d,some i) x = (d,some i) by simp [Script.closing],ih]
-
-theorem names_head {n : Spelling} (h : Names n) : ∃ c rest, n = c::rest ∧ (c = '-' ∨ c = '/' ∨ c = '.' ∨ c = '_' ∨ c.isLower = true) := by
-  rcases h with ⟨c,rest,rfl⟩ | ⟨c,rest,rfl,h⟩
-  · exact ⟨_,_,rfl,.inl rfl⟩
-  · exact ⟨_,_,rfl,.inr h⟩
-
-/-- A name is none of the other words of a script. -/
-theorem names_ne {n : Spelling} (h : Names n) {w : String} (other : ∃ c rest, w.toList = c::rest ∧
-    ¬ (c = '-' ∨ c = '/' ∨ c = '.' ∨ c = '_' ∨ c.isLower = true)) : String.ofList n ≠ w := by
-  rintro rfl
-  obtain ⟨c,rest,rfl,a⟩ := (names_head h)
-  obtain ⟨d,_,e,b⟩ := other
-  rw [String.toList_ofList] at e
-  cases e
-  exact b a
-
-theorem names_unquote {n : Spelling} (h : Names n) : Script.unquote (String.ofList n) = String.ofList n := by
-  have : Script.quoted (String.ofList n) = false := by
-    have q : (String.ofList n).startsWith "\"" = false := by
-      rw [Bool.eq_false_iff]
-      intro yes
-      obtain ⟨t,e⟩ := String.startsWith_string_iff.mp yes
-      obtain ⟨c,rest,rfl,a⟩ := (names_head h)
-      rw [String.toList_ofList] at e
-      have q : c = '"' := by simpa [eq_comm] using congrArg List.head? e
-      subst q
-      revert a
-      decide +kernel
-    simp [Script.quoted,q]
-  simp [Script.unquote,this]
-
-theorem closing_body {b : Bool} {body : List Spelling} {ns : List (Spelling × Bool)} (h : Body b body ns) (i : Nat) :
-    ((body.map String.ofList).indexedFrom i).foldl Script.closing ((if b then 1 else 0),none) = (0,none) := by
-  induction h generalizing i with
-  | nil => rfl
-  | @file b n ws ns named _ ih =>
-    have e1 : (String.ofList n == ")") = false := beq_eq_false_iff_ne.mpr (names_ne named ⟨')',[],rfl,by decide⟩)
-    have e2 : (String.ofList n == "(") = false := beq_eq_false_iff_ne.mpr (names_ne named ⟨'(',[],rfl,by decide⟩)
-    simpa [List.indexedFrom,Script.closing,e1,e2] using ih (i+1)
-  | «open» _ ih =>
-    simpa [List.indexedFrom,Script.closing] using ih (i+2)
-  | close _ ih =>
-    simpa [List.indexedFrom,Script.closing] using ih (i+1)
-
-theorem argument_body {body : List Spelling} {ns : List (Spelling × Bool)} (h : Body false body ns) (rest : List String) :
-    Script.argument (body.map String.ofList ++ ")" :: rest) = some ⟨body.map String.ofList,")",rest⟩ := by
-  have found : ((body.map String.ofList ++ ")" :: rest).indexed.foldl Script.closing (0,none)).2 = some body.length := by
-    have parts : (body.map String.ofList ++ ")" :: rest).indexed =
-        (body.map String.ofList).indexedFrom 0 ++ (body.length,")") :: rest.indexedFrom (body.length+1) := by
-      simp [List.indexed,List.indexedFrom,List.zipIdx_append]
-    have at_ := closing_body h 0
-    simp only [Bool.false_eq_true,ite_false] at at_
-    rw [parts,List.foldl_append,at_,List.foldl_cons]
-    rw [show Script.closing (0,none) (body.length,")") = (0,some body.length) by simp [Script.closing],closing_done]
-  unfold Script.argument
-  rw [found]
-  have len : (body.map String.ofList).length = body.length := List.length_map _
-  simp only [Option.bind_eq_bind,Option.bind_some,Script.cut]
-  rw [← len,List.getElem?_append_right (Nat.le_refl _),Nat.sub_self,List.take_left,← List.drop_drop,List.drop_left]
-  rfl
-
-theorem body_head {body : List Spelling} {b : Bool} {ns : List (Spelling × Bool)} (h : Body b body ns) : "," ∉ body.map String.ofList := by
-  induction h with
-  | nil => simp
-  | file named _ ih =>
-    simp only [List.map_cons,List.mem_cons,not_or]
-    exact ⟨fun e => names_ne named ⟨',',[],rfl,by decide⟩ e.symm,ih⟩
-  | «open» _ ih =>
-    simp only [List.map_cons,List.mem_cons,not_or]
-    exact ⟨by decide +kernel,by decide +kernel,ih⟩
-  | close _ ih =>
-    simp only [List.map_cons,List.mem_cons,not_or]
-    exact ⟨by decide +kernel,ih⟩
-
-def plain (n : Spelling × Bool) : String × Bool := (String.ofList n.1,n.2)
-
-theorem arguments_body {t : String} (t_is : ["INPUT","GROUP"].contains t = true) {body : List Spelling} {ns : List (Spelling × Bool)}
-    (h : Body false body ns) (some_ : ns ≠ []) {files : Files} {out : List (String × Bool)}
-    (run : (arguments t (body.map String.ofList) : Snapshot _).run files = .ok out) : out = ns.map plain := by
-  have comma := body_head h
-  have ends : ((body.map String.ofList).head? == some "," || (body.map String.ofList).getLast? == some "," ||
-      ((body.map String.ofList).zip (body.map String.ofList).tail).any (fun (a,b) => a == "," && b == ",")) = false := by
-    rw [Bool.eq_false_iff]
-    intro yes
-    simp only [Bool.or_eq_true,beq_iff_eq,List.any_eq_true,Bool.and_eq_true] at yes
-    rcases yes with (e | e) | ⟨⟨a,b⟩,m,e,_⟩
-    · exact comma (List.mem_of_mem_head? e)
-    · exact comma (List.mem_of_getLast? e)
-    · exact comma (e ▸ (List.of_mem_zip m).1)
-  have keep : (body.map String.ofList).filter (fun x => x != ",") = body.map String.ofList := by
-    rw [List.filter_eq_self]
-    intro x m
-    rw [bne_iff_ne]
-    rintro rfl
-    exact comma m
-  unfold arguments at run
-  simp only [ends,Bool.false_eq_true,ite_false,keep] at run
-  obtain ⟨⟨got,ts,inner⟩,loop,rest⟩ := bound_run run
-  have final : got.toList = ns.map plain := by
-    refine loop_run (fun n st => ∃ ws more, st.2.1 = ws.map String.ofList ∧ Body st.2.2 ws more ∧ ws.length ≤ n ∧
-        st.1.toList ++ more.map plain = ns.map plain) (fun st => st.1.toList = ns.map plain) ?_ ?_ _ ⟨body,ns,rfl,h,by simp,by simp⟩ loop
-    · rintro n a ⟨o,ts,b⟩ r ⟨ws,more,e,b_is,len,sum⟩ one
-      dsimp only at e b_is sum
-      subst e
-      cases b_is with
-      | nil =>
-        cases one
-        simpa using sum
-      | @file _ n' ws' ns' named b_is =>
-        have e1 := names_ne named (w := "AS_NEEDED") ⟨'A',"S_NEEDED".toList,by decide +kernel,by decide⟩
-        have e2 := names_ne named (w := ")") ⟨')',[],rfl,by decide⟩
-        simp only [List.map_cons] at one
-        split at one
-        · rename_i e; exact (e1 (List.cons.inj e).1).elim
-        · rename_i e; exact (e2 (List.cons.inj e).1).elim
-        · rename_i e
-          obtain ⟨rfl,rfl⟩ := List.cons.inj e
-          cases one
-          refine ⟨ws',ns',rfl,b_is,by simpa using len,?_⟩
-          rw [names_unquote named]
-          simpa [plain] using sum
-        · rename_i e; cases e
-      | @«open» ws' _ b_is =>
-        simp only [List.map_cons,String.ofList_toList,Bool.false_or,t_is] at one
-        cases one
-        exact ⟨ws',more,rfl,b_is,by simp at len; omega,sum⟩
-      | @close ws' _ b_is =>
-        cases one
-        exact ⟨ws',more,rfl,b_is,by simpa using len,sum⟩
-    · rintro ⟨o,ts,b⟩ ⟨ws,more,e,b_is,len,sum⟩
-      have : ws = [] := List.length_eq_zero_iff.mp (Nat.le_zero.mp len)
-      subst this
-      cases b_is
-      simpa using sum
-  have filled : got.isEmpty = false := by
-    rw [Bool.eq_false_iff]
-    intro yes
-    have none_ : got = #[] := Array.isEmpty_iff.mp yes
-    rw [none_] at final
-    exact some_ (by simpa using final.symm)
-  simp only [filled,Bool.false_eq_true,ite_false] at rest
-  cases rest
-  exact final
-
-/-! ## The commands -/
-
 /-- The reference opens the files of one list, one after the other. -/
-def Items (files : Files) (k : Nat) (flags : Flags) (script : String) : ScriptSource.State → List (Spelling × Bool) → ScriptSource.State → List Argument → Prop
+def Items (files : Files) (k : Nat) (flags : Flags) (script : String) : ScriptSource.State → List Name → ScriptSource.State → List Argument → Prop
   | s,[],t,xs => t = s ∧ xs = []
-  | s,n::ns,t,xs => ∃ p m ys zs, (scriptPath s script (String.ofList n.1) flags.static : Snapshot _).run files = .ok p ∧
-      (ScriptSource.resolve k s {flags with searched := true, asNeeded := flags.asNeeded || n.2} p : Snapshot _).run files = .ok (m,ys) ∧
+  | s,n::ns,t,xs => ∃ p m ys zs, (scriptPath s script n.text n.quoted flags.static : Snapshot _).run files = .ok p ∧
+      (ScriptSource.resolve k s {flags with searched := true, asNeeded := flags.asNeeded || n.needed} p : Snapshot _).run files = .ok (m,ys) ∧
       Items files k flags script m ns t zs ∧ xs = ys ++ zs
 
-/-- The commands, one after the other. GROUP makes a bracket. -/
-def Opened (files : Files) (k : Nat) (flags : Flags) (script : String) : ScriptSource.State → List (Bool × List (Spelling × Bool)) →
+/-- Nothing that decides on later inputs. -/
+def Same (s t : ScriptSource.State) : Prop := t.dirs = s.dirs ∧ t.sysroot = s.sysroot ∧ t.inputs = s.inputs ∧ t.startup = s.startup ∧
+  t.wanted = s.wanted
+
+theorem Same.refl (s : ScriptSource.State) : Same s s := ⟨rfl,rfl,rfl,rfl,rfl⟩
+theorem Same.trans {s t u : ScriptSource.State} (a : Same s t) (b : Same t u) : Same s u :=
+  ⟨b.1.trans a.1,b.2.1.trans a.2.1,b.2.2.1.trans a.2.2.1,b.2.2.2.1.trans a.2.2.2.1,b.2.2.2.2.trans a.2.2.2.2⟩
+
+/-- The lists, one after the other. GROUP makes a bracket. A format may stand in front of each. -/
+def Opened (files : Files) (k : Nat) (flags : Flags) (script : String) : ScriptSource.State → List (Bool × List Name) →
     ScriptSource.State → List Argument → Prop
-  | s,[],t,xs => t = s ∧ xs = []
-  | s,(g,ns)::cs,t,xs => ∃ m ys zs, Items files k flags script s ns m ys ∧ Opened files k flags script m cs t zs ∧
+  | s,[],t,xs => Same s t ∧ xs = []
+  | s,(g,ns)::cs,t,xs => ∃ s0 m ys zs, Same s s0 ∧ Items files k flags script s0 ns m ys ∧ Opened files k flags script m cs t zs ∧
       xs = (if g && !flags.whole then [.group ys] else ys) ++ zs
 
-theorem items_run {files : Files} {k : Nat} {flags : Flags} {path : String} (ns : List (Spelling × Bool)) {s t : ScriptSource.State}
+theorem Opened.later {files : Files} {k : Nat} {flags : Flags} {script : String} {s s1 t : ScriptSource.State} {cs : List (Bool × List Name)}
+    {xs : List Argument} (same : Same s s1) (h : Opened files k flags script s1 cs t xs) : Opened files k flags script s cs t xs := by
+  cases cs with
+  | nil => exact ⟨same.trans h.1,h.2⟩
+  | cons c cs =>
+    obtain ⟨s0,m,ys,zs,a,rest⟩ := h
+    exact ⟨s0,m,ys,zs,same.trans a,rest⟩
+
+theorem items_run {files : Files} {k : Nat} {flags : Flags} {path : String} (ns : List Name) {s t : ScriptSource.State}
     {acc out : Array Argument}
-    (h : (forIn (ns.map plain) (s,acc) (fun (x : String × Bool) (st : ScriptSource.State × Array Argument) => do
-        let p ← scriptPath st.1 path x.1 flags.static
-        let r ← ScriptSource.resolve k st.1 {flags with searched := true, asNeeded := flags.asNeeded || x.2} p
+    (h : (forIn ns (s,acc) (fun (x : Name) (st : ScriptSource.State × Array Argument) => do
+        let p ← scriptPath st.1 path x.text x.quoted flags.static
+        let r ← ScriptSource.resolve k st.1 {flags with searched := true, asNeeded := flags.asNeeded || x.needed} p
         pure (ForInStep.yield (r.1,st.2 ++ r.2.toArray))) : Snapshot _).run files = .ok (t,out)) :
     ∃ ys, Items files k flags path s ns t ys ∧ out = acc ++ ys.toArray := by
   induction ns generalizing s acc with
@@ -203,7 +54,7 @@ theorem items_run {files : Files} {k : Nat} {flags : Flags} {path : String} (ns 
     cases h
     exact ⟨[],⟨rfl,rfl⟩,by simp⟩
   | cons n ns ih =>
-    rw [List.map_cons,List.forIn_cons] at h
+    rw [List.forIn_cons] at h
     obtain ⟨r,one,more⟩ := bound_run h
     obtain ⟨p,found,one⟩ := bound_run one
     obtain ⟨⟨m,ys⟩,opened,one⟩ := bound_run one
@@ -211,72 +62,144 @@ theorem items_run {files : Files} {k : Nat} {flags : Flags} {path : String} (ns 
     obtain ⟨zs,rest,e⟩ := ih more
     exact ⟨ys ++ zs,⟨p,m,ys,zs,found,opened,rest,rfl⟩,by rw [e]; simp⟩
 
-theorem opened_append {files : Files} {k : Nat} {flags : Flags} {path : String} {c : Bool × List (Spelling × Bool)}
-    {cs ds : List (Bool × List (Spelling × Bool))} {s m t : ScriptSource.State} {xs ys : List Argument} :
-    Opened files k flags path s ds m xs → Opened files k flags path m (c::cs) t ys →
-      Opened files k flags path s (ds ++ c::cs) t (xs ++ ys) := by
-  induction ds generalizing s xs with
-  | nil => rintro ⟨rfl,rfl⟩ h; exact h
-  | cons d ds ih =>
-    rintro ⟨m',us,vs,items,rest,rfl⟩ h
-    exact ⟨m',us,vs ++ ys,items,ih rest h,by simp⟩
-
-/-- Nothing that decides on later inputs. -/
-def Same (s t : ScriptSource.State) : Prop := t.dirs = s.dirs ∧ t.sysroot = s.sysroot ∧ t.inputs = s.inputs ∧ t.startup = s.startup ∧
-  t.wanted = s.wanted
-
-theorem format_step {files : Files} {out : List (String × Bool)}
-    (h : (arguments "OUTPUT_FORMAT" ["elf64-x86-64"] : Snapshot _).run files = .ok out) : out = [("elf64-x86-64",false)] := by
-  have : (arguments "OUTPUT_FORMAT" ["elf64-x86-64"] : Snapshot _).run files = .ok [("elf64-x86-64",false)] := by
-    have same := names_unquote (n := "elf64-x86-64".toList) (.inr ⟨'e',_,rfl,by decide⟩)
-    rw [String.ofList_toList] at same
-    simp [arguments,same]
-    rfl
-  rw [this] at h
-  cases h
-  rfl
-
-theorem constraint_step {files : Files} {s t : ScriptSource.State}
-    (h : (constraint s "OUTPUT_FORMAT" ["elf64-x86-64"] : Snapshot _).run files = .ok t) : Same s t := by
-  have elf : ("elf64-x86-64" : String).startsWith "elf" = true := by decide +kernel
-  simp only [constraint,elf,Bool.not_true,Bool.false_eq_true,ite_false] at h
-  have h : constrain s "elf64-x86-64" = .ok t := by
-    cases e : constrain s "elf64-x86-64" with
-    | ok u => rw [e] at h; exact h
-    | error u => rw [e] at h; cases h
-  simp only [constrain,target] at h
+theorem constraint_step {files : Files} {s t : ScriptSource.State} {names : List String}
+    (h : (constraint s "OUTPUT_FORMAT" names : Snapshot _).run files = .ok t) : Same s t := by
+  have one {title : String} {t : ScriptSource.State} (h : (Disk.lift (constrain s title) : Snapshot _).run files = .ok t) : Same s t := by
+    have h : constrain s title = .ok t := by
+      cases e : constrain s title with
+      | ok u => rw [e] at h; exact h
+      | error u => rw [e] at h; cases h
+    unfold constrain at h
+    split at h
+    · split at h
+      · cases h; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+      · cases h
+    · cases h
+  unfold constraint at h
   split at h
-  · cases h; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+  all_goals first
+  | (split at h
+     · cases h
+     · exact one h)
+  | (cases h)
+
+/-- What holds before and after each step of a loop. -/
+theorem loop_keeps {α σ : Type} {files : Files} {f : α → σ → Snapshot (ForInStep σ)} (I : σ → Prop)
+    (step : ∀ a st r, I st → (f a st).run files = .ok r → I r.value) (xs : List α) {st out : σ} (start : I st)
+    (run : (forIn xs st f : Snapshot σ).run files = .ok out) : I out := by
+  induction xs generalizing st with
+  | nil => cases run; exact start
+  | cons x xs ih =>
+    rw [List.forIn_cons] at run
+    obtain ⟨r,one,more⟩ := bound_run run
+    have next := step _ _ _ start one
+    cases r with
+    | done => cases more; exact next
+    | yield => exact ih next more
+
+theorem constraint_wanted {files : Files} {s t : ScriptSource.State} {kind : String} {names : List String}
+    (h : (constraint s kind names : Snapshot _).run files = .ok t) : t.wanted = s.wanted := by
+  have one {title : String} {t : ScriptSource.State} (h : (Disk.lift (constrain s title) : Snapshot _).run files = .ok t) : t.wanted = s.wanted := by
+    have h : constrain s title = .ok t := by
+      cases e : constrain s title with
+      | ok u => rw [e] at h; exact h
+      | error u => rw [e] at h; cases h
+    unfold constrain at h
+    split at h
+    · split at h
+      · cases h; rfl
+      · cases h
+    · cases h
+  unfold constraint at h
+  split at h
+  all_goals first
+  | (split at h
+     · cases h
+     · exact one h)
+  | (cases h)
+
+/-- The machine that libraries are searched for stays. -/
+theorem wanted_same {files : Files} {k : Nat} {s t : ScriptSource.State} {flags : Flags} {path : String} {xs : List Argument}
+    (h : (ScriptSource.resolve k s flags path : Snapshot _).run files = .ok (t,xs)) : t.wanted = s.wanted := by
+  induction k generalizing s t flags path xs with
+  | zero => cases h
+  | succ k ih =>
+  unfold ScriptSource.resolve at h
+  obtain ⟨a,_,h⟩ := bound_run h
+  cases a with
+  | none => cases h; rfl
+  | some src =>
+  dsimp only at h
+  split at h
+  swap
   · cases h
+  obtain ⟨_,_,h⟩ := bound_run h
+  split at h
+  swap
+  · cases h
+  obtain ⟨⟨t',o⟩,loop,h⟩ := bound_run h
+  cases h
+  refine loop_keeps (fun st => st.1.wanted = s.wanted) ?_ _ ?_ loop
+  · rintro c ⟨m,o⟩ r same one
+    dsimp only at same one
+    cases c with
+    | files g ns =>
+      obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
+      cases one
+      refine loop_keeps (σ := ScriptSource.State × Array Argument) (fun st => st.1.wanted = s.wanted) ?_ ns (st := (m,#[])) (out := (m',ys)) same inner
+      rintro n ⟨u,_⟩ r same one
+      obtain ⟨p,_,one⟩ := bound_run one
+      obtain ⟨⟨u',_⟩,opened,one⟩ := bound_run one
+      cases one
+      exact (ih opened).trans same
+    | format ns =>
+      dsimp only at one
+      split at one
+      · obtain ⟨_,no,_⟩ := bound_run one; cases no
+      · obtain ⟨u,set,one⟩ := bound_run one
+        cases one
+        exact (constraint_wanted set).trans same
+    | arch | target =>
+      obtain ⟨u,set,one⟩ := bound_run one
+      cases one
+      exact (constraint_wanted set).trans same
+    | dir => cases one; exact same
+    | assert v m =>
+      dsimp only at one
+      split at one
+      · obtain ⟨_,no,_⟩ := bound_run one; cases no
+      · cases one; exact same
+  · rfl
 
-/-- The scripts that Bald reads have no word INCLUDE. -/
-theorem no_include {rest : List Spelling} {cs : List (Bool × List (Spelling × Bool))} (h : Commands rest cs) (f : Bool) :
-    "INCLUDE" ∉ ((if f then format else []) ++ rest).map String.ofList := by
-  have body : ∀ {b : Bool} {ws : List Spelling} {ns : List (Spelling × Bool)}, Body b ws ns → "INCLUDE" ∉ ws.map String.ofList := by
-    intro b ws ns h
-    induction h with
-    | nil => simp
-    | file named _ ih =>
-      simp only [List.map_cons,List.mem_cons,not_or]
-      exact ⟨fun e => names_ne named ⟨'I',"NCLUDE".toList,by decide +kernel,by decide⟩ e.symm,ih⟩
-    | «open» _ ih =>
-      simp only [List.map_cons,List.mem_cons,not_or]
-      exact ⟨by decide +kernel,by decide +kernel,ih⟩
-    | close _ ih =>
-      simp only [List.map_cons,List.mem_cons,not_or]
-      exact ⟨by decide +kernel,ih⟩
-  have all : "INCLUDE" ∉ rest.map String.ofList := by
-    induction h with
-    | nil => simp
-    | @cons g _ _ _ _ b _ _ ih =>
-      simp only [List.map_cons,List.map_append,List.mem_cons,List.mem_append,not_or]
-      exact ⟨by cases g <;> decide +kernel,by decide +kernel,body b,by decide +kernel,ih⟩
-  rw [List.map_append,List.mem_append,not_or]
-  exact ⟨by cases f <;> decide +kernel,all⟩
+theorem items_wanted {files : Files} {k : Nat} {flags : Flags} {path : String} (ns : List Name) {s t : ScriptSource.State} {ys : List Argument}
+    (h : Items files k flags path s ns t ys) : t.wanted = s.wanted := by
+  induction ns generalizing s ys with
+  | nil => rw [h.1]
+  | cons n ns ih =>
+    obtain ⟨_,m,_,_,_,opened,rest,_⟩ := h
+    exact (ih rest).trans (wanted_same opened)
 
-theorem spliced_same {files : Files} {dirs : List String} {k : Nat} {ts : Script.Words} (h : "INCLUDE" ∉ ts)
-    {out : Script.Words × List String} (run : (spliced dirs (k+1) ts : Snapshot _).run files = .ok out) : out = (ts,[]) := by
-  have none_ : ts.idxOf? "INCLUDE" = none := List.idxOf?_eq_none_iff.mpr h
+/-- The one name of the format of x86-64. -/
+theorem fits_x86 {title : String} (h : fitsName .x86 title = true) : title = x86 := by
+  simp only [fitsName,Bool.and_eq_true,beq_iff_eq] at h
+  obtain ⟨elf,h⟩ := h
+  unfold target at h
+  split at h
+  all_goals first
+  | rfl
+  | (exact absurd h (by decide))
+  | (exact absurd elf (by decide +kernel))
+
+def plain : Command → Bool
+  | .files _ _ | .format _ => true
+  | _ => false
+
+/-- The scripts that Bald's small reader covers: they have no commands other than INPUT, GROUP and OUTPUT_FORMAT. -/
+def Plain (src : String) : Prop := ∀ ts, libraryWords src = some ts → word "INCLUDE" ∉ ts ∧ ∀ cs, commands ts.length ts = some cs → ∀ c ∈ cs, plain c = true
+
+theorem spliced_same {files : Files} {dirs : List String} {k : Nat} {ts : List Token} (h : word "INCLUDE" ∉ ts)
+    {out : List Token × List String} (run : (spliced dirs (k+1) ts : Snapshot _).run files = .ok out) : out = (ts,[]) := by
+  have none_ : ts.idxOf? (word "INCLUDE") = none := List.idxOf?_eq_none_iff.mpr h
   unfold spliced at run
   simp only [none_] at run
   cases run
@@ -284,132 +207,88 @@ theorem spliced_same {files : Files} {dirs : List String} {k : Nat} {ts : Script
 
 /-- **The reference on a library script.** It opens the files of each command, in order. -/
 theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : Flags} {path : String} {xs : List Argument} {src : String}
-    (h : (ScriptSource.resolve (k+1) s flags path : Snapshot _).run files = .ok (s',xs))
-    (text : (libraryScript path : Snapshot _).run files = .ok (some src)) {f : Bool} {rest : List Spelling}
-    {cs : List (Bool × List (Spelling × Bool))} (split : words src = some (((if f then format else []) ++ rest).map String.ofList))
-    (commands : Commands rest cs) : ∃ s0, Same s s0 ∧ Opened files k flags path s0 cs s' xs := by
+    (h : (ScriptSource.resolve (k+1) s flags path : Snapshot _).run files = .ok (s',xs)) (native : s.wanted = .x86)
+    (text : (libraryScript path : Snapshot _).run files = .ok (some src)) (plain : Plain src) :
+    ∃ ts cs, libraryWords src = some ts ∧ commands ts.length ts = some cs ∧ (∀ c ∈ cs, known c = true) ∧ Opened files k flags path s (lists cs) s' xs := by
   unfold ScriptSource.resolve at h
   obtain ⟨t,a,h⟩ := bound_run h
   rw [text] at a
   cases a
-  simp only [split] at h
+  dsimp only at h
+  cases e : libraryWords src with
+  | none => rw [e] at h; cases h
+  | some ts =>
+  obtain ⟨single,simple⟩ := plain ts e
+  simp only [e] at h
   obtain ⟨_,included,h⟩ := bound_run h
-  cases spliced_same (no_include commands f) included
-  rw [show s.scripts.push path ++ ([] : List String).toArray = s.scripts.push path from Array.append_empty] at h
-  obtain ⟨⟨ts,t,out⟩,loop,h⟩ := bound_run h
+  cases spliced_same single included
+  dsimp only at h
+  cases e' : commands ts.length ts with
+  | none => rw [e'] at h; cases h
+  | some cs =>
+  have simple := simple cs e'
+  simp only [e'] at h
+  obtain ⟨⟨t,o⟩,loop,h⟩ := bound_run h
   cases h
-  refine loop_run (fun n st => ∃ g rest more, st.1 = ((if g then format else []) ++ rest).map String.ofList ∧
-      Commands rest more ∧ ((if g then format else []) ++ rest).length ≤ n ∧
-      (g = true → Same s st.2.1 ∧ st.2.2 = #[] ∧ more = cs) ∧
-      ∃ s0, Same s s0 ∧ ∃ before, before ++ more = cs ∧ Opened files k flags path s0 before st.2.1 st.2.2.toList)
-    (fun st => ∃ s0, Same s s0 ∧ Opened files k flags path s0 cs st.2.1 st.2.2.toList) ?_ ?_ _ ⟨f,rest,cs,rfl,commands,by simp,
-      fun _ => ⟨⟨rfl,rfl,rfl,rfl,rfl⟩,rfl,rfl⟩,{s with scripts := s.scripts.push path},⟨rfl,rfl,rfl,rfl,rfl⟩,[],rfl,rfl,rfl⟩ loop
-  · rintro n a ⟨ts,m,o⟩ r ⟨g,left_,more,e,grammar,len,first,s0,same,before,sum,opened⟩ one
-    dsimp only at e first opened
-    subst e
-    cases g with
-    | true =>
-      obtain ⟨here,rfl,rfl⟩ := first rfl
-      have arg := argument_body (body := ["elf64-x86-64".toList]) (ns := [("elf64-x86-64".toList,false)])
-        (.file (.inr ⟨'e',_,rfl,by decide⟩) .nil) (left_.map String.ofList)
-      simp only [format,ite_true,List.cons_append,List.nil_append,List.map_cons,List.map_nil,String.ofList_toList] at one arg
-      simp only [show String.ofList ['('] = "(" from rfl,show String.ofList [')'] = ")" from rfl] at one
-      split at one
-      · rename_i e; cases e
-      · rename_i e; exact absurd (List.cons.inj e).1 (by decide +kernel)
-      · rename_i e
-        obtain ⟨e1,e2⟩ := List.cons.inj e
-        obtain ⟨_,e3⟩ := List.cons.inj e2
-        subst e1
-        subst e3
-        rw [arg] at one
-        simp only [show ("OUTPUT_FORMAT" == "ASSERT") = false by decide +kernel,Bool.false_eq_true,ite_false] at one
-        obtain ⟨names,got,one⟩ := bound_run one
-        cases format_step got
-        obtain ⟨m',set,one⟩ := bound_run one
+  refine ⟨ts,cs,rfl,e',?_⟩
+  -- One command.
+  have all (cs : List Command) (simple : ∀ c ∈ cs, ScriptResolve.plain c = true) (f : Command → ScriptSource.State × Array Argument →
+        Snapshot (ForInStep (ScriptSource.State × Array Argument)))
+      (step : ∀ c st r, st.1.wanted = .x86 → ScriptResolve.plain c = true → (f c st).run files = .ok r → known c = true ∧ match c with
+        | .files g ns => ∃ m ys, Items files k flags path st.1 ns m ys ∧ r = .yield (m,if g && !flags.whole then st.2.push (.group ys) else st.2 ++ ys.toArray)
+        | _ => ∃ m, Same st.1 m ∧ r = .yield (m,st.2))
+      {s t : ScriptSource.State} {acc out : Array Argument} (native : s.wanted = .x86)
+      (run : (forIn cs (s,acc) f : Snapshot _).run files = .ok (t,out)) :
+      (∀ c ∈ cs, known c = true) ∧ ∃ ys, Opened files k flags path s (lists cs) t ys ∧ out = acc ++ ys.toArray := by
+    clear * - simple step native run
+    induction cs generalizing s acc with
+    | nil => cases run; exact ⟨by simp,[],⟨Same.refl _,rfl⟩,by simp⟩
+    | cons c cs ih =>
+      rw [List.forIn_cons] at run
+      obtain ⟨r,one,more⟩ := bound_run run
+      obtain ⟨is_known,what⟩ := step c _ r native (simple c (by simp)) one
+      have simple' : ∀ c ∈ cs, ScriptResolve.plain c = true := fun c m => simple c (by simp [m])
+      cases c with
+      | files g ns =>
+        obtain ⟨m,ys,items,rfl⟩ := what
+        obtain ⟨knowns,zs,opened,e⟩ := ih simple' ((items_wanted ns items).trans native) more
+        refine ⟨by simpa [is_known] using knowns,_,⟨s,m,ys,zs,Same.refl _,items,opened,rfl⟩,?_⟩
+        rw [e]
+        split <;> simp
+      | format ns =>
+        obtain ⟨m,same,rfl⟩ := what
+        obtain ⟨knowns,zs,opened,e⟩ := ih simple' (same.2.2.2.2.trans native) more
+        exact ⟨by simpa [is_known] using knowns,zs,opened.later same,e⟩
+      | _ => cases is_known
+  have found := by
+    refine all cs simple _ ?_ (acc := #[]) ?_ loop
+    swap
+    · exact native
+    · rintro c ⟨m,o⟩ r native simple one
+      dsimp only at native one ⊢
+      cases c with
+      | files g ns =>
+        obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
+        obtain ⟨zs,items,rfl⟩ := items_run ns inner
         cases one
-        have := constraint_step set
-        exact ⟨false,left_,more,rfl,grammar,by simp [format] at len ⊢; omega,by simp,m',
-          ⟨this.1.trans here.1,this.2.1.trans here.2.1,this.2.2.1.trans here.2.2.1,this.2.2.2.1.trans here.2.2.2.1,this.2.2.2.2.trans here.2.2.2.2⟩,[],rfl,rfl,rfl⟩
-      · rename_i no e
-        obtain ⟨_,e2⟩ := List.cons.inj e
-        exact (no _ e2.symm).elim
-    | false =>
-      simp only [Bool.false_eq_true,ite_false,List.nil_append] at one len
-      cases grammar with
-      | nil =>
-        cases one
-        rw [List.append_nil] at sum
-        exact ⟨s0,same,sum ▸ opened⟩
-      | @cons c body ns rest cs' b some_ commands =>
-        have arg := argument_body b (rest.map String.ofList)
-        simp only [List.map_cons,List.map_append,show String.ofList ['('] = "(" from rfl,show String.ofList [')'] = ")" from rfl] at one
-        have finish : ∀ (m' : ScriptSource.State) (ys : List Argument), Items files k flags path m ns m' ys →
-            r = .yield (rest.map String.ofList,m',if c && !flags.whole then o.push (.group ys) else o ++ ys.toArray) →
-            match r with
-            | .done st => ∃ s0, Same s s0 ∧ Opened files k flags path s0 cs st.2.1 st.2.2.toList
-            | .yield st => ∃ g rest more, st.1 = ((if g then format else []) ++ rest).map String.ofList ∧
-                Commands rest more ∧ ((if g then format else []) ++ rest).length ≤ n ∧
-                (g = true → Same s st.2.1 ∧ st.2.2 = #[] ∧ more = cs) ∧
-                ∃ s0, Same s s0 ∧ ∃ before, before ++ more = cs ∧ Opened files k flags path s0 before st.2.1 st.2.2.toList := by
-          rintro m' ys items rfl
-          refine ⟨false,rest,cs',rfl,commands,by simp at len ⊢; omega,by simp,s0,same,before ++ [(c,ns)],by simpa using sum,?_⟩
-          have := opened_append opened (c := (c,ns)) (cs := []) ⟨m',ys,[],items,⟨rfl,rfl⟩,rfl⟩
-          clear one arg
-          cases c <;> cases w : flags.whole <;> simpa [w] using this
-        cases c with
-        | true =>
-          simp only [command,ite_true,String.ofList_toList] at one
-          split at one
-          · rename_i e; cases e
-          · rename_i e; exact absurd (List.cons.inj e).1 (by decide +kernel)
-          · rename_i e
-            obtain ⟨e1,e2⟩ := List.cons.inj e
-            obtain ⟨_,e3⟩ := List.cons.inj e2
-            subst e1
-            subst e3
-            rw [arg] at one
-            simp only [show ("GROUP" == "ASSERT") = false by decide +kernel,Bool.false_eq_true,ite_false] at one
-            obtain ⟨names,got,one⟩ := bound_run one
-            cases arguments_body (by decide +kernel) b some_ got
-            obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
-            obtain ⟨zs,items,rfl⟩ := items_run ns inner
-            cases one
-            exact finish m' zs items (by simp)
-          · rename_i no e
-            obtain ⟨_,e2⟩ := List.cons.inj e
-            exact (no _ e2.symm).elim
-        | false =>
-          simp only [command,Bool.false_eq_true,ite_false,String.ofList_toList] at one
-          split at one
-          · rename_i e; cases e
-          · rename_i e; exact absurd (List.cons.inj e).1 (by decide +kernel)
-          · rename_i e
-            obtain ⟨e1,e2⟩ := List.cons.inj e
-            obtain ⟨_,e3⟩ := List.cons.inj e2
-            subst e1
-            subst e3
-            rw [arg] at one
-            simp only [show ("INPUT" == "ASSERT") = false by decide +kernel,Bool.false_eq_true,ite_false] at one
-            obtain ⟨names,got,one⟩ := bound_run one
-            cases arguments_body (by decide +kernel) b some_ got
-            obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
-            obtain ⟨zs,items,rfl⟩ := items_run ns inner
-            cases one
-            exact finish m' zs items (by simp)
-          · rename_i no e
-            obtain ⟨_,e2⟩ := List.cons.inj e
-            exact (no _ e2.symm).elim
-  · rintro ⟨ts,m,o⟩ ⟨g,rest,more,e,commands,len,first,s0,same,before,sum,opened⟩
-    cases g with
-    | true => simp [format] at len
-    | false =>
-      simp only [Bool.false_eq_true,ite_false,List.nil_append] at len
-      have : rest = [] := List.length_eq_zero_iff.mp (Nat.le_zero.mp len)
-      subst this
-      cases commands
-      rw [List.append_nil] at sum
-      exact ⟨s0,same,sum ▸ opened⟩
+        exact ⟨rfl,m',zs,items,by simp⟩
+      | format ns =>
+        dsimp only at one
+        split at one
+        · obtain ⟨_,no,_⟩ := bound_run one; cases no
+        · rename_i fit
+          obtain ⟨u,set,one⟩ := bound_run one
+          cases one
+          refine ⟨?_,u,constraint_step set,rfl⟩
+          cases ns with
+          | nil => simp at fit
+          | cons n ns => simpa [known,native] using fits_x86 (by simpa [native] using fit)
+      | _ => cases simple
+  obtain ⟨knowns,ys,opened,e⟩ := found
+  refine ⟨knowns,?_⟩
+  rw [e]
+  have start : Same s {s with scripts := s.scripts.push path ++ #[]} := ⟨rfl,rfl,rfl,rfl,rfl⟩
+  simpa using Opened.later start opened
 
 #print axioms resolved
 end ScriptResolve
