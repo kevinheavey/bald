@@ -2527,7 +2527,7 @@ functions of nine crates together, since one table passes through all of them.
   table gets the bases of its own name, if no two names share an output section.
   [NamesApart](../verification/aeneas/NamesApart.lean) proves that they don't, as long as no section is SHF_GNU_MBIND.
 - [SectionKept](../verification/aeneas/SectionKept.lean): Bald reads a loaded section without SHF_COMPRESSED as the file has it, never from `decompressed`.
-  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) makes the `Pool` of a name from the shards of the grouped route.
+  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) says what the shards of the grouped route leave (`Shelves`).
 - [MergeSections](../verification/aeneas/MergeSections.lean) goes back from the shards to one section on the ordinary route: each
   row of its table has the place that `merge_shard` gave the fragment, for tables that compare bytes or hashes, and for those
   that are only made when a relocation needs them. [MergeStageSections](../verification/aeneas/MergeStageSections.lean) makes the `Pool` of a name from this.
@@ -2550,6 +2550,8 @@ functions of nine crates together, since one table passes through all of them.
   each new table takes all fragments (`every_shard_ends`).
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
+- [MergeStageNames](../verification/aeneas/MergeStageNames.lean) puts the output names of a link together. `rests_of_names` gives the field `rests` of `Computed`
+  for all tables of either route, if `finish_merge_dedup` combines the results of the functions above as `Names` says, which is read from the code.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 

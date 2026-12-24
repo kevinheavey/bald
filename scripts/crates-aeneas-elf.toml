@@ -1173,7 +1173,7 @@ uses = ["layout-bin-merge-dedup"]
 roots = ["crate::lay_shards", "crate::place_name", "crate::names_of_outputs", "crate::bases_in", "crate::rebase"]
 include = ["bald_arithmetic::_", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_bin_merge_names::MergeNameId", "bald_layout_bin_merge_names::_::index", "bald_layout_bin_merge_names::_::from_usize_unchecked"]
 cases = "ShardRegionsCases"
-modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends", "laid_apart", "rebase_ends"], ShardBases = ["names_ends", "bases_ends"], MergeStageGrouped = ["grouped_pool", "grouped_computed"], MergeStageSections = ["pool_room", "section_computed"], MergeStageCut = ["tables_of_accepted", "eligible_of_accepted", "cut_of_scan"] }
+modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends", "laid_apart", "rebase_ends"], ShardBases = ["names_ends", "bases_ends"], MergeStageGrouped = ["power_divides"], MergeStageSections = ["pool_room"], MergeStageNames = ["rested_of_section", "rested_of_shelves", "finished_of_rebase", "rests_of_names"], MergeStageCut = ["tables_of_accepted", "eligible_of_accepted", "cut_of_scan"] }
 
 [layout-bin-merge-finish.models]
 "bald_layout_bin_merge_names.MergeNameId.Insts.CoreCloneClone.clone" = "fun x => ok x"
