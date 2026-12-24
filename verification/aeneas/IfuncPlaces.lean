@@ -1,8 +1,8 @@
-import IpltSlots
+import IfuncSlots
 /-! The slots of the IFUNCs that the files use: names with one resolver share a slot. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases
 set_option linter.unusedSimpArgs false
-namespace IpltSlots
+namespace IfuncSlots
 open bald_got_key (GotTarget)
 open bald_iplt_table (IpltTable IpltSlotId)
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
@@ -254,4 +254,4 @@ theorem shared (r : bald_resolve_types.Resolution) (files : Slice bald_input_typ
   exact run
 
 #print axioms shared
-end IpltSlots
+end IfuncSlots

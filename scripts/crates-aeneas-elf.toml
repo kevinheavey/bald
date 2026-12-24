@@ -1098,7 +1098,7 @@ types = [
 ]
 functions = ["got.add_site", "resolver_place"]
 cases = "GotTableCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IpltSlots = ["added", "split", "retained"], IpltPlaces = ["shared"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "split", "retained"], IfuncPlaces = ["shared"] }
 
 [layout-ifunc-aliases.models]
 "bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"

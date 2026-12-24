@@ -6,7 +6,7 @@ import Straight
 /-! The table of the IFUNCs: each has a slot, and names of one IFUNC can share it. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases
 set_option linter.unusedSimpArgs false
-namespace IpltSlots
+namespace IfuncSlots
 open bald_got_key (GotTarget)
 open bald_iplt_table (IpltTable IpltSlotId)
 
@@ -397,4 +397,4 @@ theorem retained (t : IpltTable) (direct : std.collections.hash.set.HashSet GotT
 #print axioms added
 #print axioms split
 #print axioms retained
-end IpltSlots
+end IfuncSlots
