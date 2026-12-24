@@ -270,6 +270,9 @@ pub struct ScanCommonInputs<'a> {
     pub defer_global_got: bool,
     pub eh: Option<&'a EhInputs<'a>>,
     pub report_errors: Option<&'a bald_args_diagnostics::Diagnostics>,
+    /// List every relocation that the target refuses, not only the first. A link asks for this
+    /// when a scan has failed, and scans again.
+    pub all_errors: bool,
     pub resolution: &'a Resolution<'a>,
     pub section_flags: &'a [u64],
     pub global_flags: &'a [u8],

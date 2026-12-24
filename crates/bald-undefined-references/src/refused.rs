@@ -4,7 +4,6 @@ use crate::{Locations, at_relocation, lines::LineCache, lld_references};
 use anyhow::Error;
 use bald_args_diagnostics::Diagnostics;
 use bald_input_types::ObjectFile;
-use std::cell::RefCell;
 
 /// The section and offset of a relocation.
 pub type Place = (usize, u64);
@@ -66,28 +65,25 @@ impl Refused {
 
 /// The errors met so far by a loop that goes on after each, to find them all.
 #[derive(Default)]
-pub struct Collector(RefCell<Vec<Error>>);
+pub struct Collector(Vec<Error>);
 
 impl Collector {
-    /// What `result` holds, or nothing if it is an error, which is about the
-    /// relocation at `place`.
-    #[inline(always)]
-    pub fn accept<T: Default>(&self, result: anyhow::Result<T>, object: &ObjectFile<'_>, place: Place) -> T {
-        result.unwrap_or_else(|error| {
-            self.push(Refused::at(object, place, error));
-            T::default()
-        })
+    /// Note the error of the relocation at `place`.
+    #[cold]
+    #[inline(never)]
+    pub fn refuse(&mut self, object: &ObjectFile<'_>, place: Place, error: Error) {
+        self.push(Refused::at(object, place, error));
     }
 
     #[cold]
     #[inline(never)]
-    pub fn push(&self, error: Error) {
-        self.0.borrow_mut().push(error);
+    pub fn push(&mut self, error: Error) {
+        self.0.push(error);
     }
 
     #[inline]
     pub fn finish(self) -> anyhow::Result<()> {
-        Refused::join(self.0.into_inner()).map_or(Ok(()), Err)
+        Refused::join(self.0).map_or(Ok(()), Err)
     }
 }
 

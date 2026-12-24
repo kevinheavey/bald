@@ -22,25 +22,39 @@ instance : Foreign Unit where
   type12 := Unit
   type13 := Unit
   type14 := Unit
-  type15 := Unit
+  -- A file has one section, and this is its place.
+  type15 := Std.U32
   type16 := Unit
   type17 := Unit
   type18 := Unit
+/-- A 64-bit word with an absolute address -/
+def word : bald_elf_abi.Rela := ⟨0#u64,1#u64,0#i64⟩
+
 instance : Calls Unit where
-  function0 := fun _ _ e => ok (.Err e)
-  function1 := fun _ => ok "type"
-  function2 := fun s _ => ok s
-  function3 := fun _ _ => ok false
-  function4 := fun _ _ => fail .panic
-  function5 := fun _ _ => ok ()
-  function6 := fun _ _ _ _ => fail .panic
-  function7 := fun _ _ _ => fail .panic
-  function8 := fun d _ => ok d
-  function9 := fun _ _ _ d => ok d
-  function10 := fun _ _ => ok ()
-  function11 := fun _ _ _ _ _ => fail .panic
-  function12 := fun _ => fail .panic
-  function13 := fun _ _ _ _ _ _ => fail .panic
+  function0 := fun _ _ => fail .panic
+  function1 := fun _ _ e => ok (.Err e)
+  function2 := fun _ => ok "type"
+  function3 := fun e _ => ok e
+  function4 := fun s _ => ok s
+  function5 := fun _ => fail .panic
+  function6 := fun _ => fail .panic
+  function7 := fun _ _ => ok (.Full (Slice.from [word] (by simp; scalar_tac)))
+  function8 := fun _ _ => ok (.Ok (Array.to_slice (Array.repeat 8#usize 0#u8)))
+  function9 := fun _ => ok ⟨0#usize,1#usize⟩
+  function10 := fun place _ => ok (some place)
+  function11 := fun _ _ => ok false
+  function12 := fun _ _ => fail .panic
+  function13 := fun _ _ => ok ()
+  function14 := fun _ _ _ _ => fail .panic
+  function15 := fun _ _ out _ => ok (.Ok (),{ out with has_auth_data := true })
+  function16 := fun _ _ _ => fail .panic
+  function17 := fun _ _ _ _ _ => fail .panic
+  function18 := fun _ _ _ _ _ _ _ _ => fail .panic
+  function19 := fun _ _ _ _ _ _ => fail .panic
+  function20 := fun _ => ok (.Ok ())
+  function21 := fun _ _ _ _ _ => fail .panic
+  function22 := fun _ _ _ _ _ _ => fail .panic
+  function23 := fun _ _ => fail .panic
 
 /-- An empty value of a field that no case reads. -/
 macro "nothing" : tactic => `(tactic| first
@@ -87,7 +101,8 @@ def loaded : bald_reloc_scan_loop.FileCx := { file with obj := { object with sec
 
 def demands : bald_reloc_scan_loop.demands.Demands := by constructor <;> nothing
 def options : bald_reloc_scan.X86ScanOptions := by constructor <;> nothing
-def linker : X86 := ⟨(),options,Array.repeat 256#usize 0#u8⟩
+/-- The classes of absolute words and of the local-dynamic access -/
+def linker : X86 := ⟨0#u32,options,Array.make 256#usize ((List.range 256).map fun i => if i = 1 then 99#u8 else if i = 20 then 9#u8 else 0#u8) (by simp)⟩
 
 /-- The rows consumed and slots asked for by the first relocation, which has a full class. -/
 def scan (code : List Std.U8) (rows : List bald_elf_abi.Rela) (h : code.length ≤ Usize.max := by scalar_tac)
@@ -105,21 +120,26 @@ def ScanCall := scan [0x48#u8,0x8d#u8,0x3d#u8,0#u8,0#u8,0#u8,0#u8,0xe8#u8,0#u8,0
 /-- `lea x@tlsdesc(%rip),%rax` -/
 def ScanDescriptor := scan [0x48#u8,0x8d#u8,0x05#u8,0#u8,0#u8,0#u8,0#u8] [row 3#u64 34 (-4)#i64]
 
-/-- Hooks for the loop that note each absolute word and scan every other type. -/
-def hooks (code : Slice Std.U8) : bald_reloc_scan_loop.Rows X86 Std.U32 where
-  coremarkerCopyInst := core.marker.CopyU32
-  classify := fun _ _ r _ => do let t ← bald_elf_abi.Rela.rtype r; ok (.Ok (some t))
-  absolute := fun _ t _ => ok (t = 1#u32)
-  resolves := fun _ _ t => ok (t ≠ 1#u32)
-  scan := fun x _ s out => do
-    let (r,out) ← X86.site x 9#u8 s ⟨code,true,false⟩ out
-    ok (r,x,out)
-
 /-- The absolute words that the loop finds behind an access and its call -/
-def ScanAfter := match (bald_reloc_scan_loop.scan_rows (hooks (bytes [0x48#u8,0x8d#u8,0x3d#u8,0#u8,0#u8,0#u8,0#u8,0xe8#u8,0#u8,0#u8,0#u8,0#u8]))
-    linker loaded 0#usize (.Full (Slice.from [row 3#u64 20 (-4)#i64,row 8#u64 4 (-4)#i64,row 0#u64 1 0#i64] (by simp; scalar_tac))) true demands).match with
-  | .ok (.Ok _,_,d) => some (d.absolute.val.map fun s : bald_input_types.SectionRelocationId => UScalar.val (ty := .U32) s.relocation)
+def ScanAfter := match (bald_reloc_scan_loop.scan_relocations false X86.Insts.Bald_reloc_scan_loopRelocScanU8 linker loaded 0#usize
+    (.Full (Slice.from [row 3#u64 20 (-4)#i64,row 8#u64 4 (-4)#i64,word] (by simp; scalar_tac))) true
+    ⟨bytes [0x48#u8,0x8d#u8,0x3d#u8,0#u8,0#u8,0#u8,0#u8,0xe8#u8,0#u8,0#u8,0#u8,0#u8],true,false⟩ demands).match with
+  | .ok (.Ok _,_,_,d) => some (d.absolute.val.map fun s : bald_input_types.SectionRelocationId => UScalar.val (ty := .U32) s.relocation)
   | _ => none
+
+/-- Whether the parser of `.eh_frame` ran, and the absolute words noted, for a file with one section -/
+def visited (place : bald_layout_placement.ScanTargets) (output input : Std.U64) : Option (Bool × Nat) :=
+  let cx := { file with
+    common := { common with section_flags := Slice.from [output] (by simp; scalar_tac) }
+    obj := { object with sections := Slice.from [⟨0#u32,1#u32,input,0#u64,0#u64,8#u64,0#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac) } }
+  match (bald_reloc_scan_loop.scan_sections X86.Insts.Bald_reloc_scan_loopRelocScanU8 linker cx place ⟨0#usize,1#usize⟩ demands).match with
+  | .ok (.Ok _,_,d) => some (d.has_auth_data,d.absolute.val.length)
+  | _ => none
+
+/-- A dropped section, `.eh_frame`, a merged one, and one in the first output section -/
+def ScanPlaces := [0#u32,1#u32,2#u32,4294967295#u32].map fun place => visited place 2#u64 2#u64
+/-- An unloaded section in a loaded output section -/
+def ScanUnloaded := visited 4294967295#u32 2#u64 0#u64
 
 def found (r : Result Bool) : Option Bool := match r.match with | .ok b => some b | _ => none
 

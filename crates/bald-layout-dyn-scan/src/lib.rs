@@ -629,6 +629,7 @@ pub fn scan_pre(
                 scripted: opts.prepare.script.is_some(),
                 eh: Some(&eh),
                 report_errors: opts.prepare.diagnostics.filter(|_| opts.noinhibit_exec),
+                all_errors: false,
                 resolution,
                 section_flags: sec_flags,
                 global_flags: &gflags,

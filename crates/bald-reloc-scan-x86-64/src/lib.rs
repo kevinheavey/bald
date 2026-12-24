@@ -65,7 +65,7 @@ impl RelocScan for X86<'_> {
     }
     #[inline(always)]
     fn classify<const IFUNCS: bool>(&self, cx: &FileCx<'_>, rela: &Rela, _: bool) -> Result<Option<u8>> {
-        self.class_of(cx.obj, rela).map(Some)
+        Ok(Some(self.class_of(cx.obj, rela)?))
     }
     #[inline(always)]
     fn absolute(&self, class: u8) -> bool {
@@ -854,7 +854,7 @@ pub(crate) fn scan_file_in(
             .collect::<Vec<Result<_>>>()
     };
     let parts = parallel(par);
-    let (mut demands, refused) = (new_demands(), Collector::default());
+    let (mut demands, mut refused) = (new_demands(), Collector::default());
     for part in parts {
         match part {
             Ok(part) => demands.extend(part),
