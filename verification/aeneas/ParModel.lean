@@ -345,6 +345,15 @@ def Par.iter_mut {T Iter Item : Type} [last : Gives_back Iter T] (inst : rayon.i
 def Par.into_iter {T Iter Item : Type} (inst : rayon.iter.IntoParallelIterator T Iter Item) (par : Par) (x : T) :
     Result Iter := inst.into_par_iter par x
 
+/-- The same for items with `&mut` borrows inside, and the vector that they come back in. -/
+def Par.into_iter.lent {T : Type} (_ : rayon.iter.IntoParallelIterator (alloc.vec.Vec T) (rayon.vec.IntoIter T) T) (par : Par)
+    (v : alloc.vec.Vec T) : Result (rayon.vec.IntoIter T × (rayon.vec.IntoIter T → alloc.vec.Vec T)) := ok (⟨par,v⟩,(·.vec))
+
+/-- A `map` over items with borrows inside. -/
+structure Lent (Self F Item R : Type) where
+  inst : rayon.iter.ParallelIterator Self Item
+  fn : Writes F Item (R × Item)
+
 /-- Rayon refuses pieces of no size. -/
 def Par.chunks {T : Type} (par : Par) (s : Slice T) (size : Std.Usize) : Result (rayon.slice.chunks.Chunks T) :=
   if size.val = 0 then fail .panic else ok ⟨par,s,size⟩
@@ -361,6 +370,11 @@ def Par.windows {T : Type} (par : Par) (s : Slice T) (size : Std.Usize) : Result
 instance (T : Type) : Lends (rayon.slice.IterMut T) T where
   put i out := if h : out.length = i.slice.val.length then
       ok { i with slice := .from out (h ▸ i.slice.property) } else fail .panic
+
+/-- For items with borrows inside only, so not an instance. -/
+@[reducible] def lendsVec (T : Type) : Lends (rayon.vec.IntoIter T) T where
+  put i out := if h : out.length = i.vec.val.length then
+      ok { i with vec := .from out (h ▸ i.vec.property) } else fail .panic
 
 /-- A piece has as many items after a closure as before. -/
 instance (T : Type) : Lends (rayon.slice.chunks.ChunksMut T) (Slice T) where
@@ -652,6 +666,19 @@ def reduce.default {Self OP ID Item : Type} (inst : rayon.iter.ParallelIterator 
     (i : Self) (id : ID) (f : OP) : Result Item := do
   let i ← inst.drive i
   i.runs.join (fold op identity id f) fun a b => op.call f (a,b)
+
+/-- `map` over items that have borrows inside, with a closure that writes to them. -/
+def map.lent {Self F Item R : Type} (_ : rayon.iter.ParallelIterator Self Item) (_ : Writes F Item (R × Item)) (i : Self) (f : F) :
+    Result (rayon.iter.map.Map Self F × (rayon.iter.map.Map Self F → Self)) := ok (⟨i,f⟩,(·.base))
+
+def collect.lent {C F Item R : Type} (mapped : Lent (rayon.vec.IntoIter Item) F Item R) (into : rayon.iter.FromParallelIterator C R)
+    (i : rayon.iter.map.Map (rayon.vec.IntoIter Item) F) : Result (C × rayon.iter.map.Map (rayon.vec.IntoIter Item) F) := do
+  let items ← mapped.inst.drive i.base
+  let done ← items.mapRuns fun _ => each (mapped.fn.call i.f)
+  let out ← done.mapRuns fun _ xs => ok (xs.map (·.1))
+  let all ← into.from_items out
+  let base ← (lendsVec Item).put i.base (done.all.map (·.2))
+  ok (all,{ i with base := base })
 
 def any.default {Self P Item : Type} (inst : rayon.iter.ParallelIterator Self Item)
     (fn : core.ops.function.Fn P Item Bool) (i : Self) (p : P) : Result Bool := do

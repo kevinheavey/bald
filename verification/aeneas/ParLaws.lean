@@ -235,6 +235,28 @@ theorem each_join {f : α → Result β} : ∀ {xs ys : List α} {a b : List β}
     | vis e k => simp [head] at one
     | div => simp [head] at one
 
+theorem lends_vec (par : Par) (v : alloc.vec.Vec α) (out : List α) (len : out.length = v.val.length) :
+    ∃ back, (lendsVec α).put (⟨par,v⟩ : rayon.vec.IntoIter α) out = ok ⟨par,back⟩ ∧ back.val = out :=
+  ⟨.from out (len ▸ v.property),dite_eq_left len,alloc.vec.Vec.from_val _ _⟩
+
+/-- A closure that writes to its items: `collect` gives what it returned for each, and the items come back changed. -/
+theorem collect_lent {F R : Type} {fn : Writes F α (R × α)} (par : Par) (v : alloc.vec.Vec α) (f : F) (P : α → R × α → Prop)
+    (run : ∀ x ∈ v.val, ∃ y, fn.call f x = ok y ∧ P x y) :
+    ∃ out back ys, collect.lent ⟨rayon.vec.IntoIter.Insts.RayonIterParallelIterator α,fn⟩ (alloc.vec.Vec.Insts.RayonIterFromParallelIterator R)
+      ⟨⟨par,v⟩,f⟩ = ok (out,⟨⟨par,back⟩,f⟩) ∧ List.Forall₂ P v.val ys ∧ out.val = ys.map (·.1) ∧ back.val = ys.map (·.2) := by
+  obtain ⟨items,drive,all⟩ := gives_vec par v
+  obtain ⟨ys,mapped,each_⟩ := each_ok (fn.call f) P v.val run
+  obtain ⟨r1,run1,is1⟩ := mapRuns_ok (fun _ => each (fn.call f)) (fun n xs zs out h => each_append h) items.runs 0 ys (by rw [show items.runs.items = v.val from all]; exact mapped)
+  obtain ⟨r2,run2,is2⟩ := mapRuns_ok (fun _ (xs : List (R × α)) => ok (xs.map (·.1))) (fun n xs zs out h => ⟨_,_,rfl,rfl,by simpa using h.symm⟩) r1 0
+    (ys.map (·.1)) (by rw [is1])
+  have len := each_.length_eq
+  have few := v.property
+  obtain ⟨out,made,isOut⟩ := vec_ok (xs := ys.map (·.1)) (by rw [List.length_map]; omega)
+  obtain ⟨back,put,isBack⟩ := lends_vec par v (ys.map (·.2)) (by rw [List.length_map]; omega)
+  refine ⟨out,back,ys,?_,each_,isOut,isBack⟩
+  simp only [collect.lent,drive,bind_ok,Items.mapRuns,run1,run2]
+  simp only [alloc.vec.Vec.Insts.RayonIterFromParallelIterator,Items.all,is2,is1,made,put,bind_ok]
+
 /-- What runs of items were mapped to, together. -/
 theorem mapRuns_each {f : α → Result β} : ∀ (r : Runs α) (n : Nat) (r' : Runs β),
     r.mapRuns (fun _ => each f) n = ok r' → each f r.items = ok r'.items := by
