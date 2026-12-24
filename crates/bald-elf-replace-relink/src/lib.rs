@@ -122,6 +122,8 @@ pub struct Attempt<'a> {
     required: rustc_hash::FxHashSet<Vec<u8>>,
     /// The names `--defsym` gives another name to.
     aliased: rustc_hash::FxHashSet<Vec<u8>>,
+    /// The options let an executable's strong references stay undefined.
+    ignores_undefined: bool,
     inputs: &'a [bald_args_common::Input<'a>],
     exports: Option<std::sync::Arc<exports::Policy>>,
     /// The link's version script, which makes the names it does not keep
@@ -338,6 +340,9 @@ fn attempt<'cmd>(
         ),
         required,
         aliased: elf.dynamic.defsym_aliases.iter().map(|(_, name)| name.as_bytes().to_vec()).collect(),
+        ignores_undefined: output != FinalImage::Shared
+            && (!elf.linking.unresolved.checks_object_undefined(elf.output_kind, false)
+                || !elf.linking.ignore_unresolved.is_empty()),
         inputs: &args.common.inputs,
         exports,
         script,
@@ -703,6 +708,13 @@ fn place(
         )?;
         let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } =
             complete::transitions(par, &parsed, changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
+        bald_elf_replace_imports_kept::unprovided::unprovided(
+            par,
+            &parsed,
+            changed,
+            &shelf,
+            attempt.ignores_undefined,
+        )?;
         unused.extend(relaid.borrow().unused.iter().cloned());
         unused.retain(|name| !attempt.required.contains(name));
         if let Some(policy) = attempt.exports.as_ref().filter(|_| changed.len() > named) {

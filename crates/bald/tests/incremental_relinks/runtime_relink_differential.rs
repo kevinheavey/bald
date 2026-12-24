@@ -577,3 +577,71 @@ fn a_collected_definition_that_goes_lets_an_archive_member_in() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// Where the options let a reference stay undefined, a full link writes zero
+/// for a position-dependent executable's pointer to the name, and keeps the
+/// slot of a call or of a GOT load only while an object has one. The loader
+/// does not start a program with any other relocation against such a name.
+#[test]
+fn a_name_that_no_library_provides_is_bound_as_a_full_link_binds_it() {
+    let main =
+        "#include <stdio.h>\nint k(int); int l(void);\nint main(void) { printf(\"%d %d\\n\", k(1), l()); return 0; }\n";
+    let other = "int l(void) { return 5; }\n";
+    let pointer = "extern char gone[]; char *volatile q = gone;\nint k(int a) { return q ? 7 : a; }\n";
+    let pad = |source: &str| format!("{source}int pad(void) {{ return 1; }}\n");
+    let address = "extern char gone[];\nint k(int a) { return a < 0 ? (int)(long)gone : a; }\n";
+    let call = "int gone(int);\nint k(int a) { return a < 0 ? gone(a) : a; }\n";
+    for mode in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        for (pie, cflag, before, edited) in [
+            ("-no-pie", "-fno-pie", pointer, pad(pointer)),
+            ("-no-pie", "-fno-pie", call, pad(pointer)),
+            ("-pie", "-fPIC", address, pad(call)),
+        ] {
+            for policy in ["-Wl,--unresolved-symbols=ignore-all", "-Wl,-z,undefs"] {
+                let flags = &[pie, "-Wl,-z,lazy", policy, mode];
+                let sources = [("main", main), ("k", before), ("l", other)];
+                let (log, relinked, cold) = relink_and_compare("unprovided", (flags, cflag), &sources, ("k", &edited));
+                assert_eq!(cold, ("exit 0".to_string(), "1 5\n".to_string()), "cold link");
+                assert_eq!(relinked, cold, "{flags:?}: the relinked program differs from the cold link; log:\n{log}");
+                // An object that does not use the name is patched still.
+                // (The first program reads the name's GOT slot: it does not start.)
+                if pie == "-pie" {
+                    continue;
+                }
+                let edit = pad(other).replace('5', "6");
+                let (log, relinked, _) = relink_and_compare("provided", (flags, cflag), &sources, ("l", &edit));
+                assert_eq!(relinked, ("exit 0".to_string(), "1 6\n".to_string()), "relink log:\n{log}");
+                assert!(log.contains("replace-link"), "expected a patch:\n{log}");
+            }
+        }
+    }
+}
+
+/// A position-dependent executable's pointer to a weak name that nothing
+/// defines is zero, whatever the program is loaded with.
+#[test]
+fn a_position_dependent_pointer_to_a_weak_undefined_name_stays_zero() {
+    let cflags = ["-O1", "-fno-pie", "-ffunction-sections", "-fdata-sections"];
+    for mode in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        let dir = scratch("weakpointer");
+        let object = |name: &str, source: &str| compile(&dir, name, source, &cflags);
+        let main =
+            object("main", "#include <stdio.h>\nint k(void);\nint main(void) { printf(\"%d\\n\", k()); return 0; }\n");
+        let used = "extern int hook(void) __attribute__((weak));\n";
+        let edited = object("k", &format!("{used}int k(void) {{ return hook ? 1 : 0; }}\n"));
+        let library = dir.join("libhook.so");
+        let hook = compile(&dir, "hook", "int hook(void) { return 3; }\n", &["-fPIC"]);
+        Command::new("gcc").args(["-shared", "-o"]).arg(&library).arg(&hook).checked_output();
+        let (exe, fresh) = (dir.join("out"), dir.join("cold"));
+        let flags = ["-no-pie", mode];
+        link(&dir, &flags, &[&main, &edited], &exe, true);
+        object("k", &format!("{used}int (*volatile q)(void) = hook;\nint k(void) {{ return q ? 7 : 2; }}\n"));
+        let log = link(&dir, &flags, &[&main, &edited], &exe, true);
+        link(&dir, &flags, &[&main, &edited], &fresh, false);
+        for program in [&fresh, &exe] {
+            let output = Command::new(program).env("LD_PRELOAD", &library).checked_output();
+            assert_eq!(output.stdout, b"2\n", "{}; relink log:\n{log}", program.display());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
