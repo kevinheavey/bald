@@ -1077,9 +1077,11 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
-  is proved. The loop in `diagnose_undefined`, which refuses the link, is not translated. The proof
+  is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in
+  `bald-undefined-collect`, which puts the uses of all files together, and the loop in `diagnose_undefined`, which writes
+  the text of each error. In GNU mode that loop writes one text for each place in the list from `join`, so this list must not be empty. The proof
   also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.
-- The scan accepts such a reference to `__tls_get_addr`, and Bald refuses the link only when it applies the relocation, so
+- The scan accepts a reference to a `__tls_get_addr` that no input defines, and Bald refuses the link only when it applies the relocation, so
   `ScanClaim.refuses` is about the whole link. It is proved that the loop over a loaded section returns an error at a
   symbol with the flag `DEFERRED` (`section_deferred` in [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean)), and that `global_slot`
   gives a `DeferredUndef` name of value zero this flag (`deferred` in [LinkSlotDeferred](../verification/aeneas/LinkSlotDeferred.lean), without

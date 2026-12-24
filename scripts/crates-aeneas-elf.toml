@@ -1242,6 +1242,13 @@ cases = "NoteGroupCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
 modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["inside"] }
 
+[undefined-diagnose]
+labels = true
+roots = ["crate::verdict::judge"]
+include = ["bald_resolve_types::StrongReference", "bald_args_elf::UndefAction", "bald_args_elf::Unresolved", "bald_args_elf::_::diagnostic", "bald_args_elf::_::eq", "bald_input_types::FileId", "bald_input_types::_::from_usize_unchecked"]
+cases = "VerdictCases"
+modules = { UndefinedVerdict = ["live_refused", "hidden_refused", "unused_passes"] }
+
 [undefined-collect]
 roots = ["crate::candidates::undefined_candidates", "crate::file_references"]
 include = ["bald_resolve_types::_", "bald_input_types::_"]

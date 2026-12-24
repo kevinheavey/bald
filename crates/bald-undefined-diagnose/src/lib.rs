@@ -2,9 +2,12 @@
 use anyhow::Result;
 use bald_args_diagnostics::{ResolveError, ResolveErrorKind};
 use bald_args_elf::{UndefAction, Unresolved};
-use bald_input_types::{FileId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, Global, RANK_UNDEF, Resolution, StrongReference, visibility_name};
+use bald_input_types::{FileRef, GlobalId};
+use bald_resolve_types::{Definition, Global, RANK_UNDEF, Resolution, visibility_name};
 use bald_undefined_collect::candidates::{Candidate, CandidateRules, undefined_candidates};
+use verdict::{DiagnosticOrigin, Name, Policy, Uses, Verdict, judge};
+
+mod verdict;
 
 /// Script expression reads are references that take up `PROVIDE` definitions.
 #[derive(Clone, Copy)]
@@ -28,22 +31,6 @@ pub struct UndefinedDiagnosticInputs<'a, 'link> {
     /// ld.lld's driver: a symbol named only by R_*_NONE is no reference.
     pub ld_lld: bool,
     pub debug: bald_layout_bin_names::DebugOutput,
-}
-
-/// A forced root affects extraction but is not itself a diagnostic site.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DiagnosticOrigin {
-    File(FileId),
-    Expression,
-}
-impl DiagnosticOrigin {
-    fn from_reference(reference: StrongReference, live_file: Option<usize>) -> Option<Self> {
-        match reference {
-            StrongReference::Forced => live_file.map(|i| Self::File(FileId::from_usize_unchecked(i))),
-            StrongReference::File(file) => Some(Self::File(file)),
-            StrongReference::Expression => Some(Self::Expression),
-        }
-    }
 }
 
 /// Confirm unresolved candidates are actually relocation-referenced, then
@@ -90,39 +77,47 @@ fn diagnose_undefined<'link>(
         let symbol = |name: &[u8]| diagnostics.symbol(name).into();
         bald_undefined_references::lld_references(inputs.files, (sites, &lines), symbol)
     };
+    let policy = Policy {
+        ld_lld: inputs.ld_lld,
+        gc_sections: inputs.gc_sections,
+        shared: inputs.shared,
+        unresolved: inputs.unresolved,
+        action: inputs.undef_action,
+    };
     for (index, reference, visibility) in candidates {
         let global = &globals[index.index()];
         // A --defsym alias may have defined this name after classification.
         if global.rank != RANK_UNDEF {
             continue;
         }
-        let Some(reference) = reference else {
-            if let Some(&file) = referenced.get(&index) {
+        let live_file = referenced.get(&index).copied();
+        let name = Name {
+            visibility,
+            versioned: bald_byte_search::find(b'@', global.name()).is_some(),
+            ignored: inputs.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name()),
+        };
+        let uses = Uses { live: live_file, discarded: discarded_references.contains(&index) };
+        let (origin, action) = match judge(&policy, &name, &uses, reference) {
+            Verdict::Accepted => continue,
+            Verdict::Dropped => {
+                strong_dynamic_references.extend(matches!(global.def, Definition::WeakUndef).then_some(index));
+                continue;
+            }
+            Verdict::Unrooted(file) => {
                 errors.push(ResolveError::other(format!(
                     "undefined symbol: {}\n>>> referenced by {}",
                     diagnostics.symbol(global.name()),
                     inputs.files[file].name
                 )));
+                continue;
             }
-            continue;
+            Verdict::Undefined { origin, action } => (origin, action),
         };
-        // A plain -u only roots extraction and collection; ld and mold leave
-        // an unsatisfied one undefined without complaint. A live reference
-        // from an object is still one, as in ld and lld.
-        let live_file = referenced.get(&index).copied();
-        let Some(reference) = DiagnosticOrigin::from_reference(reference, live_file) else { continue };
-        if matches!(reference, DiagnosticOrigin::File(_))
-            && live_file.is_none()
-            && (visibility == 0 || inputs.ld_lld || inputs.gc_sections || discarded_references.contains(&index))
-        {
-            strong_dynamic_references.extend(matches!(global.def, Definition::WeakUndef).then_some(index));
-            continue;
-        }
+        let sites = locations.get(&index);
         if visibility != 0 {
             // lld: "undefined hidden symbol: p" and who refers to it; GNU ld:
             // "hidden symbol `p' isn't defined".
             let (kind, name) = (visibility_name(visibility), diagnostics.symbol(global.name()));
-            let sites = locations.get(&index);
             let text = if !inputs.ld_lld {
                 // After the references, as GNU ld has it.
                 gnu_pending.extend(
@@ -132,41 +127,28 @@ fn diagnose_undefined<'link>(
                 continue;
             } else if let Some(sites) = sites {
                 format!("undefined {kind} symbol: {name}{}", references(sites))
-            } else if let DiagnosticOrigin::File(file) = reference {
+            } else if let DiagnosticOrigin::File(file) = origin {
                 format!("undefined {kind} symbol: {name}\n>>> referenced by {}", inputs.files[file.index()].name)
             } else {
                 format!("undefined {kind} symbol: {name}")
             };
-            if inputs.ld_lld && inputs.undef_action == UndefAction::ReportOnly {
-                warnings.push(text);
-            } else {
+            if action == UndefAction::Fail {
                 errors.push(ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text));
+            } else {
+                warnings.push(text);
             }
             continue;
         }
-        let referenced_by = match reference {
+        let referenced_by = match origin {
             DiagnosticOrigin::Expression => "linker script expression",
             DiagnosticOrigin::File(file) => inputs.files[file.index()].name,
         };
-        // A shared library cannot record an unprovided version requirement.
-        let unwaivable = inputs.shared && bald_byte_search::find(b'@', global.name()).is_some();
-        let ignored = match inputs.unresolved {
-            Unresolved::IgnoreAll => true,
-            Unresolved::IgnoreInObjectFiles => {
-                matches!(reference, DiagnosticOrigin::File(_))
-            }
-            Unresolved::Default | Unresolved::ReportAll | Unresolved::IgnoreInSharedLibs => false,
-        } || inputs.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name());
-        if ignored && !unwaivable {
-            continue;
-        }
-        let text = match (inputs.ld_lld, reference, locations.get(&index)) {
+        let text = match (inputs.ld_lld, origin, sites) {
             (true, DiagnosticOrigin::File(_), Some(sites)) => {
                 format!("undefined symbol: {}{}", diagnostics.symbol(global.name()), references(sites))
             }
             (false, DiagnosticOrigin::File(_), Some(sites)) => {
-                let bucket = match inputs.undef_action {
-                    _ if unwaivable => 0,
+                let bucket = match action {
                     UndefAction::Fail => 0,
                     UndefAction::Warn => 1,
                     UndefAction::ReportOnly => 2,
@@ -179,8 +161,7 @@ fn diagnose_undefined<'link>(
                 format!("undefined symbol: {}\n>>> referenced by {}", diagnostics.symbol(global.name()), referenced_by)
             }
         };
-        match inputs.undef_action.diagnostic(inputs.ld_lld) {
-            _ if unwaivable => errors.push(ResolveError::other(text)),
+        match action {
             UndefAction::Fail => errors.push(ResolveError::other(text)),
             UndefAction::Warn => warnings.push(text),
             UndefAction::ReportOnly => reports.push(text),
@@ -260,20 +241,4 @@ pub fn diagnose_live_undefined<'link>(
         return Err(bald_error::resolution(diagnostics.undefined_errors(errors, inputs_ld_lld)));
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn diagnostics_require_an_actual_origin() {
-        use DiagnosticOrigin::{Expression, File};
-        let from_reference = DiagnosticOrigin::from_reference;
-        let original = FileId::from_usize_unchecked(7);
-        assert_eq!(from_reference(StrongReference::Forced, None), None);
-        assert_eq!(from_reference(StrongReference::Forced, Some(7)), Some(File(original)));
-        assert_eq!(from_reference(StrongReference::File(original), Some(1)), Some(File(original)));
-        assert_eq!(from_reference(StrongReference::Expression, Some(1)), Some(Expression));
-    }
 }

@@ -648,6 +648,10 @@ The suite replaced 379 Kani harnesses:
 - [FoundReferences](../verification/aeneas/FoundReferences.lean): in GNU mode, Bald finds every use of such a name by a relocation
   of a section that the output keeps (`uses_found`). It assumes that the iterator over the relocations of a section ends. Which
   sections are kept, which symbol a relocation names and which unwind tables are dead come from functions that are not translated.
+- [UndefinedVerdict](../verification/aeneas/UndefinedVerdict.lean): `judge` in `bald-undefined-diagnose` decides what the link does with one
+  such name. A strong reference is an error if a live relocation uses the name and no option waives it (`live_refused`).
+  In GNU mode no option waives a hidden name (`hidden_refused`). A name with default visibility that only objects refer to
+  passes if no live relocation uses it (`unused_passes`).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
