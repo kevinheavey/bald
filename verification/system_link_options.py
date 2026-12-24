@@ -385,6 +385,34 @@ def fixed(bench):
             run(who, "-pie", objects[1], "-static", "-Bdynamic", "-Lfixed", library, "-o", "loaded")
 
 
+# Long names with one dash, and whether GNU ld takes them for that name. Bald and the reference refuse some that GNU ld
+# reads as a short option with a strange value.
+DASHES = [
+    ("-gc-sections", True), ("-export-dynamic", True), ("-orphan-handling=place", True), ("-orphan-handling place", True),
+    ("-version-script=versions -shared", True), ("-version-script versions -shared", True), ("-defsym=a=1", True),
+    ("-format default", False), ("-format=default", False), ("-architecture default", False), ("-map-whole-files", False),
+    ("-export-dynamic-symbol=a", None), ("-export-dynamic-symbol-list=versions", None), ("-undefined-version", None),
+]
+
+
+def dashes(bench):
+    where = Path("dashes")
+    where.mkdir()
+    (where/"versions").write_text("V { global: *; };")
+    (where/"start.s").write_text('.globl _start\n_start: ret\n.section .note.GNU-stack,"",@progbits\n')
+    run("as", "dashes/start.s", "-o", "dashes/start.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
+        for options, allowed in DASHES:
+            p = subprocess.run([who, "start.o", *options.split(), "-o", "out"], text=True, capture_output=True, timeout=30, cwd=where)
+            if allowed is None:
+                # GNU ld goes on with another meaning.
+                require(who == bench.linkers["gnu"] or p.returncode != 0, (who, options))
+            elif not (who == renamed and options == "-map-whole-files"):  # Bald takes this one.
+                require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -403,7 +431,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, undefined, fixed))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, undefined, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

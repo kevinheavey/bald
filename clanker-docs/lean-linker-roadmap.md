@@ -1155,7 +1155,11 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
     `i386:x86-64` and `elf` for `--format` and `--oformat`, and `-z start-stop-visibility=hidden`;
   - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
     `--dynamic-linker`. Bald and the reference treat both alike;
-  - long names with one dash, such as `-gc-sections`, unless a table has them. One theorem about the dash should cover them all;
+  - long names with one dash, such as `-gc-sections`, unless a table has them. `system_link_options.py` (`dashes`) compares the
+    linkers. Of the 167 names whose table has only two dashes, GNU ld, Bald and the reference read all but these alike with one dash:
+    `output`, `library`, `library-path`, `format`, `oformat`, `architecture`, `map-whole-files`, `ld-generated-unwind-info`,
+    `export-dynamic-symbol`, `export-dynamic-symbol-list` and `undefined-version`. One theorem should send the others to
+    their two-dash form;
   - in `settle_front`, what it does with the diagnostics, and what reading a version script or a list of names does. Its
     loop is proved (`CommandSettle`). `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them.
 

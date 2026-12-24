@@ -227,7 +227,7 @@ theorem read_long {s : State} {w n : String} {f} (x : String) (rest : List Strin
 theorem read_dash {s : State} {w n : String} {f} (x : String) (rest : List String) (dash : w = "-" ++ n)
     (plain : '=' ∉ n.toList) (long : ¬ n.length < 2) (v : optionalValue.contains n = false) (k : valued n = some f)
     (h : longName w = some n) (c : cut n = (n,none)) (first : n.startsWith "-" = false)
-    (free : (n.length < 2 || ["o","l"].any (n.startsWith ·)) = false) :
+    (free : attaches n = false ∧ misread.contains n = false) :
     parse s ((w ++ "=" ++ x)::rest) = parse s (w::x::rest) := by
   subst dash
   have spelt : longName ("-" ++ n ++ "=" ++ x) = some (n ++ "=" ++ x) := by
@@ -249,7 +249,7 @@ theorem read_dash {s : State} {w n : String} {f} (x : String) (rest : List Strin
     have size : ¬ ("-" ++ n ++ "=" ++ x).length < 3 := by
       simp only [String.length_append,show "-".length = 1 from rfl,show "=".length = 1 from rfl]; omega
     unfold longName
-    simp only [text,two,one,size,cut_joined x plain,free]
+    simp only [text,two,one,size,cut_joined x plain,free.1,free.2]
     simp [k]
   rw [read_valued x rest h c long v k,parse]
   · simp only [spelt,cut_joined x plain,long,k]
@@ -379,11 +379,11 @@ theorem read_hint (s : State) (x : String) (rest : List String) :
     have one : ("-plugin-opt=" ++ x).startsWith "-" = true := by simp
     have size : ¬ ("-plugin-opt=" ++ x).length < 3 := by
       rw [String.length_append,show "-plugin-opt=".length = 12 by decide +kernel]; omega
-    have known : ("plugin-opt".length < 2 || ["o","l"].any ("plugin-opt".startsWith ·)) = false ∧
+    have known : attaches "plugin-opt" = false ∧ misread.contains "plugin-opt" = false ∧
         ((nullary "plugin-opt").isSome || (valued "plugin-opt").isSome) = true ∧ 1 < "plugin-opt".length := by decide +kernel
     unfold longName
-    simp only [text,two,one,size,named]
-    simp [known]
+    simp only [text,two,one,size,named,known.1,known.2.1]
+    simp [known.2.2]
   exact (read_joined rest long named (by decide +kernel) rfl).trans rfl
 
 end CommandRead
