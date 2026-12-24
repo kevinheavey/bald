@@ -1378,7 +1378,7 @@ types = [
 ]
 functions = ["bald_reloc_scan.loader_type_word", "bald_reloc_scan.tp_word"]
 cases = "LoaderWordsCases"
-modules = { Straight = [], AllPaths = [], GlobalFlags = ["global_flags"], LoaderWords = ["filled", "relative", "symbolic", "irelative"] }
+modules = { Straight = [], AllPaths = [], GlobalFlags = ["global_flags"], LoaderWords = ["filled", "relative", "symbolic", "irelative", "relative_site", "symbolic_site", "irelative_site_"] }
 
 [reloc.models]
 "alloc.rcs.arc.Arc" = "T"

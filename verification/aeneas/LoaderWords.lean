@@ -285,8 +285,55 @@ theorem filled [ForeignCalls σ] {files : Slice bald_input_types.ObjectFile} {r 
     generalize Moves files r g d = M,Own files r g d false = O,Fixed r g = F,(canonical_ifunc iplt (GotTarget.Global g) = ok false) = C,(addend = 0#i64) = A
     by_cases m : M <;> by_cases o : O <;> by_cases s : F <;> by_cases c : C <;> by_cases z : A <;> simp [m,o,s,c,z]
 
+/-- A symbol of a file that names global `g`, whose flags are `f`. -/
+structure Names (obj : bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (flags : Slice Std.U8) (target : bald_input_types.InputSymbolId) (g : GlobalId) (f : Std.U8) : Prop where
+  symbol : target.sym.val < obj.symbols.val.length
+  global : file_global obj r target = ok (some g)
+  flags : flags.val[g.val]? = some f
+
+private theorem cast_val (x : Std.U32) : (UScalar.cast .Usize x : Std.Usize).val = x.val := by simp
+
+section
+variable {obj : bald_input_types.ObjectFile} {r : bald_resolve_types.Resolution} {flags : Slice Std.U8} {target : bald_input_types.InputSymbolId} {g : GlobalId} {f : Std.U8}
+
+private theorem Names.read (h : Names obj r flags target g f) : Slice.index_usize flags (UScalar.cast .Usize g) = ok f := by
+  unfold Slice.index_usize
+  rw [Slice.getElem?_Usize_eq,cast_val,h.flags]
+
+private theorem Names.inside (h : Names obj r flags target g f) : ¬ (UScalar.cast .Usize target.sym : Std.Usize) ≥ Slice.len obj.symbols := by
+  have := h.symbol
+  rw [ge_iff_le,UScalar.le_equiv,cast_val]
+  simp; omega
+
+/-- `base_relative_site` for a 64-bit address of a global is the first of the steps in `filled`. -/
+theorem relative_site [ForeignCalls σ] (h : Names obj r flags target g f) (iplt : Option bald_iplt_table.IpltTable) (addend : Std.I64) (others : bald_reloc_scan.tp_word .X86_64 1#u32 = ok false) :
+    base_relative_site obj r (flags,iplt) target .X86_64 (1#u32,addend) = relative_global_word r (f,iplt) g (.X86_64,1#u32) (addend,decide (addend = 0#i64)) := by
+  unfold base_relative_site
+  simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,ite_false,others,Bool.false_eq_true,h.global,GlobalId.index,h.read]
+  have x86 : bald_elf_types.Arch.is_arm .X86_64 = ok false ∧ bald_elf_types.Arch.is_aarch64 .X86_64 = ok false ∧ bald_elf_types.Arch.is_riscv .X86_64 = ok false ∧
+      bald_elf_types.Arch.is_ppc64 .X86_64 = ok false := ⟨rfl,rfl,rfl,rfl⟩
+  have none_ : got_address_site .X86_64 1#u32 = ok false := by
+    simp [got_address_site,bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
+  by_cases z : addend = 0#i64 <;> simp [z,x86,none_]
+
+/-- `symbolic_word_gidx` asks the second step, and the third if a word may stay open. -/
+theorem symbolic_site (h : Names obj r flags target g f) (preemptible : bald_layout_types.GlobalSet) (at_ : Std.Usize) {named weak : Bool} (h2 : named_word obj (preemptible,f) g = ok named)
+    (h3 : undefined_weak_word obj r at_ f g = ok weak) : symbolic_word_gidx obj r (preemptible,flags) at_ target true = ok (if named || weak then some g else none) := by
+  unfold symbolic_word_gidx
+  simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,ite_false,h.global,GlobalId.index,h.read,core.option.Try.branch,h2,h3]
+  cases named <;> cases weak <;> simp
+
+/-- `irelative_site` is the last step. -/
+theorem irelative_site_ (h : Names obj r flags target g f) (iplt : Option bald_iplt_table.IpltTable) : irelative_site obj r (flags,iplt) target = irelative_global obj (f,iplt) g := by
+  unfold irelative_site
+  simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,ite_false,h.global,GlobalId.index,h.read]
+end
+
 #print axioms filled
 #print axioms relative
 #print axioms symbolic
 #print axioms irelative
+#print axioms relative_site
+#print axioms symbolic_site
+#print axioms irelative_site_
 end LoaderWords
