@@ -253,9 +253,9 @@ pub struct LayoutArgs {
     /// `--compress-sections=<glob>=<scheme>`: which non-allocated output
     /// sections to compress, and how. Later rules win over earlier ones.
     pub compress_rules: Vec<(String, DebugCompress)>,
-    /// `--unique=PATTERN`: input sections matching the pattern each get an
-    /// output section of their own instead of being merged by name.
-    pub unique: Option<String>,
+    /// `--unique=PATTERN`: input sections matching one of the patterns each get
+    /// an output section of their own instead of being merged by name.
+    pub unique: Vec<String>,
     /// `--symbol-ordering-file=FILE`: the sections defining these symbols go
     /// first in their output section, in this order — how a profile-driven
     /// build puts the hot code together.

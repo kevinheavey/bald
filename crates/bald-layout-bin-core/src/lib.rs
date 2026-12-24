@@ -62,7 +62,7 @@ pub fn bin_core<'link>(
     }
     let total_sections: usize = files.iter().map(|object| object.sections.len()).sum();
     let parallel = bald_performance_policy::merge::PRODUCTION.parallel_bin(total_sections);
-    let unique = opts.unique.is_some() || opts.orphan_policy.unique();
+    let unique = !opts.unique.is_empty() || opts.orphan_policy.unique();
     let mbind = !opts.mode.lld() && files.iter().any(|file| file.section_features.has_gnu_mbind());
     let mut core = if !opts.mode.relocatable() && parallel && !unique && !mbind {
         match (prescanned, pre) {
