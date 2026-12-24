@@ -40,6 +40,9 @@ def finished (o : Options) (names : Array String) (os : Array Object) : ResultOf
   let x ← link names (← os.mapM (prepare o.strip))
   let x := trim (if o.strip == .all then .all else o.discard) (← x.object.mergeFrames)
   let x ← if o.compress then pack x else pure x
+  let x := {x with sections := x.sections ++ o.package.toArray.map fun text =>
+    let data := packageNote x.format text
+    {name := ascii ".note.package", kind := 7, flags := 2, align := 4, stride := 0, size := data.size, data}}
   LinkEdit.encode x
 
 def run (o : Options) (known : ByteArray → String) (files : List ByteArray) : ResultOf ByteArray := do

@@ -1,5 +1,6 @@
 import LinkReferenceJob
 import LinkReferenceInert
+import LinkFinishPackage
 
 /-! The command line shared by every output kind. Names and settings
 follow GNU ld. An option is either applied here, recorded for a
@@ -295,6 +296,9 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "discard-none" => flag (·.finishing ({· with discard := .nothing}))
   | "build-id" => flag (·.finishing ({· with buildId := some .sha1}))
   | "no-build-id" => flag (·.finishing ({· with buildId := none}))
+  | "package-metadata" => some fun s => do
+    if s.job.options.flavor == some .lld then invalid "--package-metadata needs =JSON in the same word"
+    return s.finishing ({· with package := none})
   | "emit-relocs" => flag (·.finishing ({· with emitRelocs := true}))
   | "print-map" => flag (·.finishing ({· with map := some "-"}))
   | "icf" => some fun _ => invalid "--icf needs =MODE in the same word"
@@ -304,12 +308,12 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | _ => if inert.contains name then flag id else none
 
 /-- Options whose argument is present only after "=". -/
-def optionalValue := ["build-id","icf","threads","color-diagnostics","sort-common","demangle","save-temps",
+def optionalValue := ["build-id","icf","package-metadata","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
-  if inertValue.contains name || optionalValue.contains name && !["build-id","icf"].contains name then some fun s _ => pure s else
+  if inertValue.contains name || optionalValue.contains name && !["build-id","icf","package-metadata"].contains name then some fun s _ => pure s else
   match name with
   | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
@@ -425,6 +429,12 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "build-id" => some fun s x => do
     let id ← LinkFinish.readBuildId x
     return s.finishing ({· with buildId := id})
+  | "package-metadata" => some fun s x => do
+    let s := s.finishing ({· with package := none})
+    if x.isEmpty then return s
+    match ← LinkFinish.readPackage (s.job.options.flavor == some .lld) x with
+    | none => return {s with warnings := s.warnings ++ [s!"--package-metadata={x} is no JSON object, ignoring it"]}
+    | package => return s.finishing ({· with package})
   | "compress-debug-sections" => some fun s x => do
     if x == "zstd" then return s.link fun j => {j with given := j.given ++ ["--compress-debug-sections=zstd"]}
     let compress ← LinkFinish.compression x

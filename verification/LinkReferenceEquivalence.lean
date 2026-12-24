@@ -70,7 +70,8 @@ def unshared : List String :=
     "flavor","archive-mode","fortran-common","no-fortran-common","repair",
     -- GNU ld for x86-64 (2.42, 2.44) refuses these. LLD accepts the last three, but the claim is about GNU mode.
     "static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
-    "no-check-dynamic-relocations","no-apply-dynamic-relocs"]).map ("--" ++ ·) ++
+    "no-check-dynamic-relocations","no-apply-dynamic-relocs",
+    "package-metadata"]).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)

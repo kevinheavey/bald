@@ -180,10 +180,22 @@ theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArr
     obtain ⟨g,rest⟩ := last ok
     exact ⟨_,g,fun plain here => (special (by simp [plain,here])).elim,rest⟩
 
-/-- The inputs of a planned image, unless identical code folding has rewritten them. -/
+/-- The object with the note about the package has no relocations. -/
+private theorem package_bare {m : SystemLink.Machine} {text : ByteArray} {f : ObjectFile} (mem : f ∈ (package m text).objects) :
+    ∀ c ∈ f.sections, c.relocs = #[] := by
+  unfold package at mem
+  simp only [Input.objects,List.mem_singleton] at mem
+  subst mem
+  intro c hc
+  simp only [List.mem_toArray,List.mem_cons,List.not_mem_nil,or_false] at hc
+  rcases hc with rfl | rfl <;> rfl
+
+/-- The inputs of a planned image, unless identical code folding has rewritten them. The linker itself only adds an
+object without relocations, for --package-metadata. -/
 theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Command.Notes}
     (ok : (plan j : Snapshot _).run disk = .ok (x,stage,notes)) (whole : j.finish.icf = none) :
-    ∃ o own inputs, SystemLink.prepare own inputs = .ok x ∧ ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f := by
+    ∃ o own inputs, SystemLink.prepare own inputs = .ok x ∧
+      ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f ∨ ∀ c ∈ f.sections, c.relocs = #[] := by
   unfold plan at ok
   obtain ⟨_,_,ok⟩ := snap_ok.mp ok
   obtain ⟨⟨_,chosen,_⟩,first,ok⟩ := snap_ok.mp ok
@@ -212,8 +224,14 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
         obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
         cases ok; rfl
     subst this
+    refine ⟨chosen,_,_,made,fun f hf => ?_⟩
+    rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
+    case inr =>
+      obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
+      obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp mem)
+      exact .inr (package_bare hf)
     -- The libraries behind others have no objects.
-    refine ⟨chosen,_,_,made,fun f hf => inputs_opened opened f ?_⟩
+    refine .inl (inputs_opened opened f ?_)
     rw [go_objects]
     rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
     · exact hf
@@ -254,7 +272,11 @@ theorem uses_disk {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage
   obtain ⟨from_⟩ := h.from_ mem
   obtain ⟨g,hg,_,sections,_⟩ := h.comes.same h.listed from_.mem
   refine ⟨from_.before,from_.moved,?_⟩
-  obtain ⟨name,hide,b,there,read⟩ := opened g hg
+  rcases opened g hg with ⟨name,hide,b,there,read⟩ | bare
+  case inr =>
+    have := from_.mem
+    rw [bare _ (sections ▸ h.listed)] at this
+    simp at this
   obtain ⟨c,raw,same,read,eq⟩ := Opened.reads read
   obtain ⟨info,reads⟩ := SystemLink.ObjectFile.read_reads read
   have listed : h.section_ ∈ raw.sections := eq ▸ sections ▸ h.listed

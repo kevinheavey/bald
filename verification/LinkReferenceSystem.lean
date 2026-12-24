@@ -248,21 +248,34 @@ private partial def listed : Input → List (String × Bool)
   | .group xs => xs.flatMap listed
   | .shared .. | .behind _ => []
 
-/-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last. -/
+/-- The name of the object that the linker itself adds. -/
+private def packagePath : String := "<package metadata>"
+
+/-- An object with the note about the package. It has no say in the features that all objects share. -/
+def package (m : SystemLink.Machine) (text : ByteArray) : Input :=
+  let data := LinkFinish.packageNote m.format text
+  .object {
+    path := packagePath, machine := m, flags := 0
+    sections := #[default,⟨1,".note.package",7,2,4,data.size,0,0,data,#[]⟩], symbols := #[default]
+    comdats := [], groups := [], features := 3, markers := [], execStack := false, bytes := .empty, cuts := #[]}
+
+/-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
+and then the note about the package. -/
 def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) := do
   let (src,text) ← j.read
   let o ← settings j (← target src) text
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
-  return (src,o,inputs ++ more.map .behind)
+  return (src,o,inputs ++ more.map .behind ++ (j.finish.package.map (package o.machine)).toList)
 
 /-- The options that depend on the inputs. GNU ld makes the stack executable for an object that asks. -/
 def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
   let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
   let asks := !decided && inputs.any asksForStack
   let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
-  return {o with execStack := o.execStack || asks, inputs := if o.lazy && j.finish.loadedOnly then inputs.flatMap listed else []}
+  return {o with execStack := o.execStack || asks,
+                 inputs := if o.lazy && j.finish.loadedOnly then (inputs.flatMap listed).filter (·.1 != packagePath) else []}
 
 /-- The objects that the command names itself. -/
 private partial def direct : Input → List String

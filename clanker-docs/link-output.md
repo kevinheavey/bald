@@ -72,6 +72,25 @@ and `none`. The value is a hash of the whole finished file with zeros in place
 of the ID, so it also changes with the debug information. The hash differs from other linkers' for the
 same input, as they differ from one another. `--check` accepts any value for `uuid`.
 
+## Package metadata
+
+`--package-metadata=JSON` adds a loaded note `.note.package`, from which crash handlers learn the package of a
+program. The two linkers read the text differently, so `--flavor` decides:
+
+* GNU ld replaces `%` and two hexadecimal digits by a byte, and `%[comma]`, `%[lbrace]`, `%[rbrace]`, `%[quot]` and
+  `%[space]` by that character. Any other `%` stays. The text ends at a zero byte. If it is not a JSON object or
+  array, GNU ld warns and leaves out the note, and so do we.
+* LLD only knows `%` and two digits. It refuses any other `%`, and does not look at the text.
+
+These are the rules of GNU ld 2.44 and LLD 22. GNU ld before 2.44 and LLD before 20 replace nothing, and a GNU ld built
+without its JSON library, such as the one of our tests, accepts any text. We take two kinds of text that this
+library refuses: numbers that do not fit into 64 bits, and escapes of zero or of half a character.
+
+An empty text means no note. With `-r`, GNU ld writes the note into the object, and LLD leaves it to the final link.
+In a [system link](system-link.md) the note is one more input section, so `/DISCARD/` in a script can drop it.
+Static programs without a C library are linked by the same stages if they ask for the note. It cannot be combined
+with the options that only the freestanding stages know, such as `--relax-gp`.
+
 ## Symbol options
 
 * `--wrap=NAME` binds undefined references to `NAME` to `__wrap_NAME`, and
