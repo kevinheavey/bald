@@ -421,6 +421,8 @@ given. Stream 85 should prove the first three:
   Left is that `resolve_general` gets these tables, with the fields that the theorems compare. Stream 85.
 - `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
   that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
+- For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged, and `finish` in
+  `bald-layout-assign-finish` looks up the global of that name and stores its value (`taken`). Stream 85.
 
 [EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
 
@@ -1245,8 +1247,9 @@ These parts have no proof about Rust yet:
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
   GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.
   `link_reference_tls.py` tests both cases with real links.
-- **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
-  `placed` and `compact`.
+- **The entry.** `GlobalStage.entry` derives the field `entry` from the value of the entry's global, under
+  [assumptions about symbol values](#stream-10-rust-equivalence).
+- **Fields of `Addressed` without a theorem.** `linked`, `placed` and `compact`.
 
 **Stream 88 so far.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the
 [assumptions about unwind records](#stream-10-rust-equivalence). `sound` joins [FrameIndexed](../verification/aeneas/FrameIndexed.lean)

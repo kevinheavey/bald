@@ -42,11 +42,14 @@ theorem Scanned.placed {t : Target} (scanned : Scanned t) (sited : Sited t) {n :
     exact .inl ⟨q,mq,own⟩
   · exact .inr absolute
 
-/-- A program has no field that leads to a definition in a section that cannot be in it. -/
-theorem usable {d : Demand} {t : Target} (h : Selects d t) (scanned : Scanned t) {opt i ps} (decoded : Decoded d opt i ps)
-    (input : t.job.source.input = i) (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) :
-    ∀ n c, t.Uses n → oracle i (key n) = some c → ¬Unplaced i ps c := by
-  intro n c uses win bad
+/-- The definition has a place in the program, or it is a constant. -/
+def Target.Has (t : Target) (c : Defn) : Prop := (∃ p ∈ t.job.parts ++ t.tls, p.block.id = c.sectionId) ∨ c.sectionId ∈ t.job.absoluteIds
+
+/-- A definition with a place is in no section that the program cannot have. -/
+theorem has_place {d : Demand} {t : Target} (h : Selects d t) {opt i ps} (decoded : Decoded d opt i ps)
+    (input : t.job.source.input = i) (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) {k : Nat} {c : Defn} (has_ : t.Has c)
+    (win : oracle i k = some c) : ¬Unplaced i ps c := by
+  intro bad
   obtain ⟨arc,gc,opt',j,members,ok,kept,_,same⟩ := of_command h
   obtain ⟨⟨i',ps',xs⟩,read,pick⟩ := bind_read ok
   have pick := Targets.chosen pick
@@ -54,7 +57,7 @@ theorem usable {d : Demand} {t : Target} (h : Selects d t) (scanned : Scanned t)
   cases members.symm.trans members'
   have made := Targets.read (reading_static d) read'
   obtain rfl : i' = i := pick.input.symm.trans (same.symm.trans input)
-  rcases scanned.placed (sited h) uses (input ▸ win) with ⟨p,mp,own⟩ | constant
+  rcases has_ with ⟨p,mp,own⟩ | constant
   · rcases bad with lost | ⟨_,_,away⟩
     · -- A lost section would lead to one that the reference refuses.
       have none_ {id} (lost : Lost i' ps id) : ∀ p ∈ j.parts, p.block.id ≠ id := by
@@ -84,6 +87,12 @@ theorem usable {d : Demand} {t : Target} (h : Selects d t) (scanned : Scanned t)
       · exact zero none_
       · rw [abs] at low
         exact absurd low (by decide)
+
+/-- A program has no field that leads to a definition in a section that cannot be in it. -/
+theorem usable {d : Demand} {t : Target} (h : Selects d t) (scanned : Scanned t) {opt i ps} (decoded : Decoded d opt i ps)
+    (input : t.job.source.input = i) (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) :
+    ∀ n c, t.Uses n → oracle i (key n) = some c → ¬Unplaced i ps c := fun _ _ uses win =>
+  has_place h decoded input inside (scanned.placed (sited h) uses (input ▸ win)) win
 
 variable {σ : Type} [bald_output_apply_types.Foreign σ] {s : Sections} {m : Match} {b : Binding σ} {a : Addresses} {t : Target}
   {g : Plan}
