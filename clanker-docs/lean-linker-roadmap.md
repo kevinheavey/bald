@@ -123,9 +123,11 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference refused | Finished |
-| [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. It proposes streams 120 to 129 |
+| [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
+| [121](#proposed-streams) | Prove that Bald reads shared libraries as the claim says | Now |
+| [123](#proposed-streams), [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's GOT, PLT and copies, its dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1838,7 +1840,8 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-None is started. Each needs a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
+120, 121 and 129 have started. 123, 124 and 125 are approved and start when 120 has pushed the statement of their stage. The others
+need a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
 | --- | --- | --- | --- |
