@@ -511,9 +511,9 @@ fn absolute_script_expressions_take_no_relative_relocation_in_pie() {
         "sa = ABSOLUTE(_start); sb = LOADADDR(.data); sc = MAX(_start, 1); \
          sd = _start * 2; se = 0 - _start; sf = dv + 8;",
     );
-    // GNU treats these positional assignments as absolute; LLD preserves the
-    // image-relative provenance of `dv + 8`.
-    for (flavor, expected) in [(Vec::new(), 0), (vec!["-flavor", "gnu"], 1)] {
+    // Only `dv + 8` moves with the image. GNU ld treats it as absolute too, so
+    // its pointer is wrong at run time; Bald follows LLD in both modes.
+    for flavor in [vec![], vec!["-flavor", "gnu"]] {
         let image = t.path("pie");
         let result = uncached(bald_bfd_executable())
             .args(flavor)
@@ -526,7 +526,7 @@ fn absolute_script_expressions_take_no_relative_relocation_in_pie() {
         assert_linked(&result);
         let relocations = readelf_stdout(&["-rW"], &image);
         let relative = relocations.lines().filter(|line| line.contains("R_X86_64_RELATIVE")).count();
-        assert_eq!(relative, expected, "{relocations}");
+        assert_eq!(relative, 1, "{relocations}");
     }
 }
 
