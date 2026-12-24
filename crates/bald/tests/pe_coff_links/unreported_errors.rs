@@ -94,6 +94,26 @@ fn drectve_options_with_a_missing_or_superfluous_value_are_errors() {
     }
 }
 
+/// Microsoft's ARM64EC C runtime (`tlsdyn.obj`) has this directive, so every
+/// C++ program linked with it needs it accepted.
+#[test]
+fn a_drectve_same_address_is_for_arm64ec_objects() {
+    let Some(t) = P::with_tools() else { return };
+    let source = ".text\n.globl func\nfunc: ret\n.section .drectve, \"yn\"\n.ascii \" /arm64xsameaddress:func\"\n";
+    for (machine, warning) in [("arm64ec", ""), ("arm64", "is not allowed in non-ARM64EC files")] {
+        let triple = if machine == "arm64" { "aarch64-windows-msvc" } else { "arm64ec-windows-msvc" };
+        let object = t.assemble(machine, triple, source);
+        for command in both(&t, Flavor::LldLink) {
+            let machine = format!("/machine:{machine}");
+            let args = [&machine, "/dll", "/noentry", "/nodefaultlib", object.to_str().unwrap()];
+            let (result, text) = output(&t, command, &args);
+            assert!(result.status.success(), "{machine}: {text}");
+            assert_eq!(text.contains("sameaddress"), !warning.is_empty(), "{machine}: {text}");
+            assert!(text.contains(warning), "{machine}: {text}");
+        }
+    }
+}
+
 #[test]
 fn drectve_common_alignments_are_checked_without_commons() {
     let Some(t) = P::with_tools() else { return };
