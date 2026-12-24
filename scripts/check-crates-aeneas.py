@@ -701,15 +701,20 @@ class Mode:
             self.copy(cwd, module)
         unused = {f"{row['module']}:{row['theorem']}": {} for row in rows if edited}
         files = [generated, "Observe?", *own]
-        # A few proofs fail next to files that they do not import, or need them compiled.
-        # Edits are only judged in one process if that accepts the crate as shipped.
-        code, found = self.together(cwd, crate, files, unused)
+        compiled = name in self.shared.compiled
+        if compiled and not edited:
+            # Only the proofs of other crates need this one here, so one check that leaves its modules will do.
+            code, found = 0, ""
+        else:
+            # A few proofs fail next to files that they do not import, or need them compiled.
+            # Edits are only judged in one process if that accepts the crate as shipped.
+            code, found = self.together(cwd, crate, files, unused)
         # The first error that a file on its own does not have.
         alone = code and next(iter(re.findall(r"^(?!Chain\.lean).*\.lean:.*\berror: .*$", found, re.M)), "no error")
-        if code or name in self.shared.compiled:
+        if code or compiled:
             # The proofs of another crate import these modules, or the user keeps them.
             code, separate = self.apart(cwd, crate, files)
-            if alone:
+            if alone or not edited:
                 found = separate
             if alone and not code:
                 code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)

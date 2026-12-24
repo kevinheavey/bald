@@ -1267,14 +1267,15 @@ theorem pieces_shape (r : Resolve) (es : List Entities.Entry) (p : Part) :
     obtain ⟨e,_,rfl⟩ := List.mem_map.mp mq
     exact ⟨rfl,rfl⟩
 
-set_option maxHeartbeats 1000000 in
 /-- Dividing sections binds the names of the program to the same definitions. -/
 theorem Start.kept_name (h : Start s m t ids n) {p : Part} (mp : p ∈ t.job.parts ++ t.tls) {a : Site} (ma : a ∈ p.block.sites) :
     a.key.bind (oracle (Frames.Audit.cut (Named.store t.job ids) (entriesOf s m t ids n)).source.input) =
       a.key.bind (oracle t.job.source.input) := by
   cases key : a.key with
-  | none => rfl
-  | some x => exact h.divided.old x (h.keys p mp a ma x key)
+  | none => rw [Option.bind_none,Option.bind_none]
+  | some x =>
+    rw [Option.bind_some,Option.bind_some]
+    exact h.divided.old x (h.keys p mp a ma x key)
 
 /-- Where the plan puts the entries: each is a row of the table of its section, and together they hold every byte. -/
 structure Seated (s : Sections) (m : Match) (t : Target) (g : Plan) : Prop where
