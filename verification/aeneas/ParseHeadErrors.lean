@@ -538,10 +538,10 @@ theorem headers_refuse (layouts : Layouts σ) {par storage what} {d : Slice Std.
     have there : sectionNames (bytes v.val) < f.sections.size := by rw [count]; exact head.names
     have get := Array.getElem?_eq_getElem there
     have row := rows _ _ get
-    have within := (inside _ (Array.getElem_mem_toList there)).2
-    generalize f.sections[sectionNames (bytes v.val)] = s at get row within
+    have bounded_ := (inside _ (Array.getElem_mem_toList there)).2
+    generalize f.sections[sectionNames (bytes v.val)] = s at get row bounded_
     obtain ⟨_,_,kind,_,from_,size,_⟩ := row
-    rw [bytes_size] at within
+    rw [bytes_size] at bounded_
     obtain ⟨ne,bad⟩ := view_err layouts.shdr plain formal start head.names (fun _ three => by
       rw [← kind] at three
       rw [← from_,← size]

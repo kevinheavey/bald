@@ -85,7 +85,9 @@ theorem groups_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {
     (roomy : ids.val.length * d.val.length ≤ Std.Usize.max)
     (listed : places (σ := σ) o.headers ids false = ok (ps,words))
     (copied : copies (σ := σ) o.storage o.headers (alloc.vec.Vec.deref ps) words = ok kept)
-    (each_ : List.Forall₂ (fun p g => ∃ n row, read_group o n p kept = ok (.Ok (g,row))) ps.val gs) :
+    (cached : ∀ (n : Std.Usize) p x, ps.val[n.val]? = some p → o.headers.sections.val[p.section.val]? = some x →
+      Cached o n (UScalar.cast .Usize x.sh_info))
+    (each_ : List.Forall₂ (fun p g => ∃ n row, ps.val[Std.UScalar.val n]? = some p ∧ read_group o n p kept = ok (.Ok (g,row))) ps.val gs) :
     List.Forall₂ (BaldStage.SameGroup look (bytes d.val) f) (gs.map groupRow)
       (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size)) := by
   have tables := LinkObjects.tables reads.read
@@ -148,16 +150,17 @@ theorem groups_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {
   rw [List.forall₂_iff_get] at beside each_ ⊢
   refine ⟨each_.1.symm.trans beside.1,fun i lt rt => ?_⟩
   have lt' : i < ps.val.length := by rw [each_.1]; exact lt
-  obtain ⟨n,row,run⟩ := each_.2 i lt' lt
+  obtain ⟨n,row,nth,run⟩ := each_.2 i lt' lt
   have there := beside.2 i lt' rt
-  simp only [List.get_eq_getElem] at run there ⊢
+  simp only [List.get_eq_getElem] at run nth there ⊢
   have mem : ps.val[i] ∈ ps.val := List.getElem_mem lt'
   obtain ⟨j,x,w,number_,at_,_⟩ := read_group_ok ids_ (by
     rw [feeds.sections,← ob.repaired.length_eq]
     have := ob.headers.sections.fits
     omega) run
   have j_ := number_ok number_
-  refine group_same ids_ law ob same_ reads small feeds run number_ (by rw [j_,← Array.getElem?_toList]; exact there) fun x w get read => ?_
+  refine group_same ids_ law ob same_ reads small feeds run number_ (by rw [j_,← Array.getElem?_toList]; exact there)
+    (fun x get => cached n _ x nth (by rw [← j_]; exact get)) fun x w get read => ?_
   rw [j_] at get
   have plain : (alloc.vec.Vec.deref ps).val = ps.val := by simp [alloc.vec.Vec.deref]
   have := words_of (ps := alloc.vec.Vec.deref ps) layouts fits groups (by rw [plain]; exact placed) copied (p := ps.val[i]) (by rw [plain]; exact mem) get read

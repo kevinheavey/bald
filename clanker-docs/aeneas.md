@@ -412,15 +412,17 @@ The suite replaced 379 Kani harnesses:
   classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [GroupHashes](../verification/aeneas/GroupHashes.lean): the row of each global in `hash_globals` holds the length of its name
   and the two hashes that `c_str_hash2` gives, also when threads share the work.
-  [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads, for a file that is parsed
-  without a relink cache or an archive scan before it.
+  [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads.
+  [ObjectNames](../verification/aeneas/ObjectNames.lean) states this for `object_file`, with or without a relink cache or an archive
+  scan before it. `CacheHolds` assumes that the cache returns the rows which the parser would compute for the file, and
+  `recorded` proves that the parser records such rows for the section groups. `ScanHolds` assumes the hashes of an archive scan.
 - [GroupShards](../verification/aeneas/GroupShards.lean): `by_shard` lists the section groups of each
   shard in the order of the file.
 - [GroupRead](../verification/aeneas/GroupRead.lean): `read_group` keeps the members, the COMDAT flag and the hash of the
   signature that the reference reads. The signature can be the name of a symbol or, for an unnamed section symbol, of its section.
   [GroupCopies](../verification/aeneas/GroupCopies.lean): `places` gives each unaligned group its own part of one buffer, and
   `copies` fills it with the words of that group. [GroupList](../verification/aeneas/GroupList.lean) joins them for all groups of a
-  file under 4 GiB without a relink cache. `is_aligned` is arbitrary, so the theorems hold wherever the file lies in memory.
+  file under 4 GiB, also if the hashes of their signatures come from a relink cache. `is_aligned` is arbitrary, so the theorems hold wherever the file lies in memory.
   [GroupFill](../verification/aeneas/GroupFill.lean): `LinkStorage::try_fill` puts what its closure returns for each index into
   the slot with that index. A new slot of the arena is an empty `Option`, and reading one that was not written fails.
   [GroupTables](../verification/aeneas/GroupTables.lean) states the result for `comdat_tables` and for `object_file`.

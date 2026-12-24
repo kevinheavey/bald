@@ -578,7 +578,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
       have only18 := (extra_of more).1
       rw [only18] at member
       obtain rfl : t = t' := by simpa using member
-      obtain ⟨words,length_,within⟩ : t.stride = 4 ∧ t.size = st.size / 24 * 4 ∧ t.start + t.size ≤ d.val.length := by
+      obtain ⟨words,length_,bounded_⟩ : t.stride = 4 ∧ t.size = st.size / 24 * 4 ∧ t.start + t.size ≤ d.val.length := by
         have rule := more
         unfold Relr.Elf.Objects.indexTable at rule
         dsimp only at rule
@@ -594,7 +594,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
       obtain ⟨extv,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
       case inr =>
         exact (indices_fine layouts (e2.trans words) (by rw [z2,length_]; exact congrArg (· * 4) len.symm)
-          (by rw [data,s2,z2]; exact within) read_).elim
+          (by rw [data,s2,z2]; exact bounded_) read_).elim
       have indices := indices_ok layouts (by rw [data,z2]; omega) read_
       peel h with ln cast
       cases same cast

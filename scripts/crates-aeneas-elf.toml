@@ -451,11 +451,12 @@ parallel = true
 zeroed = ["bald_input_facts.member.GsymMeta"]
 arbitrary = true
 cases = "ObjectTableCases"
-modules = { Straight = [], LinkBytes = [], StubBytes = [], LeFields = [], LinkFields = [], ParseRun = [], ParseLoops = [], ParseBytes = [], ParseHeader = ["names_index"], ParseTables = ["headers_ok"], ParseSections = ["scan_ok"], ParseSymbols = ["tables_ok"], GroupHashes = ["hashed_rows"], GroupShards = ["sharded"], ParseNames = ["metas_ok"], ParseReference = [], ParseObject = [], ParseReads = ["object_file_reads"], ParseIndexed = ["names_indexed"], GroupWords = ["missing_ok"], GroupRead = ["group_same"], GroupCopies = ["copies_ok"], GroupFill = ["filled"], GroupList = ["groups_same"], GroupTables = ["object_file_groups"], ParseWalkErrors = [], ParseRefuse = [], ParseHeadErrors = ["headers_refuse"], ParseSymbolErrors = ["check_refuses", "tables_refuse"], GroupErrors = ["missing_yes"], ObjectErrors = ["object_refuses"] }
+modules = { Straight = [], LinkBytes = [], StubBytes = [], LeFields = [], LinkFields = [], ParseRun = [], ParseLoops = [], ParseBytes = [], ParseHeader = ["names_index"], ParseTables = ["headers_ok"], ParseSections = ["scan_ok"], ParseSymbols = ["tables_ok"], GroupHashes = ["hashed_rows"], GroupShards = ["sharded"], ParseNames = ["metas_ok"], ParseReference = [], ParseObject = [], ParseReads = ["object_file_reads"], ParseIndexed = ["names_indexed"], GroupWords = ["missing_ok"], GroupRead = ["group_same"], GroupCopies = ["copies_ok"], GroupFill = ["filled"], GroupList = ["groups_same"], GroupTables = ["object_file_groups"], ObjectNames = ["object_file_names", "recorded"], ParseWalkErrors = [], ParseRefuse = [], ParseHeadErrors = ["headers_refuse"], ParseSymbolErrors = ["check_refuses", "tables_refuse"], GroupErrors = ["missing_yes"], ObjectErrors = ["object_refuses"] }
 
 [input-parse.models]
 "core.mem.size_of" = "arbitrary"
 "anyhow.Error" = "Unit"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
 "core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
 "bald_arena_core.StorageOwner.retain" = "fun _ x => ok x"
 "alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"

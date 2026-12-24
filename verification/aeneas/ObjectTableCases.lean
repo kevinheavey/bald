@@ -81,4 +81,19 @@ def FilledSlots : Option (List Nat) :=
     | .Ok s => some (s.val.map (·.val))
     | .Err _ => none
 
+/-- The second group has the second row of the relink cache. -/
+def CachedRow : Option (Option Nat) :=
+  let row (len : Std.U32) : bald_input_facts.member.GsymMeta := ⟨len,0#u32,0#u64,0#u64⟩
+  let none_ : Slice Std.U8 := (Std.Array.empty Std.U8).to_slice
+  let object : Object (σ := Unit) :=
+    { storage := (), keys := (), «name» := toStr "a.o", globals := (Std.Array.empty _).to_slice,
+      headers := ⟨none_,⟨Std.Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,
+        (Std.Array.empty _).to_slice,none_⟩,
+      symbols :=
+        { symbols := (Std.Array.empty _).to_slice, strtab := (Array.make 3#usize [0#u8,65#u8,0#u8]).to_slice,
+          shndx_ext := (Std.Array.empty _).to_slice, first_global := 1#usize, symbol_features := (), has_merge_symbol := false,
+          has_large_common := false, renamed_references := false, versioned_globals := false },
+      cached := some (Array.make 2#usize [row 1#u32,row 2#u32]).to_slice }
+  (value (known_signature object 1#usize 0#usize 0#usize)).map fun r => r.map (·.len.val)
+
 end ObjectTableCases

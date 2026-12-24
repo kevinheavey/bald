@@ -549,9 +549,8 @@ theorem contents_inside {u : Parsed τ} {b : ByteArray} {f : FileInfo} (reads : 
 theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     ∃ hs scan t, ObjectOf d hs scan t a ∧
-      ∃ keys cache hs' key lookup, lookup_cache cache hs' t key = .ok lookup ∧
-        Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
-        ∃ o record ct, GroupsOf storage d scan t keys lookup a o record ct := by
+      ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
+        GroupsOf storage d scan t keys lookup a o record ct ∧ ∃ cache key, lookup_cache cache o.headers t key = .ok lookup := by
   obtain ⟨head,chosen,inside⟩ := header_of ok
   have tables := LinkObjects.tables ok
   have start := head.start

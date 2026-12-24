@@ -33,10 +33,16 @@ theorem same_kind {x y : Shdr} (h : y = x ∨ Repaired x y) :
     subst h
     exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
+/-- The keys for hashing names, which a link keeps for all its objects. -/
+def KeysOf (storage : bald_input_storage.LinkStorage (σ := σ)) (keys : bald_input_name.NameHashKeys (σ := σ)) : Prop :=
+  ∃ owner hashing, bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref storage = ok owner ∧
+    bald_arena_core.StorageOwner.name_hash owner = ok hashing ∧ bald_input_name.NameHashContext.keys hashing = ok keys
+
 /-- How the parser read the section groups of the object `u`. -/
 structure GroupsOf (storage : bald_input_storage.LinkStorage (σ := σ)) (d : Slice Std.U8) (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ))
     (keys : bald_input_name.NameHashKeys (σ := σ)) (lookup : CacheLookup) (u : bald_input_types.ObjectFile (σ := σ))
     (o : bald_input_parse_groups.Object (σ := σ)) (record : Bool) (ct : bald_input_parse_groups.ComdatTables) : Prop where
+  hashing : KeysOf storage keys
   storage : o.storage = storage
   keys : o.keys = keys
   data : o.headers.data = d
@@ -55,14 +61,14 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
       ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ d.val.length)
     (h : object_file (σ := σ) par storage nm d options = ok (.Ok (some u))) :
     ∃ hs scan t, ObjectOf d hs scan t u ∧
-      ∃ keys cache hs' key lookup, lookup_cache cache hs' t key = ok lookup ∧ Metas keys t lookup options.prehashed_globals u.gsym_meta ∧
-        ∃ o record ct, GroupsOf storage d scan t keys lookup u o record ct := by
+      ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals u.gsym_meta ∧
+        GroupsOf storage d scan t keys lookup u o record ct ∧ ∃ cache key, lookup_cache cache o.headers t key = ok lookup := by
   unfold object_file at h
   peel h with b _b
   skip h with _b
-  peel h with so _so
-  peel h with nhc _n
-  peel h with keys _k
+  peel h with owner deref_
+  peel h with hashing hash_
+  peel h with keys keys_
   peel h with r parse
   pass h with hs e
   subst e
@@ -144,7 +150,7 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     peel h with t2 _t
     peel h with s4 _s
     cases same h
-    exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,_,_,_,_,_,found,metas_ok named,
-      _,_,ct,⟨rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩⟩
+    exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,_,_,_,_,ct,metas_ok named,
+      ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,_,_,found⟩
 
 end bald_input_parse

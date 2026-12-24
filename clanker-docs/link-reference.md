@@ -396,11 +396,13 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   ([rows](../verification/aeneas/CrelRows.lean) and [compact rows](../verification/aeneas/CrelCompact.lean)).
   RELA rows are a cast, like the symbol table. A CREL table without addends still needs `decoded::addends`
   against `implicitWord`.
-* `indexed`: the rows of the global names [are proved](../verification/aeneas/ParseIndexed.lean) for a file without a relink cache or an
-  archive scan before it. So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
+* `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
-  4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. The rows of a cache or an
-  archive scan come from `hash_globals` as well, but that they belong to the same names is not proved.
+  4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
+  what the parser would compute. It knows a file by its size and by hashes of its symbols and section names, so this cannot hold
+  for two files whose hashes agree by chance. `ScanHolds`: the scan of an archive hashes the names of the globals. Its
+  `scan_native_symbols` in `bald-input-scan` does not translate: it passes a closure over borrows to `ArchiveMetadata::scan`,
+  takes apart a `SectionHeader` whose value is unknown, and uses the constant `MemberSymbols::EMPTY`, which holds borrows.
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
 * `complete` allows a file to be malformed. [object_refuses](../verification/aeneas/ObjectErrors.lean): in GNU mode, an
