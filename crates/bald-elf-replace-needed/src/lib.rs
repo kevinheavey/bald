@@ -103,7 +103,7 @@ pub fn unchanged(
     // libraries that define it.
     let mut known: FxHashMap<Vec<u8>, usize> = FxHashMap::default();
     let mut named: Vec<bool> = Vec::new();
-    let mut places: Vec<Option<usize>> = Vec::new();
+    let (mut places, mut paths): (Vec<Option<usize>>, Vec<&str>) = Default::default();
     let (mut goes, mut comes): (FxHashMap<Key, FxHashSet<usize>>, FxHashMap<Key, FxHashSet<usize>>) =
         Default::default();
     // Of the image's class, byte order and machine: a link's search
@@ -126,6 +126,7 @@ pub fn unchanged(
         if library == named.len() {
             named.push(is_named);
             places.push(shelf.place(path));
+            paths.push(path);
         } else {
             places[library] = places[library].into_iter().chain(shelf.place(path)).min();
         }
@@ -177,7 +178,9 @@ pub fn unchanged(
     let losing: FxHashSet<usize> = goes.values().flatten().copied().filter(|&library| gnu && named[library]).collect();
     for library in losing {
         let names = staying.iter().filter(|(_, definers)| definers.as_slice() == [library]).map(|(name, _)| key(name));
-        if !ahead::wanted(shelf, changed, &names.collect(), key, places[library].unwrap_or(0)) {
+        if !ahead::wanted(shelf, changed, &names.collect(), key, places[library].unwrap_or(0))
+            && !ahead::always_named(par, shelf, paths[library])?
+        {
             return Err("a reference that goes may be the last one ahead of a shared library".into());
         }
     }
