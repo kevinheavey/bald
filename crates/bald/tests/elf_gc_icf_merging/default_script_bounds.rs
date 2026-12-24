@@ -2,8 +2,10 @@
 //! inputs, so a use of one does not keep the section that an input defined it
 //! in. LLD keeps the input's definition, and with it the section.
 
+use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn data(t: &AsmLinks, image: &str) -> Vec<Vec<u8>> {
@@ -17,6 +19,8 @@ fn data(t: &AsmLinks, image: &str) -> Vec<Vec<u8>> {
 
 #[test]
 fn an_input_bound_keeps_its_section_only_for_lld() {
+    // It runs the reference GNU ld and the programs it links.
+    skip_unless!(x86_64_host());
     let t = AsmLinks::new();
     let gnu = bald_test_support_host_tools::gnu_ld();
     let lld = reference_lld_path(Flavor::LdLld);

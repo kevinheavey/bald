@@ -57,6 +57,7 @@ skipping: elf/x86_64/.*
 # The runner's kernel and CPUs.
 skipping: no FUSE device
 skipping: AMX TLS descriptor check: kernel tile permission unavailable
+skipping: AVX-512 vector call: AVX-512F unavailable
 skipping: guard check: AF_ALG HMAC unavailable
 skipping: this host is too narrow for the two-stage route
 skipping: cannot link bald beside no helper: Invalid cross-device link .*
