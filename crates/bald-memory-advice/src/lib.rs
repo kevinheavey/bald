@@ -3,6 +3,8 @@
 #[cfg(target_os = "linux")]
 mod available;
 pub mod huge;
+#[cfg(target_os = "linux")]
+pub mod limit;
 pub mod pages;
 #[cfg(target_os = "linux")]
 pub mod pressure;
