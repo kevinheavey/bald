@@ -509,3 +509,65 @@ fn many_declared_types_equal_a_search_for_each_name() {
         assert_eq!(declared_types(&files, &dsos, &resolution, &ids, ranks), expected);
     }
 }
+
+#[test]
+fn default_versions_equal_a_search_of_the_symbols() {
+    use bald_input_storage::ArenaAlloc;
+    use bald_layout_dyn_common::export_versions::DefaultVersions;
+    use bald_resolve_types::{NSHARDS, NameIndex, Shard, intern_extra};
+
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let bytes = object(EM_AARCH64, STB_GLOBAL, STT_FUNC);
+    let parsed = bald_test_support_par::par(|par| parse_object(par, &storage, "def.o", &bytes)).unwrap();
+    let names = ["a", "a@", "a@@", "a@@V", "a@@W", "a@V", "a@@@V", "a@@b@@V", "a@@b", "b", "b@@V", "ab@@V", "@@V", "@"];
+    let mut strtab = vec![0];
+    let offsets: Vec<u32> = (names.iter())
+        .map(|name| {
+            let at = strtab.len() as u32;
+            strtab.extend_from_slice(name.as_bytes());
+            strtab.push(0);
+            at
+        })
+        .collect();
+    let mut state = 1;
+    let mut found = 0;
+    for _ in 0..2000 {
+        let mut symbols = vec![parsed.symbols[0]];
+        for _ in 0..12 {
+            symbols.push(bald_elf_abi::Sym {
+                st_name: offsets[random(&mut state, offsets.len() as u32) as usize],
+                st_shndx: random(&mut state, 8).min(2) as u16,
+                st_value: u64::from(random(&mut state, 2)),
+                ..parsed.symbols[1]
+            });
+        }
+        let mut file = parsed.clone();
+        (file.symbols, file.strtab, file.versioned_globals) = (&symbols, &strtab, true);
+        let mut resolution = empty_resolution(keys, Vec::new());
+        resolution.shards =
+            NameIndex::new((0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(), None);
+        // Not every name is a global.
+        for (at, symbol) in symbols.iter().enumerate().skip(1) {
+            let name = file.sym_name(symbol);
+            if random(&mut state, 4) != 0 && resolution.lookup_idx(name).is_none() {
+                let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name);
+                resolution.globals[id.index()].def = Definition::Section(InputSymbolId::from_usize_unchecked(0, at));
+            }
+        }
+        let files = [&file];
+        let mut versions = DefaultVersions::new(&files, &resolution);
+        for (index, global) in resolution.globals.iter().enumerate() {
+            let own = &symbols[global.def.section().unwrap().sym.index()];
+            let expected = symbols[1..].iter().find_map(|symbol| {
+                let name = file.sym_name(symbol);
+                let version = name.strip_prefix(global.name())?.strip_prefix(b"@@")?;
+                let same = symbol.st_shndx == own.st_shndx && symbol.st_value == own.st_value;
+                (!version.is_empty() && !symbol.is_undef() && same).then(|| resolution.lookup_idx(name)).flatten()
+            });
+            assert_eq!(versions.alias(GlobalId::from_usize_unchecked(index)), expected);
+            found += usize::from(expected.is_some());
+        }
+    }
+    assert!(found > 1000);
+}
