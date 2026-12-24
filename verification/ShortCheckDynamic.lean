@@ -91,7 +91,7 @@ def Names.asked (unasked : List Name) (n : Name) : Option (Name × Option Versio
   else if let some (_,o,i) := t.own.globals[n]? then
     let kind := t.own.x[o]!.symbols[i]!.kind
     let mine := t.c.symbolic || t.c.listed.isSome && (ruleFor t.listed n).isNone || t.c.symbolicFunctions && (kind == 2 || kind == 10)
-    if t.c.shared && !(mine && (kind != 10 || unasked.contains n)) then (t.shown n).map (base,·.1) else none
+    if t.c.shared && !(mine && (kind != 10 && kind != 6 || unasked.contains n)) then (t.shown n).map (base,·.1) else none
   else if unasked.contains n || (purpose t.own.x n).isSome then none
   else some (base,match t.supplied[n]? with
     | some (_,r) => r.version
@@ -159,7 +159,7 @@ def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (
         | some (_,o,i) => t.own.x[o]!.symbols[i]!.kind
         | none => if t.own.x.any fun o => o.symbols.any fun s => s.name == n && s.kind == 6 then 6 else 0
       if w.extra || t.strong.getD full false then some (elsewhere n v kind) else none
-  if w.taken && t.c.shared then other.or own else own.or other
+  if w.taken && t.c.shared && !itselfFirst r.b then other.or own else own.or other
 
 /-- What `Module.image` says, with tables for a quick look into the memory. -/
 def World.load (w : World) (r : Reading) : Ready × Module :=
@@ -229,6 +229,9 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
       for v in versions b do if let some lib := v.library then
         test (v.flags &&& 2 == 2 || t.libraries.any fun (o,_) => o.needed == lib && (versions o.bytes).any fun w => w.library.isNone && w.version == v.version)
           s!"no version {show_ v.version.2} in {show_ lib}"),
+   ("requests.packed",
+      let libc := (versions b).filter (·.library == some (ascii "libc.so.6"))
+      test ((tag b 36).isNone || libc.isEmpty || libc.any (·.version.2 == ascii "GLIBC_ABI_DT_RELR")) "packed relocations without a word to glibc"),
    ("requests.optional",test (unasked.all fun n => t.own.globals.contains n || !c.shared && !t.supplied.contains n && !t.strong.getD n false) "a name that isn't optional"),
    ("requests.settings",test (c.settings.all fun s => settings.contains s || s.startsWith "max-page-size=" || s.startsWith "common-page-size=") "a setting without a meaning here"),
    ("requests.symbolic",test (!itselfFirst b || c.symbolic) "DT_SYMBOLIC"),

@@ -5,10 +5,14 @@ import ctypes
 import os
 import re
 from pathlib import Path
+import shlex
+import shutil
 import signal
 import struct
 import subprocess
+import sys
 
+from link_reference_tools import driver_arguments
 from short_program import access_of, headers, position, ptrace, run, segments_of, symbols
 
 # The library has each kind of name that a program can use, and uses some of the program's.
@@ -96,6 +100,38 @@ int main(int argc, char **argv) {
 """
 
 
+RUST = """
+use std::{cell::Cell, collections::HashMap};
+#[no_mangle] pub extern "C" fn hello(n: i32) -> i32 {
+    let mut m = HashMap::new(); m.insert(n, "x");
+    let r = std::panic::catch_unwind(|| { if m.len() == 1 { panic!("a") } 1 });
+    std::thread::spawn(move || n + 3).join().unwrap() + r.unwrap_or(4)
+}
+thread_local! { static X: Cell<i32> = Cell::new(5); }
+pub fn other() -> i32 { X.with(|x| { x.set(x.get() + 1); x.get() }) }
+pub fn main() { std::process::exit(hello(1) + other()); }
+"""
+MUSL = """
+#define _GNU_SOURCE
+#include <errno.h>
+#include <link.h>
+#include <stdio.h>
+#include <string.h>
+extern char **environ; static __thread int mine = 5; int *where; int (*volatile compare)(const char *, const char *) = strcmp;
+static int show(struct dl_phdr_info *i, size_t n, void *data) {
+  char *tp; __asm__("mov %%fs:0, %0" : "=r"(tp));
+  dprintf(1, "%s@%lu@%lu@%lu\\n", i->dlpi_name, (long)i->dlpi_addr, (long)i->dlpi_tls_modid, i->dlpi_tls_data ? tp - (char *)i->dlpi_tls_data : 0);
+  return 0;
+}
+__attribute__((noinline)) void stop(void) { __asm__("nop"); }
+int main(int argc, char **argv) {
+  where = &mine;
+  if (argc > 1) { dl_iterate_phdr(show, 0); stop(); }
+  return !environ || errno || compare("a", "a") || *where != 5 ? 1 : 7;
+}
+"""
+
+
 class Links:
     """The library and programs of all linkers. A program runs with the library of the same linker."""
 
@@ -176,8 +212,8 @@ def process(main, path, sealed_only=False, environment=None):
             status = os.waitpid(pid, 0)[1]
             assert os.WIFSTOPPED(status) and os.WSTOPSIG(status) == signal.SIGTRAP, (path, status)
             rows = [line.split("@") for line in os.read(reader, 65536).decode().splitlines()]
-            rows = [[row[0] or str(path), *row[1:]] for row in rows if "vdso" not in row[0]]
-            rows = [[os.path.realpath(row[0]), *row[1:]] for row in rows]
+            # The kernel's own library has no file.
+            rows = [[os.path.realpath(row[0] or path), *row[1:]] for i, row in enumerate(rows) if not i or row[0] and "vdso" not in row[0]]
             assert moves or rows[0][1] == "0"
             # The model says where the block of a program is.
             template = next((h for h in headers(b) if h[1] == 7), None)
@@ -384,10 +420,13 @@ def packed_damage(path):
     p = position(b, d.tag(0x6ffffffe))
     while d.text(struct.unpack_from("<I", b, p+4)[0]) != "libc.so.6":
         p += struct.unpack_from("<I", b, p+12)[0]
-    q = p+struct.unpack_from("<I", b, p+8)[0]
+    q = other = p+struct.unpack_from("<I", b, p+8)[0]
+    while d.text(struct.unpack_from("<I", b, other+8)[0]) == "GLIBC_ABI_DT_RELR":
+        other += struct.unpack_from("<I", b, other+12)[0]
     while d.text(struct.unpack_from("<I", b, q+8)[0]) != "GLIBC_ABI_DT_RELR":
         q += struct.unpack_from("<I", b, q+12)[0]
     yield "a version that no library has", d.change(d.number(q, 7, "<I"))
+    yield "packed relocations that glibc doesn't accept", d.change((q, b[other:other+4]), (q+8, b[other+8:other+12]))
 
 
 def writable_damage(path):
@@ -419,8 +458,96 @@ def part_loader(test, d):
 
 # What is about the file. The others are about the command, or about the choices that the search makes.
 CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.directory
-requests.loader requests.needed requests.named requests.names requests.versions requests.symbolic requests.eager requests.flags requests.threads
+requests.loader requests.needed requests.named requests.names requests.versions requests.packed requests.symbolic requests.eager requests.flags requests.threads
 starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
+
+
+def part_options(test, d):
+    """Options for libraries and programs that change which names others find or replace."""
+    links = Links(test, d)
+    (d / "names.list").write_text("{ preempted; copied*; threads; };\n")
+    links.compile("lib.o", "provider.c", "-fPIC", "-fcommon")
+    script = "-Wl,--version-script=provider.map"
+    for i, options in enumerate((["-Wl,-Bsymbolic"], ["-Wl,-Bsymbolic-functions,-z,now"], ["-Wl,--dynamic-list=names.list"],
+                                 ["-Wl,-z,nodelete,-z,origin,-soname,x.so", "-Wl,-rpath,$ORIGIN,-rpath,/opt", "-Wl,-z,norelro"],
+                                 ["-Wl,--disable-new-dtags,-rpath,/opt,--gc-sections"])):
+        # With a list, LLD takes the file of a thread-local variable from the loader, but the offset from this file. If another file has the name too,
+        # that is another variable.
+        linkers = test.linkers
+        test.linkers = {k: v for k, v in linkers.items() if k != "lld" or "dynamic-list" not in options[0]}
+        links.make(f"library{i}", "gcc", "-shared", "lib.o", script, *options)
+        test.linkers = linkers
+    links.compile("dialect.o", "provider.c", "-fPIC", "-mtls-dialect=gnu2", "-fvisibility=protected")
+    links.make("dialect", "gcc", "-shared", "dialect.o", script, "-Wl,-soname,x.so")
+    links.provider()
+    links.program("exporting", "-rdynamic", "-Wl,--defsym=also=hook,--defsym=five=5")
+    links.program("listing", "-Wl,--dynamic-list=names.list,--gc-sections", "-no-pie", flags=["-ffunction-sections"])
+    # Without a use of the library, a program can do without it.
+    (d / "small.c").write_text("int main(void) { return 0; }\n")
+    links.compile("small.o", "small.c")
+    for option in ("--as-needed", "--no-as-needed"):
+        made = links.make(f"small{option}", "gcc", "small.o", f"-Wl,{option}", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
+        for path, _ in made.values():
+            assert ("libprovider" in run("readelf", "-d", path).stdout) == (option == "--no-as-needed"), path
+    # A command with something that the description has no words for is right for no file.
+    path, words = links.make("again", "gcc", "small.o")["bfd"]
+    (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')
+    for more in (["-z", "nocopyreloc"], ["--version-script=strange.map"], ["--icf=all"], ["-T", "x"], ["--filter=x"]):
+        p = run(test.main, "--command", path, *words, *more, cwd=d, ok=False)
+        assert p.returncode, (more, p.stdout)
+
+
+def part_languages(test, d):
+    """C++ and Rust, and programs from Clang and for musl."""
+    links = Links(test, d)
+    run("g++", "-O1", "-fPIC", "-ffunction-sections", "-c", "main.cc", cwd=d)
+    for name, options in (("cxx", []), ("cxx-fixed", ["-no-pie", "-Wl,-z,lazy"]), ("cxx-gc", ["-Wl,--gc-sections"])):
+        for path, _ in links.make(name, "g++", *options, "main.o").values():
+            assert run(path).stdout == "x yy tls oops 2\n", path
+    links.make("cxx-library", "g++", "-shared", "main.o")
+    if shutil.which("clang"):
+        run("clang", "-O1", "-fcommon", "-c", "first.c", "second.c", cwd=d)
+        for path, _ in links.make("clang", "clang", "first.o", "second.o").values():
+            assert run(path, ok=False).returncode == 224
+    if shutil.which("musl-gcc"):
+        (d / "musl.c").write_text(MUSL)
+        run("musl-gcc", "-O1", "-c", "musl.c", cwd=d)
+        for path, _ in links.make("musl", "musl-gcc", "musl.o").values():
+            assert run(path, ok=False).returncode == 7
+            process(test.main, path)
+    (d / "crate.rs").write_text(RUST)
+    # rustc deletes its files after the link, so its linker is a script that does all of this.
+    script = d / "rust-linker"
+    script.write_text(f"#!/bin/sh\nexec {shlex.join([sys.executable, __file__, str(test.main), str(d), *test.linkers])} \"$@\"\n")
+    script.chmod(0o755)
+    libraries = subprocess.check_output(["rustc", "--print", "target-libdir"], text=True).strip()
+
+    def crate(kind, *options):
+        out = d / f"rust-{kind}{len(options)}"
+        run("rustc", "-O", "--crate-name=x", f"--crate-type={kind}", "crate.rs", f"-Clinker={script}", "-o", out, *options, cwd=d)
+        for linker in test.linkers if kind == "bin" else []:
+            assert run(f"{out}.{linker}", ok=False, env={**os.environ, "LD_LIBRARY_PATH": libraries}).returncode == 14, out
+    crate("bin")
+    crate("cdylib")
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda kind: crate(kind, "-Cprefer-dynamic"), ("bin", "dylib")))
+
+
+def rust_linker(main, directory, linkers, words):
+    """Link with each linker, and check the file."""
+    i = words.index("-o")
+    out = words[i+1]
+    words = [w for w in words[:i]+words[i+2:] if "gcc-ld" not in w and not w.startswith("-fuse-ld")]
+
+    def one(linker):
+        path = f"{out}.{linker}"
+        command = ["cc", f"-B{directory}/{linker}", *words]
+        run(*command, "-o", path)
+        p = run(main, "--command", path, *driver_arguments(*command), ok=False)
+        assert p.returncode == 0, (p.stdout, p.stderr)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(one, linkers))
+    shutil.copy(f"{out}.{linkers[0]}", out)
 
 
 def refuse(test, made, damage, alone):
@@ -463,4 +590,9 @@ def part_faults(test, d):
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
 
-PARTS = {"loader": part_loader, "faults": part_faults}
+PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults}
+
+
+if __name__ == "__main__":
+    at = next(i for i, a in enumerate(sys.argv) if a.startswith("-"))
+    rust_linker(sys.argv[1], sys.argv[2], sys.argv[3:at], sys.argv[at:])

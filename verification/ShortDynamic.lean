@@ -141,11 +141,11 @@ def shown (n : Name) : Option (Option Version × Bool) :=
   if (visibility x n = 0 ∨ visibility x n = 3) ∧ (c.shared ∨ c.exports ∨ listed c n ∨ mentioned x (splitName n).1) then
     (ownDefinition x n).bind fun d => tagged c d.2 else none
 
-/-- A library uses its own definition, whatever others define. For an indirect function, the options leave this to the linker, since GNU ld and
-LLD don't follow them there. `unasked` has its choice. -/
+/-- A library uses its own definition, whatever others define. For an indirect function or a thread-local variable, the options leave this
+to the linker, since GNU ld doesn't follow them there. `unasked` has its choice. -/
 def bindsOwn (unasked : List Name) (n : Name) : Bool :=
   let kind := (ownDefinition x n).elim 0 (·.1)
-  (c.symbolic || c.listed.isSome && !listed c n || c.symbolicFunctions && (kind == 2 || kind == 10)) && (kind != 10 || unasked.contains n)
+  (c.symbolic || c.listed.isSome && !listed c n || c.symbolicFunctions && (kind == 2 || kind == 10)) && (kind != 10 && kind != 6 || unasked.contains n)
 
 /-- The name and version for which the loader has to look, if a reference to `n` leads to whatever the loader finds. A program can
 take zero for an optional name that nothing in the link defines, without asking the loader. It is in `unasked` then. -/
@@ -318,6 +318,9 @@ structure Requests (unasked : List Name) : Prop where
       -- It can also ask for a name that others find in it.
       (asked x c [] s.name = some (r.name,r.version) ∨ (shown x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
       (r.bind = 2 ∨ s.bind ≠ 2 ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
+  /-- glibc only accepts DT_RELR (36) from a file that asks its C library for a version of this name. -/
+  packed : (tag b 36).isSome = true → ∀ v ∈ versions b, v.library = some (ascii "libc.so.6") →
+    ∃ w ∈ versions b, w.library = v.library ∧ w.version.2 = ascii "GLIBC_ABI_DT_RELR"
   versions : ∀ v ∈ versions b, ∀ lib ∈ v.library, v.flags &&& 2 = 2 ∨ ∃ o ∈ libraries x, o.needed = lib ∧ ∃ w ∈ versions o.bytes, w.library = none ∧ w.version = v.version
   optional : ∀ n ∈ unasked, (ownDefinition x n).isSome = true ∨ c.shared = false ∧ supplied x n = none ∧ ∀ o ∈ objects x, ∀ s ∈ o.symbols, s.name = n → s.bind = 0 ∨ s.bind = 2
   /-- How the loader treats the file as a whole. -/
