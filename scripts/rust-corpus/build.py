@@ -1,5 +1,6 @@
 """Compile a crate once in the sandbox and keep its links, and how Cargo would run its tests."""
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -36,7 +37,13 @@ def unit_path(name, mode):
 
 
 def size_of(folder):
-    return sum(os.lstat(os.path.join(at, file)).st_blocks*512 for at, _, files in os.walk(folder) for file in files)
+    """The disk space of a directory, in which another process may delete files."""
+    total = 0
+    for at, _, files in os.walk(folder):
+        for file in files:
+            with contextlib.suppress(FileNotFoundError):
+                total += os.lstat(os.path.join(at, file)).st_blocks*512
+    return total
 
 
 def edits(source):
@@ -67,7 +74,11 @@ def edits(source):
 
 def trim_targets(share):
     """Delete compiled dependencies while all of them take more than the limit, those not used for longest first."""
-    folders = sorted((ROOT/"work"/"target").iterdir(), key=lambda path: (path.name == share, path.stat().st_mtime))
+    times = {}
+    for path in (ROOT/"work"/"target").iterdir():
+        with contextlib.suppress(FileNotFoundError):
+            times[path] = path.stat().st_mtime
+    folders = sorted(times, key=lambda path: (path.name == share, times[path]))
     sizes = {path: size_of(path) for path in folders}
     for path in folders:
         if sum(sizes.values()) <= TARGET_LIMIT:
