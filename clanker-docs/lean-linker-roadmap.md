@@ -690,9 +690,11 @@ shows. It has a copy of the conditions, so change both together:
 - The tables have rows for sections with contents and for COMMON symbols only (`Tidy`). `ArrangeClaims.numbered` derives from it that
   no two rows are about one section, which stage 85 needs (`Numbered`).
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. `pack_section` does this in the parallel
-  binner for an uncompressed section (`PackedInput`). Its name, compressed sections and `Place { .. }` in the
-  closure `classify` of the serial binner are assumed.
-  Names in `OutputNames.Odd` and SHF_GNU_MBIND are left out.
+  binner for an uncompressed section (`PackedInput`). Compressed sections and `Place { .. }` in the
+  closure `classify` of the serial binner are assumed. [OrphanNames](../verification/aeneas/OrphanNames.lean) proves that
+  `default_orphan_name` gives every name the output section of the reference. Assumed is that both binners pass on its result (`Titled`),
+  that no `.ctors` comes from a `crtbegin.o` or `crtend.o`, and that the command has no `-z keep-text-section-prefix`. With that
+  option Bald puts `.text.hot` apart. SHF_GNU_MBIND is left out.
 - Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`).
 - The binners go through the files in order, and through the sections of each file (`visited`). [CommandOrder](../verification/aeneas/CommandOrder.lean)
   derives from it that constructors and the pieces of `.init` and `.fini` keep the order of the command line. For the serial binner these are

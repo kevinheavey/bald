@@ -492,6 +492,8 @@ CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offs
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact
 NameOrder	layout-default-names	src/lib.rs	section_prefix(name, &OUTPUT.data_rel_ro)	section_prefix(name, &OUTPUT.bss)	[".data.rel.ro", ".data", ".datax"]	[".data", ".data", ".datax"]	OutputNames	collector_exact
 NameKind	layout-default-names	src/lib.rs	b"tb" => Some(Collected::Tbss)	b"tb" => Some(Collected::Tdata)	[".tbss", ".text", ".gnu.linkonce.q.x"]	[".tdata", ".text", ".gnu.linkonce.q.x"]	OutputNames	collector_exact
+StubName	layout-default-names	src/lib.rs	if name == b".stub" {	if name == b".stuc" {	[".text", ".stub.x", ".gnu_extab", "none"]	[".stub", ".stub.x", ".gnu_extab", "none"]	GnuNames	gnu_exact
+LegacyList	layout-bin-names	src/lib.rs	if name[1] == b'c' {	if name[1] == b'd' {	[".init_array", ".fini_array", ".text", ".data"]	[".fini_array", ".init_array", ".text", ".data"]	OrphanNames	orphan_exact
 ClassHigh	layout-bin-chunks	src/lib.rs	high: (rel >> 32) as u32	high: 0	some (7, 6442450945)	some (7, 2147483649)	ClassWords	read_back
 KeyRule	layout-bin-chunks	src/lookup.rs	u64::from(spec.get()) + 1)	u64::from(spec.get()))	[some 0, some 1]	[some 0, some 0]	ChunkKeys	keys_exact
 KeyClass	layout-bin-chunks	src/lookup.rs	(u64::from(class) << 32)	(u64::from(class) << 31)	[some 4294967296, some 2147483648]	[some 2147483648, some 2147483648]	ChunkKeys	keys_exact
