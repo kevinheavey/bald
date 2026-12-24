@@ -16447,6 +16447,7 @@ name = "bald-output-header-layout"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-layout-merge-types",
  "bald-layout-types",
  "bald-output-program-headers",
 ]

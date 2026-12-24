@@ -866,12 +866,17 @@ The suite replaced 379 Kani harnesses:
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
   thread-local block ends before the loaded part of the file does. `NoteStage` bounds the notes, but nothing joins its types yet.
+- [HeaderHandover](../verification/aeneas/HeaderHandover.lean): what `bald-output-header-layout::of` takes from a finished `Layout`
+  for the header writer. `handed` proves that a static link gives exactly `written`, `fenced` turns `LayoutStage.Fence`, which
+  `OrdinaryStage` proves, into `LayoutRows.Protected`, and `merged` says that the section with the merged properties is loaded. The
+  proof assumes that every number in the order names a section. This is the first translation of the whole type `Layout`. The parts that `of` does not
+  read are parameters.
 - [DefaultOrder](../verification/aeneas/DefaultOrder.lean): `arranged` proves the whole order of an ordinary link's output sections,
   `bald_layout_default_order::arrange`: it ranks the sections, sorts them, moves the notes and aligns the thread-local block.
   Every section occurs once, has the rank that its name asks for, and keeps everything else, except that the first thread-local one gets the strictest
   alignment of its block. The order has what the layout and RELRO need (`usable`, `RankFits.Placed`). `Inputs` lists what it assumes about the
   sections: alignments are powers of two, permissions are usual, notes are read-only, and `RankFits.Plain`. Because the first thread-local
-  section can get a larger alignment, `Addressed.same` only says that the new alignment is a multiple of the old one. As for DefaultStage, the
+  section can get a larger alignment, `Addressed.same` only says that the new alignment is a multiple of the old one, where 0 counts as 1. As for DefaultStage, the
   translation leaves the called functions arbitrary, and [OrderCalls](../verification/aeneas/OrderCalls.lean) puts in their own translations.
   `order_sections` calls `arrange` if no script or option places sections. That condition is not translated.
 - [DefaultStage](../verification/aeneas/DefaultStage.lean): `assigned` proves the whole address stage of an ordinary link,
@@ -1404,8 +1409,10 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
 - **`dyn` traits** behind shared references and boxes.
 - **Pointer addresses.** `ptr.addr()` and `ptr as usize` translate to an opaque number, so a proof
   needs a hypothesis for any fact about it, such as two addresses being different.
-- **`bald-output-header-layout::of`, `bald-gc-closure::expand_pre` and `Chunks::push`** translate
-  as they are, and Lean accepts the result.
+- **`bald-gc-closure::expand_pre` and `Chunks::push`** translate as they are, and Lean accepts the result.
+- **The whole `Layout`** translates, though its `placements` hold mutable borrows. Two uses of a shared `&Layout`
+  fail with "Mutable borrows inside shared borrows": a loop or closure that captures it, and a join of branches that borrow from it.
+  Give the loop or the branches the slices they need, as `bald-output-header-layout` does.
 - **Mutable borrows and early exits.** These work since the pin 3f1ae8db: `&mut []`; a `?` that leaves a loop
   over `&mut rows` and drops `rows`; a `?` in a function whose result holds a mutable borrow; a loop that keeps a
   structure with a shared and a mutable borrow; and a generic function that returns `&mut [T]` for a `T` with borrows.
