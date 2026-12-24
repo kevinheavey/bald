@@ -61,10 +61,11 @@ where
     let head = range.start;
     let end = range.end;
     let segment = &queue[range];
-    let claimed = {
+    let wants = {
         let live: &[bool] = live;
-        on_drain_pool(par, pool, |par| claim_segment(par, segment, live, (chosen, lazy), members))
+        on_drain_pool(par, pool, |par| segment_wants(par, segment, live, lazy, members))
     };
+    let claimed = claim_segment(segment, (chosen, lazy), members, wants);
     for &(offset, member) in &claimed {
         live[member] = true;
         if let Some(symbols) = members(member) {
@@ -121,25 +122,29 @@ where
     );
     Ok(end)
 }
-/// Claimed (offset, member) pairs of a segment: the first reference to
-/// each member that is not live extracts it, as in the serial drain, unless
-/// a reference before it took another provider of the name. A reference
-/// read after the provider's archive is queued alone, once everything
-/// before it has settled, and claims nothing once its symbol is defined.
-fn claim_segment<'a, 'link, 'table, M>(
+/// What the references of a segment want, before any of them claims.
+struct Wants {
+    /// References to members that are not live, as (offset, member).
+    tentative: Vec<(usize, usize)>,
+    /// The position of each one's member in `members`.
+    slots: Vec<usize>,
+    members: Vec<usize>,
+    /// The names of each member that more than one archive provides.
+    names: Vec<Vec<(usize, u8)>>,
+}
+fn segment_wants<'a, 'link, 'table, M>(
     par: &bald_par::Par,
     segment: &[QueueEntry<'table>],
     live: &[bool],
-    (chosen, lazy): (&mut Chosen, &LazyTable),
+    lazy: &LazyTable,
     members: &M,
-) -> Vec<(usize, usize)>
+) -> Wants
 where
     'link: 'a,
     'table: 'a,
     M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
 {
-    let order = lazy.order();
-    let mut tentative: Vec<(usize, usize)> = par
+    let tentative: Vec<(usize, usize)> = par
         .iter(segment)
         .enumerate()
         .with_min_len(1024)
@@ -148,33 +153,57 @@ where
             (!entry.settled(lazy) && !live[member]).then_some((offset, member))
         })
         .collect();
-    // Each candidate member's names more than one archive provides, found
-    // in parallel; the claims themselves follow segment order.
-    let mut slots = FxHashMap::default();
-    let mut candidates = Vec::new();
+    let mut seen = FxHashMap::default();
+    let mut wanted = Vec::new();
+    let mut slots = Vec::with_capacity(tentative.len());
     for &(_, member) in &tentative {
-        slots.entry(member).or_insert_with(|| {
-            candidates.push(member);
-            candidates.len() - 1
-        });
+        let slot = *seen.entry(member).or_insert(wanted.len());
+        if slot == wanted.len() {
+            wanted.push(member);
+        }
+        slots.push(slot);
     }
-    let names: Vec<Vec<(usize, u8)>> = par
-        .iter(&candidates)
+    let names = par
+        .iter(&wanted)
         .with_min_len(64)
-        .map(|&member| members(member).map_or_else(Vec::new, |s| Chosen::multi_names(lazy, s).collect()))
+        .map(|&member| {
+            let Some(symbols) = members(member) else {
+                return Vec::new();
+            };
+            Chosen::multi_names(lazy, symbols).collect()
+        })
         .collect();
-    let mut taken = vec![false; candidates.len()];
+    Wants { tentative, slots, members: wanted, names }
+}
+/// Claimed (offset, member) pairs of a segment: the first reference to
+/// each member that is not live extracts it, as in the serial drain, unless
+/// a reference before it took another provider of the name. A reference
+/// read after the provider's archive is queued alone, once everything
+/// before it has settled, and claims nothing once its symbol is defined.
+fn claim_segment<'a, 'link, 'table, M>(
+    segment: &[QueueEntry<'table>],
+    (chosen, lazy): (&mut Chosen, &LazyTable),
+    members: &M,
+    wants: Wants,
+) -> Vec<(usize, usize)>
+where
+    'link: 'a,
+    'table: 'a,
+    M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>>,
+{
+    let order = lazy.order();
+    let Wants { mut tentative, slots, members: wanted, names } = wants;
+    let mut taken = vec![false; wanted.len()];
     let mut kept = 0;
     for index in 0..tentative.len() {
         let (offset, member) = tentative[index];
-        let slot = slots[&member];
+        let slot = slots[index];
         if taken[slot] || !chosen.admits(lazy, &segment[offset], member) {
             continue;
         }
         // `admits` sees no definition a member claimed before raised.
         if segment[offset].entry.dup()
-            && (candidates.iter().zip(&taken))
-                .any(|(&other, &taken)| taken && provides(members, other, &segment[offset]))
+            && (wanted.iter().zip(&taken)).any(|(&other, &taken)| taken && provides(members, other, &segment[offset]))
         {
             chosen.note_redefined(order, member);
         }

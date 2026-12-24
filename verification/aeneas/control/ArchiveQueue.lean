@@ -117,10 +117,10 @@ def claims : IO Unit := do
     decisions "tentative claim" fn_tentative 1 (fun b => [(2,bit (b 0))])
       (fun b => Mir.tentative (b 0) live) [(3,"const false",false),(4,"~(",!live)]
       {} (if live then [] else [2])
-  require fn_segment [(35,"::admits")]
+  require fn_segment [(21,"::admits")]
   decisions "claim segment" fn_segment 2
-    (fun b => [(33,bit (b 0)),(36,bit (b 1))]) (fun b => Mir.claim (b 0) (b 1))
-    [(37,"::dup",true),(21,"::next",false)] {entry := 33,stop := [21,37]} [33,36]
+    (fun b => [(19,bit (b 0)),(22,bit (b 1))]) (fun b => Mir.claim (b 0) (b 1))
+    [(23,"::dup",true),(6,"::next",false)] {entry := 19,stop := [6,23]} [19,22]
   rejectChanges data_fn_earlier (fun t => retain t 1 1 == some false) [
     (0,"_0",.binary .ge (.move "_5" .usize) (.move "_6" .usize))]
 
