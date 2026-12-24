@@ -902,23 +902,6 @@ theorem name_exact (c : Collected) : ∃ s, Collected.name c = ok s ∧ bytes s 
     simp [Discriminant.read_discriminant,Collected.read_discriminant,IScalar.hcast_val_eq,spelled] <;>
     first | rfl | (rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> rfl)
 
-/-- Names that both linkers collect: alone or in front of a dot. -/
-def both : List (String × String) := [(".text",".text"),(".tbss",".tbss"),(".tdata",".tdata"),(".data.rel.ro",".data.rel.ro"),(".data",".data"),
-   (".rodata",".rodata"),(".bss",".bss"),(".init_array",".init_array"),(".fini_array",".fini_array"),(".gcc_except_table",".gcc_except_table"),
-   (".gnu.linkonce.d.rel.ro",".data.rel.ro"),(".gnu.linkonce.t",".text"),(".gnu.linkonce.td",".tdata"),(".gnu.linkonce.tb",".tbss"),(".gnu.linkonce.r",".rodata"),
-   (".gnu.linkonce.d",".data"),(".gnu.linkonce.b",".bss"),(".gnu.linkonce.l",".ldata"),(".gnu.linkonce.lr",".lrodata"),(".gnu.linkonce.lb",".lbss"),
-   (".ldata",".ldata"),(".lrodata",".lrodata"),(".lbss",".lbss")]
-
-/-- Bald collects these on its own, for other machines or old compilers. -/
-def extra : List Row := rows.filter fun r => !both.any fun b => b.1 == r.text
-
-/-- Names about which the two can differ. Old sections of a kind, such as
-`.gnu.linkonce.t`, always have another part. Bald's callers handle `.ctors`,
-`.dtors` and `.stub` before `output_name`. -/
-def Odd (n : List Nat) : Prop :=
-  (extra.any (·.hits n) = true ∧ n ≠ ascii ".preinit_array") ∨ ([".ctors",".dtors",".stub"].any fun t => dotted (ascii t) n) = true ∨
-    ∃ b ∈ both, n = ascii b.1 ∧ once <+: n
-
 private theorem dropped {α : Type} (p keep : α → Bool) (xs : List α) (no : ∀ x ∈ xs, keep x = false → p x = false) :
     xs.find? p = (xs.filter keep).find? p := by
   induction xs with
@@ -928,185 +911,6 @@ private theorem dropped {α : Type} (p keep : α → Bool) (xs : List α) (no : 
     cases k : keep x with
     | true => rw [List.filter_cons_of_pos k,List.find?_cons,List.find?_cons,ih]
     | false => rw [List.filter_cons_of_neg (by simp [k]),List.find?_cons,no x List.mem_cons_self k,ih]
-
-/-- Two orders of the same entries, longer names first, find the same output. -/
-private theorem agree (xs ys : List (List Nat × String)) (n : List Nat) (ab : ∀ x ∈ xs, x ∈ ys) (ba : ∀ y ∈ ys, y ∈ xs)
-    (ox : xs.Pairwise fun a b => a.2 = b.2 ∨ (a.1 ++ [46] <+: b.1 ++ [46] ∨ b.1 ++ [46] <+: a.1 ++ [46] → b.1.length < a.1.length))
-    (oy : ys.Pairwise fun a b => a.2 = b.2 ∨ (a.1 ++ [46] <+: b.1 ++ [46] ∨ b.1 ++ [46] <+: a.1 ++ [46] → b.1.length < a.1.length)) :
-    (xs.find? fun x => dotted x.1 n).map (·.2) = (ys.find? fun x => dotted x.1 n).map (·.2) := by
-  have pre {p : List Nat} (h : dotted p n = true) : p ++ [46] <+: n ++ [46] := by
-    simp only [dotted,Bool.or_eq_true,beq_iff_eq] at h
-    rcases h with h | h
-    · rw [h]
-    · exact (List.isPrefixOf_iff_prefix.mp h).trans (List.prefix_append _ _)
-  -- The first hit comes before every other one.
-  have best (zs : List (List Nat × String))
-      (oz : zs.Pairwise fun a b => a.2 = b.2 ∨ (a.1 ++ [46] <+: b.1 ++ [46] ∨ b.1 ++ [46] <+: a.1 ++ [46] → b.1.length < a.1.length)) {a b : List Nat × String}
-      (f : zs.find? (fun x => dotted x.1 n) = some a) (m : b ∈ zs) (h : dotted b.1 n = true) :
-      a.2 = b.2 ∨ b.1.length < a.1.length := by
-    obtain ⟨ha,l,r,rfl,none_⟩ := List.find?_eq_some_iff_append.mp f
-    rcases List.mem_append.mp m with m | m
-    · have := none_ b m
-      simp [h] at this
-    · rcases List.mem_cons.mp m with rfl | m
-      · exact .inl rfl
-      · have := (List.pairwise_cons.mp (List.pairwise_append.mp oz).2.1).1 b m
-        exact this.imp id fun g => g (List.prefix_or_prefix_of_prefix (pre ha) (pre h))
-  cases f : xs.find? fun x => dotted x.1 n with
-  | none =>
-    have : ys.find? (fun x => dotted x.1 n) = none :=
-      List.find?_eq_none.mpr fun y m => List.find?_eq_none.mp f y (ba y m)
-    rw [this]
-  | some a =>
-    cases g : ys.find? fun x => dotted x.1 n with
-    | none => exact absurd (by simpa using List.find?_some f) (List.find?_eq_none.mp g a (ab a (List.mem_of_find?_eq_some f)))
-    | some b =>
-      have one := best xs ox f (ba b (List.mem_of_find?_eq_some g)) (by simpa using List.find?_some g)
-      have two := best ys oy g (ab a (List.mem_of_find?_eq_some f)) (by simpa using List.find?_some f)
-      simp only [Option.map_some,Option.some.injEq]
-      rcases one with e | one
-      · exact e
-      · rcases two with e | two
-        · exact e.symm
-        · omega
-
-/-- `rows` as pairs of a name and an output. -/
-theorem found_both {n : List Nat} (plain : ¬Odd n) (own : n ≠ ascii ".preinit_array") : (found n).map (ascii ∘ spelled) =
-    ((both.map fun b => (ascii b.1,b.2)).find? fun b => dotted b.1 n).map (ascii ·.2) := by
-  unfold found
-  rw [dropped (·.hits n) (fun r => both.any fun b => b.1 == r.text) rows]
-  · have shape : (rows.filter fun r => both.any fun b => b.1 == r.text).map (fun r => (r.kind matches .dotted,r.text,spelled r.output)) =
-        both.map fun b => (true,b.1,b.2) := by decide +kernel
-    revert shape
-    generalize rows.filter (fun r => both.any fun b => b.1 == r.text) = rs
-    generalize both = bs
-    intro shape
-    induction rs generalizing bs with
-    | nil => cases bs <;> simp_all
-    | cons r rs ih =>
-      cases bs with
-      | nil => simp at shape
-      | cons b bs =>
-        simp only [List.map_cons,List.cons.injEq,Prod.mk.injEq] at shape
-        obtain ⟨⟨kind,text,out⟩,more⟩ := shape
-        have one : r.hits n = dotted (ascii b.1) n := by
-          rw [← text]
-          obtain ⟨kind',_,_⟩ := r
-          cases kind' <;> simp at kind
-          rfl
-        rw [List.map_cons,List.find?_cons,List.find?_cons,one]
-        cases dotted (ascii b.1) n with
-        | true => simp [out]
-        | false => exact ih bs more
-  · intro r m k
-    cases h : r.hits n with
-    | false => rfl
-    | true =>
-      refine (plain (.inl ⟨List.any_eq_true.mpr ⟨r,List.mem_filter.mpr ⟨m,?_⟩,h⟩,own⟩)).elim
-      simpa using k
-
-/-- The reference's records as pairs, in its order. The prefixes end in a dot. -/
-def expand (r : LinkReference.Named.Collected) : List (String × String) :=
-  r.names.map (·,r.name) ++ r.prefixes.map fun p => (String.ofList p.toList.dropLast,r.name)
-
-def theirs : List (String × String) := LinkReference.Named.collected.flatMap expand
-
-private theorem ascii_dot (t : String) : ascii (t ++ ".") = ascii t ++ [46] := by
-  unfold ascii
-  rw [String.toList_append,List.map_append]
-  rfl
-
-private theorem any_same {α : Type} {xs : List α} {p q : α → Bool} (h : ∀ x ∈ xs, p x = q x) : xs.any p = xs.any q := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => rw [List.any_cons,List.any_cons,h x List.mem_cons_self,ih fun y m => h y (List.mem_cons_of_mem _ m)]
-
-theorem collector_theirs {n : List Nat} (plain : ¬Odd n) : ((LinkReference.Named.collector n).map (·.name)) =
-    (theirs.find? fun b => dotted (ascii b.1) n).map (·.2) := by
-  have one : ∀ r ∈ LinkReference.Named.collected,
-      ((r.names.any fun t => n == ascii t || (ascii (t ++ ".")).isPrefixOf n) || r.prefixes.any fun t => (ascii t).isPrefixOf n) =
-        (expand r).any fun b => dotted (ascii b.1) n := by
-    have ends : ∀ r ∈ LinkReference.Named.collected, ∀ p ∈ r.prefixes, ascii p = ascii (String.ofList p.toList.dropLast) ++ [46] ∧
-        (∃ b ∈ both, b.1 = String.ofList p.toList.dropLast) ∧ once.isPrefixOf (ascii (String.ofList p.toList.dropLast)) = true := by
-      decide +kernel
-    intro r m
-    unfold expand
-    rw [List.any_append,List.any_map,List.any_map]
-    congr 1
-    · refine any_same fun t _ => ?_
-      simp only [Function.comp,dotted,ascii_dot]
-    · refine any_same fun t mt => ?_
-      obtain ⟨dot,⟨b,mb,name_⟩,pre⟩ := ends r m t mt
-      have no : (n == ascii (String.ofList t.toList.dropLast)) = false := by
-        rw [beq_eq_false_iff_ne]
-        intro e
-        exact plain (.inr (.inr ⟨b,mb,by rw [name_]; exact e,by rw [e]; exact List.isPrefixOf_iff_prefix.mp pre⟩))
-      simp only [Function.comp,dotted,no,Bool.false_or]
-      rw [dot]
-  unfold LinkReference.Named.collector theirs
-  revert one
-  generalize LinkReference.Named.collected = rs
-  intro one
-  induction rs with
-  | nil => rfl
-  | cons r rs ih =>
-    rw [List.find?_cons,one r List.mem_cons_self,List.flatMap_cons,List.find?_append]
-    have named : ∀ b ∈ expand r, b.2 = r.name := by
-      intro b m
-      simp only [expand,List.mem_append,List.mem_map] at m
-      rcases m with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> rfl
-    cases f : (expand r).find? fun b => dotted (ascii b.1) n with
-    | some b =>
-      have : ((expand r).any fun b => dotted (ascii b.1) n) = true :=
-        List.any_eq_true.mpr ⟨b,List.mem_of_find?_eq_some f,by simpa using List.find?_some f⟩
-      rw [this]
-      simp [named b (List.mem_of_find?_eq_some f)]
-    | none =>
-      have : ((expand r).any fun b => dotted (ascii b.1) n) = false := by
-        rw [Bool.eq_false_iff]
-        intro h
-        obtain ⟨b,m,h⟩ := List.any_eq_true.mp h
-        exact List.find?_eq_none.mp f b m h
-      rw [this]
-      exact ih fun r m => one r (List.mem_cons_of_mem _ m)
-
-theorem names_agree {n : List Nat} (plain : ¬Odd n) : ((found n).map (ascii ∘ spelled)).getD n = LinkReference.Named.outputName n := by
-  by_cases own : n = ascii ".preinit_array"
-  · subst own
-    decide +kernel
-  · rw [found_both plain own]
-    unfold LinkReference.Named.outputName
-    have pairs (xs : List (String × String)) : ((xs.map fun b => (ascii b.1,b.2)).find? fun b => dotted b.1 n).map (·.2) =
-        (xs.find? fun b => dotted (ascii b.1) n).map (·.2) := by
-      rw [List.find?_map,Option.map_map]
-      rfl
-    have kept := dropped (fun b : String × String => dotted (ascii b.1) n) (fun b => !([".ctors",".dtors",".stub"].contains b.1)) theirs
-      fun b _ k => by
-        cases h : dotted (ascii b.1) n with
-        | false => rfl
-        | true =>
-          refine (plain (.inr (.inl (List.any_eq_true.mpr ⟨b.1,?_,h⟩)))).elim
-          have k : [".ctors",".dtors",".stub"].contains b.1 = true := by simpa only [Bool.not_eq_false'] using k
-          simpa using k
-    have same := agree (both.map fun b => (ascii b.1,b.2))
-      ((theirs.filter fun b => !([".ctors",".dtors",".stub"].contains b.1)).map fun b => (ascii b.1,b.2)) n
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    rw [pairs,pairs,← kept,← collector_theirs plain] at same
-    have named (x : Option (List Nat × String)) : x.map (fun b => ascii b.2) = (x.map (·.2)).map ascii := by cases x <;> rfl
-    rw [show (fun b : List Nat × String => ascii b.2) = (fun b => ascii b.2) from rfl,named,pairs,same,Option.map_map]
-    rfl
-
-/-- For other names, `output_name` gives the reference's output section. -/
-theorem output_name_exact (n : Slice Std.U8) (plain : ¬Odd (bytes n)) :
-    ∃ s, output_name n = ok s ∧ bytes s = LinkReference.Named.outputName (bytes n) := by
-  rw [← names_agree plain]
-  unfold output_name
-  rw [collector_exact,bind_ok]
-  cases found (bytes n) with
-  | none => exact ⟨n,rfl,rfl⟩
-  | some c => exact name_exact c
-
-/-! ## The table that the merging and layout proofs use -/
 
 /-- What a row needs of the name, up to a dot at its end. -/
 def Row.key (r : Row) : List Nat := match r.kind with
@@ -1173,13 +977,127 @@ private theorem rows_agree (xs ys : List Row) (n : List Nat) (ab : ∀ x ∈ xs,
         · exact e.symm
         · omega
 
+/-! ## The reference -/
+
+/-- In GNU mode Bald's callers look for these names first. -/
+def gnuRows : List Row :=
+  [⟨.alone,".stub",.Text⟩,⟨.starts,".debug_line.",.DebugLine⟩,⟨.alone,".debug_line_end",.DebugLine⟩,⟨.starts,".gnu_extab",.GnuExtab⟩,
+   ⟨.dotted,".ctors",.InitArray⟩,⟨.dotted,".dtors",.FiniArray⟩]
+
+/-- The records of the reference as rows, in its order. -/
+def theirs : List Row :=
+  [⟨.dotted,".text",.Text⟩,⟨.dotted,".gnu.linkonce.t",.Text⟩,⟨.alone,".stub",.Text⟩,
+   ⟨.dotted,".rodata",.Rodata⟩,⟨.dotted,".gnu.linkonce.r",.Rodata⟩,
+   ⟨.dotted,".data.rel.ro",.DataRelRo⟩,⟨.dotted,".gnu.linkonce.d.rel.ro",.DataRelRo⟩,
+   ⟨.dotted,".data",.Data⟩,⟨.dotted,".gnu.linkonce.d",.Data⟩,⟨.dotted,".gnu.linkonce.s",.Data⟩,
+   ⟨.dotted,".bss",.Bss⟩,⟨.dotted,".gnu.linkonce.b",.Bss⟩,⟨.dotted,".gnu.linkonce.sb",.Bss⟩,
+   ⟨.dotted,".tdata",.Tdata⟩,⟨.dotted,".gnu.linkonce.td",.Tdata⟩,
+   ⟨.dotted,".tbss",.Tbss⟩,⟨.dotted,".gnu.linkonce.tb",.Tbss⟩,⟨.alone,".tcommon",.Tbss⟩,
+   ⟨.dotted,".init_array",.InitArray⟩,⟨.dotted,".ctors",.InitArray⟩,⟨.dotted,".fini_array",.FiniArray⟩,⟨.dotted,".dtors",.FiniArray⟩,
+   ⟨.dotted,".gcc_except_table",.GccExceptTable⟩,
+   ⟨.dotted,".ldata",.Ldata⟩,⟨.dotted,".gnu.linkonce.l",.Ldata⟩,⟨.dotted,".lrodata",.Lrodata⟩,⟨.dotted,".gnu.linkonce.lr",.Lrodata⟩,
+   ⟨.dotted,".lbss",.Lbss⟩,⟨.dotted,".gnu.linkonce.lb",.Lbss⟩,⟨.alone,"LARGE_COMMON",.Lbss⟩,
+   ⟨.dotted,".srodata",.Srodata⟩,⟨.starts,".gnu_extab",.GnuExtab⟩,
+   ⟨.dotted,".gnu.linkonce.armexidx",.ArmExidx⟩,⟨.starts,".ARM.exidx",.ArmExidx⟩,
+   ⟨.dotted,".gnu.linkonce.armextab",.ArmExtab⟩,⟨.starts,".ARM.extab",.ArmExtab⟩,
+   ⟨.dotted,".gnu.linkonce.wi",.DebugInfo⟩,⟨.alone,".debug_line_end",.DebugLine⟩,⟨.starts,".debug_line.",.DebugLine⟩]
+
+private def expand (r : LinkReference.Named.Collected) : List (Kind × String × String) :=
+  r.names.map (.dotted,·,r.name) ++ r.alone.map (.alone,·,r.name) ++ r.starts.map (.starts,·,r.name)
+
+private theorem expanded : LinkReference.Named.collected.flatMap expand = theirs.map fun r => (r.kind,r.text,spelled r.output) := by decide +kernel
+
+private theorem ascii_dot (t : String) : ascii (t ++ ".") = ascii t ++ [46] := by
+  unfold ascii
+  rw [String.toList_append,List.map_append]
+  rfl
+
+theorem collector_theirs (n : List Nat) : (LinkReference.Named.collector n).map (·.name) = (theirs.find? (·.hits n)).map (spelled ·.output) := by
+  have rows_ : (theirs.find? (·.hits n)).map (spelled ·.output) =
+      ((theirs.map fun r => (r.kind,r.text,spelled r.output)).find? fun x => hit x.1 (ascii x.2.1) n).map (·.2.2) := by
+    rw [List.find?_map,Option.map_map]
+    rfl
+  rw [rows_,← expanded]
+  unfold LinkReference.Named.collector
+  generalize LinkReference.Named.collected = rs
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    have one : ((r.names.any fun t => n == ascii t || (ascii (t ++ ".")).isPrefixOf n) || (r.alone.any fun t => n == ascii t) ||
+        r.starts.any fun t => (ascii t).isPrefixOf n) = (expand r).any fun x => hit x.1 (ascii x.2.1) n := by
+      unfold expand
+      rw [List.any_append,List.any_append,List.any_map,List.any_map,List.any_map]
+      simp only [Function.comp_def,hit,dotted,ascii_dot]
+    have named : ∀ x ∈ expand r, x.2.2 = r.name := by
+      intro x m
+      simp only [expand,List.mem_append,List.mem_map] at m
+      rcases m with (⟨_,_,rfl⟩ | ⟨_,_,rfl⟩) | ⟨_,_,rfl⟩ <;> rfl
+    rw [List.find?_cons,one,List.flatMap_cons,List.find?_append]
+    cases f : (expand r).find? fun x => hit x.1 (ascii x.2.1) n with
+    | some x =>
+      have : ((expand r).any fun x => hit x.1 (ascii x.2.1) n) = true :=
+        List.any_eq_true.mpr ⟨x,List.mem_of_find?_eq_some f,by simpa using List.find?_some f⟩
+      rw [this]
+      simp [named x (List.mem_of_find?_eq_some f)]
+    | none =>
+      have : ((expand r).any fun x => hit x.1 (ascii x.2.1) n) = false := by
+        rw [Bool.eq_false_iff]
+        intro h
+        obtain ⟨x,m,h⟩ := List.any_eq_true.mp h
+        exact List.find?_eq_none.mp f x m h
+      rw [this]
+      exact ih
+
+private abbrev outName (r : Row) : List Nat := ascii (spelled r.output)
+
+/-- Bald's rows give the reference's output section for every name. -/
+theorem names_agree (n : List Nat) : (((gnuRows ++ rows).find? (·.hits n)).map fun r => ascii (spelled r.output)).getD n =
+    LinkReference.Named.outputName n := by
+  by_cases own : n = ascii ".preinit_array"
+  · subst own
+    decide +kernel
+  have drop : (gnuRows ++ rows).find? (·.hits n) = ((gnuRows ++ rows).filter fun r => r.text != ".preinit_array").find? (·.hits n) := by
+    refine dropped _ _ _ fun r m k => ?_
+    have all : ∀ r ∈ gnuRows ++ rows, (r.text != ".preinit_array") = false → (r.kind matches .alone) = true := by decide +kernel
+    have alone := all r m k
+    have text : r.text = ".preinit_array" := by simpa using k
+    obtain ⟨kind,t,_⟩ := r
+    cases kind <;> simp at alone
+    simp only at text
+    subst text
+    simpa [Row.hits,hit] using own
+  have same := rows_agree ((gnuRows ++ rows).filter fun r => r.text != ".preinit_array") theirs n
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  have mapped (x : Option Row) : (x.map fun r => ascii (spelled r.output)) = (x.map (spelled ·.output)).map ascii := by cases x <;> rfl
+  unfold LinkReference.Named.outputName
+  rw [drop,mapped,same,← collector_theirs,Option.map_map]
+  rfl
+
+/-- `output_name` finds the first of the rows, or leaves the name alone. -/
+theorem output_name_rows (n : Slice Std.U8) : ∃ s, output_name n = ok s ∧
+    bytes s = ((rows.find? (·.hits (bytes n))).map fun r => ascii (spelled r.output)).getD (bytes n) := by
+  unfold output_name
+  rw [collector_exact,bind_ok]
+  have same : ((rows.find? (·.hits (bytes n))).map fun r => ascii (spelled r.output)) = (found (bytes n)).map (ascii ∘ spelled) := by
+    unfold found; rw [Option.map_map]; rfl
+  rw [same]
+  cases found (bytes n) with
+  | none => exact ⟨n,rfl,rfl⟩
+  | some c => exact name_exact c
+
+/-- For names that Bald's callers leave to `output_name`, it gives the reference's output section. -/
+theorem output_name_exact (n : Slice Std.U8) (plain : ∀ r ∈ gnuRows, r.hits (bytes n) = false) :
+    ∃ s, output_name n = ok s ∧ bytes s = LinkReference.Named.outputName (bytes n) := by
+  rw [← names_agree,List.find?_append,List.find?_eq_none.mpr fun r m => by simp [plain r m],Option.none_or]
+  exact output_name_rows n
+
+/-! ## The table that the merging and layout proofs use -/
+
 private def stemRows : List Row := [⟨.dotted,".text",.Text⟩,⟨.dotted,".tbss",.Tbss⟩,⟨.dotted,".tdata",.Tdata⟩,⟨.dotted,".data.rel.ro",.DataRelRo⟩,⟨.dotted,".data",.Data⟩,⟨.dotted,".rodata",.Rodata⟩,⟨.dotted,".srodata",.Srodata⟩,⟨.dotted,".bss",.Bss⟩,⟨.dotted,".init_array",.InitArray⟩,⟨.dotted,".fini_array",.FiniArray⟩,⟨.dotted,".gcc_except_table",.GccExceptTable⟩,⟨.dotted,".ldata",.Ldata⟩,⟨.dotted,".lrodata",.Lrodata⟩,⟨.dotted,".lbss",.Lbss⟩]
 
 /-- The rows in the order of `Rust.canonical`. -/
 private def theirRows : List Row := ⟨.alone,"LARGE_COMMON",.Lbss⟩ :: ⟨.alone,".tcommon",.Tbss⟩ :: stemRows ++
   ⟨.starts,".ARM.exidx",.ArmExidx⟩ :: ⟨.starts,".ARM.extab",.ArmExtab⟩ :: linkRows
-
-private abbrev outName (r : Row) : List Nat := ascii (spelled r.output)
 
 private theorem link_rows (n : List Nat) : (if dotted (ascii ".gnu.linkonce.d.rel.ro") n = true then ascii ".data.rel.ro"
     else if once.isPrefixOf n = true then
