@@ -46,6 +46,7 @@ pub struct CoffObject<'a> {
     zero_backed: Vec<u32>,
     info_sections: Vec<u32>,
     codeview_sections: Vec<u32>,
+    guard_sections: Vec<u32>,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
@@ -136,6 +137,7 @@ impl<'a> CoffObject<'a> {
                 zero_backed: Vec::new(),
                 info_sections: Vec::new(),
                 codeview_sections: Vec::new(),
+                guard_sections: Vec::new(),
                 directive_options: DirectiveOption::mask_of(directives.iter().map(|d| d.name())),
                 directives,
                 directive_start: 0,
@@ -330,6 +332,7 @@ impl<'a> ParsedHeaders<'a> {
         let mut zero_backed = Vec::new();
         let mut info_sections = Vec::new();
         let mut codeview_sections = Vec::new();
+        let mut guard_sections = Vec::new();
         let mut section_families = SectionFamilies::default();
         let mut directives = Vec::new();
         let mut directive_start = 0;
@@ -377,6 +380,8 @@ impl<'a> ParsedHeaders<'a> {
             gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
             if section_name.starts_with(b".debug$") {
                 codeview_sections.push(i as u32);
+            } else if is_guard_table(section_name) {
+                guard_sections.push(i as u32);
             }
             if section_name == b".llvm_addrsig" {
                 addrsig_sections.push(i as u32);
@@ -404,6 +409,7 @@ impl<'a> ParsedHeaders<'a> {
             zero_backed,
             info_sections,
             codeview_sections,
+            guard_sections,
             directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
@@ -415,6 +421,9 @@ impl<'a> ParsedHeaders<'a> {
             non_gnu: Default::default(),
         })
     }
+}
+fn is_guard_table(name: &[u8]) -> bool {
+    matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata")
 }
 #[cold]
 fn declare_section(sections: &mut SectionHeaders<'_>, symbol: &mut Symbol, strings: &[u8]) -> Result<()> {
@@ -680,6 +689,10 @@ impl<'a> CoffObject<'a> {
         Ok(types.selected())
     }
     /// The `.debug$` sections and their indices, in order.
+    /// The `.gfids$y` tables and their kind, and `.sxdata`, in order.
+    pub fn guard_sections(&self) -> impl Iterator<Item = usize> + '_ {
+        self.guard_sections.iter().map(|&at| at as usize)
+    }
     pub fn codeview_sections(&self) -> impl Iterator<Item = (usize, &SectionHeader)> {
         self.codeview_sections.iter().map(|&at| (at as usize, &self.sections[at as usize]))
     }
@@ -800,7 +813,8 @@ fn object_header(name: &str, data: &[u8]) -> Result<(ObjectHeader, SymbolFormat)
 fn section_is_droppable(section: &SectionHeader, name: &[u8]) -> bool {
     section.characteristics & IMAGE_SCN_LNK_REMOVE != 0
         // `.voltbl` is MSVC's volatile metadata, which link.exe consumes (LLD #44456).
-        || matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata" | b".voltbl")
+        || is_guard_table(name)
+        || name == b".voltbl"
         || name == b".llvm_addrsig"
         || name == b".llvm.call-graph-profile"
         || name == b".debug"

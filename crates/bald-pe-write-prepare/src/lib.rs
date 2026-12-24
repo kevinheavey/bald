@@ -415,7 +415,7 @@ pub fn prepare_timed<'a>(
     let synthetics = synthetics::plan(
         par,
         objects,
-        source_imports,
+        (source_imports, names),
         SyntheticOptions {
             ex_dll_characteristics: opts.ex_dll_characteristics.encoded(opts.cet_compat),
             build_id: opts.build_id,

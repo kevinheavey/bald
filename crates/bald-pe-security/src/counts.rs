@@ -129,10 +129,9 @@ pub(super) fn direct<'a, 'p: 'a>(
             .enumerate()
             .map(|(oi, object)| {
                 let mut found = Vec::new();
-                for (si, symbol) in object.symbols.iter().enumerate() {
+                for (si, symbol) in object.externals() {
                     // Most are references (undefined, value 0): no definition.
-                    if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
-                        || symbol.section_number == 0 && symbol.value == 0
+                    if symbol.section_number == 0 && symbol.value == 0
                         || (symbol.name_len as usize) < lengths.0
                         || (symbol.name_len as usize) > lengths.1
                     {

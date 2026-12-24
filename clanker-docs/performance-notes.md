@@ -10576,6 +10576,15 @@ Clang without debug information: 855 against 611 (899).
 - The symbol index is noted as symbols are decoded, not in a pass over 720 MB.
 - A size hint after part of the output was lent out could cut the file and lose
   what was written past the hint. `EarlyMap` now only ever lengthens it.
+- **`/guard:cf`, which only Chromium uses here,** kept a string for each
+  relocation and merged millions of them. By the IDs of names, each asked for
+  once per object: 290 -> 170 ms over its two phases. `counts::direct` still
+  works by strings (about 100 ms).
+- What is left on Chromium, against Mold: loading and archive selection (1.7 s
+  against 0.75; the address-space lock for 43,000 `mmap` calls takes most of
+  `pe-load`, but reading files of up to 512 KiB instead was no faster), GC and
+  ICF (1.1 s against 0.4), and symbol planning. Its type merge ends 1.1 s
+  before the image is done, so planning is what the link waits for.
 - No gain: 20 to 32 workers for the PDB; copying it beside the symbol indexes
   from extra threads, whose start alone took 5 to 11 ms while pages were being
   faulted in; more early faulting while the copy was still a pass of its own.
