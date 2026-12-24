@@ -99,3 +99,49 @@ fn objects_in_a_filelist_decide_the_layout_as_operands_do() {
     assert!(!operand);
     assert!(!listed);
 }
+
+/// A GCC driver's `-O` counts as a release build's, except where the
+/// objects have debug information, an output's first link leaves no room and
+/// a later one has a cache that uses it.
+#[test]
+fn an_optimizing_gcc_driver_leaves_the_layout_to_objects_with_debug_information() {
+    let hints = |debug: bool, lto: bool| Hints {
+        compiler_optimized: true,
+        debug_info: Some(if debug { |_| Some(true) } else { |_| Some(false) }),
+        gcc_lto: Some(if lto { |_| Some(true) } else { |_| Some(false) }),
+        ..Hints::default()
+    };
+    let parse = |program: &str, flags: &[&str], hints: Hints| {
+        let cache = if flags.contains(&"--cache=0") { None } else { Some("--cache=named.cache") };
+        let (ControlFlow::Continue(args), _) = bald_test_support_par::par(|par| {
+            bald_args::parse_link(
+                par,
+                &Diagnostics::default(),
+                flags.iter().copied().chain(cache),
+                Some(OsStr::new(program)),
+                hints,
+                &mut None.into(),
+                false,
+            )
+        })
+        .unwrap() else {
+            panic!("expected link arguments")
+        };
+        args.elf.linking.incremental
+    };
+    let debug = hints(true, false);
+    for program in ["ld.lld", "ld.bfd"] {
+        // Hosts other than Unix leave room at the first link.
+        assert_eq!(parse(program, &["main.o"], debug), cfg!(unix), "{program}");
+        for release in ["-O1", "-s", "-r", "--cache=0", "-Ttext=0x10000"] {
+            assert!(!parse(program, &["main.o", release], debug), "{program} {release}");
+        }
+        assert!(!parse(program, &["main.o"], hints(false, false)), "{program}");
+        assert!(!parse(program, &["main.o"], hints(true, true)), "{program}");
+        assert!(!parse(program, &["main.o"], Hints { compiler_lto: true, ..debug }), "{program}");
+        assert!(!parse(program, &["main.o"], Hints { debug_info: Some(|_| None), ..debug }), "{program}");
+        assert!(!parse(program, &["-m", "i386pep", "main.o"], debug), "{program}");
+    }
+    let macho = ["-arch", "arm64", "-platform_version", "macos", "11.0.0", "11.0.0", "main.o"];
+    assert!(!parse("ld64.lld", &macho, debug));
+}

@@ -39,9 +39,28 @@ pub fn optimized(options: &[String]) -> bool {
     })
 }
 
+/// Whether the driver's last `-flto` or `-fno-lto` asks for LTO.
+pub fn lto(options: &[String]) -> bool {
+    let asks = |option: &String| match option.as_str() {
+        "-fno-lto" => Some(false),
+        "-flto" => Some(true),
+        option => option.starts_with("-flto=").then_some(true),
+    };
+    options.iter().rev().find_map(asks).unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{optimized, split};
+    use super::{lto, optimized, split};
+
+    #[test]
+    fn the_last_lto_option_decides() {
+        let lto = |options: &[&str]| lto(&options.iter().map(|o| o.to_string()).collect::<Vec<_>>());
+        assert!(lto(&["-O2", "-flto"]) && lto(&["-flto=auto", "-g"]) && lto(&["-fno-lto", "-flto=4"]));
+        assert!(!lto(&["-O2"]) && !lto(&["-flto", "-fno-lto"]));
+        // How LTO partitions its work, given without LTO.
+        assert!(!lto(&["-flto-partition=none"]));
+    }
 
     #[test]
     fn options_split_as_gcc_quotes_them() {

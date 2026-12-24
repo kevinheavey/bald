@@ -655,9 +655,9 @@ fn run(
         );
         // A link that defers its cache leaves no patch to make in its output:
         // the next link is full. Room for patches would only be written.
-        if strategy.defers_first() {
-            parsed.elf.linking.incremental = false;
-        }
+        // Nor does it, or a resting one, need the unwind table that patches imply.
+        parsed.elf.linking.incremental &= !strategy.defers_first();
+        parsed.elf.layout.eh_frame_hdr &= parsed.elf.linking.incremental || !parsed.elf.layout.eh_frame_hdr_implied;
         let cache_handles = strategy.handles(cache_handles);
         if bald_driver_reports::reports_reading_inputs(&parsed) {
             bald_input_cache_state::veto_null(cache_handles.recorder());

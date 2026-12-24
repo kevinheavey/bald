@@ -983,12 +983,24 @@ is small again.
 
 Unlike GNU ld and lld, a link leaves room in its output for relinks to
 patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
-level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address, or run by
-a GCC driver given `-O1` and above. With none of these, it does so only if
-its objects have debug information. A MinGW link that keeps DWARF leaves less
+level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address. With none
+of these, it does so only if its objects have debug information. A MinGW link that keeps DWARF leaves less
 room by default than with `--incremental`, and none without a cache, as `strip`
-cannot take it out ([sizes](pe-relink-histories.md#mingw-debug-builds)). So a
-clang release build with debug information is incremental: pass `--no-incremental`, or set
+cannot take it out ([sizes](pe-relink-histories.md#mingw-debug-builds)).
+
+A GCC driver tells of its own `-O1` and above, `-Os` or `-Ofast` in
+`COLLECT_GCC_OPTIONS`. Until 2026-12-24 that alone turned the room off, as
+first links left room then, which made packages larger. Now the same rule
+holds for such a link, except that it also leaves none
+
+- for PE output (MinGW's optimized builds were not measured) and Mach-O, and on hosts other than Unix, where
+  first links leave room,
+- with the cache turned off, as nothing would use the room,
+- with LTO, whose level only `lto-wrapper` gets: `-flto`, or objects with GCC's
+  LTO code among the first eight, which GCC compiles without that option too, or
+- if no object could be read to look for debug information.
+
+So a release build with debug information is incremental: pass `--no-incremental`, or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
 link keeps a ThinLTO or GCC LTO cache beside its output (no ThinLTO cache

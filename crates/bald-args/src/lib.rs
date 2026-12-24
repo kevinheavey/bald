@@ -708,7 +708,8 @@ fn finish_parse<'arg>(
         }
     }
     let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
-    bald_args_incremental::finish(&mut state, incremental);
+    let elf = !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax;
+    bald_args_incremental::finish(&mut state, bald_args_incremental::Hints { elf, ..incremental });
     let FinalizedOptions { build_id, separate_debug_file, time_trace } = finalize_state(diagnostics, &mut state)?;
     state.finish_map_file();
     // GNU lang_end adds an undefined entry except for -r and implicit -shared entries.

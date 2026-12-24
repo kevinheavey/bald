@@ -69,7 +69,7 @@ It captures real ELF and PE links, removes the original object, and compares
 each replay byte-for-byte against the same linker's direct output. Incremental
 layout is disabled for comparability. Pinning it hid two reproducer bugs: a
 replay under `--chroot .` skipped the debug-information probe, and a layout
-chosen by `BALD_INCREMENTAL` or GCC's `-O2` in `COLLECT_GCC_OPTIONS` was not
+chosen by `BALD_INCREMENTAL` or GCC's options in `COLLECT_GCC_OPTIONS` was not
 recorded. A second pass therefore links ELF (and Wasm, when `bald-wasm` is
 built) with and without `-g` and with those variables on the original link
 only. It then runs the first line of `replay.txt` with none of them set. The

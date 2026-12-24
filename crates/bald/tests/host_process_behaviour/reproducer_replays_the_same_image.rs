@@ -38,7 +38,7 @@ fn a_reproducer_replays_the_original_image() {
     std::fs::write(dir.join("main.c"), "int foo(void);\nvoid _start(void) { foo(); }\n").unwrap();
     std::fs::write(dir.join("foo.c"), "int foo(void) { return 1; }\n").unwrap();
     let environments: [&[(&str, &str)]; 4] =
-        [&[], &[], &[("BALD_INCREMENTAL", "0")], &[("COLLECT_GCC_OPTIONS", "'-O2' '-g'")]];
+        [&[], &[], &[("BALD_INCREMENTAL", "0")], &[("COLLECT_GCC_OPTIONS", "'-O2' '-flto'")]];
     for (debug, environment) in [&[][..], &["-g"], &["-g"], &["-g"]].into_iter().zip(environments) {
         for name in ["main", "foo"] {
             let compiled = Command::new("clang")

@@ -86,9 +86,9 @@ clean one.
 | Oniguruma | 256 | 48 | 86 | 18 MB | 3.9 MB |
 | tmux | 26 | (forces `-O2`) | 26 | | 20 MB |
 
-**Stock flags are the larger limit now.** Autotools' default is `CFLAGS="-g -O2"`, and GCC passes `-O2` to
-the link, which turns the room for patches off ([ordinary builds](default-incremental-builds.md)). Then only links with nothing
-changed, and edits that keep every size, are served. Oniguruma has many of the first kind, as each commit relinks all its test
+**Stock flags were the larger limit then.** Autotools' default is `CFLAGS="-g -O2"`, and GCC's `-O2` turned the room for
+patches off, so only links with nothing changed, and edits that keep every size, were served. Since 2026-12-24 it no longer
+does ([GCC with `-O2 -g`](default-incremental-builds.md#gcc-with--o2--g)); the columns for stock flags were not replayed again. Oniguruma has many of the first kind, as each commit relinks all its test
 programs. tmux adds `-O2` itself.
 
 One edit loop each, GCC and the link together, on ext4, which has no clones (medians; instructions of the linker alone,
