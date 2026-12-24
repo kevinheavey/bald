@@ -93,13 +93,33 @@ theorem missing {opt i ps} (bound : Bound d raw us m b opt i ps) (input : t.job.
   | deferred => exact GlobalValues.gone (.inl hd) gives
   | discarded => exact GlobalValues.gone (.inr ⟨_,hd⟩) gives
 
+/-- The tables lead from a definition to its symbol and the place of its section, and `section_sym_value` makes `x` of these.
+`SymbolStage.whole_of_spots` and `entry_of_tables` prove the last part about the same function in another translation. -/
+structure Seen (c : GlobalValues.Context τ) (id : bald_layout_assign_values.bald_input_types.InputSymbolId) (x : Nat) : Prop where
+  intro : ∃ file sym row placed, Slice.index_usize c.files (UScalar.cast .Usize id.file) = ok file ∧
+    Slice.index_usize file.symbols (UScalar.cast .Usize id.sym) = ok sym ∧
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice bald_layout_assign_values.bald_layout_placement.Placement))
+      c.layout.sections.placements (UScalar.cast .Usize id.file) = ok row ∧
+    bald_layout_assign_values.placed_section file id row = ok placed ∧
+    -- The section is not dropped and holds no unwind records, and the symbol is no IFUNC.
+    (∀ s p, placed = some (s,p) → p.out_sec ≠ (0#u32 : Std.U32) ∧ p.out_sec ≠ (1#u32 : Std.U32)) ∧ sym.st_info &&& 15#u8 ≠ 10#u8 ∧
+    ∃ w : Std.U64, w.val = x ∧ ∀ merge,
+      bald_layout_assign_values.bald_layout_placement.merge.MergeRows.Insts.CoreOpsDerefDerefSliceFragMap.deref c.layout.sections.merge =
+        ok merge →
+      bald_layout_assign_values.bald_layout_assign_symbols.section_sym_value file id placed
+        (alloc.vec.Vec.deref c.layout.sections.outsecs) merge c.deletions = ok (.Ok w)
+
+/-- A definition in a section gets the address that the tables give it. -/
+theorem seen {id x} (s : Seen c id x) {n h old v} (kind : h.def = .Section id) (run : GlobalValues.Gives c n h old v) : v.val = x := by
+  obtain ⟨_,_,_,_,here,symbol,rows,place,kept,plain,w,rfl,value⟩ := s.intro
+  rw [GlobalValues.defined kind here symbol rows place kept plain value run]
+
 /-- What the other parts of stage 85 say about definitions that lie in a section, and about Bald's own names. -/
 structure Located (us : List (Parsed σ)) (b : Binding σ) (a : Addresses) (c : GlobalValues.Context τ) (d : Demand)
     (raw : List ByteArray) (m : Match) (t : Target) (g : Plan) (i : LinkResolve.Input) : Prop where
-  /-- `GlobalValues.defined` gives the value and `SymbolStage` its address. -/
-  sections : ∀ file sym s u id def_, SameUse d raw m file sym s → b.of us file sym = some u → u.def = .Section id →
-    oracle i (key s.name) = some def_ → ∀ n h old v, Same u.def h.def → GlobalValues.Gives c n h old v →
-      ∀ x, g.address (g.layout a t) def_ = some x → v.val = x
+  /-- Stages 83 and 84 say what the tables hold. -/
+  sections : ∀ file sym s u def_, SameUse d raw m file sym s → b.of us file sym = some u → oracle i (key s.name) = some def_ →
+    ∀ id, Same u.def (.Section id) → ∀ x, g.address (g.layout a t) def_ = some x → Seen c id x
   /-- The program is the one whose own names have the values that Bald gives them. -/
   chosen : ∀ file sym s u def_, SameUse d raw m file sym s → b.of us file sym = some u → u.def = .LinkerDefined →
     oracle i (key s.name) = some def_ → a.values file sym = def_.value
@@ -163,9 +183,9 @@ theorem value {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
   generalize gd : u.def = gk at kinds same
   generalize hd : h.def = hk at kinds
   cases kinds with
-  | placed one two =>
+  | @placed _ id one two =>
     rw [value]
-    exact located.sections file sym s u _ def_ use found gd win n h old v (by rw [gd,hd]; exact .placed one two) runs x gives
+    exact seen (located.sections file sym s u def_ use found win id (by rw [gd]; exact .placed one two) x gives) hd runs
   | common =>
     rw [value,GlobalValues.common hd runs]
     obtain ⟨_,some_,zero,_,number,_⟩ := same
@@ -242,6 +262,7 @@ theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
 #print axioms commons_of
 #print axioms common_row
 #print axioms missing
+#print axioms seen
 #print axioms value
 #print axioms values
 #print axioms entry

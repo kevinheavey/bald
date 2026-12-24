@@ -441,9 +441,10 @@ given. Stream 85 should prove the first three:
   no input gives `LinkerDefined` and `bind_all` gives it only to such names (`all_exact` in
   [UndefinedNames](../verification/aeneas/UndefinedNames.lean)). [LinkTargetReserved](../verification/aeneas/LinkTargetReserved.lean)
   is about the lists of names in Rust. Left is to join these in one statement about the finished globals. Streams 81 and 85.
-- `Located.sections`: a definition in a section has the address of its place. [SymbolStage](../verification/aeneas/SymbolStage.lean) proves
-  this for `section_sym_value` from the tables of stages 83 and 84 (`whole_of_spots`, `entry_of_tables`).
-  Left is that `resolve_general` gets these tables, with the fields that the theorems compare. Stream 85.
+- `Located.sections` (`Seen`): the finished tables lead from a definition to its symbol and the row of its section, which is neither dropped
+  nor unwind records, and the symbol is no IFUNC. `section_sym_value` then gives the address of the definition, which
+  [SymbolStage](../verification/aeneas/SymbolStage.lean) proves from the tables of stages 83 and 84 (`whole_of_spots`,
+  `entry_of_tables`) for the same function in another translation. `GlobalStage.seen` proves the rest. Stream 85.
 - `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
   that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
 - For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged, and `finish` in
