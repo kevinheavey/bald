@@ -393,8 +393,20 @@ private theorem followed_trans {b c d : ByteArray} {f g h : FileInfo} {p q u v :
   · obtain ⟨t,at_,_⟩ := one.symbols m s here
     rcases first.used w mw aw m mm some_ s here with call | ⟨r,mr,ar,eq,mk,left⟩
     · exact .inl call
-    rcases second.used r mr ar _ mk left t at_ with call | ⟨t',mt,at',eq',mn,left'⟩
-    · exact .inl ((first.symbols m s t here at_).1.symm.trans call)
+    rcases second.used r mr ar _ mk left t at_ with ⟨call,code⟩ | ⟨t',mt,at',eq',mn,left'⟩
+    · refine .inl ⟨(first.symbols m s t here at_).1.symm.trans call,?_⟩
+      -- The table was for the same section.
+      unfold aims at aw
+      simp only [Bool.and_eq_true,Option.any_eq_true,beq_iff_eq] at aw
+      obtain ⟨_,q,atq,⟨iq,lq⟩,_⟩ := aw
+      have mq : q ∈ f.sections.toList := by rw [← Array.getElem?_toList] at atq; exact List.mem_of_getElem? atq
+      obtain ⟨v,_,_,atv,_,_,flags⟩ := next q mq lq
+      unfold coded at code ⊢
+      rw [eq] at code
+      rw [atq]
+      rw [iq] at atv
+      rw [atv] at code
+      simpa [flags] using code
     · exact .inr ⟨t',mt,at',by rw [eq',eq],mn,left'⟩
   · obtain ⟨t,mt,lt,at1,is,_,flags⟩ := next s ms ls
     have a := first.sections s ms ls t at1

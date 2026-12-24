@@ -384,5 +384,25 @@ theorem all_read {reg arc opt mode i ps xs} (ok : decodeWith reg arc opt mode = 
   obtain ⟨f,_,file,_⟩ := input_facts parsed
   exact ⟨f,file⟩
 
+/-- The local symbols of every selected file come first. -/
+theorem selected_sorted {reg arc opt mode i ps xs} (static : Targets.Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {idx : Nat} {b : ByteArray} (member : (reg ++ arc)[idx]? = some b) (chosen : some idx ∈ (select i).map Object.fileSlot)
+    {f : Objects.FileInfo} (read : readInfoAs 8 1 b = .ok f) : ∀ sym, sym < f.symbols.size → orderedBindings f = true := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,active⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  rw [assembled.1] at active
+  obtain ⟨_,slot⟩ := read_slots mapped
+  obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp (List.mk_mem_indexed_iff_getElem?.mpr member)
+  obtain ⟨u,_,parsed⟩ := slot k _ at_
+  obtain ⟨_,_,_,_,_,_,full,_⟩ := input_facts parsed
+  obtain ⟨⟨unit,sizes⟩,made,_⟩ := bind_read (full (active idx chosen))
+  obtain ⟨f',whole,made⟩ := bind_read made
+  obtain ⟨md,meta_,_⟩ := bind_read made
+  cases read.symm.trans whole
+  exact local_first static meta_
+
 #print axioms part_source
+#print axioms selected_sorted
 end BaldStage.Sources

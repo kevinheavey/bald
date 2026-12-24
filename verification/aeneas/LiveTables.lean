@@ -33,8 +33,7 @@ inductive First (opt : LinkOptions) (i : Input) (start : Defn) (es : List Sectio
   | retained : p.block.retain = true → First opt i start es p
   | named {e} : e ∈ es → e.forced opt = true → p.block.id ∈ e.ids → First opt i start es p
 
-/-- The tables of one link. The first three fields are about sections that the reference keeps,
-and the next two about those that only Bald keeps. `es` are the names like `__start_x` that the reference defines. -/
+/-- What the tables of one link hold at least, for the sections that the reference keeps. `es` are the names like `__start_x` that the reference defines. -/
 structure Tables (d : Demand) (us : List (Parsed σ)) (m : Match) (opt : LinkOptions) (i : Input) (ps : List Part)
     (start : Defn) (es : List SectionBounds.Edge) (roots : Set Place) (edges : Place → Place → Prop) : Prop where
   rooted : ∀ p ∈ ps, p.block.unwind = false → ¬Lost i ps p.block.id → belongs (Broken.rooted d.request.gc opt i ps start) p.block = true →
@@ -43,15 +42,12 @@ structure Tables (d : Demand) (us : List (Parsed σ)) (m : Match) (opt : LinkOpt
   bounds : ∀ q ∈ ps, ∀ p ∈ ps, q.block.unwind = false → p.block.unwind = false → ¬Lost i ps p.block.id →
     belongs (Broken.rooted d.request.gc opt i ps start) q.block = true → belongs (Broken.rooted d.request.gc opt i ps start) p.block = true →
     ∀ e ∈ es, e.use q.block = true → p.block.id ∈ e.ids →
-      ∀ n, Real us n → p.block.id = m.section n.1 n.2 → ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n
+      ∀ n, Real us n → p.block.id = m.section n.1 n.2 → n ∈ roots ∨ ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n
   /-- From relocations, COMDAT groups and SHF_LINK_ORDER. -/
   followed : ∀ q ∈ ps, ∀ p ∈ ps, q.block.unwind = false → p.block.unwind = false → ¬Lost i ps p.block.id →
     belongs (Broken.rooted d.request.gc opt i ps start) q.block = true → belongs (Broken.rooted d.request.gc opt i ps start) p.block = true →
     (q.block.id,p.block.id) ∈ LinkPlan.edges (Broken.rooted d.request.gc opt i ps start) (winners i).find →
       ∀ n, Real us n → p.block.id = m.section n.1 n.2 → ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n
-  roots_kept : ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms → ∀ n ∈ roots,
-    Spared.Keeps (d.request.regular ++ ms) i ps (alive d.request.gc opt i ps start) (m.section n.1 n.2)
-  edges_kept : ∀ a n, edges a n → Spared.Next i ps (m.section a.1 a.2) (m.section n.1 n.2)
 
 /-- The sweep drops a section exactly if its group lost, or if it can be collected and has no mark. -/
 def Swept (dropped collectable : Place → Prop) (marked : Place → Prop) (us : List (Parsed σ))
@@ -170,6 +166,10 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match}
     (reasons : ∀ start, (winners i).find (key opt.start.bytes) = some start → ∀ x,
       Reach (Broken.rooted true opt i ps start).roots (LinkPlan.edges (Broken.rooted true opt i ps start) (oracle i)) x ↔
         Named.Reason opt (Broken.rooted true opt i ps start) start es x)
+    (extra : ∀ start, (winners i).find (key opt.start.bytes) = some start → ∀ ms,
+      archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms → ∀ p ∈ ps, p.block.unwind = false → ∀ n, Real us n →
+        p.block.id = m.section n.1 n.2 → Marked (roots start) (edges start) n →
+          Spared.Keeps (d.request.regular ++ ms) i (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id)
     (swept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
       Swept dropped collectable (Marked (roots start) (edges start)) us live)
     (groups : ∀ n, Real us n → (∃ p ∈ ps, p.block.id = m.section n.1 n.2) → dropped n → Lost i ps (m.section n.1 n.2))
@@ -237,7 +237,8 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match}
             cases h : o.block.unwind with
             | false => rfl
             | true => rw [lone.bounds o mem' h _ me] at use; cases use
-          obtain ⟨a,there,e',follows⟩ := (tables start found).bounds o mem' q mem plain code safe chosen' chosen _ me use (is ▸ inside) n real e
+          rcases (tables start found).bounds o mem' q mem plain code safe chosen' chosen _ me use (is ▸ inside) n real e with root | ⟨a,there,e',follows⟩
+          · exact ⟨n,root,.refl⟩
           obtain ⟨r,root,path⟩ := ih o mo plain rfl a there e'
           exact ⟨r,root,path.trans follows⟩
       exact all p mem code rfl (file,sec) real same
@@ -245,14 +246,7 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match}
   · intro _ start found ms members p mem code file sec u here inside same alive_
     have real : Real us (file,sec) := ⟨u,here,inside⟩
     obtain ⟨-,marked⟩ := ((swept start found (file,sec)).mp alive_).resolve_left (fun no => no real)
-    obtain ⟨r,root,path⟩ := marked (loaded p mem code _ real same)
-    have all : ∀ n, Relation.ReflTransGen (edges start) r n →
-        Spared.Keeps (d.request.regular ++ ms) i ps (alive d.request.gc opt i ps start) (m.section n.1 n.2) := by
-      intro n path
-      induction path with
-      | refl => exact (tables start found).roots_kept ms members r root
-      | tail _ edge ih => exact .next ih ((tables start found).edges_kept _ _ edge)
-    exact same ▸ all (file,sec) path
+    exact extra start found ms members p mem code _ real same (marked (loaded p mem code _ real same))
 
 /-- Without --gc-sections only the sections of lost groups go. -/
 theorem live_of_groups {d : Demand} {us : List (Parsed σ)} {m : Match}

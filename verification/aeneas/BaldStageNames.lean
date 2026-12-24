@@ -153,7 +153,7 @@ structure Live (d : Demand) (us : List (Parsed σ)) (opt : LinkOptions) (m : Mat
     ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms →
       ∀ p ∈ ps, p.block.unwind = false → ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length →
         p.block.id = m.section file sec → live file sec = true →
-          Spared.Keeps (d.request.regular ++ ms) i ps (alive d.request.gc opt i ps start) p.block.id
+          Spared.Keeps (d.request.regular ++ ms) i (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id
 
 /-! ## The selected program -/
 

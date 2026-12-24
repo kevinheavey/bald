@@ -15,6 +15,16 @@ inductive Reason (opt : LinkOptions) (s : Source) (start : Defn) (es : List Edge
   | edge {x y} : Reason opt s start es x → (x,y) ∈ edges s (oracle s.input) → Reason opt s start es y
   | bound {b e id} : Reason opt s start es b.id → b ∈ selected s → e ∈ es → e.use b = true → id ∈ e.ids → Reason opt s start es id
 
+theorem Reason.options {opt opt' : LinkOptions} {s : Source} {start : Defn} {es : List Edge} {x : Nat} (same : opt'.forced = opt.forced)
+    (h : Reason opt s start es x) : Reason opt' s start es x := by
+  induction h with
+  | entry => exact .entry
+  | forced mem win => exact .forced (same ▸ mem) win
+  | retained mem keep => exact .retained mem keep
+  | named me force inside => exact .named me (by unfold Edge.forced at force ⊢; rwa [same]) inside
+  | edge _ step ih => exact .edge ih step
+  | bound _ mb me use inside ih => exact .bound ih mb me use inside
+
 /-- Each reason is one for the marking of the reference, if it starts at what the names stand for. -/
 theorem Reason.reached {opt : LinkOptions} {i : Input} {ps : List Part} {start : Defn} {es : List Edge}
     (hints : ∀ e ∈ es, ∀ id ∈ e.ids, id ∈ opt.hints.map Prod.fst) {x : Nat} (h : Reason opt (Broken.rooted true opt i ps start) start es x) :
