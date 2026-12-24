@@ -359,40 +359,51 @@ def loaded(main, path, directory):
     try:
         assert os.WIFSTOPPED(os.waitpid(pid, 0)[1])
         access = access_of(pid)
+        # A program that can move has its first page where the kernel put the file.
+        moves = struct.unpack_from("<H", b, 16)[0] == 3
+        bias = min(int(line.split("-")[0], 16) for line in Path(f"/proc/{pid}/maps").read_text().splitlines()
+                   if line.endswith(str(path)))-segments_of(b)[0][4]//4096*4096
+        assert moves or not bias, hex(bias)
         with open(f"/proc/{pid}/mem", "r+b", buffering=0) as memory:
             def read(a, n):
                 memory.seek(a)
                 return memory.read(n)
             for row in rows:
-                if row[0] == "resolver":
+                if row[0] in ("resolver", "relative"):
                     continue
                 first, size, flags = map(int, row)
+                first += bias
                 assert read(first, size) == contents[at:at+size], (path, hex(first))
                 assert all(access[p] == flags for p in range(first, first+size, 4096)), (path, hex(first))
                 at, total = at+size, total+size
             assert at == len(contents)
             resolvers = [tuple(map(int, row[1:])) for row in rows if row[0] == "resolver"]
             if "main" in names:
-                memory.seek(names["main"])
+                memory.seek(bias+names["main"])
                 memory.write(b"\xcc")
                 ptrace(7, pid)
                 status = os.waitpid(pid, 0)[1]
                 assert os.WIFSTOPPED(status) and os.WSTOPSIG(status) == signal.SIGTRAP, status
                 access = access_of(pid)
                 for site, resolver in resolvers:
-                    chosen, = struct.unpack("<Q", read(site, 8))
-                    assert chosen != resolver and access[chosen//4096*4096] & 1, (path, hex(site))
+                    chosen, = struct.unpack("<Q", read(bias+site, 8))
+                    assert chosen != bias+resolver and access[chosen//4096*4096] & 1, (path, hex(site))
+                # The words that move, except for those that the program itself has changed since.
+                moved = [tuple(map(int, row[1:])) for row in rows if row[0] == "relative"]
+                same = sum(struct.unpack("<Q", read(bias+site, 8))[0] == bias+addend for site, addend in moved)
+                sealed = [(s, a) for s, a in moved if any(h[1] == 0x6474e552 and h[4] <= s < h[4]+h[7] for h in headers(b))]
+                assert all(struct.unpack("<Q", read(bias+s, 8))[0] == bias+a for s, a in sealed) and same*10 >= len(moved)*9, (path, "moved words", same, len(moved))
                 # Constants and code stay as they were, and what the header asks to protect is protected.
                 for h in segments_of(b):
                     if not h[2] & 2:
-                        now = bytearray(read(h[4], h[6]))
+                        now = bytearray(read(bias+h[4], h[6]))
                         if h[4] <= names["main"] < h[4]+h[6]:
                             now[names["main"]-h[4]] = b[position(b, names["main"])]
                         assert now == b[h[3]:h[3]+h[6]], (path, "constants changed")
                 for h in headers(b):
                     if h[1] == 0x6474e552:
-                        assert all(access[p] == 4 for p in range(h[4]//4096*4096, (h[4]+h[7])//4096*4096, 4096)), (path, "protection")
-        print(f"  the process of {path.name} has the {total} bytes of the model and {len(resolvers)} chosen functions")
+                        assert all(access[bias+p] == 4 for p in range(h[4]//4096*4096, (h[4]+h[7])//4096*4096, 4096)), (path, "protection")
+        print(f"  the process of {path.name}{f' at {bias:#x}'*moves} has the {total} bytes of the model and {len(resolvers)} chosen functions")
     finally:
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
@@ -463,6 +474,52 @@ def part_old(test, d):
             path, _ = test.link(name, linker, "gcc", *command)
             assert run(path, ok=False).returncode == 7, path
             print(run(test.main, "--command", path, *test.words("gcc", *command), cwd=d).stdout, end="")
+
+
+def loader_faults(path):
+    """Copies of a program that can move with one fault in what its startup code reads."""
+    b, names = path.read_bytes(), symbols(path)
+    dynamic = next(h for h in headers(b) if h[1] == 2)
+    tags = {}
+    for p in range(dynamic[3], dynamic[3]+dynamic[6], 16):
+        tag, value = struct.unpack_from("<QQ", b, p)
+        tags.setdefault(tag, (p+8, value))
+
+    def change(place, new):
+        c = bytearray(b)
+        c[place:place+len(new)] = new
+        return bytes(c)
+
+    if 0x24 in tags:
+        first = position(b, tags[0x24][1])
+        yield "another place in the packed table", change(first, struct.pack("<Q", struct.unpack_from("<Q", b, first)[0]+8))
+        yield "a word too few in the packed table", change(tags[0x23][0], struct.pack("<Q", tags[0x23][1]-8))
+    else:
+        rows = [position(b, tags[7][1])+i for i in range(0, tags[8][1], 24)]
+        relative = [p for p in rows if struct.unpack_from("<I", b, p+8)[0] == 8]
+        p = relative[len(relative)//2]
+        yield "another address in a moved word", change(p+16, struct.pack("<Q", struct.unpack_from("<Q", b, p+16)[0]+8))
+        yield "another place for a moved word", change(p, struct.pack("<Q", struct.unpack_from("<Q", b, p)[0]+1))
+        yield "a word that stays behind", change(p+8, struct.pack("<Q", 0))
+    chosen = [p for p in range(len(b)-24) if p % 8 == 0 and struct.unpack_from("<Q", b, p+8)[0] == 37 and
+              any(h[3] <= p < h[3]+h[6] and not h[2] & 3 for h in segments_of(b))][0]
+    yield "another resolver", change(chosen+16, struct.pack("<Q", struct.unpack_from("<Q", b, chosen+16)[0]+16))
+    yield "a segment that cannot be written", change(next(h[0] for h in segments_of(b) if h[2] & 2)+4, struct.pack("<I", 4))
+    yield "no dynamic section", change(dynamic[0], struct.pack("<I", 0))
+
+
+def part_pie(test, d):
+    """Static programs that the kernel can put anywhere."""
+    words = {}
+    for name, extra in (("pie", []), ("packed", ["-Wl,-z,pack-relative-relocs"])):
+        command = ["-static-pie", *extra, "first.o", "second.o"]
+        made = test.accept(name, "gcc", *command, status=224, request="_start,index,pie")
+        words = test.words("gcc", *command)
+        paths = [path for linker, (path, _) in made.items() if linker != "lld"]
+        print(run(test.main, "--command", ",".join(map(str, paths)), *words, cwd=d).stdout, end="")
+        for path, _ in made.values():
+            loaded(test.main, path, d)
+        test.refuse_all(made, loader_faults, "_start,index,pie")
 
 
 def part_gc(test, d):
@@ -560,7 +617,7 @@ def part_select(test, d):
     print(f"  {compared} random commands select the same {members} files in the same order as GNU ld")
 
 
-PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "bare": part_bare, "cxx": part_cxx, "table": part_table}
+PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "table": part_table}
 
 
 def main():

@@ -103,19 +103,29 @@ def Bound.refers (g : Bound) (o i : Nat) : Option (Target × Nat) :=
     | some (_,p,j) => let t := g.x[p]!.symbols[j]!; some (t.target p,t.kind)
     | none => some (.open_ s.name (s.bind == 2),0)
 
-/-- The headers of a file, read once, and the sites of its resolvers. -/
+/-- A program at one address, with tables for a quick look into its memory. -/
 structure Ready where
   file : ByteArray
+  bias : Nat
+  /-- The headers have the addresses of this run. -/
+  heads : List Header
   loads : Array Header
-  sites : HashMap Nat (Nat × Nat)
+  /-- By address in the file. -/
+  sites : HashMap Nat Cell
 
-def ready (b : ByteArray) (cs : List Choice) : Ready :=
-  ⟨b,(loads b).toArray,cs.foldl (fun t c => (List.range 8).foldl (fun t i => t.insert (c.site+i) (c.resolver,i)) t) {}⟩
+/-- `Image.moved` if the program can move, and `Image.fixed` otherwise. -/
+def ready (moves : Bool) (b : ByteArray) (bias : Nat) (cs : List Choice) : Ready :=
+  let bias := if moves then bias else 0
+  let heads := (headers b).map fun h => {h with address := bias+h.address}
+  let chosen := cs.foldl (fun t c => (List.range 8).foldl (fun t i => t.insert (c.site+i) (.chosen c.resolver i)) t) ({} : HashMap Nat Cell)
+  let sites := if !moves then chosen else (entries b).foldl (fun t e => (List.range 8).foldl (fun t i => t.insert (e.site+i)
+    (if e.kind == 37 then .chosen (bias+e.addend) i else .byte ((bias+e.addend) / 256^i % 256))) t) {}
+  ⟨b,bias,heads,(heads.filter (·.kind == 1)).toArray,sites⟩
 
-/-- The same as `started`. -/
 def Ready.memory (r : Ready) : Memory := fun a =>
-  match r.sites[a]? with
-  | some (f,i) => some (.chosen f i)
+  if a < r.bias then none else
+  match r.sites[a-r.bias]? with
+  | some c => some c
   | none => (r.loads.find? (·.covers a)).map fun h =>
     .byte (if h.stored ≠ 0 ∧ (a < h.address+h.stored ∨ h.stored = h.size) then byte r.file (h.offset+a-h.address) else 0)
 
@@ -150,7 +160,7 @@ abbrev Solve := StateT State (Except String)
 
 def show_ (n : List Nat) : String := String.ofList (n.map Char.ofNat)
 
-variable (g : Bound) (b : ByteArray) (m : Memory)
+variable (g : Bound) (b : Ready) (m : Memory)
 
 def describe (q : Nat × Nat) : String := s!"file {q.1} section {show_ (g.x.at_ q).name}"
 
@@ -213,9 +223,9 @@ def matches_ (o s a : Nat) : Bool :=
 
 /-- The addresses of names in the symbol table of a file, as a hint. Local names have to be unique. -/
 def hints : HashMap (List Nat) Nat :=
-  let t : HashMap (List Nat) (Nat × Bool) := (readSymbols b (readSections b)).foldl (fun t s =>
+  let t : HashMap (List Nat) (Nat × Bool) := (readSymbols b.file (readSections b.file)).foldl (fun t s =>
     if s.place == 0 || s.kind == 3 || s.kind == 4 then t else
-      let a := if s.kind == 6 then s.value+(template b).elim 0 (·.address) else s.value
+      let a := b.bias+(if s.kind == 6 then s.value+(template (headers b.file)).elim 0 (·.address) else s.value)
       if s.bind != 0 then t.insert s.name (a,true) else t.insert s.name (a,!t.contains s.name)) {}
   t.fold (fun u n (a,once) => if once then u.insert n a else u) {}
 
@@ -319,6 +329,8 @@ def meet (t : Target) (kind : Nat) (w : Word) (call : Bool) : Solve Unit := do
     match purpose g.x n with
     | none => unless weak do throw s!"no definition of {show_ n}"
     | some p =>
+      -- A weak name without an address is zero wherever the program is.
+      if weak && a == 0 && [.choices false,.choices true,.dynamic].contains p then return
       modify fun z => {z with names := z.names.insert n a}
       if let .row r false := p then placeRow g m r a
 
@@ -326,7 +338,7 @@ def distance (p : Nat) (v : Int) : Nat := ((v+p) % 2^64).toNat
 
 /-- Read the field at `p` backwards. -/
 def infer (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Solve Unit := do
-  if absent g.x t && [17,18,21,22,23,44,47,50].contains r then return
+  if absent g.x t && [4,17,18,21,22,23,44,47,50].contains r then return
   let some (f,n,range) := formula r | throw s!"unsupported relocation {r}"
   let raw := m.number p n
   let value : Int ← match raw with
@@ -352,10 +364,10 @@ def infer (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Solve Unit := d
   | .tableCall => if let some a := table then meet g m t kind (word (value-addend+a)) true
   | .fromTable => if let some a := table then meet g m t kind (word (value-addend+a)) false
   | .table => modify fun z => {z with names := z.names.insert (ascii "_GLOBAL_OFFSET_TABLE_") (distance p (value-addend))}
-  | .block => meet g m t kind (word (value-addend+threadPointer b-(← get).gap)) false
-  | .thread => meet g m t kind (word (value-addend+threadPointer b)) false
+  | .block => meet g m t kind (word (value-addend+threadPointer b.heads-(← get).gap)) false
+  | .thread => meet g m t kind (word (value-addend+threadPointer b.heads)) false
   | .threadSlot => match m.word (distance p (value-addend)) with
-    | some (.number v) => meet g m t kind (word (v+threadPointer b)) false
+    | some (.number v) => meet g m t kind (word (v+threadPointer b.heads)) false
     | _ => throw s!"no slot for the field at {p}"
   | .size => pure ()
 
@@ -402,7 +414,7 @@ def run : Nat → Solve Unit
 /-- Entries of mergeable sections that nothing refers to are found by their contents. -/
 def fill : Solve Unit := do
   let key := fun (a : Nat) => m.number a 4
-  let ro := (loads b).filter (·.flags &&& 2 == 0)
+  let ro := b.loads.toList.filter (·.flags &&& 2 == 0)
   let mut index : HashMap Nat (List Nat) := {}
   let mut built := false
   for q in (← get).order do
@@ -458,7 +470,7 @@ def recordLists (index : Bool) : Solve (List (Nat × List Nat)) := do
     if (g.x.at_ (o,s)).frames then
       for ((p,t,i),a) in z.places do if (p,t) == (o,s) && i == 0 && (g.x.at_ (o,s)).records g.x[o]! == [] then out := (o,stream m 1000000 a) :: out
   if index then
-    if let some h := (headers b).find? (·.kind == 0x6474e550) then out := (0,tabled m h.address) :: out
+    if let some h := b.heads.find? (·.kind == 0x6474e550) then out := (0,tabled m h.address) :: out
   return out
 
 /-- The place of the code that a record of the inputs is for, with its section, and its size. -/
@@ -523,10 +535,10 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
   run g b m 1000000
   if left.isEmpty || !guess then return
   let mut index : HashMap Nat (List Nat) := {}
-  for h in loads b do for a in [h.address:h.address+h.size] do
+  for h in b.loads do for a in [h.address:h.address+h.size] do
     if let some k := m.number a 4 then if k != 0 then index := index.alter k fun l => some (a :: l.getD [])
-  let access := (ready b []).access
-  let relro := (headers b).filter (·.kind == 0x6474e552)
+  let access := b.access
+  let relro := b.heads.filter (·.kind == 0x6474e552)
   for (_,o,s) in left.mergeSort fun p q => decide (p.1 ≥ q.1) do
     let z ← get
     let t := g.x.at_ (o,s)
@@ -540,11 +552,11 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
       (List.range 4).all (fun k => !free[i+k]!) && num bytes (t.offset+i) 4 != 0
     let mut found := none
     if t.zeros && t.threads then
-      if let some h := template b then found := some (up (max 1 t.align) (h.address+h.stored))
+      if let some h := template b.heads then found := some (up (max 1 t.align) (h.address+h.stored))
     else match key with
     | some i => found := ((index[num bytes (t.offset+i) 4]?.getD []).filterMap fun a => if i ≤ a then some (a-i) else none).find? fits
     | none =>
-      for h in loads b do
+      for h in b.loads do
         for a in [h.address:h.address+h.size] do
           if found.isNone && fits a then found := some a; break
     let some a := found | throw s!"nothing like {describe g (o,s)}"
@@ -567,7 +579,7 @@ def State.layout (z : State) (choices : List Choice) : Layout where
     z.omitted.contains (o,s,e) || (z.short[(o,s,e)]?).any (· ≤ i)
   commons := z.commons.toList.map (·.1)
   common n := z.commons[n]?.getD 0
-  names n := z.names[n]?.getD 0
+  names n := z.names[n]?
   row n := z.rows[n]?.getD []
   first n := z.firsts[n]?.getD 0
   gap := z.gap
@@ -575,12 +587,12 @@ def State.layout (z : State) (choices : List Choice) : Layout where
   stub f := z.stubs[f]?
   changed o s n := z.changed[(o,s,n)]?
 
-def once (gap : Nat) (c : Request) (choices : List Choice) : Except String State := do
-  let m := (ready b choices).memory
+def once (gap : Nat) (c : Request) : Except String State := do
+  let m := b.memory
   let some (_,o,i) := g.globals[c.entry]? | throw "no entry point"
   let some (t,kind) := g.refers o i | throw "no entry point"
   let act : Solve Unit := do
-    meet g m t kind (.number (num b 24 8)) false
+    meet g m t kind (.number (b.bias+num b.file 24 8)) false
     run g b m 1000000
     for (guess,tables) in [(false,false),(true,false),(true,true)] do
       frames g b m c.index 100
@@ -593,19 +605,29 @@ def once (gap : Nat) (c : Request) (choices : List Choice) : Except String State
 
 /-- The section headers only help to guess where the list of resolvers is. The check compares it with the names. -/
 def lists (b : ByteArray) : List Choice :=
-  let word := fun a => (List.range 8).foldr (fun i v => (mapped b (a+i)).getD 0 + 256*v) 0
   (List.range (num b 60 2)).flatMap fun i =>
     let p := num b 40 8+64*i
     let a := num b (p+16) 8
     if num b (p+4) 4 == 4 && num b (p+8) 8 &&& 2 != 0 then
-      (List.range (num b (p+32) 8/24)).map fun i => ⟨word (a+24*i),word (a+24*i+16)⟩ else []
+      (List.range (num b (p+32) 8/24)).map fun i => ⟨wordAt b (a+24*i),wordAt b (a+24*i+16)⟩ else []
 
-def solve (c : Request) : Except String Layout := do
-  let choices := lists b
-  let z ← match once g b 0 c choices with
+/-- Where a program that can move is during the search. -/
+def trial : Nat := 0x40000000
+
+def solve (g : Bound) (file : ByteArray) (c : Request) : Except String Layout := do
+  let choices := if c.moves then [] else lists file
+  let b := ready c.moves file trial choices
+  let z ← match once g b 0 c with
     | .ok z => pure z
-    | .error e => (once g b ((template b).elim 0 fun h => threadPointer b-h.address) c choices).mapError fun f => s!"{e}; or {f}"
-  return z.layout choices
+    | .error e => (once g b ((template b.heads).elim 0 fun h => threadPointer b.heads-h.address) c).mapError fun f => s!"{e}; or {f}"
+  let l := z.layout choices
+  -- Back to the addresses in the file. A weak name that nothing defines has the address zero at any place.
+  return { l with
+    place := fun o s i => l.place o s i-b.bias
+    common := fun n => l.common n-b.bias
+    names := fun n => (l.names n).map (·-b.bias)
+    first := fun n => l.first n-b.bias
+    stub := fun f => (l.stub (b.bias+f)).map (·-b.bias) }
 
 /-! ## Testing the clauses -/
 
@@ -636,7 +658,7 @@ def quiet (data : Array (Nat × Nat)) (a : Nat) : Bool := Id.run do
 
 def means (data : Array (Nat × Nat)) (tp : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (p : Nat) : Bool :=
   let a := l.address g.x t
-  let table := l.names (ascii "_GLOBAL_OFFSET_TABLE_")
+  let table := (l.names (ascii "_GLOBAL_OFFSET_TABLE_")).getD 0
   let offset : Int := (a : Int) - tp
   match formula kind with
   | none => false
@@ -648,7 +670,7 @@ def means (data : Array (Nat × Nat)) (tp : Nat) (t : Target) (symbolKind size k
     | .relative => match l.word g.x t symbolKind with
       | .number v => holds m p n range (v+addend-p)
       | .chosen _ => false
-    | .call => if symbolKind == 10 then (m.names p n addend).any fun q => follow m q == some a else holds m p n range (a+addend-p)
+    | .call => absent g.x t || if symbolKind == 10 then (m.names p n addend).any fun q => follow m q == some a else holds m p n range (a+addend-p)
     | .slot => (m.names p n addend).any fun q => m.word q == some (l.word g.x t symbolKind) && quiet data q
     | .tableSlot => (m.number p n).any fun v =>
         let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
@@ -684,23 +706,24 @@ def row (kept : HashMap (Nat × Nat) Unit) (name : List Nat) (fill : Option Nat)
     (List.range rs.size).all fun j => (List.range j).all fun i => !before g name rs[j]! rs[i]!)
   packed g m l fill (l.first name) row
 
-def serves (kept : HashMap (Nat × Nat) Unit) (a : Nat) : Purpose → Bool
-  | .header => (List.range (64+56*num b 56 2)).all fun i => mapped b (a+i) == some (byte b i)
-  | .codeEnd => l.kept.all fun q => !(g.x.at_ q).code || l.start q+(g.x.at_ q).size ≤ a
-  | .dataEnd => (l.kept.all fun q => let s := g.x.at_ q
-      !s.writes || s.threads || s.size == 0 || if s.zeros then a ≤ l.start q else l.start q+s.size ≤ a) &&
-    l.commons.all fun n => a ≤ l.common n
-  | .end_ => (l.data g.x).all fun d => d.1+d.2.1 ≤ a
+def serves (kept : HashMap (Nat × Nat) Unit) (a : Option Nat) : Purpose → Bool
+  | .header => a.any fun p => (List.range (64+56*num b.file 56 2)).all fun i => m (p+i) == some (.byte (byte b.file i))
+  | .codeEnd => a.any fun p => l.kept.all fun q => !(g.x.at_ q).code || l.start q+(g.x.at_ q).size ≤ p
+  | .dataEnd => a.any fun p => (l.kept.all fun q => let s := g.x.at_ q
+      !s.writes || s.threads || s.size == 0 || if s.zeros then p ≤ l.start q else l.start q+s.size ≤ p) &&
+    l.commons.all fun n => p ≤ l.common n
+  | .end_ => a.any fun p => (l.data g.x).all fun d => d.1+d.2.1 ≤ p
   | .table => true
-  | .threads => (template b).any fun h => a == h.address
-  | .choices last =>
-    let n := fun s => l.names (ascii s)
-    let word := fun a => (List.range 8).foldr (fun i v => (mapped b (a+i)).getD 0 + 256*v) 0
-    let first := n "__rela_iplt_start"
-    n "__rela_iplt_end" == first+24*l.choices.length && a == n (if last then "__rela_iplt_end" else "__rela_iplt_start") &&
-      l.choices.zipIdx.all fun (c,i) => let a := first+24*i
-        word a == c.site && word (a+8) == 37 && word (a+16) == c.resolver && (List.range 8).all fun i => access b (c.site+i) &&& 2 == 2
-  | .row name last => (row g m l kept name none).any fun stop => a == if last then stop else l.first name
+  | .threads => (template b.heads).any fun h => a == some h.address
+  | .dynamic => a == (b.heads.find? (·.kind == 2)).map (·.address)
+  | .choices last => match l.names (ascii "__rela_iplt_start"), l.names (ascii "__rela_iplt_end") with
+    | some p, some q =>
+      let word := wordAt b.file
+      q == p+24*l.choices.length && a == some (if last then q else p) && l.choices.zipIdx.all fun (c,i) => let a := p+24*i
+        word a == c.site && word (a+8) == 37 && word (a+16) == c.resolver && (List.range 8).all fun i => access b.file (c.site+i) &&& 2 == 2
+    | none, none => l.choices.isEmpty && a.isNone
+    | _, _ => false
+  | .row name last => (row g m l kept name none).any fun stop => a == some (if last then stop else l.first name)
 
 /-- Both directions of `Unwinds`, with the records sorted by their code. -/
 def unwinds (kept : HashMap (Nat × Nat) Unit) (first : Nat) (records : List Nat) : Bool := Id.run do
@@ -727,21 +750,20 @@ def indexed (a : Nat) : Bool :=
   m.number a 4 == some 0x3b031b01 && (List.range (n-1)).all (fun i => row i < row (i+1)) &&
     (tabled m a).zipIdx.all fun (r,i) => (m.code r).any fun c => c.1 == signed32 a ((m.number (a+12+8*i) 4).getD 0)
 
-def loadable : Except String Unit := do
+def loadable (moves : Bool) (b : ByteArray) : Except String Unit := do
   let ls := loads b
-  test (num b 0 6 == 0x0102464c457f && num b 16 2 == 2 && num b 18 2 == 62 && num b 54 2 == 56) "file header"
+  test (num b 0 6 == 0x0102464c457f && num b 16 2 == (if moves then 3 else 2) && num b 18 2 == 62 && num b 54 2 == 56) "file header"
   test ((headers b).all (·.kind != 3)) "interpreter"
   test (ls.all fun h => h.offset % page == h.address % page && h.stored ≤ h.size && h.offset+h.stored ≤ b.size &&
-    0x10000 ≤ h.address && h.address+h.size ≤ 2^46) "segments"
+    (moves || 0x10000 ≤ h.address) && h.address+h.size ≤ 2^46) "segments"
   test (distinct (ls.map fun h => (h.address/page*page,up page (h.address+h.size)-h.address/page*page))) "pages of segments"
   test (ls.any fun h => h.offset ≤ num b 32 8 && num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored) "program headers in memory"
 
-def check (l : Layout) (c : Request) : Except String Unit := do
+/-- Every clause of `Program` for one image. -/
+def checkAt (l : Layout) (c : Request) : Except String Unit := do
   let x := g.x
-  let r := ready b l.choices
-  let m := r.memory
-  loadable b
-  let access := r.access
+  let m := b.memory
+  let access := b.access
   let mut served : HashMap (List Nat) Bool := {}
   let mut strong : HashMap (List Nat) Unit := {}
   for o in [:x.size] do for i in [:x[o]!.symbols.size] do
@@ -753,8 +775,8 @@ def check (l : Layout) (c : Request) : Except String Unit := do
   let kept : HashMap (Nat × Nat) Unit := HashMap.ofList (l.kept.map (·,()))
   let data := l.data x
   let writable := ((data.filter (·.2.2)).map fun d => (d.1,d.2.1)).mergeSort (fun a b => decide (a.1 ≤ b.1)) |>.toArray
-  let tp := threadPointer b
-  let relro := (headers b).filter (·.kind == 0x6474e552)
+  let tp := threadPointer b.heads
+  let relro := b.heads.filter (·.kind == 0x6474e552)
   let free := fun a n => relro.all fun h => a+n ≤ h.address/page*page || (h.address+h.size)/page*page ≤ a
   test (kept.size == l.kept.length && l.kept.all fun q => q.1 < x.size && q.2 < x[q.1]!.sections.size &&
     (x.at_ q).loaded && !g.drops[q.1]![q.2]!) "sections"
@@ -801,12 +823,12 @@ def check (l : Layout) (c : Request) : Except String Unit := do
         | .same n other plus => (g.globals[other]?).any fun (_,p,j) =>
           let y := x[p]!.symbols[j]!
           let u := y.target p
-          l.names n == (((l.address x u : Int)+plus) % 2^64).toNat && match u with
+          l.names n == some (((l.address x u : Int)+plus) % 2^64).toNat && match u with
             | .inside o s i => kept.contains (o,s) && !l.omits o s i
             | .common n => l.commons.contains n
             | .number _ => true
             | _ => false
-        | .open_ n _ => served[n]?.getD false) s!"{where_}: missing target"
+        | .open_ n weak => served[n]?.getD false && (weak || (l.names n).isSome)) s!"{where_}: missing target"
       let good := fun k p addend =>
         let u := spot x t kind addend
         means g m l writable tp u.1 kind x[o]!.symbols[r.symbol]!.size k u.2 p
@@ -838,7 +860,7 @@ def check (l : Layout) (c : Request) : Except String Unit := do
     let start := l.start q
     test (!t.writes || settled t.name || free start t.size) s!"{name}: protected"
     if t.threads && t.size != 0 then
-      test ((template b).any fun h => h.address % max 1 h.align == 0 && h.align % align == 0 &&
+      test ((template b.heads).any fun h => h.address % max 1 h.align == 0 && h.align % align == 0 &&
         h.address+(if t.zeros then h.stored else 0) ≤ start && start+t.size ≤ h.address+(if t.zeros then h.size else h.stored))
         s!"{name}: thread-local template"
   for n in l.commons do
@@ -850,9 +872,9 @@ def check (l : Layout) (c : Request) : Except String Unit := do
     "overlapping thread-local sections"
   for name in [".init",".fini"].map ascii do
     if l.kept.any fun q => (x.at_ q).name == name then test (row g m l kept name (some 0x90)).isSome s!"routine {show_ name}"
-  test (((headers b).any fun h => h.kind == 0x6474e551 && h.flags % 2 == 0) ||
+  test ((b.heads.any fun h => h.kind == 0x6474e551 && h.flags % 2 == 0) ||
     x.any fun o => o.sections.all fun t => t.name != ascii ".note.GNU-stack" || t.code) "stack"
-  test (l.gap == 0 || (template b).any fun h => h.address+l.gap == tp) "start of the block"
+  test (l.gap == 0 || (template b.heads).any fun h => h.address+l.gap == tp) "start of the block"
   test (l.choices.isEmpty || l.kept.any fun q => x[q.1]!.relocs[q.2]!.any fun r =>
     match g.refers q.1 r.symbol with
     | some (.open_ n _,_) => n == ascii "__rela_iplt_start"
@@ -866,11 +888,20 @@ def check (l : Layout) (c : Request) : Except String Unit := do
     if (x.at_ q).frames && ((x.at_ q).records x[q.1]!).isEmpty then
       test (unwinds g m l kept q.1 (stream m 1000000 (l.start q))) "registered unwind records"
   if c.index then
-    let some h := (headers b).find? (·.kind == 0x6474e550) | throw "no table for unwinding"
+    let some h := b.heads.find? (·.kind == 0x6474e550) | throw "no table for unwinding"
     test (indexed m h.address) "table for unwinding"
     test (unwinds g m l kept 0 (tabled m h.address)) "unwind records in the table"
   let some (_,o,i) := g.globals[c.entry]? | throw "no entry point"
   let some (t,_) := g.refers o i | throw "no entry point"
-  test (num b 24 8 == l.address x t) "entry point"
+  test (b.bias+num b.file 24 8 == l.address x t) "entry point"
+
+/-- `Links`, except that a program which can move is tried at two addresses only. -/
+def check (g : Bound) (b : ByteArray) (l : Layout) (c : Request) : Except String Unit := do
+  loadable c.moves b
+  if c.moves then
+    test (distinct ((entries b).map fun e => (e.site,8)) && (entries b).all fun e => (e.kind == 8 || e.kind == 37) &&
+      (List.range 8).all fun i => access b (e.site+i) &&& 2 == 2) "relocations for the loader"
+    for bias in [0,0x555555400000] do checkAt g (ready true b bias []) (l.shift bias) c
+  else checkAt g (ready false b 0 l.choices) l c
 
 end Short.Check

@@ -1767,8 +1767,8 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 1. Bald's Rust meets the detailed description (streams 79 to 90, and those that 118 proposes).
 2. The detailed description implies the short one (this stream).
 
-**Now:** [the short description](short-program.md) covers static x86-64 programs at a fixed address, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 794 lines.
+**Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 853 lines.
 It is proved that it reads objects and selects files as the reference does ([details](short-program.md#what-is-proved)).
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
@@ -1777,7 +1777,7 @@ Kevin Heavey has seen its plain words and wants the full version in this form.
   that relocations are read alike.
 - **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
-- **Other output.** Static PIEs and PIEs, dynamic programs and shared libraries: imports as the loader finds them, exports and versions,
+- **Other output.** Dynamic programs and shared libraries: imports as the loader finds them, exports and versions,
   copies, lazy calls, indirect functions, thread-local storage, constructors and destructors. The model of the dynamic loader has to be
   short enough to compare with the ABI by eye, and tested against real processes.
 - **Proofs.** Prove that the detailed description implies the short one, for each kind of output as soon as 118 has stated it.
