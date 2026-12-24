@@ -36,19 +36,24 @@ def up (align n : Nat) : Nat := (n+align-1)/align*align
 /-- The kernel maps whole pages. -/
 def Header.covers (h : Header) (a : Nat) : Bool := h.address/page*page ≤ a && a < up page (h.address+h.size)
 
-/-- The kernel accepts the file as a program, at a fixed address or at any. No page belongs to two segments, so the
+/-- The kernel or a loader can map the file, at a fixed address or at any. No page belongs to two segments, so the
 order in which it maps them does not matter. -/
-structure Loads (moves : Bool) (b : ByteArray) : Prop where
+structure Fits (moves : Bool) (b : ByteArray) : Prop where
   /-- A 64-bit little-endian ELF file for x86-64, of type EXEC or DYN. -/
   elf : num b 0 6 = 0x0102464c457f ∧ num b 16 2 = (if moves then 3 else 2) ∧ num b 18 2 = 62 ∧ num b 54 2 = 56
-  /-- No other program is asked to load it. -/
-  alone : ∀ h ∈ headers b, h.kind ≠ 3
   fits : ∀ h ∈ loads b, h.offset % page = h.address % page ∧ h.stored ≤ h.size ∧ h.offset+h.stored ≤ b.size ∧
     (moves = true ∨ 0x10000 ≤ h.address) ∧ h.address+h.size ≤ 2^46
   apart : (loads b).Pairwise fun g h => up page (g.address+g.size) ≤ h.address/page*page ∨
     up page (h.address+h.size) ≤ g.address/page*page
-  /-- The program finds its own headers in memory, through AT_PHDR. The C library looks for the thread-local block there. -/
-  visible : ∃ h ∈ loads b, h.offset ≤ num b 32 8 ∧ num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored
+
+/-- The program finds its own headers in memory, through AT_PHDR. The C library looks for the thread-local block there. -/
+def Visible (b : ByteArray) : Prop := ∃ h ∈ loads b, h.offset ≤ num b 32 8 ∧ num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored
+
+/-- The kernel accepts the file as a program. -/
+structure Loads (moves : Bool) (b : ByteArray) : Prop extends Fits moves b where
+  /-- No other program is asked to load it. -/
+  alone : ∀ h ∈ headers b, h.kind ≠ 3
+  visible : Visible b
 
 /-- A byte after `execve`. The rest of a page around the stored bytes comes from the file too, unless zeros follow them. -/
 def mapped (b : ByteArray) (a : Nat) : Option Nat :=

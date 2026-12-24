@@ -1,0 +1,360 @@
+import ShortLoader
+
+/-! What a correct x86-64 program or shared library with a dynamic section is. `ShortProgram` says what its own sections are in memory, and
+that part is the same here. What is new is a name that another file can define. The claim is that in every process, wherever
+its files are and in whatever order they are searched, a reference leads to what the loader finds for the name and version that the
+inputs ask for (`Dynamic.runs`). The rest of `Dynamic` is about what the file tells the loader and other files. -/
+namespace Short
+
+/-! ## The libraries of a link -/
+
+def Object.shared (o : Object) : Bool := num o.bytes 16 2 == 3
+
+/-- All rows of the library's dynamic symbol table. A linker finds their number in the section headers, by the kind SHT_DYNSYM. -/
+def Object.rows (o : Object) : List NameRow :=
+  ((readSections o.bytes).toList.find? (·.kind == 11)).elim [] fun t => (List.range (t.size/24)).map (nameRow o.bytes)
+
+/-- A linker can use the definition. Number 0 is for names that only the library itself uses. -/
+def NameRow.defines (r : NameRow) : Bool :=
+  [1,2,10].contains r.bind && r.place != 0 && (r.visibility == 0 || r.visibility == 3) && r.number != 0
+
+/-- A name with a version, as assemblers write it: `f@V`, or `f@@V` for a definition that also counts for plain `f`. -/
+def versioned (n v : Name) : Name := n ++ [64] ++ v
+def splitName (n : Name) : Name × Option (Name × Bool) :=
+  let base := n.takeWhile (· != 64)
+  match n.drop base.length with
+  | 64 :: 64 :: v => (base,some (v,true))
+  | 64 :: v => (base,some (v,false))
+  | _ => (base,none)
+
+/-- The names by which an object can ask for this definition. -/
+def NameRow.names (r : NameRow) : List Name := (if r.hidden then [] else [r.name]) ++ r.version.toList.map fun v => versioned r.name v.2
+
+/-- The library as a file of the link: its definitions count like weak ones, and what it refers to is needed from others. Its section keeps
+the name by which programs ask for the library: that in DT_SONAME, or else that of the file. -/
+def Object.opened (o : Object) : Object := if !o.shared then o else { o with
+  sections := (tag o.bytes 14).elim o.sections (fun i => #[{ (default : Section) with name := string o.bytes i }])
+  symbols := (o.rows.flatMap fun r =>
+    if r.defines then r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1 }
+    else if r.place = 0 ∧ r.bind ≠ 0 then [{ (default : Symbol) with name := r.name, bind := r.bind, kind := r.kind }] else []).toArray }
+
+def Object.needed (o : Object) : Name := o.sections[0]!.name
+
+def libraries (x : Inputs) : List Object := x.toList.filter (·.shared)
+
+/-- `f@@V` is the definition of `f`. -/
+def Symbol.plain (s : Symbol) : Symbol := match splitName s.name with
+  | (n,some (_,true)) => {s with name := n}
+  | _ => s
+
+/-- The files of the link that are not libraries. -/
+def objects (x : Inputs) : Inputs := (x.filter (!·.shared)).map fun o => {o with symbols := o.symbols.map Symbol.plain}
+
+/-- The definition that a library of the command has for a name. The first library counts. -/
+def supplied (x : Inputs) (n : Name) : Option (Object × NameRow) :=
+  (libraries x).findSome? fun o => (o.rows.find? fun r => r.defines && r.names.contains n).map (o,·)
+
+/-- A library refers to the name or defines it, so it has to see the program's definition. -/
+def mentioned (x : Inputs) (n : Name) : Bool := (libraries x).any fun o => o.rows.any fun r => r.bind != 0 && r.name == n
+
+/-! ## Which names others can find -/
+
+/-- A line of a version script. -/
+structure Rule where
+  version : Name
+  /-- It stands behind `local:`. -/
+  hides : Bool
+  /-- A name in which `*` stands for any text and `?` for one character. -/
+  pattern : Name
+  deriving Repr
+
+/-- The lines of one part. Other patterns, as in `extern "C++"`, have no meaning here. -/
+def rulesIn (version : Name) : (hides : Bool) → List String → Option (List Rule)
+  | _, [] => some []
+  | _, "global" :: ":" :: ws => rulesIn version false ws
+  | _, "local" :: ":" :: ws => rulesIn version true ws
+  | hides, ";" :: ws => rulesIn version hides ws
+  | hides, w :: ws => if w == "extern" || w.toList.any ("\"[\\#:{".toList.contains ·) then none else (rulesIn version hides ws).map (⟨version,hides,ascii w⟩ :: ·)
+
+/-- `VERSION { global: NAME; local: NAME; } OLDER;`, once for each version. No loader reads which version is older. -/
+def rules : (fuel : Nat) → List String → Option (List Rule)
+  | _, [] => some []
+  | 0, _ => none
+  | fuel+1, ws =>
+    let part := fun (v : Name) (ws : List String) => do
+      let body := ws.takeWhile (· != "}")
+      return (← rulesIn v false body) ++ (← rules fuel (((ws.drop body.length).dropWhile (· != ";")).drop 1))
+    match ws with
+    | "{" :: ws => part [] ws
+    | v :: "{" :: ws => part (ascii v) ws
+    | _ => none
+
+def readRules (b : Option ByteArray) : Option (List Rule) :=
+  b.elim (some []) fun b => let ws := scriptWords b ["{","}",";",":"]; rules ws.length ws
+
+def fits : Name → Name → Bool
+  | [], n => n.isEmpty
+  | 42 :: p, [] => fits p []
+  | 42 :: p, c :: n => fits p (c :: n) || fits (42 :: p) n
+  | q :: p, c :: n => (q == 63 || q == c) && fits p n
+  | _, [] => false
+
+/-- The rule for a name: one that spells it out, or else the last pattern that shows it, or else the last one. A single `*` counts least. -/
+def ruleFor (rs : List Rule) (n : Name) : Option Rule :=
+  let all := rs.filter (fits ·.pattern n)
+  let last := fun (rs : List Rule) => (rs.filter (!·.hides)).getLast?.or rs.getLast?
+  (all.find? (·.pattern == n)).or ((last (all.filter (·.pattern != [42]))).or (last all))
+
+variable (x : Inputs) (c : Request)
+
+/-- The version with which others find a definition, and whether only those that ask for the version do. `n` is its name in the object file.
+There is none if the script hides it. -/
+def tagged (n : Name) : Option (Option Version × Bool) :=
+  let rs := (readRules c.script).getD []
+  let tag := fun (v : Name) => if v = [] then none else some (sysvHash v,v)
+  match splitName n with
+  | (base,some (v,default)) => if (ruleFor (rs.filter (·.version == v)) base).any (·.hides) then none else some (tag v,!default)
+  | (base,none) => (ruleFor rs base).elim (some (none,false)) fun r => if r.hides then none else some (tag r.version,false)
+
+/-- The strictest visibility that any object asks for: STV_INTERNAL (1), STV_HIDDEN (2), STV_PROTECTED (3) and then STV_DEFAULT (0). -/
+def visibility (n : Name) : Nat := (objects x).foldl (fun v o =>
+  let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
+  o.symbols.toList.zipIdx.foldl (fun v (s,i) =>
+    let w := byte o.bytes (table+24*i+5) % 4
+    if s.name != n || s.bind == 0 || w == 0 then v else if v == 0 then w else min v w) v) 0
+
+/-- The definition of a name in an object: the kind of thing, and the name with its version. -/
+def ownDefinition (n : Name) : Option (Nat × Name) :=
+  let raw := x.filter (!·.shared)
+  let all := (List.range raw.size).flatMap fun o => (List.range raw[o]!.symbols.size).filterMap fun i =>
+    let s := (objects x)[o]!.symbols[i]!
+    if s.name = n ∧ strength (objects x) o s ≠ 0 then some (strength (objects x) o s,s.kind,raw[o]!.symbols[i]!.name) else none
+  let best := (all.map (·.1)).foldl max 0
+  (all.find? (·.1 == best)).map (·.2)
+
+/-- `--dynamic-list` has the name. -/
+def listed (n : Name) : Bool := (ruleFor ((readRules c.listed).getD []) n).isSome
+
+/-- The version of a definition that other files can find: all visible ones of a library, and those of a program that its libraries mention or
+that the command asks for. -/
+def shown (n : Name) : Option (Option Version × Bool) :=
+  if (visibility x n = 0 ∨ visibility x n = 3) ∧ (c.shared ∨ c.exports ∨ listed c n ∨ mentioned x (splitName n).1) then
+    (ownDefinition x n).bind fun d => tagged c d.2 else none
+
+/-- A library uses its own definition, whatever others define. -/
+def bindsOwn (n : Name) : Bool := c.symbolic || c.listed.isSome && !listed c n ||
+  c.symbolicFunctions && (ownDefinition x n).any fun d => d.1 == 2 || d.1 == 10
+
+/-- The name and version for which the loader has to look, if a reference to `n` leads to whatever the loader finds. A name in `zero` is an optional one that nothing in
+the link defines. A program can take zero for it without asking the loader. -/
+def asked (zero : List Name) (n : Name) : Option (Name × Option Version) :=
+  let (base,version) := splitName n
+  if visibility x n ≠ 0 then none
+  else if (ownDefinition x n).isSome then if c.shared && !bindsOwn x c n then (shown x c n).map (base,·.1) else none
+  else if (purpose (objects x) n).isSome || zero.contains n then none
+  else some (base,match supplied x n with
+    | some (_,r) => r.version
+    | none => version.map fun v => (sysvHash v.1,v.1))
+
+/-! ## References to names that the loader finds -/
+
+/-- The objects of the link, where each reference to a name that the loader has to find leads to the address that it finds, as to a plain number. `answer` gives this
+address with the kind and size of the thing. It gets a name with its version, and whether the reference is to a thread-local variable. -/
+def bound (ask : Name → Option (Name × Option Version)) (answer : Bool → Name → Option Version → Option (Nat × Nat × Nat)) (x : Inputs) : Inputs :=
+  x.map fun o =>
+    let found := fun (s : Symbol) => if s.bind = 0 then none else (ask s.name).bind fun (n,v) => answer (s.kind == 6) n v
+    { o with
+      symbols := o.symbols ++ o.symbols.map fun s => (found s).elim default fun (a,kind,size) =>
+        { (default : Symbol) with name := s.name, kind, place := 0xfff1, value := a, size }
+      relocs := o.relocs.map (·.map fun r => if (found o.symbols[r.symbol]!).isSome then {r with symbol := r.symbol+o.symbols.size} else r) }
+
+/-- What file `k` of a process finds. The place of a thread-local variable is that in the block of the thread. An entry that stands for a function of another file
+has the address of an ordinary function. -/
+def Process.answer (p : Process) (k : Nat) (thread : Bool) (n : Name) (v : Option Version) : Option (Nat × Nat × Nat) :=
+  (p.find k (if thread then .call else .address) n v).map fun f =>
+    (if thread then p[k]!.threadPlace f.1 f.2.value else f.address,if f.2.place = 0 then 2 else f.2.kind,f.2.size)
+
+/-- Entry `e` of a file has all that the loader needs to fill in its word. -/
+def Process.serves (p : Process) (k : Nat) (e : Fixup) : Prop :=
+  e.kind = 36 ∨ e.kind = 5 ∨ (p[k]!.filled (p.find k) e).isSome = true
+
+/-- File `k` of the process is this one, and it runs: the loader finds everything that the file needs. -/
+structure Process.Holds (p : Process) (k : Nat) (b : ByteArray) : Prop where
+  here : k < p.length ∧ p[k]!.file = b
+  /-- The file is somewhere in memory, aligned as its headers ask. One with type EXEC is where it says. -/
+  placed : (∀ h ∈ loads b, p[k]!.bias % max page h.align = 0) ∧ p[k]!.bias ≤ 2^46 ∧ (num b 16 2 = 2 → p[k]!.bias = 0)
+  numbers : p.Pairwise fun m n => m.number ≠ n.number
+  /-- The thread pointer is at the end of the program's block, and the number of the program is 1. The block of a library can be anywhere. -/
+  program : c.shared = false → k = 0 ∧ p[k]!.number = 1 ∧ p[k]!.below = threadSize (headers b)
+  found : ∀ e ∈ entries b, p.serves k e
+
+/-! ## What others find in the file -/
+
+variable (b : ByteArray) (l : Layout)
+
+/-- This row says all that others have to know about definition `i` of object `o`. -/
+def Presents (o i : Nat) (r : NameRow) : Prop :=
+  let y := objects x
+  let s := y[o]!.symbols[i]!
+  let t := s.target o
+  let a := l.address y t
+  r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = shown x c s.name ∧ r.bind = s.bind ∧ r.visibility = visibility x s.name ∧
+  l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧ (r.place = 0xfff1 ↔ t matches .number _) ∧
+  if s.kind = 6 then r.kind = 6 ∧ r.size = s.size ∧ a = (template (headers b)).elim 0 (·.address)+r.value
+  -- An indirect function that has a second address is an ordinary function there.
+  else if s.kind = 10 then r.kind = 10 ∧ r.value = a ∨ r.kind = 2 ∧ l.stub a = some r.value
+  else r.value = a ∧ (s.same.isSome = true ∨ r.kind = (if s.common then 1 else s.kind) ∧ r.size = if s.common then (commonSize y s.name).1 else s.size)
+
+/-- The library of the command that has the variable of a copy, and the variable. -/
+def copySource (e : Fixup) : Option (Object × NameRow) :=
+  let r := nameRow b e.symbol
+  supplied x (r.version.elim r.name fun v => versioned r.name v.2)
+
+/-- Others find the row under one of the names that a library has for a copied variable. It can lack the version. -/
+def Shares (r : NameRow) : Prop :=
+  ∃ e ∈ entries b, e.kind = 5 ∧ r.value = e.site ∧ ∃ d ∈ copySource x b e, ∃ q ∈ d.1.rows,
+    q.defines = true ∧ q.value = d.2.value ∧ r.name = q.name ∧ (r.version = q.version ∨ r.version = none) ∧ r.kind = q.kind ∧ r.size = q.size
+
+/-- Each hash table leads to all that others can find, and to nothing else. -/
+structure Exports : Prop where
+  /-- All tables lead to the same rows. -/
+  alike : tables b ≠ [] ∧ ∀ t ∈ tables b, ∀ u ∈ tables b, ∀ n, ∀ i ∈ t n, (nameRow b i).place ≠ 0 ∨ (nameRow b i).value ≠ 0 → i ∈ u n
+  /-- With `--gc-sections`, a program can leave out what only `-E` or a list asks for. -/
+  complete : ∀ o i, Wins (objects x) o i → let s := (objects x)[o]!.symbols[i]!
+    (shown x c s.name).isSome = true →
+      (∃ t ∈ tables b, ∃ j ∈ t (splitName s.name).1, Presents x c b l o i (nameRow b j)) ∨
+      c.collect = true ∧ c.shared = false ∧ mentioned x (splitName s.name).1 = false ∧ (o,s.place) ∉ l.kept
+  honest : ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
+    r.place ≠ 0 →
+      (∃ o i, Wins (objects x) o i ∧ Presents x c b l o i r) ∨ (c.shared = false ∧ Shares x b r) ∨
+      -- Names of the linker, such as `_end`, and the versions themselves.
+      (∃ q ∈ purpose (objects x) r.name, ownDefinition x r.name = none ∧ Serves (objects x) (.fixed b []) l (some r.value) q) ∨
+      r.place = 0xfff1 ∧ ∃ v ∈ versions b, v.version.2 = r.name
+
+/-! ## What the loader is told -/
+
+/-- The loader protects none of these bytes. -/
+def Unprotected (a n : Nat) : Prop := ∀ h ∈ headers b, h.kind = 0x6474e552 →
+  let first := h.address/page*page
+  let last := (h.address+h.size)/page*page
+  last ≤ first ∨ a+n ≤ first ∨ last ≤ a
+
+/-- The entries make sense: each is of a kind that the loader knows, and changes bytes of its own that can be written. -/
+structure Orders : Prop where
+  known : ∀ e ∈ entries b, [8,37].contains e.kind ∧ e.symbol = 0 ∨ [16,17,18,36].contains e.kind ∨ [1,5,6,7,33].contains e.kind ∧ e.symbol ≠ 0
+  -- Loaders differ in whether they add it.
+  plain : ∀ e ∈ entries b, [5,6,7,16].contains e.kind → e.addend = 0
+  apart : (entries b).Pairwise fun e f => e.site+e.width b ≤ f.site ∨ f.site+f.width b ≤ e.site
+  writable : ∀ e ∈ entries b, ∀ i < e.width b, access b (e.site+i) &&& 2 = 2
+  /-- The loader takes the first DT_RELACOUNT entries of DT_RELA for R_X86_64_RELATIVE without a look at them. -/
+  counted : ∀ e ∈ (((tag b 7).elim [] fun a => records b a ((tag b 8).getD 0)).take ((tag b 0x6ffffff9).getD 0)), e.kind = 8
+  /-- The size of each kind of record, and that DT_JMPREL has the same kind as DT_RELA. The loader needs the last one to look at DT_JMPREL. -/
+  sizes : (∀ t ∈ [(9,24),(11,24),(20,7),(37,8)], ∀ v ∈ tag b t.1, v = t.2) ∧ ((tag b 23).isSome = true → (tag b 20).isSome = true)
+  /-- The loader finds the dynamic section in memory. Only the names of libraries can repeat. -/
+  directory : (∀ h ∈ headers b, h.kind = 2 → stored b h.address = h.offset) ∧ (((tags b).map (·.1)).filter (· != 1)).Nodup
+
+/-- The code for a call that the loader binds late: `push $i; jmp HEAD`, where the head is the same for all: `push GOT+8(%rip); jmp *GOT+16(%rip)`. The code at the
+third word of the GOT fills in the word of entry `i` in DT_JMPREL. Some jumps have the prefix `bnd`, and `endbr64` can come first. -/
+def Late (i : Nat) (e : Fixup) : Prop :=
+  let m : Memory := fun a => (mapped b a).map .byte
+  let has := fun (a : Nat) (code : List Nat) => ∀ i < code.length, m (a+i) = some (.byte code[i]!) ∧ access b (a+i) &&& 1 = 1
+  let a := wordAt b e.site
+  ∃ got ∈ tag b 3, ∃ front ∈ [[],[0xf3,0x0f,0x1e,0xfa]], ∃ one ∈ [[],[0xf2]], ∃ two ∈ [[],[0xf2]], ∃ head,
+    let p := a+front.length
+    has a (front ++ [0x68]) ∧ m.number (p+1) 4 = some i ∧ has (p+5) (one ++ [0xe9]) ∧ m.names (p+6+one.length) 4 (-4) = some head ∧
+    has head [0xff,0x35] ∧ m.names (head+2) 4 (-4) = some (got+8) ∧ has (head+6) (two ++ [0xff,0x25]) ∧ m.names (head+8+two.length) 4 (-4) = some (got+16) ∧
+    -- The loader writes these words, and takes them for the work of another tool if they aren't zero.
+    wordAt b (got+8) = 0 ∧ wordAt b (got+16) = 0 ∧ (∀ i < 16, access b (got+8+i) &&& 2 = 2) ∧ Unprotected b (got+8) 16 ∧ Unprotected b e.site 8
+
+/-- The alignment of the section around an address of a library. -/
+def alignmentAt (b : ByteArray) (a : Nat) : Nat := ((readSections b).toList.zipIdx.findSome? fun (s,i) =>
+  let first := num b (num b 40 8+64*i+16) 8
+  if s.loaded && !s.threads && first ≤ a && a < first+s.size then some s.align else none).getD 1
+
+/-- The program has a variable of a library in its own memory. All of it is there, aligned as in the library, and all its names lead to it. -/
+def Copied (e : Fixup) : Prop :=
+  let r := nameRow b e.symbol
+  c.shared = false ∧ r.place ≠ 0 ∧ r.value = e.site ∧ ∃ d ∈ copySource x b e, let v := d.2.value
+    d.2.visibility = 0 ∧ d.2.kind ≤ 1 ∧ d.2.size = r.size ∧
+    e.site % Nat.gcd (alignmentAt d.1.bytes v) v = 0 ∧
+    (∀ i < r.size, access b (e.site+i) % 8 = 6) ∧
+    -- What the library can write stays writable.
+    (access d.1.bytes v &&& 2 = 2 → Unprotected d.1.bytes v r.size → Unprotected b e.site r.size) ∧
+    ∀ q ∈ d.1.rows, q.defines = true → q.value = v → q.kind ≤ 1 → q.size ≤ r.size ∧
+      -- The loader finds the definition of the program or of an earlier library for some names. A weak name can be missing if the program doesn't use it.
+      ∀ n ∈ q.names, ownDefinition x n = none → supplied x n = some (d.1,q) → (q.bind = 1 ∨ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧ s.name = n) →
+        ∃ t ∈ tables b, ∃ j ∈ t q.name, let r := nameRow b j; r.place ≠ 0 ∧ r.value = e.site ∧ (r.version = q.version ∨ r.version = none)
+
+/-- Settings behind `-z` for the loader, with their bits in DT_FLAGS_1. -/
+def loaderFlags : List (String × Nat) := [("global",2),("nodelete",8),("loadfltr",0x10),("initfirst",0x20),("nodlopen",0x40),("origin",0x80),("interpose",0x400),("nodefaultlib",0x800)]
+
+/-- Settings that this description needs no words for: they are about protection, the layout or errors. -/
+def settings : List String := ["now","lazy","defs","undefs","relro","norelro","text","noexecstack","combreloc","separate-code","noseparate-code",
+  "pack-relative-relocs","nopack-relative-relocs"] ++ loaderFlags.map (·.1)
+
+/-- The file asks for the libraries of the command, and for nothing that the command doesn't give it a reason for. -/
+structure Requests (zero : List Name) : Prop where
+  /-- A program names the loader that the command names. -/
+  loader : c.shared = true ∨ ∃ h ∈ headers b, h.kind = 3 ∧ some (text b h.offset) = c.loader
+  /-- The libraries in the order of the command. With `--as-needed`, one can be missing from which the file needs nothing. -/
+  needed : let names := ((tags b).filter (·.1 == 1)).map (string b ·.2)
+    names.Nodup ∧ names.Sublist ((libraries x).map (·.needed)) ∧ ∀ o ∈ libraries x, o.needed ∉ names →
+      o.member = true ∧ ∀ e ∈ entries b, ∀ d ∈ copySource x b e, d.1.needed ≠ o.needed
+  /-- DT_SONAME, and DT_RUNPATH or DT_RPATH. -/
+  named : (tag b 14).map (string b) = c.soname ∧ let paths := if c.paths = [] then none else some ([58].intercalate c.paths)
+    (tag b 29).map (string b) = (if c.oldPaths then none else paths) ∧ (tag b 15).map (string b) = if c.oldPaths then paths else none
+  /-- The loader looks for no other names and versions than the inputs do. It only insists on one if an input does. If no library of the command has it,
+  the program that loads this library has to. -/
+  names : ∀ e ∈ entries b, let r := nameRow b e.symbol
+    e.symbol = 0 ∨ r.bind = 0 ∨ e.kind = 5 ∨ r.visibility = 0 ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧ asked x c zero s.name = some (r.name,r.version) ∧
+      (r.bind = 2 ∨ s.bind ≠ 2 ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
+  versions : ∀ v ∈ versions b, ∀ lib ∈ v.library, v.flags &&& 2 = 2 ∨ ∃ o ∈ libraries x, o.needed = lib ∧ ∃ w ∈ versions o.bytes, w.library = none ∧ w.version = v.version
+  zeros : ∀ n ∈ zero, c.shared = false ∧ supplied x n = none ∧ ∀ o ∈ objects x, ∀ s ∈ o.symbols, s.name = n → s.bind = 0 ∨ s.bind = 2
+  /-- How the loader treats the file as a whole. -/
+  flags : (∀ s ∈ c.settings, s ∈ settings ∨ s.startsWith "max-page-size=" = true ∨ s.startsWith "common-page-size=" = true) ∧
+    (itselfFirst b = true → c.symbolic = true) ∧
+    (eager b = true ↔ (c.settings.filter fun s => s == "now" || s == "lazy").getLast? = some "now") ∧
+    (c.shared = true → (∀ f ∈ loaderFlags, (tag b 0x6ffffffb).getD 0 &&& f.2 ≠ 0 ↔ f.1 ∈ c.settings) ∧
+      -- DF_STATIC_TLS: the block of this library has to be at a fixed distance from the thread pointer.
+      ((∃ e ∈ entries b, e.kind = 18) → (tag b 30).getD 0 &&& 16 = 16))
+  understood : (readRules c.script).isSome = true ∧ (readRules c.listed).isSome = true ∧ ¬(c.listed.isSome = true ∧ c.symbolic = true)
+
+/-- The loader finds the constructors and destructors, in order. -/
+structure Starts : Prop where
+  /-- DT_INIT and DT_FINI are functions of the program. -/
+  functions : ∀ f ∈ [(12,c.init),(13,c.fini)], (∀ o i, Wins (objects x) o i → (objects x)[o]!.symbols[i]!.name = f.2 →
+      let t := (objects x)[o]!.symbols[i]!.target o
+      l.Has (objects x) (.fixed b []) t ∧ tag b f.1 = some (l.address (objects x) t)) ∧ (ownDefinition x f.2 = none → tag b f.1 = none)
+  /-- DT_PREINIT_ARRAY, DT_INIT_ARRAY and DT_FINI_ARRAY, with their sizes. -/
+  rows : ∀ f ∈ [(".preinit_array",32,33),(".init_array",25,27),(".fini_array",26,28)], let name := ascii f.1
+    ∃ stop, Row (objects x) (.fixed b []) l name false stop ∧ (tag b f.2.2).getD 0 = stop-l.first name ∧
+      (l.row name ≠ [] → tag b f.2.1 = some (l.first name) ∧ (c.shared = true → f.1 ≠ ".preinit_array"))
+
+/-! ## All together -/
+
+/-- `b` is right for these inputs, with its parts at the places in `l`. -/
+structure Dynamic (zero : List Name) : Prop where
+  orders : Orders b
+  requests : Requests x c b zero
+  starts : Starts x c b l
+  exports : Exports x c b l
+  copied : ∀ e ∈ entries b, e.kind = 5 → Copied x c b e
+  late : eager b = false → ∀ q ∈ (((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx), q.1.kind = 7 → Late b q.2 q.1
+  /-- In every process with this file, each reference leads to what the loader finds, and the program is as in `Program`. -/
+  runs : ∀ (p : Process) k, p.Holds c k b → let m := p[k]!
+    let g := m.image (p.find k) fun n => p.find? (·.number = n)
+    Program (bound (asked x c zero) (p.answer k) (objects x)) g (l.shift m.bias) c ∧
+    -- A function of a library that has an address in the program runs when that is called.
+    ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
+      r.place = 0 → r.value ≠ 0 → c.shared = false ∧ ∀ f ∈ p.find k .call r.name r.version, Jumps g.memory (m.bias+r.value) f.word
+
+/-- The file is a correct program or library for these inputs and this request. -/
+def DynamicLinks : Prop :=
+  Fits (c.moves || c.shared) b ∧ (c.shared = false → Visible b) ∧ Single (objects x) ∧ ∃ l zero, Dynamic x c b l zero
+
+/-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
+def Right (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
+  ∃ x c, Command.inputs files words Object.opened = some (x,c) ∧
+    (DynamicLinks x c b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
+
+end Short
