@@ -1,8 +1,9 @@
 -- Boolean contracts checked by the Aeneas projections in RestartGates.
 namespace Relr.Dynamic.Restart.Source
 
-def direct (lld groups loads reads externs providers forced split large : Bool) : Bool :=
-  !lld && (groups || loads || reads || externs || providers || forced || split && large)
+/-- `named`: an archive member defines a name that an expression reads. -/
+def direct (lld groups loads reads named externs providers forced split large : Bool) : Bool :=
+  !lld && (groups || loads || reads || named || externs || providers || forced || split && large)
 
 def compact (globs host lld report : Bool) : Bool :=
   globs || host || lld && report
