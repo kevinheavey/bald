@@ -2736,6 +2736,19 @@ These modules prove that every route gives what the stages give in their order:
 * One thread writes the input sections and also the notes that Bald makes itself, which the claims give to the
   headers. `Content` keeps the two apart.
 
+### The calls of section GC
+
+The functions that run section GC start threads, so they do not translate. [GcCalls](../verification/aeneas/control/GcCalls.lean)
+reads their control flow instead ([gc.manifest](../verification/aeneas/control/gc.manifest)). It checks that all their paths make
+exactly the listed calls, in this order and with these arguments. `scripts/check-aeneas.sh --control` runs it as `gc_calls`.
+
+* An argument is followed back to a parameter, the result of a call, or what a structure holds. So the list says, for example, that
+  `mark_roots` gets `pre.pinned` and that `finish_marks` gets the same groups to which the group for markers was added. `f#2` is
+  the result of the second call of `f` in the order of the blocks, and `[a | b]` a variable that is set in several places.
+* A new call to a function of section GC has to be added to a view, or to `aside` if it does not matter.
+* It leaves out paths on which a call fails, and links where a script defines a symbol as an alias of an input's (`alias_edges`).
+* That the listed order is what the theorems need is by reading, as is what the closures given to iterators do unless they have a view.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional

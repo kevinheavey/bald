@@ -388,7 +388,7 @@ functions of Bald have a theorem, for any input:
 | `mark_roots` | [mark_roots_exact](../verification/aeneas/RootMarks.lean) | The pinned sections that `Pins::is_root` accepts and the late roots are marked, no others, and each new one is on the worklist |
 | `Threads::follow_groups`, `drain_pre` | [groups_went, drain_went](../verification/aeneas/GroupThreads.lean) | A model of the threads, not the shipped code: in any interleaving they give what `Together` assumes, also if a load misses new marks |
 | `Activation` | [answers_live, answers_mark, answers_expand](../verification/aeneas/SharedMarks.lean) | The atomic marks answer as the fixpoint's theorems assume, in a memory that holds exactly the marks so far |
-| `finish_marks`, the marking in `gc_finish`, after that of `gc_early` and `gc_drain` | [marking_exact](../verification/aeneas/MarkOrder.lean) | The marks at the end are the least set that holds the early and the late roots, is closed under the edges, and holds what kept metadata names. The calls before `finish_marks` are written out by hand in `marking`: three lists of roots, a drain and the fixpoint |
+| `finish_marks`, the marking in `gc_finish`, after that of `gc_early` and `gc_drain` | [marking_exact](../verification/aeneas/MarkOrder.lean) | The marks at the end are the least set that holds the early and the late roots, is closed under the edges, and holds what kept metadata names. The calls before `finish_marks` are written out by hand in `marking`: three lists of roots, a drain and the fixpoint. [GcCalls](aeneas.md#the-calls-of-section-gc) checks that Bald makes these calls in this order, also where the driver starts early |
 | `named_roots` | [names_exact](../verification/aeneas/NamedRoots.lean) | The names of the entry, of `-u` and of `DT_INIT` and `DT_FINI` add the section that defines each and what a marker of this name selects, and nothing else. That `NamedSections` looks these up is by reading |
 | `marker_group` | [marker_exact, armed_exact](../verification/aeneas/MarkerGroup.lean) | A section keeps another one for a marker exactly if it refers to the marker and the marker selects the other. With the groups of the unwind records this meets what the fixpoint assumes (`Armed`) |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
@@ -396,16 +396,15 @@ functions of Bald have a theorem, for any input:
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
 * That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. Aeneas rejects a bounds check on a slice behind a `&mut` field.
-  Also that `file_pre` hands it all sections in order, that `replay` joins the chunks of a parallel scan, and that `assemble` and
+  Also that `replay` joins the chunks of a parallel scan, and that these chunks cover all sections in order.
+  [GcCalls](aeneas.md#the-calls-of-section-gc) checks that a serial scan gets all sections, and that `file_pre`, `assemble` and
   `prepare_gc` hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
 * That `follow_groups` and `drain_pre` start threads that take the steps of these models, that an atomic operation keeps the
   mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them, so they are
   [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
 * That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
 * Which globals are markers: `defined_markers` in `StartStop`.
-* That `prepare_gc`, `gc_early` and `gc_drain` make the calls before `finish_marks` in `marking`, that `gnu_frame_roots` gives
-  the functions of FDEs whose symbol the input leaves undefined, and that `arm_fdes` calls `arm_records` for each group of each
-  file. `marking` leaves out scripts whose aliases redirect edges (`alias_edges`). [A harness](dyn-gc.md) compares their marks with
+* That `gnu_frame_roots` gives the functions of FDEs whose symbol the input leaves undefined. `marking` leaves out scripts whose aliases redirect edges (`alias_edges`). [A harness](dyn-gc.md) compares their marks with
   the reference on 20 links.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
   [LinkRoutes](../verification/LinkRoutes.lean)). [tables_agree](../verification/aeneas/SameTargets.lean) shows that both
