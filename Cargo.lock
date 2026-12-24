@@ -13493,6 +13493,7 @@ dependencies = [
  "bald-macho-incr-live",
  "bald-macho-incr-lto-roots",
  "bald-macho-incr-refs",
+ "bald-macho-incr-retention",
  "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-incr-symtab-stale",
