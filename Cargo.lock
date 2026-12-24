@@ -1981,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-probe"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -6134,7 +6134,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gcc-options"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-global-name"
