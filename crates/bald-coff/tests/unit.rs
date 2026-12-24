@@ -135,6 +135,28 @@ fn long_section_names_take_decimal_and_base64_offsets() {
 }
 
 #[test]
+fn long_section_names_are_found_among_short_ones() {
+    for long in 0u32..1 << 7 {
+        let symtab = 20 + 7 * 40;
+        let mut bytes = object(symtab + 4 + 7 * 10, 7, symtab as u32, 0);
+        Le::put_at::<u32>(&mut bytes, symtab, 4 + 7 * 10);
+        let names: Vec<_> =
+            (0..7).map(|i| if long >> i & 1 != 0 { format!("section_{i}") } else { format!("s{i}") }).collect();
+        for (i, name) in names.iter().enumerate() {
+            let at = 4 + i * 10;
+            bytes[symtab + at..][..name.len()].copy_from_slice(name.as_bytes());
+            let raw = if name.len() > 8 { format!("/{at}") } else { name.clone() };
+            bytes[20 + i * 40..][..8].fill(0);
+            bytes[20 + i * 40..][..raw.len()].copy_from_slice(raw.as_bytes());
+        }
+        let object = CoffObject::parse("mixed.obj", &bytes).unwrap();
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(object.section_name_at(i), name.as_bytes());
+        }
+    }
+}
+
+#[test]
 fn rejects_truncated_relocation_table() {
     let mut bytes = object(60, 1, 0, 0);
     Le::put_at::<u32>(&mut bytes, 20 + 24, 60);

@@ -565,8 +565,11 @@ impl<'a> CoffObject<'a> {
         if name[0] != b'/' { inline_name(name) } else { self.long_section_name(index) }
     }
     fn long_section_name(&self, index: usize) -> &[u8] {
-        let at = self.long_section_names.binary_search_by_key(&(index as u32), |&(section, _)| section);
-        let name = self.long_section_names[at.expect("parsing noted every long name")].1;
+        // Only short names can put a long one before its section's index.
+        let names = &self.long_section_names[..self.long_section_names.len().min(index + 1)];
+        let near = &names[index.saturating_sub(self.sections.len() - self.long_section_names.len())..];
+        let at = near.binary_search_by_key(&(index as u32), |&(section, _)| section);
+        let name = near[at.expect("parsing noted every long name")].1;
         &self.data[name.start..name.end]
     }
     #[inline]
