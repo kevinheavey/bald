@@ -14,8 +14,9 @@ variable {σ : Type} [Foreign σ]
 
 /-- A table that takes n more fragments of a section. -/
 def Finds {T : Type} (inst : ExactTable T) (data : Slice Std.U8) (able : T → Nat → Prop) : Prop :=
-  (∀ t n, able t (n+1) → able t n) ∧ ∀ t n h start (frag : Slice Std.U8) mask fresh, able t (n+1) → StartsAt data start.val frag →
-    Ends (inst.place t h start frag mask fresh) fun r => able r.2 n
+  (∀ t n, able t (n+1) → able t n) ∧ ∀ t n h start (frag : Slice Std.U8) (align top fresh : Std.U64), able t (n+1) →
+    StartsAt data start.val frag → bald_arithmetic.align_up_pow2 top align = ok fresh →
+    Ends (inst.place t h start frag align top) fun r => able r.2 n
 
 theorem word_set (out : Std.U32) (owned : Bool) : ∃ v : Std.U64, ExactResult.set (v,fun _ => v) out owned = ok () := by
   have small32 : 0 ≤ (32#i32 : Std.I32).val ∧ (32#i32 : Std.I32).toNat < 64 := ⟨by decide,by decide⟩
@@ -61,8 +62,7 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
     obtain ⟨b,byte⟩ := read_slice (v := frag) (i := 0#usize) (by rw [length]; exact long_)
     obtain ⟨fresh,up⟩ := align_returns top align pow
     obtain ⟨above,near,_⟩ := align_up_exact top align pow (by omega) fresh up
-    obtain ⟨mask,run,wraps,_⟩ := Straight.minus64 align 1#u64 (by scalar_tac)
-    obtain ⟨⟨⟨out,owned⟩,table1⟩,placed,tab1⟩ := finds.2 t (n + later) scan.h scan.in_off frag mask (UScalar.cast .U32 fresh) tab starts
+    obtain ⟨⟨⟨out,owned⟩,table1⟩,placed,tab1⟩ := finds.2 t (n + later) scan.h scan.in_off frag align top fresh tab starts up
     have l64 : (UScalar.cast .U64 l).val = l.val := by
       rw [UScalar.cast_val_eq]
       exact Nat.mod_eq_of_lt (by scalar_tac)
@@ -70,12 +70,14 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
     rw [l64] at added
     have pushed : ∃ top1 sink1, open_ sink1 (n + later) ∧ top1.val + left_over size align.val own.val (k+1) < B ∧
         (if owned = true then do
+            let fresh ← bald_arithmetic.align_up_pow2 top align
             let i4 ← lift (UScalar.cast .U64 l)
             let local2 ← fresh + i4
             let sink2 ← sinks.push sink scan.in_off l out
             ok (local2,sink2)
           else ok (top,sink)) = ok (top1,sink1) ∧
         (if owned = true then do
+            let fresh ← bald_arithmetic.align_up_pow2 top align
             let i4 ← lift (UScalar.cast .U64 l)
             let local2 ← lift (Std.U64.wrapping_add fresh i4)
             let sink2 ← sinks.push sink scan.in_off l out
@@ -84,7 +86,7 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
       cases owned
       · exact ⟨top,sink,takes.1 _ _ more,by omega,rfl,rfl⟩
       · obtain ⟨sink1,sent,more1⟩ := takes.2 sink (n + later) scan.in_off l out more
-        refine ⟨sum,sink1,more1,by omega,?_,?_⟩ <;> simp only [ite_true,lift,bind_ok,add_,wraps_,sent]
+        refine ⟨sum,sink1,more1,by omega,?_,?_⟩ <;> simp only [ite_true,up,lift,bind_ok,add_,wraps_,sent]
     obtain ⟨top1,sink1,more1,budget1,pushed,pushed'⟩ := pushed
     simp only [lift,bind_ok] at pushed pushed'
     obtain ⟨v,set_⟩ := word_set out owned
@@ -100,7 +102,7 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
         | none =>
           refine ⟨table1,top1,sink1,some (b,out),v,tab1,more1,budget1,fun output at' => ?_⟩
           have here := pair_at own output k at_ at'
-          simp only [here,len,one_,two_,lift,bind_ok,uncurry,ite_true,up,run,wraps,placed,byte,pushed,pushed',set_]
+          simp only [here,len,one_,two_,lift,bind_ok,uncurry,ite_true,placed,byte,pushed,pushed',set_]
         | some p =>
           obtain ⟨old,out'⟩ := p
           by_cases same : b = old
@@ -110,10 +112,10 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
             simp only [here,len,one_,two_,lift,bind_ok,uncurry,ite_true,byte,same,set_]
           · refine ⟨table1,top1,sink1,some (b,out),v,tab1,more1,budget1,fun output at' => ?_⟩
             have here := pair_at own output k at_ at'
-            simp only [here,len,one_,two_,lift,bind_ok,uncurry,ite_true,up,run,wraps,placed,byte,ite_eq_right same,pushed,pushed',set_]
+            simp only [here,len,one_,two_,lift,bind_ok,uncurry,ite_true,placed,byte,ite_eq_right same,pushed,pushed',set_]
       · refine ⟨table1,top1,sink1,last,v,tab1,more1,budget1,fun output at' => ?_⟩
         have here := pair_at own output k at_ at'
-        simp only [here,len,one_,two_,lift,bind_ok,uncurry,ite_eq_right single,up,run,wraps,placed,pushed,pushed',set_]
+        simp only [here,len,one_,two_,lift,bind_ok,uncurry,ite_eq_right single,placed,pushed,pushed',set_]
     obtain ⟨t',top',sink',last',v,tab',more',budget',round⟩ := round
     obtain ⟨ws,size_,rest⟩ := exact_runs inst sinks takes own long data finds align size cuts pow later B big n (k+1) t' top' sink' last' (by omega) tab' budget' more'
     refine ⟨(v,fun _ => v) :: ws,by rw [List.length_cons,size_],fun output same is => ?_⟩

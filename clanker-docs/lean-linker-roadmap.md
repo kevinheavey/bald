@@ -1078,9 +1078,10 @@ These are proved about the functions. Bald never removes single fragments.
   `merge_shard_sound` to what `rests` asks of a row (84a). What is left is that `dedup_frags` and `finish_merge_dedup` call the
   proved functions as these theorems expect. Aeneas still rejects `dedup_frags`
   ("Cannot join a value borrowed from inside another shared borrow").
-- What is left of `cut`: `moved_bytes` in [BaldStageBytes](../verification/aeneas/BaldStageBytes.lean) covers a section that
-  `stored` in `bald-input-types` reads. The reference's edits keep its sections
-  ([prepared_moved](../verification/LinkReferenceMoved.lean)). Bald decompresses no loaded section unless
+- For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
+  `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
+  the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.
+  Still assumed is that a section without relocations gives a part of plain bytes. Bald decompresses no loaded section unless
   it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. `kept_exact` in
   [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. That `parse_for_link` makes no entry after it is read from the code.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `grouped_computed` says what `Computed` asks
@@ -1097,9 +1098,9 @@ These are proved about the functions. Bald never removes single fragments.
   same name, so `Match.symbol` has to know the joined ones before `prepared_moved` can hold for it (84a).
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
   `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
-- [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks. Derive the `Steps` of `merge_shard_ends` from the theorems about the
-  two loops (84a). In the model a slot already holds the word that will be stored in it, and `hashed_ends_counted` and `exact_ends_counted` say that
-  fitting words exist for one call. So first show that one list of words fits the calls of all sections and shards.
+- [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
+  of results (`shards_end`, with `exact_fills` or `hashed_fills`). What is left is that `dedup_frags` gives the shards what these
+  theorems ask for: scans whose shards lie in order (`Tabled`), and tables with room for all fragments (`Unspent`).
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same

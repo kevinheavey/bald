@@ -468,7 +468,7 @@ MergeRebased	layout-bin-merge-dedup	src/lib.rs	(result & !DEDUP_OWNED) + bases[f
 MergeExactWord	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	owned: word >> 32 != 0	owned: word != 0	some (7, 5, 3, false)	some (7, 5, 3, true)	MergeExpand	exact_sound
 MergeProbed	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	&& slot.hash2 == hash2	&& (slot.hash2 == hash2 || align == 1)	some (2, true)	some (0, false)	MergeLongTable	get_or_insert_sound
 MergeHashes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	publish(slot, dedup_result(out, owned));	publish(slot, dedup_result(out, !owned));	some 4	none	MergeHashed	dedup_hashed_sound
-MergeBytes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	*local = fresh + len as u64;	*local = fresh + 1;	some 4	none	MergeExact	dedup_exact_sound
+MergeBytes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	*local = align_up(*local, align) + len as u64;	*local = align_up(*local, align) + 1;	some 4	none	MergeExact	dedup_exact_sound
 MergeUnits	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	mask &= mask - 1;	mask = 0;	some (true, [4, 6, 26])	some (true, [4, 32])	MergeWide	split_sound
 MergeConstants	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	for i in 0..data.len() / entsize {	for i in 1..data.len() / entsize {	some (true, [2, 2])	some (true, [2])	MergeWide	split_sound
 FillLong	elf-code-fill	src/lib.rs	chunks.fill([0x66, 0x2e,	chunks.fill([0x66, 0x66,	some [102, 46, 15]	some [102, 102, 15]	CodeFill	filled

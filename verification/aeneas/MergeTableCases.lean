@@ -120,11 +120,14 @@ def MergeHashes : Option Nat := got (do
   ok l.val)
 
 /-- A table that is a list. -/
-def listed : ExactTable (List (List Std.U8 × Std.U32)) := ⟨fun t _ _ frag mask fresh =>
+def listed : ExactTable (List (List Std.U8 × Std.U32)) := ⟨fun t _ _ frag align top =>
   let bytes := frag.val
-  match t.find? fun (b,o) => b = bytes ∧ o.val &&& mask.val = 0 with
+  match t.find? fun (b,o) => b = bytes ∧ o.val % align.val = 0 with
   | some (_,o) => ok ((o,false),t)
-  | none => ok ((fresh,true),(bytes,fresh) :: t)⟩
+  | none => do
+    let fresh ← bald_arithmetic.align_up_pow2 top align
+    let out := UScalar.cast .U32 fresh
+    ok ((out,true),(bytes,out) :: t)⟩
 
 def MergeBytes : Option Nat := got (do
   let (_,l,_) ← dedup_exact false listed none_ (scans,slice []) data [] (slice [(0x100000000#u64,id),(0x100000002#u64,id)]) 1#u64 0#u64 ()

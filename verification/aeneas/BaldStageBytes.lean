@@ -111,7 +111,8 @@ theorem moved_bytes {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data go
     (from_ : Sourced idx new p) (here : s ∈ f.sections.toList) (last : Edited.lasting s = true) (id : p.block.id = place s.index + LinkIndex.stride * idx)
     (same : SameSection h s) (frame : Edited.unwinds (bytesOf data) f s = false) (group : s.kind ≠ 17)
     (alone : ∀ r ∈ f.sections.toList, r.relocations = true → r.info ≠ s.index)
-    (inside : h.sh_offset.val + h.sh_size.val ≤ data.val.length) (plain : Sharing.eligible p = true) (ran : bald_input_types.stored data h = .ok got) :
+    (inside : h.sh_offset.val + h.sh_size.val ≤ data.val.length) (full : p.zeroFill = false)
+    (literal_ : ∀ a ∈ p.block.sites, a.kind = .literal) (ran : bald_input_types.stored data h = .ok got) :
     p.block.sites.map Site.addend = (got.val.map fun b => (b.val : Int)) ∧ got.val.length = p.size ∧
       h.sh_flags.val = p.flags ∧ h.sh_entsize.val = p.stride := by
   obtain ⟨t,there,at_,keep⟩ := moved.kept s here last
@@ -126,13 +127,6 @@ theorem moved_bytes {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data go
   rw [read] at read'
   cases read'
   obtain rfl : t = u := Edited.read_single read mt mu (by rw [at_]; omega)
-  unfold Sharing.eligible at plain
-  simp only [Bool.and_eq_true] at plain
-  have full : p.zeroFill = false := by simpa using plain.1.1.1.1.1.1.1.2
-  have literal_ : ∀ a ∈ p.block.sites, a.kind = .literal := fun a ma => by
-    have := List.all_eq_true.mp plain.1.1.2 a ma
-    simp only [Bool.and_eq_true,beq_iff_eq] at this
-    exact this.1
   have loaded : t.kind ≠ 8 := by rw [full] at zero; simpa using zero.symm
   have contents : new.extract t.start (t.start+t.size) = (bytesOf data).extract s.start (s.start+s.size) := by
     rcases contents with (eight | same) | ⟨_,r,mr,table,info⟩
