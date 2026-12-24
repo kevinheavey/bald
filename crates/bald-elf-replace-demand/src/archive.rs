@@ -171,7 +171,7 @@ pub fn transitions<'s>(
         edited.map(|c| c.key.as_str()),
         || shelf.check_archive_demand::<false>(par, &risky, changed, tables),
     )?;
-    let mut names = FxHashSet::default();
+    let mut wanted = FxHashSet::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         let mut uses = crate::requests(&c.object);
         let Some(first) = uses.next() else { continue };
@@ -211,13 +211,14 @@ pub fn transitions<'s>(
                 ))
             };
             if !known {
-                names.insert(name.to_vec());
+                wanted.insert(name.to_vec());
             }
         }
     }
-    if names.is_empty() {
+    if wanted.is_empty() {
         return Ok(());
     }
+    let names = &wanted;
     // A weak definition the image has stands while nothing else a link
     // could load defines the name: a reference that comes before it in
     // the link would have a full link take a member that does from an
@@ -230,34 +231,55 @@ pub fn transitions<'s>(
     if !weak.is_empty() && unselected_defines(par, shelf, changed, &weak)? {
         return Err("a new strong reference to a weak definition needs command-line resolution".into());
     }
-    // So does any definition the image has from an archive: where a member
-    // the link left out defines the name too, in an archive the link
-    // comes to before the one it took (or first, as LLD takes it), a
-    // reference from an object ahead of both has a full link take that
-    // member.
+    // So does any definition of an object the link loaded, whether the image
+    // has it or not: where a member the link left out defines the name too,
+    // in an archive the link comes to before the one it took (or first, as
+    // LLD takes it), a reference from an object ahead of both has a full link
+    // take that member.
+    let names: FxHashSet<&[u8]> = names.iter().map(Vec::as_slice).filter(|name| !weak.contains(name)).collect();
+    let loaded = loaded_definitions(par, shelf, changed, &names);
+    let held: FxHashSet<&[u8]> =
+        names.into_iter().filter(|&name| loaded.contains_key(name) || globals.contains_key(name)).collect();
     // LLD takes every name from the first archive that has it, whoever
-    // asks and when: the image's is that one already, unless it is an
-    // object's common, which keeps no member out. (A Rust program's
-    // libraries hold other copies of what its generic code instantiates.)
-    let zeroed = |symbol: &bald_elf_replace_elf::Symbol| {
-        let section = image.elf.sections.get(symbol.shndx as usize);
-        section.is_some_and(|section| section.kind == bald_elf_types::SHT_NOBITS)
+    // asks and when, so only that member counts, unless the image has the
+    // name from an object's common, which keeps no member out. (A Rust
+    // program's libraries hold other copies of what its generic code
+    // instantiates.)
+    let zeroed = |name: &&[u8]| {
+        let section = |symbol: bald_elf_replace_elf::Symbol| image.elf.sections.get(symbol.shndx as usize);
+        let of = globals.get(*name).copied().flatten().and_then(section);
+        of.is_some_and(|section| section.kind == bald_elf_types::SHT_NOBITS)
     };
-    let strong: FxHashSet<&[u8]> = (globals.iter())
-        .filter(|(name, symbol)| {
-            !weak.contains(name.as_slice()) && (!shelf.context.lld() || symbol.as_ref().is_some_and(zeroed))
-        })
-        .map(|(name, _)| name.as_slice())
-        .collect();
-    if !strong.is_empty() && unselected_defines(par, shelf, changed, &strong)? {
+    let anywhere: FxHashSet<&[u8]> =
+        held.iter().copied().filter(|name| !shelf.context.lld() || zeroed(name)).collect();
+    let unselected = !anywhere.is_empty() && unselected_defines(par, shelf, changed, &anywhere)?
+        || shelf.context.lld() && first_unselected(par, shelf, changed, (held, &loaded))?;
+    if unselected {
         return Err(
             "a new reference to a name an unselected archive member defines too needs command-line resolution".into()
         );
     }
-    if shelf.others.lazy_defines(par, &names)? {
+    if shelf.others.lazy_defines(par, &wanted)? {
         return Err("a new reference has an unloaded provider that needs command-line resolution".into());
     }
     Ok(())
+}
+
+/// The members the link selected or a patch has placed since, by their stable keys, and its regular archives.
+fn selected<'s>(
+    par: &bald_par::Par,
+    shelf: &'s Shelf<'_, '_, '_>,
+    changed: &[Changed<'_>],
+) -> (FxHashSet<String>, Vec<&'s str>) {
+    let recorded: Vec<_> = shelf.loaded.index.iter().collect();
+    let member = |(key, _): &(&&[u8], _)| {
+        std::str::from_utf8(key).ok().filter(|key| key.ends_with(')')).map(bald_elf_replace_old::stable)
+    };
+    let mut selected: FxHashSet<String> = par.iter(&recorded).filter_map(member).collect();
+    selected.extend(shelf.state.iter().flat_map(|state| &state.objects).map(|object| object.key.clone()));
+    selected.extend(changed.iter().map(|c| c.key.clone()));
+    let archives = recorded.iter().filter(|(_, entry)| entry.nsyms == 0 && entry.patch().starts_with(b"BELFAR"));
+    (selected, archives.filter_map(|(key, _)| std::str::from_utf8(key).ok()).collect())
 }
 
 /// Whether a member of one of the link's regular archives that it did not
@@ -268,39 +290,145 @@ fn unselected_defines(
     changed: &[Changed<'_>],
     names: &FxHashSet<&[u8]>,
 ) -> Result<bool, String> {
-    let stable = bald_elf_replace_old::stable;
-    let recorded: Vec<_> = shelf.loaded.index.iter().collect();
-    let member = |(key, _): &(&&[u8], _)| std::str::from_utf8(key).ok().filter(|key| key.ends_with(')')).map(stable);
-    let mut selected: FxHashSet<String> = par.iter(&recorded).filter_map(member).collect();
-    selected.extend(shelf.state.iter().flat_map(|state| &state.objects).map(|object| object.key.clone()));
-    selected.extend(changed.iter().map(|c| c.key.clone()));
-    let archives = recorded.iter().filter(|(_, entry)| entry.nsyms == 0 && entry.patch().starts_with(b"BELFAR"));
-    for path in archives.filter_map(|(key, _)| std::str::from_utf8(key).ok()) {
+    let (selected, archives) = selected(par, shelf, changed);
+    for path in archives {
+        if unselected_member(par, shelf, (path, &selected), names)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn unselected_member(
+    par: &bald_par::Par,
+    shelf: &Shelf<'_, '_, '_>,
+    (path, selected): (&str, &FxHashSet<String>),
+    names: &FxHashSet<&[u8]>,
+) -> Result<bool, String> {
+    let (_, data) = shelf.others.mapped(shelf.others.now(path));
+    let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
+    let members = bald_elf_archive_patch::regular_members(data).ok_or("an archive is malformed")?;
+    let defines = |par: &bald_par::Par, &(name, member): &(&str, &[u8])| {
+        if selected.contains(&bald_elf_replace_old::stable(&format!("{path}({name})"))) {
+            return false;
+        }
+        // Bitcode, or an object that cannot be read, may define it.
+        let Some(elf) = bald_elf_replace_elf::Elf::parse(member) else {
+            return [&b"\x7fELF"[..], b"BC\xc0\xde", b"\xde\xc0\x17\x0b"].iter().any(|magic| member.starts_with(magic));
+        };
+        let Some(table) = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB) else {
+            return false;
+        };
+        let defined = |symbol: bald_elf_replace_elf::Symbol| {
+            symbol.binding() != STB_LOCAL
+                && symbol.shndx != u32::from(SHN_UNDEF)
+                && elf.symbol_name(table, symbol).is_none_or(|name| names.contains(name))
+        };
+        elf.symbols(par, table).is_none_or(|symbols| symbols.into_iter().any(defined))
+    };
+    Ok(par.iter(&members).map_par(defines).any(|defines| defines))
+}
+
+/// Which of `names` the objects of the link define, each with the place of the first such object that the command line
+/// names, if one does.
+fn loaded_definitions<'n>(
+    par: &bald_par::Par,
+    shelf: &Shelf<'_, '_, '_>,
+    changed: &[Changed<'_>],
+    names: &FxHashSet<&'n [u8]>,
+) -> FxHashMap<&'n [u8], Option<usize>> {
+    let mut loaded: FxHashMap<&'n [u8], Option<usize>> = FxHashMap::default();
+    if names.is_empty() {
+        return loaded;
+    }
+    let mut found = |name: &[u8], at: Option<usize>| {
+        if let Some(&name) = names.get(name) {
+            let first = loaded.entry(name).or_default();
+            *first = first.iter().copied().chain(at).min();
+        }
+    };
+    for c in changed {
+        let at = shelf.order.get(&c.key).copied();
+        for (i, symbol) in c.object.symbols.iter().enumerate() {
+            if symbol.binding() != STB_LOCAL && symbol.in_section() {
+                found(c.object.symbol_name(i), at);
+            }
+        }
+    }
+    let mut placed: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
+    for object in shelf.state.iter().flat_map(|state| &state.objects) {
+        if placed.insert(&object.key) {
+            let at = shelf.order.get(&object.key).copied();
+            object.names.iter().map(|name| &name.name).chain(&object.spare).for_each(|name| found(name, at));
+        }
+    }
+    let hashed: FxHashMap<u64, &[u8]> =
+        names.iter().map(|name| (bald_input_name::name_confirm(shelf.keys, name), *name)).collect();
+    let entries: Vec<_> = shelf.loaded.index.iter().collect();
+    let recorded: Vec<(&[u8], Option<usize>)> = (par.into_iter(entries))
+        .flat_map_iter(|(key, entry)| {
+            let defined = entry.meta().iter().filter(|m| m.flags & 1 << 20 != 0).filter_map(|m| hashed.get(&m.c));
+            let place = std::cell::LazyCell::new(|| {
+                let key = bald_elf_replace_old::stable(std::str::from_utf8(key).ok()?);
+                (!placed.contains(key.as_str())).then(|| shelf.order.get(&key).copied())
+            });
+            defined.filter_map(move |&name| Some((name, (*place)?)))
+        })
+        .collect();
+    recorded.into_iter().for_each(|(name, at)| found(name, at));
+    loaded
+}
+
+/// Whether the first archive member that defines one of `names`, which an
+/// object of the link defines, is one that the link did not select. LLD
+/// loads it as soon as anything asks for the name, unless something loaded
+/// before defines it. The link can have the name from a later member, which
+/// it loaded for another name.
+fn first_unselected(
+    par: &bald_par::Par,
+    shelf: &Shelf<'_, '_, '_>,
+    changed: &[Changed<'_>],
+    (mut names, loaded): (FxHashSet<&[u8]>, &FxHashMap<&[u8], Option<usize>>),
+) -> Result<bool, String> {
+    // Whether an object that the command line names from `at` on, or none, is the first to define it.
+    let open = |name: &&[u8], at: usize| loaded.get(name).copied().flatten().is_none_or(|direct| direct >= at);
+    let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+    names.retain(|name| open(name, first));
+    if names.is_empty() {
+        return Ok(false);
+    }
+    let (selected, archives) = selected(par, shelf, changed);
+    // One whose place is not told may come first.
+    let mut archives: Vec<(usize, &str)> =
+        archives.into_iter().map(|path| (shelf.place(path).unwrap_or(0), path)).collect();
+    archives.sort_unstable();
+    for (at, path) in archives {
+        names.retain(|name| open(name, at));
+        if names.is_empty() {
+            break;
+        }
         let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
-        let members = bald_elf_archive_patch::regular_members(data).ok_or("an archive is malformed")?;
-        let defines = |par: &bald_par::Par, &(name, member): &(&str, &[u8])| {
-            if selected.contains(&stable(&format!("{path}({name})"))) {
-                return false;
+        let Some(symbols) = bald_ar::gnu_symbols(data) else {
+            if unselected_member(par, shelf, (path, &selected), &names)? {
+                return Ok(true);
             }
-            // Bitcode, or an object that cannot be read, may define it.
-            let Some(elf) = bald_elf_replace_elf::Elf::parse(member) else {
-                return [&b"\x7fELF"[..], b"BC\xc0\xde", b"\xde\xc0\x17\x0b"]
-                    .iter()
-                    .any(|magic| member.starts_with(magic));
-            };
-            let Some(table) = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB) else {
-                return false;
-            };
-            let defined = |symbol: bald_elf_replace_elf::Symbol| {
-                symbol.binding() != STB_LOCAL
-                    && symbol.shndx != u32::from(SHN_UNDEF)
-                    && elf.symbol_name(table, symbol).is_none_or(|name| names.contains(name))
-            };
-            elf.symbols(par, table).is_none_or(|symbols| symbols.into_iter().any(defined))
+            continue;
         };
-        if par.iter(&members).map_par(defines).any(|defines| defines) {
-            return Ok(true);
+        let members = std::cell::LazyCell::new(|| bald_elf_archive_patch::regular_members(data));
+        for (name, header) in symbols {
+            if !names.remove(name) {
+                continue;
+            }
+            // (A member's bytes follow its header.)
+            let body = data.as_ptr() as usize + header + 60;
+            let members = members.as_ref().ok_or("an archive is malformed")?;
+            let member = members.iter().find(|(_, member)| member.as_ptr() as usize == body);
+            let taken =
+                |(member, _): &(&str, _)| selected.contains(&bald_elf_replace_old::stable(&format!("{path}({member})")));
+            if !member.is_some_and(taken) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)

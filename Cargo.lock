@@ -4151,6 +4151,7 @@ dependencies = [
 name = "bald-elf-replace-demand"
 version = "2.0.0"
 dependencies = [
+ "bald-ar",
  "bald-args-common",
  "bald-binary-read",
  "bald-elf-archive-patch",

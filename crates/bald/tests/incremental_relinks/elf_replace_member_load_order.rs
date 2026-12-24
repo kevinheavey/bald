@@ -225,3 +225,43 @@ fn a_member_a_patch_added_to_loads_after_another_the_edit_asks_for_first() {
     // (Only GNU ld's driver promises an order between members.)
     follow("-fuse-ld=bfd", "int unrelated;\n", &[("reg.c", REGISTERS), ("other.c", other)], &edits);
 }
+
+/// Two members define a name weakly, and the link keeps the one that it loads first. The second member asks for the
+/// first. An edit that asks for the first member directly has GNU ld load that before the second.
+#[test]
+fn an_edit_that_loads_a_member_sooner_binds_to_its_weak_definition() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let first = "int base(int x) { return x; }\n__attribute__((weak)) int extra(int x) { return x + 100; }\n";
+    let second = |grouped: &str| {
+        format!(
+            "int base(int);\nint other(int x) {{ return base(x) * 2; }}\n\
+             __attribute__((weak{grouped})) int extra(int x) {{ return x + 200; }}\n"
+        )
+    };
+    // One of the two can be in a COMDAT group, which the other is not part of.
+    for grouped in ["", ", section(\".text.extra,\\\"axG\\\",@progbits,extra,comdat#\")"] {
+        let main = |sum: &str| {
+            format!(
+                "__attribute__((weak)) int extra(int);\nint main(void) {{ int n = {sum}; printf(\"%d\\n\", n + extra(0)); }}"
+            )
+        };
+        let bodies = [main("other(1)"), main("other(2)"), main("other(3) + base(0)")];
+        let edits = [(bodies[0].as_str(), "202\n"), (&bodies[1], "204\n"), (&bodies[2], "106\n")];
+        let stats = follow("-fuse-ld=bfd", "int unrelated;\n", &[("a.c", first), ("b.c", &second(grouped))], &edits);
+        assert!(!stats[2].contains("replace-link"), "{}", stats[2]);
+    }
+}
+
+/// The image has a function from a member that the link loaded for another one. An edit that asks for the function
+/// itself has the link load the first member that defines it, as LLD does, with that one's constructor.
+#[test]
+fn a_first_request_loads_the_first_member_that_defines_the_name() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let first = "#include <stdio.h>\n__attribute__((weak)) int extra(int x) { return x + 100; }\n\
+        __attribute__((constructor)) static void init(void) { puts(\"init first\"); }\n";
+    let second = "int other(int x) { return x * 2; }\nint extra(int x) { return x + 200; }\n";
+    let main = |sum: &str| format!("int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}");
+    let bodies = [main("other(1)"), main("other(2)"), main("extra(0) + other(3)")];
+    let edits = [(bodies[0].as_str(), "2\n"), (&bodies[1], "4\n"), (&bodies[2], "init first\n206\n")];
+    follow("-O1", "int unrelated;\n", &[("a.c", first), ("b.c", second)], &edits);
+}

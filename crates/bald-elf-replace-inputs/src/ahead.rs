@@ -32,7 +32,7 @@ fn found_as(name: &str, file: &str) -> bool {
 
 impl Shelf<'_, '_, '_> {
     /// Where the command line first has the input at `path`, if it is told.
-    fn place(&self, path: &str) -> Option<usize> {
+    pub fn place(&self, path: &str) -> Option<usize> {
         let file = path.rsplit('/').next().unwrap_or(path);
         let by_path = self.order.get(&bald_elf_replace_old::stable(path)).copied();
         let by_name = LIBRARIES

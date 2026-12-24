@@ -8,7 +8,9 @@
 //! not at all; a patch leaves each where it is. So where the names a
 //! changed object leaves undefined are not what they were, in the order
 //! they were, none of those that differ may be one an input with a part in
-//! such an ordered section defines.
+//! such an ordered section defines. The order also decides between weak
+//! definitions of one name.
+mod copies;
 pub mod initializers;
 mod interleaved;
 use bald_elf_replace::Changed;
@@ -204,13 +206,20 @@ pub fn unchanged(
             return Err("the edit changes what it asks of an input --warn-backrefs reports on".into());
         }
     }
-    if differing.is_empty() || ordered.is_empty() {
+    if differing.is_empty() {
         return Ok(());
     }
-    // An input whose record does not say where it is may be anywhere. One
-    // the command line names outright loads where it is named, whatever
+    // One the command line names outright loads where it is named, whatever
     // asks for what it defines.
     let named = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| eager.contains_key(stable(path).as_str()));
+    let asks = par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path));
+    if asks && copies::contested(par, &recorded, named) {
+        return Err("the edit may change which of several weak definitions the link loads first".into());
+    }
+    if ordered.is_empty() {
+        return Ok(());
+    }
+    // An input whose record does not say where it is may be anywhere.
     let placed_in_order = |entry: &bald_input_cache_format::EntryView<'_>| {
         bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).is_none_or(|blob| {
             let within = |&(at, size): &(u64, u64)| {
@@ -238,7 +247,7 @@ pub fn unchanged(
     // objects' first requests of each. A name asked for after another the
     // same input defines changes nothing; one that comes first, or the
     // first that goes, may.
-    if par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
+    if asks && par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
         let asked: FxHashSet<Key> = requests.iter().flat_map(|(was, now)| was.iter().chain(now)).copied().collect();
         let defined = |entry: &bald_input_cache_format::EntryView<'_>| -> FxHashSet<Key> {
             let keys = entry.meta().iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));
