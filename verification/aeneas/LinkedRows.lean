@@ -14,23 +14,23 @@ variable {g : Plan} {t : Target}
 
 /-- What the inputs of the sort say about the records in output section `k`. `lld` is the mode, `owner` names the input of a
 part, and `room` is how far an input advances the output section. -/
-structure Rows (g : Plan) (t : Target) (rank : Nat → Nat) (k : Nat) (lld : Bool) (owner : Part → Id) (room : Id → Nat) (rows : List Linked) : Prop where
+structure Rows (g : Plan) (t : Target) (key : Nat → Nat × Nat) (k : Nat) (lld : Bool) (owner : Part → Id) (room : Id → Nat) (rows : List Linked) : Prop where
   each : ∀ p ∈ (g.cut t).parts, 0 < p.size → (g.place p.block.id).1 = k → ∀ o ∈ p.block.linkOrder, ∃ r ∈ rows, r.input = owner p ∧
-    r.last ≠ lld ∧ r.rank.val = rank (g.place o).1 ∧ r.offset.val = (g.place o).2
+    r.last ≠ lld ∧ (r.rank.val,r.offset.val) = key o
   fits : ∀ p ∈ (g.cut t).parts, 0 < p.size → (g.place p.block.id).1 = k → p.block.linkOrder.isSome → p.size ≤ room (owner p)
 
 /-- One line for `Packed`. -/
 def line (lld : Bool) (r : Linked) (x : OffsetAssign.Row) : Row := ⟨r.last != lld,r.rank.val,r.offset.val,OffsetAssign.item x⟩
 
 /-- **The records are in the order of what they describe, and packed.** `offset` is the table of offsets after `store`. -/
-theorem packed {rank : Nat → Nat} {k : Nat} {lld : Bool} {owner : Part → Id} {room : Id → Nat} {par : bald_par.Par} {rows out : Slice Linked}
-    (given : Rows g t rank k lld owner room rows.val) (sort : sort_linked par rows = ok out)
+theorem packed {key : Nat → Nat × Nat} {k : Nat} {lld : Bool} {owner : Part → Id} {room : Id → Nat} {par : bald_par.Par} {rows out : Slice Linked}
+    (given : Rows g t key k lld owner room rows.val) (sort : sort_linked par rows = ok out)
     {geometry new : Slice OffsetAssign.Row} {size : Std.U64} (length : geometry.val.length = out.val.length)
     (rooms : ∀ (i : Nat) r x, out.val[i]? = some r → geometry.val[i]? = some x → x.1.val = room r.input)
     (assign : bald_layout_bin_serial.bald_arithmetic.offsets.assign geometry = ok (.Ok size,new))
     {offset : Id → Option Std.U64} (stored : ∀ (i : Nat) r x, out.val[i]? = some r → new.val[i]? = some x → offset r.input = some x.1)
     (places : ∀ p ∈ (g.cut t).parts, (g.place p.block.id).1 = k → (offset (owner p)).map (·.val) = some (g.place p.block.id).2) :
-    Packed g t rank k ((out.val.zip geometry.val).map fun e => line lld e.1 e.2) := by
+    Packed g t key k ((out.val.zip geometry.val).map fun e => line lld e.1 e.2) := by
   obtain ⟨out',run,same,sorted⟩ := LinkedSort.sort_exact par rows
   obtain rfl : out = out' := by simpa using sort.symm.trans run
   obtain ⟨r,new',run',done_⟩ := OffsetAssign.assign_exact geometry
@@ -59,7 +59,7 @@ theorem packed {rank : Nat → Nat} {k : Nat} {lld : Bool} {owner : Part → Id}
     intro x m
     obtain ⟨y,there,rfl⟩ := List.mem_map.mp m
     exact (good.1 y there).pos
-  · obtain ⟨r,mr,own,described,rk,of⟩ := given.each p mem live at_ o eo
+  · obtain ⟨r,mr,own,described,rk⟩ := given.each p mem live at_ o eo
     obtain ⟨i,f⟩ := List.mem_iff_getElem?.mp (same.mem_iff.mpr mr)
     have lt := (List.getElem?_eq_some_iff.mp f).1
     have h := List.getElem?_eq_getElem (l := geometry.val) (i := i) (by omega)
@@ -71,7 +71,7 @@ theorem packed {rank : Nat → Nat} {k : Nat} {lld : Bool} {owner : Part → Id}
     generalize new.val[i]'(by omega) = y at q
     have put := places p mem at_
     rw [← own,stored i r y f q] at put
-    refine ⟨i,line lld r x,?_,by simpa [line] using described,rk,of,?_,?_⟩
+    refine ⟨i,line lld r x,?_,by simpa [line] using described,rk,?_,?_⟩
     · rw [List.getElem?_map,show (out.val.zip geometry.val)[i]? = some (r,x) from List.getElem?_zip_eq_some.mpr ⟨f,h⟩]; rfl
     · have := given.fits p mem live at_ (by rw [eo]; rfl)
       rw [← own,← rooms i r x f h] at this

@@ -11,6 +11,7 @@ description.workspace = true
 bald-script-class-spill-types.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
+bald-layout-bin-order.workspace = true
 bald-layout-bin-script.workspace = true
 bald-layout-bin-types.workspace = true
 bald-layout-script-replay.workspace = true

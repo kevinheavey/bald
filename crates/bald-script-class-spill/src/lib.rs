@@ -1,5 +1,6 @@
 //! Monotonic section-class spilling after a complete provisional address walk.
 #![forbid(clippy::pub_use)]
+use bald_layout_bin_order::Place;
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
@@ -197,8 +198,10 @@ pub fn relink(
     order.iter().enumerate().for_each(|(at, section)| rank[section.index()] = at);
     let mut keyed: Vec<_> = (0..sections.len()).map(|i| (sections[i].addr, rank[i], i)).collect();
     keyed.sort_unstable();
-    let mut positions = vec![0; keyed.len()];
-    keyed.iter().enumerate().for_each(|(position, &(_, _, i))| positions[i] = position as u64);
+    let mut places = vec![Place { address: 0, rank: 0 }; keyed.len()];
+    for (position, &(address, _, i)) in keyed.iter().enumerate() {
+        places[i] = Place { address, rank: position as u64 };
+    }
     bald_layout_bin_ordering::apply_link_order(
         par,
         files,
@@ -207,7 +210,7 @@ pub fn relink(
         sections,
         placements,
         (false, true, false),
-        Some(&positions),
+        Some(&places),
     )
     .map(Some)
 }

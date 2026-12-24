@@ -874,8 +874,10 @@ The suite replaced 379 Kani harnesses:
   data, and RELRO protects nothing, while GNU ld still protects its data.
 - [LinkedOrder](../verification/aeneas/LinkedOrder.lean): `linked` derives the field `linked` of `Addressed` (records of a SHF_LINK_ORDER section
   follow the sections that they describe), and `sorted` derives its assumption from the rows that `apply_link_order` sorts and
-  packs (`Packed`). `RunPacking.pack` stands for `offsets::assign`. If the records of one name describe several output sections, their rank in the
-  sort must follow their addresses (`Climbs`).
+  packs (`Packed`). `RunPacking.pack` stands for `offsets::assign`. The keys of the sort must follow the addresses of what the records describe
+  (`Climbs`). They do if they are the offsets in one output section (`climbs_alone`) or the addresses themselves (`climbs_addressed`).
+- [LinkedSort](../verification/aeneas/LinkedSort.lean): `sort_linked` returns the same records in the order of their keys.
+  [LinkedRows](../verification/aeneas/LinkedRows.lean) derives `Packed` from it, `offsets::assign` and `store`.
 - [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the

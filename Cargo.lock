@@ -24679,6 +24679,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-input-types",
+ "bald-layout-bin-order",
  "bald-layout-bin-ordering",
  "bald-layout-bin-script",
  "bald-layout-bin-types",
