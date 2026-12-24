@@ -77,8 +77,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
   let shared := j.kind == .shared
-  -- LLD writes such a program, but the loader cannot find its headers.
-  if l.magic != .demand && !shared && l.interpreter.isSome && j.options.flavor != some .lld then
+  -- LLD writes such a program, but it has no PT_INTERP, or the loader can't find its headers, so it crashes.
+  if l.magic != .demand && !shared && l.interpreter.isSome then
     Disk.fail "-n and -N do not load the program headers, which a dynamic program needs"
   if !shared && l.tags.any (·.1 ≥ 0x70000000) then Disk.fail "-f and -F need -shared"
   if l.base.isSome && ![.executable,.dynamic].contains j.kind then
