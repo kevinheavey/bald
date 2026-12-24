@@ -180,6 +180,14 @@ def RequestRow := line [toStr "--fatal-warnings"] (·.common.args.fatal_warnings
 def RequestSet := line [toStr "-w"] (·.common.args.no_warnings)
 def HintRow := line [toStr "--no-warn-common"] (·.link.reports.common)
 def HintSet := line [toStr "--no-warn-mismatch"] fun p => (p.link.z.flags.no_warn_mismatch,p.link.z.flags.no_copy_reloc)
+/-- The definitions after the parser settles these words, with a reader that finds nothing in a file. -/
+def NumberSettled := (line [toStr "--defsym=c=6",toStr "--defsym=d=7"] id).bind fun (_,_,p) =>
+  let files : bald_args_tables.settle.Files Unit Unit :=
+    ⟨fun _ _ t => ok (.Ok (),(),t),fun _ _ l => ok (.Ok (),(),l),fun _ o _ _ => ok ((),o)⟩
+  match (bald_args_tables.settle.settle (core.iter.traits.iterator.IteratorSliceIter bald_args_exports.Export) files
+    ⟨p.dynamic.exports.slice,0⟩ () p.dynamic (alloc.vec.Vec.new _)).match with
+  | .ok (.Ok _,_,d,_) => some (d.args.defsyms.val.map fun d => (d.1,d.2.val))
+  | _ => none
 def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
   (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
 def VersionsKept := line [toStr "--version-script",word] fun p =>

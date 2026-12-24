@@ -9,3 +9,4 @@ pub mod named;
 pub mod number;
 pub mod request;
 pub mod settings;
+pub mod settle;

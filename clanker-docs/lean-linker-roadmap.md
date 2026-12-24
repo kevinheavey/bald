@@ -1134,8 +1134,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
     `--dynamic-linker`. Bald and the reference treat both alike;
   - long names with one dash, such as `-gc-sections`, unless a table has them. One theorem about the dash should cover them all;
-  - `settle_front`, which passes on what the covered words ask of the messages, version scripts, lists of names and
-    definitions. `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them itself.
+  - in `settle_front`, what it does with the diagnostics, and what reading a version script or a list of names does. Its
+    loop is proved (`CommandSettle`). `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them.
 
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
   handlers without proofs, so each new option makes `Handled` hold for more commands.

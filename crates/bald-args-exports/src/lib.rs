@@ -54,9 +54,9 @@ pub struct Reports {
 }
 
 /// Add names that are not in a file to the list, as GNU ld reads them.
-pub fn add(export: Export, list: &mut DynamicList) -> bald_error_core::Result<()> {
+pub fn add(export: &Export, list: &mut DynamicList) -> bald_error_core::Result<()> {
     match export {
-        Export::Pattern(pattern) => list.add_str_for(&pattern, false)?,
+        Export::Pattern(pattern) => list.add_str_for(pattern, false)?,
         Export::Data => list.add_all_data(),
         Export::CppNew => list.add_cpp_new(),
         Export::CppTypeinfo => list.add_cpp_typeinfo(),
