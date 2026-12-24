@@ -1447,6 +1447,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   claims of stages 85 and 89. By `mapped` in [FrameLoaded](../verification/aeneas/FrameLoaded.lean), those claims lead
   to `FrameIndexed.Loaded` if the first output section has room for the records and four zero bytes and the second one
   for exactly the rows. By `reaches`, all distances in the index then fit, unless the program is `Wide`.
+- [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean): `position` finds the fields that lie in their record,
+  and `EhReloc::store` puts the reference's bits there. `wrote` derives `FrameImage.Wrote` for an FDE from what
+  `FrameStores` says of the loop. It assumes that the lookups in `bald-output-apply-eh` give the relocation of the code
+  address its symbol's address, and that the FDE's other relocations store nothing.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

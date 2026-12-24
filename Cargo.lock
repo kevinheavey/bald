@@ -15966,6 +15966,7 @@ name = "bald-output-eh-reloc"
 version = "4.1.0"
 dependencies = [
  "bald-binary-write",
+ "bald-eh-frame-runs",
  "bald-elf-amdgpu",
  "bald-elf-arm",
  "bald-elf-loongarch",

@@ -1,4 +1,5 @@
 use bald_binary_write::{signed32, unsigned32};
+use bald_eh_frame_runs::stores::Store;
 use bald_elf_types::{
     Arch, R_386_32, R_386_PC32, R_386_PLT32, R_AARCH64_ABS32, R_AARCH64_ABS64, R_AARCH64_PREL32, R_AARCH64_PREL64,
     R_RISCV_32, R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_ADD8, R_RISCV_ADD16, R_RISCV_ADD32, R_RISCV_ADD64, R_RISCV_SET6,
@@ -126,6 +127,35 @@ impl EhReloc {
             EhReloc::Rv(..) => None,
         }
     }
+}
+
+impl EhReloc {
+    /// What this relocation puts at `at`, an offset of its record: [`Self::value`] in as many
+    /// bytes as it is wide. `None` if that is out of range, and for `Rv`.
+    // Naming each kind again lets the compiler choose once for both the value and the store.
+    #[inline(always)]
+    pub fn store(self, at: usize, symbol: u64, addend: i64, place: u64, unsigned: bool) -> Option<Store> {
+        match self {
+            EhReloc::Abs64 => Some(Store::Long(at, EhReloc::Abs64.value(symbol, addend, place, false)?)),
+            EhReloc::Pc64 => Some(Store::Long(at, EhReloc::Pc64.value(symbol, addend, place, false)?)),
+            EhReloc::Pc32 => Some(Store::Word(at, EhReloc::Pc32.value(symbol, addend, place, unsigned)? as u32)),
+            EhReloc::Pc16 => Some(Store::Half(at, EhReloc::Pc16.value(symbol, addend, place, unsigned)? as u16)),
+            EhReloc::Abs16 => Some(Store::Half(at, EhReloc::Abs16.value(symbol, addend, place, false)? as u16)),
+            EhReloc::PcWrap32 | EhReloc::Unsigned32 | EhReloc::Abs32S | EhReloc::Abs32 | EhReloc::Wrap32 => {
+                Some(Store::Word(at, self.value(symbol, addend, place, false)? as u32))
+            }
+            EhReloc::Rv(..) => None,
+        }
+    }
+}
+
+/// Where a field of `width` bytes is in its record, which has `len` bytes from `record` of the
+/// input section on. `offset` is the field's in that section, before the record's end. `None` if the
+/// field isn't all in the record.
+#[inline(always)]
+pub fn position(offset: u64, record: u64, width: usize, len: usize) -> Option<usize> {
+    let at = offset.checked_sub(record)?;
+    if at + width as u64 <= len as u64 { Some(at as usize) } else { None }
 }
 
 #[inline(always)]
