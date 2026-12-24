@@ -61,6 +61,15 @@ These differences were looked at in December 2026 and left:
   see the next section. An audit reported stale tags, but histories written to
   provoke one (imports, constructors, indirect functions, text relocations and
   thread-local access models coming and going) found none.
+- `.symtab` can miss an undefined weak name that an edited object is the first
+  to use (LLD mode, static), and `.symtab` and `.dynsym` can keep one that
+  nothing uses any more (GNU mode, dynamic). The references themselves are
+  bound right, and a program sees no difference. To list the names exactly, a
+  patch would look for them in the whole table and in every input.
+- A function that moved is listed twice: under its name, and as a thunk
+  (`_ZThn0_1f`) for the jump in its old place. This is on purpose; see
+  [compatibility.md](compatibility.md). The `STT_FILE` entry of an edited
+  object can be repeated too.
 
 ## What still links in full, and why
 
