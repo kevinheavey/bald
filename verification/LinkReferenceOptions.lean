@@ -46,11 +46,12 @@ def hexadecimal (s : String) : ResultOf Nat :=
   numeral (if s.startsWith "0x" || s.startsWith "0X" then s else "0x" ++ s)
 
 /-- `SYMBOL=NUMBER`, `SYMBOL=SYMBOL` or `SYMBOL=SYMBOL+NUMBER`. -/
-private def definition (raw : String) : ResultOf Definition := do
+def definition (raw : String) : ResultOf Definition := do
   let bad := fun {α : Type} => (invalid s!"expected NAME=VALUE, found {raw}" : ResultOf α)
-  let [name,value] := raw.splitOn "=" | bad
-  let value := value.trimAscii.toString
+  let (name,some value) := cut raw | bad
   let _ ← symbol name
+  if let .ok n := numeral value then return ⟨name,none,n⟩
+  let value := value.trimAscii.toString
   if value.isEmpty then bad
   if value.front.isDigit then return ⟨name,none,← numeral value⟩
   let part := fun (sep : String) (sign : Int) => match value.splitOn sep with

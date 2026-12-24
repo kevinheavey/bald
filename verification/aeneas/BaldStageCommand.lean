@@ -85,6 +85,8 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
     · rw [y14]; rfl
     · rw [y12]; rfl
     · rw [y12]; rfl
+    · rw [y12]; rfl
+    · unfold numbers; rw [y12]; rfl
     · rw [y15]; rfl
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
     ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
@@ -390,14 +392,13 @@ open LinkReference.Command (interpret)
 open CoreLink (Files Snapshot)
 
 /-- Bald's options as the later stages see them. The driver turns the first
-state of the entry into `_start`. No covered word defines a name, so `defined` is a constant here: the theorem
-does not say what Bald's code does with it. An object file keeps its relocations without `--emit-relocs`. -/
+state of the entry into `_start`. An object file keeps its relocations without `--emit-relocs`. -/
 def settings (b : Bald σ) (words : List String) : BaldStage.Settings where
   entry := match b.common.args.entry with
     | .CommandLine x => x.toUTF8.data.toList.map UInt8.toNat
     | _ => LinkReserved.ascii "_start"
   forced := b.dynamic.args.undefined.val.map fun v => v.val.map (·.val)
-  defined := []
+  defined := numbers b
   gc := b.layout.args.gc_sections
   index := b.layout.args.eh_frame_hdr
   finish := CommandPlain.finished (finishing b)
@@ -476,7 +477,7 @@ theorem options {files : Files} {args raw words : List String}
       simp only [settings,e]
       exact symbol_bytes sym
     · rename_i no
-      simp only [settings,e,plain.2 (by simpa using no)]
+      simp only [settings,e,plain (by simpa using no)]
       rfl
   · have f := h.forced
     simp only [settings]
@@ -486,7 +487,7 @@ theorem options {files : Files} {args raw words : List String}
     induction f with
     | nil => rfl
     | cons a _ ih => simp only [List.map_cons,ih]; exact congrArg (· :: _) a
-  · rw [plain.1]; rfl
+  · exact h.more.assigned.symm
   · exact congrArg CommandPlain.finished h.finish.symm
 
 #print axioms command

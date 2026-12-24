@@ -2395,9 +2395,11 @@ calls it before its own loop, which then has nothing left to do for a covered li
   [CommandNumbers](../verification/aeneas/CommandNumbers.lean): Bald reads each number that the reference accepts, decimal or
   hexadecimal, and gets the same value.
 - [CommandRequests](../verification/aeneas/CommandRequests.lean): `request` notes the options about warnings and about names to
-  export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`. After the covered words,
-  `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics and to the version script
-  and `DynamicList`. The theorems do not cover that step. `--exclude-libs` with a list of archives still goes to the other handlers.
+  export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`,
+  and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
+  `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics, the version script,
+  `DynamicList` and the list of definitions. The theorems do not cover that step. `--exclude-libs` with a list of archives and `--defsym` with
+  another expression still go to the other handlers.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
@@ -2408,9 +2410,8 @@ calls it before its own loop, which then has nothing left to do for a covered li
   for a command after its response files are expanded. `archives` covers a leading `-static`: Bald only searches for
   archives alone, even after `-Bdynamic`, if the reference makes a static executable or an object file. A command that
   names a dynamic linker, or has `--no-dynamic-linker`, does not get one.
-- [CommandPlain](../verification/aeneas/CommandPlain.lean): no covered word defines a name, so `options` uses a
-  constant for definitions and does not say what Bald's code does with them. `finish_job` says what the reference
-  settles after the last word.
+- [CommandPlain](../verification/aeneas/CommandPlain.lean): only an entry option changes the start.
+  `finish_job` says what the reference settles after the last word.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
   like two words. For short options the theorems cover this for `-L` and `-l`. Bald takes a few words
   that start with `-l`, such as `-library` and `-lto-O2`, for long names, which `clash` leaves out. `spell` decides

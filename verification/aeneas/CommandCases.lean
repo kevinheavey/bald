@@ -182,5 +182,7 @@ def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
   (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
 def VersionsKept := line [toStr "--version-script",word] fun p =>
   p.dynamic.exports.val.map fun | .Versions x => text x.path | _ => []
+def NumberDefined := line [toStr "--defsym=c=6"] fun p =>
+  p.dynamic.exports.val.map fun | .Definition d => (text d.name,d.value.val) | _ => ([],0)
 
 end CommandCases

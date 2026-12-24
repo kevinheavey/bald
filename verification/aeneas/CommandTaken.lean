@@ -94,17 +94,17 @@ def calm (a : Str) : Bool := !requests.any (a = lit ·.1) && match once a with
 
 theorem short_requests : ∀ r ∈ requests, r.1.toByteArray.size ≤ 64 := by decide +kernel
 
-theorem no_asker {n v : Str} (h : (!askers.any (n = lit ·)) = true) (dirs : Std.Usize)
-    (d : bald_args_state.ElfDynamicState) : bald_args_tables.request.valued n v dirs d = ok (false,d) := by
+theorem no_asker {n v : Str} (h : (!askers.any (n = lit ·)) = true) (i : bald_args_state.InputState)
+    (d : bald_args_state.ElfDynamicState) : bald_args_tables.request.valued n v i d = ok (false,d) := by
   simp only [askers,List.any_cons,List.any_nil,Bool.or_false,Bool.not_eq_true',Bool.or_eq_false_iff,decide_eq_false_iff_not] at h
   simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,
     str_lit (w := "--version-script") (by decide +kernel),str_lit (w := "--dynamic-list") (by decide +kernel),
     str_lit (w := "--export-dynamic-symbol-list") (by decide +kernel),
     str_lit (w := "--export-dynamic-symbol") (by decide +kernel),str_lit (w := "--exclude-libs") (by decide +kernel),
-    h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
+    str_lit (w := "--defsym") (by decide +kernel),h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
 
-theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (dirs : Std.Usize) (b : Bald σ) :
-    ask a next dirs b.common b.link b.dynamic = ok (0#usize,b.common,b.link,b.dynamic) := by
+theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (b : Bald σ) :
+    ask a next b.input b.common b.link b.dynamic = ok (0#usize,b.common,b.link,b.dynamic) := by
   obtain ⟨l,lld⟩ : ∃ l, bald_args_output_mode.OutputMode.lld b.common.mode = ok l := by
     cases b.common.mode <;> exact ⟨_,rfl⟩
   obtain ⟨plain,q⟩ := Bool.and_eq_true_iff.mp q
@@ -406,7 +406,7 @@ theorem word_choice {a : Str} {next : Option Str} {b : Bald σ} (r : early a = t
 
 /-- The same for what `ask` does. -/
 theorem word_ask {a : Str} {next : Option Str} {b : Bald σ} (r : early a = true) (q : quiet a = true) {n : Std.Usize} {common link dynamic}
-    (made : ask a next (alloc.vec.Vec.len b.input.lib_dirs) b.common b.link b.dynamic = ok (n,common,link,dynamic)) (pos : n > 0#usize) :
+    (made : ask a next b.input b.common b.link b.dynamic = ok (n,common,link,dynamic)) (pos : n > 0#usize) :
     reading a next b = ok (packed n {b with common, link, dynamic}) := by
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   have some_ : ¬n.val = 0 := by scalar_tac
@@ -1074,7 +1074,6 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rw [(read _ _ _ fine).1] at e
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (noted_carries h n) (r.less (Nat.le_succ _)) want
-      (alloc.vec.Vec.len b.input.lib_dirs)
     obtain ⟨b',run,rest⟩ := ih texts e same room
     have facts : ∀ w ∈ askers, early (lit w) = true ∧ quiet (lit w) = true ∧ once (lit w) = none ∧ w.toByteArray.size ≤ 64 ∧
         (!requests.any (lit w = lit ·.1)) = true := by decide +kernel
@@ -1097,7 +1096,6 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨fit,small,far,q⟩ := facts w named
     obtain ⟨v,first,cut,value,front⟩ := long_word fit text
     obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (noted_carries h n) (r.less (Nat.le_refl _)) want
-      (alloc.vec.Vec.len b.input.lib_dirs)
     obtain ⟨b',run,rest⟩ := ih texts e same (room.less (Nat.le_succ _))
     rw [str_lit small] at made
     have none_ := no_request far front

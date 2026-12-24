@@ -178,21 +178,6 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
 
-/-- `cut` takes a word apart. -/
-theorem of_cut {w n x : String} (h : cut w = (n,some x)) : w = n ++ "=" ++ x := by
-  have whole := List.takeWhile_append_dropWhile (p := (· != '=')) (l := w.toList)
-  unfold cut at h
-  cases rest : w.toList.dropWhile (· != '=') with
-  | nil => rw [rest] at h; cases h
-  | cons c v =>
-    rw [rest] at h whole
-    cases h
-    have : c = '=' := by
-      have := List.head_dropWhile_not (p := (· != '=')) (l := w.toList) (by rw [rest]; simp)
-      simpa [rest] using this
-    subst this
-    exact String.toList_inj.mp (by simpa using whole.symm)
-
 /-- What a word after `-z` with a number asks for. -/
 def sized (w : String) : Option Word := match cut w with
   | (_,none) => none

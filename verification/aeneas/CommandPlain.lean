@@ -4,9 +4,9 @@ import CommandLine
 open LinkReference.Command CommandWords CommandTables CommandInputs CommandOptions CommandLine CommandRead CommandSettings
 namespace CommandPlain
 
-/-- No covered option defines a name, and only an entry option changes the start. -/
+/-- Only an entry option changes the start. -/
 def Plain (s : State) : Prop :=
-  s.job.options.definitions = [] ∧ (s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start)
+  s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start
 
 theorem plain_changed {o} {s t : State} (h : Plain s) (e : changed o s = .ok t) : Plain t := by
   obtain ⟨xs,job,_⟩ := changed_rest e
@@ -36,8 +36,24 @@ theorem plain_based {w x : String} {s t : State} (h : Plain s) (e : based w s x 
 
 theorem plain_asked {w x : String} {s t : State} (h : Plain s) (e : CommandRequests.asked w s x = .ok t) : Plain t := by
   unfold CommandRequests.asked at e
-  repeat' split at e
-  all_goals first | exact (invalid_not e).elim | (cases e; exact h)
+  split at e
+  · split at e
+    · exact (invalid_not e).elim
+    · cases e; exact h
+  split at e
+  · cases e; exact h
+  split at e
+  · cases e; exact h
+  split at e
+  · cases e; exact h
+  split at e
+  · obtain ⟨d,_,e⟩ := then_ok e
+    split at e
+    · cases e; exact h
+    · obtain ⟨_,_,e⟩ := then_ok e
+      cases e
+      exact h
+  · cases e; exact h
 
 theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, parse s ws = .ok t → Plain s → Plain t := by
   have note {s : State} (h : Plain s) (n) : Plain (noted s n) := h
@@ -100,7 +116,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     · cases c; exact h
     · obtain ⟨y,_,c⟩ := then_ok c
       cases c
-      exact ⟨h.1,nofun⟩
+      exact nofun
     · cases c; exact h
     · cases c
       unfold State.add State.addInput
@@ -188,7 +204,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
   | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
   | hint _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
 
-theorem start_plain : Plain defaults := ⟨rfl,fun _ => rfl⟩
+theorem start_plain : Plain defaults := fun _ => rfl
 
 /-- The kind of output after the last step. An executable for which the command names a dynamic linker uses it,
 unless the command has `-static`. A PIE without one relocates itself. -/

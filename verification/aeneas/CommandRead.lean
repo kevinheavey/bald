@@ -292,6 +292,21 @@ theorem read_attached {s : State} {w n : String} {d : Char} {f} (x : String) (re
       List.cons.injEq] at this
     exact dash this.2.1
 
+/-- `cut` takes a word apart. -/
+theorem of_cut {w n x : String} (h : cut w = (n,some x)) : w = n ++ "=" ++ x := by
+  have whole := List.takeWhile_append_dropWhile (p := (· != '=')) (l := w.toList)
+  unfold cut at h
+  cases rest : w.toList.dropWhile (· != '=') with
+  | nil => rw [rest] at h; cases h
+  | cons c v =>
+    rw [rest] at h whole
+    cases h
+    have : c = '=' := by
+      have := List.head_dropWhile_not (p := (· != '=')) (l := w.toList) (by rw [rest]; simp)
+      simpa [rest] using this
+    subst this
+    exact String.toList_inj.mp (by simpa using whole.symm)
+
 theorem cut_page (x : String) : cut ("max-page-size=" ++ x) = ("max-page-size",some x) :=
   cut_joined (n := "max-page-size") x (by decide +kernel)
 

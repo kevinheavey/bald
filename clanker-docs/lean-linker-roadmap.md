@@ -1002,9 +1002,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   move its choice of files into pure functions.
 - Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered, and
   no library script at all with `--sysroot`.
-- Cover the other options of `LinkReferenceOptions`. Of the 135 long names that it does not simply ignore, 113 are
+- Cover the other options of `LinkReferenceOptions`. Of the 135 long names that it does not simply ignore, 114 are
   covered, and the ones left are:
-  - `--defsym`, `-T`, `--format` and `--oformat`. Definitions and scripts also change what the claim says, not only which lines it covers;
+  - `-T`, `--format` and `--oformat`. `--defsym` is covered with a number, but not with a symbol or an expression;
   - `-Ttext`, `-Tdata`, `-Tbss`, `--section-start`, `-Tldata-segment` and `-Trodata-segment`, which the reference
     refuses in an ordinary link, so the claim says nothing about them;
   - `--fix-cortex-a53-843419` and `--relax-gp` with their opposites, for other machines, and LLD's `--no-pic-executable`;
