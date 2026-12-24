@@ -324,6 +324,7 @@ versions were wrong, and the same cases can come up in the proofs:
   of `.eh_frame`, whose repeated CIEs are merged, and of code with relocations, where TLS accesses get shorter. Each edit of the
   reference checks this on its own result, so [prepared_moved](../verification/LinkReferenceMoved.lean) proves it for all of them. A test there runs the check on a
   GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer.
+  With `--wrap` the reference checks only the sections, because symbols are added behind the others and joined. `prepared_moved` leaves those links out.
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.

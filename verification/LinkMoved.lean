@@ -70,8 +70,8 @@ def rising : List Nat → Bool
   | x::y::rest => decide (x < y) && rising (y::rest)
   | _ => true
 
-/-- `a` is the table of new numbers. -/
-def movedBy (a : Array Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
+/-- The part of `movedBy` that is about sections. -/
+def sectionsBy (a : Array Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
   let place := placeIn a
   let old := f.sections.toList.filter lasting
   let sources := Std.HashSet.ofList ((f.sections.toList.filter (·.relocations)).map fun r => place r.info)
@@ -80,8 +80,12 @@ def movedBy (a : Array Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
     old.all (fun s => s.index < 2^32 && (g.sections[place s.index]?).any fun t => t.index == place s.index && keeps b new f g s t) &&
     rising (old.map (·.index)) && rising (old.map fun s => place s.index) &&
     old.map (fun s => place s.index) == (g.sections.toList.filter lasting).map (·.index) &&
-    (g.sections.toList.filter (·.relocations)).all (fun r => sources.contains r.info) &&
-    (List.range f.symbols.size).all fun i => (f.symbols[i]?).all fun s => (g.symbols[symbolIn f g i]?).any fun t =>
+    (g.sections.toList.filter (·.relocations)).all (fun r => sources.contains r.info)
+
+/-- `a` is the table of new numbers. -/
+def movedBy (a : Array Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
+  let place := placeIn a
+  sectionsBy a b new f g && (List.range f.symbols.size).all fun i => (f.symbols[i]?).all fun s => (g.symbols[symbolIn f g i]?).any fun t =>
       t.info == s.info && t.value == s.value && t.size == s.size && (t.sect == place s.sect ||
         !(s.sect == 0 || decide (2^32 ≤ s.sect) || (f.sections[s.sect]?).any fun c => c.index == s.sect && lasting c))
 
@@ -89,6 +93,12 @@ def movedBy (a : Array Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
 def moved (b new : ByteArray) : Bool :=
   match readInfoAs 8 1 b, readInfoAs 8 1 new with
   | .ok f, .ok g => movedBy (numbers f g) b new f g
+  | _, _ => true
+
+/-- The same without the symbols. `--wrap` adds new ones behind all others and joins those that get the same name. -/
+def movedSections (b new : ByteArray) : Bool :=
+  match readInfoAs 8 1 b, readInfoAs 8 1 new with
+  | .ok f, .ok g => sectionsBy (numbers f g) b new f g
   | _, _ => true
 
 theorem rising_pairwise : ∀ {l : List Nat}, rising l = true → l.Pairwise (· < ·)
@@ -126,7 +136,7 @@ theorem rises {α : Type} {p q : α → Nat} : ∀ {l : List α}, (l.map p).Pair
 
 theorem movedBy_sound {a : Array Nat} {b new : ByteArray} {f g : FileInfo} (ok : movedBy a b new f g = true) :
     Moved b new f g (placeIn a) (symbolIn f g) := by
-  unfold movedBy at ok
+  unfold movedBy sectionsBy at ok
   simp only [Bool.and_eq_true,List.all_eq_true,List.mem_filter,Option.any_eq_true,Option.all_eq_true,Bool.or_eq_true,beq_iff_eq,
     decide_eq_true_eq,and_imp,List.mem_range,Std.HashSet.contains_ofList,List.contains_iff_mem,List.mem_map] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨size,zero⟩,only⟩,kept⟩,first⟩,second⟩,onto⟩,aimed⟩,symbols⟩ := ok
