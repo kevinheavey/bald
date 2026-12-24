@@ -1079,7 +1079,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -4730,7 +4730,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-lazy-layout"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -7060,7 +7060,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-selection"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-object",
