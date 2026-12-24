@@ -42,7 +42,8 @@ Left are its assumptions:
 - `Faithful`: marks that the driver makes early don't change once all names are bound.
 - `Drives`: the compiled driver makes the calls of the tables. `DriverPaths` checks that, except for the paths that `LinkRoutes.exits` lists. From reading that list, no system link of the claim takes one of them.
 - With `-z pack-relative-relocs`, the driver makes a first round, finds the size of `.relr.dyn` that it leads to, and uses the parts of that round again with this size. The table says that this is
-  the next round. So for this option, the functions `next`, `bin`, `references`, `scan`, `place`, `shape` and `frames` of `Calls` have to give these results. That the size is all that differs is from reading the code.
+  the next round. So for this option, the functions `next`, `bin`, `references`, `scan`, `place`, `shape` and `frames` of `Calls` have to give these results. That the size is all that differs, and that
+  the planner finds the size that `next` would give, is from reading the code. It belongs to the layout (125).
 - The Lean linker numbers the sections of an object after it has edited it, for example for `--wrap`, and Bald numbers those of the file. `Meanings` has to translate.
   The n-th allocated section stays the n-th: [LinkMoved](../verification/LinkMoved.lean) states that (`Moved.order`, `Moved.onto`) for each edit that passes its check, and 43 random links with `--wrap` or `--exclude-libs`
   agree with Bald. Whether each edit passes the check is not proved.
@@ -153,7 +154,7 @@ already open. That Bald opens the same files with the same options belongs to 12
   sections and their unwind records refer to. A section `x` belongs to that if a kept section uses `__start_x`, and of `.tm_clone_table` all parts stay or none. `Fits.home` and `Fits.closed` say this in the form that the later stages need.
 
 [SelectionOrder](../verification/SelectionOrder.lean) proves for the Lean linker's selection that each section comes once, in the order of the files and of their sections (`choose_distinct`,
-`choose_orderly`), if each input section has its place as its number (`Numbered`). That the readers of objects ensure this is not proved.
+`choose_orderly`), if each input section has its place as its number (`Numbered`). Stream 79 has the proof that every command does.
 
 `Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
 
