@@ -255,9 +255,28 @@ fn select_relocation_imports(
                 return Ok(names);
             }
             // Relocations repeat a symbol (debug fields name a few section
-            // symbols thousands of times): look at each symbol once.
+            // symbols thousands of times): look at each symbol once, and only
+            // at those that can need an import, which few objects have.
+            let index = object.symbol_index();
+            let mut left = usize::MAX;
             let mut visited = vec![false; object.symbols.len()];
+            if !index.common && !index.undefined_locals {
+                visited.fill(true);
+                left = 0;
+                for &at in index.undefined.iter().chain(&index.weaks) {
+                    let at = at as usize;
+                    let symbol = &object.symbols[at];
+                    let name = object.symbol_name(symbol);
+                    if symbol.section_number == IMAGE_SYM_UNDEFINED && !known(at, name) && !defined.contains_key(name) {
+                        visited[at] = false;
+                        left += 1;
+                    }
+                }
+            }
             for (section_index, _) in placements[object_index].kept() {
+                if left == 0 {
+                    break;
+                }
                 for relocation in object.relocs(section_index) {
                     if visited.get(relocation.symbol.index()).is_some_and(|&seen| seen) {
                         continue;
@@ -271,6 +290,7 @@ fn select_relocation_imports(
                         )
                     })?;
                     visited[relocation.symbol.index()] = true;
+                    left -= 1;
                     if symbol.section_number == IMAGE_SYM_UNDEFINED {
                         let name = object.symbol_name(symbol);
                         if !known(relocation.symbol.index(), name) && seen.insert(name) && !defined.contains_key(name) {

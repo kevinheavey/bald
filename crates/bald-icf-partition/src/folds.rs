@@ -1,21 +1,22 @@
 //! Validated whole-graph fold maps, retained in a canonical on-disk order.
 
 use bald_relink_reuse::Session;
-use rustc_hash::FxHashMap;
-use std::hash::Hash;
 
-pub fn reuse<I: Copy + Eq + Hash>(
+/// The rows `build` makes, each a removed section and its representative, the
+/// removed ones ascending.
+pub fn reuse<I: Copy + Ord>(
     session: Option<&Session>,
     key: [u8; 16],
     valid: impl Fn(usize, usize) -> bool,
     make_id: impl Fn(usize, usize) -> I,
     indices: impl Fn(I) -> [usize; 2],
-    build: impl FnOnce() -> FxHashMap<I, I>,
-) -> FxHashMap<I, I> {
+    build: impl FnOnce() -> Vec<(I, I)>,
+) -> Vec<(I, I)> {
     if let Some(session) = session
         && let Some(bytes) = session.probe_plan(bald_relink_reuse::PlanPhase::Icf, key)
         && let Some(rows) = bald_cache_codec::indices::decode::<4>(&bytes)
         && rows.iter().all(|&[a, b, c, d]| valid(a, b) && valid(c, d))
+        && rows.is_sorted_by(|a, b| a[..2] < b[..2])
     {
         let result = rows.into_iter().map(|[a, b, c, d]| (make_id(a, b), make_id(c, d))).collect();
         session.accept_plan(bald_relink_reuse::PlanPhase::Icf, key, bytes);
@@ -23,16 +24,15 @@ pub fn reuse<I: Copy + Eq + Hash>(
     }
     let result = build();
     if let Some(session) = session {
-        let mut rows: Vec<_> = result
+        let rows: Vec<_> = result
             .iter()
-            .map(|(&a, &b)| {
+            .map(|&(a, b)| {
                 let first = indices(a);
                 let [c, d] = indices(b);
                 let [a, b] = first;
                 [a, b, c, d]
             })
             .collect();
-        rows.sort_unstable();
         if let Some(bytes) = bald_cache_codec::indices::encode(&rows) {
             session.record(key, &bytes);
         }
@@ -46,7 +46,6 @@ mod tests {
     use bald_input_cache_state::{CacheHandles, open_for_output};
     use bald_input_storage::LinkStorage;
     use bald_relink_reuse::Session;
-    use rustc_hash::FxHashMap;
 
     #[test]
     fn malformed_fold_maps_rebuild_and_valid_maps_reuse_canonical_records() {
@@ -55,7 +54,7 @@ mod tests {
         let mode = bald_env::CacheMode::Path(tmp.path().join("cache"));
         let cache = open_for_output(&storage, &mode, &tmp.path().join("out"), 1, 1, 1, true).unwrap();
         let read = CacheHandles::new(Some(&cache)).commit().read();
-        let expected: FxHashMap<_, _> = [((0, 0), (0, 1)), ((0, 3), (0, 2))].into_iter().collect();
+        let expected = vec![((0, 0), (0, 1)), ((0, 3), (0, 2))];
         let encode = |rows: &[[usize; 4]]| bald_cache_codec::indices::encode(rows).unwrap();
         let encoded = encode(&[[0, 0, 0, 1], [0, 3, 0, 2]]);
         let records = [
@@ -64,6 +63,7 @@ mod tests {
             encode(&[[1, 0, 0, 1]]),
             encode(&[[0, 4, 0, 1]]),
             encode(&[[0, 0, 0, 4]]),
+            encode(&[[0, 3, 0, 2], [0, 0, 0, 1]]),
         ];
         let session = Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("test-folds")).unwrap();
         for (index, bytes) in records.iter().enumerate() {

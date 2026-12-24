@@ -76,11 +76,8 @@ pub fn build_reusing<'a>(
         let mut target = start.target;
         found.sections.iter().map(move |&si| {
             let end = target + object.relocs(si).len();
-            let node = Node {
-                input: InputSectionRef::from_indices_unchecked(oi, si),
-                targets: target..end,
-                children: Vec::new(),
-            };
+            let node =
+                Node { input: InputSectionRef::from_indices_unchecked(oi, si), targets: target..end, children: 0..0 };
             target = end;
             node
         })
@@ -141,7 +138,7 @@ pub fn build_reusing<'a>(
         })
         .collect();
     phase("pe-icf-base");
-    Some(Candidates { ids, nodes, classes, uniform_alignment: alignment_and == alignment_or })
+    Some(Candidates { ids, nodes, children: Vec::new(), classes, uniform_alignment: alignment_and == alignment_or })
 }
 
 /// Code, unwind metadata and vtables fold regardless of address significance in ICF All.

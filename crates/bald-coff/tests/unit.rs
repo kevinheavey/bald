@@ -149,7 +149,7 @@ fn initialized_data_without_a_file_pointer_is_virtual() {
     Le::put_at::<u32>(&mut bytes, 20 + 16, 4);
     Le::put_at::<u32>(&mut bytes, 20 + 36, IMAGE_SCN_CNT_INITIALIZED_DATA);
     let object = CoffObject::parse("virtual.obj", &bytes).unwrap();
-    assert_eq!(object.sections[0].size_of_raw_data, 4);
+    assert_eq!({ object.sections[0].size_of_raw_data }, 4);
     assert!(object.section_data(&object.sections[0]).is_empty());
 }
 

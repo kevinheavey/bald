@@ -1,6 +1,7 @@
 use bald_name_table::hash_slice as hash;
 use hashbrown::HashTable;
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 const SHARDS: usize = 32;
 #[derive(Clone, Copy)]
@@ -10,12 +11,9 @@ struct Entry<'a, V> {
     value: V,
     /// Not removed: only iteration reads this, as the table holds live entries.
     live: bool,
-    /// The name's ID in the map's name table (`NONE` without one).
-    id: u32,
 }
-const NONE: u32 = u32::MAX;
-/// Position bits of a packed entry location; the shard is above them.
-const POSITION: u32 = 27;
+/// No ID, or no position.
+pub const NONE: u32 = u32::MAX;
 /// A shard's entries stay where they were added; its table holds the
 /// positions of the live ones.
 struct Shard<'a, V> {
@@ -45,17 +43,32 @@ impl<'a, V> Shard<'a, V> {
         self.entries.iter().filter(|entry| entry.live)
     }
 }
-/// A name, its ID in the link's name table where known, and its value.
-pub type IdItem<'a, V> = (&'a [u8], Option<u32>, V);
-pub struct NameMap<'a, V> {
-    shards: Vec<Shard<'a, V>>,
-    ids: Option<Ids<'a>>,
+/// A definition of a name for `from_groups_with_ids`.
+#[derive(Clone, Copy)]
+pub struct IdItem<'a, V> {
+    pub name: &'a [u8],
+    /// The name's ID in the link's name table, or `NONE` if not known.
+    pub id: u32,
+    pub value: V,
 }
-/// Each name ID's entry, for a map built from the link's name table: every
-/// live entry whose name the table holds is here.
-struct Ids<'a> {
+pub struct NameMap<'a, V> {
+    /// The names no name table holds: all, for a map built without one.
+    shards: Vec<Shard<'a, V>>,
+    ids: Option<Ids<'a, V>>,
+}
+/// The names the link's name table holds, found by their IDs there without
+/// hashing or comparing them.
+struct Ids<'a, V> {
     names: &'a (dyn bald_coff::SymbolNames + 'a),
-    at: Vec<u32>,
+    /// Each ID's position in `items`, or `NONE`.
+    at: Vec<AtomicU32>,
+    /// Those whose ID is `NONE` are not live.
+    items: Vec<IdItem<'a, V>>,
+}
+impl<'a, V> Ids<'a, V> {
+    fn position(&self, id: usize) -> Option<usize> {
+        self.at.get(id).map(|at| at.load(Relaxed)).filter(|&at| at != NONE).map(|at| at as usize)
+    }
 }
 fn shard(hash: u64) -> usize {
     (hash >> 59) as usize
@@ -64,30 +77,72 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     pub fn from_groups(par: &bald_par::Par, groups: &[Vec<(&'a [u8], V)>], merge: impl Fn(&mut V, V) + Sync) -> Self {
         Self::build(par, groups, merge, hash)
     }
-    /// `from_groups` for definitions whose names `names`, the link's name
-    /// table, may hold, each with its ID there where known: such a name is
-    /// hashed by the table, and the map finds its entry by ID (`get_at`).
+    /// Each name's first definition in `groups`, for a link with a name
+    /// table: a name that `names` holds is found by its ID (`get_at`).
     pub fn from_groups_with_ids(
         par: &bald_par::Par,
-        groups: &[Vec<IdItem<'a, V>>],
+        groups: Vec<Vec<IdItem<'a, V>>>,
+        names: &'a (dyn bald_coff::SymbolNames + 'a),
+    ) -> Self {
+        Self::from_groups_merging(par, groups, names, |_, _| {})
+    }
+    /// `from_groups_with_ids`, merging each later definition of a name into
+    /// the first, in order.
+    pub fn from_groups_merging(
+        par: &bald_par::Par,
+        groups: Vec<Vec<IdItem<'a, V>>>,
         names: &'a (dyn bald_coff::SymbolNames + 'a),
         merge: impl Fn(&mut V, V) + Sync,
     ) -> Self {
-        let mut map = Self::build_with(par, groups, merge, |&(name, id, value)| {
-            let id = id.map(|id| id as usize).or_else(|| names.lookup(name));
-            let hash = id.and_then(|id| names.hash(id)).unwrap_or_else(|| hash(name));
-            (name, hash, id.map_or(NONE, |id| id as u32), value)
-        });
-        let mut at = vec![NONE; names.count()];
-        for (index, shard) in map.shards.iter().enumerate() {
-            for (position, entry) in shard.entries.iter().enumerate() {
-                if let Some(slot) = at.get_mut(entry.id as usize) {
-                    *slot = ((index as u32) << POSITION) | position as u32;
+        const CHUNK: usize = 4096;
+        let count: usize = groups.iter().map(Vec::len).sum();
+        assert!(count < NONE as usize, "fewer than 2^32 definitions");
+        // Room for the names defined after the map is built (aliases).
+        let mut items = bald_parallel_write::par_flatten_with_capacity(par, groups, count + count / 16);
+        let at: Vec<AtomicU32> = par.into_iter(0..names.count()).map(|_| AtomicU32::new(NONE)).collect();
+        // The first definition's position is the least.
+        let others: Vec<Vec<(&[u8], V)>> = par
+            .chunks_mut(&mut items, CHUNK)
+            .enumerate()
+            .map(|(chunk, items)| {
+                let mut others = Vec::new();
+                for (index, item) in items.iter_mut().enumerate() {
+                    if item.id == NONE {
+                        item.id = names.lookup(item.name).map_or(NONE, |id| id as u32);
+                    }
+                    match at.get(item.id as usize) {
+                        Some(at) => _ = at.fetch_min((chunk * CHUNK + index) as u32, Relaxed),
+                        None => others.push((item.name, item.value)),
+                    }
                 }
-            }
+                others
+            })
+            .collect();
+        // Few names have another definition.
+        let repeats: Vec<(u32, V)> = par
+            .chunks_mut(&mut items, CHUNK)
+            .enumerate()
+            .flat_map_iter(|(chunk, items)| {
+                let mut repeats = Vec::new();
+                for (index, item) in items.iter_mut().enumerate() {
+                    let Some(at) = at.get(item.id as usize).map(|at| at.load(Relaxed)) else { continue };
+                    if at as usize != chunk * CHUNK + index {
+                        repeats.push((at, item.value));
+                        item.id = NONE;
+                    }
+                }
+                repeats
+            })
+            .collect();
+        for (at, value) in repeats {
+            merge(&mut items[at as usize].value, value);
         }
-        map.ids = Some(Ids { names, at });
+        let mut map = Self::from_groups(par, &others, merge);
+        map.ids = Some(Ids { names, at, items });
         map
+    }
+    fn items(&self) -> &[IdItem<'a, V>] {
+        self.ids.as_ref().map_or(&[], |ids| &ids.items)
     }
     /// The identity of the name table whose IDs `get_at` takes, if any.
     pub fn id_table(&self) -> Option<u64> {
@@ -96,12 +151,7 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     /// `get(name)`, by `id`, `name`'s ID in the `id_table`, where given.
     pub fn get_at(&self, id: Option<usize>, name: &[u8]) -> Option<&V> {
         match (&self.ids, id) {
-            (Some(ids), Some(id)) => {
-                let at = *ids.at.get(id)?;
-                (at != NONE).then(|| {
-                    &self.shards[(at >> POSITION) as usize].entries[(at & ((1 << POSITION) - 1)) as usize].value
-                })
-            }
+            (Some(ids), Some(id)) => ids.position(id).map(|at| &ids.items[at].value),
             _ => self.get(name),
         }
     }
@@ -111,23 +161,23 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         merge: impl Fn(&mut V, V) + Sync,
         hash: impl Fn(&[u8]) -> u64 + Sync,
     ) -> Self {
-        Self::build_with(par, groups, merge, |&(name, value)| (name, hash(name), NONE, value))
+        Self::build_with(par, groups, merge, |&(name, value)| (name, hash(name), value))
     }
     fn build_with<T: Sync>(
         par: &bald_par::Par,
         groups: &[Vec<T>],
         merge: impl Fn(&mut V, V) + Sync,
-        key: impl Fn(&T) -> (&'a [u8], u64, u32, V) + Sync,
+        key: impl Fn(&T) -> (&'a [u8], u64, V) + Sync,
     ) -> Self {
         let count: usize = groups.iter().map(Vec::len).sum();
         if count < 16384 || rayon::current_num_threads() == 1 {
             let mut shard = Shard::with_capacity(count);
             for group in groups {
                 for item in group {
-                    let (name, hash, id, value) = key(item);
+                    let (name, hash, value) = key(item);
                     match shard.find(hash, name) {
                         Some(at) => merge(&mut shard.entries[at].value, value),
-                        None => shard.push(Entry { hash, name, value, live: true, id }),
+                        None => shard.push(Entry { hash, name, value, live: true }),
                     }
                 }
             }
@@ -139,7 +189,7 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         par: &bald_par::Par,
         groups: &[Vec<T>],
         merge: impl Fn(&mut V, V) + Sync,
-        key: impl Fn(&T) -> (&'a [u8], u64, u32, V) + Sync,
+        key: impl Fn(&T) -> (&'a [u8], u64, V) + Sync,
     ) -> Self {
         let shards = SHARDS;
         // Coarse indexed batches limit temporary allocations, and retain object
@@ -153,8 +203,8 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
                 let mut buckets: [Vec<Entry<'a, V>>; SHARDS] = std::array::from_fn(|_| Vec::with_capacity(capacity));
                 for group in batch {
                     for item in group {
-                        let (name, hash, id, value) = key(item);
-                        buckets[shard(hash) & (shards - 1)].push(Entry { hash, name, value, live: true, id });
+                        let (name, hash, value) = key(item);
+                        buckets[shard(hash) & (shards - 1)].push(Entry { hash, name, value, live: true });
                     }
                 }
                 buckets
@@ -192,16 +242,38 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
                 let mut shard = Shard::with_capacity(source.table.len());
                 for entry in source.live() {
                     if let Some(value) = map(entry.value) {
-                        shard.push(Entry { hash: entry.hash, name: entry.name, value, live: true, id: entry.id });
+                        shard.push(Entry { hash: entry.hash, name: entry.name, value, live: true });
                     }
                 }
                 shard
             })
             .collect();
-        NameMap { shards, ids: None }
+        // The others keep their IDs, but not their positions.
+        let ids = self.ids.map(|Ids { names, at, items }| {
+            let groups = par
+                .chunks(&items, 4096)
+                .map(|items| {
+                    let live = items.iter().filter(|item| item.id != NONE);
+                    live.filter_map(|item| Some(IdItem { name: item.name, id: item.id, value: map(item.value)? }))
+                        .collect()
+                })
+                .collect();
+            let items: Vec<IdItem<'a, T>> = bald_parallel_write::par_flatten(par, groups);
+            par.iter(&at).for_each(|at| at.store(NONE, Relaxed));
+            par.iter(&items)
+                .enumerate()
+                .for_each(|(position, item)| at[item.id as usize].store(position as u32, Relaxed));
+            Ids { names, at, items }
+        });
+        NameMap { shards, ids }
     }
 
     pub fn get(&self, name: &[u8]) -> Option<&V> {
+        if let Some(ids) = &self.ids
+            && let Some(id) = ids.names.lookup(name)
+        {
+            return ids.position(id).map(|at| &ids.items[at].value);
+        }
         self.get_hashed(name, hash(name))
     }
     fn get_hashed(&self, name: &[u8], hash: u64) -> Option<&V> {
@@ -209,10 +281,11 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         shard.find(hash, name).map(|at| &shard.entries[at].value)
     }
     pub fn len(&self) -> usize {
-        self.shards.iter().map(|shard| shard.table.len()).sum()
+        self.shards.iter().map(|shard| shard.table.len()).sum::<usize>()
+            + self.items().iter().filter(|item| item.id != NONE).count()
     }
     pub fn is_empty(&self) -> bool {
-        self.shards.iter().all(|shard| shard.table.is_empty())
+        self.entries().next().is_none()
     }
     pub fn contains_key(&self, name: &[u8]) -> bool {
         self.get(name).is_some()
@@ -225,18 +298,37 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     }
     /// Remove a section-backed binding superseded by a command-line absolute.
     pub fn remove(&mut self, name: &[u8]) -> Option<V> {
+        if let Some(ids) = &mut self.ids
+            && let Some(id) = ids.names.lookup(name)
+        {
+            let at = ids.position(id)?;
+            *ids.at[id].get_mut() = NONE;
+            ids.items[at].id = NONE;
+            return Some(ids.items[at].value);
+        }
         let hash = hash(name);
         let index = shard(hash) & (self.shards.len() - 1);
         let Shard { table, entries } = &mut self.shards[index];
         let found = table.find_entry(hash, |&at| entries[at as usize].name == name);
         let entry = &mut entries[found.ok()?.remove().0 as usize];
         entry.live = false;
-        if let Some(slot) = self.ids.as_mut().and_then(|ids| ids.at.get_mut(entry.id as usize)) {
-            *slot = NONE;
-        }
         Some(entry.value)
     }
     fn insert_with<const REPLACE: bool>(&mut self, name: &'a [u8], value: V) {
+        if let Some(ids) = &mut self.ids
+            && let Some(id) = ids.names.lookup(name)
+        {
+            match ids.position(id) {
+                Some(at) if REPLACE => ids.items[at].value = value,
+                Some(_) => {}
+                None => {
+                    let at = u32::try_from(ids.items.len()).expect("fewer than 2^32 definitions");
+                    *ids.at[id].get_mut() = at;
+                    ids.items.push(IdItem { name, id: id as u32, value });
+                }
+            }
+            return;
+        }
         let hash = hash(name);
         let index = shard(hash) & (self.shards.len() - 1);
         let shard = &mut self.shards[index];
@@ -246,35 +338,30 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
                     shard.entries[at].value = value;
                 }
             }
-            None => {
-                // A new name the table holds joins the ID index.
-                let id = self.ids.as_ref().and_then(|ids| ids.names.lookup(name)).map_or(NONE, |id| id as u32);
-                let position = shard.entries.len() as u32;
-                shard.push(Entry { hash, name, value, live: true, id });
-                if let Some(slot) = self.ids.as_mut().and_then(|ids| ids.at.get_mut(id as usize)) {
-                    *slot = ((index as u32) << POSITION) | position;
-                }
-            }
+            None => shard.push(Entry { hash, name, value, live: true }),
         }
     }
     pub fn par_values(&self, par: &bald_par::Par) -> impl ParallelIterator<Item = &V> {
-        par.iter(&self.shards).flat_map_iter(|shard| shard.live().map(|entry| &entry.value))
+        self.par_iter(par).map(|(_, value)| value)
     }
     /// Every name with its value, in no particular order.
     pub fn par_iter(&self, par: &bald_par::Par) -> impl ParallelIterator<Item = (&'a [u8], &V)> {
-        par.iter(&self.shards).flat_map_iter(|shard| shard.live().map(|entry| (entry.name, &entry.value)))
+        (par.iter(&self.shards).flat_map_iter(|shard| shard.live().map(|entry| (entry.name, &entry.value))))
+            .chain(par.iter(self.items()).filter(|item| item.id != NONE).map(|item| (item.name, &item.value)))
     }
     /// Every name with its value, without entering the worker pool.
     pub fn entries(&self) -> impl Iterator<Item = (&'a [u8], &V)> {
-        self.shards.iter().flat_map(|shard| shard.live().map(|entry| (entry.name, &entry.value)))
+        (self.shards.iter().flat_map(|shard| shard.live().map(|entry| (entry.name, &entry.value))))
+            .chain(self.items().iter().filter(|item| item.id != NONE).map(|item| (item.name, &item.value)))
     }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
-        self.shards
-            .iter_mut()
+        let items = self.ids.iter_mut().flat_map(|ids| &mut ids.items);
+        (self.shards.iter_mut())
             .flat_map(|shard| shard.entries.iter_mut().filter(|entry| entry.live).map(|entry| &mut entry.value))
+            .chain(items.filter(|item| item.id != NONE).map(|item| &mut item.value))
     }
     pub fn values(&self) -> impl Iterator<Item = &V> {
-        self.shards.iter().flat_map(|shard| shard.live().map(|entry| &entry.value))
+        self.entries().map(|(_, value)| value)
     }
 }
 
@@ -321,10 +408,15 @@ mod tests {
         let table = Table(known.clone());
         let extra = b"not-in-table".to_vec();
         let groups = vec![
-            (0..20).map(|i| (known[i].as_slice(), (i % 3 == 0).then_some(i as u32), i)).collect::<Vec<_>>(),
-            vec![(known[5].as_slice(), Some(5), 99), (extra.as_slice(), None, 7)],
+            (0..20)
+                .map(|i| IdItem { name: known[i].as_slice(), id: if i % 3 == 0 { i as u32 } else { NONE }, value: i })
+                .collect::<Vec<_>>(),
+            vec![
+                IdItem { name: known[5].as_slice(), id: 5, value: 99 },
+                IdItem { name: extra.as_slice(), id: NONE, value: 7 },
+            ],
         ];
-        let mut map = bald_test_support_par::par(|par| NameMap::from_groups_with_ids(par, &groups, &table, |_, _| {}));
+        let mut map = bald_test_support_par::par(|par| NameMap::from_groups_with_ids(par, groups, &table));
         let agree = |map: &NameMap<'_, usize>| {
             for (id, name) in known.iter().enumerate() {
                 assert_eq!(map.get_at(Some(id), name), map.get(name), "{id}");
@@ -332,6 +424,9 @@ mod tests {
             assert_eq!(map.get_at(None, &extra), Some(&7));
         };
         agree(&map);
+        // The first definition wins, and only it is listed.
+        assert_eq!(map.get(&known[5]), Some(&5));
+        assert_eq!((map.len(), map.entries().count(), map.values_mut().count()), (21, 21, 21));
         map.insert(&known[30], 30);
         map.insert_if_absent(&known[3], 1000);
         map.insert(&known[4], 44);
@@ -340,6 +435,26 @@ mod tests {
         assert_eq!(map.get_at(Some(4), &known[4]), Some(&44));
         assert_eq!(map.get_at(Some(6), &known[6]), None);
         assert_eq!(map.id_table(), Some(7));
+        assert_eq!((map.len(), map.values().count()), (21, 21));
+        let mapped = bald_test_support_par::par(|par| map.filter_map(par, |value| (value != 44).then_some(value)));
+        assert_eq!((mapped.len(), mapped.get(&known[30]), mapped.get(&known[4])), (20, Some(&30), None));
+    }
+
+    #[test]
+    fn repeated_names_merge_in_order() {
+        let table = Table((0..3).map(|i| vec![b'a' + i]).collect());
+        let item = |name: &'static [u8], id, value| IdItem { name, id, value };
+        let groups = vec![
+            vec![item(b"a", 0, 1), item(b"z", NONE, 2), item(b"b", NONE, 3)],
+            vec![item(b"b", 1, 4), item(b"a", NONE, 5), item(b"z", NONE, 6), item(b"a", 0, 7)],
+        ];
+        let merge = |old: &mut u64, new| *old = *old * 10 + new;
+        let map = bald_test_support_par::par(|par| NameMap::from_groups_merging(par, groups, &table, merge));
+        assert_eq!(
+            [&b"a"[..], b"b", b"c", b"z"].map(|name| map.get(name).copied()),
+            [Some(157), Some(34), None, Some(26)]
+        );
+        assert_eq!(map.len(), 3);
     }
 
     #[test]

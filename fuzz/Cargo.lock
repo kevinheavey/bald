@@ -1272,7 +1272,9 @@ dependencies = [
 name = "bald-coff-index"
 version = "2.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-coff-types",
+ "bytemuck",
 ]
 
 [[package]]

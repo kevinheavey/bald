@@ -67,13 +67,8 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     drop(live);
     // Intrusive membership lists let a split rebuild only the classes visited
     // in this round. Every active class contains all its current members.
-    let mut heads = vec![Member::END; n];
-    let mut next_member = vec![Member::END; n];
-    for &node in active.iter().rev() {
-        let class = classes[node] as usize;
-        next_member[node] = heads[class];
-        heads[class] = Member::at(node);
-    }
+    let lists = Lists::new(par, n);
+    lists.fill(par, &active, &classes);
     let mut scheduled = vec![false; n];
     let mut changed = Vec::new();
     let mut next_active = Vec::new();
@@ -81,7 +76,7 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     // split; the rest already agree with it.
     let graph = Graph::new(&dependents, &offsets, n);
     let mut active = Vec::new();
-    graph.schedule(par, &first_changed, &classes, (&heads, &next_member), &mut scheduled, &mut active);
+    graph.schedule(par, &first_changed, &classes, &lists, &mut scheduled, &mut active);
     let mut visited = 0;
     while !active.is_empty() {
         // Classes that keep coming back whole make every round cost their
@@ -97,26 +92,23 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
             |i| hash(active[i], &classes),
             |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], &classes),
         );
-        for &node in &active {
-            heads[classes[node] as usize] = Member::END;
-        }
+        lists.clear(par, &active, &classes);
+        let moved: Vec<(usize, u32)> = (par.iter(&active).zip(&next).with_min_len(1024))
+            .filter_map(|(&node, &first)| {
+                let class = active[first as usize] as u32;
+                (classes[node] != class).then_some((node, class))
+            })
+            .collect();
         changed.clear();
-        for (i, &node) in active.iter().enumerate() {
-            let class = active[next[i] as usize] as u32;
-            if classes[node] != class {
-                changed.push(node);
-                classes[node] = class;
-            }
+        for (node, class) in moved {
+            changed.push(node);
+            classes[node] = class;
         }
         if changed.is_empty() {
             break;
         }
-        for &node in active.iter().rev() {
-            let class = classes[node] as usize;
-            next_member[node] = heads[class];
-            heads[class] = Member::at(node);
-        }
-        graph.schedule(par, &changed, &classes, (&heads, &next_member), &mut scheduled, &mut next_active);
+        lists.fill(par, &active, &classes);
+        graph.schedule(par, &changed, &classes, &lists, &mut scheduled, &mut next_active);
         std::mem::swap(&mut active, &mut next_active);
     }
     classes
@@ -138,10 +130,41 @@ impl Member {
     fn index(self) -> Option<usize> {
         (self != Self::END).then_some(self.0 as usize)
     }
+}
+
+/// Each class's members, in no particular order.
+struct Lists {
+    heads: Vec<AtomicU32>,
+    next: Vec<AtomicU32>,
+}
+impl Lists {
+    fn new(par: &bald_par::Par, n: usize) -> Self {
+        let empty = || par.into_iter(0..n).map(|_| AtomicU32::new(Member::END.0)).collect();
+        Self { heads: empty(), next: empty() }
+    }
+    fn fill(&self, par: &bald_par::Par, nodes: &[usize], classes: &[u32]) {
+        par.iter(nodes).with_min_len(1024).for_each(|&node| {
+            let rest = self.heads[classes[node] as usize].swap(Member::at(node).0, Ordering::Relaxed);
+            self.next[node].store(rest, Ordering::Relaxed);
+        });
+    }
+    fn clear(&self, par: &bald_par::Par, nodes: &[usize], classes: &[u32]) {
+        par.iter(nodes).with_min_len(1024).for_each(|&node| {
+            self.heads[classes[node] as usize].store(Member::END.0, Ordering::Relaxed);
+        });
+    }
     #[inline]
-    fn shared_head(self, next: &[Self]) -> Option<usize> {
-        let head = self.index()?;
-        (next[head] != Self::END).then_some(head)
+    fn after(&self, node: usize) -> Option<usize> {
+        Member(self.next[node].load(Ordering::Relaxed)).index()
+    }
+    /// The class's first member here, if it has another.
+    #[inline]
+    fn shared_head(&self, class: usize) -> Option<usize> {
+        let head = Member(self.heads[class].load(Ordering::Relaxed)).index()?;
+        self.after(head).map(|_| head)
+    }
+    fn members(&self, head: usize) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(Some(head), |&node| self.after(node))
     }
 }
 
@@ -169,14 +192,14 @@ impl<'a> Graph<'a> {
         par: &bald_par::Par,
         changed: &[usize],
         classes: &[u32],
-        (heads, next_member): (&[Member], &[Member]),
+        lists: &Lists,
         scheduled: &mut [bool],
         out: &mut Vec<usize>,
     ) {
         out.clear();
         // Chrome's first round schedules from a million changed nodes.
         if changed.len() >= 1 << 14 {
-            self.schedule_parallel(par, changed, classes, (heads, next_member), out);
+            self.schedule_parallel(par, changed, classes, lists, out);
             return;
         }
         for &target in changed {
@@ -185,18 +208,14 @@ impl<'a> Graph<'a> {
                 if scheduled[class] {
                     continue;
                 }
-                let Some(head) = heads[class].shared_head(next_member) else { continue };
+                let Some(head) = lists.shared_head(class) else { continue };
                 scheduled[class] = true;
-                let mut node = Some(head);
-                while let Some(i) = node {
-                    out.push(i);
-                    node = next_member[i].index();
-                }
+                out.extend(lists.members(head));
             }
         }
         // Partition IDs must still choose the earliest original input node,
         // independently of reverse-edge order and which class changed first.
-        out.sort_unstable();
+        par.sort_unstable(out);
         for &node in out.iter() {
             scheduled[classes[node] as usize] = false;
         }
@@ -211,27 +230,21 @@ impl Graph<'_> {
         par: &bald_par::Par,
         changed: &[usize],
         classes: &[u32],
-        (heads, next_member): (&[Member], &[Member]),
+        lists: &Lists,
         out: &mut Vec<usize>,
     ) {
         let claimed: Vec<AtomicBool> = par.into_iter(0..classes.len()).map(|_| AtomicBool::new(false)).collect();
-        let shared: Vec<u32> = par
+        let shared: Vec<usize> = par
             .iter(changed)
             .flat_map_iter(|&target| self.dependents_of(target).iter())
             .filter_map(|&dependent| {
                 let class = classes[dependent as usize] as usize;
-                heads[class].shared_head(next_member)?;
+                let head = lists.shared_head(class)?;
                 (!claimed[class].load(Ordering::Relaxed) && !claimed[class].swap(true, Ordering::Relaxed))
-                    .then_some(heads[class].0)
+                    .then_some(head)
             })
             .collect();
-        *out = par
-            .iter(&shared)
-            .flat_map_iter(|&head| {
-                std::iter::successors(Some(head), |&node| next_member[node as usize].index().map(|index| index as u32))
-                    .map(|node| node as usize)
-            })
-            .collect();
+        *out = par.iter(&shared).flat_map_iter(|&head| lists.members(head)).collect();
         par.sort_unstable(out);
     }
 }
@@ -360,37 +373,40 @@ pub fn partition(
         return partition_serial(par, n, hash, equal);
     }
     let batches = hash_shards(par, n, &hash);
+    // Each hash's first node. Equality is left to a pass over all the nodes:
+    // within the shards, one large class kept one worker comparing alone.
     // Relaxed stores cost the same as plain ones; the join publishes them.
     let classes = bytemuck::allocation::zeroed_vec::<AtomicU32>(n);
-    let count = par
+    let hashes: usize = par
         .into_iter(0..SHARDS)
         .map(|shard| {
-            let mut heads: FxHashMap<u64, usize> = FxHashMap::default();
-            let mut representatives: Vec<(u32, usize)> = Vec::new();
-            // Indexed batches preserve node order in each shard. Intrusive exact
-            // collision chains avoid one allocation per hash group and retain the
-            // earliest equivalent node without sorting all candidate hashes.
-            for batch in &batches {
-                for &(hash, node) in &batch[shard] {
-                    let head = heads.entry(hash).or_insert(usize::MAX);
-                    let mut index = *head;
-                    while index != usize::MAX && !equal(node as usize, representatives[index].0 as usize) {
-                        index = representatives[index].1;
-                    }
-                    let representative = if index != usize::MAX {
-                        representatives[index].0
-                    } else {
-                        representatives.push((node, *head));
-                        *head = representatives.len() - 1;
-                        node
-                    };
-                    classes[node as usize].store(representative, Ordering::Relaxed);
-                }
+            let mut firsts: FxHashMap<u64, u32> = FxHashMap::default();
+            for &(hash, node) in batches.iter().flat_map(|batch| &batch[shard]) {
+                let first = *firsts.entry(hash).or_insert(node);
+                classes[node as usize].store(first, Ordering::Relaxed);
             }
-            representatives.len()
+            firsts.len()
         })
         .sum();
-    (classes.into_iter().map(AtomicU32::into_inner).collect(), count)
+    drop(batches);
+    let mut classes: Vec<u32> = classes.into_iter().map(AtomicU32::into_inner).collect();
+    // The few that only share the hash of its first node, in node order.
+    let others: Vec<usize> = par
+        .iter(&classes)
+        .enumerate()
+        .with_min_len(64)
+        .filter_map(|(node, &first)| (node != first as usize && !equal(node, first as usize)).then_some(node))
+        .collect();
+    let (found, count) = partition_serial(
+        par,
+        others.len(),
+        |at| u64::from(classes[others[at]]),
+        |a, b| classes[others[a]] == classes[others[b]] && equal(others[a], others[b]),
+    );
+    for (&node, first) in others.iter().zip(found) {
+        classes[node] = others[first as usize] as u32;
+    }
+    (classes, hashes + count)
 }
 
 fn partition_serial(
@@ -450,10 +466,17 @@ fn sharded_partition_preserves_exact_classes_under_hash_collisions() {
 
 #[test]
 fn empty_single_and_shared_classes() {
-    let links = [Member::at(1), Member::END];
-    assert_eq!(Member::END.shared_head(&links), None);
-    assert_eq!(Member::at(1).shared_head(&links), None);
-    assert_eq!(Member::at(0).shared_head(&links), Some(0));
+    bald_test_support_par::par(|par| {
+        let lists = Lists::new(par, 4);
+        let classes = [0, 0, 2, 0];
+        lists.fill(par, &[0, 1, 2, 3], &classes);
+        assert_eq!([0, 1, 2].map(|class| lists.shared_head(class).is_some()), [true, false, false]);
+        let mut members: Vec<_> = lists.members(lists.shared_head(0).unwrap()).collect();
+        members.sort_unstable();
+        assert_eq!(members, [0, 1, 3]);
+        lists.clear(par, &[0, 1, 3], &classes);
+        assert_eq!(lists.shared_head(0), None);
+    });
     assert_eq!(size_of::<Member>(), size_of::<u32>());
     let graph = Graph::new(&[4, 5], &[0, 0, 2], 2);
     assert!(graph.dependents_of(0).is_empty());

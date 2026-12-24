@@ -55,7 +55,7 @@ pub(super) fn plan<'a>(
             objects,
             &sections.placements,
             &sections.comdats,
-            &FxHashMap::default(),
+            &Default::default(),
             &roots,
         )
         .1

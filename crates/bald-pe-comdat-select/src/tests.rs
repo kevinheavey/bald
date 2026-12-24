@@ -1,4 +1,5 @@
 use super::*;
+use bald_coff::SymbolNames as _;
 use bald_coff_types::{
     IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_ASSOCIATIVE, IMAGE_COMDAT_SELECT_EXACT_MATCH,
     IMAGE_COMDAT_SELECT_LARGEST, IMAGE_COMDAT_SELECT_SAME_SIZE, IMAGE_FILE_MACHINE_AMD64, IMAGE_SCN_LNK_COMDAT,
@@ -130,7 +131,7 @@ fn gnu_newest_keeps_first() {
         let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("newest", b).unwrap()).collect();
         let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
         let mut warnings = Vec::new();
-        let kept = select_comdats_gnu(par, &objects, &roles, None, &mut warnings).unwrap();
+        let kept = select_comdats_gnu(par, &objects, &roles, None, None, &mut warnings).unwrap();
         assert!(kept[0][0]);
         assert!(!kept[1][0]);
         assert!(warnings.is_empty());
@@ -162,9 +163,15 @@ fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy(
             let bytes: Vec<_> = cases.iter().map(|&(rule, n)| object_bytes(b"data", rule, &vec![1; n])).collect();
             let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("in.obj", b).unwrap()).collect();
             let mut roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-            let (kept, _) =
-                select_with_displaced(par, &objects, &mut roles, false, Some(MsvcCodegen::Combined(generated)), None)
-                    .unwrap();
+            let (kept, _) = select_with_displaced(
+                par,
+                &objects,
+                &mut roles,
+                None,
+                (false, Some(MsvcCodegen::Combined(generated))),
+                None,
+            )
+            .unwrap();
             for (i, (flags, info)) in kept.iter().zip(&roles).enumerate() {
                 assert_eq!(flags[0] && matches!(info[0], Some(Comdat::Leader { .. })), i == winner, "{cases:?}");
             }
@@ -174,15 +181,32 @@ fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy(
         let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("new.obj", b).unwrap()).collect();
         let mut info: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
         assert!(
-            select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(MsvcCodegen::Combined(1)), None)
-                .is_err()
+            select_with_displaced(
+                par,
+                &objects[..1],
+                &mut info[..1],
+                None,
+                (false, Some(MsvcCodegen::Combined(1))),
+                None
+            )
+            .is_err()
         );
         assert!(
-            select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(MsvcCodegen::Combined(0)), None)
-                .is_ok()
+            select_with_displaced(
+                par,
+                &objects[..1],
+                &mut info[..1],
+                None,
+                (false, Some(MsvcCodegen::Combined(0))),
+                None
+            )
+            .is_ok()
         );
-        assert!(select_with_displaced(par, &objects, &mut info, false, Some(MsvcCodegen::Combined(0)), None).is_err());
-        assert!(select_with_displaced(par, &objects[..1], &mut info[..1], false, None, None).is_err());
+        assert!(
+            select_with_displaced(par, &objects, &mut info, None, (false, Some(MsvcCodegen::Combined(0))), None)
+                .is_err()
+        );
+        assert!(select_with_displaced(par, &objects[..1], &mut info[..1], None, (false, None), None).is_err());
     });
 }
 
@@ -225,7 +249,8 @@ fn per_file_keeps_object_order_and_uses_link_selection_rules() {
             let mut roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
             // A displaced leader may remain addressable by local names.
             let (kept, _) =
-                select_with_displaced(par, &objects, &mut roles, false, Some(MsvcCodegen::PerFile), None).unwrap();
+                select_with_displaced(par, &objects, &mut roles, None, (false, Some(MsvcCodegen::PerFile)), None)
+                    .unwrap();
             assert_eq!(
                 roles.iter().zip(&kept).position(|(r, k)| k[0] && matches!(r[0], Some(Comdat::Leader { .. }))),
                 Some(winner)
@@ -255,7 +280,7 @@ fn msvc_checks_section_definition_checksums_without_growing_the_section_role() {
                         assert_ne!(select_comdats(par, &objects, &roles, false, None).is_ok(), valid);
                     }
                     for mode in [MsvcCodegen::Combined(1), MsvcCodegen::PerFile] {
-                        let result = select_with_displaced(par, &objects, &mut roles, false, Some(mode), None);
+                        let result = select_with_displaced(par, &objects, &mut roles, None, (false, Some(mode)), None);
                         if valid {
                             let (kept, _) = result.unwrap();
                             assert!(kept[0][0] && !kept[1][0]);
@@ -308,4 +333,52 @@ fn nonadjacent_symbol_zero_and_section_keys_stay_object_local() {
             [vec![true, true], vec![true, false], vec![false, false]]
         );
     })
+}
+
+struct Table;
+impl bald_coff::SymbolNames for Table {
+    fn table(&self) -> u64 {
+        1
+    }
+    fn count(&self) -> usize {
+        2
+    }
+    // Not `other`: a table may lack a name.
+    fn lookup(&self, name: &[u8]) -> Option<usize> {
+        [&b"first"[..], b".pdata$x"].iter().position(|known| *known == name)
+    }
+}
+
+#[test]
+fn name_ids_choose_as_names_do() {
+    bald_test_support_par::par(|par| {
+        let kinds: Vec<(&[u8], u8, usize)> = [&b"first"[..], b"other"]
+            .into_iter()
+            .flat_map(|name| [(name, IMAGE_COMDAT_SELECT_ANY, 1), (name, IMAGE_COMDAT_SELECT_LARGEST, 2), (name, 0, 3)])
+            .collect();
+        for case in 0..kinds.len().pow(4) {
+            let chosen: Vec<_> = (0..4).map(|at| kinds[case / kinds.len().pow(at) % kinds.len()]).collect();
+            let bytes: Vec<_> =
+                chosen.iter().map(|&(name, rule, size)| object_bytes(name, rule, &vec![0x90; size])).collect();
+            let objects: Vec<_> = bytes.iter().map(|bytes| CoffObject::parse("ids", bytes).unwrap()).collect();
+            let roles: Vec<_> = objects.iter().map(|object| comdat_info(object).unwrap()).collect();
+            // Noted with its ID, noted without one, or not noted.
+            let ids: Vec<Vec<_>> = (chosen.iter().enumerate())
+                .map(|(at, &(name, ..))| match (at + case) % 3 {
+                    0 => vec![(0, Table.lookup(name).map_or(u32::MAX, |id| id as u32))],
+                    1 => vec![(0, u32::MAX)],
+                    _ => Vec::new(),
+                })
+                .collect();
+            let select = |leaders| {
+                let mut roles = roles.clone();
+                let (kept, displaced) =
+                    select_with_displaced(par, &objects, &mut roles, leaders, (false, None), None).unwrap();
+                let local: Vec<_> =
+                    roles.iter().map(|roles| matches!(roles[0], Some(Comdat::LocalOnly { .. }))).collect();
+                (kept, displaced, local)
+            };
+            assert_eq!(select(Some(Leaders { ids: &ids, names: &Table })), select(None), "{chosen:?} {ids:?}");
+        }
+    });
 }

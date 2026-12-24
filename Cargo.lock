@@ -1809,7 +1809,9 @@ dependencies = [
 name = "bald-coff-index"
 version = "2.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-coff-types",
+ "bytemuck",
 ]
 
 [[package]]
@@ -18111,7 +18113,6 @@ dependencies = [
  "bald-binary-read",
  "bald-coff",
  "bald-coff-directive-option",
- "bald-coff-index",
  "bald-coff-types",
  "bald-par",
  "bald-pe-write-plan",
@@ -19033,6 +19034,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-comdat",
  "bald-pe-icf-types",
  "bald-pe-names",
@@ -20761,6 +20763,7 @@ dependencies = [
  "bald-demangle",
  "bald-name-table",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
  "hashbrown 0.15.5",
@@ -21138,6 +21141,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-icf-types",
  "bald-pe-placements",
  "bald-pe-section-order",
  "bald-pe-section-plan",
@@ -21198,7 +21202,6 @@ dependencies = [
  "bald-pe-write-types",
  "bald-rayon",
  "bald-relink-reuse",
- "bstr",
  "rustc-hash",
 ]
 
@@ -21216,6 +21219,7 @@ dependencies = [
  "bald-name-table",
  "bald-par",
  "bald-parallel-write",
+ "bald-pe-icf-types",
  "bald-pe-placements",
  "bald-pe-section-plan",
  "bald-pe-write-plan",
@@ -21241,6 +21245,7 @@ dependencies = [
  "bald-pe-arm64ec-order",
  "bald-pe-arm64ec-thunks",
  "bald-pe-comdat",
+ "bald-pe-icf-types",
  "bald-pe-placements",
  "bald-pe-section-plan",
  "bald-pe-traditional-import",
@@ -21286,6 +21291,7 @@ dependencies = [
  "bald-par",
  "bald-pe-comdat",
  "bald-pe-icf-candidates",
+ "bald-pe-icf-types",
  "bald-pe-write-types",
  "bald-rayon",
  "bald-relink-reuse",
@@ -21366,6 +21372,7 @@ dependencies = [
  "anyhow",
  "bald-coff",
  "bald-coff-types",
+ "bald-pe-names",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
 ]
@@ -21427,9 +21434,9 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-pe-comdat",
+ "bald-pe-icf-types",
  "bald-pe-write-types",
  "bstr",
- "rustc-hash",
 ]
 
 [[package]]
@@ -21449,7 +21456,6 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-types",
- "bald-name-table",
  "bald-par",
  "bald-pe-arm64ec-names",
  "bald-pe-warning",
@@ -21747,6 +21753,7 @@ dependencies = [
  "bald-pe-arm64ec-thunks",
  "bald-pe-comdat",
  "bald-pe-comdat-select",
+ "bald-pe-icf-types",
  "bald-pe-section-discovery",
  "bald-pe-section-gc",
  "bald-pe-section-icf",
@@ -21755,6 +21762,7 @@ dependencies = [
  "bald-pe-section-plan",
  "bald-pe-section-reuse",
  "bald-pe-verbose",
+ "bald-pe-write-types",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -21832,7 +21840,6 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
- "bald-coff-index",
  "bald-coff-types",
  "bald-par",
  "bald-pe-write-plan",

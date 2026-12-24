@@ -1,9 +1,10 @@
 use bald_coff::CoffObject;
 use bald_coff_types::SymbolId;
 use bald_pe_comdat::Comdat;
+use bald_pe_icf_types::folds::Folds;
 use bald_pe_write_types::InputSectionRef;
 use bald_relink_reuse::{Key, Session};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 pub fn key<const CONTENTS: bool>(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
@@ -201,16 +202,16 @@ pub fn folds(
     session: Option<&Session>,
     key: [u8; 16],
     objects: &[CoffObject<'_>],
-    build: impl FnOnce() -> FxHashMap<InputSectionRef, InputSectionRef>,
-) -> FxHashMap<InputSectionRef, InputSectionRef> {
-    bald_icf_partition::folds::reuse(
+    build: impl FnOnce() -> Folds,
+) -> Folds {
+    Folds::new(bald_icf_partition::folds::reuse(
         session,
         key,
         |object, section| objects.get(object).is_some_and(|o| section < o.sections.len()),
         InputSectionRef::from_indices_unchecked,
         |id| [id.object().index(), id.section().index()],
-        build,
-    )
+        || build().into_rows(),
+    ))
 }
 
 #[test]

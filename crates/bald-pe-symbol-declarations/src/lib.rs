@@ -1,6 +1,6 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_UNDEFINED};
-use bald_pe_names::names::NameMap;
+use bald_pe_names::names::{IdItem, NONE, NameMap};
 use bald_pe_placements::Placements;
 
 use rayon::prelude::*;
@@ -37,7 +37,7 @@ pub fn collect<'a>(
         .enumerate()
         .map(|(oi, object)| {
             let ids = names.and_then(|names| object.name_ids(names.table()));
-            let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+            let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().unwrap_or(NONE);
             let mut defined = Vec::with_capacity(object.defined_external_count());
             let mut kinds = SymbolKinds::default();
             let mut ctor = false;
@@ -68,7 +68,7 @@ pub fn collect<'a>(
                         && !placements[oi][section].dropped()
                         && (!placements[oi][section].local_only || !replaced(oi, section, object.symbol_name(symbol)))
                     {
-                        defined.push((object.symbol_name(symbol), id(index), ()));
+                        defined.push(IdItem { name: object.symbol_name(symbol), id: id(index), value: () });
                     }
                 } else if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
                     absolutes.push(object.symbol_name(symbol));
@@ -106,10 +106,10 @@ pub fn collect<'a>(
         .collect();
     // With the link's name table, the names are indexed by ID.
     let defined = match names {
-        Some(names) => NameMap::from_groups_with_ids(par, &groups, names, |_, _| {}),
+        Some(names) => NameMap::from_groups_with_ids(par, groups, names),
         None => {
             let groups: Vec<Vec<_>> =
-                groups.iter().map(|group| group.iter().map(|&(n, _, v)| (n, v)).collect()).collect();
+                groups.iter().map(|group| group.iter().map(|item| (item.name, ())).collect()).collect();
             NameMap::from_groups(par, &groups, |_, _| {})
         }
     };

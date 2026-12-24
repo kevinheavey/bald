@@ -3,9 +3,9 @@ use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_parallel_write::SharedMut;
+use bald_pe_icf_types::folds::Folds;
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::Placement;
-use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 pub mod guard;
@@ -17,7 +17,7 @@ pub fn place<'a>(
     objects: &'a [CoffObject<'a>],
     discovered: Discovered<'a>,
     comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
-    folds: FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: Folds,
     guard_cf: bool,
     default_merges: DefaultMerges,
     slotted: Option<&rustc_hash::FxHashSet<String>>,
@@ -41,7 +41,7 @@ pub fn place_with_roots<'a>(
     objects: &'a [CoffObject<'a>],
     discovered: Discovered<'a>,
     comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
-    folds: FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: Folds,
     (guard_cf, roots, arm64ec): (bool, &[&[u8]], bool),
     (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
     slotted: Option<&rustc_hash::FxHashSet<String>>,
@@ -197,7 +197,7 @@ pub fn place_with_roots<'a>(
     });
     // Folded inputs are not contributions; each takes its representative's
     // placement, read before any is written.
-    let folds: Vec<(InputSectionRef, InputSectionRef)> = folds.into_iter().collect();
+    let folds = folds.into_rows();
     let folded: Vec<Placement> = par
         .iter(&folds)
         .map(|&(_, representative)| Placement {
@@ -209,7 +209,7 @@ pub fn place_with_roots<'a>(
     par.iter(&folds).zip(folded).for_each(|(&(input, _), placement)| {
         let writer = writers[input.object().index()];
         assert!(input.section().index() < writer.len());
-        // SAFETY: each folded input is one key of the fold map, so each slot
+        // SAFETY: each folded input is removed once, so each slot
         // has one writer, and the index is in bounds.
         unsafe { writer.write(input.section().index(), placement) };
     });

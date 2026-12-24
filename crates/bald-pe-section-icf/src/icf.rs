@@ -2,9 +2,9 @@ use crate::IcfOptions;
 use bald_coff::CoffObject;
 use bald_pe_comdat::Comdat;
 use bald_pe_icf_types::Target;
+use bald_pe_icf_types::folds::Folds;
 use bald_pe_section_gc::gc;
 use bald_pe_write_types::InputSectionRef;
-use rustc_hash::FxHashMap;
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the ICF inputs")]
 pub fn fold_reusing<'a>(
     par: &bald_par::Par,
@@ -16,11 +16,11 @@ pub fn fold_reusing<'a>(
     phase: &mut dyn FnMut(&str),
     options: IcfOptions<'_>,
     entry_thunks: &[(InputSectionRef, (InputSectionRef, u32))],
-) -> FxHashMap<InputSectionRef, InputSectionRef> {
+) -> Folds {
     let Some(mut candidates) =
         bald_pe_icf_candidates::build_reusing(par, objects, roles, kept, unique, phase, options.reuse)
     else {
-        return FxHashMap::default();
+        return Folds::default();
     };
     let targets = bald_pe_icf_targets::resolve(
         par,
@@ -35,17 +35,22 @@ pub fn fold_reusing<'a>(
     );
     // An ARM64EC function folds with one whose entry thunk is the same, as
     // its unwind data does: they are part of what the function is.
-    let bald_pe_icf_types::Candidates { ids, nodes, .. } = &mut candidates;
+    let bald_pe_icf_types::Candidates { ids, nodes, children, .. } = &mut candidates;
     let id = |input: InputSectionRef| ids[input.object().index()][input.section().index()].get();
     for &(function, (thunk, value)) in entry_thunks {
         if let Some(function) = id(function) {
             let thunk = id(thunk).map_or(Target::Section(thunk, value), |id| Target::Candidate(id, value));
-            nodes[function as usize].children.push(thunk);
+            children.push((function, thunk));
         }
+    }
+    if !entry_thunks.is_empty() {
+        // After each function's own associations.
+        children.sort_by_key(|&(owner, _)| owner);
+        bald_pe_icf_targets::attach_children(par, nodes, children);
     }
     bald_pe_icf_refine::fold_reusing(
         par,
-        &candidates.nodes,
+        (&candidates.nodes, &candidates.children),
         &targets,
         candidates.classes,
         candidates.uniform_alignment,

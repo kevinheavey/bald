@@ -3,7 +3,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_arithmetic::checked_align_up;
 use bald_coff::CoffObject;
-use bald_coff_index::SectionFamilies;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
 use bald_par::Par;
 use bald_pe_write_plan::OutSec;
@@ -402,10 +401,9 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
     let scanned: Vec<Result<Vec<_>>> = par
         .iter(objects)
         .zip(&prepared.placements)
-        .filter(|(object, _)| object.has_sections(SectionFamilies::ZERO_BACKED))
         .map(|(object, placements)| {
             let mut ranges = Vec::new();
-            for (si, placement) in placements.kept() {
+            for (si, placement) in object.zero_backed().map(|si| (si, &placements[si])) {
                 let section = &object.sections[si];
                 let target = &prepared.outsecs[placement.out.index()];
                 if placement.dropped()

@@ -10345,3 +10345,29 @@ survive COMDAT selection. Mold keeps only those from there on and reads
 headers, symbols and relocations from the mapped file; Bald decodes about 130
 bytes a section and 24 a symbol, and most passes walk every section. More
 workers do not help: the passes are bound by memory traffic.
+
+### Second round (2026-12-24)
+
+Quick medians on the i9, outputs byte-identical to `f306a19d86`'s:
+
+| Link | Before the round | Now | Mold 3.1.0 |
+| --- | ---: | ---: | ---: |
+| Godot | 765 ms | 681 ms | about 600 ms |
+| Debug Clang | 1,660 ms | 1,537 ms | about 1,240 ms |
+| Debug Clang, `/DEBUG:NONE` | about 1,200 ms | 973 ms | about 605 ms |
+
+- **IDs, not names.** `NameMap` holds the names of the link's table in one list
+  found by ID; the first definition is an atomic minimum of positions. Symbol
+  resolution fell from 113 to 41 ms on Debug Clang and COMDAT selection, where
+  almost every copy is ANY, from 143 to 17 ms without debug information.
+- **Section headers in place.** They are read from the mapped object, and
+  copied only if one changes: 500 MB less for 12.7 million.
+- **ICF.** Half of `pe-icf-base` was address significance: a check of every
+  symbol that the parser had made, and a search of every header for
+  `.llvm_addrsig`. Exact comparison ran inside hash shards, where one large
+  class held up the rest. The table of folds took 54 ms to hash and is now a
+  sorted list. Comparison stays exact; Mold trusts a 128-bit digest.
+- **Total CPU time was never the gap**: 26.6 s against Mold's 28.0 on Debug
+  Clang, on 13 CPUs against 21. The gap is serial stretches and passes bound by
+  memory traffic, which take as long on 8 threads as on 24.
+- No gain: indexing symbols as they are decoded. The pass only moved.

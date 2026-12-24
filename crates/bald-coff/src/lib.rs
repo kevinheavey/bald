@@ -24,7 +24,7 @@ pub struct CoffObject<'a> {
     pub origin: bald_input_origin::Origin,
     pub data: &'a [u8],
     pub header: ObjectHeader,
-    pub sections: Vec<SectionHeader>,
+    pub sections: SectionHeaders<'a>,
     /// COMDAT choices already resolved against LTO selection objects.
     pub selected_comdats: Vec<Option<bool>>,
     /// /FUNCTIONPADMIN bytes before a hot-patchable code section.
@@ -42,6 +42,8 @@ pub struct CoffObject<'a> {
     long_section_names: Vec<(u32, SectionName)>, // by section: those whose header's name starts with `/`
     droppable_sections: Vec<u8>,
     gnu_lto_sections: bool,
+    addrsig_sections: Vec<u32>,
+    zero_backed: Vec<u32>,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
@@ -59,9 +61,9 @@ pub struct CoffObject<'a> {
     non_gnu: bald_par::Once<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
+use bald_coff_index::raw_sections::RawSectionsCache;
+use bald_coff_index::section_headers::SectionHeaders;
 use bald_coff_index::{SectionFamilies, SymbolIndex, inline_name};
-use raw_sections::RawSectionsCache;
-mod raw_sections;
 #[derive(Clone, Copy)]
 struct SectionName {
     start: usize,
@@ -116,7 +118,7 @@ impl<'a> CoffObject<'a> {
                 name: name.clone(),
                 data,
                 header,
-                sections: Vec::new(),
+                sections: SectionHeaders::default(),
                 symbols: Vec::new(),
                 selected_comdats: Vec::new(),
                 hotpatch_padding: 0,
@@ -129,6 +131,8 @@ impl<'a> CoffObject<'a> {
                 long_section_names: Vec::new(),
                 droppable_sections: Vec::new(),
                 gnu_lto_sections: false,
+                addrsig_sections: Vec::new(),
+                zero_backed: Vec::new(),
                 directive_options: DirectiveOption::mask_of(directives.iter().map(|d| d.name())),
                 directives,
                 directive_start: 0,
@@ -153,7 +157,7 @@ struct ParsedHeaders<'a> {
     name: String,
     data: &'a [u8],
     header: ObjectHeader,
-    sections: Vec<SectionHeader>,
+    sections: SectionHeaders<'a>,
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
     strings: StringTable<'a>,
@@ -169,11 +173,9 @@ impl<'a> ParsedHeaders<'a> {
         else {
             bail!("{name}: {} section headers at {sec_off:#x} exceed the {:#x}-byte object", nsec, data.len());
         };
-        let mut sections = Vec::with_capacity(nsec);
-        for i in 0..nsec {
-            let o = sec_off + i * 40;
-            let sh: SectionHeader =
-                bald_binary_read::pod(data, o).with_context(|| format!("{name}: truncated section header {i}"))?;
+        let sections =
+            SectionHeaders::read(data, sec_off, nsec).with_context(|| format!("{name}: truncated section headers"))?;
+        for (i, sh) in sections.iter().enumerate() {
             // A zero raw pointer denotes virtual zero-filled storage even
             // when the input carries initialized-data characteristics.
             if sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
@@ -184,14 +186,14 @@ impl<'a> ParsedHeaders<'a> {
             {
                 bail!(
                     "{name}: section {i} claims {} bytes of raw data at {:#x}, past the {:#x}-byte object",
-                    sh.size_of_raw_data,
-                    sh.pointer_to_raw_data,
+                    { sh.size_of_raw_data },
+                    { sh.pointer_to_raw_data },
                     data.len()
                 );
             }
             // Checked here, read again by `relocs`: 24 bytes for each of a
             // link's sections cost more to keep than to work out.
-            match RelocationTable::parse(data, &sh) {
+            match RelocationTable::parse(data, sh) {
                 Ok(_) => {}
                 Err(RelocationTableError::MissingPointer) => {
                     bail!(
@@ -219,7 +221,6 @@ impl<'a> ParsedHeaders<'a> {
                     );
                 }
             }
-            sections.push(sh);
         }
         // Symbol table + the string table immediately after it.
         let symtab = header.pointer_to_symbol_table as usize;
@@ -321,6 +322,8 @@ impl<'a> ParsedHeaders<'a> {
         let mut long_section_names = Vec::new();
         let mut droppable_sections = Vec::with_capacity(sections.len());
         let mut gnu_lto_sections = false;
+        let mut addrsig_sections = Vec::new();
+        let mut zero_backed = Vec::new();
         let mut section_families = SectionFamilies::default();
         let mut directives = Vec::new();
         let mut directive_start = 0;
@@ -357,8 +360,15 @@ impl<'a> ParsedHeaders<'a> {
             } else {
                 0
             });
-            section_families.insert(SectionFamilies::of_section(section_name, section, section_bytes(data, section)));
+            let families = SectionFamilies::of_section(section_name, section, section_bytes(data, section));
+            if families.contains(SectionFamilies::ZERO_BACKED) {
+                zero_backed.push(i as u32);
+            }
+            section_families.insert(families);
             gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
+            if section_name == b".llvm_addrsig" {
+                addrsig_sections.push(i as u32);
+            }
         }
         Ok(CoffObject {
             origin: Default::default(),
@@ -378,6 +388,8 @@ impl<'a> ParsedHeaders<'a> {
             long_section_names,
             droppable_sections,
             gnu_lto_sections,
+            addrsig_sections,
+            zero_backed,
             directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
@@ -392,7 +404,7 @@ impl<'a> ParsedHeaders<'a> {
     }
 }
 #[cold]
-fn declare_section(sections: &mut Vec<SectionHeader>, symbol: &mut Symbol, strings: &[u8]) -> Result<()> {
+fn declare_section(sections: &mut SectionHeaders<'_>, symbol: &mut Symbol, strings: &[u8]) -> Result<()> {
     let name = symbol.long_name_offset().map_or(&symbol.name_raw[..], |offset| &strings[offset..]);
     sections.push(SectionHeader::empty_declaration(&name[..symbol.name_len as usize], symbol.value));
     symbol.section_number = i32::try_from(sections.len())?;
@@ -528,6 +540,14 @@ impl<'a> CoffObject<'a> {
         &sh.name[..end]
     }
     /// Whether any section is named `.gnu.lto_*`, GCC's LTO GIMPLE.
+    /// The sections with a size but no bytes in the file.
+    pub fn zero_backed(&self) -> impl Iterator<Item = usize> + '_ {
+        self.zero_backed.iter().map(|&at| at as usize)
+    }
+    /// The `.llvm_addrsig` sections, which list symbols whose addresses matter.
+    pub fn addrsig_sections(&self) -> impl ExactSizeIterator<Item = &SectionHeader> {
+        self.addrsig_sections.iter().map(|&at| &self.sections[at as usize])
+    }
     pub fn has_gnu_lto_sections(&self) -> bool {
         self.gnu_lto_sections
     }

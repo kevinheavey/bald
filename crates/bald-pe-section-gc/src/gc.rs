@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_comdat::Comdat;
+use bald_pe_names::names::{IdItem, NONE, NameMap};
 use bald_pe_write_plan::collect_forced_symbols;
 use bald_pe_write_types::InputSectionRef;
 use bstr::ByteSlice;
@@ -55,17 +56,15 @@ impl Definition {
 }
 
 pub struct Definitions<'a> {
-    /// Definitions by name ID, with their names, given the link's table;
-    /// `names` then holds only names that table lacks.
-    by_id: Vec<Option<(&'a [u8], Definition)>>,
-    names: bald_pe_names::names::NameMap<'a, Definition>,
+    /// By name ID, given the link's table.
+    names: NameMap<'a, Definition>,
     alternatives: Vec<Vec<Definition>>,
 }
-/// Each object's definitions in symbol order, with name IDs where known.
-type Groups<'a> = [Vec<(&'a [u8], Option<u32>, Definition)>];
+/// Each object's definitions in symbol order.
+type Groups<'a> = Vec<Vec<IdItem<'a, Definition>>>;
 
 impl<'a> Definitions<'a> {
-    fn from_groups(par: &bald_par::Par, groups: &Groups<'a>, table: bald_coff::Names<'_>) -> Self {
+    fn from_groups(par: &bald_par::Par, groups: Groups<'a>, table: bald_coff::Names<'a>) -> Self {
         let alternatives = bald_par::Mutex::new(Vec::<Vec<Definition>>::new());
         let merge = |old: &mut Definition, new: Definition| {
             if *old == new {
@@ -84,47 +83,15 @@ impl<'a> Definitions<'a> {
                 }
             });
         };
-        let mut by_id = vec![None; table.map_or(0, |table| table.count())];
-        let named: Vec<Vec<_>> = groups
-            .iter()
-            .map(|group| {
-                let mut named = Vec::new();
-                for &(name, id, definition) in group {
-                    let id = table.and_then(|table| id.map(|id| id as usize).or_else(|| table.lookup(name)));
-                    match id.and_then(|id| by_id.get_mut(id)) {
-                        Some(Some((_, old))) => merge(old, definition),
-                        Some(slot) => *slot = Some((name, definition)),
-                        None => named.push((name, definition)),
-                    }
-                }
-                named
-            })
-            .collect();
-        let names = bald_pe_names::names::NameMap::from_groups(par, &named, merge);
-        Self { by_id, names, alternatives: alternatives.into_inner() }
-    }
-
-    /// `name`'s definition, given the table the IDs are of.
-    fn get(&self, name: &[u8], table: bald_coff::Names<'_>) -> Option<&Definition> {
-        match table.and_then(|table| table.lookup(name)) {
-            Some(id) => self.by_id.get(id)?.as_ref().map(|(_, definition)| definition),
-            None => self.names.get(name),
-        }
-    }
-    fn insert_if_absent(&mut self, name: &'a [u8], definition: Definition, table: bald_coff::Names<'_>) {
-        match table.and_then(|table| table.lookup(name)).and_then(|id| self.by_id.get_mut(id)) {
-            Some(slot) => _ = slot.get_or_insert((name, definition)),
-            None => self.names.insert_if_absent(name, definition),
-        }
-    }
-    fn remove(&mut self, name: &[u8], table: bald_coff::Names<'_>) {
-        match table.and_then(|table| table.lookup(name)).and_then(|id| self.by_id.get_mut(id)) {
-            Some(slot) => *slot = None,
-            None => _ = self.names.remove(name),
-        }
-    }
-    fn values(&self) -> impl Iterator<Item = &Definition> {
-        self.by_id.iter().flatten().map(|(_, definition)| definition).chain(self.names.values())
+        let names = match table {
+            Some(table) => NameMap::from_groups_merging(par, groups, table, merge),
+            None => {
+                let named: Vec<Vec<_>> =
+                    groups.iter().map(|group| group.iter().map(|item| (item.name, item.value)).collect()).collect();
+                NameMap::from_groups(par, &named, merge)
+            }
+        };
+        Self { names, alternatives: alternatives.into_inner() }
     }
 
     fn candidates<'s>(&'s self, definition: &'s Definition) -> &'s [Definition] {
@@ -144,8 +111,8 @@ impl<'a> Definitions<'a> {
         kept: &[Vec<bool>],
         map: impl Fn(LiveDefinition) -> T + Sync,
     ) -> bald_pe_names::names::NameMap<'a, T> {
-        let Self { by_id, names, alternatives } = self;
-        let icf = |definition: Definition| {
+        let Self { names, alternatives } = self;
+        names.filter_map(par, |definition: Definition| {
             let candidates = match &definition {
                 Definition::Alternatives(index) => alternatives[*index].as_slice(),
                 Definition::Section(..) | Definition::Absolute(_) | Definition::Common => {
@@ -153,26 +120,12 @@ impl<'a> Definitions<'a> {
                 }
             };
             Self::first_live(candidates, kept).map(&map)
-        };
-        if by_id.is_empty() {
-            return names.filter_map(par, icf);
-        }
-        // In chunks, in ID order and then the names without one: the map
-        // hashes each group's names on a thread of its own, and one group
-        // left a million names to one thread (39 ms of Godot's link).
-        let mut groups: Vec<Vec<_>> = par
-            .chunks(&by_id, 1 << 8)
-            .map(|chunk| {
-                chunk.iter().flatten().filter_map(|&(name, definition)| Some((name, icf(definition)?))).collect()
-            })
-            .collect();
-        groups.push(names.entries().filter_map(|(name, &definition)| Some((name, icf(definition)?))).collect());
-        bald_pe_names::names::NameMap::from_groups(par, &groups, |_, _| {})
+        })
     }
 
     #[cfg(test)]
     fn icf(&self, name: &[u8], kept: &[Vec<bool>]) -> Option<LiveDefinition> {
-        Self::first_live(self.candidates(self.get(name, None)?), kept)
+        Self::first_live(self.candidates(self.names.get(name)?), kept)
     }
 
     fn first_live(candidates: &[Definition], kept: &[Vec<bool>]) -> Option<LiveDefinition> {
@@ -199,7 +152,7 @@ pub fn retain_reachable<'a>(
     objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<Comdat>>],
     kept: &mut [Vec<bool>],
-    options: GcOptions<'_>,
+    options: GcOptions<'a>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Definitions<'a>> {
     // COMDAT selection propagates winners to associative metadata too.
@@ -226,7 +179,7 @@ pub fn retain_reachable<'a>(
         .enumerate()
         .map(|(oi, object)| {
             let ids = options.names.and_then(|names| object.name_ids(names.table()));
-            let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+            let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().unwrap_or(NONE);
             let mut definitions = Vec::new();
             let mut weak = Vec::new();
             for (index, symbol) in object.named_symbols() {
@@ -237,18 +190,16 @@ pub fn retain_reachable<'a>(
                         if *kept[oi].get(si).context("COFF definition names a missing input section")?
                             && !roles[oi][si].is_some_and(|role| role.replaces_name(name))
                         {
-                            definitions.push((
-                                name,
-                                id(index),
-                                Definition::Section(InputSectionRef::from_indices_unchecked(oi, si), symbol.value),
-                            ));
+                            let value =
+                                Definition::Section(InputSectionRef::from_indices_unchecked(oi, si), symbol.value);
+                            definitions.push(IdItem { name, id: id(index), value });
                         }
                     } else if symbol.section_number < 0 || symbol.value != 0 {
                         // Absolute/common definitions stop an alternate-name chain.
-                        definitions.push((
+                        definitions.push(IdItem {
                             name,
-                            id(index),
-                            if symbol.section_number == -1 {
+                            id: id(index),
+                            value: if symbol.section_number == -1 {
                                 Definition::Absolute(
                                     if oi == 0 && bald_coff_types::SyntheticObject::Defsym.is(&object.name) {
                                         options
@@ -263,7 +214,7 @@ pub fn retain_reachable<'a>(
                             } else {
                                 Definition::Common
                             },
-                        ));
+                        });
                     }
                 } else if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
                     && let Some(alias) = bald_pe_weak::Alias::at(object, oi, index)?
@@ -291,7 +242,7 @@ pub fn retain_reachable<'a>(
                 || resolved
                     .get_or_init(|| {
                         let mut names: FxHashSet<Vec<u8>> =
-                            definition_groups.iter().flatten().map(|(name, ..)| name.to_vec()).collect();
+                            definition_groups.iter().flatten().map(|item| item.name.to_vec()).collect();
                         for import in options.imports {
                             names.insert([b"__imp_", import.name.as_slice()].concat());
                             if import.import_type == bald_coff_archive::IMPORT_TYPE_CODE {
@@ -322,9 +273,9 @@ pub fn retain_reachable<'a>(
             }
         }
     }
-    let mut definitions = Definitions::from_groups(par, &definition_groups, options.names);
+    let mut definitions = Definitions::from_groups(par, definition_groups, options.names);
     for (name, definition) in local_weak {
-        definitions.insert_if_absent(name, definition, options.names);
+        definitions.names.insert_if_absent(name, definition);
     }
     // GNU ld's script defines the runtime lists itself: a reference never
     // reaches an archive's fallback copy (libgcc's `.bss` __CTOR_LIST__).
@@ -333,10 +284,9 @@ pub fn retain_reachable<'a>(
             s.effective_assignments().any(|a| !a.provide && a.name.as_bytes() == name)
         };
         if options.gnu_ld && options.script_sections.is_none_or(assigned) {
-            definitions.remove(name, options.names);
+            definitions.names.remove(name);
         }
     }
-    drop(definition_groups);
     let alternate: FxHashMap<_, _> = alternate_list.into_iter().collect();
     let mut imports = FxHashMap::default();
     for import in options.imports {
@@ -349,7 +299,7 @@ pub fn retain_reachable<'a>(
     }
     let table = options.names;
     let symbol_ids = objects.iter().map(|o| table.and_then(|table| o.name_ids(table.table()))).collect();
-    let bindings = Bindings { definitions, weak, alternate, imports, table, symbol_ids, ends: Default::default() };
+    let bindings = Bindings { definitions, weak, alternate, imports, symbol_ids, ends: Default::default() };
 
     phase("pe-gc-bindings");
     // Build direct, deduplicated edges while memoizing each external lookup.
@@ -452,7 +402,9 @@ pub fn retain_reachable<'a>(
             }
         }
     } else if options.export_all {
-        for target in bindings.definitions.values().filter_map(|definition| bindings.definitions.section(definition)) {
+        for target in
+            bindings.definitions.names.values().filter_map(|definition| bindings.definitions.section(definition))
+        {
             enqueue(target, &mut live, &mut work);
         }
     }
@@ -702,8 +654,7 @@ struct Bindings<'a, 'imports> {
     /// Each import, and whether it defines the plain name as well as
     /// `__imp_X`: a data import does not.
     imports: FxHashMap<&'imports [u8], bool>,
-    table: bald_coff::Names<'imports>,
-    /// Each object's symbols' name IDs in `table`, where it has them.
+    /// Each object's symbols' name IDs, where it has them.
     symbol_ids: Vec<Option<&'a [u32]>>,
     ends: bald_pe_names::chains::Ends<Option<InputSectionRef>>,
 }
@@ -713,7 +664,9 @@ impl Bindings<'_, '_> {
     /// name ID first, which finds the definition `resolve` would.
     fn resolve_at(&self, oi: usize, index: usize, name: &[u8]) -> Option<InputSectionRef> {
         let id = self.symbol_ids.get(oi).copied().flatten().and_then(|ids| ids.get(index));
-        if let Some(Some((_, definition))) = id.and_then(|&id| self.definitions.by_id.get(id as usize)) {
+        if let Some(&id) = id.filter(|&&id| id != NONE)
+            && let Some(definition) = self.definitions.names.get_at(Some(id as usize), name)
+        {
             return self.definitions.section(definition);
         }
         self.resolve(name)
@@ -724,7 +677,7 @@ impl Bindings<'_, '_> {
     }
     /// The name `name` leads to, or the section it resolves to.
     fn step<'s>(&'s self, name: &'s [u8]) -> Result<&'s [u8], Option<InputSectionRef>> {
-        if let Some(&target) = self.definitions.get(name, self.table) {
+        if let Some(&target) = self.definitions.names.get(name) {
             return Err(self.definitions.section(&target));
         }
         if let Some(&fallback) = self.weak.get(name) {
@@ -747,6 +700,10 @@ impl Bindings<'_, '_> {
 mod tests {
     use super::*;
     use bald_binary_read::endian::{ByteOrder, Le};
+
+    fn item(name: &[u8], value: Definition) -> IdItem<'_, Definition> {
+        IdItem { name, id: NONE, value }
+    }
 
     #[test]
     fn shared_definitions_preserve_order_after_gc() {
@@ -872,11 +829,10 @@ mod tests {
         bytes[90] = 3;
         Le::put_at(&mut bytes, 92, 4u32);
         let bindings = Bindings {
-            definitions: bald_test_support_par::par(|par| Definitions::from_groups(par, &[], None)),
+            definitions: bald_test_support_par::par(|par| Definitions::from_groups(par, Vec::new(), None)),
             weak: FxHashMap::default(),
             alternate: FxHashMap::default(),
             imports: FxHashMap::default(),
-            table: None,
             symbol_ids: Vec::new(),
             ends: Default::default(),
         };
@@ -904,9 +860,9 @@ mod tests {
             definitions: bald_test_support_par::par(|par| {
                 Definitions::from_groups(
                     par,
-                    &[vec![
-                        (b"target".as_slice(), None, Definition::Section(target, 0)),
-                        (b"other".as_slice(), None, Definition::Section(other, 0)),
+                    vec![vec![
+                        item(b"target", Definition::Section(target, 0)),
+                        item(b"other", Definition::Section(other, 0)),
                     ]],
                     None,
                 )
@@ -916,7 +872,6 @@ mod tests {
                 .into_iter()
                 .collect(),
             imports: [(b"import".as_slice(), true)].into_iter().collect(),
-            table: None,
             symbol_ids: Vec::new(),
             ends: Default::default(),
         };
@@ -929,10 +884,10 @@ mod tests {
         bindings.definitions = bald_test_support_par::par(|par| {
             Definitions::from_groups(
                 par,
-                &[vec![
-                    (b"target".as_slice(), None, Definition::Section(target, 0)),
-                    (b"other".as_slice(), None, Definition::Section(other, 0)),
-                    (b"alias".as_slice(), None, Definition::Section(other, 0)),
+                vec![vec![
+                    item(b"target", Definition::Section(target, 0)),
+                    item(b"other", Definition::Section(other, 0)),
+                    item(b"alias", Definition::Section(other, 0)),
                 ]],
                 None,
             )

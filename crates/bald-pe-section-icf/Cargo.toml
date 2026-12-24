@@ -11,7 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 rayon.workspace = true
-bstr.workspace = true
 bald-pe-auto-export.workspace = true
 bald-relink-reuse.workspace = true
 bald-pe-export-request.workspace = true

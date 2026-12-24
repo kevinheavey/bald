@@ -6,7 +6,12 @@
 //! workers, and planning made a dozen to find a few import headers, weak
 //! externals or COMMON symbols, most often none.
 
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SectionHeader, Symbol};
+pub mod raw_sections;
+pub mod section_headers;
+
+use bald_coff_types::{
+    IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, IMAGE_SYM_UNDEFINED, SectionHeader, Symbol,
+};
 
 /// An object's external symbols, and which rare kinds it has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -15,23 +20,44 @@ pub struct SymbolIndex {
     pub externals: Box<[u32]>,
     /// The indices of the symbols of class WEAK_EXTERNAL, ascending.
     pub weaks: Box<[u32]>,
+    /// The indices of the external symbols that only refer to a name, ascending.
+    pub undefined: Box<[u32]>,
     /// Whether an external symbol is COMMON.
     pub common: bool,
+    /// Whether a symbol of another class than EXTERNAL and WEAK_EXTERNAL is undefined.
+    pub undefined_locals: bool,
+    /// The indices of the symbols that `@feat.00` can be the name of: with it
+    /// in the record, or with a name of its length in the string table.
+    pub features: Box<[u32]>,
 }
 
 impl SymbolIndex {
     pub fn of(symbols: &[Symbol]) -> Self {
         let mut index = Self::default();
         let (mut externals, mut weaks) = (Vec::new(), Vec::new());
+        let (mut undefined, mut features) = (Vec::new(), Vec::new());
         for (at, symbol) in (0u32..).zip(symbols) {
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                 externals.push(at);
-                index.common |= symbol.common_size().is_some();
-            }
-            if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+                if symbol.section_number == IMAGE_SYM_UNDEFINED {
+                    if symbol.value == 0 {
+                        undefined.push(at);
+                    } else {
+                        index.common = true;
+                    }
+                }
+            } else if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                 weaks.push(at);
+            } else {
+                // An auxiliary record's place holds a symbol of class zero.
+                index.undefined_locals |= symbol.section_number == IMAGE_SYM_UNDEFINED && symbol.storage_class != 0;
+            }
+            if symbol.name_raw == *b"@feat.00" || symbol.name_len == 8 && symbol.long_name_offset().is_some() {
+                features.push(at);
             }
         }
+        index.undefined = undefined.into_boxed_slice();
+        index.features = features.into_boxed_slice();
         index.externals = externals.into_boxed_slice();
         index.weaks = weaks.into_boxed_slice();
         index
@@ -125,15 +151,21 @@ mod tests {
         let undefined = symbol(IMAGE_SYM_CLASS_EXTERNAL, 0, 0);
         let local = symbol(IMAGE_SYM_CLASS_STATIC, 1, 0);
         let plain = SymbolIndex::of(&[local, defined, Symbol::placeholder(), undefined]);
-        assert_eq!(plain, SymbolIndex { externals: [1, 3].into(), weaks: [].into(), common: false });
+        assert_eq!(plain, SymbolIndex { externals: [1, 3].into(), undefined: [3].into(), ..Default::default() });
         let common = SymbolIndex::of(&[symbol(IMAGE_SYM_CLASS_EXTERNAL, 0, 16)]);
-        assert_eq!(common, SymbolIndex { externals: [0].into(), weaks: [].into(), common: true });
+        assert_eq!(common, SymbolIndex { externals: [0].into(), common: true, ..Default::default() });
         let weak = SymbolIndex::of(&[symbol(IMAGE_SYM_CLASS_WEAK_EXTERNAL, 0, 0)]);
-        assert_eq!(weak, SymbolIndex { externals: [].into(), weaks: [0].into(), common: false });
+        assert_eq!(weak, SymbolIndex { weaks: [0].into(), ..Default::default() });
         let weak = |at| symbol(IMAGE_SYM_CLASS_WEAK_EXTERNAL, 0, at);
         let mixed = SymbolIndex::of(&[weak(0), defined, local, weak(3), weak(4), undefined, weak(6)]);
         assert_eq!(mixed.named().collect::<Vec<_>>(), [0, 1, 3, 4, 5, 6]);
         assert_eq!(plain.named().collect::<Vec<_>>(), [1, 3]);
+        let named = |name_raw, name_len| Symbol { name_raw, name_len, ..symbol(IMAGE_SYM_CLASS_STATIC, -1, 1) };
+        let long = [0, 0, 0, 0, 9, 0, 0, 0];
+        let features =
+            SymbolIndex::of(&[named(*b"@feat.00", 8), named(*b"@comp.id", 8), named(long, 8), named(long, 9)]);
+        assert_eq!(features, SymbolIndex { features: [0, 2].into(), ..Default::default() });
+        assert!(SymbolIndex::of(&[symbol(IMAGE_SYM_CLASS_STATIC, 0, 0)]).undefined_locals);
     }
 
     #[test]

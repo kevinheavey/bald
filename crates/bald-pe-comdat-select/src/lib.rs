@@ -11,6 +11,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_STATIC, MsvcCodegen};
 use bald_par::Par;
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,40 @@ struct ComdatWinner {
     selection: LeaderSelection,
     autortfm: bool,
     mixed: bool,
+}
+
+/// Each object's leaders found by symbol, as (section, name ID), and the
+/// link's name table, which gave the IDs.
+#[derive(Clone, Copy)]
+pub struct Leaders<'a> {
+    pub ids: &'a [Vec<(u32, u32)>],
+    pub names: &'a dyn bald_coff::SymbolNames,
+}
+
+/// The candidates of names whose every copy is `ANY`, where the first wins:
+/// chosen by name ID, without hashing or comparing a name.
+struct AnyWinners {
+    /// Each name's first such candidate, counting sections across the link.
+    first: Vec<AtomicU32>,
+    /// Whether the name also has a candidate with another rule.
+    mixed: Vec<AtomicBool>,
+    /// How many sections precede each object's.
+    before: Vec<u32>,
+}
+impl AnyWinners {
+    fn new(par: &Par, count: usize, info: &[Vec<Option<Comdat>>]) -> Option<Self> {
+        let mut total = 0u32;
+        let mut before = Vec::with_capacity(info.len());
+        for roles in info {
+            before.push(total);
+            total = total.checked_add(u32::try_from(roles.len()).ok()?).filter(|&total| total != u32::MAX)?;
+        }
+        Some(Self {
+            first: par.into_iter(0..count).map(|_| AtomicU32::new(u32::MAX)).collect(),
+            mixed: par.into_iter(0..count).map(|_| AtomicBool::new(false)).collect(),
+            before,
+        })
+    }
 }
 
 const _: () = assert!(size_of::<LeaderSelection>() == 1 && size_of::<ComdatWinner>() == 12);
@@ -140,9 +175,9 @@ fn merge_comdat(
                     "COMDAT `{}` has different sizes in {} ({}) and {} ({})",
                     String::from_utf8_lossy(key),
                     objects[previous_object].name,
-                    old.size_of_raw_data,
+                    { old.size_of_raw_data },
                     object.name,
-                    new.size_of_raw_data
+                    { new.size_of_raw_data }
                 );
             }
         }
@@ -181,17 +216,18 @@ pub fn select_comdats(
     mingw: bool,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
 ) -> Result<Vec<Vec<bool>>> {
-    select_comdats_policy(par, objects, info, force_multiple, SelectionPolicy::Standard { mingw })
+    select_comdats_policy(par, objects, info, None, force_multiple, SelectionPolicy::Standard { mingw })
 }
 /// GNU ld keeps the first copy and warns on size/content mismatches.
 pub fn select_comdats_gnu(
     par: &Par,
     objects: &[CoffObject],
     info: &[Vec<Option<Comdat>>],
+    leaders: Option<Leaders<'_>>,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
     warnings: &mut Vec<bald_pe_warning::Warning>,
 ) -> Result<Vec<Vec<bool>>> {
-    select_comdats_policy(par, objects, info, force_multiple, SelectionPolicy::Gnu(warnings))
+    select_comdats_policy(par, objects, info, leaders, force_multiple, SelectionPolicy::Gnu(warnings))
 }
 /// LLD preserves local identities of contributions that won when read and
 /// were displaced later. Their external definitions still bind the final winner.
@@ -199,13 +235,13 @@ pub fn select_with_displaced<'a>(
     par: &Par,
     objects: &[CoffObject<'a>],
     info: &mut [Vec<Option<Comdat<'a>>>],
-    mingw: bool,
-    msvc_ltcg: Option<MsvcCodegen<usize>>,
+    leaders: Option<Leaders<'_>>,
+    (mingw, msvc_ltcg): (bool, Option<MsvcCodegen<usize>>),
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
 ) -> Result<(Vec<Vec<bool>>, Vec<InputSectionRef>)> {
     let mut displaced = Vec::new();
     let policy = SelectionPolicy::TrackDisplaced { mingw, msvc_ltcg, displaced: &mut displaced };
-    let mut kept = select_comdats_policy(par, objects, info, force_multiple, policy)?;
+    let mut kept = select_comdats_policy(par, objects, info, leaders, force_multiple, policy)?;
     if displaced.is_empty() {
         return Ok((kept, displaced));
     }
@@ -260,6 +296,7 @@ fn select_comdats_policy(
     par: &Par,
     objects: &[CoffObject],
     info: &[Vec<Option<Comdat>>],
+    leaders: Option<Leaders<'_>>,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
     policy: SelectionPolicy<'_>,
 ) -> Result<Vec<Vec<bool>>> {
@@ -268,12 +305,34 @@ fn select_comdats_policy(
         SelectionPolicy::Gnu(warnings) => (true, Some(warnings), None, None),
         SelectionPolicy::TrackDisplaced { mingw, msvc_ltcg, displaced } => (mingw, None, Some(displaced), msvc_ltcg),
     };
-    let mut groups = vec![Vec::new(); info.len()];
+    // C2's copies have priority over earlier ones.
+    let leaders = leaders.filter(|_| !matches!(msvc_ltcg, Some(MsvcCodegen::Combined(_))));
+    let any = leaders.and_then(|leaders| AnyWinners::new(par, leaders.names.count(), info));
+    let mut groups = vec![(Vec::new(), Vec::new()); info.len()];
     let mut kept: Vec<Vec<bool>> = par
         .iter(info)
         .zip(par.iter_mut(&mut groups))
         .enumerate()
-        .map(|(object, (roles, group))| {
+        .map(|(object, (roles, (group, any_group)))| {
+            let mut ids = leaders.map_or(&[][..], |leaders| &leaders.ids[object]);
+            let sorted: Vec<(u32, u32)>;
+            if !ids.is_sorted() {
+                sorted = {
+                    let mut ids = ids.to_vec();
+                    ids.sort_unstable();
+                    ids
+                };
+                ids = &sorted;
+            }
+            // A leader named by its section has no symbol, but its name may
+            // be that of another's.
+            let mut id_of = |section: usize, key: &[u8]| {
+                while ids.first().is_some_and(|&(at, _)| (at as usize) < section) {
+                    ids.split_off_first();
+                }
+                let noted = ids.first().filter(|&&(at, id)| at as usize == section && id != u32::MAX);
+                noted.map(|&(_, id)| id as usize).or_else(|| leaders?.names.lookup(key))
+            };
             roles
                 .iter()
                 .enumerate()
@@ -293,6 +352,16 @@ fn select_comdats_policy(
                             )));
                         }
                         let autortfm = rule == LeaderSelection::AutoRtfmAny;
+                        if let Some(any) = &any
+                            && let Some(id) = id_of(section, key)
+                        {
+                            if rule == LeaderSelection::Any {
+                                any.first[id].fetch_min(any.before[object] + section as u32, Relaxed);
+                                any_group.push((section as u32, id as u32));
+                                return Ok(false);
+                            }
+                            any.mixed[id].store(true, Relaxed);
+                        }
                         group.push((
                             *key,
                             ComdatWinner {
@@ -308,6 +377,27 @@ fn select_comdats_policy(
                 .collect::<Result<Vec<_>>>()
         })
         .collect::<Result<Vec<_>>>()?;
+    let mut groups: Vec<Vec<_>> = (par.into_iter(groups).zip(par.iter_mut(&mut kept)).enumerate())
+        .map(|(object, ((mut group, any_group), kept))| {
+            let Some(any) = &any else { return group };
+            let before = group.len();
+            for (section, id) in any_group {
+                if any.mixed[id as usize].load(Relaxed) {
+                    let Some(Comdat::Leader { key, .. }) = info[object][section as usize] else { unreachable!() };
+                    let input = InputSectionRef::from_indices_unchecked(object, section as usize);
+                    let selection = LeaderSelection::Any;
+                    group.push((key, ComdatWinner { input, selection, autortfm: false, mixed: false }));
+                } else {
+                    kept[section as usize] = any.first[id as usize].load(Relaxed) == any.before[object] + section;
+                }
+            }
+            // As without IDs: in the order of the sections.
+            if group.len() != before {
+                group.sort_by_key(|(_, winner)| winner.input.section().index());
+            }
+            group
+        })
+        .collect();
     // C2 is first in the extraction list. LINK resolves native leaders
     // before comparing the generated contribution with their winner.
     // Rotate the group descriptors only, preserving object identities.
