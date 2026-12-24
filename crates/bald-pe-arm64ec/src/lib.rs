@@ -346,8 +346,8 @@ impl Image {
             let slot = file.get_mut(at..at + 4).context("ARM64EC entry thunk offset lies past the image")?;
             slot.copy_from_slice(&delta.to_le_bytes());
         }
-        sort_records::<8>(file, prepared, self.arm_pdata)?;
-        sort_records::<12>(file, prepared, self.x64_pdata)?;
+        sort_records::<8>(file, objects, prepared, self.arm_pdata)?;
+        sort_records::<12>(file, objects, prepared, self.x64_pdata)?;
         Ok(self.x64_pdata.map_or([0, 0], |(out, start, end)| [prepared.outsecs[out.index()].rva + start, end - start]))
     }
 }
@@ -355,12 +355,19 @@ impl Image {
 /// Sort one half of `.pdata` by function start, as lld-link sorts each.
 fn sort_records<const N: usize>(
     file: &mut [u8],
+    objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
     range: Option<(OutputSectionId, u64, u64)>,
 ) -> Result<()> {
     let Some((out, start, end)) = range else { return Ok(()) };
     let size = end - start;
-    ensure!(size.is_multiple_of(N as u64), "unexpected .pdata size: {size} is not a multiple of {N}");
+    if !size.is_multiple_of(N as u64) {
+        let half = |object: &CoffObject<'_>, section: usize| {
+            let machine = chunk_machine(object.header.machine, object.sections[section].characteristics);
+            (machine == IMAGE_FILE_MACHINE_AMD64) == (N == 12)
+        };
+        return Err(bald_pe_image_layout::pdata::partial_records(objects, prepared, out, (size, N as u64), half));
+    }
     let at = usize::try_from(prepared.outsecs[out.index()].file_off + start)?;
     let bytes = file.get_mut(at..at + size as usize).context(".pdata lies past the image")?;
     bytes.as_chunks_mut::<N>().0.sort_by_key(|record| u32::from_le_bytes(record[..4].try_into().unwrap()));

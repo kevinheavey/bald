@@ -159,6 +159,7 @@ fn input_edata(prepared: &Prepared<'_>) -> [u64; 2] {
 pub fn exception_directory(
     par: &bald_par::Par,
     file: &mut [u8],
+    objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<[u64; 2]> {
@@ -179,10 +180,10 @@ pub fn exception_directory(
         // and advertise its range as LLD does, without sorting x64 records.
         return Ok(if section.rva == 0 || size == 0 { [0, 0] } else { [section.rva, size] });
     }
-    ensure!(
-        section_size.is_multiple_of(record_size),
-        "unexpected .pdata size: {section_size} is not a multiple of {record_size}"
-    );
+    if !section_size.is_multiple_of(record_size) {
+        let sizes = (size, record_size as u64);
+        return Err(bald_pe_image_layout::pdata::partial_records(objects, prepared, index, sizes, |_, _| true));
+    }
     if section.rva == 0 || section_size < record_size {
         return Ok([0, 0]);
     }

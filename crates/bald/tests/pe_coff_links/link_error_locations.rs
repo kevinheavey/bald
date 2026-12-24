@@ -303,3 +303,36 @@ fn incremental_force_links_recount_an_edited_objects_uses() {
         has(&relink(), &[count]);
     }
 }
+
+/// The size alone did not say which of a link's objects was at fault.
+#[test]
+fn a_partial_exception_record_names_its_object() {
+    if !clang_tools(&[]) {
+        return;
+    }
+    let t = P::new();
+    let records = |bytes: usize| format!(".section .pdata,\"dr\"\n.zero {bytes}\n");
+    for (arch, machine, whole, partial) in
+        [("x86_64", "x64", 12, 8), ("aarch64", "arm64", 8, 4), ("arm64ec", "arm64ec", 8, 4)]
+    {
+        let triple = format!("{arch}-pc-windows-msvc");
+        cc_for(&t, &triple, "good.s", &format!(".text\n.globl start\nstart: ret\n{}", records(whole)), &[]);
+        cc_for(&t, &triple, "bad.s", &format!(".text\nret\n{}", records(partial)), &[]);
+        let error = fails(lld_link(&t, &[&format!("/machine:{machine}"), "good.obj", "bad.obj"]));
+        let size = whole + partial;
+        has(
+            &error,
+            &[&format!(
+                "unexpected .pdata size: {size} is not a multiple of {whole}\n>>> {partial} bytes in bad.obj\n"
+            )],
+        );
+        assert!(!error.contains("good.obj"), "{error}");
+    }
+    // Whole records that an excessive alignment pads.
+    let aligned = ".text\nret\n.section .pdata,\"dr\"\n.p2align 6\n.zero 12\n";
+    cc_for(&t, X64, "good.s", &format!(".text\n.globl start\nstart: ret\n{}", records(12)), &[]);
+    cc_for(&t, X64, "bad.s", aligned, &[]);
+    let error = fails(lld_link(&t, &["good.obj", "bad.obj"]));
+    has(&error, &["is not a multiple of 12\n>>> aligned to 64 bytes in bad.obj\n"]);
+    assert!(!error.contains("good.obj"), "{error}");
+}
