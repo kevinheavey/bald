@@ -263,6 +263,30 @@ fn equals_without_sysroot_keeps_relative_names() {
     }
 }
 
+/// An absolute INPUT in a script below a relative `--sysroot` is looked for
+/// there alone, also if the host has a file with the same name.
+#[test]
+fn relative_sysroot_hides_the_files_of_the_host() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
+    let main = start(&t, true);
+    let host = t.path("host/libfoo.a");
+    let below = format!("sdk{}", host.display());
+    archive(&t, "host/libfoo.a", 43);
+    archive(&t, &below, 42);
+    t.write("sdk/libbar.so", &format!("INPUT({})\n", host.display()));
+    let args = [main.as_str(), "--sysroot=sdk", "-L=", "-lbar"];
+    for mode in ["bald", "ld.lld"] {
+        let args = if mode == "bald" { &args[..] } else { &[args[0], args[1], "sdk/libbar.so"] };
+        reference(&t, mode, args, true);
+        compare(&t, mode, args, true);
+        assert_eq!((t.exit_code("reference"), t.exit_code("out")), (Some(42), Some(42)), "{mode}");
+        std::fs::rename(t.path(&below), t.path("away.a")).unwrap();
+        reference(&t, mode, args, false);
+        compare(&t, mode, args, false);
+        std::fs::rename(t.path("away.a"), t.path(&below)).unwrap();
+    }
+}
+
 /// LLD appends a script `SEARCH_DIR("=x")` to the sysroot as a path
 /// component, as it does `-L=x`; GNU ld concatenates the bytes, so its
 /// `<sysroot>x` directory wins there.

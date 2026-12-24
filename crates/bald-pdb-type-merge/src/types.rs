@@ -4,6 +4,7 @@
 //! Wire layouts: Microsoft cvinfo.h and LLVM's CodeViewTypes/TpiStream docs.
 //! Unknown records are rejected rather than copying potentially stale indices.
 
+use bald_pdb_type_facts::ahead::Ready;
 use bald_pdb_type_parallel as parallel;
 mod precomp;
 
@@ -54,7 +55,7 @@ pub fn merge_sources_with_servers_timed(
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
-    merge_sources_with_ifc_timed(par, modules, output_dir, inputs, None, phase)
+    merge_sources_with_ifc_timed(par, modules, output_dir, inputs, None, &Ready::default(), phase)
 }
 
 pub fn merge_sources_with_ifc_timed(
@@ -63,6 +64,7 @@ pub fn merge_sources_with_ifc_timed(
     output_dir: Option<&Path>,
     inputs: &[([u8; 16], PathBuf)],
     ifcs: Option<&bald_pdb_type_server::ifc::Inputs>,
+    ready: &Ready,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
     if let Some(ifcs) = ifcs {
@@ -76,7 +78,7 @@ pub fn merge_sources_with_ifc_timed(
     };
     if !modules.iter().any(|m| precomp::uses(m.types))
         && (cfg!(test) || (rayon::current_num_threads() > 1 && large()))
-        && let Some(merged) = parallel::merge_with_servers(par, modules, output_dir, inputs, phase)?
+        && let Some(merged) = parallel::merge_with_servers(par, modules, output_dir, inputs, ready, phase)?
     {
         #[cfg(test)]
         {

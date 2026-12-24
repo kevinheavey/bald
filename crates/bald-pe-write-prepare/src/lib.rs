@@ -1,6 +1,5 @@
 use bald_pe_write_types::SyntheticOptions;
 use bstr::BString;
-pub mod data_crcs;
 pub mod synthetics;
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
@@ -420,6 +419,7 @@ pub fn prepare_timed<'a>(
         SyntheticOptions {
             ex_dll_characteristics: opts.ex_dll_characteristics.encoded(opts.cet_compat),
             build_id: opts.build_id,
+            guid_of_pdb: opts.guid_of_pdb(),
             gnu_debug_directory: opts.gnu_debug_directory,
             debug_record: opts.debug_record,
             separate_debug_directory: opts.separate_debug_directory,

@@ -13,5 +13,9 @@ def ScanTable := [(false,false),(true,false),(false,true)].map fun (pie,shared) 
   match (do let t ← link_classes false (Array.make 5#usize [pie,shared,false,false,false]); Array.index_usize t 10#usize).match with
   | .ok c => some c.val
   | _ => none
+/-- The class of a 64-bit word in a shared library -/
+def ScanWord := match (build_rclass false true false false false).match with
+  | .ok t => (t.val[1]?).map fun c : Std.U8 => c.val
+  | _ => none
 
 end ScanClassCases

@@ -32,7 +32,7 @@ pub struct Inputs<'a> {
     pub order: &'a [OutputSectionId],
     /// Section number of each output section (1-based, 0 for none).
     /// Each input symbol's RVA (`u64::MAX` for none).
-    pub local_rvas: &'a [Vec<u64>],
+    pub local_rvas: &'a bald_pe_local_rvas::LocalRvas,
     /// The definitions resolution chose: an input's external symbol is
     /// listed only where it won, and the linker's own are listed too.
     pub definitions: &'a NameMap<'a, Def>,
@@ -340,6 +340,7 @@ fn definitions<'a>(
 fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
     let object = &inputs.objects[oi];
     let definition = definitions(inputs, object);
+    let locals = inputs.local_rvas.object(oi, object, &inputs.placements[oi]);
     let mut index = 0;
     while index < object.symbols.len() {
         let symbol = &object.symbols[index];
@@ -353,7 +354,7 @@ fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
         {
             continue;
         }
-        let rva = inputs.local_rvas[oi][at];
+        let rva = locals.and_then(|locals| locals.get(at)).unwrap_or(u64::MAX);
         if rva == u64::MAX {
             continue;
         }
@@ -396,6 +397,7 @@ fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut 
         return;
     }
     let definition = definitions(inputs, object);
+    let locals = inputs.local_rvas.object(oi, object, &inputs.placements[oi]);
     let mut push = |name, value, section, kind, class, claim| {
         rows.push(Row { name, value, section, kind, class, claim });
     };
@@ -469,7 +471,7 @@ fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut 
                 let value = u64::from(symbol.value);
                 push(name, value, -1, symbol.sym_type, IMAGE_SYM_CLASS_EXTERNAL, Claim::Own);
             } else if symbol.section_number > 0 {
-                let rva = inputs.local_rvas[oi][at];
+                let rva = locals.and_then(|locals| locals.get(at)).unwrap_or(u64::MAX);
                 let placement = inputs.placements[oi][symbol.section_number as usize - 1];
                 let out = &inputs.outsecs[placement.out.index()];
                 let number = inputs.outsecs[placement.out.index()].number();
@@ -814,7 +816,7 @@ mod tests {
                 placements: &[],
                 outsecs: &outsecs,
                 order: &order,
-                local_rvas: &[],
+                local_rvas: &Default::default(),
                 definitions: &definitions,
                 absolutes: &absolutes,
                 unresolved: &FxHashSet::default(),
@@ -915,7 +917,7 @@ mod tests {
             placements: &[],
             outsecs: &outsecs,
             order: &[id, OutputSectionId::from_usize_unchecked(1)],
-            local_rvas: &[],
+            local_rvas: &Default::default(),
             definitions: &definitions,
             absolutes: &FxHashMap::default(),
             unresolved: &rustc_hash::FxHashSet::default(),

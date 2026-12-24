@@ -47,6 +47,8 @@ pub struct Inputs<'c, 'a> {
     pub gnu_mode: bool,
     /// An ARM64EC link, whose imports define their ARM64EC names too.
     pub arm64ec: bool,
+    /// Where to offer each member's types, if they are wanted.
+    pub types_ahead: Option<&'c bald_pdb_type_facts::ahead::Queue<'a>>,
 }
 
 /// What a load changes besides its walk: kept across rounds, and only added
@@ -87,8 +89,20 @@ pub fn load<'a>(
     reason: usize,
     frontier: &Frontier<'_>,
 ) -> Result<Load<'a>> {
-    let Inputs { archives, paths, datas, context, thin_ahead, rewrite, recorded, definers, gnu, gnu_mode, arm64ec } =
-        *inputs;
+    let Inputs {
+        archives,
+        paths,
+        datas,
+        context,
+        thin_ahead,
+        rewrite,
+        recorded,
+        definers,
+        gnu,
+        gnu_mode,
+        arm64ec,
+        types_ahead,
+    } = *inputs;
     if gnu.is_some_and(|g| g.import_satisfied(reason, loc, definers, |id| frontier.is_defined(id))) {
         return Ok(Load::Claim(Arc::default()));
     }
@@ -151,6 +165,9 @@ pub fn load<'a>(
                         let mut object = coff::CoffObject::parse(name, bytes).ok()?;
                         if gnu_mode {
                             object.retain_gnu_directives();
+                        }
+                        if let (Some(ahead), Ok(types)) = (types_ahead, object.codeview_types()) {
+                            ahead.offer(types);
                         }
                         let planned = PlannedSymbols::new(&object, known, gnu_mode);
                         (object, planned)

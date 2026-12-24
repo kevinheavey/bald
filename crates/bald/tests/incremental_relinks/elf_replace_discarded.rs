@@ -244,3 +244,42 @@ fn functions_that_call_each_other_go_again_with_their_import() {
         }
     }
 }
+
+/// A function that nothing calls refers to a name as hidden, which hides the
+/// definition though a full link drops both. An edit that calls what was
+/// defined brings it back, and the image must not export it.
+#[test]
+fn a_dropped_hidden_reference_hides_a_definition_that_comes_back() {
+    skip_unless!(available("gcc") && available("nm"), "skipping: gcc or nm not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let flags = ["-fPIE", "-pie", "-ffunction-sections", "-Wl,--gc-sections,--export-dynamic-symbol=near*"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "far.o", "other.o"] };
+    std::fs::write(dir.join("far.c"), "int near(int x) { return x + 1; }\nint near_too(int x) { return x + 2; }\n")
+        .unwrap();
+    std::fs::write(
+        dir.join("other.c"),
+        "__attribute__((visibility(\"hidden\"))) int near(int);\n\
+         int dead(int x) { return near(x) + 1; }\nint live(int x) { return x; }\n",
+    )
+    .unwrap();
+    session.run("0", &[&["-O1", "-c", "far.c", "other.c"][..], &flags].concat());
+    let main = |value: &str| {
+        format!(
+            "#include <stdio.h>\nint near(int), near_too(int), live(int), dead(int);\n\
+             int main(void) {{ printf(\"%d\\n\", {value}); return 0; }}\n"
+        )
+    };
+    let exported = |file: &str| {
+        let mut names = names(dir, file, &["-D", "--defined-only"]);
+        names.retain(|name| name.starts_with("near"));
+        names
+    };
+    session.step("main.c", &main("live(1)"), "1\n");
+    // With what the patch adds to the object that has the reference, or not.
+    for value in ["live(1) + near(1)", "dead(0) + live(1)"] {
+        session.step("main.c", &main("live(1) + live(1)"), "2\n");
+        session.step("main.c", &main(value), "3\n");
+        assert_eq!(exported("out"), exported("fresh"), "{value}");
+    }
+}

@@ -1,0 +1,284 @@
+import ScanLoop
+import ImportSlots
+open Aeneas Aeneas.Std Result ControlFlow bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_reloc_scan_x86_64.bald_reloc_scan
+set_option linter.unusedSimpArgs false
+set_option linter.unusedSectionVars false
+/-! What the loop over a section notes: for each relocation the uses of symbols and the GOT slots that it asks for, and nothing else. -/
+namespace Scan.Loop
+open Scan.Forms Scan.Static Imports bald_reloc_scan_loop bald_reloc_records
+open bald_got_key (GotEntry)
+open bald_layout_types (ImportKind)
+open bald_reloc_scan_loop.demands (Demands)
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+/-- Every global that the file names is in the tables. -/
+structure Listed (cx : FileCx) : Prop where
+  known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length
+  named : ∀ g ∈ cx.globals.val, g.val < cx.common.resolution.globals.val.length
+
+/-- The number of noted calls. -/
+def called (out : Demands) : Nat := (out.gnu_hidden_calls.map fun v => v.val.length).getD 0
+
+/-- One relocation adds these uses of symbols and these slots. -/
+structure Notes (uses : List (Id × ImportKind)) (new : List GotEntry) (a b : Demands) : Prop where
+  honest : Honest b
+  uses : ∀ x, x ∈ b.imports.val ↔ x ∈ a.imports.val ∨ x ∈ uses
+  got : b.got.val = a.got.val ++ new
+  grown : b.imports.val.length ≤ a.imports.val.length + 2
+  words : b.absolute.val.length ≤ a.absolute.val.length + 1
+  consumed : b.consumed_deferred = a.consumed_deferred ∧ b.relaxed_imports = a.relaxed_imports
+  calls : called b ≤ called a + 1
+
+theorem Notes.none {a : Demands} (h : Honest a) : Notes [] [] a a :=
+  ⟨h,by simp,by simp,by omega,by omega,⟨rfl,rfl⟩,by omega⟩
+
+/-- The lists have room for what `k` more relocations add. -/
+structure Room (a : Demands) (k : Nat) : Prop where
+  got : a.got.val.length + k ≤ Std.Usize.max
+  uses : a.imports.val.length + 2 * k ≤ Std.Usize.max
+  words : a.absolute.val.length + 2 * k ≤ Std.Usize.max
+  noted : noted a + k ≤ Std.Usize.max
+  relaxed : a.relaxed_imports.val.length + k ≤ Std.Usize.max
+  calls : called a + k ≤ Std.Usize.max
+
+/-- A row behind a relaxed access asks for no slot and no use of its symbol. -/
+theorem reference_adds (cx : FileCx) (listed_ : Listed cx) (shndx : Std.Usize) (r : bald_elf_abi.Rela) (out : Demands)
+    (room : noted out < Std.Usize.max) (room' : out.relaxed_imports.val.length < Std.Usize.max) : ∃ b, note_reference cx shndx r out = ok b ∧
+      b.got = out.got ∧ b.absolute = out.absolute ∧ b.imports = out.imports ∧ b.filter = out.filter ∧ b.gnu_hidden_calls = out.gnu_hidden_calls ∧
+        noted b ≤ noted out + 1 ∧ b.relaxed_imports.val.length ≤ out.relaxed_imports.val.length + 1 := by
+  have dynamic : bald_reloc_scan.GF_DYNAMIC = ok 8#u8 := by
+    simp only [bald_reloc_scan.GF_DYNAMIC]; rw [Straight.shl _ _ (by decide)]; rfl
+  obtain ⟨n,rn⟩ : ∃ n, bald_elf_abi.Rela.sym r = ok n := (symbol r).elim fun n h => ⟨n,h.1⟩
+  obtain ⟨o,ro,mem⟩ := listed cx (UScalar.cast .Usize n)
+  unfold note_reference
+  simp only [rn,ro,lift,bind_ok,bind_tc_ok]
+  cases o with
+  | none => exact ⟨out,rfl,rfl,rfl,rfl,rfl,rfl,by omega,by omega⟩
+  | some g =>
+    have g_ := mem g rfl
+    have at_ : (UScalar.cast .Usize g : Std.Usize).val = g.val := by
+      rw [UScalar.cast_val_eq]
+      exact Nat.mod_eq_of_lt (by have := g.hBounds; have : g.val < 2^32 := this; scalar_tac)
+    obtain ⟨f,rf,_⟩ := Straight.result (Slice.index_usize_spec cx.global_flags (UScalar.cast .Usize g) (by rw [at_]; exact listed_.known g g_))
+    obtain ⟨x,rx⟩ : ∃ x, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice bald_resolve_types.Global) cx.common.resolution.globals
+        (UScalar.cast .Usize g) = ok x := by
+      obtain ⟨x,rx,_⟩ := Straight.result (alloc.vec.Vec.index_usize_spec cx.common.resolution.globals (UScalar.cast .Usize g) (by rw [at_]; exact listed_.named g g_))
+      exact ⟨x,by simpa using rx⟩
+    obtain ⟨v,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec out.relaxed_imports g (by omega))
+    have size : v.val.length = out.relaxed_imports.val.length + 1 := by simp [is]
+    simp only [bald_input_types.GlobalId.index,rf,dynamic,rx,push,bind_ok,bind_tc_ok]
+    cases (f &&& 8#u8 != 0#u8) <;> cases kind : x.def <;> simp only [bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true]
+    case false.DeferredUndef | true.DeferredUndef =>
+      cases kept : out.consumed_deferred with
+      | none =>
+        obtain ⟨w,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec (alloc.vec.Vec.new (Std.Usize × Std.U64)) (shndx,r.r_offset) (by simp; scalar_tac))
+        refine ⟨_,by simp only [core.option.Option.get_or_insert_with,P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once,Box.Insts.CoreDefaultDefault.default,
+            alloc.vec.Vec.Insts.CoreDefaultDefault.default,uncurry,push,bind_ok,bind_tc_ok]; rfl,?_⟩
+        refine ⟨rfl,rfl,rfl,rfl,rfl,?_,by simp only [size]; omega⟩
+        simp [noted,is,kept]
+      | some old =>
+        have few : old.val.length < Std.Usize.max := by simpa [noted,kept] using room
+        obtain ⟨w,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec old (shndx,r.r_offset) few)
+        refine ⟨_,by simp only [core.option.Option.get_or_insert_with,uncurry,push,bind_ok,bind_tc_ok]; rfl,?_⟩
+        refine ⟨rfl,rfl,rfl,rfl,rfl,?_,by simp only [size]; omega⟩
+        simp [noted,is,kept]
+    all_goals exact ⟨_,rfl,rfl,rfl,rfl,rfl,rfl,by simp only [noted]; omega,by (try simp only [size]); omega⟩
+
+/-- The one row that a relaxed access consumed. -/
+theorem consumed_adds (cx : FileCx) (listed_ : Listed cx) (shndx : Std.Usize) (rows : Relocations) (one : count rows = 1) (out : Demands)
+    (room : noted out < Std.Usize.max) (room' : out.relaxed_imports.val.length < Std.Usize.max) : ∃ b, note_consumed cx shndx rows out = ok b ∧
+      b.got = out.got ∧ b.absolute = out.absolute ∧ b.imports = out.imports ∧ b.filter = out.filter ∧ b.gnu_hidden_calls = out.gnu_hidden_calls ∧
+        noted b ≤ noted out + 1 ∧ b.relaxed_imports.val.length ≤ out.relaxed_imports.val.length + 1 := by
+  obtain ⟨len,rl,vl⟩ := len_exact rows
+  obtain ⟨r,here,_⟩ := read rows 0#usize (by rw [one]; decide)
+  obtain ⟨b,rb,rest⟩ := reference_adds cx listed_ shndx r out room room'
+  refine ⟨b,?_,rest⟩
+  obtain ⟨j,add,add',vj⟩ := Straight.plusSize 0#usize 1#usize (by change 0 + 1 ≤ _; scalar_tac)
+  have more : (0#usize : Std.Usize) < len := by change 0 < len.val; omega
+  have over : ¬j < len := by change ¬j.val < len.val; rw [vj]; change ¬0 + 1 < _; omega
+  unfold note_consumed note_consumed_loop
+  refine (LoopRounds.more (y := (b,j)) ?_).trans (LoopRounds.last ?_)
+  · simp only [note_consumed_loop.body,rl,more,ite_true,Relocations.at,here,core.option.Option.expect,Result.ofOption,uncurry,rb,add,add',lift,bind_ok,bind_tc_ok]
+  · simp only [note_consumed_loop.body,rl,over,ite_false,bind_ok,bind_tc_ok]
+
+/-- What the scan does with row `i`: it adds these uses and slots, and consumes `n` more rows. -/
+structure Ready (x : X86) (cx : FileCx) (shndx : Std.Usize) (text : X86Section) (rows : Relocations) (i : Std.Usize) (r : bald_elf_abi.Rela)
+    (uses : List (Id × ImportKind)) (new : List GotEntry) (n : Std.Usize) : Prop where
+  class_ : ∃ c, X86.class_of x cx.obj r = ok (.Ok c) ∧
+    -- A type that never needs its symbol is left out.
+    (X86.Insts.Bald_reloc_scan_loopRelocScanU8.resolves x cx c = ok false ∧ uses = [] ∧ new = [] ∧ n = 0#usize ∨
+      X86.Insts.Bald_reloc_scan_loopRelocScanU8.resolves x cx c = ok true ∧ ∀ a, Honest a → a.got.val.length < Std.Usize.max →
+        a.imports.val.length + 1 < Std.Usize.max → a.absolute.val.length < Std.Usize.max → called a < Std.Usize.max →
+          ∃ b, X86.site x c ⟨cx,shndx,rows,i,r,true⟩ text a = ok (.Ok n,b) ∧ Notes uses new a b)
+  few : new.length ≤ 1
+  takes : n.val = 0 ∨ n.val = 1 ∧ i.val + 1 < count rows
+
+private theorem still : 1#usize + 0#usize = ok 1#usize ∧ Std.Usize.wrapping_add 1#usize 0#usize = 1#usize := by
+  obtain ⟨z,a,b,v⟩ := Straight.plusSize 1#usize 0#usize (by change 1 ≤ _; scalar_tac)
+  have : z = 1#usize := UScalar.eq_of_val_eq v
+  subst this
+  exact ⟨a,b⟩
+
+private theorem two : 1#usize + 1#usize = ok 2#usize ∧ Std.Usize.wrapping_add 1#usize 1#usize = 2#usize := by
+  obtain ⟨z,a,b,v⟩ := Straight.plusSize 1#usize 1#usize (by change 2 ≤ _; scalar_tac)
+  have : z = 2#usize := UScalar.eq_of_val_eq v
+  subst this
+  exact ⟨a,b⟩
+
+/-- One round of the loop. -/
+theorem round (x : X86) (cx : FileCx) (listed_ : Listed cx) (shndx : Std.Usize) (text : X86Section) (rows : Relocations) (i : Std.Usize) (r : bald_elf_abi.Rela)
+    (here : Relocations.get rows i = ok (some r)) (lt : i.val < count rows) (small : shndx.val < 2^32 ∧ count rows < 2^32)
+    {uses : List (Id × ImportKind)} {new : List GotEntry} {n : Std.Usize} (ready : Ready x cx shndx text rows i r uses new n)
+    (a : Demands) (h : Honest a) (k : Nat) (room : Room a (k + 1 + n.val)) :
+    ∃ m b, scan_relocation false (target (σ := σ)) x text cx (shndx,rows,i) true a = ok (.Ok m,x,text,b) ∧ m.val = 1 + n.val ∧
+      Honest b ∧ (∀ y, y ∈ b.imports.val ↔ y ∈ a.imports.val ∨ y ∈ uses) ∧ b.got.val = a.got.val ++ new ∧ Room b k := by
+  obtain ⟨g0,u0,w0,n0,r0,c0⟩ := room
+  have whole : count rows ≤ Std.Usize.max := by obtain ⟨len,_,vl⟩ := len_exact rows; rw [← vl]; scalar_tac
+  obtain ⟨r',here',scratch⟩ := read rows i lt
+  have : r' = r := by have := here'.symm.trans here; simpa using this
+  subst this
+  obtain ⟨_,at_⟩ := scratch none
+  obtain ⟨c,cls,site⟩ := ready.class_
+  obtain ⟨id,rid⟩ := site_id shndx i small.1 (by omega)
+  obtain ⟨j,add,add',vj⟩ := Straight.plusSize i 1#usize (by change i.val + 1 ≤ _; omega)
+  replace vj : j.val = i.val + 1 := vj
+  obtain ⟨word,isWord⟩ := absolute_total (σ := σ) x c
+  obtain ⟨a1,push1,same1,few1⟩ : ∃ a1 : Demands, (if word then (do
+        let sri ← bald_input_types.SectionRelocationId.from_usize_unchecked shndx i
+        let v ← alloc.vec.Vec.push a.absolute sri
+        ok { a with absolute := v }) else ok a) = ok a1 ∧ a1 = {a with absolute := a1.absolute} ∧ a1.absolute.val.length ≤ a.absolute.val.length + 1 := by
+    cases word
+    · exact ⟨a,rfl,rfl,by omega⟩
+    · obtain ⟨v,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec a.absolute id (by omega))
+      exact ⟨{ a with absolute := v },by simp only [ite_true,rid,push,bind_ok,bind_tc_ok],rfl,by simp [is]⟩
+  have h1 : Honest a1 := by rw [same1]; exact h
+  have e1 : a1.got = a.got ∧ a1.imports = a.imports ∧ a1.consumed_deferred = a.consumed_deferred ∧ a1.relaxed_imports = a.relaxed_imports ∧
+      a1.gnu_hidden_calls = a.gnu_hidden_calls := by
+    refine ⟨?_,?_,?_,?_,?_⟩ <;> rw [same1]
+  obtain ⟨eg,eu,en,er,ec⟩ := e1
+  have called1 : called a1 = called a := by simp only [called,ec]
+  have noted1 : noted a1 = noted a := by simp only [noted,en]
+  rcases site with ⟨skip,rfl,rfl,rfl⟩ | ⟨need,run⟩
+  · refine ⟨1#usize,a1,?_,rfl,h1,by simp [eu],by simp [eg],?_⟩
+    · unfold scan_relocation
+      simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+        core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,skip,add,add',lift]
+    · constructor
+      · rw [eg]; omega
+      · rw [eu]; omega
+      · omega
+      · rw [noted1]; omega
+      · rw [er]; omega
+      · rw [called1]; omega
+  obtain ⟨b,site,adds⟩ := run a1 h1 (by rw [eg]; omega) (by rw [eu]; omega) (by omega) (by rw [called1]; omega)
+  have gb : b.got.val.length ≤ a.got.val.length + 1 := by rw [adds.got,eg,List.length_append]; have := ready.few; omega
+  have ub := adds.grown
+  have wb := adds.words
+  have kb := adds.calls
+  rw [called1] at kb
+  have nb : noted b = noted a := by simp only [noted,adds.consumed.1,en]
+  have rb : b.relaxed_imports = a.relaxed_imports := adds.consumed.2.trans er
+  rw [eu] at ub
+  rcases ready.takes with zero | ⟨one,more⟩
+  · have : n = 0#usize := UScalar.eq_of_val_eq zero
+    subst this
+    refine ⟨1#usize,b,?_,rfl,adds.honest,fun y => by rw [adds.uses,eu],by rw [adds.got,eg],?_⟩
+    · unfold scan_relocation
+      simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+        core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,need,add,add',lift,ite_true,scan_exact,site,bne_self_eq_false,still.1,still.2]
+    · constructor
+      · omega
+      · omega
+      · omega
+      · rw [nb]; omega
+      · rw [rb]; omega
+      · omega
+  · have : n = 1#usize := UScalar.eq_of_val_eq one
+    subst this
+    replace g0 : a.got.val.length + (k + 1 + 1) ≤ _ := g0
+    replace u0 : a.imports.val.length + 2 * (k + 1 + 1) ≤ _ := u0
+    replace w0 : a.absolute.val.length + 2 * (k + 1 + 1) ≤ _ := w0
+    replace n0 : noted a + (k + 1 + 1) ≤ _ := n0
+    replace c0 : called a + (k + 1 + 1) ≤ _ := c0
+    replace r0 : a.relaxed_imports.val.length + (k + 1 + 1) ≤ _ := r0
+    obtain ⟨p,q,rp,rq,cq⟩ := taken rows j 1#usize (by change j.val + 1 ≤ _; omega)
+    obtain ⟨b',cb,g,w,u,f,h',m,l⟩ := consumed_adds cx listed_ shndx q cq b (by rw [nb]; omega) (by rw [rb]; omega)
+    refine ⟨2#usize,b',?_,rfl,?_,fun y => by rw [u,adds.uses,eu],by rw [g,adds.got,eg],?_⟩
+    · unfold scan_relocation
+      simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+        core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,need,add,add',lift,ite_true,scan_exact,site,
+        show ((1#usize : Std.Usize) != 0#usize) = true by decide,rp,rq,cb,two.1,two.2]
+    · intro keys is
+      rw [u]
+      exact adds.honest keys (f ▸ is)
+    · constructor
+      · rw [g]; omega
+      · rw [u]; omega
+      · rw [w]; omega
+      · omega
+      · rw [rb] at l; omega
+      · have : called b' = called b := by simp only [called,h']
+        rw [this]; omega
+
+/-- The demands `b` are `a` with these uses and slots, and have room for what `k` more relocations add. -/
+structure Grows (uses : List (Id × ImportKind)) (new : List GotEntry) (k : Nat) (a b : Demands) : Prop where
+  honest : Honest b
+  uses : ∀ y, y ∈ b.imports.val ↔ y ∈ a.imports.val ∨ y ∈ uses
+  got : b.got.val = a.got.val ++ new
+  room : Room b k
+
+/-- What all rows of a section ask for. -/
+def whole {α : Type} (rows : Relocations) (f : Nat → List α) : List α := (List.range (count rows)).flatMap f
+
+/-- **A loaded section.** The scan adds exactly the uses and the slots that its relocations ask for, in their order. The row that a rewritten
+call consumes asks for nothing of its own. -/
+theorem section_notes (x : X86) (cx : FileCx) (listed_ : Listed cx) (once : cx.common.all_errors = false) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
+    (head : bald_elf_abi.Shdr) (is : cx.obj.sections.val[shndx.val]? = some head) (loaded : head.sh_flags &&& 2#u64 ≠ 0#u64)
+    (small : shndx.val < 2^32 ∧ count rows < 2^32) (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (n : Nat → Std.Usize)
+    (ready : ∀ (i : Std.Usize) r, Relocations.get rows i = ok (some r) → (∀ j, j + 1 = i.val → (n j).val = 0) →
+      Ready x cx shndx text rows i r (uses i.val) (new i.val) (n i.val))
+    (quiet : ∀ i, (n i).val = 1 → uses (i + 1) = [] ∧ new (i + 1) = [] ∧ (n (i + 1)).val = 0)
+    (out : Demands) (honest : Honest out) (more : Nat) (room : Room out (count rows + more)) :
+    ∃ b, scan_relocations false (target (σ := σ)) x cx shndx rows true text out = ok (.Ok (),x,text,b) ∧
+      Grows (whole rows uses) (whole rows new) more out b := by
+  let keep (i : Nat) (x' : X86) (s : X86Section) (b : Demands) : Prop :=
+    x' = x ∧ s = text ∧ i ≤ count rows ∧ (∀ j, j + 1 = i → (n j).val = 0) ∧ Honest b ∧ b.got.val = out.got.val ++ (List.range i).flatMap new ∧
+      (∀ y, y ∈ b.imports.val ↔ y ∈ out.imports.val ∨ ∃ k < i, y ∈ uses k) ∧ Room b (count rows + more - i)
+  suffices steps : ∀ x' s a (i : Std.Usize), i.val < count rows → keep i.val x' s a → ∃ m x'' s' a',
+      scan_relocation false (target (σ := σ)) x' s cx (shndx,rows,i) true a = ok (.Ok m,x'',s',a') ∧
+        1 ≤ m.val ∧ i.val + m.val ≤ count rows ∧ keep (i.val + m.val) x'' s' a' by
+    obtain ⟨x',s,b,run,same,still,_,_,h,got,use,last⟩ := scan_keeps false target cx shndx rows true head is loaded once keep steps x text out
+      ⟨rfl,rfl,Nat.zero_le _,by simp,honest,by simp,by simp,room⟩
+    refine ⟨b,by rw [run,same,still],h,fun y => ?_,got,by rw [Nat.add_sub_cancel_left] at last; exact last⟩
+    rw [use]
+    simp only [whole,List.mem_flatMap,List.mem_range]
+  rintro x' s a i lt ⟨rfl,still,_,before,h,got,use,room⟩
+  replace still : s = text := still
+  subst still
+  obtain ⟨r,here,_⟩ := read rows i lt
+  have ready := ready i r here before
+  have fits : i.val + 1 + (n i.val).val ≤ count rows := by rcases ready.takes with z | ⟨z,_⟩ <;> omega
+  obtain ⟨m,b,run,vm,hb,ub,gb,rb⟩ := round x' cx listed_ shndx s rows i r here lt small ready a h (count rows + more - (i.val + 1 + (n i.val).val))
+    (by rw [show count rows + more - (i.val + 1 + (n i.val).val) + 1 + (n i.val).val = count rows + more - i.val by omega]; exact room)
+  refine ⟨m,x',s,b,run,by omega,by omega,rfl,rfl,by omega,?_,hb,?_,?_,by rw [show i.val + m.val = i.val + 1 + (n i.val).val by omega]; exact rb⟩
+  · intro j e
+    rcases ready.takes with z | ⟨z,_⟩
+    · have : j = i.val := by omega
+      rw [this]; exact z
+    · have : j = i.val + 1 := by omega
+      rw [this]; exact (quiet _ z).2.2
+  · rcases ready.takes with z | ⟨z,_⟩
+    · rw [gb,got,show i.val + m.val = i.val + 1 by omega,List.range_succ]
+      simp
+    · rw [gb,got,show i.val + m.val = i.val + 1 + 1 by omega,List.range_succ,List.range_succ]
+      simp [(quiet _ z).2.1]
+  · intro y
+    rw [ub,use]
+    rcases ready.takes with z | ⟨z,_⟩
+    · rw [show i.val + m.val = i.val + 1 by omega]
+      simp only [Nat.lt_succ_iff_lt_or_eq,or_and_right,exists_or,exists_eq_left,or_assoc]
+    · rw [show i.val + m.val = i.val + 1 + 1 by omega]
+      simp only [Nat.lt_succ_iff_lt_or_eq,or_and_right,exists_or,exists_eq_left,or_assoc,(quiet _ z).1,List.not_mem_nil,or_false]
+
+#print axioms section_notes
+end Scan.Loop

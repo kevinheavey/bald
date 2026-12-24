@@ -63,7 +63,7 @@ fn public_symtab_preserves_distinct_thunk_addresses_and_symbol_policy() {
                                 placements: &[],
                                 outsecs: &outsecs,
                                 order: &[text, data],
-                                local_rvas: &[],
+                                local_rvas: &Default::default(),
                                 definitions: &definitions,
                                 alias_publics: &[],
                                 absolutes: &FxHashMap::default(),

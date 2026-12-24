@@ -3,7 +3,7 @@ import SystemLinkScan
 
 /-! The reference plans the same for a symbol that a shared library defines. -/
 set_option linter.unusedSimpArgs false
-open bald_reloc_scan_x86_64_imports.bald_layout_types (ImportKind)
+open bald_reloc_scan_x86_64.bald_layout_types (ImportKind)
 open SystemLink SystemLink.Plan
 namespace Imports
 

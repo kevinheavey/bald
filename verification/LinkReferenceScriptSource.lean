@@ -55,7 +55,7 @@ structure State where
   scripts : Array String := #[]
   deriving Repr
 
-/-- A path beginning with = or $SYSROOT lies in the target system. -/
+/-- A path beginning with = or $SYSROOT lies in the target system. GNU ld replaces them in the name after -l too. -/
 def rooted (sysroot path : String) : String :=
   match path.dropPrefix? "=", path.dropPrefix? "$SYSROOT" with
   | some p, _ | _, some p => sysroot ++ p.toString
@@ -72,8 +72,9 @@ def constrain (s : State) (name : String) : ResultOf State := do
 def State.suits [Disk m] (s : State) : String → m Bool := LinkReference.ScriptSource.suits s.wanted
 
 def inputPath [Disk m] (s : State) (name : String) (static fromScript : Bool) : m String := do
-  if name.startsWith "-l" && name.length > 2 then
-    return ← library s.suits s.dirs (name.drop 2).toString static
+  -- A script can name a file `-l`. On the command line, that is a library without a name.
+  if name.startsWith "-l" && (name.length > 2 || !fromScript) then
+    return ← library s.suits s.dirs (rooted s.sysroot (name.drop 2).toString) static
   if fromScript then return ← locate s.suits s.dirs name false
   return name
 
@@ -120,7 +121,7 @@ def constraint [Disk m] (s : State) (t : String) (names : List String) : m State
     Disk.lift (constrain s name)
   | _,_ => Disk.fail s!"invalid {t} arguments"
 
-/-- Whether a path lies in the sysroot, by its spelling. -/
+/-- Whether a path lies in the sysroot. Both are canonical. -/
 def inside (sysroot path : String) : Bool :=
   let parts := fun (s : String) => (s.startsWith "/",(s.splitOn "/").filter fun x => x != "" && x != ".")
   let (root,above) := parts sysroot
@@ -139,9 +140,13 @@ names files of that system. A relative name can lie next to the script, and is
 looked for there before the working directory and the search directories. -/
 def scriptPath [Disk m] (s : State) (script name : String) (static : Bool) : m String := do
   if name.startsWith "-l" && name.length > 2 then
-    return ← library s.suits s.dirs (name.drop 2).toString static
+    return ← library s.suits s.dirs (rooted s.sysroot (name.drop 2).toString) static
   if name.startsWith "=" then return rooted s.sysroot name
-  if name.startsWith "/" then return if inside s.sysroot script then s.sysroot ++ name else name
+  if name.startsWith "/" then
+    if s.sysroot == "" then return name
+    let root ← Disk.canonical s.sysroot
+    let script ← Disk.canonical script
+    return if inside root script then s.sysroot ++ name else name
   let near := besides script ++ "/" ++ name
   if ← usable s.suits near then return near
   if ← usable s.suits name then return name

@@ -134,6 +134,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
         type_server_dir: _,
         type_server_inputs,
         ifcs,
+        type_facts: _,
         skip_export_metadata: _,
         base_file: _,
         export_all_symbols,

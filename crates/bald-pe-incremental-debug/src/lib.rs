@@ -387,10 +387,11 @@ pub fn record(
             initialized_size: s.initialized_size,
         })
         .collect();
+    let locals = symbols.local_rvas.object(oi, o, &p.placements[oi])?;
     let mut c = Context {
         sections: Vec::new(),
         outputs,
-        locals: symbols.local_rvas[oi].clone(),
+        locals: (0..locals.len()).map(|index| locals.get(index).unwrap_or(bald_pe_write_plan::NO_RVA)).collect(),
         defs: Vec::new(),
         publics: Vec::new(),
         code_publics: opts.gnu_symbols,
@@ -408,11 +409,8 @@ pub fn record(
     if let Some(indices) = &symbols.public_sources {
         c.publics = indices[oi].clone();
     }
-    let targets = RelocTargetContext {
-        local_rvas: &symbols.local_rvas[oi],
-        placements: &p.placements[oi],
-        ..symbols.name_context(p, imports)
-    };
+    let targets =
+        RelocTargetContext { local_rvas: locals, placements: &p.placements[oi], ..symbols.name_context(p, imports) };
     if has_pdb {
         bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs)?;
     }
@@ -892,7 +890,7 @@ impl Change {
             objects,
             &[c.sections.iter().map(|s| s.placement).collect()],
             &defs,
-            std::slice::from_ref(&c.locals),
+            &bald_pe_local_rvas::LocalRvas::listed(vec![c.locals.clone()]),
             &c.outputs,
             bald_pe_write_debug::ModuleMetadata {
                 record_patches: false,

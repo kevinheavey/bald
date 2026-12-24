@@ -708,8 +708,8 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     let x := select #[] asked gs
     ∃ c es, c.History r.base r.needs es ∧ out = r.finish (r.collect c) ∧ Like x es ∧
       c.files.size = x.size ∧ ∀ i < x.size, SameObject x[i]! c.files[i]! := by
-  simp only [SystemLink.Resolved.run,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
-  obtain ⟨b,start,t,needed,c,ran,rfl⟩ := ok
+  simp only [SystemLink.Resolved.run,SystemLink.Request.choose,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
+  obtain ⟨c,⟨b,start,t,needed,ran⟩,rfl⟩ := ok
   obtain ⟨past,_,_⟩ := SystemLink.Request.begin_history start
   have past : Choosing.History r.base r.needs _ [] := past.need needed
   have q : Asked asked r.base r.needs := ⟨by simp [SystemLink.Request.base,plain],fun n => by

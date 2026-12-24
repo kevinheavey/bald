@@ -10,7 +10,7 @@ variable {m : Type → Type} [Disk m] [LawfulMonad m]
 
 /-- Where a library can lie, in the order of the reference. -/
 def candidates (dirs files : List String) : List String :=
-  dirs.flatMap fun d => files.map fun f => (System.FilePath.mk d / System.FilePath.mk f).toString
+  dirs.flatMap fun d => files.map fun f => d ++ "/" ++ f
 
 /-- The first of them that exists. -/
 def firstOf (yes : String → Bool) (paths : List String) (reason : String) : m String :=
@@ -39,8 +39,8 @@ theorem library_eq (yes : String → Bool) {suits : String → m Bool} (h : ∀ 
     library (m := m) suits dirs n static = firstOf yes
       (candidates dirs (if static then [s!"lib{n}.a"] else [s!"lib{n}.so",s!"lib{n}.a"])) s!"cannot find -l{n}" := by
   have archives := loop (m := m) (yes := yes) [s!"lib{n}.a"] dirs (fun d =>
-    if yes (System.FilePath.mk d / s!"lib{n}.a").toString then
-      pure (.done (some (System.FilePath.mk d / s!"lib{n}.a").toString,())) else pure (.yield (none,()))) (by
+    if yes (d ++ "/" ++ s!"lib{n}.a") then
+      pure (.done (some (d ++ "/" ++ s!"lib{n}.a"),())) else pure (.yield (none,()))) (by
         intro d
         simp only [candidates,List.flatMap_cons,List.flatMap_nil,List.map_cons,List.map_nil,List.append_nil,
           List.find?_cons,List.find?_nil]
@@ -60,8 +60,8 @@ theorem library_eq (yes : String → Bool) {suits : String → m Bool} (h : ∀ 
         simp only [archives,pure_bind,none_]
     · simp only [candidates,List.flatMap_cons,List.flatMap_nil,List.map_cons,List.map_nil,List.append_nil,
         List.find?_cons,List.find?_nil]
-      cases yes (System.FilePath.mk d / System.FilePath.mk ("lib" ++ n ++ ".so")).toString <;>
-        cases yes (System.FilePath.mk d / System.FilePath.mk ("lib" ++ n ++ ".a")).toString <;> simp
+      cases yes (d ++ "/" ++ ("lib" ++ n ++ ".so")) <;>
+        cases yes (d ++ "/" ++ ("lib" ++ n ++ ".a")) <;> simp
   · simp only [library,plain,h]
     simp only [ToString.toString,↓reduceIte,pure_bind] at archives ⊢
     simp only [archives,pure_bind,firstOf]
@@ -79,25 +79,24 @@ theorem archive_first {yes : String → Bool} {so a p : String} {dirs : List Str
     rw [split] at h archive ⊢
     simp only [candidates,List.flatMap_cons,List.flatMap_nil,List.map_cons,List.map_nil,List.append_nil,
       List.cons_append,List.nil_append,List.find?_cons,List.mem_cons,not_or] at h ih archive ⊢
-    cases e : yes (System.FilePath.mk d / System.FilePath.mk so).toString <;> simp only [e] at h
-    · cases f : yes (System.FilePath.mk d / System.FilePath.mk a).toString <;> simp only [f] at h ⊢
+    cases e : yes (d ++ "/" ++ so) <;> simp only [e] at h
+    · cases f : yes (d ++ "/" ++ a) <;> simp only [f] at h ⊢
       · exact ih h archive.2
       · exact h
     · cases h; exact (archive.1 rfl).elim
 
 /-- What it does for `-l:FILE`. -/
 theorem locate_eq (yes : String → Bool) {suits : String → m Bool} (h : ∀ p, usable suits p = pure (yes p)) (dirs : List String)
-    (file : String) (some_ : file.isEmpty = false) (nul : file.contains '\x00' = false)
-    (relative : (System.FilePath.mk file).isAbsolute = false) :
+    (file : String) (some_ : file.isEmpty = false) (nul : file.contains '\x00' = false) :
     locate (m := m) suits dirs file true = firstOf yes (candidates dirs [file]) s!"missing linker input {file}" := by
-  simp only [locate,some_,nul,relative,h]
+  simp only [locate,some_,nul,h]
   simp only [ToString.toString,Bool.or_false,Bool.false_eq_true,↓reduceIte,pure_bind]
   rw [loop (yes := yes) [file] dirs _ (fun d => ?_)]
   · simp only [pure_bind,firstOf]
     cases (candidates dirs _).find? yes <;> rfl
   · simp only [candidates,List.flatMap_cons,List.flatMap_nil,List.map_cons,List.map_nil,List.append_nil,
       List.find?_cons,List.find?_nil]
-    cases yes (System.FilePath.mk d / System.FilePath.mk file).toString <;> simp
+    cases yes (d ++ "/" ++ file) <;> simp
 
 /-- The bytes of a text. -/
 def Bytes (x : Std.Str) (w : String) : Prop := x.val.map (·.val.toUInt8) = w.toByteArray.data.toList
@@ -133,7 +132,7 @@ theorem colon {x : Std.Str} {n : String} (t : Bytes x n) {rest} (e : x.val = 58#
 def Honest {D T F : Type} (lookup : core.ops.function.FnMut F (D × Std.Str) (Option T)) (dir : D → String)
     (yes : String → Bool) (found : String → T) : Prop :=
   ∀ f d file w, Bytes file w → ∃ g, lookup.call_mut f (d,file) =
-    ok (let p := (System.FilePath.mk (dir d) / System.FilePath.mk w).toString
+    ok (let p := (dir d ++ "/" ++ w)
       if yes p then some (found p) else none,g)
 
 private theorem first_eq {D T F : Type} {lookup : core.ops.function.FnMut F (D × Std.Str) (Option T)} {dir : D → String}
@@ -150,7 +149,7 @@ private theorem first_eq {D T F : Type} {lookup : core.ops.function.FnMut F (D �
       simp only [List.map_cons,List.cons_append,first,e,Std.bind_ok]
       simp only [candidates,List.flatMap_cons,List.flatMap_nil,List.append_nil,List.map_cons,List.cons_append,
         List.find?_cons] at ih ⊢
-      cases yes (System.FilePath.mk (dir d) / System.FilePath.mk w).toString
+      cases yes (dir d ++ "/" ++ w)
       · simpa using ih g
       · simp
   induction ds generalizing f with
@@ -177,8 +176,7 @@ theorem same_library {D T F I J : Type} (copy : core.marker.Copy D)
     (valid : lib.utf8.IsValidUTF8) (room : 6 + lib.val.length ≤ Usize.max)
     (dir : D → String) (yes : String → Bool) (found : String → T) (honest : Honest lookup dir yes found)
     {suits : String → m Bool} (present : ∀ p, usable suits p = pure (yes p))
-    (named : ∀ r, n.dropPrefix? ":" = some r → r.copy.isEmpty = false ∧ r.copy.contains '\x00' = false ∧
-      (System.FilePath.mk r.copy).isAbsolute = false) :
+    (named : ∀ r, n.dropPrefix? ":" = some r → r.copy.isEmpty = false ∧ r.copy.contains '\x00' = false) :
     ∃ paths reason, bald_input_selection.find copy into lookup dirs lib static f = ok ((paths.find? yes).map found) ∧
       library (m := m) suits (ds.map dir) n static = firstOf yes paths reason := by
   obtain ⟨names,shape,run⟩ := find_in_order copy into lookup dirs i ds start reads lib static f valid room
@@ -230,12 +228,12 @@ theorem same_library {D T F I J : Type} (copy : core.marker.Copy D)
     unfold Names at shape
     simp only [e,↓reduceIte] at shape
     obtain ⟨file,same,rfl⟩ := shape
-    obtain ⟨some_,nul,relative⟩ := named r cut
+    obtain ⟨some_,nul⟩ := named r cut
     have b : Bytes file r.copy := by
       unfold Bytes
       rw [same,tail]
     refine ⟨_,_,run.trans (first_eq honest (.cons b .nil) ds f),
-      Eq.trans ?_ (locate_eq yes present _ r.copy some_ nul relative)⟩
+      Eq.trans ?_ (locate_eq yes present _ r.copy some_ nul)⟩
     simp only [library,cut]
     rfl
 

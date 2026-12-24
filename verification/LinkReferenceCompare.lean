@@ -30,6 +30,7 @@ def comparison (args : List String) : IO (String → IO (SystemLink.Result (List
   let whole := beyond x
   return fun path => do
     let b ← pull path whole
+    let x := SystemLink.Compare.unloaded x b
     let result : SystemLink.Result (List String) := do
       if x.machine != .x86 then
         let a ← SystemLink.Plain.run x b

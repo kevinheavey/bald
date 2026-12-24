@@ -9,13 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-data-crcs.workspace = true
 bald-pe-write-types.workspace = true
 bald-par.workspace = true
 bald-code-addresses.workspace = true
 bald-cache-codec.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-comdat.workspace = true
-bald-pe-write-prepare.workspace = true
 bald-binary-read.workspace = true
 bald-coff.workspace = true
 bald-elf-types.workspace = true

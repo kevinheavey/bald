@@ -265,7 +265,7 @@ structure Row (cx : FileCx) (text : X86Section) (rows : Relocations) (i : Std.Us
 
 /-- In a static link with fixed addresses, Bald scans a loaded section whose
 relocations the reference accepts without an error, and asks for no GOT slot. -/
-theorem section_slots (self : X86) (fixed_ : Fixed self) (symbols absolute : Bool)
+theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (symbols absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false false symbols false absolute = ok self.classes)
     (text : X86Section) (cx : FileCx) (closed : Closed cx)
     (pic : cx.common.pic = false) (shndx : Std.Usize) (rows : Relocations)
@@ -308,7 +308,7 @@ theorem section_slots (self : X86) (fixed_ : Fixed self) (symbols absolute : Boo
   obtain ⟨id,rid⟩ := id_
   -- The absolute words are noted first.
   obtain ⟨c,cls⟩ : ∃ c, X86.class_of x cx.obj r = ok (.Ok c) := by
-    obtain ⟨c,_,_,cls,_⟩ := no_slot x fixed_ symbols absolute table ⟨cx,shndx,rows,i,r,true⟩ text a closed pic (fun _ => True) trivial
+    obtain ⟨c,_,_,cls,_⟩ := no_slot x first_ symbols absolute table ⟨cx,shndx,rows,i,r,true⟩ text a closed.toProgram (closed.home _) pic (fun _ => True) trivial
       ⟨a,local_call_same a _ closed.direct,trivial⟩ ⟨small.1,low⟩ up next
       (fun j h => (after j h).1) good.own good.inside room (good.accepted next fun j h => (after j h).1)
     exact ⟨c,cls⟩
@@ -330,7 +330,7 @@ theorem section_slots (self : X86) (fixed_ : Fixed self) (symbols absolute : Boo
     unfold scan_relocation
     simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
       core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,isNeed,add,add',lift]
-  obtain ⟨c',n,b,cls',site,⟨gotb,fewb,heldb⟩,one⟩ := no_slot x fixed_ symbols absolute table ⟨cx,shndx,rows,i,r,true⟩ text a1 closed pic
+  obtain ⟨c',n,b,cls',site,⟨gotb,fewb,heldb⟩,one⟩ := no_slot x first_ symbols absolute table ⟨cx,shndx,rows,i,r,true⟩ text a1 closed.toProgram (closed.home _) pic
     (fun b => b.got = out.got ∧ b.absolute.val.length ≤ out.absolute.val.length + i.val + 1 ∧ noted b ≤ noted out + i.val)
     ⟨got1,few1,held1⟩
     ⟨a1,local_call_same a1 _ closed.direct,got1,few1,held1⟩

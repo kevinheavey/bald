@@ -388,7 +388,7 @@ impl<'a> InputContext<'a> {
         bald_args_gnu_defaults::search_paths(arch, "")
             .into_iter()
             .map(|dir| match &self.sysroot {
-                Some(root) => root.join(dir.trim_start_matches('/')),
+                Some(root) => bald_script_text::below_sysroot(root, Path::new(&dir)),
                 None => PathBuf::from(dir),
             })
             .collect()

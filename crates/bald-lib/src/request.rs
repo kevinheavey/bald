@@ -29,9 +29,7 @@ pub(super) fn arguments(request: &LinkRequest, target: Target) -> Result<Vec<OsS
     for dir in &request.library_paths {
         let dir = text_path(dir)?;
         let prefix = if target == Target::Coff { "/libpath:" } else { "-L" };
-        if target == Target::Elf
-            && (dir.starts_with('=') || dir.starts_with("$SYSROOT") || dir.starts_with("${SYSROOT}"))
-        {
+        if target == Target::Elf && (dir.starts_with('=') || dir.starts_with("$SYSROOT")) {
             argv.push(format!("{prefix}./{dir}").into());
         } else {
             argv.push(format!("{prefix}{dir}").into());

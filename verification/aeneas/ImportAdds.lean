@@ -1,10 +1,10 @@
-import RelocScanX8664Imports
+import RelocScanX8664
 import Straight
 
 /-! What the scan notes about a symbol that the loader binds. A filter leaves out repeats, and never anything else. -/
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 4096
-open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64_imports
+open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports
 open bald_layout_types (ImportKind)
 open bald_reloc_scan_loop.demands (Demands)
 namespace Imports

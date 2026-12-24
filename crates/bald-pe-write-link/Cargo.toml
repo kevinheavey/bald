@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pdb-type-server.workspace = true
+bald-pe-data-crcs.workspace = true
 bald-pe-arm64ec.workspace = true
 bald-pe-write-native-imports.workspace = true
 bald-pe-image-buf.workspace = true

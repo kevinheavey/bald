@@ -45,6 +45,7 @@ pub struct CoffObject<'a> {
     addrsig_sections: Vec<u32>,
     zero_backed: Vec<u32>,
     info_sections: Vec<u32>,
+    codeview_sections: Vec<u32>,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
@@ -135,6 +136,7 @@ impl<'a> CoffObject<'a> {
                 addrsig_sections: Vec::new(),
                 zero_backed: Vec::new(),
                 info_sections: Vec::new(),
+                codeview_sections: Vec::new(),
                 directive_options: DirectiveOption::mask_of(directives.iter().map(|d| d.name())),
                 directives,
                 directive_start: 0,
@@ -327,6 +329,7 @@ impl<'a> ParsedHeaders<'a> {
         let mut addrsig_sections = Vec::new();
         let mut zero_backed = Vec::new();
         let mut info_sections = Vec::new();
+        let mut codeview_sections = Vec::new();
         let mut section_families = SectionFamilies::default();
         let mut directives = Vec::new();
         let mut directive_start = 0;
@@ -372,6 +375,9 @@ impl<'a> ParsedHeaders<'a> {
             }
             section_families.insert(families);
             gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
+            if section_name.starts_with(b".debug$") {
+                codeview_sections.push(i as u32);
+            }
             if section_name == b".llvm_addrsig" {
                 addrsig_sections.push(i as u32);
             }
@@ -397,6 +403,7 @@ impl<'a> ParsedHeaders<'a> {
             addrsig_sections,
             zero_backed,
             info_sections,
+            codeview_sections,
             directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
@@ -670,11 +677,14 @@ impl<'a> CoffObject<'a> {
     /// Select one CodeView type source for full links, cache probes and relinks.
     pub fn codeview_types(&self) -> Result<&'a [u8]> {
         let mut types = CodeViewTypeSections::default();
-        for (i, section) in self.sections.iter().enumerate() {
-            let name = if section.name[0] == b'/' { self.section_name_at(i) } else { &section.name };
-            types.observe(&self.name, name, || self.section_data(section))?;
+        for (index, section) in self.codeview_sections() {
+            types.observe(&self.name, self.section_name_at(index), || self.section_data(section))?;
         }
         Ok(types.selected())
+    }
+    /// The `.debug$` sections and their indices, in order.
+    pub fn codeview_sections(&self) -> impl Iterator<Item = (usize, &SectionHeader)> {
+        self.codeview_sections.iter().map(|&at| (at as usize, &self.sections[at as usize]))
     }
     /// COFF linker options in input order, with Windows quoting undone.
     pub fn directives(&self) -> impl ExactSizeIterator<Item = (&[u8], Option<&[u8]>)> + '_ {

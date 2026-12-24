@@ -250,6 +250,10 @@ def fix (what : Unit → String) (k : Key) : Result (List Need) := do
     require (!p.options.kind.pic) s!"{what ()} cannot refer to undefined {p.label k}, recompile with -fPIC"
     return []
 
+/-- Some object cannot do without the name, nothing defines it, and this file cannot leave it to other modules. -/
+def lacks (k : Key) : Bool := p.link.isGlobal k && p.place k == .missing && p.link.source.globals[k]!.strong &&
+  !(p.shared && !p.options.defs && p.link.source.globals[k]!.visibility == 0)
+
 /-- The symbol of a relocation is one that the output has. -/
 def checkTarget (file : ObjectFile) (what : Unit → String) (k : Key) : Result Unit := do
   let place := p.place k

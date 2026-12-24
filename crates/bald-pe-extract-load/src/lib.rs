@@ -43,6 +43,7 @@ pub fn prepare<'a>(
         deferred_libraries,
         arm64ec,
         archive_origins,
+        types_ahead,
         ..
     } = cache;
     anyhow::ensure!(paths.len() == datas.len(), "PE extraction needs one path per input");
@@ -228,6 +229,9 @@ pub fn prepare<'a>(
             let name = bald_input_name::stable_input_name(&name).into_owned();
             coff::CoffObject::parse(name, datas[i])
                 .map(|mut object| {
+                    if let (Some(ahead), Ok(types)) = (types_ahead.as_deref(), object.codeview_types()) {
+                        ahead.offer(types);
+                    }
                     object.origin = object
                         .origin
                         .with_rank(i as u32)

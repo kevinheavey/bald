@@ -71,6 +71,7 @@ pub(crate) fn write(
     let mut publics = Vec::new();
     let mut statics = Vec::new();
     for (index, object) in objects.iter().enumerate() {
+        let locals = symbols.local_rvas.object(index, object, &prepared.placements[index]);
         let mut at = 0;
         while let Some(symbol) = object.symbols.get(at) {
             let local = at;
@@ -104,7 +105,7 @@ pub(crate) fn write(
                 && class != IMAGE_SYM_CLASS_LABEL
                 && !(class == IMAGE_SYM_CLASS_STATIC && symbol.aux_count > 0)
             {
-                let rva = symbols.local_rvas[index][local];
+                let rva = locals.and_then(|locals| locals.get(local)).unwrap_or(NO_RVA);
                 let placement = prepared.placements[index].get(symbol.section_number as usize - 1);
                 let Some(placement) = placement.filter(|p| !p.dropped() && rva != NO_RVA) else {
                     continue;

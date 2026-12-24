@@ -3,7 +3,7 @@ import ImportAdds
 /-! What an x86-64 relocation asks of the loader if a shared library defines its symbol. -/
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false
-open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64_imports bald_elf_types
+open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_elf_types
 open bald_layout_types (ImportKind)
 open bald_reloc_scan_loop.demands (Demands)
 namespace Imports
@@ -95,16 +95,16 @@ def addresses : List Nat := [1,2,4,10,11,12,13,14,15,24,25,26,29,31]
 
 /-- The number that the class has for the sort of its type. -/
 theorem sort_byte (c : Std.U8) : ∃ k : Std.U8, k.val = c.val / 16 % 8 ∧
-    c >>> bald_reloc_scan_x86_64_classes.RK_SHIFT = ok ⟨c.bv >>> 4⟩ ∧
-    Std.U8.wrapping_shr c (UScalar.cast .U32 bald_reloc_scan_x86_64_classes.RK_SHIFT) = ⟨c.bv >>> 4⟩ ∧
-    (⟨c.bv >>> 4⟩ : Std.U8) &&& bald_reloc_scan_x86_64_classes.RK_MASK = k := by
+    c >>> bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_SHIFT = ok ⟨c.bv >>> 4⟩ ∧
+    Std.U8.wrapping_shr c (UScalar.cast .U32 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_SHIFT) = ⟨c.bv >>> 4⟩ ∧
+    (⟨c.bv >>> 4⟩ : Std.U8) &&& bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_MASK = k := by
   refine ⟨_,?_,?_,?_,rfl⟩
-  · simp only [bald_reloc_scan_x86_64_classes.RK_MASK,UScalar.val_and]
+  · simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_MASK,UScalar.val_and]
     change (c.bv >>> 4).toNat &&& 7 = _
     rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
     exact Nat.and_two_pow_sub_one_eq_mod _ 3
-  · simp only [bald_reloc_scan_x86_64_classes.RK_SHIFT]; rfl
-  · simp only [bald_reloc_scan_x86_64_classes.RK_SHIFT]; exact (UScalar.eq_equiv_bv_eq _ _).mpr rfl
+  · simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_SHIFT]; rfl
+  · simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_SHIFT]; exact (UScalar.eq_equiv_bv_eq _ _).mpr rfl
 
 theorem Library.settled (l : Library s g fn) (k : Std.U8) (sec : X86Section) : settles_weak k s sec = ok false := by
   have weak : (s.flags &&& WEAK != 0#u8) = false := by simp [l.found]

@@ -270,6 +270,8 @@ pub fn type_sources<'a>(
 }
 
 pub struct PdbOutput<'a> {
+    /// The GUID in the PDB, if it is not the debug plan's.
+    pub guid: Option<[u8; 16]>,
     pub bytes: Option<Vec<u8>>,
     pub patches: Vec<Vec<bald_pdb_model::C13Patch>>,
     /// For an incremental link, what its patches need of the PDB.
@@ -323,10 +325,11 @@ pub fn pdb<'a>(
     phase: &mut dyn FnMut(&str),
     writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
     prepared_types: Option<pdb::PreparedTypes<'_>>,
-    data_crcs: Option<&bald_pe_write_prepare::data_crcs::DataCrcs>,
+    data_crcs: Option<&bald_pe_data_crcs::DataCrcs>,
 ) -> Result<PdbOutput<'a>> {
     let Some(debug) = prepared.debug_plan.as_ref().filter(|debug| debug.has_pdb()) else {
         return Ok(PdbOutput {
+            guid: None,
             bytes: None,
             patches: Vec::new(),
             incremental: None,
@@ -348,7 +351,7 @@ pub fn pdb<'a>(
             reloc.symbol,
             &RelocTargetContext {
                 objects,
-                local_rvas: &symbols.local_rvas[oi],
+                local_rvas: symbols.local_rvas.object(oi, object, &prepared.placements[oi])?,
                 placements: &prepared.placements[oi],
                 ..symbols.name_context(prepared, imports)
             },
@@ -527,6 +530,7 @@ pub fn pdb<'a>(
         type_server_dir: options.type_server_dir.as_deref(),
         type_server_inputs: &options.type_server_inputs,
         ifcs: options.ifcs.as_deref(),
+        guid_of_contents: options.guid_of_pdb(),
         injected_sources: &options.natvis,
         named_streams: &options.pdb_streams,
         linker: options.pdb_environment.as_ref().map(|[cwd, exe, pdb, command]| bald_pdb_linker::Environment {
@@ -604,7 +608,8 @@ pub fn pdb<'a>(
     phase("pe-pdb-free-inputs");
     let incremental =
         written.incremental.map(|tables| PdbRecord { tables, objects: pdb_objects, count: objects.len() });
-    Ok(PdbOutput { crcs, bytes: output, patches, incremental, warnings: written.warnings })
+    let guid = options.guid_of_pdb().then_some(written.guid);
+    Ok(PdbOutput { guid, crcs, bytes: output, patches, incremental, warnings: written.warnings })
 }
 
 pub fn exported_symbols(prepared: &Prepared<'_>, symbols: &Symbols<'_>, gnu: bool) -> Vec<ExportSymbol> {

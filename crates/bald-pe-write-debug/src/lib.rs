@@ -41,7 +41,7 @@ pub fn collect_pdb_modules_with_metadata<'a>(
     objects: &'a [CoffObject<'a>],
     placements: &[Placements],
     defs: &NameMap<'_, Def>,
-    local_rva: &[Vec<u64>],
+    local_rva: &bald_pe_local_rvas::LocalRvas,
     outsecs: &[OutSec],
     metadata: ModuleMetadata<'_, 'a>,
 ) -> Result<Vec<Module<'a>>> {
@@ -53,7 +53,7 @@ pub fn collect_pdb_modules_and_scopes<'a>(
     objects: &'a [CoffObject<'a>],
     placements: &[Placements],
     defs: &NameMap<'_, Def>,
-    local_rva: &[Vec<u64>],
+    local_rva: &bald_pe_local_rvas::LocalRvas,
     outsecs: &[OutSec],
     metadata: ModuleMetadata<'_, 'a>,
 ) -> Result<(Vec<Module<'a>>, bald_pe_msvc_ltcg::Sources<'a>)> {
@@ -116,7 +116,6 @@ fn collect_pdb_module<'a>(
         }
         let rva = object_rvas
             .get(symbol_index)
-            .copied()
             .with_context(|| format!("{}: PDB symbol state is missing symbol {symbol_index}", object.name))?;
         if rva == NO_RVA {
             continue;
@@ -179,7 +178,7 @@ fn collect_pdb_module<'a>(
     // Function-level .debug$S contributions share the object's string table;
     // a FILESTATIC/DEFRANGE record need not be in the section defining it.
     let mut strings = &[][..];
-    for (index, section) in object.sections.iter().enumerate() {
+    for (index, section) in object.codeview_sections() {
         if object.section_name_at(index) == b".debug$S"
             && let Some(table) = c13_strings(object.section_data(section))
                 .with_context(|| format!("{}: reading its .debug$S", object.name))?
@@ -191,7 +190,7 @@ fn collect_pdb_module<'a>(
     let mut types = CodeViewTypeSections::default();
     let mut debug = Vec::new();
     let mut sources = rustc_hash::FxHashSet::default();
-    for (section_index, section) in object.sections.iter().enumerate() {
+    for (section_index, section) in object.codeview_sections() {
         let name = object.section_name_at(section_index);
         let fpo = name == b".debug$F";
         if name != b".debug$S" && !fpo {
@@ -651,7 +650,7 @@ mod tests {
                     &objects,
                     &placements,
                     &defs,
-                    &rvas,
+                    &bald_pe_local_rvas::LocalRvas::listed(rvas.clone()),
                     &outputs,
                     ModuleMetadata {
                         record_patches: false,

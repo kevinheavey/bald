@@ -52,7 +52,7 @@ private theorem opened_offsets (p : Place × List Item) :
   conv => rhs; rw [← List.map_snd_zip (l₁ := p.2) (l₂ := (RunPacking.pack 0 (p.2.map Item.item)).1) (by rw [RunPacking.pack_length]; simp),List.map_map]
   rfl
 
-private theorem opened_home {p : Place × List Item} {m : Place} (h : m ∈ opened p) : m.2.1 = p.1.2.1 ∧ m.1 ∈ p.2 := by
+theorem opened_home {p : Place × List Item} {m : Place} (h : m ∈ opened p) : m.2.1 = p.1.2.1 ∧ m.1 ∈ p.2 := by
   refine ⟨?_,by rw [← opened_items p]; exact List.mem_map_of_mem h⟩
   unfold opened at h
   obtain ⟨e,_,rfl⟩ := List.mem_map.mp h

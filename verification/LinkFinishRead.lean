@@ -164,11 +164,11 @@ theorem Readable.read {b : ByteArray} (h : Readable b) : ∃ x, Image.read b = .
       exact ⟨size,by rw [size]; exact rows⟩
   · rintro rows ⟨size,all⟩
     have small : List.foldl max (max (Format.of b).header (((Format.of b).programs b).1+(Format.of b).program*((Format.of b).programs b).2))
-        ((LinkFinish.programs b).map (fun h => h.offset+h.filesz) ++ (rows.toList.filter (·.laid)).map fileEnd) ≤ b.size := by
+        (((LinkFinish.programs b).filter (·.filesz != 0)).map (fun h => h.offset+h.filesz) ++ (rows.toList.filter (·.laid)).map fileEnd) ≤ b.size := by
       refine largest (Nat.max_le.mpr ⟨h.head.1,h.programs.1⟩) fun x mem => ?_
       rcases List.mem_append.mp mem with mem | mem
       · obtain ⟨p,there,rfl⟩ := List.mem_map.mp mem
-        exact h.programs.2 p there
+        exact h.programs.2 p (List.mem_filter.mp there).1
       · obtain ⟨r,there,rfl⟩ := List.mem_map.mp mem
         obtain ⟨there,laid⟩ := List.mem_filter.mp there
         obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem there

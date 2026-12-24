@@ -172,6 +172,8 @@ structure Serves (p : Plan) (a : Atom) (r : Reloc) (rule : Rule) : Prop where
   /-- Thread-local references name thread-local variables. -/
   kind : p.place (p.link.key a.file r.symbol) ≠ .missing → rule.value ≠ .size → rule.value.slot ≠ some .module →
     rule.value.tls = p.threadLocal (p.link.key a.file r.symbol)
+  /-- The name has a definition, or the file can do without one. -/
+  supplied : p.lacks (p.link.key a.file r.symbol) = false
 
 theorem Grows.dynamic {p q : Plan} (g : p.Grows q) (k : Key) : q.dynamic k = p.dynamic k := by
   simp only [Plan.dynamic,Plan.place,Plan.shared,Plan.visibility,Plan.open',Plan.function,Plan.kind,Plan.libraryRow,Plan.label,Plan.weak,
@@ -179,6 +181,21 @@ theorem Grows.dynamic {p q : Plan} (g : p.Grows q) (k : Key) : q.dynamic k = p.d
 
 theorem Grows.threadLocal {p q : Plan} (g : p.Grows q) (k : Key) : q.threadLocal k = p.threadLocal k := by
   simp only [Plan.threadLocal,Plan.place,Plan.kind,Plan.libraryRow,Plan.label,g.link]
+
+theorem Grows.lacks {p q : Plan} (g : p.Grows q) (k : Key) : q.lacks k = p.lacks k := by
+  simp only [Plan.lacks,Plan.place,Plan.shared,g.options,g.link]
+
+private theorem target_supplied {p : Plan} {file : ObjectFile} {what : Unit → String} {k : Key} (ok : p.checkTarget file what k = .ok ()) :
+    p.lacks k = false := by
+  cases lack : p.lacks k with
+  | false => rfl
+  | true =>
+    simp only [lacks,Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at lack
+    obtain ⟨⟨⟨global,missing⟩,strong⟩,closed⟩ := lack
+    unfold checkTarget at ok
+    simp only [global,missing,beq_self_eq_true,ite_true,strong,closed,Bool.not_true,Bool.or_self,Bool.and_false] at ok
+    obtain ⟨_,first,_⟩ := CoreLink.bind_ok.mp ok
+    cases first
 
 theorem Serves.keep {p q : Plan} (g : p.Grows q) {a : Atom} {r : Reloc} {rule : Rule} (h : p.Serves a r rule) :
     q.Serves a r rule := by
@@ -194,6 +211,7 @@ theorem Serves.keep {p q : Plan} (g : p.Grows q) {a : Atom} {r : Reloc} {rule : 
   · rw [g.link,g.dynamic]; exact h.own
   · rw [Plan.shared,g.options]; exact h.program
   · rw [Plan.place,g.link,g.threadLocal]; exact h.kind
+  · rw [g.link,g.lacks]; exact h.supplied
 
 private theorem need_ok {α : Type} {b : Bool} {m : String} {f : Unit → Result α} {x : α} (ok : (require b m >>= f) = .ok x) :
     b = true ∧ f () = .ok x := by
@@ -225,7 +243,8 @@ theorem relocation_ok {p : Plan} {i : Nat} {a : Atom} {r : Reloc} {ns : List Nee
   rename_i rule known
   refine ⟨rule,known,?_⟩
   obtain ⟨inside,ok⟩ := need_ok ok
-  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨_,target,ok⟩ := CoreLink.bind_ok.mp ok
+  have supplied := target_supplied target
   obtain ⟨kind,ok⟩ := need_ok ok
   obtain ⟨_,grow,has⟩ := adds_tidy tidy ns
   simp only [Bool.or_eq_true,beq_iff_eq] at kind
@@ -244,7 +263,7 @@ theorem relocation_ok {p : Plan} {i : Nat} {a : Atom} {r : Reloc} {ns : List Nee
       · exact Except.ok.inj (need_ok ok).2
       · exact Except.ok.inj ok
     have no : ∀ v : Value, v.slot = none → rule.value ≠ v := fun v h e => by rw [e,h] at hs; cases hs
-    refine ⟨by simpa using inside,?_,fun e => absurd e (no _ rfl),fun e => ?_,fun e => absurd e (no _ rfl),?_⟩
+    refine ⟨by simpa using inside,?_,fun e => absurd e (no _ rfl),fun e => ?_,fun e => absurd e (no _ rfl),?_,by rw [grow.link,grow.lacks]; exact supplied⟩
     · intro t ht
       rw [hs] at ht
       cases ht
@@ -254,7 +273,7 @@ theorem relocation_ok {p : Plan} {i : Nat} {a : Atom} {r : Reloc} {ns : List Nee
     · rw [Plan.place,grow.link,grow.threadLocal]; exact kind_
   · rename_i hs
     obtain ⟨one,two,three⟩ := direct_ok ok
-    refine ⟨by simpa using inside,fun s h => (by rw [hs] at h; cases h),?_,?_,?_,?_⟩
+    refine ⟨by simpa using inside,fun s h => (by rw [hs] at h; cases h),?_,?_,?_,?_,by rw [grow.link,grow.lacks]; exact supplied⟩
     · intro e d
       rw [grow.link] at d ⊢
       rw [grow.dynamic] at d

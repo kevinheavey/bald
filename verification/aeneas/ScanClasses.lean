@@ -163,10 +163,21 @@ theorem filled (symbols : Bool) (a : Row) : ∃ t, filling symbols a = ok t ∧
   rw [l r]
   cases symbols <;> rfl
 
+/-- What the class says about a type: the bits RC_KNOWN, RC_ABS64, RC_PIE_ABS and RC_FULL and the kind. `absolute` says whether the link
+has absolute symbols, which a position-independent executable checks on the full path. -/
+def specOf (pie shared absolute : Bool) (r : Nat) : Nat :=
+  if r = 1 ∧ shared then 1 + 2 + 16 * 2
+  else if r = 10 ∨ r = 11 then 1 + (if pie then 4 else 0) + 16 * if shared then 1 else 6
+  else if r = 12 ∨ r = 14 then 1 + (if pie then 4 else 0) + 16 * 1
+  else if (r = 21 ∨ r = 17) ∧ shared then 1 + 16 * 5
+  else if (r = 23 ∨ r = 18) ∧ shared then 1 + 8 + 16 * 4
+  else if r ∈ [2,4,24,13,15,25,31] ∧ pie ∧ absolute then spec r + 8
+  else spec r
+
 set_option maxRecDepth 8192 in
-/-- Without position independence no type has a special case. -/
-theorem static_class (symbols absolute : Bool) : ∃ t, build_rclass false false symbols false absolute = ok t ∧
-    ∀ r, look t r = spec r + if spec r ≠ 0 ∧ symbols then 128 else 0 := by
+/-- The table for every kind of output, if a relocation that overflows is an error. -/
+theorem every_table (pie shared symbols absolute : Bool) : ∃ t, build_rclass pie shared symbols false absolute = ok t ∧
+    ∀ r, look t r = specOf pie shared absolute r + if spec r ≠ 0 ∧ symbols then 128 else 0 := by
   have none_ : RK_NONE <<< RK_SHIFT = ok 0#u8 := shifted _ _ (by simp only [RK_NONE]; rfl)
   have none_' : Std.U8.wrapping_shl RK_NONE (UScalar.cast .U32 RK_SHIFT) = 0#u8 := shifted' _ _ (by simp only [RK_NONE]; rfl)
   have direct : RK_DIRECT <<< RK_SHIFT = ok 16#u8 := shifted _ _ (by simp only [RK_DIRECT]; rfl)
@@ -184,10 +195,15 @@ theorem static_class (symbols absolute : Bool) : ∃ t, build_rclass false false
     change (((List.replicate 256 0#u8)[r]?).getD 0#u8).val = 0
     rw [List.getElem?_replicate]
     split <;> rfl
+  have ref : RK_ABSREF <<< RK_SHIFT = ok 32#u8 := shifted _ _ (by simp only [RK_ABSREF]; rfl)
+  have ref' : Std.U8.wrapping_shl RK_ABSREF (UScalar.cast .U32 RK_SHIFT) = 32#u8 := shifted' _ _ (by simp only [RK_ABSREF]; rfl)
+  have local_ : RK_DTPOFF_SH <<< RK_SHIFT = ok 80#u8 := shifted _ _ (by simp only [RK_DTPOFF_SH]; rfl)
+  have local' : Std.U8.wrapping_shl RK_DTPOFF_SH (UScalar.cast .U32 RK_SHIFT) = 80#u8 := shifted' _ _ (by simp only [RK_DTPOFF_SH]; rfl)
   unfold build_rclass
   dsimp only
-  cases symbols
-  · simp only [known,abs64,pieAbs,none_,direct,call,tls,word,length,none_',direct',call',tls',word',length',symbol,Bool.false_eq_true,ite_false,ite_true,Bool.and_false,Bool.false_and,
+  cases pie <;> cases shared <;> cases symbols <;> cases absolute
+  all_goals
+    simp only [known,abs64,everything,ref,ref',local_,local',pieAbs,none_,direct,call,tls,word,length,none_',direct',call',tls',word',length',symbol,Bool.false_eq_true,ite_false,ite_true,Bool.and_false,Bool.false_and,
       false_and,and_false,bind_ok,bind_tc_ok,lift]
     refine step 0 (by number) (by decide) fun _ h0 => ?_
     refine step 1 (by number) (by decide) fun _ h1 => ?_
@@ -210,53 +226,14 @@ theorem static_class (symbols absolute : Bool) : ∃ t, build_rclass false false
     refine step 18 (by number) (by decide) fun _ h18 => ?_
     refine step 32 (by number) (by decide) fun _ h32 => ?_
     refine step 33 (by number) (by decide) fun _ h33 => ?_
-    obtain ⟨t,run,l⟩ := filled false _
+    obtain ⟨t,run,l⟩ := filled _ _
     refine ⟨t,by unfold filling at run; rw [slots] at run; rw [run]; simp only [bind_ok,bind_tc_ok],fun r => ?_⟩
     rw [l,h33,h32,h18,h23,h17,h21,h14,h12,h11,h10,h31,h25,h29,h26,h15,h13,h24,h4,h2,h1,h0,start]
     simp only [slot_numbers,Bool.false_eq_true,ite_false,ite_true]
     by_cases low : r < 64
     · interval_cases r <;> rfl
     · have ne (k : Nat) (h : k < 64) : ¬r = k := by omega
-      unfold spec
-      simp only [List.mem_cons,List.not_mem_nil,or_false,ne 0 (by decide),ne 1 (by decide),ne 2 (by decide),ne 3 (by decide),
-        ne 4 (by decide),ne 9 (by decide),ne 10 (by decide),ne 11 (by decide),ne 12 (by decide),ne 13 (by decide),
-        ne 14 (by decide),ne 15 (by decide),ne 17 (by decide),ne 18 (by decide),ne 19 (by decide),ne 20 (by decide),
-        ne 21 (by decide),ne 22 (by decide),ne 23 (by decide),ne 24 (by decide),ne 25 (by decide),ne 26 (by decide),
-        ne 27 (by decide),ne 28 (by decide),ne 29 (by decide),ne 30 (by decide),ne 31 (by decide),ne 32 (by decide),
-        ne 33 (by decide),ne 34 (by decide),ne 35 (by decide),ne 41 (by decide),ne 42 (by decide),ne 43 (by decide),
-        ne 44 (by decide),ne 45 (by decide),ne 46 (by decide),ne 47 (by decide),ne 48 (by decide),ne 49 (by decide),
-        ne 50 (by decide),ne 51 (by decide),or_self,ite_false,ne_eq,not_true_eq_false,false_and]
-  · simp only [known,abs64,pieAbs,none_,direct,call,tls,word,length,none_',direct',call',tls',word',length',symbol,Bool.false_eq_true,ite_false,ite_true,Bool.and_false,Bool.false_and,
-      false_and,and_false,bind_ok,bind_tc_ok,lift]
-    refine step 0 (by number) (by decide) fun _ h0 => ?_
-    refine step 1 (by number) (by decide) fun _ h1 => ?_
-    refine step 2 (by number) (by decide) fun _ h2 => ?_
-    refine step 4 (by number) (by decide) fun _ h4 => ?_
-    refine step 24 (by number) (by decide) fun _ h24 => ?_
-    refine step 13 (by number) (by decide) fun _ h13 => ?_
-    refine step 15 (by number) (by decide) fun _ h15 => ?_
-    refine step 26 (by number) (by decide) fun _ h26 => ?_
-    refine step 29 (by number) (by decide) fun _ h29 => ?_
-    refine step 25 (by number) (by decide) fun _ h25 => ?_
-    refine step 31 (by number) (by decide) fun _ h31 => ?_
-    refine step 10 (by number) (by decide) fun _ h10 => ?_
-    refine step 11 (by number) (by decide) fun _ h11 => ?_
-    refine step 12 (by number) (by decide) fun _ h12 => ?_
-    refine step 14 (by number) (by decide) fun _ h14 => ?_
-    refine step 21 (by number) (by decide) fun _ h21 => ?_
-    refine step 17 (by number) (by decide) fun _ h17 => ?_
-    refine step 23 (by number) (by decide) fun _ h23 => ?_
-    refine step 18 (by number) (by decide) fun _ h18 => ?_
-    refine step 32 (by number) (by decide) fun _ h32 => ?_
-    refine step 33 (by number) (by decide) fun _ h33 => ?_
-    obtain ⟨t,run,l⟩ := filled true _
-    refine ⟨t,by unfold filling at run; rw [slots] at run; rw [run]; simp only [bind_ok,bind_tc_ok],fun r => ?_⟩
-    rw [l,h33,h32,h18,h23,h17,h21,h14,h12,h11,h10,h31,h25,h29,h26,h15,h13,h24,h4,h2,h1,h0,start]
-    simp only [slot_numbers,Bool.false_eq_true,ite_false,ite_true]
-    by_cases low : r < 64
-    · interval_cases r <;> rfl
-    · have ne (k : Nat) (h : k < 64) : ¬r = k := by omega
-      unfold spec
+      unfold specOf spec
       simp only [List.mem_cons,List.not_mem_nil,or_false,ne 0 (by decide),ne 1 (by decide),ne 2 (by decide),ne 3 (by decide),
         ne 4 (by decide),ne 9 (by decide),ne 10 (by decide),ne 11 (by decide),ne 12 (by decide),ne 13 (by decide),
         ne 14 (by decide),ne 15 (by decide),ne 17 (by decide),ne 18 (by decide),ne 19 (by decide),ne 20 (by decide),
@@ -266,6 +243,21 @@ theorem static_class (symbols absolute : Bool) : ∃ t, build_rclass false false
         ne 44 (by decide),ne 45 (by decide),ne 46 (by decide),ne 47 (by decide),ne 48 (by decide),ne 49 (by decide),
         ne 50 (by decide),ne 51 (by decide),or_self,ite_false,ne_eq,not_true_eq_false,false_and]
 
+/-- Without position independence no type has a special case. -/
+theorem static_class (symbols absolute : Bool) : ∃ t, build_rclass false false symbols false absolute = ok t ∧
+    ∀ r, look t r = spec r + if spec r ≠ 0 ∧ symbols then 128 else 0 := by
+  obtain ⟨t,run,l⟩ := every_table false false symbols absolute
+  refine ⟨t,run,fun r => ?_⟩
+  have : specOf false false absolute r = spec r := by
+    simp only [specOf,Bool.false_eq_true,and_false,false_and,ite_false]
+    split
+    · rename_i h; rcases h with rfl | rfl <;> rfl
+    split
+    · rename_i h; rcases h with rfl | rfl <;> rfl
+    rfl
+  rw [l,this]
+
+#print axioms every_table
 #print axioms static_class
 
 /-! The table of a link. -/

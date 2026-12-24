@@ -435,13 +435,12 @@ pub fn parse_macho_platform(platform: &str) -> Result<u32> {
 }
 pub fn expand_sysroot_path(path: &Path, sysroot: Option<&Path>) -> PathBuf {
     let text = path.to_string_lossy();
-    let tail =
-        text.strip_prefix('=').or_else(|| text.strip_prefix("$SYSROOT")).or_else(|| text.strip_prefix("${SYSROOT}"));
+    let tail = text.strip_prefix('=').or_else(|| text.strip_prefix("$SYSROOT"));
     let Some(tail) = tail else {
         return path.to_path_buf();
     };
     match sysroot {
-        Some(root) if !root.as_os_str().is_empty() && root != Path::new("/") => {
+        Some(root) if !root.as_os_str().is_empty() && root.as_os_str() != "/" => {
             let mut joined = root.as_os_str().to_os_string();
             joined.push(tail);
             PathBuf::from(joined)

@@ -16,7 +16,7 @@ pub struct Inputs<'r, 'a> {
     pub definitions: &'r bald_pe_names::names::NameMap<'a, Def>,
     pub absolutes: &'r FxHashMap<&'a [u8], u64>,
     pub unresolved: &'r FxHashSet<&'a [u8]>,
-    pub local_rvas: &'r [Vec<u64>],
+    pub local_rvas: &'r bald_pe_local_rvas::LocalRvas,
     pub import_slots: &'r FxHashMap<BString, u64>,
     pub import_thunks: &'r FxHashMap<BString, u64>,
     pub hot: &'r FxHashSet<String>,

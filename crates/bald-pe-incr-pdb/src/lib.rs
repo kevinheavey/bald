@@ -274,7 +274,7 @@ pub fn update(
             std::slice::from_ref(object),
             &[placements.into()],
             &defs,
-            std::slice::from_ref(&layout.actual),
+            &bald_pe_local_rvas::LocalRvas::listed(vec![layout.actual.clone()]),
             &outsecs,
             bald_pe_write_debug::ModuleMetadata {
                 record_patches: false,

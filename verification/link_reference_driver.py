@@ -389,6 +389,55 @@ def neighbours(ref, bald):
     print(f"found {count} files that library scripts name")
 
 
+def roots(ref, bald):
+    """Libraries below --sysroot, whose scripts name files there, and the odd names of -l."""
+    for folder in ("root/lib", "root/usr/lib", "root/own", "other", "own"):
+        os.makedirs(folder)
+    here = Path.cwd()
+    os.symlink("root", "link")
+    os.symlink("root/lib", "way")
+    os.symlink(here / "other", "root/out")
+    for place in ("root/own", "own", "root/usr/lib"):
+        shutil.copy("kept.o", f"{place}/callee.o")
+    run("ar", "rcs", "root/usr/lib/libw.a", "kept.o")
+    # A mark after -l adds the name of the root directory.
+    run("ar", "rcs", "root/usr/lib/librootw.a", "kept.o")
+    run("ar", "rcs", "root/own/lib.a", "kept.o")
+    # The one in the root directory, and the same place outside.
+    for place in ("root/lib", "other", "root"):
+        Path(f"{place}/libv.so").write_text(f"INPUT({here}/own/callee.o)\n")
+        Path(f"{place}/libu.so").write_text("INPUT(/own/callee.o)\n")
+    os.makedirs(f"root{here}/own")
+    shutil.copy("kept.o", f"root{here}/own/callee.o")
+    os.makedirs("${SYSROOT}/own")
+    run("ar", "rcs", "${SYSROOT}/own/libw.a", "kept.o")
+    lines = [[f"--sysroot={root}", *words] for root in ("root", "root/", "./root", "link", f"{here}/root", "/", "//", "root/lib", "gone")
+             for words in (["-L=/lib", "-lu"], ["-L=/lib", "-lv"], ["-Lroot/lib", "-lu"], ["-Lway", "-lu"], ["-Lway", "-lv"], ["way/libu.so"],
+                           ["-L=/out", "-lu"], ["-Lroot/out", "-lu"], ["-Lroot/out", "-lv"], ["-Lother", "-lv"], ["-Lroot", "-lu"],
+                           ["-Llink", "-lu"], ["link/lib/libv.so"], ["-lw"], ["-L$SYSROOT/usr/lib", "-lw"], ["-L${SYSROOT}/own", "-l:libw.a"], ["-L=/usr/lib", "-l:callee.o"], ["-l=w"], ["-l$SYSROOTw"], ["-l:=libw.a"], ["-l="])]
+    lines += [["-Lroot/own", *words] for words in (["-l", ""], ["-l:/callee.o"], ["-l:../own/callee.o"], ["-L=root/usr/lib", "-l=w"], ["-Lroot/usr/lib", "-l$SYSROOTw"], [f"-l:{here}/own/callee.o"])]
+    count = 0
+    for words in lines:
+        line = ["caller.o", *words, "-o", "found"]
+
+        def traced(linker):
+            done = subprocess.run([linker, *line, "-t"], capture_output=True, text=True)
+            files = done.stdout.splitlines() if done.returncode == 0 else []
+            return [file for file in files if "callee" in file or file.endswith(".a")]
+
+        gnu = traced("ld.bfd")
+        if bald:
+            require(gnu == (found := traced("./ld.bfd")), ("bald", words, gnu, found))
+        Path("reads").unlink(missing_ok=True)
+        done = subprocess.run([ref, *line, "--dependency-file=reads"], capture_output=True, text=True)
+        files = Path("reads").read_text().replace("\\\n", " ").replace("$$", "$").splitlines()[0].split() if done.returncode == 0 else []
+        found = [file for file in files if "callee" in file or file.endswith(".a")]
+        require(gnu == found, (words, gnu, found, done.stderr))
+        count += bool(gnu)
+    require(count > 60, count)
+    print(f"compared {len(lines)} searches below another root directory")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -408,6 +457,7 @@ def main():
         inputs(ref)
         machines(ref, bald)
         neighbours(ref, bald)
+        roots(ref, bald)
         os.chdir("/")
 
 

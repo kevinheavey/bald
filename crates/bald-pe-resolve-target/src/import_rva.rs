@@ -4,11 +4,12 @@ use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR32NB, IMAGE_REL_I386_DIR32NB,
     IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL,
 };
+use bald_pe_local_rvas::Locals;
 use bald_pe_write_plan::NO_RVA;
 
 /// All checks precede the write. Unusual/malformed fields use ordinary routing,
 /// including its overflow/undefined diagnostics and incremental target proofs.
-pub fn local(object: &CoffObject<'_>, section: usize, machine: u16, local: &[u64]) -> Option<(usize, u64)> {
+pub fn local(object: &CoffObject<'_>, section: usize, machine: u16, local: Locals<'_>) -> Option<(usize, u64)> {
     if !object.section_name_at(section).starts_with(b".idata$") {
         return None;
     }
@@ -29,7 +30,7 @@ pub fn local(object: &CoffObject<'_>, section: usize, machine: u16, local: &[u64
     {
         return None;
     }
-    let &target = local.get(relocation.symbol.index())?;
+    let target = local.get(relocation.symbol.index())?;
     if target == NO_RVA {
         return None;
     }

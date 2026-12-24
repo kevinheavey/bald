@@ -360,6 +360,29 @@ without the fix.
   a bind mount): the link succeeded with that input's data gone.
   `bald_output_rename::is_mapped_input` refuses it.
 
+**Covered by the second run.** Unsafe code, atomics, mappings and FFI changed
+between 816f7b38c0 and 1cee9472ee were read. The end-to-end suites ran under both
+sanitizers at 83097f7791, with all of `incremental_pe`. Cold and incremental links
+of generated and Rust inputs, in every format and with 2 to 16 threads, ran under
+both at 83097f7791 and 86f4b50b80, as did the unit tests of 26 crates that write,
+map or share memory at the latter. The fuzz corpora were replayed under ASan. Miri
+ran the crates with unsafe code at 68a0a5fede, with smaller inputs where they had
+timed out. The last two entries under "Fixed" are what this found; there were no
+other memory errors or data races in Bald.
+
+**Not covered.**
+
+- Code for macOS and Windows hosts was only read.
+- LLVM is not instrumented, so races inside it, or between it and Bald, can be
+  missed.
+- Miri ran no test to the end in the crates whose tests all need calls it lacks
+  (`bald-output-early-map`, `bald-output-lease`, `bald-output-unmap`,
+  `bald-pe-image-buf`, `bald-input-splice`, `bald-relink-store` and others), and
+  timed out on some single-threaded tests with large inputs (version scripts, Wasm
+  snapshots, SHA-256, the PDB global symbol index).
+- Changes after 86f4b50b80 were read but not run.
+- 867 of the 23,000 end-to-end tests have not finished under ThreadSanitizer yet.
+
 **How to repeat it.** Three things hide bugs or break the runtime, so change them
 in a scratch worktree, never here:
 
@@ -399,8 +422,10 @@ These reports and failures are not Bald's:
   `race:crossbeam_deque::deque`; a report makes the link exit with 66.
 - "Signal handler spoils errno" in `on_interrupt`: the signal it raised again ends
   the process when the handler returns.
-- Tests that cap the address space, count `madvise` calls, preload a `sigaction`
-  or run as another user (who cannot write to `log_path`) fail.
+- Tests that cap the address space, count `madvise` calls or preload a `sigaction`
+  fail. Tests that run as another user fail unless that user can write to
+  `log_path` and read the suppressions file.
+- Tests of impossible allocations need `allocator_may_return_null=1`.
 - Miri does not fill in `statx`'s spare words, and rejects unmapping part of a
   mapping. It also has no shared file mappings, leases, `posix_spawn` or
   `sfence`, so the crates that write outputs are left to the sanitizers.

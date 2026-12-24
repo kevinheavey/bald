@@ -1,0 +1,178 @@
+"""Link random inputs with each linker and check every file against `Meaning.Means`.
+
+Objects, archive members and shared libraries define and use a few names: strong, weak, common, in COMDAT groups, hidden,
+protected or thread-local. GNU ld, Bald and our linker get the same command. Each file must mean what the command says,
+and Bald must link what our linker links. Differences in what the linkers accept are counted.
+"""
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import tempfile
+
+from link_reference_tools import require
+
+def gnu_fault(args, row):
+    """GNU ld 2.42 is wrong in two cases."""
+    # It leaves thread offsets for the loader in a static PIE that exports the variables. No loader runs, and the startup code
+    # of glibc computes them before it knows the thread block, so such a program crashes.
+    if "--no-dynamic-linker" in args and "--export-dynamic" in args and row == "differs gnu: dynamic symbols":
+        return True
+    # With --gc-sections it drops a tentative definition that nothing in the link uses if a library has the name, too, even
+    # one that other modules should find.
+    return "--gc-sections" in args and row.startswith("unknown gnu: missing or ambiguous export")
+
+
+KINDS = ["function", "data", "common", "comdat", "thread", "bss"]
+
+
+def module(rng, unit, names):
+    """Assembly for one file: definitions of some names and uses of others."""
+    out = []
+    defined = rng.sample(sorted(names), rng.randint(0, 2))
+    for name in defined:
+        kind = names[name]
+        binding = ".weak" if rng.random() < 0.4 else ".globl"
+        look = rng.choice(["", "", "", ".hidden", ".protected"])
+        out.append(f"{binding} {name}")
+        if look:
+            out.append(f"{look} {name}")
+        mark = rng.randrange(1, 100)
+        if kind == "function":
+            out.append(f".section .text.{name},\"ax\",@progbits\n.type {name},@function\n{name}: endbr64\nmov ${mark},%eax\nret\n.size {name},.-{name}")
+        elif kind == "comdat":
+            out.append(f".section .text.{name},\"axG\",@progbits,{name},comdat\n.type {name},@function\n{name}: endbr64\nmov ${mark},%eax\nret\n.size {name},.-{name}")
+        elif kind == "data":
+            out.append(f".data\n.balign 8\n.type {name},@object\n.size {name},8\n{name}: .quad {mark}")
+        elif kind == "bss":
+            out.append(f".bss\n.balign 16\n.type {name},@object\n.size {name},16\n{name}: .zero 16")
+        elif kind == "common":
+            if binding == ".weak" or rng.random() < 0.3:
+                out.append(f".data\n.balign 8\n.type {name},@object\n.size {name},8\n{name}: .quad {mark}")
+            else:
+                out.append(f".comm {name},{rng.choice([4, 8, 24])},{rng.choice([4, 8])}")
+        else:
+            out.append(f".section .tdata,\"awT\",@progbits\n.balign 4\n.type {name},@object\n.size {name},4\n{name}: .long {mark}")
+    out.append(f".text\n.globl run{unit}\n.type run{unit},@function\nrun{unit}: endbr64\nsubq $8,%rsp")
+    for name in rng.sample(sorted(names), rng.randint(0, min(3, len(names)))):
+        kind = names[name]
+        if name not in defined and rng.random() < 0.3:
+            out.append(f".weak {name}")
+        if kind == "thread":
+            out.append(rng.choice([
+                f"movq {name}@gottpoff(%rip),%rax\nmovl %fs:(%rax),%eax",
+                f".byte 0x66\nleaq {name}@tlsgd(%rip),%rdi\n.value 0x6666\nrex64\ncall __tls_get_addr@PLT"]))
+        elif kind in ("function", "comdat"):
+            out.append(rng.choice([f"call {name}@PLT", f"movq {name}@GOTPCREL(%rip),%rax", f"call *{name}@GOTPCREL(%rip)"]))
+        else:
+            out.append(f"movq {name}@GOTPCREL(%rip),%rax")
+        if kind != "thread" and rng.random() < 0.4:
+            out.append(f".section .data.rel,\"aw\"\n.balign 8\n.quad {name}+{rng.choice([0, 0, 4])}\n.text")
+    out.append(f"addq $8,%rsp\nret\n.size run{unit},.-run{unit}\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.string \"{rng.choice(['one', 'two', 'three'])}\"")
+    out.append(".section .note.GNU-stack,\"\",@progbits")
+    return "\n".join(out)+"\n"
+
+
+def scenario(seed, folder):
+    """The arguments for one random link."""
+    rng = random.Random(seed)
+    names = {f"n{i}": rng.choice(KINDS) for i in range(rng.randint(2, 5))}
+    start = ".globl _start\n_start: endbr64\n"
+    units = []
+
+    def compile_(text):
+        unit = len(units)
+        (folder/f"u{unit}.s").write_text(text)
+        subprocess.run(["as", f"u{unit}.s", "-o", f"u{unit}.o"], cwd=folder, check=True)
+        units.append(unit)
+        return f"u{unit}.o"
+
+    def made():
+        return compile_(module(rng, len(units), names))
+
+    inputs = [made() for _ in range(rng.randint(1, 2))]
+    for i in range(rng.randint(0, 2)):
+        members = [made() for _ in range(rng.randint(1, 3))]
+        subprocess.run(["ar", "rcs", f"lib{i}.a", *members], cwd=folder, check=True)
+        inputs.insert(rng.randint(0, len(inputs)), f"lib{i}.a")
+    for i in range(rng.randint(0, 2)):
+        parts = [made() for _ in range(rng.randint(1, 2))]
+        p = subprocess.run(["ld.bfd", "-shared", "-soname", f"s{i}.so", *parts, "-o", f"s{i}.so"], cwd=folder, capture_output=True)
+        if p.returncode == 0:
+            inputs.insert(rng.randint(0, len(inputs)), f"s{i}.so")
+    used = [f"run{u}" for u in units if rng.random() < 0.5]
+    mode = rng.choice([["-shared"], ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"], ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"],
+                       ["-static"], ["-static", "-pie", "--no-dynamic-linker"]])
+    if mode[0] != "-shared":
+        inputs.insert(0, compile_(start+"".join(f".weak {name}\ncall {name}@PLT\n" if rng.random() < 0.3 else f"call {name}@PLT\n" for name in used)
+                                  + "ret\n.section .note.GNU-stack,\"\",@progbits\n"))
+    if "-static" in mode:
+        inputs = [i for i in inputs if not i.endswith(".so")]
+    if len(inputs) > 1 and rng.random() < 0.3:
+        inputs = ["--start-group", *inputs, "--end-group"]
+    more = [o for o in ("--gc-sections", "--eh-frame-hdr", "--as-needed", "--export-dynamic", "-Bsymbolic", "--build-id", "--hash-style=gnu")
+            if rng.random() < 0.25]
+    more += rng.choice([[], ["-z", "now"], ["-z", "norelro"], ["-z", "relro"]])
+    return [*mode, *more, *inputs]
+
+
+def check(job):
+    seed, tools, root = job
+    folder = root/str(seed)
+    folder.mkdir()
+    args = scenario(seed, folder)
+    accepted, errors = [], {}
+    for label, command in {"gnu": [tools["gnu"]], "bald": [tools["bald"], "--flavor", "ld.bfd"], "own": [tools["own"]]}.items():
+        p = subprocess.run([*command, *args, "-o", label], cwd=folder, text=True, capture_output=True, timeout=60)
+        if p.returncode == 0:
+            accepted.append(label)
+        else:
+            errors[label] = (p.stderr.strip() or "?").splitlines()[-1][:200]
+    problems = []
+    if "own" in accepted:
+        files = [a for a in accepted]
+        p = subprocess.run([tools["checker"], *files, "--", *args], cwd=folder, text=True, capture_output=True, timeout=60)
+        rows = [] if p.returncode == 3 else p.stdout.splitlines()
+        if p.returncode == 3:
+            accepted, files = ["outside"], []
+        if any(gnu_fault(args, row) for row in rows):
+            rows = [row for row in rows if not gnu_fault(args, row)]
+            files.remove("gnu")
+            accepted.append("(gnu wrong)")
+        problems += [row for row in rows if not row.startswith("means")] if len(rows) == len(files) else [p.stderr.strip()[:200]]
+        if "bald" in errors and accepted != ["outside"]:
+            problems.append(f"Bald refuses: {errors['bald']}")
+    elif "does not mean" in errors["own"] or "internal error" in errors["own"]:
+        problems.append(errors["own"])
+    shutil.rmtree(folder)
+    return seed, args, "+".join(accepted) or "none", problems, errors
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
+    parser.add_argument("--linker", type=Path, required=True, help="the compiled LinkReferenceLinker")
+    parser.add_argument("--bald", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--count", type=int, default=200)
+    parser.add_argument("--verbose", action="store_true", help="also print why a linker refuses what another one links")
+    args = parser.parse_args()
+    tools = {"checker": args.checker.resolve(), "own": args.linker.resolve(), "bald": args.bald.resolve(), "gnu": shutil.which("ld.bfd")}
+    totals, bad = Counter(), 0
+    with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(os.cpu_count()) as pool:
+        for seed, command, accepted, problems, errors in pool.map(check, [(s, tools, Path(root)) for s in range(args.seed, args.seed+args.count)]):
+            totals[accepted] += 1
+            if problems or args.verbose and errors and accepted != "none":
+                print(seed, " ".join(command), *problems, *(f"[{k}: {v}]" for k, v in errors.items()), sep="\n    ", flush=True)
+            bad += bool(problems)
+    print(dict(totals))
+    require(not bad, f"{bad} problems")
+
+
+if __name__ == "__main__":
+    main()

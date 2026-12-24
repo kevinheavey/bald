@@ -401,13 +401,12 @@ structure Request.Chooses (q : Request) (inputs : List Input) (c : Choosing) (es
   why : ∀ before e after, es = before ++ e::after → ∃ i ∈ inputs, ∃ x, i.Has q.supplied x ∧ Choosing.Enters x e ∧
     (Choosing.Initializes q.multiple q.base before x ∨ Choosing.Reason q.base q.needs before x)
 
-theorem Resolved.run_chooses {q : Request} {inputs : List Input} {out : Resolved × Option Scripted.Source}
-    (ok : Resolved.run q inputs = .ok out) :
-    ∃ c es, q.Chooses inputs c es ∧ out = q.finish (q.collect c) ∧
+theorem Request.choose_chooses {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c) :
+    ∃ es, q.Chooses inputs c es ∧
       ∃ s parts, s.History q.base q.needs [] ∧ Visits Choosing.search s parts.flatten c ∧
         CoreLink.Search.Parts parts (inputs.map (Input.pools q.supplied)) ∧ Choosing.Pairs Choosing.Enters (taken parts.flatten) es := by
-  simp only [Resolved.run,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
-  obtain ⟨b,start,t,asked,c,ran,rfl⟩ := ok
+  simp only [Request.choose,bind_ok] at ok
+  obtain ⟨b,start,t,asked,ran⟩ := ok
   obtain ⟨h,m1,m2⟩ := Request.begin_history start
   have h : Choosing.History q.base q.needs _ [] := h.need asked
   obtain ⟨parts,visits,all⟩ := CoreLink.Search.run_visits ran
@@ -418,9 +417,19 @@ theorem Resolved.run_chooses {q : Request} {inputs : List Input} {out : Resolved
     exact ⟨i,hi,Input.mem_pools.mp mem⟩
   obtain ⟨es,done,pairs,m3,m4,why⟩ := Choosing.loads_history h (fun m hm => by
     obtain ⟨i,_,has⟩ := from_ m hm; exact has.honest) visits.loads
-  refine ⟨c,es,⟨by simpa using done,⟨m3.trans m1,m4.trans m2⟩,fun before e after eq => ?_⟩,rfl,_,parts,h,visits,all,pairs⟩
+  refine ⟨es,⟨by simpa using done,⟨m3.trans m1,m4.trans m2⟩,fun before e after eq => ?_⟩,_,parts,h,visits,all,pairs⟩
   obtain ⟨m,hm,enters,reason⟩ := why before e after eq
   obtain ⟨i,hi,has⟩ := from_ m hm
   exact ⟨i,hi,m,has,enters,by rw [m1] at reason; simpa using reason⟩
+
+theorem Resolved.run_chooses {q : Request} {inputs : List Input} {out : Resolved × Option Scripted.Source}
+    (ok : Resolved.run q inputs = .ok out) :
+    ∃ c es, q.Chooses inputs c es ∧ out = q.finish (q.collect c) ∧
+      ∃ s parts, s.History q.base q.needs [] ∧ Visits Choosing.search s parts.flatten c ∧
+        CoreLink.Search.Parts parts (inputs.map (Input.pools q.supplied)) ∧ Choosing.Pairs Choosing.Enters (taken parts.flatten) es := by
+  simp only [Resolved.run,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
+  obtain ⟨c,ran,rfl⟩ := ok
+  obtain ⟨es,h,rest⟩ := Request.choose_chooses ran
+  exact ⟨c,es,h,rfl,rest⟩
 
 end SystemLink

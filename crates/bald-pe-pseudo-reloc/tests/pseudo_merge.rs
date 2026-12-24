@@ -112,7 +112,7 @@ fn runtime_table_and_snapshot_follow_individually_repacked_native_contributions(
             unresolved: Default::default(),
             null_weak: Default::default(),
             definitions: bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {})),
-            local_rvas: vec![],
+            local_rvas: Default::default(),
             public_sources: None,
             local_import_publics: vec![],
             alias_publics: vec![],

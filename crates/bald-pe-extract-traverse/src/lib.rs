@@ -100,6 +100,7 @@ pub fn extract<'a>(
         import_aliases,
         replay: recorded_members,
         arm64ec,
+        types_ahead,
         ..
     } = cache;
     check_inputs(paths.len(), datas.len(), objects.len(), object_slots.len())?;
@@ -496,6 +497,7 @@ pub fn extract<'a>(
             gnu: gnu.as_ref(),
             gnu_mode: exports.gnu,
             arm64ec: *arm64ec,
+            types_ahead: types_ahead.as_deref(),
         };
         let mut caches = bald_pe_extract_member::Caches {
             objects: cached_objects,

@@ -48,6 +48,8 @@ def ownVersion (p : Plan) (k : Key) : Option (String × Bool) := do
   | [_,v] => if versioned p v then return (v,true) else none
   | [_,"",v] => if versioned p v then return (v,false) else none
   | _ =>
+    -- A script without named nodes only says what is hidden. rustc's have a line for each name.
+    if p.options.versions.nodes.isEmpty then none
     let rule ← p.options.versions.select (letters name) none
     if rule.version.isEmpty then none else return (ofLetters rule.version,false)
 

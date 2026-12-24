@@ -50,14 +50,43 @@ fn script_sysroot_markers_follow_personality() {
         let context = InputContext::new(&storage, cache.recorder(), false, false, None)
             .with_lld(lld)
             .with_sysroot(Some(Path::new("/sdk")));
+        // Neither linker knows a marker with braces.
         for marker in ["$SYSROOT/lib", "${SYSROOT}/lib", "=/lib"] {
-            let expected = if lld && marker.starts_with('$') { Path::new(marker) } else { Path::new("/sdk/lib") };
+            let expected = if marker.starts_with(if lld { "$" } else { "${" }) {
+                Path::new(marker)
+            } else {
+                Path::new("/sdk/lib")
+            };
             assert_eq!(context.expand_search_dir(Path::new(marker)), expected);
             assert_eq!(context.script_input_path(Path::new("a.ld"), Path::new(marker), &OnceCell::new()), expected);
         }
         // SEARCH_DIR("=lib"): lld appends a path component, GNU ld the bytes.
         let expected = if lld { Path::new("/sdk/lib") } else { Path::new("/sdklib") };
         assert_eq!(context.expand_search_dir(Path::new("=lib")), expected);
+    }
+}
+
+/// The reference linkers put the bytes together, which `-t` and the patterns of a script see.
+#[cfg(unix)]
+#[test]
+fn sysroot_keeps_its_spelling() {
+    let storage = LinkStorage::new();
+    let cache = CacheHandles::new(None);
+    for (root, absolute, relative, first) in [
+        ("/sdk/", "/sdk//a.o", "/sdk/a.o", "/sdk//usr/local/lib/x86_64-linux-gnu"),
+        ("sdk", "sdk/a.o", "sdka.o", "sdk/usr/local/lib/x86_64-linux-gnu"),
+        ("/", "/a.o", "a.o", "/usr/local/lib/x86_64-linux-gnu"),
+        ("//", "///a.o", "//a.o", "///usr/local/lib/x86_64-linux-gnu"),
+    ] {
+        let context = InputContext::new(&storage, cache.recorder(), false, false, None)
+            .with_default_library_dirs(true, Some(Arch::X86_64))
+            .with_sysroot(Some(Path::new(root)));
+        let inside = OnceCell::from(true);
+        let input =
+            |name: &str| context.script_input_path(Path::new("a.ld"), Path::new(name), &inside).into_os_string();
+        assert_eq!((input("/a.o"), input("=/a.o")), (absolute.into(), absolute.into()), "{root}");
+        assert_eq!((input("=a.o"), input("$SYSROOTa.o")), (relative.into(), relative.into()), "{root}");
+        assert!(context.default_library_dirs(None).iter().any(|dir| dir.as_os_str() == first), "{root}");
     }
 }
 

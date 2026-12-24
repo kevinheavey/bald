@@ -301,7 +301,10 @@ fn add_debug_section(
     output.size = cet_off.map_or(record_off + u64::from(record_size), |off| off + 4);
     output.has_raw = true;
     output.initialized_size = None;
-    let (hashed, object_digests) = codeview_guid_and_digests(par, objects, imports);
+    // Read whole for it, the objects took a large link 80 ms: most of what
+    // is in them is copies that the link drops.
+    let (hashed, object_digests) =
+        if opts.guid_of_pdb { Default::default() } else { codeview_guid_and_digests(par, objects, imports) };
     let guid = opts.build_id.fixed_guid().unwrap_or(hashed);
     Ok(Some(DebugPlan {
         directory_size,

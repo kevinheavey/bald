@@ -181,6 +181,7 @@ fn write<'a>(
         .enumerate()
         .flat_map_iter(|(object_index, object)| {
             let mut lines = Vec::new();
+            let locals = symbols.local_rvas.object(object_index, object, &prepared.placements[object_index]);
             let mut at = 0;
             while let Some(symbol) = object.symbols.get(at) {
                 let index = at;
@@ -211,7 +212,7 @@ fn write<'a>(
                 } else if symbol.section_number > 0 && !(class == IMAGE_SYM_CLASS_STATIC && symbol.aux_count > 0) {
                     // A local label; a static with auxiliary records is a
                     // section definition, which lld leaves out.
-                    let rva = symbols.local_rvas[object_index][index];
+                    let rva = locals.and_then(|locals| locals.get(index)).unwrap_or(NO_RVA);
                     if rva == NO_RVA {
                         continue;
                     }

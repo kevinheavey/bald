@@ -2,7 +2,7 @@ import RelocScanX8664
 
 /-! The scan of a single TLS access in a small file. Every name is
 `__tls_get_addr`, and errors are `none`. -/
-open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64
+open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports
 namespace ScanCases
 set_option linter.unusedVariables false
 
@@ -26,7 +26,6 @@ instance : Foreign Unit where
   type15 := Std.U32
   type16 := Unit
   type17 := Unit
-  type18 := Unit
 /-- A 64-bit word with an absolute address -/
 def word : bald_elf_abi.Rela := ⟨0#u64,1#u64,0#i64⟩
 
@@ -47,14 +46,13 @@ instance : Calls Unit where
   function13 := fun _ _ => ok ()
   function14 := fun _ _ _ _ => fail .panic
   function15 := fun _ _ out _ => ok (.Ok (),{ out with has_auth_data := true })
-  function16 := fun _ _ _ => fail .panic
-  function17 := fun _ _ _ _ _ => fail .panic
-  function18 := fun _ _ _ _ _ _ _ _ => fail .panic
-  function19 := fun _ _ _ _ _ _ => fail .panic
-  function20 := fun _ _ => fail .panic
-  function21 := fun _ _ _ _ _ _ _ => fail .panic
-  function22 := fun _ _ _ out _ => ok (.Ok 0#usize,out)
-  function23 := fun _ => ok (.Ok ())
+  function16 := fun _ _ _ _ _ => fail .panic
+  function17 := fun _ _ _ _ _ _ _ _ => fail .panic
+  function18 := fun _ _ _ _ _ _ => fail .panic
+  function19 := fun _ _ => ok ()
+  function20 := fun _ _ => ok (.Err ())
+  function21 := fun _ _ => ok ()
+  function22 := fun _ => ok (.Ok ())
 
 /-- An empty value of a field that no case reads. -/
 macro "nothing" : tactic => `(tactic| first
@@ -65,11 +63,13 @@ macro "nothing" : tactic => `(tactic| first
   | exact 0#u32
   | exact 0#usize
   | exact 0#u64
+  | exact 0#u8
   | exact ()
   | exact ⟨[]⟩
   | exact default)
 
 deriving instance Inhabited for bald_resolve_types.ProvideActivation
+deriving instance Inhabited for bald_resolve_types.LostCopy
 
 def bytes (l : List Std.U8) (h : l.length ≤ Usize.max := by scalar_tac) : Slice Std.U8 := Slice.from l h
 
@@ -179,5 +179,66 @@ def ScanLibrary := match (scan_tls_call { file with globals := Slice.from [0#u32
   | _ => none
 /-- Whether code may do without the slot of a symbol that the loader binds -/
 def ScanKept := found (bald_reloc_scan.gotpcrel_relaxable (some 0#u8) ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩ false false)
+
+/-! What a relocation notes about data and a function of a shared library -/
+
+/-- A definition of data (type 1) in a library -/
+def data : bald_resolve_types.Global := by
+  constructor
+  case «def» => exact .Dynamic 1#u32 1#u8 0#u64 false
+  all_goals nothing
+
+def defined : bald_resolve_types.Resolution := by
+  constructor
+  case globals => exact alloc.vec.Vec.from [data] (by simp; scalar_tac)
+  case shards => exact ⟨alloc.vec.Vec.new _,none⟩
+  all_goals nothing
+
+def imported : bald_reloc_scan_loop.FileCx := { file with common := { common with resolution := defined } }
+
+/-- The kinds that one relocation of this type notes, as Rust numbers them: 1 a fixed address, 5 a word that the loader fills. -/
+def kinds (r : Result (core.result.Result Std.Usize anyhow.Error × bald_reloc_scan_loop.demands.Demands)) : Option (List Int) := match r.match with
+  | .ok (.Ok _,d) => some (d.imports.val.map fun x => (Discriminant.read_discriminant x.2 : Std.Isize).val)
+  | _ => none
+
+def reference (t : Std.U32) : Full := ⟨imported,⟨0#u64,0#u64,0#i64⟩,t,0#usize,some 0#u32,9#u8⟩
+def text (writes : Bool) : X86Section := ⟨Slice.new _,true,writes⟩
+
+/-- A 64-bit address in read-only and in writable data, on both paths -/
+def ImportWord := [false,true].map fun writes => kinds (import_need options 96#u8 (reference 1#u32) 0#u32 (text writes) demands ⟨0#u32,0#u32⟩)
+def ImportFull := [false,true].map fun writes => kinds (full_need (reference 1#u32) 0#u32 (text writes) demands ⟨0#u32,0#u32⟩)
+/-- A repeat, and another symbol -/
+def ImportRepeat := match (do
+    let d ← bald_reloc_scan_loop.demands.Demands.import {demands with filter := some (Array.repeat 128#usize 18446744073709551615#u64)} 0#u32 .Got
+    let d ← bald_reloc_scan_loop.demands.Demands.import d 0#u32 .Got
+    bald_reloc_scan_loop.demands.Demands.import d 1#u32 .Got).match with
+  | .ok d => some d.imports.val.length
+  | _ => none
+
+/-- The same symbol, which a file needs, in a shared library -/
+def library : Full := { reference 13#u32 with cx := { imported with
+  shared := true
+  common := { imported.common with shared := true, pic := true, resolution := { defined with globals := alloc.vec.Vec.from [{ data with strong := 1#u32 }] (by simp; scalar_tac) } } } }
+/-- A 64-bit address in a shared library, and a 16-bit distance, which is refused (`none`) -/
+def ImportPointer := kinds (import_need options 32#u8 { library with rtype := 1#u32 } 0#u32 (text true) demands ⟨0#u32,0#u32⟩)
+def ImportRefuse := kinds (import_need options 16#u8 library 0#u32 (text true) demands ⟨0#u32,0#u32⟩)
+/-- The use that a load from the GOT notes, and its slots -/
+def ImportSlot := match (X86.site linker 9#u8 ⟨{ file with globals := Slice.from [0#u32] (by simp; scalar_tac), global_flags := Slice.from [1#u8] (by simp; scalar_tac) },1#usize,
+    .Full (Slice.new _),0#usize,row 3#u64 9 (-4)#i64,true⟩ (text false) demands).match with
+  | .ok (r,d) => (kinds (ok (r,d))).map fun uses => (uses,d.got.val.length)
+  | _ => none
+/-- What the loop notes for a 32-bit distance to the same data -/
+def ImportLoop := match (bald_reloc_scan_loop.scan_relocations false X86.Insts.Bald_reloc_scan_loopRelocScanU8
+    { linker with classes := Array.make 256#usize ((List.range 256).map fun i => if i = 2 then 145#u8 else 0#u8) (by simp) }
+    { imported with obj := loaded.obj, globals := Slice.from [0#u32] (by simp; scalar_tac), global_flags := Slice.from [9#u8] (by simp; scalar_tac) } 0#usize
+    (.Full (Slice.from [row 0#u64 2 0#i64] (by simp; scalar_tac))) true (text false) demands).match with
+  | .ok (.Ok _,_,_,d) => kinds (ok (.Ok 0#usize,d))
+  | _ => none
+/-- The slots of `add x@GOTPCREL(%rip),%rax` and of the same `mov` in a shared library that defines `x` -/
+def ScanOwn := [0x03#u8,0x8b#u8].map fun op => match (X86.site linker 9#u8
+    ⟨{ file with shared := true, globals := Slice.from [0#u32] (by simp; scalar_tac), global_flags := Slice.from [6#u8] (by simp; scalar_tac) },1#usize,.Full (Slice.new _),0#usize,row 3#u64 42 (-4)#i64,true⟩
+    ⟨bytes [0x48#u8,op,0x05#u8,0#u8,0#u8,0#u8,0#u8],true,false⟩ demands).match with
+  | .ok (.Ok _,d) => some d.got.val.length
+  | _ => none
 
 end ScanCases

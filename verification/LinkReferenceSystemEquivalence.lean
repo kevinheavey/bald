@@ -1,0 +1,286 @@
+import LinkReferenceEquivalence
+import LinkReferenceCommandProofs
+import LinkReferenceSystemOrigin
+import LinkReferenceSystemLimits
+import SystemLinkTwiceProofs
+import SystemLinkScanProofs
+
+/-! The end-to-end claim about x86-64 links that take the system stages: programs with a C library, static or
+dynamic, PIEs and shared objects. It has the form of `Equivalence.EquivalentIf`, which is about freestanding static
+programs. What a correct file is stands in SystemLinkMeaning, in the same words for all kinds and all linkers.
+
+The stages up to the choice of sections define what a command asks for (`System.program`). Nothing here depends on the
+layout of the reference or on how it writes a file. The claim is proved here for the reference, which checks its own
+file against the statement before it returns it. -/
+namespace LinkReference.Equivalence
+open CoreLink (Disk Files Snapshot)
+open Command SystemLink SystemLink.Meaning
+
+/-- GCC passes options for its own LTO plugin. They start with a dash or name a file, and no linker looks at them without
+such an object. Bald checks the ones that LLVM's plugin has, such as `jobs=2`, and the reference does not. -/
+def plugins (words : List String) : Prop := ∀ w ∈ words, w.startsWith "-plugin-opt" ∨ w.startsWith "--plugin-opt" →
+  w.startsWith "-plugin-opt=-" ∨ w.startsWith "-plugin-opt=/"
+
+/-- A command that the claim is about, and the job that it describes: one that the system stages take, with options that
+both linkers know and GNU ld's rules. With --icf each linker chooses which functions share their code. -/
+inductive Hands (files : Files) (args : List String) : Job → Prop
+  | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → levels words → plugins words →
+      (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∈ unshared → o = "--plugin-opt") → s.job.finish.icf = none →
+      s.job.options.flavor ≠ some .lld →
+      (s.job.kind ≠ .executable ∨ (System.suits s.job : Snapshot Bool).run files = .ok true) → Hands files args s.job
+
+/-- The program that a command asks for, on x86-64 and with the default layout. -/
+inductive AsksSystem (files : Files) (args : List String) : Selection → Prop
+  | intro {j src o inputs p} : Hands files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
+      (System.program j : Snapshot Selection).run files = .ok p → Covers p.options = true →
+      System.beyond src inputs p = none →
+      AsksSystem files args p
+
+/-- Inputs that contradict each other: two strong definitions of a name, or a use of a name that nothing defines. -/
+inductive Clashes (files : Files) (args : List String) : Prop
+  /-- The files are the ones that a link with `--allow-multiple-definition` would choose. -/
+  | twice {j src o inputs c} : Hands files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
+      Covers o = true → o.lazy = false → o.multiple = false →
+      Request.choose {SystemLink.request o with multiple := true} (supplied o inputs) = .ok c → c.Twice → Clashes files args
+  | missing {p a r} : AsksSystem files args p → a ∈ p.atoms → r ∈ a.data.relocs → p.options.machine.marker r.code = false →
+      p.plan.lacks (p.link.key a.file r.symbol) = true → Clashes files args
+
+/-- The last stage adds symbols and debug information behind the program, moves the section headers and fills in the build ID. -/
+def Shows (p : Selection) (b : ByteArray) : Prop := ∃ own, LinkFinish.Extends own b ∧ Means p own
+
+/-- Bald refuses some programs that the reference links. This says which. -/
+inductive Excused (p : Selection) : Prop
+  /-- The reference ignores faults in tables that it does not need. -/
+  | damaged {f} : f ∈ p.link.source.files → f.bytes.size ≠ 0 → Unfit f.bytes → Excused p
+  /-- A field of less than 32 bits refers to another section. Linkers order these differently, so one can reach it and another not. -/
+  | narrow {a r rule} : a ∈ p.atoms → r ∈ a.data.relocs → p.options.machine.rule r.code = some rule → 0 < rule.width → rule.width < 4 →
+      rule.value ≠ .size → (∀ off, p.link.place (p.link.key a.file r.symbol) ≠ .inside a.file a.data.index off) → Excused p
+  /-- Code and unwind records reach 2 GiB, and each merged string can need padding of its own. -/
+  | large : 2^30 ≤ (p.atoms.toList.map fun a => a.data.size * (if Case.mergeable a.data then a.data.align else 1) + a.data.align).sum → Excused p
+  /-- A mergeable section that cannot be merged: a writable one, or strings of which the last has no end. -/
+  | mergeable {a} : a ∈ p.atoms → Case.mergeable a.data = true → a.data.writes = true ∨
+      a.data.flags &&& 0x20 ≠ 0 ∧ Case.stringSize a.data.data (a.data.size-1) (max a.data.stride 1) = none → Excused p
+  /-- A reference to a place outside of a mergeable section. -/
+  | outside {a r b off} : a ∈ p.atoms → r ∈ a.data.relocs → b ∈ p.atoms → Case.mergeable b.data = true →
+      p.link.place (p.link.key a.file r.symbol) = .inside b.file b.data.index off →
+      (off + r.addend + 4 < 0 ∨ b.data.size < off + r.addend) → Excused p
+
+/-- Bald is equivalent to the reference on x86-64 links with the system stages, if they meet the condition `on`. -/
+structure SystemEquivalentIf (on : Files → List String → Prop) (bald : Linker) : Prop where
+  /-- Bald links what the reference links, with the exceptions above. -/
+  accepts : ∀ files args p, on files args → AsksSystem files args p →
+    (reference files args).isSome → (bald files args).isSome ∨ Excused p
+  /-- Bald refuses inputs that contradict each other. -/
+  refuses : ∀ files args, on files args → Clashes files args → bald files args = none
+  /-- Both outputs are the program that the command describes. -/
+  agrees : ∀ files args p a b, on files args → AsksSystem files args p →
+    reference files args = some a → bald files args = some b → Shows p a ∧ Shows p b
+
+/-- The claim about every x86-64 link that takes either route. -/
+structure Equivalence (bald : Linker) : Prop where
+  freestanding : Equivalent bald
+  system : SystemEquivalentIf (fun _ _ => True) bald
+
+private theorem steps (files : Files) (args : List String) :
+    (Command.link args : Snapshot ByteArray).run files =
+      ((interpret args : Snapshot State).run files >>= fun s =>
+        (s.job.prepare : Snapshot Planned).run files >>= fun p =>
+          (Disk.lift (p.build fixedBytes) : Snapshot LinkFinish.Outcome).run files >>= fun x => .ok x.file) := rfl
+
+private theorem prepare_selects {o : Options} {inputs : List SystemLink.Input} {fate last : Fate} {index : Std.HashMap String Nat}
+    {atoms : List Atom} {x : SystemLink.Image} (settled : settleNames o inputs = .ok (fate,index))
+    (trimmed : trim inputs fate index = .ok (last,atoms)) (ok : SystemLink.prepare o inputs = .ok x) :
+    x.plan.options = last.options ∧ x.plan.link = last.link ∧ x.plan.atoms = atoms.toArray := by
+  unfold SystemLink.prepare at ok
+  obtain ⟨_,again,ok⟩ := CoreLink.bind_ok.mp ok
+  cases settled.symm.trans again
+  obtain ⟨_,again,ok⟩ := CoreLink.bind_ok.mp ok
+  cases trimmed.symm.trans again
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨p,scanned,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨y,built,ok⟩ := CoreLink.bind_ok.mp ok
+  have same : y = x := by
+    dsimp only at ok
+    split at ok
+    · split at ok <;> cases ok
+      rfl
+    · cases ok; rfl
+  subst same
+  rw [Image.build_plan built]
+  exact Plan.scan_same scanned
+
+private theorem prepare_scanned {o : Options} {inputs : List SystemLink.Input} {x : SystemLink.Image}
+    (ok : SystemLink.prepare o inputs = .ok x) : x.plan.Scanned := by
+  unfold SystemLink.prepare at ok
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨p,scanned,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨y,built,ok⟩ := CoreLink.bind_ok.mp ok
+  have same : y = x := by
+    dsimp only at ok
+    split at ok
+    · split at ok <;> cases ok
+      rfl
+    · cases ok; rfl
+  subst same
+  rw [Image.build_plan built]
+  exact (Plan.scan_ok scanned).1
+
+/-- The layout starts from this selection. -/
+theorem plan_selects {j : Command.Job} {files : Files} {p : Selection} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Notes}
+    (whole : j.finish.icf = none) (selected : (System.program j : Snapshot Selection).run files = .ok p)
+    (planned : (System.plan j : Snapshot _).run files = .ok (x,stage,notes)) : Selection.ofPlan x.plan notes.named = p := by
+  unfold System.program at selected
+  unfold System.plan at planned
+  obtain ⟨⟨src,o,inputs⟩,opened,selected⟩ := System.snap_ok.mp selected
+  obtain ⟨_,_,planned⟩ := System.snap_ok.mp planned
+  obtain ⟨⟨_,_,_⟩,again,planned⟩ := System.snap_ok.mp planned
+  cases opened.symm.trans again
+  have selected := System.lift_ok.mp selected
+  have planned := System.lift_ok.mp planned
+  simp only [whole] at planned
+  obtain ⟨⟨_,_⟩,same,planned⟩ := CoreLink.bind_ok.mp planned
+  cases same
+  obtain ⟨own,informed,selected⟩ := CoreLink.bind_ok.mp selected
+  obtain ⟨_,again,planned⟩ := CoreLink.bind_ok.mp planned
+  cases informed.symm.trans again
+  obtain ⟨⟨fate,index⟩,settled,selected⟩ := CoreLink.bind_ok.mp selected
+  obtain ⟨⟨last,atoms⟩,trimmed,selected⟩ := CoreLink.bind_ok.mp selected
+  cases selected
+  obtain ⟨y,made,planned⟩ := CoreLink.bind_ok.mp planned
+  obtain ⟨a,b,c⟩ := prepare_selects settled trimmed made
+  have : y = x ∧ notes.named = System.named inputs y.plan.link := by
+    dsimp only at planned
+    split at planned
+    all_goals
+      obtain ⟨_,_,planned⟩ := CoreLink.bind_ok.mp planned
+      cases planned; exact ⟨rfl,rfl⟩
+  obtain ⟨rfl,named⟩ := this
+  rw [named,b]
+  unfold Selection.ofPlan
+  rw [a,b,c]
+
+private theorem routed {j : Job} {files : Files} {p : Planned}
+    (route : j.kind ≠ .executable ∨ (System.suits j : Snapshot Bool).run files = .ok true)
+    (ok : (j.prepare : Snapshot Planned).run files = .ok p) :
+    ∃ x stage notes, (System.plan j : Snapshot _).run files = .ok (x,stage,notes) ∧ p = ⟨.system x,stage,notes⟩ := by
+  have finish : ∀ {q : Planned}, (Job.prepare.system j : Snapshot Planned).run files = .ok q →
+      ∃ x stage notes, (System.plan j : Snapshot _).run files = .ok (x,stage,notes) ∧ q = ⟨.system x,stage,notes⟩ := by
+    intro q ok
+    unfold Job.prepare.system at ok
+    obtain ⟨⟨x,stage,notes⟩,planned,ok⟩ := System.snap_ok.mp ok
+    cases ok
+    exact ⟨x,stage,notes,planned,rfl⟩
+  unfold Job.prepare at ok
+  split at ok
+  · rename_i kind
+    have suits := route.resolve_left (· kind)
+    obtain ⟨yes,answered,ok⟩ := System.snap_ok.mp ok
+    cases suits.symm.trans answered
+    exact finish ok
+  all_goals exact finish ok
+
+/-- A successful run of the reference, step by step. -/
+private theorem reference_steps {files : Files} {args : List String} {j : Job} {b : ByteArray} (hands : Hands files args j)
+    (ok : reference files args = some b) :
+    ∃ x stage notes own, (System.plan j : Snapshot _).run files = .ok (x,stage,notes) ∧
+      SystemLink.Meaning.emit x notes.named = .ok own ∧ LinkFinish.Extends own b := by
+  obtain ⟨_,_,_,read,_,_,_,route⟩ := hands
+  have ok : (Command.link args : Snapshot ByteArray).run files = .ok b := by
+    unfold reference at ok
+    cases h : (Command.link args : Snapshot ByteArray).run files with
+    | error => rw [h] at ok; cases ok
+    | ok c => rw [h] at ok; cases ok; rfl
+  rw [steps] at ok
+  obtain ⟨_,again,ok⟩ := CoreLink.bind_ok.mp ok
+  cases read.symm.trans again
+  obtain ⟨p,planned,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨y,built,ok⟩ := CoreLink.bind_ok.mp ok
+  cases ok
+  obtain ⟨x,stage,notes,plan,rfl⟩ := routed route planned
+  have built := System.lift_ok.mp built
+  unfold Planned.build at built
+  obtain ⟨own,fresh,ran⟩ := LinkEdit.bind_read built
+  exact ⟨x,stage,notes,own,plan,fresh,LinkFinish.Stage.run_extends ran⟩
+
+private theorem Hands.whole {files : Files} {args : List String} {j : Job} (h : Hands files args j) : j.finish.icf = none := by
+  obtain ⟨_,_,_,_,_,whole,_,_⟩ := h; exact whole
+
+theorem reference_shows {files : Files} {args : List String} {p : Selection} {b : ByteArray} (asks : AsksSystem files args p)
+    (ok : reference files args = some b) : Shows p b := by
+  obtain ⟨hands,_,selected,covers,_⟩ := asks
+  obtain ⟨x,stage,notes,own,planned,made,extends_⟩ := reference_steps hands ok
+  have same := plan_selects hands.whole selected planned
+  exact ⟨own,extends_,same ▸ (emit_means (by rw [show x.plan.options = p.options from congrArg Selection.options same]; exact covers) made).2⟩
+
+private theorem prepared {j : Job} {files : Files} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Notes}
+    (whole : j.finish.icf = none) (planned : (System.plan j : Snapshot _).run files = .ok (x,stage,notes)) :
+    ∃ src o inputs own, (System.opened j : Snapshot _).run files = .ok (src,o,inputs) ∧ System.informed j o inputs = .ok own ∧
+      SystemLink.prepare own inputs = .ok x := by
+  unfold System.plan at planned
+  obtain ⟨_,_,planned⟩ := System.snap_ok.mp planned
+  obtain ⟨⟨src,o,inputs⟩,opened,planned⟩ := System.snap_ok.mp planned
+  have planned := System.lift_ok.mp planned
+  simp only [whole] at planned
+  obtain ⟨⟨_,_⟩,same,planned⟩ := CoreLink.bind_ok.mp planned
+  cases same
+  obtain ⟨own,informed,planned⟩ := CoreLink.bind_ok.mp planned
+  obtain ⟨y,made,planned⟩ := CoreLink.bind_ok.mp planned
+  have : y = x := by
+    dsimp only at planned
+    split at planned
+    all_goals
+      obtain ⟨_,_,planned⟩ := CoreLink.bind_ok.mp planned
+      cases planned; rfl
+  subst this
+  exact ⟨src,o,inputs,own,opened,informed,made⟩
+
+theorem reference_clashes {files : Files} {args : List String} (clash : Clashes files args) : reference files args = none := by
+  cases out : reference files args with
+  | none => rfl
+  | some b =>
+    exfalso
+    cases clash with
+    | @twice j src o inputs c hands opened covers eager strict chosen twice =>
+      obtain ⟨x,stage,notes,_,planned,_,_⟩ := reference_steps hands out
+      obtain ⟨_,_,_,own,again,informed,made⟩ := prepared hands.whole planned
+      cases opened.symm.trans again
+      -- Only the stack and the list for LLD depend on the inputs.
+      obtain ⟨asks,_,rfl⟩ : ∃ (asks : Bool) (more : List (String × Bool)), own = {o with execStack := asks, inputs := more} := by
+        unfold System.informed at informed
+        dsimp only at informed
+        split at informed <;> (obtain ⟨_,_,same⟩ := CoreLink.bind_ok.mp informed; cases same; exact ⟨_,_,rfl⟩)
+      unfold SystemLink.prepare settleNames at made
+      obtain ⟨_,settled,_⟩ := CoreLink.bind_ok.mp made
+      obtain ⟨_,resolved,_⟩ := CoreLink.bind_ok.mp settled
+      unfold resolve at resolved
+      simp only [eager,Bool.false_eq_true,ite_false] at resolved
+      unfold Resolved.run at resolved
+      obtain ⟨d,once,_⟩ := CoreLink.bind_ok.mp resolved
+      simp only [Covers,Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at covers
+      have same : c = d.allowing := by
+        have := Request.choose_allowing once
+        exact Except.ok.inj (chosen.symm.trans this)
+      subst same
+      exact Request.choose_single once strict (Request.assigned_none _ covers.2) covers.1 twice
+    | @missing p a r asks mem listed real lacks =>
+      obtain ⟨hands,_,selected,covers,_⟩ := asks
+      obtain ⟨x,stage,notes,_,planned,_,_⟩ := reference_steps hands out
+      have same := plan_selects hands.whole selected planned
+      obtain ⟨_,_,_,_,_,_,made⟩ := prepared hands.whole planned
+      have scanned := prepare_scanned made
+      subst same
+      obtain ⟨rule,_,serves⟩ := scanned.serves a mem r listed real
+      have := serves.supplied
+      exact absurd (show x.plan.lacks (x.plan.link.key a.file r.symbol) = true from lacks) (by simp [this])
+
+theorem reference_system : SystemEquivalentIf (fun _ _ => True) reference where
+  accepts _ _ _ _ _ ok := .inl ok
+  refuses _ _ _ := reference_clashes
+  agrees _ _ _ _ _ _ asks left right := ⟨reference_shows asks left,reference_shows asks right⟩
+
+theorem reference_equivalence : Equivalence reference := ⟨reference_equivalent,reference_system⟩
+
+#print axioms reference_equivalence
+end LinkReference.Equivalence

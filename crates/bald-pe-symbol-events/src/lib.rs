@@ -1,12 +1,13 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL};
 use bald_pe_names::names::{IdItem, NONE};
-use bald_pe_write_plan::{Def, NO_RVA};
+use bald_pe_write_plan::Def;
 use bald_pe_write_prepare::Prepared;
 /// One object's definitions, in symbol order.
 pub struct Events<'a> {
-    /// Each symbol's address, or `NO_RVA`.
-    pub local: Vec<u64>,
+    /// Its external symbols in the image that do not define their names, and
+    /// have no address of their own.
+    pub unnamed: Vec<usize>,
     /// Its symbols that define their names in the image.
     pub inputs: Vec<IdItem<'a, Def>>,
     /// Its other events, each with how many `inputs` precede it.
@@ -29,11 +30,15 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
     prepared: &Prepared<'a>,
     absolute_values: &[u64],
 ) -> Events<'a> {
-    let mut local = vec![NO_RVA; object.symbols.len()];
+    let mut unnamed = Vec::new();
     let ids = prepared.names.and_then(|names| object.name_ids(names.table()));
     let mut inputs = Vec::with_capacity(object.defined_external_count());
     let mut others = Vec::new();
-    for (symbol_index, symbol) in object.symbols.iter().enumerate() {
+    let index = object.symbol_index();
+    // Only an external symbol or a declared section makes an event.
+    let (some, all) = if index.undefined_locals { (&[][..], object.symbols.len()) } else { (&index.externals[..], 0) };
+    for symbol_index in some.iter().map(|&index| index as usize).chain(0..all) {
+        let symbol = &object.symbols[symbol_index];
         if symbol.section_number <= 0 {
             if ALIASES
                 && symbol.section_number == 0
@@ -89,17 +94,15 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
             && prepared.comdats[object_index][section_index]
                 .is_some_and(|role| role.replaces_name(object.symbol_name(symbol)))
         {
+            unnamed.push(symbol_index);
             continue;
         }
         // An output section with no storage is omitted from the image, but
         // its symbols keep the address layout gave it (the first section's): a
         // reference to a zero-sized object there must link (LLD #65855
         // rejects it as into a discarded section).
-        let value =
-            if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_SECTION { 0 } else { symbol.value as u64 };
-        let rva = prepared.outsecs[placement.out.index()].rva + placement.off + value;
-        local[symbol_index] = rva;
         if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
+            let rva = prepared.outsecs[placement.out.index()].rva + placement.off + u64::from(symbol.value);
             inputs.push(IdItem {
                 name: object.symbol_name(symbol),
                 id: ids.and_then(|ids| ids.get(symbol_index)).copied().unwrap_or(NONE),
@@ -107,7 +110,7 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
             });
         }
     }
-    Events { local, inputs, others }
+    Events { unnamed, inputs, others }
 }
 /// Computing an object's symbol addresses is one pass over its symbol
 /// table: caching them was far slower than recomputing.

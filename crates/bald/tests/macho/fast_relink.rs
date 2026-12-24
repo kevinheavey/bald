@@ -3175,6 +3175,55 @@ fn objects_that_name_the_image_header_patch() {
     }
 }
 
+/// Clang puts the initializers of C++ statics in `__StaticInit`, which a full
+/// link adds to `__text`, and they name `___dso_handle`: at 0 in a dylib.
+#[test]
+fn objects_with_static_initializers_patch() {
+    let Some(p) = Project::new() else { return };
+    let object = |arch: &str, value: usize| {
+        let body = "    v += 1; v -= 1;\n".repeat(value);
+        let source = format!(
+            "extern \"C\" int seen;\nstruct Counter {{ int n; Counter(int v) : n(v) {{ seen += v; }} ~Counter() {{ seen -= n; }} }};\n\
+             static Counter counter({value});\n\
+             extern \"C\" int f(void) {{\n    volatile int v = {value};\n{body}    return v + counter.n;\n}}\n"
+        );
+        p.t.compile(&["clang", "-target", &format!("{arch}-apple-macos14")], "f.cpp", &source, &["-O0"])
+    };
+    for arch in ["arm64", "x86_64"] {
+        let other = p.t.compile(&["clang", "-target", &format!("{arch}-apple-macos14")], "seen.c", "int seen;\n", &[]);
+        for dylib in [true, false] {
+            let dir = p.t.path(&format!("{arch}-{dylib}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let main = p.t.compile(
+                &["clang", "-target", &format!("{arch}-apple-macos14")],
+                "main.c",
+                "int f(void);\nint main(void) { return f(); }\n",
+                &[],
+            );
+            let out = dir.join("out");
+            let link = |object: &Path| {
+                let mut command = Command::new(bald_test_support_base::bald_executable());
+                command.args(INCREMENTAL).args(["-arch", arch, "-platform_version", "macos", "14.0", "14.0"]);
+                command.arg("-syslibroot").arg(&p.sdk.path).args(["-lSystem", "-undefined", "dynamic_lookup"]);
+                if dylib {
+                    command.args(["-dylib", "-install_name", "@rpath/out"]);
+                } else {
+                    command.arg(&main);
+                }
+                command.output_file(&out).arg(&other).arg(object);
+                let stats = link_stats(&mut command, Some(dir.join("cache")), "bald --incremental");
+                p.settle();
+                stats
+            };
+            link(&object(arch, 1));
+            for value in [2, 90, 3] {
+                let stats = link(&object(arch, value));
+                assert!(patched(&stats), "{arch}, dylib {dylib}, {value}: {stats}");
+            }
+        }
+    }
+}
+
 /// A body that moves behind a thunk keeps a symbol of its own, as a fresh
 /// link names its code: the exported name stays on the thunk, and a local
 /// of the same name marks the body, so backtraces and profilers do not

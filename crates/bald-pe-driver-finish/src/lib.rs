@@ -10,7 +10,7 @@ use bald_pe_implib::{driver_definition_file, lld_link_import_library};
 use bald_pe_incr_files as relink_files;
 use bald_pe_resources::resources;
 use bald_pe_write_link::{ImageDestination, link_timed};
-use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
+use bald_pe_write_plan::{ImagePart, PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
 use std::io::Write as _;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
@@ -66,6 +66,7 @@ pub fn finish<'link>(
         datas,
         resource_paths,
         type_server_inputs,
+        type_facts,
         module_definition,
         explicit_exports,
         auto_import_names,
@@ -407,6 +408,7 @@ pub fn finish<'link>(
         entry_fallback: (!lld).then_some(common.entry.requested() || common.entry.text() != "_start"),
         type_server_dir: output.parent().map(std::path::Path::to_path_buf),
         type_server_inputs,
+        type_facts,
         ifcs: bald_pe_driver_types::ifc::load(par, input_context, pe_args, &objects)?,
         pdb_path: pe_args
             .pdb
@@ -574,15 +576,17 @@ pub fn finish<'link>(
     const MAX_PARALLEL_IMAGE_BYTES: usize = usize::MAX;
     let alongside = opts.incremental_record && !bald_input_cache_io::output_digest::forked();
     let overlap_image = request.can_overlap_output_writes(alongside, rayon::current_num_threads());
-    let write_image = |par: &bald_par::Par, image: &[u8]| {
-        bald_output_io::write_fresh_file::<true>(par, output, image, output_transaction)
+    // Part of such an output cannot be written again.
+    let stream = bald_special_output::names_stdout(output) || bald_special_output::is_special(output);
+    let overlap_image = overlap_image && !(stream && opts.guid_of_pdb());
+    let write_image = |par: &bald_par::Par, image: ImagePart<'_>| match image {
+        ImagePart::Whole(image) => bald_output_io::write_fresh_file::<true>(par, output, image, output_transaction),
+        ImagePart::At(at, bytes) => bald_pe_image_buf::write_at(&output_transaction.resolve(output), at, bytes)
+            .with_context(|| format!("cannot write {}", output.display())),
     };
     // Keep the tracked file even if mapping succeeds. A linker script can discard
     // the mapped layout and produce the final image on the heap on its next pass.
-    let mapped_output = bald_pe_image_buf::mapping_pays()
-        && pe_args.pdb.is_none()
-        && !bald_special_output::names_stdout(output)
-        && !bald_special_output::is_special(output);
+    let mapped_output = bald_pe_image_buf::mapping_pays() && pe_args.pdb.is_none() && !stream;
     let image_file = bald_par::Mutex::new(None);
     let map_output = |par: &bald_par::Par, len: usize, room: usize| {
         let file = bald_output_io::create_artifact(par, output, output_transaction).ok()?;
@@ -606,7 +610,7 @@ pub fn finish<'link>(
                     if types.is_empty() {
                         return Ok(Vec::new());
                     }
-                    bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
+                    bald_pdb_type_server::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
                         .with_context(|| format!("{}: reading its .debug$T", object.name))
                 })
                 .collect()

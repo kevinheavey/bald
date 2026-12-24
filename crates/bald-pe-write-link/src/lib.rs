@@ -1,6 +1,6 @@
 use bald_pe_write_image as image;
 pub mod parallel;
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_pe_image_layout::symbols;
@@ -14,7 +14,7 @@ use bald_pe_security as security;
 use bald_pe_write_exports::ExportOptions;
 use bald_pe_write_headers::{HeaderInputs, write_headers};
 use bald_pe_write_plan::{
-    ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded, RecordedState, Recording,
+    ImagePart, ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded, RecordedState, Recording,
 };
 use bald_pe_write_prepare::prepare_timed;
 use parallel::alongside_image;
@@ -63,7 +63,7 @@ fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::
     // link's own pool, O3DE's 145 of them (1.8 GB) held up COMDAT selection,
     // whose joins stole the merge's long jobs.
     let servers: rustc_hash::FxHashSet<[u8; 16]> =
-        sources.iter().filter_map(|source| bald_pe_pdb::type_server_guid(source.types)).collect();
+        sources.iter().filter_map(|source| bald_pdb_type_server::type_server_guid(source.types)).collect();
     let bytes = bytes.saturating_add(servers.len().saturating_mul(TYPE_SERVER_BYTES));
     let workers = rayon::current_num_threads();
     let width = if cfg!(windows) {
@@ -219,7 +219,7 @@ where
     // mapped input pages. Section planning needs it only once COMDAT, GC and ICF planning are done,
     // so a large link works it out beside them (`bald_pe_guid::ahead`).
     let input_bytes = objects.iter().map(|object| object.data.len()).fold(0usize, usize::saturating_add);
-    let identity = (opts.pdb_path.is_some() && input_bytes >= IDENTITY_AHEAD_MIN)
+    let identity = (opts.pdb_path.is_some() && !opts.guid_of_pdb() && input_bytes >= IDENTITY_AHEAD_MIN)
         .then(|| bald_pe_guid::ahead::register(bald_pe_write_plan::identity_key(objects)));
     let prepared = bald_execution::threads::scope(|ahead| -> Result<_> {
         if let Some(ticket) = &identity {
@@ -243,6 +243,7 @@ where
                     opts.type_server_dir.as_deref(),
                     &opts.type_server_inputs,
                     opts.ifcs.as_deref(),
+                    &opts.type_facts,
                 );
                 if let (Some(hint), Ok(types)) = (size_hint, &types) {
                     hint(par, types.stream_bytes());
@@ -466,7 +467,8 @@ where
         })
     });
     let interiors = record.then(|| bald_pe_incr_refs::InteriorTargets::new(objects.len()));
-    let data_crcs = bald_pe_write_prepare::data_crcs::DataCrcs::for_debug(&prepared, objects);
+    let data_crcs = (prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb()))
+        .then(|| bald_pe_data_crcs::DataCrcs::new(objects));
     let relocation_options = bald_pe_incr_refs::RelocationOptions {
         machine: opts.image.machine,
         mingw: opts.mingw_symbols(),
@@ -724,7 +726,7 @@ where
             pdb
         };
         let pdb = if let Some(writer) = image_writer {
-            alongside_image(par, |par| writer(par, &file), build_pdb)?
+            alongside_image(par, |par| writer(par, ImagePart::Whole(&file)), build_pdb)?
         } else {
             build_pdb()?
         };
@@ -734,6 +736,15 @@ where
         let recorded = recorded.map(|handle| handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
         Ok((pdb, recorded))
     })?;
+    if let Some((guid, debug)) = pdb.guid.zip(prepared.debug_plan.as_ref()) {
+        let at = prepared.outsecs[debug.out.index()].file_off + debug.record_off + 4;
+        file.get_mut(at as usize..at as usize + guid.len())
+            .context("the PE CodeView record is outside the image")?
+            .copy_from_slice(&guid);
+        if let Some(writer) = image_writer {
+            writer(par, ImagePart::At(at, &guid))?;
+        }
+    }
     // Protect the selected loader root's Size against data-only patches.
     let protected = security::config_definition(objects, prepared.i386, &symbols).map(|def| {
         let section = &prepared.outsecs[def.out.index()];
@@ -837,7 +848,7 @@ fn define_build_id<'a>(symbols: &mut symbols::Symbols<'a>, prepared: &bald_pe_wr
         // The object that defines it (the profile runtime does) reads the
         // GUID too, not its own zeros.
         if let Some((object, index)) = symbols.definitions.get(name).and_then(|own| own.source()) {
-            symbols.local_rvas[object][index] = bald_pe_write_plan::NO_RVA;
+            symbols.local_rvas.clear(object, index);
         }
         let rva = prepared.outsecs[debug.out.index()].rva + debug.record_off + 4;
         symbols.replace_definition(name, bald_pe_write_plan::Def::synthetic(rva, debug.out));

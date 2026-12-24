@@ -183,20 +183,7 @@ pub fn prepare(
     if objects.iter().any(|object| object.cputype != arch.cputype() || object.has_indirect_symbols) {
         return fail("a changed object has a different architecture or indirect aliases");
     }
-    for section in objects.iter_mut().flat_map(|object| object.sections.iter_mut()) {
-        let merged = section.sect_type() == bald_macho_types::S_CSTRING_LITERALS
-            && !split.separate_literals
-            && section.sectname != "__objc_methname";
-        if merged {
-            section.segname = bald_macho_section_name::SectionName::literal("__TEXT");
-            section.sectname = bald_macho_section_name::SectionName::literal("__cstring");
-        } else if split.data_const
-            && section.segname == "__DATA"
-            && bald_macho_section_renames::const_data(Some(true), true, &section.segname, &section.sectname)
-        {
-            section.segname = bald_macho_section_name::SectionName::literal("__DATA_CONST");
-        }
-    }
+    bald_macho_incr_refs::sections::name(&mut objects, (split.separate_literals, split.data_const));
     if split.all {
         bald_macho_atoms::split_atoms(par, &mut objects);
     } else {

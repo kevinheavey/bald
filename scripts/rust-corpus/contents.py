@@ -22,7 +22,7 @@ RELATIVE, IRELATIVE = 8, 37
 UNWINDING = {"__do_init", "__do_fini"}
 
 # Raise this when a change here can change a verdict: earlier results then count as missing.
-VERSION = 6
+VERSION = 7
 
 
 class Image:
@@ -140,12 +140,32 @@ class Pair:
         # for the end of a constant the bytes before it.
         if not (first["flags"] | second["flags"]) & 5 and (x[:1] == y[:1] or (before := self.a.read(a-4, 4)) == self.b.read(b-4, 4) or before[-1:] == self.b.read(b-1, 1) != b"\0"):
             return True
+        if first["name"] == second["name"] and self.same_data(a, b, x, y, depth):
+            return True
         if len(x) >= 8 and len(y) >= 8:
             p, q = struct.unpack_from("<Q", x)[0], struct.unpack_from("<Q", y)[0]
             if p and q and self.a.section(p) and self.b.section(q) and self.same(p, q, depth+1):
                 return True
             return all(p == q or self.same(a+p, b+q, depth+1) for p, q in zip(struct.unpack_from("<2i", x), struct.unpack_from("<2i", y)))
         return False
+
+    def same_data(self, a, b, x, y, depth):
+        """Whether bytes are the same, or parts of pointers to the same things."""
+        if len(x) != len(y):
+            return False
+        for i in range(len(x)):
+            ours = next((at for at in range(a+i-7, a+i+1) if at in self.a.dynamic), None)
+            theirs = next((at for at in range(b+i-7, b+i+1) if at in self.b.dynamic), None)
+            if ours is None and theirs is None:
+                if x[i] != y[i]:
+                    return False
+            elif ours is None or theirs is None or ours-a != theirs-b:
+                return False
+            else:
+                one, other = self.a.slot(ours), self.b.slot(theirs)
+                if one != other and not (one[0] == other[0] == "address" and self.same(one[1], other[1], depth+1)):
+                    return False
+        return True
 
     def relaxed(self, x, y, at, a, b):
         """The same for a use of a GOT entry that only one of the linkers made direct."""
