@@ -401,6 +401,13 @@ structure Grown (aliases : List bald_layout_types.CopyAlias) (of : List Std.Usiz
   /-- Each of these aliases has room. -/
   fits : ∀ (i : Nat) (a : bald_layout_types.CopyAlias), i < k → aliases[i]? = some a → a.copy.val = r.lead.val → (∃ t : Std.Usize, t.val = s ∧ of[a.copy.val]? = some t) → a.size.val ≤ r'.size.val
 
+private theorem read {T : Type} {v : Slice T} {i : Std.Usize} {x : T} (h : Slice.index_usize v i = ok x) : v.val[i.val]? = some x := by
+  unfold Slice.index_usize at h
+  rw [Slice.getElem?_Usize_eq] at h
+  split at h
+  · simp at h
+  · cases ParseRun.same h; assumption
+
 private theorem Grown.next {aliases of k s r r'} (h : Grown aliases of k s r r') {a : bald_layout_types.CopyAlias} (at_ : aliases[k]? = some a)
     (ok_ : a.copy.val = r.lead.val → (∃ t : Std.Usize, t.val = s ∧ of[a.copy.val]? = some t) → a.size.val ≤ r'.size.val) : Grown aliases of (k+1) s r r' := by
   refine {h with fits := fun i b less x y z => ?_}
@@ -442,12 +449,7 @@ private theorem alias_round (aliases : Slice bald_layout_types.CopyAlias) (of : 
   | some t =>
     dsimp only
     refine Every.step fun q hq => ?_
-    have there : now.val[t.val]? = some q := by
-      unfold Slice.index_usize at hq
-      rw [Slice.getElem?_Usize_eq] at hq
-      split at hq
-      · simp at hq
-      · cases ParseRun.same hq; assumption
+    have there := read hq
     have room := (List.getElem?_eq_some_iff.1 there).1
     refine Every.either (fun leads => ?_) fun other => ?_
     · obtain ⟨⟨q',put⟩,write,is,rfl⟩ := Straight.result (Slice.index_mut_usize_spec now t room)
@@ -512,6 +514,191 @@ theorem aliased (aliases : Slice bald_layout_types.CopyAlias) (of : Slice Std.Us
     (⟨⟨aliases,0⟩,0#usize⟩,slots) _
     ⟨0,Nat.zero_le _,⟨rfl,rfl⟩,rfl,fun s r x => ⟨r,x,⟨rfl,rfl,rfl,rfl,Nat.le_refl _,.inl rfl,fun i a less => absurd less (Nat.not_lt_zero _)⟩⟩⟩ run
 
+/-- Whether the loader copies the object of copy `i` into the room. -/
+def Copied (r : Slot) (i : Nat) : Prop := r.zero_initialized = false ∧ r.size ≠ 0#u64 ∧ ∃ k : Std.Usize, k.val = i ∧ r.largest = .Copy k
+
+theorem copied_by_exact (r : Slot) (i : Std.Usize) : ∃ b, Slot.copied_by r i = ok b ∧ (b = true ↔ Copied r i.val) := by
+  unfold Slot.copied_by Copied
+  cases z : r.zero_initialized
+  · by_cases s : r.size = 0#u64
+    · exact ⟨false,by simp [s],by simp [s]⟩
+    · cases l : r.largest with
+      | Copy k =>
+        refine ⟨decide (k = i),by simp [s,Largest.Insts.CoreCmpPartialEqLargest.eq,Discriminant.read_discriminant,Largest.read_discriminant,core.cmp.impls.PartialEqUsize.eq,lift],?_⟩
+        rw [decide_eq_true_iff]
+        constructor
+        · rintro rfl; exact ⟨rfl,s,k,rfl,rfl⟩
+        · rintro ⟨_,_,k',x,y⟩
+          cases y; exact UScalar.eq_of_val_eq x
+      | Alias k =>
+        refine ⟨false,by simp [s,Largest.Insts.CoreCmpPartialEqLargest.eq,Discriminant.read_discriminant,Largest.read_discriminant],by simp⟩
+  · exact ⟨false,by simp,by simp⟩
+
+/-- A copy after `finish`: it has the address of its room, and a record unless the record of the room names another object. -/
+structure Finished (slots : List Slot) (of : List Std.Usize) (addresses : List Std.U64) (i : Nat) (c after : bald_layout_types.CopyRelocation) : Prop where
+  global : after.global = c.global
+  readonly : after.readonly = c.readonly
+  room : ∃ (s : Std.Usize) (r : Slot), of[i]? = some s ∧ slots[s.val]? = some r ∧ addresses[s.val]? = some after.address ∧ (after.duplicate = false ↔ Copied r i)
+
+/-- The loop before copy `n`: whatever the later copies become, the earlier ones are told. -/
+private structure Telling (slots : List Slot) (of : List Std.Usize) (addresses : List Std.U64) (copies : List bald_layout_types.CopyRelocation) (n : Nat)
+    (x : Enumerate (IterMut bald_layout_types.CopyRelocation) × (Enumerate (IterMut bald_layout_types.CopyRelocation) → Enumerate (IterMut bald_layout_types.CopyRelocation))) : Prop where
+  over : x.1.iter.slice.val = copies
+  at_ : x.1.iter.i = n
+  count : x.1.count.val = n
+  inside : n ≤ copies.length
+  writes : ∀ e : Enumerate (IterMut bald_layout_types.CopyRelocation), e.iter.slice.val.length = copies.length → (x.2 e).iter.slice.val.length = copies.length ∧
+    (∀ i, n ≤ i → (x.2 e).iter.slice.val[i]? = e.iter.slice.val[i]?) ∧
+    ∀ i c, i < n → copies[i]? = some c → ∃ c', (x.2 e).iter.slice.val[i]? = some c' ∧ Finished slots of addresses i c c'
+
+private theorem tell (copies : List bald_layout_types.CopyRelocation) (slots : Slice Slot) (of : Slice Std.Usize) (addresses : Slice Std.U64) (globals : Slice bald_resolve_types.Global) (lld : Bool)
+    (x) (n : Nat) (h : Telling slots.val of.val addresses.val copies n x) : Every (finish_loop.body globals lld slots of addresses x.1 x.2) fun r => match r with
+      | .cont y => n < copies.length ∧ Telling slots.val of.val addresses.val copies (n+1) y
+      | .done e => n = copies.length ∧ e.iter.slice.val.length = copies.length ∧ ∀ i c, copies[i]? = some c → ∃ c', e.iter.slice.val[i]? = some c' ∧ Finished slots.val of.val addresses.val i c c' := by
+  obtain ⟨it,back⟩ := x
+  obtain ⟨over,at_,count,inside,writes⟩ := h
+  dsimp only at over at_ count inside writes ⊢
+  unfold finish_loop.body
+  refine Every.step fun p hp => ?_
+  obtain ⟨o,it',restore⟩ := p
+  dsimp only [uncurry]
+  rcases next_copy hp with ⟨rfl,past,same,none_⟩ | ⟨c,rfl,here,slice_,next,count',put⟩
+  · refine Every.value ?_
+    have full : n = copies.length := by rw [over] at past; omega
+    obtain ⟨a,b,d⟩ := writes it' (by rw [same,over])
+    rw [none_]
+    exact ⟨full,a,fun i c x => d i c (by have := (List.getElem?_eq_some_iff.1 x).1; omega) x⟩
+  · rw [over,at_] at here
+    have less : n < copies.length := (List.getElem?_eq_some_iff.1 here).1
+    refine Every.step fun s hs => Every.step fun a ha => Every.step fun r hr => ?_
+    obtain ⟨b,cb,cb'⟩ := copied_by_exact r it.count
+    refine Every.known cb ?_
+    have go (c' : bald_layout_types.CopyRelocation) (g : c'.global = c.global) (ro : c'.readonly = c.readonly) (ad : c'.address = a) (du : c'.duplicate = decide ¬b = true) :
+        Telling slots.val of.val addresses.val copies (n+1) (it',fun e => back (restore e (some (it.count,c')))) := by
+      have told : Finished slots.val of.val addresses.val n c c' :=
+        ⟨g,ro,s,r,by rw [← count]; exact read hs,read hr,by rw [ad]; exact read ha,by rw [du,← count,← cb']; simp⟩
+      refine ⟨by dsimp only; rw [slice_]; exact over,by dsimp only; rw [next,at_],by dsimp only; rw [count',count],less,fun e size => ?_⟩
+      obtain ⟨x,y,z⟩ := writes (restore e (some (it.count,c'))) (by rw [put]; simpa using size)
+      dsimp only
+      refine ⟨x,fun i low => ?_,fun i d low is => ?_⟩
+      · rw [y i (by omega),put,at_,List.getElem?_set_ne (by omega)]
+      · by_cases last : i < n
+        · exact z i d last is
+        · obtain rfl : i = n := by omega
+          obtain rfl : c = d := Option.some.inj (here.symm.trans is)
+          exact ⟨c',by rw [y i (Nat.le_refl _),put,at_,List.getElem?_set_self (by omega)],told⟩
+    refine Every.either (fun _ => Every.either (fun _ => Every.value ⟨less,go _ rfl rfl rfl rfl⟩) fun _ => ?_) fun _ => Every.value ⟨less,go _ rfl rfl rfl rfl⟩
+    exact Every.step fun _ _ => Every.either (fun _ => Every.value ⟨less,go _ rfl rfl rfl rfl⟩) fun _ => Every.value ⟨less,go _ rfl rfl rfl rfl⟩
+
+theorem finished (copies : Slice bald_layout_types.CopyRelocation) (slots : Slice Slot) (of : Slice Std.Usize) (addresses : Slice Std.U64) (globals : Slice bald_resolve_types.Global) (lld : Bool) :
+    Every (finish copies (slots,of,addresses) globals lld) fun after => after.val.length = copies.val.length ∧
+      ∀ i c, copies.val[i]? = some c → ∃ c', after.val[i]? = some c' ∧ Finished slots.val of.val addresses.val i c c' := by
+
+  unfold finish
+  refine Every.step fun p hp => ?_
+  obtain ⟨im,iter_back⟩ := p
+  refine Every.step fun p hq => ?_
+  obtain ⟨it,default_back⟩ := p
+  refine Every.step fun e run => Every.value ?_
+  cases ParseRun.same hp
+  cases ParseRun.same hq
+  unfold finish_loop at run
+  exact loop_ok (fun x => ∃ n, Telling slots.val of.val addresses.val copies.val n x) (fun x => copies.val.length - x.1.iter.i)
+    (fun e => e.iter.slice.val.length = copies.val.length ∧ ∀ i c, copies.val[i]? = some c → ∃ c', e.iter.slice.val[i]? = some c' ∧ Finished slots.val of.val addresses.val i c c')
+    (by
+      rintro ⟨it,back⟩ ⟨it',back'⟩ ⟨n,inv⟩ go
+      obtain ⟨less,next⟩ := tell copies.val slots of addresses globals lld _ n inv _ go
+      have a := inv.at_
+      have b := next.at_
+      dsimp only at a b ⊢
+      exact ⟨⟨_,next⟩,by omega⟩)
+    (by
+      rintro ⟨it,back⟩ e ⟨n,inv⟩ go
+      exact (tell copies.val slots of addresses globals lld _ n inv _ go).2)
+    (⟨⟨copies,0⟩,0#usize⟩,fun e => e) _ ⟨0,⟨rfl,rfl,rfl,Nat.zero_le _,fun e size => ⟨size,fun _ _ => rfl,fun i c less => absurd less (Nat.not_lt_zero _)⟩⟩⟩ run
+
+/-- A room has space that starts where the alignment allows, after everything before. -/
+theorem placed (r : Slot) (end_ : Std.U64) (k : Nat) (power : r.alignment.val = 2^k) (fits : end_.val + r.alignment.val ≤ 2^64) :
+    ∃ a, Slot.place_after r end_ = ok a ∧ end_.val ≤ a.val ∧ a.val < end_.val + r.alignment.val ∧ r.alignment.val ∣ a.val := by
+  have pos : 0 < 2^k := Nat.two_pow_pos k
+  obtain ⟨m,sub,wrap,mv⟩ := Straight.minus64 r.alignment 1#u64 (by show 1 ≤ r.alignment.val; omega)
+  have mv : m.val = 2^k - 1 := by rw [← power]; exact mv
+  have less : m.val < 2^64 := m.bv.isLt
+  have top : (core.num.U64.wrapping_add end_ m).val = end_.val + m.val := by
+    rw [show (core.num.U64.wrapping_add end_ m).val = (end_.val + m.val) % 2^64 by simp [core.num.U64.wrapping_add_val_eq,Std.U64.size,Std.U64.numBits]]
+    exact Nat.mod_eq_of_lt (by omega)
+  have invert : (~~~ m).val = (2^64 - 1) ^^^ m.val := by
+    change (~~~ m.bv).toNat = _
+    rw [← BitVec.allOnes_xor,BitVec.toNat_xor,BitVec.toNat_allOnes]
+    rfl
+  have two : r.alignment.val.isPowerOfTwo := ⟨k,power⟩
+  refine ⟨core.num.U64.wrapping_add end_ m &&& ~~~m,?_,?_⟩
+  · simp only [Slot.place_after,bald_arithmetic.align_up_pow2,core.num.U64.is_power_of_two,UScalar.is_power_of_two,two,decide_true,massert,ite_true,Std.bind_ok,bind_tc_ok,lift,sub,wrap]
+  · have value : (core.num.U64.wrapping_add end_ m &&& ~~~m).val = (end_.val + m.val) / 2^k * 2^k := by
+      rw [UScalar.val_and,invert,top,mv]
+      apply Nat.eq_of_testBit_eq
+      intro i
+      rw [Nat.testBit_and,Nat.testBit_xor,Nat.testBit_two_pow_sub_one,Nat.testBit_two_pow_sub_one,Nat.testBit_mul_two_pow,Nat.testBit_div_two_pow]
+      by_cases low : i < k
+      · have : i < 64 := by
+          have : 2^k ≤ 2^64 := by omega
+          have := (Nat.pow_le_pow_iff_right (by omega : 1 < 2)).1 this
+          omega
+        simp [low,this,Nat.not_le.2 low]
+      · have low := Nat.le_of_not_lt low
+        rw [Nat.sub_add_cancel low]
+        by_cases high : i < 64
+        · simp [low,high,Nat.not_lt.2 low]
+        · have : (end_.val + (2^k-1)).testBit i = false := Nat.testBit_lt_two_pow ((by omega : end_.val + (2^k-1) < 2^64).trans_le (Nat.pow_le_pow_right (by omega) (Nat.le_of_not_lt high)))
+          simp [this]
+    rw [value,power,mv]
+    have all := Nat.div_add_mod (end_.val + (2^k-1)) (2^k)
+    have part := Nat.mod_lt (end_.val + (2^k-1)) pos
+    rw [Nat.mul_comm] at all
+    exact ⟨by omega,by omega,Nat.dvd_mul_left _ _⟩
+
+/-- Each room gets one record of the loader, which copies an object as large as the room: that of one copy, or of another name of the address. -/
+theorem one_record {l : List Source} {slots slots' : List Slot} {of : List Std.Usize} {aliases : List bald_layout_types.CopyAlias} {addresses : List Std.U64}
+    {copies after : List bald_layout_types.CopyRelocation} (rooms : Rooms l slots of) (size : slots'.length = slots.length)
+    (grown : ∀ s r, slots[s]? = some r → ∃ r', slots'[s]? = some r' ∧ Grown aliases of aliases.length s r r') (every : l.length = copies.length) (same : after.length = copies.length)
+    (told : ∀ i c, copies[i]? = some c → ∃ c', after[i]? = some c' ∧ Finished slots' of addresses i c c') {s : Std.Usize} {r' : Slot} (room : slots'[s.val]? = some r')
+    (used : r'.zero_initialized = false ∧ r'.size ≠ 0#u64) :
+    (∃ (i : Nat) (c : bald_layout_types.CopyRelocation) (o : Source), of[i]? = some s ∧ after[i]? = some c ∧ c.duplicate = false ∧ l[i]? = some o ∧ o.size = r'.size ∧
+        ∀ (j : Nat) (d : bald_layout_types.CopyRelocation), of[j]? = some s → after[j]? = some d → d.duplicate = false → j = i) ∨
+      ∃ (k : Std.Usize) (a : bald_layout_types.CopyAlias), r'.largest = .Alias k ∧ aliases[k.val]? = some a ∧ a.size = r'.size ∧
+        ∀ (j : Nat) (d : bald_layout_types.CopyRelocation), of[j]? = some s → after[j]? = some d → d.duplicate = true := by
+  have record {j : Nat} {d : bald_layout_types.CopyRelocation} (x : of[j]? = some s) (y : after[j]? = some d) : d.duplicate = false ↔ Copied r' j := by
+    have inside := (List.getElem?_eq_some_iff.1 y).1
+    obtain ⟨d',z,f⟩ := told j _ (List.getElem?_eq_getElem (by omega))
+    obtain rfl : d = d' := Option.some.inj (y.symm.trans z)
+    obtain ⟨t,q,a,b,_,e⟩ := f.room
+    obtain rfl : s = t := Option.some.inj (x.symm.trans a)
+    obtain rfl : r' = q := Option.some.inj (room.symm.trans b)
+    exact e
+  have inside := (List.getElem?_eq_some_iff.1 room).1
+  have there := List.getElem?_eq_getElem (l := slots) (i := s.val) (by omega)
+  obtain ⟨q,x,g⟩ := grown s.val _ there
+  obtain rfl : r' = q := Option.some.inj (room.symm.trans x)
+  rcases g.whole with e | ⟨k,a,x,y,z,_⟩
+  · obtain ⟨t,tv,_,_,_,k,o,x,y,z,w⟩ := rooms.led s.val _ there
+    obtain rfl : t = s := UScalar.eq_of_val_eq tv
+    rw [← e] at x w
+    have small := (List.getElem?_eq_some_iff.1 y).1
+    have at_ := List.getElem?_eq_getElem (l := after) (i := k.val) (by omega)
+    refine .inl ⟨k.val,_,o,z,at_,(record z at_).2 ⟨used.1,used.2,k,rfl,x⟩,y,w,fun j d a b c => ?_⟩
+    obtain ⟨_,_,k',e1,e2⟩ := (record a b).1 c
+    rw [x] at e2
+    cases e2; exact e1.symm
+  · refine .inr ⟨k,a,x,y,z,fun j d b c => ?_⟩
+    have := (record b c).not
+    cases h : d.duplicate
+    · obtain ⟨_,_,k',_,e2⟩ := (record b c).1 h
+      rw [x] at e2; cases e2
+    · rfl
+
 #print axioms assigned
 #print axioms aliased
+#print axioms finished
+#print axioms placed
+#print axioms one_record
 end CopyRooms

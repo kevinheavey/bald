@@ -11,7 +11,7 @@ use bald_input_types::{DsoId, GlobalId};
 use bald_layout_dyn_select::EffectiveDynamic;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{CopyAlias, CopyRelocation};
-use bald_resolve_types::{PositionalHistory, Resolution};
+use bald_resolve_types::{Global, PositionalHistory, Resolution};
 
 use bald_layout_dyn_strings::base::dynamic_metadata;
 
@@ -91,9 +91,9 @@ pub fn allocate(
         };
         let section = &mut outsecs.secs[id];
         section.align = section.align.max(slot.alignment);
-        section.size = align_up(section.size, slot.alignment);
-        addresses.push(section.size);
-        section.size += slot.size;
+        let address = slot.place_after(section.size);
+        addresses.push(address);
+        section.size = address + slot.size;
         if scripted_bss {
             section.set_generated_alignment(section.align);
         }
@@ -102,22 +102,14 @@ pub fn allocate(
             Largest::Alias(alias) => aliases[alias].copy_record = !slot.zero_initialized,
         }
     }
-    for (index, (copy, &slot)) in copies.iter_mut().zip(&slot_of_copy).enumerate() {
-        copy.address = addresses[slot];
-        if slots[slot].size == 0 && !lld {
-            warn_empty(copy.global, dsos, resolution, effective, diagnostics);
-        }
-        copy.duplicate =
-            slots[slot].zero_initialized || slots[slot].size == 0 || slots[slot].largest != Largest::Copy(index);
-        // Slot/alias selection uses the provider's binding; only the emitted
-        // COPY symbol keeps its prevailing IR COMMON's original strong binding.
-        if copy.weak
-            && !lld
-            && resolution.globals[copy.global.index()].undef_type & bald_resolve_types::IR_COMMON_PROVIDER != 0
-        {
-            copy.weak = false;
+    if !lld && slots.iter().any(|slot| slot.size == 0) {
+        for (copy, &slot) in std::iter::zip(&*copies, &slot_of_copy) {
+            if slots[slot].size == 0 {
+                warn_empty(copy.global, dsos, resolution, effective, diagnostics);
+            }
         }
     }
+    finish(copies, (&slots, &slot_of_copy, &addresses), &resolution.globals, lld);
     Ok(())
 }
 
@@ -209,6 +201,29 @@ fn share_with_aliases(aliases: &[CopyAlias], slot_of_copy: &[usize], slots: &mut
     }
 }
 
+/// Tell each copy its address, and whether the loader copies its object into the slot.
+fn finish(
+    copies: &mut [CopyRelocation],
+    (slots, slot_of_copy, addresses): (&[Slot], &[usize], &[u64]),
+    globals: &[Global<'_>],
+    lld: bool,
+) {
+    for (index, copy) in copies.iter_mut().enumerate() {
+        let slot = slot_of_copy[index];
+        copy.address = addresses[slot];
+        copy.duplicate = !slots[slot].copied_by(index);
+        // Slot/alias selection uses the provider's binding; only the emitted
+        // COPY symbol keeps its prevailing IR COMMON's original strong binding.
+        if copy.weak && !lld && strong_common(globals, copy.global) {
+            copy.weak = false;
+        }
+    }
+}
+
+fn strong_common(globals: &[Global<'_>], global: GlobalId) -> bool {
+    globals[global.index()].undef_type & bald_resolve_types::IR_COMMON_PROVIDER != 0
+}
+
 fn copied_object(global_index: GlobalId, sources: &Sources<'_, '_>) -> Result<Source> {
     let &Sources { displaced, dsos, resolution, effective, common_alignments, lld } = sources;
     let metadata = dynamic_metadata(global_index, resolution, effective).ok_or_else(|| {
@@ -269,6 +284,16 @@ struct Slot {
 }
 
 impl Slot {
+    /// The first aligned place at or after `end`.
+    fn place_after(&self, end: u64) -> u64 {
+        align_up(end, self.alignment)
+    }
+
+    /// Whether the COPY record of the slot names the copy `index`.
+    fn copied_by(&self, index: usize) -> bool {
+        !self.zero_initialized && self.size != 0 && self.largest == Largest::Copy(index)
+    }
+
     /// Make room for another object at the address.
     fn fit(&mut self, size: u64, object: Largest) {
         if size > self.size {
