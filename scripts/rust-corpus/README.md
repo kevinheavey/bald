@@ -85,6 +85,9 @@ command in seconds (default 2400).
   reference, only the header, libraries, exports and thread-local storage are compared:
   it keeps more unused functions and imports than Bald and LLD. Functions that LLD
   keeps only for an unused `rust_eh_personality` may be missing.
+- The bytes of every function and object that both files name (`contents.py`). Where they
+  differ, both must hold an address of the same symbol, import, thread-local or constant.
+  This finds a wrong address in code that no test runs. Links by GNU ld are left out.
 - The source lines that `addr2line` gives for 300 functions in up to two programs of
   each unit.
 - Whether the loader finds all libraries and symbols of each program and
@@ -95,7 +98,7 @@ command in seconds (default 2400).
 
 Tests that need the network, Cargo or root fail with both linkers.
 
-Raise `VERSION` in `compare.py` with every change that could change a verdict.
+Raise `VERSION` in `compare.py` or `contents.py` with every change that could change a verdict.
 Results of an earlier version count as missing.
 
 ## Safety

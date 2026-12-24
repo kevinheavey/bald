@@ -17,7 +17,6 @@ import time
 import urllib.request
 
 import build
-import compare
 import replay
 import store
 from store import ROOT, crates, fresh, read_json, write_json
@@ -162,7 +161,7 @@ def test(options):
         recorded = read_json(build.unit_path(name, mode))
         if path.exists() and not options.again:
             old = read_json(path)
-            if old["version"] == compare.VERSION and old["against"] == against.id and \
+            if old["version"] == replay.VERSION and old["against"] == against.id and \
                     old["unit"] == replay.unit_key(recorded):
                 return unit, old, False
         work = Path(tempfile.mkdtemp(prefix="test.", dir=ROOT/"work"))

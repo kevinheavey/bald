@@ -10,12 +10,15 @@ import subprocess
 import time
 
 import compare
+import contents
 from store import ROOT, archive, base, crates, fresh, key_of, lock_of, materialise, read_json, sandbox, sha256, unpack_crate, write_json
 
 LINK_SECONDS, TEST_SECONDS = 300, int(os.environ.get("RUST_CORPUS_TEST_SECONDS", "120"))
 RUST_LLD = "/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
 RUN_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/out/home", "LANG": "C.UTF-8"}
 CORES = os.cpu_count() or 1
+# Of the results. References only depend on the first part.
+VERSION = f"{compare.VERSION}.{contents.VERSION}"
 
 
 class Linker:
@@ -307,6 +310,27 @@ def reference(unit, linker, pool, work):
     return kept
 
 
+def same_contents(unit, against, pool, work, rows, files, theirs):
+    """Compare the code and data of our files with the reference's, which is linked again for that, unless both had the same bytes before.
+
+    Returns what `contents.examine` says of each link. GNU ld's files are left out: it relaxes other instructions.
+    """
+    memos = {}
+    for number, row in rows.items():
+        other = theirs["links"][number]
+        if "sha" in row and "sha" in other and (against.path == "lld" or unit["links"][int(number)]["name"] == "ld.lld"):
+            memos[number] = ROOT/"memo"/f"contents-{contents.VERSION}"/row["sha"][:2]/f"{row['sha']}-{other['sha']}.json"
+    for numbers in groups(unit):
+        chosen = [number for number in numbers if str(number) in memos and not memos[str(number)].exists()]
+        if chosen:
+            place = work/"again"
+            jobs = {number: pool.submit(contents.examine, files[number], one["file"]) for number, one in links_of(unit, against, place, chosen).items() if one["file"]}
+            for number, job in jobs.items():
+                write_json(memos[number], job.result())
+            fresh(place).rmdir()
+    return {number: read_json(memo) for number, memo in memos.items() if memo.exists()}
+
+
 def judge(unit, linker, against, pool, work, keep):
     """Test one linker with one unit."""
     started = time.time()
@@ -317,6 +341,7 @@ def judge(unit, linker, against, pool, work, keep):
         rows |= outcome(done, pool, unit, work/f"ours{i}")
         files |= {number: one["file"] for number, one in done.items()}
     linking = time.time()-linking
+    same = same_contents(unit, against, pool, work, rows, files, theirs)
     for number, row in rows.items():
         other, out = theirs["links"][number], short(unit["links"][int(number)]["out"])
         if row["code"] != other["code"]:
@@ -336,7 +361,9 @@ def judge(unit, linker, against, pool, work, keep):
         if some:
             problems.append((out, "source lines", f"{len(some)} of {len(lines)}: "+"; ".join(f"{name}: {lines[name]!r}, not {right[name]!r}" for name in sorted(some)[:4])))
         before = len(problems)-bool(some)
-        if kinds or some:
+        if same.get(number, {}).get("differ"):
+            problems.append((out, "contents", f"{same[number]['differ']} of {same[number]['compared']}: "+"; ".join(f"{name}: {text}" for name, text in same[number]["first"])))
+        if kinds or some or len(problems) > before:
             again = links_of(unit, against, work/"again", [int(number)])[number]["file"]
             problems += [(out, f"facts: {kind}", text[:1500]) for kind, text in compare.difference(files[number], again) if kind in kinds]
             if keep:
@@ -355,7 +382,7 @@ def judge(unit, linker, against, pool, work, keep):
         tests = test_unit(unit, work, state, {number: dict(sha=sha256(file)) for number, file in files.items() if file}, files)
     problems += recheck(unit, linker, against, work, state, rows, files, tests, theirs)
     counts = Counter(result for one in tests.values() for result in one.get("tests", {}).values())
-    return dict(version=compare.VERSION, unit=theirs["unit"], problems=problems, seconds=round(time.time()-started, 2), linking=round(linking, 2), relinks=relinks,
+    return dict(version=VERSION, unit=theirs["unit"], problems=problems, seconds=round(time.time()-started, 2), linking=round(linking, 2), relinks=relinks,
                 links={number: {key: row[key] for key in ("sha", "size", "seconds") if key in row} for number, row in rows.items()},
                 reference_seconds=round(sum(row["seconds"] for row in theirs["links"].values()), 2), tests=dict(counts), programs=len(tests))
 
