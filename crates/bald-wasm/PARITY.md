@@ -326,6 +326,16 @@ as well as numeric diagnostics and information requests.
   (`+`) features into `-r` output, so code that disallows a feature (Clang's
   `-shared-mem` for thread-locals compiled without atomics) links with it
   after a partial link. Bald also writes the `-` features no input uses.
+- **Dependencies of stub libraries before LTO.** wasm-ld 24 loads the bitcode
+  archive members a stub library lists as dependencies of any symbol not yet
+  defined, also when nothing refers to that symbol. Bald loads them only for
+  imports the link makes. Emscripten's LTO links therefore keep fewer unused
+  functions, exports and imports (such as `_emscripten_timeout` and
+  `_setitimer_js`).
+- **Target architecture in `dylink.0`.** wasm-ld 24 records `wasm32` or
+  `wasm64` in a new subsection, 6. Bald follows wasm-ld 23 and does not write
+  it; Emscripten 7.0.5 loads modules without it, and Bald links against
+  libraries that have it.
 - **TLS lost by LTO.** Without `--shared-memory`, LTO can leave a thread-local
   variable in a ThinLTO module or `--lto-partitions` part without functions.
   LLVM then forgets the `atomics` feature there and emits ordinary data, which
