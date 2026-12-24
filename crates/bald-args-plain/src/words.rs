@@ -138,7 +138,7 @@ fn word<'arg>(
     if chosen > 0 {
         return chosen;
     }
-    let asked = ask(arg, next, input, common, link, dynamic);
+    let asked = ask(arg, next, input, common, layout, link, dynamic, optimization);
     if asked > 0 {
         return asked;
     }
@@ -189,20 +189,24 @@ fn choose(
     }
 }
 
-/// How many words an option about warnings or exports takes, if this is one.
+/// How many words an option about warnings or exports takes, or one that only
+/// tunes the linker, if this is one.
+#[expect(clippy::too_many_arguments, reason = "the parts of the parser state that these options change")]
 fn ask(
     arg: &str,
     next: Option<&str>,
-    input: &InputState<'_>,
+    input: &mut InputState<'_>,
     common: &mut CommonState<'_>,
+    layout: &mut ElfLayoutState,
     link: &mut ElfLinkState,
     dynamic: &mut ElfDynamicState,
+    optimization: &mut OptimizationState,
 ) -> usize {
     if common.mode.lld() {
         return 0;
     }
     if let Some(request) = Request::parse(arg) {
-        request.set(common, link, dynamic);
+        request.set(input, common, layout, link, dynamic, optimization);
         return 1;
     }
     match (arg.split_once('='), next) {

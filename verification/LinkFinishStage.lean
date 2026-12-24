@@ -46,9 +46,9 @@ def unchanged (old new : Object) : Bool :=
       (old.sections[i]?.map (·.data.size)) == (new.sections[i]?.map (·.data.size))
 
 /-- The edited file. The claims about Bald need its sections to hold what they held before. -/
-def edited (b : ByteArray) (o : Object) : ResultOf (Option ByteArray) := do
-  let new ← LinkEdit.encode o
-  need (LinkReference.Edited.moved b new) "the edit of an object changed a section"
+def Options.edited (o : Options) (b : ByteArray) (x : Object) : ResultOf (Option ByteArray) := do
+  let new ← LinkEdit.encode x
+  need (if o.wrap.isEmpty then LinkReference.Edited.moved b new else LinkReference.Edited.movedSections b new) "the edit of an object changed a section"
   return some new
 
 /-- Edit an input without markers: the linker records the placement itself,
@@ -63,7 +63,7 @@ def Options.plain (o : Options) (name : String) (hide : Bool) (b : ByteArray) : 
       throw s!"{name}: {e}"
   let y ← o.change hide x
   if unchanged x y then return none
-  edited b y
+  o.edited b y
 
 /-- Edit a static input, then add the markers that recover its placement.
 Nothing changes in an object without debug information or comments,
@@ -86,11 +86,11 @@ def Options.object (o : Options) (name : String) (hide : Bool) (b : ByteArray) :
     let all := o.map.isSome || o.emitRelocs
     if !all && !x.sections.any (carried false) then
       if unchanged x y then return none
-      return ← edited b y
+      return ← o.edited b y
     -- Debug sections still describe the names in the source.
     let id := (← get).marked.size
     modify fun s => {s with marked := s.marked.push (name,x)}
-    return ← edited b (mark id y all)
+    return ← o.edited b (mark id y all)
 
 def Options.file (o : Options) (name : String) (b : ByteArray) : Edit ByteArray := do
   return (← o.object name false b).getD b

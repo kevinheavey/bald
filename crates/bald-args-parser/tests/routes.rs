@@ -2,7 +2,7 @@
 //! other handlers. Both routes must read every word alike.
 mod spellings;
 
-use bald_args_common::InputKind;
+use bald_args_common::{GcReport, InputKind};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_parser::parse_options;
 use bald_args_plain::words::front;
@@ -108,6 +108,24 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (&dynamic.args.defsyms, &dynamic.args.defsym_aliases, &dynamic.defsym_exprs, dynamic.defsym_order.len()),
         (&dynamic.args.extraction_definitions, dynamic.cli_script_order.as_ref().map(|order| order.events.len())),
     );
+    let reports = &state.diagnostics.args;
+    let optimization = &state.optimization.args;
+    let hints = (
+        (reports.warn_common, reports.warn_execstack, reports.warn_execstack_explicit, reports.error_execstack),
+        (reports.warn_rwx_segments, reports.warn_rwx_explicit, reports.error_rwx_segments, reports.cref),
+        (reports.gdb_index, reports.debug_names, reports.no_warn_search_mismatch, state.script.linker_version),
+        (
+            link.args.dependent_libraries,
+            link.args.verbose,
+            matches!(link.args.gc_report, GcReport::Disabled),
+            link.args.fat_lto_objects,
+        ),
+        (common.args.quick_exit, common.args.fork, z_state.flags.no_warn_mismatch, layout.args.warn_symbol_ordering),
+        (optimization.check_sections, format!("{:?}", optimization.call_graph_profile_sort), optimization.big_endian),
+        (optimization.execute_only, layout.args.content.apply_dynamic_relocs, layout.args.rosegment),
+        (layout.args.control.gnu_rosegment, layout.args.no_ld_generated_unwind_info),
+        (layout.args.ignore_function_address_equality, layout.args.ignore_data_address_equality),
+    );
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
     let emulation = (
@@ -121,7 +139,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
     );
     format!(
         "{inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} {plugins:?} \
-         {ignored:?} {undefined:?}\n{names:?}\n{settings:?}\n{choices:?}\n{exports:?}\n{macho:?}\n{emulation:?}",
+         {ignored:?} {undefined:?}\n{names:?}\n{settings:?}\n{choices:?}\n{exports:?}\n{hints:?}\n{macho:?}\n{emulation:?}",
         layout.build_id, common.args.entry
     )
 }
@@ -335,4 +353,38 @@ fn only_the_option_for_a_resolution_file_is_ignored_in_a_relink() {
     assert_eq!(ignored(&["-plugin", "p.so", FILE, "-plugin", "q.so", FILE]), 2);
     assert_eq!(ignored(&["-o", FILE, "main.o"]), 0);
     assert_eq!(ignored(&["-plugin", "p.so", FILE, "-o", FILE]), 0);
+}
+
+/// Words that change no program. The second word shows which of two wins.
+#[test]
+fn both_routes_read_every_hint_alike() {
+    let words = "-Qy --accept-unknown-input-arch --no-accept-unknown-input-arch --check-uleb128 --no-check-uleb128 \
+        --ctf-variables --no-ctf-variables --ctors-in-init-array --detach --no-detach --disable-linker-version \
+        --disable-multiple-abs-defs --keep-files-mapped --no-keep-files-mapped --keep-memory --no-keep-memory \
+        --map-whole-files --no-map-whole-files --mmap-output-file --no-mmap-output-file \
+        --no-detect-odr-violations --no-enum-size-warning --no-wchar-size-warning --no-print-map-discarded \
+        --no-print-map-locals --posix-fallocate --no-posix-fallocate --preread-archive-symbols \
+        --reduce-memory-overheads --strip-discarded --no-strip-discarded --strip-lto-sections --text-reorder \
+        --no-text-reorder --vs-diagnostics --warn-alternate-em --warn-constructors --no-warn-constructors \
+        --warn-drop-version --no-warn-drop-version --warn-ifunc-textrel --no-warn-ifunc-textrel \
+        --warn-multiple-gp --warn-once --warn-search-mismatch --xosegment --no-xosegment \
+        --no-copy-dt-needed-entries --no-add-needed --no-dependent-libraries --verbose --no-print-gc-sections \
+        --quick-exit --no-quick-exit --fork --no-warn-mismatch --check-sections --no-check-sections \
+        --no-call-graph-profile-sort -EL --no-execute-only --warn-symbol-ordering --no-warn-symbol-ordering \
+        --no-apply-dynamic-relocs --rosegment --no-rosegment --ld-generated-unwind-info \
+        --no-ld-generated-unwind-info --fat-lto-objects --no-fat-lto-objects --ignore-function-address-equality \
+        --ignore-data-address-equality --warn-common --no-warn-common --warn-execstack --warn-execstack-objects \
+        --no-warn-execstack --no-error-execstack --warn-rwx-segments --no-warn-rwx-segments \
+        --no-error-rwx-segments --gdb-index --no-gdb-index --debug-names --no-debug-names \
+        --no-warn-search-mismatch --no-cref \
+        --enable-linker-version --copy-dt-needed-entries --error-execstack --error-rwx-segments --cref --execute-only \
+        --apply-dynamic-relocs --print-gc-sections";
+    let words: Vec<_> = words.split(' ').filter(|word| !word.is_empty()).collect();
+    for first in &words {
+        for second in &words {
+            let line = ["a.o", first, "b.o", second, "libc.so"];
+            let general = [&["-g"], &line[..]].concat();
+            assert_eq!(outcome(&line), outcome(&general), "{line:?}");
+        }
+    }
 }

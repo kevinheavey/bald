@@ -559,6 +559,7 @@ fn link_inner<'scope, 'link: 'scope>(
             common.discard_locals,
             macho_args.keep_private_externs,
             (force_common, macho_args.max_default_common_align.unwrap_or(15)),
+            macho_args.oso_prefix.as_deref(),
             reuse.as_deref(),
         )?;
         write_file(par, output, &image, output_transaction, OutputMode::Regular)?;

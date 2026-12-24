@@ -148,7 +148,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
   obtain ⟨input,stack,common,layout,link,dynamic,macho,optimization⟩ := b
   obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader,more⟩ := h
   obtain ⟨room,r1,r2,r3,r5⟩ := r
-  have quiet : Inputs {s with flags.static := true} {input with link_static := true} stack :=
+  have quiet (l) : Inputs {s with flags.static := true, leading := l} {input with link_static := true} stack :=
     ⟨inputs.argv,by simp [inputs.settings],inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,
       inputs.depth,inputs.items⟩
   have loud : Inputs {s with flags.static := false} {input with link_static := false} stack :=
@@ -180,13 +180,17 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
   have same (q) : Inputs (s.kind q) input stack :=
     ⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
       inputs.items⟩
+  have first : (layout.static_mode || decide (input.inputs.length = 0)) = (s.leading || s.fresh) := by
+    have := inputs.items.fresh
+    rw [State.fresh,this]
+    exact congrArg (· || _) more.leading
   cases m with
   | Static =>
     cases e
     refine ⟨⟨{input with link_static := true},stack,common g,
       {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,
       {macho with static_executable := !w},optimization⟩,start fun it j => ?_,
-      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader,kept% more⟩,⟨room' _,r1,r2,r3,r5⟩⟩
+      ⟨quiet _,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader,aged% more first⟩,⟨room' _,r1,r2,r3,r5⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,parse_setting,later.setting,parse_named,later.named,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
@@ -197,7 +201,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     refine ⟨⟨{input with link_static := true},stack,common g,
       {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,macho,optimization⟩,
       start fun it j => ?_,
-      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader,kept% more⟩,⟨room' _,r1,r2,r3,r5⟩⟩
+      ⟨quiet _,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader,aged% more first⟩,⟨room' _,r1,r2,r3,r5⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,parse_setting,later.setting,parse_named,later.named,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
@@ -280,7 +284,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
       have still : layout'.static_mode = layout.static_mode := by rw [is]
       refine ⟨⟨{input with link_static := true},stack,common g',layout',link,dynamic,
         {macho with static_executable := false},optimization⟩,start fun it j => ?_,
-        ⟨⟨quiet.argv,quiet.settings,quiet.plain,quiet.saved,quiet.coff,quiet.lib,quiet.matched,quiet.depth,quiet.items⟩,
+        ⟨⟨(quiet s.leading).argv,(quiet s.leading).settings,(quiet s.leading).plain,(quiet s.leading).saved,(quiet s.leading).coff,(quiet s.leading).lib,(quiet s.leading).matched,(quiet s.leading).depth,(quiet s.leading).items⟩,
           ⟨ld64,out,packs⟩,⟨g',rfl,kind⟩,output,entry,dirs,forced,by rw [is]; exact gc,by rw [is]; exact header,?_,switches,
           by rw [is]; exact loader,by rw [is]; exact kept% more⟩,⟨room' _,r1,r2,r3,by rw [is]; exact r5⟩⟩
       · clear is

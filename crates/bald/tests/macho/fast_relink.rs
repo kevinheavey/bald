@@ -436,7 +436,8 @@ fn huge_zero_filled_data_links_without_incremental_room() {
 }
 
 /// The empty sections reserved for a patch's first static or constant took
-/// the image past the 255 sections a symbol can number.
+/// the image past the 255 sections a symbol can number. So did the stubs and
+/// GOT that an image of 254 or 255 sections kept without using either.
 #[test]
 fn incremental_images_of_nearly_255_sections_link() {
     let Some(p) = Project::new() else { return };
@@ -447,9 +448,12 @@ fn incremental_images_of_nearly_255_sections_link() {
             .collect::<String>()
     };
     let first = p.object("first.c", &(source(0..120) + "int main(void) { return d1; }\n"));
-    let second = p.object("second.c", &source(120..250));
-    let (out, _) = link_incremental(&p, &[&first, &second], true);
-    assert!(nm_with(&["-m"], &out).contains("(__DATA,__d249) external _d249"));
+    for end in [250, 253] {
+        let second = p.object(&format!("second{end}.c"), &source(120..end));
+        let (out, _) = link_incremental(&p, &[&first, &second], true);
+        let last = format!("(__DATA,__d{0}) external _d{0}", end - 1);
+        assert!(nm_with(&["-m"], &out).contains(&last), "{last}");
+    }
 }
 
 #[test]

@@ -1,8 +1,9 @@
 import CieSymbols
+import QuietScan
 
 /-! What GC's scan notes for one record of .eh_frame. -/
 open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
-open ScanRows ScanFrames CieSymbols
+open ScanRows ScanFrames CieSymbols QuietScan
 namespace FrameRecord
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] {S R : Type}
@@ -242,6 +243,10 @@ inductive Walk (count : Nat) (rs : List bald_elf_abi.Rela) : Nat → Groups → 
       Next rs start c' (r.offset.val + r.bytes.val.length) → Walk count rs c' g records ws last →
       Walk count rs c g (r::records) (words_ rs start c' (((owner r).map (find g)).getD []) ++ ws) last
 
+/-- What the calls for a record leave alone, they leave alone between these two sinks. -/
+def Quiet (sink : Sink S) (s s' : S) : Prop :=
+  ∀ P, Keep sink.referenced P → Keep sink.personality P → Keep sink.fde P → Keep sink.fdes P → P s → P s'
+
 /-- The reader goes forward and stays inside the section. -/
 def Forward (records : List bald_eh_frame_read.Record) : Prop :=
   records.Pairwise (fun a b => a.offset.val ≤ b.offset.val) ∧ ∀ r ∈ records, r.offset.val + r.bytes.val.length ≤ Std.Usize.max ∧ r.id_offset.val + 4 ≤ Std.Usize.max
@@ -256,7 +261,7 @@ private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (str
         obj.attributes_section obj.first_global obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes
         obj.versioned_globals obj.symbol_features obj.has_merge_symbol obj.may_have_link_order obj.unknown_alloc_type obj.nonalloc_relocations
         obj.decompressed si rows x.1 x.2.1 x.2.2.1 x.2.2.2) (it,s,cursor,p) = ok s' →
-      ∃ ws last s1, Walk obj.symbols.val.length rs cursor.val g records ws last.val ∧ words s1 = words s ++ ws ∧
+      ∃ ws last s1, Walk obj.symbols.val.length rs cursor.val g records ws last.val ∧ words s1 = words s ++ ws ∧ Quiet sink s s1 ∧
         match t with
         | none => s' = s1
         | some o => terminator_edges row sink obj si o rows last s1 = ok s' := by
@@ -276,14 +281,15 @@ private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (str
       obtain ⟨start,g1,a,b,holds1,later1,room1,what⟩ := record_exact row stream obj rows rs all few r (fits r List.mem_cons_self) holds
         (later r List.mem_cons_self) room inside step
       have top : c1.val ≤ rows.val.length := by have := b.inside; rw [all.length_eq]; exact this
-      obtain ⟨ws,last,s3,walked,said,ends⟩ := ih ⟨sorted,fun q m => fits q (List.mem_cons_of_mem _ m)⟩ holds1
+      obtain ⟨ws,last,s3,walked,said,quiet,ends⟩ := ih ⟨sorted,fun q m => fits q (List.mem_cons_of_mem _ m)⟩ holds1
         (fun q m c mem => (later1 c mem).trans (first q m)) room1 top rest
+      have quiet : Quiet sink s s3 := fun P a b c d now => quiet P a b c d (record_still row a b c d obj r rows cursor p now _ step)
       by_cases cie : r.id.val = 0
       · rw [ite_eq_left cie] at what
-        exact ⟨ws,last,s3,.cie cie a b what.2 walked,by rw [said,what.1],ends⟩
+        exact ⟨ws,last,s3,.cie cie a b what.2 walked,by rw [said,what.1],quiet,ends⟩
       · rw [ite_eq_right cie] at what
         obtain ⟨rfl,more⟩ := what
-        exact ⟨_,last,s3,.fde cie a b walked,by rw [said,more,List.append_assoc],ends⟩
+        exact ⟨_,last,s3,.fde cie a b walked,by rw [said,more,List.append_assoc],quiet,ends⟩
     · cases ok_injective body
   | @stop it it' o next =>
     intro cursor p g s s' _ _ _ _ _ run
@@ -293,21 +299,21 @@ private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (str
       obtain ⟨s1,step,body⟩ := ScanFrames.split body
     · cases ok_injective body
     · obtain rfl := ControlFlow.done.inj (ok_injective body)
-      exact ⟨[],cursor,s,.nil,by simp,step⟩
+      exact ⟨[],cursor,s,.nil,by simp,fun _ _ _ _ _ now => now,step⟩
   | @bad it it' e next =>
     intro cursor p g s s' _ _ _ _ _ run
     rcases ScanFrames.round run with ⟨x,body,rest⟩ | body
     all_goals simp only [scan_records_loop.body,next,bind_ok,uncurry] at body
     · cases ok_injective body
     · obtain rfl := ControlFlow.done.inj (ok_injective body)
-      exact ⟨[],cursor,s,.nil,by simp,rfl⟩
+      exact ⟨[],cursor,s,.nil,by simp,fun _ _ _ _ _ now => now,rfl⟩
   | @done it it' next =>
     intro cursor p g s s' _ _ _ _ _ run
     rcases ScanFrames.round run with ⟨x,body,rest⟩ | body
     all_goals simp only [scan_records_loop.body,next,bind_ok,uncurry] at body
     · cases ok_injective body
     · obtain rfl := ControlFlow.done.inj (ok_injective body)
-      exact ⟨[],cursor,s,.nil,by simp,rfl⟩
+      exact ⟨[],cursor,s,.nil,by simp,fun _ _ _ _ _ now => now,rfl⟩
 
 /-- The scan of .eh_frame notes for each FDE its function, its other symbols and those of its CIE, in the order of the
 records. Relocations of a terminator go to `terminator_edges`. -/
@@ -315,7 +321,7 @@ theorem records_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (st
     (si : Std.Usize) (rows : Slice R) (rs : List bald_elf_abi.Rela) (all : Rows row rows.val rs) (few : rows.val.length < 2^31)
     {records : List bald_eh_frame_read.Record} {t : Option Std.Usize} {it : bald_eh_frame_read.Records} (listed : Listed it records t)
     (forward : Forward records) {s s' : S} (run : scan_records row sink obj si it rows s = ok s') :
-    ∃ ws last s1, Walk obj.symbols.val.length rs 0 [] records ws last.val ∧ words s1 = words s ++ ws ∧
+    ∃ ws last s1, Walk obj.symbols.val.length rs 0 [] records ws last.val ∧ words s1 = words s ++ ws ∧ Quiet sink s s1 ∧
       match t with
       | none => s' = s1
       | some o => terminator_edges row sink obj si o rows last s1 = ok s' := by

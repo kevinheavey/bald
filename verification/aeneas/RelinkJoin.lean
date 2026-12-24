@@ -183,7 +183,7 @@ private theorem inputs_allowed {P : Type} (order : RelinkInspect.InOrder σ) {ha
     (run : prove_inputs par cache loaded inputs reads retry build = ok (.Ok (plan,patches))) :
     ∃ changed, RelinkAllowed.Allowed hashes rules copied linked cached now ⟨moved,changed⟩ ∧
       ∀ path ∈ changed, gone path ∨ ∃ check, check.cache_path = path ∧ Patched build patches.val check := by
-  obtain ⟨_,⟨pool,held⟩,fixed,elf,all⟩ := RelinkSweep.inputs_proved order run
+  obtain ⟨_,⟨pool,held⟩,⟨fixed,elf,all⟩,_⟩ := RelinkSweep.inputs_proved order run
   have listed := present.notes entered opened past count
   let same (kept : Note Str) : Prop := ∃ seen, now.file (moved kept.path) = some seen ∧ Same hashes kept seen
   have known : ∀ kept ∈ cached.notes, same kept ∨ inputs.null_only = false ∧
@@ -234,7 +234,8 @@ theorem relink_allowed {P : Type} (order : RelinkInspect.InOrder σ) {hashes : H
   exact ⟨changed,allowed,fun path mem => (known path mem).resolve_left id⟩
 
 /-- The same where only names of inputs differ. `RelinkOptions.names_known` has the condition on the names.
-Each input is checked under the new name in its old place, and no two inputs have one new name. -/
+Each input is checked under the new name in its old place, and no two inputs have one new name. The plan lists
+them, for the checks of names. -/
 theorem renamed_allowed {P : Type} (order : RelinkInspect.InOrder σ) {hashes : Hashes Str} {rules : RelinkAllowed.Rules Str}
     {copied linked : Prop} {cached : Cached Str} {now : RelinkAllowed.Link Str}
     {par cache loaded root direct strict relaxed inputs reads retry} {build : bald_fast_relink_inspect.Build P} {plan patches}
@@ -250,13 +251,17 @@ theorem renamed_allowed {P : Type} (order : RelinkInspect.InOrder σ) {hashes : 
     (run : prove_inputs par cache loaded inputs reads retry build = ok (.Ok (plan,patches))) :
     ∃ old new names changed, (core.ops.function.Fn.dyn Unit (alloc.vec.Vec Str)).call direct () = ok new ∧
       RelinkRename.Renaming old new names ∧
+      (∃ listed repairs copied told, bald_fast_relink_plan.NullUpdatePlan.new repairs (some listed) copied told = ok plan ∧
+        ∀ path, RelinkRename.move names path ≠ path → RelinkRename.Listed listed path (RelinkRename.move names path)) ∧
       RelinkAllowed.Allowed hashes rules copied linked cached now ⟨RelinkRename.move names,changed⟩ ∧
       ∀ path ∈ changed, ∃ check, check.cache_path = path ∧ Patched build patches.val check := by
-  obtain ⟨old,new,names,region,found,notes,rest,asked,pairs,entered,opened,past,count,checks⟩ := RelinkRename.renamed_decoded decoded
+  obtain ⟨old,new,names,region,found,notes,rest,asked,pairs,entered,opened,past,count,checks,listed,plan_,whole⟩ := RelinkRename.renamed_decoded decoded
+  obtain ⟨_,_,_,repairs,copied,told,made⟩ := RelinkSweep.inputs_proved order run
+  rw [plan_] at made
   obtain ⟨changed,allowed,patched⟩ := inputs_allowed (gone := fun _ => False) order (present asked pairs) (.inr (.inl command)) output options
     (free asked pairs) entered opened past count (each (gone := fun _ => False) (checks.imp fun view check one =>
       ⟨one.cached,one.path,by simp [note,one.cached,one.size,one.hash,one.modified,one.stamp]⟩)) run
-  exact ⟨old,new,names,changed,asked,pairs,allowed,fun path mem => (patched path mem).resolve_left id⟩
+  exact ⟨old,new,names,changed,asked,pairs,⟨listed,repairs,copied,told,made,whole⟩,allowed,fun path mem => (patched path mem).resolve_left id⟩
 
 /-- The same where only rustc's codegen units came, went or changed their names. `fates` pairs the inputs
 that the two commands name, by their stable names. An input that is gone counts as changed. -/
@@ -275,10 +280,10 @@ theorem churn_allowed {P : Type} (order : RelinkInspect.InOrder σ) {hashes : Ha
     (left : manifest.churned files fates = ok inputs.files) (free : inputs.null_only = false)
     (run : prove_inputs par cache loaded inputs reads retry build = ok (.Ok (plan,patches))) :
     ∃ changed, RelinkAllowed.Allowed hashes rules copied linked cached now ⟨RelinkChurn.move fates,changed⟩ ∧
-      ∀ path ∈ changed, RelinkRename.target fates path = some none ∨
+      ∀ path ∈ changed, MapRun.stands fates path = some none ∨
         ∃ check, check.cache_path = path ∧ Patched build patches.val check := by
   obtain ⟨notes,past,count,checks⟩ := RelinkManifest.files_known read
-  refine inputs_allowed (gone := fun path => RelinkRename.target fates path = some none) order present (.inr (.inr command)) output options names entered opened past
+  refine inputs_allowed (gone := fun path => MapRun.stands fates path = some none) order present (.inr (.inr command)) output options names entered opened past
     count (fun view mem => ?_) run
   obtain ⟨i,inside,rfl⟩ := List.getElem_of_mem mem
   have fits : i < files.val.length := by rw [← checks.length_eq]; exact inside

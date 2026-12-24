@@ -119,9 +119,14 @@ private theorem input_opened {r : Reader} {disk : Files} : ∀ {a : ScriptSource
           obtain ⟨_,failed,_⟩ := snap_ok.mp ok
           cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from failed)
         · simp only [fixed,Bool.false_eq_true,ite_false] at ok
-          obtain ⟨_,_,ok⟩ := snap_ok.mp ok
-          cases Except.ok.inj ok
-          simp [Input.objects]
+          by_cases first : r.options.fixed = true
+          · simp only [first,ite_true] at ok
+            obtain ⟨_,failed,_⟩ := snap_ok.mp ok
+            cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from failed)
+          · simp only [first,Bool.false_eq_true,ite_false] at ok
+            obtain ⟨_,_,ok⟩ := snap_ok.mp ok
+            cases Except.ok.inj ok
+            simp [Input.objects]
       · obtain ⟨g,made,ok⟩ := snap_ok.mp ok
         cases Except.ok.inj ok
         intro f hf

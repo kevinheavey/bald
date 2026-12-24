@@ -201,13 +201,27 @@ def outputName (name : List Nat) : List Nat := ((collector name).map fun r => Li
 
 def usual (name : List Nat) : Nat := ((collector name).map Collected.flags).getD 0
 
+/-- The output sections that GNU ld's built-in script fills with inputs of any type. -/
+def listed : List String :=
+  [".text",".data",".data1",".data.rel.ro",".rodata",".rodata1",".tdata",".tbss",".bss",".srodata",".ldata",
+   ".lrodata",".lbss",".init_array",".fini_array",".preinit_array",".gcc_except_table"]
+
+def mixed (name : List Nat) : Bool := listed.any fun n => outputName name == LinkReserved.ascii n
+
+/-- The parts share an output section in GNU ld. Notes and zero-filled data
+called `.foo` do not go to the same `.foo` as other data. `SHF_EXCLUDE` and
+`SHF_GNU_MBIND` also set inputs apart. LLD has only one `.foo`. -/
+def together (p q : Part) : Bool :=
+  outputName q.name == outputName p.name &&
+    (mixed p.name || (q.note == p.note && q.zeroFill == p.zeroFill && q.flags &&& 0x81000000 == p.flags &&& 0x81000000))
+
 /-- Input sections with different names, such as `.gcc_except_table.a` and
 `.gcc_except_table.b`, share an output section. Read-only data in it gets the permissions of its
 writable or executable neighbors, or those that the output section always
 has. The linker chooses which sections it joins. -/
 def joined (ps : List Part) (ids : List Nat) (p : Part) : Part :=
   if ids.contains p.block.id then
-    let near := ps.filter fun q => outputName q.name == outputName p.name
+    let near := ps.filter (together p)
     {p with flags := near.foldl (fun f q => f ||| (q.flags &&& 5)) (p.flags ||| usual p.name)}
   else p
 

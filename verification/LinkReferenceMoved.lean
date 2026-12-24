@@ -65,11 +65,12 @@ theorem Moved.refl {b : ByteArray} {f : FileInfo} (read : readInfoAs 8 1 b = .ok
   unfold keeps
   simp [ls]
 
-/-- An edit either leaves the file alone or ran the check. -/
+/-- An edit either leaves the file alone or ran the check. With `--wrap` the check is only about sections. -/
 theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b : ByteArray} {s t : LinkFinish.Inputs} {new : Option ByteArray}
-    (ok : (o.object name hide b).run s = .ok (new,t)) : new = none ∨ ∃ c, new = some c ∧ moved b c = true := by
-  have one {y : LinkEdit.Object} {r : Option ByteArray} (ran : LinkFinish.edited b y = .ok r) : ∃ c, r = some c ∧ moved b c = true := by
-    unfold LinkFinish.edited at ran
+    (alone : o.wrap.isEmpty = true) (ok : (o.object name hide b).run s = .ok (new,t)) : new = none ∨ ∃ c, new = some c ∧ moved b c = true := by
+  have one {y : LinkEdit.Object} {r : Option ByteArray} (ran : o.edited b y = .ok r) : ∃ c, r = some c ∧ moved b c = true := by
+    unfold LinkFinish.Options.edited at ran
+    simp only [alone,ite_true] at ran
     obtain ⟨c,_,ran⟩ := bind_read ran
     obtain ⟨_,ok,ran⟩ := bind_read ran
     cases ran
@@ -91,7 +92,7 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     · exact .inl (Except.ok.inj ran).symm
     have rest (x : LinkEdit.Object) (ran : (do let y ← o.change hide x
                                                if LinkFinish.unchanged x y then return none
-                                               LinkFinish.edited b y) = .ok r) : r = none ∨ ∃ c, r = some c ∧ moved b c = true := by
+                                               o.edited b y) = .ok r) : r = none ∨ ∃ c, r = some c ∧ moved b c = true := by
       obtain ⟨y,_,ran⟩ := bind_read ran
       split at ran
       · exact .inl (Except.ok.inj ran).symm
@@ -125,12 +126,12 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     obtain ⟨_,_,_,ok⟩ := step ok
     exact .inr (one (lift ok))
 
-theorem prepared_moved {o : LinkFinish.Options} {old new : ByteArray} (steps : Equivalence.Prepared o old new) {f : FileInfo}
+theorem prepared_moved {o : LinkFinish.Options} (alone : o.wrap.isEmpty = true) {old new : ByteArray} (steps : Equivalence.Prepared o old new) {f : FileInfo}
     (first : readInfoAs 8 1 old = .ok f) : ∀ {g : FileInfo}, readInfoAs 8 1 new = .ok g → ∃ place symbol, Moved old new f g place symbol := by
   induction steps with
   | edited ran =>
     intro g last
-    rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
+    rcases object_moved alone ran with rfl | ⟨c,rfl,ok⟩
     · rw [show (none.getD old : ByteArray) = old from rfl,first] at last
       cases last
       exact ⟨id,id,.refl first⟩

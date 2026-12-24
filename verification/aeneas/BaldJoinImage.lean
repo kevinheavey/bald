@@ -27,13 +27,15 @@ theorem join_parts (j : LinkObjects.Job) (ids : List Nat) : (Named.join j ids).p
 
 theorem joined_flags {ps : List Part} {f : Part → Part} (same : ∀ p, SameShape p (f p)) (ids : List Nat) (p : Part) :
     (Named.joined (ps.map f) ids (f p)).flags = (Named.joined ps ids p).flags := by
-  have fold (qs : List Part) (n : Nat) : ((qs.map f).filter (fun q => Named.outputName q.name == Named.outputName (f p).name)).foldl (fun x q => x ||| (q.flags &&& 5)) n =
-      (qs.filter (fun q => Named.outputName q.name == Named.outputName p.name)).foldl (fun x q => x ||| (q.flags &&& 5)) n := by
+  have fold (qs : List Part) (n : Nat) : ((qs.map f).filter (Named.together (f p))).foldl (fun x q => x ||| (q.flags &&& 5)) n =
+      (qs.filter (Named.together p)).foldl (fun x q => x ||| (q.flags &&& 5)) n := by
     induction qs generalizing n with
     | nil => rfl
     | cons q qs ih =>
-      simp only [List.map_cons,List.filter_cons,(same q).called,(same p).called]
-      simp only [(same p).called] at ih
+      have near : Named.together (f p) (f q) = Named.together p q := by
+        simp only [Named.together,(same q).called,(same p).called,(same q).noted,(same p).noted,(same q).zero,(same p).zero,
+          (same q).flags,(same p).flags]
+      simp only [List.map_cons,List.filter_cons,near]
       split
       · simp only [List.foldl_cons,(same q).flags]
         exact ih _

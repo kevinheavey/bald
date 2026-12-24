@@ -501,7 +501,7 @@ The suite replaced 379 Kani harnesses:
   [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions and
   reports no contested name loads the members that the reference loads as it goes through the
   archives and groups, in any queue order. Its steps are written by hand after `serial_step`,
-  `append_rows` and the claims of `Chosen`, which do not translate, and it takes the contents of
+  `append_rows` and the claims of `Chosen`, which the pinned Aeneas does not translate, and it takes the contents of
   the table and of the live flags as given. It leaves out tentative definitions, and archives
   with a name in two members.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
@@ -614,8 +614,8 @@ The suite replaced 379 Kani harnesses:
 - [UndefinedNames](../verification/aeneas/UndefinedNames.lean): what Bald binds a name to if no object defines it, for a
   static x86-64 link without libraries. `pending` lists exactly the candidates that nothing has defined. For each of them
   `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
-  defined by Bald, which happens only for names that the reference lets a linker define. The theorems assume distinct
-  numbers and a trait that answers questions about the script, sections and libraries of the link.
+  defined by Bald, which happens only for names that are not `LinkReserved.ordinary`. The theorems assume distinct numbers,
+  no `--physical-image-base`, and a trait that answers questions about the script, sections and libraries of the link.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
@@ -624,6 +624,13 @@ The suite replaced 379 Kani harnesses:
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.
   So no number is in the list twice.
+- [UndefinedCandidates](../verification/aeneas/UndefinedCandidates.lean): the undefined names that can make Bald refuse a link,
+  except with `-r`. `candidates_exact`: they are the listed names that need a definition, in order. `strong_found`: a name of
+  the list that nothing defines and that has a strong reference is always one of them. In LLD mode a weak definition that was
+  lost with its COMDAT copy is an exception.
+- [FoundReferences](../verification/aeneas/FoundReferences.lean): in GNU mode, Bald finds every use of such a name by a relocation
+  of a section that the output keeps (`uses_found`). It assumes that the iterator over the relocations of a section ends. Which
+  sections are kept, which symbol a relocation names and which unwind tables are dead come from functions that are not translated.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -780,7 +787,7 @@ The suite replaced 379 Kani harnesses:
   saved in a replacement record read back in order, for any number and length (Kani
   checked two short ones). The reader accepts nothing but the empty trailer and what
   the writer makes.
-- [RelinkRecord, RelinkInspect, RelinkSweep, RelinkManifest, RelinkRename, RelinkChurn, RelinkJoin and RelinkOptions](link-cache.md#when-a-patch-may-be-tried): what Bald has checked of the
+- [RelinkRecord, RelinkInspect, RelinkSweep, RelinkManifest, RelinkRename, RelinkChurn, RelinkUnits, RelinkPrepare, RelinkJoin and RelinkOptions](link-cache.md#when-a-patch-may-be-tried): what Bald has checked of the
   command, output, inputs and options when it patches an earlier ELF output.
 - [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
   whether two images have equal bytes, for any division among [threads](#parallel-code).
@@ -1234,6 +1241,9 @@ and leave Bald's faster code as it is.
 | An `Option<&[T]>` matched in a loop | `file_mask` | A helper function that gets the slice and the index |
 | A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
 | An `if` that stores a borrowed value in a struct behind `&mut`, with code after it ("Nested borrows") | `Cache::resolve` in `bald-output-apply-merge` | Return from each branch |
+| `let Some(x) = rows[i] else`: the value is read by one index and its content by another ("Not allowed to expand enumerations") | `multi_names_at` in `bald-resolve-extract-chosen` | `let Some(&Some(x)) = rows.get(i) else` |
+| A trait implementor that holds `&mut` borrows (ill-typed) | The recorder in `bald-resolve-extract-drain` | Pass what it changes as arguments of the method |
+| A tuple parameter with both `&mut` and `&` borrows of one lifetime | `serial_step` | Separate parameters |
 
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
@@ -1263,6 +1273,8 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
 `--shard` weighs the edits and proofs of each crate, and the modules of
 `verification/` that these proofs import. Lean compiles about 480 of them for some
 ELF crates, which takes 8 processor-minutes, so those crates share a shard.
+A crate whose edits would take more than 1000 seconds, now only `args`, is proved in two shards, each of
+which makes half of its edits.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
@@ -1435,6 +1447,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   claims of stages 85 and 89. By `mapped` in [FrameLoaded](../verification/aeneas/FrameLoaded.lean), those claims lead
   to `FrameIndexed.Loaded` if the first output section has room for the records and four zero bytes and the second one
   for exactly the rows. By `reaches`, all distances in the index then fit, unless the program is `Wide`.
+- [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean): `position` finds the fields that lie in their record,
+  and `EhReloc::store` puts the reference's bits there. `wrote` derives `FrameImage.Wrote` for an FDE from what
+  `FrameStores` says of the loop. It assumes that the lookups in `bald-output-apply-eh` give the relocation of the code
+  address its symbol's address, and that the FDE's other relocations store nothing.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
@@ -2511,6 +2527,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
   `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics, the version script,
   `DynamicList`, the list of definitions and the settings for formats. The theorems do not cover that step. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
+  `Hint::parse` has 87 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
+  `--no-warn-rwx-segments`. The reference ignores them, and `set_hint` shows that they change nothing the two have in common.
+  `settle_front` also passes on what they ask of the messages.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
@@ -2518,9 +2537,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
 - [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
   of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on (`Kept`). An incremental
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
-  for a command after its response files are expanded. `archives` covers a leading `-static`: Bald only searches for
-  archives alone, even after `-Bdynamic`, if the reference makes a static executable or an object file. A command that
-  names a dynamic linker, or has `--no-dynamic-linker`, does not get one.
+  for a command after its response files are expanded. `archives` covers a `-static` before every input: where Bald
+  then refuses shared libraries, even after `-Bdynamic`, the reference does too. Only `-shared`, `--dynamic-linker`
+  or `--no-dynamic-linker` lifts that.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): only an entry option changes the start.
   `finish_job` says what the reference settles after the last word.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`

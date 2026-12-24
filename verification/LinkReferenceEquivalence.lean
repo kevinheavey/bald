@@ -67,7 +67,10 @@ def unshared : List String :=
     "bp-compression-sort-startup-functions","no-lto-","lto-validate-all-vtables-have-type-infos",
     "threads","color-diagnostics","sort-common","demangle","save-temps",
     "optimize-layout","extend-branches","relax-gp","no-relax-gp","relax-fast","fix-cortex-a53-843419",
-    "flavor","archive-mode","fortran-common","no-fortran-common","repair"]).map ("--" ++ ·) ++
+    "flavor","archive-mode","fortran-common","no-fortran-common","repair",
+    -- GNU ld for x86-64 (2.42, 2.44) refuses these. LLD accepts the last two, but the claim is about GNU mode.
+    "static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
+    "no-check-dynamic-relocations"]).map ("--" ++ ·) ++
   inertKeywordValues.map ("-z " ++ ·)
 
 /-- The reference ignores every word that starts with -O. -/

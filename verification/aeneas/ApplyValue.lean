@@ -72,7 +72,7 @@ theorem insert_whole (value : SystemLink.Value) (width old : Nat) (fit : SystemL
 def Small (n : Nat) (v : Int) : Prop := -2 ^ (n - 1) ≤ v ∧ v < 2 ^ (n - 1)
 instance (n : Nat) (v : Int) : Decidable (Small n v) := inferInstanceAs (Decidable (_ ∧ _))
 
-private theorem narrow (v : Std.I64) (w : Std.I32) (same : w.val = v.val) : IScalar.hcast .U32 w = IScalar.hcast .U32 v := by
+private theorem narrowed (v : Std.I64) (w : Std.I32) (same : w.val = v.val) : IScalar.hcast .U32 w = IScalar.hcast .U32 v := by
   apply (UScalar.eq_equiv _ _).mpr
   rw [(Is.self v).word32, ← same]
   change (w.bv.signExtend 32).toNat = _
@@ -89,7 +89,7 @@ theorem signed_word (v : Std.I64) : ∃ o, bald_arithmetic.signed_word32 v = ok 
     · refine ⟨some (IScalar.hcast .U32 v), ?_, fun _ => rfl, fun n => absurd h n⟩
       simp only [bind_ok, bind_tc_ok, core.result.Result.ok, core.option.Option.map,
         bald_arithmetic.signed_word32.closure.Insts.CoreOpsFunctionFnOnceTupleI32U32.call_once, lift]
-      exact congrArg (fun w => ok (some w)) (narrow v _ (by simp))
+      exact congrArg (fun w => ok (some w)) (narrowed v _ (by simp))
     · omega
   · have h' := h
     simp only [Small] at h'

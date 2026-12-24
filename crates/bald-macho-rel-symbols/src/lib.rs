@@ -241,6 +241,8 @@ pub struct SymbolInputs<'a, 'names> {
     /// (N_EXT | N_PEXT). Without it ld64 -r makes the symbol static, so two
     /// partial objects may each hide a definition of the same name.
     pub keep_private_externs: bool,
+    /// `-oso_prefix`: removed from the front of each debug-map object path.
+    pub oso_prefix: Option<&'a str>,
 }
 
 pub struct SymbolPlan {
@@ -264,6 +266,7 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
         carve_record,
         discard_locals,
         keep_private_externs,
+        oso_prefix,
     } = inputs;
     let globals = &merged.globals;
     let global_of = &merged.global_of;
@@ -328,6 +331,7 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
             located(oi, si, symbol)
         },
         translate,
+        oso_prefix,
     )?;
 
     let mut labels = 0u32;

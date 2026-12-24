@@ -105,10 +105,8 @@ theorem pending_exact {globals : Slice (Global (σ := σ))} {candidates : Slice 
 
 /-! ## Names that the linker defines -/
 
-/-- The names that the reference lets a linker define (`LinkReference.Broken.Reserved`). -/
-def Reserved (n : List Nat) : Prop :=
-  n.head? = some 95 ∨ n ∈ ["etext","edata","end"].map LinkReserved.ascii ∨
-    (LinkReserved.ascii ".startof.").isPrefixOf n ∨ (LinkReserved.ascii ".sizeof.").isPrefixOf n
+/-- The names that the reference never takes for ordinary ones of the program. -/
+def Reserved (n : List Nat) : Prop := LinkReserved.ordinary n = false
 
 instance (n) : Decidable (Reserved n) := by unfold Reserved; infer_instance
 
@@ -224,23 +222,15 @@ private theorem stripped {n r : Slice Std.U8} {k : Std.Usize} {a : Array Std.U8 
       simpa [Slice.cutAt] using found
   · simp at ran
 
-private theorem headed {n : Slice Std.U8} {l t : List Nat} (h : bytes n = l ++ t) (first : l.head? = some 95) :
-    Reserved (bytes n) := by
-  refine .inl ?_
-  rw [h]; cases l <;> simp_all
+private theorem headed {n : Slice Std.U8} {l t : List Nat} (h : bytes n = l ++ t)
+    (first : l ∈ ["__start_","__stop_",".startof.",".sizeof."].map LinkReserved.ascii) : Reserved (bytes n) := by
+  have starts : l.isPrefixOf (bytes n) = true := by rw [h]; exact List.isPrefixOf_iff_prefix.mpr ⟨t,rfl⟩
+  have special : LinkReserved.special (bytes n) = true := by
+    simp only [List.map_cons,List.map_nil,List.mem_cons,List.not_mem_nil,or_false] at first
+    rcases first with rfl | rfl | rfl | rfl <;> simp [LinkReserved.special,starts]
+  simp [Reserved,LinkReserved.ordinary,special]
 
 private theorem marker {n r : Slice Std.U8} (ran : bald_resolve_types.start_stop_target n = ok (some r)) :
-    Reserved (bytes n) := by
-  obtain ⟨o,first,ran⟩ := bound ran
-  cases o with
-  | some x => obtain ⟨t,h⟩ := stripped first; exact headed h (by decide)
-  | none =>
-    obtain ⟨o,second,ran⟩ := bound ran
-    cases o with
-    | some x => obtain ⟨t,h⟩ := stripped second; exact headed h (by decide)
-    | none => simp at ran
-
-private theorem physical {n r : Slice Std.U8} (ran : bald_resolve_types.phys_start_stop_target n = ok (some r)) :
     Reserved (bytes n) := by
   obtain ⟨o,first,ran⟩ := bound ran
   cases o with
@@ -257,13 +247,13 @@ private theorem measured {n r : Slice Std.U8} (ran : bald_resolve_types.startof_
   cases o with
   | some x =>
     obtain ⟨t,h⟩ := stripped first
-    exact .inr (.inr (.inl (by rw [h]; exact List.isPrefixOf_iff_prefix.mpr ⟨t,by congr 1⟩)))
+    exact headed h (by decide)
   | none =>
     obtain ⟨o,second,ran⟩ := bound ran
     cases o with
     | some x =>
       obtain ⟨t,h⟩ := stripped second
-      exact .inr (.inr (.inr (by rw [h]; exact List.isPrefixOf_iff_prefix.mpr ⟨t,by congr 1⟩)))
+      exact headed h (by decide)
     | none => simp at ran
 
 private theorem suffixed {n r : Slice Std.U8} (ran : bald_resolve_types.start_stop_suffix n = ok (some r)) :
@@ -284,6 +274,8 @@ structure Static {S : Type} (inst : bind.Surroundings (σ := σ) S) (rules : bin
   arch : rules.reserved.arch = some .X86_64
   shared : rules.shared = false
   relocatable : rules.relocatable = false
+  /-- `--physical-image-base` makes `__phys_start_X`, which the reference does not know. -/
+  physical : rules.phys_start_stop = false
   alone : ∀ s at_ g o s', inst.provided s at_ g = ok (o,s') → o = none
 
 /-- What becomes of a name that nothing defines. -/
@@ -382,13 +374,9 @@ private theorem spelled {s s' : S} {n : Slice Std.U8} {r}
     | (cases same ran; exact (broken (by assumption)).elim)
     | simp at ran
 
-private theorem mapped {s s' : S} {n : Slice Std.U8}
-    (ran : bind.bounds_load_image inst rules s n = ok (true,s')) : Reserved (bytes n) := by
-  unfold bind.bounds_load_image at ran
-  walk ran
-  all_goals first
-    | exact physical (by assumption)
-    | simp at ran
+private theorem mapped {s s' : S} {n : Slice Std.U8} (static_ : Static inst rules) :
+    bind.bounds_load_image inst rules s n ≠ ok (true,s') := by
+  simp [bind.bounds_load_image,static_.physical]
 
 private theorem sized {s s' : S} {n : Slice Std.U8}
     (ran : bind.measures_section inst rules s n = ok (true,s')) : Reserved (bytes n) := by
@@ -484,11 +472,7 @@ theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {i
         obtain ⟨⟨b,s4⟩,fourth,ran⟩ := bound ran
         simp only [uncurry] at ran
         cases b with
-        | true =>
-          have res := mapped fourth
-          simp only [ite_true] at ran
-          walk ran
-          all_goals cases same ran; exact made res (k1.trans ⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩) rfl
+        | true => exact absurd fourth (mapped static_)
         | false =>
           simp only [Bool.false_eq_true,ite_false] at ran
           obtain ⟨⟨b,s5⟩,fifth,ran⟩ := bound ran

@@ -51,8 +51,17 @@ def Planned.write (p : Planned) (random : ByteArray) : Option String → IO Link
     | .static t => t.repair prior (p.stage.run random)
     | .system x => StaticLink.repaired prior () LinkDelta.System.repair x (p.stage.run random)
 
+/-- None of these names is a file. -/
+def absent [Disk m] : List String → m Unit
+  | [] => pure ()
+  | x::xs => do
+    if ← Disk.present x then Disk.fail s!"-R {x}: reading only the symbols of a file is not supported"
+    absent xs
+
 def interpret [Disk m] (args : List String) : m State := do
-  Disk.lift (parse defaults (← CoreLink.Command.expand .gnu 16 args) >>= State.finish)
+  let s ← Disk.lift (parse defaults (← CoreLink.Command.expand .gnu 16 args) >>= State.finish)
+  absent s.separate
+  return s
 
 /-- Stands for random bytes where a link has to be a function. -/
 def fixedBytes : ByteArray := ⟨Array.replicate 16 0⟩

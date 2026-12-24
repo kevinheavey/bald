@@ -197,14 +197,16 @@ jobs:
           - {formats: pe, shard: 1/2}
           - {formats: pe, shard: 2/2}
           - {formats: wasm, shard: 1/1}
-          - {formats: args relink elf, shard: 1/8}
-          - {formats: args relink elf, shard: 2/8}
-          - {formats: args relink elf, shard: 3/8}
-          - {formats: args relink elf, shard: 4/8}
-          - {formats: args relink elf, shard: 5/8}
-          - {formats: args relink elf, shard: 6/8}
-          - {formats: args relink elf, shard: 7/8}
-          - {formats: args relink elf, shard: 8/8}
+          - {formats: args relink elf, shard: 1/10}
+          - {formats: args relink elf, shard: 2/10}
+          - {formats: args relink elf, shard: 3/10}
+          - {formats: args relink elf, shard: 4/10}
+          - {formats: args relink elf, shard: 5/10}
+          - {formats: args relink elf, shard: 6/10}
+          - {formats: args relink elf, shard: 7/10}
+          - {formats: args relink elf, shard: 8/10}
+          - {formats: args relink elf, shard: 9/10}
+          - {formats: args relink elf, shard: 10/10}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:

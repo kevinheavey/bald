@@ -1,8 +1,9 @@
 //! Options about warnings and exports, for the driver that follows GNU ld. The
 //! parser passes on what they ask for after the words that `bald-args-plain` reads.
+use crate::hint::Hint;
 use crate::number::number;
 use bald_args_exports::{Definition, Export, Source};
-use bald_args_state::{CommonState, ElfDynamicState, ElfLinkState, InputState};
+use bald_args_state::{CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState};
 
 pub enum Request {
     /// Show no warnings, and link in spite of undefined names.
@@ -12,6 +13,7 @@ pub enum Request {
     ListData,
     ListCppNew,
     ListCppTypeinfo,
+    Hint(Hint),
 }
 
 impl Request {
@@ -23,11 +25,19 @@ impl Request {
             "--dynamic-list-data" => Self::ListData,
             "--dynamic-list-cpp-new" => Self::ListCppNew,
             "--dynamic-list-cpp-typeinfo" => Self::ListCppTypeinfo,
-            _ => return None,
+            _ => Self::Hint(Hint::parse(arg)?),
         })
     }
 
-    pub fn set(self, common: &mut CommonState<'_>, link: &mut ElfLinkState, dynamic: &mut ElfDynamicState) {
+    pub fn set(
+        self,
+        input: &mut InputState<'_>,
+        common: &mut CommonState<'_>,
+        layout: &mut ElfLayoutState,
+        link: &mut ElfLinkState,
+        dynamic: &mut ElfDynamicState,
+        optimization: &mut OptimizationState,
+    ) {
         match self {
             Self::Quiet => {
                 common.args.no_warnings = true;
@@ -48,6 +58,7 @@ impl Request {
                 dynamic.args.dynamic_list_symbolic = true;
                 dynamic.exports.push(Export::CppTypeinfo);
             }
+            Self::Hint(hint) => hint.set(input, common, layout, link, optimization),
         }
     }
 }

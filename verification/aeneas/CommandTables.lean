@@ -10,6 +10,7 @@ open bald_args_tables (choice.folding choice.hash choice.packing choice.compress
 open bald_args_tables.choice (Choice)
 open bald_args_tables.feature (Feature)
 open bald_args_tables.request (Request)
+open bald_args_tables.hint (Hint)
 namespace CommandTables
 
 /-- The options of `Setting::parse`. -/
@@ -37,15 +38,78 @@ theorem parse_setting (a : Str) : Setting.parse a = ok (pick settings a) := by
     settings,pick,decide_eq_true_eq,toStr_str]
   simp only [apply_ite ok]
 
-/-- The options of `Request::parse`. -/
-def requests : List (String × Request) :=
+/-- The options of `Hint::parse`. The reference ignores them. -/
+def hints : List (String × Hint) :=
+  [("-Qy",.Nothing),("--accept-unknown-input-arch",.Nothing),("--no-accept-unknown-input-arch",.Nothing),
+   ("--check-uleb128",.Nothing),("--no-check-uleb128",.Nothing),("--ctf-variables",.Nothing),
+   ("--no-ctf-variables",.Nothing),("--ctors-in-init-array",.Nothing),("--detach",.Nothing),
+   ("--no-detach",.Nothing),("--disable-linker-version",.Nothing),("--disable-multiple-abs-defs",.Nothing),
+   ("--keep-files-mapped",.Nothing),("--no-keep-files-mapped",.Nothing),("--keep-memory",.Nothing),
+   ("--no-keep-memory",.Nothing),("--map-whole-files",.Nothing),("--no-map-whole-files",.Nothing),
+   ("--mmap-output-file",.Nothing),("--no-mmap-output-file",.Nothing),("--no-detect-odr-violations",.Nothing),
+   ("--no-enum-size-warning",.Nothing),("--no-wchar-size-warning",.Nothing),("--no-print-map-discarded",.Nothing),
+   ("--no-print-map-locals",.Nothing),("--posix-fallocate",.Nothing),("--no-posix-fallocate",.Nothing),
+   ("--preread-archive-symbols",.Nothing),("--reduce-memory-overheads",.Nothing),("--strip-discarded",.Nothing),
+   ("--no-strip-discarded",.Nothing),("--strip-lto-sections",.Nothing),("--text-reorder",.Nothing),
+   ("--no-text-reorder",.Nothing),("--vs-diagnostics",.Nothing),("--warn-alternate-em",.Nothing),
+   ("--warn-constructors",.Nothing),("--no-warn-constructors",.Nothing),("--warn-drop-version",.Nothing),
+   ("--no-warn-drop-version",.Nothing),("--warn-ifunc-textrel",.Nothing),("--no-warn-ifunc-textrel",.Nothing),
+   ("--warn-multiple-gp",.Nothing),("--warn-once",.Nothing),("--warn-search-mismatch",.Nothing),
+   ("--xosegment",.Nothing),("--no-xosegment",.Nothing),("--no-copy-dt-needed-entries",.OwnLibraries),
+   ("--no-add-needed",.OwnLibraries),("--no-dependent-libraries",.NamedLibraries),("--verbose",.Verbose),
+   ("--no-print-gc-sections",.HideCollected),("--quick-exit",.QuickExit true),("--no-quick-exit",.QuickExit false),
+   ("--fork",.Fork),("--no-warn-mismatch",.MixMachines),("--check-sections",.CheckSections true),
+   ("--no-check-sections",.CheckSections false),("--no-call-graph-profile-sort",.KeepOrder),("-EL",.LittleEndian),
+   ("--no-execute-only",.ReadableCode),("--warn-symbol-ordering",.WarnOrder true),
+   ("--no-warn-symbol-ordering",.WarnOrder false),("--no-apply-dynamic-relocs",.PlainAddends),
+   ("--rosegment",.ReadOnlySegment true),("--no-rosegment",.ReadOnlySegment false),
+   ("--ld-generated-unwind-info",.PltUnwindInfo true),("--no-ld-generated-unwind-info",.PltUnwindInfo false),
+   ("--fat-lto-objects",.FatObjects true),("--no-fat-lto-objects",.FatObjects false),
+   ("--ignore-function-address-equality",.SharedFunctions),("--ignore-data-address-equality",.SharedData),
+   ("--warn-common",.WarnCommon true),("--no-warn-common",.WarnCommon false),("--warn-execstack",.WarnStack),
+   ("--warn-execstack-objects",.WarnStackObjects),("--no-warn-execstack",.AllowStack),
+   ("--no-error-execstack",.StackIsNoError),("--warn-rwx-segments",.WarnWritableCode true),
+   ("--no-warn-rwx-segments",.WarnWritableCode false),("--no-error-rwx-segments",.WritableCodeIsNoError),
+   ("--gdb-index",.IndexForGdb true),("--no-gdb-index",.IndexForGdb false),("--debug-names",.IndexNames true),
+   ("--no-debug-names",.IndexNames false),("--no-warn-search-mismatch",.HideSkippedLibraries),
+   ("--no-cref",.NoCrossReference)]
+
+set_option maxHeartbeats 1000000 in
+set_option maxRecDepth 4000 in
+theorem parse_hint (a : Str) : Hint.parse a = ok (pick hints a) := by
+  simp only [Hint.parse,core.str.traits.PartialEqStr.eq,bind_ok,
+    hints,pick,decide_eq_true_eq,toStr_str]
+  simp only [apply_ite ok]
+
+/-- The options of `Request::parse` that ask for something. -/
+def demands : List (String × Request) :=
   [("-w",.Quiet),("--no-warnings",.Quiet),("--fatal-warnings",.FatalWarnings true),("--no-fatal-warnings",.FatalWarnings false),
    ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo)]
 
+/-- The options of `Request::parse`. -/
+def requests : List (String × Request) := demands ++ hints.map fun r => (r.1,.Hint r.2)
+
+theorem pick_append {α : Type} (xs ys : List (String × α)) (a : Str) : pick (xs ++ ys) a = (pick xs a).or (pick ys a) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.cons_append,pick,ih]
+    split <;> rfl
+
+theorem pick_map {α β : Type} (f : α → β) (xs : List (String × α)) (a : Str) :
+    pick (xs.map fun r => (r.1,f r.2)) a = (pick xs a).map f := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons,pick,ih]
+    split <;> rfl
+
 theorem parse_request (a : Str) : Request.parse a = ok (pick requests a) := by
-  simp only [Request.parse,core.str.traits.PartialEqStr.eq,bind_ok,
-    requests,pick,decide_eq_true_eq,toStr_str]
-  simp only [apply_ite ok]
+  rw [requests,pick_append,pick_map]
+  simp only [Request.parse,core.str.traits.PartialEqStr.eq,bind_ok,parse_hint,
+    demands,pick,decide_eq_true_eq,toStr_str]
+  cases pick hints a <;> simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok,Option.map_none,Option.map_some] <;>
+    (repeat' split) <;> simp_all
 
 /-- The options of `request::valued`. -/
 def askers : List String :=
@@ -167,6 +231,7 @@ theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" 
 #print axioms attached_eq
 #print axioms parse_feature
 #print axioms parse_choice
+#print axioms parse_hint
 #print axioms parse_request
 #print axioms parse_target
 #print axioms parse_setting

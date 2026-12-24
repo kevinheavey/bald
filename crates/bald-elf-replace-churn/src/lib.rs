@@ -9,13 +9,14 @@ use bald_args_common::{Input, InputKind};
 use bald_fast_relink_cache::manifest;
 use bald_fast_relink_commit::transaction::Transaction;
 use bald_fast_relink_plan::input::InputManifest;
-use bald_fast_relink_plan::{CacheRenamePlan, ChangedInput, Churn, ForeignChanges};
-use bald_input_cache_format::CacheEntryRecord;
-use bald_input_cache_notes::note_stamp_field_offset;
+use bald_fast_relink_plan::{CacheRenamePlan, CacheUpdatePlan, ChangedInput, Churn, ForeignChanges};
+use bald_input_cache_format::{CacheEntryRecord, Loaded};
+use bald_input_cache_notes::{CacheNotesCursor, note_stamp_field_offset};
 use bald_input_cache_state::{CacheCommit, CacheRead, args_identity};
 use bald_input_name::{NoteTime, stable_input_name};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
+use std::num::NonZeroU64;
 
 mod order;
 
@@ -112,128 +113,241 @@ pub fn churned_paths(
     let loaded = cache.loaded().ok_or(CACHE)?;
     let args = args_identity(cache).ok_or(CACHE)?;
     let previous = previous.ok_or("no record of the cached link's arguments")?;
-    if args.churn_args_hash() == 0
-        || args.rename_args_hash() == 0
-        || loaded.recorded_command().strict().is_none_or(|strict| strict.get() != previous.strict)
-        || previous.churn != args.churn_args_hash()
-    {
+    if !only_units_differ(
+        (args.churn_args_hash(), args.rename_args_hash()),
+        loaded.recorded_command().strict(),
+        previous,
+    ) {
         return Err("the command line changed in more than its codegen units".into());
     }
     if cache.chroot().is_some() {
         return Err("a link under a root does not re-place codegen units".into());
     }
     let decoded = loaded.decode_notes().ok_or(CACHE)?;
-    let (files, mut cursor) = manifest::decode_files(decoded.cursor, decoded.counts.notes).ok_or(CACHE)?;
-    let (mut misses, mut warnings) = (Vec::new(), Vec::new());
-    for _ in 0..decoded.counts.misses {
-        let path = cursor.next_path().ok_or(CACHE)?.path;
-        if bald_input_cache_notes::environment::is_probe(path) {
-            continue;
-        }
-        if bald_input_cache_notes::null_only::is_marker(path) {
-            return Err("the previous link ran LTO, so only an unchanged relink can reuse it".into());
-        }
-        match bald_input_cache_notes::replayed_warning(path) {
-            Some(warning) => warnings.push(warning),
-            None => misses.push(Cow::Borrowed(path)),
-        }
+    let (files, cursor) = manifest::decode_files(decoded.cursor, decoded.counts.notes).ok_or(CACHE)?;
+    let (Absent { misses, warnings, plugin }, cursor) = decode_absent(cursor, decoded.counts.misses).ok_or(CACHE)?;
+    if plugin {
+        return Err("the previous link ran LTO, so only an unchanged relink can reuse it".into());
     }
-    let old: Vec<&str> = (0..decoded.counts.direct_inputs)
-        .map(|_| cursor.next_path().map(|p| p.path).ok_or(CACHE))
-        .collect::<Result<_, _>>()?;
-    if !cursor.is_finished() {
-        return Err(CACHE.into());
-    }
+    let old = decode_direct(cursor, decoded.counts.direct_inputs).ok_or(CACHE)?;
     // Each path's stable name, once: a Rust build's few hundred units are
     // named here for both links.
-    let (old_names, now_names): (Vec<Cow<'_, str>>, Vec<Cow<'_, str>>) = (
-        old.iter().map(|path| stable_input_name(path)).collect(),
-        current.iter().map(|path| stable_input_name(path)).collect(),
-    );
-    let (was, now) = (by_name(&old, &old_names)?, by_name(&current, &now_names)?);
-    let retained_old: Vec<&str> = old_names.iter().map(AsRef::as_ref).filter(|name| now.contains_key(name)).collect();
-    let retained_now: Vec<&str> = now_names.iter().map(AsRef::as_ref).filter(|name| was.contains_key(name)).collect();
-    if retained_old != retained_now {
-        reordered_rlibs(&retained_old, &retained_now, &now)?;
-    }
-    let unit = |path: &str| path.ends_with(".rcgu.o");
+    let (old_stable, now_stable) = (stable_names(&old), stable_names(&current));
+    let (old_names, now_names) = (borrowed(&old_stable), borrowed(&now_stable));
+    let was = by_name(&old, &old_names).ok_or(ALIKE)?;
+    let now = by_name(&current, &now_names).ok_or(ALIKE)?;
+    same_order(&old_names, &now_names, &was, &now)?;
     // The inputs both links have, where each is now: their cache records
     // move with them.
-    let names: Vec<&str> = old_names.iter().map(AsRef::as_ref).collect();
-    let fates = manifest::fates(&old, &names, &now);
-    let removed: Vec<String> = old.iter().filter(|path| fates[*path].is_none()).map(|&path| path.to_owned()).collect();
-    let added: Vec<String> = (current.iter().zip(&now_names))
-        .filter(|(_, name)| !was.contains_key(name.as_ref()))
-        .map(|(path, _)| (*path).to_owned())
-        .collect();
-    if !removed.iter().chain(&added).all(|path| unit(path)) {
-        return Err("a direct input other than a codegen unit came or went".into());
-    }
-    let mut rename = CacheRenamePlan {
+    let fates = manifest::fates(&old, &old_names, &now);
+    let rename = CacheRenamePlan {
         key_checks: Vec::new(),
         writes: Vec::new(),
         renamed: Vec::new(),
         args_hash: args.args_hash(),
         rename_args_hash: args.rename_args_hash(),
     };
-    for &old in &old {
-        let Some(new) = fates[old].filter(|&new| new != old) else { continue };
-        rename.renamed.push((old.to_owned(), new.to_owned()));
-        if let Some(entry) = loaded.index.get(old.as_bytes()) {
-            if entry.path_len != new.len() {
-                return Err("a renamed input's cache record cannot follow it".into());
-            }
-            rename.writes.push((entry.path_off, new.to_owned()));
-            rename.key_checks.push(loaded.renamed_key_check(entry, old.as_bytes(), new.as_bytes()).ok_or(CACHE)?);
-        }
-    }
+    let (removed, rename) = followed(loaded, &old, &fates, rename)?;
+    let added = came(&current, &now_names, &was)?;
     let files = manifest::churned(files, &fates);
     let inputs = InputManifest { files, misses, warnings, rename: Some(rename), null_only: false };
-    let (plan, mut files) =
-        bald_fast_relink_cache::foreign_relink_manifest(par, cache, inputs).map_err(|miss| format!("{miss:?}"))?;
-    // The units that came are read, hashed and checked stable each: a
-    // dev edit that repartitions a crate brings tens of them, which the
-    // link's pool reads at once.
-    let read = |path: &String| -> Result<ChangedInput, String> {
-        let source =
-            bald_input_cache_manifest::read(path).ok_or_else(|| format!("{path} changed while it was read"))?;
-        let (time, content_hash) = (source.note.time, source.note.content_hash);
-        // The patch borrows its objects' bytes for the rest of the process.
-        let source: &'static bald_input_cache_manifest::Source = Box::leak(Box::new(source));
-        Ok(ChangedInput {
-            path: path.clone(),
-            cache_path: path.clone(),
-            data: source.bytes(),
-            content_hash,
-            verified_time: Some(time),
-            read_time: Some(time),
-            fields: None,
-        })
-    };
-    let came: Vec<ChangedInput> = if added.len() > 1 && rayon::current_thread_index().is_some() {
-        use rayon::prelude::*;
-        par.iter(&added).map(read).collect::<Result<_, _>>()?
-    } else {
-        added.iter().map(read).collect::<Result<_, _>>()?
-    };
-    files.extend(came);
-    Ok(ForeignChanges {
-        cache: plan,
-        files,
-        churn: Some(Churn { direct: current.iter().map(|&path| path.to_owned()).collect(), removed, added }),
+    let (plan, mut files) = proved(par, cache, inputs)?;
+    files.extend(read_all(par, &added)?);
+    let direct = current.iter().map(|&path| path.to_owned()).collect();
+    Ok(ForeignChanges { cache: plan, files, churn: Some(Churn { direct, removed, added }) })
+}
+
+/// Why inputs cannot be paired by their stable names.
+const ALIKE: &str = "two direct inputs have one name";
+
+/// Whether the command is that of `previous`, the cached link, but for its codegen units. `churn` is its
+/// hash without them and `rename` the one without names. `recorded` is what the cache has of its command.
+#[inline(always)]
+fn only_units_differ((churn, rename): (u64, u64), recorded: Option<NonZeroU64>, previous: Record) -> bool {
+    churn != 0
+        && rename != 0
+        && recorded.is_some_and(|strict| strict.get() == previous.strict)
+        && previous.churn == churn
+}
+
+/// What the cached link looked for in vain, and what is kept beside those paths.
+struct Absent<'link> {
+    misses: Vec<Cow<'link, str>>,
+    warnings: Vec<&'link str>,
+    /// An LTO plugin saw the inputs.
+    plugin: bool,
+}
+
+fn decode_absent(cursor: CacheNotesCursor<'_>, count: usize) -> Option<(Absent<'_>, CacheNotesCursor<'_>)> {
+    let absent = Absent { misses: Vec::new(), warnings: Vec::new(), plugin: false };
+    manifest::repeated(count, (absent, cursor), |(absent, mut cursor)| {
+        let path = cursor.next_path()?.path;
+        Some((absent.with(path), cursor))
     })
 }
 
-/// Each of `paths` by its stable name (`names`, in the same order).
-fn by_name<'n, 'p>(paths: &[&'p str], names: &'n [Cow<'_, str>]) -> Result<FxHashMap<&'n str, &'p str>, String> {
-    let mut named = FxHashMap::default();
-    named.reserve(paths.len());
-    for (&path, name) in paths.iter().zip(names) {
-        if named.insert(name.as_ref(), path).is_some() {
-            return Err("two direct inputs have one name".to_owned());
+impl<'link> Absent<'link> {
+    #[inline(always)]
+    fn with(mut self, path: &'link str) -> Self {
+        if bald_input_cache_notes::environment::is_probe(path) {
+            return self;
+        }
+        if bald_input_cache_notes::null_only::is_marker(path) {
+            self.plugin = true;
+            return self;
+        }
+        match bald_input_cache_notes::replayed_warning(path) {
+            Some(warning) => self.warnings.push(warning),
+            None => self.misses.push(Cow::Borrowed(path)),
+        }
+        self
+    }
+}
+
+/// The inputs that the cached link's command named. Nothing follows them.
+fn decode_direct(cursor: CacheNotesCursor<'_>, count: usize) -> Option<Vec<&str>> {
+    let (old, cursor) = manifest::repeated(count, (Vec::with_capacity(count), cursor), |(mut old, mut cursor)| {
+        old.push(cursor.next_path()?.path);
+        Some((old, cursor))
+    })?;
+    if cursor.is_finished() { Some(old) } else { None }
+}
+
+fn stable_names<'a>(paths: &[&'a str]) -> Vec<Cow<'a, str>> {
+    paths.iter().map(|path| stable_input_name(path)).collect()
+}
+
+fn borrowed<'a>(names: &'a [Cow<'_, str>]) -> Vec<&'a str> {
+    names.iter().map(|name| &**name).collect()
+}
+
+/// Refuse retained inputs in another order, which could resolve otherwise.
+fn same_order(
+    old: &[&str],
+    now: &[&str],
+    was: &FxHashMap<&str, &str>,
+    is: &FxHashMap<&str, &str>,
+) -> Result<(), String> {
+    let (old, now) = (retained(old, is), retained(now, was));
+    if old == now { Ok(()) } else { reordered_rlibs(&old, &now, is) }
+}
+
+/// Those of `names` that the `other` command has too.
+fn retained<N: Copy + Eq + std::hash::Hash, P>(names: &[N], other: &FxHashMap<N, P>) -> Vec<N> {
+    let mut retained = Vec::new();
+    for &name in names {
+        if other.contains_key(&name) {
+            retained.push(name);
         }
     }
-    Ok(named)
+    retained
+}
+
+/// The inputs that came, which the cached link had under none of its names (`was`). Only codegen units may.
+fn came(current: &[&str], names: &[&str], was: &FxHashMap<&str, &str>) -> Result<Vec<String>, String> {
+    let mut added = Vec::new();
+    for (index, &path) in current.iter().enumerate() {
+        if !was.contains_key(names[index]) {
+            added.push(unit(path)?);
+        }
+    }
+    Ok(added)
+}
+
+fn unit(path: &str) -> Result<String, String> {
+    if path.ends_with(".rcgu.o") {
+        Ok(path.to_owned())
+    } else {
+        Err("a direct input other than a codegen unit came or went".into())
+    }
+}
+
+/// The inputs that are gone, which only codegen units may be, and in `plan` what has to be written into
+/// the cache for the names of the others to follow.
+fn followed(
+    loaded: &Loaded<'_>,
+    old: &[&str],
+    fates: &FxHashMap<&str, Option<&str>>,
+    plan: CacheRenamePlan,
+) -> Result<(Vec<String>, CacheRenamePlan), String> {
+    let mut removed = Vec::new();
+    let mut plan = plan;
+    for &old in old {
+        match fates.get(old) {
+            Some(&Some(new)) => plan = rename_record(loaded, old, new, plan)?,
+            Some(None) => removed.push(unit(old)?),
+            None => {}
+        }
+    }
+    Ok((removed, plan))
+}
+
+#[inline(always)]
+fn rename_record(
+    loaded: &Loaded<'_>,
+    old: &str,
+    new: &str,
+    mut plan: CacheRenamePlan,
+) -> Result<CacheRenamePlan, String> {
+    plan.renamed.push((old.to_owned(), new.to_owned()));
+    if let Some(entry) = loaded.index.get(old.as_bytes()) {
+        if entry.path_len != new.len() {
+            return Err("a renamed input's cache record cannot follow it".into());
+        }
+        plan.writes.push((entry.path_off, new.to_owned()));
+        plan.key_checks.push(loaded.renamed_key_check(entry, old.as_bytes(), new.as_bytes()).ok_or(CACHE)?);
+    }
+    Ok(plan)
+}
+
+/// The proof of the inputs that are left. Its refusals have names in the relink's statistics.
+fn proved(
+    par: &bald_par::Par,
+    cache: CacheRead<'_>,
+    inputs: InputManifest<'_>,
+) -> Result<(CacheUpdatePlan, Vec<ChangedInput>), String> {
+    bald_fast_relink_cache::foreign_relink_manifest(par, cache, inputs).map_err(|miss| format!("{miss:?}"))
+}
+
+/// The units that came are read, hashed and checked stable each: a
+/// dev edit that repartitions a crate brings tens of them, which the
+/// link's pool reads at once.
+fn read_all(par: &bald_par::Par, added: &[String]) -> Result<Vec<ChangedInput>, String> {
+    if added.len() > 1 && rayon::current_thread_index().is_some() {
+        use rayon::prelude::*;
+        par.iter(added).map(read).collect()
+    } else {
+        added.iter().map(read).collect()
+    }
+}
+
+fn read(path: &String) -> Result<ChangedInput, String> {
+    let source = bald_input_cache_manifest::read(path).ok_or_else(|| format!("{path} changed while it was read"))?;
+    let (time, content_hash) = (source.note.time, source.note.content_hash);
+    // The patch borrows its objects' bytes for the rest of the process.
+    let source: &'static bald_input_cache_manifest::Source = Box::leak(Box::new(source));
+    Ok(ChangedInput {
+        path: path.clone(),
+        cache_path: path.clone(),
+        data: source.bytes(),
+        content_hash,
+        verified_time: Some(time),
+        read_time: Some(time),
+        fields: None,
+    })
+}
+
+/// Each of `paths` by its stable name (`names`, in the same order), unless two have one.
+#[inline(always)]
+fn by_name<N: Copy + Eq + std::hash::Hash, P: Copy>(paths: &[P], names: &[N]) -> Option<FxHashMap<N, P>> {
+    let mut named = FxHashMap::default();
+    named.reserve(paths.len());
+    for (index, &path) in paths.iter().enumerate() {
+        if named.insert(names[index], path).is_some() {
+            return None;
+        }
+    }
+    Some(named)
 }
 
 /// Allow retained inputs that changed order only as rustc reorders its

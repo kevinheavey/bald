@@ -178,6 +178,8 @@ def StackSize := line [toStr "-z",toStr "stack-size=16"] (·.link.z.flags.stack_
 def BaseAddress := line [toStr "--image-base=10"] (·.common.args.image_base.map (·.val))
 def RequestRow := line [toStr "--fatal-warnings"] (·.common.args.fatal_warnings)
 def RequestSet := line [toStr "-w"] (·.common.args.no_warnings)
+def HintRow := line [toStr "--no-warn-common"] (·.link.reports.common)
+def HintSet := line [toStr "--no-warn-mismatch"] fun p => (p.link.z.flags.no_warn_mismatch,p.link.z.flags.no_copy_reloc)
 def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
   (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
 def VersionsKept := line [toStr "--version-script",word] fun p =>

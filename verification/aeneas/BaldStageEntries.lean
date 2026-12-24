@@ -777,6 +777,8 @@ structure Piece (s : Sections) (m : Match) (t : Target) (ids : List Nat) (n : Na
   size : q.size = f.len.val
   flags : q.flags = p.flags
   called : q.name = p.name
+  noted : q.note = p.note
+  zero : q.zeroFill = p.zeroFill
   data : q.zeroFill = false
   able : Sharing.eligible q = true
   alignment : q.alignment = Nat.gcd (max 1 p.alignment) e.span.start
@@ -807,7 +809,7 @@ theorem Start.piece {q : Part} (mq : q ∈ (planOf s m t ids n joined place).par
     unfold cutOf
     rw [dite_eq_left ⟨fr,table⟩]
     exact fun none_ => (Classical.choose_spec (⟨fr,table⟩ : ∃ fr, MergeTable s m p' fr)).some_ (List.map_eq_nil_iff.mp none_)
-  refine ⟨fr,f,me,rfl,own,real,table,row,span,seat_,?_,rfl,rfl,?_,able,rfl,shape,?_,?_⟩
+  refine ⟨fr,f,me,rfl,own,real,table,row,span,seat_,?_,rfl,rfl,rfl,rfl,?_,able,rfl,shape,?_,?_⟩
   · simp only [Entities.Entry.part,Entities.Span.length,← span,rowSpan]
     omega
   · simp only [Sharing.eligible,Bool.and_eq_true,Bool.not_eq_true'] at able
@@ -1228,15 +1230,43 @@ theorem fold_bits (qs : List Part) (n i : Nat) : (qs.foldl (fun x q => x ||| (q.
   | nil => simp
   | cons q qs ih => rw [List.foldl_cons,ih,Nat.testBit_or,List.any_cons,Bool.or_assoc]
 
+/-- The parts go to the same output section. A stored part has another type,
+but only where types do not matter. -/
+structure Alike (y x : Part) : Prop where
+  flags : y.flags = x.flags
+  called : y.name = x.name
+  noted : y.note = x.note
+  zero : y.zeroFill = x.zeroFill ∨ Named.mixed x.name = true
+
+theorem Alike.trans {x y z : Part} (a : Alike x y) (b : Alike y z) : Alike x z where
+  flags := a.flags.trans b.flags
+  called := a.called.trans b.called
+  noted := a.noted.trans b.noted
+  zero := by
+    rcases a.zero with h | h
+    · exact b.zero.imp h.trans id
+    · exact .inr (b.called ▸ h)
+
+theorem mixed_same {m n : List Nat} (same : Named.outputName m = Named.outputName n) : Named.mixed m = Named.mixed n := by
+  unfold Named.mixed; rw [same]
+
+theorem Alike.together {p q x y : Part} (a : Alike q p) (b : Alike y x) : Named.together q y = Named.together p x := by
+  unfold Named.together
+  rw [a.called,b.called,a.noted,b.noted,a.flags,b.flags]
+  by_cases near : Named.outputName x.name = Named.outputName p.name
+  · by_cases any : Named.mixed p.name = true
+    · rw [any,Bool.true_or,Bool.true_or]
+    · rw [a.zero.resolve_right any,b.zero.resolve_right (by rwa [mixed_same near])]
+  · rw [beq_eq_false_iff_ne.mpr near,Bool.false_and,Bool.false_and]
+
 /-- Cutting the parts of an output section does not change its permissions. -/
 theorem joined_same {ps qs : List Part} {is js : List Nat} {p q : Part} (hp : p.block.id ∈ is) (hq : q.block.id ∈ js)
-    (flags : q.flags = p.flags) (called : q.name = p.name) (there : ∀ x ∈ ps, ∃ y ∈ qs, y.flags = x.flags ∧ y.name = x.name)
-    (back : ∀ y ∈ qs, ∃ x ∈ ps, y.flags = x.flags ∧ y.name = x.name) :
+    (same : Alike q p) (there : ∀ x ∈ ps, ∃ y ∈ qs, Alike y x) (back : ∀ y ∈ qs, ∃ x ∈ ps, Alike y x) :
     (Named.joined qs js q).flags = (Named.joined ps is p).flags := by
   unfold Named.joined
   rw [ite_eq_left (by simpa using hq),ite_eq_left (by simpa using hp)]
   dsimp only
-  rw [flags,called]
+  rw [same.flags,same.called]
   apply Nat.eq_of_testBit_eq
   intro i
   rw [fold_bits,fold_bits]
@@ -1245,27 +1275,31 @@ theorem joined_same {ps qs : List Part} {is js : List Nat} {p q : Part} (hp : p.
   simp only [List.any_eq_true,List.mem_filter]
   constructor
   · rintro ⟨y,⟨my,near⟩,bit⟩
-    obtain ⟨x,mx,f,n⟩ := back y my
-    exact ⟨x,⟨mx,by rwa [n] at near⟩,by rwa [f] at bit⟩
+    obtain ⟨x,mx,a⟩ := back y my
+    exact ⟨x,⟨mx,by rwa [same.together a] at near⟩,by rwa [a.flags] at bit⟩
   · rintro ⟨x,⟨mx,near⟩,bit⟩
-    obtain ⟨y,my,f,n⟩ := there x mx
-    exact ⟨y,⟨my,by rwa [n]⟩,by rwa [f]⟩
+    obtain ⟨y,my,a⟩ := there x mx
+    exact ⟨y,⟨my,by rwa [same.together a]⟩,by rwa [a.flags]⟩
 
-theorem stored_shape (ids : List Nat) (p : Part) : (Named.stored ids p).flags = p.flags ∧ (Named.stored ids p).name = p.name := by
+theorem stored_alike {t : Target} {ids : List Nat} (mixes : Mixes t ids) {p : Part} (mp : p ∈ t.job.parts) : Alike (Named.stored ids p) p := by
   unfold Named.stored
-  split <;> exact ⟨rfl,rfl⟩
+  split
+  · rename_i c
+    rw [Bool.and_eq_true,List.contains_iff_mem] at c
+    exact ⟨rfl,rfl,rfl,.inr (mixes p mp c.2 c.1)⟩
+  · exact ⟨rfl,rfl,rfl,.inl rfl⟩
 
-/-- Each part has pieces, with its flags and its name. -/
+/-- Each part has pieces, which go to the same output section. -/
 theorem pieces_shape (r : Resolve) (es : List Entities.Entry) (p : Part) :
-    Entities.parts r es p ≠ [] ∧ ∀ q ∈ Entities.parts r es p, q.flags = p.flags ∧ q.name = p.name := by
+    Entities.parts r es p ≠ [] ∧ ∀ q ∈ Entities.parts r es p, Alike q p := by
   unfold Entities.parts
   dsimp only
   split
-  · exact ⟨by simp,fun q mq => by rw [List.mem_singleton.mp mq]; exact ⟨rfl,rfl⟩⟩
+  · exact ⟨by simp,fun q mq => by rw [List.mem_singleton.mp mq]; exact ⟨rfl,rfl,rfl,.inl rfl⟩⟩
   · rename_i some_
     refine ⟨fun none_ => some_ (by rw [List.map_eq_nil_iff.mp none_]; rfl),fun q mq => ?_⟩
     obtain ⟨e,_,rfl⟩ := List.mem_map.mp mq
-    exact ⟨rfl,rfl⟩
+    exact ⟨rfl,rfl,rfl,.inl rfl⟩
 
 /-- Dividing sections binds the names of the program to the same definitions. -/
 theorem Start.kept_name (h : Start s m t ids n) {p : Part} (mp : p ∈ t.job.parts ++ t.tls) {a : Site} (ma : a ∈ p.block.sites) :
@@ -1301,7 +1335,7 @@ theorem Start.seated (h : Start s m t ids n) (joined : List Nat) (place : Nat �
     exact ⟨x,List.mem_of_find?_eq_some found,both⟩
 
 private theorem planned_entries (sited : Sited t) (tables : MergeTables s m t) (scanned : Scanned t) (b : Binding σ)
-    (joined : List Nat) (place : Nat → Nat × Nat) : ∃ n, Start s m t ids n ∧
+    (mixes : Mixes t ids) (joined : List Nat) (place : Nat → Nat × Nat) : ∃ n, Start s m t ids n ∧
       (∀ id, ¬(planOf s m t ids n joined place).divided id → (planOf s m t ids n joined place).place id = place id ∧
         (id ∈ (planOf s m t ids n joined place).joined ↔ id ∈ joined)) ∧ Merged s m b t (planOf s m t ids n joined place) := by
   obtain ⟨n,past,h⟩ := start_exists (ids := ids) (1 + LinkIndex.stride * m.note.getD 0) sited tables scanned.covered
@@ -1451,19 +1485,18 @@ private theorem planned_entries (sited : Sited t) (tables : MergeTables s m t) (
         have mem : q.block.id ∈ (planOf s m t ids n joined place).joined := by
           exact mixed_mem.mpr (.inr ⟨e,x.mem,⟨p,x.real,x.owner,o,by rw [mine]; exact here,plain⟩,x.id.symm⟩)
         have cuts := h.cut_parts joined place
-        have shape {y : Part} (my : y ∈ ((planOf s m t ids n joined place).cut t).parts) : ∃ z ∈ t.job.parts, y.flags = z.flags ∧ y.name = z.name := by
+        have shape {y : Part} (my : y ∈ ((planOf s m t ids n joined place).cut t).parts) : ∃ z ∈ t.job.parts, Alike y z := by
           rw [cuts] at my
           obtain ⟨_,there,my⟩ := List.mem_flatMap.mp my
           obtain ⟨z,mz,rfl⟩ := List.mem_map.mp there
-          obtain ⟨f1,n1⟩ := (pieces_shape _ _ _).2 y my
-          exact ⟨z,mz,f1.trans (stored_shape ids z).1,n1.trans (stored_shape ids z).2⟩
+          exact ⟨z,mz,((pieces_shape _ _ _).2 y my).trans (stored_alike mixes mz)⟩
         rw [← other]
         unfold partPermissions
-        rw [joined_same (ps := t.job.parts) (is := [p.block.id]) (p := p) (by simp) mem x.flags x.called (fun z mz => ?_) (fun y my => shape my)]
+        rw [joined_same (ps := t.job.parts) (is := [p.block.id]) (p := p) (by simp) mem ⟨x.flags,x.called,x.noted,.inl x.zero⟩ (fun z mz => ?_) (fun y my => shape my)]
         have some_ := (pieces_shape (oracle t.job.source.input) (entriesOf s m t ids n) (Named.stored ids z)).1
         obtain ⟨y,my⟩ := List.exists_mem_of_ne_nil _ some_
-        obtain ⟨f1,n1⟩ := (pieces_shape _ _ _).2 y my
-        exact ⟨y,by rw [cuts]; exact List.mem_flatMap.mpr ⟨_,List.mem_map_of_mem mz,my⟩,f1.trans (stored_shape ids z).1,n1.trans (stored_shape ids z).2⟩
+        exact ⟨y,by rw [cuts]; exact List.mem_flatMap.mpr ⟨_,List.mem_map_of_mem mz,my⟩,
+          ((pieces_shape _ _ _).2 y my).trans (stored_alike mixes mz)⟩
     · simp [x.data,kind]
   · intro q mq cut
     obtain ⟨_,e,p,fr,f,x⟩ := h.piece joined place (List.mem_append_left _ mq) cut
@@ -1526,10 +1559,10 @@ private theorem planned_entries (sited : Sited t) (tables : MergeTables s m t) (
 
 /-- Stage 84. The tables of merged sections give a plan for each target. -/
 theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned : Scanned t) (b : Binding σ)
-    (joined : List Nat) (place : Nat → Nat × Nat) : ∃ g : Plan, g.stored = ids ∧
+    (mixes : Mixes t ids) (joined : List Nat) (place : Nat → Nat × Nat) : ∃ g : Plan, g.stored = ids ∧
       (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged s m b t g ∧
         Seated s m t g := by
-  obtain ⟨n,h,same,merged⟩ := planned_entries (ids := ids) sited tables scanned b joined place
+  obtain ⟨n,h,same,merged⟩ := planned_entries (ids := ids) sited tables scanned b mixes joined place
   exact ⟨planOf s m t ids n joined place,rfl,same,merged,h.seated joined place⟩
 
 #print axioms merged_of_tables

@@ -36,6 +36,23 @@ pub enum Export {
     OutputFormat(String),
 }
 
+/// What the words that `bald-args-plain` reads ask of the messages and of the
+/// indexes for debuggers. `None` and `false` keep what was there.
+#[derive(Clone, Copy, Default)]
+pub struct Reports {
+    pub common: Option<bool>,
+    pub stack: Option<bool>,
+    pub stack_explicit: Option<bool>,
+    pub stack_no_error: bool,
+    pub writable_code: Option<bool>,
+    pub writable_code_explicit: bool,
+    pub writable_code_no_error: bool,
+    pub gdb_index: Option<bool>,
+    pub debug_names: Option<bool>,
+    pub hide_skipped_libraries: bool,
+    pub no_cross_reference: bool,
+}
+
 /// Add names that are not in a file to the list, as GNU ld reads them.
 pub fn add(export: Export, list: &mut DynamicList) -> bald_error_core::Result<()> {
     match export {

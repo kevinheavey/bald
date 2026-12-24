@@ -8,10 +8,10 @@ use bald_resolve_section_names as section_names;
 use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardLists, UndefinedClassification};
 use bald_resolve_shards::ResolveMid;
 use bald_resolve_types::{
-    Definition, DynamicSource, Global, RANK_UNDEF, Resolution, StrongReference, intern_extra, lookup_gidx,
-    visibility_name,
+    Definition, Global, RANK_UNDEF, Resolution, StrongReference, intern_extra, lookup_gidx, visibility_name,
 };
 use bald_script_gc_roots::ScriptReads;
+use bald_undefined_collect::candidates::{Candidate, CandidateRules, undefined_candidates};
 /// Link options shared by ELF resolution and its merge and classification step.
 #[derive(Clone, Copy)]
 pub struct ResolveOptions<'a> {
@@ -144,7 +144,7 @@ impl DiagnosticOrigin {
 fn diagnose_undefined<'link>(
     par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
-    candidates: Vec<(GlobalId, Option<StrongReference>, u8)>,
+    candidates: Vec<Candidate>,
     globals: &[Global<'link>],
     file_globals: &[&'link mut [GlobalId]],
     inputs: UndefinedDiagnosticInputs<'_, 'link>,
@@ -156,13 +156,9 @@ fn diagnose_undefined<'link>(
     }
     // Only candidate globals matter. Mark them, then find their live and discarded
     // references with one parallel pass over each file's relocations.
-    // 2 marks a weak definition lost with a discarded COMDAT copy: only
-    // references through the losing file's own definition count.
-    let mut candidate = vec![0u8; globals.len()];
-    for &(index, reference, _) in &candidates {
-        let global = &globals[index.index()];
-        candidate[index.index()] =
-            if reference.is_none() && global.lost_copy == bald_resolve_types::LostCopy::Weak { 2 } else { 1 };
+    let mut candidate = vec![false; globals.len()];
+    for (index, ..) in &candidates {
+        candidate[index.index()] = true;
     }
     let (referenced, discarded_references, locations) = bald_undefined_collect::collect(
         par,
@@ -783,46 +779,19 @@ pub fn diagnose_live_undefined<'link>(
     resolution: &mut Resolution<'link>,
     inputs: UndefinedDiagnosticInputs<'_, 'link>,
 ) -> Result<()> {
-    let indices = (resolution.undefined.iter().map(|global| global.index()))
-        .chain(resolution.undefined_tail..resolution.globals.len());
-    let warn = inputs.shared && inputs.undef_action != UndefAction::Fail;
     let refused = [Unresolved::ReportAll, Unresolved::IgnoreInSharedLibs].contains(&inputs.unresolved);
-    let warn = warn && (inputs.no_undefined || refused);
-    let candidates = indices
-        .filter_map(|index| {
-            let global = &resolution.globals[index];
-            if inputs.relocatable && resolution.start_stop_defined.contains(&GlobalId::from_usize_unchecked(index)) {
-                return None;
-            }
-            if global.lost_copy == bald_resolve_types::LostCopy::Weak
-                && (inputs.ld_lld || global.strong_ref().is_none())
-            {
-                return None;
-            }
-            // Shared output may retain an ordinary import while reporting it as a warning.
-            let import = matches!(global.def,
-                Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED);
-            let reported_import = import && warn && global.strong_ref().is_some();
-            if global.rank != RANK_UNDEF || !(matches!(global.def, Definition::WeakUndef) || reported_import) {
-                return None;
-            }
-            // GNU non-PIE executables may resolve an unprovided weak version to zero.
-            // Other output personalities require a version provider.
-            let reference = match global.strong_ref() {
-                Some(reference) => Some(reference),
-                None if bald_byte_search::find(b'@', global.name()).is_some()
-                    && (inputs.ld_lld || inputs.pic || inputs.shared) =>
-                {
-                    None
-                }
-                // Only the lost copy's own references: the relocation scan
-                // counts just those made through a defined symbol.
-                None if !inputs.ld_lld && global.lost_copy == bald_resolve_types::LostCopy::Weak => None,
-                None => return None,
-            };
-            Some((GlobalId::from_usize_unchecked(index), reference, global.visibility))
-        })
-        .collect();
+    let rules = CandidateRules {
+        relocatable: inputs.relocatable,
+        ld_lld: inputs.ld_lld,
+        versions_bind: inputs.ld_lld || inputs.pic || inputs.shared,
+        reports_imports: inputs.shared && inputs.undef_action != UndefAction::Fail && (inputs.no_undefined || refused),
+    };
+    let candidates = undefined_candidates(
+        &resolution.globals,
+        (&resolution.undefined, resolution.undefined_tail),
+        &resolution.start_stop_defined,
+        &rules,
+    );
     let mut errors = Vec::new();
     if let Err(error) =
         bald_dso_selection_policy::required::check(inputs.require_defined, resolution, false, |_| false, diagnostics)

@@ -74,7 +74,15 @@ structure State where
   /-- The innermost group was opened by --start-lib. -/
   lib : Bool := false
   dynamicLinker : Bool := true
+  /-- -static came before the first input. -/
+  leading : Bool := false
+  /-- The names after -R. For a file, GNU ld reads its symbols, which is not supported.
+  Any other name is a directory for the loader. -/
+  separate : List String := []
   warnings : List String := []
+
+/-- No input came yet. -/
+def State.fresh (s : State) : Bool := s.job.inputs.isEmpty && s.groups.all (·.isEmpty)
 
 /-- GNU ld's behavior where the older reference commands differ. -/
 def defaults : State :=
@@ -203,7 +211,8 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "pie" | "pic-executable" => some (·.choose .pie)
   | "no-pie" | "nopie" | "no-pic-executable" => some (·.choose .executable)
   | "static-pie" => flag fun s => {s.kind .staticPie with flags.static := true}
-  | "static" | "Bstatic" | "dn" | "non_shared" => flag ({· with flags.static := true})
+  | "static" | "Bstatic" | "dn" | "non_shared" =>
+    flag fun s => {s with flags.static := true, leading := s.leading || s.fresh}
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
   | "no-dynamic-linker" => flag ({· with dynamicLinker := false})
   | "as-needed" => flag ({· with flags.asNeeded := true})
@@ -288,18 +297,19 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-build-id" => flag (·.finishing ({· with buildId := none}))
   | "emit-relocs" => flag (·.finishing ({· with emitRelocs := true}))
   | "print-map" => flag (·.finishing ({· with map := some "-"}))
+  | "icf" => some fun _ => invalid "--icf needs =MODE in the same word"
   | "no-icf" => flag (·.finishing ({· with icf := none}))
   | "print-icf-sections" => flag (·.finishing ({· with printFolds := true}))
   | "no-print-icf-sections" => flag (·.finishing ({· with printFolds := false}))
   | _ => if inert.contains name then flag id else none
 
 /-- Options whose argument is present only after "=". -/
-def optionalValue := ["build-id","threads","color-diagnostics","sort-common","demangle","save-temps",
+def optionalValue := ["build-id","icf","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
-  if inertValue.contains name || optionalValue.contains name && name != "build-id" then some fun s _ => pure s else
+  if inertValue.contains name || optionalValue.contains name && !["build-id","icf"].contains name then some fun s _ => pure s else
   match name with
   | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
@@ -387,6 +397,10 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     -- GNU ld warns about an empty name and keeps the previous one.
     pure (if x.isEmpty then if s.job.options.flavor == some .lld then s.loading ({· with soname := none}) else s
       else s.loading ({· with soname := some x}))
+  | "just-symbols" => some fun s x =>
+    let s := s.loading fun l => {l with rpaths := l.rpaths ++ [x]}
+    -- In LLD, -R always names a directory.
+    pure (if s.job.options.flavor == some .lld then s else {s with separate := s.separate ++ [x]})
   | "rpath" => some fun s x => pure (s.loading fun l => {l with rpaths := l.rpaths ++ [x]})
   | "version-script" => some fun s x => do
     if s.job.loading.versionScript.isSome then invalid "only one version script is supported"
@@ -436,7 +450,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
 
 def short : List (Char × String) :=
   [('o',"output"),('e',"entry"),('u',"undefined"),('T',"script"),('L',"library-path"),
-   ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"dynamic-linker"),('R',"rpath"),
+   ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"dynamic-linker"),('R',"just-symbols"),
    ('f',"auxiliary"),('F',"filter"),('P',"depaudit"),('A',"architecture"),('b',"format"),('G',"gpsize")]
 
 def shortNullary : List (String × String) :=
@@ -499,7 +513,10 @@ def parse (s : State) : List String → ResultOf State
 without an interpreter has to relocate itself. -/
 def State.finish (s : State) : ResultOf State := do
   let finish ← s.job.finish.settle
-  let s := s.link fun j => {j with finish, given := j.given ++ if finish.nameless then [namelessRecords] else []}
+  -- Then GNU ld takes no shared library, even after -Bdynamic. In LLD, -static is about the inputs after it.
+  let fixed := s.leading && s.dynamicLinker && s.job.loading.interpreter.isNone && s.job.kind != .shared &&
+    s.job.options.flavor != some .lld
+  let s := s.link fun j => {j with finish, fixed, given := j.given ++ if finish.nameless then [namelessRecords] else []}
   let m := s.job.loading.missing
   -- No other message can become an error.
   let s := if m.fatal && !m.quiet then s.missing ({· with report := false}) else s

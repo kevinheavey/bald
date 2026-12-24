@@ -158,6 +158,61 @@ theorem Items.files {g : Array Argument} {outer : List (Array Argument)} (h : It
   cases e
   exact ⟨rfl,ps,shape⟩
 
+/-- A bracket that is kept has a file. -/
+theorem Solid.some {a : Argument} (h : Solid a) (lib : Bool) : entries lib a ≠ [] := by
+  induction h generalizing lib with
+  | file => simp [entries]
+  | @lib ps ne =>
+    cases ps with
+    | nil => exact (ne rfl).elim
+    | cons p ps => simp [entries,entriesOf]
+  | @group xs ne _ _ ih =>
+    cases xs with
+    | nil => exact (ne rfl).elim
+    | cons x xs => simp [entries,entriesOf,ih x (by simp)]
+
+/-- Both lists of inputs are empty at the same time. -/
+theorem Items.fresh (h : Items js gs lib last xs) : (js.isEmpty && gs.all (·.isEmpty)) = decide (xs.length = 0) := by
+  obtain ⟨done,rest,n,rfl,closed,open_,_,solid,_⟩ := h
+  have one : js = [] ↔ done = [] := by
+    cases closed with
+    | nil => simp
+    | file => simp
+    | bracket _ _ _ solid rows =>
+      have some := solid.some false
+      constructor
+      · simp
+      · intro e
+        obtain ⟨rfl,rfl⟩ := List.append_eq_nil_iff.mp e
+        exact (some (List.length_eq_zero_iff.mp rows.length_eq.symm)).elim
+  have two : ∀ (gs : List (Array Argument)) (lib : Bool), (∀ g ∈ gs, ∀ x ∈ g.toList, Solid x) →
+      (gs.all (·.isEmpty) = true ↔ opened gs lib = []) := by
+    intro gs
+    induction gs with
+    | nil => intro lib _; simp [opened]
+    | cons g outer ih =>
+      intro lib solid
+      have rest := ih false fun g m => solid g (by simp [m])
+      have here : g.isEmpty = true ↔ entriesOf lib g.toList = [] := by
+        obtain ⟨ys⟩ := g
+        cases ys with
+        | nil => simp [entriesOf]
+        | cons y ys => simp [entriesOf,(solid ⟨y::ys⟩ List.mem_cons_self y List.mem_cons_self).some lib]
+      rw [List.all_cons,Bool.and_eq_true,opened,List.append_eq_nil_iff,rest,here]
+      exact and_comm
+  have three : rest = [] ↔ gs.all (·.isEmpty) = true := by
+    rw [two gs lib fun g m x k => (solid g m x k).1]
+    constructor
+    · rintro rfl
+      cases rows : opened gs lib with
+      | nil => rfl
+      | cons => rw [rows] at open_; cases open_
+    · intro e
+      rw [e] at open_
+      cases open_
+      rfl
+  rw [Bool.eq_iff_iff,Bool.and_eq_true,List.isEmpty_iff,decide_eq_true_eq,List.length_eq_zero_iff,List.append_eq_nil_iff,one,three]
+
 end items
 
 /-- The settings that `--push-state` saved. -/

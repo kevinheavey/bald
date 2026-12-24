@@ -234,9 +234,10 @@ theorem tables_of_computed {s : Sections} {m : Match} {t : Target} (c : Computed
 
 /-- Stage 84 for every target, from how the proved functions are used. -/
 theorem merged_of_computed {d : Demand} {s : Sections} {m : Match} {t : Target} {ids : List Nat} (selects : Selects d t)
-    (scanned : Scanned t) (c : Computed τ s m t) (b : Binding σ) (joined : List Nat) (place : Nat → Nat × Nat) :
-    ∃ g : Plan, g.stored = ids ∧ (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged s m b t g :=
-  merged_of_tables (sited selects) (tables_of_computed c) scanned b joined place
+    (scanned : Scanned t) (c : Computed τ s m t) (b : Binding σ) (mixes : Mixes t ids) (joined : List Nat)
+    (place : Nat → Nat × Nat) : ∃ g : Plan, g.stored = ids ∧ (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged s m b t g ∧
+      Seated s m t g :=
+  merged_of_tables (sited selects) (tables_of_computed c) scanned b mixes joined place
 
 #print axioms tables_of_computed
 #print axioms merged_of_computed

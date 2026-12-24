@@ -106,7 +106,8 @@ theorem no_asker {n v : Str} (h : (!askers.any (n = lit ·)) = true) (i : bald_a
     h.2.2.2.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
 
 theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (b : Bald σ) :
-    ask a next b.input b.common b.link b.dynamic = ok (0#usize,b.common,b.link,b.dynamic) := by
+    ask a next b.input b.common b.layout b.link b.dynamic b.optimization =
+      ok (0#usize,b.input,b.common,b.layout,b.link,b.dynamic,b.optimization) := by
   obtain ⟨l,lld⟩ : ∃ l, bald_args_output_mode.OutputMode.lld b.common.mode = ok l := by
     cases b.common.mode <;> exact ⟨_,rfl⟩
   obtain ⟨plain,q⟩ := Bool.and_eq_true_iff.mp q
@@ -448,9 +449,9 @@ theorem word_choice {a : Str} {next : Option Str} {b : Bald σ} (r : early a = t
     lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,made,some_]
 
 /-- The same for what `ask` does. -/
-theorem word_ask {a : Str} {next : Option Str} {b : Bald σ} (r : early a = true) (q : quiet a = true) {n : Std.Usize} {common link dynamic}
-    (made : ask a next b.input b.common b.link b.dynamic = ok (n,common,link,dynamic)) (pos : n > 0#usize) :
-    reading a next b = ok (packed n {b with common, link, dynamic}) := by
+theorem word_ask {a : Str} {next : Option Str} {b : Bald σ} (r : early a = true) (q : quiet a = true) {n : Std.Usize} {input common layout link dynamic optimization}
+    (made : ask a next b.input b.common b.layout b.link b.dynamic b.optimization = ok (n,input,common,layout,link,dynamic,optimization)) (pos : n > 0#usize) :
+    reading a next b = ok (packed n {b with input, common, layout, link, dynamic, optimization}) := by
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   have some_ : ¬n.val = 0 := by scalar_tac
   simp [reading,packed,word,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
@@ -902,6 +903,7 @@ theorem loud_option {α : Type} {rows : List (String × α)} (small : ∀ r ∈ 
   rw [known (small _ m) t]
   exact loud_word (all _ m) _
 
+set_option maxHeartbeats 8000000 in
 /-- Bald takes every covered line that the reference takes, and both then hold the same inputs and options.
 `raw` is the line itself, and `words` has each value in a word of its own. -/
 theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args : List Str} {s t : State} {b : Bald σ}
@@ -955,7 +957,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rw [read_file _ file] at e
     obtain ⟨x,v,made,pushed,inputs,room⟩ := push_ok' h.inputs r.inputs true (.file text file)
     have same : Carries (s.add w) {b with input := {b.input with inputs := v}} :=
-      moved_carries h ⟨_,by rw [State.add,addInput_eq]; exact ⟨rfl,rfl⟩⟩ inputs rfl
+      moved_carries h ⟨_,by rw [State.add,addInput_eq]; exact ⟨rfl,rfl,rfl⟩⟩ inputs rfl
     obtain ⟨b',run,rest⟩ := ih texts e same ⟨room,(r.less (Nat.le_succ _)).dirs,(r.less (Nat.le_succ _)).forced,(r.less (Nat.le_succ _)).plugins,
       (r.less (Nat.le_succ _)).names⟩
     refine ⟨b',reads_one (word_file (i := {b.input with inputs := v}) (file_word text file) ?_) run,rest⟩
@@ -1115,7 +1117,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rintro _ s t b (_ | ⟨text,texts⟩) e h r
     obtain ⟨n,read⟩ := CommandRequests.read_request (lookup_mem look)
     rw [read] at e
-    obtain ⟨common,link,dynamic,made,same,room⟩ := CommandRequests.set_request _ (noted_carries h n) (r.less (Nat.le_add_right _ 0))
+    obtain ⟨input,common,layout,link,dynamic,optimization,made,same,room⟩ := CommandRequests.set_request _ (noted_carries h n) (r.less (Nat.le_add_right _ 0))
     obtain ⟨b',run,rest⟩ := ih texts e same room
     have facts : ∀ r ∈ requests, early (lit r.1) = true ∧ quiet (lit r.1) = true := by decide +kernel
     have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega

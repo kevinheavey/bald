@@ -255,17 +255,15 @@ impl<const BE: bool, const EXTENDED: bool> Relocate for Fields<'_, '_, '_, '_, B
         };
         // A relocation can still overrun the end of its record; reject
         // anything that would write out of bounds.
-        let rel = match rela.r_offset.checked_sub(frag.in_off as u64) {
-            Some(r) if (r as usize) + kind.width() <= self.len => r as usize,
-            _ => {
-                return Err(Halt::Failed(
-                    bald_error::message(
-                        bald_error_core::ErrorKind::InvalidInput,
-                        format!("{}: .eh_frame relocation offset out of range", obj.name),
-                    )
-                    .into_anyhow(),
-                ));
-            }
+        let Some(rel) = bald_output_eh_reloc::position(rela.r_offset, u64::from(frag.in_off), kind.width(), self.len)
+        else {
+            return Err(Halt::Failed(
+                bald_error::message(
+                    bald_error_core::ErrorKind::InvalidInput,
+                    format!("{}: .eh_frame relocation offset out of range", obj.name),
+                )
+                .into_anyhow(),
+            ));
         };
         let original_rel = rel;
         let rel = rewrite.map_or(rel, |r| r.offset(rel));
@@ -352,46 +350,36 @@ impl<const BE: bool, const EXTENDED: bool> Relocate for Fields<'_, '_, '_, '_, B
                 absolute_in_pic(layout.arch, obj, &rela)?;
             }
         }
-        // Naming the common kinds again lets the compiler choose once
-        // for both the value and the store.
-        let value =
-            |kind: EhReloc, unsigned| kind.value(s, a, p, unsigned).ok_or_else(|| range_error(layout.arch, obj, &rela));
-        Ok(match kind {
-            EhReloc::Abs64 => Store::Long(rel, value(EhReloc::Abs64, false)?),
-            EhReloc::Pc64 => Store::Long(rel, value(EhReloc::Pc64, false)?),
-            EhReloc::Pc32 => Store::Word(rel, value(EhReloc::Pc32, unsigned)? as u32),
-            EhReloc::Pc16 => {
-                if !EXTENDED {
-                    return Err(Halt::Failed(literal("internal .eh_frame extension dispatch mismatch")));
-                }
-                let unsigned = unsigned || rel == 8 && matches!(frag.kind, FragKind::Fde { pc_enc: 0x12, .. });
-                Store::Half(rel, value(EhReloc::Pc16, unsigned)? as u16)
-            }
-            EhReloc::Abs16 => Store::Half(rel, value(EhReloc::Abs16, false)? as u16),
-            EhReloc::PcWrap32 | EhReloc::Unsigned32 | EhReloc::Abs32S | EhReloc::Abs32 | EhReloc::Wrap32 => {
-                Store::Word(rel, value(kind, false)? as u32)
-            }
-            // riscv in-place label-difference arithmetic (ADD/SUB/SET at a
-            // byte width; SET6/SUB6 touch only the low 6 bits).
-            EhReloc::Rv(kind, w) => {
-                let v = s.wrapping_add_signed(a);
-                let cur = bald_elf_byteorder::read(out, rel, w, BE).unwrap_or(0);
-                let res = match kind {
-                    RvKind::Add => cur.wrapping_add(v),
-                    RvKind::Sub => cur.wrapping_sub(v),
-                    RvKind::Set => v,
-                    RvKind::Set6 => (cur & !0x3f) | (v & 0x3f),
-                    RvKind::Sub6 => (cur & !0x3f) | (cur.wrapping_sub(v) & 0x3f),
-                    RvKind::Add6 => (cur & !0x3f) | (cur.wrapping_add(v) & 0x3f),
-                };
-                match w {
-                    1 => Store::Byte(rel, res as u8),
-                    2 => Store::Half(rel, res as u16),
-                    4 => Store::Word(rel, res as u32),
-                    _ => Store::Long(rel, res),
-                }
-            }
-        })
+        // Only the extended relocations have this kind.
+        let unsigned = unsigned
+            || EXTENDED
+                && matches!(kind, EhReloc::Pc16)
+                && rel == 8
+                && matches!(frag.kind, FragKind::Fde { pc_enc: 0x12, .. });
+        if let Some(store) = kind.store(rel, s, a, p, unsigned) {
+            return Ok(store);
+        }
+        // riscv in-place label-difference arithmetic (ADD/SUB/SET at a
+        // byte width; SET6/SUB6 touch only the low 6 bits).
+        if let EhReloc::Rv(kind, w) = kind {
+            let v = s.wrapping_add_signed(a);
+            let cur = bald_elf_byteorder::read(out, rel, w, BE).unwrap_or(0);
+            let res = match kind {
+                RvKind::Add => cur.wrapping_add(v),
+                RvKind::Sub => cur.wrapping_sub(v),
+                RvKind::Set => v,
+                RvKind::Set6 => (cur & !0x3f) | (v & 0x3f),
+                RvKind::Sub6 => (cur & !0x3f) | (cur.wrapping_sub(v) & 0x3f),
+                RvKind::Add6 => (cur & !0x3f) | (cur.wrapping_add(v) & 0x3f),
+            };
+            return Ok(match w {
+                1 => Store::Byte(rel, res as u8),
+                2 => Store::Half(rel, res as u16),
+                4 => Store::Word(rel, res as u32),
+                _ => Store::Long(rel, res),
+            });
+        }
+        Err(range_error(layout.arch, obj, &rela).into())
     }
 }
 impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render

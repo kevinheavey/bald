@@ -1,0 +1,198 @@
+//! Options that tune the linker, ask for its usual behaviour, or choose which
+//! messages it shows, for the driver that follows GNU ld. None changes what
+//! the program does.
+use bald_args_common::GcReport;
+use bald_args_state::{CommonState, ElfLayoutState, ElfLinkState, InputState, OptimizationState};
+use bald_call_graph_types::CallGraphProfileSort;
+
+pub enum Hint {
+    /// Bald does this in any case, or has nothing to tune.
+    Nothing,
+    /// The libraries that a shared library needs do not join the link.
+    OwnLibraries,
+    /// `.deplibs` sections name no libraries.
+    NamedLibraries,
+    Verbose,
+    HideCollected,
+    QuickExit(bool),
+    Fork,
+    MixMachines,
+    CheckSections(bool),
+    KeepOrder,
+    LittleEndian,
+    ReadableCode,
+    WarnOrder(bool),
+    PlainAddends,
+    ReadOnlySegment(bool),
+    PltUnwindInfo(bool),
+    FatObjects(bool),
+    SharedFunctions,
+    SharedData,
+    WarnCommon(bool),
+    WarnStack,
+    WarnStackObjects,
+    AllowStack,
+    StackIsNoError,
+    WarnWritableCode(bool),
+    WritableCodeIsNoError,
+    IndexForGdb(bool),
+    IndexNames(bool),
+    HideSkippedLibraries,
+    NoCrossReference,
+}
+
+impl Hint {
+    pub fn parse(arg: &str) -> Option<Self> {
+        Some(match arg {
+            "-Qy"
+            | "--accept-unknown-input-arch"
+            | "--no-accept-unknown-input-arch"
+            | "--check-uleb128"
+            | "--no-check-uleb128"
+            | "--ctf-variables"
+            | "--no-ctf-variables"
+            | "--ctors-in-init-array"
+            | "--detach"
+            | "--no-detach"
+            | "--disable-linker-version"
+            | "--disable-multiple-abs-defs"
+            | "--keep-files-mapped"
+            | "--no-keep-files-mapped"
+            | "--keep-memory"
+            | "--no-keep-memory"
+            | "--map-whole-files"
+            | "--no-map-whole-files"
+            | "--mmap-output-file"
+            | "--no-mmap-output-file"
+            | "--no-detect-odr-violations"
+            | "--no-enum-size-warning"
+            | "--no-wchar-size-warning"
+            | "--no-print-map-discarded"
+            | "--no-print-map-locals"
+            | "--posix-fallocate"
+            | "--no-posix-fallocate"
+            | "--preread-archive-symbols"
+            | "--reduce-memory-overheads"
+            | "--strip-discarded"
+            | "--no-strip-discarded"
+            | "--strip-lto-sections"
+            | "--text-reorder"
+            | "--no-text-reorder"
+            | "--vs-diagnostics"
+            | "--warn-alternate-em"
+            | "--warn-constructors"
+            | "--no-warn-constructors"
+            | "--warn-drop-version"
+            | "--no-warn-drop-version"
+            | "--warn-ifunc-textrel"
+            | "--no-warn-ifunc-textrel"
+            | "--warn-multiple-gp"
+            | "--warn-once"
+            | "--warn-search-mismatch"
+            | "--xosegment"
+            | "--no-xosegment" => Self::Nothing,
+            "--no-copy-dt-needed-entries" | "--no-add-needed" => Self::OwnLibraries,
+            "--no-dependent-libraries" => Self::NamedLibraries,
+            "--verbose" => Self::Verbose,
+            "--no-print-gc-sections" => Self::HideCollected,
+            "--quick-exit" => Self::QuickExit(true),
+            "--no-quick-exit" => Self::QuickExit(false),
+            "--fork" => Self::Fork,
+            "--no-warn-mismatch" => Self::MixMachines,
+            "--check-sections" => Self::CheckSections(true),
+            "--no-check-sections" => Self::CheckSections(false),
+            "--no-call-graph-profile-sort" => Self::KeepOrder,
+            "-EL" => Self::LittleEndian,
+            "--no-execute-only" => Self::ReadableCode,
+            "--warn-symbol-ordering" => Self::WarnOrder(true),
+            "--no-warn-symbol-ordering" => Self::WarnOrder(false),
+            "--no-apply-dynamic-relocs" => Self::PlainAddends,
+            "--rosegment" => Self::ReadOnlySegment(true),
+            "--no-rosegment" => Self::ReadOnlySegment(false),
+            "--ld-generated-unwind-info" => Self::PltUnwindInfo(true),
+            "--no-ld-generated-unwind-info" => Self::PltUnwindInfo(false),
+            "--fat-lto-objects" => Self::FatObjects(true),
+            "--no-fat-lto-objects" => Self::FatObjects(false),
+            "--ignore-function-address-equality" => Self::SharedFunctions,
+            "--ignore-data-address-equality" => Self::SharedData,
+            "--warn-common" => Self::WarnCommon(true),
+            "--no-warn-common" => Self::WarnCommon(false),
+            "--warn-execstack" => Self::WarnStack,
+            "--warn-execstack-objects" => Self::WarnStackObjects,
+            "--no-warn-execstack" => Self::AllowStack,
+            "--no-error-execstack" => Self::StackIsNoError,
+            "--warn-rwx-segments" => Self::WarnWritableCode(true),
+            "--no-warn-rwx-segments" => Self::WarnWritableCode(false),
+            "--no-error-rwx-segments" => Self::WritableCodeIsNoError,
+            "--gdb-index" => Self::IndexForGdb(true),
+            "--no-gdb-index" => Self::IndexForGdb(false),
+            "--debug-names" => Self::IndexNames(true),
+            "--no-debug-names" => Self::IndexNames(false),
+            "--no-warn-search-mismatch" => Self::HideSkippedLibraries,
+            "--no-cref" => Self::NoCrossReference,
+            _ => return None,
+        })
+    }
+
+    pub fn set(
+        self,
+        input: &mut InputState<'_>,
+        common: &mut CommonState<'_>,
+        layout: &mut ElfLayoutState,
+        link: &mut ElfLinkState,
+        optimization: &mut OptimizationState,
+    ) {
+        let reports = &mut link.reports;
+        match self {
+            Self::Nothing => {}
+            Self::OwnLibraries => input.copy_needed = false,
+            Self::NamedLibraries => link.args.dependent_libraries = false,
+            Self::Verbose => link.args.verbose = true,
+            Self::HideCollected => link.args.gc_report = GcReport::Disabled,
+            Self::QuickExit(on) => common.args.quick_exit = on,
+            Self::Fork => common.args.fork = true,
+            Self::MixMachines => link.z.flags.no_warn_mismatch = true,
+            Self::CheckSections(on) => optimization.args.check_sections = on,
+            Self::KeepOrder => optimization.args.call_graph_profile_sort = CallGraphProfileSort::None,
+            Self::LittleEndian => optimization.args.big_endian = Some(false),
+            Self::ReadableCode => optimization.args.execute_only = false,
+            Self::WarnOrder(on) => layout.args.warn_symbol_ordering = on,
+            Self::PlainAddends => layout.args.content.apply_dynamic_relocs = Some(false),
+            Self::ReadOnlySegment(on) => {
+                layout.args.rosegment = on;
+                layout.args.control.gnu_rosegment = on;
+            }
+            Self::PltUnwindInfo(on) => layout.args.no_ld_generated_unwind_info = !on,
+            Self::FatObjects(on) => link.args.fat_lto_objects = on,
+            Self::SharedFunctions => {
+                input.lld_options = true;
+                layout.args.ignore_function_address_equality = true;
+            }
+            Self::SharedData => {
+                input.lld_options = true;
+                layout.args.ignore_data_address_equality = true;
+            }
+            Self::WarnCommon(on) => reports.common = Some(on),
+            Self::WarnStack => {
+                reports.stack = Some(true);
+                reports.stack_explicit = Some(true);
+            }
+            Self::WarnStackObjects => {
+                reports.stack = Some(true);
+                reports.stack_explicit = Some(false);
+            }
+            Self::AllowStack => reports.stack = Some(false),
+            Self::StackIsNoError => reports.stack_no_error = true,
+            Self::WarnWritableCode(true) => {
+                reports.writable_code = Some(true);
+                reports.writable_code_explicit = true;
+            }
+            Self::WarnWritableCode(false) => reports.writable_code = Some(false),
+            Self::WritableCodeIsNoError => reports.writable_code_no_error = true,
+            Self::IndexForGdb(on) => reports.gdb_index = Some(on),
+            Self::IndexNames(on) => reports.debug_names = Some(on),
+            Self::HideSkippedLibraries => reports.hide_skipped_libraries = true,
+            Self::NoCrossReference => reports.no_cross_reference = true,
+        }
+    }
+}

@@ -88,6 +88,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
     · rw [y12]; rfl
     · unfold numbers; rw [y12]; rfl
     · rw [y15]; rfl
+    · exact show b.layout.static_mode = false by assumption
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
     ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
       by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,y13] using short⟩
@@ -322,22 +323,21 @@ theorem settles {t : State} {b : Bald σ} (h : Carries t b) (macho : Bool) :
   · exact ⟨.Shared,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],q,whole⟩
   · exact ⟨.Relocatable,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],whole⟩
 
-/-- A leading `-static` makes Bald search for archives alone, even after `-Bdynamic`. That only happens if
-the reference makes a static executable or an object file, which refuse a shared library, or a PIE whose command
-names no dynamic linker (`position` leaves it out). For any other library
-`LibraryReference.archive_first` says that both find the same file. `builds` gives `given` and `path`. -/
+/-- With `-static` before every input, Bald refuses each shared library, even after `-Bdynamic`. So does the reference
+then (`Options.fixed`). `builds` gives `mode`, `given` and `path`, and `finish_job` says that the last step keeps `fixed`. -/
 theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_elf.LinkArgs (σ := σ)}
     (shared : bald_args_output_mode.OutputMode.shared b.common.mode = ok args.common.shared)
     (static : bald_args_output_mode.static_output args = ok true)
+    (mode : args.elf.linking.static_mode = b.layout.static_mode)
     (given : args.elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome)
-    (path : t.dynamicLinker = false → args.elf.layout.dynamic_linker = "")
-    (position : t.job.finish.relocatable = false → t.job.kind = .pie → t.dynamicLinker = true →
-      t.job.loading.interpreter.isSome = true) :
-    t.job.kind = .executable ∧ t.job.loading.interpreter = none := by
-  have both : args.common.shared = false ∧ args.elf.layout.dynamic_linker_given = false ∧
-      args.elf.layout.dynamic_linker ≠ "" := by
+    (path : t.dynamicLinker = false → args.elf.layout.dynamic_linker = "") : CommandPlain.fixed t = true := by
+  have parts : args.elf.linking.static_mode = true ∧ args.common.shared = false ∧
+      args.elf.layout.dynamic_linker_given = false ∧ args.elf.layout.dynamic_linker ≠ "" := by
     unfold bald_args_output_mode.static_output at static
-    refine ⟨?_,?_,?_⟩
+    refine ⟨?_,?_,?_,?_⟩
+    · cases e : args.elf.linking.static_mode
+      · simp [e] at static
+      · rfl
     · cases e : args.common.shared
       · rfl
       · simp [e] at static
@@ -347,28 +347,23 @@ theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_e
     · intro e
       simp only [e,alloc.string.String.is_empty,bind_ok] at static
       (repeat' split at static) <;> simp at static
-  obtain ⟨apart,no,full⟩ := both
-  rw [no] at given
-  have nobody : t.job.loading.interpreter = none := by simpa using given.symm
-  refine ⟨?_,nobody⟩
+  obtain ⟨leads,apart,no,full⟩ := parts
+  have nobody : t.job.loading.interpreter = none := by simpa [no] using given.symm
   have linker : t.dynamicLinker = true := by
     cases e : t.dynamicLinker
     · exact (full (path e)).elim
     · rfl
-  have whole : t.job.finish.relocatable = partly b.common.mode := by rw [h.finish]; rfl
-  obtain ⟨g,mode,kind⟩ := h.kind
-  rw [mode,apart] at shared
-  rw [mode] at whole
-  generalize q : t.job.kind = k at kind
-  cases kind
-  · rfl
-  · have := position whole q linker
-    rw [nobody] at this
-    cases this
-  · simp [bald_args_output_mode.OutputMode.shared,bald_args_output_mode.OutputMode.requests,
+  have leading : t.leading = true := by rw [← h.more.leading,← mode,leads]
+  obtain ⟨g,which,kind⟩ := h.kind
+  rw [which,apart] at shared
+  have other : t.job.kind ≠ .shared := by
+    intro q
+    rw [q] at kind
+    cases kind
+    simp [bald_args_output_mode.OutputMode.shared,bald_args_output_mode.OutputMode.requests,
       bald_args_output_mode.Gnu.kind,bald_args_elf.OutputKind.is_shared,bald_args_elf.OutputKind.is_pie,
       bald_args_elf.OutputKind.is_relocatable] at shared
-  · rfl
+  simp [CommandPlain.fixed,leading,linker,nobody,other,h.more.flavor]
 
 /-- What `words::read` returns if it read all of the line. -/
 def ReadAll (line : Slice Str) (b b' : Bald σ) : Prop := ∃ n, n.val = line.val.length ∧
@@ -388,7 +383,7 @@ theorem command {raw words : List String} (spelled : CommandSpelled.Spelled raw 
   obtain ⟨b',n,run,all,h,closed⟩ := CommandTaken.read_all spelled texts accepted carries spare
   exact ⟨b',⟨n,all,run⟩,h,closed,settles h false⟩
 
-open LinkReference.Command (interpret)
+open LinkReference.Command (interpret absent)
 open CoreLink (Files Snapshot)
 
 /-- Bald's options as the later stages see them. The driver turns the first
@@ -446,10 +441,15 @@ theorem options {files : Files} {args raw words : List String}
       Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs := by
   have steps : (interpret args : Snapshot State).run files =
       ((CoreLink.Command.expand .gnu 16 args : Snapshot _).run files >>= fun w =>
-        (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files) := rfl
+        (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files >>= fun s =>
+          (absent s.separate : Snapshot Unit).run files >>= fun _ => .ok s) := rfl
   rw [steps,expanded] at accepted
   have whole : parse defaults raw >>= State.finish = .ok s := by
-    change (CoreLink.Disk.lift (parse defaults raw >>= State.finish) : Snapshot State).run files = .ok s at accepted
+    obtain ⟨_,word,accepted⟩ := then_ok accepted
+    cases word
+    obtain ⟨u,accepted,rest⟩ := then_ok accepted
+    obtain ⟨_,_,same⟩ := then_ok rest
+    cases same
     cases e : parse defaults raw >>= State.finish with
     | error => rw [e] at accepted; cases accepted
     | ok => rw [e] at accepted; cases accepted; rfl

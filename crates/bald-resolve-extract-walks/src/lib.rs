@@ -222,7 +222,7 @@ where
             Some(listed) => {
                 let rows = listed.iter().enumerate().map(|(at, &row)| {
                     if let Some(&ahead) = listed.get(at + 8)
-                        && let Some(entry) = resolved[ahead as usize]
+                        && let Some(Some(entry)) = resolved.get(ahead as usize)
                     {
                         entry.prefetch(lazy);
                     }

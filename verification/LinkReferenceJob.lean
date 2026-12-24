@@ -153,6 +153,8 @@ structure Job where
   output : String := "a.out"
   options : LinkOptions := {}
   explicitEntry : Bool := false
+  /-- -static came first, so that no shared library can join, even after -Bdynamic. -/
+  fixed : Bool := false
   gc : Bool := false
   frameHeader : Bool := false
   packRelative : Option Bool := none

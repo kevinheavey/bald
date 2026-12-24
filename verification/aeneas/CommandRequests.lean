@@ -5,6 +5,7 @@ import CommandNumbers
 open Aeneas Aeneas.Std Result
 open LinkReference.Command bald_args CommandWords CommandTables CommandInputs CommandOptions CommandRead CommandNamed
 open bald_args_tables.request (Request)
+open bald_args_tables.hint (Hint)
 namespace CommandRequests
 variable {σ : Type} [Foreign σ]
 
@@ -15,13 +16,111 @@ def answered : Request → State → State
   | .ListData, s => (s.listed []).loading ({· with exportData := true})
   | .ListCppNew, s => s.listed ["_Znw*","_Zna*","_Zdl*","_Zda*"]
   | .ListCppTypeinfo, s => s.listed ["_ZTI*","_ZTS*"]
+  | .Hint _, s => s
 
 local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_switch (n := $n) _ (by decide +kernel)
   (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
 
+set_option maxHeartbeats 4000000 in
+theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (noted s n) rest := by
+  simp only [hints,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  · long "Qy"
+  · long "accept-unknown-input-arch"
+  · long "no-accept-unknown-input-arch"
+  · long "check-uleb128"
+  · long "no-check-uleb128"
+  · long "ctf-variables"
+  · long "no-ctf-variables"
+  · long "ctors-in-init-array"
+  · long "detach"
+  · long "no-detach"
+  · long "disable-linker-version"
+  · long "disable-multiple-abs-defs"
+  · long "keep-files-mapped"
+  · long "no-keep-files-mapped"
+  · long "keep-memory"
+  · long "no-keep-memory"
+  · long "map-whole-files"
+  · long "no-map-whole-files"
+  · long "mmap-output-file"
+  · long "no-mmap-output-file"
+  · long "no-detect-odr-violations"
+  · long "no-enum-size-warning"
+  · long "no-wchar-size-warning"
+  · long "no-print-map-discarded"
+  · long "no-print-map-locals"
+  · long "posix-fallocate"
+  · long "no-posix-fallocate"
+  · long "preread-archive-symbols"
+  · long "reduce-memory-overheads"
+  · long "strip-discarded"
+  · long "no-strip-discarded"
+  · long "strip-lto-sections"
+  · long "text-reorder"
+  · long "no-text-reorder"
+  · long "vs-diagnostics"
+  · long "warn-alternate-em"
+  · long "warn-constructors"
+  · long "no-warn-constructors"
+  · long "warn-drop-version"
+  · long "no-warn-drop-version"
+  · long "warn-ifunc-textrel"
+  · long "no-warn-ifunc-textrel"
+  · long "warn-multiple-gp"
+  · long "warn-once"
+  · long "warn-search-mismatch"
+  · long "xosegment"
+  · long "no-xosegment"
+  · long "no-copy-dt-needed-entries"
+  · long "no-add-needed"
+  · long "no-dependent-libraries"
+  · long "verbose"
+  · long "no-print-gc-sections"
+  · long "quick-exit"
+  · long "no-quick-exit"
+  · long "fork"
+  · long "no-warn-mismatch"
+  · long "check-sections"
+  · long "no-check-sections"
+  · long "no-call-graph-profile-sort"
+  · long "EL"
+  · long "no-execute-only"
+  · long "warn-symbol-ordering"
+  · long "no-warn-symbol-ordering"
+  · long "no-apply-dynamic-relocs"
+  · long "rosegment"
+  · long "no-rosegment"
+  · long "ld-generated-unwind-info"
+  · long "no-ld-generated-unwind-info"
+  · long "fat-lto-objects"
+  · long "no-fat-lto-objects"
+  · long "ignore-function-address-equality"
+  · long "ignore-data-address-equality"
+  · long "warn-common"
+  · long "no-warn-common"
+  · long "warn-execstack"
+  · long "warn-execstack-objects"
+  · long "no-warn-execstack"
+  · long "no-error-execstack"
+  · long "warn-rwx-segments"
+  · long "no-warn-rwx-segments"
+  · long "no-error-rwx-segments"
+  · long "gdb-index"
+  · long "no-gdb-index"
+  · long "debug-names"
+  · long "no-debug-names"
+  · long "no-warn-search-mismatch"
+  · long "no-cref"
+
 theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
     ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (answered o (noted s n)) rest := by
-  simp only [requests,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  rcases List.mem_append.mp h with h | h
+  rotate_left
+  · obtain ⟨r,row,e⟩ := List.mem_map.mp h
+    cases e
+    exact read_hint r row
+  simp only [demands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · exact ⟨_,fun _ _ => read_short_switch (w := "-w") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "no-warnings"
@@ -133,10 +232,29 @@ theorem read_asked {w : String} (h : w ∈ askers) : ∃ n, ∀ (s : State) (x :
       (by decide +kernel) (by decide +kernel)).trans one⟩
 
 set_option maxHeartbeats 1000000 in
+/-- Nothing that the two have in common depends on a hint. -/
+theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
+    ∃ input common layout link optimization,
+      Hint.set x b.input b.common b.layout b.link b.optimization = ok (input,common,layout,link,optimization) ∧
+      Carries s {b with input, common, layout, link, optimization} ∧
+      ∀ k, Spare b k → Spare {b with input, common, layout, link, optimization} k := by
+  have old := h.more
+  rcases x with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | on | _ | _ | _ | _ | _
+  case WarnWritableCode => cases on <;> exact ⟨_,_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+  case OwnLibraries =>
+    exact ⟨_,_,_,_,_,rfl,Carries.mk
+      ⟨h.inputs.argv,h.inputs.settings,⟨rfl,h.inputs.plain.2⟩,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+        h.inputs.matched,h.inputs.depth,h.inputs.items⟩
+      ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced h.gc h.header h.finish h.switches h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+  all_goals exact ⟨_,_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+
+set_option maxHeartbeats 1000000 in
 /-- Bald's `Request::set` keeps the two alike. -/
 theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carries s b) (r : Spare b (k+1)) :
-    ∃ common link dynamic, Request.set o b.common b.link b.dynamic = ok (common,link,dynamic) ∧
-      Carries (answered o s) {b with common, link, dynamic} ∧ Spare {b with common, link, dynamic} k := by
+    ∃ input common layout link dynamic optimization,
+      Request.set o b.input b.common b.layout b.link b.dynamic b.optimization = ok (input,common,layout,link,dynamic,optimization) ∧
+      Carries (answered o s) {b with input, common, layout, link, dynamic, optimization} ∧
+      Spare {b with input, common, layout, link, dynamic, optimization} k := by
   have old := h.more
   have less := r.less (Nat.le_succ k)
   have fits : b.dynamic.exports.val.length < U32.max := by
@@ -144,17 +262,17 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
     omega
   cases o with
   | Quiet =>
-    refine ⟨_,_,_,go (m := bald_args_unresolved.DiagnosticPolicy.retain_output _) rfl rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    refine ⟨_,_,_,_,_,_,go (m := bald_args_unresolved.DiagnosticPolicy.retain_output _) rfl rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
     · rfl
     · intro no; cases no
   | FatalWarnings on =>
-    refine ⟨_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
     exact fun _ => rfl
   | ListData =>
     obtain ⟨v,pushed,val⟩ := push_ok b.dynamic.exports .Data fits
-    refine ⟨_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    refine ⟨_,_,_,_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
     · more old
       · simp only [val,List.flatMap_append,← old.shown]; simp [exported,answered,State.listed,State.loading,State.link]
       · rfl
@@ -166,7 +284,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
     · grown r val
   | ListCppNew =>
     obtain ⟨v,pushed,val⟩ := push_ok b.dynamic.exports .CppNew fits
-    refine ⟨_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    refine ⟨_,_,_,_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
     · more old
       · simp only [val,List.flatMap_append,← old.shown]; simp [exported,answered,State.listed,State.loading,State.link]
       · rfl
@@ -177,7 +295,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
     · grown r val
   | ListCppTypeinfo =>
     obtain ⟨v,pushed,val⟩ := push_ok b.dynamic.exports .CppTypeinfo fits
-    refine ⟨_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    refine ⟨_,_,_,_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
     · more old
       · simp only [val,List.flatMap_append,← old.shown]; simp [exported,answered,State.listed,State.loading,State.link]
       · rfl
@@ -186,6 +304,9 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
       · exact old.definitions.trans (by simp [val,defining])
       · exact old.assigned.trans (by simp [numbers,val,defining])
     · grown r val
+  | Hint x =>
+    obtain ⟨input,common,layout,link,optimization,made,same,room⟩ := set_hint x h
+    exact ⟨_,_,_,_,_,_,go made rfl,same,room _ less⟩
 
 theorem one_part {v : Str} {x : String} (t : Text v x) (c : Char) (b : Std.U8) (byte : core.str.pattern.character c = [b])
     (h : b.val.toUInt8 ∉ x.toByteArray.data.toList) :
@@ -521,6 +642,7 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
 
 #print axioms read_request
 #print axioms read_asked
+#print axioms set_hint
 #print axioms set_request
 #print axioms set_defined
 #print axioms set_asked
