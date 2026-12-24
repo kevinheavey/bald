@@ -249,6 +249,34 @@ fn recovered_relocations_name_their_places() {
     }
 }
 
+/// Each function has a section of its own. Reading the object's line table
+/// again for each of them took minutes.
+#[test]
+fn many_refused_sections_are_reported_in_order() {
+    const FUNCTIONS: usize = 20_000;
+    let Some(t) = TestDir::x86_64() else { return };
+    let functions: String = (0..FUNCTIONS).map(|n| format!("int f{n}(void) {{ return far; }}\n")).collect();
+    let flags = ["-g", "-O0", "-fno-pic", "-mcmodel=small", "-ffunction-sections", "-fno-asynchronous-unwind-tables"];
+    compile(&t, "cc", "far", &format!("extern int far;\n{functions}"), &flags);
+    let far = ["-e", "0", "--defsym=far=0x7fff00000000", "far.o"];
+    for flavor in ["ld.lld", "ld.bfd"] {
+        for recovered in [false, true] {
+            let mode = if recovered { "--noinhibit-exec" } else { "--error-limit=0" };
+            let args = ["-flavor", flavor, "-o", "out", mode];
+            let start = std::time::Instant::now();
+            let output = uncached_in(bald_bfd_executable(), t.dir.path()).args(args).args(far).output().unwrap();
+            let elapsed = start.elapsed();
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert_eq!(output.status.success(), recovered, "{flavor} {mode}: {stderr}");
+            let lines: Vec<usize> = (stderr.lines())
+                .filter_map(|line| line.strip_prefix(">>> referenced by far.c:")?.split(' ').next()?.parse().ok())
+                .collect();
+            assert!(lines.iter().copied().eq(2..FUNCTIONS + 2), "{flavor} {mode}: {} lines", lines.len());
+            assert!(elapsed < std::time::Duration::from_secs(60), "{flavor} {mode}: {elapsed:?}");
+        }
+    }
+}
+
 #[test]
 fn a_cut_off_archive_member_is_named() {
     let Some(t) = TestDir::x86_64() else { return };

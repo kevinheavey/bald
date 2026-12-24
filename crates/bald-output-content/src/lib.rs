@@ -3,8 +3,8 @@ use anyhow::Result;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::{MergeWritePlan, OutputSectionId};
 use bald_layout_types::{Layout, MetadataSection};
-use bald_output_apply::refused::report;
-use bald_output_apply_types::{Job, JobGap, JobSpan, RelocationLayout, UnappliedPlaces};
+use bald_output_apply::refused::{report, report_survived};
+use bald_output_apply_types::{Job, JobGap, JobSpan, RelocationLayout, Survived, UnappliedPlaces};
 use bald_output_build::DebugBlob;
 use bald_output_content_gate::{ChunkGate, EarlyDigest};
 use bald_output_content_tables::{digest, got, merge};
@@ -206,6 +206,18 @@ pub struct CopyMode {
 type CopyError = bald_output_compare::JobErrors;
 
 pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) -> Result<()> {
+    let CopyInputs { files, resolution, layout, .. } = request.copy.inputs;
+    let Some(diagnostics) = layout.relocation.report_errors else { return write(par, request, output) };
+    let survived = Survived::default();
+    let mut request: ContentRequest<'_, '_> = request;
+    request.copy.inputs.layout.relocation.survived = Some(&survived);
+    let result = write(par, request, output);
+    let reporter = Reporter { diagnostics, lld: layout.relocation.lld, demangle: true };
+    report_survived(par, reporter, files, resolution, &layout.relocation, survived)?;
+    result
+}
+
+fn write(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) -> Result<()> {
     let ContentRequest { copy, debug_blobs } = request;
     copy.inputs.layout.relocation.prepare_twins(par);
     let copy_error = CopyError::default();
