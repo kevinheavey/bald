@@ -35,6 +35,6 @@ theorem vector {pred : core.ops.function.FnMut F T Bool} {known : T → Prop} {h
   unfold alloc.vec.Vec.retain
   rw [retains h v.val f [] all start]
   have := (fresh_length v.val []).trans v.property
-  exact ⟨_,by simp only [bind_ok,bind_tc_ok,this,dite_true]; rfl,by simp [firsts]⟩
+  exact ⟨_,by simp only [bind_ok,this,_root_.dite_true]; rfl,by simp [firsts]⟩
 
 end KeepFirst
