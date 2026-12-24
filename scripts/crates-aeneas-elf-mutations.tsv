@@ -402,6 +402,7 @@ AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type 
 AppendSize	layout-bin-serial	arithmetic:src/offsets.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact
 AssignSize	layout-bin-serial	arithmetic:src/offsets.rs	size = end;	size = end - offset;	some ([0, 8, 8, 13], 14)	some ([0, 8, 0, 5], 1)	OffsetAssign	assign_exact
 PlacedRow	layout-bin-serial	src/runs.rs	offset: start + rel }	offset: start - rel }	some (some 4294967288, 45)	some (some 4294967288, 35)	PlacedRows	placed_exact
+StoredPlace	layout-bin-order	src/lib.rs	for (&input, &(offset, _)) in	for (&input, &(_, offset)) in	some [(1, 4, 0), (0, 2, 8), (1, 3, 16)]	some [(1, 4, 8), (0, 2, 1), (1, 3, 16)]	StoredOffsets	store_exact
 AssignOffset	layout-bin-serial	arithmetic:src/offsets.rs	input.0 = offset;	input.0 = offset + input.0;	some ([0, 8, 8, 13], 14)	some ([3, 8, 13, 14], 14)	OffsetAssign	assign_exact
 CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offsets.push((global, end));	some ([64, 128, 172], 174, 128)	some ([17, 95, 171], 174, 128)	CommonPack	pack_exact
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact

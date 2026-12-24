@@ -475,7 +475,10 @@ shows. It has a copy of the conditions, so change both together:
   `CommonPack` for offsets. It stores their results in the tables that `Spot` reads, and gives no output section a new number.
   For the parallel binner, [PlacedRows](../verification/aeneas/PlacedRows.lean) proves that the row `placed` makes for an input holds the
   place of its run, and that later stages read this place. That the loop makes a row for each input, and that
-  the memory of the class table holds these rows, is assumed. So are the rows of the serial binner and of the sorts.
+  the memory of the class table holds these rows, is assumed. So are the rows of the serial binner.
+  After the sorts of `bald-layout-bin-order`, [StoredOffsets](../verification/aeneas/StoredOffsets.lean) proves that each input gets its new
+  offset and no other row changes. For now it assumes that the one write in `Rows` does what it says, since Aeneas
+  rejects a write through a slice of mutable slices. The two loops in `bald-layout-bin-ordering` are assumed as a whole.
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. Names in `OutputNames.Odd` and
   SHF_GNU_MBIND are left out.
 - Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `added`).

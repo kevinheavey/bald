@@ -827,6 +827,12 @@ include = ["bald_elf_types::_"]
 cases = "RankBandsCases"
 modules = { Straight = [], RankBands = ["bands"], RankNames = ["read_only_exact", "rank_exact"] }
 
+[layout-bin-order]
+roots = ["crate::store"]
+include = ["bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId"]
+cases = "StoredOffsetsCases"
+modules = { LoopRounds = [], StoredOffsets = ["store_exact"] }
+
 [layout-common-storage]
 roots = ["crate::pack_checked"]
 include = ["bald_arithmetic::_", "bald_input_types::GlobalId"]
