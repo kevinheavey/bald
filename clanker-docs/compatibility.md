@@ -1000,7 +1000,9 @@ holds for such a link, except that it also leaves none
   LTO code among the first eight, which GCC compiles without that option too, or
 - if no object could be read to look for debug information.
 
-So a release build with debug information is incremental: pass `--no-incremental`, or set
+So a program built with `-O2 -g` is linked incrementally. CMake does the same with Microsoft's linker: it passes
+`/INCREMENTAL` for Debug and RelWithDebInfo, and `/INCREMENTAL:NO` for Release and MinSizeRel. For anything that is
+shipped, pass `--no-incremental` (a [clean build](default-incremental-builds.md#clean-builds) is not always enough), or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
 link keeps a ThinLTO or GCC LTO cache beside its output (no ThinLTO cache
