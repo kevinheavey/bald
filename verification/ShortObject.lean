@@ -1,0 +1,176 @@
+/-! What the inputs of a link say, read directly from the bytes of x86-64 object files. The numbers of
+fields are those of the ELF specification. This is one half of the short description of a correct
+program, and `ShortProgram` is the other. -/
+namespace Short
+
+/-- A byte of a file. Behind its end there are zeros. -/
+def byte (b : ByteArray) (i : Nat) : Nat := if h : i < b.size then b[i].toNat else 0
+
+/-- The `n` bytes at `p` as a number, lowest byte first. -/
+def num (b : ByteArray) (p n : Nat) : Nat := (List.range n).foldr (fun i v => byte b (p+i) + 256*v) 0
+
+/-- A 64-bit number with a sign. -/
+def signed (v : Nat) : Int := if v < 2^63 then v else (v : Int) - 2^64
+
+/-- The bytes from `p` up to the next zero, at most `n`. -/
+def textIn (b : ByteArray) : (n p : Nat) → List Nat
+  | 0, _ => []
+  | n+1, p => if byte b p = 0 then [] else byte b p :: textIn b n (p+1)
+
+/-- The name at `p`, which ends with a zero. -/
+def text (b : ByteArray) (p : Nat) : List Nat := textIn b (b.size-p) p
+
+structure Section where
+  name : List Nat
+  kind : Nat
+  flags : Nat
+  offset : Nat
+  size : Nat
+  link : Nat
+  info : Nat
+  align : Nat
+  entry : Nat
+  deriving Inhabited, Repr
+
+/-- It takes memory in the program. -/
+def Section.loaded (s : Section) : Bool := s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0
+def Section.writes (s : Section) : Bool := s.flags &&& 1 != 0
+def Section.code (s : Section) : Bool := s.flags &&& 4 != 0
+def Section.merges (s : Section) : Bool := s.flags &&& 0x10 != 0
+def Section.strings (s : Section) : Bool := s.flags &&& 0x20 != 0
+def Section.threads (s : Section) : Bool := s.flags &&& 0x400 != 0
+/-- It is all zeros and has no bytes in the file. -/
+def Section.zeros (s : Section) : Bool := s.kind == 8
+
+structure Symbol where
+  name : List Nat
+  bind : Nat
+  kind : Nat
+  /-- The number of its section, or zero for none, 0xfff1 for a plain number and 0xfff2 for COMMON storage. -/
+  place : Nat
+  /-- Extended numbers do not have these meanings. -/
+  extended : Bool
+  value : Nat
+  size : Nat
+  deriving Inhabited, Repr
+
+structure Reloc where
+  offset : Nat
+  kind : Nat
+  symbol : Nat
+  addend : Int
+  deriving Inhabited, Repr, DecidableEq
+
+structure Object where
+  bytes : ByteArray
+  /-- It comes from an archive, so the command does not fix its place among the constructors. -/
+  member : Bool
+  sections : Array Section
+  symbols : Array Symbol
+  /-- By section. -/
+  relocs : Array (List Reloc)
+  /-- The names of the COMDAT groups with the numbers of their sections. -/
+  groups : List (List Nat × List Nat)
+  deriving Inhabited
+
+def readSection (b : ByteArray) (names i : Nat) : Section :=
+  let p := num b 40 8 + 64*i
+  ⟨text b (names + num b p 4),num b (p+4) 4,num b (p+8) 8,num b (p+24) 8,num b (p+32) 8,num b (p+40) 4,num b (p+44) 4,
+    num b (p+48) 8,num b (p+56) 8⟩
+
+/-- If there are many sections, the first header has their number and that of the section of names. -/
+def readSections (b : ByteArray) : Array Section :=
+  let first := num b 40 8
+  let count := if num b 60 2 = 0 then num b (first+32) 8 else num b 60 2
+  let names := if num b 62 2 = 0xffff then num b (first+40) 4 else num b 62 2
+  (Array.range count).map (readSection b (num b (first+64*names+24) 8))
+
+def readSymbols (b : ByteArray) (sections : Array Section) : Array Symbol :=
+  match sections.toList.find? (·.kind == 2) with
+  | none => #[]
+  | some t =>
+    let names := sections[t.link]!.offset
+    let wide := (sections.toList.find? (·.kind == 18)).map (·.offset)
+    (Array.range (t.size/24)).map fun i =>
+      let p := t.offset+24*i
+      let extended := num b (p+6) 2 == 0xffff
+      ⟨text b (names + num b p 4),byte b (p+4) / 16,byte b (p+4) % 16,
+        if extended then num b (wide.getD 0+4*i) 4 else num b (p+6) 2,extended,num b (p+8) 8,num b (p+16) 8⟩
+
+def readRelocs (b : ByteArray) (sections : Array Section) (s : Nat) : List Reloc :=
+  (sections.toList.filter fun t => t.kind == 4 && t.info == s).flatMap fun t =>
+    (List.range (t.size/24)).map fun i =>
+      let p := t.offset+24*i
+      ⟨num b p 8,num b (p+8) 4,num b (p+12) 4,signed (num b (p+16) 8)⟩
+
+/-- A group is named after its symbol. The symbol of a section stands for the section's name. -/
+def readGroups (b : ByteArray) (sections : Array Section) (symbols : Array Symbol) : List (List Nat × List Nat) :=
+  (sections.toList.filter fun t => t.kind == 17 && num b t.offset 4 % 2 == 1).map fun t =>
+    let s := symbols[t.info]!
+    (if s.kind = 3 then sections[s.place]!.name else s.name,
+      (List.range (t.size/4-1)).map fun i => num b (t.offset+4+4*i) 4)
+
+def readObject (b : ByteArray) (member : Bool) : Object :=
+  let sections := readSections b
+  let symbols := readSymbols b sections
+  ⟨b,member,sections,symbols,(Array.range sections.size).map (readRelocs b sections),readGroups b sections symbols⟩
+
+/-! ## Which definition a name has -/
+
+abbrev Inputs := Array Object
+
+/-- An earlier file has a COMDAT group of the same name, so this section is left out. -/
+def dropped (x : Inputs) (o s : Nat) : Bool :=
+  x[o]!.groups.any fun g => g.2.contains s && (List.range o).any fun p => x[p]!.groups.any (·.1 == g.1)
+
+/-- How strong a definition is: 3 for an ordinary one, 2 for COMMON storage, 1 for a weak one, and zero for none. -/
+def strength (x : Inputs) (o : Nat) (s : Symbol) : Nat :=
+  if s.bind = 0 ∨ s.place = 0 then 0
+  else if !s.extended ∧ s.place = 0xfff2 then 2
+  else if (s.extended ∨ s.place ≠ 0xfff1) ∧ dropped x o s.place then 0
+  else if s.bind = 2 then 1 else 3
+
+/-- What a reference is to. -/
+inductive Target where
+  /-- A place in an input section. -/
+  | inside (o s offset : Nat)
+  /-- A plain number. -/
+  | number (v : Nat)
+  /-- A name for which only COMMON storage exists. -/
+  | common (name : List Nat)
+  /-- No input defines the name. -/
+  | open_ (name : List Nat) (weak : Bool)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Where a symbol that has a definition points. -/
+def Symbol.target (o : Nat) (s : Symbol) : Target :=
+  if s.extended then .inside o s.place s.value
+  else if s.place = 0xfff1 then .number s.value
+  else if s.place = 0xfff2 then .common s.name
+  else .inside o s.place s.value
+
+/-- The definition number `i` of file `o` is the one that its name has in the program: none is stronger,
+and none that is as strong comes earlier. -/
+def Wins (x : Inputs) (o i : Nat) : Prop :=
+  let s := x[o]!.symbols[i]!
+  o < x.size ∧ i < x[o]!.symbols.size ∧ strength x o s ≠ 0 ∧
+    ∀ p < x.size, ∀ j < x[p]!.symbols.size, let t := x[p]!.symbols[j]!
+      t.name = s.name → strength x p t ≤ strength x o s ∧
+        (strength x p t = strength x o s → o < p ∨ o = p ∧ i ≤ j)
+
+/-- What symbol `i` of file `o` refers to, and the kind of thing that is there. A local symbol is its own definition. -/
+def Refers (x : Inputs) (o i : Nat) (t : Target) (kind : Nat) : Prop :=
+  let s := x[o]!.symbols[i]!
+  if s.bind = 0 then s.place ≠ 0 ∧ t = s.target o ∧ kind = s.kind
+  else (∃ p j, Wins x p j ∧ x[p]!.symbols[j]!.name = s.name ∧ t = x[p]!.symbols[j]!.target p ∧ kind = x[p]!.symbols[j]!.kind) ∨
+    ((∀ p < x.size, ∀ j < x[p]!.symbols.size, x[p]!.symbols[j]!.name = s.name → strength x p x[p]!.symbols[j]! = 0) ∧
+      t = .open_ s.name (s.bind == 2) ∧ kind = 0)
+
+/-- No two ordinary definitions of one name. -/
+def Single (x : Inputs) : Prop :=
+  ∀ o < x.size, ∀ i < x[o]!.symbols.size, ∀ p < x.size, ∀ j < x[p]!.symbols.size,
+    let s := x[o]!.symbols[i]!
+    let t := x[p]!.symbols[j]!
+    s.name = t.name → strength x o s = 3 → strength x p t = 3 → o = p ∧ i = j
+
+end Short
