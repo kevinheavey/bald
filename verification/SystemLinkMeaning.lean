@@ -604,8 +604,8 @@ loader writes nothing else in it. Zero-filled data can be stored. -/
 def holds (i base : Nat) : Bool :=
   let d := c.data i
   base % d.align == 0 && (d.size == 0 || c.noted d base && (!d.tls || c.threaded d base) &&
-    if d.zero then d.tls || c.view.zeros c.bytes base d.size && c.view.allows 6 base d.size && c.file.still base d.size else
-      c.view.allows (4 ||| (if d.writes then 2 else 0) ||| if d.code then 1 else 0) base d.size &&
+    (d.zero && d.tls || c.view.allows (4 ||| (if d.writes then 2 else 0) ||| if d.code then 1 else 0) base d.size) &&
+    if d.zero then d.tls || c.view.zeros c.bytes base d.size && c.file.still base d.size else
       (d.writes || !c.writable base d.size) &&
       match c.changes base c.program.atoms[i]!.file d, c.near base d.size with
       | some changes, some p => c.copies d p changes &&
