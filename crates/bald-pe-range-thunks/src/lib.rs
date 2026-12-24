@@ -63,7 +63,8 @@ pub struct Islands<'a> {
     /// An island lies in its section's slot, as a short branch cannot reach
     /// past that: a patch must not fill the slot.
     pub crowded: bool,
-    /// Per output section, each island's original offset and size, ascending.
+    /// Per output section, each island's original offset and the bytes
+    /// inserted up to its end, ascending.
     moves: Vec<(OutputSectionId, Vec<(u64, u64)>)>,
 }
 
@@ -94,7 +95,8 @@ impl<'a> Islands<'a> {
 }
 
 fn before(islands: &[(u64, u64)], off: u64) -> u64 {
-    islands.iter().take_while(|&&(at, _)| at <= off).map(|&(_, size)| size).sum()
+    let before = islands.partition_point(|&(at, _)| at <= off);
+    before.checked_sub(1).map_or(0, |last| islands[last].1)
 }
 
 pub const THUNK_SIZE: u64 = 12;
@@ -436,7 +438,7 @@ fn place_reserved(
     let mut thunks = RangeThunks::default();
     // The latest slot for each target, final offset in `text`.
     let mut latest: FxHashMap<Target<'_>, u64> = FxHashMap::default();
-    // (original insertion offset, bytes inserted there), ascending.
+    // (original insertion offset, bytes inserted up to there), ascending.
     let mut islands: Vec<(u64, u64)> = Vec::new();
     let mut shift = 0u64;
     for (offset, object_index, section_index) in contributions {
@@ -476,8 +478,9 @@ fn place_reserved(
         for (target, slot) in slots {
             latest.insert(target, slot);
         }
-        islands.push((end, inserted));
         shift = shift.checked_add(inserted).context("ARM64 range-extension thunks overflow .text")?;
+        debug_assert!(islands.last().is_none_or(|&(last, _)| last <= end), "islands ascend");
+        islands.push((end, shift));
     }
 
     if !islands.is_empty() {
