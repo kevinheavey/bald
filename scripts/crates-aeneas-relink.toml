@@ -108,6 +108,14 @@ modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefi
 "alloc.collections.btree.set.Range.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun r => do let (x, r) ← alloc.collections.btree.map.Range.next r; ok (x.map Prod.fst, r)"
 "core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
 
+# A section stays where its names are, or goes to a place that the object had or to unused room.
+[elf-replace-own]
+roots = ["crate::stays"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::Section", "bald_elf_replace_elf::Segment", "bald_elf_replace_copies::entry::Pinned"]
+arbitrary = true
+cases = "StaysPutCases"
+modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], StaysPut = ["stays_known"] }
+
 [elf-replace-copies]
 roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
 cases = "CopyOwnersCases"

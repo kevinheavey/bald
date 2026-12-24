@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-elf-types.workspace = true
+bald-elf-replace-copies.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-spans.workspace = true

@@ -4743,6 +4743,7 @@ dependencies = [
 name = "bald-elf-replace-own"
 version = "24.0.0"
 dependencies = [
+ "bald-elf-replace-copies",
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
  "bald-elf-replace-spans",
