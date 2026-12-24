@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rayon.workspace = true
+bald-memory-advice.workspace = true
 bald-ar.workspace = true
 bald-execution.workspace = true
 bald-par.workspace = true

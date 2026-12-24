@@ -1,0 +1,125 @@
+name: Native relinks
+
+# Edit programs, relink them with the platform's own drivers, and run and debug
+# every version: see clanker-docs/native-relinks.md.
+on:
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: Which of macos, macos-26, macos-intel, windows and windows-arm to use
+        default: macos-26 windows windows-arm
+      options:
+        description: More options for scripts/verify-native-relinks.py
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.systems }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  OPTIONS: ${{ inputs.options }}
+
+jobs:
+  macos:
+    if: contains(format(' {0} ', inputs.systems), ' macos ')
+    # Apple silicon: arm64 programs run natively, x86-64 through Rosetta.
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-macos
+      - &mac_build
+        run: cargo build --locked --no-default-features -p bald-macho
+      - &mac_relinks
+        name: Edit, relink, run and debug
+        run: |
+          read -ra options <<< "$OPTIONS"
+          python3 scripts/verify-native-relinks.py --bald target/debug/bald-macho --debug "${options[@]}"
+
+  macos-26:
+    # Its LLDB is the first that steps through a patch's jumps.
+    if: contains(format(' {0} ', inputs.systems), ' macos-26 ')
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild -version && xcrun lldb --version && xcrun ld -v
+      - *mac_build
+      - *mac_relinks
+
+  macos-intel:
+    if: contains(format(' {0} ', inputs.systems), ' macos-intel ')
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-macos
+      - *mac_build
+      - *mac_relinks
+
+  windows:
+    if: contains(format(' {0} ', inputs.systems), ' windows ')
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+      SCCACHE_DIR: ${{ github.workspace }}/target/native-relinks-sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+      - &windows_cache
+        uses: ./.github/actions/windows-rust-cache
+        with:
+          key-prefix: bald-native-relinks-sccache-v1
+      - &windows_build
+        run: cargo build --locked --no-default-features -p bald-pe
+        env:
+          RUSTC_WRAPPER: sccache
+      - &windows_msvc
+        name: Edit, relink, run and debug with MSVC
+        shell: bash
+        run: |
+          read -ra options <<< "$OPTIONS"
+          python scripts/verify-native-relinks.py --bald target/debug/bald-pe.exe --toolchain msvc --debug "${options[@]}"
+      - name: Edit, relink and run with MinGW
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          read -ra options <<< "$OPTIONS"
+          python scripts/verify-native-relinks.py --bald target/debug/bald-pe.exe --toolchain mingw "${options[@]}"
+
+  windows-arm:
+    if: contains(format(' {0} ', inputs.systems), ' windows-arm ')
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+      SCCACHE_DIR: ${{ github.workspace }}/target/native-relinks-sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: arm64
+      - name: Select the native ARM64 Rust host
+        shell: bash
+        run: |
+          rustup set default-host aarch64-pc-windows-msvc
+          rustup toolchain install
+      - *windows_cache
+      - *windows_build
+      - *windows_msvc
+      - name: Edit, relink and run ARM64EC programs
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          read -ra options <<< "$OPTIONS"
+          python scripts/verify-native-relinks.py --bald target/debug/bald-pe.exe --toolchain arm64ec "${options[@]}"

@@ -22,6 +22,7 @@ bald-pe-input-policy.workspace = true
 bald-pe-definition-types.workspace = true
 bald-pdb-type-server.workspace = true
 bald-pe-driver-entry.workspace = true
+bald-input-cache-state.workspace = true
 bald-input-file-name.workspace = true
 bald-pe-export-request.workspace = true
 bald-pe-auto-export.workspace = true

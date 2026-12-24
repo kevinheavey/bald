@@ -28,7 +28,7 @@ theorem header_written {hash : Checksum} (is : Checks σ hash) {exe : Std.U64} (
   -- The magic number.
   obtain ⟨⟨t1,back1⟩,cut1,_,tl1,set1⟩ := Straight.result (core.slice.index.SliceIndexRangeToUsizeSlice.index_mut.step_spec ⟨8#usize⟩ d (Nat.le_trans (by decide) long))
   have cut1 : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) d ⟨8#usize⟩ = ok (t1,back1) := cut1
-  obtain ⟨m,md⟩ : ∃ m, m = Array.make 8#usize [66#u8,65#u8,76#u8,68#u8,72#u8,67#u8,70#u8,0#u8] := ⟨_,rfl⟩
+  obtain ⟨m,md⟩ : ∃ m, m = Array.make 8#usize [66#u8,65#u8,76#u8,68#u8,72#u8,67#u8,71#u8,0#u8] := ⟨_,rfl⟩
   have mv : m.val = magic := by rw [md]; simp [Array.make,magic]
   obtain ⟨c,copy1,same⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 t1 m.to_slice (by rw [tl1]; simp))
   subst same

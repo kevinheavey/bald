@@ -47,22 +47,27 @@ fn only_lld_codegen_weak_definitions_are_auto_exported_with_the_fallback_type() 
                         dll_name: b"test.dll",
                         stdcall: Default::default(),
                     };
-                    let result = plan(
-                        &[object],
-                        &[vec![Placement {
-                            disposition: if dropped {
-                                bald_pe_write_plan::Disposition::Discarded
-                            } else {
-                                Default::default()
-                            },
-                            ..Default::default()
-                        }]],
-                        &FxHashMap::default(),
-                        options,
-                        false,
-                        vec![],
-                        false,
-                    )
+                    let result = bald_test_support_par::par(|par| {
+                        plan(
+                            par,
+                            (
+                                &[object],
+                                &[vec![Placement {
+                                    disposition: if dropped {
+                                        bald_pe_write_plan::Disposition::Discarded
+                                    } else {
+                                        Default::default()
+                                    },
+                                    ..Default::default()
+                                }]],
+                            ),
+                            &FxHashMap::default(),
+                            options,
+                            false,
+                            vec![],
+                            false,
+                        )
+                    })
                     .unwrap();
                     if generated && lld && !dropped {
                         assert_eq!(result.requests.len(), 1);

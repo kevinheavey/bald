@@ -197,7 +197,11 @@ pub fn load<'link>(
         }
         let noted = bald_relink_args::noted(&pe_args.natvis, &pe_args.hashed_files);
         for path in pe_args.pdb_streams.iter().map(|(_, path)| path).chain(noted) {
-            let _ = mmap_input(par, input_context, path);
+            // The link warns and goes on without one it cannot read, but a
+            // later link may find it.
+            if mmap_input(par, input_context, path).is_err() {
+                bald_input_cache_state::note_miss(input_context.cache_recorder(), path);
+            }
         }
     }
     input_context.note_dependency_inputs(paths.iter().map(|path| path.as_path()));

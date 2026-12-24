@@ -58,7 +58,7 @@ def TablesKeys := got do
 def set (d : Slice Std.U8) (x : Nat × Nat) := edit d x.1 (UScalar.ofNatCore (x.2 % 256) (Nat.mod_lt _ (by decide)))
 /-- A file without inputs: the bytes set here, and the checksum that fits. -/
 def empty : Result (Slice Std.U8) := do
-  let magic := [66,65,76,68,72,67,70,0,152,0,0,0,24].zipIdx.map fun (b,i) => (i,b)
+  let magic := [66,65,76,68,72,67,71,0,152,0,0,0,24].zipIdx.map fun (b,i) => (i,b)
   let length := [(24,8456 % 256),(25,8456 / 256)]
   let revision := (List.range 16).map fun i => (232 + i,255)
   let d := (magic ++ length ++ revision ++ [(104,9),(100,2)]).foldl set (bytes 8456)

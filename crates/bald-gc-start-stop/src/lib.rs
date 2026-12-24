@@ -149,22 +149,28 @@ fn defined_markers<'a, const INCLUDE_RENAMED: bool>(resolution: &Resolution<'a>)
     let mut names = Names::default();
     let mut markers: Vec<(GlobalId, u32)> = Vec::new();
     for &gi in &resolution.start_stop_defined {
-        let global = &resolution.globals[gi.index()];
-        if !matches!(global.def, Definition::LinkerDefined) || resolution.is_defsym_alias(gi) {
-            continue;
+        if let Some(name) = marker_section::<INCLUDE_RENAMED>(resolution, gi) {
+            markers.push((gi, names.add(name)));
         }
-        let Some(suffix) = bald_resolve_types::start_stop_suffix(global.name()) else {
-            continue;
-        };
-        let name = resolution.start_stop_section(suffix);
-        // --start-stop synthesizes non-identifier markers without making
-        // their sections GC roots. They still become undefined if collected.
-        if !INCLUDE_RENAMED && name != suffix {
-            continue;
-        }
-        markers.push((gi, names.add(name)));
     }
     (markers, names)
+}
+
+/// The section name that this global selects, if it still is a marker that
+/// the link defined.
+fn marker_section<'a, const INCLUDE_RENAMED: bool>(resolution: &Resolution<'a>, gi: GlobalId) -> Option<&'a [u8]> {
+    let global = &resolution.globals[gi.index()];
+    if !matches!(global.def, Definition::LinkerDefined) || resolution.is_defsym_alias(gi) {
+        return None;
+    }
+    let suffix = bald_resolve_types::start_stop_suffix(global.name())?;
+    let name = resolution.start_stop_section(suffix);
+    // --start-stop synthesizes non-identifier markers without making
+    // their sections GC roots. They still become undefined if collected.
+    if !INCLUDE_RENAMED && name != suffix {
+        return None;
+    }
+    Some(name)
 }
 
 /// Leave the markers whose sections were all collected undefined (weak),

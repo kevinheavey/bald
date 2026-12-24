@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail};
 use bstr::{BStr, BString, ByteSlice};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use bald_coff::CoffObject;
@@ -144,8 +145,8 @@ fn gnu_forwarders(requests: &mut [ExportRequest], objects: &[CoffObject<'_>], i3
 }
 
 pub fn plan(
-    objects: &[CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    par: &bald_par::Par,
+    (objects, placements): (&[CoffObject<'_>], &[Vec<Placement>]),
     commons: &FxHashMap<&[u8], u64>,
     opts: ExportOptions<'_>,
     i386: bool,
@@ -186,9 +187,9 @@ pub fn plan(
     if opts.all_symbols {
         if !opts.filter.lld && !opts.filter.libraries.is_empty() {
             add_all_symbols::<true>(
+                par,
                 &mut requests,
-                objects,
-                placements,
+                (objects, placements),
                 commons,
                 opts.filter,
                 i386,
@@ -196,9 +197,9 @@ pub fn plan(
             );
         } else {
             add_all_symbols::<false>(
+                par,
                 &mut requests,
-                objects,
-                placements,
+                (objects, placements),
                 commons,
                 opts.filter,
                 i386,
@@ -401,10 +402,10 @@ fn spec(request: &ExportRequest) -> String {
     spec
 }
 
-fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
+fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
+    par: &bald_par::Par,
     requests: &mut FxHashMap<BString, ExportRequest>,
-    objects: &[CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    (objects, placements): (&'a [CoffObject<'_>], &[Vec<Placement>]),
     commons: &FxHashMap<&[u8], u64>,
     filter: bald_pe_auto_export::filter::AutoExportFilter<'_>,
     i386: bool,
@@ -440,25 +441,22 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
         }
         (imported, eligible)
     } else {
-        let defined = |object: &CoffObject<'_>| {
-            object
-                .symbols
-                .iter()
+        let imported = |object: &CoffObject<'_>| -> Vec<Vec<u8>> {
+            (object.symbols.iter())
                 .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-                .map(|s| object.symbol_name(s).to_vec())
-                .collect::<Vec<_>>()
+                .filter_map(|s| object.symbol_name(s).strip_prefix(b"__imp_").map(<[u8]>::to_vec))
+                .collect()
         };
-        let imported: rustc_hash::FxHashSet<Vec<u8>> = objects
-            .iter()
-            .flat_map(defined)
-            .filter_map(|name| name.strip_prefix(b"__imp_").map(<[u8]>::to_vec))
-            .collect();
+        let imported: Vec<Vec<Vec<u8>>> = par.iter(objects).map(imported).collect();
+        let imported: rustc_hash::FxHashSet<Vec<u8>> = imported.into_iter().flatten().collect();
         (imported, rustc_hash::FxHashSet::default())
     };
-    for (object_index, object) in objects.iter().enumerate() {
+    // Each object's names to export, and whether they are data.
+    let exported = |(object_index, object): (usize, &'a CoffObject<'_>)| {
+        let mut exported: Vec<(&'a [u8], bool)> = Vec::new();
         // GNU auto-export visits input definitions, not linker assignments.
         if object_index == 0 && !filter.lld && bald_coff_types::SyntheticObject::Defsym.is(&object.name) {
-            continue;
+            return exported;
         }
         for (index, symbol) in object.symbols.iter().enumerate() {
             let definition = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
@@ -501,6 +499,13 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
             {
                 continue;
             }
+            exported.push((symbol_name, data));
+        }
+        exported
+    };
+    let exported: Vec<_> = par.iter(objects).enumerate().map(exported).collect();
+    for (object, exported) in objects.iter().zip(exported) {
+        for (symbol_name, data) in exported {
             let c_name = c_name(symbol_name, i386);
             let target = BString::from(symbol_name);
             // An ARM64EC function exports by its plain name (`#f` as `f`).

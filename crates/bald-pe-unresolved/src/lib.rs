@@ -107,6 +107,10 @@ pub fn explain<'a>(
     (mingw, error_limit): (bool, (usize, bool)),
     failed: anyhow::Error,
 ) -> anyhow::Error {
+    // An unsupported relocation or damaged input is reported as it is.
+    if !matches!(bald_error::category_in(&failed), None | Some(bald_error_core::ErrorKind::SymbolResolution)) {
+        return failed;
+    }
     // References to these are cleared (`bald_pe_image_relocations`).
     let cleared = bald_pe_resolve_target::script_discards(objects, &prepared.placements);
     let found: Vec<Vec<&[u8]>> = par

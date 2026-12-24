@@ -9168,6 +9168,20 @@ Medians of 5-9 interleaved runs, ms, over the changes above:
   symbols (Mach-O) and joined. A Mach-O map also looked for each stub's and
   GOT slot's dylib through every export of every dylib.
 
+### Exporting every symbol
+
+`--export-all` for Wasm took 2.35 times the plain link, and
+`--export-all-symbols` for MinGW 1.4 times. The Wasm sorts looked each
+export's rank up by name at every comparison; each is now looked up once. The
+MinGW filter runs per object in parallel, as does the reading of
+`-exclude-symbols` directives, of which Clang writes one for every hidden
+function in every object that has a copy. Medians of 5 interleaved runs, ms:
+`ty_wasm` 825 to 545, its release build 317 to 196, `ruff_wasm` 486 to 338,
+LLD for MinGW 1,736 to 1,479.
+
+`--emit-relocs` for Wasm still takes twice the plain link: it is written on
+one thread.
+
 ## Large WebAssembly links (Ryzen 9 7950X3D, 2026-12-24)
 
 ruff's `ruff_wasm` and `ty_wasm` crates, built for `wasm32-unknown-unknown`,
@@ -10276,7 +10290,7 @@ with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
 | --- | ---: | ---: | ---: |
 | Godot, i9-14900K | 1,052 ms | 810 ms | 593 ms |
 | Debug Clang, i9 | 2,366 ms | 1,975 ms | 1,248 ms |
-| Chromium, i9 | 29-39 s | 22-24 s | 5.5-7.6 s |
+| Chromium, i9 | 29-39 s | 9.0 s | 5.2 s |
 | Godot, EPYC 9454P (6.8, loaded host) | 3,107 ms | 1,458 ms | 1,194 ms |
 | Debug Clang, EPYC (loaded host) | 2,377 ms | 2,027 ms | 1,941 ms |
 
@@ -10291,6 +10305,12 @@ with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
   input and run on 16 workers; 24 and 48 were slower on both hosts.
 - **The type merge** has a pool of its own where CPUs are idle. In the shared
   one it held 11 of 12 workers for 600 ms while COMDAT planning ran on four.
+- **Huge pages within a budget.** Only ELF links priced their huge-page advice
+  against free memory. A PE link asked for them without limit, and on a host
+  with fragmented memory each fault compacted it: 32,000 direct compactions
+  and a quarter of Chromium's CPU in one kernel spin lock. With the budget and
+  the watch on free blocks it takes 9 s instead of 20, with no compaction.
+  Godot loses 2% while few huge pages are free, and nothing otherwise.
 - **Rare kinds noted once** (`bald-coff-index`). Debug Clang selects 12.7
   million sections and 30 million symbol records. A dozen passes read them all
   to find import headers, `.edata`, weak externals or COMMONs, 10-30 ms each.

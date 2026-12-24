@@ -132,7 +132,7 @@ pub(super) fn nested<'a>(data: &'a [u8], names: &mut FxHashSet<&'a [u8]>) {
 /// member size fields and the unused symbol index may follow external edits.
 /// None with a nested archive, whose members a name does not tell apart.
 pub(super) fn blob(data: &[u8]) -> Option<Vec<u8>> {
-    let mut names = Vec::new();
+    let mut names = vec![u8::from(bald_ar::has_index(data))];
     let mut plain = true;
     bald_ar::thin_members(data, |name, nested| {
         plain &= !nested && !name.is_empty() && !name.contains(&0);

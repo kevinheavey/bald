@@ -1,7 +1,9 @@
 //! Explicit dynamic-reference and export-list GC roots.
 use bald_elf_types::STT_OBJECT;
+use bald_gc_state::exported_section;
 use bald_input_types::{FileRef, GlobalId, InputSectionId};
 use bald_resolve_types::{Definition, Resolution};
+use bald_version_script::VersionScript;
 use rayon::prelude::*;
 /// Executables export default/protected names referenced or defined by input DSOs,
 /// as GNU ld, lld and mold do, even without input relocations to their sections.
@@ -11,7 +13,7 @@ pub fn dynamic_reference_roots(
     resolution: &Resolution,
     globals: &[Option<GlobalId>],
 ) -> Vec<InputSectionId> {
-    par.iter(globals).filter_map(|&global| export_root(files, &resolution.globals[global?.index()], None)).collect()
+    par.iter(globals).filter_map(|&global| exported_section(files, &resolution.globals[global?.index()])).collect()
 }
 
 /// Explicit dynamic-list matches are roots. Only LLD also roots implicit data exports.
@@ -22,32 +24,16 @@ pub fn dynamic_list_roots(
     list: &bald_version_script::DynamicList,
     lld: bool,
 ) -> Vec<InputSectionId> {
-    par.iter(&resolution.globals).filter_map(|g| export_root(files, g, Some((list, lld)))).collect()
-}
-
-/// The defining section of a default/protected definition, if `list` (when
-/// given) names it.
-fn export_root(
-    files: &[FileRef],
-    g: &bald_resolve_types::Global,
-    list: Option<(&bald_version_script::DynamicList, bool)>,
-) -> Option<InputSectionId> {
-    let Definition::Section(r) = g.def else {
-        return None;
-    };
-    if !matches!(g.visibility(), 0 | 3) {
-        return None;
-    }
-    let obj = &files[r.file.index()];
-    if let Some((list, lld)) = list {
-        let is_data = obj.symbols.get(r.sym.index())?.sym_type() == STT_OBJECT;
-        if !list.matches(g.name(), lld && is_data) {
-            return None;
-        }
-    }
-    let si = obj.sym_real_section(r.sym.index())?;
-    obj.sections.get(si.index())?;
-    Some(InputSectionId::new(r.file, si))
+    par.iter(&resolution.globals)
+        .filter_map(|g| {
+            let section = exported_section(files, g)?;
+            let Definition::Section(r) = g.def else {
+                return None;
+            };
+            let is_data = files[r.file.index()].symbols[r.sym.index()].sym_type() == STT_OBJECT;
+            list.matches(g.name(), lld && is_data).then_some(section)
+        })
+        .collect()
 }
 
 /// Exported default/protected definitions are shared-library roots, even without
@@ -56,28 +42,14 @@ pub fn exported_section_roots(
     par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
-    version_script: Option<&bald_version_script::VersionScript>,
+    version_script: Option<&VersionScript>,
 ) -> Vec<InputSectionId> {
     par.iter(&resolution.globals)
         .enumerate()
         .filter_map(|(index, g)| {
-            let Definition::Section(r) = g.def else {
-                return None;
-            };
-            // The row's own facts first: hidden definitions (most of a
-            // -fvisibility=hidden program) never touch their object.
-            if !matches!(g.visibility(), 0 | 3) {
-                return None;
-            }
-            let obj = &files[r.file.index()];
-            obj.symbols.get(r.sym.index())?;
-            if version_script.is_some_and(|script| script.classify_global::<true>(&resolution.globals, index).is_none())
-            {
-                return None;
-            }
-            let si = obj.sym_real_section(r.sym.index())?;
-            obj.sections.get(si.index())?;
-            Some(InputSectionId::new(r.file, si))
+            let section = exported_section(files, g)?;
+            let hidden = |script: &VersionScript| script.classify_global::<true>(&resolution.globals, index).is_none();
+            (!version_script.is_some_and(hidden)).then_some(section)
         })
         .collect()
 }

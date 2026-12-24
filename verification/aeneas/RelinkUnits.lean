@@ -52,6 +52,9 @@ inductive Kind (absent : Absent) (path : Str) : Prop where
   /-- A setting of the environment, which the hash of the command has. -/
   | probe (is : bald_input_cache_notes.environment.is_probe path = ok true)
   | plugin (is : bald_input_cache_notes.null_only.is_marker path = ok true) (told : absent.plugin = true)
+  /-- A file of the toolchain, a symbol whose use GNU ld warns of, or what the link took from a library. -/
+  | reserved (other : bald_input_cache_notes.null_only.is_marker path = ok false)
+      (is : bald_input_cache_notes.null_only.is_reserved path = ok true)
   | warning {text} (is : bald_input_cache_notes.replayed_warning path = ok (some text)) (here : text ∈ absent.warnings.val)
   /-- The link looked for this file in vain. -/
   | missing (here : .Borrowed path ∈ absent.misses.val)
@@ -64,14 +67,19 @@ private theorem with_known {absent path next} (run : absent.with path = ok next)
   · cases ParseRun.same run
     exact ⟨.probe (yes ▸ asked),fun _ => id⟩
   peel run with marker marked
-  obtain ⟨yes,run⟩ | ⟨_,run⟩ := tested run
+  obtain ⟨yes,run⟩ | ⟨no,run⟩ := tested run
   · cases ParseRun.same run
     refine ⟨.plugin (yes ▸ marked) rfl,fun other kind => ?_⟩
     cases kind with
     | probe is => exact .probe is
     | plugin is _ => exact .plugin is rfl
+    | reserved other is => exact .reserved other is
     | warning is here => exact .warning is here
     | missing here => exact .missing here
+  peel run with reserved kept
+  obtain ⟨yes,run⟩ | ⟨_,run⟩ := tested run
+  · cases ParseRun.same run
+    exact ⟨.reserved (Bool.eq_false_iff.mpr no ▸ marked) (yes ▸ kept),fun _ => id⟩
   peel run with o warned
   cases o with
   | none =>
@@ -83,6 +91,7 @@ private theorem with_known {absent path next} (run : absent.with path = ok next)
     cases kind with
     | probe is => exact .probe is
     | plugin is told => exact .plugin is told
+    | reserved other is => exact .reserved other is
     | warning is here => exact .warning is here
     | missing here => exact .missing (by simp [grown,here])
   | some text =>
@@ -94,6 +103,7 @@ private theorem with_known {absent path next} (run : absent.with path = ok next)
     cases kind with
     | probe is => exact .probe is
     | plugin is told => exact .plugin is told
+    | reserved other is => exact .reserved other is
     | warning is here => exact .warning is (by simp [grown,here])
     | missing here => exact .missing here
 

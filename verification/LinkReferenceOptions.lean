@@ -459,15 +459,27 @@ def shortNullary : List (String × String) :=
    ("-r","relocatable"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-w","w"),("-V","V"),("-g","g")]
 
-/-- A long name can follow one dash, except where GNU ld reads the
-first letter as a short option with an attached argument. -/
+/-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/
+def twoDashes := ["format","architecture","map-whole-files"]
+
+/-- GNU ld would read these as -e xport-dynamic-symbol, -u ndefined-version and -n -o magic, which nobody means.
+Bald refuses them, and so do we. -/
+def misread := ["export-dynamic-symbol","export-dynamic-symbol-list","undefined-version","no-omagic"]
+
+/-- After one dash, GNU ld reads the first letter of this name as a short option with an attached argument. -/
+def attaches (name : String) : Bool :=
+  name.length < 2 || ["o","l"].any (name.startsWith ·) && name != "orphan-handling" || twoDashes.contains name
+
+/-- A long name can follow one dash, unless its first letter attaches the rest. -/
 def longName (arg : String) : Option String :=
   if arg.startsWith "--" then some (arg.drop 2).toString
   else if !arg.startsWith "-" || arg.length < 3 then none
   else
     let raw := (arg.drop 1).toString
     let name := (cut raw).1
-    if name.length < 2 || ["o","l"].any (name.startsWith ·) then none
+    if attaches name then none
+    -- No option has a name with a dash in front.
+    else if misread.contains name then some arg
     else if (nullary name).isSome || (valued name).isSome then some raw else none
 
 def apply (s : State) (name : String) (f : State → ResultOf State) : ResultOf State := do

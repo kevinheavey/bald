@@ -79,11 +79,11 @@ theorem header_read {hash : Checksum} (is : Checks σ hash) {exe : Std.U64} (sel
   obtain ⟨m,cut,mv⟩ := Stub.head d 8#usize (by scalar_tac)
   have mp : m.val = part d.val 0 8 := by rw [mv]; simp [part,Stub.field]
   have cut : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) d ⟨8#usize⟩ = ok m := cut
-  have word : (Array.make 8#usize [66#u8,65#u8,76#u8,68#u8,72#u8,67#u8,70#u8,0#u8]).val = magic := by simp [Array.make,magic]
-  have test := Stub.differ m (Array.make 8#usize [66#u8,65#u8,76#u8,68#u8,72#u8,67#u8,70#u8,0#u8])
+  have word : (Array.make 8#usize [66#u8,65#u8,76#u8,68#u8,72#u8,67#u8,71#u8,0#u8]).val = magic := by simp [Array.make,magic]
+  have test := Stub.differ m (Array.make 8#usize [66#u8,65#u8,76#u8,68#u8,72#u8,67#u8,71#u8,0#u8])
   rw [word,mp] at test
   have test : core.cmp.impls.PartialEqShared.ne (Slice.Insts.CoreCmpPartialEqArray 8#usize core.cmp.PartialEqU8) m
-      (Array.make 8#usize [66#u8,65#u8,76#u8,68#u8,72#u8,67#u8,70#u8,0#u8]) = ok (decide (part d.val 0 8 ≠ magic)) := test
+      (Array.make 8#usize [66#u8,65#u8,76#u8,68#u8,72#u8,67#u8,71#u8,0#u8]) = ok (decide (part d.val 0 8 ≠ magic)) := test
   by_cases c1 : part d.val 0 8 = magic
   swap
   · have t : decide (part d.val 0 8 ≠ magic) = true := by simpa using c1

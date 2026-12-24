@@ -110,7 +110,7 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
 
 /-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 /-- A CIE at 0, an FDE at 12 and a terminator. -/
 private def frameBytes : Slice Std.U8 :=
@@ -268,6 +268,25 @@ def RecordTargets : Option (List (Option (Nat × Nat))) :=
 
 /-- The same for where the rows start. -/
 def ScannedChunk.starts := ScannedChunk
+
+/-- The records of symbol 3, which the file leaves undefined, of 4, which it defines, and of 0, which is its own. -/
+def UndefinedFunctions : Option (List Nat) :=
+  let look (_ : Unit) (s : bald_input_types.SymbolId) : Result (Option InputSectionId) := ok (some ⟨0#u32,s⟩)
+  let call : core.ops.function.Fn Unit bald_input_types.SymbolId (Option InputSectionId) :=
+    ⟨⟨⟨look⟩,fun u s => do let o ← look u s; ok (o,u)⟩,look⟩
+  let object := {file with symbols := .from [symbol 0#u16,symbol 3#u16,symbol 3#u16,symbol 0#u16,symbol 1#u16] (by simp; scalar_tac)}
+  match (bald_gc_unwind.roots.undefined_functions call object ⟨.from [3#u32,1#u32,1#u32,4#u32,0#u32,0#u32,0#u32] (by simp; scalar_tac)⟩ ()).match with
+  | .ok found => some (found.val.map (·.section.val))
+  | _ => none
+
+/-- The section of a default, a hidden and a protected definition in section 1, and of one in section 3, which the file does not have. -/
+def ExportedSections : Option (List (Option Nat)) :=
+  let object := {scanned with symbols := .from [symbol 0#u16,symbol 1#u16,symbol 3#u16] (by simp; scalar_tac)}
+  [(0#u8,1#u32),(2#u8,1#u32),(3#u8,1#u32),(0#u8,2#u32)].mapM fun (visibility,s) =>
+    match (bald_gc_state.exported_section (.from [object] (by simp; scalar_tac))
+      ⟨(),0#u32,.Section ⟨0#u32,s⟩,0#u8,0#u8,visibility,0#u8,.None,false,false,0#u8⟩).match with
+    | .ok o => some (o.map (·.section.val))
+    | _ => none
 
 /-- The roots of two names: section 1 defines the first, and the second is a marker of sections 2 and 3. -/
 def NamedSections : Option (List Nat) :=

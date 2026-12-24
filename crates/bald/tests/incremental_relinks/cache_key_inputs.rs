@@ -24,8 +24,10 @@ enum Change {
     Env(Var, &'static str),
     /// Other contents of one of `Case::files`.
     File(&'static str, &'static str),
+    /// One of `Case::files` deleted, which a link only warns of.
+    Gone(&'static str),
 }
-use Change::{Args, Env, File};
+use Change::{Args, Env, File, Gone};
 
 struct Case {
     flavor: &'static str,
@@ -159,12 +161,14 @@ const CASES: &[Case] = &[
             "/manifest:embed",
             "/manifestinput:@/manifest",
             "/natvis:@/views.natvis",
+            "/pdbstream:extra=@/stream",
         ],
         env: &[(Var::Lib, "@/one")],
         files: &[
             ("exports.def", "EXPORTS\n shown\n"),
             ("manifest", MANIFEST_ONE),
             ("views.natvis", "<AutoVisualizer>1</AutoVisualizer>"),
+            ("stream", "one"),
             ("order", "shown\nother\n"),
         ],
         changes: &[
@@ -178,6 +182,9 @@ const CASES: &[Case] = &[
             File("exports.def", "EXPORTS\n shown\n other\n"),
             File("manifest", MANIFEST_TWO),
             File("views.natvis", "<AutoVisualizer>2</AutoVisualizer>"),
+            Gone("views.natvis"),
+            File("stream", "two"),
+            Gone("stream"),
         ],
     },
     Case {
@@ -349,7 +356,7 @@ impl Links {
             Some(Env(var, value)) => {
                 command.env(var.name(), self.named(value));
             }
-            Some(File(..)) | None => {}
+            Some(File(..) | Gone(_)) | None => {}
         }
         let output = command.env("BALD_CACHE", cache).output().unwrap();
         let written = std::fs::read_dir(&work).unwrap().map(|entry| entry.unwrap());
@@ -430,6 +437,10 @@ fn what_changes_a_link_changes_its_relink() {
                         write((name, contents));
                         (format!("{what} with other {name}"), false)
                     }
+                    Gone(name) => {
+                        std::fs::remove_file(links.inputs.join(name)).unwrap();
+                        (format!("{what} without {name}"), false)
+                    }
                 };
                 let changed = links.fresh(case, incremental, Some(change));
                 // GNU ld searches this path only in a linker for its own host.
@@ -437,7 +448,7 @@ fn what_changes_a_link_changes_its_relink() {
                     && !cfg!(all(target_os = "linux", target_arch = "x86_64"));
                 assert!(changed != base || layout && incremental || foreign, "{what}: changes nothing");
                 check(&links.run(&cache, case, incremental, Some(change)), &changed, &what);
-                if let File(changed, _) = change {
+                if let File(changed, _) | Gone(changed) = change {
                     case.files.iter().copied().filter(|(name, _)| name == changed).for_each(write);
                 }
                 check(&links.run(&cache, case, incremental, None), &base, &format!("{what}, undone"));

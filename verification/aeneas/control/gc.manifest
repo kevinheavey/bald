@@ -1,0 +1,18 @@
+gc-mark prepare bald_gc_mark::prepare_gc
+gc-mark targets prepare_gc::{impl * for *::{closure*}*}::call @|(fi, _)|
+gc-mark early bald_gc_mark::gc_early
+gc-mark drain bald_gc_mark::gc_drain
+gc-mark armBeside gc_drain::{impl * for *::{closure*}*}::call_once @|par| arm(par
+gc-mark drainBeside gc_drain::{impl * for *::{closure*}*}::call_once @|par| drain_pre(par
+gc-mark arm bald_gc_mark::arm
+gc-mark leads record_targets::{impl * for *::{closure*}*}::call @|file, symbol|
+gc-mark finish bald_gc_mark::gc_finish
+gc-mark after bald_gc_mark::collect_resolved
+gc-pre assemble bald_gc_pre::assemble
+gc-pre file file_pre::{impl * for *::{closure*}*}::call_once @if let Some(fp) = decode(arena, obj)
+gc-pre chunk file_pre::{closure*}::{impl * for *::{closure*}*}::call @|chunk| scan_chunk
+gc-unwind frames bald_gc_unwind::roots::gnu_frame_roots
+gc-unwind framesOf gnu_frame_roots::{impl * for *::{closure*}*}::call @|(index, &records)|
+gc-unwind groups bald_gc_unwind::arm_fdes
+gc-unwind each arm_fdes::{impl * for *::{closure*}*}::call @|&group| arm_group
+gc-unwind group arm_fdes::{impl * for *::{closure*}*}::call @|file: FileId, fdes

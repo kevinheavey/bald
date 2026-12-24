@@ -81,3 +81,42 @@ fn a_retained_archive_closure_keeps_the_symbol_order() {
         assert!(std::fs::read(t.path("gnu")).unwrap() == std::fs::read(t.path("scratch")).unwrap(), "{log}");
     }
 }
+
+/// GNU ld takes an archive's members by its symbol index, and refuses an
+/// archive without one: a rebuilt archive of the same members is the same
+/// input only with the same index.
+#[test]
+fn an_archive_that_loses_its_index_is_not_the_one_a_relink_knew() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.compile("entry.s", ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);
+    let foo = t.obj("foo.s", ".text\n.globl foo\nfoo: mov $42,%eax; ret\n", &[]);
+    let spare = t.obj("spare.s", ".text\n.globl spare\nspare: ret\n", &[]);
+    for thin in ["", "T"] {
+        let name = format!("lib{thin}.a");
+        let archive = t.archive(&name, &[&foo, &spare], &format!("rcs{thin}"));
+        let indexed = std::fs::read(&archive).unwrap();
+        std::fs::remove_file(&archive).unwrap();
+        t.objects.pop();
+        t.archive(&name, &[&foo, &spare], &format!("rcS{thin}"));
+        let mut variants = vec![("no index", std::fs::read(&archive).unwrap())];
+        if thin.is_empty() {
+            // Its first name's member is elsewhere: after the magic, the
+            // header and the count.
+            let mut stale = indexed.clone();
+            stale[8 + 60 + 4 + 3] ^= 2;
+            variants.push(("stale index", stale));
+        }
+        for incremental in [&["--no-fork", "--stats"][..], &["--no-fork", "--stats", "--incremental"]] {
+            for (what, variant) in &variants {
+                std::fs::write(&archive, &indexed).unwrap();
+                assert_eq!(run(&t.link_ok(incremental)).status.code(), Some(42));
+                std::fs::write(&archive, variant).unwrap();
+                let output = t.link(incremental).1;
+                let log = String::from_utf8_lossy(&output.stderr);
+                assert!(!output.status.success(), "{name}, {what}: {log}");
+                assert!(*what != "no index" || log.contains("archive has no index"), "{name}, {what}: {log}");
+            }
+        }
+        t.objects.pop();
+    }
+}

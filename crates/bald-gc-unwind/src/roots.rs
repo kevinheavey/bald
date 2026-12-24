@@ -1,6 +1,8 @@
 //! The sections that a link keeps whatever refers to them.
 
-use bald_input_types::InputSectionId;
+use bald_gc_pre::{FdeRecords, GcPre};
+use bald_input_types::{FileId, FileRef, InputSectionId, ObjectFile, SymbolId};
+use rayon::prelude::*;
 
 /// What [`mark_roots`] asks and does.
 pub trait Roots {
@@ -40,4 +42,44 @@ fn named_root<N: Named>(name: &[u8], named: &N, roots: &mut Vec<InputSectionId>)
     }
     // A marker named so (`--defsym a=__start_foo`) keeps its sections.
     roots.extend_from_slice(named.selected(name));
+}
+
+/// BFD cannot attach an undefined input PC symbol to a conditional FDE edge.
+/// Its ordinary reference keeps the resolved function alive instead. Local or
+/// input-defined symbols retain the usual function -> FDE direction.
+/// `section_of` gives the section that a symbol of a file's records leads to.
+pub fn gnu_frame_roots(
+    par: &bald_par::Par,
+    pre: &GcPre<'_>,
+    files: &[FileRef<'_>],
+    section_of: impl Fn(FileId, SymbolId) -> Option<InputSectionId> + Sync,
+) -> Vec<InputSectionId> {
+    if pre.fde_groups.is_empty() {
+        return Vec::new();
+    }
+    // Such symbols are rare, so only finding them takes the pool.
+    (par.iter(&pre.fdes).enumerate())
+        .flat_map_iter(|(index, &records)| {
+            let file = FileId::from_usize_unchecked(index);
+            undefined_functions(files[index], FdeRecords::new(records), &|symbol| section_of(file, symbol))
+        })
+        .collect()
+}
+
+/// The functions of these records whose symbols the file itself leaves undefined.
+fn undefined_functions<F>(object: &ObjectFile<'_>, records: FdeRecords<'_>, section_of: &F) -> Vec<InputSectionId>
+where
+    F: Fn(SymbolId) -> Option<InputSectionId>,
+{
+    let mut found = Vec::new();
+    for (symbol, _) in records {
+        let index = symbol.index();
+        if index >= object.first_global
+            && object.symbols[index].is_undef()
+            && let Some(section) = section_of(symbol)
+        {
+            found.push(section);
+        }
+    }
+    found
 }

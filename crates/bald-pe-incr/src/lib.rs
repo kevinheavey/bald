@@ -712,7 +712,7 @@ fn finish(
                 .chain(changed.iter().copied()),
         )?;
     }
-    let exports = bald_pe_incr_export_patch::rewrite(&mut state, headers, &mut image)?;
+    let exports = bald_pe_incr_export_patch::rewrite(par, &mut state, headers, &mut image)?;
     let headers = exports.as_ref().and_then(|e| e.headers.as_ref()).unwrap_or(headers);
     phase("pe-replace-roots");
     let moved_labels = state.guard.is_some() || pseudo.is_some();
