@@ -328,3 +328,25 @@ fn a_variable_that_becomes_a_function_leaves_no_thunk() {
         t.agrees(&["a.o", "b.o"], true);
     }
 }
+
+/// A common loads no archive member whose definition is a function's, but a
+/// reference read before it does.
+#[test]
+fn a_new_reference_to_a_common_selects_an_archive_member() {
+    skip_unless!(tools());
+    let object = |body: &str| format!("{body}.subsections_via_symbols\n");
+    let code = |name: &str| format!(".text\n.globl {name}\n.p2align 2\n{name}: ret\n");
+    let common = ".comm _x,8,3\n";
+    let reference = ".data\n.p2align 3\n.quad _x\n";
+    for before in [reference.replace("_x", "_c"), format!("{common}{}", reference.replace("_x", "_c"))] {
+        let t = Project::new();
+        t.compile("x", &object(&format!("{}{}", code("_x"), code("_own"))));
+        let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+        success(&command.current_dir(t.path()).args(["rcs", "libx.a", "x.o"]).output().unwrap());
+        t.compile("c", &object(&format!("{}{common}", code("_c"))));
+        for body in [&before, reference, &before] {
+            t.compile("b", &object(&format!("{}{body}", code("_b"))));
+            t.agrees(&["b.o", "libx.a", "c.o"], true);
+        }
+    }
+}

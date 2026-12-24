@@ -1,6 +1,6 @@
 use bald_fast_relink_plan::ForeignChanges;
 use bald_input_load::InputContext;
-use bald_macho_incr_state::StateView;
+use bald_macho_incr_state::{GlobalState, StateView};
 use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_patch_snapshot::providers::Providers;
 use bald_macho_patch_snapshot::record::{member_name, selection_digest};
@@ -166,8 +166,11 @@ fn check_new_references(
         let known: rustc_hash::FxHashSet<usize> =
             if changed.index < state.object_count() { state.refs(changed.index).collect() } else { Default::default() };
         for &global in demands.iter().filter(|global| !known.contains(global)) {
-            let definer = state.global_at(global).definer.map(bald_id::NonMaxU32::index);
-            if let Some(definer) = moves.get(&global).copied().or(definer.filter(|&d| d < state.object_count())) {
+            let recorded = state.global_at(global);
+            let definer = recorded.definer.map(bald_id::NonMaxU32::index).filter(|&d| d < state.object_count());
+            // A common names no definer, and loads no member that has a function of its name.
+            let common = (recorded.flags & (GlobalState::COMMON | GlobalState::TENTATIVE) != 0).then_some(usize::MAX);
+            if let Some(definer) = moves.get(&global).copied().or(definer).or(common) {
                 want(global, definer, None);
             }
         }

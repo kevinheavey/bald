@@ -123,6 +123,7 @@ edits are not, and for a reason:
 | A patch that recounted a library's users missed weak uses of weak definitions, whose binds name no library, and uses in dropped code | A library the image can do without became required, or the reverse | `weak_uses_of_weak_definitions_keep_a_library_optional` |
 | Under `-flat_namespace`, full links and patches credited a library's exports to an earlier library that re-exports it | A library with only weak uses was required | `a_flat_link_credits_a_library_over_its_reexporter` |
 | A patch bound a new import to a library whose stub reaches, through a private one, a stub that inlines the public library | The import was lost with an optional library that does not define it | `a_public_library_inlined_two_stubs_down_is_bound_by_name` |
+| A new reference to a common bound to it, though an archive read before it has a function of that name | The member was left out, and the reference went to the common | `a_new_reference_to_a_common_selects_an_archive_member` |
 
 The lease is taken in links of every format, and another program that opened the
 output at that moment could end the link too.
