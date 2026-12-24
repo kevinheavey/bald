@@ -175,7 +175,7 @@ theorem rest_returns {T : Type} {s : Slice T} {a : Std.Usize} (h : a.val ≤ s.v
   · rename_i no
     exact (no h).elim
 
-theorem fresh_returns {par storage keys} {t : SymbolTables (σ := σ)} {heads} (inside : Inside t.strtab t.symbols.val)
+theorem fresh_returns {par storage keys} {t : SymbolTables} {heads} (inside : Inside t.strtab t.symbols.val)
     (first : t.first_global.val ≤ t.symbols.val.length)
     (alone : ∀ hs lengths row, heads = some (hs,lengths) → t.first_global.val < t.symbols.val.length →
       Returns (standalone (σ := σ) t hs lengths row)) : Returns (fresh_metadata (σ := σ) par storage keys t heads) := by
@@ -202,7 +202,7 @@ theorem fresh_returns {par storage keys} {t : SymbolTables (σ := σ)} {heads} (
     unfold Slice.index_mut_usize
     exact step (slot_there there) fun _ _ => value
 
-theorem metadata_returns {par storage keys} {t : SymbolTables (σ := σ)} {lookup heads ready} (inside : Inside t.strtab t.symbols.val)
+theorem metadata_returns {par storage keys} {t : SymbolTables} {lookup heads ready} (inside : Inside t.strtab t.symbols.val)
     (first : t.first_global.val ≤ t.symbols.val.length)
     (alone : ∀ hs lengths row, heads = some (hs,lengths) → t.first_global.val < t.symbols.val.length →
       Returns (standalone (σ := σ) t hs lengths row)) :

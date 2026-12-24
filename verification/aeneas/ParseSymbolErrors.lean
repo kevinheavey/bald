@@ -155,7 +155,7 @@ def Faulty (names : Slice Std.U8) (ext : Slice Std.U32) (first count k : Nat) (x
   (x.st_shndx.val = 0xffff ∧ ∀ v, ext.val[k]? = some v → count ≤ v.val) ∨
   (x.st_shndx.val < 0xff00 ∧ x.st_shndx.val ≠ 0 ∧ count ≤ x.st_shndx.val)
 
-theorem check_refuses {rules : SymbolRules} {nm : Str} {i : Std.Usize} {x} {f g : SymbolFacts (σ := σ)} {e}
+theorem check_refuses {rules : SymbolRules} {nm : Str} {i : Std.Usize} {x} {f g : SymbolFacts} {e}
     (h : SymbolRules.check false rules nm i x f = ok (.Err e,g)) :
     Faulty rules.strtab rules.shndx_ext rules.first_global.val rules.sections.val i.val x := by
   unfold SymbolRules.check at h
@@ -495,7 +495,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
     have last {ext : Slice Std.U32} {names bits it g r} {m : Std.U16}
         (strings_ : StringsAt hs.data hs.sections.val x.sh_link.val names)
         (extended : ∀ t, extra = some t → raw.val.length ≤ ext.val.length ∧ Table 4 (fun l x => x.val = unsigned l) d.val t.start ext.val)
-        (at0 : Before raw 0 it) {found' : SymbolFacts (σ := σ)}
+        (at0 : Before raw 0 it) {found' : SymbolFacts}
         (walk : parse_symbol_tables_loop0 (σ := σ) false it nm names ext found' (UScalar.cast .Usize x.sh_info) hs.sections.len m bits = ok (g,some r)) :
         Malformed (bytes d.val) f := by
       obtain ⟨k,y,there,bad⟩ := symbols_refuse at0 walk

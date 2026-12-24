@@ -147,7 +147,7 @@ theorem same_bytes : ∀ {a b : List Std.U8}, a.length = b.length →
 
 /-- The parser refuses GCC's intermediate code only if the object has the marker and a section with such code. -/
 theorem slim_refuses (texts : Texts σ) {storage} {nm : Str} {d : Slice Std.U8} {hs : Headers} {f : FileInfo}
-    {scan : SectionScan (σ := σ)} {t : SymbolTables (σ := σ)} {allow e} (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
+    {scan : SectionScan} {t : SymbolTables} {allow e} (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
     (names : NamesAt d (number (bytes d.val) 40 8) (Relr.Elf.Objects.sectionCount (bytes d.val)) (sectionNames (bytes d.val)) hs.shstrtab)
     (labels : ∀ y ∈ hs.sections.val, ∃ s ∈ f.sections, y.sh_name.val = headerField (bytes d.val) s 0 4)
     (agree : Agree hs.sections.val f) (seen : Seen hs.sections.val hs.sections.val.length scan)

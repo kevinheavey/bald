@@ -82,6 +82,7 @@ theorem hashed_returns {keys} {names : Slice Std.U8} {off} (h : off.val < names.
   exact step value fun _ _ => value
 
 omit [Quiet σ] in
+omit [Calls σ] in
 theorem known_returns {o : Object (σ := σ)} {n i start} (globals : o.symbols.symbols.val.length ≤ o.symbols.first_global.val + o.globals.val.length)
     (inside : i.val < o.symbols.symbols.val.length) :
     Returns (known_signature o n i start) := by

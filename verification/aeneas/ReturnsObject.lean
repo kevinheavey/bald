@@ -165,7 +165,7 @@ theorem any_returns {T P : Type} {pred : core.ops.function.FnMut P T Bool} {l : 
       have := (List.getElem?_eq_some_iff.mp here).1
       exact ⟨⟨whole,rfl⟩,by dsimp only at *; omega⟩
 
-theorem slim_returns {storage} {nm : Str} {t : SymbolTables (σ := σ)} {a b} (inside : Inside t.strtab t.symbols.val) :
+theorem slim_returns {storage} {nm : Str} {t : SymbolTables} {a b} (inside : Inside t.strtab t.symbols.val) :
     Returns (reject_slim_lto (σ := σ) storage nm t a b) := by
   unfold reject_slim_lto
   refine either (fun _ => value) (fun _ => either (fun _ => ?_) (fun _ => value))
@@ -189,7 +189,7 @@ theorem slim_returns {storage} {nm : Str} {t : SymbolTables (σ := σ)} {a b} (i
 
 omit [Quiet σ] in
 /-- There is a row for each global. The rows of a relink cache are not checked, so this assumes it of them. -/
-theorem rows_enough {keys} {t : SymbolTables (σ := σ)} {lookup ready m} (metas : Metas keys t lookup ready m)
+theorem rows_enough {keys} {t : SymbolTables} {lookup ready m} (metas : Metas keys t lookup ready m)
     (full : ∀ c, lookup.tables = some c → (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length) :
     t.symbols.val.length ≤ t.first_global.val + m.val.length := by
   have this (h : (t.symbols.val.drop t.first_global.val).length ≤ m.val.length) : t.symbols.val.length ≤ t.first_global.val + m.val.length := by
@@ -208,7 +208,7 @@ attribute [returns ↓] policy_returns
 
 /-- What the parser knows about the object when it calls the functions of `Other`. -/
 structure Known (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : Relr.Elf.Objects.FileInfo) (hs : Headers)
-    (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ)) : Prop extends Reached storage nm d f hs scan t where
+    (scan : SectionScan) (t : SymbolTables) : Prop extends Reached storage nm d f hs scan t where
   inside : Inside t.strtab t.symbols.val
 
 /-- The three functions outside the translation that index with what the parser found return for the objects that reach them, and
@@ -227,7 +227,7 @@ structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str
     Returns (bald_input_section_classify.classify_object (σ := σ) par storage
       { «name» := nm, names := scan.names, e_machine := hs.ehdr.e_machine, lld := false, has_rewrites := scan.has_rewrites,
         relas := p.relas, lazy_relas := p.lazy })
-  sized : ∀ {par hs scan t} {q : bald_input_section_classify.Object (σ := σ)} {c : bald_input_section_classify.Classified (σ := σ)},
+  sized : ∀ {par hs scan t} {q : bald_input_section_classify.Object (σ := σ)} {c : bald_input_section_classify.Classified},
     Known storage nm d f hs scan t → q.names = scan.names →
     bald_input_section_classify.classify_object (σ := σ) par storage q = ok (.Ok c) → c.classes.val.length = hs.sections.val.length
 

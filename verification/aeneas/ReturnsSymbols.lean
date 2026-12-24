@@ -1,4 +1,4 @@
-import ReturnsSections
+import ReturnsPolicy
 
 /-! The symbol tables: every step returns. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun LinkBytes ParseReturns
@@ -47,13 +47,13 @@ attribute [returns ↓] local_returns outside_returns
 
 variable [Quiet σ]
 
-theorem facts_returns {r : SymbolRules} {i s} {f : SymbolFacts (σ := σ)} (inside : s.st_name.val < r.strtab.val.length) :
+theorem facts_returns {r : SymbolRules} {i s} {f : SymbolFacts} (inside : s.st_name.val < r.strtab.val.length) :
     Returns (SymbolRules.note r i s f) := by
   unfold SymbolRules.note
   through
-  all_goals exact Quiet.bald_input_policy_names_merge_bytes _ _ _ _ (Nat.le_of_lt inside)
+  all_goals exact names_merge_bytes_returns _ _ _ _ (Nat.le_of_lt inside)
 
-theorem check_returns {r : SymbolRules} {nm i s} {f : SymbolFacts (σ := σ)} : Returns (SymbolRules.check false r nm i s f) := by
+theorem check_returns {r : SymbolRules} {nm i s} {f : SymbolFacts} : Returns (SymbolRules.check false r nm i s f) := by
   unfold SymbolRules.check
   refine either (fun no => by cases no) (fun _ => ?_)
   over a _a
@@ -125,7 +125,7 @@ attribute [returns ↓] renumber_returns commons_returns
 
 omit [Calls σ] [Quiet σ] in
 /-- The loop over the symbols returns. Both copies of it have this form. -/
-theorem symbols_returns {β : Type} {l : Slice Sym} {body : _ → Result (ControlFlow (_ × SymbolFacts (σ := σ)) β)}
+theorem symbols_returns {β : Type} {l : Slice Sym} {body : _ → Result (ControlFlow (_ × SymbolFacts) β)}
     (runs : ∀ it f k, Before l k it → Returns (body (it,f)))
     (goes : ∀ it f k y, Before l k it → body (it,f) = ok (.cont y) → k < l.val.length ∧ Before l (k+1) y.1) {it f} (at_ : Before l 0 it) :
     Returns (loop body (it,f)) := by
@@ -178,7 +178,7 @@ theorem first_loop_returns {nm : Str} {l : Slice Sym} {it names ext f first n m 
 theorem second_loop_returns {nm : Str} {l : Slice Sym} {it names ext f first n m bits} (at_ : Before l 0 it) :
     Returns (parse_symbol_tables_loop1 (σ := σ) false it nm names ext f first n m bits) := first_loop_returns at_
 
-theorem facts_default_returns : Returns (SymbolFacts.Insts.CoreDefaultDefault.default (σ := σ)) := by
+theorem facts_default_returns : Returns (SymbolFacts.Insts.CoreDefaultDefault.default) := by
   unfold SymbolFacts.Insts.CoreDefaultDefault.default
   through
 
@@ -192,11 +192,11 @@ theorem rows_returns (layouts : Layouts σ) {a b : Std.U64} {n} (size : core.mem
   exact ⟨r,run⟩
 
 omit [Calls σ] [Quiet σ] in
-theorem table_there {l : Slice Shdr} {scan : SectionScan (σ := σ)} {i} (seen : Seen l.val l.val.length scan) (some_ : scan.symtab = some i) :
+theorem table_there {l : Slice Shdr} {scan : SectionScan} {i} (seen : Seen l.val l.val.length scan) (some_ : scan.symtab = some i) :
     Returns (Slice.index_usize l i) := slot_there (seen.table i some_).1
 
 omit [Calls σ] [Quiet σ] in
-theorem extra_there {l : Slice Shdr} {scan : SectionScan (σ := σ)} {i n} (seen : Seen l.val l.val.length scan)
+theorem extra_there {l : Slice Shdr} {scan : SectionScan} {i n} (seen : Seen l.val l.val.length scan)
     (some_ : scan.shndx_ext = some (i,n)) : Returns (Slice.index_usize l i) := slot_there (seen.extra i n some_).1
 
 theorem first_loop_after {nm : Str} {l : Slice Sym} {i it names ext f first n m bits} (a : core.slice.Slice.iter l = ok i)
@@ -231,7 +231,7 @@ local macro_rules | `(tactic| called) => `(tactic| exact first_row_returns (by a
 attribute [returns ↓] facts_default_returns
 
 set_option maxHeartbeats 4000000 in
-theorem symbol_tables_returns (layouts : Layouts σ) {par storage} {nm : Str} {hs : Headers} {scan : SectionScan (σ := σ)} {ready}
+theorem symbol_tables_returns (layouts : Layouts σ) {par storage} {nm : Str} {hs : Headers} {scan : SectionScan} {ready}
     (seen : Seen hs.sections.val hs.sections.val.length scan) :
     Returns (symbol_tables (σ := σ) par storage nm hs scan false ready) := by
   unfold symbol_tables
