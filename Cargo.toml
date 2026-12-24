@@ -613,7 +613,7 @@ bald-layout-build-options = { path = "crates/bald-layout-build-options", version
 bald-layout-builtin-order = { path = "crates/bald-layout-builtin-order", version = "14.0.0" }
 bald-layout-builtin-reuse = { path = "crates/bald-layout-builtin-reuse", version = "11.0.0" }
 bald-layout-builtin-segments = { path = "crates/bald-layout-builtin-segments", version = "20.0.0" }
-bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "25.2.0" }
+bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "26.0.0" }
 bald-layout-common-storage = { path = "crates/bald-layout-common-storage", version = "27.0.0" }
 bald-layout-control = { path = "crates/bald-layout-control", version = "7.0.0" }
 bald-layout-debug-unwrap = { path = "crates/bald-layout-debug-unwrap", version = "5.0.0" }

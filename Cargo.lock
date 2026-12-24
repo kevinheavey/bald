@@ -8957,7 +8957,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-step"
-version = "25.2.0"
+version = "26.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-args-elf",
