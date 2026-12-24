@@ -217,13 +217,15 @@ private theorem taken {A B : Type} {R : A → B → Prop} : ∀ {xs ys}, List.Fo
 variable (order : InOrder σ)
 include order
 
-/-- No input is left out, the output was checked, and no file has appeared where there was none. -/
+/-- No input is left out, the output was checked, and no file has appeared where there was none. The plan
+keeps the list of the new names. -/
 theorem inputs_proved {P : Type} {par cache loaded} {manifest : InputManifest} {reads retry} {build : Build P} {plan patches}
     (run : prove_inputs par cache loaded manifest reads retry build = ok (.Ok (plan,patches))) :
     (∃ output copied, bald_input_cache_state.CacheRead.output_path cache = ok (some output) ∧
       prove_output par cache loaded output = ok (.Ok copied)) ∧
     (∃ pool, bald_fast_relink_absent.hold pool (alloc.vec.Vec.deref manifest.misses) = ok true) ∧
-    ∃ fixed elf, ∀ check ∈ manifest.files.val, Checked manifest.null_only build patches.val fixed elf check := by
+    (∃ fixed elf, ∀ check ∈ manifest.files.val, Checked manifest.null_only build patches.val fixed elf check) ∧
+    ∃ repairs copied told, bald_fast_relink_plan.NullUpdatePlan.new repairs manifest.rename copied told = ok plan := by
   unfold prove_inputs at run
   peel run with o found
   peel run with r supplied
@@ -289,7 +291,8 @@ theorem inputs_proved {P : Type} {par cache loaded} {manifest : InputManifest} {
     peel run with v copied
     peel run with plan made
     cases ParseRun.same run
-    exact finish kept swept rfl looked rfl
+    obtain ⟨output,missing,all⟩ := finish kept swept rfl looked rfl
+    exact ⟨output,missing,all,_,_,_,made⟩
 
 #print axioms sweep_known
 #print axioms inputs_proved

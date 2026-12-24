@@ -199,11 +199,11 @@ modules = { ImagePlace = ["placed"], ImageEntries = ["entries_written"], ImageTa
 [fast-relink-cache]
 roots = ["crate::manifest::CommandMatch::check", "crate::prove_output", "bald_fast_relink_sweep::file_verdict", "bald_fast_relink_sweep::sweep", "crate::prove", "crate::manifest::decode", "crate::manifest::paired", "crate::manifest::fates", "crate::manifest::churned", "bald_fast_relink_inspect::contents", "bald_fast_relink_inspect::probe", "bald_fast_relink_inspect::read_hashed"]
 include = ["bald_fast_relink_sweep::_", "bald_fast_relink_inspect::_", "bald_input_cache_format::EntryView", "bald_fast_relink_plan::input::_", "bald_input_cache_format::Loaded", "bald_input_cache_format::recorded::RecordedCommand", "bald_input_cache_format::recorded::_::strict", "bald_input_cache_format::recorded::_::rename", "bald_fast_relink_plan::input::_::time", "bald_input_name::NoteTime", "bald_input_name::_::eq", "bald_input_cache_io::is_loaded_output", "bald_input_cache_io::output_digest::matches_cached", "bald_input_cache_io::output_digest::matches"]
-opaque = ["bald_fast_relink_sweep::is_macho", "bald_fast_relink_sweep::parallel", "crate::kept_read", "crate::retry::ReplaceRetry", "bald_fast_relink_plan::Resizes", "crate::report_output", "crate::report_resized", "crate::rejects_before_output", "crate::manifest::not_renamed", "crate::manifest::rename_records", "crate::manifest::rename_import_lists", "crate::manifest::disk_path", "crate::manifest::warns_of_renamed", "bald_input_cache_io::output_digest::holds", "bald_fast_relink_inspect::resized", "bald_fast_relink_inspect::candidate_hash", "bald_fast_relink_inspect::record_digest", "bald_fast_relink_inspect::read_candidate", "bald_fast_relink_inspect::within_policy", "bald_fast_relink_inspect::refused_unread", "bald_fast_relink_inspect::refused_read", "bald_fast_relink_inspect::on_pool", "bald_fast_relink_inspect::every", "bald_fast_relink_inspect::repairs", "bald_fast_relink_inspect::read_rest", "bald_fast_relink_inspect::probe_renamed", "bald_fast_relink_inspect::patch_renamed", "bald_fast_relink_inspect::sampled", "bald_fast_relink_inspect::rebuilt_size", "bald_fast_relink_inspect::cache_repair", "bald_fast_relink_inspect::Build", "bald_fast_relink_inspect::_::patch"]
+opaque = ["bald_fast_relink_sweep::is_macho", "bald_fast_relink_sweep::parallel", "crate::kept_read", "crate::retry::ReplaceRetry", "bald_fast_relink_plan::Resizes", "crate::report_output", "crate::report_resized", "crate::rejects_before_output", "crate::manifest::not_renamed", "crate::manifest::rename_import_lists", "crate::manifest::disk_path", "crate::manifest::warns_of_renamed", "bald_input_cache_io::output_digest::holds", "bald_fast_relink_inspect::resized", "bald_fast_relink_inspect::counted", "bald_fast_relink_inspect::inspection_bytes", "bald_fast_relink_inspect::candidate_hash", "bald_fast_relink_inspect::record_digest", "bald_fast_relink_inspect::read_candidate", "bald_fast_relink_inspect::within_policy", "bald_fast_relink_inspect::refused_unread", "bald_fast_relink_inspect::refused_read", "bald_fast_relink_inspect::on_pool", "bald_fast_relink_inspect::every", "bald_fast_relink_inspect::repairs", "bald_fast_relink_inspect::read_rest", "bald_fast_relink_inspect::probe_renamed", "bald_fast_relink_inspect::patch_renamed", "bald_fast_relink_inspect::sampled", "bald_fast_relink_inspect::rebuilt_size", "bald_fast_relink_inspect::cache_repair", "bald_fast_relink_inspect::Build", "bald_fast_relink_inspect::_::patch"]
 parallel = true
 arbitrary = true
 cases = "RelinkRecordCases"
-modules = { Straight = [], ParseRun = [], PartialLoop = [], RelinkRecord = ["command_known", "output_known", "digest_known", "input_known", "contents_known"], RelinkInspect = ["sorted_known", "inspected"], RelinkSweep = ["sweep_known", "inputs_proved"], RelinkManifest = ["files_known", "decode_known"], RelinkRename = ["paired_known", "rename_known", "renamed_decoded"], RelinkChurn = ["fates_known", "churned_known"], RelinkJoin = ["swept_same", "read_same", "command_same", "output_kept", "relink_allowed", "renamed_allowed", "churn_allowed"] }
+modules = { Straight = [], ParseRun = [], PartialLoop = [], MapRun = [], RelinkRecord = ["command_known", "output_known", "digest_known", "input_known", "contents_known"], RelinkInspect = ["sorted_known", "inspected"], RelinkSweep = ["sweep_known", "inputs_proved"], RelinkManifest = ["files_known", "decode_known"], RelinkRename = ["paired_known", "records_known", "rename_known", "renamed_decoded"], RelinkChurn = ["fates_known", "churned_known"], RelinkJoin = ["swept_same", "read_same", "command_same", "output_kept", "relink_allowed", "renamed_allowed", "churn_allowed"] }
 
 [fast-relink-cache.models]
 "Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
@@ -213,6 +213,22 @@ modules = { Straight = [], ParseRun = [], PartialLoop = [], RelinkRecord = ["com
 "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
 "core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
 
+# A relink whose command differs in codegen units only.
+[elf-replace-churn]
+roots = ["crate::churned_paths"]
+include = ["bald_fast_relink_cache::manifest::repeated", "bald_fast_relink_plan::input::_", "bald_fast_relink_plan::CacheRenamePlan", "bald_fast_relink_plan::ForeignChanges", "bald_fast_relink_plan::Churn", "bald_input_cache_format::Loaded", "bald_input_cache_format::EntryView", "bald_input_cache_format::recorded::RecordedCommand", "bald_input_cache_format::recorded::_::strict", "bald_input_name::NoteTime"]
+opaque = ["crate::reordered_rlibs", "crate::order::_", "crate::proved", "crate::read_all"]
+arbitrary = true
+cases = "RelinkUnitsCases"
+modules = { Straight = [], ParseRun = [], PartialLoop = [], MapRun = [], RelinkUnits = ["named_known", "came_known", "followed_known", "ordered_known", "units_known"] }
+
+[elf-replace-churn.models]
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
+"std.collections.hash.map.HashMap.contains_key" = "fun m k => do let found ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 k m.entries; ok found.isSome"
+"std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
+
 # The options, names and refusals that let a patch be tried.
 [elf-relink]
 roots = ["crate::declined", "bald_elf_replace_admit::refusal", "bald_elf_replace_admit::_::for_miss", "bald_fast_relink_probe::changes_are_name_free", "bald_fast_relink_probe::all_name_free"]
@@ -221,6 +237,20 @@ opaque = ["crate::gdb::changed"]
 arbitrary = true
 cases = "RelinkOptionsCases"
 modules = { Straight = [], StubBytes = [], ParseRun = [], RelinkOptions = ["refusal_known", "declined_known", "names_known", "changes_known", "misses_known", "object_known"] }
+
+# An object is only laid out again after these checks, whatever found the changes.
+[elf-replace-relink]
+roots = ["crate::prepare"]
+include = ["bald_input_cache_format::Loaded", "bald_fast_relink_plan::ForeignChanges"]
+opaque = ["crate::paused", "crate::attempt", "crate::fetched", "crate::churned", "crate::inspected"]
+arbitrary = true
+cases = "RelinkPrepareCases"
+modules = { Straight = [], ParseRun = [], RelinkPrepare = ["named_known", "prepared_known"] }
+
+[elf-replace-relink.models]
+# Aeneas prints the type of a function that is passed on without its brackets.
+"P.Insts.CoreOpsFunctionFnOnceTupleTOption.call_once" = ": (T → Result (Option T)) → T → Result (Option T) := fun f x => f x"
+"P.Insts.CoreOpsFunctionFnOnceTupleTArc.call_once" = ": (T → Result (alloc.rcs.arc.Arc T)) → T → Result (alloc.rcs.arc.Arc T) := fun f x => f x"
 
 [input-name]
 roots = ["crate::fold_stamp"]

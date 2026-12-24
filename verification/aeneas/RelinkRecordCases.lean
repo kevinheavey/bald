@@ -72,4 +72,9 @@ def RelinkGone : Option (List (Option Nat)) :=
   (value (manifest.fates copy exact hash exact hash (slice 1#u64 2#u64) (slice 5#u64 6#u64) ⟨[(5#u64,7#u64)]⟩)).map
     fun fates => fates.entries.map fun entry => entry.2.map (·.val)
 
+/-- The second input has a new name. -/
+def RelinkListed : Option (List (String × String)) :=
+  (value (manifest.rename_direct (slice (toStr "a.o",0#usize) (toStr "b.o",8#usize)) (slice (toStr "a.o") (toStr "c.o"))
+    ⟨.new _,.new _,.new _,0#u64,0#u64⟩)).map fun plan => plan.renamed.val
+
 end RelinkRecordCases

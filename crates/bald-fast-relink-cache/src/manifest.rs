@@ -49,7 +49,7 @@ pub(crate) fn decode<'arg: 'link, 'link>(
     let (Absent { misses, warnings, null_only, names_inputs }, cursor) = decode_absent(cursor, counts.misses)?;
 
     let (files, misses, rename) = if let CommandMatch::Rename { args_hash, rename_args_hash } = command {
-        let (files, plan) = decode_rename(
+        let (files, mut plan) = decode_rename(
             loaded,
             files,
             cursor,
@@ -58,7 +58,7 @@ pub(crate) fn decode<'arg: 'link, 'link>(
             rename_args_hash,
             current_direct_inputs,
         )?;
-        let (misses, plan) = rename_import_lists(plan, misses)?;
+        let misses = rename_import_lists(&plan.renamed, misses, &mut plan.writes)?;
         (files, misses, Some(plan))
     } else {
         (files, misses, None)
@@ -75,7 +75,8 @@ pub(crate) fn decode<'arg: 'link, 'link>(
     {
         return None;
     }
-    let files = files_on_disk(root, files);
+    // Without a root directory each check already has its path as the one on disk.
+    let files = if root.is_some() { files_on_disk(root, files) } else { files };
     Some(InputManifest { files, misses, warnings, rename, null_only })
 }
 
@@ -87,7 +88,7 @@ fn warns_of_renamed(plan: &CacheRenamePlan, warnings: &[&str]) -> bool {
 
 /// `step` taken `count` times from `state`.
 #[inline(always)]
-fn repeated<S>(count: usize, state: S, step: impl Fn(S) -> Option<S>) -> Option<S> {
+pub fn repeated<S>(count: usize, state: S, step: impl Fn(S) -> Option<S>) -> Option<S> {
     let mut state = state;
     for _ in 0..count {
         state = step(state)?;
@@ -174,18 +175,19 @@ fn files_on_disk<'link>(root: Option<&Path>, files: Vec<FileCheck<'link>>) -> Ve
 /// archive's name: where it found none, a renamed archive must have none
 /// beside its new name, now and in later links.
 fn rename_import_lists<'link>(
-    mut plan: CacheRenamePlan,
+    renamed: &[(String, String)],
     mut misses: Vec<Miss<'link>>,
-) -> Option<(Vec<Miss<'link>>, CacheRenamePlan)> {
+    writes: &mut Vec<(usize, String)>,
+) -> Option<Vec<Miss<'link>>> {
     let list = |path: &str| Path::new(path).with_extension("imports").into_os_string().into_string().ok();
     let mut lists: FxHashMap<String, Vec<usize>> = Default::default();
     for (i, (path, _)) in misses.iter().enumerate().filter(|(_, (path, _))| path.ends_with(".imports")) {
         lists.entry(path.clone().into_owned()).or_default().push(i);
     }
     if lists.is_empty() {
-        return Some((misses, plan));
+        return Some(misses);
     }
-    for (old, new) in &plan.renamed {
+    for (old, new) in renamed {
         let Some(at) = list(old).and_then(|old| lists.get(&old)) else { continue };
         let new = list(new)?;
         for &i in at {
@@ -194,10 +196,10 @@ fn rename_import_lists<'link>(
                 return None;
             }
             *path = Cow::Owned(new.clone());
-            plan.writes.push((*field_offset, new.clone()));
+            writes.push((*field_offset, new.clone()));
         }
     }
-    Some((misses, plan))
+    Some(misses)
 }
 
 fn decode_rename<'arg: 'link, 'link>(
@@ -282,25 +284,24 @@ fn paired<K: Copy + Eq + std::hash::Hash>(
     let mut reverse = FxHashMap::default();
     for (index, &new) in new.iter().enumerate() {
         let old = old[index].0;
-        if refused(old, new) || !agrees(&forward, old, new) || !agrees(&reverse, new, old) {
+        if refused(old, new) || !agrees(&mut forward, old, new) || !agrees(&mut reverse, new, old) {
             return None;
         }
-        forward.insert(old, new);
-        reverse.insert(new, old);
     }
     Some(forward)
 }
 
-/// Whether `name` stands for `other`, or for nothing yet.
-fn agrees<K: Copy + Eq + std::hash::Hash>(names: &FxHashMap<K, K>, name: K, other: K) -> bool {
-    names.get(&name).is_none_or(|&seen| seen == other)
+/// Let `name` stand for `other`, and say whether it stood for that, or for nothing, before.
+#[inline(always)]
+fn agrees<K: Copy + Eq + std::hash::Hash>(names: &mut FxHashMap<K, K>, name: K, other: K) -> bool {
+    names.insert(name, other).is_none_or(|seen| seen == other)
 }
 
 /// The inputs under their new names.
 fn moved<'link>(files: Vec<FileCheck<'link>>, forward: &FxHashMap<&'link str, &'link str>) -> Vec<FileCheck<'link>> {
     (files.into_iter())
         .map(|file| match renamed(forward, file.cache_path) {
-            Some(path) => FileCheck { path, renamed: true, ..file },
+            Some(path) => FileCheck { path, disk_path: Cow::Borrowed(path), renamed: true, ..file },
             None => file,
         })
         .collect()
@@ -313,8 +314,8 @@ fn renamed<K: Copy + Eq + std::hash::Hash>(forward: &FxHashMap<K, K>, name: K) -
     }
 }
 
-/// What became of each of the `old` inputs: its new path, or nothing if it is gone. `names` are
-/// their stable names, and `now` has the new paths by theirs.
+/// What became of the `old` inputs that are not where they were: the new path of each, or nothing if
+/// it is gone. `names` are their stable names, and `now` has the new paths by theirs.
 pub fn fates<K: Copy + Eq + std::hash::Hash, N: Eq + std::hash::Hash>(
     old: &[K],
     names: &[N],
@@ -322,7 +323,12 @@ pub fn fates<K: Copy + Eq + std::hash::Hash, N: Eq + std::hash::Hash>(
 ) -> FxHashMap<K, Option<K>> {
     let mut fates = FxHashMap::default();
     for (index, &path) in old.iter().enumerate() {
-        fates.insert(path, now.get(&names[index]).copied());
+        match now.get(&names[index]) {
+            Some(&new) if new == path => {}
+            new => {
+                fates.insert(path, new.copied());
+            }
+        }
     }
     fates
 }
@@ -335,7 +341,6 @@ pub fn churned<'link>(
     (files.into_iter())
         .filter_map(|file| match fates.get(file.cache_path) {
             Some(None) => None,
-            Some(&Some(path)) if path == file.cache_path => Some(file),
             Some(&Some(path)) => Some(FileCheck { path, disk_path: Cow::Borrowed(path), renamed: true, ..file }),
             None => Some(file),
         })
@@ -348,27 +353,43 @@ fn rename_records(
     files: &[FileCheck<'_>],
     old: &[(&str, usize)],
     new: &[&str],
-    mut plan: CacheRenamePlan,
+    plan: CacheRenamePlan,
 ) -> Option<CacheRenamePlan> {
-    for (&(old, field_offset), &new) in old.iter().zip(new) {
-        if old != new {
-            plan.writes.push((field_offset, new.to_owned()));
-            plan.renamed.push((old.to_owned(), new.to_owned()));
-        }
-    }
+    let plan = rename_direct(old, new, plan);
     if plan.writes.is_empty() {
         return None;
     }
-    for check in files.iter().filter(|check| check.renamed) {
-        let new = check.path;
-        plan.writes.push((check.path_field_off, new.to_owned()));
-        if let Some(entry) = loaded.index.get(check.cache_path.as_bytes()) {
-            if entry.path_len != new.len() {
-                return None;
-            }
-            plan.writes.push((entry.path_off, new.to_owned()));
-            plan.key_checks.push(loaded.renamed_key_check(entry, check.cache_path.as_bytes(), new.as_bytes())?);
+    let mut plan = plan;
+    for check in files {
+        if check.renamed {
+            plan = rename_note(loaded, check, plan)?;
         }
+    }
+    Some(plan)
+}
+
+fn rename_direct(old: &[(&str, usize)], new: &[&str], mut plan: CacheRenamePlan) -> CacheRenamePlan {
+    for (index, &new) in new.iter().enumerate() {
+        let (old, field_offset) = old[index];
+        if old == new {
+            continue;
+        }
+        plan.writes.push((field_offset, new.to_owned()));
+        plan.renamed.push((old.to_owned(), new.to_owned()));
+    }
+    plan
+}
+
+#[inline(always)]
+fn rename_note(loaded: &Loaded<'_>, check: &FileCheck<'_>, mut plan: CacheRenamePlan) -> Option<CacheRenamePlan> {
+    let new = check.path;
+    plan.writes.push((check.path_field_off, new.to_owned()));
+    if let Some(entry) = loaded.index.get(check.cache_path.as_bytes()) {
+        if entry.path_len != new.len() {
+            return None;
+        }
+        plan.writes.push((entry.path_off, new.to_owned()));
+        plan.key_checks.push(loaded.renamed_key_check(entry, check.cache_path.as_bytes(), new.as_bytes())?);
     }
     Some(plan)
 }

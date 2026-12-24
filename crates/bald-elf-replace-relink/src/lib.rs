@@ -1,6 +1,6 @@
 use bald_args_common::IcfArg;
-use bald_elf_replace_admit::GcMode;
 use bald_elf_replace_admit::warnings::Replay;
+use bald_elf_replace_admit::{GcMode, Inspection};
 use bald_elf_replace_capacity as capacity;
 use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
@@ -37,10 +37,10 @@ mod calls {
         Ok(loaded.transpose()?.unwrap_or(empty).finish())
     }
 }
-mod exports;
 use bald_args_elf::{LinkArgs, OutputKind};
 use bald_elf_replace::{Changed, Options};
 use bald_elf_replace_elf::TlsCalls;
+use bald_elf_replace_exports as exports;
 use bald_elf_replace_names::Renames;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::changed_objects;
@@ -74,6 +74,10 @@ enum FinalImage {
     Shared,
 }
 impl FinalImage {
+    fn of(kind: OutputKind) -> Self {
+        if kind.is_shared() { Self::Shared } else { Self::Executable }
+    }
+
     fn tls_calls(self) -> TlsCalls {
         match self {
             Self::Executable => TlsCalls::Relax,
@@ -158,7 +162,6 @@ pub fn prepare<'cmd>(
     };
     let began = bald_elf_replace_spaced::begin();
     // A unit swapped for another leaves the list as long: no rename then.
-    use bald_elf_replace_admit::Inspection;
     let inspection =
         Inspection::for_miss(miss).ok_or_else(|| Some(format!("the relink needs a full link ({miss:?})")))?;
     if let Some(why) = bald_elf_replace_admit::refusal(args) {
@@ -171,9 +174,32 @@ pub fn prepare<'cmd>(
         spaced().unserved();
         return Err(Some("a link with an implicit linker script is not re-placed".into()));
     }
-    let mut previous_pause = spaced();
-    let budget_retry =
-        inspection != Inspection::Churn && previous_pause.checks_budget() && !active(context.cache_read());
+    let budget_retry = paused(context.cache_read(), &mut spaced(), inspection)?;
+    let output = FinalImage::of(elf.output_kind);
+    let script = elf.dynamic.version_script.clone().map(std::sync::Arc::new);
+    let exports = exports::Policy::of(elf, script.clone()).map(std::sync::Arc::new);
+    let required = bald_elf_replace_admit::required(args);
+    if inspection == Inspection::Broad {
+        capacity::image_supported(context.cache_read(), output.tls_calls()).map_err(Some)?;
+    }
+    let state = fetched(context.cache_read(), args.common.threads != Some(1));
+    let changes = if inspection == Inspection::Churn {
+        churned(par, context, args, previous)?
+    } else {
+        inspected(par, context, args, retry, (began, budget_retry))?
+    };
+    // The verdict has no renames to check: the refused proof took them with it.
+    let changes = named(changes, context.cache_read().chroot())?;
+    Ok(attempt(args, *miss, changes, Setup { began, state, output, script, exports, required }))
+}
+
+/// Refuse while the attempts of this output rest, and say whether this one tries again what was over budget.
+fn paused(
+    cache: CacheRead<'_>,
+    previous_pause: &mut bald_elf_replace_spaced::Record,
+    inspection: Inspection,
+) -> Result<bool, Option<String>> {
+    let budget_retry = inspection != Inspection::Churn && previous_pause.checks_budget() && !active(cache);
     if let Some(backoff) = previous_pause.skips()
         && !budget_retry
     {
@@ -185,33 +211,98 @@ pub fn prepare<'cmd>(
         // linking it in full took Bald's own debug build 1.1 s against
         // 0.15 s. The first input found changed ends the attempt
         // (`bald_elf_replace_spaced::looks_for_unchanged`).
-        if !active(context.cache_read()) {
+        if !active(cache) {
             if inspection == Inspection::Churn {
                 return Err(bald_elf_replace_spaced::waiting().err());
             }
             bald_elf_replace_spaced::wait_for_unchanged();
         }
     }
-    let output = if elf.output_kind.is_shared() { FinalImage::Shared } else { FinalImage::Executable };
-    let script = elf.dynamic.version_script.clone().map(std::sync::Arc::new);
-    let exports = exports::Policy::of(elf, script.clone()).map(std::sync::Arc::new);
-    let required = bald_elf_replace_admit::required(args);
-    if inspection == Inspection::Broad {
-        capacity::image_supported(context.cache_read(), output.tls_calls()).map_err(Some)?;
+    Ok(budget_retry)
+}
+
+fn fetched(cache: CacheRead<'_>, parallel: bool) -> Option<bald_elf_replace_state::Fetching> {
+    let (loaded, path) = cache.loaded().zip(cache.cache_path())?;
+    let identity = (loaded.generation, loaded.out_size, loaded.elf_state);
+    Some(State::fetch_for_image(state_path(path), identity, parallel))
+}
+
+/// `changes`, unless the output can depend on the name of an input that they rename.
+fn named(changes: ForeignChanges, root: Option<&std::path::Path>) -> Result<ForeignChanges, Option<String>> {
+    if bald_fast_relink_probe::changes_are_name_free(&changes, root) {
+        Ok(changes)
+    } else {
+        Err(Some("the name of a renamed input can reach the output".to_owned()))
     }
-    let read = context.cache_read();
-    let fetch = |(loaded, path): (&bald_input_cache_format::Loaded<'_>, _)| {
-        let identity = (loaded.generation, loaded.out_size, loaded.elf_state);
-        State::fetch_for_image(state_path(path), identity, args.common.threads != Some(1))
-    };
-    let state = read.loaded().zip(read.cache_path()).map(fetch);
-    // The verdict has no renames to check: the refused proof took them with it.
-    let root = context.cache_read().chroot();
-    let named = |changes: ForeignChanges| match bald_fast_relink_probe::changes_are_name_free(&changes, root) {
-        true => Ok(changes),
-        false => Err(Some("the name of a renamed input can reach the output".to_owned())),
-    };
-    let attempt = |changes: ForeignChanges| Attempt {
+}
+
+/// What changed besides codegen units that came or went.
+fn churned(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    args: &LinkArgs<'_, '_>,
+    previous: Option<bald_elf_replace_churn::Record>,
+) -> Result<ForeignChanges, Option<String>> {
+    // A dependency file would list the cached link's inputs.
+    if args.common.dependency_file.is_some() {
+        return Err(Some("a dependency file needs a full link".into()));
+    }
+    bald_elf_replace_churn::churned(par, context.cache_read(), previous, &args.common.inputs)
+        .map_err(|reason| Some(format!("the relink needs a full link: {reason}")))
+}
+
+/// What changed in a link with the same inputs, by name or by place.
+fn inspected(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    args: &LinkArgs<'_, '_>,
+    retry: Option<bald_fast_relink_cache::retry::ReplaceRetry<'_>>,
+    (began, budget_retry): (std::time::Instant, bool),
+) -> Result<ForeignChanges, Option<String>> {
+    let inspect = || bald_fast_relink_probe::cached_replace_relink(par, context.cache_read(), &args.common.inputs);
+    match retry.and_then(|retry| retry.inspect(par, context.cache_read())).unwrap_or_else(inspect) {
+        ForeignVerdict::Changed(changes) => Ok(changes),
+        ForeignVerdict::Full(_) if bald_elf_replace_spaced::looks_for_unchanged() => {
+            Err(bald_elf_replace_spaced::waiting().err())
+        }
+        ForeignVerdict::Full(miss) => {
+            let budget = matches!(
+                miss,
+                FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. }
+            );
+            bald_elf_replace_spaced::Record::of(context.cache_read().cache_path()).inspected(
+                began.elapsed(),
+                budget,
+                budget_retry,
+            );
+            Err(Some(format!("its changed inputs: {miss:?}")))
+        }
+        ForeignVerdict::Null(plan) if active(context.cache_read()) && !Renames::of(plan.rename.as_ref()).is_empty() => {
+            Ok(ForeignChanges::new(plan.into_update(), Vec::new()))
+        }
+        ForeignVerdict::Null(_) => Err(None),
+    }
+}
+
+/// What an attempt has besides its options and changes.
+struct Setup {
+    began: std::time::Instant,
+    state: Option<bald_elf_replace_state::Fetching>,
+    output: FinalImage,
+    script: Option<std::sync::Arc<bald_version_script::VersionScript>>,
+    exports: Option<std::sync::Arc<exports::Policy>>,
+    required: rustc_hash::FxHashSet<Vec<u8>>,
+}
+
+fn attempt<'cmd>(
+    args: &LinkArgs<'cmd, '_>,
+    miss: FastRelinkMiss,
+    changes: ForeignChanges,
+    setup: Setup,
+) -> Attempt<'cmd> {
+    let elf = args.elf;
+    let Setup { began, state, output, script, exports, required } = setup;
+    Attempt {
         began,
         elf,
         changes,
@@ -221,7 +312,7 @@ pub fn prepare<'cmd>(
         relax: elf.optimization.relax,
         lld: elf.linking.ld_lld,
         dead_reloc: elf.linking.z_flags.dead_reloc.clone(),
-        miss: *miss,
+        miss,
         stats: args.common.stats,
         discard_locals: args.common.discard_locals,
         parallel: args.common.threads != Some(1),
@@ -257,37 +348,9 @@ pub fn prepare<'cmd>(
             .filter(|(_, _, provide, _)| *provide)
             .map(|(name, _, _, _)| name.clone())
             .collect(),
-    };
-    if inspection == Inspection::Churn {
-        // A dependency file would list the cached link's inputs.
-        if args.common.dependency_file.is_some() {
-            return Err(Some("a dependency file needs a full link".into()));
-        }
-        return bald_elf_replace_churn::churned(par, context.cache_read(), previous, &args.common.inputs)
-            .map_err(|reason| Some(format!("the relink needs a full link: {reason}")))
-            .and_then(named)
-            .map(attempt);
-    }
-    let inspect = || bald_fast_relink_probe::cached_replace_relink(par, context.cache_read(), &args.common.inputs);
-    match retry.and_then(|retry| retry.inspect(par, context.cache_read())).unwrap_or_else(inspect) {
-        ForeignVerdict::Changed(changes) => named(changes).map(attempt),
-        ForeignVerdict::Full(_) if bald_elf_replace_spaced::looks_for_unchanged() => {
-            Err(bald_elf_replace_spaced::waiting().err())
-        }
-        ForeignVerdict::Full(miss) => {
-            let budget = matches!(
-                miss,
-                FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. }
-            );
-            spaced().inspected(began.elapsed(), budget, budget_retry);
-            Err(Some(format!("its changed inputs: {miss:?}")))
-        }
-        ForeignVerdict::Null(plan) if active(context.cache_read()) && !Renames::of(plan.rename.as_ref()).is_empty() => {
-            named(ForeignChanges::new(plan.into_update(), Vec::new())).map(attempt)
-        }
-        ForeignVerdict::Null(_) => Err(None),
     }
 }
+
 /// Consume one attempt. A success includes replaying its retained diagnostics.
 /// On refusal the full link issues its own diagnostics instead.
 #[expect(clippy::too_many_arguments, reason = "The diagnostic sink accompanies the output transaction")]

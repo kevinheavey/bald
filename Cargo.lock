@@ -4174,6 +4174,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-exports"
+version = "1.0.0"
+dependencies = [
+ "bald-args-elf",
+ "bald-elf-replace",
+ "bald-elf-replace-image",
+ "bald-elf-replace-symtab",
+ "bald-elf-types",
+ "bald-par",
+ "bald-version-script",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-first"
 version = "10.0.0"
 dependencies = [
@@ -4811,6 +4825,7 @@ dependencies = [
  "bald-elf-replace-demand",
  "bald-elf-replace-demand-order",
  "bald-elf-replace-elf",
+ "bald-elf-replace-exports",
  "bald-elf-replace-first",
  "bald-elf-replace-folds",
  "bald-elf-replace-image",
@@ -4841,7 +4856,6 @@ dependencies = [
  "bald-elf-replace-spaced",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
- "bald-elf-replace-symtab",
  "bald-elf-replace-verified",
  "bald-elf-replace-winners",
  "bald-elf-replace-writable",

@@ -513,6 +513,7 @@ theorem serial_known {P : Type} {par loaded candidates limit parallel} {build : 
     (run : bald_fast_relink_inspect.inspect_serial par loaded candidates limit build parallel = ok (.Ok result)) :
     Known limit.null_only build candidates result := by
   unfold bald_fast_relink_inspect.inspect_serial at run
+  peel run with weighed large
   obtain ⟨outs,made,all⟩ := turns_known (Q := Early) (fun s v asked i a at_ => by
     have known := ahead_known order asked
     obtain ⟨inside,eq⟩ := List.getElem?_eq_some_iff.mp at_
@@ -524,8 +525,17 @@ theorem serial_known {P : Type} {par loaded candidates limit parallel} {build : 
   pass run with val is
   subst is
   peel run with bytes sized
-  cases ParseRun.same run
-  exact next_known early asked
+  have known := next_known early asked
+  obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
+  · cases ParseRun.same run
+    exact known
+  obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
+  · peel run with one single
+    peel run with cost weighing
+    cases ParseRun.same run
+    exact known
+  · cases ParseRun.same run
+    exact known
 
 omit order in
 theorem chained {P : Type} {first rest : alloc.vec.Vec (Inspected P)} {iter} {start result : Inspection P}
