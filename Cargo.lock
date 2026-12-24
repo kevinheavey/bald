@@ -17833,9 +17833,11 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-export"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-input-name",
+ "bald-par",
+ "bald-rayon",
  "bald-version-script",
  "rustc-hash",
 ]
@@ -19461,6 +19463,7 @@ version = "1.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-par",
  "bald-pe-auto-export",
  "bald-pe-export",
  "bald-pe-export-request",
@@ -21409,6 +21412,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-msvc-demangle",
+ "bald-par",
  "bald-pe-arm64ec-names",
  "bald-pe-auto-export",
  "bald-pe-export",
@@ -21418,6 +21422,8 @@ dependencies = [
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+ "bald-rayon",
+ "bald-test-support-par",
  "bstr",
  "rustc-hash",
 ]

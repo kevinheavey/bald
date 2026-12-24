@@ -185,10 +185,11 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         order.section_order(data.iter().map(|&(oi, di)| objects[oi].data_names[di]));
     }
     let symbol_rank = |r: Ref| order.rank(symbol_name(r));
-    let mut exports: Vec<_> = exports.into_iter().collect();
-    exports.sort_by_key(|&(_, r)| symbol_rank(r));
+    let mut exports: Vec<_> = exports.into_iter().map(|(name, r)| (symbol_rank(r), (name, r))).collect();
+    exports.sort_by_key(|&(rank, _)| rank);
     let export_ranks: hashbrown::HashMap<String, _> =
-        (exports.iter()).map(|(name, r)| (name.clone(), symbol_rank(*r))).collect();
+        (exports.iter()).map(|(rank, (name, _))| (name.clone(), *rank)).collect();
+    let exports: Vec<_> = exports.into_iter().map(|(_, export)| export).collect();
     let emit_export = |(name, r): (String, Ref),
                        globals: &mut Vec<(u32, Vec<u8>)>,
                        rows: &mut Vec<(String, u8, u32)>|
@@ -337,10 +338,10 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         if *kind == 2 { (0, 0, 0) } else { export_ranks.get(name).copied().unwrap_or_else(|| order.rank(name)) }
     };
     if wrapper_ids.is_empty() {
-        export_rows.sort_by_key(export_rank);
+        export_rows.sort_by_cached_key(export_rank);
     } else {
         let wrappers: HashSet<u32> = wrapper_ids.values().copied().collect();
-        export_rows.sort_by_key(|row| {
+        export_rows.sort_by_cached_key(|row| {
             // These two are not wrapped, but stand where wasm-ld has their wrappers.
             let wrapped = row.1 == 0
                 && (wrappers.contains(&row.2)

@@ -62,7 +62,10 @@ fn main() {
         dll_name: b"audit.dll",
         stdcall: StdcallExports { msvc: parts[1] == "msvc", ..Default::default() },
     };
-    let run = |input| plan(&[], &[], &commons, opts, false, input, parts[0] == "merge").unwrap();
+    let run = |input| {
+        bald_test_support_par::par(|par| plan(par, (&[], &[]), &commons, opts, false, input, parts[0] == "merge"))
+            .unwrap()
+    };
     let result = run(input.clone());
     let fingerprint = fingerprint(&result);
     let assigned = result.requests.len();

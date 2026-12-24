@@ -378,8 +378,8 @@ pub fn prepare_timed<'a>(
     phase("pe-import-plan");
     let input_edata = sections.has_input_exports(objects);
     let exports = bald_pe_write_exports::plan(
-        objects,
-        &sections.placements,
+        par,
+        (objects, &sections.placements),
         &symbols.common_place,
         export_options,
         export_options.filter.i386,

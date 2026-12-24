@@ -23,15 +23,17 @@ fn identical_keys_keep_the_first_request_from_the_preferred_source() {
     second.private = true;
     for prefix in 0..=2 {
         let command_line = vec![request("unused".into()); 2 - prefix];
-        let result = plan(
-            &[],
-            &[],
-            &FxHashMap::default(),
-            options(&command_line, StdcallExports::default()),
-            false,
-            vec![first.clone(), second.clone()],
-            false,
-        )
+        let result = bald_test_support_par::par(|par| {
+            plan(
+                par,
+                (&[], &[]),
+                &FxHashMap::default(),
+                options(&command_line, StdcallExports::default()),
+                false,
+                vec![first.clone(), second.clone()],
+                false,
+            )
+        })
         .unwrap();
         assert_eq!(result.requests[0].data, prefix == 1);
         assert_eq!(result.requests[0].private, prefix == 1);
@@ -45,7 +47,10 @@ fn reverse_sorted_duplicates_are_numbered_by_name_with_stdcall_renames() {
     input.extend(input.clone());
     let entries = |kill_at, add_alias| {
         let stdcall = StdcallExports { kill_at, add_alias, ..Default::default() };
-        let result = plan(&[], &[], &FxHashMap::default(), options(&[], stdcall), true, input.clone(), false).unwrap();
+        let result = bald_test_support_par::par(|par| {
+            plan(par, (&[], &[]), &FxHashMap::default(), options(&[], stdcall), true, input.clone(), false)
+        })
+        .unwrap();
         assert!(result.warnings.is_empty());
         assert!(result.edata.is_some());
         result

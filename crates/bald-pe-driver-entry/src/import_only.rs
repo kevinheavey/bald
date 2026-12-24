@@ -61,7 +61,7 @@ pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkReques
     };
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     let collected = collect(&[], &[], options, i386)?;
-    let assigned = plan(&[], &[], &Default::default(), options, i386, collected, true)?;
+    let assigned = plan(par, (&[], &[]), &Default::default(), options, i386, collected, true)?;
     let exports: Vec<_> = assigned.requests.into_iter().map(|request| request.into_symbol()).collect();
     if !args.no_implib {
         let path = args

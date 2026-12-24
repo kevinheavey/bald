@@ -78,6 +78,17 @@ impl AutoExportFilter<'_> {
     }
 }
 
+/// `names` for [`AutoExportFilter::symbol_set`]. Clang lists each hidden
+/// function in every object that has a copy: most repeat.
+pub fn symbol_set(par: &bald_par::Par, names: &[String]) -> rustc_hash::FxHashSet<Vec<u8>> {
+    use rayon::prelude::*;
+    type Names<T> = rustc_hash::FxHashSet<T>;
+    let parts: Vec<Names<&str>> =
+        par.chunks(names, 1 << 14).map(|names| names.iter().map(String::as_str).collect()).collect();
+    let distinct: Names<&str> = parts.into_iter().flatten().collect();
+    distinct.into_iter().map(|name| name.as_bytes().to_vec()).collect()
+}
+
 /// Eager whole-archive members have object-file export eligibility in LLD.
 /// Ordinary links keep an empty set and allocate no name storage here.
 pub fn eager_members(paths: &[std::path::PathBuf], lld: bool) -> rustc_hash::FxHashSet<String> {

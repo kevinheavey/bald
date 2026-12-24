@@ -95,7 +95,7 @@ pub fn finish<'link>(
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
     // Read only by the automatic exports of a DLL or --export-all-symbols: rustc's objects list thousands each.
     if dll || pe_args.export_all_symbols {
-        directives::excluded_symbols(&objects, &mut excluded_symbols);
+        directives::excluded_symbols(par, &objects, &mut excluded_symbols);
     }
     if !pe_args.lld_link
         && !ld_lld
@@ -515,7 +515,7 @@ pub fn finish<'link>(
             ..pe_args.stdcall
         },
         excluded_symbol_set: (excluded_symbols.len() > 32)
-            .then(|| excluded_symbols.iter().map(|name| name.as_bytes().to_vec()).collect()),
+            .then(|| bald_pe_auto_export::filter::symbol_set(par, &excluded_symbols)),
         excluded_symbols,
         excluded_bytes: module_definition
             .as_ref()

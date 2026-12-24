@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
+rayon.workspace = true
 bald-pe-arm64ec-names.workspace = true
 bald-msvc-demangle.workspace = true
 bald-pe-warning.workspace = true
@@ -34,4 +36,5 @@ name = "requests"
 harness = false
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-binary-read.workspace = true

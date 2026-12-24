@@ -304,8 +304,10 @@ pub fn exports_any(objects: &[bald_coff::CoffObject<'_>]) -> bool {
 
 /// Add `-exclude-symbols:a,b` directive names to the auto-export exclusions,
 /// as LLD does for MinGW objects.
-pub fn excluded_symbols(objects: &[bald_coff::CoffObject<'_>], symbols: &mut Vec<String>) {
-    for object in objects {
+pub fn excluded_symbols(par: &bald_par::Par, objects: &[bald_coff::CoffObject<'_>], symbols: &mut Vec<String>) {
+    use rayon::prelude::*;
+    let of = |object: &bald_coff::CoffObject<'_>| {
+        let mut symbols: Vec<String> = Vec::new();
         for value in object.directive_values(bald_coff_directive_option::DirectiveOption::ExcludeSymbols) {
             symbols.extend(
                 value
@@ -314,7 +316,10 @@ pub fn excluded_symbols(objects: &[bald_coff::CoffObject<'_>], symbols: &mut Vec
                     .map(|name| String::from_utf8_lossy(name).into_owned()),
             );
         }
-    }
+        symbols
+    };
+    let found: Vec<Vec<String>> = par.iter(objects).map(of).collect();
+    symbols.extend(found.into_iter().flatten());
 }
 
 pub fn object(machine: u16, directives: &[String]) -> Result<Vec<u8>> {
@@ -490,7 +495,7 @@ mod tests {
         })
         .unwrap();
         let mut symbols = vec!["cli".to_owned()];
-        excluded_symbols(&objects, &mut symbols);
+        bald_test_support_par::par(|par| excluded_symbols(par, &objects, &mut symbols));
         assert_eq!(symbols, ["cli", "a", "b"]);
     }
 

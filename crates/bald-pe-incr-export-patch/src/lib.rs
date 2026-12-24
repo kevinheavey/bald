@@ -98,7 +98,12 @@ pub struct Rebuilt {
 /// Write the export table again if the patch changed an object's exports,
 /// else rewrite the address cells of a table an earlier patch wrote.
 /// Run once every name the patch binds resolves as it will.
-pub fn rewrite(state: &mut State, headers: &Headers, image: &mut Image<'_>) -> Result<Option<Rebuilt>, Decline> {
+pub fn rewrite(
+    par: &bald_par::Par,
+    state: &mut State,
+    headers: &Headers,
+    image: &mut Image<'_>,
+) -> Result<Option<Rebuilt>, Decline> {
     let Some(exports) = state.exports.as_deref() else {
         return Ok(None);
     };
@@ -135,7 +140,7 @@ pub fn rewrite(state: &mut State, headers: &Headers, image: &mut Image<'_>) -> R
             warn_duplicates: false,
         },
     };
-    let plan = bald_pe_write_exports::plan(&[], &[], &FxHashMap::default(), options, false, requests, false)
+    let plan = bald_pe_write_exports::plan(par, (&[], &[]), &FxHashMap::default(), options, false, requests, false)
         .map_err(|error| format!("the new exports: {error}"))?;
     if !plan.warnings.is_empty() {
         return Err("a full link warns of the new exports".into());
