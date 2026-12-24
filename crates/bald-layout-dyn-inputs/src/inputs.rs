@@ -4,7 +4,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, SectionFold, SectionRelocation
 use bald_iplt_table::IpltTable;
 use bald_layout_dyn_scan::{ScanOptions, ScanPre, scan_pre};
 use bald_layout_dyn_select::{ImportFlags, RefFlags};
-use bald_layout_import_flags::{bit, dense_imports};
+use bald_layout_import_flags::{dense_imports, sparse_imports};
 use bald_layout_placement::{Placement, ScanTargets};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::GlobalSet;
@@ -166,21 +166,8 @@ pub fn collect(
             got.reserve_total(largest_got, resolution.globals.len(), total);
         }
     }
-    let (mut import_flags, mut import_order) = dense_imports(par, &per_file_got, resolution.globals.len())
-        .unwrap_or_else(|| {
-            let mut flags: FxHashMap<GlobalId, RefFlags> = FxHashMap::default();
-            let mut order = Vec::new();
-            for scan in &per_file_got {
-                for &(gidx, kind) in &scan.imports {
-                    let flags = flags.entry(gidx).or_insert_with(|| {
-                        order.push(gidx);
-                        RefFlags::default()
-                    });
-                    flags.set(bit(kind));
-                }
-            }
-            (ImportFlags::Sparse(flags), order)
-        });
+    let (mut import_flags, mut import_order) =
+        dense_imports(par, &per_file_got, resolution.globals.len()).unwrap_or_else(|| sparse_imports(&per_file_got));
     // For dense imports, sort by a flat table instead of probing a hash
     // map on every comparison. File ranks compact the first appearances
     // used by the sparse path, preserving their order and absent sentinel.
