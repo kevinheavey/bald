@@ -29,3 +29,8 @@ workspace = true
 [dev-dependencies]
 bald-output-section-bits.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
+bald-input-parse = { path = "../bald-input-parse" }
+bald-input-storage.workspace = true
+bald-script-parse = { path = "../bald-script-parse" }
+bald-test-support-par.workspace = true
+tempfile.workspace = true

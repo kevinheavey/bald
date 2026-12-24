@@ -10405,6 +10405,8 @@ dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
  "bald-input-origin",
+ "bald-input-parse",
+ "bald-input-storage",
  "bald-input-types",
  "bald-layout-default-names",
  "bald-layout-merge-types",
@@ -10414,9 +10416,12 @@ dependencies = [
  "bald-rayon",
  "bald-script-claim",
  "bald-script-linker-made",
+ "bald-script-parse",
  "bald-script-sections",
  "bald-test-support-output-section",
+ "bald-test-support-par",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
