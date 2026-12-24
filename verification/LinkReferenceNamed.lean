@@ -47,6 +47,9 @@ inductive Resolves (r : Request) (c : Choice) : Job → Prop
          SectionBounds.Absent.find r.options i ps es) →
       (c.sections r).members = .ok ms' →
       decodeWith r.regular ms' (c.sections r).options .reference = .ok (i',ps',a') →
+      -- The first names change no selection either, and each stands for the sections of its edge.
+      (select i').map Object.fileSlot = (select i).map Object.fileSlot →
+      (∀ x ∈ c.bounds, x.target.bases.map Prod.fst = x.edge.ids) →
       c.symbols = Boundaries.missing (c.sections r) i' ps' →
       decodedJob (c.request r) = .ok j →
       (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot →
