@@ -2548,6 +2548,7 @@ dependencies = [
  "bald-input-generation-note",
  "bald-input-name",
  "bald-input-note",
+ "bald-input-parse-groups",
  "bald-input-patch-bytes",
  "bald-input-storage",
  "bald-input-types",

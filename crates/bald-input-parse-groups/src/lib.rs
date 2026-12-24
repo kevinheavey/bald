@@ -2,13 +2,13 @@
 //! name, and the section groups by the hash of their signature.
 use anyhow::Result;
 use bald_elf_abi::{Shdr, Sym};
-use bald_elf_types::{GRP_COMDAT, SHN_XINDEX, STT_SECTION};
+use bald_elf_types::{GRP_COMDAT, SHN_XINDEX, SHT_GROUP, STT_SECTION};
 use bald_error::implementation::{anyhow_context_message as context_error, message as msg};
-use bald_input_name::{NameHashKeys, c_str_hash2};
+use bald_input_name::{NameHashKeys, c_str, c_str_hash2, name_key};
 use bald_input_parse_tables::{Headers, SymbolTables};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{
-    COMDAT_OFFSETS_ZERO, ComdatGroup, ComdatGroupId, GsymMeta, NAME_SHARDS, SectionId, aligned_slice,
+    COMDAT_OFFSETS_ZERO, ComdatGroup, ComdatGroupId, GsymMeta, NAME_SHARDS, ObjectFile, SectionId, aligned_slice,
 };
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 
@@ -194,6 +194,32 @@ fn signature(object: &Object<'_, '_>, n: usize, index: usize) -> Result<GsymMeta
         }
     }
     Ok(hashed(object.keys, symbols.strtab, symbol.st_name))
+}
+/// The signature of each group of a parsed object, as [`ComdatTables`] has them for
+/// an object that a relink cache records while it is read. An archive's
+/// members are recorded after the link.
+pub fn signatures<'link>(storage: &'link LinkStorage, file: &ObjectFile<'link>) -> &'link [GsymMeta] {
+    if file.comdat_groups.is_empty() {
+        return &[];
+    }
+    let groups = file.sections.iter().filter(|section| section.sh_type == SHT_GROUP);
+    let rows = groups.filter_map(|section| {
+        let index = section.sh_info as usize;
+        let symbol = file.symbols.get(index)?;
+        let name = c_str(file.strtab, symbol.st_name);
+        if name.is_empty() && symbol.sym_type() == STT_SECTION {
+            let section = file.sym_real_section(index)?.index();
+            let (len, h, c) = name_key(storage.name_hash().keys(), file.section_name(file.sections.get(section)?));
+            return Some(GsymMeta { len, flags: 0, h, c });
+        }
+        let global = index.checked_sub(file.first_global).and_then(|at| file.gsym_meta.get(at));
+        if let Some(&known) = global {
+            return Some(GsymMeta { flags: 0, ..known });
+        }
+        let (len, h, c) = name_key(storage.name_hash().keys(), name);
+        Some(GsymMeta { len, flags: 0, h, c })
+    });
+    storage.copy_slice(&rows.collect::<Vec<_>>())
 }
 /// Group `n` of the object from the words of its section, and the hash of its signature.
 #[inline(always)]

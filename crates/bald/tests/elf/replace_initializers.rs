@@ -193,6 +193,49 @@ fn an_initializer_that_objects_share_runs_once() {
     h.step("a", &unit("a", 0, 0, 11), "full");
 }
 
+/// The same of archive members and `--start-lib` objects, whose signatures
+/// the link records apart from those of the objects it is given to load.
+#[test]
+fn an_initializer_that_members_share_runs_once() {
+    const ONCE: &str = "#include <stdio.h>\nstatic void hello(void) __attribute__((used));\n\
+        asm(\".section .text.once,\\\"axG\\\",@progbits,once,comdat\\nregister_once: jmp hello\\n\"\n\
+        \".section .init_array,\\\"awG\\\",@init_array,once,comdat\\n.p2align 3\\n.quad register_once\\n.text\");\n";
+    // Each version's code is longer than the last, which moves it.
+    let body = |name: &str, version: usize| {
+        format!("int {name}(void) {{ volatile int v = {version}; {} return v; }}\n", "v = v * 3 + 1; ".repeat(version))
+    };
+    let once = |name: &str, version: usize| {
+        format!("{ONCE}static void hello(void) {{ puts(\"once {name}\"); }}\n{}", body(name, version))
+    };
+    for lib in [false, true] {
+        let Some(mut h) = history(&[]) else { return };
+        let member = |h: &mut History, name: &str, source: &str| h.t.pie(&format!("{name}.c"), source);
+        let members = [member(&mut h, "p", &once("p", 1)), member(&mut h, "q", &once("q", 1))];
+        if lib {
+            h.inputs.push("-Wl,--start-lib".into());
+            h.inputs.extend(members.clone());
+            h.inputs.push("-Wl,--end-lib".into());
+        } else {
+            h.inputs.push(pack_archive(&h.t, "libunits.a", &members, "pack the units"));
+        }
+        let edit = |h: &mut History, name: &str, source: &str, expected: &str| {
+            member(h, name, source);
+            if !lib {
+                pack_archive(&h.t, "libunits.a", &members, "pack the units");
+            }
+            h.link(expected);
+        };
+        h.step("d", "int p(void); int q(void);\nint d(void) { return p() + q(); }\n", "full");
+        // The later one's is left out again.
+        edit(&mut h, "q", &once("q", 2), "replace");
+        edit(&mut h, "p", &once("p", 2), "full");
+        edit(&mut h, "p", &once("p", 3), "replace");
+        // The first loses its own, and it is the next one's.
+        edit(&mut h, "p", &body("p", 4), "full");
+        edit(&mut h, "q", &once("q", 5), "replace");
+    }
+}
+
 /// The loader moves a name with the image if the name is a section's.
 #[test]
 fn a_named_entry_in_the_room_after_the_array_is_the_sections() {
