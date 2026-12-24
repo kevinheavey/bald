@@ -34,6 +34,11 @@ pub struct DynShape {
     pub got_sec: Option<OutputSectionId>,
 }
 impl DynShape {
+    /// Whether this is a program that can't start without its loader: it names one and needs a library.
+    pub fn needs_loader(&self) -> bool {
+        let dynamic = self.dyn_info.as_ref();
+        dynamic.is_some_and(|info| info.layout.interp_phdr.is_some() && !info.metadata.needed_off.is_empty())
+    }
     pub fn settle_provides(&self, resolution: &mut bald_resolve_types::Resolution<'_>) {
         if self.provide_overrides.is_empty() {
             return;
