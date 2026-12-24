@@ -839,7 +839,7 @@ The suite replaced 379 Kani harnesses:
   zero-filled tables such as `.ctors`, `SHF_TLS` on `.toc`, `.got2` or `.got.plt`, writable sections called `.plt` or
   `.iplt` (except as data with eager binding), and `.plt.got` and `.plt.sec`. A protected section with the large flag
   loses its protection in Bald, but not in GNU ld. The proof assumes that GNU ld's script names
-  `.data.rel.ro` and `.bss.rel.ro`, and that `order_sections`, which is not translated, stores the rank that it computes.
+  `.data.rel.ro` and `.bss.rel.ro`. The conditions apart from the rank are in `Plain`.
 - [OrderNotes](../verification/aeneas/OrderNotes.lean): GNU mode moves notes after the sort. `arranged` composes both calls: the
   final order still has what the layout needs (`SectionOrder.Final`), and writable sections in the order of their ranks.
   `ahead` derives `RelroPlace.Ahead` from that, from `LoadStage.Padded` (only the section that GNU ld pads
@@ -850,6 +850,13 @@ The suite replaced 379 Kani harnesses:
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
   thread-local block ends before the loaded part of the file does. `NoteStage` bounds the notes, but nothing joins its types yet.
+- [DefaultOrder](../verification/aeneas/DefaultOrder.lean): `arranged` proves the whole order of an ordinary link's output sections,
+  `bald_layout_default_order::arrange`: it ranks the sections, sorts them, moves the notes and aligns the thread-local block.
+  Every section occurs once, has the rank that its name asks for, and keeps everything else, except that the first thread-local one gets the strictest
+  alignment of its block. The order has what the layout and RELRO need (`usable`, `RankFits.Placed`). `Inputs` lists what it assumes about the
+  sections: alignments are powers of two, permissions are usual, notes are read-only, and `RankFits.Plain`. As for DefaultStage, the
+  translation leaves the called functions arbitrary, and [OrderCalls](../verification/aeneas/OrderCalls.lean) puts in their own translations.
+  `order_sections` calls `arrange` if no script or option places sections. That condition is not translated.
 - [DefaultStage](../verification/aeneas/DefaultStage.lean): `assigned` proves the whole address stage of an ordinary link,
   `bald_layout_default_addresses::assign`. It calls functions of three other crates. The translation leaves them arbitrary, and
   [DefaultCalls](../verification/aeneas/DefaultCalls.lean) puts in their own translations. The result is `LayoutStage.Sited`, the

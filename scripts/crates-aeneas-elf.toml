@@ -927,6 +927,16 @@ include = ["bald_input_types::InputSectionId", "bald_input_types::FileId", "bald
 cases = "StoredOffsetsCases"
 modules = { LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"] }
 
+[layout-default-order]
+roots = ["crate::arrange"]
+include = ["bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_elf_types::_", "bald_layout_builtin_step::relro::RankRules"]
+labels = true
+# Each function has a proof of its own. `OrderCalls` puts them in here.
+arbitrary = true
+cases = "DefaultOrderCases"
+uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes"]
+modules = { Straight = [], LoopRun = [], OrderCalls = [], DefaultOrder = ["arranged", "usable"] }
+
 [layout-default-addresses]
 roots = ["crate::assign"]
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_control::SeparateCode", "bald_layout_placement::Segment", "bald_layout_builtin_step::Pages", "bald_layout_builtin_step::plain::Rules", "bald_layout_builtin_step::plain::Cursor", "bald_layout_builtin_step::plain::Overflow"]
