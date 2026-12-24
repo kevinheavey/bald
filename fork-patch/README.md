@@ -24,7 +24,13 @@ and rustc has checked that already.
 - Symbolic shared loans without a borrow after a join: only marked ones without a mutable borrow. Before, a mark that
   stayed was always an internal error.
 
-Not done: the fork's own tests, and the full comparison of the translations of Bald's catalog crates.
+Checks on 2026-12-24:
+
+- The fork's extraction tests: apart from the line number of one expected error, no output changed. IteratorLast.lean differs from the file in
+  the fork, but the pin gives the same output here. multi-target and target-features did not run, because a macOS target
+  was missing. Lean accepts the output of the new test nested_shared_joins; the other outputs were not compiled.
+- All 273 entries of Bald's catalogs gave the same Lean code as with 68fef15d. That was before the last change to the
+  source, for which the comparison is being repeated.
 
 `proof/AppendRows.lean` proves that `append_rows` adds to the queue what `Appended` in DrainRun says. It needs one
 translation with the roots of `resolve-extract-worklist` and `append_rows`, made through bald-resolve-extract-pipeline.

@@ -1,7 +1,7 @@
 From 220789c83d96ae34b4ce9f76232693d04ca7c02e Mon Sep 17 00:00:00 2001
 From: Kevin Heavey <kevinheavey123@gmail.com>
 Date: Thu, 24 Dec 2026 02:04:19 +0000
-Subject: [PATCH 3/5] Restore unnamed phantom lifetimes of closures in
+Subject: [PATCH 3/6] Restore unnamed phantom lifetimes of closures in
  signatures
 
 ---
