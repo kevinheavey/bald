@@ -268,6 +268,10 @@ Not every edit is re-placed. Of 208 edits of 26 programs, 116 were, 7 needed no 
 `--emit-relocs`, which a patch does not support. Most of the rest changed absolute symbols, the exports of an image with a SysV hash table,
 a TLS model or section, or brought the first debug information. `--stats` gives the reason for each.
 
+**Open difference:** a shared library takes the address of a name, so that the loader looks it up at the start. An edit leaves only calls of it. A
+full link has the loader look it up at the first call then, but the patch keeps the old slot. This shows only if nothing defines the name when
+the library is loaded: the patched library fails to load, and the other one fails only when the call is made. The tester counts these.
+
 ## The deleted Kani checks
 
 > **Deleted (2026-12-19):** the driver and its proof crates spliced extracted
