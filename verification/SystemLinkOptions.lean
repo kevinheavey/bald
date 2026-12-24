@@ -35,6 +35,8 @@ inductive Orphans where
   deriving DecidableEq, Repr, Inhabited
 
 structure Options where
+  /-- No shared library can join. -/
+  fixed : Bool := false
   /-- Search archives and optional libraries in LLD's order, and collect sections by its rules. -/
   lazy : Bool := false
   /-- The path of each object of the command and its archives, in their order, and whether only a reference

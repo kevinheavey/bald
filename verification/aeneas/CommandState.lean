@@ -341,9 +341,13 @@ structure More (s : State) (b : Bald σ) : Prop where
   definitions : s.job.loading.definitions = (b.dynamic.exports.val.flatMap defining).map fun d => ⟨d.1,none,d.2⟩
   assigned : (s.job.options.definitions.map fun a => (a.name.bytes,a.value)) = numbers b
   data : s.job.loading.exportData = b.dynamic.args.dynamic_data
+  leading : b.layout.static_mode = s.leading
 
 /-- The same facts about other states with equal settings. -/
-macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data)
+macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data ($h).leading)
+
+/-- They also hold if only -static changes something. -/
+macro "aged% " h:ident l:term:max : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data $l)
 
 /-- Bald and the reference agree after the same words, for the driver that
 follows GNU ld. -/
@@ -374,7 +378,7 @@ macro "more " m:ident : tactic => `(tactic| (constructor <;> try first
   | exact ($m).flavor | exact ($m).exports | exact ($m).tags | exact ($m).binds | exact ($m).unique | exact ($m).strict
   | exact ($m).undefined | exact ($m).multiple | exact ($m).commons | exact ($m).packs | exact ($m).marks | exact ($m).origin
   | exact ($m).relax | exact ($m).machine | exact ($m).root | exact ($m).paths | exact ($m).init | exact ($m).fini | exact ($m).audit | exact ($m).depaudit
-  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base | exact ($m).quiet | exact ($m).fatal | exact ($m).shown | exact ($m).listed | exact ($m).lists | exact ($m).versions | exact ($m).definitions | exact ($m).assigned | exact ($m).data))
+  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base | exact ($m).quiet | exact ($m).fatal | exact ($m).shown | exact ($m).listed | exact ($m).lists | exact ($m).versions | exact ($m).definitions | exact ($m).assigned | exact ($m).data | exact ($m).leading))
 
 /-- The lengths of Bald's lists of names, and of its options for some targets. -/
 def lengths (b : Bald σ) : List Nat :=
@@ -422,7 +426,7 @@ def removals : List (String × Removal) :=
 
 /-- What the reference does for the options in `modes`, apart from the last. -/
 def chosen : bald_args_spelling.link_mode.LinkMode → State → LinkObjects.ResultOf State
-  | .Static, s | .Archive, s => pure {s with flags.static := true}
+  | .Static, s | .Archive, s => pure {s with flags.static := true, leading := s.leading || s.fresh}
   | .Dynamic, s => pure {s with flags.static := false}
   | .Pie, s => s.choose .pie
   | .Executable, s => s.choose .executable

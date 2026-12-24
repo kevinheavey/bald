@@ -32,8 +32,11 @@ Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-sy
 `dynamic-list-cpp-typeinfo` `Bsymbolic` `Bsymbolic-functions` `Bsymbolic-non-weak`
 `Bsymbolic-non-weak-functions` `Bno-symbolic` `Bgroup`
 
-Dynamic section: `h` `soname` `R` `rpath` `enable-new-dtags` `disable-new-dtags` `init` `fini` `F` `filter` `f`
+Dynamic section: `h` `soname` `rpath` `R` `just-symbols` `enable-new-dtags` `disable-new-dtags` `init` `fini` `F` `filter` `f`
 `auxiliary` `audit` `depaudit` `P` `hash-style` `pack-dyn-relocs`
+
+As in GNU ld, `-R` and `--just-symbols` with a directory, or with a name that does not exist, are like `-rpath`. With a file
+they are an error here, because reading only the symbols of a file is not supported.
 
 [Metadata](link-output.md): `s` `strip-all` `S` `strip-debug` `x` `discard-all` `X` `discard-locals`
 `discard-none` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
@@ -155,7 +158,7 @@ Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap
 `thinlto-emit-imports-files` `thinlto-emit-index-files` `thinlto-index-only` `thinlto-object-suffix-replace`
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`
 
-Rare changes to symbols and libraries: `copy-dt-needed-entries` `add-needed` `just-symbols`
+Rare changes to symbols and libraries: `copy-dt-needed-entries` `add-needed`
 `retain-symbols-file` `strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
 `no-define-common` `d` `dc` `dp` `default-symver` `default-imported-symver`
 `version-exports-section` `weak-unresolved-symbols` `dependent-libraries` `force-group-allocation`

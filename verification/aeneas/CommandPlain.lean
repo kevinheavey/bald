@@ -227,10 +227,15 @@ def settled (s : State) : Kind :=
 /-- The options about the parts that no loader reads. An object file keeps its relocations anyway. -/
 def finished (o : LinkFinish.Options) : LinkFinish.Options := {o with emitRelocs := o.emitRelocs && !o.relocatable}
 
+/-- Whether no shared library can join, because -static came first. -/
+def fixed (s : State) : Bool :=
+  s.leading && s.dynamicLinker && s.job.loading.interpreter.isNone && s.job.kind != .shared &&
+    s.job.options.flavor != some .lld
+
 /-- The last step settles only these parts of the job. -/
 theorem finish_job {s t : State} (e : s.finish = .ok t) :
     (∃ missing given, t.job = {s.job with
-      kind := settled s, finish := finished s.job.finish, loading := {s.job.loading with missing}, given}) ∧
+      kind := settled s, finish := finished s.job.finish, fixed := fixed s, loading := {s.job.loading with missing}, given}) ∧
     (s.job.finish.relocatable = true → s.job.kind = .executable) := by
   unfold State.finish at e
   obtain ⟨o,settle,e⟩ := then_ok e
@@ -248,16 +253,16 @@ theorem finish_job {s t : State} (e : s.finish = .ok t) :
     split
     · rw [List.contains_append,other,Bool.or_false]
     · rw [List.append_nil]
-  let v := s.link fun j => {j with finish := finished s.job.finish, given := g}
+  let v := s.link fun j => {j with finish := finished s.job.finish, fixed := fixed s, given := g}
   let m := v.job.loading.missing
   have parts : ∃ missing, (if m.fatal && !m.quiet then v.missing fun m => {m with report := false} else v) =
-      {s with job := {s.job with finish := finished s.job.finish, loading := {s.job.loading with missing}, given := g}} := by
+      {s with job := {s.job with finish := finished s.job.finish, fixed := fixed s, loading := {s.job.loading with missing}, given := g}} := by
     split
     · exact ⟨_,rfl⟩
     · exact ⟨m,rfl⟩
   obtain ⟨missing,parts⟩ := parts
   have e : (do
-      let s := {s with job := {s.job with finish := finished s.job.finish, loading := {s.job.loading with missing}, given := g}}
+      let s := {s with job := {s.job with finish := finished s.job.finish, fixed := fixed s, loading := {s.job.loading with missing}, given := g}}
       if s.job.finish.relocatable then
         unless s.job.kind == .executable do invalid "-r conflicts with -shared and -pie"
         return s
@@ -270,6 +275,7 @@ theorem finish_job {s t : State} (e : s.finish = .ok t) :
   clear parts settle
   simp only [show (finished s.job.finish).relocatable = s.job.finish.relocatable from rfl] at e
   unfold settled
+  generalize fixed s = f at e ⊢
   rw [← kept]
   clear kept
   generalize g = g at e ⊢

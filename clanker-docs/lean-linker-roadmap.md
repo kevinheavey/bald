@@ -1084,18 +1084,22 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   `Readable.suits` leaves out commands where this one is for another machine. Give `ScriptSource.library` the same rule.
 - Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered, and
   no command with `--sysroot`, or with `-m` for another machine.
-- Cover the rest of `LinkReferenceOptions`. The claim leaves out commands with a script (`-T`), with options that Bald or
-  GNU ld for x86-64 does not have (`unshared`), and with section addresses such as `-Ttext`, which the reference refuses. Every other
-  long name that it acts on is covered. Left are:
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 142 the
+  reference gives an error, so the claim says nothing, and 44 are outside the claim: `-T`, and those in `unshared`, which
+  GNU ld for x86-64 refuses or whose values the reference ignores. The other 46 are not proved. (Counted on 2026-12-24
+  with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
+  are not counted.) LLD mode is not covered. Left are:
+  - names that Bald and the reference both take: `-R`, `--just-symbols`, `-b`, `-G`, `-v`, `--version`, `--no-fork`,
+    `--stats`, `--perf` and `--[no-]incremental`, some of which a relink leaves out of its hash; `--[no-]warn-textrel`,
+    `--[no-]warn-shared-textrel`, `--[no-]warn-backrefs`, `--warn-section-align`, `--traditional-format`, `--no-demangle`,
+    `--no-color-diagnostics`, `--no-threads`, `--no-omagic`, `--no-nmagic`, `--no-android-memtag-note`,
+    `--gc-keep-exported`, `--force-exe-suffix`, `-flto`, `--no-bp-compression-sort-startup-functions`,
+    `--verbose-bp-section-orderer`, and 16 options of LLVM's LTO;
   - some values: `--defsym` with a symbol or an expression, `--exclude-libs` with a list, `--build-id=uuid`, an empty `-soname`,
-    and `i386:x86-64` and `elf` for `--format` and `--oformat`;
-  - names that the reference ignores and Bald acts on: `--no-fork`, `--stats`, `--perf` and `--[no-]incremental`, some of which a
-    relink leaves out of its hash; `--[no-]warn-textrel`, `--[no-]warn-shared-textrel`, `--[no-]warn-backrefs`,
-    `--warn-section-align`, `--traditional-format`, `--no-demangle`, `--no-color-diagnostics`, `--no-threads`,
-    `--no-omagic`, `--no-nmagic`, `--no-android-memtag-note`, `--gc-keep-exported`, `--force-exe-suffix`, `-flto`,
-    `--no-bp-compression-sort-startup-functions`, `--verbose-bp-section-orderer`, and the options of LLVM's LTO;
-  - `-z start-stop-visibility=hidden`;
-  - long names with one dash, such as `-gc-sections`, unless a table has them. One theorem about the dash should cover them all.
+    `i386:x86-64` and `elf` for `--format` and `--oformat`, and `-z start-stop-visibility=hidden`;
+  - long names with one dash, such as `-gc-sections`, unless a table has them. One theorem about the dash should cover them all;
+  - `settle_front`, which passes on what the covered words ask of the messages, version scripts, lists of names and
+    definitions. `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them itself.
 
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
   handlers without proofs, so each new option makes `Handled` hold for more commands.

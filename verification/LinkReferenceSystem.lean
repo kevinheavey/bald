@@ -77,6 +77,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   return {
     machine
     output := j.output
+    fixed := j.fixed
     lazy := j.options.flavor == some .lld
     kind := match j.kind with
       | .executable | .dynamic => .exec
@@ -166,6 +167,7 @@ def openInput [Disk m] (r : Reader) : ScriptSource.Argument → m Input
     if SystemLink.isElf b then
       if (Relr.Elf.Format.of b).number b 16 2 == 3 then
         if mode.static then Disk.fail s!"{path}: shared library in a static part of the link"
+        if r.options.fixed then Disk.fail s!"{path}: shared library after -static, which came first"
         let name := if mode.searched then (System.FilePath.mk path).fileName.getD path else path
         return .shared (← Disk.lift (SystemLink.SharedFile.read path (SystemLink.named name) b)) mode.asNeeded
       return .object (← r.object path false b)

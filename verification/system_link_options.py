@@ -301,7 +301,8 @@ def tags(bench):
     several = {"-F,a,-F,b": ("FILTER", ["b"]), "-f,a,-f,b": ("AUXILIARY", ["a", "b"]), "--audit=a,--audit=b:a": ("AUDIT", ["a:b:a"]),
                "-P,a,-P,b": ("DEPAUDIT", ["a:b"]), "-rpath,a,-rpath,b,-rpath,a": ("RUNPATH", ["a:b"]),
                "-rpath,a:b:c,-rpath,b:c": ("RUNPATH", ["a:b:c"]), "-rpath,a::,-rpath=": ("RUNPATH", ["a::"]),
-               "-rpath,a:b,-rpath,b:a": ("RUNPATH", ["a:b:b:a"]), "--depaudit=a:b,--depaudit=b": ("DEPAUDIT", ["a:b"]),
+               "-rpath,a:b,-rpath,b:a": ("RUNPATH", ["a:b:b:a"]), "-R,.,-rpath,b": ("RUNPATH", [".:b"]),
+               "-R,missing,-R.": ("RUNPATH", ["missing:."]), "--just-symbols=.": ("RUNPATH", ["."]), "--depaudit=a:b,--depaudit=b": ("DEPAUDIT", ["a:b"]),
                "-soname=a,-soname=b": ("SONAME", ["b"]), "-soname=a,-soname=": ("SONAME", ["a"]), "-soname=": ("SONAME", [])}
     # Bald by its own name takes several filters, like LLD.
     renamed = where.resolve()/"ld.bfd"
@@ -316,6 +317,9 @@ def tags(bench):
         # GNU ld ignores the last keyword, which is LLD's.
         link("-z,force-ibt")
         require("IBT" not in run("readelf", "-nW", "tag.so"), linker)
+    bench.link("reference", Path("bad"), "gcc", "-shared", *lib, f"-Wl,-R,{lib[0]}", failure="symbols of a file is not supported")
+    for who in ("reference", "gnu", "lld"):
+        bench.link(who, Path("bad"), "gcc", "-shared", *lib, "-Wl,--icf,all", failure="icf")
     bench.link("reference", Path("tag.so"), "gcc", "-shared", *lib, "-Wl,-z,stack-size=0x200000,-z,ibt,-z,shstk")
     text = run("readelf", "-lnW", "tag.so")
     require(re.search(r"GNU_STACK\s+0x0+ 0x0+ 0x0+ 0x0+ 0x200000", text) and "IBT, SHSTK" in text, text)
@@ -356,6 +360,31 @@ def undefined(bench):
             require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
 
 
+# Options before the program and a shared library, and whether that library may join. A -static before
+# every input forbids it, unless the output is -shared or the command says which loader to name.
+FIXED = [
+    ("-pie", True), ("-static -pie -Bdynamic", False), ("-Bstatic -Bdynamic -pie", False), ("-static -Bdynamic", False),
+    ("--dynamic-linker=/x -static -pie -Bdynamic", True), ("-static -pie -dynamic-linker /x -Bdynamic", True),
+    ("-static -shared -Bdynamic", True), ("-static --no-dynamic-linker --dynamic-linker=/x -pie -Bdynamic", True),
+]
+
+
+def fixed(bench):
+    where = Path("fixed")
+    where.mkdir()
+    objects = compile_all("gcc", ["int f(void) { return 1; }", "int f(void); void _start(void) { f(); }"], ["-fPIC"], where)
+    run("gcc", "-shared", "-nostdlib", objects[0], "-o", "fixed/libf.so")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
+        for library in ("fixed/libf.so", "-lf"):
+            for options, allowed in FIXED:
+                p = subprocess.run([who, *options.split(), objects[1], "-Lfixed", library, "-o", "loaded"], text=True, capture_output=True, timeout=30)
+                require((p.returncode == 0) == allowed, (who, options, library, p.stdout+p.stderr))
+            # After an input, -Bdynamic ends it.
+            run(who, "-pie", objects[1], "-static", "-Bdynamic", "-Lfixed", library, "-o", "loaded")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -374,7 +403,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, undefined))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, undefined, fixed))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

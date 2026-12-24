@@ -2531,9 +2531,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
 - [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
   of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on (`Kept`). An incremental
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
-  for a command after its response files are expanded. `archives` covers a leading `-static`: Bald only searches for
-  archives alone, even after `-Bdynamic`, if the reference makes a static executable or an object file. A command that
-  names a dynamic linker, or has `--no-dynamic-linker`, does not get one.
+  for a command after its response files are expanded. `archives` covers a `-static` before every input: where Bald
+  then refuses shared libraries, even after `-Bdynamic`, the reference does too. Only `-shared`, `--dynamic-linker`
+  or `--no-dynamic-linker` lifts that.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): only an entry option changes the start.
   `finish_job` says what the reference settles after the last word.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
