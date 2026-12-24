@@ -417,7 +417,13 @@ pub fn removed_section_neighbour(
     )?;
     let after = |s: &OutputSectionId| outsecs[*s].script_index().is_some_and(|index| index > command);
     let alloc = |s: &&OutputSectionId| outsecs[**s].flags & SHF_ALLOC != 0;
-    let split = order.iter().position(after).unwrap_or(order.len());
+    // An INSERT script does not index the default sections around its own.
+    let split = if script.insert().is_some() {
+        order.iter().position(|s| alloc(&s) && outsecs[*s].addr >= addr)
+    } else {
+        order.iter().position(after)
+    };
+    let split = split.unwrap_or(order.len());
     let prev = order[..split].iter().rev().find(alloc).copied();
     let next = order[split..].iter().find(alloc).copied();
     let (Some(prev), Some(next)) = (prev, next) else {

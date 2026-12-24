@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::target_harness::check_gnu_output;
+use bald_test_support_host_tools::asm_links::AsmLinks;
 
 /// GNU ld 2.44 links `SECTIONS { .hooks : { . = ALIGN(64); __hooks_start = .;
 /// KEEP(*(.hooks)) __hooks_end = .; } } INSERT AFTER .init_array;` into a PIE
@@ -70,4 +71,35 @@ fn gnu_empty_tls_script_section_is_removed_before_the_tls_adjacency_check() {
         "rc=Some(0) 3 1\n",
         "links and prints `3 1`",
     );
+}
+
+/// GNU ld gives the symbols of a removed description the index of a section
+/// next to it. Those of one that INSERT placed got the image's last section,
+/// `.bss`, wherever the description was.
+#[test]
+fn symbols_of_a_removed_insert_section_move_to_its_neighbour() {
+    let Some(t) = AsmLinks::ready(&["readelf"], true) else { return };
+    let [[reference, bald], _] = t.pairs();
+    let source = ".globl _start\n.text\n_start: nop\n.data\n.long 1\n.bss\n.space 8\n.section .rodata,\"a\"\n.long 7\n";
+    let object = t.obj("a", source);
+    for (place, body, home) in [
+        ("AFTER .text", "here = .;", ".rodata"),
+        ("AFTER .rodata", "here = .;", ".data"),
+        ("AFTER .data", "*(.none) here = .;", ".data"),
+        ("AFTER .bss", "here = .;", ".bss"),
+    ] {
+        t.write("t.ld", &format!("SECTIONS {{ .new : {{ {body} }} }} INSERT {place};\n"));
+        for linker in [&reference, &bald] {
+            t.link_ok(linker, &["-T", "t.ld", &object]);
+            let symbols = t.readelf("-sW");
+            let row = symbols.lines().find(|line| line.ends_with(" here")).unwrap();
+            let index = row.split_whitespace().nth(6).unwrap();
+            let sections = t.readelf("-SW");
+            let section = sections.lines().find_map(|line| {
+                let (number, rest) = line.trim_start().strip_prefix('[')?.split_once(']')?;
+                (number.trim() == index).then(|| rest.split_whitespace().next().unwrap())
+            });
+            assert_eq!(section, Some(home), "{} {place}: {row}", linker.display());
+        }
+    }
 }
