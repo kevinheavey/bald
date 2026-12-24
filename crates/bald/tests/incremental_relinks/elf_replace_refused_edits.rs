@@ -79,6 +79,52 @@ fn a_patch_refuses_what_a_full_link_refuses() {
     });
 }
 
+/// The second strong definition of a name is an error, also where nothing uses it and the link collects it. A patch
+/// lays out no such section and used to accept the edit, if a patch had laid out the object with the first definition
+/// or if one edit adds both.
+#[test]
+fn a_second_definition_that_the_link_collects_is_refused() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let other = |room: &str, more: &str| {
+        format!("int unused(void) {{ return 9; }}\nint other(void) {{ volatile int x = 2; {room} return x; }}\n{more}")
+    };
+    let value = |more: &str| format!("int value(void) {{ volatile int x = 1; return x; }}\n{more}");
+    let grown = "if (x > 9) x += x * 3; if (x < -70) x -= x % 7;";
+    let twice = "int twice(void) { return 4; }\n";
+    let (unedited, before) = (value(""), [other("", ""), other(grown, "")]);
+    for linker in ["bfd", "lld"] {
+        for (name, other, value) in [
+            ("unused", other(grown, ""), value("int unused(void) { return 4; }\n")),
+            ("twice", other(grown, twice), value(twice)),
+        ] {
+            let temp = gnu_dir();
+            let dir = temp.path();
+            bald_as(dir, &format!("ld.{linker}"));
+            let compile = |name: &str, text: &str| {
+                std::fs::write(dir.join(name), text).unwrap();
+                assert!(gcc(dir, &["-O1", "-fPIE", "-ffunction-sections", "-c", name]).status.success());
+            };
+            let (bin, linker) = (format!("-B{}", dir.display()), format!("-fuse-ld={linker}"));
+            let link = || {
+                let inputs = ["-pie", &bin, &linker, "-Wl,--gc-sections,--incremental,--no-fork,--stats"];
+                gcc(dir, &[&inputs[..], &["main.o", "other.o", "value.o", "-o", "out"]].concat())
+            };
+            compile("main.c", MAIN);
+            compile("value.c", &unedited);
+            for first in &before {
+                compile("other.c", first);
+                assert!(link().status.success());
+            }
+            compile("other.c", &other);
+            compile("value.c", &value);
+            let output = link();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{linker}: a second definition of `{name}` was accepted\n{stderr}");
+            assert!(stderr.contains(name), "{linker}: {stderr}");
+        }
+    }
+}
+
 /// A plain weak definition wins over a COMDAT copy that a later object has,
 /// whose group the image holds all the same. Without the weak one, that copy
 /// is the definition: nothing may be left at the address of the old one.

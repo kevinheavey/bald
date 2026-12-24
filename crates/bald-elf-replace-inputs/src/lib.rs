@@ -143,7 +143,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     }
     /// One of `names` an input or a placed object defines strongly, the
     /// objects with `keys` aside: a link that collects an unused definition
-    /// leaves no trace of it in the image.
+    /// leaves no trace of it in the image. The record of a placed object
+    /// does not say how strong such a one is: it counts.
     pub fn defined_strongly<'n>(
         &self,
         par: &bald_par::Par,
@@ -152,8 +153,10 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     ) -> Option<&'n Vec<u8>> {
         let placed = self.state.iter().flat_map(|state| &state.objects);
         let mut again = placed.clone().filter(|object| !keys.contains(object.key.as_str()));
-        let found = again
-            .find_map(|object| object.names.iter().filter(|name| !name.weak).find_map(|name| names.get(&name.name)));
+        let found = again.find_map(|object| {
+            let strong = object.names.iter().filter(|name| !name.weak).map(|name| &name.name);
+            strong.chain(&object.spare).find_map(|name| names.get(name))
+        });
         if found.is_some() {
             return found;
         }

@@ -394,7 +394,9 @@ pub fn transitions<'s>(
     // moved it to another codegen unit, and a hidden name is local to the
     // image's symbol table, which an LLD link writes.
     let before: FxHashSet<&[u8]> = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
-    new.retain(|name| !known.contains_key(name) && !before.contains(name.as_slice()));
+    let had = |name: &[u8]| known.contains_key(name) || before.contains(name);
+    bald_elf_replace_imports::doubled(par, &strong, changed, shelf, &had)?;
+    new.retain(|name| !had(name));
     if localizes {
         bald_elf_replace_weak::shadowed(par, image, changed, &new)?;
     }
