@@ -218,6 +218,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   refused in PIC output, in both modes: the symbol is 0, which such a
   reference cannot reach (it would read the load address). GNU ld refuses it
   in a shared library; lld links it.
+- In LLD mode a shared library with an `R_X86_64_PC64` field that names an interposable symbol is refused, in writable data too.
+  LLD 18 and GNU ld 2.42 write a dynamic `R_X86_64_PC64`, and GNU mode follows GNU ld, but the loader of glibc 2.39 does not start
+  such a program ("unexpected reloc type 0x18"). In an executable LLD writes the same for data, where Bald uses a copy or a
+  canonical PLT entry, which works.
 - Local-exec TLS against a shared library's thread-local is refused on every
   target, as by lld; run as ld.lld, `--noinhibit-exec` only warns. A shared
   library's own local-exec access is refused with a message naming both
