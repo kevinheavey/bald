@@ -168,7 +168,9 @@ pub fn resolve<'a>(
                 // one, or an ordinary one used as thread-local.
                 let provider = match defined.contains_key(name) {
                     true => Some(thread_local.contains(name)),
-                    false => image_globals.get(name).map(|global| global.kind() == STT_TLS),
+                    false => (image_globals.get(name).copied())
+                        .or_else(|| imports.get(name).and_then(|import| dynamic_symbol(image, import.index())))
+                        .map(|provider| provider.kind() == STT_TLS),
                 };
                 if symbol.binding() != STB_LOCAL
                     && provider.is_some_and(|thread_local| thread_local != (symbol.kind() == STT_TLS))
@@ -525,6 +527,10 @@ fn exported_thread_locals(
         }
     }
     found
+}
+/// The `.dynsym` entry at `index`.
+fn dynamic_symbol(image: &Image<'_>, index: u32) -> Option<Symbol> {
+    Symbol::read(image.elf.bytes(image.dynsym?)?, index as usize * bald_elf_replace_elf::SYMBOL_SIZE)
 }
 #[derive(Debug)]
 enum TargetError {

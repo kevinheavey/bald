@@ -1,0 +1,104 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+//! Edits that a patch must leave to a full link, to refuse or to place.
+use crate::support::gnu_dir;
+use bald_test_support_base::bald_as;
+use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
+use std::path::Path;
+use std::process::{Command, Output};
+
+const MAIN: &str = "#include <stdio.h>\nint value(void);\nint other(void);\n\
+    int main(void) { printf(\"%d\\n\", value() + other()); return 0; }\n";
+/// Its uses keep every import of the image while `value.c` changes.
+const OTHER: &str = "extern __thread int counter;\nextern int plain;\nint other(void) { return counter + plain; }\n";
+const SHARED: &str = "__thread int counter = 1;\nint plain = 2;\n";
+
+fn gcc(dir: &Path, args: &[&str]) -> Output {
+    Command::new("gcc")
+        .current_dir(dir)
+        .env("LC_ALL", "C")
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn compile(dir: &Path, name: &str, text: &str) {
+    std::fs::write(dir.join(name), text).unwrap();
+    let output = gcc(dir, &["-O1", "-fPIE", "-c", name]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+fn refused(edit: &str, expected: &str) {
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    compile(dir, "main.c", MAIN);
+    compile(dir, "other.c", OTHER);
+    compile(dir, "fixed.c", "__asm__(\".globl fixed\\n.set fixed, 0x1234\");\n");
+    std::fs::write(dir.join("shared.c"), SHARED).unwrap();
+    assert!(gcc(dir, &["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).status.success());
+    let bin = format!("-B{}", dir.display());
+    let link = || {
+        let inputs = ["-pie", &bin, "-fuse-ld=bfd", "main.o", "other.o", "value.o", "fixed.o", "./libshared.so"];
+        gcc(dir, &[&inputs[..], &["-Wl,--incremental", "-o", "out"]].concat())
+    };
+    compile(dir, "value.c", "int value(void) { return 4; }\n");
+    let first = link();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    // An ordinary edit first, so that the next one finds the image patchable.
+    compile(dir, "value.c", "int value(void) { volatile int x = 5; return x; }\n");
+    assert!(link().status.success());
+    compile(dir, "value.c", edit);
+    let output = link();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains(expected), "{edit}\n{stderr}");
+}
+
+#[test]
+fn a_patch_refuses_what_a_full_link_refuses() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            refused(
+                "extern char fixed[] __attribute__((visibility(\"default\")));\n\
+                 int value(void) { return (int)(long)fixed; }\n",
+                "cannot refer to absolute symbol `fixed`",
+            );
+        });
+        scope.spawn(|| {
+            refused("extern int counter;\nint value(void) { return counter; }\n", "counter: TLS definition in");
+        });
+        scope.spawn(|| {
+            refused("extern __thread int plain;\nint value(void) { return plain; }\n", "plain: TLS reference in");
+        });
+    });
+}
+
+/// A plain weak definition wins over a COMDAT copy that a later object has,
+/// whose group the image holds all the same. Without the weak one, that copy
+/// is the definition: nothing may be left at the address of the old one.
+#[test]
+fn a_comdat_copy_the_image_holds_replaces_a_weak_definition_that_goes() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    compile(dir, "main.c", MAIN);
+    let copy = "__asm__(\".section .text.other,\\\"axG\\\",@progbits,other,comdat\\n.weak other\\n\
+        .type other,@function\\nother: movl $7,%eax\\nret\\n.size other,.-other\\n.previous\");\n";
+    compile(dir, "copy.c", copy);
+    let bin = format!("-B{}", dir.display());
+    let run = |expected: &str| {
+        let inputs = ["-pie", &bin, "-fuse-ld=bfd", "main.o", "value.o", "copy.o", "-Wl,--incremental", "-o", "out"];
+        let output = gcc(dir, &inputs);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = Command::new(dir.join("out")).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{:?}", output.status);
+    };
+    let value = "int value(void) { volatile int x = 4; return x; }\n";
+    compile(dir, "value.c", &format!("{value}__attribute__((weak)) int other(void) {{ return 1; }}\n"));
+    run("5\n");
+    compile(dir, "value.c", value);
+    run("11\n");
+}
