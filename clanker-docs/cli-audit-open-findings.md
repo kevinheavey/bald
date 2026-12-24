@@ -52,8 +52,8 @@ not only a fix.
 - GNU `-N` layouts place `.data` slightly differently from GNU ld (0x4002c0
   against 0x4002a8 in one fixture).
 - GNU `-q` drops an empty `.note.GNU-stack`.
-- ld.lld mode accepts `ASSERT(. != 0, ...)` before `SECTIONS`, `AT(nosuch)` and
-  `AT(1/0)` under `-r`, `/DISCARD/ : { *(*) }`, and a third part in
+- ld.lld mode accepts `AT(nosuch)` and `AT(1/0)` under `-r`,
+  `/DISCARD/ : { *(*) }`, and a third part in
   `--thinlto-prefix-replace=` with `--thinlto-index-only`; LLD refuses each.
   It does not warn about `-z force-ibt` on AArch64.
 - GNU mode accepts a script holding only `INSERT AFTER .nosuch;`, a positional

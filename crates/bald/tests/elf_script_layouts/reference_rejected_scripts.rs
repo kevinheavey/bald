@@ -79,3 +79,17 @@ fn lld_warns_about_script_statements_without_effect() {
         assert!(linked && !stderr.contains(warning), "{script}: {stderr}");
     }
 }
+
+#[test]
+fn lld_asserts_before_the_first_section_see_a_zero_dot() {
+    // LLD places orphans after a leading ASSERT, as after an assignment to `.`.
+    let case = BinCase::assembled("a.o", SOURCE);
+    for (condition, accepted) in [(". == 0", true), (". != 0", false)] {
+        case.write(
+            "s.ld",
+            &format!("ASSERT({condition}, \"dot\"); SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} }}\n"),
+        );
+        let (linked, stderr) = link(&case, "ld.lld", &["-T", "s.ld"]);
+        assert_eq!(linked, accepted, "{condition}: {stderr}");
+    }
+}
