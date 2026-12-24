@@ -112,7 +112,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
       | .ordinary => if listed then .all else .none
       | .functions => if l.strongOnly then .nonWeakFunctions else .functions
       | .all => if l.strongOnly then .nonWeak else .all
-    defs := l.noUndefined
+    -- A shared library can leave names to other modules, without making them weak.
+    defs := l.noUndefined && !(l.missing.ignore || l.missing.report)
     versions, patterns
     exportData := l.exportData
     versionsDefined := l.strictVersions
@@ -126,8 +127,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     copies := l.copies, weakNull := l.weakNull, retpoline := l.retpoline, multiple := l.multiple, unique := l.unique
     definitions := l.definitions.map fun d => ⟨SystemLink.named d.name,d.target.map SystemLink.named,d.value⟩
     required := l.required.map SystemLink.named
-    tolerant := l.missing.ignore || l.missing.report,
-    report := l.missing.report && !l.missing.ignore && !l.missing.quiet, ignored := l.missing.names.map SystemLink.named
+    tolerant := !shared && (l.missing.ignore || l.missing.report)
+    report := l.missing.report && !l.missing.ignore && !l.missing.quiet && (!shared || l.noUndefined)
+    ignored := if shared && !l.noUndefined then [] else l.missing.names.map SystemLink.named
     script := script.map (·.2)
     orphans := match j.options.orphanPolicy with
       | none | some .place => .place
@@ -264,7 +266,7 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let o := {o with execStack := o.execStack || asks,
                      inputs := if o.lazy && j.finish.loadedOnly then inputs.flatMap listed else []}
     let x ← SystemLink.prepare o inputs
-    let missing ← if o.report then (·.overlooked o) <$> SystemLink.select o inputs else pure []
+    let missing ← if o.report then (·.overlooked) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
     return (x,SystemLink.Finish.stage j.finish x,{
