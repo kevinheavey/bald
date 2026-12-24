@@ -70,20 +70,24 @@ pub fn association_owner(roles: &[Option<Comdat<'_>>], mut section: usize) -> Op
     None
 }
 
-/// Whether `object`'s COMDAT led by section `leader` brings data beside its
-/// own section, such as an associated table entry: unwind data goes with the
-/// code, and debug data is no part of the image.
-pub fn brings_data(object: &CoffObject<'_>, roles: &[Option<Comdat<'_>>], leader: usize) -> bool {
+/// For each of `object`'s sections, whether the COMDAT it leads brings data
+/// beside its own section, such as an associated table entry: unwind data
+/// goes with the code, and debug data is no part of the image.
+pub fn bring_data(object: &CoffObject<'_>, roles: &[Option<Comdat<'_>>]) -> Vec<bool> {
     use bald_coff_types::section_family::{is_codeview, is_pdata};
-    (0..roles.len()).any(|si| {
+    let mut bring = vec![false; roles.len()];
+    for si in 0..roles.len() {
         let name = object.section_name_at(si);
-        si != leader
-            && matches!(roles[si], Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }))
+        if matches!(roles[si], Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }))
             && object.sections[si].size_of_raw_data != 0
             && !(is_codeview(name) || is_pdata(name) || name.starts_with(b".xdata"))
             && !object.is_droppable_section(si)
-            && association_owner(roles, si) == Some(leader)
-    })
+            && let Some(leader) = association_owner(roles, si).filter(|&leader| leader != si)
+        {
+            bring[leader] = true;
+        }
+    }
+    bring
 }
 
 /// Classify each of an object's sections that participates in a COMDAT. The

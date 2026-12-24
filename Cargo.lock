@@ -19863,10 +19863,12 @@ version = "2.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-pe-comdat",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
  "bald-pe-reloc-field",
  "bald-pe-write-reloc",
+ "rustc-hash",
 ]
 
 [[package]]

@@ -11,10 +11,12 @@ rust-version.workspace = true
 [dependencies]
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+bald-pe-comdat.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-reloc-field.workspace = true
 bald-pe-write-reloc.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

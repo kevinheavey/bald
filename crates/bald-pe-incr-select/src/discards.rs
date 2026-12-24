@@ -157,13 +157,14 @@ pub fn shadowed_change<'o, 'i>(
     if state.shadowed.is_empty() {
         return None;
     }
+    let bring = std::cell::OnceCell::new();
     object.symbols.iter().find_map(|symbol| {
         let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
         let Some(Comdat::Leader { key, .. }) = roles.get(si).copied().flatten() else { return None };
         let shadowed = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && object.symbol_name(symbol) == key
             && state.shadowed.binary_search(&leader_keys[si]).is_ok();
-        if shadowed && bald_pe_comdat::brings_data(object, roles, si) {
+        if shadowed && bring.get_or_init(|| bald_pe_comdat::bring_data(object, roles))[si] {
             return Some(key);
         }
         let shadowed = shadowed && keep[si] == Some(true);
