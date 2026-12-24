@@ -302,7 +302,8 @@ where
         None => bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)?,
     };
     if let Some(slotted) = opts.slotted_inputs() {
-        bald_pe_incr_reserve::reserve(par, objects, &mut prepared, slotted, &opts.incremental_reserve_scales);
+        let (scales, small) = (&opts.incremental_reserve_scales, opts.incremental_small_reserves);
+        bald_pe_incr_reserve::reserve(par, objects, &mut prepared, slotted, scales, small);
     }
     // Keep constructor tables after the pseudo-relocation range in .rdata.
     // Late merges preserve reserved list sentinels and their symbol coordinates.

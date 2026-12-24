@@ -73,6 +73,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
         incremental_inputs: _,
         incremental_archives: _,
         incremental_reserve_scales: _,
+        incremental_small_reserves: _,
         cet_compat,
         ex_dll_characteristics,
         checksum,

@@ -954,7 +954,9 @@ prepare a cache at every link. Links share
 the digests of the inputs they read through `$XDG_CACHE_HOME/bald/digests` (or
 `~/.cache/bald/digests`), which may be deleted at any time.
 
-Mach-O and PE links do not skip the first link this way: a first Mach-O
+MinGW links that keep DWARF in the image (those without `-S` or `--pdb`)
+skip the first link in the same way when they give neither `--incremental` nor
+`--no-incremental`. Other PE links and Mach-O links do not: a first Mach-O
 link with the layout on by default prepares its cache and leaves room for
 patches, so its first relink can already patch (`speculative_cold` in
 bald-relink-strategy checks the format).
@@ -974,11 +976,10 @@ Unlike GNU ld and lld, a link leaves room in its output for relinks to
 patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
 level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address, or run by
 a GCC driver given `-O1` and above. With none of these, it does so only if
-its objects have debug information. A MinGW link that keeps DWARF in its image
-(one without `-S` or `--pdb`) also leaves none unless given `--incremental`:
-a patch refuses a changed object with DWARF, and `strip` cannot take the room
-out, so a stripped hello-world stayed 2 MB instead of 15 KB. So a clang release build with debug
-information is incremental: pass `--no-incremental`, or set
+its objects have debug information. A MinGW link that keeps DWARF leaves less
+room by default than with `--incremental`, and none without a cache, as `strip`
+cannot take it out ([sizes](pe-relink-histories.md#mingw-debug-builds)). So a
+clang release build with debug information is incremental: pass `--no-incremental`, or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
 link keeps a ThinLTO or GCC LTO cache beside its output (no ThinLTO cache
