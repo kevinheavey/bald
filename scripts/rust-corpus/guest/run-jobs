@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+"""Runs the commands of /job/jobs.json in the sandbox, some at a time, and writes what came of them to /out/done.json."""
+
+from concurrent.futures import ThreadPoolExecutor
+import ctypes
+import json
+import os
+import signal
+import subprocess
+import time
+
+LIMIT = 200_000
+
+
+def run(number, job):
+    start = time.monotonic()
+    os.makedirs(job.get("mkdir", "/tmp"), exist_ok=True)
+    log = f"/tmp/log.{number}"
+    with open(log, "wb") as file:
+        try:
+            child = subprocess.Popen(job["argv"], executable=job.get("exe"), cwd=job["cwd"], env=job["env"], stdin=subprocess.DEVNULL,
+                                     stdout=file, stderr=file, start_new_session=True)
+        except OSError as error:
+            return dict(id=job["id"], code=None, text=str(error), seconds=0)
+        try:
+            code = child.wait(job["timeout"])
+        except subprocess.TimeoutExpired:
+            code = "timeout"
+        if not plan["settle"]:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+    seconds = time.monotonic()-start
+    with open(log, "rb") as file:
+        text = file.read(LIMIT)
+        if file.seek(0, 2) > 2*LIMIT:
+            file.seek(-LIMIT, 2)
+        else:
+            file.seek(len(text))
+        text += file.read()
+    os.unlink(log)
+    return dict(id=job["id"], code=code, text=text.decode(errors="replace"), seconds=round(seconds, 4))
+
+
+with open("/job/jobs.json") as file:
+    plan = json.load(file)
+if plan["settle"]:
+    # PR_SET_CHILD_SUBREAPER: Bald writes its cache after the program that was waited for has ended.
+    ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)
+with ThreadPoolExecutor(plan["parallel"]) as pool:
+    done = list(pool.map(run, range(len(plan["jobs"])), plan["jobs"]))
+while plan["settle"]:
+    try:
+        os.wait()
+    except ChildProcessError:
+        break
+with open("/out/done.json", "w") as file:
+    json.dump(done, file)

@@ -1,0 +1,10 @@
+#!/usr/bin/python3
+"""Cargo's test runner while a crate is built. It records how Cargo would run each test program, and runs none."""
+
+import json
+import os
+import sys
+
+os.makedirs("/cap/tests", exist_ok=True)
+with open(f"/cap/tests/{len(os.listdir('/cap/tests')):05}.json", "w") as file:
+    json.dump(dict(argv=sys.argv[1:], cwd=os.getcwd(), env=dict(os.environ)), file)

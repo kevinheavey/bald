@@ -1,0 +1,3 @@
+#!/bin/sh
+# rustc's linker while a crate is built: GCC, which finds the recording linkers beside this file.
+exec /usr/bin/cc -B/shim/ "$@"

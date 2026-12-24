@@ -1,0 +1,90 @@
+"""What can differ between two linkers' files for the same inputs and matters when they are loaded or debugged."""
+
+from collections import Counter
+import hashlib
+import importlib.util
+from pathlib import Path
+import struct
+import sys
+
+SCRIPTS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SCRIPTS))
+
+from elf_facts import Elf, NotElf  # noqa: E402
+from elf_verify import check  # noqa: E402
+from incremental_elf_oracle import loader_view  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("replay_git_history", SCRIPTS/"replay-git-history.py")
+history = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(history)
+
+# Raise this when a change here can change a verdict: earlier results then count as missing.
+VERSION = 7
+
+# What GNU ld has more of than Bald and LLD: functions and imports that nothing uses, and calls that could be relaxed.
+LOOSE_IN_GNU = {"global", "import", "note", "relocation", "relro", "segment", "unwinding", "version"}
+
+
+def view(path):
+    """The facts of a file, by kind, without those in which Bald differs from LLD on purpose or harmlessly."""
+    elf = Elf(Path(path).read_bytes())
+    if elf.osabi == 3:
+        # Bald, like GNU ld, says ELFOSABI_GNU for a file with indirect functions.
+        elf.osabi = 0
+    facts = {}
+    for fact in loader_view(elf):
+        kind = ("export" if fact[5] else "import") if fact[0] == "dynamic symbol" else fact[0]
+        facts.setdefault(kind, Counter())[repr(fact[1:])] += 1
+    facts["global"] = Counter(repr((s["name"], s["type"], s["bind"], s["vis"], s["size"])) for s in history.symbols(elf)
+                              if s["bind"] and s["shndx"] and s["type"] in (1, 2, 6, 10)
+                              # glibc's name for one of its mergeable strings, which LLD drops as unused.
+                              and s["name"] != "__nptl_version")
+    if elf.machine == 62:
+        facts["unwinding"] = Counter(repr(row) for row in history.unwinding(elf).elements())
+    return facts
+
+
+def functions(path, count):
+    """Some functions of a file, with an address in the middle of each: mostly the same ones for each linker.
+
+    Debug information puts discarded functions at address 0, so an address below the largest one's size seems to be in it.
+    Bald and GNU ld have code at such addresses, and LLD has read-only data there. These functions are left out.
+    """
+    found = Counter()
+    places = {}
+    for symbol in history.symbols(Elf(Path(path).read_bytes())):
+        if symbol["type"] == 2 and symbol["shndx"] and symbol["size"] and symbol["value"] >= 1 << 17:
+            found[symbol["name"]] += 1
+            places[symbol["name"]] = symbol["value"]+symbol["size"]//2
+    names = sorted((name for name, times in found.items() if times == 1), key=lambda name: hashlib.sha256(name.encode()).digest())
+    return [(name, places[name]) for name in sorted(names[:count])]
+
+
+def digest(facts):
+    """A short form of the facts, which is all that is kept of the reference's file."""
+    return {kind: hashlib.sha256(repr(sorted(rows.items())).encode()).hexdigest()[:16] for kind, rows in sorted(facts.items())}
+
+
+def broken(path):
+    """The kinds of what is wrong with a file by itself."""
+    try:
+        return sorted({rule: text for rule, text in check(path) or []}.items())
+    except (NotElf, struct.error, IndexError, KeyError, ZeroDivisionError) as error:
+        return [("unreadable", repr(error))]
+
+
+def examine(path):
+    """The facts of one file, for a worker process: its digest and what is wrong with it."""
+    try:
+        return dict(facts=digest(view(path)), broken=broken(path))
+    except (NotElf, struct.error, IndexError, KeyError, StopIteration, ZeroDivisionError, ValueError) as error:
+        return dict(facts={}, broken=[("unreadable", repr(error))])
+
+
+def difference(ours, theirs):
+    """For each kind of fact that differs, what our file lacks and what it adds."""
+    ours, theirs = view(ours), view(theirs)
+    for kind in sorted(ours.keys() | theirs.keys()):
+        lacks, adds = theirs.get(kind, Counter())-ours.get(kind, Counter()), ours.get(kind, Counter())-theirs.get(kind, Counter())
+        if lacks or adds:
+            yield kind, f"lacks {sum(lacks.values())}: {sorted(lacks)[:6]}; adds {sum(adds.values())}: {sorted(adds)[:6]}"
