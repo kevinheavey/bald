@@ -580,7 +580,9 @@ as well as numeric diagnostics and information requests.
 - **Discarded COMDAT copies without garbage collection.** Under
   `--no-gc-sections`, and in `-r` output, wasm-ld 23 still writes the data segments and function
   bodies of COMDAT copies it discarded, such as a template static member or
-  an inline function defined in several objects. Nothing addresses or calls
+  an inline function defined in several objects. With garbage collection it
+  still does so for segments marked as retained, such as Swift's
+  `__swift_reflection_version`. Nothing addresses or calls
   them. Bald leaves them out,
   so later data addresses and function indices differ.
 - **COMDAT data under `--emit-relocs`.** The `linking` section can list an output

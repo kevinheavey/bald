@@ -6198,6 +6198,7 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-llvm-string-set",
+ "bald-llvm-wasm-metadata",
  "bald-par",
  "bald-rayon",
  "bald-timing",

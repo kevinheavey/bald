@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-llvm-wasm-metadata.workspace = true
 bald-wasm-symbol-ranks.workspace = true
 bald-wasm-load-symbols.workspace = true
 bald-llvm-string-set.workspace = true

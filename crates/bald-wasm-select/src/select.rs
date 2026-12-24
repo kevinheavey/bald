@@ -83,19 +83,22 @@ pub fn select_comdats<'a>(objects: &mut [Object<'a>], active: &[bool], selected:
         for group in &o.comdats {
             let discard = o.rejected_comdats.contains(group.name) || !selected.insert(group.name);
             for &(kind, index) in &group.entries {
-                match kind {
-                    ComdatKind::Data => o.data[index as usize].discarded = discard,
-                    ComdatKind::Function => o.code[index as usize - o.imports.len()].discarded = discard,
-                    ComdatKind::Global => o.defined_globals[index as usize - o.globals.len()].discarded = discard,
-                    ComdatKind::Tag => o.discarded_tags[index as usize - o.tag_imports.len()] = discard,
+                let chunk = match kind {
+                    ComdatKind::Data => &mut o.data[index as usize],
+                    ComdatKind::Function => &mut o.code[index as usize - o.imports.len()],
+                    ComdatKind::Global => &mut o.defined_globals[index as usize - o.globals.len()],
+                    ComdatKind::Tag => {
+                        o.discarded_tags[index as usize - o.tag_imports.len()] = discard;
+                        continue;
+                    }
                     // Linker metadata sections (name, producers, ...) are not
                     // input chunks and have nothing to discard.
-                    ComdatKind::Custom => {
-                        if let Some(at) = o.custom_at(index as usize) {
-                            o.custom[at].chunk.discarded = discard;
-                        }
-                    }
-                }
+                    ComdatKind::Custom => match o.custom_at(index as usize) {
+                        Some(at) => &mut o.custom[at].chunk,
+                        None => continue,
+                    },
+                };
+                (chunk.grouped, chunk.discarded) = (true, discard);
             }
         }
     }

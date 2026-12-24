@@ -109,6 +109,7 @@ mod tests {
             alignment_and_flags: Default::default(),
             retain: false,
             relocs: 0..0,
+            grouped: false,
             discarded: false,
             tls: false,
         };
