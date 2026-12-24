@@ -323,7 +323,8 @@ def alignmentAt (b : ByteArray) (a : Nat) : Nat := ((readSections b).toList.zipI
 /-- The program has a variable of a library in its own memory. All of it is there, aligned as in the library, and all its names lead to it. -/
 def Copied (e : Fixup) : Prop :=
   let r := nameRow b e.symbol
-  c.shared = false ∧ r.place ≠ 0 ∧ r.value = e.site ∧ ∃ d ∈ copySource x b e, let v := d.2.value
+  -- The loader wouldn't look for a name with another visibility.
+  c.shared = false ∧ r.place ≠ 0 ∧ r.visibility = 0 ∧ r.bind ≠ 0 ∧ r.value = e.site ∧ ∃ d ∈ copySource x b e, let v := d.2.value
     d.2.visibility = 0 ∧ d.2.kind ≤ 1 ∧ d.2.size = r.size ∧
     e.site % Nat.gcd (alignmentAt d.1.bytes v) v = 0 ∧
     (∀ i < r.size, access b (e.site+i) % 8 = 6) ∧

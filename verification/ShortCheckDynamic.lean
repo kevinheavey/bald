@@ -394,7 +394,7 @@ def copied (r : Reading) (e : Fixup) : Except String Unit := do
   let what := s!"the copy of {show_ q.name}"
   let some (o,d) := t.source q | throw s!"{what}: no library has it"
   let (lib,rows) := t.libraries[o]!
-  test (!t.c.shared && q.place != 0 && q.value == e.site && d.visibility == 0 && d.kind ≤ 1 && d.size == q.size) what
+  test (!t.c.shared && q.place != 0 && q.visibility == 0 && q.bind != 0 && q.value == e.site && d.visibility == 0 && d.kind ≤ 1 && d.size == q.size) what
   test (e.site % Nat.gcd (alignmentAt lib.bytes d.value) d.value == 0) s!"{what}: alignment"
   test ((List.range q.size).all fun i => access b (e.site+i) % 8 == 6) s!"{what}: access"
   test (access lib.bytes d.value &&& 2 != 2 || !unprotected lib.bytes d.value q.size || unprotected b e.site q.size) s!"{what}: protected"

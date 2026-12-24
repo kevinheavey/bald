@@ -1,5 +1,6 @@
 """Parts of short_program.py for programs with a loader and shared libraries."""
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import os
@@ -576,6 +577,42 @@ def rust_linker(main, directory, linkers, words):
     shutil.copy(f"{out}.{linkers[0]}", out)
 
 
+def wrong_by_gnu(words, reason):
+    """GNU ld 2.42 makes files that go wrong in these cases, and the description refuses them."""
+    # It keeps a PLT entry that nothing uses for a function that nothing defines, so the program doesn't start.
+    # Without a use of a late call, it can leave an empty entry where glibc only knows functions. That program doesn't start either.
+    # An alias with an offset has SHN_ABS, so the loader doesn't add the load address.
+    return "no reason to ask for __tls_get_addr" in reason or reason.startswith("[late] the late call of ") and reason.endswith(" of ") or \
+        any(w.startswith("moved=") for w in words) and "the row of moved" in reason
+
+
+def part_random(test, d):
+    """Random links with a few names in objects, archives and libraries, and with less common options. Every file is right, except for known faults."""
+    import system_link_meaning_random as links
+
+    def one(seed):
+        folder = d / str(seed)
+        folder.mkdir()
+        words = links.scenario(seed, folder)
+        made = [k for k in ("bfd", "bald", "lean") if k in test.linkers and
+                run(test.directory / k / "ld", *words, "-o", k, cwd=folder, ok=False).returncode == 0]
+        # Bald goes back to archives, so it can link more than GNU ld, whose selection of files the description follows.
+        if made in ([], ["bald"]):
+            return "no link"
+        p = run(test.main, "--command", ",".join(made), *words, cwd=folder, ok=False)
+        if p.returncode == 2:
+            return "an option without a meaning"
+        lines = p.stdout.splitlines()[1:]
+        assert len(lines) == len(made), (seed, p.stdout, p.stderr)
+        for k, line in zip(made, lines):
+            reason = line.split(": ", 1)[1]
+            assert line.startswith("correct ") or k == "bfd" and wrong_by_gnu(words, reason), (seed, words, line)
+        shutil.rmtree(folder)
+        return "right" if all(line.startswith("correct ") for line in lines) else "a fault of GNU ld"
+    with ThreadPoolExecutor(4) as pool:
+        print(" ", dict(Counter(pool.map(one, range(300)))))
+
+
 def refuse(test, made, damage, alone):
     """The description refuses each damaged copy, at the layout of the good file. `alone` gets the clauses that refuse one by themselves."""
     def one(linker):
@@ -677,7 +714,7 @@ def part_faults(test, d):
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
 
-PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes}
+PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes, "random": part_random}
 
 
 if __name__ == "__main__":
