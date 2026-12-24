@@ -1,8 +1,8 @@
 """Check that the slots of Bald's files are `Stages.Slots.Enough` for the commands that made them.
 
 The programs are those of system_link_meaning.py, in every kind of output, and random ones. The slots are read from the finished
-file, by the sections of the GOT and the PLT and by the relocations of the loader. The files of GNU ld and LLD get the same
-check, since they choose other slots.
+file, by the sections of the GOT and the PLT and by the relocations of the loader. The sections that the file keeps come from the
+linker's map. The files of GNU ld and LLD get the same check, since they choose other slots.
 """
 
 import argparse
@@ -43,10 +43,18 @@ def commands(root, only, count, seed):
         yield folder.name, folder, system_link_meaning_random.scenario(number, folder)
 
 
+def parts(text):
+    """File, name and address of each input section in a linker's map."""
+    rows = re.findall(r"^ (\S+)\s+0x([0-9a-f]+)\s+0x[0-9a-f]+ (\S.*)$", text[text.index("Linker script and memory map"):], re.M)
+    return "".join(f"{file}\t{name}\t{int(at, 16)}\n" for name, at, file in rows)
+
+
 def judge(job):
     linkers, checker, name, folder, args = job
     made = [label for label, command in linkers.items()
-            if subprocess.run([*command, *args, "-o", label], cwd=folder, capture_output=True).returncode == 0]
+            if subprocess.run([*command, *args, f"-Map={label}.map", "-o", label], cwd=folder, capture_output=True).returncode == 0]
+    for label in made:
+        (folder/f"{label}.parts").write_text(parts((folder/f"{label}.map").read_text()))
     if not made:
         return name, args, None, []
     p = subprocess.run([checker, *made, "--", *args], cwd=folder, text=True, capture_output=True)
@@ -77,9 +85,10 @@ def main():
                 word, rest = row.split(" ", 1)
                 label = rest.split(":")[0]
                 totals[f"{label} {word}"] += 1
-                if match := re.search(r": (\d+) slots, (\d+) needed", rest):
+                if match := re.search(r": (\d+) slots, (\d+) needed, (\d+) unreached", rest):
                     slots[label, "all"] += int(match[1])
                     slots[label, "needed"] += int(match[2])
+                    slots[label, "sections that nothing reaches"] += int(match[3])
                 if word == "lacks" or word == "unknown" and args.verbose:
                     print(name, row, *(command if name.startswith("random") else []))
                     bad += word == "lacks"
