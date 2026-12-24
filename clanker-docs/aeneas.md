@@ -953,6 +953,13 @@ The suite replaced 379 Kani harnesses:
 - [TakenSpans](../verification/aeneas/TakenSpans.lean): the tree of taken ranges says that a range
   meets one of them exactly if a look through all of them does, for any number of ranges in any order,
   also empty ones and those that reach the last address (Kani checked one range).
+- [OwnRooms](../verification/aeneas/OwnRooms.lean): a section that a patch lays out again takes aligned room inside of one old
+  place of its object, and what is left stays apart from it, for any number of places and sections. The model of a `BTreeSet` is
+  a `BTreeMap` without values, as in Rust. `Own::take`, which asks each kind of place in turn, has no proof: the library's
+  `find_map` does not return what its closure borrows.
+- [StaysPut](../verification/aeneas/StaysPut.lean): where a section stays, every global name in it keeps its address and room, and the
+  place is aligned, in a segment with the right permissions and in one old range. [Both serve](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections)
+  the proof that no two sections share a byte.
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule
   that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's

@@ -211,6 +211,50 @@ On 2026-12-24 it found these faults, now fixed:
   All that the unchanged member asks for was then asked for sooner too, and a member that the link had not loaded came first. The patch now links in
   full if a member asks for a name that such a member defines. glibc defines no name that its members ask for twice, libstdc++ 13.
 
+## What a patch leaves that moves or adds sections
+
+An edit that does not fit its old place is laid out again: the changed objects get other places in the image, or in segments that the
+patch adds. A link from scratch would choose a different layout, so the comparison is with the file that a full link writes at the layout
+that Bald chose, with its extra segments and the jumps that moved functions leave.
+[ReplacedLink](../verification/ReplacedLink.lean) says this for every kind of output, both modes and all targets. Each piece of the file
+comes from a `Source`: a section, an unwind record, a jump, a slot, or a row of a table. It has the bytes of its input and the names that
+it reads. What the link stores in it depends only on the addresses of those names and its own.
+
+**`replaced`**: if the old file is the one of a full link and these three hold, no two pieces of the new layout share a byte, each has its
+alignment and a segment with the right permissions, and the patched file is the one of a full link there, with its build ID.
+
+| Part | Says | Proved about the shipped Rust |
+| --- | --- | --- |
+| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([OwnRooms](../verification/aeneas/OwnRooms.lean): `again_claims`, `fresh_claims`). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)) |
+| `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | The rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). For sections this is stream 95 |
+| `Did` | The patch wrote the new pieces, cleared what they left, and wrote nothing else | Copies within the file ([CopyPlan](../verification/aeneas/CopyPlan.lean)) |
+
+**Assumed:**
+
+- *A full link* writes each source at its place, with the addresses of the names that it reads, whatever the layout (`Layout.written`).
+  Between the pieces it writes what it wrote before, except where a piece went away (`Moves.rest`).
+- *The records of the cache and of the last patch* (`Land`): an old range without a global name in it is apart from every other old range, and
+  the unused ends of the patch's segments are apart from all of them. Ranges with names can overlap: functions that moved together each
+  record the rest of their old section as their room. A throwaway build that checked this found no exception in 397 re-placing links.
+
+**Not proved yet:**
+
+- That `lay_out` makes only the claims of `ReplacedRooms`, in order: Aeneas cannot join the borrows of its loop. The calls between
+  `stays`, `Own::take`, `Cursor::take` and `Taken::push` are read. So is `Own::take`, which asks each kind of place in turn.
+- That `bald_elf_replace_own::places` leaves out the ranges with names, and that `first` puts the segments above the image.
+- `Follows` for the rows of `.symtab` that stay, dynamic relocations, dynamic tables and headers, and `Did` for the writes as a whole.
+
+**Tested** by [replaced_link.py](../verification/replaced_link.py), in CI with fixed seeds. It edits C and C++ programs: functions and data grow,
+shrink, come, go and move to another file. For each re-placed file it finds where the sections of the current objects are, from the symbol
+table and from what relocations store. It checks their room, their bytes, every relocation, the unwind records, the tables and headers,
+and that nothing else changed. Names and dynamic relocations are compared with a link from scratch, and the programs run. On 2026-12-24
+more than 2,000 x86-64 files were checked, as static, static-PIE, PIE, fixed-address and shared outputs in both modes. Found:
+
+- Where the loader writes a symbol's address, a full x86-64 link in GNU mode leaves 0, as GNU ld does. A patch wrote the addend. The same
+  held for RISC-V, and for one kind of word in AArch64 links in GNU mode. The loader ignores these words, except in Syslinux's EFI programs.
+- With `--gc-sections`, a patch leaves a section that nothing uses any more in an object that did not change, unless the loader could see
+  it ([bald-elf-replace-drops](../crates/bald-elf-replace-drops/src/lib.rs)). This is intended, and the test allows it.
+
 ## The deleted Kani checks
 
 > **Deleted (2026-12-19):** the driver and its proof crates spliced extracted
