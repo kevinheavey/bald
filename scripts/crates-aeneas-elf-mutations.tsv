@@ -560,6 +560,7 @@ EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefine
 MarkedRows	gc-closure	gc-pre:src/markers.rs	1u64 << (global.get() % 64)	1u64 << (global.get() % 32)	some [6,7]	some []	MarkerRefs	name_exact
 MarkedRows.word	gc-closure	gc-pre:src/markers.rs	let mut dense = rank[index];	let mut dense = rank[first];	some [6,7]	some [5,7]	MarkerRefs	marked_exact
 MarkerSections	gc-closure	gc-pre:src/markers.rs	if (dense[middle].1 as usize) < index {	if (dense[middle].1 as usize) <= index {	some [1,7]	some []	MarkerRefs	referring_exact
+MarkerNames	gc-start-stop	resolve-types:src/lib.rs	name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_")).filter(|suffix| !suffix.is_empty())	name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_"))	some [some [120],some [121],none,none]	some [some [120],some [121],some [],none]	DefinedMarker	marker_exact
 Selected	gc-start-stop	src/selection.rs	self.ring[slot] = ahead;	self.ring[slot] = here;	some [1,7,10]	some [1,7]	SelectedSections	advance_exact
 Selected.order	gc-start-stop	src/selection.rs	if !link_order &&	if link_order &&	some [1,7,10]	some [1,5,7,10]	SelectedSections	wanted_exact
 Selected.start	gc-start-stop	src/selection.rs	while section < AHEAD {	while section + 1 < AHEAD {	some [1,7,10]	some [1,10]	SelectedSections	start_exact

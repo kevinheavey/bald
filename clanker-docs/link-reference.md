@@ -379,6 +379,7 @@ functions of Bald have a theorem, for any input:
 | `record_groups` | [cut_exact](../verification/aeneas/RecordGroups.lean), [read_back](../verification/aeneas/RecordWords.lean) | The groups that `assemble` cuts hold all records of a file. Read back, the words that the scan notes for `.eh_frame` give for each FDE its function, its other symbols and those of its CIE |
 | `record_target` | [leads_exact](../verification/aeneas/RecordTarget.lean) | A local symbol of a record leads to the section that defines it, and a global one to what its slot in the table of targets holds |
 | `marked_ranks`, `referring_sections` | [marked_exact, referring_exact](../verification/aeneas/MarkerRefs.lean) | For each edge to a marker such as `__start_x`, the search reports the section that has the edge and the number of the marker's name. This assumes that the markers are sorted, without duplicates |
+| `marker_section`, for each global in `defined_markers` | [marker_exact](../verification/aeneas/DefinedMarker.lean) | A global is a marker for a section name exactly if the link defined it itself, its name is `__start_` or `__stop_` with that name, and no `--defsym` gives its value. Under `--start-stop` a marker for sections with another spelling is no root |
 | `Selection` | [chosen](../verification/aeneas/SelectedSections.lean) | A marker selects the loaded sections of a file with its name, without those with `SHF_LINK_ORDER` if asked. This assumes that the file's tables of name lengths and classes are right |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
 | `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
@@ -405,7 +406,6 @@ functions of Bald have a theorem, for any input:
   mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them, so they are
   [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
 * That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
-* Which globals are markers: `defined_markers` in `StartStop`.
 * `marking` leaves out scripts whose aliases redirect edges (`alias_edges`). [A harness](dyn-gc.md) compares their marks with
   the reference on 20 links.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
