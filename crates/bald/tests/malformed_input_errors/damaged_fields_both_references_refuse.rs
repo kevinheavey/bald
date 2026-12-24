@@ -85,6 +85,8 @@ fn a_library_reference_with_an_unknown_version_index_is_refused() {
     let view = Elf64View::parse(&bytes).unwrap();
     let versions = view.sections().find(|s| view.section_name(*s) == Some(b".gnu.version")).unwrap();
     let range = versions.file_range(bytes.len()).unwrap();
+    let needs = view.sections().find(|s| view.section_name(*s) == Some(b".gnu.version_r")).unwrap();
+    let needs = needs.file_range(bytes.len()).unwrap();
     let mut patched = 0;
     for entry in bytes[range].as_chunks_mut::<2>().0 {
         if *entry == [2, 0] {
@@ -93,6 +95,15 @@ fn a_library_reference_with_an_unknown_version_index_is_refused() {
         }
     }
     assert_eq!(patched, 1, "only un is versioned");
+    // LLD accepts an index without a need below one that has a need.
+    let mut gap = bytes.clone();
+    assert_eq!(gap[needs.start + 22..needs.start + 24], [2, 0], "vna_other of V1");
+    gap[needs.start + 22] = 12;
+    std::fs::write(&library, gap).unwrap();
+    let out = link(&t, "ld.lld", &["-shared"], &[&start, &library, &needed]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    refused(&link(&t, "ld.lld", &[], &[&start, &library, &needed]), "un@");
+    refused(&link(&t, "ld.bfd", &["-shared"], &[&start, &library, &needed]), "with no version need");
     std::fs::write(&library, bytes).unwrap();
     for flavor in ["ld.bfd", "ld.lld"] {
         refused(
