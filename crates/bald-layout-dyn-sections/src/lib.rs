@@ -390,11 +390,18 @@ fn configure_dynamic_relocations(outsecs: &mut OutSecs, plan: DynamicRelocationP
 }
 fn configure_relative_relocations(outsecs: &mut OutSecs, plan: DynamicRelocationPlan) -> Option<OutputSectionId> {
     if let Some(relr_size) = plan.relr_size {
-        let index = outsecs.get_payload_sec(
-            b".relr.dyn",
-            SHF_ALLOC,
-            if plan.android_relr_tags { SHT_ANDROID_RELR } else { SHT_RELR },
-        );
+        let (name, sh_type) =
+            (b".relr.dyn".as_slice(), if plan.android_relr_tags { SHT_ANDROID_RELR } else { SHT_RELR });
+        // The table's size settles after inputs are placed, so inputs of its name can't follow it in one section.
+        let input = |id: &OutputSectionId| {
+            let section = &outsecs.secs[*id];
+            section.script_index().is_none() && section.inputs.any()
+        };
+        let index = if outsecs.by_name.get(name).is_some_and(input) {
+            outsecs.add_unique(name, SHF_ALLOC, sh_type)
+        } else {
+            outsecs.get_payload_sec(name, SHF_ALLOC, sh_type)
+        };
         let section = &mut outsecs.secs[index];
         let payload_alignment = plan.arch.word_size();
         section.size = relr_size;
