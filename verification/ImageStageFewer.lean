@@ -1,7 +1,7 @@
 import ImageStageProofs
 
-/-! Bald can keep sections that no program needs, for example `.stapsdt.base` for the notes of debuggers, as GNU ld does. A layout that is right for
-these too is right for the others alone. -/
+/-! Bald can keep sections that no program needs, for example `.stapsdt.base` for the notes of debuggers, as GNU ld does, or data with a name that a dropped
+library defines too. A layout that is right for these too is right for the others alone. -/
 namespace SystemLink.Stages
 
 theorem LayoutImage.pairs_apart {l : List (Nat × Nat)} (h : l.Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1 ∨ s.2 = 0 ∨ t.2 = 0) : apart l = true := by
@@ -106,9 +106,10 @@ end LayoutRooms
 
 open LayoutRooms
 
-/-- The parts of the program alone, if nothing looks for the others, neither by name nor because it describes one of them, and if they are constants. -/
+/-- The parts of the program alone, if nothing looks for the others, neither by name nor because it describes one of them, and if they don't make
+constants of the program writable. -/
 theorem LayoutResult.Serves.fewer {x : LayoutInput} {l : LayoutResult} {first more : List LayoutPart} (parts : x.parts = first++more)
-    (free : ∀ p ∈ more, unnamed p = true ∧ p.writes = false) (own : ∀ s ∈ first, ∀ t ∈ more, t.file = s.file → s.owner ≠ some t.index) (h : l.Serves x) :
+    (free : ∀ p ∈ more, unnamed p = true) (still : ∀ p ∈ more, p.writes = true → ∀ s ∈ first, outputName s.name = outputName p.name → s.writes = true) (own : ∀ s ∈ first, ∀ t ∈ more, t.file = s.file → s.owner ≠ some t.index) (h : l.Serves x) :
     ({l with pieces := l.pieces.take first.length} : LayoutResult).Serves {x with parts := first} := by
   have all_ := h _ (by unfold LayoutResult.conditions; exact List.mem_cons_self)
   simp only [Bool.and_eq_true,beq_iff_eq,parts] at all_
@@ -120,7 +121,7 @@ theorem LayoutResult.Serves.fewer {x : LayoutInput} {l : LayoutResult} {first mo
   have mem₂ {s : Piece} (m : s ∈ l.pieces.drop first.length) : s.toLayoutPart ∈ more := back ▸ List.mem_map_of_mem m
   generalize l.pieces.take first.length = ps at *
   generalize l.pieces.drop first.length = rest at *
-  have names {s : Piece} (m : s ∈ rest) := (free _ (mem₂ m)).1
+  have names {s : Piece} (m : s ∈ rest) := free _ (mem₂ m)
   simp only [unnamed,Bool.and_eq_true,Bool.not_eq_true'] at names
   have room (y) (m : y ∈ LayoutRooms.parts x.setting l.rooms l.pieces (x.extras.zip l.seats)) : y.2 = true :=
     h y (by unfold LayoutResult.conditions; exact List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ m))))
@@ -204,9 +205,16 @@ theorem LayoutResult.Serves.fewer {x : LayoutInput} {l : LayoutResult} {first mo
     · refine List.all_eq_true.mpr fun p m => ?_
       have := List.all_eq_true.mp r2 p (List.mem_append_left _ m)
       have same (r : LayoutRoom) : drawn (ps++rest) p r = drawn ps p r := by
-        have : (rest.any fun s => s.room == p.room && outputName s.name == outputName p.name && s.writes && change s.toLayoutPart == r.change) = false :=
-          List.any_eq_false.mpr fun s ms => by simp [(free _ (mem₂ ms)).2]
-        unfold drawn; rw [List.any_append,this,Bool.or_false]
+        unfold drawn
+        cases w : p.writes with
+        | true => simp
+        | false =>
+          have : (rest.any fun s => s.room == p.room && outputName s.name == outputName p.name && s.writes && change s.toLayoutPart == r.change) = false :=
+            List.any_eq_false.mpr fun s ms e => by
+              simp only [Bool.and_eq_true,beq_iff_eq] at e
+              have := still _ (mem₂ ms) e.1.2 _ (mem₁ m) e.1.1.2.symm
+              rw [w] at this; cases this
+          rw [List.any_append,this,Bool.or_false]
       simp only [same] at this
       exact this
     · exact r3

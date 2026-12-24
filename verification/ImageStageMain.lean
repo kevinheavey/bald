@@ -115,7 +115,7 @@ private def judge (path : String) (o : Choices) : IO Bool := do
   return failed.isEmpty
 
 /-- What Bald and the reference have in common, and what 122 has to supply. -/
-private def compare (d : Dump) (p : Meaning.Selection) : List String := Id.run do
+private def compare (d : Dump) (p : Meaning.Selection) (number : Nat → Nat → Nat) : List String := Id.run do
   let mut out := []
   let atoms := List.range p.atoms.size
   let label := fun (i : Nat) => let a := p.atoms[i]!; s!"{p.link.source.files[a.file]!.path}:{a.data.name}"
@@ -140,10 +140,10 @@ private def compare (d : Dump) (p : Meaning.Selection) : List String := Id.run d
     let one := whole (Slots.source p a)
     if one != whole a.data then out := s!"changed kind: {label i}"::out
     if !one then continue
-    match kept[(a.file,a.data.index)]? with
+    match kept[(a.file,number a.file a.data.index)]? with
     | some s =>
-      known := known.insert (a.file,a.data.index)
-      let t := LayoutPart.of p i
+      known := known.insert (a.file,number a.file a.data.index)
+      let t := {LayoutPart.of p i with index := s.index}
       if {s.toLayoutPart with file := t.file,named := t.named} != t then out := s!"{label i}: {(reprStr s.toLayoutPart).replace "\n" ""} is not {(reprStr t).replace "\n" ""}"::out
     | none =>
       if a.data.size != 0 && !a.data.zero && Live.implicit a.data then out := s!"a root is not kept: {label i}"::out
@@ -151,20 +151,34 @@ private def compare (d : Dump) (p : Meaning.Selection) : List String := Id.run d
       if a.data.size != 0 && d.names.any fun (n,_) => n == "__start_"++name || n == "__stop_"++name then out := s!"a part of a range is not kept: {label i}"::out
   for (key,s) in kept do
     -- `LayoutResult.Serves.fewer` leaves out sections that nothing in the program looks for.
-    if !known.contains key && (!LayoutRooms.unnamed s.toLayoutPart || s.writes || d.pieces.any fun t => t.file == s.file && t.owner == some s.index) then out := s!"the program does not have {paths[key.1]!}:{s.name} (section {s.index}, {s.size} bytes)"::out
+    if !known.contains key && (!LayoutRooms.unnamed s.toLayoutPart ||
+      s.writes && atoms.any (fun i => let a := LayoutPart.of p i; !a.writes && outputName a.name == outputName s.name) || d.pieces.any fun t => t.file == s.file && t.owner == some s.index) then out := s!"the program does not have {paths[key.1]!}:{s.name} (section {s.index}, {s.size} bytes)"::out
   for name in [".tm_clone_table",".ctors",".dtors",".jcr"] do
     let own := atoms.filter fun i => p.atoms[i]!.data.name == name
-    let there := own.filter fun i => kept.contains (p.atoms[i]!.file,p.atoms[i]!.data.index)
+    let there := own.filter fun i => kept.contains (p.atoms[i]!.file,number p.atoms[i]!.file p.atoms[i]!.data.index)
     if !there.isEmpty && there.length != own.length then out := s!"only some parts of {name}"::out
   return out.reverse
 
 private def program (path : String) (args : List String) : IO UInt32 := do
   let d ← parse (← IO.FS.readFile path)
   let s ← LinkReference.Command.interpret args
-  let (x,_,notes) ← LinkReference.System.plan s.job.unfolded
-  -- The reference changes the objects for these options before it reads them, and their sections get other numbers.
-  if !s.job.finish.wrap.isEmpty then throw (IO.userError "objects have other numbers under --wrap")
-  let differences := compare d (Meaning.Selection.ofPlan x.plan notes.named)
+  let job := s.job.unfolded
+  let (x,_,notes) ← LinkReference.System.plan job
+  let p := Meaning.Selection.ofPlan x.plan notes.named
+  let mut number : Std.HashMap (Nat × Nat) Nat := {}
+  if !job.finish.wrap.isEmpty || !job.finish.excludeLibs.isEmpty then
+    -- The reference changes the objects for these options before it reads them, and their sections get other numbers. The loaded ones stay in order.
+    let (y,_,_) ← LinkReference.System.plan {job with finish := {job.finish with wrap := [],excludeLibs := []}}
+    let loaded := fun (f : ObjectFile) => f.sections.toList.filter (·.flags &&& 2 != 0)
+    for (f,k) in p.link.source.files.toList.zipIdx do
+      if f.path.startsWith "<" then continue
+      let some g := y.plan.link.source.files.find? (·.path == f.path) | throw (IO.userError s!"{f.path} is only there because of --wrap")
+      let (now,before) := (loaded f,loaded g)
+      if now.map (fun s => (s.name,s.size,s.flags)) != before.map fun s => (s.name,s.size,s.flags) then
+        IO.println s!"the edit of {f.path} changes its sections"
+        return 1
+      for (s,t) in now.zip before do number := number.insert (k,s.index) t.index
+  let differences := compare d p fun f i => number.getD (f,i) i
   for line in differences do IO.println line
   return if differences.isEmpty then 0 else 1
 

@@ -136,12 +136,14 @@ Then the statement gives every condition that 125 owes, and more:
 - [ImageStageJoin](../verification/ImageStageJoin.lean): `addresses`, `overlaps`, `kept sections` (`keeps`), `section_ranges`, `startup_tables` and `entry_point`.
 
 - [ImageStageFewer](../verification/ImageStageFewer.lean): Bald can keep a section that the program does not need, for example `.stapsdt.base` for the notes of debuggers, as GNU ld does.
+  Data with a name that a library dropped by `--as-needed` defines too is another example.
   A layout that is right for these sections too is right for the program alone (`fewer`), if nothing looks for them by name.
 
 Their hypotheses name what other streams have to supply:
 
 - 122 (`Chosen.lost` of 120): the roots are kept, and so are all parts of a table that somebody walks.
-- 120: the sections of a `Selection` are in order (`orderly`), and none is there twice (`distinct`).
+- 120: the sections of a `Selection` are in order (`orderly`), and none is there twice (`distinct`). `--wrap` and `--exclude-libs` give the sections other numbers in the reference than in the user's file.
+  The loaded ones keep their order, which the test uses.
 - 84 (`Asked`): merged parts have places in the order of the table, the first one at its start (`merged`). A room with merged constants has a part with constants (`pools`). No section with `SHF_LINK_ORDER` describes
   a merged one (`plain`).
 - 85b (`entry_point`): the entry address is the address of the section of the entry symbol plus the symbol's offset there.
