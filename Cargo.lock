@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-plain"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-args-brackets",
  "bald-args-build-id",
@@ -8859,7 +8859,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-segments"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -8880,7 +8880,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-step"
-version = "25.0.0"
+version = "25.1.0"
 dependencies = [
  "bald-address-domains",
  "bald-args-elf",

@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-plain"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-args-brackets",
  "bald-args-build-id",
