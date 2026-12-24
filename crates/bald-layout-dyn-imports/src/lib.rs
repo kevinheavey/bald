@@ -84,8 +84,8 @@ fn unbound_weak(def: &Definition, effective: &FxHashMap<GlobalId, EffectiveDynam
 /// `ImportKind::NotextDirect`: a copy or canonical PLT entry but for a
 /// protected symbol, whose word stays symbolic.
 #[inline(always)]
-fn notext_flags(par: &bald_par::Par, inputs: Inputs<'_, '_>, global: GlobalId, mut flags: RefFlags) -> RefFlags {
-    let Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
+fn notext_flags(par: &bald_par::Par, inputs: &Inputs<'_, '_>, global: GlobalId, mut flags: RefFlags) -> RefFlags {
+    let &Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
     if flags.0 & RefFlags::NOTEXT_DIRECT != 0
         && !is_protected(par, dsos, resolution, effective, global, policy, weak_aliases)
     {
@@ -98,8 +98,8 @@ fn notext_flags(par: &bald_par::Par, inputs: Inputs<'_, '_>, global: GlobalId, m
 /// library's IFUNC through a canonical PLT entry: glibc's loader would call
 /// the resolver plus the word's addend.
 #[inline(always)]
-fn ifunc_word_flags(inputs: Inputs<'_, '_>, global: GlobalId, mut flags: RefFlags) -> RefFlags {
-    let Inputs { dsos, resolution, effective, canonical_ifunc_word, .. } = inputs;
+fn ifunc_word_flags(inputs: &Inputs<'_, '_>, global: GlobalId, mut flags: RefFlags) -> RefFlags {
+    let &Inputs { dsos, resolution, effective, canonical_ifunc_word, .. } = inputs;
     if canonical_ifunc_word
         && flags.0 & (RefFlags::ABS_REF | RefFlags::DIRECT) == RefFlags::ABS_REF
         && dso_ifunc(dsos, resolution, effective, global)
@@ -111,7 +111,7 @@ fn ifunc_word_flags(inputs: Inputs<'_, '_>, global: GlobalId, mut flags: RefFlag
 
 /// How one import is reached, from all uses of it.
 #[inline(always)]
-fn outcome(par: &bald_par::Par, inputs: Inputs<'_, '_>, global: GlobalId) -> Result<Outcome> {
+fn outcome(par: &bald_par::Par, inputs: &Inputs<'_, '_>, global: GlobalId) -> Result<Outcome> {
     let flags = notext_flags(par, inputs, global, inputs.import_flags[&global]);
     let flags = ifunc_word_flags(inputs, global, flags);
     provided_outcome(par, inputs, global, flags)
@@ -120,11 +120,11 @@ fn outcome(par: &bald_par::Par, inputs: Inputs<'_, '_>, global: GlobalId) -> Res
 #[inline(always)]
 fn provided_outcome(
     par: &bald_par::Par,
-    inputs: Inputs<'_, '_>,
+    inputs: &Inputs<'_, '_>,
     global_index: GlobalId,
     flags: RefFlags,
 ) -> Result<Outcome> {
-    let Inputs { resolution, policy, effective, .. } = inputs;
+    let &Inputs { resolution, policy, effective, .. } = inputs;
     let global = &resolution.globals[global_index.index()];
     // A weak reference that no retained library answers (the
     // --as-needed one defining it was left out) is unbound. A
@@ -184,8 +184,8 @@ struct Kind {
 }
 
 #[inline(always)]
-fn import_kind(inputs: Inputs<'_, '_>, global: GlobalId, flags: RefFlags) -> Option<Kind> {
-    let Inputs { files, resolution, policy, effective, .. } = inputs;
+fn import_kind(inputs: &Inputs<'_, '_>, global: GlobalId, flags: RefFlags) -> Option<Kind> {
+    let &Inputs { files, resolution, policy, effective, .. } = inputs;
     if let Some(metadata) = dynamic_metadata(global, resolution, effective) {
         // GNU warns only for a provided untyped definition with no PLT call.
         let untyped = !policy.lld
@@ -216,12 +216,12 @@ fn import_kind(inputs: Inputs<'_, '_>, global: GlobalId, flags: RefFlags) -> Opt
 #[inline(always)]
 fn typed_outcome(
     par: &bald_par::Par,
-    inputs: Inputs<'_, '_>,
+    inputs: &Inputs<'_, '_>,
     global_index: GlobalId,
     mut flags: RefFlags,
     kind: Kind,
 ) -> Result<Outcome> {
-    let Inputs { resolution, policy, canonical_function_word, .. } = inputs;
+    let &Inputs { resolution, policy, canonical_function_word, .. } = inputs;
     let Kind { symbol_type, is_import, untyped, .. } = kind;
     let word_only = canonical_function_word && flags.abs_ref() && !flags.direct();
     if canonical_function_word && is_import && symbol_type == STT_FUNC && flags.abs_ref() {
@@ -247,13 +247,13 @@ fn typed_outcome(
 #[inline(always)]
 fn import_slot(
     par: &bald_par::Par,
-    inputs: Inputs<'_, '_>,
+    inputs: &Inputs<'_, '_>,
     global: GlobalId,
     kind: Kind,
     flags: RefFlags,
     word_only: bool,
 ) -> Result<Slot> {
-    let Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
+    let &Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
     let Kind { symbol_type, is_import, .. } = kind;
     let needs_copy = flags.0 & RefFlags::TEXT_WORD != 0
         && !(!policy.lld && protected::gnu(policy.arch).copy_with_warning)
@@ -272,13 +272,13 @@ fn import_slot(
 #[inline(always)]
 fn executable_slot(
     par: &bald_par::Par,
-    inputs: Inputs<'_, '_>,
+    inputs: &Inputs<'_, '_>,
     global: GlobalId,
     Kind { symbol_type, size, is_import, .. }: Kind,
     flags: RefFlags,
     word_only: bool,
 ) -> Result<Slot> {
-    let Inputs { resolution, policy, .. } = inputs;
+    let &Inputs { resolution, policy, .. } = inputs;
     let r12_plt = policy.pie && policy.arch.is_sh4() && !flags.direct();
     if r12_plt {
         // An SH-4 PIE's PLT reaches its slots through r12, which only
@@ -326,11 +326,11 @@ fn needs_pie_code(name: &[u8]) -> anyhow::Error {
 /// Under `--noinhibit-exec`, LLD warns of protected data and leaves its address to the loader.
 fn copy_unless_protected(
     par: &bald_par::Par,
-    inputs: Inputs<'_, '_>,
+    inputs: &Inputs<'_, '_>,
     global: GlobalId,
     flags: RefFlags,
 ) -> Result<Slot> {
-    let Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
+    let &Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
     if !is_protected(par, dsos, resolution, effective, global, policy, weak_aliases) {
         return Ok(Slot::Copy);
     }
@@ -374,7 +374,7 @@ pub fn classify<'link>(
     };
     // Each import needs two hash lookups: classify in parallel, assemble serially.
     let outcomes: Vec<Result<Outcome>> =
-        par.iter(import_order).map_par(|par, &global_index| outcome(par, inputs, global_index)).collect();
+        par.iter(import_order).map_par(|par, &global_index| outcome(par, &inputs, global_index)).collect();
     assemble(files, resolution, policy.diagnostics, import_order, outcomes)
 }
 
@@ -619,10 +619,10 @@ fn protected_data(name: &[u8]) -> String {
 /// ordinary entry. LLD's explicit address-equality waiver remains available.
 fn canonical_unless_protected(
     par: &bald_par::Par,
-    inputs: Inputs<'_, '_>,
+    inputs: &Inputs<'_, '_>,
     (global_index, flags, word_only): (GlobalId, RefFlags, bool),
 ) -> Result<Slot> {
-    let Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
+    let &Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
     let name = resolution.globals[global_index.index()].name();
     let Some(dso) = protected_dso(par, dsos, resolution, effective, global_index, policy, weak_aliases) else {
         return Ok(Slot::Plt { canonical: true });

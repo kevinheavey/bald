@@ -85,37 +85,67 @@ structure Filed (flags : std.collections.hash.map.HashMap GlobalId Std.U16) (ord
 private theorem same (a b : GlobalId) : GlobalId.Insts.CoreCmpEq.partialEqInst.eq a b = ok (decide (a = b)) := by
   simp [bald_input_types.GlobalId.Insts.CoreCmpPartialEqGlobalId.eq]
 
+/-- Writing the value of the entry that a key has. -/
+private theorem find_set {V : Type} (q : GlobalId) (w : V) (k : GlobalId) : ∀ (entries : List (GlobalId × V)) (n : Nat), entries.findIdx? (fun e => decide (q = e.1)) = some n →
+    ((entries.set n (q,w)).find? fun e => decide (k = e.1)).map (·.2) = if k = q then some w else (entries.find? fun e => decide (k = e.1)).map (·.2) := by
+  intro entries
+  induction entries with
+  | nil => simp
+  | cons e entries ih =>
+    intro n at_
+    by_cases here : q = e.1
+    · obtain rfl : n = 0 := by simpa [List.findIdx?_cons,here] using at_.symm
+      by_cases x : k = q <;> simp [x,← here]
+    · obtain ⟨m,rest,rfl⟩ : ∃ m, entries.findIdx? (fun e => decide (q = e.1)) = some m ∧ m+1 = n := by simpa [List.findIdx?_cons,here] using at_
+      have := ih m rest
+      by_cases x : k = e.1
+      · have : k ≠ q := by rintro rfl; exact here x
+        simp [x,Ne.symm here]
+      · simpa [List.find?_cons,x] using this
+
 private theorem round {flags order l} (h : Filed flags order l) {g : GlobalId} {k : ImportKind} (few : (firsts ((l++[(g,k)]).map (·.1))).length ≤ Std.Usize.max)
     {it after : core.slice.iter.Iter (GlobalId × ImportKind)} (next : core.slice.iter.IteratorSliceIter.next it = ok (some (g,k),after)) :
     ∃ flags' order', sparse_imports_loop0_loop0.body it flags order = ok (.cont (after,flags',order')) ∧ Filed flags' order' (l++[(g,k)]) := by
-  obtain ⟨e,put,entry,insert,finds⟩ := std.collections.hash.map.HashMap.entry_or_insert.spec GlobalId.Insts.CoreCmpEq flags g 0#u16 (same g)
-  rw [show (flags.entries.find? fun e => decide (g = e.1)).map Prod.snd = _ from h.finds g] at insert
-  have value : (if g ∈ l.map (·.1) then some (mask l g) else none).getD 0#u16 = mask l g := by
-    split
-    · rfl
-    · exact (mask_zero.2 (by assumption)).symm
-  rw [value] at insert
-  have table : ∀ j, ((put (mask l g ||| code k)).entries.find? fun e => decide (j = e.1)).map (·.2) =
-      if j ∈ (l++[(g,k)]).map (·.1) then some (mask (l++[(g,k)]) j) else none := by
-    intro j
-    rw [show ((put (mask l g ||| code k)).entries.find? fun e => decide (j = e.1)).map (·.2) = _ from finds _ j,mask_push]
+  have table (flags' : std.collections.hash.map.HashMap GlobalId Std.U16)
+      (now : ∀ j, (flags'.entries.find? fun e => decide (j = e.1)).map (·.2) = if j = g then some (mask l g ||| code k) else (flags.entries.find? fun e => decide (j = e.1)).map (·.2)) (j) :
+      (flags'.entries.find? fun e => decide (j = e.1)).map (·.2) = if j ∈ (l++[(g,k)]).map (·.1) then some (mask (l++[(g,k)]) j) else none := by
+    rw [now,mask_push]
     by_cases e : j = g
     · subst e; simp
     · simp only [e,ite_false,List.map_append,List.map_cons,List.map_nil,List.mem_append,List.mem_singleton,or_false]
       exact h.finds j
   have grown : (l++[(g,k)]).map (·.1) = l.map (·.1) ++ [g] := by simp
+  have there := h.finds g
   unfold sparse_imports_loop0_loop0.body
-  by_cases old : g ∈ l.map (·.1)
-  · refine ⟨_,order,?_,?_,table⟩
-    · simp only [next,bind_ok,entry,insert,uncurry,mask_zero,not_not.2 old,ite_false,bit_exact,bald_layout_dyn_select.RefFlags.set,lift]
+  simp only [next,bind_ok,uncurry,std.collections.hash.map.HashMap.entry,std.collections.hash.map.place.spec GlobalId.Insts.CoreCmpEq g _ (same g)]
+  cases at_ : flags.entries.findIdx? (fun e => decide (g = e.1)) with
+  | some n =>
+    obtain ⟨lt,here,before⟩ := List.findIdx?_eq_some_iff_getElem.1 at_
+    have key : flags.entries[n].1 = g := by simpa using (of_decide_eq_true here).symm
+    have first : flags.entries.find? (fun e => decide (g = e.1)) = some flags.entries[n] :=
+      List.find?_eq_some_iff_getElem.2 ⟨here,n,lt,rfl,fun j small => by simpa using before j small⟩
+    have old : g ∈ l.map (·.1) := by
+      by_contra x
+      rw [first,ite_eq_right x] at there; cases there
+    have value : flags.entries[n].2 = mask l g := by
+      rw [first,ite_eq_left old] at there; exact Option.some.inj there
+    have entry : flags.entries[n]? = some (g,mask l g) := by rw [List.getElem?_eq_getElem lt,← value]; exact congrArg some (Prod.ext key rfl)
+    refine ⟨⟨flags.entries.set n (g,mask l g ||| code k)⟩,order,?_,by rw [grown,firsts_push,ite_eq_left old,h.order],table _ fun j => ?_⟩
+    · simp only [std.collections.hash.map.OccupiedEntry.into_mut,entry,uncurry,bind_ok,bit_exact,bald_layout_dyn_select.RefFlags.set,lift,bind_tc_ok]
       rfl
-    · rw [grown,firsts_push,ite_eq_left old,h.order]
-  · rw [grown,firsts_push,ite_eq_right old,← h.order,List.length_append,List.length_singleton] at few
+    · exact find_set g _ j flags.entries n at_
+  | none =>
+    have new : flags.entries.find? (fun e => decide (g = e.1)) = none := by simpa using at_
+    have old : g ∉ l.map (·.1) := by
+      intro x
+      rw [new,ite_eq_left x] at there; cases there
+    rw [grown,firsts_push,ite_eq_right old,← h.order,List.length_append,List.length_singleton] at few
     obtain ⟨order',push,is⟩ := Straight.result (alloc.vec.Vec.push_spec order g (by omega))
-    refine ⟨_,order',?_,?_,table⟩
-    · simp only [next,bind_ok,entry,insert,uncurry,mask_zero,old,not_false_eq_true,ite_true,push,bit_exact,bald_layout_dyn_select.RefFlags.set,lift]
+    refine ⟨⟨(g,code k) :: flags.entries⟩,order',?_,by rw [grown,firsts_push,ite_eq_right old,is,h.order],table _ fun j => ?_⟩
+    · simp only [push,bind_ok,bit_exact,std.collections.hash.map.VacantEntry.insert,bind_tc_ok,uncurry]
       rfl
-    · rw [grown,firsts_push,ite_eq_right old,is,h.order]
+    · have zero : mask l g ||| code k = code k := by rw [mask_zero.2 old]; cases k <;> rfl
+      by_cases e : j = g <;> simp [e,zero]
 
 private theorem file (s : Slice (GlobalId × ImportKind)) : ∀ (todo : List (GlobalId × ImportKind)) (i : Nat) (l) (flags) (order), s.val.drop i = todo →
     Filed flags order l → (firsts ((l++todo).map (·.1))).length ≤ Std.Usize.max →

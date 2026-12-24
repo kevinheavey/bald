@@ -5,6 +5,7 @@ use bald_input_types::GlobalId;
 use bald_layout_dyn_select::{ImportFlags, RefFlags};
 use bald_layout_types::ImportKind;
 use rustc_hash::FxHashMap;
+use std::collections::hash_map::Entry;
 #[inline]
 pub fn bit(kind: ImportKind) -> u16 {
     match kind {
@@ -27,12 +28,13 @@ pub fn sparse_imports(per_file: &[bald_reloc_scan::ScanResult]) -> (ImportFlags,
     let mut order = Vec::new();
     for scan in per_file {
         for &(gidx, kind) in &scan.imports {
-            let flags = flags.entry(gidx).or_insert(RefFlags(0));
-            // Every kind has a bit, so only a new entry has none.
-            if flags.0 == 0 {
-                order.push(gidx);
+            match flags.entry(gidx) {
+                Entry::Occupied(entry) => entry.into_mut().set(bit(kind)),
+                Entry::Vacant(entry) => {
+                    order.push(gidx);
+                    entry.insert(RefFlags(bit(kind)));
+                }
             }
-            flags.set(bit(kind));
         }
     }
     (ImportFlags::Sparse(flags), order)

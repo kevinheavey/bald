@@ -1141,6 +1141,8 @@ cases = "ImportListsCases"
 modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["listed", "used"] }
 
 [layout-import-flags.models]
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
+"std.collections.hash.map.OccupiedEntry.into_mut" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => ⟨e.entries.set e.place (k, v), e.place⟩)"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 "rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
 
