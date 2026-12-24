@@ -506,16 +506,21 @@ pub fn private_uses(object: &CoffObject<'_>, wanted: impl Fn(usize) -> bool) -> 
         .filter(|&(_, section)| wanted(section))
         .collect();
     let (Some(&(first, _)), Some(&(last, _))) = (targets.first(), targets.last()) else { return Vec::new() };
-    let mut used: Vec<usize> = (object.sections.iter().enumerate())
-        .filter(|(_, header)| header.characteristics & IMAGE_SCN_MEM_DISCARDABLE == 0)
-        .flat_map(|(section, _)| object.relocs(section))
-        .map(|relocation| relocation.symbol.index())
-        .filter(|index| (first..=last).contains(index))
-        .filter_map(|index| Some(targets[targets.binary_search_by_key(&index, |target| target.0).ok()?].1))
-        .collect();
-    used.sort_unstable();
-    used.dedup();
-    used
+    // By symbol from `first`: one more than its section, or 0 for no target.
+    let mut sections = vec![0; last - first + 1];
+    for (index, section) in targets {
+        sections[index - first] = section + 1;
+    }
+    let mut used = vec![false; object.sections.len() + 1];
+    for (section, header) in object.sections.iter().enumerate() {
+        if header.characteristics & IMAGE_SCN_MEM_DISCARDABLE == 0 {
+            for relocation in object.relocs(section) {
+                let target = sections.get(relocation.symbol.index().wrapping_sub(first)).copied();
+                used[target.unwrap_or_default()] = true;
+            }
+        }
+    }
+    (1..used.len()).filter(|&section| used[section]).map(|section| section - 1).collect()
 }
 
 /// An absent empty input section needs no output when it defines no address

@@ -99,11 +99,10 @@ impl<'a> Image<'a> {
         let (base, len) = (self.base, self.len);
         self.pages.entry(index).or_insert_with(|| {
             let start = index * PAGE;
-            let mut page = vec![0; PAGE];
-            if start < base.len().min(len) {
-                let end = (start + PAGE).min(base.len()).min(len);
-                page[..end - start].copy_from_slice(&base[start..end]);
-            }
+            let end = (start + PAGE).min(base.len()).min(len);
+            let mut page = Vec::with_capacity(PAGE);
+            page.extend_from_slice(base.get(start..end).unwrap_or_default());
+            page.resize(PAGE, 0);
             page
         })
     }

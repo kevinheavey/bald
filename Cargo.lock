@@ -7198,6 +7198,7 @@ dependencies = [
  "fearless_simd",
  "getrandom",
  "libc",
+ "memchr",
  "windows-sys",
 ]
 

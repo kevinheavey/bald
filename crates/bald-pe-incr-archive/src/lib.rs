@@ -32,7 +32,53 @@ pub fn member_key(name: &str) -> MemberKey {
 /// names' shares: a patch works out which names a member gained or lost
 /// by adding and taking away shares (`bald_pe_incr_expand`).
 pub fn name_share(name: &[u8]) -> NameShare {
-    NameShare(twox_hash::XxHash3_128::oneshot_with_seed(0x6d65_6d62_6572, name) as u64)
+    const SEED: u64 = 0x6d65_6d62_6572;
+    // Names of up to 240 bytes need no secret; longer ones fail without one,
+    // and take the call that copies the default secret for any name.
+    let hash = twox_hash::XxHash3_128::oneshot_with_seed_and_secret(SEED, &[], name)
+        .unwrap_or_else(|_| twox_hash::XxHash3_128::oneshot_with_seed(SEED, name));
+    NameShare(hash as u64)
+}
+
+/// A streaming hash that gathers short pieces: hashing each by itself costs
+/// several times what copying it does.
+struct Gathered {
+    hash: twox_hash::XxHash3_128,
+    pieces: Vec<u8>,
+}
+
+impl Gathered {
+    const ROOM: usize = 4096;
+
+    fn new() -> Self {
+        Self { hash: twox_hash::XxHash3_128::new(), pieces: Vec::new() }
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        if self.pieces.len() + bytes.len() > self.pieces.capacity() && self.spill(bytes) {
+            return;
+        }
+        self.pieces.extend_from_slice(bytes);
+    }
+
+    /// Hash the pieces so far, and `bytes` if they are too long to gather.
+    #[cold]
+    fn spill(&mut self, bytes: &[u8]) -> bool {
+        self.hash.write(&self.pieces);
+        self.pieces.clear();
+        self.pieces.reserve_exact(Self::ROOM);
+        let long = bytes.len() > Self::ROOM;
+        if long {
+            self.hash.write(bytes);
+        }
+        long
+    }
+
+    fn finish_128(mut self) -> u128 {
+        self.hash.write(&self.pieces);
+        self.hash.finish_128()
+    }
 }
 
 /// An archive's opaque imports/bitcode digest and a versioned index containing
@@ -98,14 +144,13 @@ pub fn matches(archive: &bald_coff_archive::Archive<'_>, recorded: [u8; 16]) -> 
 
 fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Option<[u8; 16]>, Option<Selection>) {
     use bald_coff_archive::Member;
-    use twox_hash::XxHash3_128;
     let has_objects = archive.members.iter().any(|(_, member)| matches!(member, Member::Coff(_)));
-    let mut digest = (!(archive.index.is_empty() && has_objects)).then(XxHash3_128::new);
+    let mut digest = (!(archive.index.is_empty() && has_objects)).then(Gathered::new);
     let thin = archive.members.iter().any(|(_, member)| matches!(member, Member::Thin(_)));
     let mut by_member: Option<Vec<Option<u64>>> = SELECT.then(|| (0..archive.members.len()).map(|_| None).collect());
     let length = |len: usize| (len as u64).to_le_bytes();
-    let mut rest = XxHash3_128::new();
-    let mut order = XxHash3_128::new();
+    let mut rest = Gathered::new();
+    let mut order = Gathered::new();
     // Index order chooses the first provider even if physical member order
     // stays fixed. Unique names may come and go independently; only duplicate
     // provider chains are an additional selection dependency.
@@ -399,6 +444,19 @@ fn import_candidates(
 mod tests {
     use super::*;
     use bald_binary_read::endian::{ByteOrder, Le};
+
+    #[test]
+    fn gathered_pieces_hash_as_one() {
+        let bytes: Vec<u8> = (0..60_000u32).map(|i| (i * 13) as u8).collect();
+        for lengths in [&[][..], &[3, 8, 4080, 5, 1], &[4096, 1], &[1, 4097, 8, 20_000, 4095, 2], &[0, 300, 0]] {
+            let (mut gathered, mut at) = (Gathered::new(), 0);
+            for &length in lengths {
+                gathered.write(&bytes[at..at + length]);
+                at += length;
+            }
+            assert_eq!(gathered.finish_128(), twox_hash::XxHash3_128::oneshot(&bytes[..at]), "{lengths:?}");
+        }
+    }
 
     /// The selection as defined: every name gathered, then hashed.
     fn selection_of(archive: &bald_coff_archive::Archive<'_>) -> Option<Selection> {

@@ -37,7 +37,7 @@ pub fn bind_revision(bytes: &mut [u8], revision: PeRevision) -> Option<()> {
     Some(())
 }
 fn hash(bytes: &[u8]) -> u128 {
-    twox_hash::XxHash3_128::oneshot_with_seed(0, bytes)
+    twox_hash::XxHash3_128::oneshot(bytes)
 }
 
 // Map rows use raw contribution lengths; slot capacities are insufficient.

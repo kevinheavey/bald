@@ -787,7 +787,7 @@ pub fn stable_input_name(path: &str) -> std::borrow::Cow<'_, str> {
     // An archive member's name has no directory, and most no rustc unit
     // suffix: it is its own name. Every member of every archive comes here.
     let bytes = path.as_bytes();
-    if !bytes.ends_with(b".rcgu.o") && !bytes.iter().any(|&b| b == b'/' || b == b'\\') {
+    if !bytes.ends_with(b".rcgu.o") && memchr::memchr2(b'/', b'\\', bytes).is_none() {
         return path.into();
     }
     let file_at = path.rfind(['/', '\\']).map_or(0, |at| at + 1);
