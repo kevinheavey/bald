@@ -73,6 +73,32 @@ fn an_arm_addend_that_cannot_move_is_refused() {
     }
 }
 
+/// A type that only marks its place keeps no addend there: the section moves,
+/// the marked bytes stay and the link succeeds, as with GNU ld.
+#[test]
+fn arm_markers_without_an_addend_pass_through() {
+    let Some(t) = setup() else { return };
+    let kinds = [
+        "R_ARM_THM_SWI8",
+        "R_ARM_TLS_DESCSEQ",
+        "R_ARM_GNU_VTENTRY",
+        "R_ARM_GNU_VTINHERIT",
+        "R_ARM_PRIVATE_0",
+        "R_ARM_ME_TOO",
+        "R_ARM_THM_TLS_DESCSEQ16",
+    ];
+    let pad = t.obj_for("pad", ARM, &[], PAD);
+    let input = t.obj_for("markers", ARM, &[], &words(&kinds.map(|kind| (kind, 0xe59f_1004))));
+    for flavor in ["ld.bfd", "ld.lld"] {
+        t.link_to_ok(&t.bald(flavor), "out", &["-r", &pad, &input], false);
+        assert_eq!(data(&t)[16..], [0xe59f_1004; 7], "{flavor}");
+        let records = t.tool("llvm-readelf", &["-r", "out"]);
+        for kind in kinds {
+            assert!(records.contains(kind), "{flavor}: {kind} is not in {records}");
+        }
+    }
+}
+
 /// Two functions whose coprocessor loads differ outside the relocated offset
 /// are not identical code.
 #[test]
