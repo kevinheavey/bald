@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-pe-incr-archive.workspace = true
+bald-pe-incr-container.workspace = true
 bald-input-cache-format.workspace = true
 bald-par.workspace = true
 bald-pe-relocation-routing.workspace = true

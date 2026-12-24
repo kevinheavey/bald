@@ -2,6 +2,7 @@
 //! Fixed prefix capacities let ordinary patches keep the immutable name table
 //! and update counts without moving it. Oversized counts spill to side files.
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Raw state version shared by the encoder and its optional PE32 container.
 pub const STATE_MAGIC: &[u8; 8] = b"BPEINCSW";
@@ -26,6 +27,42 @@ pub fn recorded_pseudo(bytes: &[u8]) -> Option<bool> {
 }
 const MAGIC: &[u8; 8] = b"BPEBUNDL";
 const HEADER: usize = 72;
+/// The largest in-place snapshot a patch reads: a full link keeps no bigger one.
+pub const SNAPSHOT_LIMIT: usize = 128 << 20;
+
+/// Counts what a snapshot's records take, worked out in parallel, so that a
+/// link stops making them once they alone are past `SNAPSHOT_LIMIT`.
+#[derive(Default)]
+pub struct Room(AtomicUsize);
+
+impl Room {
+    pub fn is_full(&self) -> bool {
+        self.0.load(Ordering::Relaxed) > SNAPSHOT_LIMIT
+    }
+
+    /// What `write` writes, or nothing once the room is full.
+    pub fn record(&self, write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+        let mut record = Vec::new();
+        if !self.is_full() {
+            write(&mut record);
+            self.0.fetch_add(record.len(), Ordering::Relaxed);
+        }
+        if self.is_full() { Vec::new() } else { record }
+    }
+
+    /// Add the `records` to a snapshot, unless they filled the room.
+    pub fn append(&self, records: Vec<Vec<u8>>, snapshot: &mut Vec<u8>) -> bool {
+        if self.is_full() {
+            return false;
+        }
+        snapshot.reserve(records.iter().map(Vec::len).sum());
+        for record in records {
+            snapshot.extend_from_slice(&record);
+        }
+        true
+    }
+}
+
 fn number(bytes: &[u8], at: usize) -> Option<usize> {
     usize::try_from(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?)).ok()
 }
