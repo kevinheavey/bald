@@ -1341,7 +1341,11 @@ These parts have no proof about Rust yet:
   `link_reference_tls.py` tests both cases with real links.
 - **The entry.** `GlobalStage.entry` derives the field `entry` from the value of the entry's global, under
   [assumptions about symbol values](#stream-10-rust-equivalence).
-- **Fields of `Addressed` without a theorem.** `linked`, `placed` and `compact`.
+- **Records in the order of what they describe.** `LinkedOrder` derives `linked` from `Packed`. Open: that `apply_link_order` in
+  `bald-layout-bin-ordering` gives `Packed`, which needs its parallel sort and the loops around `assign` and `store`, and `Climbs` for records
+  that describe several output sections. For those, `bald-layout-assign-link-order` repeats the layout and sorts by the addresses of the last one
+  until no record moves, so `Climbs` should follow from where that loop stops.
+- **Fields of `Addressed` without a theorem.** `placed` and `compact`.
 
 **Stream 88 so far.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the
 [assumptions about unwind records](#stream-10-rust-equivalence). `sound` joins [FrameIndexed](../verification/aeneas/FrameIndexed.lean)
