@@ -16,17 +16,17 @@ inductive Leads (us : List (Parsed σ)) (b : Binding σ) (file sym : Nat) : Plac
       u.file.symbols.val[s.sym.val]? = some x → v.val = s.sym.val → u.file.sym_shndx v = .ok k → Leads us b file sym (s.file.val,index x k.val)
 
 /-- A file as the reference reads it, before any edit. -/
-def Holds (raw : List ByteArray) (file : Nat) (b : ByteArray) (f : FileInfo) : Prop := raw[file]? = some b ∧ readInfoAs 8 1 b = .ok f
+def Unedited (raw : List ByteArray) (file : Nat) (b : ByteArray) (f : FileInfo) : Prop := raw[file]? = some b ∧ readInfoAs 8 1 b = .ok f
 
 /-- What the tables of section GC hold at least. The theorems about the functions that fill them say so. -/
 structure Follows (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (edges : Place → Place → Prop) : Prop where
-  uses : ∀ file old f q s n, Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList → q.info = s.index →
+  uses : ∀ file old f q s n, Unedited raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList → q.info = s.index →
     s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → (∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w) →
     ∀ sym ∈ Edited.symbolsOf old q, sym ≠ 0 → Leads us b file sym n → Real us n →
       edges (file,s.index) n
-  group : ∀ file old f t, Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → ∀ sec ∈ groupMembers old t, ∀ sec' ∈ groupMembers old t,
+  group : ∀ file old f t, Unedited raw file old f → t ∈ f.sections.toList → t.kind = 17 → ∀ sec ∈ groupMembers old t, ∀ sec' ∈ groupMembers old t,
     Relation.ReflTransGen edges (file,sec) (file,sec')
-  ordered : ∀ file old f s, Holds raw file old f → s ∈ f.sections.toList → s.flags &&& 0x80 ≠ 0 → s.link ≠ 0 → edges (file,s.link) (file,s.index)
+  ordered : ∀ file old f s, Unedited raw file old f → s ∈ f.sections.toList → s.flags &&& 0x80 ≠ 0 → s.link ≠ 0 → edges (file,s.link) (file,s.index)
 
 /-- What stages 79 to 81 and 90 say about one link. -/
 structure Linking (x : Settings) (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ) (opt : LinkOptions)
@@ -43,7 +43,7 @@ variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed �
 /-- File `file` of Bald is number `idx` of the reference, which reads the edited copy `new`. -/
 structure Copy (x : Settings) (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (file idx : Nat) (old new : ByteArray)
     (f g : FileInfo) (u : Parsed σ) : Prop where
-  holds : Holds raw file old f
+  holds : Unedited raw file old f
   parsed : us[file]? = some u
   reads : Reads u old f
   slot : m.slots[file]? = some idx
@@ -400,7 +400,7 @@ theorem Linking.source (h : Linking x d raw us m b opt i ps) {ms : List ByteArra
 theorem Linking.followed (h : Linking x d raw us m b opt i ps) {edges : Place → Place → Prop} (holds : Follows raw us b edges) {gc : Bool} {start : Defn}
     {q p : Part} (mq : q ∈ ps) (mp : p ∈ ps) (plain : q.block.unwind = false) (code : p.block.unwind = false) (whole : ¬Lost i ps p.block.id)
     (chosen : belongs (Broken.rooted gc opt i ps start) q.block = true)
-    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
+    (bare : ∀ a old f s, Unedited raw a old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
     (edge : (q.block.id,p.block.id) ∈ LinkPlan.edges (Broken.rooted gc opt i ps start) (winners i).find) {n : Place} (real : Real us n)
     (here : p.block.id = m.section n.1 n.2) : ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n := by
   obtain ⟨ms,xs,members,made⟩ := h.decoded.read
