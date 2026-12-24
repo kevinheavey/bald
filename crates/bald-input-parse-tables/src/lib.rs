@@ -289,10 +289,17 @@ fn bad_section_header(name: &str, i: usize, shdr: &Shdr, names: usize) -> anyhow
     }
 }
 // A single object's string table can be hundreds of megabytes.
+// Inlined, this costs the walk over the symbols three instructions for each of them.
+#[inline(never)]
 fn has_version(par: &bald_par::Par, names: &[u8]) -> bool {
     if names.len() <= 4 * 1024 * 1024 {
-        return bald_byte_search::find(b'@', names).is_some();
+        bald_byte_search::find(b'@', names).is_some()
+    } else {
+        half_has_version(par, names)
     }
+}
+#[cold]
+fn half_has_version(par: &bald_par::Par, names: &[u8]) -> bool {
     let (left, right) = names.split_at(names.len() / 2);
     let (a, b) = par.join(|par| has_version(par, left), |par| has_version(par, right));
     a || b
