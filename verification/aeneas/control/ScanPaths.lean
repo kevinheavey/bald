@@ -238,9 +238,9 @@ def sections : IO Unit := do
 def collect : IO Unit := do
   -- Only the loop for links with an IFUNC asks what one needs, and the target's hook runs after that.
   decisions "IFUNC loop" fn_hook 1 (fun b => [(0,bit (b 0))]) (· 0)
-    [(1,"::scan_ifunc",true),(18,"::scan",false)] {stop := [1,18]} [0]
-  decisions "hook after IFUNC" fn_hook 1 (fun b => [(3,residual (b 0))]) (! · 0)
-    [(18,"::scan",true),(6,"::from_residual",false)] {entry := 1,stop := [18,6]} [3]
+    [(1,"::scan_ifunc",true),(21,"::scan",false)] {stop := [1,21]} [0]
+  decisions "hook after IFUNC" fn_hook 1 (fun b => [(4,residual (b 0))]) (! · 0)
+    [(21,"::scan",true),(7,"::from_residual",false)] {entry := 1,stop := [21,7]} [4]
   require fn_reference [(0,"::collect_ifunc"),(6,"EM_PPC64"),(7,"const 2u32"),
     (9,"GF_RELAXABLE"),(11,"::absolute"),(14,"::is_some_and"),(22,"::IFUNC"),(23,"::eq"),
     (29,"::ifunc_target"),(32,".lld"),(33,".pic"),(34,"::absolute"),(36,"::direct_ifunc_word")]

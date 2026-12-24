@@ -112,19 +112,19 @@ def verify : IO Unit := do
   -- The serial caller stores an input with its alignment and advance. StoreInput.lean
   -- proves what the store does. Only a successful one may publish the offset.
   decisions "contribution advance" fn_assign 2
-    (fun b => [(100,Observe.bit (b 0)),(102,Observe.bit (b 1))]) (fun b => b 0 && b 1)
-    [(103,"::incremental_slot(",true),(106,"_216 = copy _58",false)]
-    {entry := 100,stop := [107]} [100,102]
-  require fn_assign [(100,"(*(*_1)._10)"),(101,"::incremental_pad_eligible"),
-    (103,"_223 = copy _58"),(103,"::incremental_slot(move _223)"),
-    (107,"_228 = copy _59"),(107,"_229 = copy _216"),(107,"align: move _228, advance: move _229"),
-    (107,"_232 = &two-phase-mut (*_212)"),(107,"_233 = copy _224"),(108,"::store<"),
-    (110,"_230 = copy _238"),(111,"_248 = copy _230"),(111,"offset: move _248"),
-    (111,"(*_4)[copy _249] = move _245")]
-  sequences "checked contribution" fn_assign 1 (fun b => [(109,arm (b 0) "Err" "Ok")])
+    (fun b => [(102,Observe.bit (b 0)),(104,Observe.bit (b 1))]) (fun b => b 0 && b 1)
+    [(105,"::incremental_slot(",true),(108,"_224 = copy _58",false)]
+    {entry := 102,stop := [109]} [102,104]
+  require fn_assign [(102,"(*(*_1)._10)"),(103,"::incremental_pad_eligible"),
+    (105,"_231 = copy _58"),(105,"::incremental_slot(move _231)"),
+    (109,"_236 = copy _59"),(109,"_237 = copy _224"),(109,"align: move _236, advance: move _237"),
+    (109,"_240 = &two-phase-mut (*_220)"),(109,"_241 = copy _232"),(110,"::store<"),
+    (112,"_238 = copy _246"),(113,"_256 = copy _238"),(113,"offset: move _256"),
+    (113,"(*_4)[copy _257] = move _253")]
+  sequences "checked contribution" fn_assign 1 (fun b => [(111,arm (b 0) "Err" "Ok")])
     (fun b => if b 0 then [0] else [0,1,2])
-    [(108,"::store<",0),(110,"::into<",1),(111,"(*_4)[copy _249] = move _245",2)]
-    {entry := 108,stop := [112,119]} [109]
+    [(110,"::store<",0),(112,"::into<",1),(113,"(*_4)[copy _257] = move _253",2)]
+    {entry := 110,stop := [114,121]} [111]
   -- SectionAppend.lean proves what append itself does to every section.
   sequences "append" fn_append 1 (fun b => [(9,residual (b 0))]) (fun b => if b 0 then [0] else [0,1])
     [(7,"::place(",0),(10,"(*_1).size = move _25",1)] {} [9]
