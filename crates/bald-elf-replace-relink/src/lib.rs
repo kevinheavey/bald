@@ -667,6 +667,7 @@ fn place(
         checked.apply(par, (&parsed, &attempt.required, attempt.elf), &shelf, &gc, &mut unused, calls.proof())?;
         let changed = checked.changes();
         bald_elf_replace_imports::defined(par, &hidden, changed, &dead)?;
+        bald_elf_replace_imports::constrained(par, &parsed, keys, changed, &shelf)?;
         visibility.kept(
             par,
             &parsed,

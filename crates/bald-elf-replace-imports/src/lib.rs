@@ -684,3 +684,68 @@ pub fn defined(
     }
     wanted.keys().next().map_or(Ok(()), |name| Err(unproved(name)))
 }
+
+/// Refuse a definition the image lacks that another object, or a reference of
+/// one the patch lays out, sees at a stricter visibility: a full link gives a name the strictest of
+/// its views, also of those in sections it drops.
+pub fn constrained(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    keys: &bald_input_name::NameHashKeys,
+    changed: &[Changed<'_>],
+    shelf: &Shelf<'_, '_, '_>,
+) -> Result<(), String> {
+    use rayon::prelude::*;
+    let mut defined = rustc_hash::FxHashMap::default();
+    for c in changed {
+        for (i, symbol) in c.object.symbols.iter().enumerate() {
+            if symbol.binding() != STB_LOCAL && symbol.in_section() && matches!(symbol.visibility(), 0 | 3) {
+                defined.insert(c.object.symbol_name(i), symbol.visibility());
+            }
+        }
+    }
+    let known = image.globals(par, &defined.keys().copied().collect());
+    defined.retain(|name, _| !known.contains_key(*name));
+    if defined.is_empty() {
+        return Ok(());
+    }
+    let tighter = |view: u32, seen: u8| view != 0 && (seen == 0 || view < u32::from(seen));
+    for c in changed {
+        for (i, symbol) in c.object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.binding() != STB_LOCAL) {
+            let name = c.object.symbol_name(i);
+            if defined.get(name).is_some_and(|&seen| tighter(symbol.visibility().into(), seen)) {
+                return Err(unproved(name));
+            }
+        }
+    }
+    let hash = |name: &[u8]| {
+        (bald_input_name::name_bytes_hash(name), bald_input_name::name_confirm(keys, name), name.len() as u32)
+    };
+    let hashes: rustc_hash::FxHashMap<_, _> = defined.iter().map(|(name, seen)| (hash(name), (*name, *seen))).collect();
+    let edited: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
+    // The cache's record of an object a patch laid out again is of what it was, and
+    // the patches' does not tell how the object sees what it refers to.
+    let placed = || shelf.state.iter().flat_map(|s| &s.objects).filter(|object| object.present.is_none());
+    if let Some(name) = placed()
+        .filter(|object| !edited.contains(object.key.as_str()))
+        .flat_map(|object| &object.undefined)
+        .find(|name| defined.contains_key(name.as_slice()))
+    {
+        return Err(unproved(name));
+    }
+    let stale: FxHashSet<&str> = placed().map(|object| object.key.as_str()).chain(edited).collect();
+    let meta = bald_input_types::GsymMeta::DEFINITION_VISIBILITY;
+    let reference = bald_input_types::GsymMeta::REFERENCE_VISIBILITY;
+    let stricter = |m: &bald_input_types::GsymMeta| {
+        let &(name, seen) = hashes.get(&(m.h, m.c, m.len))?;
+        let views = [(m.flags & meta) >> 17, (m.flags & reference) >> 9];
+        views.into_iter().any(|view| tighter(view, seen)).then_some(name)
+    };
+    let entries: Vec<_> = shelf.loaded.index.iter().collect();
+    let found = par.iter(&entries).find_map_any(|(key, entry)| {
+        let name = entry.meta().iter().find_map(stricter)?;
+        let key = std::str::from_utf8(key).ok()?;
+        (!stale.contains(bald_elf_replace_old::stable(key).as_str())).then_some(name)
+    });
+    found.map_or(Ok(()), |name| Err(unproved(name)))
+}
