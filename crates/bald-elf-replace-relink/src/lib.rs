@@ -667,7 +667,6 @@ fn place(
         checked.apply(par, (&parsed, &attempt.required, attempt.elf), &shelf, &gc, &mut unused, calls.proof())?;
         let changed = checked.changes();
         bald_elf_replace_imports::defined(par, &hidden, changed, &dead)?;
-        bald_elf_replace_imports::constrained(par, &parsed, keys, changed, &shelf)?;
         visibility.kept(
             par,
             &parsed,
@@ -869,6 +868,9 @@ fn place(
     };
     let changed = checked.changes();
     shelf.others.none_wanted(par, &patched.unexported)?;
+    let placed = patched.state.objects.iter().filter(|object| changed.iter().any(|c| c.key == object.key));
+    let placed = placed.flat_map(|object| &object.names).map(|name| (name.name.as_slice(), name.visibility)).collect();
+    bald_elf_replace_imports::constrained(par, &parsed, keys, changed, &shelf, placed)?;
     bald_elf_replace_needed::unchanged(par, &parsed, &shelf, changed, (&unimported, patched_in))?;
     if !attempt.lld {
         let ctf_inputs: Vec<_> = changed.iter().map(|input| (input.key.as_str(), input.object.elf.data)).collect();

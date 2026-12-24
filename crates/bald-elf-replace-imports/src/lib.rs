@@ -685,27 +685,21 @@ pub fn defined(
     wanted.keys().next().map_or(Ok(()), |name| Err(unproved(name)))
 }
 
-/// Refuse a definition the image lacks that another object, or a reference of
-/// one the patch lays out, sees at a stricter visibility: a full link gives a name the strictest of
-/// its views, also of those in sections it drops.
+/// Refuse a definition of `defined` (what the patch lays out, and its visibility) that the image lacks and another
+/// object, or a reference of one the patch lays out, sees at a stricter visibility: a full link gives a name the
+/// strictest of its views, also of those in sections it drops.
 pub fn constrained(
     par: &bald_par::Par,
     image: &Image<'_>,
     keys: &bald_input_name::NameHashKeys,
     changed: &[Changed<'_>],
     shelf: &Shelf<'_, '_, '_>,
+    mut defined: rustc_hash::FxHashMap<&[u8], u8>,
 ) -> Result<(), String> {
     use rayon::prelude::*;
-    let mut defined = rustc_hash::FxHashMap::default();
-    for c in changed {
-        for (i, symbol) in c.object.symbols.iter().enumerate() {
-            if symbol.binding() != STB_LOCAL && symbol.in_section() && matches!(symbol.visibility(), 0 | 3) {
-                defined.insert(c.object.symbol_name(i), symbol.visibility());
-            }
-        }
-    }
+    let edited: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let known = image.globals(par, &defined.keys().copied().collect());
-    defined.retain(|name, _| !known.contains_key(*name));
+    defined.retain(|name, visibility| matches!(visibility, 0 | 3) && !known.contains_key(*name));
     if defined.is_empty() {
         return Ok(());
     }
@@ -722,7 +716,6 @@ pub fn constrained(
         (bald_input_name::name_bytes_hash(name), bald_input_name::name_confirm(keys, name), name.len() as u32)
     };
     let hashes: rustc_hash::FxHashMap<_, _> = defined.iter().map(|(name, seen)| (hash(name), (*name, *seen))).collect();
-    let edited: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     // The cache's record of an object a patch laid out again is of what it was, and
     // the patches' does not tell how the object sees what it refers to.
     let placed = || shelf.state.iter().flat_map(|s| &s.objects).filter(|object| object.present.is_none());
