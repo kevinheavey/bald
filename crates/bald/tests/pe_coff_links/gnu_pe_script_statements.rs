@@ -374,6 +374,23 @@ fn commons_go_to_the_section_that_names_their_file() {
         let image = link(&t, target, &script, &[], &inputs);
         let fast = symbol(&image, "mark").0;
         assert!(["ca", "cs", "cb", "large"].iter().all(|name| symbol(&image, name).0 == fast), "{target}");
+
+        // One file's wildcard takes its commons, and no pattern names the rest.
+        for (file, taken, rest) in [("first", ["ca", "cs"], ["cb", "large"]), ("second", ["cb", "large"], ["ca", "cs"])]
+        {
+            let script = format!(
+                "SECTIONS {{ {head} .fast BLOCK(0x1000) : {{ LONG(1) mark = .; *{file}*(*) }}
+                 .data BLOCK(0x1000) : {{ *(.data) }} }}"
+            );
+            let image = link(&t, target, &script, &[], &inputs);
+            let mark = symbol(&image, "mark");
+            for name in taken {
+                let place = symbol(&image, name);
+                assert!(place.0 == mark.0 && place.1 >= mark.1, "{target} {name}: {place:?}");
+            }
+            let [one, other] = rest.map(|name| symbol(&image, name));
+            assert!(one.0 == other.0 && one.0 != mark.0 && one.1 != other.1, "{target} {file}: {one:?} {other:?}");
+        }
     }
 }
 
