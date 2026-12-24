@@ -208,9 +208,7 @@ private theorem mentions_some {f i : Nat} (z : ¬((c.files[f]!).symbols[i]!).bin
       else definedNames ((c.files[f]!).symbols[i]!).name).headD ((c.files[f]!).symbols[i]!).name := by
   unfold Choosing.mentions
   simp only [InputSymbol.notes,beq_iff_eq,z,ite_false]
-  split
-  · exact ⟨_,_,rfl,rfl⟩
-  · exact ⟨_,_,rfl,rfl⟩
+  exact ⟨_,_,rfl,rfl⟩
 
 private theorem file_step (h : Noted c r log) (f : Nat) :
     let p := (forIn (m := Id) (List.range' 1 ((c.files[f]!).symbols.size-1)) (r,#[none]) fun i (p : Resolved × Array (Option Nat)) =>

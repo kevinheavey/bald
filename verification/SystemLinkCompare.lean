@@ -558,7 +558,9 @@ def Context.word (c : Context) (field site : Nat) (k : Key) (addend : Int) : Res
 def Context.branch (c : Context) (field a : Nat) (k : Key) (addend : Int := 0) : Result (Step c) := do
   match c.x.plan.place k with
   | .inside .. => if !c.x.plan.dynamic k then return ← c.direct k a addend false
-  | .missing => if !c.x.plan.dynamic k then return .settled
+  | .missing =>
+    -- Nothing asks the loader for the name, so the address is null everywhere, and the program does not take this branch.
+    if !c.x.plan.dynamic k || a == 0 && (c.rows.getD (c.x.wantedSymbol k).name []).isEmpty then return .settled
   | .absolute _ | .layout _ => return ← c.direct k a 0
   | .shared .. =>
     -- Code can also go to a variable of a library, which is where its copy is.
