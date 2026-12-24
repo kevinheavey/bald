@@ -213,7 +213,8 @@ addends are in the relocated words. Odd addresses keep RELA entries. `-z nopack-
 back. `--pack-dyn-relocs=relr` and `=none` are a separate setting, which only counts without the first option.
 
 glibc wants a program with such a table to ask for version `GLIBC_ABI_DT_RELR` of `libc.so.6`. No symbol goes with
-this request. In LLD, its own option does not add the request. Ours adds it in both cases.
+this request. `--pack-dyn-relocs=relr` does not add the request, in LLD or here, so glibc refuses a program linked with
+only that option.
 
 [The test](../verification/link_dynamic_relr.py) reads the table with a decoder of its own and compares the loaded
 pointers for all four linkers. It covers full and partial bitmaps, gaps, an odd address, a shared GOT word and
