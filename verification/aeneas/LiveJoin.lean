@@ -33,7 +33,7 @@ structure Marking (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ
 variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ}
 
 /-- The reference checks its unwind records, so nothing else leads to or from them. -/
-theorem lone_of_read {opt : LinkOptions} {i : Input} {ps : List Part} (h : Decoded d opt i ps) (es : List SectionBounds.Edge) : Lone es ps := by
+theorem lone_of_read {opt : LinkOptions} {i : Input} {ps : List Part} (h : Decoded d opt i ps) (es : List SectionBounds.Edge) : Sole es ps := by
   obtain ⟨ms,xs,_,made⟩ := h.read
   have source {p : Part} (mp : p ∈ ps) (frame : p.block.unwind = true) :
       ∃ idx b f s, (d.request.regular ++ ms)[idx]? = some b ∧ Sources.FromSection d.reading idx b f s p := by

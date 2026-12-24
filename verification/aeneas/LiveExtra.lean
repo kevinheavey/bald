@@ -12,16 +12,16 @@ def Solid (raw : List ByteArray) (n : Place) : Prop :=
   ∃ old f s, Holds raw n.1 old f ∧ s ∈ f.sections.toList ∧ s.index = n.2 ∧ Edited.lasting s = true
 
 /-- A symbol of Bald's file leads to this section, or selects it, as `__start_x` does. -/
-inductive Stands (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (file sym : Nat) (y : Objects.Symbol) (n : Place) : Prop
-  | defined : Leads us b file sym n → Solid raw n → Stands raw us b file sym y n
+inductive Refers (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (file sym : Nat) (y : Objects.Symbol) (n : Place) : Prop
+  | defined : Leads us b file sym n → Solid raw n → Refers raw us b file sym y n
   | bound {old f s called stop} : y.binding ≠ 0 → Shows raw n old f s called → Edited.lasting s = true →
-      Edited.base y.name = Edited.base (SectionBounds.spelling called stop) → Stands raw us b file sym y n
+      Edited.base y.name = Edited.base (SectionBounds.spelling called stop) → Refers raw us b file sym y n
 
 /-- What an edge of Bald's tables comes from. -/
 inductive Edge (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) : Place → Place → Prop
   | use {file old f q s sym y n} : Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList →
       Edited.lasting s = true → q.info = s.index → Edited.followed old f s = true → Edited.unwinds old f s = false → sym ∈ Edited.symbolsOf old q →
-      sym ≠ 0 → f.symbols[sym]? = some y → Stands raw us b file sym y n → Edge raw us b (file,s.index) n
+      sym ≠ 0 → f.symbols[sym]? = some y → Refers raw us b file sym y n → Edge raw us b (file,s.index) n
   | group {file old f t x y} : Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → x ∈ groupMembers old t →
       y ∈ groupMembers old t → Edge raw us b (file,x) (file,y)
   | ordered {file old f s} : Holds raw file old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 0x80 ≠ 0 →
@@ -30,7 +30,7 @@ inductive Edge (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) :
 /-- Why Bald starts at a section. `words` are the names that the command asks for. -/
 inductive Origin (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (words : List (List Nat)) (n : Place) : Prop
   | word {w file old f sym y} : w ∈ words ++ ["_init","_fini"].map LinkReserved.ascii → Holds raw file old f → f.symbols[sym]? = some y →
-      y.binding ≠ 0 → Edited.base y.name = Edited.base w → Stands raw us b file sym y n → Origin raw us b words n
+      y.binding ≠ 0 → Edited.base y.name = Edited.base w → Refers raw us b file sym y n → Origin raw us b words n
   | asked {old f s called stop} : Shows raw n old f s called → Edited.lasting s = true → SectionBounds.spelling called stop ∈ words →
       Origin raw us b words n
   | named {old f s called} : Holds raw n.1 old f → s ∈ f.sections.toList → s.index = n.2 → Edited.lasting s = true →
@@ -103,7 +103,7 @@ theorem Linking.means (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
     (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs)) {file idx old new f g} {u : Parsed σ}
     (c : Copy x d raw us m file idx old new f g u) (there : (d.request.regular ++ ms)[idx]? = some new)
     (chosen : some idx ∈ (select i).map Object.fileSlot) {sym : Nat} {y : Objects.Symbol} (row : f.symbols[sym]? = some y) {n : Place}
-    (stands : Stands raw us b file sym y n) : ∃ z, g.symbols[m.symbol file sym]? = some z ∧ Edited.threaded z = Edited.threaded y ∧
+    (stands : Refers raw us b file sym y n) : ∃ z, g.symbols[m.symbol file sym]? = some z ∧ Edited.threaded z = Edited.threaded y ∧
       Spared.Means (d.request.regular ++ ms) i idx z (m.section n.1 n.2) := by
   obtain ⟨z,at_,cases_⟩ := c.moved.symbols sym y row
   have thread := ((c.moved.follows rfl).symbols sym y z row at_).1
@@ -180,7 +180,7 @@ theorem Held.solid {keeps : Nat → Prop} {n : Place} (h : Held raw m keeps n) (
 theorem Held.of {keeps : Nat → Prop} {n : Place} (solid : Solid raw n) (kept : keeps (m.section n.1 n.2)) : Held raw m keeps n :=
   ⟨n.2,solid,kept,.inl rfl⟩
 
-theorem Stands.solid {file sym y n} (h : Stands raw us b file sym y n) : Solid raw n := by
+theorem Refers.solid {file sym y n} (h : Refers raw us b file sym y n) : Solid raw n := by
   cases h with
   | defined _ solid => exact solid
   | bound _ shows ls _ => exact ⟨_,_,_,shows.holds,shows.here,shows.index,ls⟩

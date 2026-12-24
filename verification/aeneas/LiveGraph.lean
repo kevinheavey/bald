@@ -91,7 +91,7 @@ theorem Linking.copied (h : Linking x d raw us m b opt i ps) {ms : List ByteArra
   exact ⟨_,old,new,f,g,u,there,copy⟩
 
 /-- The section of Bald's file that a part of the reference is. -/
-structure Seat (x : Settings) (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (n : Place) (p : Part)
+structure PartHome (x : Settings) (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (n : Place) (p : Part)
     (idx : Nat) (old new : ByteArray) (f g : FileInfo) (u : Parsed σ) (s t : Objects.Section) : Prop where
   copy : Copy x d raw us m n.1 idx old new f g u
   from_ : Sources.FromSection d.reading idx new g t p
@@ -118,7 +118,7 @@ theorem Linking.seat (h : Linking x d raw us m b opt i ps) {ms : List ByteArray}
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms)
     (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs)) {p : Part} (mem : p ∈ ps) {n : Place} (real : Real us n)
     (is : p.block.id = m.section n.1 n.2) :
-    ∃ idx old new f g u s t, (d.request.regular ++ ms)[idx]? = some new ∧ Seat x d raw us m n p idx old new f g u s t := by
+    ∃ idx old new f g u s t, (d.request.regular ++ ms)[idx]? = some new ∧ PartHome x d raw us m n p idx old new f g u s t := by
   obtain ⟨u,parsed,inside⟩ := real
   have len := h.reads.length_eq
   have here : n.1 < m.slots.length := by
