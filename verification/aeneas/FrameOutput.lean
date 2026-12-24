@@ -16,7 +16,7 @@ abbrev Keys := alloc.vec.Vec bald_eh_frame.bald_eh_frame_collect.Rec × alloc.ve
 abbrev Found := bald_eh_frame.bald_eh_frame_collect.Found
 /-- What `parse_section` returns. -/
 abbrev Parsed (σ : Type) [Foreign σ] [Calls σ] :=
-  alloc.vec.Vec bald_eh_frame.bald_eh_frame_collect.Rec × alloc.vec.Vec CieKey × Found × Option (bald_eh_frame_plan.Tracker (σ := σ))
+  alloc.vec.Vec bald_eh_frame.bald_eh_frame_collect.Rec × alloc.vec.Vec CieKey × Found × Option (bald_eh_frame_plan.Tracker)
 
 def keys (x : Parsed σ) : Keys := (x.1,x.2.1)
 
@@ -129,13 +129,33 @@ structure Starts (files : Slice bald_input_types.ObjectFile) (at_ : InputSection
     bald_input_types.ObjectFile.section_bytes (σ := σ) obj (UScalar.cast .Usize at_.section) = ok (.Ok data) ∧
     data.val.take 4 ≠ [0#u8,0#u8,0#u8,0#u8]
 
-/-- The functions of other crates that `collect_with_policy` calls once it has the records are the shipped ones, and the plan of the
-header leaves the records alone. -/
+/-- The functions of other crates that `collect_with_policy` calls once it has the records are the shipped ones: one joins lists,
+and the other prints. -/
 structure Linked (σ : Type) [Foreign σ] [Calls σ] : Prop where
   flatten : ∀ {T : Type} par (parts : alloc.vec.Vec (alloc.vec.Vec T)), (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max →
     ∃ v, bald_parallel_write.par_flatten (σ := σ) par parts = ok v ∧ v.val = (parts.val.map (·.val)).flatten
-  plan : ∀ d eh b, ∃ eh', bald_eh_frame_plan.plan (σ := σ) d eh b = ok eh' ∧ eh'.frags = eh.frags ∧ eh'.size = eh.size ∧
-    (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count)
+  warn : ∀ d a, bald_args_diagnostics.Diagnostics.warn (σ := σ) d a = ok ()
+
+/-- The plan of the header leaves the records alone. -/
+theorem plans (linked : Linked σ) (d : bald_args_diagnostics.Diagnostics) (eh : bald_layout_script_types.EhFrames) (b : bald_eh_frame_policy.HeaderPlanBuilder) :
+    ∃ eh', bald_eh_frame_plan.plan (σ := σ) d eh b = ok eh' ∧ eh'.frags = eh.frags ∧ eh'.size = eh.size ∧
+      (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
+  obtain ⟨p,finish⟩ : ∃ p, bald_eh_frame_policy.HeaderPlanBuilder.finish b = ok p := by
+    unfold bald_eh_frame_policy.HeaderPlanBuilder.finish bald_eh_frame_policy.HeaderPlanBuilder.omit
+    repeat' split
+    all_goals exact ⟨_,rfl⟩
+  have eq (t : bald_eh_frame_policy.Table) : bald_eh_frame_policy.Table.Insts.CoreCmpPartialEqTable.eq t .Omit = ok (decide (t = .Omit)) := by
+    cases t <;> simp [bald_eh_frame_policy.Table.Insts.CoreCmpPartialEqTable.eq,Discriminant.read_discriminant,bald_eh_frame_policy.Table.read_discriminant]
+  unfold bald_eh_frame_plan.plan
+  simp only [finish,bind_ok,eq,decide_eq_true_eq]
+  by_cases omitted : p.table = .Omit
+  · have text (t : Str) : ∃ a, core.fmt.Arguments.from_str t = ok a := ⟨_,rfl⟩
+    obtain ⟨a,text⟩ := text (toStr "error in .eh_frame; no .eh_frame_hdr table will be created")
+    simp only [omitted,ite_true,bind_ok,text,linked.warn]
+    refine ⟨_,rfl,?_⟩
+    exact ⟨rfl,rfl,fun h => (h rfl).elim⟩
+  · simp only [omitted,ite_false,bind_ok]
+    exact ⟨_,rfl,rfl,rfl,fun _ => rfl⟩
 
 /-- `describe` leaves the records that the collector found. -/
 theorem described (linked : Linked σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
@@ -240,7 +260,7 @@ theorem described (linked : Linked σ) (par : bald_par.Par) (d : bald_args_diagn
         · exact ⟨{eh with input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied, table := .Unique, count_estimated := true},
             by simp,rfl,rfl,fun _ => rfl⟩
       | some h =>
-        obtain ⟨eh',run,a,b,c⟩ := linked.plan d {eh with input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied} h
+        obtain ⟨eh',run,a,b,c⟩ := plans linked d {eh with input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied} h
         exact ⟨eh',run,a,b,c⟩
   · obtain ⟨t1,t2,t3,t4,t5,t6,t7,t8,table,proof,t9,t10,t11,t12⟩ := eh1
     cases p.header <;> cases p.lld <;> cases input.empty_target <;> cases table <;> rcases proof with _ | ⟨x,y,_ | _⟩ <;>

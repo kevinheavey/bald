@@ -1808,18 +1808,18 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `parse_section` in `bald-eh-frame`, which calls that walk. By `asks`, `Source` gives the walk the relocations of the
   table and the sections of the symbols that they name. By `parse_exact`, `parse_section` returns
   what `records_exact` says, for GNU ld and ld.lld, with and without a header. Assumed: the bytes and the relocation table that
-  `ObjectFile` returns for the section, and that each relocation names a symbol with a section (`Sound`). For a GNU link
-  with `.eh_frame_hdr`, also that `Tracker::observe` returns for the FDEs that the walk shows it (`Tracks`): their places,
-  rows and relocations lie in the section and its table, and there are fewer than 2³² - 1. It need not return for
-  others: its count can overflow, and `Context::new` panics on an unknown file. Two functions stay foreign because
+  `ObjectFile` returns for the section, and that each relocation names a symbol with a section (`Sound`). Two functions stay foreign because
   such a section never reaches them: `sorted_relas` and `relocations_outside_records`.
+- [FrameTrack](../verification/aeneas/FrameTrack.lean) checks the plan of a GNU link's `.eh_frame_hdr`, `Tracker` in
+  `bald-eh-frame-plan`. By `tracks`, `observe` returns for each FDE that the walk shows it, and by `ends`, `finish` returns
+  a plan of no more FDEs than that. `observe` need not return for others: its count can overflow, and `classify` panics
+  on an unknown file. Assumed: `Box::default` holds the default value (`Boxes`).
 - [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameSmallLink](../verification/aeneas/FrameSmallLink.lean)
   check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
   sections that the layout placed in `.eh_frame`, in the order of the link. By `small_link`, if they have fewer than 65,536
   records, it returns what `collect_serial` makes of the CIE and the kept FDEs of each, and `finds` gets these from
   `parse_exact`. With 65,536 records or more Bald calls `collect_parallel`, which has no proof. Assumed: `par_flatten`
-  joins its lists, and `bald_eh_frame_plan::plan` leaves the records alone. A GNU link with `.eh_frame_hdr` also needs
-  `Tracker::finish` to return, with no more FDEs than it was shown (`Ends`).
+  joins its lists, and printing a warning returns.
 - [FramePlan](../verification/aeneas/FramePlan.lean) proves that the plans of the sections then join. By `appends`,
   `HeaderPlanBuilder::append` returns if the counts add up to a `usize`. Assumed: a hash map can be made from finitely many pairs.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
@@ -1831,7 +1831,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   has room and is below 4 GiB, and the index has one row for each record.
 - [FrameCollected](../verification/aeneas/FrameCollected.lean): by `reference_records`, `collect_with_policy` returns the reference's
   records whose code the link keeps, if there are fewer than 65,536 with their CIEs. `Read` says what this takes from the
-  parser of objects: the bytes, relocations and symbols of each section, and that the reference's list of sections is Bald's.
+  parser of objects and the layout: the bytes, relocations and symbols of each section, a placement for each, and that the reference's list of sections is Bald's.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records

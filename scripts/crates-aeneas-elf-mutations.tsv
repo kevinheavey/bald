@@ -737,8 +737,9 @@ FrameSectionPlan	eh-frame	src/lib.rs	let (walked, proof) = if HEADER {	let (walk
 FrameOutputPlaces	eh-frame	src/lib.rs	placement.out_sec == EH_FRAME_SEC	placement.out_sec != EH_FRAME_SEC	some [(0, 0), (1, 1)]	some [(0, 1), (1, 0)]	FrameOutput	inputs
 FrameOutputCount	eh-frame	src/lib.rs	records += recs.len();	records = recs.len();	some 3	some 1	FrameOutput	gathering
 FrameOutputSize	eh-frame	src/lib.rs	.is_ok_and(|b| b.starts_with(&[0; 4])))	.is_ok_and(|b| !b.starts_with(&[0; 4])))	some 0	some 4	FrameOutput	described
-FrameOutputPlan	eh-frame	src/lib.rs	let track = policy.header && !policy.lld;	let track = policy.header && policy.lld;	some [7, 0]	some [0, 7]	FrameOutput	collected
+FrameOutputPlan	eh-frame	src/lib.rs	let track = policy.header && !policy.lld;	let track = policy.header && policy.lld;	some [true, false]	some [false, true]	FrameOutput	collected
 FramePlanSpans	eh-frame	eh-frame-policy:src/lib.rs	self.spans.push(incoming);	self.spans.push(incoming); self.spans.push(incoming);	some 1	some 2	FramePlan	appends
+FrameTrackWidth	eh-frame	eh-frame-plan:src/lib.rs	R_X86_64_PC32 | R_X86_64_PLT32, 0x1b) | (EM_AARCH64, R_AARCH64_PREL32, 0x1b) => 4,	R_X86_64_PC32 | R_X86_64_PLT32, 0x1b) | (EM_AARCH64, R_AARCH64_PREL32, 0x1b) => 12,	some 4	some 12	FrameTrack	observes
 FrameSmallLinkTrack	eh-frame	src/lib.rs	    if track {	    if !track {	some [true, false]	some [false, true]	FrameSmallLink	small_link
 FrameRenderField	output-eh-record	src/lib.rs	let p = self.frag_addr.wrapping_add(rel as u64);	let p = self.frag_addr;	some (18, [(1049, 1034)])	some (10, [(1049, 1034)])	FrameRender	stores
 FrameRenderRow	output-eh-record	src/lib.rs	written.fdes.push((pc, self.addr));	written.fdes.push((pc, cie_addr));	some (18, [(1049, 1034)])	some (18, [(1049, 1002)])	FrameFinish	finish_exact

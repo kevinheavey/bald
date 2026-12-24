@@ -1727,12 +1727,12 @@ modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_
 [eh-frame]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin", "eh-frame-runs"]
 roots = ["crate::collect_with_policy", "{impl bald_eh_frame_runs::live::Targets for crate::Source}", "{impl bald_eh_frame_runs::relocs::Offsets for crate::Source}", "{impl bald_eh_frame_collect::walk::Input for crate::Source}"]
-include = ["bald_input_types::_", "bald_eh_frame_policy::_", "bald_performance_policy::unwind::_", "bald_reloc_records::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_resolve_types::_", "bald_eh_frame_runs::live::Targets", "bald_eh_frame_runs::relocs::Offsets", "bald_eh_frame_runs::spans::extend", "bald_eh_frame_collect::walk::Input", "bald_got_key::_", "bald_layout_placement::_", "bald_layout_script_types::EhFrameFragmentId"]
+include = ["bald_input_types::_", "bald_eh_frame_policy::_", "bald_performance_policy::unwind::_", "bald_reloc_records::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_resolve_types::_", "bald_eh_frame_runs::live::Targets", "bald_eh_frame_runs::relocs::Offsets", "bald_eh_frame_runs::spans::extend", "bald_eh_frame_runs::spans::_", "bald_eh_frame_plan::_", "bald_eh_frame_plan::direct", "bald_eh_frame_plan::classify", "bald_eh_frame_plan::crowded", "bald_eh_frame_plan::Coordinate", "bald_eh_frame_plan::Target", "bald_eh_frame_plan::Context", "bald_eh_frame_plan::Decision", "bald_eh_frame_plan::Tracker", "bald_eh_frame_plan::Run", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::from_u32", "bald_eh_frame_runs::spans::Starts", "bald_eh_frame_runs::spans::place", "bald_eh_frame_collect::walk::Input", "bald_got_key::_", "bald_layout_placement::_", "bald_layout_script_types::EhFrameFragmentId"]
 arbitrary = true
 parallel = true
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "crate::collect_parallel", "crate::whole_section", "crate::sorted_relas", "crate::relocations_outside_records"]
 cases = "FrameSourceCases"
-modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameSmallLink = ["finds", "small_link"] }
+modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameTrack = ["observes", "tracks", "ends"], FrameSmallLink = ["finds", "small_link"] }
 
 [output-eh-reloc]
 seconds = 50

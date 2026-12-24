@@ -110,7 +110,7 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     {placed : Slice bald_layout_placement.Placement} {data : Slice Std.U8} {relas : bald_reloc_records.Relocations}
     (reads : FrameSection.Reads (σ := σ) files placements at_ obj placed data relas) {rs : List bald_elf_abi.Rela} (table : FrameSource.Table relas rs)
     (HEADER : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (gnu : p.lld = false) (before : bald_eh_frame.bald_eh_frame_collect.Found)
-    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs)
+    {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs)
     {P : _root_.bald_eh_frame_collect.walk.Walked CieKey → _root_.bald_eh_frame_collect.Found → Nat → Prop}
     (walk : ∀ {O C : Type} (watch : bald_eh_frame.bald_eh_frame_collect.walk.Observer O C) (c : C) (Good : Nat → O → Prop),
       FrameParse.Takes (observer watch) c (FrameParsed.Shown (rs.map FrameSource.row)) Good → ∀ o : O, Good 0 o → ∃ res o' after,
@@ -172,7 +172,7 @@ theorem section_exact (linked : Linked σ) {files : Slice bald_input_types.Objec
     (sound : Sound ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ c rs code home there fixed)
     (is : c.data = LinkBytes.bytes data.val) (small : data.val.length < 2^32-16) {all : Array Record} (read : SystemLink.Frames.records c = .ok all)
     (subjects : ∀ r ∈ all, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ code (r.start+8)) (HEADER : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
-    (gnu : p.lld = false) {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs) :
+    (gnu : p.lld = false) {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs) :
     ∃ res, parse_section (σ := σ) HEADER files resolution placements at_ obj p = ok res ∧
       ((∃ err, res = .Err err) ∨ ∃ recs keys after proof n relative, res = .Ok (records recs,keys,after,proof) ∧
         Has ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ c p.pic

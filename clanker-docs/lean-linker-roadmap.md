@@ -684,8 +684,7 @@ These say more about single steps:
 
 - `ObjectFile` gives the collector the bytes and relocations of each input section (`Read` in
   [FrameCollected](../verification/aeneas/FrameCollected.lean)). Then `collect_with_policy` is proved to return the reference's live
-  records below 65,536 records, if the functions that plan the header return. `collect_parallel`, for larger
-  links, gives the same result, which a test compares.
+  records below 65,536 records. `collect_parallel`, for larger links, gives the same result, which a test compares.
 - `write_eh_frame` cuts the kept records into runs, gives each its bytes of `.eh_frame`, and passes it to `write_run`, which
   [is proved](aeneas.md#small-crates-from-one-catalog), as is that the runs join. Then it sorts the rows of all runs and gives
   them to `bald_eh_frame_hdr::write`. For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
