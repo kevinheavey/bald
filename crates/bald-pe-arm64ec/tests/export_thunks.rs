@@ -38,7 +38,7 @@ fn many_references_and_exports_share_their_thunks() {
     let bytes = object(functions.chain((0..2).flat_map(references)));
     let objects = [CoffObject::parse("functions.obj", &bytes).unwrap()];
     let mut prepared = bald_test_support_pe_prepared::empty_prepared();
-    prepared.placements = vec![vec![Placement::default()]];
+    prepared.placements = vec![vec![Placement::default()].into()];
     assert_eq!(ExportThunks::find(&objects, &prepared, b"").guarded(), count);
     // Every function's export: the first half's are the references' thunks.
     prepared.export_requests = (0..count)

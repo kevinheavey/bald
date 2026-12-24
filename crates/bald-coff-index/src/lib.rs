@@ -100,9 +100,19 @@ impl SectionFamilies {
     }
 }
 
+/// A section's name kept in its header: up to eight bytes, ended by a NUL if shorter.
+#[inline]
+pub fn inline_name(name: &[u8; 8]) -> &[u8] {
+    const ONES: u64 = u64::from_le_bytes([1; 8]);
+    let raw = u64::from_le_bytes(*name);
+    // The high bit of the first zero byte, and perhaps of later ones.
+    let zeros = raw.wrapping_sub(ONES) & !raw & (ONES << 7);
+    &name[..zeros.trailing_zeros() as usize / 8]
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{SectionFamilies, SymbolIndex};
+    use super::{SectionFamilies, SymbolIndex, inline_name};
     use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, Symbol};
 
     fn symbol(storage_class: u8, section_number: i32, value: u32) -> Symbol {
@@ -138,5 +148,17 @@ mod tests {
         assert!(SectionFamilies::of(b".didat$2").contains(SectionFamilies::IDATA));
         assert!(SectionFamilies::of(b".rsrc$01").contains(SectionFamilies::RSRC));
         assert!(SectionFamilies::of(b".edata").contains(SectionFamilies::EDATA));
+    }
+    #[test]
+    fn inline_names_end_at_the_first_nul_or_fill_the_field() {
+        for (field, name) in [
+            (*b".text\0\0\0", &b".text"[..]),
+            (*b".debug$S", b".debug$S"),
+            (*b"\0\0\0\0\0\0\0\0", b""),
+            (*b"a\0\x01\x80\0\xffz\0", b"a"),
+            (*b"\x80\x81\xff\x01\x01\x7f\0b", b"\x80\x81\xff\x01\x01\x7f"),
+        ] {
+            assert_eq!(inline_name(&field), name);
+        }
     }
 }

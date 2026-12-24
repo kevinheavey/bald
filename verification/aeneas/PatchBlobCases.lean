@@ -4,22 +4,21 @@ import InputCacheFingerprint
 open Aeneas Aeneas.Std Result bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 namespace PatchBlobCases
 
-instance : Foreign Unit := by constructor <;> intros <;> exact Unit
+instance : Foreign Unit := by constructor <;> exact Unit
 def magic : Std.Array Std.U8 8#usize := Std.Array.make 8#usize [66#u8,87#u8,73#u8,78#u8,80#u8,82#u8,70#u8,0#u8]
 instance : Calls Unit where
   function0 _ _ _ := fail .undef
   function1 _ := fail .undef
   function2 _ := fail .undef
-  function3 _ _ _ _ _ := fail .undef
-  function4 _ _ := fail .undef
+  function3 _ _ := fail .undef
+  function4 := ok 64#usize
   function5 := ok 64#usize
-  function6 := ok 64#usize
-  function7 := ok magic
-  function8 _ _ := ok (some ())
-  function9 _ := fail .undef
-  function10 _ _ := fail .undef
-  function11 := fail .undef
-  function12 _ := fail .undef
+  function6 := ok magic
+  function7 _ _ := ok (some ())
+  function8 _ := fail .undef
+  function9 _ _ := fail .undef
+  function10 := fail .undef
+  function11 _ := fail .undef
 
 def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none
 def header : PatchBlobHeader :=

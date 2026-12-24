@@ -63,11 +63,11 @@ impl<'a> Moves<'a> {
         section.size += shift;
         section.initialized_size = Some(offset + size);
         par.iter_mut(&mut sections.placements).zip(self.objects).for_each(|(placements, object)| {
-            for (index, placement) in placements.iter_mut().enumerate() {
-                if !placement.dropped() && placement.out == out && placement.off >= start && !stays(object, index) {
+            placements.for_each_kept(|index, placement| {
+                if placement.out == out && placement.off >= start && !stays(object, index) {
                     placement.off += shift;
                 }
-            }
+            });
         });
         self.moves.push(Moved { out, start, shift });
         offset

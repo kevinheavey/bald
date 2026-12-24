@@ -34,10 +34,13 @@ fn fixture() -> Prepared<'static> {
         p.order.push(id);
     }
     p.deferred_merges = vec![(b".data", b".rdata")];
-    p.placements = vec![vec![
-        Placement { out: source, off: 0, ..Default::default() },
-        Placement { out: source, off: 64, ..Default::default() },
-    ]];
+    p.placements = vec![
+        vec![
+            Placement { out: source, off: 0, ..Default::default() },
+            Placement { out: source, off: 64, ..Default::default() },
+        ]
+        .into(),
+    ];
     p.comdats = vec![vec![None, None]];
     assert_eq!(target.index(), 1);
     p

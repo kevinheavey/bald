@@ -10,10 +10,10 @@ use bald_layout_bin_merge_scan::{scan_merge_sections_dispatch, scan_merge_sectio
 use bald_layout_bin_names::{decompressed_debug_name, incremental_pad_eligible, incremental_slot};
 use bald_layout_bin_script::{Contrib, apply_script_order};
 use bald_layout_bin_serial::Misfit;
-use bald_layout_bin_serial::runs::{Last, Recent, Run, gnu_section, lld_section, placed, store_run};
+use bald_layout_bin_serial::runs::{Last, Recent, Run, gnu_section, lld_section, place_class, store_run};
 use bald_layout_bin_types::BinCore;
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
+use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::OutSecs;
 use rayon::prelude::*;
 
@@ -309,15 +309,7 @@ pub(super) fn bin<'link>(
             let places = &chunk_places[fi];
             let merges = fb.merge_secs.assigned().expect("the serial fold assigned this file");
             let classes = std::mem::take(&mut fb.classes);
-            let placement = |class: SecClass| match class {
-                SecClass::Dropped | SecClass::Property | SecClass::RiscvAttrs => {
-                    Placement { out_sec: DROPPED, offset: 0 }
-                }
-                SecClass::Merge(id) => Placement::merge(merges.map(id)),
-                SecClass::EhFrame => Placement { out_sec: EH_FRAME_SEC, offset: 0 },
-                SecClass::Normal { chunk, rel } => placed(places, chunk.index(), rel),
-            };
-            let rewrite = |slot: &mut PackedClass| *slot = bytemuck::cast(placement(slot.get()));
+            let rewrite = |slot: &mut PackedClass| place_class(slot, places, |id| merges.map(id));
             match fb.active_secs {
                 Some(active) => active.iter().for_each(|(shndx, _)| {
                     rewrite(&mut classes[shndx]);

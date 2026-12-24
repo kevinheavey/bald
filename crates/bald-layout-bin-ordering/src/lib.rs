@@ -685,9 +685,7 @@ pub fn apply_link_order(
                 keyed.iter().zip(geometry).map(|(&(_, _, section), (offset, _))| (section, offset)).collect();
             // Store the offsets, many of them file by file in parallel.
             if offsets.len() < 4096 {
-                for (section, offset) in offsets {
-                    placements[section.file().index()][section.section().index()].offset = offset;
-                }
+                bald_layout_bin_order::store(&mut *placements, offsets.into_iter());
                 outsecs[out_idx].size = size;
                 continue;
             }

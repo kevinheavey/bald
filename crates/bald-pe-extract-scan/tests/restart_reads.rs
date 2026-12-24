@@ -1,11 +1,12 @@
 mod common;
 
 use bald_archive_providers::Symbols;
+use bald_pe_archive_names::ArchiveNames;
 use bald_pe_extract_scan::{
     events::Reads,
     providers::{LoadOrder, Providers},
 };
-use bald_pe_extract_types::{ArchiveSymbols, names::ArchiveNames};
+use bald_pe_extract_types::ArchiveSymbols;
 use std::{path::PathBuf, sync::Arc};
 
 /// An empty AMD64 object: a file header and nothing else.

@@ -302,7 +302,7 @@ pub fn member<'a>(
     link: Link<'_, 'a>,
     (key, name): (bald_pe_extract_types::MemberKey, String),
     bytes: &'a [u8],
-    names: &mut bald_pe_extract_types::names::ArchiveNames<'a>,
+    names: &mut bald_pe_archive_names::ArchiveNames<'a>,
     cache: &mut bald_pe_extract_types::SymbolCache<'a>,
 ) -> anyhow::Result<Option<bald_coff::CoffObject<'a>>> {
     let Some(Prepared { object, plan, ids, weak }) = prepare(recorded, link, key.location(), name, bytes)? else {

@@ -10,7 +10,8 @@
 use anyhow::{Result, bail};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_LNK_COMDAT, IMAGE_SYM_CLASS_EXTERNAL, SymbolId, is_arm64ec};
-use bald_pe_write_plan::Placement;
+use bald_pe_placements::Placements;
+
 use bald_pe_write_types::{InputSectionRef, ObjectId};
 use rustc_hash::FxHashMap;
 
@@ -264,7 +265,7 @@ pub fn folding_thunks(
 /// there, and whether /OPT:REF kept it too.
 pub fn definitions<'a>(
     objects: &'a [CoffObject<'a>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     names: impl IntoIterator<Item = &'a [u8]>,
 ) -> FxHashMap<&'a [u8], (InputSectionRef, u32, bool)> {
     selected_definitions(objects, names, |oi, si| {
@@ -308,7 +309,7 @@ fn selected_definitions<'a>(
 /// padding the linker adds.
 pub fn padded_functions(
     objects: &[CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     thunks: &[EntryThunk],
 ) -> Result<FxHashMap<InputSectionRef, (InputSectionRef, u32)>> {
     let defined = definitions(objects, placements, external_names(objects, thunks));

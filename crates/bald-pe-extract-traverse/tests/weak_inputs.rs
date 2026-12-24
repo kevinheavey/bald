@@ -1,4 +1,5 @@
-use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots, names::ArchiveNames};
+use bald_pe_archive_names::ArchiveNames;
+use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots};
 use bald_pe_extract_weak::WeakInputs;
 use std::sync::Arc;
 

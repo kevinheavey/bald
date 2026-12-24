@@ -1,0 +1,104 @@
+# Rust crate corpus
+
+Compiles popular crates once, keeps the inputs of every link, and from then on
+links and tests them again with any Bald without running rustc. See
+`clanker-docs/rust-corpus.md` for results.
+
+```sh
+scripts/rust-corpus/corpus.py build                      # once: fetch, compile and record
+scripts/rust-corpus/corpus.py test --bald target/release/bald
+```
+
+`test` is the command for a new Bald. It links every recorded program, compares
+the files with the reference linker's, runs the crates' tests, and ends with
+what changed since the last Bald. It exits with 1 if there is any problem.
+
+## Setup
+
+Needs x86-64 Linux, an ordinary user (it refuses root), Python 3.11 or newer,
+and `bwrap`, `zstd`, `ldd` and `choom` on `PATH`. Nothing else of the host is
+used: programs are compiled, linked and run in a root file system unpacked from
+the pinned packages of `base.tsv`, with the pinned Rust toolchain. A copy of the
+Bald under test takes the host's libc along, so it may come from any host.
+
+A few hundred crates need about 40 GB while they are built. `RUST_CORPUS_TARGET_GB`
+(20) limits the compiled dependencies and `RUST_CORPUS_HOT_GB` (8) the unpacked
+inputs. `RUST_CORPUS_TEST_SECONDS` (120) limits each test program.
+
+Everything is kept in `$RUST_CORPUS` (default `~/rust-corpus`):
+
+| Directory | Contents | Can be deleted |
+| --- | --- | --- |
+| `cas` | Link inputs by SHA-256, compressed | No |
+| `units` | For each crate and mode: the links, and how Cargo runs the tests | No |
+| `dl`, `base` | Pinned downloads, and the root file system unpacked from them | Yes, if the servers still have them |
+| `refs` | What the reference linker's files looked like and did | Yes, costs one more run |
+| `results`, `runs.jsonl` | One result for each linker, crate and mode | Yes, loses the history |
+| `memo` | Verdicts by the hash of a linked file | Yes, costs time |
+| `src`, `hot`, `work` | Unpacked sources and inputs, and compiled dependencies | Yes |
+
+## Commands
+
+- `pin NAME[@VERSION] --mode debug --mode release` adds a crate to
+  `crates.toml` and its dependencies to `locks.txt`, or moves it to a new
+  version. A crate that has to keep its own `Cargo.lock` needs `--own-lock`.
+- `build [NAME...] [--mode MODE] [--shard 1/4]` does what is not done yet, crates
+  with few dependencies first. It stops when less than 10 GB of disk are free
+  (`--min-free-gb`). Two builds can run at once if they have different modes.
+- `test --bald FILE [NAME...] [--mode MODE] [--shard 1/4] [--failed]` skips the
+  units (a crate in one mode) that this Bald has done. A Bald is known by the
+  hash of its file; `--label` gives it a name. `--keep DIR` copies both linkers'
+  files where they differ. `--as ld.bfd` tests Bald's GNU ld behaviour with the same
+  links. `--against lld` compares with LLD where the build used GNU ld, and
+  `--bald lld` tests LLD itself, which shows what is not Bald's fault.
+- `status` says what is built and what each run found.
+- `export FILE` and `import FILE` move the store to another machine, or merge the
+  parts that several machines built with `--shard`. The archive is not
+  compressed, since its contents are.
+
+## Modes
+
+| Mode | Build |
+| --- | --- |
+| `debug`, `release` | Cargo's profiles, as the crate changes them |
+| `edit` | `debug` with incremental compilation, then three edits of a source file: a branch that never runs, one that also needs a new function and data, and moved lines. Bald links them one after another through its cache, then the first and the last again. Each file is compared with a full link, and the tests run with the last |
+| `lto`, `abort` | `release` with fat LTO, and with `panic=abort` and line tables |
+| `split` | `debug` with unpacked split debug info |
+| `musl`, `static` | Static PIE with musl and with glibc |
+| `nopie` | `relocation-model=static` |
+| `dylib` | `prefer-dynamic`, linked with the shared standard library |
+| `bfd` | GNU ld instead of rustc's LLD |
+
+In `crates.toml`, `modes` lists a crate's modes, `args` adds arguments to Cargo
+(such as `--features`), `env` adds variables, and `timeout` limits each Cargo
+command in seconds (default 2400).
+
+## What is compared
+
+- Whether the link succeeds, and its warnings.
+- The file by itself, with `scripts/elf_verify.py`.
+- What the loader and debuggers see: dynamic symbols, versions and relocations by
+  name, libraries, thread-local storage, RELRO, notes, global symbols, and
+  every function's unwind record. A digest of these is kept for the reference. If it
+  differs, the reference links once more to show how. Where GNU ld is the
+  reference, only the header, libraries, exports and thread-local storage are compared:
+  it keeps more unused functions and imports than Bald and LLD.
+- The source lines that `addr2line` gives for 300 functions in up to two programs of
+  each unit.
+- Whether the loader finds all libraries and symbols of each program and
+  loads each shared library.
+- What each program prints for `--version` and `--help`.
+- Each test of the crate's own test programs. What differs runs three more
+  times with both linkers, and counts only if no run agrees.
+
+Tests that need the network, Cargo or root fail with both linkers.
+
+## Safety
+
+Crates are untrusted. `corpus.py` downloads and unpacks their archives by pinned
+checksum. Their code only runs in a `bwrap` sandbox, as is true of the linkers,
+which read files that this code made. The sandbox has no network, no
+environment of the host, and read-only access to the root file system,
+the toolchain and the store. It can write to the crate's scratch directories and to the
+compiled dependencies that crates share. A crate could thus affect a later build in the
+same mode, but not the store's earlier contents: these are checked against their hashes as they are added.

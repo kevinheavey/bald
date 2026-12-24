@@ -1,0 +1,223 @@
+import ShortObject
+
+/-! Which files a command links, for GNU ld's order of searching. The first part reads the words of the command and
+finds the files, and the second says which archive members are loaded. -/
+namespace Short
+
+abbrev Name := List Nat
+
+def ascii (s : String) : Name := s.toList.map Char.toNat
+
+/-! ## Archives -/
+
+/-- The digits at the start of a text. -/
+def decimal (s : Name) : Nat := (s.takeWhile fun c => 48 ≤ c && c < 58).foldl (fun n c => 10*n+(c-48)) 0
+
+def slice (b : ByteArray) (p n : Nat) : Name := (List.range n).map fun i => byte b (p+i)
+
+/-- The headers of an archive from `p` on, as place and size of the contents with the 16 bytes for the name. A header
+has 60 bytes, and contents start at even places. In a thin archive only the special members have contents. -/
+def headersIn (b : ByteArray) (thin : Bool) : (fuel p : Nat) → List (Name × Nat × Nat)
+  | 0, _ => []
+  | fuel+1, p => if b.size < p+60 then [] else
+    let name := slice b p 16
+    let size := decimal (slice b (p+48) 10)
+    let own := !thin || name.take 2 == ascii "/ " || name.take 2 == ascii "//"
+    (name,p+60,size) :: headersIn b thin fuel (if own then p+60+size+size%2 else p+60)
+
+/-- The files in an archive. `/` and `//` are the index and the table of long names. A thin archive has only the names
+of its files, as `/` with a place in that table, relative to its own directory. -/
+def members (files : Name → Option ByteArray) (directory : Name) (b : ByteArray) : List ByteArray :=
+  let thin := slice b 0 8 == ascii "!<thin>\n"
+  let rows := headersIn b thin b.size 8
+  let long := ((rows.find? fun r => r.1.take 2 == ascii "//").map (·.2.1)).getD 0
+  (rows.filter fun r => r.1.take 2 != ascii "/ " && r.1.take 2 != ascii "//" && r.1.take 7 != ascii "/SYM64/").filterMap fun (name,p,n) =>
+    if thin then
+      let path := (textIn b b.size (long+decimal (name.drop 1))).takeWhile (· != 10) |>.dropLast
+      files (if path.head? == some 47 then path else directory ++ path)
+    else some (b.extract p (p+n))
+
+/-! ## The words of a command -/
+
+/-- A file before it is known whether it takes part, and whether it does in any case. -/
+abbrev Candidate := Object × Bool
+
+/-- An archive, or a single object, and then those that are searched together: the ones of a group, or just one. -/
+abbrev Pool := List Candidate
+abbrev Group := List Pool
+
+/-- What the command asks for, apart from the files. -/
+structure Request where
+  entry : Name := ascii "_start"
+  /-- `--gc-sections`: a section that nothing needs may be missing. -/
+  collect : Bool := false
+  /-- `--eh-frame-hdr` -/
+  index : Bool := false
+  /-- `-u`: names that count as referred to. -/
+  asked : List Name := []
+  /-- `--defsym`: names with the address of another name, if there is one, plus a number. -/
+  defined : List (Name × Option Name × Int) := []
+  /-- `--wrap` -/
+  wrapped : List Name := []
+
+structure Command where
+  request : Request := {}
+  /-- `-L`, in order. -/
+  directories : List Name := []
+  whole : Bool := false
+  /-- What has been read so far. While a group is open, `outer` has what stands before it. -/
+  items : List Group := []
+  outer : Option (List Group) := none
+
+/-- Options that don't change what a static program is, alone and with a value behind them. -/
+def ignored : List String :=
+  ["-static","-Bstatic","-non_shared","-dn","--as-needed","--no-as-needed","--push-state","--pop-state","--no-dynamic-linker","-O1","--build-id",
+   "-nostdlib","--no-undefined","--trace","-t","--stats","--fatal-warnings","-s","-S","--strip-all","--strip-debug","--no-gc-sections","-X","-x"]
+def ignoredPrefixes : List String := ["--hash-style=","-plugin-opt=","--build-id=","--sysroot=","-Map=","--threads="]
+def ignoredValues : List String := ["-o","-m","-plugin","-dynamic-linker","-z","-Map","--sysroot"]
+
+/-- The words of a small linker script, such as `GROUP ( /lib/libm-2.39.a /lib/libmvec.a )`, without comments. -/
+def scriptWords (b : ByteArray) : List String := Id.run do
+  let text := String.ofList ((slice b 0 b.size).map Char.ofNat)
+  let text := "".intercalate (((text.splitOn "/*").zipIdx).map fun (part,i) =>
+    if i == 0 then part else "".intercalate ((part.splitOn "*/").drop 1))
+  return ((text.replace "(" " ( ").replace ")" " ) " |>.split Char.isWhitespace).toList.map (·.toString) |>.filter (· != "")
+
+/-- An object, which always takes part, or an archive. With `--whole-archive` all its members take part. -/
+def pool (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) : Option Pool :=
+  if slice b 0 4 == [127,69,76,70] then some [(readObject b false,true)]
+  else if slice b 0 8 == ascii "!<arch>\n" || slice b 0 8 == ascii "!<thin>\n" then
+    some ((members files (path.reverse.dropWhile (· != 47)).reverse b).map fun m => (readObject m true,whole))
+  else none
+
+/-- `NAME=NUMBER`, `NAME=OTHER` or `NAME=OTHER+NUMBER`, where the last sign can also be a minus. -/
+def definition (s : String) : Option (Name × Option Name × Int) := do
+  let [name,value] := s.splitOn "=" | none
+  let number := fun (t : String) => if t.startsWith "0x" then
+      (t.toList.drop 2).foldlM (fun n c => ("0123456789abcdef".toList.idxOf? c.toLower).map (16*n+·)) 0 else t.toNat?
+  let other := fun (t : String) => if t.isEmpty || t.front.isDigit || !t.all (fun c => c.isAlphanum || c == '_' || c == '.') then none else some (ascii t)
+  match value.splitOn "+", value.splitOn "-", number value with
+  | _, _, some n => some (ascii name,none,n)
+  | [a,k], _, _ => return (ascii name,some (← other a),← number k)
+  | _, [a,k], _ => return (ascii name,some (← other a),-(← number k))
+  | _, _, _ => return (ascii name,some (← other value),0)
+
+/-- What a file of the command is. A script names other files, as a `GROUP` or one by one. -/
+def item (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) : Option (List Group) :=
+  match pool files whole path b with
+  | some p => some [[p]]
+  | none =>
+    let words := scriptWords b
+    let words := if words.head? == some "OUTPUT_FORMAT" then (words.dropWhile (· != ")")).drop 1 else words
+    match words with
+    | kind :: "(" :: rest =>
+      if rest.getLast? != some ")" || !["GROUP","INPUT"].contains kind then none else do
+        let ps ← rest.dropLast.mapM fun w => (files (ascii w)).bind (pool files whole (ascii w))
+        return if kind == "GROUP" then [ps] else ps.map ([·])
+    | _ => none
+
+/-- `-lNAME` is `libNAME.a` in the first directory that has it, and `-l:NAME` is the file `NAME`. -/
+def library (files : Name → Option ByteArray) (directories : List Name) (name : Name) : Option (Name × ByteArray) :=
+  let file := if name.head? == some 58 then name.drop 1 else ascii "lib" ++ name ++ ascii ".a"
+  directories.findSome? fun d => (files (d ++ [47] ++ file)).map (d ++ [47] ++ file,·)
+
+/-- Read the words from left to right. An option that isn't here has no meaning in this description. -/
+def Command.read (files : Name → Option ByteArray) (c : Command) : List String → Option Command
+  | [] => if c.outer.isNone then some c else none
+  | w :: ws =>
+    let file := fun (x : Option (Name × ByteArray)) => do
+      let (path,b) ← x
+      Command.read files {c with items := c.items ++ (← item files c.whole path b)} ws
+    let set := fun (r : Request) => Command.read files {c with request := r} ws
+    if ignored.contains w || ignoredPrefixes.any (w.startsWith ·) then c.read files ws
+    else if w.startsWith "--defsym=" then
+      (definition (w.drop 9).toString).bind fun d => set {c.request with defined := c.request.defined ++ [d]}
+    else if w.startsWith "--wrap=" then set {c.request with wrapped := c.request.wrapped ++ [ascii (w.drop 7).toString]}
+    else match w with
+      | "--gc-sections" => set {c.request with collect := true}
+      | "--eh-frame-hdr" => set {c.request with index := true}
+      | "--whole-archive" => Command.read files {c with whole := true} ws
+      | "--no-whole-archive" => Command.read files {c with whole := false} ws
+      | "--start-group" | "-(" => if c.outer.isSome then none else Command.read files {c with outer := some c.items, items := []} ws
+      | "--end-group" | "-)" => c.outer.bind fun before => Command.read files {c with outer := none, items := before ++ [c.items.flatten]} ws
+      | _ =>
+        if w.startsWith "-l" then file (library files c.directories (ascii (w.drop 2).toString))
+        else if w.startsWith "-L" && w != "-L" then Command.read files {c with directories := c.directories ++ [ascii (w.drop 2).toString]} ws
+        else if !w.startsWith "-" then file ((files (ascii w)).map (ascii w,·))
+        else match ws with
+          | [] => none
+          | v :: ws =>
+            let set := fun (r : Request) => Command.read files {c with request := r} ws
+            if ignoredValues.contains w then c.read files ws
+            else if w == "-L" then Command.read files {c with directories := c.directories ++ [ascii v]} ws
+            else if w == "-e" || w == "--entry" then set {c.request with entry := ascii v}
+            else if w == "--defsym" then (definition v).bind fun d => set {c.request with defined := c.request.defined ++ [d]}
+            else if w == "--wrap" then set {c.request with wrapped := c.request.wrapped ++ [ascii v]}
+            else if w == "-u" || w == "--undefined" then set {c.request with asked := c.request.asked ++ [ascii v]}
+            else none
+
+/-! ## Which members are loaded -/
+
+/-- Some loaded file, or the command, needs this name, and no loaded file has a definition of it. A weak reference doesn't need its name. -/
+def missing (asked : List Name) (x : Inputs) (n : Name) : Bool :=
+  (asked.contains n || x.any fun o => o.symbols.any fun s => s.name == n && s.bind != 0 && s.bind != 2 && s.place == 0) &&
+    (List.range x.size).all fun o => x[o]!.symbols.all fun s => s.name != n || strength x o s == 0
+
+/-- The loaded files have only COMMON storage for this name, and no ordinary definition. -/
+def tentative (x : Inputs) (n : Name) : Bool :=
+  let has := fun k => (List.range x.size).any fun o => x[o]!.symbols.any fun s => s.name == n && strength x o s == k
+  has 2 && !has 3
+
+/-- A file of an archive is loaded for a definition of a missing name, or for the ordinary definition of a variable that
+only has COMMON storage so far. -/
+def wanted (asked : List Name) (x : Inputs) (m : Candidate) : Bool :=
+  m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 &&
+    (missing asked x s.name || s.bind != 2 && !s.common && s.kind != 2 && tentative x s.name)
+
+/-- The loaded files, and those left. -/
+abbrev Search := Inputs × Pool
+
+/-- Look at each file once, in order. -/
+def pass (asked : List Name) (x : Inputs) : Pool → Search
+  | [] => (x,[])
+  | m :: ms => if wanted asked x m then pass asked (x.push m.1) ms else let r := pass asked x ms; (r.1,m :: r.2)
+
+/-- Do something `n` times. -/
+def often (n : Nat) (f : α → α) (a : α) : α := (List.range n).foldl (fun a _ => f a) a
+
+/-- Look at a file or archive until nothing more is loaded. That needs no more turns than there are files. -/
+def exhaust (asked : List Name) (x : Inputs) (p : Pool) : Search := often p.length (fun s => pass asked s.1 s.2) (x,p)
+
+/-- The same for each file of a group in turn. -/
+def turn (asked : List Name) : Inputs → Group → Inputs × Group
+  | x, [] => (x,[])
+  | x, p :: ps => let r := exhaust asked x p; let rest := turn asked r.1 ps; (rest.1,r.2 :: rest.2)
+
+def settle (asked : List Name) (x : Inputs) (g : Group) : Inputs :=
+  (often (g.map List.length).sum (fun s => turn asked s.1 s.2) (x,g)).1
+
+/-- The files of a link, in order. Each group is settled once, where it stands. -/
+def select (own : Inputs) (asked : List Name) (items : List Group) : Inputs := items.foldl (settle asked) own
+
+/-- The names that the command itself defines, as a file before all others. -/
+def Request.own (r : Request) : Inputs :=
+  if r.defined.isEmpty then #[] else #[{ (default : Object) with
+    symbols := (r.defined.map fun (name,other,plus) => ({ (default : Symbol) with
+      name, bind := 1, place := 0xfff1, value := (plus % 2^64).toNat, same := other.map (·,plus) } : Symbol)).toArray }]
+
+/-- With `--wrap f`, a file that refers to `f` without defining it means `__wrap_f`, and `__real_f` stands for `f`. -/
+def Request.wrap (r : Request) (o : Object) : Object :=
+  { o with symbols := o.symbols.map fun s =>
+      if s.place != 0 then s
+      else if r.wrapped.contains s.name then {s with name := ascii "__wrap_" ++ s.name}
+      else match r.wrapped.find? fun n => ascii "__real_" ++ n == s.name with
+        | some n => {s with name := n}
+        | none => s }
+
+/-- The files and the request of a command. -/
+def Command.inputs (files : Name → Option ByteArray) (words : List String) : Option (Inputs × Request) :=
+  (Command.read files {} words).map fun c =>
+    let r := c.request
+    (select r.own r.asked (c.items.map (·.map (·.map fun m => (r.wrap m.1,m.2)))),r)
+
+end Short

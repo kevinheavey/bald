@@ -40,7 +40,9 @@ try {
         Look 'stop'
         Ask { $dte.Debugger.StepInto($false) }
         Look "step $($stop[2])"
-        Ask { $dte.Debugger.StepOver($false) }
+        # Past the opening brace and the first variable.
+        Ask { $dte.Debugger.StepOver($true) }
+        Ask { $dte.Debugger.StepOver($true) }
         Look 'next'
         Ask { $dte.Debugger.StepOut($false) }
         Look 'out'

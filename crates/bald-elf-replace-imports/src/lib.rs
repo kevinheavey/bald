@@ -193,7 +193,9 @@ pub fn prove<'s>(
         .map(<[u8]>::to_vec)
         .collect();
     if !possibly_lost.is_empty() {
-        let skip = changed.iter().map(|c| c.object.identity).collect();
+        // An object the patch only adds sections to keeps its others, and what they refer to.
+        let whole = changed.iter().filter(|c| c.old.present.is_none());
+        let skip = whole.map(|c| c.object.identity).collect();
         let (asked, narrowed) = (with_spellings(&possibly_lost, &versioned), OnceCell::new());
         let tables = shelf.asked(par, tables, &narrowed, &asked);
         let used = tables.references(par, &asked, &skip).ok_or("cannot prove existing import references")?;

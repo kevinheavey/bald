@@ -13,7 +13,8 @@ use bald_pdb_model::{C13Patch, Module, PublicSymbol};
 use bald_pe_comdat::{Comdat, comdat_info};
 use bald_pe_debug_relocations::{Context as DebugRelocationContext, relocate as relocate_debug_section};
 use bald_pe_names::names::NameMap;
-use bald_pe_write_plan::{Def, NO_RVA, OutSec, Placement};
+use bald_pe_placements::Placements;
+use bald_pe_write_plan::{Def, NO_RVA, OutSec};
 use rayon::prelude::*;
 use std::ops::Range;
 
@@ -38,7 +39,7 @@ pub struct ModuleMetadata<'a, 'data> {
 pub fn collect_pdb_modules_with_metadata<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     defs: &NameMap<'_, Def>,
     local_rva: &[Vec<u64>],
     outsecs: &[OutSec],
@@ -50,7 +51,7 @@ pub fn collect_pdb_modules_with_metadata<'a>(
 pub fn collect_pdb_modules_and_scopes<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     defs: &NameMap<'_, Def>,
     local_rva: &[Vec<u64>],
     outsecs: &[OutSec],
@@ -616,7 +617,7 @@ mod tests {
         }
         bytes.extend_from_slice(&4u32.to_le_bytes());
         let objects = [CoffObject::parse("first", &bytes).unwrap(), CoffObject::parse("second", &bytes).unwrap()];
-        let placements = vec![vec![Placement::default()]; 2];
+        let placements = vec![Placements::from(vec![bald_pe_write_plan::Placement::default()]); 2];
         let out = placements[0][0].out;
         let defs = bald_test_support_par::par(|par| {
             NameMap::from_groups(

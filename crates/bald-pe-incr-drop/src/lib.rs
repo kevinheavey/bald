@@ -236,6 +236,25 @@ pub fn dropped(
             })
         })
     };
+    // An `__imp_X` binds to the image's own X only while something else loads
+    // the member that defines X, which the state does not name. (A member
+    // counts as a user of the COMDATs it holds, which does not load it.)
+    if !state.local_imports.is_empty()
+        && let Some(owner) = keys.iter().find_map(|&key| {
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return None };
+            let owner = state.owner_of(rva).filter(|&owner| member(owner))? as u32;
+            let without = std::iter::once(owner).collect();
+            (!now.contains(&key)
+                && !self_only(key, owner)
+                && unreferenced_without(state, key, (&patched, &gone), &without))
+            .then_some(owner)
+        })
+    {
+        return Err(format!(
+            "{} may no longer be needed, and a reference to a local import (LNK4217) loads no member",
+            state.objects[owner as usize].name
+        ));
+    }
     // Most names something else still refers to; only the rest need their
     // definer looked up.
     let owners: Vec<usize> = keys

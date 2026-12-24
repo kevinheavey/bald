@@ -35,13 +35,38 @@ def offsets (t : Table) := writes t [
   (4,"_16",.other "&two-phase-mut (*_17) with_metadata(read _17.metadata)"),
   (4,"_15",.call "bald_layout_bin_order::assign" [.move "_16" .other,.move "_20" .other]),
   (7,"_13",.use (.copy "_24" .u64)),(7,"(*_4).size",.use (.move "_13" .u64)),
-  (9,"_29",.use (.move "_6" .other)),
-  (9,"_26",.call "core::iter::traits::iterator::Iterator::zip"
-    [.move "_27" .other,.move "_29" .other]),
-  (18,"_34",.use (.copy "(_31 as variant core::option::Option::Some)._0.0" .other)),
-  (18,"_35",.use (.copy "(_31 as variant core::option::Option::Some)._0.1.0" .u64)),
-  (18,"_36",.use (.copy "_35" .u64)),
-  (22,"(*(*_3)[copy _37])[copy _41].offset",.use (.move "_36" .u64))]
+  (8,"_26",.other "&two-phase-mut (*_3) with_metadata(read _3.metadata)"),
+  (8,"_30",.other "&(*_5) with_metadata(read _5.metadata)"),
+  (8,"_29",.call "core::slice::{[T]}::iter" [.move "_30" .other]),
+  (9,"_31",.other "&_6"),
+  (9,"_28",.call "core::iter::traits::iterator::Iterator::zip" [.move "_29" .other,.move "_31" .other]),
+  (10,"_27",.call "core::iter::traits::iterator::Iterator::map" [.move "_28" .other,.move "_32" .other]),
+  (11,"_25",.call "bald_layout_bin_order::store" [.move "_26" .other,.move "_27" .other])]
+
+/-- Each input is paired with the first number of its pair, which is its offset. -/
+def paired (t : Table) := writes t [
+  (0,"_3",.use (.move "_2.0" .other)),(0,"_4",.use (.copy "(*_3.0)" .other)),
+  (0,"_5",.use (.copy "(*_3.1).0" .u64)),(0,"_6",.use (.copy "_4" .other)),(0,"_7",.use (.copy "_5" .u64)),
+  (0,"_0",.construct "()<bald_input_types::InputSectionId, u64>" none [.move "_6" .other,.move "_7" .u64])]
+
+/-- `store` hands each pair to the write (`StoredOffsets.store_exact`). -/
+def stored (t : Table) := writes t [
+  (8,"_9",.use (.copy "(_6 as variant core::option::Option::Some)._0.0" .other)),
+  (8,"_10",.use (.copy "(_6 as variant core::option::Option::Some)._0.1" .u64)),
+  (8,"_12",.other "&two-phase-mut (*_1)"),
+  (8,"_13",.use (.copy "_9" .other)),(8,"_14",.use (.copy "_10" .u64)),
+  (8,"_11",.call "TraitClause0::set_offset"
+    [.move "_12" .other,.move "_13" .other,.move "_14" .u64])]
+
+/-- The write goes to the row of the input's file and section. `StoredOffsets.Writes` assumes that. -/
+def written (t : Table) := writes t [
+  (0,"_4",.use (.copy "_3" .u64)),(0,"_7",.use (.copy "_2" .other)),
+  (0,"_6",.call "bald_input_types::{bald_input_types::InputSectionId}::file" [.move "_7" .other]),
+  (1,"_5",.call "bald_input_types::{bald_input_types::FileId}::index" [.move "_6" .other]),
+  (2,"_11",.use (.copy "_2" .other)),
+  (2,"_10",.call "bald_input_types::{bald_input_types::InputSectionId}::section" [.move "_11" .other]),
+  (3,"_9",.call "bald_input_types::{bald_input_types::SectionId}::index" [.move "_10" .other]),
+  (4,"(*(*_1)[copy _5])[copy _9].offset",.use (.move "_4" .u64))]
 
 /-- The live size is the advance without a slot name, and the closure's
 input with one. The alignment is returned unchanged. -/
@@ -86,7 +111,8 @@ def nops (t : Table) : Option (List Bytes) := do
     guard (bs.length == i+1)
     return bs
 
-theorem operands : offsets data_fn_place && geometry data_fn_geometry &&
+theorem operands : offsets data_fn_place && paired data_fn_paired && stored data_fn_store && written data_fn_write &&
+    geometry data_fn_geometry &&
     reserved data_fn_reserved && growth data_fn_checked &&
     nops data_fn_nops == some Rust.nops := by decide +kernel
 
@@ -137,9 +163,12 @@ def verify : IO Unit := do
     [(0,"bald_arithmetic::offsets::assign",0),(1,"::map_err",1)]
   sequences "new order" fn_place 1 (fun b => [(6,residual (b 0))])
     (fun b => if b 0 then [0] else [0,1,2])
-    [(4,"::assign<",0),(7,"(*_4).size = move _13",1),(9,"::zip",2)] {stop := [12]} [6]
-  check "one input of a new order" fn_place [[22]] [(4,"::assign<",4),(22,".offset",22)] []
-    {entry := 13,choices := [[(13,"Some")]],stop := [12]}
+    [(4,"::assign<",0),(7,"(*_4).size = move _13",1),(11,"::store<",2)] {} [6]
+  sequences "one input of a new order" fn_store 1 (fun b => [(3,arm (b 0) "Some" "None")])
+    (fun b => if b 0 then [0,1] else [0])
+    [(2,"::next<",0),(8,"::set_offset",1)] {entry := 2,stop := [9]} [3]
+  check "offset of one input" fn_write [[0,1,2,3,4]]
+    [(0,"::file(",0),(1,"::index(",1),(2,"::section(",2),(3,"::index(",3),(4,".offset",4)]
   check "section geometry" fn_geometry [[4,5,6,7]]
     [(4,"::section_geometry",4),(5,"::total",5),(6,"panic.-",6),(6,"::map_or",7)]
   check "reserved geometry" fn_reserved [[2]] [(2,"::slot_advance",2)]
@@ -151,9 +180,12 @@ def verify : IO Unit := do
      (6,"_24",.use (.copy "_9" .u64)),(7,"_30",.use (.copy "_9" .u64))]
   rejectChanges data_fn_reserved reserved [(2,"_11",.use (.copy "(*_1._1)" .u64))]
   rejectChanges data_fn_place offsets
-    [(7,"_13",.use (.int .u64 0)),(9,"_29",.use (.move "_5" .other)),
-     (18,"_35",.use (.copy "(_31 as variant core::option::Option::Some)._0.1.1" .u64)),
-     (22,"(*(*_3)[copy _37])[copy _41].offset",.use (.move "_35" .u64))]
+    [(7,"_13",.use (.int .u64 0)),(9,"_31",.other "&_5")]
+  rejectChanges data_fn_paired paired [(0,"_5",.use (.copy "(*_3.1).1" .u64))]
+  rejectChanges data_fn_store stored [(8,"_14",.use (.copy "_9" .u64))]
+  rejectChanges data_fn_write written
+    [(2,"_11",.use (.copy "_7" .other)),
+     (4,"(*(*_1)[copy _5])[copy _9].offset",.use (.int .u64 0))]
   rejectChanges data_fn_checked growth
     [(2,"_8",.binary (.sub .panic) (.copy "_7" .u64) (.int .u64 31)),
      (4,"_15",.binary (.add .panic) (.copy "_10" .u64) (.int .u64 47))]

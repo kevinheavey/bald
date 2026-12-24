@@ -9,6 +9,7 @@ use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_export as export;
 use bald_pe_export_request::{AssignedExport, ExportNumbering, ExportRequest, collect_exports};
 use bald_pe_names::prefixes::Prefixes;
+use bald_pe_placements::Placements;
 use bald_pe_write_plan::Placement;
 
 use bald_pe_write_types::{
@@ -146,7 +147,7 @@ fn gnu_forwarders(requests: &mut [ExportRequest], objects: &[CoffObject<'_>], i3
 
 pub fn plan(
     par: &bald_par::Par,
-    (objects, placements): (&[CoffObject<'_>], &[Vec<Placement>]),
+    (objects, placements): (&[CoffObject<'_>], &[Placements]),
     commons: &FxHashMap<&[u8], u64>,
     opts: ExportOptions<'_>,
     i386: bool,
@@ -405,7 +406,7 @@ fn spec(request: &ExportRequest) -> String {
 fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
     par: &bald_par::Par,
     requests: &mut FxHashMap<BString, ExportRequest>,
-    (objects, placements): (&'a [CoffObject<'_>], &[Vec<Placement>]),
+    (objects, placements): (&'a [CoffObject<'_>], &[Placements]),
     commons: &FxHashMap<&[u8], u64>,
     filter: bald_pe_auto_export::filter::AutoExportFilter<'_>,
     i386: bool,

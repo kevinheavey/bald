@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-placements.workspace = true
 bald-layout-script-input-order.workspace = true
 bald-script-pattern-order.workspace = true
 bald-par.workspace = true

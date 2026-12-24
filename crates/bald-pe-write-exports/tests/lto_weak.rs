@@ -59,7 +59,8 @@ fn only_lld_codegen_weak_definitions_are_auto_exported_with_the_fallback_type() 
                                         Default::default()
                                     },
                                     ..Default::default()
-                                }]],
+                                }]
+                                .into()],
                             ),
                             &FxHashMap::default(),
                             options,

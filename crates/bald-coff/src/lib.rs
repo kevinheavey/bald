@@ -39,14 +39,13 @@ pub struct CoffObject<'a> {
     symbol_format: SymbolFormat,
     defined_external_count: usize,
     string_table_off: usize,
-    section_names: Vec<SectionName>,
+    long_section_names: Vec<(u32, SectionName)>, // by section: those whose header's name starts with `/`
     droppable_sections: Vec<u8>,
     gnu_lto_sections: bool,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
     raw_directives: RawSectionsCache<'a>,
-    relocations: Vec<RelocationTable<'a>>,
     /// Each symbol's name ID in a link's name table, which `set_name_ids`
     /// names: `u32::MAX` where the table has none.
     name_ids: bald_par::Once<(u64, Box<[u32]>)>,
@@ -60,7 +59,7 @@ pub struct CoffObject<'a> {
     non_gnu: bald_par::Once<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
-use bald_coff_index::{SectionFamilies, SymbolIndex};
+use bald_coff_index::{SectionFamilies, SymbolIndex, inline_name};
 use raw_sections::RawSectionsCache;
 mod raw_sections;
 #[derive(Clone, Copy)]
@@ -127,14 +126,13 @@ impl<'a> CoffObject<'a> {
                 symbol_format,
                 defined_external_count: 0,
                 string_table_off: 0,
-                section_names: Vec::new(),
+                long_section_names: Vec::new(),
                 droppable_sections: Vec::new(),
                 gnu_lto_sections: false,
                 directive_options: DirectiveOption::mask_of(directives.iter().map(|d| d.name())),
                 directives,
                 directive_start: 0,
                 raw_directives,
-                relocations: Vec::new(),
                 name_ids: Default::default(),
                 markers: Default::default(),
                 symbol_index: Default::default(),
@@ -156,7 +154,6 @@ struct ParsedHeaders<'a> {
     data: &'a [u8],
     header: ObjectHeader,
     sections: Vec<SectionHeader>,
-    relocations: Vec<RelocationTable<'a>>,
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
     strings: StringTable<'a>,
@@ -173,7 +170,6 @@ impl<'a> ParsedHeaders<'a> {
             bail!("{name}: {} section headers at {sec_off:#x} exceed the {:#x}-byte object", nsec, data.len());
         };
         let mut sections = Vec::with_capacity(nsec);
-        let mut relocations = Vec::with_capacity(nsec);
         for i in 0..nsec {
             let o = sec_off + i * 40;
             let sh: SectionHeader =
@@ -193,8 +189,10 @@ impl<'a> ParsedHeaders<'a> {
                     data.len()
                 );
             }
-            let relocation_table = match RelocationTable::parse(data, &sh) {
-                Ok(table) => table,
+            // Checked here, read again by `relocs`: 24 bytes for each of a
+            // link's sections cost more to keep than to work out.
+            match RelocationTable::parse(data, &sh) {
+                Ok(_) => {}
                 Err(RelocationTableError::MissingPointer) => {
                     bail!(
                         "{name}: section {i} has {} relocations but no relocation-table pointer",
@@ -220,9 +218,8 @@ impl<'a> ParsedHeaders<'a> {
                         data.len()
                     );
                 }
-            };
+            }
             sections.push(sh);
-            relocations.push(relocation_table);
         }
         // Symbol table + the string table immediately after it.
         let symtab = header.pointer_to_symbol_table as usize;
@@ -257,7 +254,7 @@ impl<'a> ParsedHeaders<'a> {
             string_table_off
         };
         let strings = StringTable::new(string_table_off, &data[string_table_off..string_table_end]);
-        Ok(Self { name, data, header, sections, relocations, symbol_records, symbol_format, strings })
+        Ok(Self { name, data, header, sections, symbol_records, symbol_format, strings })
     }
     fn decode_symbols(&mut self) -> Result<(Vec<Symbol>, usize)> {
         let Self { ref name, ref header, symbol_records, symbol_format, strings, .. } = *self;
@@ -310,7 +307,7 @@ impl<'a> ParsedHeaders<'a> {
                 defined_external_count += 1;
             }
             if sym.storage_class == IMAGE_SYM_CLASS_SECTION && sym.section_number == 0 {
-                declare_section(&mut self.sections, &mut self.relocations, &mut sym, strings.bytes)?;
+                declare_section(&mut self.sections, &mut sym, strings.bytes)?;
             }
             symbols[i] = sym;
             // The array was initialized with empty placeholders, so auxiliary
@@ -320,8 +317,8 @@ impl<'a> ParsedHeaders<'a> {
         Ok((symbols, defined_external_count))
     }
     fn finish(self, (symbols, defined_external_count): (Vec<Symbol>, usize)) -> Result<CoffObject<'a>> {
-        let Self { name, data, header, sections, relocations, symbol_records, symbol_format, strings } = self;
-        let mut section_names = Vec::with_capacity(sections.len());
+        let Self { name, data, header, sections, symbol_records, symbol_format, strings } = self;
+        let mut long_section_names = Vec::new();
         let mut droppable_sections = Vec::with_capacity(sections.len());
         let mut gnu_lto_sections = false;
         let mut section_families = SectionFamilies::default();
@@ -329,11 +326,8 @@ impl<'a> ParsedHeaders<'a> {
         let mut directive_start = 0;
         let mut raw_directives = RawSectionsCache::default();
         for (i, section) in sections.iter().enumerate() {
-            // `start == usize::MAX` marks a name inline in the header.
-            let (section_name, cached) = if section.name[0] != b'/' {
-                let end = section.name.iter().position(|&byte| byte == 0).unwrap_or(section.name.len());
-                let cached = SectionName { start: usize::MAX, end };
-                (&section.name[..end], cached)
+            let section_name = if section.name[0] != b'/' {
+                inline_name(&section.name)
             } else {
                 let digits = &section.name[1..];
                 let end = digits.iter().position(|&byte| byte == 0).unwrap_or(digits.len());
@@ -343,7 +337,8 @@ impl<'a> ParsedHeaders<'a> {
                     .with_context(|| format!("{name}: section {i} has invalid long-name offset `{text}`"))?;
                 let string = strings.name(&name, offset, "section", i)?;
                 let start = strings.start + offset;
-                (string, SectionName { start, end: start + string.len() })
+                long_section_names.push((i as u32, SectionName { start, end: start + string.len() }));
+                string
             };
             if section_name == b".drectve" {
                 let raw = section_bytes(data, section);
@@ -364,7 +359,6 @@ impl<'a> ParsedHeaders<'a> {
             });
             section_families.insert(SectionFamilies::of_section(section_name, section, section_bytes(data, section)));
             gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
-            section_names.push(cached);
         }
         Ok(CoffObject {
             origin: Default::default(),
@@ -381,14 +375,13 @@ impl<'a> ParsedHeaders<'a> {
             symbol_format,
             defined_external_count,
             string_table_off: strings.start,
-            section_names,
+            long_section_names,
             droppable_sections,
             gnu_lto_sections,
             directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
             raw_directives,
-            relocations,
             name_ids: Default::default(),
             markers: Default::default(),
             symbol_index: Default::default(),
@@ -399,15 +392,9 @@ impl<'a> ParsedHeaders<'a> {
     }
 }
 #[cold]
-fn declare_section(
-    sections: &mut Vec<SectionHeader>,
-    relocations: &mut Vec<RelocationTable<'_>>,
-    symbol: &mut Symbol,
-    strings: &[u8],
-) -> Result<()> {
+fn declare_section(sections: &mut Vec<SectionHeader>, symbol: &mut Symbol, strings: &[u8]) -> Result<()> {
     let name = symbol.long_name_offset().map_or(&symbol.name_raw[..], |offset| &strings[offset..]);
     sections.push(SectionHeader::empty_declaration(&name[..symbol.name_len as usize], symbol.value));
-    relocations.push(RelocationTable::empty());
     symbol.section_number = i32::try_from(sections.len())?;
     symbol.value = 0;
     Ok(())
@@ -544,11 +531,16 @@ impl<'a> CoffObject<'a> {
     pub fn has_gnu_lto_sections(&self) -> bool {
         self.gnu_lto_sections
     }
-    /// Resolve a section name from metadata cached while parsing the object.
+    /// A section's name: in its header, or from where parsing found it.
     #[inline]
     pub fn section_name_at(&self, index: usize) -> &[u8] {
-        let name = self.section_names[index];
-        if name.start == usize::MAX { &self.sections[index].name[..name.end] } else { &self.data[name.start..name.end] }
+        let name = &self.sections[index].name;
+        if name[0] != b'/' { inline_name(name) } else { self.long_section_name(index) }
+    }
+    fn long_section_name(&self, index: usize) -> &[u8] {
+        let at = self.long_section_names.binary_search_by_key(&(index as u32), |&(section, _)| section);
+        let name = self.long_section_names[at.expect("parsing noted every long name")].1;
+        &self.data[name.start..name.end]
     }
     #[inline]
     pub fn is_droppable_section(&self, index: usize) -> bool {
@@ -571,7 +563,12 @@ impl<'a> CoffObject<'a> {
         self.symbol_records = &data[records..records + self.symbol_records.len()];
         self.data = data;
         for (index, name, contents) in sections {
-            self.section_names[index] = SectionName { start: name.start, end: name.end };
+            let name = (index as u32, SectionName { start: name.start, end: name.end });
+            match self.long_section_names.binary_search_by_key(&name.0, |&(section, _)| section) {
+                Ok(at) => self.long_section_names[at] = name,
+                Err(at) => self.long_section_names.insert(at, name),
+            }
+            self.sections[index].name[0] = b'/';
             self.sections[index].pointer_to_raw_data = contents.start;
             self.sections[index].size_of_raw_data = contents.end - contents.start;
             self.droppable_sections[index] = 2;
@@ -682,7 +679,7 @@ impl<'a> CoffObject<'a> {
     /// allocating or repeating its bounds proof.
     #[inline(always)]
     pub fn relocs(&self, section_index: usize) -> impl ExactSizeIterator<Item = Reloc> + '_ {
-        self.relocations[section_index].iter()
+        RelocationTable::parse(self.data, &self.sections[section_index]).unwrap_or(RelocationTable::empty()).iter()
     }
 }
 /// Request a second pass only on reaching a selected /GL object.

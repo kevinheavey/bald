@@ -2,9 +2,10 @@
 use crate::{Misfit, append};
 use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_MERGE, SHF_TLS};
+use bald_layout_bin_chunks::{FileMergeId, PackedClass, SecClass};
 use bald_layout_bin_hinted::HintedSections;
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_merge_types::{MergeMapId, OutputSection, OutputSectionId};
+use bald_layout_placement::{DROPPED, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_layout_section_init::{default_statement, same_class};
 use bald_section_hints::HintedName;
@@ -131,6 +132,27 @@ pub fn store_run(output: &mut OutputSection, run: Run) -> Result<u64, Misfit> {
 pub fn placed(starts: &[(OutputSectionId, u64)], run: usize, rel: u64) -> Placement {
     let (section, start) = starts[run];
     Placement { out_sec: section.into(), offset: start + rel }
+}
+
+/// A placement in the 12 bytes of a class.
+#[inline(always)]
+fn packed(placement: Placement) -> PackedClass {
+    bytemuck::cast(placement)
+}
+
+/// Replace the class of a section by its placement. `starts` has the place of each run of its file.
+#[inline(always)]
+pub fn place_class(
+    slot: &mut PackedClass,
+    starts: &[(OutputSectionId, u64)],
+    merge: impl Fn(FileMergeId) -> MergeMapId,
+) {
+    *slot = packed(match slot.get() {
+        SecClass::Dropped | SecClass::Property | SecClass::RiscvAttrs => Placement { out_sec: DROPPED, offset: 0 },
+        SecClass::Merge(id) => Placement::merge(merge(id)),
+        SecClass::EhFrame => Placement { out_sec: EH_FRAME_SEC, offset: 0 },
+        SecClass::Normal { chunk, rel } => placed(starts, chunk.index(), rel),
+    });
 }
 
 #[test]

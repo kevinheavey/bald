@@ -8,10 +8,11 @@ use bald_coff_archive::ShortImport;
 use bald_pe_export as export;
 use bald_pe_export_request::AssignedExport;
 use bald_pe_import as import;
+use bald_pe_placements::Placements;
 use bald_pe_section_gc::gc::GcOptions;
 use bald_pe_section_icf::IcfOptions;
 use bald_pe_section_plan::attributes::Overrides;
-use bald_pe_write_plan::{DebugPlan, OutSec, PeOptions, Placement, TraditionalImportPlan};
+use bald_pe_write_plan::{DebugPlan, OutSec, PeOptions, TraditionalImportPlan};
 use bald_pe_write_sections::plan_with_security_timed as plan_sections;
 use bald_pe_write_symbols::{imports, symbols};
 use bald_pe_write_types::{OutputSectionId, RelocationSite};
@@ -48,7 +49,7 @@ pub struct Prepared<'a> {
     pub thunk_offsets: Vec<u64>,
     pub outsecs: Vec<OutSec>,
     pub out_index: FxHashMap<&'a [u8], OutputSectionId>,
-    pub placements: Vec<Vec<Placement>>,
+    pub placements: Vec<Placements>,
     pub traditional_import: Option<TraditionalImportPlan>,
     pub directive_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub alternate_by_source: FxHashMap<&'a [u8], &'a [u8]>,

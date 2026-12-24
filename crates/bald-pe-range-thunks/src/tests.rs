@@ -32,7 +32,7 @@ fn deferred_default_merges_do_not_force_unused_branch_islands() {
         traditional_import: None,
         warnings: Vec::new(),
         deferred_merges: vec![(b".idata", b".rdata")],
-        placements: vec![vec![Placement { out: text, ..Placement::default() }]],
+        placements: vec![vec![Placement { out: text, ..Placement::default() }].into()],
         outsecs: vec![OutSec {
             number: None,
             name: b".text".to_vec(),

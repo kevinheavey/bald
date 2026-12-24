@@ -281,7 +281,7 @@ pub fn prepare<'a>(
 fn pair_offered_elsewhere(
     name: &[u8],
     slot: usize,
-    names: &bald_pe_extract_types::names::ArchiveNames<'_>,
+    names: &bald_pe_archive_names::ArchiveNames<'_>,
     providers: &[Option<(usize, u64)>],
 ) -> bool {
     if name.starts_with(b"__imp_") {

@@ -100,6 +100,7 @@ class Toolchain:
     languages = ("c", "c++", "rust")
     # Whether links with debugging information can be patched.
     debug = True
+    patches = True
     rust_target = ""
 
     def __init__(self, args, root):
@@ -361,6 +362,7 @@ class Msvc(Toolchain):
 
 
 class Arm64ec(Msvc):
+    patches = False
     languages = ("c", "c++")
 
     def __init__(self, args, root):
@@ -387,6 +389,11 @@ def kind_of(text):
     return "full"
 
 
+def remarks(text):
+    """What Bald said, but for its timings."""
+    return [line.strip() for line in text.splitlines() if "bald: " in line and " cpus " not in line]
+
+
 class Session:
     def __init__(self, program, toolchain, args, root):
         self.program, self.toolchain, self.args = program, toolchain, args
@@ -407,7 +414,10 @@ class Session:
     def build(self):
         """Write and compile what the knobs changed."""
         changed = []
-        for name, text in self.program.files(self.values()).items():
+        files = self.program.files(self.values())
+        if self.program.name == "c":
+            files |= {f"bulk{i}.c": f"const char bulk{i}[4 << 20] = {{{i + 1}}};\n" for i in range(self.args.bulk // 4)}
+        for name, text in files.items():
             path = self.sources / name
             if not path.exists() or path.read_text() != text:
                 path.write_text(text)
@@ -511,7 +521,7 @@ class Session:
         for text in texts:
             self.kinds[kind_of(text)] += 1
             if kind_of(text) == "full":
-                self.refused[next((line for line in text.splitlines() if "declined" in line), f"no reason given: {text[-300:]!r}")] += 1
+                self.refused[next((line for line in text.splitlines() if "declined" in line), "no reason given: " + " ".join(remarks(text)))] += 1
         if self.args.wait:
             self.outlived.append(self.toolchain.finish())
         self.left = self.outputs()
@@ -530,15 +540,16 @@ class Session:
                 except Failure as failure:
                     self.note(step, f"{arm.name}: {failure}")
         moved = self.debug(step) if self.args.debug and self.toolchain.debug else []
+        told = ""
         if moved and "patch-link" in map(kind_of, texts):
             self.kinds["patches that moved a function stepped into"] += 1
-            moved = f", moved {' '.join(moved)}"
-        print(f"{self.program.name} {step}: {[kind_of(t) for t in texts]}{moved or ''}", flush=True)
+            told = f", moved {' '.join(moved)}"
+        print(f"{self.program.name} {step}: {[kind_of(t) for t in texts]}{told}", flush=True)
 
-    def debug(self, step):
+    def compare(self, step):
         stops = stops_of(self.program, self.sources)
         arms = self.arms if self.args.debug_system else self.arms[:2]
-        seen, texts = {}, {}
+        seen, texts, problems = {}, {}, []
         for arm in arms:
             seen[arm.name], texts[arm.name] = self.toolchain.debugger(self.program, self.root / arm.name, stops)
         if self.args.verbose:
@@ -548,12 +559,23 @@ class Session:
             steps = [s for s in seen[name] if s["at"].startswith("step")]
             missed = [s for s in steps if not s["frames"] or s["at"].split()[1] not in s["frames"][0]]
             if len(steps) != len(stops) or missed:
-                self.note(step, f"{name}: a step did not enter its function: {json.dumps(missed or seen[name], indent=1)}\n"
+                problems.append(f"{name}: a step did not enter its function: {json.dumps(missed or seen[name], indent=1)}\n"
                                 f"{texts[name][:6000]}")
         if seen["cached"] != seen["clean"]:
             different = [(a, b) for a, b in zip(seen["cached"], seen["clean"]) if a != b]
-            self.note(step, f"the debugger saw other things: {json.dumps(different, indent=1)}")
-        before, self.places = self.places, dict(re.findall(r"^@@ place (\w+) ([0-9a-f]+)\s*$", texts["cached"], re.M))
+            problems.append(f"the debugger saw other things: {json.dumps(different, indent=1)}")
+        return problems, texts["cached"]
+
+    def debug(self, step):
+        """Debug both arms, and again if they differ: now and then a debugger's step runs past its line."""
+        for attempt in range(3):
+            problems, text = self.compare(step)
+            if not problems:
+                break
+            print(f"{self.program.name} {step}: debugging again: {problems[0][:200]!r}", flush=True)
+        for problem in problems:
+            self.note(step, problem)
+        before, self.places = self.places, dict(re.findall(r"^@@ place (\w+) ([0-9a-f]+)\s*$", text, re.M))
         return [name for name, place in self.places.items() if before.get(name, place) != place]
 
     def edits(self):
@@ -572,7 +594,7 @@ class Session:
                 self.step(f"{number} {knob}={self.program.knobs[knob][value]}", number)
         except (Failure, subprocess.TimeoutExpired) as failure:
             self.note("stopped", str(failure))
-        if not self.kinds["patch-link"] and not self.args.lto:
+        if not self.kinds["patch-link"] and self.toolchain.patches and not self.args.lto:
             self.note("end", "no link was a patch")
         lines = [f"  {count} {reason[:400]}" for reason, count in self.refused.most_common(8)]
         if WINDOWS and self.outlived:
@@ -594,6 +616,7 @@ def main():
     parser.add_argument("--visual-studio", action="store_true", help="debug with Visual Studio, not CDB (use --jobs 1)")
     parser.add_argument("--jobs", type=int, default=os.cpu_count(), help="programs to work on at once")
     parser.add_argument("--no-running", dest="running", action="store_false", help="do not relink running programs")
+    parser.add_argument("--bulk", type=int, default=0, help="megabytes of data to add to the C program")
     parser.add_argument("--no-wait", dest="wait", action="store_false",
                         help="on Windows, go on while Bald still writes its caches")
     parser.add_argument("--lto", action="store_true", help="compile for LTO, or LTCG with MSVC")

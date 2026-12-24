@@ -10,11 +10,12 @@ use anyhow::{Context, Result};
 use bald_archive_extract::Frontier;
 use bald_coff as coff;
 use bald_coff_archive as coff_archive;
+use bald_pe_archive_names::ArchiveNames;
 use bald_pe_driver_lto::lto::Lto;
 use bald_pe_extract_queue::Parsed;
 use bald_pe_extract_types::{
     ArchiveSymbols, CachedArchive, MemberKey, MemberRewrite, ObjectKey, ParsedCoff, PlannedSymbols, SymbolCache,
-    cached_archive_symbols, names::ArchiveNames,
+    cached_archive_symbols,
 };
 use bald_pe_selection_facts::replay;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -144,7 +145,7 @@ pub fn load<'a>(
             let (object, planned) =
                 match replay::prepare(replayable, (archives, paths), key, name.clone(), bytes).ok()? {
                     Some(replay::Prepared { object, plan, ids, weak }) => {
-                        (object, PlannedSymbols::from_plan(plan, weak, ids, known))
+                        (object, PlannedSymbols::from_plan(plan, weak, ids, known, 0))
                     }
                     None => {
                         let mut object = coff::CoffObject::parse(name, bytes).ok()?;

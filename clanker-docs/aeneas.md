@@ -88,10 +88,10 @@ tests continue to exercise the surrounding Rust interfaces.
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on
 which they passed. It prints two lists, with the commands for each:
 
-1. Entries and suites that read what changed: the code of a crate that they translate, a Lean
-   module, their catalog entry or script. Prove these again.
-2. Entries that only name a changed type or signature of another crate, perhaps through a type
-   in between. `scripts/check-crates-aeneas.py --compare REV` translates these at both commits
+1. Entries and suites that read what changed: the code of their crate, a Lean module, their
+   catalog entry or script. Prove these again.
+2. Entries that take a few items from a crate with new code, or only name a changed type or
+   signature of another crate, perhaps through a type in between. `scripts/check-crates-aeneas.py --compare REV` translates these at both commits
    and names those that differ. It runs no Lean. Three entries took two minutes with nothing
    compiled yet.
 
@@ -1252,6 +1252,9 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
 - **Mutable borrows and early exits.** These work since the pin 3f1ae8db: `&mut []`; a `?` that leaves a loop
   over `&mut rows` and drops `rows`; a `?` in a function whose result holds a mutable borrow; a loop that keeps a
   structure with a shared and a mutable borrow; and a generic function that returns `&mut [T]` for a `T` with borrows.
+- **Joins of nested shared borrows.** These work since the pin 6cd9c977: a loop or branch that keeps a value borrowed from inside
+  another shared borrow, such as `files[file].sections[section].size` in a loop; a loop that pushes borrowed names into a vector; one
+  that updates a structure with shared borrows behind `&mut`; and `&mut [T]` for a `T` with borrows as an argument.
 - **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
   iterator's final value. Lean rejected the result as ill-typed.
 

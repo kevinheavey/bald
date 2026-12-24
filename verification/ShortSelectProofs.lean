@@ -1,0 +1,762 @@
+import ShortSelect
+import ShortObjectProofs
+import SystemLinkWinnerProofs
+
+/-! The reference selects the files that the short rules select, in the same order. -/
+namespace Short
+open SystemLink (ObjectFile InputSymbol Location Claim Entered Choosing)
+open CoreLink (letters bind_ok Offer Demand Summary)
+open Std
+
+/-- An object of the short description and one of the reference are the same in all that decides about the selection.
+The last two conditions leave out what the short rules don't describe: symbol versions, and definitions in sections that
+aren't loaded, which the reference ignores and GNU ld doesn't. -/
+structure SameObject (o : Object) (f : ObjectFile) : Prop where
+  count : f.symbols.size = o.symbols.size
+  /-- The first row of a symbol table is empty. -/
+  first : ∀ s, o.symbols[0]? = some s → s.bind = 0 ∧ s.same = none
+  machine : f.machine = .x86
+  symbols : ∀ (i : Nat) (s : Symbol), o.symbols[i]? = some s → i ≠ 0 → let y := f.symbols[i]!
+    letters y.name = s.name ∧ y.binding = s.bind ∧ y.kind = s.kind ∧ s.same = none ∧
+      (y.location = .undefined ∧ s.place = 0 ∧ s.common = false ∧ s.absolute = false ∨
+       y.location = .common ∧ s.place ≠ 0 ∧ s.common = true ∧ s.absolute = false ∨
+       y.location = .absolute ∧ s.place ≠ 0 ∧ s.common = false ∧ s.absolute = true ∨
+       y.location = .inside s.place ∧ s.place ≠ 0 ∧ s.common = false ∧ s.absolute = false)
+  groups : o.groups = f.comdats.map fun g => (letters g.signature,g.members)
+  plain : ∀ (i : Nat), i < f.symbols.size → f.symbols[i]!.name.splitOn "@" = [f.symbols[i]!.name]
+  loaded : ∀ (i : Nat), i < f.symbols.size → f.symbols[i]!.binding ≠ 0 → ∀ n, f.symbols[i]!.location = .inside n → f.sections[n]!.alloc = true
+
+theorem letters_eq {s t : String} : letters s = letters t ↔ s = t := ⟨SystemLink.letters_injective,fun h => h ▸ rfl⟩
+
+/-- How strong a definition of a file is, if `lost` are its sections in the copies of COMDAT groups that are left out. -/
+def strong (lost : Nat → Bool) (s : Symbol) : Nat :=
+  if s.same.isSome then 4 else if s.bind = 0 ∨ s.place = 0 then 0 else if s.common then 2
+  else if !s.absolute ∧ lost s.place then 0 else if s.bind = 2 then 1 else 3
+
+theorem strength_strong (x : Inputs) (o : Nat) (s : Symbol) : strength x o s = strong (dropped x o) s := rfl
+
+variable {o : Object} {f : ObjectFile}
+
+/-- One row: it is a definition for both or for neither, with the same strength. -/
+theorem SameObject.row (h : SameObject o f) {lost : HashSet Nat} {gone : Nat → Bool} (same : ∀ n, lost.contains n = gone n) {i : Nat} {s : Symbol}
+    (at_ : o.symbols[i]? = some s) (ne : i ≠ 0) : let y := f.symbols[i]!
+    (strong gone s ≠ 0 ↔ y.binding ≠ 0 ∧ y.location ≠ .undefined ∧ f.loses lost y = false) ∧
+      (strong gone s ≠ 0 → y.claim.rank = strong gone s) := by
+  have lt : i < f.symbols.size := by have := h.count; have := (Array.getElem?_eq_some_iff.mp at_).1; omega
+  obtain ⟨_,bind,_,same_,place⟩ := h.symbols i s at_ ne
+  have alloc := h.loaded i lt
+  generalize f.symbols[i]! = y at *
+  dsimp only
+  unfold strong ObjectFile.loses InputSymbol.claim
+  rw [same_]
+  by_cases zero : s.bind = 0
+  · simp [zero,bind]
+  rw [← bind] at zero
+  rcases place with ⟨l,p,c,a⟩ | ⟨l,p,c,a⟩ | ⟨l,p,c,a⟩ | ⟨l,p,c,a⟩
+  · simp [l,p]
+  · simp [l,p,c,← bind,zero,Claim.rank]
+  · by_cases weak : y.binding = 2
+    · simp [l,p,c,a,← bind,weak,Claim.rank]
+    · simp [l,p,c,a,← bind,zero,weak,beq_eq_false_iff_ne.mpr weak,Claim.rank]
+  · have al := alloc zero _ l
+    simp only [l,al,same]
+    by_cases g : gone s.place = true
+    · simp [g,p,c,a,← bind,zero]
+    · by_cases weak : y.binding = 2
+      · simp [g,p,c,a,← bind,weak,Claim.rank]
+      · simp [g,p,c,a,← bind,zero,weak,beq_eq_false_iff_ne.mpr weak,Claim.rank]
+
+/-- What a file offers under a name are its definitions of that name, with the same strength. -/
+theorem SameObject.offers (h : SameObject o f) {lost : HashSet Nat} {gone : Nat → Bool} (same : ∀ n, lost.contains n = gone n) (n : String) (k : Nat) (some_ : k ≠ 0) :
+    (∃ a ∈ (f.summary lost).offers, a.name = n ∧ a.claim.rank = k) ↔ ∃ s ∈ o.symbols, s.name = letters n ∧ strong gone s = k := by
+  constructor
+  · rintro ⟨a,mem,rfl,rfl⟩
+    obtain ⟨i,hi,bound,placed,kept,name,rfl,claim⟩ := ((f.summary_exact lost).1 a).mp mem
+    simp only [List.mem_range'_1] at hi
+    have lt : a.symbol < o.symbols.size := by have := h.count; omega
+    have at_ : o.symbols[a.symbol]? = some o.symbols[a.symbol] := Array.getElem?_eq_getElem lt
+    obtain ⟨spelt,_⟩ := h.symbols a.symbol _ at_ (by omega)
+    obtain ⟨iff_,rank⟩ := h.row same at_ (by omega)
+    refine ⟨_,Array.getElem_mem lt,?_,?_⟩
+    · rw [SystemLink.definedNames,h.plain a.symbol (by omega)] at name
+      simp only [List.mem_singleton] at name
+      rw [name,spelt]
+    · rw [claim]
+      exact (rank (iff_.mpr ⟨bound,placed,kept⟩)).symm
+  · rintro ⟨s,mem,name,rfl⟩
+    obtain ⟨i,lt,rfl⟩ := Array.getElem_of_mem mem
+    have at_ : o.symbols[i]? = some o.symbols[i] := Array.getElem?_eq_getElem lt
+    have ne : i ≠ 0 := by
+      rintro rfl
+      have := h.first _ at_
+      simp [strong,this.1,this.2] at some_
+    obtain ⟨spelt,_⟩ := h.symbols i _ at_ ne
+    obtain ⟨iff_,rank⟩ := h.row same at_ ne
+    obtain ⟨bound,placed,kept⟩ := iff_.mp some_
+    have lt' : i < f.symbols.size := by have := h.count; omega
+    refine ⟨⟨n,i,f.symbols[i]!.claim⟩,((f.summary_exact lost).1 _).mpr ⟨i,by simp only [List.mem_range'_1]; omega,bound,placed,kept,?_,rfl,rfl⟩,rfl,rank some_⟩
+    rw [SystemLink.definedNames,h.plain i lt']
+    simp only [List.mem_singleton]
+    exact letters_eq.mp (name.symm.trans spelt.symm)
+
+/-- What a file needs are its undefined names, unless the reference is weak. -/
+theorem SameObject.asks (h : SameObject o f) (lost : HashSet Nat) (n : String) :
+    (∃ d ∈ (f.summary lost).demands, d.name = n ∧ d.pulls = true) ↔
+      ∃ s ∈ o.symbols, s.name = letters n ∧ s.bind ≠ 0 ∧ s.bind ≠ 2 ∧ s.place = 0 := by
+  have named : ∀ i, i < f.symbols.size → SystemLink.referenceName f.symbols[i]!.name = f.symbols[i]!.name := fun i lt => by
+    rw [SystemLink.referenceName,SystemLink.splitVersion,h.plain i lt]
+  constructor
+  · rintro ⟨d,mem,rfl,pulls⟩
+    obtain ⟨i,hi,bound,none_,rfl⟩ := ((f.summary_exact lost).2 d).mp mem
+    simp only [List.mem_range'_1] at hi
+    have lt : i < o.symbols.size := by have := h.count; omega
+    have at_ : o.symbols[i]? = some o.symbols[i] := Array.getElem?_eq_getElem lt
+    obtain ⟨spelt,bind,_,_,place⟩ := h.symbols i _ at_ (by omega)
+    refine ⟨_,Array.getElem_mem lt,by rw [named i (by omega),spelt],bind ▸ bound,by rw [← bind]; simpa using pulls,?_⟩
+    rcases place with ⟨_,p,_⟩ | ⟨l,_⟩ | ⟨l,_⟩ | ⟨l,_⟩
+    · exact p
+    all_goals exact absurd (l.symm.trans none_) (by simp)
+  · rintro ⟨s,mem,name,bound,hard,zero⟩
+    obtain ⟨i,lt,rfl⟩ := Array.getElem_of_mem mem
+    have at_ : o.symbols[i]? = some o.symbols[i] := Array.getElem?_eq_getElem lt
+    have ne : i ≠ 0 := by rintro rfl; exact bound (h.first _ at_).1
+    have lt' : i < f.symbols.size := by have := h.count; omega
+    obtain ⟨spelt,bind,_,_,place⟩ := h.symbols i _ at_ ne
+    refine ⟨_,((f.summary_exact lost).2 _).mpr ⟨i,by simp only [List.mem_range'_1]; omega,by rw [bind]; exact bound,?_,rfl⟩,?_,by simpa [bind] using hard⟩
+    · rcases place with ⟨l,_⟩ | ⟨_,p,_⟩ | ⟨_,p,_⟩ | ⟨_,p,_⟩
+      · exact l
+      all_goals exact absurd zero p
+    · dsimp only
+      rw [named i lt']
+      exact letters_eq.mp (spelt.trans name)
+
+/-! ## The files so far -/
+
+/-- The files that the short rules have loaded are those that entered the reference's link, in the same order. -/
+structure Like (x : Inputs) (es : List Entered) : Prop where
+  size : x.size = es.length
+  each : ∀ i < x.size, ∃ f lost, es[i]? = some (.object f f lost) ∧ SameObject x[i]! f ∧ ∀ n, lost.contains n = dropped x i n
+
+variable {x : Inputs} {es : List Entered}
+
+theorem Like.offers (h : Like x es) (n : String) (k : Nat) (some_ : k ≠ 0) :
+    (∃ s ∈ es.map Entered.summary, ∃ a ∈ s.offers, a.name = n ∧ a.claim.rank = k) ↔
+      ∃ i < x.size, ∃ s ∈ x[i]!.symbols, s.name = letters n ∧ strength x i s = k := by
+  constructor
+  · rintro ⟨s,mem,found⟩
+    obtain ⟨e,he,rfl⟩ := List.mem_map.mp mem
+    obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
+    obtain ⟨f,lost,at_,same,gone⟩ := h.each i (by have := h.size; omega)
+    rw [List.getElem?_eq_getElem lt] at at_
+    rw [Option.some.inj at_] at found
+    exact ⟨i,by have := h.size; omega,(same.offers gone n k some_).mp found⟩
+  · rintro ⟨i,lt,found⟩
+    obtain ⟨f,lost,at_,same,gone⟩ := h.each i lt
+    exact ⟨_,List.mem_map_of_mem (List.mem_of_getElem? at_),(same.offers gone n k some_).mpr found⟩
+
+theorem Like.asks (h : Like x es) (n : String) :
+    (∃ e ∈ es, ∃ d ∈ e.summary.demands, d.name = n ∧ d.pulls = true) ↔
+      ∃ o ∈ x, ∃ s ∈ o.symbols, s.name = letters n ∧ s.bind ≠ 0 ∧ s.bind ≠ 2 ∧ s.place = 0 := by
+  constructor
+  · rintro ⟨e,he,found⟩
+    obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
+    have lt' : i < x.size := by have := h.size; omega
+    obtain ⟨f,lost,at_,same,gone⟩ := h.each i lt'
+    rw [List.getElem?_eq_getElem lt] at at_
+    rw [Option.some.inj at_] at found
+    refine ⟨x[i]!,by rw [getElem!_pos x i lt']; exact Array.getElem_mem lt',(same.asks lost n).mp found⟩
+  · rintro ⟨o,ho,found⟩
+    obtain ⟨i,lt,rfl⟩ := Array.getElem_of_mem ho
+    obtain ⟨f,lost,at_,same,gone⟩ := h.each i lt
+    rw [getElem!_pos x i lt] at same
+    exact ⟨_,List.mem_of_getElem? at_,(same.asks lost n).mpr found⟩
+
+/-- A claim of an object has a rank between those of a library and a script. -/
+theorem claim_rank (h : Like x es) {s : Summary Claim} (hs : s ∈ es.map Entered.summary) {a : Offer Claim} (ha : a ∈ s.offers) :
+    a.claim.rank = 1 ∨ a.claim.rank = 2 ∨ a.claim.rank = 3 := by
+  obtain ⟨e,he,rfl⟩ := List.mem_map.mp hs
+  obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
+  obtain ⟨f,lost,at_,_,_⟩ := h.each i (by have := h.size; omega)
+  rw [List.getElem?_eq_getElem lt] at at_
+  rw [Option.some.inj at_] at ha
+  obtain ⟨j,_,_,_,_,_,_,claim⟩ := ((f.summary_exact lost).1 a).mp ha
+  rw [claim]
+  unfold InputSymbol.claim
+  split
+  · simp [Claim.rank]
+  · cases f.symbols[j]!.binding == 2 <;> simp [Claim.rank]
+
+/-- What the command itself asks for, without a placement script. -/
+structure Asked (asked : List Name) (base : Summary Claim) (needs : List Demand) : Prop where
+  script : base.offers = #[]
+  names : ∀ n : String, (∃ d ∈ needs, d.name = n ∧ d.pulls = true) ↔ letters n ∈ asked
+
+variable {asked : List Name} {base : Summary Claim} {needs : List Demand}
+
+theorem missing_iff (h : Like x es) (q : Asked asked base needs) (n : String) :
+    missing asked x (letters n) = true ↔ Choosing.Open base needs es n := by
+  have free : (∀ s ∈ base :: es.map Entered.summary, ∀ o ∈ s.offers, o.name ≠ n) ↔
+      ∀ i < x.size, ∀ s ∈ x[i]!.symbols, s.name = letters n → strength x i s = 0 := by
+    constructor
+    · intro none_ i lt s hs name
+      apply Classical.byContradiction
+      intro some_
+      obtain ⟨t,ht,a,ha,eq,_⟩ := (h.offers n _ some_).mpr ⟨i,lt,s,hs,name,rfl⟩
+      exact none_ t (List.mem_cons_of_mem _ ht) a ha eq
+    · intro none_ s hs a ha eq
+      rcases List.mem_cons.mp hs with rfl | hs
+      · rw [q.script] at ha; simp at ha
+      · have some_ : a.claim.rank ≠ 0 := by have := claim_rank h hs ha; omega
+        obtain ⟨i,lt,s,hs,name,rank⟩ := (h.offers n _ some_).mp ⟨s,hs,a,ha,eq,rfl⟩
+        exact some_ (rank ▸ none_ i lt s hs name)
+  unfold missing Choosing.Open
+  rw [free,Bool.and_eq_true,Bool.or_eq_true,and_comm]
+  refine and_congr ?_ ?_
+  · simp only [List.all_eq_true,List.mem_range,Array.all_eq_true',Bool.or_eq_true,bne_iff_ne,beq_iff_eq]
+    exact forall_congr' fun i => imp_congr_right fun _ => forall_congr' fun s => imp_congr_right fun _ => by
+      by_cases e : s.name = letters n <;> simp [e]
+  · have asks := h.asks n
+    have own := q.names n
+    simp only [List.contains_iff_mem,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq,bne_iff_ne,ne_eq,and_assoc]
+    constructor
+    · rintro (a | a)
+      · obtain ⟨d,hd,e⟩ := own.mpr a
+        exact ⟨d,.inl hd,e⟩
+      · obtain ⟨e,he,d,hd,eq⟩ := asks.mpr a
+        exact ⟨d,.inr ⟨e,he,hd⟩,eq⟩
+    · rintro ⟨d,hd | ⟨e,he,hd⟩,eq⟩
+      · exact .inl (own.mp ⟨d,hd,eq⟩)
+      · exact .inr (asks.mp ⟨e,he,d,hd,eq⟩)
+
+/-- The offers of a name, by strength. -/
+theorem offered (h : Like x es) (q : Asked asked base needs) (n : String) (k : Nat) (some_ : k ≠ 0) :
+    (∃ e ∈ CoreLink.offersOf (base :: es.map Entered.summary) n, e.2.claim.rank = k) ↔
+      ∃ i < x.size, ∃ s ∈ x[i]!.symbols, s.name = letters n ∧ strength x i s = k := by
+  rw [← h.offers n k some_]
+  constructor
+  · rintro ⟨⟨i,a⟩,mem,rank⟩
+    obtain ⟨s,hs,ha,eq⟩ := CoreLink.mem_offersOf.mp mem
+    rcases List.mem_cons.mp (List.mem_of_getElem? hs) with rfl | hs
+    · rw [q.script] at ha; simp at ha
+    · exact ⟨s,hs,a,ha,eq,rank⟩
+  · rintro ⟨s,hs,a,ha,eq,rank⟩
+    obtain ⟨i,hi⟩ := List.getElem?_of_mem (List.mem_cons_of_mem base hs)
+    exact ⟨(i,a),CoreLink.mem_offersOf.mpr ⟨s,hi,ha,eq⟩,rank⟩
+
+theorem offered_rank (h : Like x es) (q : Asked asked base needs) {n : String} {e : Nat × Offer Claim}
+    (mem : e ∈ CoreLink.offersOf (base :: es.map Entered.summary) n) : e.2.claim.rank = 1 ∨ e.2.claim.rank = 2 ∨ e.2.claim.rank = 3 := by
+  obtain ⟨s,hs,ha,_⟩ := CoreLink.mem_offersOf.mp (show (e.1,e.2) ∈ _ from mem)
+  rcases List.mem_cons.mp (List.mem_of_getElem? hs) with rfl | hs
+  · rw [q.script] at ha; simp at ha
+  · exact claim_rank h hs ha
+
+theorem tentative_iff (h : Like x es) (q : Asked asked base needs) {m : Bool} {n : String} {r : Option (CoreLink.Choice Claim)}
+    (ok : CoreLink.winner (Claim.join m) n (CoreLink.offersOf (base :: es.map Entered.summary) n) = .ok r) :
+    tentative x (letters n) = true ↔ ∃ s a, Choosing.Leads m base es n (.common s a) := by
+  have has : ∀ k, k ≠ 0 → (((List.range x.size).any fun o => x[o]!.symbols.any fun s => s.name == letters n && strength x o s == k) = true ↔
+      ∃ e ∈ CoreLink.offersOf (base :: es.map Entered.summary) n, e.2.claim.rank = k) := fun k some_ => by
+    rw [offered h q n k some_]
+    simp only [List.any_eq_true,List.mem_range,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq]
+  have shape : tentative x (letters n) = true ↔ (∃ e ∈ CoreLink.offersOf (base :: es.map Entered.summary) n, e.2.claim.rank = 2) ∧
+      ¬∃ e ∈ CoreLink.offersOf (base :: es.map Entered.summary) n, e.2.claim.rank = 3 := by
+    rw [← has 2 (by decide),← has 3 (by decide)]
+    simp only [tentative,Bool.and_eq_true,Bool.not_eq_true',Bool.not_eq_true]
+  rw [shape]
+  constructor
+  · rintro ⟨⟨e,he,two⟩,none_⟩
+    cases r with
+    | none =>
+      have := (CoreLink.winner_some ok)
+      simp at this
+      rw [this] at he; cases he
+    | some c =>
+      obtain ⟨before,b,after,split,_,_,rank,lt,le⟩ := (SystemLink.wins_exact ok).first
+      have most : e.2.claim.rank ≤ b.2.claim.rank := by
+        rw [split] at he
+        rcases List.mem_append.mp he with he | he
+        · exact Nat.le_of_lt (lt e he)
+        · rcases List.mem_cons.mp he with rfl | he
+          · exact Nat.le_refl _
+          · exact le e he
+      have hb : b ∈ CoreLink.offersOf (base :: es.map Entered.summary) n := by rw [split]; simp
+      have two : c.claim.rank = 2 := by
+        rcases offered_rank h q hb with r | r | r
+        · omega
+        · omega
+        · exact absurd ⟨b,hb,r⟩ none_
+      cases hc : c.claim with
+      | common s a => exact ⟨s,a,c,ok,hc⟩
+      | regular w => cases w <;> simp [hc,Claim.rank] at two
+      | shared | assigned => simp [hc,Claim.rank] at two
+  · rintro ⟨s,a,c,won,claim⟩
+    obtain ⟨before,b,after,split,_,_,rank,lt,le⟩ := (SystemLink.wins_exact won).first
+    have hb : b ∈ CoreLink.offersOf (base :: es.map Entered.summary) n := by rw [split]; simp
+    have two : b.2.claim.rank = 2 := by rw [← rank,claim]; rfl
+    refine ⟨⟨b,hb,two⟩,?_⟩
+    rintro ⟨e,he,three⟩
+    rw [split] at he
+    rcases List.mem_append.mp he with he | he
+    · have := lt e he; omega
+    · rcases List.mem_cons.mp he with rfl | he
+      · omega
+      · have := le e he; omega
+
+/-! ## When a file is loaded -/
+
+/-- A candidate of the reference for the same file. -/
+structure Fits (m : Candidate) (c : SystemLink.Candidate) : Prop where
+  shape : ∃ f, c = .object f m.2 (f.summary {}) ∧ SameObject m.1 f
+
+/-- Before it is loaded, a file offers each of its global definitions. -/
+theorem SameObject.offer_each (h : SameObject o f) (P : Offer Claim → Prop) :
+    (∃ a ∈ (f.summary {}).offers, P a) ↔ ∃ (i : Nat) (s : Symbol), o.symbols[i]? = some s ∧ i ≠ 0 ∧ s.bind ≠ 0 ∧ s.place ≠ 0 ∧
+      P ⟨f.symbols[i]!.name,i,f.symbols[i]!.claim⟩ := by
+  have gone : ∀ n, (({} : HashSet Nat)).contains n = (fun _ => false) n := fun n => by simp
+  have solid : ∀ {i : Nat} {s : Symbol}, o.symbols[i]? = some s → i ≠ 0 → (strong (fun _ => false) s ≠ 0 ↔ s.bind ≠ 0 ∧ s.place ≠ 0) := fun {i s} at_ ne => by
+    obtain ⟨_,_,_,same_,_⟩ := h.symbols i s at_ ne
+    unfold strong
+    rw [same_]
+    by_cases b : s.bind = 0 <;> by_cases p : s.place = 0 <;> simp [b,p]
+    split
+    · decide
+    · split <;> decide
+  constructor
+  · rintro ⟨a,mem,p⟩
+    obtain ⟨i,hi,bound,placed,kept,name,same_,claim⟩ := ((f.summary_exact {}).1 a).mp mem
+    simp only [List.mem_range'_1] at hi
+    have lt : i < o.symbols.size := by have := h.count; omega
+    have at_ : o.symbols[i]? = some o.symbols[i] := Array.getElem?_eq_getElem lt
+    have := (solid at_ (by omega)).mp ((h.row gone at_ (by omega)).1.mpr ⟨bound,placed,kept⟩)
+    rw [SystemLink.definedNames,h.plain i (by omega)] at name
+    simp only [List.mem_singleton] at name
+    refine ⟨i,_,at_,by omega,this.1,this.2,?_⟩
+    subst same_
+    rw [← name,← claim]
+    exact p
+  · rintro ⟨i,s,at_,ne,bound,placed,p⟩
+    have lt := (Array.getElem?_eq_some_iff.mp at_).1
+    obtain ⟨a,b,c⟩ := (h.row gone at_ ne).1.mp ((solid at_ ne).mpr ⟨bound,placed⟩)
+    refine ⟨_,((f.summary_exact {}).1 _).mpr ⟨i,by simp only [List.mem_range'_1]; have := h.count; omega,a,b,c,?_,rfl,rfl⟩,p⟩
+    rw [SystemLink.definedNames,h.plain i (by have := h.count; omega)]
+    simp
+
+/-- Both want the same files at the same moment. -/
+theorem wanted_iff {c : Choosing} (h : Like x es) (q : Asked asked base needs) (past : c.History base needs es) {m : Candidate} {d : SystemLink.Candidate}
+    (fits : Fits m d) : wanted asked x m = true ↔ Choosing.search.wants c d = true := by
+  obtain ⟨f,rfl,same⟩ := fits.shape
+  rw [past.search_iff]
+  obtain ⟨ds,table,_⟩ := past.table
+  have open_ := (same.offer_each fun a => Choosing.Open base needs es a.name)
+  have first := (same.offer_each fun a => a.claim = .regular false ∧ f.symbols[a.symbol]!.kind ≠ 2 ∧
+    ∃ n b, Choosing.Leads c.multiple base es a.name (.common n b))
+  show _ ↔ (∃ a ∈ (f.summary {}).offers, _) ∨ (m.2 = true ∨ ∃ a ∈ (f.summary {}).offers, _)
+  rw [open_,first]
+  have each : ∀ (P : Symbol → Prop), (∃ s ∈ m.1.symbols, s.bind ≠ 0 ∧ s.place ≠ 0 ∧ P s) ↔
+      ∃ (i : Nat) (s : Symbol), m.1.symbols[i]? = some s ∧ i ≠ 0 ∧ s.bind ≠ 0 ∧ s.place ≠ 0 ∧ P s := fun P => by
+    constructor
+    · rintro ⟨s,hs,b,p⟩
+      obtain ⟨i,hi⟩ := Array.getElem?_of_mem hs
+      exact ⟨i,s,hi,by rintro rfl; exact b (same.first s hi).1,b,p⟩
+    · rintro ⟨i,s,hi,_,p⟩
+      exact ⟨s,Array.mem_of_getElem? hi,p⟩
+  have row : ∀ {i : Nat} {s : Symbol}, m.1.symbols[i]? = some s → i ≠ 0 → s.bind ≠ 0 → s.place ≠ 0 →
+      ((missing asked x s.name = true ↔ Choosing.Open base needs es f.symbols[i]!.name) ∧
+        ((s.bind ≠ 2 ∧ s.common = false ∧ s.kind ≠ 2 ∧ tentative x s.name = true) ↔ f.symbols[i]!.claim = .regular false ∧ f.symbols[i]!.kind ≠ 2 ∧
+          ∃ n b, Choosing.Leads c.multiple base es f.symbols[i]!.name (.common n b))) := fun {i s} hi ne bound placed => by
+    obtain ⟨name,bind,kind,_,place⟩ := same.symbols i s hi ne
+    rw [← name,missing_iff h q,tentative_iff h q (table.chosen _),kind]
+    refine ⟨Iff.rfl,?_⟩
+    have claim : f.symbols[i]!.claim = .regular false ↔ s.bind ≠ 2 ∧ s.common = false := by
+      unfold InputSymbol.claim
+      rw [bind]
+      rcases place with ⟨_,p,_⟩ | ⟨l,_,c,_⟩ | ⟨l,_,c,_⟩ | ⟨l,_,c,_⟩
+      · exact absurd p placed
+      all_goals simp [l,c]
+    rw [claim,and_assoc]
+  unfold wanted
+  simp only [Bool.or_eq_true,Array.any_eq_true',Bool.and_eq_true,bne_iff_ne,ne_eq,Bool.not_eq_true',and_assoc]
+  rw [each fun s => missing asked x s.name = true ∨ s.bind ≠ 2 ∧ s.common = false ∧ s.kind ≠ 2 ∧ tentative x s.name = true]
+  constructor
+  · rintro (a | ⟨i,s,hi,ne,b,p,w | w⟩)
+    · exact .inr (.inl a)
+    · exact .inr (.inr ⟨i,s,hi,ne,b,p,(row hi ne b p).1.mp w⟩)
+    · exact .inl ⟨i,s,hi,ne,b,p,(row hi ne b p).2.mp w⟩
+  · rintro (⟨i,s,hi,ne,b,p,w⟩ | a | ⟨i,s,hi,ne,b,p,w⟩)
+    · exact .inr ⟨i,s,hi,ne,b,p,.inr ((row hi ne b p).2.mpr w)⟩
+    · exact .inl a
+    · exact .inr ⟨i,s,hi,ne,b,p,.inl ((row hi ne b p).1.mpr w)⟩
+
+/-! ## Loading a file -/
+
+theorem tidy_x86 {f : ObjectFile} (m : f.machine = .x86) : SystemLink.Tidy.run f = .ok f := by
+  unfold SystemLink.Tidy.run
+  simp only [m]
+  rfl
+
+theorem Like.push (h : Like x es) {o : Object} {f : ObjectFile} {lost : HashSet Nat} (same : SameObject o f)
+    (gone : ∀ n, n ∈ lost ↔ Choosing.Lost (fun s => ∃ e ∈ es, s ∈ e.signatures) f.comdats n) :
+    Like (x.push o) (es ++ [.object f f lost]) := by
+  have before : ∀ i < x.size, (x.push o)[i]! = x[i]! := fun i lt => by
+    rw [getElem!_pos _ i (by simp; omega),getElem!_pos x i lt,Array.getElem_push_lt lt]
+  have last : (x.push o)[x.size]! = o := by
+    rw [getElem!_pos _ _ (by simp)]; simp
+  refine ⟨by simp [h.size],fun i lt => ?_⟩
+  simp only [Array.size_push] at lt
+  by_cases old : i < x.size
+  · obtain ⟨g,l,at_,like,rest⟩ := h.each i old
+    refine ⟨g,l,?_,by rw [before i old]; exact like,fun n => ?_⟩
+    · rw [List.getElem?_append_left (by have := h.size; omega)]; exact at_
+    · rw [rest n]
+      unfold dropped
+      rw [before i old]
+      have : ∀ g : List Nat × List Nat, ((List.range i).any fun p => x[p]!.groups.any (·.1 == g.1)) =
+          (List.range i).any fun p => (x.push o)[p]!.groups.any (·.1 == g.1) := fun g => by
+        rw [Bool.eq_iff_iff]
+        simp only [List.any_eq_true,List.mem_range]
+        exact exists_congr fun p => and_congr_right fun hp => by rw [before p (by omega)]
+      simp only [this]
+  · have eq : i = x.size := by omega
+    subst eq
+    refine ⟨f,lost,?_,by rw [last]; exact same,fun n => ?_⟩
+    · rw [h.size]; simp
+    · rw [Bool.eq_iff_iff,HashSet.contains_iff_mem,gone]
+      have seen : ∀ sig : String, (∃ e ∈ es, sig ∈ e.signatures) ↔
+          ((List.range x.size).any fun p => (x.push o)[p]!.groups.any (·.1 == letters sig)) = true := fun sig => by
+        simp only [List.any_eq_true,List.mem_range]
+        constructor
+        · rintro ⟨e,he,hs⟩
+          obtain ⟨p,hp,rfl⟩ := List.getElem_of_mem he
+          have hp' : p < x.size := by have := h.size; omega
+          obtain ⟨g,l,at_,like,_⟩ := h.each p hp'
+          rw [List.getElem?_eq_getElem hp] at at_
+          rw [Option.some.inj at_] at hs
+          refine ⟨p,hp',?_⟩
+          rw [before p hp',like.groups]
+          obtain ⟨c,hc,rfl⟩ := List.mem_map.mp hs
+          exact ⟨(letters c.signature,c.members),List.mem_map_of_mem (f := fun g : SystemLink.Comdat => (letters g.signature,g.members)) hc,beq_iff_eq.mpr rfl⟩
+        · rintro ⟨p,hp,g,hg,name⟩
+          obtain ⟨k,l,at_,like,_⟩ := h.each p hp
+          rw [before p hp,like.groups] at hg
+          obtain ⟨c,hc,rfl⟩ := List.mem_map.mp hg
+          exact ⟨_,List.mem_of_getElem? at_,List.mem_map.mpr ⟨c,hc,letters_eq.mp (eq_of_beq name)⟩⟩
+      unfold dropped
+      rw [last,same.groups]
+      simp only [Choosing.Lost,seen,List.any_eq_true,Bool.and_eq_true,Bool.or_eq_true]
+      constructor
+      · rintro ⟨pre,g,post,eq,mem,old⟩
+        refine ⟨((letters g.signature,g.members),pre.length),?_,by simpa using mem,?_⟩
+        · rw [List.mem_zipIdx_iff_getElem?,eq]; simp
+        · rcases old with old | old
+          · exact .inr old
+          · refine .inl ?_
+            obtain ⟨c,hc,name⟩ := List.mem_map.mp old
+            refine ⟨(letters c.signature,c.members),?_,by simp [name]⟩
+            rw [eq,List.map_append,List.take_append_of_le_length (Nat.le_of_eq (List.length_map _).symm),List.take_of_length_le (Nat.le_of_eq (List.length_map _))]
+            exact List.mem_map_of_mem (f := fun g : SystemLink.Comdat => (letters g.signature,g.members)) hc
+      · rintro ⟨⟨g,k⟩,hg,mem,old⟩
+        rw [List.mem_zipIdx_iff_getElem?] at hg
+        simp only [List.getElem?_map,Option.map_eq_some_iff] at hg
+        obtain ⟨c,hc,rfl⟩ := hg
+        obtain ⟨hk,rfl⟩ := List.getElem?_eq_some_iff.mp hc
+        refine ⟨f.comdats.take k,f.comdats[k],f.comdats.drop (k+1),by simp,by simpa using mem,?_⟩
+        rcases old with ⟨d,hd,name⟩ | old
+        · refine .inr ?_
+          rw [← List.map_take] at hd
+          obtain ⟨c,hc,rfl⟩ := List.mem_map.mp hd
+          exact List.mem_map.mpr ⟨c,hc,letters_eq.mp (eq_of_beq name)⟩
+        · exact .inl old
+
+/-- Where both are after the same steps. -/
+def Stands (base : Summary Claim) (needs : List Demand) (x : Inputs) (c : Choosing) : Prop := ∃ es, Like x es ∧ c.History base needs es
+
+theorem load_stands {c c' : Choosing} (h : Stands base needs x c) {m : Candidate} {d : SystemLink.Candidate} (fits : Fits m d)
+    (ok : c.load d = .ok c') : Stands base needs (x.push m.1) c' := by
+  obtain ⟨es,like,past⟩ := h
+  obtain ⟨f,rfl,same⟩ := fits.shape
+  obtain ⟨e,enters,next,_⟩ := Choosing.load_history (supplied := {}) past (show (SystemLink.Candidate.object f m.2 (f.summary {})).Honest {} from rfl) ok
+  cases e with
+  | shared => cases enters
+  | object g tidy lost =>
+    cases (show f = g from enters)
+    obtain ⟨ran,gone⟩ := next.groups es f tidy lost [] rfl
+    cases (tidy_x86 same.machine).symm.trans ran
+    exact ⟨_,like.push same gone,next⟩
+
+/-! ## The search -/
+
+/-- What is left to search is the same too. -/
+abbrev Pools := Choosing.Pairs Fits
+
+theorem pass_stands (q : Asked asked base needs) {ds rest : List SystemLink.Candidate} {c c' : Choosing}
+    (run : CoreLink.Search.Pass Choosing.search c ds c' rest) : ∀ {ms : Pool} {x : Inputs}, Stands base needs x c → Pools ms ds →
+      Stands base needs (pass asked x ms).1 c' ∧ Pools (pass asked x ms).2 rest := by
+  induction run with
+  | done => intro ms x h pools; cases pools; exact ⟨h,.nil⟩
+  | take wants loaded _ ih =>
+    intro ms x h pools
+    cases pools with
+    | cons fits more =>
+      obtain ⟨es,like,past⟩ := h
+      unfold pass
+      rw [ite_eq_left ((wanted_iff like q past fits).mpr wants)]
+      exact ih (load_stands ⟨es,like,past⟩ fits loaded) more
+  | skip wants _ ih =>
+    intro ms x h pools
+    cases pools with
+    | cons fits more =>
+      obtain ⟨es,like,past⟩ := h
+      unfold pass
+      rw [ite_eq_right (fun e => by rw [(wanted_iff like q past fits).mp e] at wants; cases wants)]
+      obtain ⟨a,b⟩ := ih ⟨es,like,past⟩ more
+      exact ⟨a,.cons fits b⟩
+
+theorem pass_shorter (x : Inputs) : ∀ ms : Pool, (pass asked x ms).2.length ≤ ms.length
+  | [] => Nat.le_refl _
+  | m::ms => by
+    unfold pass
+    split
+    · exact Nat.le_succ_of_le (pass_shorter _ ms)
+    · exact Nat.succ_le_succ (pass_shorter _ ms)
+
+/-- A pass that loads nothing changes nothing. -/
+theorem pass_still (x : Inputs) : ∀ ms : Pool, ms.length ≤ (pass asked x ms).2.length → pass asked x ms = (x,ms)
+  | [], _ => rfl
+  | m::ms, le => by
+    unfold pass at le ⊢
+    split at le
+    · have := pass_shorter (asked := asked) (x.push m.1) ms
+      simp only [List.length_cons] at le; omega
+    · rename_i w
+      rw [ite_eq_right w]
+      simp only [List.length_cons,Nat.add_le_add_iff_right] at le
+      rw [pass_still x ms le]
+
+theorem often_succ (n : Nat) (f : α → α) (a : α) : often (n+1) f a = often n f (f a) := by
+  unfold often
+  rw [List.range_succ_eq_map,List.foldl_cons,List.foldl_map]
+
+theorem often_still {f : α → α} {a : α} (h : f a = a) : ∀ n, often n f a = a
+  | 0 => rfl
+  | n+1 => by rw [often_succ,h,often_still h n]
+
+theorem Pools.length {ms : Pool} {ds : List SystemLink.Candidate} (h : Pools ms ds) : ms.length = ds.length := by
+  induction h with
+  | nil => rfl
+  | cons _ _ ih => simp [ih]
+
+theorem exhaust_stands (q : Asked asked base needs) {c c' : Choosing} {ds rest : List SystemLink.Candidate}
+    (run : CoreLink.Search.Exhausts Choosing.search c ds c' rest) : ∀ {n : Nat} {ms : Pool} {x : Inputs}, ds.length ≤ n →
+      Stands base needs x c → Pools ms ds → let r := often n (fun s : Search => pass asked s.1 s.2) (x,ms); Stands base needs r.1 c' ∧ Pools r.2 rest := by
+  induction run with
+  | stop run same =>
+    intro n ms x _ h pools
+    obtain ⟨a,b⟩ := pass_stands q run h pools
+    have still := pass_still (asked := asked) x ms (by rw [Pools.length b,Pools.length pools]; exact same)
+    rw [often_still (f := fun s : Search => pass asked s.1 s.2) (a := (x,ms)) still n]
+    rw [still] at a b
+    exact ⟨a,b⟩
+  | again run less _ ih =>
+    intro n ms x le h pools
+    obtain ⟨a,b⟩ := pass_stands q run h pools
+    obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (n := n) (by omega)
+    dsimp only
+    rw [Nat.succ_eq_add_one,often_succ]
+    exact ih (by omega) a b
+
+abbrev Groups := Choosing.Pairs Pools
+
+theorem turn_stands (q : Asked asked base needs) {c c' : Choosing} {ds rest : List (List SystemLink.Candidate)}
+    (run : CoreLink.Search.Rounds Choosing.search c ds c' rest) : ∀ {g : Group} {x : Inputs}, Stands base needs x c → Groups g ds →
+      Stands base needs (turn asked x g).1 c' ∧ Groups (turn asked x g).2 rest := by
+  induction run with
+  | done => intro g x h pools; cases pools; exact ⟨h,.nil⟩
+  | more first _ ih =>
+    intro g x h pools
+    cases pools with
+    | cons one more =>
+      obtain ⟨a,b⟩ := exhaust_stands q first (Nat.le_of_eq (Pools.length one).symm) h one
+      obtain ⟨u,v⟩ := ih a more
+      exact ⟨u,.cons b v⟩
+
+theorem often_shorter (p : Pool) : ∀ (n : Nat) (x : Inputs), (often n (fun s : Search => pass asked s.1 s.2) (x,p)).2.length ≤ p.length := by
+  intro n
+  induction n generalizing p with
+  | zero => intro x; exact Nat.le_refl _
+  | succ n ih => intro x; rw [often_succ]; exact Nat.le_trans (ih _ _) (pass_shorter x p)
+
+theorem often_kept (p : Pool) : ∀ (n : Nat) (x : Inputs), p.length ≤ (often n (fun s : Search => pass asked s.1 s.2) (x,p)).2.length →
+    often n (fun s : Search => pass asked s.1 s.2) (x,p) = (x,p) := by
+  intro n
+  induction n generalizing p with
+  | zero => intro x _; rfl
+  | succ n ih =>
+    intro x le
+    rw [often_succ] at le ⊢
+    have still := pass_still (asked := asked) x p (Nat.le_trans le (often_shorter _ n _))
+    dsimp only at le ⊢
+    rw [still] at le ⊢
+    exact ih p x le
+
+/-- The number of files that are left. -/
+def left (g : Group) : Nat := (g.map List.length).sum
+
+theorem turn_shorter : ∀ (g : Group) (x : Inputs), left (turn asked x g).2 ≤ left g
+  | [], _ => Nat.le_refl _
+  | p::g, x => by
+    have a := often_shorter (asked := asked) p p.length x
+    have b := turn_shorter g (exhaust asked x p).1
+    unfold left at b ⊢
+    simp only [turn,List.map_cons,List.sum_cons]
+    exact Nat.add_le_add a b
+
+theorem turn_still : ∀ (g : Group) (x : Inputs), left g ≤ left (turn asked x g).2 → turn asked x g = (x,g)
+  | [], _, _ => rfl
+  | p::g, x, le => by
+    have a := often_shorter (asked := asked) p p.length x
+    have b := turn_shorter (asked := asked) g (exhaust asked x p).1
+    unfold left at b le
+    simp only [turn,List.map_cons,List.sum_cons] at le
+    have one : exhaust asked x p = (x,p) := often_kept p _ x (by unfold exhaust at le b; omega)
+    rw [one] at le b
+    dsimp only at le b
+    have two := turn_still g x (by unfold left; omega)
+    simp only [turn,one,two]
+
+theorem Groups.left {g : Group} {ds : List (List SystemLink.Candidate)} (h : Groups g ds) : Short.left g = CoreLink.Search.count ds := by
+  induction h with
+  | nil => rfl
+  | cons a _ ih =>
+    have := Pools.length a
+    simp only [Short.left,CoreLink.Search.count,List.map_cons,List.sum_cons] at ih ⊢
+    omega
+
+theorem settle_stands (q : Asked asked base needs) {c c' : Choosing} {ds rest : List (List SystemLink.Candidate)}
+    (run : CoreLink.Search.Settles Choosing.search c ds c' rest) : ∀ {n : Nat} {g : Group} {x : Inputs}, CoreLink.Search.count ds ≤ n →
+      Stands base needs x c → Groups g ds → Stands base needs (often n (fun s : Inputs × Group => turn asked s.1 s.2) (x,g)).1 c' := by
+  induction run with
+  | stop run same =>
+    intro n g x _ h pools
+    obtain ⟨a,b⟩ := turn_stands q run h pools
+    have still := turn_still (asked := asked) g x (by rw [Groups.left b,Groups.left pools]; exact same)
+    rw [often_still (f := fun s : Inputs × Group => turn asked s.1 s.2) (a := (x,g)) still n]
+    rw [still] at a
+    exact a
+  | again run less _ ih =>
+    intro n g x le h pools
+    obtain ⟨a,b⟩ := turn_stands q run h pools
+    obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (n := n) (by omega)
+    rw [Nat.succ_eq_add_one,often_succ]
+    exact ih (by omega) a b
+
+/-- The groups of a command, for both. -/
+abbrev Commands := Choosing.Pairs Groups
+
+/-- **The selection.** If the reference's search succeeds, the short rules load the same files in the same order. -/
+theorem select_stands (q : Asked asked base needs) {gs : List Group} {ds : List (List (List SystemLink.Candidate))}
+    (all : Commands gs ds) : ∀ {x : Inputs} {c c' : Choosing}, Stands base needs x c → Choosing.search.run c ds = .ok c' →
+      Stands base needs (select x asked gs) c' := by
+  induction all with
+  | nil => intro x c c' h run; cases run; exact h
+  | cons one _ ih =>
+    intro x c c' h run
+    unfold CoreLink.Search.run at run
+    rw [List.foldlM_cons] at run
+    obtain ⟨u,first,run⟩ := bind_ok.mp run
+    obtain ⟨⟨v,rest⟩,settled,eq⟩ := bind_ok.mp first
+    cases eq
+    exact ih (settle_stands q (CoreLink.Search.settles_iff.mp settled) (Nat.le_of_eq (Groups.left one).symm) h one) run
+
+mutual
+/-- An input of the reference and the group that stands for it. -/
+inductive SameInput : Group → SystemLink.Input → Prop
+  | object {o : Object} {f : ObjectFile} : SameObject o f → SameInput [[(o,true)]] (.object f)
+  | archive {p : Pool} {ms : Array ObjectFile} {whole : Bool} :
+      Choosing.Pairs (fun (m : Candidate) f => m.2 = whole ∧ SameObject m.1 f) p ms.toList → SameInput [p] (.archive ms whole)
+  | group {g : Group} {items : List SystemLink.Input} : Items g items → SameInput g (.group items)
+/-- The pools of a group's items, one after the other. -/
+inductive Items : Group → List SystemLink.Input → Prop
+  | nil : Items [] []
+  | cons {g h : Group} {i : SystemLink.Input} {items : List SystemLink.Input} : SameInput g i → Items h items → Items (g++h) (i::items)
+end
+
+theorem pairs_append {r : α → β → Prop} {as cs : List α} {bs ds : List β} (h : Choosing.Pairs r as bs) (k : Choosing.Pairs r cs ds) :
+    Choosing.Pairs r (as++cs) (bs++ds) := by
+  induction h with
+  | nil => exact k
+  | cons a _ ih => exact .cons a ih
+
+/-- The reference looks at the same files in the same pools. -/
+theorem SameInput.pools {supplied : HashSet String} {g : Group} {i : SystemLink.Input} (h : SameInput g i) : Groups g (i.pools supplied) := by
+  induction h using SameInput.rec (motive_2 := fun g items _ => Groups g (SystemLink.Input.pools.go supplied items)) with
+  | object same => simp only [SystemLink.Input.pools]; exact .cons (.cons ⟨_,rfl,same⟩ .nil) .nil
+  | @archive p ms whole all =>
+    simp only [SystemLink.Input.pools]
+    refine .cons ?_ .nil
+    generalize ms.toList = fs at all
+    induction all with
+    | nil => exact .nil
+    | cons a _ ih => obtain ⟨rfl,same⟩ := a; exact .cons ⟨_,rfl,same⟩ ih
+  | group _ ih => simp only [SystemLink.Input.pools]; exact ih
+  | nil => simp only [SystemLink.Input.pools.go]; exact .nil
+  | cons _ _ a c => simp only [SystemLink.Input.pools.go]; exact pairs_append a c
+
+/-- **The files of a command.** For inputs that say the same, without a placement script, a successful search of the reference in
+GNU ld's order gives the files of `select`, in the same order. -/
+theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {asked : List Name} (names : ∀ n : String, letters n ∈ asked ↔ n ∈ r.wanted)
+    {gs : List Group} {inputs : List SystemLink.Input} (same : Choosing.Pairs SameInput gs inputs)
+    {out : SystemLink.Resolved × Option SystemLink.Scripted.Source} (ok : SystemLink.Resolved.run r inputs = .ok out) :
+    let x := select #[] asked gs
+    ∃ c es, c.History r.base r.needs es ∧ out = r.finish (r.collect c) ∧ Like x es ∧
+      c.files.size = x.size ∧ ∀ i < x.size, SameObject x[i]! c.files[i]! := by
+  simp only [SystemLink.Resolved.run,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
+  obtain ⟨b,start,t,needed,c,ran,rfl⟩ := ok
+  obtain ⟨past,_,_⟩ := SystemLink.Request.begin_history start
+  have past : Choosing.History r.base r.needs _ [] := past.need needed
+  have q : Asked asked r.base r.needs := ⟨by simp [SystemLink.Request.base,plain],fun n => by
+    rw [names]
+    simp only [SystemLink.Request.needs,List.mem_map]
+    constructor
+    · rintro ⟨_,⟨m,hm,rfl⟩,rfl,_⟩; exact hm
+    · intro hm; exact ⟨_,⟨n,hm,rfl⟩,rfl,rfl⟩⟩
+  have all : Commands gs (inputs.map (SystemLink.Input.pools r.supplied)) := by
+    clear ran
+    induction same with
+    | nil => exact .nil
+    | cons a _ ih => exact .cons a.pools ih
+  obtain ⟨es,like,done⟩ := select_stands (x := #[]) q all ⟨[],⟨rfl,fun i lt => absurd lt (Nat.not_lt_zero i)⟩,past⟩ ran
+  have files : c.files.size = (select #[] asked gs).size ∧ ∀ i < (select #[] asked gs).size, SameObject (select #[] asked gs)[i]! c.files[i]! := by
+    have all : ∀ {es : List Entered} {x : Inputs}, Like x es → (es.filterMap Entered.object?).length = x.size ∧
+        ∀ i < x.size, ∃ f, ((es.filterMap Entered.object?).map (·.2.1))[i]? = some f ∧ SameObject x[i]! f := fun {es x} h => by
+      have only : ∀ e ∈ es, (Entered.object? e).isSome = true := fun e he => by
+        obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
+        obtain ⟨f,l,at_,_⟩ := h.each i (by have := h.size; omega)
+        rw [List.getElem?_eq_getElem lt] at at_
+        rw [Option.some.inj at_]; rfl
+      have whole : (es.filterMap Entered.object?).map some = es.map Entered.object? := by
+        clear h
+        induction es with
+        | nil => rfl
+        | cons e es ih =>
+          have := only e List.mem_cons_self
+          obtain ⟨v,hv⟩ := Option.isSome_iff_exists.mp this
+          rw [List.filterMap_cons_some hv,List.map_cons,List.map_cons,hv,ih fun e he => only e (List.mem_cons_of_mem _ he)]
+      refine ⟨by have := congrArg List.length whole; simpa [h.size] using this,fun i lt => ?_⟩
+      obtain ⟨f,l,at_,same,_⟩ := h.each i lt
+      refine ⟨f,?_,same⟩
+      have here := congrArg (·[i]?) whole
+      simp only [List.getElem?_map,at_,Option.map_some] at here
+      obtain ⟨v,hv,eq⟩ := Option.map_eq_some_iff.mp here
+      rw [List.getElem?_map,hv]
+      cases Option.some.inj (show some v = some (f,f,l) from eq)
+      rfl
+    obtain ⟨len,each⟩ := all like
+    rw [← List.length_map (f := (·.2.1)),← done.files] at len
+    refine ⟨by simpa using len,fun i lt => ?_⟩
+    obtain ⟨f,at_,same⟩ := each i lt
+    rw [← done.files,Array.getElem?_toList] at at_
+    have here : c.files[i]! = f := by rw [getElem!_def,at_]
+    rw [here]
+    exact same
+  exact ⟨c,es,done,rfl,like,files⟩
+
+end Short

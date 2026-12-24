@@ -488,10 +488,18 @@ the first two, since Aeneas does not translate this Rust yet:
 shows. It has a copy of the conditions, so change both together:
 
 - It runs the proved loops: `StoreGnu.gnu_laid` for the binners, `ConstructorSort.sort_exact` for arrays, `OffsetAssign` and
-  `CommonPack` for offsets. It stores their results in the tables that `Spot` reads, and gives no output section a new number.
-  For the parallel binner, [PlacedRows](../verification/aeneas/PlacedRows.lean) proves that the row `placed` makes for an input holds the
-  place of its run, and that later stages read this place. That the loop makes a row for each input, and that
-  the memory of the class table holds these rows, is assumed. So are the rows of the serial binner and of the sorts.
+  `CommonPack` for offsets. It gives no output section a new number.
+- Each input has a row with its section and its slot (`rows`). [TableRows](../verification/aeneas/TableRows.lean) derives from it that
+  later stages find the place that the proof means. The rows come from these places:
+  - Parallel binner: [PlacedClasses](../verification/aeneas/PlacedClasses.lean) proves that `place_class` turns the slot of a section
+    into its row. Assumed: the loop calls it once for each placed section, and the 12 bytes of a class are read as
+    those of a placement. Aeneas translates the loop as a `for` over the sections, but that costs three instructions per file.
+  - Serial binner: it stores the row of each input in one line of a large closure. Aeneas does not translate it, so this is assumed.
+  - Sorts: [StoredOffsets](../verification/aeneas/StoredOffsets.lean) proves that `store` gives each input the offset that it is paired
+    with and changes no other row. The callers pair the inputs with the result of `assign`. For now it assumes that the one
+    write in `Rows` does what it says, since Aeneas rejects a write through a slice of mutable slices.
+  - `bald-layout-bin-ordering` stores 4,096 or more offsets file by file in parallel. That loop is assumed as a whole.
+- The tables also have the slots of COMMON symbols and of the note for a build ID (`rest`).
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. Names in `OutputNames.Odd` and
   SHF_GNU_MBIND are left out.
 - Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `added`).
@@ -1759,14 +1767,16 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 1. Bald's Rust meets the detailed description (streams 79 to 90, and those that 118 proposes).
 2. The detailed description implies the short one (this stream).
 
-**Now:** [the short description](short-program.md) covers static x86-64 programs at a fixed address. It accepts files of GNU ld, LLD, Bald and
-the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 542 lines. Nothing is proved about it yet.
+**Now:** [the short description](short-program.md) covers static x86-64 programs at a fixed address, from the words of the command. It accepts files of
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 794 lines.
+It is proved that it reads objects and selects files as the reference does ([details](short-program.md#what-is-proved)).
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
 **Next**, in this order:
-- **Static programs.** Add `.ctors`, CREL, APX, thread-local accesses of the large code model, `--defsym` and `--wrap`.
-- **The command.** State which files, archive members and definitions a command selects as short rules, such as "an archive member is
-  loaded only if something needs it", and prove that the reference's code follows them. Then the list of files is no input any more.
+- **The command.** Prove that the words of a command give the same archives and groups for the reference as for the short rules, and
+  that relocations are read alike.
+- **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
+  Test the replacements for APX instructions, which need a newer assembler.
 - **Other output.** Static PIEs and PIEs, dynamic programs and shared libraries: imports as the loader finds them, exports and versions,
   copies, lazy calls, indirect functions, thread-local storage, constructors and destructors. The model of the dynamic loader has to be
   short enough to compare with the ABI by eye, and tested against real processes.

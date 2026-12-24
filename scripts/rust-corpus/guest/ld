@@ -1,0 +1,86 @@
+#!/usr/bin/python3
+"""Stands for the linker while a crate is built, and records each link.
+
+It runs the linker that was asked for, then notes the command and every file that the linker read. Files that a build
+makes are kept by their hash in /cap/blobs, because rustc deletes some of them. Those of the root file system and the
+toolchain are the same in every sandbox. Runs inside the sandbox, whose Python is the root file system's own.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+
+REAL = {"ld.lld": "/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld/ld.lld", "ld": "/usr/bin/ld.bfd", "ld.bfd": "/usr/bin/ld.bfd"}
+FIXED = ("/usr/", "/lib/", "/lib64/", "/rust/")
+
+
+def expand(args):
+    for arg in args:
+        if arg.startswith("@") and os.path.isfile(arg[1:]):
+            yield from expand(shlex.split(Path(arg[1:]).read_text()))
+        else:
+            yield arg
+
+
+def digest(path):
+    """The hash of a file, which is computed once for each version of the file."""
+    stat = os.stat(path)
+    known = Path("/w/target/.known", f"{stat.st_ino}-{stat.st_size}-{stat.st_mtime_ns}")
+    if known.exists():
+        return known.read_text()
+    with open(path, "rb") as file:
+        sha = hashlib.file_digest(file, "sha256").hexdigest()
+    known.parent.mkdir(exist_ok=True)
+    own = known.with_name(f"{known.name}.{os.getpid()}")
+    own.write_text(sha)
+    own.replace(known)
+    return sha
+
+
+def keep(path):
+    sha = digest(path)
+    blob = Path("/cap/blobs", sha)
+    if not blob.exists() and not os.path.exists(f"/cas/{sha[:2]}/{sha}.zst"):
+        blob.parent.mkdir(exist_ok=True)
+        own = blob.with_name(f"{sha}.{os.getpid()}")
+        shutil.copyfile(path, own)
+        own.replace(blob)
+    return sha
+
+
+def read_dependencies(path):
+    """The files in a rule for Make. Neither linker quotes anything but spaces."""
+    rule = Path(path).read_text().split("\n\n")[0].replace("\\\n", " ").split(": ", 1)[1]
+    return [part.replace("\0", " ") for part in rule.replace("\\ ", "\0").split()]
+
+
+def main():
+    name, argv = Path(sys.argv[0]).name, list(expand(sys.argv[1:]))
+    if "-o" not in argv or "-v" in argv or "--version" in argv:
+        os.execv(REAL[name], [name, *argv])
+    rule = f"/tmp/inputs.{os.getpid()}"
+    command = [REAL[name], *argv]
+    if sum(map(len, argv)) > 100_000:
+        Path(rule+".args").write_text("\n".join(shlex.quote(arg) for arg in argv))
+        command = [REAL[name], f"@{rule}.args"]
+    done = subprocess.run([*command, f"--dependency-file={rule}"], capture_output=True, text=True, errors="replace")
+    sys.stdout.write(done.stdout)
+    sys.stderr.write(done.stderr)
+    if done.returncode == 0:
+        paths = {os.path.normpath(os.path.abspath(path)) for path in read_dependencies(rule)}
+        record = dict(name=name, argv=argv, cwd=os.getcwd(), out=os.path.abspath(argv[argv.index("-o")+1]),
+                      files={path: keep(path) for path in sorted(paths) if not path.startswith(FIXED)})
+        links = Path("/cap/links")
+        links.mkdir(exist_ok=True)
+        number = len(os.listdir(links))
+        (links/f"{number:05}-{os.getpid()}.json").write_text(json.dumps(record))
+    sys.exit(done.returncode)
+
+
+if __name__ == "__main__":
+    main()

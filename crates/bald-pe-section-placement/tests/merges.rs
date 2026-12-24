@@ -30,7 +30,7 @@ fn no_sections() -> Discovered<'static> {
     Discovered {
         outsecs: Vec::new(),
         out_index: Default::default(),
-        placements: vec![Vec::new()],
+        placements: vec![Vec::new().into()],
         contributions: Vec::new(),
     }
 }
@@ -75,7 +75,7 @@ fn gnu_import_tables_observe_target_words_without_changing_msvc_alignment() {
                             initialized_size: None,
                         }],
                         out_index: [(b".idata".as_slice(), out)].into_iter().collect(),
-                        placements: vec![vec![Placement { out, ..Default::default() }; sections.len()]],
+                        placements: vec![vec![Placement { out, ..Default::default() }; sections.len()].into()],
                         contributions: (0..sections.len())
                             .map(|i| (InputSectionRef::from_indices_unchecked(0, i), out, 0))
                             .collect(),
@@ -292,7 +292,7 @@ fn early_bss_merges_keep_initialized_input_extent_and_virtual_tail() {
         }
         let plan = place_sections(
             &objects,
-            Discovered { outsecs, out_index, placements: vec![placements], contributions },
+            Discovered { outsecs, out_index, placements: vec![placements.into()], contributions },
             DefaultMerges::Msvc,
         )
         .unwrap();
@@ -330,7 +330,7 @@ fn thousands_of_merges_visit_the_placements_once() {
         d.out_index.insert(name.as_bytes(), id);
         row.push(Placement { out: id, off: 1, ..Default::default() });
     }
-    d.placements = vec![row];
+    d.placements = vec![row.into()];
     let start = processor_ticks();
     let plan = place_sections(&objects, d, DefaultMerges::Msvc).unwrap();
     assert!(processor_ticks() - start < 500, "merging took over five seconds of processor time");

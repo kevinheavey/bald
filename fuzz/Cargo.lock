@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "bald-ar"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "bald-binary-read",
  "memchr",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "8.2.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1248,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-directive-option"
-version = "2.1.0"
+version = "3.0.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -1270,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-index"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-coff-types",
 ]
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-image"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-format",
@@ -2452,7 +2452,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-patch"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-code-rewrite",
@@ -2476,7 +2476,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-prepare"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-input-cache-fingerprint",
  "bald-input-cache-records",
@@ -2499,7 +2499,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-refresh"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -3100,7 +3100,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-selection"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -3514,7 +3514,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-section-init"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-arithmetic",
@@ -4264,7 +4264,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
@@ -4641,7 +4641,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4659,7 +4659,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -4667,7 +4667,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -5124,7 +5124,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-class-spill-types"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
@@ -5514,7 +5514,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-text"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-chroot",
  "bald-input-selection",
@@ -5522,7 +5522,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-type-choices"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",

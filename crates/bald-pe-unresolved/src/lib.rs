@@ -282,7 +282,7 @@ fn unresolved<'a>(
     let collected_names: FxHashSet<&[u8]> = par
         .iter(objects)
         .enumerate()
-        .filter(|_| collected)
+        .filter(|&(object_index, _)| collected && prepared.placements[object_index].any_collected())
         .flat_map_iter(|(object_index, object)| {
             let placements = &prepared.placements[object_index];
             let gone = move |symbol: &bald_coff_types::Symbol| {
@@ -311,7 +311,11 @@ fn unresolved<'a>(
         .enumerate()
         .map(|(object_index, object)| {
             let mut failed = Vec::new();
-            for (section, placement) in prepared.placements[object_index].iter().enumerate() {
+            // Collected sections matter only to lld-link's report.
+            let placements = &prepared.placements[object_index];
+            let every = if collected && placements.any_collected() { &placements[..] } else { &[] };
+            let kept = placements.kept().filter(|_| every.is_empty());
+            for (section, placement) in every.iter().enumerate().chain(kept) {
                 let scanned =
                     if placement.dropped() { collected && placement.collected() } else { live && !placement.folded };
                 if !scanned {

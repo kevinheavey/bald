@@ -1,4 +1,4 @@
-import DeliverRoutines
+import TableRows
 
 /-! Stage 83 for GNU mode. `Supplied` lists what is still assumed about Bald's `arrange`: it runs the proved binners,
 the proved sort of constructors and the proved packing of COMMON symbols, and stores their results in its tables.
@@ -21,6 +21,16 @@ structure Ran (d : BaldStage.Demand) (sizes : List Nat) (s : Sections) (m : Bald
   spot : BinDelivers.Part → Nat × Nat
   kept : Kept d sizes s m b t out last all meant mine tail
   once : ∀ k, ((mine k).map meant).Nodup
+  /-- Each input has a row with its slot. Without a sort it is the row of the binner (`PlacedClasses.class_placed`).
+  After one, `StoredOffsets.store_exact` stored the offset that `OffsetAssign.assign_exact` gave. -/
+  rows : ∀ k, ((∀ a ∈ mine k, mine k = all.filter (·.2.1 == a.2.1)) ∧ ∀ a ∈ mine k, TableRows.Row s m (meant a) k a.2.2) ∨
+    ∀ e ∈ (mine k).zip (TableRows.slots meant (mine k)), TableRows.Row s m (meant e.1) k e.2
+  /-- Output sections have small numbers. -/
+  small : ∀ p, Copied s m t p → out p.block.id < 2^32 - 3
+  /-- The tables have the slots of COMMON symbols and of the note, too. -/
+  rest : ∀ p, Copied s m t p → ∀ q n, .part q ∈ tail (out p.block.id) →
+    (BaldStage.cargo q,n) ∈ BaldStage.slotted (pieces meant (mine (out p.block.id)) (tail (out p.block.id))) →
+      ∀ es, BaldStage.Spot s m b t.job.source.input es q.block.id (out p.block.id,n)
   /-- Bald merges no section without bytes. -/
   zeros : ∀ p ∈ t.job.parts, p.zeroFill = true → Copied s m t p
   /-- The order of the command line is the order of these numbers. -/
@@ -46,6 +56,7 @@ variable {d : BaldStage.Demand} {sizes : List Nat} {s : Sections} {m : BaldStage
 theorem Ran.delivered (R : Ran d sizes s m b t) (scanned : Scanned t) :
     Delivered d sizes s m b t R.out R.last R.all R.meant R.mine R.tail where
   toKept := R.kept
+  tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) R.rest
   arrays := fun numbers p mp some_ q mq same first =>
     .inr (.inr (arrays_delivered R.kept.meets R.held (R.sorted numbers) R.spots p mp some_ q mq same first))
   routines n mn := by

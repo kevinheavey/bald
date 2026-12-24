@@ -23,7 +23,7 @@ struct Missing<'a> {
 pub struct ArchiveNames<'a> {
     shards: Vec<Shard>,
     /// Each ID's name, by ID.
-    pub(crate) names: Vec<Cow<'a, [u8]>>,
+    names: Vec<Cow<'a, [u8]>>,
     count: usize,
     import_names: Vec<(usize, Cow<'a, [u8]>)>,
     table: u64,
@@ -76,7 +76,7 @@ impl<'a> ArchiveNames<'a> {
     pub fn table(&self) -> u64 {
         self.table
     }
-    pub(crate) fn hash(name: &[u8]) -> u64 {
+    pub fn hash(name: &[u8]) -> u64 {
         bald_name_table::hash_slice(name)
     }
     /// Every interned name with its ID, in no particular order.
@@ -96,7 +96,7 @@ impl<'a> ArchiveNames<'a> {
     pub fn lookup(&self, name: &[u8]) -> Option<usize> {
         self.lookup_hashed(name, Self::hash(name))
     }
-    pub(crate) fn lookup_hashed(&self, name: &[u8], hash: u64) -> Option<usize> {
+    pub fn lookup_hashed(&self, name: &[u8], hash: u64) -> Option<usize> {
         let names = &self.names;
         self.shards[shard(hash)].find(hash, |&id| *names[id as usize] == *name).map(|&id| id as usize)
     }
@@ -108,11 +108,11 @@ impl<'a> ArchiveNames<'a> {
     pub fn intern_owned(&mut self, name: Vec<u8>) -> usize {
         self.intern_cow(Cow::Owned(name))
     }
-    pub(crate) fn intern_cow(&mut self, name: Cow<'a, [u8]>) -> usize {
+    pub fn intern_cow(&mut self, name: Cow<'a, [u8]>) -> usize {
         let hash = Self::hash(&name);
         self.intern_hashed(name, hash)
     }
-    pub(crate) fn intern_hashed(&mut self, name: Cow<'a, [u8]>, hash: u64) -> usize {
+    pub fn intern_hashed(&mut self, name: Cow<'a, [u8]>, hash: u64) -> usize {
         if let Some(id) = self.lookup_hashed(&name, hash) {
             return id;
         }
@@ -121,7 +121,7 @@ impl<'a> ArchiveNames<'a> {
 
     /// Hold exclusive access for the entire batch, including the parallel
     /// read phase. Distinct import names have distinct bare spellings.
-    pub(crate) fn import_aliases(&mut self, par: &bald_par::Par, bare_of: &[usize]) -> Vec<(usize, usize)> {
+    pub fn import_aliases(&mut self, par: &bald_par::Par, bare_of: &[usize]) -> Vec<(usize, usize)> {
         let imports = self.import_names().collect::<Vec<_>>();
         let looked: Vec<_> = par
             .into_iter(imports)
@@ -296,5 +296,27 @@ impl<'a> ArchiveNames<'a> {
         self.names.extend(first.iter().zip(names).filter(|&(&new, _)| new).map(|(_, name)| name));
         self.count += new;
         ids.into_iter().map(AtomicUsize::into_inner).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn archive_names_preserve_borrows_and_owned_names_across_growth() {
+        let mut names = ArchiveNames::default();
+        let borrowed = b"borrowed";
+        let id = names.intern_cow(std::borrow::Cow::Borrowed(borrowed));
+        assert_eq!(names.intern(borrowed), id);
+        assert_eq!(names.intern_owned(borrowed.to_vec()), id);
+        for i in 0..1024 {
+            let name = format!("symbol_{i}").into_bytes();
+            let id = names.intern_owned(name.clone());
+            assert_eq!(names.lookup(&name), Some(id));
+            assert_eq!(names.intern(&name), id);
+        }
+        assert!(matches!(names.names[id], std::borrow::Cow::Borrowed(_)));
+        assert_eq!(names.names[id].as_ptr(), borrowed.as_ptr());
+        assert_eq!(names.symbol_count(), 1025);
     }
 }

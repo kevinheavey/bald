@@ -146,13 +146,16 @@ fn apply_impl<const BATCH: bool>(
     if BATCH && prepared.merged.iter().any(Option::is_some) {
         let merged = &prepared.merged;
         par.iter_mut(&mut prepared.placements).try_for_each(|placements| -> Result<()> {
-            for placement in placements.iter_mut().filter(|placement| !placement.dropped()) {
+            let mut overflows = false;
+            placements.for_each_kept(|_, placement| {
                 while let Some(merged) = merged[placement.out.index()] {
-                    placement.off =
-                        placement.off.checked_add(merged.offset).context("merged PE contribution overflows")?;
+                    let (offset, overflow) = placement.off.overflowing_add(merged.offset);
+                    overflows |= overflow;
+                    placement.off = offset;
                     placement.out = merged.target;
                 }
-            }
+            });
+            ensure!(!overflows, "merged PE contribution overflows");
             Ok(())
         })?;
     }
@@ -195,9 +198,9 @@ fn repack_native(
     // The first contribution at offset 0, in input order, searched in
     // parallel.
     let first = par.iter(objects).zip(&prepared.placements).find_map_first(|(object, places)| {
-        (object.sections.iter().zip(places))
-            .find(|(_, place)| !place.dropped() && !place.folded && place.out == source && place.off == 0)
-            .map(|(header, _)| header.characteristics)
+        (places.kept())
+            .find(|(_, place)| !place.folded && place.out == source && place.off == 0)
+            .map(|(si, _)| object.sections[si].characteristics)
     });
     if first.is_some_and(|characteristics| bald_coff_types::align_of_characteristics(characteristics) >= src.align) {
         return Ok(false);
@@ -213,18 +216,17 @@ fn repack_native(
     // (serially, 70 ms of Chromium's millions of placements).
     let mut chunks: Vec<Chunk> = (par.iter(objects).zip(&prepared.placements).enumerate())
         .flat_map_iter(|(oi, (object, places))| {
-            (object.sections.iter().zip(places).enumerate())
-                .filter(|(_, (_, place))| !place.dropped() && !place.folded && place.out == source)
-                .map(move |(si, (header, place))| {
-                    let raw = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0;
-                    Chunk {
-                        old: place.off,
-                        align: bald_coff_types::align_of_characteristics(header.characteristics),
-                        size: u64::from(header.contribution_size()),
-                        raw,
-                        input: Some((oi, si)),
-                    }
-                })
+            (places.kept()).filter(|(_, place)| !place.folded && place.out == source).map(move |(si, place)| {
+                let header = &object.sections[si];
+                let raw = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0;
+                Chunk {
+                    old: place.off,
+                    align: bald_coff_types::align_of_characteristics(header.characteristics),
+                    size: u64::from(header.contribution_size()),
+                    raw,
+                    input: Some((oi, si)),
+                }
+            })
         })
         .collect();
     if prepared.common_out == Some(source) {
@@ -281,12 +283,14 @@ fn repack_native(
         cursor = cursor.checked_add(chunk.size).context("merged native chunk size overflows")?;
     }
     par.iter_mut(&mut prepared.placements).for_each(|places| {
-        for place in places.iter_mut().filter(|p| !p.dropped() && p.out == source) {
-            if let Some(&offset) = offsets.get(&place.off) {
+        places.for_each_kept(|_, place| {
+            if place.out == source
+                && let Some(&offset) = offsets.get(&place.off)
+            {
                 place.out = destination;
                 place.off = offset;
             }
-        }
+        });
     });
     if prepared.common_out == Some(source) {
         for offset in prepared.common_place.values_mut() {
@@ -401,7 +405,8 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
         .filter(|(object, _)| object.has_sections(SectionFamilies::ZERO_BACKED))
         .map(|(object, placements)| {
             let mut ranges = Vec::new();
-            for (section, placement) in object.sections.iter().zip(placements) {
+            for (si, placement) in placements.kept() {
+                let section = &object.sections[si];
                 let target = &prepared.outsecs[placement.out.index()];
                 if placement.dropped()
                     || placement.folded

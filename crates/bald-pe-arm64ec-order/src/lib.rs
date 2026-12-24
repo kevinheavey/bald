@@ -142,7 +142,7 @@ pub type RangeLeads = rustc_hash::FxHashMap<(usize, usize), u64>;
 /// The code contributions of output `out` by offset: (offset, range, object, section).
 fn code_starts(
     objects: &[CoffObject<'_>],
-    placements: &[Vec<bald_pe_write_plan::Placement>],
+    placements: &[bald_pe_placements::Placements],
     out: OutputSectionId,
 ) -> Vec<(u64, Range, usize, usize)> {
     let mut starts = Vec::new();
@@ -161,7 +161,7 @@ fn code_starts(
 /// range-extension islands move code.
 pub fn range_leads(
     objects: &[CoffObject<'_>],
-    placements: &[Vec<bald_pe_write_plan::Placement>],
+    placements: &[bald_pe_placements::Placements],
     outsecs: &[OutSec],
 ) -> RangeLeads {
     let mut leads = RangeLeads::default();
@@ -187,7 +187,7 @@ pub fn range_leads(
 /// islands' slots, which move with the code they follow.
 pub fn realign(
     objects: &[CoffObject<'_>],
-    placements: &mut [Vec<bald_pe_write_plan::Placement>],
+    placements: &mut [bald_pe_placements::Placements],
     outsecs: &mut [OutSec],
     thunks: &mut rustc_hash::FxHashMap<bald_pe_write_types::RelocationSite, bald_pe_write_types::RangeThunk>,
     leads: &RangeLeads,

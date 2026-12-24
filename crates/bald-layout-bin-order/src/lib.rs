@@ -189,9 +189,7 @@ fn place(
             par.iter(&inputs).with_min_len(PARALLEL / 8).map(geometry).collect()
         };
         output.size = assign(&mut geometry, &output.name)?;
-        for (section, (offset, _)) in inputs.into_iter().zip(geometry) {
-            placements[section.file().index()][section.section().index()].offset = offset;
-        }
+        store(&mut *placements, inputs.iter().zip(&geometry).map(|(&input, &(offset, _))| (input, offset)));
     }
     Ok(())
 }
@@ -200,6 +198,27 @@ fn place(
 /// section and its alignment: [`offsets::assign`], naming the output section that is too large.
 pub fn assign(geometry: &mut [(u64, u64)], output: &[u8]) -> Result<u64> {
     offsets::assign(geometry).map_err(|e| anyhow!("{}: {e}", String::from_utf8_lossy(output)))
+}
+
+/// The rows of a link's inputs.
+pub trait Rows {
+    /// Move an input within its output section.
+    fn set_offset(&mut self, input: InputSectionId, offset: u64);
+}
+
+impl Rows for [&mut [Placement]] {
+    #[inline(always)]
+    fn set_offset(&mut self, input: InputSectionId, offset: u64) {
+        self[input.file().index()][input.section().index()].offset = offset;
+    }
+}
+
+/// Store the offset that each of these inputs got.
+#[inline]
+pub fn store<R: Rows + ?Sized>(rows: &mut R, offsets: impl Iterator<Item = (InputSectionId, u64)>) {
+    for (input, offset) in offsets {
+        rows.set_offset(input, offset);
+    }
 }
 
 /// How far `section` advances its output, and its alignment. `slots` is the
@@ -239,9 +258,7 @@ pub fn lay_out_reordered(
         .map(|&(_, section)| input_geometry(files, deletions, section, slots))
         .collect();
     output.size = assign(&mut geometry, &output.name)?;
-    for (&(_, section), (offset, _)) in inputs.iter().zip(geometry) {
-        placements[section.file().index()][section.section().index()].offset = offset;
-    }
+    store(placements, inputs.iter().zip(&geometry).map(|(&(_, input), &(offset, _))| (input, offset)));
     Ok(())
 }
 
@@ -256,9 +273,7 @@ pub fn lay_out(
 ) -> Result<()> {
     let mut geometry: Vec<_> = inputs.iter().map(|&section| input_geometry(files, deletions, section, None)).collect();
     output.size = assign(&mut geometry, &output.name)?;
-    for (section, (offset, _)) in inputs.iter().zip(geometry) {
-        placements[section.file().index()][section.section().index()].offset = offset;
-    }
+    store(placements, inputs.iter().zip(&geometry).map(|(&input, &(offset, _))| (input, offset)));
     Ok(())
 }
 

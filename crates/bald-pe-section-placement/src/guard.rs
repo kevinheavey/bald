@@ -3,6 +3,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, align_of_characteristics};
 use bald_par::Par;
 use bald_pe_comdat::Comdat;
+use bald_pe_placements::Placements;
 use bald_pe_write_plan::Placement;
 use bald_pe_write_types::InputSectionRef;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
@@ -11,7 +12,7 @@ use rustc_hash::FxHashMap;
 pub fn aligned<'a>(
     par: &Par,
     objects: &'a [CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     roles: &[Vec<Option<Comdat<'_>>>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&'a [u8]],
@@ -21,7 +22,7 @@ pub fn aligned<'a>(
 pub(super) fn placement(
     par: &Par,
     objects: &[CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     roles: &[Vec<Option<Comdat<'_>>>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&[u8]],
@@ -37,7 +38,7 @@ type Names<'a> = Vec<(&'a [u8], bool)>;
 fn classify<'a, const IMPORTS: bool>(
     par: &Par,
     objects: &'a [CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     roles: &[Vec<Option<Comdat<'_>>>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&'a [u8]],
@@ -159,7 +160,7 @@ fn classify<'a, const IMPORTS: bool>(
 fn object_marks<'a>(
     oi: usize,
     object: &'a CoffObject<'_>,
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     roles: &[Option<Comdat<'_>>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
 ) -> Marks<'a> {

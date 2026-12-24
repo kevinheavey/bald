@@ -21,7 +21,7 @@ fn warnings(directives: &[u8], defaults: DefaultMerges) -> Vec<String> {
     let discovered = Discovered {
         outsecs: Vec::new(),
         out_index: Default::default(),
-        placements: vec![Vec::new()],
+        placements: vec![Vec::new().into()],
         contributions: Vec::new(),
     };
     let plan = bald_test_support_par::par(|par| {

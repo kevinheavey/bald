@@ -2,8 +2,9 @@ use anyhow::{Context, Result};
 use bald_coff::CoffObject;
 use bald_coff_index::SectionFamilies;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+use bald_pe_placements::Placements;
 use bald_pe_section_plan::{CallGraphOptions, Contribution};
-use bald_pe_write_plan::Placement;
+
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -172,7 +173,7 @@ fn key_order<'a>(a_key: u64, b_key: u64, names: impl FnOnce() -> (&'a [u8], &'a 
 pub fn order(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     mut contributions: Vec<Contribution>,
     call_graph: CallGraphOptions<'_>,

@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
+use bald_pe_placements::Placements;
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::{OutSec, Placement};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
@@ -47,13 +48,15 @@ fn one_section(counts: &[usize], reverse: bool) -> SectionPlan<'static> {
             initialized_size: None,
         }],
         out_index: [(b".out".as_slice(), id)].into_iter().collect(),
-        placements: (counts.iter()).map(|&count| vec![Placement { out: id, ..Default::default() }; count]).collect(),
+        placements: (counts.iter())
+            .map(|&count| vec![Placement { out: id, ..Default::default() }; count].into())
+            .collect(),
         traditional_import: None,
         warnings: vec![],
         deferred_merges: vec![],
     }
 }
-fn check(script: &str, archive: bool, reverse: bool) -> Vec<Vec<Placement>> {
+fn check(script: &str, archive: bool, reverse: bool) -> Vec<Placements> {
     let data = bytes(&[b".ta", b".tb"]);
     let mut objects = vec![CoffObject::parse("lib.a(a.o)", &data).unwrap(), CoffObject::parse("b.o", &data).unwrap()];
     if archive {

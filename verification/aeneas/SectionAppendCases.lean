@@ -42,6 +42,17 @@ def PlacedRow : Option (Option Nat × Nat) :=
   | .ok p => let t : Std.U32 := p.out_sec; some (some t.val,p.offset.val)
   | _ => none
 
+/-- The slots of an unwind section, a dropped one and a section 5 bytes into the first run, as words. -/
+def PlacedClass : Option (List (Nat × Nat × Nat)) :=
+  let id (n : Std.U32) : bald_layout_merge_types.OutputSectionId := n
+  let starts : List (bald_layout_merge_types.OutputSectionId × Std.U64) := [(id 7#u32,40#u64)]
+  let classes : List bald_layout_bin_chunks.PackedClass := [⟨2#u32,0#u32,0#u32⟩,⟨0#u32,0#u32,0#u32⟩,⟨5#u32,5#u32,0#u32⟩]
+  let merge : core.ops.function.Fn Unit bald_layout_bin_chunks.FileMergeId bald_layout_merge_types.MergeMapId :=
+    ⟨⟨⟨fun _ _ => fail .undef⟩,fun _ _ => fail .undef⟩,fun _ _ => fail .undef⟩
+  match (classes.mapM fun c => runs.place_class merge c (Slice.from starts (by simp [starts]; scalar_tac)) ()).match with
+  | .ok new => some (new.map fun c => (c.code.val,c.low.val,c.high.val))
+  | _ => none
+
 /-- GNU mode: an input with contents, then two without. The class keeps them apart. -/
 private def gnu : Option (List Nat) :=
   let other := (Array.make 1#usize [9#u8]).to_slice

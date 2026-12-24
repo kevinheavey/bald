@@ -52,6 +52,9 @@ layout-bin-order +assignAll bald_layout_bin_order::assign
 layout-bin-order +geometry bald_layout_bin_order::input_geometry
 layout-bin-order +reserved input_geometry::{impl * for *::{closure}<*>}::call_once
 layout-bin-order +advance bald_layout_bin_order::slot_advance
+layout-bin-order +paired lay_out::{impl * for *::{closure#1}<*>}::call_mut
+layout-bin-order +store bald_layout_bin_order::store
+layout-bin-order +write {impl bald_layout_bin_order::Rows for *}::set_offset
 layout-script-input-order +compare bald_layout_script_input_order::compare_sections
 layout-script-input-order cmp14 compare_sections::{closure#2}::{impl * for *::{closure}<*>}::call_once
 layout-script-input-order cmp16 compare_sections::{impl * for *::{closure#1}<*>}::call

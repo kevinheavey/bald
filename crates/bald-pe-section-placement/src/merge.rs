@@ -237,16 +237,17 @@ pub(super) fn apply<'a>(
     // Every placement, once for all rules: millions for a large link, in parallel.
     par.iter_mut(&mut plan.placements)
         .map(|placements| -> Result<bool> {
-            let mut moved = false;
-            for placement in placements.iter_mut().filter(|placement| !placement.dropped()) {
+            let mut moved = Some(false);
+            placements.for_each_kept(|_, placement| {
                 let (destination, offset) = follow(&moves, placement.out);
                 if destination != placement.out {
-                    moved = true;
                     placement.out = destination;
-                    placement.off = placement.off.checked_add(offset).context("merged contribution offset overflow")?;
+                    let sum = placement.off.checked_add(offset);
+                    moved = moved.and(sum.map(|_| true));
+                    placement.off = sum.unwrap_or_default();
                 }
-            }
-            Ok(moved)
+            });
+            moved.context("merged contribution offset overflow")
         })
         .try_reduce(|| false, |a, b| Ok(a || b))
 }

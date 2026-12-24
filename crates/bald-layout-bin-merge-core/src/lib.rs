@@ -412,9 +412,10 @@ impl Sink for WriteSink<'_, '_> {
 trait ExactTable {
     /// The output offset of an entry with the bytes `frag`, which start at
     /// `start` in the section, that is a multiple of `align`. If there is none,
-    /// one is added at the first such offset from `end` on. Says whether it is
-    /// new. `end` is borrowed so that only a new entry loads it.
-    fn place(&mut self, hash: u64, start: u32, frag: &[u8], align: u64, end: &u64) -> (u32, bool);
+    /// one is added at the first such offset from `end` on, which the table keeps
+    /// in 32 bits. Says whether it is new. `end` is borrowed so that only a new
+    /// entry loads it.
+    fn place(&mut self, hash: u64, start: u32, frag: &[u8], align: u64, end: &u64) -> (u64, bool);
 }
 
 /// Each `CHECK_ALIGN` has its own type, and so its own copy of the probe:
@@ -426,13 +427,13 @@ struct ByteTable<'a, 'link, const CHECK_ALIGN: bool> {
 
 impl<const CHECK_ALIGN: bool> ExactTable for ByteTable<'_, '_, CHECK_ALIGN> {
     #[inline(always)]
-    fn place(&mut self, hash: u64, start: u32, frag: &[u8], align: u64, end: &u64) -> (u32, bool) {
+    fn place(&mut self, hash: u64, start: u32, frag: &[u8], align: u64, end: &u64) -> (u64, bool) {
         match self.table.entry(hash, |e| e.serves(frag, align - 1), rehash_dedup_entry) {
-            hashbrown::hash_table::Entry::Occupied(o) => (o.get().out, false),
+            hashbrown::hash_table::Entry::Occupied(o) => (o.get().out as u64, false),
             hashbrown::hash_table::Entry::Vacant(vac) => {
-                let out = align_up(*end, align) as u32;
-                vac.insert(DedupEntry::new(&self.data[start as usize..][..frag.len()], out));
-                (out, true)
+                let fresh = align_up(*end, align);
+                vac.insert(DedupEntry::new(&self.data[start as usize..][..frag.len()], fresh as u32));
+                (fresh, true)
             }
         }
     }
@@ -483,9 +484,10 @@ fn dedup_exact<T: ExactTable, S: Sink, const CHECK_ALIGN: bool>(
             slot.set(out, false);
             continue;
         }
-        let (out, owned) = table.place(h, in_off, frag, align, local);
+        let (place, owned) = table.place(h, in_off, frag, align, local);
+        let out = place as u32;
         if owned {
-            *local = align_up(*local, align) + len as u64;
+            *local = place + len as u64;
             sink.push(in_off, len, out);
         }
         if len == 1 {

@@ -73,19 +73,19 @@ def postLabels : Labels := ⟨
    (29, "1", .err)]⟩
 
 def innerLabels : Labels := ⟨
-  [(28, "FastRelinkCheck::PrecreatedPostPool", .precreated),
-   (29, "FastRelinkCheck::BootstrapPool", .bootstrap),
-   (30, "_0 = link_full_two_stage", .twoStage),
-   (31, " = fast_relink(", .fast),
-   (33, "_0 = move _48;", .propagate),
-   (51, "FastRelinkCheck::AlreadyCompleted", .completed),
-   (83, "::from_residual(", .failure),
-   (92, "::from_residual(", .failure),
-   (99, "_0 = Par::install", .singleStage),
-   (103, "::call_mut(", .singleStage),
-   (104, "_0 = Par::scope", .singleStage)],
-  [(32, "0", .none),
-   (32, "1", .some)]⟩
+  [(30, "FastRelinkCheck::PrecreatedPostPool", .precreated),
+   (31, "FastRelinkCheck::BootstrapPool", .bootstrap),
+   (32, "_0 = link_full_two_stage", .twoStage),
+   (33, " = fast_relink(", .fast),
+   (35, "_0 = move _51;", .propagate),
+   (53, "FastRelinkCheck::AlreadyCompleted", .completed),
+   (85, "::from_residual(", .failure),
+   (94, "::from_residual(", .failure),
+   (101, "_0 = Par::install", .singleStage),
+   (105, "::call_mut(", .singleStage),
+   (106, "_0 = Par::scope", .singleStage)],
+  [(34, "0", .none),
+   (34, "1", .some)]⟩
 
 def fullLabels : Labels := ⟨
   [(22, "::from_residual(", .failure),

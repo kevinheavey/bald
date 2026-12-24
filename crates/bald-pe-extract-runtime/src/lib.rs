@@ -1,8 +1,8 @@
 //! LLD speculatively selects only lazy IR definitions of runtime libcall names.
 use anyhow::Result;
 use bald_coff_archive::Member;
+use bald_pe_archive_names::ArchiveNames;
 use bald_pe_driver_lto::lto::Lto;
-use bald_pe_extract_types::names::ArchiveNames;
 use bald_pe_extract_types::{CachedArchive, ParsedCoff};
 use rustc_hash::FxHashMap;
 use std::path::PathBuf;

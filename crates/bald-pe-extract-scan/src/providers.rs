@@ -1,6 +1,6 @@
 //! GNU provider preference follows references forward through the input scan.
 use anyhow::{Context, Result, ensure};
-use bald_pe_extract_types::names::ArchiveNames;
+use bald_pe_archive_names::ArchiveNames;
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive, ParsedCoff, ProviderRows};
 use rustc_hash::FxHashMap;
 use std::{cell::RefCell, path::PathBuf, sync::Arc};

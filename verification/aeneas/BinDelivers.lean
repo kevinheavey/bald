@@ -118,8 +118,6 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
   lanes : ∀ p ∈ t.tls, Copied s m t p → 0 < p.size → ∀ o, s.outputs[out p.block.id]? = some o →
     Shown t.job.parts p o.flags.val ∧ LinkObjects.isTls o.flags.val = true
   pools : ∀ k, ∀ r ∈ s.pools k, ∃ e ∈ slotted (pieces meant (mine k) (tail k)), e.1.1 = .pool ∧ e.2 = r.1 ∧ e.1.2.room = r.2
-  tables : ∀ p, Copied s m t p → ∀ n, (BaldStage.cargo p,n) ∈ slotted (pieces meant (mine (out p.block.id)) (tail (out p.block.id))) → ∀ es,
-    Spot s m b t.job.source.input es p.block.id (out p.block.id,n)
   generated : ∀ p, Copied s m t p → 0 < p.size → out p.block.id ∉ s.frames ∧ out p.block.id ∉ s.metadata ∧
     (s.note = some (out p.block.id) → ∃ n, m.note = some n ∧ p.block.id = 1 + LinkIndex.stride * n)
   merging : ∀ k, s.pools k ≠ [] → k ∉ s.frames ∧ k ∉ s.metadata ∧ s.note ≠ some k
@@ -132,6 +130,8 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
 structure Delivered (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : Binding σ) (t : Target) (out : Nat → Nat)
     (last : OutSecs) (all : List Place) (meant : Place → Part) (mine : Nat → List Place) (tail : Nat → List Tail) : Prop
     extends Kept d sizes s m b t out last all meant mine tail where
+  tables : ∀ p, Copied s m t p → ∀ n, (BaldStage.cargo p,n) ∈ slotted (pieces meant (mine (out p.block.id)) (tail (out p.block.id))) → ∀ es,
+    Spot s m b t.job.source.input es p.block.id (out p.block.id,n)
   arrays : (∀ p ∈ t.job.parts, Order.numbered p.name = true) → ∀ p ∈ t.job.parts, (LinkArrays.family p.name).isSome →
     ∀ q ∈ t.job.parts, LinkArrays.family q.name = LinkArrays.family p.name → Order.first d.named p q →
       p.size = 0 ∨ q.size = 0 ∨ out p.block.id = out q.block.id ∧

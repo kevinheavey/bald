@@ -1,14 +1,14 @@
 //! A link's PDB, begun at the first size hint and written at the end.
 //!
-//! Without hints, or off Windows, it is written as
-//! `bald_output_io::write_pdb_artifact` writes it.
+//! Without hints, or on other systems than Windows and Linux, it is written
+//! as `bald_output_io::write_pdb_artifact` writes it.
 
 use anyhow::{Context as _, Result};
 use bald_output_io::OutputTransaction;
 use std::path::Path;
 
 /// Smaller PDBs fault in in a few milliseconds: not worth the helpers.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 const EARLY_MIN: usize = 64 << 20;
 /// With large pages, free memory the helpers leave for them beyond half of
 /// what the link holds (see `hint`).
@@ -18,15 +18,20 @@ const LARGE_RESERVE: usize = 4 << 30;
 pub struct PdbOutput<'a> {
     path: &'a Path,
     transaction: &'a OutputTransaction,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     early: bald_par::Mutex<Option<Early>>,
     /// What the helpers faulted in, once `write` has stopped them.
     faulted: std::sync::atomic::AtomicUsize,
 }
 
+#[cfg(target_os = "linux")]
+use crate::linux::EarlyMap;
 #[cfg(windows)]
+use crate::map::EarlyMap;
+
+#[cfg(any(windows, target_os = "linux"))]
 enum Early {
-    Mapped(crate::map::EarlyMap),
+    Mapped(EarlyMap),
     Plain(std::fs::File),
     /// Creating the file failed: `write` reports it as it would have.
     Failed,
@@ -37,7 +42,7 @@ impl<'a> PdbOutput<'a> {
         Self {
             path,
             transaction,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             early: bald_par::Mutex::new(None),
             faulted: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -101,7 +106,35 @@ impl<'a> PdbOutput<'a> {
                 }
             });
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            // Beside the link's workers, on CPUs those leave idle: more
+            // helpers contend for the file's page-cache lock.
+            let idle = bald_execution::allowed_cpus().saturating_sub(rayon::current_num_threads());
+            let helpers = bald_execution::helpers(4).min(idle / 2);
+            if helpers == 0 || lower < EARLY_MIN {
+                return;
+            }
+            if self.early.with(|early| early.is_none()) {
+                // Created outside the lock, as below.
+                let fresh = match bald_output_io::create_artifact(par, self.path, self.transaction) {
+                    Ok(file) => EarlyMap::new(file).map_or_else(Early::Plain, Early::Mapped),
+                    Err(_) => Early::Failed,
+                };
+                let unused = self.early.with(|early| match early {
+                    None | Some(Early::Failed) => early.replace(fresh),
+                    Some(_) => Some(fresh),
+                });
+                drop(unused);
+            }
+            self.early.with(|early| {
+                if let Some(Early::Mapped(map)) = early {
+                    // A failure only leaves the rest for `write` to fault in.
+                    let _ = map.grow(lower, helpers);
+                }
+            });
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         let _ = (par, lower);
     }
 
@@ -115,12 +148,12 @@ impl<'a> PdbOutput<'a> {
         {
             return Early::Plain(file);
         }
-        crate::map::EarlyMap::new(file).map_or_else(Early::Plain, Early::Mapped)
+        EarlyMap::new(file).map_or_else(Early::Plain, Early::Mapped)
     }
 
     /// Bytes faulted in ahead of the writer, for `--stats`.
     pub fn faulted(&self) -> usize {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if let Some(faulted) = self.early.with(|early| match early {
             Some(Early::Mapped(map)) => Some(map.faulted()),
             _ => None,
@@ -138,7 +171,7 @@ impl<'a> PdbOutput<'a> {
         populate: &mut dyn FnMut(&mut [u8]) -> Result<()>,
     ) -> Result<()> {
         let context = || format!("cannot create PDB file {}", self.path.display());
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             let early = self.early.with(Option::take);
             let file = match early {
@@ -149,6 +182,7 @@ impl<'a> PdbOutput<'a> {
                     self.faulted.store(map.faulted(), std::sync::atomic::Ordering::Relaxed);
                     if let Some(bytes) = map.finish(size).with_context(context)? {
                         populate(bytes)?;
+                        #[cfg(windows)]
                         bald_output_unmap::flush_after_release(bytes);
                         self.transaction.hold_mapping(Box::new(map));
                         return Ok(());

@@ -50,7 +50,7 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
             has_raw: true,
             initialized_size: None,
         }];
-        let placements = [vec![Placement::default()]];
+        let placements = [vec![Placement::default()].into()];
         let local_rvas = [vec![NO_RVA]];
         let image_base = 0x140000000;
         for target in [
@@ -109,7 +109,7 @@ fn merged_source_secrel_counts_from_its_destination() {
         initialized_size: None,
     };
     let outputs = [section(b".data", 0x3000, 0x100), section(b".bss", 0x3080, 0x40)];
-    let placements = [vec![Placement::default()]];
+    let placements = [vec![Placement::default()].into()];
     let local_rvas = [vec![NO_RVA]];
     let fallback = |_, _| Some(RelocTarget::image(0x3090, Some(OutputSectionId::from_u32(1))));
     let context = Context {

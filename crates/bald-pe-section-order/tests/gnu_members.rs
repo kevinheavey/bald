@@ -32,7 +32,7 @@ fn header_references_without_idata7_group_members_before_tail() {
         data.iter().enumerate().map(|(i, b)| CoffObject::parse(format!("{i}.o"), b).unwrap()).collect();
     let out = OutputSectionId::from_usize_unchecked(0);
     let placements: Vec<_> =
-        objects.iter().map(|o| vec![Placement { out, ..Default::default() }; o.sections.len()]).collect();
+        objects.iter().map(|o| vec![Placement { out, ..Default::default() }; o.sections.len()].into()).collect();
     let mut contributions = Vec::new();
     for (oi, object) in objects.iter().enumerate() {
         for si in 0..object.sections.len() {

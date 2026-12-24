@@ -14,7 +14,8 @@ use bald_coff_types::{
 };
 use bald_pe_coff_symtab_table::{Claim, Claims, Row, Table};
 use bald_pe_names::names::NameMap;
-use bald_pe_write_plan::{Def, OutSec, Placement};
+use bald_pe_placements::Placements;
+use bald_pe_write_plan::{Def, OutSec};
 use bald_pe_write_types::{OutputSectionId, RangeThunk, RelocationSite};
 use bstr::BString;
 use rayon::prelude::*;
@@ -26,7 +27,7 @@ type LinkerSymbol<'a> = (Cow<'a, [u8]>, u64, i16, u16);
 /// What goes at the end of the image.
 pub struct Inputs<'a> {
     pub objects: &'a [CoffObject<'a>],
-    pub placements: &'a [Vec<Placement>],
+    pub placements: &'a [Placements],
     pub outsecs: &'a [OutSec],
     pub order: &'a [OutputSectionId],
     /// Section number of each output section (1-based, 0 for none).

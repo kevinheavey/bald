@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, Symbol, SymbolId};
 use bald_error::implementation::integer_context_message as int_context_message;
+use bald_pe_placements::Placements;
 use bald_pe_write_plan::{Def, NO_RVA, Placement, RelocTarget};
 use bstr::BString;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -39,7 +40,7 @@ pub fn dropped_by_partial_link(symbol: &Symbol) -> bool {
 /// The externals defined in sections a GNU linker script discards, whose
 /// references GNU ld clears. A COMDAT copy that lost to another is not
 /// among them: a name that only it defines is undefined.
-pub fn script_discards<'a>(objects: &'a [CoffObject<'a>], placements: &[Vec<Placement>]) -> FxHashSet<&'a [u8]> {
+pub fn script_discards<'a>(objects: &'a [CoffObject<'a>], placements: &[Placements]) -> FxHashSet<&'a [u8]> {
     let named = objects.iter().zip(placements).flat_map(|(object, placements)| {
         let dead = move |symbol: &&Symbol| {
             // Every common a script keeps is defined.
