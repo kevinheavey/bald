@@ -13,19 +13,34 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
 | Selection (122) | `Chosen.Claim` in [SelectionStage](../verification/SelectionStage.lean) | [selection_stage.py](../verification/selection_stage.py) | Ready to prove |
 | Unwinding (127) | `UnwindClaim` in [UnwindStage](../verification/UnwindStage.lean) | [unwind_stage.py](../verification/unwind_stage.py) | Ready to prove |
-| Arguments (128) | | | Next |
+| Arguments (128) | `Settings.Claim` in [ArgumentStage](../verification/ArgumentStage.lean) | [argument_stage.py](../verification/argument_stage.py) | Ready to prove |
 
 ## The join
 
 [ClaimStages](../verification/ClaimStages.lean) proves `SystemEquivalentIf` for every `Pipeline` whose stages meet their claims (`join`). A pipeline has
 five functions: `select`, `scan`, `place`, `write` and `finish`. The claims compare what they return with the Lean linker's `Selection`, `Slots` and `Places` through
-`Meanings`, which the streams fill in. Still to be shown for Bald is that its [driver](aeneas.md#the-elf-driver) is such a pipeline.
+`Meanings`, which the streams fill in. [DriverStages](../verification/DriverStages.lean) builds the pipeline from the functions that Bald's [driver](aeneas.md#the-elf-driver) calls.
 
 - A claim starts from `Ready`: what the earlier stages have established. No stage needs to know how another one is proved.
 - `Owes` says that a stage delivers its conditions about each file that `write` returns. 124, 126 and 127 each write a zone of their own, so their
   statements should be about every file with their bytes in it. `write` then only has to put the zones together.
 - `Refuses` is about the whole link. Bald refuses a use of `__tls_get_addr` that nothing defines only when it writes the section.
 - `Meanings.on` limits the links, for example to those without two names of the same hash.
+
+### The driver
+
+`driver_system` proves `SystemEquivalentIf` for the driver itself: if the functions that it calls meet the claims, so does the driver, whichever route it takes and however its threads interleave. It rests on
+the same proof as freestanding static links (`LinkRoutes.driver`), in which nothing depends on the kind of the output. In `driven`:
+
+- `scan` and `place` are those of the last round of layout. The slots do not go into `place`, because each round of the driver computes them again. Both come from the same functions, so they agree.
+- `write` makes the whole file except for the build ID, also with section headers, symbols and debug information. `finish` fills in the build ID.
+
+Left are its assumptions:
+
+- `Faithful`: marks that the driver makes early don't change once all names are bound.
+- `Drives`: the compiled driver makes the calls of the tables. `DriverPaths` checks that, except for the paths that `LinkRoutes.exits` lists. From reading that list, the only one that a system
+  link of the claim can take is `-z pack-relative-relocs`, which has a round of its own to settle the size of `.relr.dyn`. This has no owner yet.
+- Whoever numbers the slots shows that each lies in its table: the sizes in `LayoutInput.extras` and the addresses in `Spots` come from the same numbering.
 
 ### Who owes which condition
 
@@ -59,6 +74,19 @@ so it needs facts from the others:
 
 Two more facts have no condition of their own. `File.open` has to succeed (`Completes.opens`): 124 owes tags and version tables in the right form, 125 segments that do not overlap and the lemma that puts the parts together,
 and 126 readable relocation tables. And the `Extends` of the last step belongs to [89](aeneas.md#headers-of-an-ordinary-elf-file), whose proof should hold for every kind of output.
+
+## Freestanding links
+
+`Means` could also cover the first half of the claim, static programs without a C library. The checker already plans such a command with the system stages. In a first try on 2026-12-24, with 189 random static programs that the
+Lean linker accepts, it accepted all of the Lean linker's files, and 167 each of Bald's and GNU ld's. For the other 22 of each it said "unknown" ("nothing to start from", "invalid ELF header").
+Nobody has looked at these, so it is open whether they are limits of the search for places. In the way are:
+
+- **Two choices of files and sections.** `System.program` and the freestanding stages have rules of their own (`odd` in LinkReferenceSystem): the freestanding ones look for a definition even if
+  only dead code needs it, and keep definitions of names that GNU ld's script assigns. For `Means`, `Asks` would have to describe the command by `System.program`.
+- **The Lean linker's own file.** For system links, `emit` checks its file against `Means` and the proof uses that. The freestanding stages write files without this check, so `reference_shows` needs
+  the check there too, or a proof.
+- **More than ordinary programs.** The first half has ROM overlays, scripts and other processors in the same stages. `Means` is for x86-64 without a script.
+- **Proofs that exist.** 79 to 90 prove their claims in the words of the first half (`Demand`, `Realizes`). They would stay as they are, and a theorem from `Realizes` to `Means` would join them.
 
 ## Shared libraries as inputs
 
@@ -108,12 +136,15 @@ example. The rest have another way or are not used by the kept code. For one fil
 exported names with version and visibility, and the sections that stay. `Fits` compares it with the `Selection` of the Lean linker, for inputs that are
 already open. That Bald opens the same files with the same options belongs to 121 and 128.
 
-- The same objects and the same libraries. The order of the objects can differ: in a group of archives, Bald and GNU ld put a member that is loaded later beside the others of
-  its archive. So the statement identifies a file by its name, and by a number if several files have the same.
+- The same objects and the same libraries. The order of the objects can differ: in a group of archives, Bald puts a member that is loaded later beside the others of
+  its archive, and GNU ld and the Lean linker put it last. So the statement identifies a file by its name, and by a number if several files have the same.
 - The same definition for each name that a kept relocation, an unwind record of kept code, the entry point, `-u` or an export uses. Other names can differ.
 - The same exports. Some more are allowed, such as `_end` (`incidental`).
 - Which sections stay is Bald's choice. They only have to include what the loader runs, the definitions of the names above, and all that the kept
-  sections and their unwind records refer to. `Fits.home` and `Fits.closed` say this in the form that the later stages need.
+  sections and their unwind records refer to. A section `x` belongs to that if a kept section uses `__start_x`, and of `.tm_clone_table` all parts stay or none. `Fits.home` and `Fits.closed` say this in the form that the later stages need.
+
+[SelectionOrder](../verification/SelectionOrder.lean) proves for the Lean linker's selection that each section comes once, in the order of the files and of their sections (`choose_distinct`,
+`choose_orderly`), if each input section has its place as its number (`Numbered`). That the readers of objects ensure this is not proved.
 
 `Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
 
@@ -147,7 +178,8 @@ explained all of them in 583 files of Bald. It also noticed each of 73 changed w
 `described` lists the unwind records of the inputs that describe kept code. `UnwindClaim` is about two functions: `measure` gives the sizes of
 `.eh_frame` and `.eh_frame_hdr` before anything has an address, and `write` fills them. Then `Lists` has to hold:
 
-- Each record and its header say the same as in the input. Padding can differ.
+- Each record and its header say the same as in the input. Padding can differ. The claim leaves out links with two records for the same code, or with records for code in a mergeable
+  section, whose places `base` does not give. Whether the Lean linker accepts such a section is not checked.
 - With `--eh-frame-hdr`, a search of the table finds the record of each function, and no other record starts in it. Rows for the PLT can come in between.
 - In a static program, the same holds for the records that GCC's startup file registers.
 
@@ -156,16 +188,35 @@ explained all of them in 583 files of Bald. It also noticed each of 73 changed w
 GNU ld and Bald rewrite absolute addresses in the records of an output that moves. The Lean linker refuses such inputs, as LLD does, so the claim does not cover them and 127 has nothing to prove about that.
 Nothing here says that the PLT has records of its own. Neither does `Means`.
 
-[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. On 2026-12-24 it held for 101 files of Bald and 101 of GNU ld, with 32,184 records each:
-C and C++ programs in every kind of output, also with `libc.a`, and random links. It noticed each of 1,363 changed bytes in Bald's files, in the address or header of a record, its instructions, or a row of the table. It does not test
+[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. On 2026-12-24 it held for 101 files of Bald and 100 of GNU ld, with 32,184 records in Bald's:
+C and C++ programs in every kind of output, also with `libc.a`, and random links. It noticed each of 1,363 changed bytes in Bald's files, in the address or header of a record, its instructions, or a row of the table. One file of GNU ld has no zero word at the end of the records, which nothing needs there, so the test can't list them. It does not test
 `measure`.
+
+## Arguments
+
+`Settings` is what Bald keeps of the options of a command before it looks at any file. `Agrees` compares each field with the `Options` that the Lean linker makes of the same command
+(`System.opened`, `System.informed`), and what the version script and the dynamic lists say about every name. It is only about options that decide what the output means. The others
+change what a linker may choose anyway.
+
+The inputs are not part of it. Stream 90 compares them for all kinds, in the words of `Job`, and `Claim.sound` starts from the same `Hands`. To prove it, extend `CommandOptions` of stream 90 by the
+fields that it lacks: interpreter, soname, run paths, version scripts, lists, binding, `-z` options and the rules for undefined names.
+
+[The test](../verification/argument_stage.py) asks Bald's own parser, through the example [show_options](../crates/bald-args/examples/show_options.rs). On 2026-12-24, about 7,700
+commands agreed: each option alone in every kind of output, random combinations, and the commands of GCC and Clang. The example does not show definitions that Bald keeps as
+assignments of a script, which happens if one name has several. The test does not cover LLD's mode.
+
+- Bald lists the entry point of a program among the undefined names.
+- With `-Bsymbolic-functions`, `DynamicArgs::dynamic_data` is set, but data is only exported if the list says so.
+- `-h=NAME` is refused by GNU ld and Bald, and taken by the Lean linker and LLD.
 
 ## Differences that the tests of this stream found
 
 These are open. A file that shows one is not a gap in the statement.
 
+- **Two unwind records for the same code.** With `--eh-frame-hdr`, GNU ld and Bald refuse them ("overlapping FDEs"), and LLD and the Lean linker link the file. `Excused.twice` allows it.
 - **Distances in data, in Bald and GNU ld 2.42.** A program with `.data; .long v-.` or `.quad v-.`, where a library has `v`, gets a dynamic R_X86_64_PC32 or PC64 in GNU
   mode. glibc 2.39 doesn't start it ("causes overflow", "unexpected reloc type 0x18"). LLD and the Lean linker make a copy of `v`, which works.
+  For a name that nothing defines (`--unresolved-symbols=ignore-all`), only Bald writes the relocation (seed 1000203).
   Stream 86 changes this in Bald. Seeds from 1000000 on of `system_link_meaning_random.py` have such distances.
 - **A call of a missing weak function, in the comparison.** GNU ld and Bald write `call 0` for `if (m) m();` in code that is not position-independent. The search for the places of a file
   takes 0 for a PLT entry and gives up. `Means` allows the call, and 129 has the search.
