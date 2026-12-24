@@ -42,9 +42,9 @@ theorem file_present {d : Slice Std.U8} {f b} (ok_ : readInfoAs 8 1 (bytes d.val
 set_option maxHeartbeats 1000000 in
 /-- An error of the parser in GNU mode means that the object is in the list of malformed ones. It says nothing about a run that
 panics or does not end. -/
-theorem object_refuses (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
+theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (restores : Restores σ) (blames : Blames σ d) (chunked : Chunked σ)
+    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (restores : Restores σ) (blames : Blames σ) (chunked : Chunked σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
     (h : object_file (σ := σ) par storage nm d options = ok (.Err e)) : Malformed (bytes d.val) f := by
   -- A file of 4 GiB is in the list.

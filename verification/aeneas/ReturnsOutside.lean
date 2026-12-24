@@ -26,6 +26,14 @@ class Quiet (σ : Type) [Foreign σ] [Calls σ] : Prop where
   bald_input_cache_state_incremental_enabled : ∀ x0, Returns (bald_input_cache_state.incremental_enabled (σ := σ) x0)
   /-- The search for a zero byte stays inside the text. -/
   nul_len : ∀ s, ∃ n, bald_input_name.nul_len (σ := σ) s = ok n ∧ n.val ≤ s.val.length
+  /-- Only the addends of a big-endian file need this. -/
+  rotate : ∀ (s : Slice Std.U8) (n : Std.Usize), n.val ≤ s.val.length → Returns (core.slice.Slice.rotate_right (σ := σ) s n)
+  stream : ∀ s, Returns (bald_input_decompress.Stream.decode (σ := σ) s)
+  /-- The walk over the rows of a table returns if its visitor does. -/
+  maxima : ∀ {T : Type} (inst : core.ops.function.FnMut T bald_elf_abi.Rela Unit) rows v, (∀ c x, Returns (inst.call_mut c x)) →
+    Returns (bald_reloc_records.bounds.maxima (σ := σ) inst rows v)
+  /-- The search for a table with a bad row finds one of the tables, or none. -/
+  first_bad : ∀ par nm n l, ∃ o, bald_input_relocations.first_bad (σ := σ) par nm n l = ok o ∧ ∀ i, o = some i → i.val < l.val.length
   /-- The size of a type is known. -/
   size_of : ∀ T, Returns (core.mem.size_of (σ := σ) T)
   /-- A cast of whole values returns. -/

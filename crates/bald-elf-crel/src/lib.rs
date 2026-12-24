@@ -151,10 +151,26 @@ impl<'a> CrelTable<'a> {
         Ok(())
     }
     pub fn decode(self) -> Result<Vec<Rela>> {
-        let mut rows = Vec::with_capacity(self.count());
-        self.full_vec(&mut rows)?;
-        Ok(rows)
+        let mut rows = uninit_rows(self.count());
+        self.full(&mut rows)?;
+        // SAFETY: full initialized every slot.
+        Ok(unsafe { initialized_rows(rows) })
     }
+}
+
+fn uninit_rows(count: usize) -> Vec<MaybeUninit<Rela>> {
+    let mut rows = Vec::with_capacity(count);
+    // SAFETY: the vector has this capacity, and MaybeUninit needs no value.
+    unsafe { rows.set_len(count) };
+    rows
+}
+
+/// # Safety
+/// Every slot holds a row.
+unsafe fn initialized_rows(rows: Vec<MaybeUninit<Rela>>) -> Vec<Rela> {
+    let mut rows = std::mem::ManuallyDrop::new(rows);
+    // SAFETY: MaybeUninit has the layout of its content, which is there. The old vector never frees its memory.
+    unsafe { Vec::from_raw_parts(rows.as_mut_ptr().cast(), rows.len(), rows.capacity()) }
 }
 
 pub fn count(bytes: &[u8]) -> Result<usize> {

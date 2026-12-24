@@ -164,3 +164,60 @@ macro "through" : tactic =>
       | split)
 
 end ParseReturns
+
+open ParseRun ParseReturns
+
+/-- The call returns a value that has the property. -/
+def Yields {α : Type} (m : Result α) (P : α → Prop) : Prop := ∃ r, m = ok r ∧ P r
+
+namespace Yields
+variable {α β : Type} {P : α → Prop}
+
+theorem value {x : α} (h : P x) : Yields (ok x) P := ⟨x,rfl,h⟩
+
+theorem step {m : Result β} {k : β → Result α} (h : Returns m) (rest : ∀ x, m = ok x → Yields (k x) P) : Yields (Bind.bind m k) P := by
+  obtain ⟨x,run⟩ := h
+  obtain ⟨r,done_,good⟩ := rest x run
+  exact ⟨r,bind_ok.mpr ⟨x,run,done_⟩,good⟩
+
+theorem next {Q : β → Prop} {m : Result β} {k : β → Result α} (h : Yields m Q) (rest : ∀ x, m = ok x → Q x → Yields (k x) P) :
+    Yields (Bind.bind m k) P := by
+  obtain ⟨x,run,is⟩ := h
+  obtain ⟨r,done_,good⟩ := rest x run is
+  exact ⟨r,bind_ok.mpr ⟨x,run,done_⟩,good⟩
+
+theorem either {c : Prop} [Decidable c] {a b : Result α} (x : c → Yields a P) (y : ¬c → Yields b P) : Yields (if c then a else b) P := by
+  by_cases h : c
+  · rw [ite_eq_left h]; exact x h
+  · rw [ite_eq_right h]; exact y h
+
+theorem returns {m : Result α} (h : Yields m P) : Returns m := h.imp fun _ h => h.1
+
+/-- A loop whose steps return, keep an invariant and lower a number returns a value with the property. -/
+theorem loops {γ : Type} {body : γ → Result (ControlFlow γ α)} (Inv : γ → Prop) (left : γ → Nat)
+    (goes : ∀ x, Inv x → Yields (body x) fun r => match r with | .cont y => Inv y ∧ left y < left x | .done z => P z) :
+    ∀ x, Inv x → Yields (loop body x) P := by
+  intro x
+  induction h : left x using Nat.strongRecOn generalizing x with
+  | _ n ih =>
+    intro inv
+    rw [loop]
+    refine next (goes x inv) fun r _ is => ?_
+    cases r with
+    | cont y => exact ih _ (h ▸ is.2) y rfl is.1
+    | done y => exact value is
+
+/-- Go through a program whose calls return. What is left are the claims about the values at its ends, and calls that need a reason. -/
+macro "yields" : tactic =>
+  `(tactic| repeat' first
+      | with_reducible refine Yields.value ?_
+      | ((with_reducible_and_instances refine Yields.step ParseReturns.branch fun cf _ => ?_); rcases cf with _ | _ <;> dsimp only)
+      | ((with_reducible_and_instances refine Yields.step ?_ fun _ _ => ?_); focus first | called | (through; done))
+      | with_reducible_and_instances refine Yields.either (fun _ => ?_) (fun _ => ?_)
+      | dsimp only [Aeneas.Std.uncurry]
+      | split)
+
+/-- The next call has a known value. -/
+macro "known" : tactic => `(tactic| (refine Yields.step ⟨_,rfl⟩ fun _ run => ?_; cases ParseRun.same run; try dsimp only))
+
+end Yields

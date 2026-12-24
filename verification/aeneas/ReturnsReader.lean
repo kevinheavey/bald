@@ -1,60 +1,10 @@
 import ReturnsNames
 import ReaderRows
+import CrelWords
+import RowCheck
 
 /-! The reader of one table of relocations returns, and counts at most as many rows as the file has bytes. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun ParseReturns
-
-/-- The call returns a value that has the property. -/
-def Yields {α : Type} (m : Result α) (P : α → Prop) : Prop := ∃ r, m = ok r ∧ P r
-
-namespace Yields
-variable {α β : Type} {P : α → Prop}
-
-theorem value {x : α} (h : P x) : Yields (ok x) P := ⟨x,rfl,h⟩
-
-theorem step {m : Result β} {k : β → Result α} (h : Returns m) (rest : ∀ x, m = ok x → Yields (k x) P) : Yields (Bind.bind m k) P := by
-  obtain ⟨x,run⟩ := h
-  obtain ⟨r,done_,good⟩ := rest x run
-  exact ⟨r,bind_ok.mpr ⟨x,run,done_⟩,good⟩
-
-theorem next {Q : β → Prop} {m : Result β} {k : β → Result α} (h : Yields m Q) (rest : ∀ x, m = ok x → Q x → Yields (k x) P) :
-    Yields (Bind.bind m k) P := by
-  obtain ⟨x,run,is⟩ := h
-  obtain ⟨r,done_,good⟩ := rest x run is
-  exact ⟨r,bind_ok.mpr ⟨x,run,done_⟩,good⟩
-
-theorem either {c : Prop} [Decidable c] {a b : Result α} (x : c → Yields a P) (y : ¬c → Yields b P) : Yields (if c then a else b) P := by
-  by_cases h : c
-  · rw [ite_eq_left h]; exact x h
-  · rw [ite_eq_right h]; exact y h
-
-theorem returns {m : Result α} (h : Yields m P) : Returns m := h.imp fun _ h => h.1
-
-/-- A loop whose steps return, keep an invariant and lower a number returns a value with the property. -/
-theorem loops {γ : Type} {body : γ → Result (ControlFlow γ α)} (Inv : γ → Prop) (left : γ → Nat)
-    (goes : ∀ x, Inv x → Yields (body x) fun r => match r with | .cont y => Inv y ∧ left y < left x | .done z => P z) :
-    ∀ x, Inv x → Yields (loop body x) P := by
-  intro x
-  induction h : left x using Nat.strongRecOn generalizing x with
-  | _ n ih =>
-    intro inv
-    rw [loop]
-    refine next (goes x inv) fun r _ is => ?_
-    cases r with
-    | cont y => exact ih _ (h ▸ is.2) y rfl is.1
-    | done y => exact value is
-
-/-- Go through a program whose calls return. What is left are the claims about the values at its ends, and calls that need a reason. -/
-macro "yields" : tactic =>
-  `(tactic| repeat' first
-      | with_reducible refine Yields.value ?_
-      | ((with_reducible_and_instances refine Yields.step ParseReturns.branch fun cf _ => ?_); rcases cf with _ | _ <;> dsimp only)
-      | ((with_reducible_and_instances refine Yields.step ?_ fun _ _ => ?_); focus first | called | (through; done))
-      | with_reducible_and_instances refine Yields.either (fun _ => ?_) (fun _ => ?_)
-      | dsimp only [Aeneas.Std.uncurry]
-      | split)
-
-end Yields
 
 namespace bald_input_parse
 open bald_elf_abi (Shdr Rela)
@@ -71,23 +21,48 @@ row, and `CrelTable::parse` checks this. -/
 class QuietTables (σ : Type) [Foreign σ] [Calls σ] : Prop where
   gc : ∀ s, Returns (bald_input_storage.LinkStorage.gc_names_enabled (σ := σ) s)
   repeats : ∀ d l o i, Returns (repeats_symbol_table (σ := σ) d l o i)
-  deferred : ∀ par nm n l, Returns (check_deferred (σ := σ) par nm n l)
-  scan : ∀ rows, Returns (bounds.Walked.scan (σ := σ) check_table.closure_1.Insts.CoreOpsFunctionFnMutTupleRelaTuple rows ())
-  check : ∀ w nm n b s, Returns (bounds.Walked.check (σ := σ) w nm n b s)
   entry : ∀ w, Yields (bald_reloc_wire.Wire.entry_size (σ := σ) w) fun n => 0 < n.val
   slot : ∀ T, Returns (core.sync.atomic.AtomicRawPtrMutTAlign8RawPtrMutT.Insts.CoreDefaultDefault.default (σ := σ) T)
-  parse : ∀ b, Returns (bald_elf_crel.CrelTable.parse (σ := σ) b)
-  count : ∀ c, Returns (bald_elf_crel.CrelTable.count (σ := σ) c)
-  explicit : ∀ c, Returns (bald_elf_crel.CrelTable.explicit (σ := σ) c)
-  decode : ∀ {b c}, bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Ok c) →
-    Yields (bald_elf_crel.CrelTable.decode (σ := σ) c) fun r => ∀ v, r = .Ok v → v.val.length ≤ b.val.length
-  retained : ∀ {b c s}, bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Ok c) →
-    Yields (decoded.retained (σ := σ) s c) fun r => ∀ v, r = .Ok v → size v.1 ≤ b.val.length
   retained32 : ∀ {b s}, Yields (decoded.retained32 (σ := σ) s b) fun r => ∀ v, r = .Ok v → size v.1 ≤ b.val.length
-  addends : ∀ {s d h m l rows}, Yields (decoded.addends (σ := σ) s d h m l rows) fun r => ∀ v, r = .Ok v → size v.1 = rows.val.length
 
-attribute [returns ↓] QuietTables.gc QuietTables.repeats QuietTables.deferred QuietTables.scan QuietTables.check QuietTables.slot
-  QuietTables.parse QuietTables.count QuietTables.explicit
+attribute [returns ↓] QuietTables.gc QuietTables.repeats QuietTables.slot
+
+omit [Foreign σ] [Calls σ] in
+@[returns ↓] theorem crel_parses {b} : Returns (bald_elf_crel.CrelTable.parse b) := bald_elf_crel.parse_yields.returns
+
+attribute [returns ↓] bald_elf_crel.count_returns
+
+omit [Foreign σ] [Calls σ] in
+@[returns ↓] theorem explicit_returns {c} : Returns (bald_elf_crel.CrelTable.explicit c) := by
+  unfold bald_elf_crel.CrelTable.explicit
+  refine ParseReturns.step ParseReturns.value fun i _ => ?_
+  unfold core.bool.Bool.then_some
+  split <;> exact ParseReturns.value
+
+omit [Foreign σ] [Calls σ] in
+/-- A CREL table has at least a byte for each row. -/
+theorem decode_short_ {b c} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) :
+    Yields (bald_elf_crel.CrelTable.decode c) fun r => ∀ v, r = .Ok v → v.val.length ≤ b.val.length := by
+  obtain ⟨r,run,_⟩ := bald_elf_crel.decode_yields parsed
+  refine ⟨r,run,fun v is => ?_⟩
+  subst is
+  obtain ⟨t,is,_,same_⟩ := decode_ok parsed run
+  have := (bald_elf_crel.decode_counts is).1
+  rwa [LinkBytes.bytes_size,← same_.length_eq] at this
+
+omit [Calls σ] in
+theorem retained_short {b c s} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) :
+    Yields (decoded.retained (σ := σ) s c) fun r => ∀ v, r = .Ok v → size v.1 ≤ b.val.length := by
+  obtain ⟨r,run,_⟩ := retained_yields (storage := s) parsed
+  refine ⟨r,run,fun v is => ?_⟩
+  subst is
+  obtain ⟨t,is,_,_,l,listed,same_⟩ := retained_ok parsed run
+  have few := (bald_elf_crel.decode_counts is).1
+  rw [LinkBytes.bytes_size,← same_.length_eq] at few
+  obtain ⟨rows,m⟩ := v
+  cases rows with
+  | Full s => rw [show l = s.val from listed] at few; exact few
+  | Compact s => rw [← List.Forall₂.length_eq (show List.Forall₂ _ s.val l from listed)] at few; exact few
 
 omit [Foreign σ] [Calls σ] in
 theorem len_yields {rows : Relocations} : Yields (Relocations.len rows) fun n => n.val = size rows := by
@@ -95,104 +70,6 @@ theorem len_yields {rows : Relocations} : Yields (Relocations.len rows) fun n =>
   cases rows <;> exact ⟨_,rfl,rfl⟩
 
 /-! Loops over the rows. -/
-
-omit [Foreign σ] [Calls σ] in
-set_option linter.unusedSimpArgs false in
-@[returns ↓] theorem sym_returns {r : Rela} : Returns (bald_elf_abi.Rela.sym r) := by
-  have shift : r.r_info >>> 32#i32 = ok ⟨r.r_info.bv >>> 32⟩ := Straight.shr r.r_info 32#i32 (by decide)
-  have small : (⟨r.r_info.bv >>> 32⟩ : Std.U64).val < 2^32 := by
-    change (r.r_info.bv >>> 32).toNat < _
-    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]; have := r.r_info.bv.isLt; omega
-  obtain ⟨n,run,fits,_⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec ⟨r.r_info.bv >>> 32⟩)
-  obtain ⟨u,rfl,_⟩ := fits (by rw [U32.max_eq]; omega)
-  exact ⟨u,by simp only [bald_elf_abi.Rela.sym,shift,Straight.shrU64 _ 32#i32 (by decide),show (32#i32).toNat = 32 from rfl,
-    core.result.Result.expect,lift,Std.bind_ok,Std.bind_tc_ok,run]⟩
-
-omit [Foreign σ] [Calls σ] in
-set_option linter.unusedSimpArgs false in
-/-- As `expands` in CrelCompact, for this crate's translation. -/
-theorem compact_row_returns {c : CompactRela} : Returns (CompactRela.decode c) := by
-  unfold CompactRela.decode
-  have k : KIND_BITS.val < 32 := by simp [KIND_BITS]
-  obtain ⟨w,sub,sub',_⟩ := Straight.minus32 ⟨(1#u32 : Std.U32).bv <<< KIND_BITS.val⟩ 1#u32 (by simp [KIND_BITS]; decide)
-  have wrap : Std.U32.wrapping_shl 1#u32 KIND_BITS = ⟨(1#u32 : Std.U32).bv <<< KIND_BITS.val⟩ :=
-    (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg (1#u32 : Std.U32).bv.shiftLeft (Nat.mod_eq_of_lt k))
-  have one : (1#u32 : Std.U32) <<< KIND_BITS = ok ⟨(1#u32 : Std.U32).bv <<< KIND_BITS.val⟩ := Straight.shlBy _ _ k
-  have down : c.info >>> KIND_BITS = ok ⟨c.info.bv >>> KIND_BITS.val⟩ := Straight.shrBy _ _ k
-  have up (x : Std.U64) : x <<< 32#i32 = ok ⟨x.bv <<< 32⟩ := Straight.shl x 32#i32 (by decide)
-  simp only [lift,one,wrap,down,up,sub,sub',Std.bind_ok]
-  exact ⟨_,rfl⟩
-
-/-- How many rows are left. -/
-def ahead : iter.Iter → Nat
-  | .Full i => i.slice.val.length - i.i
-  | .Compact i => i.slice.val.length - i.i
-
-omit [Foreign σ] [Calls σ] in
-theorem row_next {i : iter.Iter} : Yields (iter.Iter.Insts.CoreIterTraitsIteratorIteratorRela.next i) fun r =>
-    r.1 = none ∨ ahead r.2 < ahead i := by
-  unfold iter.Iter.Insts.CoreIterTraitsIteratorIteratorRela.next
-  cases i with
-  | Full i =>
-    dsimp only
-    refine Yields.step iter_returns fun r run => ?_
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨x,rfl,here,rfl⟩ := take_ok run
-    · exact Yields.step ⟨none,rfl⟩ fun _ run => Yields.value (.inl (same run).symm)
-    · refine Yields.step ⟨some x,rfl⟩ fun _ _ => Yields.value (.inr ?_)
-      have := (List.getElem?_eq_some_iff.mp here).1
-      simp only [ahead]; omega
-  | Compact i =>
-    dsimp only
-    refine Yields.step iter_returns fun r run => ?_
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨x,rfl,here,rfl⟩ := take_ok run
-    · exact Yields.step ⟨none,rfl⟩ fun _ run => Yields.value (.inl (same run).symm)
-    · refine Yields.step ?_ fun _ _ => Yields.value (.inr ?_)
-      · simp only [core.option.Option.map]
-        exact ParseReturns.step compact_row_returns fun _ _ => ParseReturns.value
-      · have := (List.getElem?_eq_some_iff.mp here).1
-        simp only [ahead]; omega
-
-omit [Foreign σ] [Calls σ] in
-/-- A search over the rows returns if the test does. -/
-theorem rows_find_returns {P : Type} {pred : core.ops.function.FnMut P Rela Bool} (h : ∀ p x, Returns (pred.call_mut p x)) {i p} :
-    Returns (core.iter.traits.iterator.Iterator.find.default iter.Iter.Insts.CoreIterTraitsIteratorIteratorRela pred i p) := by
-  unfold core.iter.traits.iterator.Iterator.find.default
-  refine looped (fun _ => True) (fun a => ahead a.1) ?_ ?_ _ trivial
-  · rintro ⟨it,p⟩ _
-    refine ParseReturns.step (row_next (i := it)).returns fun r _ => ?_
-    obtain ⟨o,it'⟩ := r
-    cases o with
-    | none => exact ParseReturns.value
-    | some x =>
-      refine ParseReturns.step (h p x) fun r _ => ?_
-      obtain ⟨b,q⟩ := r
-      show Returns (if b = true then _ else _)
-      split <;> exact ParseReturns.value
-  · rintro ⟨it,p⟩ y _ run
-    refine ⟨trivial,?_⟩
-    dsimp only at run
-    peel run with r step
-    obtain ⟨_,again,less⟩ := row_next (i := it)
-    cases same (again.symm.trans step)
-    obtain ⟨o,it'⟩ := r
-    cases o with
-    | none => cases same run
-    | some x =>
-      peel run with r call
-      obtain ⟨b,q⟩ := r
-      obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
-      · cases same run
-      · cases same run
-        exact less.resolve_left nofun
-
-omit [Foreign σ] [Calls σ] in
-theorem rows_iter_returns {r : Relocations} : Returns (Relocations.iter r) := by
-  unfold Relocations.iter
-  cases r <;> exact ParseReturns.step ⟨_,rfl⟩ fun _ _ => ParseReturns.value
-
-attribute [returns ↓] rows_iter_returns
 
 /-- The counters have room for one more table of `n` rows. -/
 structure Roomy (n : Nat) (f : Found) (l : Later (σ := σ)) : Prop where
@@ -214,21 +91,11 @@ theorem push_yields {T : Type} {v : alloc.vec.Vec T} {x} (h : v.val.length < Std
   obtain ⟨w,run,all⟩ := Straight.result (alloc.vec.Vec.push_spec v x h)
   exact ⟨w,run,by dsimp only; rw [all]; simp⟩
 
-/-- A sum that fits, with or without overflow checks. -/
-theorem checked_sum {a b : Std.Usize} (h : a.val + b.val ≤ Std.Usize.max) : Yields (a + b) fun c => c.val = a.val + b.val := by
-  obtain ⟨c,run,sum⟩ := Straight.result (Std.Usize.add_spec h)
-  exact ⟨c,run,sum⟩
-
-theorem wrapping_sum {a b : Std.Usize} (h : a.val + b.val ≤ Std.Usize.max) :
-    Yields (lift (Std.Usize.wrapping_add a b)) fun c => c.val = a.val + b.val :=
-  ⟨_,rfl,wrapped rfl (m := .ofNatCore Std.Usize.max (by scalar_tac)) (by simpa using h)⟩
-
-macro "sums " h:term : tactic => `(tactic| first | exact checked_sum $h | exact wrapping_sum $h)
-
 variable [QuietTables σ]
 
+omit [QuietTables σ] in
 /-- The check of a table returns. -/
-theorem check_table_yields {q : Inputs (σ := σ)} {t rows c n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : size rows ≤ n) :
+theorem check_table_yields [Quiet σ] {q : Inputs (σ := σ)} {t rows c n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : size rows ≤ n) :
     Yields (check_table (σ := σ) q t rows c f l) fun r => Grown n f l r.2 := by
   have plain : Grown n f l (l,f) := ⟨Nat.le_add_right _ _,Nat.le_succ _,Nat.le_succ _,room.other⟩
   have count {l' : Later (σ := σ)} {m : Std.Usize → Result Std.Usize} (lazy_ : l'.lazy = l.lazy)
@@ -253,9 +120,6 @@ theorem check_table_yields {q : Inputs (σ := σ)} {t rows c n} {f : Found} {l :
          | exact count rfl (Nat.le_of_eq more) fun i is => by sums (fits is)
          | exact ⟨Nat.le_add_right _ _,Nat.le_succ _,Nat.le_of_eq more,room.other⟩)
     | exact ⟨Nat.le_add_right _ _,Nat.le_succ _,Nat.le_succ _,room.other⟩
-
-/-- The next call has a known value. -/
-macro "known" : tactic => `(tactic| (refine Yields.step ⟨_,rfl⟩ fun _ run => ?_; cases ParseRun.same run; try dsimp only))
 
 theorem sliced {d : Slice Std.U8} {a b} : Yields (bald_binary_read.slice_u64 d a b) fun o => ∀ s, o = some s → s.val.length ≤ d.val.length := by
   obtain ⟨o,run⟩ := slice64_returns (d := d) (a := a) (b := b)
@@ -282,13 +146,6 @@ theorem lazy_new_returns {st i e} : Returns (lazy.LazyRelocations.new (σ := σ)
   through
 
 attribute [returns ↓] lazy_new_returns
-
-omit [QuietTables σ] [Foreign σ] [Calls σ] in
-/-- No value is an error. -/
-theorem no_value {T E F : Type} {inst : core.ops.function.FnOnce F Unit E} {f} (h : Returns (inst.call_once f ())) :
-    Yields (core.option.Option.ok_or_else inst (none : Option T) f) fun r => ∃ e, r = .Err e := by
-  obtain ⟨e,run⟩ := h
-  exact ⟨.Err e,by simp [core.option.Option.ok_or_else,run],e,rfl⟩
 
 theorem wire_table_yields {q : Inputs (σ := σ)} {t w n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
     Yields (wire_table (σ := σ) q t w f l) fun r => Grown n f l r.2 := by
@@ -369,6 +226,7 @@ macro "checked" few:term : tactic =>
              yields
              all_goals exact grown))
 
+omit [QuietTables σ] in
 theorem rela_table_yields (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) [Quiet σ] {q : Inputs (σ := σ)} {t n}
     {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
     Yields (rela_table (σ := σ) false q t f l) fun r => Grown n f l r.2 := by
@@ -414,20 +272,29 @@ attribute [returns ↓] find_symbol_returns symbol_or_returns
 /-- What the decoders have in common. -/
 def Few (n : Nat) (r : core.result.Result (Relocations × Std.U32) anyhow.Error) : Prop := ∀ v, r = .Ok v → size v.1 ≤ n
 
-theorem implicit_yields {n b c d m st} {h : Shdr} (parsed : bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Ok c)) (few : b.val.length ≤ n) :
+omit [QuietTables σ] in
+theorem implicit_yields [Quiet σ] {n b c d m st} {h : Shdr} (x86 : m = 62#u16) (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (few : b.val.length ≤ n) :
     Yields (do
-      let r4 ← bald_elf_crel.CrelTable.decode (σ := σ) c
+      let r4 ← bald_elf_crel.CrelTable.decode c
       core.result.Result.and_then (crel_table.closure_2.Insts.CoreOpsFunctionFnOnceTupleVecRelaResultPairRelocationsU32Error (σ := σ) false)
         r4 (st,d,h,m)) (Few n) := by
-  refine Yields.next (QuietTables.decode parsed) fun r _ short => ?_
+  refine Yields.next (decode_short_ parsed) fun r _ short => ?_
   cases r with
   | Err e => exact Yields.value nofun
   | Ok v =>
-    obtain ⟨r,run,is⟩ := QuietTables.addends (σ := σ) (s := st) (d := d) (h := h) (m := m) (l := false) (rows := v)
-    exact ⟨r,run,fun w e => by rw [is w e]; exact (short v rfl).trans few⟩
+    subst x86
+    obtain ⟨r,run,is⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := v) Quiet.rotate
+      Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.stream
+    refine ⟨r,run,fun w e => ?_⟩
+    subst e
+    obtain ⟨l,rows,moved,_⟩ := is
+    rw [show w.1 = _ from rows]
+    show l.val.length ≤ n
+    rw [← moved.length_eq]
+    exact (short v rfl).trans few
 
 set_option maxHeartbeats 2000000 in
-theorem crel_table_yields {q : Inputs (σ := σ)} {t n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
+theorem crel_table_yields [Quiet σ] {q : Inputs (σ := σ)} (x86 : q.machine = 62#u16) {t n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
     Yields (crel_table (σ := σ) false q t f l) fun r => Grown n f l r.2 := by
   have plain : Grown n f l (l,f) := ⟨Nat.le_add_right _ _,Nat.le_succ _,Nat.le_succ _,room.other⟩
   unfold crel_table
@@ -446,9 +313,9 @@ theorem crel_table_yields {q : Inputs (σ := σ)} {t n} {f : Found} {l : Later (
     obtain ⟨r,run,is⟩ := QuietTables.retained32 (σ := σ) (b := s) (s := st)
     exact ⟨r,run,fun v e => (is v e).trans short⟩
   have new_ {st} : Yields (decoded.retained (σ := σ) st c) (Few n) := by
-    obtain ⟨r,run,is⟩ := QuietTables.retained (σ := σ) (s := st) parsed
+    obtain ⟨r,run,is⟩ := retained_short (σ := σ) (s := st) parsed
     exact ⟨r,run,fun v e => (is v e).trans short⟩
-  have other {st} : Yields _ (Few n) := implicit_yields (d := q.data) (m := q.machine) (h := t.target_header) (st := st) parsed short
+  have other {st} : Yields _ (Few n) := implicit_yields (d := q.data) (m := q.machine) (h := t.target_header) (st := st) x86 parsed short
   yields
   all_goals first
     | (refine Yields.next (push_yields room.lazy) fun v _ more => ?_
