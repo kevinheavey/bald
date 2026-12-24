@@ -80,13 +80,14 @@ pub struct ImplicitScript {
     pub sections: Option<Sections>,
 }
 impl ImplicitScript {
-    /// Whether the script has layout of its own. GNU ld then opens its inputs
-    /// after all others. An `ASSERT` outside `SECTIONS` is recorded there too,
-    /// but leaves the inputs in their place.
+    /// Whether the script describes output sections. GNU ld then opens its
+    /// inputs after all others. An `ASSERT` outside `SECTIONS` is recorded
+    /// there too, with any assignments, but they leave the inputs in place.
     pub fn places_sections(&self) -> bool {
         self.sections.as_ref().is_some_and(|sections| {
             let commands = sections.commands();
-            commands.is_empty() || !commands.iter().all(|command| matches!(command, Command::Assert(..)))
+            commands.is_empty()
+                || commands.iter().any(|command| matches!(command, Command::Output(_) | Command::Discard(_)))
         })
     }
     pub fn has_directives(&self) -> bool {
