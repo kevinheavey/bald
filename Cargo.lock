@@ -24949,6 +24949,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-types",
  "bald-script-fill-eval",
+ "bald-layout-control",
 ]
 
 [[package]]

@@ -39,7 +39,6 @@ not only a fix.
 - Mach-O: a `.tbd` without `targets`, `archs` or `tbd-version`, and one with
   duplicate keys, is accepted; ld64.lld refuses it. Left: only a hand-made
   file is like that.
-- SPARC64's maximum page size differs from LLD's.
 
 ## Build-system integration
 

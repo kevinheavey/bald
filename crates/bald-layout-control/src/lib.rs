@@ -203,9 +203,12 @@ impl LayoutControl {
     pub fn builtin_separate_code(&self, arch: bald_elf_types::Arch, execute_only: bool) -> SeparateCode {
         match self.separate_code {
             Some(separate) => separate,
-            // A device image is embedded in another object. Keep its file
-            // pages packed, with separate R, RX and RW mappings in memory.
-            None if arch == bald_elf_types::Arch::Amdgpu && !execute_only => SeparateCode::Off,
+            // A device image is embedded in another object, and a SPARC page
+            // takes a megabyte. Keep their file pages packed, with separate
+            // R, RX and RW mappings in memory.
+            None if matches!(arch, bald_elf_types::Arch::Amdgpu | bald_elf_types::Arch::Sparc64) && !execute_only => {
+                SeparateCode::Off
+            }
             None if !self.ld_lld && !execute_only && !arch.is_x86_family() => SeparateCode::Off,
             // Page-aligning every LOAD in the file costs up to a maximum
             // page of padding per boundary: megabytes with huge pages (GNU ld
@@ -216,9 +219,12 @@ impl LayoutControl {
     }
 
     /// The boundary RELRO ends on. The loader protects it page by page and
-    /// no kernel page exceeds 64 KiB, so a larger maximum page (huge pages)
-    /// needs only that, not megabytes of file padding for each link.
+    /// no kernel page exceeds 64 KiB, or 8 KiB on SPARC, so a larger maximum
+    /// page needs only that, not megabytes of file padding for each link.
     pub fn relro_page(&self, arch: bald_elf_types::Arch, page: u64) -> u64 {
+        if arch == bald_elf_types::Arch::Sparc64 && self.max_page_size.is_none() {
+            return page.min(default_common_page_size(arch));
+        }
         let largest = arch.default_max_page_size().max(0x1_0000);
         if self.max_page_size.is_some_and(|max| max > largest) { page.min(largest) } else { page }
     }
@@ -343,6 +349,18 @@ pub fn parse_filler(arg: &str) -> Result<u8> {
     match u64::from_str_radix(digits, 16) {
         Ok(value) => u8::try_from(value).map_err(|_| anyhow::anyhow!("--filler={arg}: the filler is a single byte")),
         Err(_) => bail!("--filler: not a hexadecimal number: {arg}"),
+    }
+}
+
+/// The page size that images are laid out for when it is below the maximum:
+/// `CONSTANT(COMMONPAGESIZE)`.
+#[expect(clippy::wildcard_enum_match_arm)]
+pub fn default_common_page_size(arch: bald_elf_types::Arch) -> u64 {
+    use bald_elf_types::Arch;
+    match arch {
+        Arch::Sparc64 | Arch::M68k => 0x2000,
+        _ if arch.is_loongarch() => 0x4000,
+        _ => 0x1000,
     }
 }
 

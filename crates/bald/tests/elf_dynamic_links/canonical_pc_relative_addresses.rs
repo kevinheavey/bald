@@ -293,7 +293,11 @@ fn conditional_branches_keep_ordinary_plt_entries() {
                     &format!(".text\n.globl _start\n_start:\n.reloc .,{relocation},func\n.long {instruction}\n"),
                 );
                 for mode in ["--no-pie", "-pie"] {
-                    let out = t.link("exe", &object, &library, &[mode, "--no-dynamic-linker"]);
+                    // The PLT is in a segment of its own, out of reach of the
+                    // short branches over SPARC64's default 1 MiB pages, as
+                    // in GNU ld.
+                    let flags = [mode, "--no-dynamic-linker", "-z", "max-page-size=0x2000"];
+                    let out = t.link("exe", &object, &library, &flags[..if target == "sparc64" { 4 } else { 2 }]);
                     assert!(out.status.success(), "{target} {relocation} {mode}: {out:?}");
                     assert_eq!(t.published_address("exe"), 0, "{target} {relocation} {mode}");
                 }

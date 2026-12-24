@@ -442,7 +442,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             "common page size ({common:#x}) > maximum page size ({page_size:#x})"
         )));
     }
-    let common_page_size = common.unwrap_or(4096.min(page_size));
+    let common_page_size = common.unwrap_or(bald_layout_control::default_common_page_size(arch).min(page_size));
     let common_page_size = if args.elf.linking.ld_lld { common_page_size.min(page_size) } else { common_page_size };
     let target = TargetOptions {
         aarch64_branch_range: tuning.aarch64_branch_range,
