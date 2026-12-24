@@ -28,10 +28,10 @@ pub fn ordinary(section: &OutputSection, arch: Arch) -> bool {
 }
 
 /// Whether a section has initialized contents that can end the data. GNU ld's `_edata` skips RELRO sections, which
-/// lie before the data.
+/// lie before the data. The slots of a lazy GOT lie behind the RELRO range, even if its header is in there.
 #[inline]
 pub fn initialized(section: &OutputSection, (arch, lld): (Arch, bool), relro: (u64, u64)) -> bool {
-    let protected = !lld && relro.0 <= section.addr && section.addr < relro.1;
+    let protected = !lld && relro.0 <= section.addr && section.addr < relro.1 && section.size <= relro.1 - section.addr;
     !section.is_nobits() && !protected && ordinary(section, arch)
 }
 

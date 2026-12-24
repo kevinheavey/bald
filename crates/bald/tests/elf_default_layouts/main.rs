@@ -3,6 +3,7 @@
 mod aggregate_contributor_populations;
 mod arranged_like_the_proof_assumes;
 mod compact_segments_and_orphans;
+mod data_end_after_lazy_slots;
 mod data_order_in_a_large_link;
 mod default_script_insert;
 mod default_scripts_via_t;
