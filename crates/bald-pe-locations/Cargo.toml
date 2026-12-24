@@ -17,5 +17,8 @@ bald-source-lines.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-test-support-pe = { path = "../bald-test-support-pe" }
+
 [lints]
 workspace = true

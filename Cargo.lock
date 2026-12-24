@@ -20645,6 +20645,7 @@ dependencies = [
  "bald-error",
  "bald-pe-names",
  "bald-source-lines",
+ "bald-test-support-pe",
  "rustc-hash",
 ]
 
