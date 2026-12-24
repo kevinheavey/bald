@@ -28,6 +28,11 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
           | none => []
           | _ => [(less (raw-r.addend),r.addend),(less (there-r.addend),r.addend)]
         | .relative => [(target,if d.code then r.addend+4 else r.addend)]
+        -- Code of the large model counts from the start of the table.
+        | .fromTable => [(less ((c.table.getD 0 : Nat)+there-r.addend),r.addend)]
+        | .slotOffset .address => (match c.view.word c.bytes (less ((c.table.getD 0 : Nat)+there-r.addend)) with
+          | some (.moved n) | some (.fixed n) => [(n,(0 : Int))]
+          | _ => [])
         -- The word in the GOT, or what replaced it.
         | _ => (match c.view.word c.bytes target with | some (.moved n) | some (.fixed n) => [n] | _ => []).map (·,(0 : Int)) ++ [(target,0),(less there,0)]
       for (a,addend) in places do

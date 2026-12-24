@@ -87,6 +87,9 @@ def cases():
             # The code for thread-local variables makes GNU ld leave an empty relocation in a static PIE.
             position = ["-fPIC"] if mode == "static-pie" else []
             yield f"aimed-{mode}", {"aimed.c": AIMED}, ["-O1", "-fcf-protection=none", *position], [*link, "-Wl,--eh-frame-hdr"]
+    # In the large model, code counts from the GOT, and Clang's unwind records have distances of 8 bytes.
+    for mode in ("dynamic", "pie"):
+        yield f"large-{mode}", {"main.c": system_link.SORT, "work.c": system_link.WORK}, ["-mcmodel=large"], [*MODES[mode], "-lm", "-pthread"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
 

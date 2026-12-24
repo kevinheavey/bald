@@ -118,7 +118,7 @@ The checker prints `means`, `differs` with the conditions that fail, or `unknown
 
 Results on 2026-12-24:
 
-- **Eight programs in every kind of output**, and two more in some kinds, with GNU ld 2.42, LLD, Bald in both modes and the reference, from `gcc` and `clang` commands: 450 files, all right
+- **Eight programs in every kind of output**, and three more in some kinds, one of them in the large code model, with GNU ld 2.42, LLD, Bald in both modes and the reference, from `gcc` and `clang` commands: 474 files, all right
   except for the last fault of GNU ld below.
   All linkers refuse the only case without a file, `.preinit_array` in a shared object.
 - **Named damage** to each of these files, up to 28 kinds, such as a changed entry point, constructor count, symbol version, hash table,
