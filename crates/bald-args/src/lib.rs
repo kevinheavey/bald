@@ -323,7 +323,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             state.pe_size_errors.finish()?;
             state.last_wins.finish()?;
             bald_args_parser::finish_order_files(&mut state)?;
+            let search_dirs = state.common.print_version;
             let mut args = finish_parse(diagnostics, state, selected, incremental, rejected)?;
+            args.macho.print_search_dirs = args.macho.ld64_syntax && search_dirs;
             // ld64.lld also traces the dylib search when this is set, to any value.
             if args.macho.ld64_syntax && !args.macho.print_dylib_search {
                 args.macho.print_dylib_search = bald_env::get(bald_env::Var::RcTraceDylibSearching).is_some();

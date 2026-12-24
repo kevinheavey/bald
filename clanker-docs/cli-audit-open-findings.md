@@ -91,7 +91,7 @@ not only a fix.
 - `-y` misses trace lines with `--wrap` or an unused `--as-needed` library.
 - GNU mode lacks the notes that `--retain-symbols-file` overrides `-s`/`-S`
   and the "static version" hint after `-Bstatic -lX`.
-- Mach-O: `-v` lists no search paths; no "cannot export hidden symbol" for
+- Mach-O: no "cannot export hidden symbol" for
   `-hidden-l`; the `-application_extension` warning names the install name;
   a
   wrong-architecture `-bundle_loader` is an error where a wrong-architecture

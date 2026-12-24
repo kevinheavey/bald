@@ -12885,11 +12885,13 @@ dependencies = [
 name = "bald-macho-frontend"
 version = "1.0.0"
 dependencies = [
+ "bald-args-macho",
  "bald-elf-estimate",
  "bald-error",
  "bald-error-core",
  "bald-input-format",
  "bald-macho-driver",
+ "bald-macho-driver-paths",
  "bald-macho-load-types",
  "bald-native-runtime",
  "bald-native-types",
