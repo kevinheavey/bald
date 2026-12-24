@@ -428,7 +428,7 @@ bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "3.0.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "7.0.0" }
 bald-reloc-scan-amdgpu = { path = "crates/bald-reloc-scan-amdgpu", version = "3.0.0" }
 bald-relr-collect = { path = "crates/bald-relr-collect", version = "2.0.0" }
-bald-riscv-pcrel-pairs = { path = "crates/bald-riscv-pcrel-pairs", version = "6.1.0" }
+bald-riscv-pcrel-pairs = { path = "crates/bald-riscv-pcrel-pairs", version = "7.0.0" }
 bald-veneer-islands = { path = "crates/bald-veneer-islands", version = "1.0.0" }
 bald-version-script-parse = { path = "crates/bald-version-script-parse", version = "2.1.0" }
 bald-wasm-got-module = { path = "crates/bald-wasm-got-module", version = "1.0.0" }

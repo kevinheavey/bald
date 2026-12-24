@@ -23823,7 +23823,7 @@ version = "2.1.0"
 
 [[package]]
 name = "bald-riscv-pcrel-pairs"
-version = "6.1.0"
+version = "7.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
