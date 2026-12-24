@@ -136,6 +136,9 @@ structure Loaded (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   starts : ∃ w, Began (At rules T ss ss' (Within g)) w c c'
   quiet : Quiet rules T ss (Within g) c c'
   ends : g'.vaddr.val + g'.memsz.val = c'.address.val ∧ g'.offset.val + g'.filesz.val = c'.offset.val
+  /-- The LOAD ends with its last section, or at the end of that page if RELRO protects the section. -/
+  tight : ∀ s s', ss[g.last.val]? = some s → ss'[g.last.val]? = some s' → lives s' →
+    g'.vaddr.val + g'.memsz.val = if (rules.relro && (T s).relro) = true then Mir.up (fin s') rules.pages.relro.val else fin s'
   /-- Only the LOAD of the headers starts before the cursors. -/
   fresh : lead = false → Mir.up c.address.val rules.pages.load.val ≤ g'.vaddr.val ∧ c.offset.val ≤ g'.offset.val
 
@@ -219,7 +222,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   have co₃ : c₃.offset.val = c₂.offset.val := congrArg _ file.1
   have onPage : p.val % rules.pages.load.val = v.val % rules.pages.load.val := mod_.symm
   have back {i t} (h : Within g i) (k : ss'[i]? = some t) := state.spread.back h k
-  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.symm.trans k),?_,?_⟩
+  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.symm.trans k),?_,?_,?_⟩
   · intro _ i a b h q r z
     cases on : w₂.relro with
     | false => exact le_trans (state.shield.shut on i a b h q r z) grown
@@ -265,6 +268,9 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
     exact ⟨fun a h => by rw [x.relro]; exact b.kept a (from_.trans h),
       fun h a k => b.fresh (from_.trans h) a (x.relro.symm.trans k),fun h => by rw [x.relro]; exact b.runs h⟩
   · rw [va,fa]; omega
+  · intro s s' f f' live
+    obtain ⟨a,b⟩ := state.ends g.last.val s s' low rfl f f' live.1
+    rw [va,mem,x.memory.2,a,b live.2]
   · intro no
     have far := start.fresh (by rintro ⟨rfl,b⟩; simp [b] at no)
     rw [va,fa]
@@ -293,6 +299,10 @@ structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Sli
   /-- Headers with a LOAD of their own keep their pages. -/
   heads : rules.apart = true → ∀ k g, k < n → gs'[k]? = some g →
     Mir.up c.address.val rules.pages.load.val ≤ g.vaddr.val ∧ c.offset.val ≤ g.offset.val
+  /-- What `Loaded.tight` says about each LOAD. -/
+  tight : ∀ k g g' s s', k < n → gs[k]? = some g → gs'[k]? = some g' → g.first.val ≤ g.last.val → ss[g.last.val]? = some s →
+    ss'[g.last.val]? = some s' → lives s' →
+    g'.vaddr.val + g'.memsz.val = if (rules.relro && (T s).relro) = true then Mir.up (fin s') rules.pages.relro.val else fin s'
 
 theorem Mapped.keep {rules ss ss' g g'} (m : Mapped rules ss g g') (h : ∀ i, Within g i → ss'[i]? = ss[i]?) :
     Mapped rules ss' g g' :=
@@ -327,7 +337,7 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
   have a₁ := x.later
   have a₂ := y.later
   refine ⟨(x.spread.join y.spread early ⟨a₁.1,le_rfl,a₂.1⟩ ⟨a₁.2,le_rfl,a₂.2⟩).cast split,⟨?_,?_⟩,
-    ⟨by omega,by omega⟩,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_⟩
+    ⟨by omega,by omega⟩,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_⟩
   · intro _ i s s' h f f' z
     rcases (split i).mp h with h|h
     · rw [kept i h] at f'
@@ -384,6 +394,15 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
       exact ⟨le_trans (up_mono (valid_pos fit.load) a₁.1) far.1,le_trans a₁.2 far.2⟩
     · rw [old k e] at f
       exact x.heads own k h (by omega) f
+  · intro k h h' s s' lt f f' le q q' live
+    by_cases e : k = n
+    · subst e
+      obtain rfl := Option.some.inj (at_.symm.trans f)
+      obtain rfl := Option.some.inj (new.symm.trans f')
+      exact y.tight s s' ((fresh _ ⟨le,by omega⟩).trans q) q' live
+    · rw [old k e] at f'
+      rw [kept _ ⟨k,h,by omega,f,le,by omega⟩] at q'
+      exact x.tight k h h' s s' (by omega) f f' le q q' live
 
 /-- Every LOAD and its sections get places, or the caller learns what does
 not fit. LOADs come in the order of their sections. -/
@@ -411,7 +430,7 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
       ⟨le_rfl,le_rfl⟩,⟨⟨0#u64,0#u64,false,false,none⟩,fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),by simp⟩,
       fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ k _ _ _ lt => absurd lt (by omega),
-        fun _ k _ lt => absurd lt (by omega)⟩
+        fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩
   rintro n ⟨outs,segs,c₁,previous,k⟩ ⟨rfl,le,first_,same,ss',o',others,state⟩
