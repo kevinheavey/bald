@@ -905,8 +905,8 @@ def slots : Bool :=
 
 /-! ## Unwinding -/
 
-/-- The bytes of a frame record or header at `at_` are those of the input, with its references. GNU ld removes padding, and
-linkers can add it. Then the instructions, which start at `first`, have to mean the same. -/
+/-- The bytes of a frame record or header at `at_` are those of the input, with its references. Linkers can add padding, which is
+zeros, or remove it. Then the instructions, which start at `first`, have to be whole. -/
 def recorded (i : Nat) (r : Frames.Record) (first at_ : Nat) : Bool := (do
   let d := c.data i
   let file := c.program.atoms[i]!.file
@@ -920,8 +920,8 @@ def recorded (i : Nat) (r : Frames.Record) (first at_ : Nat) : Bool := (do
   let same := fun q => Elf.bytes c.bytes (p+q) == Elf.bytes d.data (r.start+q)
   guard ((List.range (min size r.size-8)).all fun q => free (8+q) || same (8+q))
   if r.size ≤ size then return (List.range (size-r.size)).all fun q => Elf.bytes c.bytes (p+r.size+q) == 0
-  let ops := fun (b : ByteArray) (p n : Nat) => LinkReference.Frames.Cfa.decode ((List.range (n-first)).map fun q => Elf.bytes b (p+first+q))
-  return first ≤ size && (ops c.bytes p size).isSome && ops c.bytes p size == ops d.data r.start r.size).getD false
+  return first ≤ size && (List.range (r.size-size)).all (fun q => Elf.bytes d.data (r.start+size+q) == 0) &&
+    (LinkReference.Frames.Cfa.decode ((List.range (size-first)).map fun q => Elf.bytes c.bytes (p+first+q))).isSome).getD false
 
 /-- Where the instructions of a header start. -/
 def headerRules (b : ByteArray) (p : Nat) : Nat :=
@@ -932,9 +932,9 @@ def headerRules (b : ByteArray) (p : Nat) : Nat :=
   if text.isEmpty then q-p else let (size,next) := Frames.leb b q; next+size-p
 
 /-- For each function that the file has, a search of the table finds the record of the inputs, with its personality
-routine and exception table. No other record starts in the function. Files before `from_` do not count. -/
+routine and exception table. No other record starts at the function or in it. Files before `from_` do not count. -/
 def frames (rows : Array Unwind.Row) (from_ : Nat := 0) : Bool := (do
-  guard (Unwind.sorted rows)
+  guard ((List.range (rows.size-1)).all fun i => rows[i]!.1 < rows[i+1]!.1)
   for i in [:c.program.atoms.size] do
     let a : Atom := c.program.atoms[i]!
     if !Frames.named a.data || a.file < from_ then continue
@@ -956,7 +956,10 @@ def frames (rows : Array Unwind.Row) (from_ : Nat := 0) : Bool := (do
       guard (rows.size != 0 && hit.1 == code && Compare.alone rows code size)
       let first ← (Frames.instructions a.data.data start encoding r.start).toOption
       guard (c.recorded i r first hit.2)
-      guard (c.recorded i header (headerRules a.data.data start) (hit.2+4-(← c.number (hit.2+4) 4)))
+      -- The distance to the header, which itself has a zero there.
+      let back ← c.number (hit.2+4) 4
+      guard (back ≤ hit.2+4 && c.number (hit.2+4-back+4) 4 == some 0)
+      guard (c.recorded i header (headerRules a.data.data start) (hit.2+4-back))
       let q ← c.near (hit.2+8) 8
       guard ((Frames.address c.bytes encoding q (hit.2+8)).toOption == some code)
   return true).getD false
