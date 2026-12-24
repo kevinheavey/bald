@@ -47,7 +47,9 @@ pub fn adds_exports(object: &Object<'_>, opts: &bald_wasm_options::Options) -> b
 /// The object's constructors (priority and function), the exports it
 /// names itself and their functions, its data in [`bounded`] segments (by
 /// size and alignment), its custom sections and its explicitly named
-/// imports, hashed and sorted: a patch places none of them anew.
+/// imports, hashed and sorted: a patch places none of them anew. So are the
+/// COMDATs another input's copy won, whose part in this the image lacks: an
+/// edit that drops the other copy would bring it.
 pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let name = |symbol: usize| object.symbols.get(symbol).map_or("", |s| s.name).as_bytes();
     let constructors = object.constructors.iter().enumerate().map(|(ordinal, &(priority, symbol))| {
@@ -121,6 +123,8 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let indexes = |chunk| object.relocs(chunk).iter().any(|r| matches!(r.kind, 6 | 20));
     let table32 = (object.memory64 && object.table_types.iter().any(|ty| !ty.wide) && object.code.iter().any(indexes))
         .then(|| hash(&[b"table32", unit.as_bytes()]));
+    let lost = object.comdats.iter().filter(|group| object.comdat_discarded(group) == Some(true));
+    let lost = lost.map(|group| hash(&[b"comdat", unit.as_bytes(), group.name.as_bytes()]));
     let mut items: Vec<u64> = (constructors.chain(exports).chain(exported).chain(bounded))
         .chain(custom)
         .chain(imports)
@@ -128,6 +132,7 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         .chain(tables)
         .chain(tags)
         .chain(table32)
+        .chain(lost)
         .collect();
     items.sort_unstable();
     items
