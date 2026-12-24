@@ -7,7 +7,6 @@
 //! without IFUNCs when no section has relaxation deletions.
 pub mod eager;
 
-use bald_elf_abi::Sym;
 use bald_input_types::{FileId, InputSectionId, InputSymbolId, ObjectFile, SectionId};
 use bald_layout_assign_symbols::section_sym_value;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
@@ -84,19 +83,28 @@ fn frame_label(
     layout.eh.label((layout.eh_sec, layout.outsecs), id, value)
 }
 
-/// The value of an absolute symbol, or of one in a section that keeps its place.
+/// Whether the section of a symbol was dropped or rebuilt.
 #[inline(always)]
-fn section_address(
+fn without_place(placed: Option<(SectionId, &Placement)>) -> bool {
+    placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC)
+}
+
+/// The value of a symbol without an address in an output section: an absolute one, or one in merged data.
+#[inline(always)]
+fn other_address(
     layout: LocalLayout<'_, '_>,
     object: &ObjectFile<'_>,
-    (file_index, index, symbol): (usize, usize, &Sym),
+    (file_index, index): (usize, usize),
     placed: Option<(SectionId, &Placement)>,
 ) -> u64 {
-    if let Some(address) = ordinary_address(layout.outsecs, placed, symbol.is_abs(), symbol.st_value) {
-        return address;
-    }
     let id = InputSymbolId::from_usize_unchecked(file_index, index);
     section_sym_value(object, id, placed, layout.outsecs, layout.merge, &Deletions::default()).unwrap_or(0)
+}
+
+/// ELF32 addresses wrap at 4 GiB.
+#[inline(always)]
+fn wrapped(object: &ObjectFile<'_>, address: u64) -> u64 {
+    if object.elf32 { address & u64::from(u32::MAX) } else { address }
 }
 
 /// Keep the physical placement for the eager symbol record. A rebuilt
@@ -110,21 +118,23 @@ fn evaluate<'a>(
 ) -> (u64, Option<(SectionId, &'a Placement)>, bool) {
     let symbol = &object.symbols[index];
     let placed = placed(layout, file_index, object, index);
-    let dropped =
-        placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC);
     if symbol.is_undef() {
-        return (0, placed, dropped);
+        return (0, placed, without_place(placed));
     }
-    if let Some(address) = frame_label(layout, file_index, placed, symbol.st_value) {
-        return (address, placed, false);
+    // Most symbols end here. A section without a place has no output section.
+    if let Some(address) = ordinary_address(layout.outsecs, placed, symbol.is_abs(), symbol.st_value) {
+        return (wrapped(object, address), placed, false);
+    }
+    if without_place(placed) {
+        let label = frame_label(layout, file_index, placed, symbol.st_value);
+        return (label.unwrap_or(0), placed, label.is_none());
     }
     // Without a placement only an absolute symbol can have a value.
     // Other missing sections would yield an error discarded by unwrap_or.
-    if dropped || placed.is_none() && !symbol.is_abs() {
-        return (0, placed, dropped);
+    if placed.is_none() && !symbol.is_abs() {
+        return (0, placed, false);
     }
-    let value = section_address(layout, object, (file_index, index, symbol), placed);
-    (if object.elf32 { value & u64::from(u32::MAX) } else { value }, placed, false)
+    (wrapped(object, other_address(layout, object, (file_index, index), placed)), placed, false)
 }
 
 #[cfg(test)]
