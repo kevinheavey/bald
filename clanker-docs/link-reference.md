@@ -123,6 +123,9 @@ in GNU mode (run as `ld` or with a leading `--flavor ld.bfd`):
   requested entry point. [Links with thread-local storage or unwind records](../verification/LinkReferenceFramePool.lean)
   also supply the TLS block and, with `--eh-frame-hdr`, one index entry for each function.
 
+This covers freestanding static programs only. [The claim about a whole link](link-claim.md) joins it with
+a second half for all other kinds of output, and says what to read and what is assumed.
+
 The first version asked for more, and Bald, GNU ld and LLD all broke it:
 
 * Acceptance cannot be equal. The reference refuses some working programs, for
@@ -215,7 +218,8 @@ stage, so the request in the statement includes them.
 Layouts can differ, so equal bytes are not required. The statement is not
 proved for Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence)
 does that. `reference_equivalent` proves it for the reference itself, which
-shows that the statement can be satisfied. `audited` proves that a file which
+shows that the statement can be satisfied. That proof is one step, because `Realizes` accepts the file
+that the reference makes. `audited` proves that a file which
 passes `--audit` realizes its request, given that order, so the tests against
 other linkers check the same property on each input.
 

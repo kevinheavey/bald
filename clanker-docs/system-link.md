@@ -69,6 +69,8 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkPlt`, `SystemLinkWrite` | Write PLT code and all other bytes |
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
+| `SystemLinkMeaning`, `SystemLinkMeaningOwn` | State [what a file has to mean](link-claim.md), whoever wrote it, and check it before the file is used |
+| `SystemLinkMeaningFind` | Find the places of the sections in another linker's file for that check |
 | `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareScript`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
 | `SystemLinkCompareThread` | Follow each [thread-local access](link-tls.md#the-same-results-without-a-profile) of a compared file |
 | `SystemLinkComparePlain` | The same for [static files of other machines](#static-files-of-other-machines) |
@@ -904,6 +906,9 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 
 ## Behavior worth knowing
 
+- On x86-64 without a placement script, the linker checks its file against [the claim](link-claim.md) (`emit`). The error "the output does not mean what the command
+  says" is a fault of this linker, or the inputs contradict themselves, for example with two relocations for one instruction.
+- A hidden symbol that a library needs is an error, as in GNU ld. LLD links it, and so does `--flavor ld.lld`.
 - An indirect function that a program exports is published as its PLT entry, so
   every module sees one address. GNU ld gives it two in a PIE.
 - For a name with a version, only the version script node of that version
