@@ -1645,6 +1645,37 @@ fn a_renamed_library_without_a_soname_is_linked_in_full_with_an_edit() {
     assert!(stdout(&t.path("out"), &[]).starts_with("hello"));
 }
 
+/// A move of the library alone, after a patch that laid an object out again. The library is too large
+/// for the proof of an edit in place, so the one for objects laid out again is the first to read it.
+/// Only a link that forks records the hash of such a file, so these do.
+#[test]
+fn a_renamed_large_library_without_a_soname_is_linked_in_full_after_a_patch() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let source = t.path("named.c");
+    std::fs::write(&source, "int named(void) { return 3; }\n").unwrap();
+    let before = t.path("libx1.so");
+    output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&before).arg(&source), "gcc");
+    std::fs::File::options().write(true).open(&before).unwrap().set_len(65 << 20).unwrap();
+    let object = t.pie("lib.c", &growing_library("", 0, "hi"));
+    // Times that could still change make the library an edit.
+    let settle = || std::thread::sleep(std::time::Duration::from_millis(100));
+    settle();
+    let relink = |t: &TestDir, inputs: &[PathBuf]| {
+        let mut command = pie_command(t, "out", &["-Wl,--fork"], inputs);
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"))
+    };
+    let inputs = [main.clone(), object.clone(), before.clone()];
+    expect_route(relink(&t, &inputs), "full");
+    t.pie("lib.c", &growing_library("", 2, "hello"));
+    expect_route(relink(&t, &inputs), "replace");
+    let after = t.path("libx2.so");
+    std::fs::rename(&before, &after).unwrap();
+    settle();
+    let log = expect_route(relink(&t, &[main, object, after]), "full");
+    assert!(log.contains("the name of a renamed input can reach the output"), "{log}");
+    assert!(stdout(&t.path("out"), &[]).starts_with("hello"));
+}
+
 /// An object can ask for a library by name (`.deplibs`, clang's `#pragma comment(lib, ...)`).
 /// The library is an input of the link, so an edit of the request needs a full link.
 #[test]

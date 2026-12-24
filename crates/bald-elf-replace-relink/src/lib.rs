@@ -283,7 +283,7 @@ pub fn prepare<'cmd>(
             Err(Some(format!("its changed inputs: {miss:?}")))
         }
         ForeignVerdict::Null(plan) if active(context.cache_read()) && !Renames::of(plan.rename.as_ref()).is_empty() => {
-            Ok(attempt(ForeignChanges::new(plan.into_update(), Vec::new())))
+            named(ForeignChanges::new(plan.into_update(), Vec::new())).map(attempt)
         }
         ForeignVerdict::Null(_) => Err(None),
     }

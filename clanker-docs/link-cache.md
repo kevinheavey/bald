@@ -77,6 +77,9 @@ rejects a value that is moved out of in one branch only. So an input crosses the
   again. The library was then missing from the output, or stayed in it.
 - A shared library without a soname moved in the same build as an edit that lays an object out again. The
   output still named its old path. An edit in place had always checked for this.
+- The same library moved alone, after an object had been laid out again. If it was over the 64 MiB that the proof
+  of an edit in place reads, that proof stopped before it compared names. The next one found nothing changed, and
+  its answer was not checked. Tests that pass `--no-fork` cannot see this: such a link does not hash a large file.
 
 ## The deleted Kani checks
 
