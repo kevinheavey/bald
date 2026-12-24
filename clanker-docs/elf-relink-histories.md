@@ -162,8 +162,8 @@ Full links that may surprise:
   size are then patched. The message is "an input could not be proven unchanged
   or stable", though the reason is the changed size.
 - Most C++ edits, above all of headers, change more than the size limits allow.
-- A MinGW link through LLD's driver never patches an edit
-  (see [PE histories](pe-relink-histories.md)).
+- A MinGW link through LLD's driver never patched an edit when this ran. It does
+  now (see [PE histories](pe-relink-histories.md#mingws-constructor-lists)).
 
 ### Shared libraries with the same interface
 

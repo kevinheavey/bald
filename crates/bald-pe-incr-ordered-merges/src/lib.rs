@@ -2,7 +2,9 @@
 //! coordinates its patch state relies on.
 
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE};
+use bald_coff_types::{
+    IMAGE_SCN_ALIGN_MASK, IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE,
+};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
@@ -89,19 +91,18 @@ pub fn ordered_renames(
         {
             continue;
         }
-        if !gnu_tables && target == b".rdata" && synthetic_runtime_list(prepared, names(), source, name) {
+        // The runtime lists keep their geometry through the input invariant
+        // checks (`bald_pe_incr_refs::policy::runtime_list`), and their
+        // sentinels lie outside input-owned slots.
+        let list = target == b".rdata"
+            && (prepared.ctor_list_out.is_some_and(|id| id.index() == source)
+                || prepared.dtor_list_out.is_some_and(|id| id.index() == source));
+        if list && (gnu_tables || understood_lists(par, prepared, objects, names())) {
             continue;
         }
-        // GNU's default runtime lists retain fixed geometry through the input
-        // invariant checks; their sentinels remain outside input-owned slots.
         // GNU CRT shape changes require script-symbol replay; the ordered
         // proof rejects those edits while retaining ordinary body patches.
-        if gnu_tables
-            && target == b".rdata"
-            && (name == b".CRT"
-                || prepared.ctor_list_out.is_some_and(|id| id.index() == source)
-                || prepared.dtor_list_out.is_some_and(|id| id.index() == source))
-        {
+        if gnu_tables && target == b".rdata" && name == b".CRT" {
             continue;
         }
         // Image-coordinate proofs cover generated tables without input storage.
@@ -167,27 +168,29 @@ fn input_names<'a>(par: &bald_par::Par, objects: &'a [CoffObject<'a>]) -> rustc_
     names
 }
 
-/// MinGW's generated [-1, 0] arrays have no input-owned entries to replay.
-fn synthetic_runtime_list(
+/// Whether every input section in LLD's runtime lists is one a patch keeps
+/// in its place, with an alignment of its own: BFD's default for an i386
+/// section without one is not LLD's, and the invariants do not tell them apart.
+fn understood_lists(
+    par: &bald_par::Par,
     prepared: &Prepared<'_>,
+    objects: &[CoffObject<'_>],
     names: &rustc_hash::FxHashMap<&[u8], Vec<u32>>,
-    source: usize,
-    name: &[u8],
 ) -> bool {
-    if !matches!(name, b".ctors" | b".dtors") {
-        return false;
-    }
-    let size = if prepared.i386 { 8 } else { 16 };
-    if ![prepared.ctor_list_out, prepared.dtor_list_out]
-        .into_iter()
-        .flatten()
-        .any(|id| id.index() == source && prepared.original_size(id) == size)
-    {
-        return false;
-    }
-    names.keys().all(|&input| {
-        input != name
-            && input != &name[..name.len() - 1]
-            && !input.strip_prefix(name).is_some_and(|suffix| suffix.starts_with(b"."))
+    let listed = |name: &[u8]| name.starts_with(b".ctor") || name.starts_with(b".dtor");
+    let mut owners: Vec<u32> =
+        names.iter().filter(|(name, _)| listed(name)).flat_map(|(_, owners)| owners).copied().collect();
+    owners.sort_unstable();
+    owners.dedup();
+    par.iter(&owners).all(|&owner| {
+        let (object, placements) = (&objects[owner as usize], &prepared.placements[owner as usize]);
+        placements.iter().enumerate().filter(|(_, placement)| !placement.dropped()).all(|(si, _)| {
+            let name = object.section_name_at(si);
+            let chars = object.sections[si].characteristics;
+            !listed(name)
+                || bald_pe_incr_refs::policy::runtime_list(name)
+                    && chars & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_CNT_UNINITIALIZED_DATA) == 0
+                    && !(prepared.i386 && chars & IMAGE_SCN_ALIGN_MASK == 0)
+        })
     })
 }

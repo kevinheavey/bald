@@ -250,20 +250,20 @@ fn capture(
                 let edge = labels.take(name_key(&name), rva);
                 label = edge.is_some();
                 edge.or_else(|| {
-                    let covering = old_owner(&owners, rva)?;
-                    let own = !starts(&owners, covering, rva)
-                        || objects.iter().find(|(i, _)| *i == covering).is_none_or(|(_, object)| {
-                            let names = starting.entry(covering).or_insert_with(|| starting_locals(object));
-                            names.contains(&name[..])
-                        });
-                    own.then_some(covering).or_else(|| labels.take_empty(name_key(&name))).or(Some(covering))
+                    let covering = old_owner(&owners, rva);
+                    let own = covering.filter(|&at| {
+                        let mut lacks =
+                            |o| !starting.entry(at).or_insert_with(|| starting_locals(o)).contains(&name[..]);
+                        !(starts(&owners, at, rva) && objects.iter().any(|(i, object)| *i == at && lacks(object)))
+                    });
+                    own.or_else(|| labels.take_empty(name_key(&name))).or(covering)
                 })
             }
         } else {
             None
         };
         if row[16] == IMAGE_SYM_CLASS_STATIC && owner.is_none() {
-            return Err("COFF local symbol has no contribution owner".into());
+            return Err(format!("COFF local symbol `{}` has no contribution owner", String::from_utf8_lossy(&name)));
         }
         rows.push(Row { label, source, name, value, section, kind: Le::get_at::<u16>(row, 14), class: row[16], owner });
     }

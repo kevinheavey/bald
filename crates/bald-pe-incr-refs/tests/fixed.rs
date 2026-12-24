@@ -11,7 +11,10 @@ fn fixed_sections_require_the_full_prefix_and_list_boundary() {
         assert!(!fixed_position(format!("{list}_extra").as_bytes()));
         assert!(!fixed_position(&list.as_bytes()[1..]));
     }
-    for name in ["", ".", ".CRT", ".CRTX", ".rtc", ".tls", ".text", ".rdata", "xctors"] {
+    for list in [".ctor", ".dtor", ".ctors$a", ".dtors$a"] {
+        assert!(fixed_position(list.as_bytes()), "{list}");
+    }
+    for name in ["", ".", ".ctor.1", ".ctorx", ".CRT", ".CRTX", ".rtc", ".tls", ".text", ".rdata", "xctors"] {
         assert!(!fixed_position(name.as_bytes()), "{name}");
     }
 }

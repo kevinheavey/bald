@@ -122,9 +122,9 @@ relinked for MSVC and MinGW. These edits link in full, and should until what the
 | Adds an import from a DLL the image did not use, for LLD | Descriptors follow the order in which the link found the DLLs. The state does not record it. |
 | Drops a DLL's last import | The loader would still load the DLL and run its entry point. |
 | Pulls in an import of a GNU import library | Its `.idata$N` parts must stay between the library's head and tail members, and several members share a DLL's terminator. A patch that reordered such parts once crashed programs at their first import (`7381fddbe`). |
-| Changes an object whose DWARF a MinGW image keeps | A patch would leave holes in `.debug_*`. Such links keep no room by default; `-S` and `--pdb` links do patch. |
+| Changes an object whose DWARF a MinGW image keeps | A patch would leave holes in `.debug_*`. Such links keep no room by default; `-S` and `--pdb` links do patch. See [debug builds](#mingw-debug-builds). |
 | Adds a weak symbol, export or other directive, or, with `--export-all-symbols`, a global | The full link decides what these bind and export, and writes the import library. |
-| Any edit of a MinGW link through LLD's driver whose inputs have `.ctors` or `.dtors` sections | No patch state is recorded. LLD lays the list out between generated end marks, and only an empty list is known to stay as it was. A patch would need each entry's place and the marks' bounds. |
+| Adds, drops or resizes an entry of `.ctors` or `.dtors`, or changes its priority or alignment | See [below](#mingws-constructor-lists). A new C++ static object or `__attribute__((constructor))` does this; edits of the functions that the entries name patch. |
 | Changes the shape of a `.CRT$`, `.rdata$` or other `$` table in a GNU link | The linker script's `___crt_xc_start__` and such mark the bounds of `.CRT$`, and code in unchanged objects uses them. The refusal covers the other tables too. Narrowing it to `.CRT$` was tried: GCC and Clang programs patched no more edits, as they then met one of the next two refusals or a change of archive members. |
 | Adds or drops an inline function or vtable in a GCC program | Another contribution lies between the entries of `.xdata$`, so the table cannot be laid out alone. |
 | Changes an object with GCC's inline or template data | GCC marks its COMDATs as selected by size or contents, and the state has no contents to compare. |
@@ -135,3 +135,62 @@ Release builds, `/opt:ref` and `--gc-sections` leave no room for patches, or lit
 A Rust program for Windows built on another system links in full after every edit,
 because rustc deletes the image before each link. The proof of the side outputs needs the image's file identity, and only a hard
 link kept beside the cache preserves that. Bald keeps one on Windows only (`bald-pe-driver-relink-commit`).
+
+## MinGW's constructor lists
+
+GCC's C++ and `crtend.o` put function pointers in `.ctors` and `.dtors`, and so does Clang for MinGW. The linker
+puts -1 before each list and 0 after it, and the runtime reads up to the first 0. Until 2026-12-24 a link through
+LLD's driver with any such section recorded no patch state, so nothing patched. GNU's driver already patched them.
+
+The state needs no list of its own. Each entry's place follows from what the state already has:
+
+- Every contribution to a list never moves (`fixed_position`). One without a recorded place, such as a new object's, refuses the patch.
+- Each object's invariants hold the name, size and alignment of its list sections, in order. A change of any links in full, so the
+  marks and all other entries stay where they are. Alignment is new there: padding that a full link would close up reads as the end of the list.
+- The entries' relocations are applied again, so an entry follows its function, or names another.
+
+Anything else in the lists' sections (code, zero-filled data, names such as `.ctors_a`, or an i386 section without an
+alignment, where BFD's default differs from LLD's) still records no state. The digest changed, so the state's format did too.
+
+Behind it lay a second refusal, "COFF local symbol has no contribution owner": the members of import libraries have
+labels in empty sections, and one past the last contribution of an output had no owner. The policy records such labels already.
+
+`runtime_lists` in `incremental_pe` tests both.
+
+Lua and zstd were replayed with MinGW GCC 13 at `-O0`, `--incremental` and no `-g`, each program run under Wine. Links that did not change are left out.
+
+| History | Edits | Patched before | Patched now |
+| --- | --- | --- | --- |
+| Lua, LLD's driver | 57 | 0 | 57 |
+| Lua, GNU's driver | 57 | 57 | 57 |
+| zstd, LLD's driver | 41 | 0 | 36 |
+| zstd, GNU's driver | 41 | 36 | 36 |
+
+The other five zstd edits change which archive members are needed. No link differed from a clean one, and PeLinkMeaningReplay accepted
+those through LLD's driver.
+
+The first link with `--incremental` through LLD's driver now writes the state it used to give up on: 91 million instructions instead of
+61 for zstd, about 0.3 ms of 12. An edit then takes 8 million instead of 59. Links without `--incremental`, null links and GNU's driver cost what they did.
+
+## Which driver a MinGW build uses
+
+- GCC from Ubuntu and Debian has its linker's full path compiled in (`--with-ld`), so `-B` and `-fuse-ld=lld` run GNU ld whatever the
+  directory holds. A directory with a `collect2` that starts Bald gets round that. Upstream's own search does honour `-B`:
+  as `ld` or `ld.bfd` Bald follows GNU ld, and with `-fuse-ld=lld` LLD.
+- Clang runs what `--ld-path` names: `ld.lld` follows LLD, and `ld` or `bald` GNU ld.
+- Rust's `windows-gnu` targets link through `x86_64-w64-mingw32-gcc`, so the same holds. But rustc passes `--gc-sections`, and an edit then
+  links in full with either driver: "the patch could change the GNU PE live section set". With `-C link-dead-code`, `--incremental` and
+  the image kept, some edits patch. `windows-gnullvm` needs llvm-mingw's Clang, which defaults to LLD; it was not tried.
+
+By default a link prepares for patches only if its objects have debug information, and then the next section applies.
+So `--incremental`, or `BALD_INCREMENTAL=1`, is what makes a MinGW program patch.
+
+## MinGW debug builds
+
+DWARF does block ordinary `-g` builds, with every driver, unless `--incremental` is given. With it, an edit
+patches only while each section of the object, DWARF included, keeps its size. This is left as it is:
+
+- Room for patches costs about 2 MB in each program, and `strip` keeps it. With `-g`, a hello-world of 100 KB becomes 2.1 MB, and
+  after `strip` 2.0 MB rather than 15 KB. That is too much for links that may never be repeated.
+- Only `--incremental` links could gain from patching DWARF. New contributions could go behind the old ones, and the old units become
+  dummy units, as in gold's incremental links. Line tables, `.debug_aranges` and `.debug_frame` are read from start to end too and need the same. Nobody has tried it.

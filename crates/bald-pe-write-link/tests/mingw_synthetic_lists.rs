@@ -33,10 +33,14 @@ fn record(extra: &str, i386: bool) -> bool {
 }
 
 #[test]
-fn only_generated_empty_mingw_runtime_lists_gain_native_state() {
+fn runtime_lists_whose_shape_a_patch_can_keep_gain_native_state() {
     assert!(record("", false));
     assert!(record("", true));
-    for extra in [".section .ctors,\"dw\"\n.quad start\n", ".section .ctors.100,\"dw\"\n", ".section .dtors,\"dw\"\n"] {
-        assert!(!record(extra, false), "input-owned list was admitted: {extra}");
+    for list in ["ctors", "ctors.100", "dtors", "dtors$b"] {
+        assert!(record(&format!(".section .{list},\"dw\"\n.quad start\n"), false), "{list}");
+        assert!(record(&format!(".section .{list},\"dw\"\n.long start\n"), true), "{list}");
+    }
+    for odd in [".section .ctors_a,\"dw\"\n.quad start\n", ".section .ctors,\"bw\"\n.zero 8\n"] {
+        assert!(!record(odd, false), "a list that is not understood was admitted: {odd}");
     }
 }
