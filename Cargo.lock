@@ -16120,6 +16120,7 @@ dependencies = [
  "bald-got-key",
  "bald-input-types",
  "bald-layout-ifunc-aliases",
+ "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-symbol-range",
  "bald-layout-types",

@@ -101,13 +101,13 @@ impl<'a> BindingPolicy<'a> {
     ) -> bool {
         let global = &resolution.globals[id.index()];
         // Protection applies to COMMON too, before storage is assigned.
-        if !self.lld && matches!(global.def, Definition::LinkerDefined) && resolution.start_stop_defined.contains(&id) {
-            return false;
-        }
         // A protected definition cannot be interposed, so its pointers and
         // GOT slots bind locally (RELATIVE), in GNU mode too: GNU ld 2.44
         // kept protected addresses symbolic (PR 33260).
         if global.visibility() == 3 {
+            return false;
+        }
+        if !self.lld && matches!(global.def, Definition::LinkerDefined) && resolution.start_stop_defined.contains(&id) {
             return false;
         }
         let symbol =
