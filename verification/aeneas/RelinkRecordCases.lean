@@ -54,4 +54,22 @@ def RelinkPlaces : Option (List Nat) :=
 def RelinkAppeared : Option Bool :=
   (value (bald_fast_relink_sweep.changed ⟨.new _,.new _,.new _,none,false⟩ (some (.new _)) false)).map Option.isSome
 
+def exact : core.cmp.Eq Std.U64 := { partialEqInst := core.cmp.PartialEqU64 }
+def copy : core.marker.Copy Std.U64 := ⟨core.clone.CloneU64⟩
+def hash : core.hash.Hash Std.U64 := ⟨fun _ _ s => ok s⟩
+def always : core.ops.function.Fn Unit (Std.U64 × Std.U64) Bool :=
+  let once : core.ops.function.FnOnce Unit (Std.U64 × Std.U64) Bool := ⟨fun _ _ => ok false⟩
+  ⟨⟨once,fun _ _ => ok (false,())⟩,fun _ _ => ok false⟩
+
+def slice {T : Type} (a b : T) : Slice T := .from [a,b] (by simp; scalar_tac)
+
+/-- Two inputs would both be under the name 9. -/
+def RelinkOneName : Option Bool :=
+  (value (manifest.paired copy exact hash always (slice (1#u64,0#usize) (2#u64,0#usize)) (slice 9#u64 9#u64) ())).map Option.isSome
+
+/-- The second input is gone, and the first is still there. -/
+def RelinkGone : Option (List (Option Nat)) :=
+  (value (manifest.fates copy exact hash exact hash (slice 1#u64 2#u64) (slice 5#u64 6#u64) ⟨[(5#u64,7#u64)]⟩)).map
+    fun fates => fates.entries.map fun entry => entry.2.map (·.val)
+
 end RelinkRecordCases

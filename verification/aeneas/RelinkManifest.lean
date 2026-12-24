@@ -90,7 +90,7 @@ theorem files_known {cursor count files rest} (run : manifest.decode_files curso
   exact List.rel_append checks (.cons (check_known checking) .nil)
 
 /-- A collected map has one answer for each item. -/
-private theorem collected {I T U F : Type} {it : Iterator I T} {fn : core.ops.function.FnMut F T U} {f : F}
+theorem collected {I T U F : Type} {it : Iterator I T} {fn : core.ops.function.FnMut F T U} {f : F}
     (still : ∀ {x o f'}, fn.call_mut f x = ok (o,f') → f' = f) {i xs} (all : it.Yields i xs) :
     ∀ {acc out}, alloc.vec.FromIteratorVec.iterToList (IteratorMap it fn) ⟨i,f⟩ acc = ok out →
       ∃ ys, List.Forall₂ (fun x y => fn.call_mut f x = ok (y,f)) xs ys ∧ out = acc.reverse ++ ys := by
@@ -143,7 +143,7 @@ theorem disk_known {root files placed} (run : manifest.files_on_disk root files 
   cases ParseRun.same called
   exact ⟨placed,rfl⟩
 
-private theorem joined {A B C : Type} {R : A → B → Prop} {S : B → C → Prop} {T : A → C → Prop} : ∀ {xs ys zs},
+theorem joined {A B C : Type} {R : A → B → Prop} {S : B → C → Prop} {T : A → C → Prop} : ∀ {xs ys zs},
     List.Forall₂ R xs ys → List.Forall₂ S ys zs → (∀ x y z, R x y → S y z → T x z) → List.Forall₂ T xs zs
   | _, _, _, .nil, .nil, _ => .nil
   | _, _, _, .cons a one, .cons b two, both => .cons (both _ _ _ a b) (joined one two both)

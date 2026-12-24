@@ -3,6 +3,7 @@ use bald_fast_relink_plan::{CacheRenamePlan, FastRelinkMiss};
 use bald_input_cache_format::Loaded;
 use bald_input_cache_format::recorded::RecordedCommand;
 use bald_input_cache_notes::{CacheNoteView, CacheNotesCursor};
+use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -95,7 +96,7 @@ fn repeated<S>(count: usize, state: S, step: impl Fn(S) -> Option<S>) -> Option<
 }
 
 /// The first `count` inputs of the cached link under their old names, and what follows them.
-fn decode_files(cursor: CacheNotesCursor<'_>, count: usize) -> Option<(Vec<FileCheck<'_>>, CacheNotesCursor<'_>)> {
+pub fn decode_files(cursor: CacheNotesCursor<'_>, count: usize) -> Option<(Vec<FileCheck<'_>>, CacheNotesCursor<'_>)> {
     repeated(count, (Vec::with_capacity(count), cursor), |(mut files, mut cursor)| {
         files.push(file_check(&cursor.next_note()?)?);
         Some((files, cursor))
@@ -177,7 +178,7 @@ fn rename_import_lists<'link>(
     mut misses: Vec<Miss<'link>>,
 ) -> Option<(Vec<Miss<'link>>, CacheRenamePlan)> {
     let list = |path: &str| Path::new(path).with_extension("imports").into_os_string().into_string().ok();
-    let mut lists: rustc_hash::FxHashMap<String, Vec<usize>> = Default::default();
+    let mut lists: FxHashMap<String, Vec<usize>> = Default::default();
     for (i, (path, _)) in misses.iter().enumerate().filter(|(_, (path, _))| path.ends_with(".imports")) {
         lists.entry(path.clone().into_owned()).or_default().push(i);
     }
@@ -201,8 +202,8 @@ fn rename_import_lists<'link>(
 
 fn decode_rename<'arg: 'link, 'link>(
     loaded: &Loaded<'link>,
-    mut files: Vec<FileCheck<'link>>,
-    mut cursor: CacheNotesCursor<'link>,
+    files: Vec<FileCheck<'link>>,
+    cursor: CacheNotesCursor<'link>,
     direct_count: usize,
     args_hash: NonZeroU64,
     rename_args_hash: NonZeroU64,
@@ -211,90 +212,165 @@ fn decode_rename<'arg: 'link, 'link>(
     // A relaxed command match is only an invitation to prove a positional
     // rename. Same-length paths let the validated cache be retargeted in
     // place; any count, length, or mapping ambiguity rejects the fast path.
-    let mut old_direct = Vec::with_capacity(direct_count);
-    for _ in 0..direct_count {
-        let path = cursor.next_path()?;
-        old_direct.push((path.path, path.field_offset));
-    }
-    if !cursor.is_finished() {
+    let old = decode_direct(cursor, direct_count)?;
+    let new = current_direct_inputs();
+    if old.len() != new.len() {
         return None;
     }
+    let forward = paired_paths(&files, &old, &new)?;
+    let files = moved(files, &forward);
+    let plan = CacheRenamePlan {
+        key_checks: Vec::new(),
+        writes: Vec::new(),
+        renamed: Vec::new(),
+        args_hash: args_hash.get(),
+        rename_args_hash: rename_args_hash.get(),
+    };
+    let plan = rename_records(loaded, &files, &old, &new, plan)?;
+    Some((files, plan))
+}
 
-    let current = current_direct_inputs();
-    if old_direct.len() != current.len() {
-        return None;
-    }
+/// The inputs that the cached link's command named, and where the cache has them. Nothing follows.
+fn decode_direct(cursor: CacheNotesCursor<'_>, count: usize) -> Option<Vec<(&str, usize)>> {
+    let (old, cursor) = repeated(count, (Vec::with_capacity(count), cursor), |(mut old, mut cursor)| {
+        let path = cursor.next_path()?;
+        old.push((path.path, path.field_offset));
+        Some((old, cursor))
+    })?;
+    if cursor.is_finished() { Some(old) } else { None }
+}
+
+/// [`paired`] for paths, where a new name can follow from the old one.
+fn paired_paths<'link>(
+    files: &[FileCheck<'link>],
+    old: &[(&'link str, usize)],
+    new: &[&'link str],
+) -> Option<FxHashMap<&'link str, &'link str>> {
     // A path the old list has elsewhere moved rather than was renamed, as
     // rustc's rlibs do when a crate's uses of them change: pairing it by
     // position would give it another input's record. Inputs whose records
     // hash alike can trade places, which no link can observe.
-    let was: rustc_hash::FxHashSet<&str> = old_direct.iter().map(|(path, _)| *path).collect();
-    let records: rustc_hash::FxHashMap<&str, (u64, u64)> =
+    let was: rustc_hash::FxHashSet<&str> = old.iter().map(|(path, _)| *path).collect();
+    let records: FxHashMap<&str, (u64, u64)> =
         files.iter().map(|check| (check.cache_path, (check.size, check.chash))).collect();
-    let alike = |old: &str, new: &str| {
-        records.get(old).is_some_and(|&(size, hash)| hash != 0 && records.get(new) == Some(&(size, hash)))
-    };
-    let mut forward: rustc_hash::FxHashMap<&str, &str> = Default::default();
-    let mut reverse: rustc_hash::FxHashMap<&str, &str> = Default::default();
-    let mut writes = Vec::new();
-    let mut renamed = Vec::new();
-    let mut key_checks = Vec::new();
-    for ((old, field_offset), &new) in old_direct.iter().zip(&current) {
-        if old.len() != new.len()
-            || (*old != new && was.contains(new) && !alike(old, new))
-            || forward.get(old).is_some_and(|&seen| seen != new)
-            || reverse.get(new).is_some_and(|&seen| seen != *old)
-        {
-            return None;
-        }
-        // rustc renames every codegen unit's object each session, and may
-        // swap one unit for another in the same build: the lists are then as
-        // long as each other, but pairing them by position gives every unit
-        // after the swap its neighbour's record. Those are not renames.
-        if *old != new
-            && let (Cow::Owned(old), Cow::Owned(new)) =
-                (bald_input_name::stable_input_name(old), bald_input_name::stable_input_name(new))
-            && old != new
-        {
+    paired(old, new, |old, new| not_renamed(old, new, &was, &records))
+}
+
+fn not_renamed(old: &str, new: &str, was: &rustc_hash::FxHashSet<&str>, records: &FxHashMap<&str, (u64, u64)>) -> bool {
+    let alike = || records.get(old).is_some_and(|&(size, hash)| hash != 0 && records.get(new) == Some(&(size, hash)));
+    old.len() != new.len() || (old != new && was.contains(new) && !alike()) || another_unit(old, new)
+}
+
+/// rustc renames every codegen unit's object each session, and may
+/// swap one unit for another in the same build: the lists are then as
+/// long as each other, but pairing them by position gives every unit
+/// after the swap its neighbour's record. Those are not renames.
+fn another_unit(old: &str, new: &str) -> bool {
+    old != new
+        && matches!((bald_input_name::stable_input_name(old), bald_input_name::stable_input_name(new)),
+            (Cow::Owned(old), Cow::Owned(new)) if old != new)
+}
+
+/// The new name of each old one, by their places. No name may stand for two, in either direction.
+#[inline(always)]
+fn paired<K: Copy + Eq + std::hash::Hash>(
+    old: &[(K, usize)],
+    new: &[K],
+    refused: impl Fn(K, K) -> bool,
+) -> Option<FxHashMap<K, K>> {
+    let mut forward = FxHashMap::default();
+    let mut reverse = FxHashMap::default();
+    for (index, &new) in new.iter().enumerate() {
+        let old = old[index].0;
+        if refused(old, new) || !agrees(&forward, old, new) || !agrees(&reverse, new, old) {
             return None;
         }
         forward.insert(old, new);
         reverse.insert(new, old);
-        if *old != new {
-            writes.push((*field_offset, new.to_owned()));
-            renamed.push(((*old).to_owned(), new.to_owned()));
+    }
+    Some(forward)
+}
+
+/// Whether `name` stands for `other`, or for nothing yet.
+fn agrees<K: Copy + Eq + std::hash::Hash>(names: &FxHashMap<K, K>, name: K, other: K) -> bool {
+    names.get(&name).is_none_or(|&seen| seen == other)
+}
+
+/// The inputs under their new names.
+fn moved<'link>(files: Vec<FileCheck<'link>>, forward: &FxHashMap<&'link str, &'link str>) -> Vec<FileCheck<'link>> {
+    (files.into_iter())
+        .map(|file| match renamed(forward, file.cache_path) {
+            Some(path) => FileCheck { path, renamed: true, ..file },
+            None => file,
+        })
+        .collect()
+}
+
+fn renamed<K: Copy + Eq + std::hash::Hash>(forward: &FxHashMap<K, K>, name: K) -> Option<K> {
+    match forward.get(&name) {
+        Some(&new) if new == name => None,
+        new => new.copied(),
+    }
+}
+
+/// What became of each of the `old` inputs: its new path, or nothing if it is gone. `names` are
+/// their stable names, and `now` has the new paths by theirs.
+pub fn fates<K: Copy + Eq + std::hash::Hash, N: Eq + std::hash::Hash>(
+    old: &[K],
+    names: &[N],
+    now: &FxHashMap<N, K>,
+) -> FxHashMap<K, Option<K>> {
+    let mut fates = FxHashMap::default();
+    for (index, &path) in old.iter().enumerate() {
+        fates.insert(path, now.get(&names[index]).copied());
+    }
+    fates
+}
+
+/// The inputs that are left, under their new names.
+pub fn churned<'link>(
+    files: Vec<FileCheck<'link>>,
+    fates: &FxHashMap<&'link str, Option<&'link str>>,
+) -> Vec<FileCheck<'link>> {
+    (files.into_iter())
+        .filter_map(|file| match fates.get(file.cache_path) {
+            Some(None) => None,
+            Some(&Some(path)) if path == file.cache_path => Some(file),
+            Some(&Some(path)) => Some(FileCheck { path, disk_path: Cow::Borrowed(path), renamed: true, ..file }),
+            None => Some(file),
+        })
+        .collect()
+}
+
+/// What has to be written into the cache for the names to follow, if anything was renamed.
+fn rename_records(
+    loaded: &Loaded<'_>,
+    files: &[FileCheck<'_>],
+    old: &[(&str, usize)],
+    new: &[&str],
+    mut plan: CacheRenamePlan,
+) -> Option<CacheRenamePlan> {
+    for (&(old, field_offset), &new) in old.iter().zip(new) {
+        if old != new {
+            plan.writes.push((field_offset, new.to_owned()));
+            plan.renamed.push((old.to_owned(), new.to_owned()));
         }
     }
-    if writes.is_empty() {
+    if plan.writes.is_empty() {
         return None;
     }
-
-    for check in &mut files {
-        let Some(&new) = forward.get(check.cache_path) else {
-            continue;
-        };
-        if new == check.cache_path {
-            continue;
-        }
-        check.path = new;
-        check.renamed = true;
-        writes.push((check.path_field_off, new.to_owned()));
+    for check in files.iter().filter(|check| check.renamed) {
+        let new = check.path;
+        plan.writes.push((check.path_field_off, new.to_owned()));
         if let Some(entry) = loaded.index.get(check.cache_path.as_bytes()) {
             if entry.path_len != new.len() {
                 return None;
             }
-            writes.push((entry.path_off, new.to_owned()));
-            key_checks.push(loaded.renamed_key_check(entry, check.cache_path.as_bytes(), new.as_bytes())?);
+            plan.writes.push((entry.path_off, new.to_owned()));
+            plan.key_checks.push(loaded.renamed_key_check(entry, check.cache_path.as_bytes(), new.as_bytes())?);
         }
     }
-    let plan = CacheRenamePlan {
-        key_checks,
-        writes,
-        renamed,
-        args_hash: args_hash.get(),
-        rename_args_hash: rename_args_hash.get(),
-    };
-    Some((files, plan))
+    Some(plan)
 }
 
 pub(super) fn disk_path<'a>(root: Option<&Path>, path: &'a str) -> Cow<'a, str> {

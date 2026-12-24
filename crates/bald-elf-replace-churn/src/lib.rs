@@ -6,8 +6,9 @@
 //! input manifest is rebuilt for the new set when the patch commits.
 
 use bald_args_common::{Input, InputKind};
+use bald_fast_relink_cache::manifest;
 use bald_fast_relink_commit::transaction::Transaction;
-use bald_fast_relink_plan::input::{FileCheck, InputManifest};
+use bald_fast_relink_plan::input::InputManifest;
 use bald_fast_relink_plan::{CacheRenamePlan, ChangedInput, Churn, ForeignChanges};
 use bald_input_cache_format::CacheEntryRecord;
 use bald_input_cache_notes::note_stamp_field_offset;
@@ -122,23 +123,7 @@ pub fn churned_paths(
         return Err("a link under a root does not re-place codegen units".into());
     }
     let decoded = loaded.decode_notes().ok_or(CACHE)?;
-    let mut cursor = decoded.cursor;
-    let mut files = Vec::with_capacity(decoded.counts.notes);
-    for _ in 0..decoded.counts.notes {
-        let note = cursor.next_note().ok_or(CACHE)?;
-        files.push(FileCheck {
-            cache_path: note.path,
-            path: note.path,
-            disk_path: Cow::Borrowed(note.path),
-            renamed: false,
-            size: note.size,
-            mtime_ns: note.mtime_ns,
-            stamp: note.stamp,
-            chash: note.content_hash,
-            fields: (&note).try_into()?,
-            path_field_off: note.path_field_offset,
-        });
-    }
+    let (files, mut cursor) = manifest::decode_files(decoded.cursor, decoded.counts.notes).ok_or(CACHE)?;
     let (mut misses, mut warnings) = (Vec::new(), Vec::new());
     for _ in 0..decoded.counts.misses {
         let path = cursor.next_path().ok_or(CACHE)?.path;
@@ -172,10 +157,11 @@ pub fn churned_paths(
         reordered_rlibs(&retained_old, &retained_now, &now)?;
     }
     let unit = |path: &str| path.ends_with(".rcgu.o");
-    let removed: Vec<String> = (old.iter().zip(&old_names))
-        .filter(|(_, name)| !now.contains_key(name.as_ref()))
-        .map(|(path, _)| (*path).to_owned())
-        .collect();
+    // The inputs both links have, where each is now: their cache records
+    // move with them.
+    let names: Vec<&str> = old_names.iter().map(AsRef::as_ref).collect();
+    let fates = manifest::fates(&old, &names, &now);
+    let removed: Vec<String> = old.iter().filter(|path| fates[*path].is_none()).map(|&path| path.to_owned()).collect();
     let added: Vec<String> = (current.iter().zip(&now_names))
         .filter(|(_, name)| !was.contains_key(name.as_ref()))
         .map(|(path, _)| (*path).to_owned())
@@ -183,12 +169,6 @@ pub fn churned_paths(
     if !removed.iter().chain(&added).all(|path| unit(path)) {
         return Err("a direct input other than a codegen unit came or went".into());
     }
-    // The inputs both links have, where each is now: their cache records
-    // move with them.
-    let forward: FxHashMap<&str, &str> = (was.iter())
-        .filter_map(|(name, &path)| Some((path, *now.get(name)?)))
-        .filter(|(old, new)| old != new)
-        .collect();
     let mut rename = CacheRenamePlan {
         key_checks: Vec::new(),
         writes: Vec::new(),
@@ -196,7 +176,8 @@ pub fn churned_paths(
         args_hash: args.args_hash(),
         rename_args_hash: args.rename_args_hash(),
     };
-    for (&old, &new) in &forward {
+    for &old in &old {
+        let Some(new) = fates[old].filter(|&new| new != old) else { continue };
         rename.renamed.push((old.to_owned(), new.to_owned()));
         if let Some(entry) = loaded.index.get(old.as_bytes()) {
             if entry.path_len != new.len() {
@@ -206,18 +187,10 @@ pub fn churned_paths(
             rename.key_checks.push(loaded.renamed_key_check(entry, old.as_bytes(), new.as_bytes()).ok_or(CACHE)?);
         }
     }
-    let gone: FxHashSet<&str> = removed.iter().map(String::as_str).collect();
-    files.retain(|file| !gone.contains(file.cache_path));
-    for file in &mut files {
-        if let Some(&new) = forward.get(file.cache_path) {
-            file.path = new;
-            file.disk_path = Cow::Borrowed(new);
-            file.renamed = true;
-        }
-    }
-    let manifest = InputManifest { files, misses, warnings, rename: Some(rename), null_only: false };
+    let files = manifest::churned(files, &fates);
+    let inputs = InputManifest { files, misses, warnings, rename: Some(rename), null_only: false };
     let (plan, mut files) =
-        bald_fast_relink_cache::foreign_relink_manifest(par, cache, manifest).map_err(|miss| format!("{miss:?}"))?;
+        bald_fast_relink_cache::foreign_relink_manifest(par, cache, inputs).map_err(|miss| format!("{miss:?}"))?;
     // The units that came are read, hashed and checked stable each: a
     // dev edit that repartitions a crate brings tens of them, which the
     // link's pool reads at once.

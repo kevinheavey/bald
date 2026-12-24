@@ -7,7 +7,7 @@
 use bald_fast_relink_inspect as inspect;
 pub mod retry;
 use retry::ReplaceRetry;
-mod manifest;
+pub mod manifest;
 
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck, InputManifest};
 use bald_fast_relink_plan::{

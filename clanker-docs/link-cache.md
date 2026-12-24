@@ -30,9 +30,11 @@ keeps it now, which is tested and not proved.
 | Module | About | Says |
 | --- | --- | --- |
 | [RelinkRecord](../verification/aeneas/RelinkRecord.lean) | `CommandMatch::check`, `prove_output`, `file_verdict`, `contents` | When each accepts a command, an output or an input |
-| [RelinkJoin](../verification/aeneas/RelinkJoin.lean) | The same | These are the fields `command`, `output` and `inputs` of `Allowed`, if the operating system tells the truth (`Disk`). For an unchanged command, `relink_allowed` puts them together: if `prove_inputs` succeeds, `Allowed` holds |
+| [RelinkJoin](../verification/aeneas/RelinkJoin.lean) | The same | These are the fields `command`, `output` and `inputs` of `Allowed`, if the operating system tells the truth (`Disk`). If `prove_inputs` succeeds, `Allowed` holds: `relink_allowed` for an unchanged command, `renamed_allowed` where only names of inputs differ, `churn_allowed` where only codegen units do |
 | [RelinkInspect](../verification/aeneas/RelinkInspect.lean) | `inspect` and its three routes | Every candidate of the sweep has the recorded size and hash, or a patch was made from its new bytes. None is left out, and nothing is patched if a plugin ran |
 | [RelinkManifest](../verification/aeneas/RelinkManifest.lean) | `manifest::decode` for an unchanged command | There is one check for each note of the cache, under the same name |
+| [RelinkRename](../verification/aeneas/RelinkRename.lean) | `decode_rename` | Each old input is checked under the name in its place in the new command. No name stands for two |
+| [RelinkChurn](../verification/aeneas/RelinkChurn.lean) | `fates`, `churned` | Where codegen units came and went, the inputs are paired by their stable names. The ones without a pair are gone, and no other is dropped |
 | [RelinkSweep](../verification/aeneas/RelinkSweep.lean) | `sweep` and `prove_inputs` | A relink goes ahead only if the output was checked, no missing file has appeared, and every input is unchanged or has a patch |
 | [RelinkOptions](../verification/aeneas/RelinkOptions.lean) | `declined`, `refusal`, `for_miss`, and the checks of renamed inputs | Which options neither kind of patch takes, that every renamed input is an object or an ordinary archive, and that no object is laid out again if the output or an input could not be proved |
 | [RelinkStamp](../verification/aeneas/RelinkStamp.lean) | `fold_stamp` | No file shows the stamp zero, which stands for times that have not settled (`Trust.settled`) |
@@ -57,9 +59,13 @@ keeps it now, which is tested and not proved.
   Every option that the command has is one that this kind of patch can follow (`options`), which
   RelinkOptions proves function by function.
 
-**Not proved.** `decode_rename` pairs the renamed inputs and `churned_paths` the codegen units. Aeneas
-rejects both ("Cannot destructure a projected shared borrow"): their loops keep borrowed names in hash maps.
-`prepare` in `bald-elf-replace-relink`, which calls the refusals, was not tried again with the newer Aeneas.
+**Not proved.**
+
+- `churned_paths` around `fates` and `churned`: that it compares the hash of the command without its units,
+  refuses if a plugin ran, a stable name is there twice or the inputs that stay changed their order, and passes on
+  what the proof got. An input that came is read by `bald_input_cache_manifest::read`.
+- `rename_records`, that the plan lists every input with a new name. The checks of names read that list.
+- `prepare` in `bald-elf-replace-relink`, which calls the refusals. It was not tried again with the newer Aeneas.
 
 The parts of `inspect` and `decode` that only refuse, or only choose how to read, are opaque: they cannot
 make a changed input pass. Aeneas gets the MIR of another crate after the compiler has placed the drops, and
