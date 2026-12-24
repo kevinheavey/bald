@@ -127,6 +127,8 @@ structure Separate (files : List ByteArray) (i : LinkResolve.Input) : Prop where
   /-- Anything else in .init would lie between the pieces of the routine. -/
   routines : ∀ x, Contributes files i x → x.name ∈ [".init",".fini"].map LinkReserved.ascii → x.header.size ≠ 0 →
     startup x.name x.header.flags = true ∧ x.header.kind ≠ 8
+  /-- Bald writes one table for stack traces from all of them. The reference copies them. -/
+  traces : ∀ x, Contributes files i x → x.name ≠ LinkReserved.ascii ".sframe"
   /-- The reference aligns constructors to 8 bytes even if their section asks for less. -/
   arrays : ∀ x, Contributes files i x → (LinkArrays.family x.name).isSome → x.header.size ≠ 0 → x.align = 8
 

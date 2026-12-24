@@ -21,7 +21,8 @@ def Holds (raw : List ByteArray) (file : Nat) (b : ByteArray) (f : FileInfo) : P
 /-- What the tables of section GC hold at least. The theorems about the functions that fill them say so. -/
 structure Follows (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (edges : Place → Place → Prop) : Prop where
   uses : ∀ file old f q s n, Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList → q.info = s.index →
-    s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → ∀ sym ∈ Edited.symbolsOf old q, sym ≠ 0 → Leads us b file sym n → Real us n →
+    s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → Edited.called old f s ≠ some (LinkReserved.ascii ".sframe") →
+    ∀ sym ∈ Edited.symbolsOf old q, sym ≠ 0 → Leads us b file sym n → Real us n →
       edges (file,s.index) n
   group : ∀ file old f t, Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → ∀ sec ∈ groupMembers old t, ∀ sec' ∈ groupMembers old t,
     Relation.ReflTransGen edges (file,sec) (file,sec')
@@ -394,6 +395,7 @@ theorem Linking.source (h : Linking x d raw us m b opt i ps) {ms : List ByteArra
 theorem Linking.followed (h : Linking x d raw us m b opt i ps) {edges : Place → Place → Prop} (holds : Follows raw us b edges) {gc : Bool} {start : Defn}
     {q p : Part} (mq : q ∈ ps) (mp : p ∈ ps) (plain : q.block.unwind = false) (code : p.block.unwind = false) (whole : ¬Lost i ps p.block.id)
     (chosen : belongs (Broken.rooted gc opt i ps start) q.block = true)
+    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → s.flags &&& 2 ≠ 0 → Edited.called old f s ≠ some (LinkReserved.ascii ".sframe"))
     (edge : (q.block.id,p.block.id) ∈ LinkPlan.edges (Broken.rooted gc opt i ps start) (winners i).find) {n : Place} (real : Real us n)
     (here : p.block.id = m.section n.1 n.2) : ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n := by
   obtain ⟨ms,xs,members,made⟩ := h.decoded.read
@@ -432,7 +434,7 @@ theorem Linking.followed (h : Linking x d raw us m b opt i ps) {edges : Place �
       rw [strings,Option.any_some,show 64*t.index = t.index*64 from Nat.mul_comm ..,called]
       exact seat.from_.unwind.symm.trans plain
     have := holds.uses a.1 old f r s n seat.copy.holds mr' rel seat.old info (by rw [← keep.1.1.1.2]; exact seat.from_.loaded)
-      (keep.1.2.symm.trans frame) num mn left lead real
+      (keep.1.2.symm.trans frame) (bare _ _ _ _ seat.copy.holds seat.old (by rw [← keep.1.1.1.2]; exact seat.from_.loaded)) num mn left lead real
     rw [show s.index = a.2 from seat.index] at this
     exact .single this
   rcases List.mem_append.mp edge with edge | edge

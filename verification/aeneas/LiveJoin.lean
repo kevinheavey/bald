@@ -20,7 +20,8 @@ structure Marking (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ
   edge : ∀ a n, edges a n → Edge raw us b a n
   origin : ∀ n ∈ roots, Origin raw us b words n
   swept : Swept (fun n => b.dropped n.1 n.2 = true) collectable (Marked roots edges) us live
-  loaded : ∀ n old f s called, Shows raw n old f s called → Edited.unwinds old f s = false → collectable n
+  loaded : ∀ n old f s called, Shows raw n old f s called → Edited.unwinds old f s = false → called ≠ LinkReserved.ascii ".sframe" →
+    collectable n
 
 variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ}
 
@@ -76,6 +77,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
     (gc : d.request.gc = true) (script : d.request.options.script = none) (markers : d.request.options.markers = [])
     (worlds : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Linking x d raw us m b opt i ps)
     (firm : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Firm d raw us m b i ps)
+    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → s.flags &&& 2 ≠ 0 → Edited.called old f s ≠ some (LinkReserved.ascii ".sframe"))
     (asked : ∀ opt es, Bounds d opt es → ∀ e ∈ es, e.forced opt = false)
     (tables : Marking raw us b (Spared.words d.request.options) roots edges collectable live) :
     ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d us opt m live i ps := by
@@ -123,7 +125,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
     have starts : Starts raw us b (Spared.words opt) roots edges := words ▸ tables.starts
     have win : oracle i (key opt.start.bytes) = some start := by rw [← lookup_oracle]; exact found
     refine ⟨fun p mp plain whole _ first n real here => ?_,fun q mq p mp plain code whole chosen _ e me use inside n real here => ?_,
-      fun q mq p mp plain code whole chosen _ edge n real here => h.followed tables.follows mq mp plain code whole chosen edge real here⟩
+      fun q mq p mp plain code whole chosen _ edge n real here => h.followed tables.follows mq mp plain code whole chosen bare edge real here⟩
     · exact h.rooted starts List.mem_cons_self (fun w mw => List.mem_cons_of_mem _ (List.mem_map_of_mem mw)) win (asked opt es bounds) mp whole
         first real here
     · rcases stems with rfl | ⟨i₀,ps₀,first,stems⟩
@@ -133,7 +135,8 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
     exact h.extra (firm opt i ps offer decoded) (fun n root => words ▸ tables.origin n root) tables.edge members' _ mp real here marked
   · intro p mp code n real here
     obtain ⟨_,_,_,_,_,_,_,_,_,seat⟩ := h.seat members made mp real here
-    exact tables.loaded _ _ _ _ _ seat.shows.1 (seat.unread code)
+    have shows := seat.shows.1
+    exact tables.loaded _ _ _ _ _ shows (seat.unread code) fun is => bare _ _ _ _ shows.holds shows.here shows.loaded (shows.named.trans (by rw [is]))
 
 #print axioms live_of_bald
 end BaldStage
