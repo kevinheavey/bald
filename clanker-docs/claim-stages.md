@@ -124,6 +124,8 @@ The statement asks for no address, no order of rooms and no choice of the refere
 - A copied variable that the program can write is not under RELRO. `Case.guarded` leaves copies out.
 - Rooms do not share bytes of the file, which the writers need.
 
+Constants can be in a room that changes if a writable section of the same output name is there too, even an empty one (`drawn`). GNU ld, LLD and Bald agree on this.
+
 **What it leaves to others.** Merged constants and unwind records have no `Piece`: 84 and 127 say where an entry is in its room (`LayoutRoom.pool`). The values of ordinary symbols and the entry point follow from the places of the pieces
 (85b). 122 says which sections are kept, 89 that the file has these headers, and 126 that gaps in `.init` hold NOPs.
 
@@ -150,7 +152,8 @@ The test compares it with the inputs and the options, for the programs of the te
 means something in a proof, and tentative definitions are not listed. On 2026-12-24, 797 layouts were right, and each of 1,150 copies with one change broke exactly the condition that is about it.
 The test also compares the input sections of each layout with those that the reference selects, and checks the hypotheses about 120 and 122 on them:
 674 of 768 layouts have a counterpart there, the reference refuses the options of the other 94, and nothing differs.
-It found that a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss` in GNU mode, which is fixed.
+The test found two faults in GNU mode, which are fixed: a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss`, and in a program without any data `_end` lay before the last slots of a
+lazily bound `.got.plt`.
 
 To prove it, stream 85's `OrdinaryStage.placed` is the start: it covers the order and the addresses of an ordinary GNU link for any image base. Missing are the end of RELRO, the headers besides the LOADs, PT_TLS of
 libraries, `.plt.got` and `.plt.sec`, `-z noseparate-code`, and LLD mode.

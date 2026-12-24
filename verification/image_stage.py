@@ -39,6 +39,7 @@ extern int puts(const char *); int (*const table[])(const char *) = {puts, puts}
 __attribute__((section("numbers"))) int one = 1; __attribute__((section("numbers"))) int two = 2; extern int __start_numbers[], __stop_numbers[];
 static void early(void) __attribute__((constructor(150))); static void early(void) { one++; }
 static void late(void) __attribute__((constructor)); static void late(void) { two++; }
+__attribute__((section("mixed"))) const int stays = 8; __attribute__((section("hollow"))) const int lone = 9;
 static void done(void) __attribute__((destructor)); static void done(void) { zero++; }
 extern FILE *stdout; FILE **from = &stdout; __attribute__((section(".jcr"), used)) static void *mark = 0;
 int sum(void) { int n = 0; for (int *p = __start_numbers; p < __stop_numbers; p++) n += *p; return n+first+far_+tail[2]; }
@@ -46,12 +47,22 @@ int main(void) { table[0](words[1]); return stdout == *from && sum() == 11 ? 0 :
 """
 
 
-# A second file with contents for the same sections.
+# A second file with contents for the same sections. `mixed` and `hollow` are constant in one file and writable in the other.
 OTHER = """
+__attribute__((section("mixed"))) int changes = 7; __asm__(".section hollow,\\"aw\\"\\n.text");
 __attribute__((section("numbers"))) int three = 3; __attribute__((section(".jcr"), used)) static void *mark = 0;
 static void other(void) __attribute__((constructor(120))); static void other(void) { three--; }
 __thread int more = 5; __thread short last;
 """
+
+# The slots of functions that are bound late are all that the program can write.
+BARE = """
+extern int puts(const char *); extern void _exit(int); extern char _end[] __attribute__((visibility("hidden"))), _edata[] __attribute__((visibility("hidden")));
+void _start(void) { puts("bare"); _exit(_end < _edata); }
+"""
+
+# LLD loads a member of an archive for a library even if --as-needed drops the library, and Bald's LLD mode does so too. The reference does not.
+KNOWN = {"random 17 ld.lld": "unknown file lib1.a(u6.o)"}
 
 
 def cases():
@@ -59,6 +70,8 @@ def cases():
     for mode, link in system_link_meaning.MODES.items():
         pic = ["-fPIC"] if mode == "shared" else []
         yield f"shapes-{mode}", {"shapes.c": SHAPES, "other.c": OTHER}, ["-O1", *pic], link
+        if not mode.startswith("static"):
+            yield f"bare-{mode}", {"bare.c": BARE}, ["-O1", *pic], [*link, "-nostartfiles", "-Wl,-z,lazy"]
         yield f"wide-{mode}", {"shapes.c": SHAPES, "other.c": OTHER}, ["-O1", "-DWIDE", *pic], link
 
 
@@ -247,6 +260,9 @@ def main():
             return name, words, p
 
         for name, words, p in pool.map(compared, made):
+            if name in KNOWN and p.stdout.splitlines()[:1] == [KNOWN[name]]:
+                totals["known difference"] += 1
+                continue
             what = "same program" if not p.returncode else "other program" if p.stdout else "refused by the reference"
             totals[what] += 1
             if p.stdout:

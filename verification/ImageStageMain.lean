@@ -124,14 +124,16 @@ private def compare (d : Dump) (p : Meaning.Selection) : List String := Id.run d
   for (a,b) in keys.zip (keys.drop 1) do
     if a.1 == b.1 && b.2 ≤ a.2 then out := s!"sections out of order: {a} {b}"::out
   -- Bald numbers its files in its own way. A name can be there twice.
-  let paths := p.link.source.files.map (·.path)
+  let short := fun (path : String) => if path.startsWith "./" then (path.drop 2).toString else path
+  let paths := p.link.source.files.map (short ·.path)
+  let files := d.files.map short
   let turn := fun (l : Array String) (k : Nat) => (l[k]!,((l.toList.take k).filter (· == l[k]!)).length)
   let theirs := Std.HashMap.ofList ((List.range paths.size).map fun k => (turn paths k,k))
   let mut kept : Std.HashMap (Nat × Nat) Piece := {}
   for s in d.pieces do
-    match theirs[turn d.files (s.file-1)]? with
+    match theirs[turn files (s.file-1)]? with
     | some f => kept := kept.insert (f,s.index) s
-    | none => out := s!"unknown file {d.files[s.file-1]!}"::out
+    | none => out := s!"unknown file {files[s.file-1]!}"::out
   let mut known : Std.HashSet (Nat × Nat) := {}
   for i in atoms do
     let a := p.atoms[i]!
@@ -149,7 +151,7 @@ private def compare (d : Dump) (p : Meaning.Selection) : List String := Id.run d
       if a.data.size != 0 && d.names.any fun (n,_) => n == "__start_"++name || n == "__stop_"++name then out := s!"a part of a range is not kept: {label i}"::out
   for (key,s) in kept do
     -- `LayoutResult.Serves.fewer` leaves out sections that nothing in the program looks for.
-    if !known.contains key && (!LayoutRooms.unnamed s.toLayoutPart || d.pieces.any fun t => t.file == s.file && t.owner == some s.index) then out := s!"the program does not have {paths[key.1]!}:{s.name} (section {s.index}, {s.size} bytes)"::out
+    if !known.contains key && (!LayoutRooms.unnamed s.toLayoutPart || s.writes || d.pieces.any fun t => t.file == s.file && t.owner == some s.index) then out := s!"the program does not have {paths[key.1]!}:{s.name} (section {s.index}, {s.size} bytes)"::out
   for name in [".tm_clone_table",".ctors",".dtors",".jcr"] do
     let own := atoms.filter fun i => p.atoms[i]!.data.name == name
     let there := own.filter fun i => kept.contains (p.atoms[i]!.file,p.atoms[i]!.data.index)
@@ -160,6 +162,8 @@ private def program (path : String) (args : List String) : IO UInt32 := do
   let d ← parse (← IO.FS.readFile path)
   let s ← LinkReference.Command.interpret args
   let (x,_,notes) ← LinkReference.System.plan s.job.unfolded
+  -- The reference changes the objects for these options before it reads them, and their sections get other numbers.
+  if !s.job.finish.wrap.isEmpty then throw (IO.userError "objects have other numbers under --wrap")
   let differences := compare d (Meaning.Selection.ofPlan x.plan notes.named)
   for line in differences do IO.println line
   return if differences.isEmpty then 0 else 1

@@ -300,8 +300,12 @@ def change (p : LayoutPart) : Change :=
 def fits : Bool := ps.all fun p => (rooms[p.room]?).any fun r =>
   p.align != 0 && r.align % p.align == 0 && p.offset % p.align == 0 && p.offset+p.size ≤ r.size
 
+/-- Constants can be in a room that changes, if a section of the same name asks for that, even an empty one. -/
+def drawn (p : Piece) (r : LayoutRoom) : Bool := !p.writes && ps.any fun s =>
+  s.room == p.room && outputName s.name == outputName p.name && s.writes && change s.toLayoutPart == r.change
+
 def alike : Bool := ps.all fun p => p.size == 0 || (rooms[p.room]?).any fun r =>
-  (!p.code || r.code) && (p.zero || !r.zero) && p.thread == r.thread && (!p.note || r.note) && change p.toLayoutPart == r.change && r.head == 0
+  (!p.code || r.code) && (p.zero || !r.zero) && p.thread == r.thread && (!p.note || r.note) && (change p.toLayoutPart == r.change || drawn ps p r) && r.head == 0
 
 /-- Each slot or table has room for all of it, and the room is what the table asks for. -/
 def seated : Bool := es.all fun (e,k,offset) => (rooms[k]?).any fun r => let t := e.table

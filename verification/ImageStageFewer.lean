@@ -106,9 +106,9 @@ end LayoutRooms
 
 open LayoutRooms
 
-/-- The parts of the program alone, if nothing looks for the others: neither by name, nor because it describes one of them. -/
+/-- The parts of the program alone, if nothing looks for the others, neither by name nor because it describes one of them, and if they are constants. -/
 theorem LayoutResult.Serves.fewer {x : LayoutInput} {l : LayoutResult} {first more : List LayoutPart} (parts : x.parts = first++more)
-    (free : ∀ p ∈ more, unnamed p = true) (own : ∀ s ∈ first, ∀ t ∈ more, t.file = s.file → s.owner ≠ some t.index) (h : l.Serves x) :
+    (free : ∀ p ∈ more, unnamed p = true ∧ p.writes = false) (own : ∀ s ∈ first, ∀ t ∈ more, t.file = s.file → s.owner ≠ some t.index) (h : l.Serves x) :
     ({l with pieces := l.pieces.take first.length} : LayoutResult).Serves {x with parts := first} := by
   have all_ := h _ (by unfold LayoutResult.conditions; exact List.mem_cons_self)
   simp only [Bool.and_eq_true,beq_iff_eq,parts] at all_
@@ -120,7 +120,7 @@ theorem LayoutResult.Serves.fewer {x : LayoutInput} {l : LayoutResult} {first mo
   have mem₂ {s : Piece} (m : s ∈ l.pieces.drop first.length) : s.toLayoutPart ∈ more := back ▸ List.mem_map_of_mem m
   generalize l.pieces.take first.length = ps at *
   generalize l.pieces.drop first.length = rest at *
-  have names {s : Piece} (m : s ∈ rest) := free _ (mem₂ m)
+  have names {s : Piece} (m : s ∈ rest) := (free _ (mem₂ m)).1
   simp only [unnamed,Bool.and_eq_true,Bool.not_eq_true'] at names
   have room (y) (m : y ∈ LayoutRooms.parts x.setting l.rooms l.pieces (x.extras.zip l.seats)) : y.2 = true :=
     h y (by unfold LayoutResult.conditions; exact List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ m))))
@@ -201,7 +201,14 @@ theorem LayoutResult.Serves.fewer {x : LayoutInput} {l : LayoutResult} {first mo
   · simp only [LayoutRooms.parts,List.mem_cons,List.not_mem_nil,or_false] at mem
     rcases mem with rfl|rfl|rfl|rfl|rfl|rfl|rfl
     · exact List.all_eq_true.mpr fun p m => List.all_eq_true.mp r1 p (List.mem_append_left _ m)
-    · exact List.all_eq_true.mpr fun p m => List.all_eq_true.mp r2 p (List.mem_append_left _ m)
+    · refine List.all_eq_true.mpr fun p m => ?_
+      have := List.all_eq_true.mp r2 p (List.mem_append_left _ m)
+      have same (r : LayoutRoom) : drawn (ps++rest) p r = drawn ps p r := by
+        have : (rest.any fun s => s.room == p.room && outputName s.name == outputName p.name && s.writes && change s.toLayoutPart == r.change) = false :=
+          List.any_eq_false.mpr fun s ms => by simp [(free _ (mem₂ ms)).2]
+        unfold drawn; rw [List.any_append,this,Bool.or_false]
+      simp only [same] at this
+      exact this
     · exact r3
     · exact separate_fewer r4
     · exact List.all_eq_true.mpr fun n m => whole_fewer (only (.inr (by revert m; simp; rintro (rfl|rfl|rfl) <;> simp))) (List.all_eq_true.mp r5 n m)
