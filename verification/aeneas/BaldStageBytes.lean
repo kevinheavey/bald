@@ -120,7 +120,7 @@ theorem moved_bare {idx : Nat} {place symbol : Nat → Nat} {p : Part} {b new : 
 
 /-- The scan reads Bald's file and the part comes from the reference's edited copy. They still hold the same. -/
 theorem moved_bytes {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data got : Aeneas.Std.Slice Aeneas.Std.U8} {new : ByteArray}
-    {h : bald_elf_abi.Shdr} {f g : FileInfo} {s : Relr.Elf.Objects.Section} (moved : Edited.Moved (bytesOf data) new f g place symbol) (read : readInfoAs 8 1 new = .ok g)
+    {h : bald_elf_abi.Shdr} {f g : FileInfo} {s : Relr.Elf.Objects.Section} {wrap : List ByteArray} (moved : Edited.Moved wrap (bytesOf data) new f g place symbol) (read : readInfoAs 8 1 new = .ok g)
     (from_ : Sourced idx new p) (here : s ∈ f.sections.toList) (last : Edited.lasting s = true) (id : p.block.id = place s.index + LinkIndex.stride * idx)
     (same : SameSection h s) (frame : Edited.unwinds (bytesOf data) f s = false) (group : s.kind ≠ 17)
     (alone : ∀ r ∈ f.sections.toList, r.relocations = true → r.info ≠ s.index)

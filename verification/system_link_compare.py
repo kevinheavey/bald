@@ -591,6 +591,54 @@ def wrapped(bench, check, where):
     require(run(ours) == "102 204 102", "our own linker in LLD's mode")
 
 
+def renamed(bench, where):
+    """What one entry keeps when --wrap gives two references of a file one name: strong wins, and so does the stricter visibility.
+    In LLD the renamed reference has no visibility of its own. All linkers of a kind agree."""
+    for name in ("ld.lld", "ld.bfd"):
+        (where/name).symlink_to(bench.linkers["bald"])
+    kinds = {"gnu": [[bench.linkers["gnu"]], [bench.linkers["reference"]], [where/"ld.bfd"]],
+             "lld": [[bench.linkers["lld"]], [bench.linkers["reference"], "--flavor=ld.lld"], [where/"ld.lld"]]}
+
+    def assemble(name, code):
+        run("as", "-", "-o", str(where/name), source=code+"\n")
+        return str(where/name)
+    definition = assemble("definition.o", ".globl __wrap_f\n__wrap_f: ret")
+
+    def accepted(kind, *args):
+        """Whether these linkers all make the file, or all miss a symbol."""
+        seen = []
+        for linker in kinds[kind]:
+            p = subprocess.run([*linker, *args, "-o", str(where/"out")], capture_output=True, text=True)
+            require(p.returncode == 0 or re.search("undefined|unresolved", p.stderr), (linker, args, p.stderr))
+            seen.append((p.returncode == 0, run("readelf", "--dyn-syms", "-W", str(where/"out")) if p.returncode == 0 else ""))
+        return seen
+
+    use = ".globl _start\n_start: mov ${}, %eax\n mov ${}, %ebx\n"
+    for first, last in (("f", "__wrap_f"), ("__wrap_f", "f")):
+        for weak in ((), (first,), (last,), (first, last)):
+            # The symbols have the order in which the code names them.
+            o = assemble("weak.o", use.format(first, last)+"".join(f".weak {n}\n" for n in weak))
+            for kind in kinds:
+                got = [ok for ok, _ in accepted(kind, "-static", "--wrap=f", o)]
+                require(got == [len(weak) == 2]*3, ("a missing function", kind, first, weak, got))
+    # A weak definition stays weak next to a strong reference.
+    weak = assemble("weak.o", ".weak __wrap_f\n__wrap_f: ret\n"+use.format("f", "__wrap_f"))
+    strong = assemble("strong.o", ".globl __wrap_f\n__wrap_f: ret\n ret")
+    for kind in kinds:
+        require([ok for ok, _ in accepted(kind, "-static", "--wrap=f", weak, strong)] == [True]*3, ("a weak definition", kind))
+
+    rank = {"": 0, "protected": 1, "hidden": 2, "internal": 3}
+    for (one, two), swap in itertools.product(itertools.product(rank, rank), (False, True)):
+        rows = [f".globl {n}\n"+(f".{v} {n}\n" if v else "") for n, v in (("f", one), ("__wrap_f", two))]
+        code = [" mov f@GOTPCREL(%rip), %rax\n", " mov __wrap_f@GOTPCREL(%rip), %rbx\n"]
+        o = assemble("seen.o", "".join(code[::-1] if swap else code)+"".join(rows))
+        for kind in kinds:
+            limit = max(rank[one], rank[two]) if kind == "gnu" else rank[two]
+            for (ok, table), linker in zip(accepted(kind, "-shared", "--wrap=f", o, definition), kinds[kind]):
+                row = re.search(r"(DEFAULT|PROTECTED) +\d+ __wrap_f", table)
+                require(ok and (row and row[1]) == ["DEFAULT", "PROTECTED", None, None][limit], (linker, one, two, swap, table))
+
+
 def followers(bench, check, where):
     """A table with SHF_LINK_ORDER has the order of the functions that its pieces belong to, as XRay's index does."""
     objects = [str(where/"main.o")]
@@ -1058,6 +1106,7 @@ def main():
                 pool.submit(mixed, bench, check, folder("mixed")),
                 pool.submit(ends, bench, check, folder("ends")),
                 pool.submit(wrapped, bench, check, folder("wrapped")),
+                pool.submit(renamed, bench, folder("renamed")),
                 pool.submit(followers, bench, check, folder("followers")),
                 pool.submit(coincidence, bench, check, folder("coincidence")),
                 pool.submit(loader, bench, check, folder("loader")),

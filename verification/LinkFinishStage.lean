@@ -3,6 +3,7 @@ import LinkEditSelect
 import LinkEditArchive
 import LinkEditNames
 import LinkFinishMap
+import LinkMovedNames
 
 /-! The two ends of the finishing stage: the edits of the inputs before a
 link, and the finished file after it. Both are functions of the files. -/
@@ -36,7 +37,7 @@ def Options.excluded (o : Options) (archive : String) : Bool :=
 
 /-- The edits that every link of this object sees. -/
 def Options.change (o : Options) (hide : Bool) (x : Object) : ResultOf Object := do
-  let x := if o.wrap.isEmpty then x else (if o.wrapOwn then x.detach o.wrap else x).wrap o.wrap
+  let x := if o.wrap.isEmpty then x else (if o.wrapOwn then x.detach o.wrap else x).wrap o.wrap o.wrapOwn
   (if hide then x.hide else x).mergeFrames
 
 /-- An unchanged object keeps its file. -/
@@ -51,9 +52,9 @@ def blame (ok : Bool) (b new : ByteArray) : String :=
     "the edit of an object changed a section"
 
 /-- The edited file. The claims about Bald need its sections to hold what they held before. -/
-def Options.edited (o : Options) (b : ByteArray) (x : Object) : ResultOf (Option ByteArray) := do
+def Options.edited (o : Options) (marked : Bool) (b : ByteArray) (x : Object) : ResultOf (Option ByteArray) := do
   let new ← LinkEdit.encode x
-  let ok := if o.wrap.isEmpty then LinkReference.Edited.moved b new else LinkReference.Edited.movedSections b new
+  let ok := if o.wrap.isEmpty then LinkReference.Edited.moved b new else LinkReference.Edited.movedNames o.wrap o.wrapOwn marked b new
   need ok (blame ok b new)
   return some new
 
@@ -69,7 +70,7 @@ def Options.plain (o : Options) (name : String) (hide : Bool) (b : ByteArray) : 
       throw s!"{name}: {e}"
   let y ← o.change hide x
   if unchanged x y then return none
-  o.edited b y
+  o.edited false b y
 
 /-- Edit a static input, then add the markers that recover its placement.
 Nothing changes in an object without debug information or comments,
@@ -92,11 +93,11 @@ def Options.object (o : Options) (name : String) (hide : Bool) (b : ByteArray) :
     let all := o.map.isSome || o.emitRelocs
     if !all && !x.sections.any (carried false) then
       if unchanged x y then return none
-      return ← o.edited b y
+      return ← o.edited false b y
     -- Debug sections still describe the names in the source.
     let id := (← get).marked.size
     modify fun s => {s with marked := s.marked.push (name,x)}
-    return ← o.edited b (mark id y all)
+    return ← o.edited true b (mark id y all)
 
 def Options.file (o : Options) (name : String) (b : ByteArray) : Edit ByteArray := do
   return (← o.object name false b).getD b

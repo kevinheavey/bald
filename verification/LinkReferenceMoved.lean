@@ -54,27 +54,41 @@ theorem read_single {b : ByteArray} {f : FileInfo} (ok : readInfoAs 8 1 b = .ok 
   rw [one] at two
   exact Option.some.inj two
 
-theorem Moved.refl {b : ByteArray} {f : FileInfo} (read : readInfoAs 8 1 b = .ok f) : Moved b b f f id id := by
+theorem Moved.refl {wrap : List ByteArray} {b : ByteArray} {f : FileInfo} (read : readInfoAs 8 1 b = .ok f) : Moved wrap b b f f id id := by
   have here : ∀ s ∈ f.sections.toList, f.sections[s.index]? = some s := fun s ms => by
     obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem ms
     have at_ : f.sections[i]? = some f.sections.toList[i] := by simp at lt; simp [lt]
     rw [read_sections read at_]
     exact at_
   refine ⟨⟨rfl,fun _ _ => rfl⟩,fun _ lt => lt,fun _ _ _ _ eq => eq,fun _ _ _ _ _ _ less => less,fun t mt lt => ⟨t,mt,lt,rfl⟩,
-    fun s ms ls => ⟨s,here s ms,rfl,?_⟩,fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,rfl,rfl,rfl,fun _ => rfl⟩⟩
+    fun s ms ls => ⟨s,here s ms,rfl,?_⟩,fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,.inl ⟨rfl,rfl,rfl,fun _ => rfl⟩⟩,
+    fun _ i s t gi at_ => by rw [show f.symbols[id i]? = some s from gi.1] at at_; cases at_; rfl,fun _ _ _ _ _ _ _ lt => lt,fun _ k t gk => ⟨k,t,gk,rfl⟩⟩
   unfold keeps
   simp [ls]
 
-/-- An edit either leaves the file alone or ran the check. With `--wrap` the check is only about sections. -/
+/-- What the check of an edit shows. With `--wrap` it also gives the names. -/
+def Shown (o : LinkFinish.Options) (b c : ByteArray) : Prop := ∀ f g, readInfoAs 8 1 b = .ok f → readInfoAs 8 1 c = .ok g →
+  ∃ place symbol, Moved o.wrap b c f g place symbol ∧ (o.wrap.isEmpty = false → Named o.wrap o.wrapOwn f g symbol)
+
+/-- An edit either leaves the file alone or ran the check. -/
 theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b : ByteArray} {s t : LinkFinish.Inputs} {new : Option ByteArray}
-    (alone : o.wrap.isEmpty = true) (ok : (o.object name hide b).run s = .ok (new,t)) : new = none ∨ ∃ c, new = some c ∧ moved b c = true := by
-  have one {y : LinkEdit.Object} {r : Option ByteArray} (ran : o.edited b y = .ok r) : ∃ c, r = some c ∧ moved b c = true := by
+    (ok : (o.object name hide b).run s = .ok (new,t)) : new = none ∨ ∃ c, new = some c ∧ Shown o b c := by
+  have one {marked : Bool} {y : LinkEdit.Object} {r : Option ByteArray} (ran : o.edited marked b y = .ok r) : ∃ c, r = some c ∧ Shown o b c := by
     unfold LinkFinish.Options.edited at ran
-    simp only [alone,ite_true] at ran
     obtain ⟨c,_,ran⟩ := bind_read ran
     obtain ⟨_,ok,ran⟩ := bind_read ran
     cases ran
-    exact ⟨c,rfl,checked ok⟩
+    refine ⟨c,rfl,fun f g old read => ?_⟩
+    have ok := checked ok
+    cases plain : o.wrap.isEmpty with
+    | true =>
+      simp only [plain,ite_true] at ok
+      rw [List.isEmpty_iff.mp plain]
+      exact ⟨_,_,moved_sound ok old read,fun no => by cases no⟩
+    | false =>
+      simp only [plain,Bool.false_eq_true,ite_false] at ok
+      obtain ⟨symbol,moved_,named_⟩ := movedNames_sound ok old read
+      exact ⟨_,symbol,moved_,fun _ => named_⟩
   have step {α β : Type} {x : LinkFinish.Edit α} {k : α → LinkFinish.Edit β} {u : LinkFinish.Inputs} {r : β × LinkFinish.Inputs}
       (ran : (x >>= k).run u = .ok r) : ∃ a v, x.run u = .ok (a,v) ∧ (k a).run v = .ok r := by
     obtain ⟨⟨a,v⟩,first,rest⟩ := bind_read ran
@@ -86,13 +100,13 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     | ok y => cases ran; rfl
   have last {r : Option ByteArray} {u v : LinkFinish.Inputs} (ran : (pure r : LinkFinish.Edit _).run u = .ok (new,v)) : r = new := by
     cases ran; rfl
-  have plain {r : Option ByteArray} (ran : o.plain name hide b = .ok r) : r = none ∨ ∃ c, r = some c ∧ moved b c = true := by
+  have plain {r : Option ByteArray} (ran : o.plain name hide b = .ok r) : r = none ∨ ∃ c, r = some c ∧ Shown o b c := by
     unfold LinkFinish.Options.plain at ran
     split at ran
     · exact .inl (Except.ok.inj ran).symm
     have rest (x : LinkEdit.Object) (ran : (do let y ← o.change hide x
                                                if LinkFinish.unchanged x y then return none
-                                               o.edited b y) = .ok r) : r = none ∨ ∃ c, r = some c ∧ moved b c = true := by
+                                               o.edited false b y) = .ok r) : r = none ∨ ∃ c, r = some c ∧ Shown o b c := by
       obtain ⟨y,_,ran⟩ := bind_read ran
       split at ran
       · exact .inl (Except.ok.inj ran).symm
@@ -126,16 +140,17 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     obtain ⟨_,_,_,ok⟩ := step ok
     exact .inr (one (lift ok))
 
-theorem prepared_moved {o : LinkFinish.Options} (alone : o.wrap.isEmpty = true) {old new : ByteArray} (steps : Equivalence.Prepared o old new) {f : FileInfo}
-    (first : readInfoAs 8 1 old = .ok f) : ∀ {g : FileInfo}, readInfoAs 8 1 new = .ok g → ∃ place symbol, Moved old new f g place symbol := by
+theorem prepared_moved {o : LinkFinish.Options} {old new : ByteArray} (steps : Equivalence.Prepared o old new) {f : FileInfo}
+    (first : readInfoAs 8 1 old = .ok f) : ∀ {g : FileInfo}, readInfoAs 8 1 new = .ok g → ∃ place symbol, Moved o.wrap old new f g place symbol := by
   induction steps with
   | edited ran =>
     intro g last
-    rcases object_moved alone ran with rfl | ⟨c,rfl,ok⟩
+    rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
     · rw [show (none.getD old : ByteArray) = old from rfl,first] at last
       cases last
       exact ⟨id,id,.refl first⟩
-    · exact ⟨_,_,moved_sound ok first last⟩
+    · obtain ⟨place,symbol,moved_,_⟩ := ok _ _ first last
+      exact ⟨place,symbol,moved_⟩
   | @expanded b h x _ read ran ih =>
     intro g last
     obtain ⟨p,u,one⟩ := ih read
@@ -296,6 +311,19 @@ def damaged (b : ByteArray) (sect : Nat) : LinkObjects.ResultOf Bool := do
 
 #guard [4,6,17].all fun n => (damaged sample n).toOption = some false
 
+/-- With `--wrap=other`, whether the check holds and the new name of the reference to `other`. -/
+def wrappedOutcome (b : ByteArray) : LinkObjects.ResultOf (Bool × List Nat) := do
+  let (new,_) ← (({wrap := [LinkEdit.ascii "other"]} : LinkFinish.Options).object "sample.o" false b).run {}
+  let some new := new | throw "the object is not edited"
+  let f ← readInfoAs 8 1 b
+  let g ← readInfoAs 8 1 new
+  let table := symbolTable [LinkEdit.ascii "other"] true f g
+  return (movedNames [LinkEdit.ascii "other"] false true b new,((List.range f.symbols.size).filterMap fun i =>
+    if (f.symbols[i]?).any (spelling · == LinkEdit.ascii "other") then (g.symbols[table.getD i 0]?).map (·.name) else none).flatten)
+
+#guard (wrappedOutcome sample).toOption = some (true,("__wrap_other".toUTF8.toList.map (·.toNat)))
+
+#print axioms object_moved
 #print axioms read_shape
 #print axioms read_single
 #print axioms prepared_moved
