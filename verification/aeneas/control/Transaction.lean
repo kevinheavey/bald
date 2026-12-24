@@ -31,21 +31,21 @@ private def completion : IO Unit := do
   -- A failed complete_link constructs Err. The success arm forwards
   -- the discriminant returned by commit through map and map_err.
   require fn_runtime [(443, "::map"), (444, "::map_err"), (459, "_642 = core::result::Result::Err"),
-    (725, "::write_failure_reports")]
+    (696, "::write_failure_reports")]
   verify "runtime" fn_runtime Mir.runtime
-    [(906, "::from_residual", .earlyError), (427, "::record_cached_dependencies", .dependencies),
+    [(877, "::from_residual", .earlyError), (427, "::record_cached_dependencies", .dependencies),
      (439, "::complete_link", .complete), (442, "::commit", .commit),
-     (675, "::rollback_output_reporting", .rollback), (677, "::disown_failed_commit", .abandon),
-     (679, "Result::Err", .failure), (547, "::finish", .finish), (625, "Result::Ok", .success),
-     (717, "::rollback_output_reporting", .rollback), (719, "::disown_failed_commit", .abandon),
-     (732, "Result::Err", .failure), (793, "Result::Err", .failure)]
+     (646, "::rollback_output_reporting", .rollback), (648, "::disown_failed_commit", .abandon),
+     (650, "Result::Err", .failure), (518, "::finish", .finish), (596, "Result::Ok", .success),
+     (688, "::rollback_output_reporting", .rollback), (690, "::disown_failed_commit", .abandon),
+     (703, "Result::Err", .failure), (764, "Result::Err", .failure)]
     [result 421 .linked .backendError, result 441 .ok .err, result 462 .accepted .refused]
     { choices := [[(441, "Ok")], [(441, "Err"), (462, "Err")]] } [421, 441, 462]
   verify "complete" fn_complete Mir.complete
     ([(0, "::validate_recording", .validate), (5, "::write_side_reports", .reports),
       (24, "::write_dependency_file_for_link", .dependency), (47, "Result::Err", .failure),
-      (49, "::publish", .publish), (115, "::notify_parent", .notify), (147, "Result::Ok", .success)] ++
-     [30, 72, 123, 158, 177, 192, 206].map (·, "::from_residual", .failure))
+      (49, "::publish", .publish), (122, "::notify_parent", .notify), (155, "Result::Ok", .success)] ++
+     [30, 72, 130, 171, 190, 205, 219].map (·, "::from_residual", .failure))
     [branch 27 .dependencyOk .dependencyError, branch 52 .ok .err] {} [27, 52]
   verify "rollback" fn_rollback Mir.rollback
     [(0, "::rollback", .rollback), (3, "::report_boundary_error", .report)]

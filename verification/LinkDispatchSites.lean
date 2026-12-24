@@ -88,17 +88,17 @@ def innerLabels : Labels := ⟨
    (34, "1", .some)]⟩
 
 def fullLabels : Labels := ⟨
-  [(22, "::from_residual(", .failure),
-   (23, " = expand_inputs", .expand),
-   (27, "::from_residual(", .failure),
-   (32, "::from_residual(", .failure),
-   (36, " = apply_expanded_scripts(", .scripts),
-   (40, "::from_residual(", .failure),
-   (45, " = append_implied_inputs(", .implied),
-   (49, "::from_residual(", .failure),
-   (56, "::from_residual(", .failure),
-   (58, "_0 = Par::install", .expanded),
-   (59, "::call_once(", .expanded)],
+  [(26, "::from_residual(", .failure),
+   (27, " = expand_inputs", .expand),
+   (31, "::from_residual(", .failure),
+   (36, "::from_residual(", .failure),
+   (40, " = apply_expanded_scripts(", .scripts),
+   (44, "::from_residual(", .failure),
+   (49, " = append_implied_inputs(", .implied),
+   (53, "::from_residual(", .failure),
+   (60, "::from_residual(", .failure),
+   (62, "_0 = Par::install", .expanded),
+   (63, "::call_once(", .expanded)],
   []⟩
 
 def expandedLabels : Labels := ⟨

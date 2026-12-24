@@ -122,9 +122,9 @@ def main : IO Unit := do
   check "inner" fn_inner Mir.inner innerSites [someNone 45]
   overlap
   check "full" fn_full Mir.full
-    ([(25, "::expand_inputs", .expand), (54, "::apply_expanded_scripts", .scripts),
-      (64, "::append_implied_inputs", .implied), (77, "::install", .expanded),
-      (96, "::call_once", .expanded)] ++ residuals [41, 83, 108, 126, 142, 157])
+    ([(30, "::expand_inputs", .expand), (59, "::apply_expanded_scripts", .scripts),
+      (69, "::append_implied_inputs", .implied), (82, "::install", .expanded),
+      (101, "::call_once", .expanded)] ++ residuals [46, 88, 113, 131, 147, 162])
   require fn_staged [(30, "_40 = const true"), (31, "_40 = const false"),
     (94, "_83 = const true"), (95, "_83 = const false")]
   staged true false Mir.precreated
