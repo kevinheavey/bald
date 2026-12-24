@@ -354,7 +354,9 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
                 |s| s.perm_for(false),
             );
             if !real_bss && !data_cursor_placed && !bss_placed {
-                let end = empty_data_cursor.at(address, flags);
+                // RELRO sections already begin the data segment.
+                let begun = relro_range.1 > file_backed_end;
+                let end = if begun { address } else { empty_data_cursor.bounds(address, flags, 1).0 };
                 (end, end)
             } else {
                 empty_data_cursor.bounds(address, flags, bss.map_or(1, |s| s.align))

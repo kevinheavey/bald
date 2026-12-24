@@ -152,9 +152,11 @@ pub fn assign_addresses<'link>(
         &mut sections.merge,
         &mut sections.merge_writes,
     )?;
+    let starts = options.sections.section_start;
+    let layout_script = options.sections.script.filter(|script| !script.only_assigns_after_default());
     let empty_text_cursor = (!options.sections.lld
-        && options.sections.script.is_none()
-        && options.sections.section_start.iter().any(|(name, _)| name == ".text")
+        && layout_script.is_none()
+        && starts.iter().any(|(name, _)| name == ".text")
         && !layout.sections.outsecs.iter().any(|s| s.name.as_ref() == b".text" && s.size != 0))
     .then(|| {
         let (arch, page) = (target.arch, if image.magic == Default::default() { target.page_size } else { 0 });
@@ -168,8 +170,8 @@ pub fn assign_addresses<'link>(
         }
     });
     let placed_data = bald_layout_symbol_range::placed_empty_data(
-        (options.sections.lld || options.sections.script.is_some(), target.arch),
-        options.sections.section_start,
+        (options.sections.lld || layout_script.is_some(), target.arch),
+        starts,
     )
     .filter(|_| {
         let id = resolution.lookup_idx(b"__data_start");
@@ -178,7 +180,7 @@ pub fn assign_addresses<'link>(
     let prep = prepare_globals(GlobalPrepRequest {
         placed_data,
         crossrefs: options.sections.no_cross_refs,
-        script: options.sections.script,
+        script: layout_script,
         vaddr: symbols.vaddr,
         base: layout.image.base,
         headers_end: layout
@@ -211,17 +213,13 @@ pub fn assign_addresses<'link>(
         pac_iplt: layout.synthetic.ifunc_sections.is_some_and(|sections| sections.pac),
         lld: options.sections.lld,
         ldata_segment: image.control.ldata_segment,
-        bss_placed: options
-            .sections
-            .section_start
-            .iter()
-            .any(|(name, _)| name == ".bss" || name == ".sbss" && target.arch.is_riscv()),
+        bss_placed: starts.iter().any(|(name, _)| name == ".bss" || name == ".sbss" && target.arch.is_riscv()),
         data_cursor_placed: empty_text_cursor.is_some()
-            || options.sections.section_start.iter().any(|(name, _)| {
+            || starts.iter().any(|(name, _)| {
                 name == ".data"
                     || name == ".rodata"
                         && (options.sections.lld
-                            || options.sections.script.is_some()
+                            || layout_script.is_some()
                             || !bald_layout_segments::empty_rodata_start_ignored(
                                 &layout.sections.outsecs,
                                 &layout.sections.order,
@@ -231,7 +229,7 @@ pub fn assign_addresses<'link>(
         empty_text_cursor,
         empty_rodata_cursor: image.control.rodata_segment.filter(|_| {
             !options.sections.lld
-                && options.sections.script.is_none()
+                && layout_script.is_none()
                 && image.control.builtin_separate_code(target.arch, false) != bald_layout_control::SeparateCode::Off
                 && !layout.sections.outsecs.iter().any(|s| s.name.as_ref() == b".rodata" && s.size != 0)
         }),

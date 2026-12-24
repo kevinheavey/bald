@@ -1,0 +1,102 @@
+#![cfg(target_os = "linux")]
+//! `--defsym x=_edata+0` against `--defsym x=_edata`. GNU ld's default script
+//! starts the data segment a page behind the code even in a program without
+//! writable file contents, and `_edata`, `__bss_start` and an `_end` without
+//! `.bss` lie there.
+use crate::support::nm_values;
+use bald_test_support_base::bald_as;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir};
+use std::path::Path;
+use std::process::Command;
+
+/// The value of `x` in a link with the option `defsym`.
+fn value(dir: &Path, args: &[&str], defsym: &str) -> u64 {
+    let exe = dir.join("exe");
+    let mut link = Command::new(bald_as(dir, "ld.bfd"));
+    link.current_dir(dir).env("BALD_CACHE", "0").args(args).args([defsym, "a.o", "-o"]).arg(&exe).checked_output();
+    symbol(&exe, "x")
+}
+
+fn symbol(exe: &Path, wanted: &str) -> u64 {
+    nm_values(exe).into_iter().find(|(name, _)| name == wanted).unwrap().1
+}
+
+#[test]
+fn expressions_see_the_empty_data_segment() {
+    let dir = &scratch_dir();
+    let common = ["_edata", "edata", "_end", "__bss_start"];
+    let riscv =
+        ["_edata", "_end", "__bss_start", "__DATA_BEGIN__", "__SDATA_BEGIN__", "__BSS_END__", "__global_pointer$"];
+    let targets: [(&str, &str, &[&str]); 4] = [
+        ("x86_64-linux-gnu-as", "elf_x86_64", &common),
+        ("riscv64-linux-gnu-as", "elf64lriscv", &riscv),
+        ("aarch64-linux-gnu-as", "aarch64linux", &common),
+        ("powerpc64le-linux-gnu-as", "elf64lppc", &common),
+    ];
+    let bodies = [
+        "",
+        ".bss\n.space 13\n",
+        ".section .rodata,\"a\"\n.space 5\n",
+        ".section .rodata,\"a\"\n.space 5\n.bss\n.balign 64\n.space 13\n",
+        ".section .init_array,\"aw\"\n.dc.a 0\n",
+        ".section .sbss,\"aw\",@nobits\n.space 24\n",
+        ".data\n.space 3\n",
+    ];
+    for (assembler, emulation, names) in targets {
+        if Command::new(assembler).arg("--version").output().is_err() {
+            eprintln!("skipping: no {assembler}");
+            continue;
+        }
+        for body in bodies {
+            std::fs::write(dir.join("a.s"), format!(".globl _start\n_start: .long 0\n{body}")).unwrap();
+            Command::new(assembler).current_dir(dir).args(["a.s", "-o", "a.o"]).checked_output();
+            for mode in [&[][..], &["-pie"], &["-shared"], &["-z", "separate-code"]] {
+                let args = [&["-m", emulation], mode].concat();
+                for name in names {
+                    if mode == ["-shared"]
+                        && ["__global_pointer$", "__DATA_BEGIN__", "__SDATA_BEGIN__", "__BSS_END__"].contains(name)
+                    {
+                        continue;
+                    }
+                    // One link: an expression can add a program header, which moves the code.
+                    let alias = format!("--defsym=y={name}");
+                    let expression = value(dir, &[&args[..], &[&alias]].concat(), &format!("--defsym=x={name}+0"));
+                    let alias = symbol(&dir.join("exe"), "y");
+                    assert_eq!(expression, alias, "{name} for {emulation} {mode:?} {body:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The values GNU ld 2.42 gives: the code ends at 0x100b2, and the next page
+/// keeps the offset.
+#[test]
+fn empty_data_starts_a_page_behind_riscv_code() {
+    let dir = &scratch_dir();
+    if Command::new("riscv64-linux-gnu-as").arg("--version").output().is_err() {
+        eprintln!("skipping: no riscv64-linux-gnu-as");
+        return;
+    }
+    std::fs::write(dir.join("a.s"), ".globl _start\n_start: ret\n").unwrap();
+    Command::new("riscv64-linux-gnu-as").current_dir(dir).args(["-march=rv64gc", "a.s", "-o", "a.o"]).checked_output();
+    let args = ["-m", "elf64lriscv"];
+    let start = value(dir, &args, "--defsym=x=_start+0");
+    assert_eq!(value(dir, &args, "--defsym=x=_edata+0"), start + 2 + 0x1000);
+    assert_eq!(value(dir, &args, "--defsym=x=_end+0"), (start + 2 + 0x1000).next_multiple_of(8));
+}
+
+/// Data placed below the code still ends the image.
+#[test]
+fn bounds_follow_the_section_order_not_the_addresses() {
+    let dir = &scratch_dir();
+    if Command::new("riscv64-linux-gnu-as").arg("--version").output().is_err() {
+        eprintln!("skipping: no riscv64-linux-gnu-as");
+        return;
+    }
+    std::fs::write(dir.join("a.s"), ".globl _start\n_start: ret\n.data\n.quad 1\n.bss\n.space 8\n").unwrap();
+    Command::new("riscv64-linux-gnu-as").current_dir(dir).args(["a.s", "-o", "a.o"]).checked_output();
+    let args = ["-m", "elf64lriscv", "-Ttext=0x800000", "-Tdata=0x400000"];
+    assert_eq!(value(dir, &args, "--defsym=x=_edata+0"), 0x400008);
+    assert_eq!(value(dir, &args, "--defsym=x=_end+0"), 0x400010);
+}

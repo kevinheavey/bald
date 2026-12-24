@@ -1,7 +1,8 @@
 //! Preserve GNU default descriptions queried after GC emptied their inputs.
 mod policy;
-use bald_elf_types::Arch;
+use bald_elf_types::{Arch, SHF_ALLOC, SHF_TLS, SHF_WRITE};
 use bald_layout_script_types::OutSecs;
+use bald_layout_user_placement::empty_data::Cursor;
 use bald_output_section_bits::BackendMetadata;
 use bald_script_expr::Expr;
 use bald_script_sections::Sections;
@@ -76,7 +77,7 @@ pub fn finish_empty(
     } else {
         let end = outputs
             .iter()
-            .filter(|output| output.flags & bald_elf_types::SHF_ALLOC != 0)
+            .filter(|output| output.flags & SHF_ALLOC != 0)
             .map(|output| output.addr + output.size)
             .max()
             .unwrap_or(0);
@@ -84,6 +85,53 @@ pub fn finish_empty(
     };
     outputs[index].addr = address;
     outputs[index].lma = bald_address_domains::Lma::at_vma(address);
+}
+
+/// Where the default script puts `_edata` and, before its alignment, `_end`
+/// in the finished image `script` only assigns after. Without writable file
+/// contents outside `relro` the data segment still starts at `cursor`.
+#[cold]
+pub fn data_ends(
+    script: &Sections,
+    outputs: &[bald_layout_merge_types::OutputSection],
+    order: &[bald_layout_merge_types::OutputSectionId],
+    cursor: Cursor,
+    relro: std::ops::Range<u64>,
+) -> Option<(u64, u64)> {
+    const LARGE: u64 = 1 << 28;
+    if !script.only_assigns_after_default() {
+        return None;
+    }
+    let image = || {
+        order.iter().map(|id| &outputs[*id]).filter(|s| {
+            s.flags & SHF_ALLOC != 0 && s.size != 0 && !(s.flags & SHF_TLS != 0 && s.is_nobits()) && s.rank != 99
+        })
+    };
+    let mut initialized = image().filter(|s| {
+        !s.is_nobits() && !relro.contains(&s.addr) && (cursor.arch != Arch::X86_64 || s.flags & LARGE == 0)
+    });
+    let last = initialized.next_back()?;
+    let end = last.addr + last.size;
+    let bss = image().filter(|s| s.is_nobits() && s.flags & SHF_WRITE != 0).map(|s| s.addr).min();
+    let edata = match bss {
+        _ if last.flags & SHF_WRITE != 0 => end,
+        // RELRO sections already begin the data segment.
+        None if relro.end > end => relro.end,
+        _ => cursor.bounds(end.max(relro.end), last.perm_for(false), 1).0.min(bss.unwrap_or(u64::MAX)),
+    };
+    let image_end = image().next_back().filter(|s| !std::ptr::eq(*s, last) && !relro.contains(&s.addr));
+    Some((edata, image_end.map_or(edata, |s| s.addr + s.size)))
+}
+
+/// Where the byte at `address` lies in the file, if a section has one there.
+pub fn file_offset(
+    outputs: &[bald_layout_merge_types::OutputSection],
+    address: u64,
+) -> Option<bald_address_domains::FileOffset> {
+    outputs
+        .iter()
+        .find(|s| s.flags & SHF_ALLOC != 0 && !s.is_nobits() && s.addr <= address && address < s.addr + s.size)
+        .map(|s| s.offset + (address - s.addr))
 }
 
 /// GNU omits empty explicitly placed outputs from LOADs, but their input

@@ -651,6 +651,7 @@ pub fn prepare<'link>(
                 script_objsyms: &script_objsyms,
                 base,
                 page,
+                common_page: opts.target.common_page_size,
                 headers_size,
                 headerless: opts.image.headerless,
                 arch,
@@ -785,11 +786,7 @@ pub fn prepare<'link>(
     let igot_addr = ifunc_sections.map(|sections| outsecs[sections.igot].addr).unwrap_or(0);
     let rela_iplt_bounds = ifunc_sections
         .and_then(|sections| sections.rela_iplt)
-        .map(|section| {
-            let s = &outsecs[section];
-            (s.addr, s.addr + s.size)
-        })
-        .unwrap_or((0, 0));
+        .map_or((0, 0), |section| (outsecs[section].addr, outsecs[section].addr + outsecs[section].size));
     let mut tls_members = Vec::new();
     if let Some(sc) = opts.script.filter(|sc| opts.lld && sc.phdrs().iter().any(|p| p.p_type == PT_TLS)) {
         let members =

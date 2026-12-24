@@ -7848,6 +7848,7 @@ dependencies = [
  "bald-layout-segments",
  "bald-layout-shared-pages",
  "bald-layout-unloaded",
+ "bald-layout-user-placement",
  "bald-output-program-headers",
  "bald-output-section-bits",
  "bald-resolve-types",
@@ -8952,6 +8953,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-defaults",
  "bald-layout-script-types",
+ "bald-layout-user-placement",
  "bald-output-section-bits",
  "bald-script-expr",
  "bald-script-parse",
@@ -10165,7 +10167,9 @@ dependencies = [
 name = "bald-layout-script-imports"
 version = "11.0.0"
 dependencies = [
+ "bald-elf-types",
  "bald-layout-merge-types",
+ "bald-layout-script-bounds",
  "bald-layout-script-state",
  "bald-layout-types",
  "bald-resolve-types",
@@ -10343,6 +10347,7 @@ dependencies = [
  "bald-layout-script-bounds",
  "bald-layout-script-defaults",
  "bald-layout-script-empty",
+ "bald-layout-script-imports",
  "bald-layout-script-order",
  "bald-layout-script-phdr",
  "bald-layout-script-phdr-members",

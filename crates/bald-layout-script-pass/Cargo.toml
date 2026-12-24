@@ -22,6 +22,7 @@ bald-layout-script-segments.workspace = true
 bald-script-class-spill.workspace = true
 bald-layout-script-regions.workspace = true
 bald-layout-script-empty.workspace = true
+bald-layout-script-imports.workspace = true
 bald-script-inserts.workspace = true
 bald-layout-script-phdr-members.workspace = true
 bald-input-types.workspace = true

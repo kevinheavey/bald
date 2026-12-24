@@ -288,3 +288,25 @@ pub fn toc_symbol(
     }
     (resolution.lookup(b".TOC.").is_some() && !toc_output).then_some(ObjSym::Toc(got))
 }
+
+/// The bounds a script's expressions read that neither it nor an object defines.
+pub fn linker_bounds(
+    sc: &Sections,
+    outsecs: &[bald_layout_merge_types::OutputSection],
+    base: u64,
+    objsyms: &FxHashMap<Vec<u8>, ObjSym>,
+    arch: bald_elf_types::Arch,
+    order: &[OutputSectionId],
+) -> Vec<(Vec<u8>, ObjSym)> {
+    let assigned: FxHashSet<&[u8]> = sc.symbols().into_iter().map(|(name, ..)| name).collect();
+    let values: FxHashSet<&[u8]> = sc.value_refs().into_iter().collect();
+    sc.symbol_refs()
+        .into_iter()
+        .filter(|name| !objsyms.contains_key(*name) && !assigned.contains(name))
+        .filter_map(|name| {
+            let bound = bald_layout_script_bounds::for_script(name, outsecs, base, sc, arch, order)?;
+            let read = values.contains(name) && (name.starts_with(b"__start_") || name.starts_with(b"__stop_"));
+            Some((name.to_vec(), ObjSym::Bound(bound, read)))
+        })
+        .collect()
+}

@@ -4,7 +4,7 @@ use anyhow::Result;
 use bald_address_domains::FileOffset;
 use bald_args_elf::Magic;
 use bald_arithmetic::align_up_pow2 as align_up;
-use bald_elf_types::{Arch, SHF_ALLOC};
+use bald_elf_types::Arch;
 use bald_layout_assign_state::PreparedScript;
 use bald_layout_builtin_reuse::unpaged;
 use bald_layout_builtin_segments::BuiltinLayout;
@@ -17,6 +17,7 @@ use bald_layout_script_pass as script;
 use bald_layout_script_state::{ObjSym, ScriptLayoutInputs, ScriptSymbols};
 use bald_layout_script_types::{ScriptDataSite, ScriptDot, ScriptWrite};
 use bald_layout_shared_pages::{Rules, Settled, settle};
+use bald_layout_user_placement::empty_data::Cursor;
 use bald_resolve_types::Resolution;
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Sections;
@@ -38,6 +39,7 @@ pub struct AddressInputs<'a, 'opts, 'link> {
     pub script_objsyms: &'a FxHashMap<Vec<u8>, ObjSym>,
     pub base: u64,
     pub page: u64,
+    pub common_page: u64,
     pub headers_size: u64,
     pub headerless: bool,
     pub arch: Arch,
@@ -105,6 +107,7 @@ pub fn assign_addresses(
         script_objsyms,
         base,
         page,
+        common_page,
         headers_size,
         headerless,
         arch,
@@ -267,6 +270,11 @@ pub fn assign_addresses(
             Some(sc) => {
                 let separate = control.script_separate_code(arch);
                 bald_layout_default_queries::finish_empty(outsecs, order, (arch, page, separate), magic);
+                let relro = relro_start
+                    .filter(|_| relro_enabled)
+                    .map_or(0..0, |start| start..align_up(relro_end, control.relro_page(arch, page)));
+                let cursor = Cursor::new(arch, magic, control, page, common_page);
+                let data_ends = bald_layout_default_queries::data_ends(sc, outsecs, order, cursor, relro);
                 let settled = script::symbols(
                     arch,
                     ScriptLayoutInputs {
@@ -288,7 +296,7 @@ pub fn assign_addresses(
                     placements,
                     headers_size,
                     script_plans,
-                    script::SymbolReplay { defer_assertions: false, geometry: None },
+                    script::SymbolReplay { defer_assertions: false, geometry: None, data_ends },
                 )?;
                 let replayed = settled.replayed;
                 prepared_script.type_choices = replayed.type_choices;
@@ -339,15 +347,7 @@ pub fn assign_addresses(
         (None, Some(start)) if relro_enabled => (start, align_up(relro_end, control.relro_page(arch, page)) - start),
         (None, _) => (0, 0),
     };
-    let relro_offset = outsecs
-        .iter()
-        .find(|section| {
-            section.flags & SHF_ALLOC != 0
-                && !section.is_nobits()
-                && section.addr <= relro_addr
-                && relro_addr < section.addr + section.size
-        })
-        .map(|section| section.offset + (relro_addr - section.addr))
+    let relro_offset = bald_layout_default_queries::file_offset(outsecs, relro_addr)
         .unwrap_or(FileOffset::new(relro_addr.saturating_sub(base)));
     bald_layout_unloaded::lay_out(outsecs, order, &mut off)?;
     bald_layout_bin_names::refresh_metadata_offsets(script_plans, outsecs);
