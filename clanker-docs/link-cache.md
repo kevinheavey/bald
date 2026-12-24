@@ -233,6 +233,7 @@ alignment and a segment with the right permissions, and the patched file is the 
 
 - *A full link* writes each source at its place, with the addresses of the names that it reads, whatever the layout (`Layout.written`).
   Between the pieces it writes what it wrote before, except where a piece went away (`Moves.rest`).
+  An unwind record that a patch retires is such a piece: a full link has none, and `rest` has the record with its range emptied.
 - *The records of the cache and of the last patch* (`Land`): an old range without a global name in it is apart from every other old range, and
   the unused ends of the patch's segments are apart from all of them. Ranges with names can overlap: functions that moved together each
   record the rest of their old section as their room. A throwaway build that checked this found no exception in 397 re-placing links.

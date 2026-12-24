@@ -268,9 +268,10 @@ class Session:
             if route == "patch":
                 counts["patches that changed the file"] += warm != last
             if route == "replace":
-                # It moves code, so its layout is another one: replaced_link.py checks it. It also takes some damaged unwind records.
+                # It moves code, so its layout is another one: replaced_link.py checks it.
                 self.replaced(last, warm, before, objects, cold)
-                counts["re-placed, but refused by a full link"] += cold is None
+                if cold is None:
+                    raise AssertionError(f"re-placed, but a full link refuses it after {self.log}\n{' '.join(self.command)}")
                 self.forget("warm")
                 route, warm = self.link("warm")
             if warm != cold and not self.roomier(warm, cold):
