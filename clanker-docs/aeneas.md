@@ -1704,6 +1704,14 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   the answers of the input (`Asks`), that the section is below 4 GiB, and that the observer takes what it is shown (`Takes`).
   [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to `collect_serial`: by `serial`, a small link keeps
   every live FDE of these sections and no other.
+- [FrameFile](../verification/aeneas/FrameFile.lean) says what `walk::records` gives for any input section, with several CIEs, such as those of C++ functions with an
+  exception table, and any number of relocations. By `collects`, if the Lean linker reads the records of the section (`Frames.records`) and each FDE names its
+  code, the walk returns these records in order, or an error if the parser refuses a CIE. An FDE stays if the link keeps the code of its symbol, unless that code
+  is empty. This is for GNU mode on x86-64. Assumed (`Asks`): the answers of the input, and that no relocation has the type 0. The 12,103 unwind sections in the C, C++ and Rust
+  libraries of an Ubuntu 24.04 machine have none, and 522 of them have several CIEs. [FrameMixed](../verification/aeneas/FrameMixed.lean) has the walk itself, and
+  [FrameSizes](../verification/aeneas/FrameSizes.lean) the encodings that GNU ld converts in position-independent output, and which code is empty.
+- [CieAgrees](../verification/aeneas/CieAgrees.lean): by `agree`, if `bald-eh-frame-read` reads a CIE, its encoding of code addresses is
+  that of the Lean linker (`Frames.encoding`), for any letters. The two may still refuse different CIEs.
 - [FrameSource](../verification/aeneas/FrameSource.lean) and [FrameSection](../verification/aeneas/FrameSection.lean) check
   `parse_section` in `bald-eh-frame`, which calls that walk. By `asks`, `Source` gives the walk the relocations of the
   table and the sections of the symbols that they name. By `parse_exact`, `parse_section` returns

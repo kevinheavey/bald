@@ -2106,7 +2106,8 @@ kind of x86-64 output. Then the table of resolvers that a static program runs. S
 65,536 or more records. Its theorems are reused and made more general.
 
 **Proved:** [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
-functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). The statement for the stage, `UnwindClaim`, and the proofs
+functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
+exactly the records that the Lean linker reads, for any headers and relocations (`FrameFile.collects`), and both read the same encoding from a header (`CieAgrees`). The statement for the stage, `UnwindClaim`, and the proofs
 that use it come with stream 120.
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
@@ -2124,8 +2125,11 @@ that use it come with stream 120.
 | `clear_header_tail`, `write` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut` |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
+The Lean linker refuses a record after a zero word in an input `.eh_frame`. No linker makes that code unwindable: GNU ld warns and copies
+the section as it is, without a search table, and LLD and [Bald](compatibility.md) drop the record.
+
 **Next**
-1. Records whose header names a personality routine or an exception table. The proofs of 88 about the reader take the 24-byte header of GNU as for `zR` and one relocation for each record.
+1. Join `FrameFile.collects` with what `Source` answers (`FrameSource`) and with `collect_with_policy`, as 88 did for sections with one header (`FrameSection`, `FrameSmallLink`).
 2. The addresses that relocations give, when a personality routine is reached through a word of the GOT (123) or by distance.
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.

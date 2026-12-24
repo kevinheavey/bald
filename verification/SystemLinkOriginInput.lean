@@ -1,5 +1,4 @@
-import Init.Internal.Order.While
-import SystemLinkFrames
+import SystemLinkFrameRecords
 
 /-! Each relocation of a section is a row of a relocation table in the bytes of its object. -/
 namespace SystemLink
@@ -57,19 +56,6 @@ theorem counted_loop {β : Type} {n : Nat} {f : Nat → β → Result (ForInStep
     obtain ⟨r,first,ok⟩ := CoreLink.bind_ok.mp ok
     obtain ⟨d,rfl,next⟩ := step s (by omega) b r inv first
     exact ih (s+1) d (by omega) next ok
-
-/-- An invariant of a `while` loop that gets nearer to its end with each step. -/
-theorem while_keeps {β : Type} {l : Lean.Loop} {f : Unit → β → Result (ForInStep β)} {b c : β} {I : β → Prop} (left : β → Nat)
-    (step : ∀ b r, I b → f () b = .ok r → (∃ c, r = .done c ∧ I c) ∨ ∃ c, r = .yield c ∧ I c ∧ left c < left b)
-    (ok : forIn l b f = .ok c) (start : I b) : I c := by
-  induction h : left b using Nat.strongRecOn generalizing b with
-  | _ n ih =>
-    change Lean.Loop.forIn l b f = _ at ok
-    rw [Lean.Loop.forIn_eq_of_monadTail] at ok
-    obtain ⟨r,first,ok⟩ := CoreLink.bind_ok.mp ok
-    rcases step b r start first with ⟨d,rfl,inv⟩ | ⟨d,rfl,inv,less⟩
-    · cases ok; exact inv
-    · exact ih (left d) (h ▸ less) ok inv rfl
 
 /-- Row `i` of table `t` holds the relocation. SPARC numbers some types anew, and other machines keep the
 addend in the field. -/
@@ -299,39 +285,18 @@ theorem ObjectFile.read_reads {path : String} {b : ByteArray} {o : ObjectFile} (
 /-- The relocations of each unwind record are some of its section. -/
 theorem Frames.records_relocs {c : Contribution} {m : Machine} {rs : Array Record} (ok : records c m = .ok rs) :
     ∀ x ∈ rs, ∀ r ∈ x.relocs, r ∈ c.relocs := by
-  unfold records at ok
-  dsimp only at ok
-  obtain ⟨s,ran,ok⟩ := CoreLink.bind_ok.mp ok
-  obtain ⟨_,ok⟩ := need_ok ok
-  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-  cases ok
-  refine while_keeps (I := fun s : Array Record × Nat × Nat => ∀ x ∈ s.1, ∀ r ∈ x.relocs, r ∈ c.relocs)
-    (fun s => c.data.size-s.2.1) (fun s r inv ok => ?_) ran (by simp)
-  split at ok
-  case isFalse => cases ok; exact .inl ⟨_,rfl,inv⟩
-  rename_i more
-  obtain ⟨_,ok⟩ := need_ok ok
-  split at ok
-  · cases ok
-    exact .inr ⟨_,rfl,inv,by dsimp only; omega⟩
-  obtain ⟨_,ok⟩ := need_ok ok
-  obtain ⟨_,ok⟩ := need_ok ok
-  obtain ⟨t,inner,ok⟩ := CoreLink.bind_ok.mp ok
-  cases ok
-  refine .inr ⟨_,rfl,fun x hx => ?_,by dsimp only; omega⟩
-  rcases Array.mem_push.mp hx with hx | rfl
-  · exact inv x hx
-  refine while_keeps (I := fun s : Nat × Array Reloc => ∀ r ∈ s.2, r ∈ c.relocs) (fun s => c.relocs.size-s.1) (fun s r inv ok => ?_) inner (by simp)
-  split at ok
-  case isFalse => cases ok; exact .inl ⟨_,rfl,inv⟩
-  rename_i here
-  simp only [Bool.and_eq_true,decide_eq_true_eq] at here
-  obtain ⟨_,ok⟩ := need_ok ok
-  cases ok
-  refine .inr ⟨_,rfl,fun r hr => ?_,by dsimp only; omega⟩
-  rcases Array.mem_push.mp hr with hr | rfl
-  · exact inv r hr
-  · rw [getElem!_pos c.relocs s.1 here.1]; exact Array.getElem_mem here.1
+  have all : ∀ {p next l}, Split c m p next l → ∀ x ∈ l, ∀ r ∈ x.relocs, r ∈ c.relocs := by
+    intro p next l s
+    induction s with
+    | done => simp
+    | more _ _ _ _ _ _ _ _ rows _ ih =>
+      intro x hx r hr
+      rcases List.mem_cons.mp hx with rfl | hx
+      · rw [rows.all] at hr
+        obtain ⟨i,_,rfl⟩ := Array.getElem_of_mem hr
+        rw [Array.getElem_extract]; exact Array.getElem_mem _
+      · exact ih x hx r hr
+  exact fun x hx => all (split ok).1 x (Array.mem_toList_iff.mpr hx)
 
 /-- The same relocation, at another place of the section. -/
 def Reloc.Moved (r s : Reloc) : Prop := s = {r with offset := s.offset}
