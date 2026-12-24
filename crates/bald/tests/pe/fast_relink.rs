@@ -3500,6 +3500,37 @@ fn codegen_units_coming_and_going_patch() {
     }
 }
 
+/// `.tls` has no reserve: a patch lays it out again, and with it what a
+/// replaced unit leaves. The check that new objects fit the reserves made
+/// each edit that renames a unit with a thread-local link in full.
+#[test]
+fn replaced_units_with_thread_locals_patch() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |name: &str, body: &str| t.cc_flags(X64, name, body, &["-O1"]);
+    let entry = object(
+        "entry.c",
+        "unsigned _tls_index;__attribute__((section(\".tls\"))) char _tls_start;\
+         __attribute__((section(\".tls$ZZZ\"))) char _tls_end;\
+         struct{void*start,*end,*index,*callbacks;unsigned zero,flags;}_tls_used={&_tls_start,&_tls_end,&_tls_index};\
+         int f(void);int g(void);int entry(void){return f()+g();}",
+    );
+    let kept = object("kept.c", "_Thread_local int kept=30;int f(void){return kept;}");
+    // As rustc names its codegen units.
+    let unit = |name: &str, body: &str| {
+        let path = t.path(&format!("app.{name}.1234567.rcgu.o"));
+        fs::copy(object(&format!("{name}.c"), body), &path).unwrap();
+        path
+    };
+    link_nopdb(&t, &[&entry, &kept, &unit("aaaa", "_Thread_local int a=5;int g(void){return a;}")]);
+    assert_exit(&t, 35);
+    fs::remove_file(t.path("app.aaaa.1234567.rcgu.o")).unwrap();
+    let second = unit("bbbb", "_Thread_local int b=6,c=7;int g(void){return b+c;}");
+    check_nopdb_patch(&t, &[&entry, &kept, &second], 43, "a unit with thread-locals was replaced");
+    fs::remove_file(&second).unwrap();
+    let third = unit("cccc", "int g(void){return 1;}");
+    check_nopdb_patch(&t, &[&entry, &kept, &third], 31, "a unit without any replaced it");
+}
+
 /// A library member that leaves its rebuilt archive (rustc dropping one
 /// of a crate's codegen units) is removed, and what it defined moves to
 /// the members that define it now.
