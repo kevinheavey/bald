@@ -263,8 +263,8 @@ def Late (i : Nat) (e : Fixup) : Prop :=
     let p := a+front.length
     has a (front ++ [0x68]) ∧ m.number (p+1) 4 = some i ∧ has (p+5) (one ++ [0xe9]) ∧ m.names (p+6+one.length) 4 (-4) = some head ∧
     has head [0xff,0x35] ∧ m.names (head+2) 4 (-4) = some (got+8) ∧ has (head+6) (two ++ [0xff,0x25]) ∧ m.names (head+8+two.length) 4 (-4) = some (got+16) ∧
-    -- The loader writes these words, and takes them for the work of another tool if they aren't zero.
-    wordAt b (got+8) = 0 ∧ wordAt b (got+16) = 0 ∧ (∀ i < 16, access b (got+8+i) &&& 2 = 2) ∧ Unprotected b (got+8) 16 ∧ Unprotected b e.site 8
+    -- The loader writes these words before it protects anything, and takes them for the work of another tool if they aren't zero.
+    wordAt b (got+8) = 0 ∧ wordAt b (got+16) = 0 ∧ (∀ i < 16, access b (got+8+i) &&& 2 = 2) ∧ Unprotected b e.site 8
 
 /-- The alignment of the section around an address of a library. -/
 def alignmentAt (b : ByteArray) (a : Nat) : Nat := ((readSections b).toList.zipIdx.findSome? fun (s,i) =>

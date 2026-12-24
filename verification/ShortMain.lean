@@ -1,6 +1,7 @@
-import ShortCheck
+import ShortCheckDynamic
 
 /-! `ShortMain --command PROGRAM[,PROGRAM]... WORD...` says for each program whether it is correct for the words of a linker's command.
+`--like PROGRAM[,PROGRAM]... WORD...` finds the layout of the first program and checks all of them for it.
 `--files WORD...` only prints the names that each file defines which takes part, in order.
 
 `ShortMain ENTRY[,gc][,index][,pie] PROGRAM[,PROGRAM]... OBJECT... +MEMBER...` says for each program whether it is a correct link of these
@@ -37,6 +38,40 @@ def compare (g : Bound) (c : Request) (paths : List String) : IO UInt32 := do
     | .ok _ => IO.println s!"correct {path}"
     | .error e => IO.println s!"wrong {path}: {e}"
   return 0
+
+/-- The checker for a command: whether it finds a layout, and whether a file is right for one. A program without a loader has other rules. -/
+def judge (x : Inputs) (c : Request) (b : ByteArray) : Inputs × Except String Layout × (ByteArray → Layout → Except String Unit) :=
+  if c.shared || !(Short.libraries x).isEmpty || (headers b).any (·.kind == 3) then
+    let t := names x c
+    let known := known t
+    (t.own.x,t.solve (reading b known),fun b l => t.check (reading b known) l)
+  else
+    let g := bind x
+    (x,solve g b c,fun b l => check g b l c)
+
+/-- `like` checks each file for the layout of the first. -/
+def command (like : Bool) (x : Inputs) (c : Request) (paths : List String) : IO UInt32 := do
+  let mut layout : Option Layout := none
+  let mut ok := true
+  for path in paths do
+    let b ← IO.FS.readBinFile path
+    let (own,found,right) := judge x c b
+    let r : Except String Layout := do
+      let l ← match layout with
+        | some l => pure l
+        | none => found.mapError ("search: " ++ ·)
+      right b l
+      return l
+    match r with
+    | .ok l =>
+      if like then layout := some l
+      let n := (l.kept.map fun q => own[q.1]!.relocs[q.2]!.length).sum
+      IO.println s!"correct {path}: {l.kept.length} sections, {n} references, {(entries b).length} entries for the loader"
+    | .error e =>
+      IO.println s!"wrong {path}: {e}"
+      ok := false
+      if like && layout.isNone then return 1
+  return if ok then 0 else 1
 
 def read (files : List String) : IO Inputs := files.toArray.mapM fun f => do
   let member := f.startsWith "+"
@@ -75,9 +110,11 @@ def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
   let directories := ((words.filter (·.startsWith "-L")).map (·.drop 2 |>.toString)) ++ ((words.zip (words.drop 1)).filter (·.1 == "-L")).map (·.2)
   let libraries := (words.filter (·.startsWith "-l")).flatMap fun w => directories.map fun d =>
     let n := (w.drop 2).toString
-    if n.startsWith ":" then s!"{d}/{n.drop 1}" else s!"{d}/lib{n}.a"
+    if n.startsWith ":" then s!"{d}/{n.drop 1}" else s!"{d}/lib{n}."
+  let libraries := libraries.flatMap fun p => if p.endsWith "." then [p ++ "so",p ++ "a"] else [p]
   let mut out := {}
-  let mut todo := libraries ++ words.filter (!·.startsWith "-")
+  let mut todo := libraries ++ words.filter (!·.startsWith "-") ++ (words.filter fun w => w.startsWith "--" && w.contains '=').map fun w =>
+    "=".intercalate ((w.splitOn "=").drop 1)
   while true do
     let path :: rest := todo | break
     todo := rest
@@ -88,7 +125,8 @@ def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
       -- With this file system each file holds its own path.
       let directory := ((ascii path).reverse.dropWhile (· != 47)).reverse
       todo := (members (fun p => some ⟨(p.map Nat.toUInt8).toArray⟩) directory b).map (fun p => String.ofList (p.toList.map fun c => Char.ofNat c.toNat)) ++ todo
-    else if b.size < 10000 && (pool (fun _ => none) false [] b).isNone then todo := (scriptWords b).filter (·.contains '/') ++ todo
+    else if b.size < 10000 && (pool (fun _ => none) false [] b).isNone then todo := (scriptWords b).flatMap (fun w =>
+      if w.contains '/' then [w] else directories.map fun d => if w.startsWith "-l" then s!"{d}/lib{w.drop 2}.a" else s!"{d}/{w}") ++ todo
   return out
 
 /-- `ENTRY`, with `,gc` for `--gc-sections` `,index` for `--eh-frame-hdr` and `,pie` for `-pie`. -/
@@ -102,14 +140,16 @@ def main : List String → IO UInt32
   | "--same" :: c :: paths :: files => do compare (bind (← read files)) (request c) (paths.splitOn ",")
   | "--command" :: paths :: words => do
     let files ← gather words
-    let some (x,c) := inputs (files[·]?) words | IO.eprintln "the command has an option or file without a meaning here"; return 2
-    let g := bind x
+    let some (x,c) := inputs (files[·]?) words opened | IO.eprintln "the command has an option or file without a meaning here"; return 2
     IO.println s!"The command links {x.size} files"
-    let ok ← (paths.splitOn ",").mapM (verify g c)
-    return if ok.all id then 0 else 1
+    command false x c (paths.splitOn ",")
+  | "--like" :: paths :: words => do
+    let files ← gather words
+    let some (x,c) := inputs (files[·]?) words opened | IO.eprintln "the command has an option or file without a meaning here"; return 2
+    command true x c (paths.splitOn ",")
   | "--files" :: words => do
     let files ← gather words
-    let some (x,_) := Command.inputs (files[·]?) words | IO.eprintln "the command has an option or file without a meaning here"; return 2
+    let some (x,_) := Command.inputs (files[·]?) words opened | IO.eprintln "the command has an option or file without a meaning here"; return 2
     for o in x do IO.println (" ".intercalate ((o.symbols.toList.filter fun s => s.bind != 0 && s.place != 0).map fun s => show_ s.name))
     return 0
   | c :: paths :: files => do

@@ -137,15 +137,17 @@ def definition (s : String) : Option (Name × Option Name × Int) := do
   | _, [a,k], _ => return (ascii name,some (← other a),-(← number k))
   | _, _, _ => return (ascii name,some (← other value),0)
 
-/-- The files that a script names. It can also write `AS_NEEDED ( FILE... )`. -/
-def scriptFiles (files : Name → Option ByteArray) (whole : Bool) : (optional : Bool) → List String → Option (List Pool)
+/-- The files that a script names. It can also write `AS_NEEDED ( FILE... )`. `look` finds a file. -/
+def scriptFiles (files : Name → Option ByteArray) (look : Name → Option (Name × ByteArray)) (whole : Bool) : (optional : Bool) → List String → Option (List Pool)
   | _, [] => some []
-  | _, "AS_NEEDED" :: "(" :: ws => scriptFiles files whole true ws
-  | _, ")" :: ws => scriptFiles files whole false ws
-  | optional, w :: ws => do return (← (files (ascii w)).bind (pool files whole (ascii w) · optional)) :: (← scriptFiles files whole optional ws)
+  | _, "AS_NEEDED" :: "(" :: ws => scriptFiles files look whole true ws
+  | _, ")" :: ws => scriptFiles files look whole false ws
+  | optional, w :: ws => do
+    let (path,b) ← look (ascii w)
+    return (← pool files whole path b optional) :: (← scriptFiles files look whole optional ws)
 
 /-- What a file of the command is. A script names other files, as a `GROUP` or one by one. -/
-def item (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) : Option (List Group) :=
+def item (files : Name → Option ByteArray) (look : Name → Option (Name × ByteArray)) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) : Option (List Group) :=
   match pool files whole path b optional with
   | some p => some [[p]]
   | none =>
@@ -154,7 +156,7 @@ def item (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : B
     match words with
     | kind :: "(" :: rest =>
       if rest.getLast? != some ")" || !["GROUP","INPUT"].contains kind then none else do
-        let ps ← scriptFiles files whole optional rest.dropLast
+        let ps ← scriptFiles files look whole optional rest.dropLast
         return if kind == "GROUP" then [ps] else ps.map ([·])
     | _ => none
 
@@ -163,6 +165,11 @@ def find (files : Name → Option ByteArray) (static : Bool) (directories : List
   let names := if name.head? == some 58 then [name.drop 1] else
     ((if static then [".a"] else [".so",".a"]).map fun e => ascii "lib" ++ name ++ ascii e)
   directories.findSome? fun d => names.findSome? fun file => (files (d ++ [47] ++ file)).map (d ++ [47] ++ file,·)
+
+/-- A file that a script names: by its path, or like `-l` in the directories of the command. -/
+def lookup (files : Name → Option ByteArray) (static : Bool) (directories : List Name) (word : Name) : Option (Name × ByteArray) :=
+  if (ascii "-l").isPrefixOf word then find files static directories (word.drop 2)
+  else ((files word).map (word,·)).or (find files static directories (58 :: word))
 
 /-- Options with a value for programs that have a loader. -/
 def Request.option (files : Name → Option ByteArray) (r : Request) (name value : String) : Option Request :=
@@ -197,7 +204,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
   | w :: ws =>
     let file := fun (x : Option (Name × ByteArray)) => do
       let (path,b) ← x
-      Command.read files {c with items := c.items ++ (← item files c.whole path b c.optional)} ws
+      Command.read files {c with items := c.items ++ (← item files (lookup files c.static c.directories) c.whole path b c.optional)} ws
     let set := fun (r : Request) => Command.read files {c with request := r} ws
     -- An option can have its value behind a sign or in the next word.
     let name := (w.dropWhile (· == '-')).toString

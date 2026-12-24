@@ -89,10 +89,10 @@ def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
     left := next.reverse
   return p
 
-def inputs (files : Name → Option ByteArray) (words : List String) : Option (Inputs × Request) :=
+def inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
   (Command.read files {} words).map fun c =>
     let r := c.request
-    let items := c.items.map (·.map (·.map fun m => (r.wrap m.1,m.2)))
+    let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
     let start : Picked := {needs := HashMap.ofList (r.asked.map (·,()))}
     ((items.foldl Picked.settle (r.own.foldl Picked.add start)).x,r)
 
@@ -647,7 +647,8 @@ def trial : Nat := 0x40000000
 
 /-- The layout for a program that is loaded like this, with the addresses of the file. -/
 def solveAt (g : Bound) (b : Ready) (c : Request) (choices : List Choice) (more : Solve Unit) : Except String Layout := do
-  let z ← match once g b 0 c more with
+  let first : Except String State := if c.shared then .error "" else once g b 0 c more
+  let z ← match first with
     | .ok z => pure z
     | .error e => (once g b (threadSize b.heads) c more).mapError fun f => s!"{e}; or {f}"
   let l := z.layout g.x (threadSize b.heads) choices
@@ -797,14 +798,19 @@ def indexed (a : Nat) : Bool :=
   m.number a 4 == some 0x3b031b01 && (List.range (n-1)).all (fun i => row i < row (i+1)) &&
     (tabled m a).zipIdx.all fun (r,i) => (m.code r).any fun c => c.1 == signed32 a ((m.number (a+12+8*i) 4).getD 0)
 
-def loadable (moves : Bool) (b : ByteArray) : Except String Unit := do
+def mappable (moves : Bool) (b : ByteArray) : Except String Unit := do
   let ls := loads b
   test (num b 0 6 == 0x0102464c457f && num b 16 2 == (if moves then 3 else 2) && num b 18 2 == 62 && num b 54 2 == 56) "file header"
-  test ((headers b).all (·.kind != 3)) "interpreter"
   test (ls.all fun h => h.offset % page == h.address % page && h.stored ≤ h.size && h.offset+h.stored ≤ b.size &&
     (moves || 0x10000 ≤ h.address) && h.address+h.size ≤ 2^46) "segments"
   test (distinct (ls.map fun h => (h.address/page*page,up page (h.address+h.size)-h.address/page*page))) "pages of segments"
-  test (ls.any fun h => h.offset ≤ num b 32 8 && num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored) "program headers in memory"
+
+def visible (b : ByteArray) : Bool := (loads b).any fun h => h.offset ≤ num b 32 8 && num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored
+
+def loadable (moves : Bool) (b : ByteArray) : Except String Unit := do
+  mappable moves b
+  test ((headers b).all (·.kind != 3)) "interpreter"
+  test (visible b) "program headers in memory"
 
 /-- Every clause of `Program` for one image. -/
 def checkAt (l : Layout) (c : Request) : Except String Unit := do

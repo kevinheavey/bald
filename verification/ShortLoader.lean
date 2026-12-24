@@ -205,7 +205,7 @@ def Module.memory : Memory := fun a =>
 
 /-- The place of a thread-local variable, given its file and offset, as if the template of `m` were the block of the thread. -/
 def Module.threadPlace (d : Module) (offset : Nat) : Nat :=
-  (((m.bias+(template (headers m.file)).elim 0 (·.address)+m.below+offset : Nat) : Int)-d.below) % 2^64 |>.toNat
+  ((((template (headers m.file)).elim 0 (m.bias+·.address)+m.below+offset : Nat) : Int)-d.below) % 2^64 |>.toNat
 
 /-- The file as it runs in the process. -/
 def Module.image : Image where
