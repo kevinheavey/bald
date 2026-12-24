@@ -42,6 +42,8 @@ private def Told.line (t : Told) (word : String) (rest : List String) : Except S
   | "value", [name,n] => to {s with values := s.values ++ [(name,n.toInt!)]}
   | "alias", [name,x] => to {s with aliases := s.aliases ++ [(name,x)]}
   | "ignored", [x] => to {s with ignored := s.ignored ++ [x]}
+  | "wraps", [x] => to {s with wraps := s.wraps ++ [x]}
+  | "excludes", [x] => to {s with excluded := s.excluded ++ [x]}
   | "hides", [x] => return {t with hidden := x :: t.hidden}
   | "versions", [x,v] => return {t with versions := (x,v) :: t.versions}
   | "script", _ => return {t with scripted := true}
@@ -90,7 +92,7 @@ def check (args : List String) : IO UInt32 := do
   let t := told
   let s := {t.settings with
     version := fun name => (t.hidden.contains name,t.versions.lookup name), listed := t.listed.contains}
-  let bad := (s.conditions own).filterMap (fun x => if x.2 || t.scripted && ["values","aliases"].contains x.1 then none else some x.1) ++ (names.splitOn ",").flatMap fun name =>
+  let bad := (s.conditions own job.finish).filterMap (fun x => if x.2 || t.scripted && ["values","aliases"].contains x.1 then none else some x.1) ++ (names.splitOn ",").flatMap fun name =>
     (if s.version name == Settings.versionOf own name then [] else [s!"version of {name}"]) ++
       if s.listed name == SystemLink.listed own name then [] else [s!"list with {name}"]
   if bad.isEmpty then
