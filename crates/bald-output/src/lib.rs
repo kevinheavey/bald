@@ -760,12 +760,15 @@ fn write_inner(
     // final length, normally the previous run's, and the bytes past
     // `total_size` are never read as part of this image.
     // Truncating an estimate-prepared fresh output drops its dirty excess
-    // pages serially, so shrink beside the writes.
+    // pages serially, so shrink beside the writes where that is safe.
     let (file, prepared_map, current_len) =
         bald_output_oversized::settle(file, prepared_map, reused, total_size, (output_transaction, path))?;
-    let shrink = (!bald_execution::embedded() && !reused && current_len > total_size)
-        .then(|| file.try_clone().map(|f| bald_execution::threads::spawn(move || f.set_len(total_size))))
-        .transpose()?;
+    let shrink = (!bald_execution::embedded()
+        && !reused
+        && current_len > total_size
+        && !bald_output_policy::resize_loses_mapped_writes(&file))
+    .then(|| file.try_clone().map(|f| bald_execution::threads::spawn(move || f.set_len(total_size))))
+    .transpose()?;
     let same_size_compare = current_len == total_size && compare_reused;
     if shrink.is_none() && !(reused && tail_follows && current_len > total_size) && !same_size_compare {
         file.set_len(total_size)?;

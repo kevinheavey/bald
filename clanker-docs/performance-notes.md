@@ -4444,6 +4444,13 @@ alternating rounds: Blender release -10 ms min / -13 median, libmergedlo
 Godot release level. The open's `fallocate` over the reserved range still
 takes ~2 ms, waiting on the shrink's inode lock.
 
+The shrink runs beside the writes only where that is safe. OpenZFS (2.4.5,
+openzfs/zfs#20038) can lose bytes stored through a mapping while `ftruncate`
+runs: under memory pressure, outputs came out with zeroed bytes (issue 88).
+On ZFS, and on an overlay, which may have ZFS under it, the file is cut to
+size before it is mapped and written
+(`bald_output_policy::resize_loses_mapped_writes`).
+
 ## Low-width stretches of a Chrome release link (i9, 2026-12-10)
 
 A frame-pointer profile counted ~150 ms below 12 busy CPUs. The split of
