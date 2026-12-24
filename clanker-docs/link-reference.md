@@ -379,10 +379,9 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   RELA rows are a cast, like the symbol table. A CREL table without addends still needs `decoded::addends`
   against `implicitWord`.
 * `indexed`: the rows of the global names [are proved](../verification/aeneas/ParseIndexed.lean) for a file without a relink cache or an
-  archive scan before it. The [order of the groups in each shard](../verification/aeneas/GroupShards.lean) is proved too, and
-  [groups_same](../verification/aeneas/GroupList.lean): Bald keeps the section groups that the reference reads, with their members,
-  flag and signature hash. It assumes that `comdat_tables` calls `read_group` for each place of the sections that the walk
-  found. That function waits for the newer Aeneas. The rows of a cache or an
+  archive scan before it. So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
+  Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
+  4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. The rows of a cache or an
   archive scan come from `hash_globals` as well, but that they belong to the same names is not proved.
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
@@ -395,6 +394,8 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   sections in objects that `LinkEdit.decode` refuses, and implicit CREL addends behind the expanded contents of a compressed section.
   The reference read those addends from the compressed bytes. Now it expands the section first. It also accepted zlib
   streams with incomplete Huffman codes or a window above 32 KiB, which no other decoder takes, and now refuses them.
+* The comparison also found two faults in Bald. It expanded a loaded section named `.zdebug_*`, which both linkers
+  leave alone. In GNU mode it accepted `SHF_LINK_ORDER` with a section number past the table, which both linkers refuse.
 * `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
   `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them
   to be zero. `Stages.Clear` excludes such files.

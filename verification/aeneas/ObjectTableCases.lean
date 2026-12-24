@@ -61,4 +61,14 @@ def CopiedWords : Option (List Nat) :=
   (value (copy_words (Array.make 8#usize [1#u8,0#u8,0#u8,0#u8,2#u8,1#u8,0#u8,0#u8]).to_slice
     (Array.make 3#usize [7#u32,8#u32,9#u32]).to_slice)).map fun s => s.val.map (·.val)
 
+/-- A closure that returns its index. -/
+def same_index : core.ops.function.FnMut Unit Std.Usize (core.result.Result Std.Usize Unit) :=
+  { FnOnceInst := { call_once := fun _ i => ok (.Ok i) }, call_mut := fun f i => ok (.Ok i,f) }
+
+/-- The slots of the arena hold what the closure returns for 0, 1 and 2. -/
+def FilledSlots : Option (List Nat) :=
+  (value (bald_input_storage.LinkStorage.try_fill (σ := Unit) core.marker.CopyUsize same_index () 3#usize ())).bind fun
+    | .Ok s => some (s.val.map (·.val))
+    | .Err _ => none
+
 end ObjectTableCases

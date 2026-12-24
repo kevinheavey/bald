@@ -413,6 +413,9 @@ The suite replaced 379 Kani harnesses:
   [GroupCopies](../verification/aeneas/GroupCopies.lean): `places` gives each unaligned group its own part of one buffer, and
   `copies` fills it with the words of that group. [GroupList](../verification/aeneas/GroupList.lean) joins them for all groups of a
   file under 4 GiB without a relink cache. `is_aligned` is arbitrary, so the theorems hold wherever the file lies in memory.
+  [GroupFill](../verification/aeneas/GroupFill.lean): `LinkStorage::try_fill` puts what its closure returns for each index into
+  the slot with that index. A new slot of the arena is an empty `Option`, and reading one that was not written fails.
+  [GroupTables](../verification/aeneas/GroupTables.lean) states the result for `comdat_tables` and for `object_file`.
 - [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
   reference decodes it to the same rows, for any table, and no symbol is above the maximum that
   it returns. The model of `MaybeUninit` fails on a slot that was not written.
