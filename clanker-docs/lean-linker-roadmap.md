@@ -1218,7 +1218,7 @@ Two sessions share what is left:
   PT_GNU_RELRO, but it assumes `Ahead`: protected sections come before other writable ones. `RelroOrder` derives that from the
   key by which Bald sorts, and `RankFits` proves that each section's rank fits its protection. `OrderNotes.ahead`
   derives `Ahead` for the order after the notes move. Open: `RankFits.Ordinary` from the inputs of a link, and
-  that the driver pads only `.bss` and gives at most one section the rank of `.got.plt`.
+  that at most one section has the rank of `.got.plt`.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
 These parts have no proof about Rust yet:
