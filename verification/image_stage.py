@@ -1,4 +1,4 @@
-"""Check the layouts of Bald against `Stages.LayoutImage.Serves` and `Stages.Arrangement.Holds`.
+"""Check the layouts of Bald against `Stages.LayoutResult.Serves`.
 
 A build with the hooks for tests writes the layout of each link to a file. The programs are those of the tests about whole
 links, in every kind of output, and random ones, each with options that change the layout. Then copies of the layouts with
@@ -121,7 +121,7 @@ def damages(text):
         yield "overlaps", edit(more=[["section", 999, ".more", 3, 8, 1, 1, zeros[7], zeros[8], 1]])
         load = next(r for r in loads if int(r[4]) <= int(zeros[7]) < int(r[4])+int(r[6]))
         stored = int(zeros[7])+1-int(load[4])
-    if zeros and int(zeros[6]) > 1 and stored-int(load[5]) < 4096:
+    if zeros and int(zeros[6]) > 1 and int(load[3]) == max(int(r[3]) for r in loads):
         yield "zeros", edit((load, 5, stored), (image, 3, max(int(image[3]), int(load[3])+stored)))
     if len(loads) > 1 and int(loads[1][4])-int(loads[0][4]) < 1 << 40:
         yield "pages", edit((loads[0], 6, int(loads[1][4])-int(loads[0][4])+1))

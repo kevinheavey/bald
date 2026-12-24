@@ -1942,12 +1942,12 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
 
 Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim`](claim-stages.md#layout) says.
 
-**Done.** The statement, tested on Bald's layouts of all kinds with the usual options. It gives `pages`, `program headers` and a file that the loader can map ([ImageStageProofs](../verification/ImageStageProofs.lean)).
+**Done.** The statement, tested on Bald's layouts of all kinds with the usual options. It gives all conditions of the claim that this stream owes, under
+[hypotheses about other stages](claim-stages.md#layout).
 
 **Assumed.** Nothing yet: no theorem about Rust.
 
 **Next**
-- Agree with 120 that the statement fits the join.
 - Lift `OrdinaryStage.placed` (stream 85) to the statement: the end of RELRO, `.plt.got` and `.plt.sec`, the headers besides the LOADs, and PT_TLS of libraries.
 - The glue: `bald-layout-builtin-segments`, `bald-layout-assign-addresses`, `bald-layout-assign-sections`, `bald-layout-assign` and the rest of `bald-layout-assign-finish`. Stream 85b has the parts about symbol values.
 - Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.

@@ -15,7 +15,7 @@ structure Shown (c : Case) (q : Setting) (i : LayoutImage) : Prop where
   stack : q.stack = if c.silent && !c.options.execStack then none else some c.options.execStack
 
 namespace LayoutImage
-variable {q : Setting} {rooms : Array Room} {i : LayoutImage} {lead : List (Nat × Nat)}
+variable {q : Setting} {rooms : Array LayoutRoom} {i : LayoutImage} {lead : List (Nat × Nat)}
 
 theorem apart_pairs {l : List (Nat × Nat)} (h : apart l = true) : l.Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1 ∨ s.2 = 0 ∨ t.2 = 0 := by
   have step : ∀ m : List (Nat × Nat), ((m.zip (m.drop 1)).all fun (s,t) => s.1+s.2 ≤ t.1) = true → m.Pairwise fun s t => s.1+s.2 ≤ t.1 := by
@@ -85,7 +85,7 @@ theorem paged_pairs (h : i.paged = true) : i.loads.Pairwise fun s t => s.1.vaddr
 end LayoutImage
 
 open LayoutImage
-variable {c : Case} {q : Setting} {rooms : Array Room} {i : LayoutImage} {lead : List (Nat × Nat)}
+variable {c : Case} {q : Setting} {rooms : Array LayoutRoom} {i : LayoutImage} {lead : List (Nat × Nat)}
 
 theorem pair_of {α : Type} {R : α → α → Prop} (symm : ∀ a b, R a b → R b a) {l : List α} (h : l.Pairwise R) {a b : α}
     (ma : a ∈ l) (mb : b ∈ l) (ne : a ≠ b) : R a b := by
@@ -154,7 +154,7 @@ theorem pages (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = true)
     exact single kind (by simp only [List.mem_cons] at mk ⊢; rcases mk with h|h|h|h <;> simp_all)
 
 /-- Bytes that a load segment has in the file are found there. -/
-theorem near (s : Shown c q i) {t : Mapping.Segment} {f g a n o : Nat} (load : (t,f,g) ∈ i.loads) (pos : 0 < n) (st : stored t a n o = true) :
+theorem layout_near (s : Shown c q i) {t : Mapping.Segment} {f g a n o : Nat} (load : (t,f,g) ∈ i.loads) (pos : 0 < n) (st : stored t a n o = true) :
     c.near a n = some o := by
   unfold stored at st
   simp only [Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at st
@@ -197,13 +197,13 @@ theorem special_near (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 
     have solid : (rooms[k],p) ∈ i.solid rooms := by
       unfold LayoutImage.solid
       refine List.mem_filter.mpr ⟨both,?_⟩
-      simp [Room.ghost,full]; omega
+      simp [LayoutRoom.ghost,full]; omega
     unfold LayoutImage.mapped at mapped
     have := List.all_eq_true.mp mapped _ solid
     simp only [full,Bool.false_or,List.any_eq_true] at this
     obtain ⟨⟨l,lf,lg⟩,ml,st⟩ := this
     rw [av,af,ao]
-    exact near s ml (by omega) st
+    exact layout_near s ml (by omega) st
 
 theorem headers (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = true)
     (rooms_ : ∀ p ∈ lead, ∀ r, rooms[p.2]? = some r → r.zero = false) : c.headers = true := by
@@ -241,7 +241,7 @@ theorem headers (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = tru
       · rcases phdr with p|⟨⟨a,b⟩,d⟩
         · simp [k6] at p
         obtain ⟨l,ml,st⟩ := List.any_eq_true.mp d
-        rw [a,b]; exact near s ml (by omega) st
+        rw [a,b]; exact layout_near s ml (by omega) st
       by_cases k7 : x.1.kind = 7
       · have m : x ∈ i.headers.filter (·.1.kind == 7) := by simp [mx,k7]
         unfold LayoutImage.block at block
@@ -254,7 +254,7 @@ theorem headers (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = tru
           rcases block.1.1.2 with z|a
           · exact absurd z zero
           · obtain ⟨l,ml,st⟩ := List.any_eq_true.mp a
-            exact near s ml (Nat.pos_of_ne_zero zero) st
+            exact layout_near s ml (Nat.pos_of_ne_zero zero) st
         · cases block
       · rcases notes with (n|z)|a
         · simp only [List.mem_cons,leading] at mk lead_
@@ -262,7 +262,7 @@ theorem headers (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = tru
           simp_all
         · exact absurd z zero
         · obtain ⟨l,ml,st⟩ := List.any_eq_true.mp a
-          exact near s ml (by omega) st
+          exact layout_near s ml (by omega) st
     simp only [Bool.and_eq_true]
     refine ⟨⟨⟨⟨⟨?_,?_⟩,?_⟩,?_⟩,?_⟩,?_⟩
     · by_cases k : x.1.kind = 1

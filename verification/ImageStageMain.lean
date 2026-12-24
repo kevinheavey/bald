@@ -87,7 +87,7 @@ private def read (d : Dump) (o : Choices) : Option (LayoutInput × LayoutResult)
     let own := if own.isEmpty && name == ".got.plt" && !used then [.reserved] else own
     let change := match own.find? fun t => t.change setting != .never with
       | some t => if writes then t.change setting else .never
-      | none => Arrangement.change {(default : LayoutPart) with name,writes,thread := flags &&& 0x400 != 0}
+      | none => LayoutRooms.change {(default : LayoutPart) with name,writes,thread := flags &&& 0x400 != 0}
     number := number.insert id rooms.size
     if !used then extras := own.map (fun table => (({table,size,align} : Extra),rooms.size,0)) ++ extras
     -- `.tbss` has addresses, but nothing is there.

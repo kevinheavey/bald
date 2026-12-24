@@ -9,7 +9,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Ready to prove |
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
 | Dynamic tables (124) | Written by stream 124 | | |
-| Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Tested. 120 checks that it fits the join |
+| Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Ready to prove |
 | Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
 | Selection (122), unwinding (127), arguments (128) | | | Next, in this order |
 
@@ -107,7 +107,7 @@ eager binding, stack), the input sections, the slots and tables that the linker 
 123 supplies the sizes of `words`, `callWords`, `callCode`, `resolverWords`, `resolverCode`, `copy` and so on, and 124 those of the dynamic tables. What follows from the kind
 is part of the statement: who writes there and when (`Table.change`), and which program header leads there (`Table.header`).
 
-The result has output sections (`Room`), the places of the contents in them, the places of the rooms in memory and in the file, the program headers, the thread pointer, and the values of the names.
+The result has output sections (`LayoutRoom`), the places of the contents in them, the places of the rooms in memory and in the file, the program headers, the thread pointer, and the values of the names.
 `LayoutResult.conditions` names what has to be right:
 
 - **Contents of the rooms**: everything has a place of its own, with its alignment, in a room with the right access. Constructors, `.init` and `.fini`, sections with `__start_x`,
@@ -124,17 +124,23 @@ The statement asks for no address, no order of rooms and no choice of the refere
 - A copied variable that the program can write is not under RELRO. `Case.guarded` leaves copies out.
 - Rooms do not share bytes of the file, which the writers need.
 
-**What it leaves to others.** Merged constants and unwind records have no `Piece`: 84 and 127 say where an entry is in its room (`Room.pool`). The values of ordinary symbols and the entry point follow from the places of the pieces
+**What it leaves to others.** Merged constants and unwind records have no `Piece`: 84 and 127 say where an entry is in its room (`LayoutRoom.pool`). The values of ordinary symbols and the entry point follow from the places of the pieces
 (85b). 122 says which sections are kept, 89 that the file has these headers, and 126 that gaps in `.init` hold NOPs.
 
-[ImageStageProofs](../verification/ImageStageProofs.lean) shows that the statement is strong enough for a file with these headers: a loader can map it (`readable`, for `File.open`), and it meets `pages` and
-`program headers`.
+**What follows from it.** `LayoutInput.of` makes the input from a `Selection`, the kept sections, the slots and tables, and `Laid` says how `Places` come from the result.
+Then the statement gives every condition that 125 owes, and more:
+
+- [ImageStageProofs](../verification/ImageStageProofs.lean): `pages`, `program headers` (`headers`), and that a loader can map the file (`readable`, for `File.open`), if the file has the layout's headers (`Shown`, from 89).
+- [ImageStageJoin](../verification/ImageStageJoin.lean): `addresses`, `overlaps`, `kept sections` (`keeps`), `section_ranges`, `startup_tables` and `entry_point`.
+
+Their hypotheses name what other streams have to supply: 122 keeps the roots and all parts of a table that somebody walks, no file has two sections of one number, 84 gives merged parts their places
+(`Asked`), and 85b the value of the entry symbol.
 
 **The test.** A build with `--features bald-env/test-hooks` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
 The test compares it with the inputs and the options, for the programs of the tests about whole links, two with alignments and data of all kinds, and random links, in GNU and LLD mode and with options such as `-z separate-code`,
 `-z noseparate-code`, `-z norelro`, `-z now`, `-z max-page-size`, `-z rodynamic`, `-z pack-relative-relocs` and `--no-rosegment`. The sizes of rooms without inputs are Bald's own, so `sizes` only
-means something in a proof, and tentative definitions are not listed. On 2026-12-24 about 780 layouts were right, and each of 1,400 copies with one change broke exactly the condition that is about it.
-It found that a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss` in GNU mode.
+means something in a proof, and tentative definitions are not listed. On 2026-12-24, 797 layouts were right, and each of 1,150 copies with one change broke exactly the condition that is about it.
+It found that a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss` in GNU mode, which is fixed.
 
 To prove it, stream 85's `OrdinaryStage.placed` is the start: it covers the order and the addresses of an ordinary GNU link for any image base. Missing are the end of RELRO, the headers besides the LOADs, PT_TLS of
 libraries, `.plt.got` and `.plt.sec`, `-z noseparate-code`, and LLD mode.

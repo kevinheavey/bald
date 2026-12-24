@@ -22,7 +22,7 @@ inductive Change where
   | free
   deriving DecidableEq, Repr, Inhabited
 
-structure Room where
+structure LayoutRoom where
   name : String
   size : Nat
   align : Nat
@@ -39,7 +39,7 @@ structure Room where
   deriving Repr, Inhabited
 
 /-- `.tbss` has no memory in the image. Each thread gets its own copy. -/
-def Room.ghost (r : Room) : Bool := r.zero && r.thread
+def LayoutRoom.ghost (r : LayoutRoom) : Bool := r.zero && r.thread
 
 /-- What the command says about the layout. -/
 structure Setting where
@@ -129,17 +129,17 @@ structure LayoutImage where
   pointer : Nat
 
 namespace LayoutImage
-variable (q : Setting) (rooms : Array Room) (i : LayoutImage)
+variable (q : Setting) (rooms : Array LayoutRoom) (i : LayoutImage)
 
 def loads : List Header := i.headers.filter (·.1.kind == 1)
 
 /-- The rooms with their places. -/
-def all : List (Room × Place) := rooms.toList.zip i.places.toList
+def all : List (LayoutRoom × Place) := rooms.toList.zip i.places.toList
 
 /-- Those with memory in the image. -/
-def solid : List (Room × Place) := (i.all rooms).filter fun (r,p) => p.size != 0 && !r.ghost
+def solid : List (LayoutRoom × Place) := (i.all rooms).filter fun (r,p) => p.size != 0 && !r.ghost
 
-def threads : List (Room × Place) := (i.all rooms).filter fun (r,p) => p.size != 0 && r.thread
+def threads : List (LayoutRoom × Place) := (i.all rooms).filter fun (r,p) => p.size != 0 && r.thread
 
 /-- One load segment has these bytes in memory. -/
 def holds (s : Mapping.Segment) (a n : Nat) : Bool := s.vaddr ≤ a && a+n ≤ s.vaddr+s.memsz
@@ -148,7 +148,7 @@ def holds (s : Mapping.Segment) (a n : Nat) : Bool := s.vaddr ≤ a && a+n ≤ s
 def stored (s : Mapping.Segment) (a n offset : Nat) : Bool := s.vaddr ≤ a && a+n ≤ s.vaddr+s.filesz && s.offset+(a-s.vaddr) == offset
 
 /-- The bytes of the file that a room takes, if any. Zeros need some if the file goes on behind them. -/
-def filed (r : Room) (p : Place) : Option (Nat × Nat) :=
+def filed (r : LayoutRoom) (p : Place) : Option (Nat × Nat) :=
   if !r.zero then some (p.offset,p.size) else
     i.loads.findSome? fun (s,_) =>
       if s.vaddr ≤ p.addr && p.addr+p.size ≤ s.vaddr+s.filesz then some (s.offset+(p.addr-s.vaddr),p.size) else none
@@ -288,8 +288,8 @@ structure Piece extends LayoutPart where
   offset : Nat
   deriving Repr, Inhabited
 
-namespace Arrangement
-variable (q : Setting) (rooms : Array Room) (ps : List Piece) (es : List (Extra × Nat × Nat))
+namespace LayoutRooms
+variable (q : Setting) (rooms : Array LayoutRoom) (ps : List Piece) (es : List (Extra × Nat × Nat))
 
 /-- How it can change. Of data that the program can write, only some is for the time before it starts (`Case.settled`). -/
 def change (p : LayoutPart) : Change :=
@@ -316,11 +316,11 @@ def row (k : Nat) : List Piece := (ps.filter fun p => p.room == k && p.size != 0
 def separate : Bool := (List.range rooms.size).all fun k =>
   LayoutImage.apart ((row ps k).map (fun p => (p.offset,p.size)) ++ es.filterMap fun (e,n,offset) => if n == k then some (offset,e.size) else none)
 
-/-- They fill the room, without gaps besides those for alignment. -/
-def fills (l : List Piece) (size : Nat) : Bool :=
+/-- They fill this part of a room, without gaps besides those for alignment. -/
+def fills (l : List Piece) (start stop : Nat) : Bool :=
   (l.foldl (fun (at_ : Option Nat) p => do
     guard (p.offset == alignUp (← at_) p.align)
-    return p.offset+p.size) (some 0)) == some size
+    return p.offset+p.size) (some start)) == some stop
 
 /-- The command decides that `p` comes before `s`. -/
 def ordered (p s : Piece) : Bool := if p.file == s.file then p.index < s.index else p.file < s.file && p.named && s.named
@@ -330,18 +330,18 @@ def inTurn (before : Piece → Piece → Bool) : List Piece → Bool
   | [] => true
   | p::rest => rest.all (!before · p) && inTurn before rest
 
-/-- All parts with these names are in one room with that name, and nothing else is there. -/
-def whole (name : String) (holds : List Piece → Room → Bool) : Bool :=
+/-- All parts with these names are in one room with that name, and nothing else is there. No other room has the name. -/
+def whole (name : String) (holds : List Piece → LayoutRoom → Bool) : Bool :=
   let own := ps.filter fun p => p.size != 0 && outputName p.name == name
   match own with
   | [] => true
-  | p::_ => own.all (·.room == p.room) && (rooms[p.room]?).any fun r => r.name == name &&
+  | p::_ => own.all (·.room == p.room) && (rooms.toList.filter (·.name == name)).length ≤ 1 && (rooms[p.room]?).any fun r => r.name == name &&
       let l := row ps p.room
       l.length == own.length && holds l r
 
 /-- Constructors and destructors run by priority, then in the order of the command. -/
 def constructors : Bool := [".preinit_array",".init_array",".fini_array"].all fun name => whole rooms ps name fun l r =>
-  fills l r.size && inTurn (fun p s => priority p.name < priority s.name ||
+  fills l 0 r.size && inTurn (fun p s => priority p.name < priority s.name ||
     priority p.name == priority s.name && (p.name == s.name || priority s.name == 65536) && ordered p s) l
 
 /-- The program runs from each piece of `.init` and `.fini` to the next. -/
@@ -352,30 +352,17 @@ def spoken (name : String) : Bool := match name.toList with
   | [] => false
   | c::rest => (c.isAlpha || c == '_') && rest.all fun c => c.isAlphanum || c == '_'
 
-/-- The start and the end of such a room enclose its parts, in the order of the command or of the sections that they describe. -/
-def ranges : Bool := ((ps.map (outputName ·.name)).filter spoken).eraseDups.all fun name => whole rooms ps name fun l r =>
-  r.pool || fills l r.size &&
-    if l.all (·.owner.isNone) then inTurn ordered l else
-      -- Rooms do not say which one comes first, so this is only about owners in one room.
-      let place := fun (p : Piece) => p.owner.bind fun n => (ps.find? fun s => s.file == p.file && s.index == n).map fun s => (s.room,s.offset)
-      inTurn (fun p s => match place p, place s with
-        | some (a,x), some (b,y) => a == b && x < y
-        | none, some _ => false
-        | some _, none => true
-        | none, none => false) l
-
 /-- GCC's startup files walk these tables between symbols of their own, so the parts lie together in the order of the link. -/
 def walked : Bool := [".tm_clone_table",".ctors",".dtors",".jcr"].all fun name =>
-  match ps.filter fun p => p.size != 0 && p.name == name with
+  match ps.filter (·.name == name) with
   | [] => true
-  | p::rest => (p::rest).all (fun s => s.room == p.room && p.offset ≤ s.offset) &&
-    fills ((p::rest).map fun s => {s with offset := s.offset-p.offset}) (((p::rest).getLast?.map fun s => s.offset+s.size).getD 0-p.offset)
+  | p::rest => (p::rest).all (·.room == p.room) && fills (p::rest) p.offset (((p::rest).getLast?.map fun s => s.offset+s.size).getD 0)
 
 def parts : List (String × Bool) := [
   ("places in the rooms",fits rooms ps),("kinds of rooms",alike rooms ps),("slots and tables",seated q rooms es),("overlaps in the rooms",separate rooms ps es),
-  ("constructors",constructors rooms ps),("startup routines",routines rooms ps),("section ranges",ranges rooms ps),("startup tables",walked ps)]
+  ("constructors",constructors rooms ps),("startup routines",routines rooms ps),("startup tables",walked ps)]
 
-end Arrangement
+end LayoutRooms
 
 /-! ## The claim -/
 
@@ -390,7 +377,7 @@ structure LayoutInput where
 def LayoutInput.load (x : LayoutInput) : Nat := (x.parts.map fun p => p.size+p.align).sum + (x.extras.map fun e => e.size+e.align).sum
 
 structure LayoutResult where
-  rooms : Array Room
+  rooms : Array LayoutRoom
   /-- The places of the parts, in their order. -/
   pieces : List Piece
   /-- The room of each slot and table, and the offset there. -/
@@ -405,6 +392,20 @@ variable (x : LayoutInput) (l : LayoutResult)
 /-- The rooms that have a program header of their own. -/
 def lead : List (Nat × Nat) := (x.extras.zip l.seats).filterMap fun (e,k,_) => e.table.header.map (·,k)
 
+/-- The address of a piece. -/
+def address (s : Piece) : Nat := (l.image.places[s.room]!).addr+s.offset
+
+/-- The address of the section that a piece describes. -/
+def owner (s : Piece) : Option Nat := s.owner.bind fun n => (l.pieces.find? fun t => t.file == s.file && t.index == n).map l.address
+
+/-- The start and the end of a room that C can name enclose its parts, in the order of the command or of the sections that they describe.
+Such a room has nothing else. -/
+def ranges : Bool := ((l.pieces.map (outputName ·.name)).filter LayoutRooms.spoken).eraseDups.all (fun name =>
+  LayoutRooms.whole l.rooms l.pieces name fun row r => r.pool || (row.head?.bind fun s => l.image.places[s.room]?).any fun p => LayoutRooms.fills row 0 p.size &&
+    if row.any fun s => (l.owner s).isSome then (row.zip (row.drop 1)).all fun (s,t) => (l.owner s).getD 0 ≤ (l.owner t).getD (2^64)
+    else LayoutRooms.inTurn LayoutRooms.ordered row) &&
+  (l.image.all l.rooms).all fun (r,p) => p.size == 0 || r.pool || !LayoutRooms.spoken r.name || l.pieces.any fun s => s.size != 0 && outputName s.name == r.name
+
 /-- The place of a table, if it is there. -/
 def seat (tables : List Table) : Option Place := (x.extras.zip l.seats).findSome? fun (e,k,_) =>
   if tables.contains e.table then l.image.places[k]? else none
@@ -412,10 +413,15 @@ def seat (tables : List Table) : Option Place := (x.extras.zip l.seats).findSome
 /-- The place of the room with a name. -/
 def called (name : String) : Option Place := ((l.image.all l.rooms).find? fun (r,p) => r.name == name && p.size != 0).map (·.2)
 
-/-- Each name has the value that programs and startup code expect. Both ends of a table that is not there are the same. -/
-def named : Bool := l.names.map (·.1) == x.names && l.names.all fun (name,a) =>
+/-- The start and the end of a room, which are the same if it is not there. -/
+def bounds (room : String) (start : Nat) (stop : Option Nat) : Bool := match l.called room with
+  | some p => start == p.addr && stop.all (· == p.addr+p.size)
+  | none => stop.all (· == start)
+
+/-- Other names of the linker. -/
+def known (name : String) (a : Nat) : Bool :=
   let solid := l.image.solid l.rooms
-  let bound := fun (room : String) (other : String) (stop : Bool) => match l.called room with
+  let ends := fun (table : Option Place) (other : String) (stop : Bool) => match table with
     | some p => a == if stop then p.addr+p.size else p.addr
     | none => (l.names.lookup other).all (· == a)
   match name with
@@ -427,27 +433,29 @@ def named : Bool := l.names.map (·.1) == x.names && l.names.all fun (name,a) =>
   | "_DYNAMIC" => a == ((l.seat x [.dynamic]).map (·.addr)).getD 0
   | "__ehdr_start" | "__executable_start" => l.image.loads.any fun (s,_) => s.offset == 0 && s.vaddr == a
   | "__GNU_EH_FRAME_HDR" => (l.seat x [.frameIndex]).any (·.addr == a)
-  | "__rela_iplt_start" => match l.seat x [.startupRelocations] with
-    | some p => a == p.addr
-    | none => (l.names.lookup "__rela_iplt_end").all (· == a)
-  | "__rela_iplt_end" => match l.seat x [.startupRelocations] with
+  | "__rela_iplt_start" => ends (l.seat x [.startupRelocations]) "__rela_iplt_end" false
+  | "__rela_iplt_end" => ends (l.seat x [.startupRelocations]) "__rela_iplt_start" true
+  | "__preinit_array_start" => ends (l.called ".preinit_array") "__preinit_array_end" false
+  | "__preinit_array_end" => ends (l.called ".preinit_array") "__preinit_array_start" true
+  | "__init_array_start" => ends (l.called ".init_array") "__init_array_end" false
+  | "__init_array_end" => ends (l.called ".init_array") "__init_array_start" true
+  | "__fini_array_start" => ends (l.called ".fini_array") "__fini_array_end" false
+  | "__fini_array_end" => ends (l.called ".fini_array") "__fini_array_start" true
+  | _ => true
+
+/-- Each name has the value that programs and startup code expect. -/
+def named : Bool := l.names.map (·.1) == x.names && l.names.all fun (name,a) =>
+  match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
+  | some s, _ => l.bounds s.toString a (l.names.lookup ("__stop_"++s.toString))
+  | _, some s => match l.called s.toString with
     | some p => a == p.addr+p.size
-    | none => (l.names.lookup "__rela_iplt_start").all (· == a)
-  | "__preinit_array_start" => bound ".preinit_array" "__preinit_array_end" false
-  | "__preinit_array_end" => bound ".preinit_array" "__preinit_array_start" true
-  | "__init_array_start" => bound ".init_array" "__init_array_end" false
-  | "__init_array_end" => bound ".init_array" "__init_array_start" true
-  | "__fini_array_start" => bound ".fini_array" "__fini_array_end" false
-  | "__fini_array_end" => bound ".fini_array" "__fini_array_start" true
-  | _ => match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
-    | some s, _ => bound s.toString ("__stop_"++s.toString) false
-    | _, some s => bound s.toString ("__start_"++s.toString) true
-    | _, _ => true
+    | none => true
+  | none, none => l.known x name a
 
 /-- What a later stage relies on, with a name for each part. -/
 def conditions : List (String × Bool) :=
-  ("contents",l.pieces.map (·.toLayoutPart) == x.parts && l.seats.length == x.extras.length) :: ("names of the linker",l.named x) ::
-  Arrangement.parts x.setting l.rooms l.pieces (x.extras.zip l.seats) ++ l.image.parts x.setting l.rooms (l.lead x)
+  ("contents",l.pieces.map (·.toLayoutPart) == x.parts && l.seats.length == x.extras.length) :: ("names of the linker",l.named x) :: ("section ranges",l.ranges) ::
+  LayoutRooms.parts x.setting l.rooms l.pieces (x.extras.zip l.seats) ++ l.image.parts x.setting l.rooms (l.lead x)
 
 /-- The layout has a right place for all contents. -/
 def Serves : Prop := ∀ c ∈ l.conditions x, c.2 = true
