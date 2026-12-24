@@ -98,13 +98,13 @@ private def defs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (s
     p := p+number b (n+16) 4
   return out
 
-/-- The dynamic tags up to DT_NULL. DT_NEEDED can repeat. -/
+/-- The dynamic tags up to DT_NULL. DT_NEEDED and DT_AUXILIARY can repeat. -/
 private def directory (m : Machine) (b : ByteArray) (s : Mapping.Segment) : Result Tags := do
   let w := m.word
   let all := (List.range (s.filesz/(2*w))).map fun i => (m.read b (s.offset+2*w*i) w,m.read b (s.offset+2*w*i+w) w)
   let ts := all.takeWhile (·.1 != 0)
   require (ts.length < all.length) "unterminated dynamic section"
-  let single := (ts.filter (·.1 != 1)).map (·.1)
+  let single := (ts.filter fun t => t.1 != 1 && t.1 != 0x7ffffffd).map (·.1)
   require (single.eraseDups.length == single.length) "repeated dynamic tag"
   return ts
 

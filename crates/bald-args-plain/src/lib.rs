@@ -6,12 +6,12 @@ pub mod words;
 use bald_args_brackets::Bracket;
 use bald_args_build_id::Request as BuildId;
 use bald_args_common::{InputKind, Temporaries};
-use bald_args_elf::HashStyle;
 use bald_args_macho::MachoArgs;
 use bald_args_state::{
-    CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, SavedInputState, operand::Operand,
-    scope::ScopeOption,
+    CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState, SavedInputState,
+    operand::Operand, scope::ScopeOption,
 };
+use bald_args_tables::{named::Named, settings::Setting};
 use bald_args_threads::Request;
 use link_mode::Route;
 
@@ -57,6 +57,7 @@ pub fn step<'arg>(
     link: &mut ElfLinkState,
     dynamic: &mut ElfDynamicState,
     macho: &mut MachoArgs,
+    optimization: &mut OptimizationState,
 ) -> Result<Step<'arg>, Refusal> {
     if let Some(option) = ScopeOption::parse(arg) {
         return match input.change_scope(stack, option) {
@@ -90,6 +91,15 @@ pub fn step<'arg>(
         layout.args.dynamic_linker_given = true;
         return Ok(Step::Handled);
     }
+    if let Some(setting) = Setting::parse(arg) {
+        setting.set(input, common, layout, link, dynamic, optimization);
+        return Ok(Step::Handled);
+    }
+    if let Some(named) = Named::parse(arg) {
+        let Some(name) = argv.next() else { return Err(Refusal::Missing(named.spelling())) };
+        named.set(name, common, layout, link, dynamic);
+        return Ok(Step::Handled);
+    }
     let ld64 = macho.ld64_syntax;
     let platform = macho.output_option.is_some();
     match link_mode::route(&mut common.mode, arg, argv, grammar.llvm, ld64, platform) {
@@ -118,8 +128,7 @@ pub fn step<'arg>(
     Ok(Step::Handled)
 }
 
-/// Section garbage collection, the unwind table's search index, and the build ID
-/// and symbol hash tables that compilers ask for.
+/// Section garbage collection, the unwind table's search index, and the build ID.
 fn select_sections(layout: &mut ElfLayoutState, arg: &str) -> bool {
     match arg {
         "--gc-sections" => layout.args.gc_sections = true,
@@ -131,9 +140,6 @@ fn select_sections(layout: &mut ElfLayoutState, arg: &str) -> bool {
         // Both GNU ld and the pinned LLD 23 reference default to SHA-1.
         "--build-id" => layout.build_id.apply(BuildId::DefaultStyle, false),
         "--no-build-id" => layout.build_id.apply(BuildId::Disable, false),
-        "--hash-style=sysv" => layout.args.hash_style = HashStyle::Sysv,
-        "--hash-style=gnu" => layout.args.hash_style = HashStyle::Gnu,
-        "--hash-style=both" => layout.args.hash_style = HashStyle::Both,
         _ => return false,
     }
     true

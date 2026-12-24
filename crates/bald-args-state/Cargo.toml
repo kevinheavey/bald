@@ -27,6 +27,7 @@ bald-script-name.workspace = true
 bald-args-elf-formats.workspace = true
 bald-args-common.workspace = true
 bald-args-elf.workspace = true
+bald-args-exports.workspace = true
 bald-args-macho.workspace = true
 bald-args-pe.workspace = true
 bald-layout-control.workspace = true

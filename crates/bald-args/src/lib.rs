@@ -267,6 +267,8 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             for _ in 0..state.input.groups.gnu_unclosed() {
                 diagnostics.warn(format_args!("missing --end-group; added as last command line option"));
             }
+            // -nostdlib means the same as /nodefaultlib.
+            state.pe.no_default_libraries |= state.common.information.no_standard_libraries;
             if state.input.default_dirlist.is_some() {
                 state.common.information.no_standard_libraries = true;
             }
@@ -407,6 +409,7 @@ struct FinalizedOptions {
 }
 
 fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedOptions> {
+    state.diagnostics.args.print_map = state.common.print_map;
     bald_args_lto::validate_elf(state)?;
     if state.common.mode.lld() || state.pe.lld_link {
         check_lld_globs(diagnostics, state)?;
@@ -498,10 +501,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         diagnostics.warn(format_args!("unrecognized --build-id style ignored"));
     }
     // GNU ld checks only the final map destination, after -w and --fatal-warnings.
-    if state.common.empty_map_file
-        && !state.diagnostics.args.print_map
-        && !state.common.mode.lld()
-        && !state.common.llvm_grammar
+    if state.common.empty_map_file && !state.common.print_map && !state.common.mode.lld() && !state.common.llvm_grammar
     {
         diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
     }

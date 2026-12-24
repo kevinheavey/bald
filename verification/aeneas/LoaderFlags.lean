@@ -131,7 +131,7 @@ theorem size_exact (z : ZOptions) (lld : Bool) (kw : Str) (sized : Sized kw) (fo
       | some n => (.Ok true,{ z with flags := { z.flags with stack_size := some n } })
       | none => (.Err (),z)) := by
   have no := other kw sized
-  simp (disch := decide +kernel) only [bald_args_z_loader.request,no,core.str.traits.PartialEqStr.eq,decide_false,bind_ok,
+  simp (disch := decide +kernel) only [bald_args_z_loader.request,bald_args_z_loader.flag,no,core.str.traits.PartialEqStr.eq,decide_false,bind_ok,
     Bool.false_eq_true,ite_false,stripped kw sized,stack_size_exact lld kw found read]
   cases found.filter fun n => lld || decide (n.val < 2^63) <;>
     simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,
@@ -150,7 +150,7 @@ theorem request_exact (z : ZOptions) (lld : Bool) (kw : Str) (request : Request)
   all_goals
     simp only [Spells,Flag.word,ite_true,Bool.false_eq_true,ite_false] at spelled
     subst spelled
-    simp [bald_args_z_loader.request,CliNumeric.identical,lift,after,last,join,once,Request.omits,Request.bytes,
+    simp [bald_args_z_loader.request,bald_args_z_loader.flag,CliNumeric.identical,lift,after,last,join,once,Request.omits,Request.bytes,
       Request.isIfNeeded,Request.bits,Request.oldBits,Request.once,or_zero,Flag.bit,
       bald_elf_types.DF_ORIGIN,bald_elf_types.DF_1_GLOBAL,bald_elf_types.DF_1_INITFIRST,bald_elf_types.DF_1_INTERPOSE,
       bald_elf_types.DF_1_LOADFLTR,bald_elf_types.DF_1_NODEFLIB,bald_elf_types.DF_1_NODELETE,bald_elf_types.DF_1_NODUMP,

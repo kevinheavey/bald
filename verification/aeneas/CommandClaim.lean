@@ -9,7 +9,7 @@ open LinkReference LinkReference.ScriptSource CommandWords CommandInputs Command
 open CoreLink (Files Snapshot)
 open bald_args
 open BaldStage (Given Settings)
-open BaldStageCommand (ReadAll searched settings)
+open BaldStageCommand (ReadAll root searched settings)
 namespace CommandClaim
 variable {σ : Type} [bald_args.Foreign σ]
 
@@ -17,16 +17,34 @@ variable {σ : Type} [bald_args.Foreign σ]
 structure Driver (σ : Type) [bald_args.Foreign σ] where
   first : CommandOptions.Bald σ
   start : BaldStageCommand.Default first
-  /-- After the directories `own` of the command, Bald searches its usual ones, whose names are `system`. -/
-  search : ∀ files (own system : List String), (∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
+  /-- After the directories `own` of the command, Bald searches its usual ones, whose names are `system`, or none
+  after `-nostdlib`. -/
+  search : ∀ files (own system : List String),
+    (system = [] ∨ ∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
     Search files (own.map (rooted "") ++ system)
 
-theorem places (own : List String) : own.map (rooted "") ++ (Command.standardDirs .x86).map (rooted "") = searched own :=
-  List.map_append.symm
+/-- The command is for x86-64 and has no other root directory. The usual directories depend on both. -/
+def Ordinary (b : CommandOptions.Bald σ) : Prop :=
+  root b = "" ∧ ((b.optimization.args.emulation.map CommandOptions.code).bind SystemLink.Machine.ofCode).getD .x86 = .x86
+
+/-- The usual directories, unless the command has `-nostdlib`. -/
+def usual (b : CommandOptions.Bald σ) : List String :=
+  if b.common.information.no_standard_libraries then [] else (Command.standardDirs .x86).map (rooted "")
+
+theorem searches {b : CommandOptions.Bald σ} {own : List String} (h : Ordinary b) :
+    searched b own = own.map (rooted "") ++ usual b := by
+  unfold BaldStageCommand.searched usual
+  rw [h.1,h.2,List.map_append]
+  split <;> rfl
 
 /-- Bald's search, in the directories of the reference. -/
-def Driver.look (d : Driver σ) (files : Files) (own : List String) : Search files (searched own) :=
-  places own ▸ d.search files own _ LibraryDirs.system_dirs
+def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (own : List String) :
+    Search files (own.map (rooted "") ++ usual b) :=
+  d.search files own _ (by
+    unfold usual
+    split
+    · exact .inl rfl
+    · exact .inr LibraryDirs.system_dirs)
 
 /-- `words::read` takes this command from the first state to `b`. The search directories are `dirs`. -/
 structure Took (d : Driver σ) (files : Files) (args : List String) (b : CommandOptions.Bald σ) (dirs : List String) : Prop where
@@ -36,7 +54,7 @@ structure Took (d : Driver σ) (files : Files) (args : List String) (b : Command
 
 /-- Bald opens these files for the inputs. -/
 def Found (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (dirs : List String) (gs : List Got) : Prop :=
-  List.Forall₂ (Opened (d.look files dirs)) b.input.inputs.val gs
+  List.Forall₂ (Opened (d.look files b dirs)) b.input.inputs.val gs
 
 /-- Bald reads the options `p.1` and the inputs `p.2`. -/
 def Runs (d : Driver σ) (files : Files) (args : List String) (p : Settings × List (Sequence.Tree Given)) : Prop :=
@@ -53,8 +71,9 @@ structure Handled (d : Driver σ) (files : Files) (args : List String) : Prop wh
   /-- Every word is covered, and the command fits into memory. -/
   words : ∀ raw, (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw →
     (∃ words, CommandSpelled.Spelled raw words ∧ words.length ≤ U32.max) ∧ ∃ rust : Slice Str, List.Forall₂ Text rust.val raw
+  ordinary : ∀ b dirs, Took d files args b dirs → Ordinary b
   /-- Names of libraries are usual, and Bald's small reader accepts each library script. -/
-  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual i ∧ Readable (d.look files dirs) i
+  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual i ∧ Readable (d.look files b dirs) i
 
 /-! ## The driver has no choice -/
 
@@ -80,8 +99,8 @@ theorem line_unique {xs ys : List Str} {ws : List String} (a : List.Forall₂ Te
   forall_unique a.flip b.flip fun _ _ _ _ x y => text_unique x y
 
 theorem read_unique {line : Slice Str} {b x y : CommandOptions.Bald σ} (h : ReadAll line b x) (k : ReadAll line b y) : x = y := by
-  obtain ⟨n,e,_,_,h⟩ := h
-  obtain ⟨m,f,_,_,k⟩ := k
+  obtain ⟨n,_,h⟩ := h
+  obtain ⟨m,_,k⟩ := k
   have := h.symm.trans k
   cases x
   cases y
@@ -113,13 +132,13 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
   cases asks with
   | @intro raw s src script p r mode expanded _ accepted _ _ read flat prepared static _ _ =>
   obtain ⟨⟨words,spelled,short⟩,rust,texts⟩ := handled.words raw expanded
-  obtain ⟨_,_,_,_,_,_,_,_,places⟩ := BaldStageCommand.options expanded spelled texts accepted short d.start
-  have opened := fun S => opened_arguments expanded spelled texts accepted short d.start (S : Search files s.job.searchDirs) read flat
+  obtain ⟨b,run,dirs,places,opened⟩ := opened_arguments expanded spelled texts accepted short d.start read flat
   rw [places] at opened
-  obtain ⟨b,run,dirs,opened⟩ := opened (d.look files s.job.dirs)
   have took : Took d files args b s.job.dirs := ⟨⟨raw,rust,expanded,texts,run⟩,dirs⟩
+  have ordinary := handled.ordinary b _ took
+  rw [searches ordinary] at opened
   have all := handled.inputs b _ took
-  obtain ⟨⟨gs,found,exists_⟩,same⟩ := opened (fun i m => (all i m).1) (fun i m => (all i m).2)
+  obtain ⟨⟨gs,found,exists_⟩,same⟩ := opened (d.look files b s.job.dirs) ordinary.1 (fun i m => (all i m).1) (fun i m => (all i m).2)
   obtain ⟨ts,made⟩ := exists_ (CommandGathered.prepared read prepared static)
   exact ⟨(settings b args,ts),⟨b,_,gs,took,found,made,rfl⟩,same gs ts found made⟩
 

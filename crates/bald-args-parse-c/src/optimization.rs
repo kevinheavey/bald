@@ -1,4 +1,4 @@
-use super::{CommonState, DiagnosticsState, IcfArg, OptimizationState, PathBuf, Result, check_oformat};
+use super::{CommonState, DiagnosticsState, OptimizationState, PathBuf, Result, check_oformat};
 use anyhow::Context as _;
 use bald_args_script_files::{read_aux_file, trim_list_line};
 use bald_args_state::IcfRequest;
@@ -146,21 +146,17 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("--trace-symbol=") => reports.trace_symbols.push(s["--trace-symbol=".len()..].to_string()),
         s if s.starts_with("-y") && s.len() > 2 => reports.trace_symbols.push(s[2..].to_string()),
         "--cref" | "--no-cref" => reports.cref = arg == "--cref",
-        "--emit-relocs" | "-q" => optimization.emit_relocs = true,
         "--check-sections" => optimization.check_sections = true,
         "--no-check-sections" => optimization.check_sections = false,
-        "--no-icf" => state.common.icf = IcfRequest::Mode(IcfArg::None),
         s if s == "--icf" || s.starts_with("--icf=") => {
             let mode = match s.split_once('=') {
                 Some((_, mode)) => mode,
                 None => next(arg)?,
             };
-            state.common.icf = IcfRequest::Mode(match mode {
-                "all" => IcfArg::All,
-                "safe" => IcfArg::Safe,
-                "none" => IcfArg::None,
-                other => return Err(message(format!("unknown --icf mode: {other}"))),
-            });
+            let Some(mode) = bald_args_tables::choice::folding(mode) else {
+                return Err(message(format!("unknown --icf mode: {mode}")));
+            };
+            state.common.icf = IcfRequest::Mode(mode);
         }
         _ => return Ok(false),
     }

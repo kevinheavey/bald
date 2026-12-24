@@ -99,13 +99,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.diagnostics,
             diagnostics,
         )?,
-        "--no-allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<false>(),
         "--no-nmagic" => bald_args_values::magic_mode::<false, false>(state.elf_layout, state.common.mode.lld()),
         "--dependent-libraries" => linking.dependent_libraries = true,
         "--no-dependent-libraries" => linking.dependent_libraries = false,
-        "--gnu-unique" => linking.gnu_unique = true,
         "--no-warn-mismatch" => state.elf_link.z.flags.no_warn_mismatch = true,
-        "--no-gnu-unique" => linking.gnu_unique = false,
         "--use-android-relr-tags" => optimization.android_relr_tags = true,
         "--no-use-android-relr-tags" => optimization.android_relr_tags = false,
         s if optimization.memtag.long_option(s, || next(s))? => {}

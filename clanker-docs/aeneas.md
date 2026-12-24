@@ -2419,8 +2419,8 @@ The entry `args` of the `elf` catalog proves part of stream 90's
 [claim](link-reference.md#the-stages-of-bald), that Bald reads a command as the reference does.
 `parse_options` and the handlers `bald-args-parse-a` to `-c` are not translated. They reach the state of every
 format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
-the output, its kind, the entry, the dynamic linker, forced names, kept sections, stripping and the build ID are
-therefore in a small crate, `bald-args-plain`. Its `step` handles one option. Its `words::read` reads a line from the
+the output, its kind, the entry, the dynamic linker, forced names, kept sections, stripping and the build ID, and those
+that only choose a setting or give a name to keep, are therefore in a small crate, `bald-args-plain`. Its `step` handles one option. Its `words::read` reads a line from the
 start and stops at the first word that needs another handler. For the driver that follows GNU ld, `parse_options`
 calls it before its own loop, which then has nothing left to do for a covered line.
 
@@ -2428,20 +2428,32 @@ calls it before its own loop, which then has nothing left to do for a covered li
   [CommandRead](../verification/aeneas/CommandRead.lean) says what the reference does with it.
 - [CommandInputs](../verification/aeneas/CommandInputs.lean): Bald's flat list of inputs, with a number for each
   group, says the same as the reference's nested one. This covers `--push-state`, groups and `--start-lib`.
-- [CommandOptions](../verification/aeneas/CommandOptions.lean) does the same for the other options.
+- [CommandState](../verification/aeneas/CommandState.lean) says when both programs agree (`Carries`), and
+  [CommandOptions](../verification/aeneas/CommandOptions.lean) keeps that true for the options that `step` handles itself.
+- [CommandTables](../verification/aeneas/CommandTables.lean) has the tables of `Setting::parse`, `Named::parse`, `Choice::parse` and
+  the names after `-m`. [CommandSettings](../verification/aeneas/CommandSettings.lean) reads their rows with the reference.
+  [CommandNamed](../verification/aeneas/CommandNamed.lean) shows that `set` then keeps both programs alike, and
+  [CommandKeywords](../verification/aeneas/CommandKeywords.lean) shows it for the words after `-z`.
+  [CommandNumbers](../verification/aeneas/CommandNumbers.lean): Bald reads each number that the reference accepts, decimal or
+  hexadecimal, and gets the same value.
+- [CommandRequests](../verification/aeneas/CommandRequests.lean): `request` notes the options about warnings and about names to
+  export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`,
+  and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
+  `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics, the version script,
+  `DynamicList`, the list of definitions and the settings for formats. The theorems do not cover that step. `--exclude-libs` with a list of archives and `--defsym` with
+  another expression still go to the other handlers.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
   [CommandStart](../verification/aeneas/CommandStart.lean) computes the first state from the `Default` impls.
 - [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
-  of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on. An incremental
+  of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on (`Kept`). An incremental
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
   for a command after its response files are expanded. `archives` covers a leading `-static`: Bald only searches for
-  archives alone, even after `-Bdynamic`, if the reference makes a static executable. A command that names a
-  dynamic linker does not get one.
-- [CommandPlain](../verification/aeneas/CommandPlain.lean): covered words leave every other option of the
-  reference at its default. `options` therefore uses constants for definitions and for those finishing options that
-  neither leave out symbols nor choose the build ID. It does not say what Bald's code does with them.
+  archives alone, even after `-Bdynamic`, if the reference makes a static executable or an object file. A command that
+  names a dynamic linker, or has `--no-dynamic-linker`, does not get one.
+- [CommandPlain](../verification/aeneas/CommandPlain.lean): only an entry option changes the start.
+  `finish_job` says what the reference settles after the last word.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
   like two words. For short options the theorems cover this for `-L` and `-l`. Bald takes a few words
   that start with `-l`, such as `-library` and `-lto-O2`, for long names, which `clash` leaves out. `spell` decides
@@ -2457,7 +2469,8 @@ calls it before its own loop, which then has nothing left to do for a covered li
   it, it names only libraries and absolute paths, none of its files is a script, and it is not inside `--whole-archive`.
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
-  `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`. The reference puts
+  `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`, for x86-64 and without
+  another root directory from `--sysroot`. The reference puts
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
@@ -2476,8 +2489,13 @@ calls it before its own loop, which then has nothing left to do for a covered li
   order of the reference (`system_dirs`). The reference had left out three of GNU ld's until these were compared, so
   `CommandClaim` had assumed a search that Bald does not make. Now `Driver` gives Bald's search `x86_64_dirs` itself.
 
-The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `keywords`
-lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. `levels` has `-O1` to `-O3`, which
+The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds`, `operands`, `settings`, `names`, `choices`,
+`requests` and `askers`. `keywords`
+lists those of `-z` without a value (`Keyword` adds `max-page-size=` and `stack-size=`), `targets` those of `-m`, and `bases`
+the two options for the address of the output. To cover another option without a value, or with a value that Bald keeps as it is,
+add a row to `Setting` or `Named` in Rust and to its table, and a case to the four theorems about it. `Choice` is for options
+that take one of a few words. An empty `-soname`, a style of `--build-id` that depends on more than its name (`uuid`, `0x...`),
+and `--icf` with its mode in the next word still go to the other handlers. `levels` has `-O1` to `-O3`, which
 the reference ignores, like GCC's `-plugin` and `-plugin-opt=`. Bald notes the plugin, for inputs that need LTO. The theorems do
 not say that it leaves the plugin alone without such inputs. `-O0` goes to the other handlers, because it turns off merging in Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
 the theorems to a whole command.

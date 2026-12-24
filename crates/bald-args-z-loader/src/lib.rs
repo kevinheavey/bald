@@ -1,4 +1,5 @@
 //! The `-z` words that only ask something of the program loader.
+use bald_args_elf::ZFlags;
 use bald_args_spelling::numbers::{gnu_unsigned, llvm_unsigned};
 use bald_args_state::ZOptions;
 use bald_elf_types::{
@@ -11,7 +12,16 @@ pub struct BadValue;
 
 /// Record a loader request. The result says whether the word is one.
 pub fn request(kw: &str, z: &mut ZOptions, lld: bool) -> Result<bool, BadValue> {
-    let flags = &mut z.flags;
+    if flag(kw, &mut z.flags) {
+        return Ok(true);
+    }
+    let Some(size) = kw.strip_prefix("stack-size=") else { return Ok(false) };
+    z.flags.stack_size = Some(stack_size(size, lld).ok_or(BadValue)?);
+    Ok(true)
+}
+
+/// Record a request that has no value.
+pub fn flag(kw: &str, flags: &mut ZFlags) -> bool {
     match kw {
         // Executable only when an input's .note.GNU-stack asks — bald's
         // default decision — but asked for, so not worth a warning. As in
@@ -41,12 +51,9 @@ pub fn request(kw: &str, z: &mut ZOptions, lld: bool) -> Result<bool, BadValue> 
             flags.dt_flags_1 |= DF_1_ORIGIN;
             flags.dt_flags |= DF_ORIGIN;
         }
-        _ => {
-            let Some(size) = kw.strip_prefix("stack-size=") else { return Ok(false) };
-            flags.stack_size = Some(stack_size(size, lld).ok_or(BadValue)?);
-        }
+        _ => return false,
     }
-    Ok(true)
+    true
 }
 
 /// GNU ld reads the size as a signed number.

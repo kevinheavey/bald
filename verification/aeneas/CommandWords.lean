@@ -27,7 +27,7 @@ theorem Text.bytes {a : Str} {w : String} (h : Text a w) :
     · cases e
   · simp at h
 
-private theorem byte {b c : Std.U8} (h : b.val.toUInt8 = c.val.toUInt8) : b = c := by
+theorem byte {b c : Std.U8} (h : b.val.toUInt8 = c.val.toUInt8) : b = c := by
   have := congrArg UInt8.toNat h
   simp only [Nat.toUInt8, UInt8.toNat_ofNat'] at this
   scalar_tac
@@ -45,6 +45,25 @@ theorem toStr_str (w : String) (h) : toStr w h = str w := by
   split
   · rfl
   · contradiction
+
+/-- `str` for a short word, in a form that can be computed. -/
+def lit (w : String) : Str :=
+  if h : w.toByteArray.size ≤ 64 then toStr w (h.trans (by rw [U32.max_eq]; omega)) else toStr ""
+
+theorem str_lit {w : String} (h : w.toByteArray.size ≤ 64) : str w = lit w := by
+  rw [lit,dite_eq_left h,toStr_str]
+
+theorem text_of_bytes {a : Str} {w : String} (h : a.val.map (fun b => b.val.toUInt8) = w.toByteArray.data.toList) :
+    Text a w := by
+  unfold Text alloc.string.String.Insts.CoreConvertFromShared0Str.from
+  have key : (⟨(a.val.map fun b => b.val.toUInt8).toArray⟩ : ByteArray) = w.toByteArray := by
+    apply ByteArray.ext
+    simp [h]
+  have valid : String.fromUTF8? w.toByteArray = some w := by
+    simp only [String.fromUTF8?,w.isValidUTF8,↓reduceDIte]
+    rfl
+  rw [key]
+  simp only [valid]
 
 theorem Text.eq {a : Str} {w : String} (h : Text a w) (k : Text (str w) w) : a = str w := h.unique k
 

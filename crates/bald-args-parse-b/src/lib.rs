@@ -11,7 +11,6 @@ use bald_args_state::{
     ParseAction,
 };
 use bald_args_values::{apply_section_start, parse_hash_style, parse_unresolved, push_defsym};
-use std::path::PathBuf;
 pub struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
     pub common: &'state mut CommonState<'arg>,

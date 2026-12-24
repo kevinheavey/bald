@@ -100,6 +100,7 @@ pub fn parse_options<'arg>(
     state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
     // A compiler's line for GNU ld needs no other handler.
     let read = if driver == Driver::Gnu { bald_args_plain::words::front(words, &mut state) } else { 0 };
+    bald_args_parse_a::unresolved_action::settle_front(diagnostics, &mut state)?;
     note_resolution_files(&words[..read], &state.elf_link.args, &mut state.relink_ignored_args);
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
@@ -248,7 +249,7 @@ pub fn parse_options<'arg>(
         }
         if pe_gnu
             && syntax
-            && let Some(spelling) = bald_args_pe_lld::rpath_spelling(original_arg)
+            && let Some(spelling) = bald_args_pe_lld::rpath_spelling(original_arg, source.contains('='))
         {
             mingw_rpath = Some(spelling);
         }
@@ -281,11 +282,8 @@ pub fn parse_options<'arg>(
             state.macho.demangle = on;
             continue;
         }
-        if matches!(arg, "-soname" | "--soname" | "-h") || arg.starts_with("-soname=") || arg.starts_with("--soname=") {
-            let name = match arg.split_once('=') {
-                Some((_, name)) => name,
-                None => bald_args_values::required_value(argv, arg)?,
-            };
+        if matches!(arg, "-soname" | "--soname" | "-h") {
+            let name = bald_args_values::required_value(argv, arg)?;
             // GNU ld keeps an earlier name over an empty one at once, but
             // warns about a final empty SONAME only after the whole command
             // line, where -w and a later --fatal-warnings apply to it.
@@ -415,6 +413,7 @@ pub fn parse_options<'arg>(
                     elf_dynamic: &mut state.elf_dynamic,
                     diagnostics: &mut state.diagnostics,
                     macho: &mut state.macho,
+                    optimization: &mut state.optimization,
                     dylib_versions: &mut dylib_versions,
                     pe_gnu,
                 },

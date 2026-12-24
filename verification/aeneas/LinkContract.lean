@@ -113,8 +113,9 @@ def step (lld : Bool) (w : World) : Token → Result (Option World)
   | .undefs => do let policy ← w.policy.set_undefs; ok (some { w with policy })
   | .allowLibrary => do let policy ← w.policy.set_allow_shlib_undefined true; ok (some { w with policy })
   | .disallowLibrary => do let policy ← w.policy.set_allow_shlib_undefined false; ok (some { w with policy })
-  | .warn => report lld w (toStr "--warn-unresolved-symbols")
-  | .error => report lld w (toStr "--error-unresolved-symbols")
+  -- `bald_args_tables::settings::Setting::set` only assigns the severity.
+  | .warn => ok (some { w with diagnostics := { w.diagnostics with severity := .Warning } })
+  | .error => ok (some { w with diagnostics := { w.diagnostics with severity := .Error } })
   | .keep => report lld w (toStr "--noinhibit-exec")
   | .fatal => report lld w (toStr "--fatal-warnings")
   | .nonfatal => report lld w (toStr "--no-fatal-warnings")
@@ -336,15 +337,11 @@ theorem step_exact {lld : Bool} {w : World} {m : Model} (h : Represents lld w m)
       UnresolvedPolicy.set_allow_shlib_undefined,UnresolvedPolicy.defs,Unresolved.ignores_shared_libs]; rfl,?_⟩ <;>
       exact ⟨valid,rfl,archives,operands,saved,by first | exact objects | exact ⟨_,rfl,rfl⟩,by first | exact libraries | rfl,rfl,rfl,rfl⟩
   | warn =>
-    simp only [Model.next]
-    cases lld <;> refine ⟨_,by simp [step,report,unresolved_action.settle,CliNumeric.identical,
-      unresolved_action.Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,DiagnosticPolicy.retain_output]; rfl,?_⟩ <;>
-      refine ⟨?_,rfl,archives,operands,saved,objects,libraries,rfl,rfl,rfl⟩ <;> simp_all [Model.Valid]
+    refine ⟨_,rfl,?_,rfl,archives,operands,saved,objects,libraries,rfl,rfl,rfl⟩
+    simp_all [Model.Valid]
   | error =>
-    simp only [Model.next]
-    cases lld <;> refine ⟨_,by simp [step,report,unresolved_action.settle,CliNumeric.identical,
-      unresolved_action.Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,DiagnosticPolicy.retain_output]; rfl,?_⟩ <;>
-      refine ⟨?_,rfl,archives,operands,saved,objects,libraries,rfl,rfl,rfl⟩ <;> simp_all [Model.Valid]
+    refine ⟨_,rfl,?_,rfl,archives,operands,saved,objects,libraries,rfl,rfl,rfl⟩
+    simp_all [Model.Valid]
   | keep =>
     simp only [Model.next]
     cases lld <;> refine ⟨_,by simp [step,report,unresolved_action.settle,CliNumeric.identical,

@@ -125,11 +125,10 @@ impl BuildId {
 
 /// ld.lld's MinGW driver warns that the last `-rpath` has no effect, naming
 /// it as given when its value is separate and as `--rpath` when joined.
-pub fn rpath_spelling(arg: &str) -> Option<&'static str> {
+pub fn rpath_spelling(arg: &str, joined: bool) -> Option<&'static str> {
     match arg {
-        "-rpath" => Some("-rpath"),
-        "--rpath" => Some("--rpath"),
-        _ if arg.starts_with("-rpath=") || arg.starts_with("--rpath=") => Some("--rpath"),
+        "-rpath" if !joined => Some("-rpath"),
+        "-rpath" | "--rpath" => Some("--rpath"),
         _ => None,
     }
 }
