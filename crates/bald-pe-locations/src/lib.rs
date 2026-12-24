@@ -207,7 +207,7 @@ fn dwarf(object: &CoffObject<'_>) -> LineTable {
         let index = (0..object.sections.len()).find(|&index| object.section_name_at(index) == name);
         index.and_then(|index| relocated(object, index, &bases, is_debug)).unwrap_or_default()
     });
-    LineTable::read(&data, false, bases)
+    LineTable::read(data, false, bases)
 }
 
 /// Section `index`'s bytes with its address and debug-section offset

@@ -109,13 +109,13 @@ fn relocated(object: &FileRef<'_>, name: &[u8], bases: &SectionBases, zdebug: bo
 fn read(
     object: &FileRef<'_>,
     zdebug: bool,
-    parse: impl FnOnce(&[Vec<u8>; SECTIONS.len()], bool, SectionBases) -> LineTable,
+    parse: impl FnOnce([Vec<u8>; SECTIONS.len()], bool, SectionBases) -> LineTable,
 ) -> Option<LineTable> {
     let bases = SectionBases::new(
         (object.sections.iter()).map(|section| if section.sh_flags & SHF_ALLOC == 0 { 0 } else { section.sh_size }),
     );
     let data = SECTIONS.map(|name| relocated(object, name, &bases, zdebug).unwrap_or_default());
-    (!data[2].is_empty()).then(|| parse(&data, object.big_endian, bases))
+    (!data[2].is_empty()).then(|| parse(data, object.big_endian, bases))
 }
 
 /// What a relocation does with its symbol's value.
