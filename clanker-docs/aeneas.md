@@ -859,11 +859,15 @@ The suite replaced 379 Kani harnesses:
   `.iplt` (except as data with eager binding), and `.plt.got` and `.plt.sec`. A protected section with the large flag
   loses its protection in Bald, but not in GNU ld. The proof assumes that GNU ld's script names
   `.data.rel.ro` and `.bss.rel.ro`. The conditions apart from the rank are in `Plain`.
+- [WritableLast](../verification/aeneas/WritableLast.lean): the same order puts writable sections after all others that are
+  loaded (`sorted`), and the ranks fit that (`sides`). Read-only `.eh_frame` and initialized thread-local data share rank 29.
+  The third part of the key separates them.
 - [OrderNotes](../verification/aeneas/OrderNotes.lean): GNU mode moves notes after the sort. `arranged` composes both calls: the
-  final order still has what the layout needs (`SectionOrder.Final`), and writable sections in the order of their ranks.
+  final order still has what the layout needs (`SectionOrder.Final`), and writable sections in the order of their ranks, after the
+  others that are loaded (`Behind`).
   `ahead` derives `RelroPlace.Ahead` from that, from `LoadStage.Padded` (only the section that GNU ld pads
   changes its size) and from `PaddedBss`. It assumes that the notes that move are read-only and that no `.bss` has the
-  flag SHF_TLS. Bald and GNU ld also move a writable note, for which the GNU assembler warns. Without a build ID, Bald then puts it into the LOAD of the RELRO
+  flag SHF_TLS. It also assumes that `.rodata` is read-only, because Bald puts the notes of a shared library after it. Bald and GNU ld also move a writable note, for which the GNU assembler warns. Without a build ID, Bald then puts it into the LOAD of the RELRO
   data, and RELRO protects nothing, while GNU ld still protects its data.
 - [LinkedOrder](../verification/aeneas/LinkedOrder.lean): `linked` derives the field `linked` of `Addressed` (records of a SHF_LINK_ORDER section
   follow the sections that they describe), and `sorted` derives its assumption from the rows that `apply_link_order` sorts and
@@ -882,7 +886,7 @@ The suite replaced 379 Kani harnesses:
   `bald_layout_default_order::arrange`: it ranks the sections, sorts them, moves the notes and aligns the thread-local block.
   Every section occurs once, has the rank that its name asks for, and keeps everything else, except that the first thread-local one gets the strictest
   alignment of its block. The order has what the layout and RELRO need (`usable`, `RankFits.Placed`). `Inputs` lists what it assumes about the
-  sections: alignments are powers of two, permissions are usual, notes are read-only, and `RankFits.Plain`. Because the first thread-local
+  sections: alignments are powers of two, permissions are usual, notes and `.rodata` are read-only, and `RankFits.Plain`. Because the first thread-local
   section can get a larger alignment, `Addressed.same` only says that the new alignment is a multiple of the old one, where 0 counts as 1. As for DefaultStage, the
   translation leaves the called functions arbitrary, and [OrderCalls](../verification/aeneas/OrderCalls.lean) puts in their own translations.
   `order_sections` calls `arrange` if no script or option places sections. That condition is not translated.
@@ -898,8 +902,10 @@ The suite replaced 379 Kani harnesses:
   before both, and with `-z relro` also `Fenced`. `Ready` lists the assumptions, all about those sections and the options: `DefaultOrder.Inputs`, at most
   one section with the rank of `.got.plt`, and no `.bss` with the flag SHF_TLS.
   It also gives `LoadStage.Ends`, where each LOAD ends, and the loaded sections in their order in the file.
-- [ClosingStage](../verification/aeneas/ClosingStage.lean): `closing` derives `EdgeStage.Closing` from the ranks of the sections (`Sections`): data that the
-  file stores follows `.tbss`, only `.tbss` has no memory of its own, and something that RELRO does not protect is writable.
+- [ClosingStage](../verification/aeneas/ClosingStage.lean): `closing` derives `EdgeStage.Closing` from the ranks of the sections and their
+  order (`Sections`). `sections` derives those from the sections before the sort, and `OrdinaryStage` puts it together. `Stocked` lists what the
+  sections have to be like: data that the file stores follows `.tbss`, only `.tbss` has no memory of its own, and something that RELRO does not protect
+  is writable.
 - [FilePlaces](../verification/aeneas/FilePlaces.lean): `placed` proves where `bald_layout_unloaded::place` puts the sections
   that a link does not load: after the loaded part of the file, aligned, in their order, and apart. Loaded sections keep
   their places, except those without bytes that lie past the loaded part. These go back to its end, aligned.

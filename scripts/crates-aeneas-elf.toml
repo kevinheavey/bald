@@ -944,7 +944,7 @@ labels = true
 parallel = true
 cases = "SectionOrderCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-script-order"]
-modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "placed", "protected_first"] }
+modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "placed", "protected_first"], WritableLast = ["sorted", "sides"] }
 
 [layout-gnu-notes]
 roots = ["crate::place", "crate::move_property_after_text"]
@@ -992,7 +992,7 @@ labels = true
 arbitrary = true
 cases = "DefaultAddressCases"
 uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names"]
-modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], OrdinaryStage = ["placed"], ClosingStage = ["closing"] }
+modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], ClosingStage = ["closing", "sections"], OrdinaryStage = ["placed"] }
 
 [layout-common-storage]
 roots = ["crate::pack_checked"]

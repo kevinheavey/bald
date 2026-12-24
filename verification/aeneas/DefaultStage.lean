@@ -102,6 +102,8 @@ structure Loads (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (o
   others : LoadBody.Others order outs outs'
   chosen : bald_layout_builtin_step.plain.padded_bss outs o.word = ok bss
   padded : Padded (ruled o bss) order ss ss'
+  keeps : ss'.length = ss.length ∧ ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' →
+    s'.flags = s.flags ∧ s'.sh_type = s.sh_type ∧ s.size.val ≤ s'.size.val
 
 /-- `assign` gives the output sections, the LOADs and the RELRO range of stage 85. The end of the loaded part of the file
 is `finish`. The sections that the link does not load follow it. -/
@@ -217,13 +219,19 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     have e : t.align = x.align := kept.2.2.2
     obtain ⟨n,isN⟩ := two (R.usual.aligns x (List.mem_of_getElem? h))
     exact ⟨n,by rw [show (filed t).align = t.align from rfl,e]; exact isN⟩
+  have keeps : ss'.length = ss.length ∧ ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' →
+      s'.flags = s.flags ∧ s'.sh_type = s.sh_type ∧ s.size.val ≤ s'.size.val := by
+    refine ⟨row'.length.symm.trans R.row.length,fun k s s' f f' => ?_⟩
+    have kept := (laid (alone (w.val.map final) (UScalar.val (ty := .U64) o.pages.load) file'.val) rfl rfl
+      ⟨R.small,Nat.dvd_refl _,R.pages.1⟩).1.same.2 k (staged s) (staged s') (by simp [f]) (by simp [f'])
+    exact ⟨kept.1,kept.2.1,kept.2.2.1⟩
   obtain ⟨r₃,outs₅,file₃,runU',placed⟩ := FilePlaces.placed ord file' power
   obtain ⟨rfl,rfl,rfl⟩ : r₃ = .Ok u₂ ∧ outs₅ = outs₄ ∧ file₃ = file₂ := by
     have := runU'.symm.trans runU
     simpa using this
   have placed := placed rfl
   have there : over filed (over unfiled outs₅) = outs₅ := over_over (fun _ => rfl) outs₅
-  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded⟩,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps⟩,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
   have segments : a.segments = w.val.map final := by
     rw [segments,vec_val,List.map_map]; rfl
   let a₀ : BaldStage.Addresses := { a with outputs := outs'.val.map staged }

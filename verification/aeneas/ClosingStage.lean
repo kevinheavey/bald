@@ -16,7 +16,8 @@ noncomputable def spot (s : Step.Section) : Nat := place (OrderStage.sorted s)
 structure Sections (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits)
     (ss : List Step.Section) : Prop where
   usual : Usual ss
-  fits : ∀ s ∈ ss, Fits rules T s
+  /-- What RELRO protects is sorted no later than `.got.plt`. -/
+  near : ∀ s ∈ ss, (rules.relro && (T s).relro) = true → spot s ≤ 140
   sorted : ss.Pairwise fun s t => s.flags &&& 1#u64 ≠ 0#u64 → t.flags &&& 1#u64 ≠ 0#u64 → spot s ≤ spot t
   /-- Sections that a program can write come after the other loaded ones. -/
   last : ss.Pairwise fun s t => s.flags &&& 1#u64 ≠ 0#u64 → loaded t → t.flags &&& 1#u64 ≠ 0#u64
@@ -140,7 +141,7 @@ theorem closing {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section
     refine ⟨fun c => c ((congrArg (· &&& 4#u64) e).trans (o.usual.split s m l (wrote s w))),?_⟩
     obtain ⟨v,mv,lv,wv,far,no,n⟩ := o.spare ⟨s,m,g⟩
     obtain ⟨j,q⟩ := List.mem_iff_getElem?.mp mv
-    have near : spot s ≤ 140 := (o.fits s m).kept g
+    have near : spot s ≤ 140 := o.near s m g
     obtain ⟨v',q',ev,zv,le⟩ := forth q
     refine ⟨j,v',?_,q',lives ev zv lv no (by omega)⟩
     rcases Nat.lt_trichotomy k j with x|x|x
@@ -149,4 +150,77 @@ theorem closing {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section
     · have := pair o.sorted x q f wv w; omega
 
 #print axioms closing
+
+/-! # From the sections before the sort -/
+
+/-- The place that a section will have in the sort. -/
+noncomputable def mark (now : Bool) (s : Step.Section) : Nat := by
+  classical exact if orphan (OrderStage.sorted s) then 160 else RankFits.ranking now s * 4
+
+/-- What an ordinary link has besides `DefaultOrder.Inputs`. The assumptions are about its sections, not about their order. -/
+structure Stocked (now : Bool) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (outs : List Step.Section) : Prop where
+  /-- Only `.tbss` has no memory of its own. -/
+  filled : ∀ s ∈ outs, loaded s → s.size.val = 0 → LoadPlace.overlay s = true
+  /-- There is data in the file, such as `.init_array`, that belongs after `.tbss` and before all other zero-filled sections. -/
+  followed : ∀ s ∈ outs, loaded s → LoadPlace.overlay s = true → ∃ u ∈ outs, loaded u ∧ u.flags &&& 1#u64 ≠ 0#u64 ∧ mark now s < mark now u ∧
+    ∀ t ∈ outs, loaded t → LoadPlace.zero t = true → LoadPlace.overlay t = false → t.flags &&& 1#u64 ≠ 0#u64 → mark now u < mark now t
+  /-- There is only one `.tbss`. -/
+  once : ∀ (i j : Nat) s t, i ≠ j → outs[i]? = some s → outs[j]? = some t → LoadPlace.overlay s = true → LoadPlace.overlay t = false
+  /-- RELRO does not protect everything that a program can write. -/
+  spare : (∃ s ∈ outs, ∃ r a, (T { s with rank := r, align := a }).relro = true) → ∃ v ∈ outs, loaded v ∧ v.flags &&& 1#u64 ≠ 0#u64 ∧
+    140 < mark now v ∧ LoadPlace.overlay v = false ∧ 0 < v.size.val
+
+/-- What the ranks, the new alignments and the order change. -/
+structure Moved (now : Bool) (outs ss : List Step.Section) (from_ : Nat → Nat) : Prop where
+  back : ∀ (k : Nat) s, ss[k]? = some s → ∃ t, outs[from_ k]? = some t ∧ s = { t with rank := s.rank, align := s.align } ∧
+    s.rank.val = RankFits.ranking now t
+  forth : ∀ t ∈ outs, ∃ s ∈ ss, s = { t with rank := s.rank, align := s.align } ∧ s.rank.val = RankFits.ranking now t
+  apart : ∀ i j, i < ss.length → j < ss.length → from_ i = from_ j → i = j
+
+private theorem marks {now : Bool} {s t : Step.Section} (e : s = { t with rank := s.rank, align := s.align })
+    (r : s.rank.val = RankFits.ranking now t) : spot s = mark now t := by
+  have same : orphan (OrderStage.sorted s) ↔ orphan (OrderStage.sorted t) := by rw [e]; exact Iff.rfl
+  unfold spot place mark
+  have r : (OrderStage.sorted s).rank.val = RankFits.ranking now t := r
+  by_cases o : orphan (OrderStage.sorted t)
+  · rw [ite_eq_left (same.mpr o),ite_eq_left o]
+  · rw [ite_eq_right fun h => o (same.mp h),ite_eq_right o,r]
+
+theorem sections {now : Bool} {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section → bald_layout_builtin_step.plain.Traits}
+    {outs ss : List Step.Section} {from_ : Nat → Nat} (m : Moved now outs ss from_) (o : Stocked now T outs) (usual : Usual ss)
+    (near : ∀ s ∈ ss, (rules.relro && (T s).relro) = true → spot s ≤ 140)
+    (sorted : ss.Pairwise fun s t => s.flags &&& 1#u64 ≠ 0#u64 → t.flags &&& 1#u64 ≠ 0#u64 → spot s ≤ spot t)
+    (last : ss.Pairwise fun s t => s.flags &&& 1#u64 ≠ 0#u64 → loaded t → t.flags &&& 1#u64 ≠ 0#u64)
+    (guarded : ∀ s ∈ ss, (rules.relro && (T s).relro) = true → loaded s ∧ s.flags &&& 1#u64 ≠ 0#u64) : Sections rules T ss := by
+  have old {s : Step.Section} (h : s ∈ ss) : ∃ t ∈ outs, s = { t with rank := s.rank, align := s.align } ∧ spot s = mark now t := by
+    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp h
+    obtain ⟨t,g,e,r⟩ := m.back k s f
+    exact ⟨t,List.mem_of_getElem? g,e,marks e r⟩
+  have new {t : Step.Section} (h : t ∈ outs) : ∃ s ∈ ss, s = { t with rank := s.rank, align := s.align } ∧ spot s = mark now t := by
+    obtain ⟨s,ms,e,r⟩ := m.forth t h
+    exact ⟨s,ms,e,marks e r⟩
+  refine ⟨usual,near,sorted,last,guarded,fun s h l z => ?_,fun s h l z => ?_,?_,fun ⟨s,h,g⟩ => ?_⟩
+  · obtain ⟨t,mt,e,-⟩ := old h
+    rw [e] at l z ⊢; exact o.filled t mt l z
+  · obtain ⟨t,mt,e,k⟩ := old h
+    rw [e] at l z
+    obtain ⟨u,mu,lu,wu,lt,first⟩ := o.followed t mt l z
+    obtain ⟨v,mv,ev,kv⟩ := new mu
+    refine ⟨v,mv,by rw [ev]; exact lu,by rw [ev]; exact wu,by rw [k,kv]; exact lt,fun x mx lx zx nx wx => ?_⟩
+    obtain ⟨y,my,ey,ky⟩ := old mx
+    rw [ey] at lx zx nx wx
+    rw [kv,ky]; exact first y my lx zx nx wx
+  · rw [List.pairwise_iff_getElem]
+    intro i j hi hj lt a
+    obtain ⟨s,f,e,-⟩ := m.back i _ (List.getElem?_eq_getElem hi)
+    obtain ⟨t,g,e',-⟩ := m.back j _ (List.getElem?_eq_getElem hj)
+    rw [e] at a; rw [e']
+    exact o.once _ _ s t (fun h => by have := m.apart i j hi hj h; omega) f g a
+  · obtain ⟨t,mt,e,-⟩ := old h
+    have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
+    obtain ⟨v,mv,lv,wv,far,no,n⟩ := o.spare ⟨t,mt,s.rank,s.align,by rw [← e]; exact g⟩
+    obtain ⟨w,mw,ew,kw⟩ := new mv
+    exact ⟨w,mw,by rw [ew]; exact lv,by rw [ew]; exact wv,by rw [kw]; exact far,by rw [ew]; exact no,by rw [ew]; exact n⟩
+
+#print axioms sections
 end ClosingStage
