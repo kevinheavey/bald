@@ -1039,6 +1039,9 @@ The suite replaced 379 Kani harnesses:
   [PlainPlaces](../verification/aeneas/PlainPlaces.lean): `places` offers an old range again only if no address of a global name
   is in it or at its end. [All three serve](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections)
   the proof that no two sections share a byte.
+  [LeftJumps](../verification/aeneas/LeftJumps.lean): when a function moves, each of its names has a jump to its new place at its
+  old address, or `jumps` reports the name, and its users are laid out again. The jumps fit in the room of their names and
+  meet neither each other nor anything placed before.
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule
   that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's

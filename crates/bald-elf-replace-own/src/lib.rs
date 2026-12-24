@@ -115,6 +115,33 @@ pub fn stays(
     fits.then_some(base)
 }
 
+/// What a function that moves to `base` leaves at the old addresses of its
+/// names (`pins`, by offset): the jumps, each `size` bytes long, by address
+/// and target, and the offsets whose names move instead, so that their users
+/// are laid out again. Two names of one place (a constructor's) share a jump.
+/// `may` tells whether a name may have one, `taken` what is in use by now.
+pub fn jumps(
+    pins: &[(u64, Pinned)],
+    (base, size): (u64, u64),
+    may: impl Fn(&(u64, Pinned)) -> bool,
+    taken: &Taken,
+) -> (Vec<(u64, u64)>, Vec<u64>) {
+    let (mut jumps, mut left): (Vec<(u64, u64)>, Vec<u64>) = (Vec::new(), Vec::new());
+    for (i, pin) in pins.iter().enumerate() {
+        let &(value, Pinned { address, room, .. }) = pin;
+        let apart = |&(v, p): &(u64, Pinned)| match p.address < address {
+            true => address - p.address >= size,
+            false => p.address - address >= size || (p.address == address && v == value),
+        };
+        if room < size || taken.meets(address, size) || !pins[..i].iter().all(apart) || !may(pin) {
+            left.push(value);
+        } else if !jumps.iter().any(|&(at, _)| at == address) {
+            jumps.push((address, base + value));
+        }
+    }
+    (jumps, left)
+}
+
 /// The kinds of place a section may go to: a zero-filled one only to
 /// zero-filled places, and a `.bss` that has bytes to none.
 pub fn kinds(section: &Section, name: &[u8], zeroed: bool) -> &'static [usize] {

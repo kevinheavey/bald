@@ -909,30 +909,31 @@ fn lay_out(
         // A function leaves a jump where it was. One that cannot (no room, or
         // its address is known otherwise than by its name) moves as data does
         // and its users are laid out again (`left`); so does all once folded.
-        let (thunk_size, mut jumps) = (image.thunk_size(), Vec::new());
-        let mut jump = |&(value, pinned): &(u64, Pinned)| {
-            // Another name of the same function (a constructor's two) shares its jump.
-            let (here, far) = ((pinned.address, value), |a: u64| a.abs_diff(pinned.address) >= thunk_size);
-            let apart = |&(a, v): &(u64, u64)| (a, v) == here || far(a);
-            let clear = !reused.meets(pinned.address, thunk_size) && jumps.iter().all(apart);
-            jumps.push((pinned.address, value));
-            let jumps = pinned.function && !options.interior && !movable.contains(&pinned.address);
-            (jumps && executable && pinned.room >= thunk_size && clear)
+        moved[i] = shared || old.folded.contains_key(&i);
+        if moved[i] || pinned_in[i].is_empty() {
+            continue;
+        }
+        // Exact GC covers the input population. Rebind its callers when a
+        // function grows so every surviving relocation uses the published symbol.
+        if !executable || options.interior || old.gc_live.is_some() {
+            for &(value, _) in &pinned_in[i] {
+                left.insert((i, value));
+            }
+            continue;
+        }
+        let may = |&(value, pinned): &(u64, Pinned)| {
+            (pinned.function && !movable.contains(&pinned.address))
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
                 && identity.prove(par, i, value).is_ok()
         };
-        moved[i] = shared || old.folded.contains_key(&i);
-        // Exact GC covers the input population. Rebind its callers when a
-        // function grows so every surviving relocation uses the published symbol.
-        let jumped: Vec<bool> =
-            pinned_in[i].iter().map(|pin| old.gc_live.is_none() && !moved[i] && jump(pin)).collect();
-        for (&(value, pinned), jumped) in pinned_in[i].iter().zip(jumped).filter(|_| !moved[i]) {
-            if jumped && !reused.meets(pinned.address, thunk_size) {
-                plan.thunks.push((pinned.address, at + value));
-                reused.push((pinned.address, thunk_size));
-            } else if !jumped {
-                left.insert((i, value));
-            }
+        let size = image.thunk_size();
+        let (jumps, goes) = bald_elf_replace_own::jumps(&pinned_in[i], (at, size), may, reused);
+        for (from, to) in jumps {
+            reused.push((from, size));
+            plan.thunks.push((from, to));
+        }
+        for value in goes {
+            left.insert((i, value));
         }
     }
     let mut names = FxHashMap::default();
