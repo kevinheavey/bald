@@ -537,23 +537,20 @@ pub fn write_symbols<'link>(
         .chunks_mut(&mut dynsyms[1..ordinary], RUN)
         .enumerate()
         .map(|(run, chunk)| -> Result<_> {
-            let start = 1 + run * RUN;
-            let mut alias = aliases.partition_point(|alias| alias.index.index() < start);
-            let mut global = start - 1 - alias;
             let mut slots = Vec::new();
-            for (index, slot) in (start..).zip(chunk) {
-                if let Some(next) = aliases.get(alias).filter(|next| next.index.index() == index) {
-                    *slot = alias_symbol(next, dynamic, &copy_addresses)?;
-                    alias += 1;
-                    continue;
-                }
-                let (sym, defined) = entry(dynamic.dynsyms[global], dynamic.dynsym_name_offs[global])?;
-                global += 1;
-                *slot = sym;
-                if recording && let Some(defined) = defined {
-                    slots.push((defined, DynamicSymbolId::from_usize_unchecked(index)));
-                }
-            }
+            fill_rows(
+                chunk,
+                1 + run * RUN,
+                aliases,
+                |alias| alias_symbol(alias, dynamic, &copy_addresses),
+                |global, index| {
+                    let (sym, defined) = entry(dynamic.dynsyms[global], dynamic.dynsym_name_offs[global])?;
+                    if recording && let Some(defined) = defined {
+                        slots.push((defined, DynamicSymbolId::from_usize_unchecked(index)));
+                    }
+                    Ok(sym)
+                },
+            )?;
             Ok(slots)
         })
         .collect::<Result<_>>()?;
@@ -602,6 +599,32 @@ pub fn write_symbols<'link>(
         }
     }
     Ok(dynsyms)
+}
+
+/// Fill consecutive rows of the symbol table, the first with index `start`. The aliases ascend by index and take
+/// their own rows. The other rows are the ordinary symbols in order, which `ordinary` makes from their position and row.
+#[inline(always)]
+#[expect(clippy::needless_range_loop, reason = "the Lean proof reads the loop by index")]
+fn fill_rows(
+    rows: &mut [Sym],
+    start: usize,
+    aliases: &[CopyAlias],
+    of_alias: impl Fn(&CopyAlias) -> Result<Sym>,
+    mut ordinary: impl FnMut(usize, usize) -> Result<Sym>,
+) -> Result<()> {
+    let mut alias = aliases.partition_point(|alias| alias.index.index() < start);
+    let mut global = start - 1 - alias;
+    for position in 0..rows.len() {
+        let index = start + position;
+        rows[position] = if alias < aliases.len() && aliases[alias].index.index() == index {
+            alias += 1;
+            of_alias(&aliases[alias - 1])?
+        } else {
+            global += 1;
+            ordinary(global - 1, index)?
+        };
+    }
+    Ok(())
 }
 
 /// Serialize the validated payload ranges. An empty table range denotes a
