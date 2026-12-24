@@ -1059,7 +1059,7 @@ private def Context.place (c : Context) (sections : HashMap Nat Nat) (at_ : List
   for (i,base) in at_ do
     match sections[i]? with
     | some old =>
-      require (old == base) s!"two addresses for {(c.x.plan.link.source.files[c.x.plan.atoms[i]!.file]!).path}:({c.x.plan.atoms[i]!.data.name})"
+      require (old == base) s!"two addresses for {(c.x.plan.link.source.files[c.x.plan.atoms[i]!.file]!).path}:({c.x.plan.atoms[i]!.data.name}), 0x{String.ofList (Nat.toDigits 16 old)} and 0x{String.ofList (Nat.toDigits 16 base)}"
     | none =>
       sections := sections.insert i base
       fresh := fresh.push (i,base)

@@ -567,6 +567,29 @@ def ends(bench, check, where):
         refuse_copies(check.tool, where/who, good, copies, args, ["reference to `.rodata.cst4' differs"]*len(copies))
 
 
+def wrapped(bench, check, where):
+    """Whether --wrap reaches references in the file that defines the name. It does in LLD, but not in GNU ld."""
+    objects = []
+    for name, source in (("inner", "int f(int x) { return x+1; } int g(int x) { return f(x)*2; } int (*p)(int) = f;"),
+                         ("outer", """int printf(const char *, ...); int f(int), g(int), __real_f(int); extern int (*p)(int);
+                                      int __wrap_f(int x) { return 100+__real_f(x); }
+                                      int main(void) { printf("%d %d %d", f(1), g(1), p(1)); return 0; }""")):
+        objects.append(str(where/f"{name}.o"))
+        run("gcc", "-O1", "-fno-inline", "-fno-ipa-cp", "-fPIC", "-c", "-xc", "-", "-o", objects[-1], source=source)
+    (where/"ld.lld").symlink_to(bench.linkers["bald"])
+    linkers = {**bench.linkers, "bald": where/"ld.lld"}
+    flavors = {"gnu": [], "reference": [], "lld": ["--flavor=ld.lld"], "bald": ["--flavor=ld.lld"]}
+    args = {who: bench.argv("gcc", "-pie", *objects, "-Wl,--wrap=f", "-o", str(where/who)) for who in linkers}
+    for who, linker in linkers.items():
+        run(linker, *args[who])
+        require(run(where/who) == ("102 204 102" if flavors[who] else "102 4 2"), (who, "another function"))
+        check(where/who, [*flavors[who], *args[who]])
+        check(where/who, [*([] if flavors[who] else ["--flavor=ld.lld"]), *args[who]], failure="two addresses")
+    ours = where/"ours"
+    run(bench.linkers["reference"], "--flavor=ld.lld", *[a if a != str(where/"reference") else str(ours) for a in args["reference"]])
+    require(run(ours) == "102 204 102", "our own linker in LLD's mode")
+
+
 def starts(bench, check, where):
     """Addresses that the command gives to sections, and a program without an entry symbol."""
     obj = where/"starts.o"
@@ -856,6 +879,7 @@ def main():
                 pool.submit(members, bench, check, folder("members")),
                 pool.submit(mixed, bench, check, folder("mixed")),
                 pool.submit(ends, bench, check, folder("ends")),
+                pool.submit(wrapped, bench, check, folder("wrapped")),
                 pool.submit(starts, bench, check, folder("starts")),
                 pool.submit(crel, bench, check, options.clang, folder("crel")),
                 pool.submit(rust, bench, check, folder("rust"))]

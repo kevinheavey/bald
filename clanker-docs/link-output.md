@@ -76,7 +76,7 @@ same input, as they differ from one another. `--check` accepts any value for `uu
 
 * `--wrap=NAME` binds undefined references to `NAME` to `__wrap_NAME`, and
   undefined references to `__real_NAME` to `NAME`. References inside the
-  object that defines `NAME` do not change.
+  object that defines `NAME` do not change, except with `--flavor=ld.lld`, as in LLD.
 * `--exclude-libs=LIB[,LIB]|ALL` gives the symbols of those archives hidden
   visibility.
 * `-Map=FILE`, `-M` and `--print-map` list output sections, input sections and global

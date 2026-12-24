@@ -36,7 +36,7 @@ def Options.excluded (o : Options) (archive : String) : Bool :=
 
 /-- The edits that every link of this object sees. -/
 def Options.change (o : Options) (hide : Bool) (x : Object) : ResultOf Object := do
-  let x := if o.wrap.isEmpty then x else x.wrap o.wrap
+  let x := if o.wrap.isEmpty then x else (if o.wrapOwn then x.detach o.wrap else x).wrap o.wrap
   (if hide then x.hide else x).mergeFrames
 
 /-- An unchanged object keeps its file. -/
