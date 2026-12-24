@@ -454,7 +454,9 @@ the first two, since Aeneas does not translate this Rust yet:
   output section takes (`FileRuns.Takes`).
 
 **Assumptions about arranging output sections.** [ArrangeClaims](../verification/aeneas/ArrangeClaims.lean) proves
-`ArrangeClaim.whole` from `Supplied`, for GNU mode. No theorem says these about Bald's `arrange` yet:
+`ArrangeClaim.whole` from `Supplied`, for GNU mode. No theorem says these about Bald's `arrange` yet.
+[A test](../crates/bald/tests/elf_default_layouts/arranged_like_the_proof_assumes.rs) checks on static programs those that a link map
+shows. It has a copy of the conditions, so change both together:
 
 - It runs the proved loops: `StoreGnu.gnu_laid` for the binners, `ConstructorSort.sort_exact` for arrays, `OffsetAssign` and
   `CommonPack` for offsets. It stores their results in the tables that `Spot` reads, and gives no output section a new number.
