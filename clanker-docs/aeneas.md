@@ -809,6 +809,10 @@ The suite replaced 379 Kani harnesses:
   assumes what `Ready` says about the sections and their order, and an image that ends below 2^47. `LayoutStage.refiled` allows for sections
   without memory that go back to the end of the file. `assign_addresses` calls `assign` if `ordinary::options` accepts the
   link. That condition is not translated.
+- [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean): `placed` joins DefaultOrder and DefaultStage. `arrange` returns, and if
+  `assign` then succeeds with memory that ends below 2^47, the result satisfies `LayoutStage.Sited` for the sections as they were
+  before both, and with `-z relro` also `Fenced`. `Ready` lists the assumptions, all about those sections and the options: `DefaultOrder.Inputs`, at most
+  one section with the rank of `.got.plt`, and no `.bss` with the flag SHF_TLS.
 - [FilePlaces](../verification/aeneas/FilePlaces.lean): `placed` proves where `bald_layout_unloaded::place` puts the sections
   that a link does not load: after the loaded part of the file, aligned, in their order, and apart. Loaded sections keep
   their places, except those without bytes that lie past the loaded part. These go back to its end, aligned.
