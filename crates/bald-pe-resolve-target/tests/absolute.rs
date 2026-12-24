@@ -14,6 +14,7 @@ fn full_width_maximum_and_forced_missing_have_distinct_status() {
         coff_weak: &FxHashMap::default(),
         local_rvas: bald_pe_local_rvas::Locals::NONE,
         placements: &[],
+        comdats: &[],
         import_slot_rvas: &FxHashMap::default(),
         thunk_rvas: &FxHashMap::default(),
         x64_import_slots: None,

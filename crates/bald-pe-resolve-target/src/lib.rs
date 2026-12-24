@@ -82,6 +82,8 @@ pub struct RelocTargetContext<'a, 'data> {
     pub coff_weak: &'a FxHashMap<&'data [u8], &'data [u8]>,
     pub local_rvas: Locals<'a>,
     pub placements: &'a [Placement],
+    /// The object's COMDAT roles, which only `DiscardedLocal::Winner` reads.
+    pub comdats: &'a [Option<bald_pe_comdat::Comdat<'data>>],
     pub import_slot_rvas: &'a FxHashMap<BString, u64>,
     pub thunk_rvas: &'a FxHashMap<BString, u64>,
     /// An ARM64EC image's slots for x64 code's `__imp_` names, where those
@@ -138,7 +140,7 @@ pub fn resolve_target(
             return Ok(RelocTarget::absolute_value(0));
         }
         if discarded_local == DiscardedLocal::Winner
-            && let Some(target) = discarded::resolve(o, sym, context)?
+            && let Some(target) = discarded::resolve(o, sym, context)
         {
             return Ok(target);
         }
