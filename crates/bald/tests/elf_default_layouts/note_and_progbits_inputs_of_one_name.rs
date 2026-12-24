@@ -92,3 +92,20 @@ fn parallel_lld_merges_different_array_types_into_progbits() {
         }
     }
 }
+
+/// Data with contents can also be called `.bss`. COMMON symbols join it there, as
+/// GNU ld and LLD keep one `.bss`.
+#[test]
+fn common_symbols_share_bss_with_contents() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let object = t.obj("mixed", ".section .bss.x,\"aw\",@progbits\n.quad 5\n.comm shared,64,8\n");
+    for linker in t.pairs().iter().flatten() {
+        t.link_ok(linker, &["entry.o", &object]);
+        let sections = t.readelf("-SW");
+        let rows: Vec<Vec<&str>> = (sections.lines())
+            .filter(|line| line.contains(" .bss "))
+            .map(|line| line.rsplit(']').next().unwrap().split_whitespace().collect())
+            .collect();
+        assert!(matches!(&rows[..], [row] if row[1] == "PROGBITS" && row[4] == "000048"), "{linker:?}\n{sections}");
+    }
+}
