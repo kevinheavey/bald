@@ -549,7 +549,7 @@ opaque = ["crate::array_fallback"]
 arbitrary = true
 cases = "NamedBoundsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"] }
+modules = { Straight = [], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row"] }
 
 [layout-linker-names]
 roots = ["crate::ImageEdges::value"]
