@@ -154,3 +154,16 @@ fn members_with_initializers_that_load_in_another_order_link_in_full() {
     members(&mut h, &unit("r", 1, 1, 300));
     h.step("d", &user("r() + q() + p() + s()", 1), "full");
 }
+
+/// The loader moves a name with the image if the name is a section's.
+#[test]
+fn a_named_entry_in_the_room_after_the_array_is_the_sections() {
+    let Some(mut h) = history(&["-Wl,--export-dynamic-symbol=first,--export-dynamic-symbol=named"]) else { return };
+    let named = "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\n\
+        static void hello(void) { puts(\"named\"); }\n\
+        #define ENTRIES __attribute__((section(\".init_array\"), used, aligned(8))) void\n\
+        ENTRIES (*first[2])(void) = { hello, hello };\nENTRIES (*named[2])(void) = { hello, hello };\n\
+        int d(void) { return (dlsym(RTLD_DEFAULT, \"first\") == (void *)first)\n\
+        + (dlsym(RTLD_DEFAULT, \"named\") == (void *)named); }\n";
+    h.step("d", named, "replace");
+}

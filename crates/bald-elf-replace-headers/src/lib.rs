@@ -102,6 +102,18 @@ pub fn section_of<'a>(image: &'a Image<'_>, state: &'a State) -> impl Fn(u64) ->
                 return areas[n];
             }
         }
+        // An array of initializers may have grown into the room after it.
+        for area in state.arrays.iter().map(|array| &array.area) {
+            if area.vaddr() <= address
+                && address - area.vaddr() < area.capacity()
+                && let Some(index) = image.elf.sections.iter().position(|s| {
+                    s.addr == area.vaddr()
+                        && matches!(s.kind, bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY)
+                })
+            {
+                return index as u32;
+            }
+        }
         (image.elf.sections.iter().enumerate())
             .find(|(_, s)| {
                 s.flags & SHF_ALLOC != 0
