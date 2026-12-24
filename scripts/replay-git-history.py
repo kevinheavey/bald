@@ -163,7 +163,7 @@ def link():
         if not same:
             flavor = "ld.lld" if name == "ld.lld" else "ld.bfd"
             problems += compare(Path(output), clean, [f"--flavor={flavor}", *again[:-2]], checker, unchecked)
-    said = [line for line in live.stderr.splitlines() if re.search("re-place|(null|patch)-link: |declined|strategy", line)]
+    said = [line for line in live.stderr.splitlines() if re.search("re-place|(null|patch|replace)-link: |declined|strategy", line)]
     with open(Path(log)/"links.jsonl", "a") as file:
         file.write(json.dumps(dict(step=os.environ["REPLAY_STEP"], output=output, same=same, route=said, problems=problems, unchecked=unchecked))+"\n")
     if problems:
@@ -182,14 +182,15 @@ def link():
 
 def route(said):
     """The kind of a link, for counting."""
-    text = next((line for line in said if "strategy" not in line), said[0] if said else "full")
+    text = "\n".join(said)
     if "null-link" in text:
         return "null link"
     if "patch-link" in text:
         return "patched in place"
-    if "re-place:" in text:
+    if "replace-link: " in text:
         return "patched"
-    return re.sub(r"\d+", "N", text.removeprefix("bald: "))
+    reason = next((line for line in said if "declined" in line or "not tried" in line), "bald: full link")
+    return re.sub(r"\d+", "N", reason.removeprefix("bald: "))
 
 
 def main():
