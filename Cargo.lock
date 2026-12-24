@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-gnu-defaults"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "bald-args-spelling",
  "bald-elf-types",
@@ -1257,7 +1257,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arm-exidx-walk"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-arm",
  "bald-par",

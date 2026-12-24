@@ -2,7 +2,7 @@
 //! Which object a local of the COFF symbol table belongs to.
 
 use bald_coff::CoffObject;
-use bald_coff_types::IMAGE_SYM_CLASS_STATIC;
+use bald_coff_types::{IMAGE_SYM_CLASS_LABEL, IMAGE_SYM_CLASS_STATIC};
 use bald_pe_incr_state::state::State;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -82,7 +82,7 @@ pub fn starting_locals<'a>(object: &'a CoffObject<'_>) -> FxHashSet<&'a [u8]> {
     let mut at = 0;
     while let Some(symbol) = object.symbols.get(at) {
         at += 1 + usize::from(symbol.aux_count);
-        if symbol.storage_class == IMAGE_SYM_CLASS_STATIC
+        if matches!(symbol.storage_class, IMAGE_SYM_CLASS_STATIC | IMAGE_SYM_CLASS_LABEL)
             && symbol.value == 0
             && (symbol.aux_count == 0 || symbol.sym_type != 0)
             && object

@@ -147,9 +147,24 @@ the link is an LTO link ([the rule](compatibility.md#incremental-layout)). The i
   static, shared, split DWARF, `-gz`, sanitizers, coverage, LTO, Fortran. So did every link with `BALD_CACHE=0` or
   without a place for a cache. `-s`, `-Wl,-O1`, LTO and objects without debug information get no room later either.
 - A package that links an output twice, or a RelWithDebInfo program shipped from a developer's build directory, is
-  larger now. `--no-incremental` or a clean build makes it small.
+  larger now. `--no-incremental` makes it small.
 - Rust with GCC as its linker is unchanged at every `opt-level`, as rustc passes GCC no `-O`.
 - Random edits of a RelWithDebInfo program gave the same behaviour, gdb sessions and `readelf` warnings as clean links.
+
+## Clean builds
+
+Is a clean build in the same directory as small as `--no-incremental` makes it? Two objects of `g++ -O2 -g`, edited a
+few times and then built again, with the cache still there:
+
+| Clean build | Output |
+| --- | --- |
+| New directory, or empty cache | Small |
+| `make clean` or a deleted build directory, so that all objects are new; also through ccache | Small |
+| The same, where the build deletes its output before each link (Automake, libtool) and was edited before | Large: the copy of the patched output comes back |
+| Only the output deleted, objects kept | Large |
+
+The first link of an output leaves no room only for ELF on Unix, and MinGW with DWARF. So the README advises
+`--no-incremental`, which is right everywhere, for what is shipped.
 
 ## Changed with this measurement
 
