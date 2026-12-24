@@ -391,3 +391,69 @@ fn unchanged_ifunc_resolvers_do_not_disable_other_objects_replacing_patches() {
     assert_eq!(relinked, cold, "{log}");
     assert!(log.contains("replace-link"), "an unchanged IFUNC owner must not disable safe edits:\n{log}");
 }
+
+const CHECKED_FLAG: &str = "int enabled = 1; int other = 2;\n";
+const CHECKED_MAIN: &str = r#"#include <stdio.h>
+extern int enabled;
+__attribute__((weak, visibility("hidden"))) int *check = &enabled;
+int get(void);
+int main(void) { printf("get=%d check=%d\n", get(), *check); return 0; }
+"#;
+const CHECKED_LIB: &str = r#"extern int enabled, other;
+__attribute__((section(".data"))) int *before = &other;
+__attribute__((weak, visibility("hidden"), section(".data"))) int *check = &enabled;
+__attribute__((section(".data"))) int *after = &other;
+int get(void) { return 1; }
+"#;
+
+/// LLVM's headers give nearly every object a weak hidden pointer to a flag of
+/// its build. An edited object's copy that points where the image's does is no
+/// new choice for input order to make, so the edit is patched. The copy shares
+/// `.data` with the object's other pointers, as in a build without
+/// `-fdata-sections`.
+#[test]
+fn a_weak_pointer_copy_to_an_unchanged_flag_is_the_images_copy() {
+    for flags in [(&["-no-pie"][..], "-fno-pie"), (&["-pie"][..], "-fPIE")] {
+        // More code than the function's slot has room for.
+        let sum = "x += x % 3; ".repeat(200);
+        let edited = CHECKED_LIB.replace("return 1;", &format!("volatile int x = 41; {sum}return x ? 42 : 0;"));
+        for sources in [
+            [("main", CHECKED_MAIN), ("lib", CHECKED_LIB), ("flag", CHECKED_FLAG)],
+            [("lib", CHECKED_LIB), ("main", CHECKED_MAIN), ("flag", CHECKED_FLAG)],
+        ] {
+            let (log, relinked, cold) = relink_and_compare("weakpointer", flags, &sources, ("lib", &edited));
+            assert_eq!(cold, ("exit 0".to_string(), "get=42 check=1\n".to_string()), "cold link");
+            assert_eq!(relinked, cold, "the relinked program differs from the cold link; relink log:\n{log}");
+            assert!(log.contains("replace-link"), "expected a patch:\n{log}");
+        }
+    }
+}
+
+/// A copy that points elsewhere is another definition: input order decides.
+#[test]
+fn a_weak_pointer_copy_to_another_flag_follows_input_order() {
+    for flags in [(&["-no-pie"][..], "-fno-pie"), (&["-pie"][..], "-fPIE")] {
+        let edited = CHECKED_LIB.replace("*check = &enabled", "*check = &other");
+        for (sources, check) in [
+            ([("main", CHECKED_MAIN), ("lib", CHECKED_LIB), ("flag", CHECKED_FLAG)], 1),
+            ([("lib", CHECKED_LIB), ("main", CHECKED_MAIN), ("flag", CHECKED_FLAG)], 2),
+        ] {
+            let (log, relinked, cold) = relink_and_compare("weakelsewhere", flags, &sources, ("lib", &edited));
+            assert_eq!(cold, ("exit 0".to_string(), format!("get=1 check={check}\n")), "cold link");
+            assert_eq!(relinked, cold, "the relinked program differs from the cold link; relink log:\n{log}");
+        }
+    }
+}
+
+/// A flag that the edited object itself defines may move: a full link decides.
+#[test]
+fn a_weak_pointer_copy_to_a_flag_of_the_edited_object_stays_right() {
+    let lib = "int enabled = 1, other = 2;\n__attribute__((weak, visibility(\"hidden\"))) int *check = &enabled;\nint get(void) { return 1; }\n";
+    let edited = "int pad[64] = {7}; int other = 2, enabled = 3;\n__attribute__((weak, visibility(\"hidden\"))) int *check = &enabled;\nint get(void) { return pad[0]; }\n";
+    for flags in [(&["-no-pie"][..], "-fno-pie"), (&["-pie"][..], "-fPIE")] {
+        let (log, relinked, cold) =
+            relink_and_compare("weakown", flags, &[("main", CHECKED_MAIN), ("lib", lib)], ("lib", edited));
+        assert_eq!(cold, ("exit 0".to_string(), "get=7 check=3\n".to_string()), "cold link");
+        assert_eq!(relinked, cold, "the relinked program differs from the cold link; relink log:\n{log}");
+    }
+}
