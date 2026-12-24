@@ -235,11 +235,21 @@ pub fn transitions<'s>(
     // comes to before the one it took (or first, as LLD takes it), a
     // reference from an object ahead of both has a full link take that
     // member.
-    let strong: FxHashSet<&[u8]> = globals.keys().map(Vec::as_slice).filter(|name| !weak.contains(name)).collect();
     // LLD takes every name from the first archive that has it, whoever
-    // asks and when: the image's is that one already. (A Rust program's
+    // asks and when: the image's is that one already, unless it is an
+    // object's common, which keeps no member out. (A Rust program's
     // libraries hold other copies of what its generic code instantiates.)
-    if !shelf.context.lld() && !strong.is_empty() && unselected_defines(par, shelf, changed, &strong)? {
+    let zeroed = |symbol: &bald_elf_replace_elf::Symbol| {
+        let section = image.elf.sections.get(symbol.shndx as usize);
+        section.is_some_and(|section| section.kind == bald_elf_types::SHT_NOBITS)
+    };
+    let strong: FxHashSet<&[u8]> = (globals.iter())
+        .filter(|(name, symbol)| {
+            !weak.contains(name.as_slice()) && (!shelf.context.lld() || symbol.as_ref().is_some_and(zeroed))
+        })
+        .map(|(name, _)| name.as_slice())
+        .collect();
+    if !strong.is_empty() && unselected_defines(par, shelf, changed, &strong)? {
         return Err(
             "a new reference to a name an unselected archive member defines too needs command-line resolution".into()
         );

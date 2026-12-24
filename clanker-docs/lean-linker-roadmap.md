@@ -283,9 +283,9 @@ start at `words::start`. Stream 90 should remove all of these except the last:
   `bald-response` also expands files inside it. Nothing in the environment adds options.
 - `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - `bald-input` passes `bald_input_selection::find` the directories of the command, without a leading `=` or `$SYSROOT`, then
-  `x86_64_dirs`, and opens what it returns. Its lookup accepts each file that is there, except those for another machine.
-  `Target` in `bald-input-libsearch` decides that like `ScriptSource.suits`. It differs for scripts whose `OUTPUT_FORMAT` names a
-  FreeBSD format or a list without quotes: Bald takes them and GNU ld goes on. For a library script it opens the names that `bald_library_script::read` returns, in order, and asks `find_script_input` for a relative one.
+  `x86_64_dirs`, and opens what it returns. Its lookup accepts each file that is there, except those for another machine:
+  `bald-input-libsearch` gives `bald_library_target::suits` the bytes of the file and follows its verdict
+  ([Lookup](../verification/aeneas/CommandLookup.lean)). The file with a member of a thin archive is next to the archive, unless its name is absolute. A name that is not UTF-8 names no file. For a library script it opens the names that `bald_library_script::read` returns, in order, and asks `find_script_input` for a relative one.
 - Each input gets its rank from `bald_input_rank::scan_ranks`, and each name in a script from `EntryRanks::next`. Later stages
   take the inputs of one rank as a group. [The proofs](aeneas.md#command-lines-of-an-ordinary-elf-link) show that these ranks
   make the groups of `CommandOpens.tree`.
@@ -1808,7 +1808,7 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 878 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 880 lines.
 It is proved that it reads objects and selects files as the reference does ([details](short-program.md#what-is-proved)).
 Kevin Heavey has seen its plain words and wants the full version in this form.
 

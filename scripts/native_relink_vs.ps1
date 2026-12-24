@@ -15,11 +15,44 @@ function Ask([scriptblock]$What) {
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $version = (& $vswhere -latest -products * -property installationVersion).Split('.')[0]
+# Visual Studio aborts a request to open a program itself, so name it in a
+# solution as the project that debugs it.
+$none = '00000000-0000-0000-0000-000000000000'
+$solution = [IO.Path]::ChangeExtension($Image, '.sln')
+@"
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version $version
+Project("{911E67C6-3D85-4FCE-B560-20A9C3E3FF48}") = "out", "$Image", "{6E3A2C52-8E0B-4F55-9D8C-0B5E5B0E7C11}"
+	ProjectSection(DebuggerProjectSystem) = preProject
+		PortSupplier = $none
+		Executable = $Image
+		StartingDirectory = $([IO.Path]::GetDirectoryName($Image))
+		Environment = Default
+		LaunchingEngine = $none
+		UseLegacyDebugEngines = No
+		LaunchSQLEngine = No
+		AttachLaunchAction = No
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{6E3A2C52-8E0B-4F55-9D8C-0B5E5B0E7C11}.Release|x64.ActiveCfg = Release
+	EndGlobalSection
+EndGlobal
+"@ | Set-Content -Encoding utf8 $solution
+
+# The first start on a machine asks for settings, and aborts what COM asks for.
+$devenv = & $vswhere -latest -products * -property productPath
+Start-Process $devenv -ArgumentList '/ResetSettings', 'General', '/Command', 'File.Exit' -Wait
 $dte = New-Object -ComObject "VisualStudio.DTE.$version.0"
 try {
     Ask { $dte.SuppressUI = $true }
-    # Opening a program makes a solution whose only project it is.
-    Ask { $dte.Solution.Open($Image) }
+    Ask { $dte.MainWindow.Visible = $true }
+    Ask { $dte.Solution.Open($solution) }
     foreach ($stop in ($Stops | ConvertFrom-Json)) {
         Ask { $dte.Debugger.Breakpoints.Add('', $stop[0], $stop[1]) } | Out-Null
     }

@@ -71,7 +71,8 @@ impl Shelf<'_, '_, '_> {
             live
         };
         for object in records().filter(|object| !keys.contains(object.key.as_str())) {
-            live.extend(object.used.iter().filter(|name| names.contains(*name)).cloned());
+            let used = object.used.iter().filter(|name| names.contains(*name)).map(Vec::as_slice).collect();
+            live.extend(self.kept_by(par, object, used).into_iter().map(<[u8]>::to_vec));
         }
         Some(live)
     }

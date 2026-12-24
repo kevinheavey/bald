@@ -62,7 +62,7 @@ Everything is kept in `$RUST_CORPUS` (default `~/rust-corpus`):
 | Mode | Build |
 | --- | --- |
 | `debug`, `release` | Cargo's profiles, as the crate changes them |
-| `edit` | `debug` with incremental compilation, then three edits of a source file: a branch that never runs, one that also needs a new function and data, and moved lines. Bald links them one after another through its cache, then the first and the last again. Each file is compared with a full link, and the tests run with the last |
+| `edit` | `debug` with incremental compilation, then three edits of a source file: a branch that never runs, one that also needs a new function and data, and moved lines. Bald links them through its cache in an order that has every change from one to another. Each file is compared with a full link, and the tests run with the last |
 | `lto`, `abort` | `release` with fat LTO, and with `panic=abort` and line tables |
 | `split` | `debug` with unpacked split debug info |
 | `musl`, `static` | Static PIE with musl and with glibc |

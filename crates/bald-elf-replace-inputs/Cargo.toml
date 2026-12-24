@@ -28,6 +28,7 @@ bald-fast-relink-plan.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-name.workspace = true
 bald-input-load.workspace = true
+bald-rustc-unit-name.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

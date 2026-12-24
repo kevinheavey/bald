@@ -441,3 +441,20 @@ fn a_deleted_weak_definition_without_bytes_of_its_own_is_gone() {
         );
     }
 }
+
+/// An object's common variable keeps no archive member out: a reference that
+/// comes ahead of the archive loads the one that gives it a value.
+#[test]
+fn a_new_reference_to_a_common_variable_loads_its_member() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let lld = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    let lld = [format!("-B{}", lld.parent().unwrap().display()), "-fuse-ld=lld".to_owned()];
+    let lld: Vec<&str> = lld.iter().map(String::as_str).collect();
+    let (asks, alone) = ("extern int x; int f(int n) { return x + n; }", "int f(int n) { return n; }");
+    let files =
+        [("main.c", MAIN), ("f.c", alone), ("lazy.c", "int x = 77;"), ("g.c", "int x; int g(void) { return x; }")];
+    let edits = [("f.c", asks), ("f.c", alone), ("f.c", asks)];
+    for link in [&[][..], &lld] {
+        compare((&["-O1", "-fcommon"], link), &files, &edits, |image, _| printed(image));
+    }
+}

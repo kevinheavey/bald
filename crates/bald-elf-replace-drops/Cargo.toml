@@ -10,19 +10,16 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-elf-archive-patch.workspace = true
 bald-elf-replace-eh.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
 bald-elf-replace-inputs-tables.workspace = true
 bald-elf-replace-old.workspace = true
-bald-elf-replace-others.workspace = true
 bald-elf-replace-relr.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-name.workspace = true
-bald-rustc-unit-name.workspace = true
 rustc-hash.workspace = true
 
 [lints]

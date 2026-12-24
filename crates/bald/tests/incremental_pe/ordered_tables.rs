@@ -150,3 +150,26 @@ fn a_growing_table_stays_between_its_markers() {
         }
     }
 }
+
+/// Windows takes the size of a section in the file where its virtual size is
+/// zero, and then refuses the image for the place of the next section.
+#[test]
+fn losing_the_last_thread_local_leaves_no_empty_section() {
+    skip_unless!(tools());
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let entry = t.cc_target(target, "entry.s", ".text\n.globl entry\nentry: ret\n.data\n.quad entry\n");
+    let source = |held: &str| format!(".data\n.long 1\n{held}");
+    for (generation, held) in ["", ".section .tls$,\"dw\"\n.long 5\n", ""].into_iter().enumerate() {
+        let edited = t.cc_target(target, "edited.s", &source(held));
+        let output = link_retained(&t, &[&entry, &edited], false);
+        assert!(output.status.success(), "generation {generation}: {}", stderr(&output));
+        let image = std::fs::read(t.path("warm.exe")).unwrap();
+        let word = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap()) as usize;
+        let header = word(0x3c);
+        let sections = (word(header + 6) & 0xffff, header + 24 + (word(header + 20) & 0xffff));
+        let sizes: Vec<_> = (0..sections.0).map(|i| word(sections.1 + i * 40 + 8)).collect();
+        assert!(!sizes.contains(&0), "generation {generation}: {sizes:x?}");
+        assert_eq!(image.windows(8).any(|name| name == b".tls\0\0\0\0"), !held.is_empty(), "{generation}");
+    }
+}

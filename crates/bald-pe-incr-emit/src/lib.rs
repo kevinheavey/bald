@@ -212,21 +212,25 @@ fn entry_addend(machine: u16, kind: u16, bytes: &[u8], at: usize) -> Option<(u64
     }
 }
 
-/// Whether a relocation is measured from its own field in data. Its
-/// addend then also holds the field's place (a switch's `.long case - table`),
-/// so it never says which address the program will form.
-fn measured_from_data(machine: u16, kind: u16, characteristics: u32) -> bool {
+/// Whether a relocation is measured from its own field in data, which code
+/// sections can hold too. Its addend then also holds the field's place (a
+/// switch's `.long case - table`), so it never says which address the program
+/// will form. Before the field, x86 code has the opcode of a call or jump, or
+/// the ModRM byte of an operand relative to `rip`.
+fn measured_from_data(machine: u16, kind: u16, code: bool, bytes: &[u8], at: usize) -> bool {
     use bald_coff_types::{
         IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_REL32,
         IMAGE_REL_AMD64_REL32_5, IMAGE_REL_ARM64_REL32, IMAGE_REL_I386_REL32,
     };
-    characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE == 0
-        && matches!(
-            (machine, kind),
-            (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5)
-                | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_REL32)
-                | (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_REL32)
-        )
+    let branch = || matches!(bytes[..at], [.., 0xe8 | 0xe9] | [.., 0x0f, 0x80..=0x8f]);
+    match (machine, kind) {
+        (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5) => {
+            !code || !branch() && !matches!(bytes[..at], [.., modrm] if modrm & 0xc7 == 5)
+        }
+        (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_REL32) => true,
+        (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_REL32) => !code || !branch(),
+        _ => false,
+    }
 }
 
 /// Section `si`'s bytes with its relocations applied for address `rva`.
@@ -245,6 +249,7 @@ fn relocate(
     let mut bytes = object.section_data(header).to_vec();
     let name = object.section_name_at(si);
     let unwind = bald_pe_incr_refs::unwind(name);
+    let code = header.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0;
     for r in object.relocs(si) {
         // A name another object defines is looked up once per object, not
         // once per relocation: a call site each.
@@ -268,8 +273,8 @@ fn relocate(
         if !layout.thunks.is_empty()
             && !unwind
             && object.symbols[index].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-            && !measured_from_data(state.machine, r.rtype, header.characteristics)
             && let Some((addend, inline)) = entry_addend(state.machine, r.rtype, &bytes, r.virtual_address as usize)
+            && !measured_from_data(state.machine, r.rtype, code, &bytes, r.virtual_address as usize)
         {
             let address = target.rva.wrapping_add(addend);
             if let Some(&(public, _)) = layout.thunks.iter().find(|&&(_, body)| body == address) {

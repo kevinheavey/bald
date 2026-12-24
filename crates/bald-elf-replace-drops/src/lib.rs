@@ -9,7 +9,8 @@
 //! table) or holds a place the loader relocates (`.rela.dyn`, `DT_RELR`).
 //! So the sections that would go are followed from the definition, through
 //! the objects that define what they use, as far as a name that another
-//! kept section uses too: there a full link keeps what the patch keeps.
+//! kept section uses too, or one the image exports: there a full link
+//! keeps what the patch keeps.
 //! An object with records of the last two kinds is laid out again, which
 //! leaves out what it no longer keeps and the records with it.
 use bald_elf_replace_elf::{Elf, Symbol};
@@ -77,24 +78,7 @@ fn lossy(name: &[u8]) -> String {
 
 /// The bytes of the object the cache records as `key`.
 pub fn object<'link>(shelf: &Shelf<'_, '_, 'link>, key: &str) -> Option<&'link [u8]> {
-    let member = key.strip_suffix(')').and_then(|key| key.rsplit_once('('));
-    let path = shelf.others.now(member.map_or(key, |(archive, _)| archive));
-    let (_, file) = bald_elf_replace_others::mapped(shelf.others.context, path);
-    match member {
-        Some((_, name)) => {
-            let members = bald_elf_archive_patch::regular_members(file?)?;
-            member_data(&members, name)
-        }
-        None => file,
-    }
-}
-
-// Even an unchanged member can have a different rustc session suffix.
-// A recorded or stable key must identify exactly one current unit.
-fn member_data<'link>(members: &[(&str, &'link [u8])], name: &str) -> Option<&'link [u8]> {
-    let mut matched = members.iter().filter(|(member, _)| bald_rustc_unit_name::same_unit(member, name));
-    let &(_, data) = matched.next()?;
-    matched.next().is_none().then_some(data)
+    shelf.object(key)
 }
 
 /// The objects, by the key the cache records each under, whose sections
@@ -124,6 +108,11 @@ pub fn harmless(
     let going = std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Vec<usize>>::default());
     let still = |key: &str, section: usize| {
         !going.borrow().get(key).is_some_and(|sections| sections.contains(&section)) && known(key, section)
+    };
+    // A full link starts from what it exports (its table has a versioned name without the version).
+    let exports = |names: &mut dyn Iterator<Item = &Vec<u8>>| {
+        let plain = |name| <[u8]>::split(name, |&byte| byte == b'@').next().unwrap_or_default();
+        image.exports(par, &names.map(|name| plain(name)).collect())
     };
     let (mut pending, mut followed) = (names, FxHashSet::default());
     // Where the sections that go are loaded, with their object's key, and
@@ -187,6 +176,9 @@ pub fn harmless(
                 .filter(|&other| other != name)
                 .map(<[u8]>::to_vec)
                 .collect();
+            if !exports(&mut siblings.iter()).is_empty() {
+                break;
+            }
             let Some(start) = UnreferencedSection::check(
                 section,
                 |i| known(path, i),
@@ -205,7 +197,11 @@ pub fn harmless(
                 (sections, &kept),
                 &|names, sections| {
                     let of = |i: usize| names.get(&i).into_iter().flatten();
-                    let live = |i: usize| known(path, i) || of(i).any(|n| laid_out_uses.contains(n.as_slice()));
+                    let live = |i: usize| {
+                        known(path, i)
+                            || of(i).any(|n| laid_out_uses.contains(n.as_slice()))
+                            || !exports(&mut of(i)).is_empty()
+                    };
                     let wanted: FxHashSet<Vec<u8>> = sections.iter().flat_map(|&i| of(i).cloned()).collect();
                     let used = match wanted.is_empty() {
                         true => FxHashSet::default(),
@@ -256,6 +252,9 @@ pub fn harmless(
             let live = shelf.live_users(par, &uses, (skip, keys, &still)).ok_or_else(untold)?;
             for used in uses.into_iter().filter(|used| !live.contains(used) && !laid_out_uses.contains(used.as_slice()))
             {
+                if !exports(&mut std::iter::once(&used)).is_empty() {
+                    continue;
+                }
                 if bound.contains(used.as_slice()) {
                     if removable(&used) {
                         unimported.push(used);
@@ -533,25 +532,5 @@ impl Facts {
             }
         }
         Some(Self { defines, referred, naming })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::member_data;
-
-    #[test]
-    fn only_a_unique_archive_member_supplies_the_section_facts() {
-        let data = b"current".as_slice();
-        let old = "lib.unit.1234567.rcgu.o";
-        let current = "lib.unit.89abcde.rcgu.o";
-        let members = [("other.o", &[][..]), (current, data)];
-        for name in [old, current, "lib.unit.rcgu.o"] {
-            assert_eq!(member_data(&members, name), Some(data));
-        }
-        assert_eq!(member_data(&members, "other.o"), Some(&[][..]));
-        assert_eq!(member_data(&members, "other.1234567.o"), None);
-        assert_eq!(member_data(&[(old, &[]), (current, data)], old), None);
-        assert_eq!(member_data(&[("a.o", &[]), ("a.o", data)], "a.o"), None);
     }
 }

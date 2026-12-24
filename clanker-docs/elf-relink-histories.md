@@ -56,6 +56,7 @@ counted. Every image behaved as the clean link's did.
 | `.init_array` changes size, which the loader does not read | The startup code of a static program has the array's end in its instructions. See [initializers](elf-relink-initializers.md). |
 | A shared library of the link changed ("a changed object is not one the cache recorded") | Its symbols, versions and dependencies decide what the program imports. This holds only if they changed: [a new library with the same interface](shared-library-interface.md) counts as unchanged. |
 | A symbol no longer demands its archive member | A full link would not load the member, with its initializers and data. |
+| A new reference to a common that an unselected archive member defines | A common keeps no member out: a full link loads it for a reference read before the common. |
 | Selected archive properties | The new member's notes or thread-local data change what the image declares. |
 | The image exports a symbol, which goes | A shared library of the link may refer to it. |
 | The GNU ABI mark may go with the last unique symbol | What decides the mark in LLD's mode is every input. |

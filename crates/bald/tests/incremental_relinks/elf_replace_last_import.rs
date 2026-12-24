@@ -117,6 +117,34 @@ fn an_import_stays_for_the_object_whose_inline_function_a_patch_adds() {
     }
 }
 
+/// An edit takes away a file's last `catch`, and with it the image's copy of
+/// the pointer to the personality routine. Another file's unwind records
+/// still use that pointer, which only they name.
+#[test]
+fn a_personality_stays_for_another_objects_unwind_records() {
+    skip_unless!(available("g++") && available("readelf"), "skipping: g++ or readelf not available");
+    for more in [&["-Wl,--gc-sections"][..], &["-ffunction-sections", "-Wl,--gc-sections"], &["-Wl,--no-gc-sections"]] {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        let flags = [&["-fPIE", "-pie", "-fno-builtin"], more].concat();
+        let session = Session { dir, driver: "g++", flags: &flags, objects: &["main.o", "value.o", "other.o"] };
+        let other = "int other(int x) { try { if (x > 2) throw x; return 1; } catch (int e) { return e + 1; } }\n";
+        for (name, text) in [("main.c", MAIN), ("other.c", other)] {
+            std::fs::write(dir.join(name), text).unwrap();
+            let output = Command::new("g++").current_dir(dir).args(["-O1", "-c", name]).args(&flags).status().unwrap();
+            assert!(output.success());
+        }
+        let value = |uses: &str| format!("int other(int);\nint value(int x) {{ {uses} }}\n");
+        let catches =
+            |by: u32| value(&format!("try {{ throw x + {by}; }} catch (int e) {{ x = e; }} return other(x);"));
+        session.step("value.c", &catches(1), "5\n");
+        session.step("value.c", &catches(2), "6\n");
+        let stats = session.step("value.c", &value("return other(x) + 7;"), "11\n");
+        patched(&stats);
+        assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{more:?}\n{stats}");
+    }
+}
+
 /// A library taken only as needed goes with the last import it defines:
 /// the image would still load it, so the link runs in full. What a patch
 /// added does not keep the library in place of what the link had.

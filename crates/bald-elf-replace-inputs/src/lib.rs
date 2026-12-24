@@ -1,6 +1,7 @@
 //! Unchanged objects' references and definitions for names affected by a relink.
 pub mod ahead;
 pub mod live;
+pub mod within;
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string};
 use bald_elf_replace_index::name_hash;

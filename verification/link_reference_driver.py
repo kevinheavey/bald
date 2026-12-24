@@ -218,7 +218,7 @@ def inputs(ref):
     print("checked searches, groups, response files and refusals")
 
 
-def machines(ref):
+def machines(ref, bald):
     """A search passes over libraries of other machines, which systems with several sets of libraries have."""
     code = {"start": "void answer(void); void _start(void) { answer(); }", "good": "void answer(void) {}"}
     for name, body in code.items():
@@ -227,6 +227,12 @@ def machines(ref):
     other = bytearray(Path("good.o").read_bytes())
     other[18] = 3
     Path("other.o").write_bytes(other)
+    # Executables and files of an unknown type are not for this machine either.
+    for name, kind in (("exec", 2), ("strange", 9)):
+        other[16] = kind
+        Path(f"{name}.o").write_bytes(other)
+    if bald:
+        os.symlink(bald, "ld.bfd")
     for folder in ("good", "wrong"):
         os.mkdir(folder)
     run("ar", "rcs", "good/libx.a", "good.o")
@@ -238,10 +244,33 @@ def machines(ref):
         run("ar", flags, "wrong/libx.a", *members)
         return Path("wrong/libx.a")
 
+    def nested(*members):
+        """A thin archive of the members of an ordinary one."""
+        Path("wrong/nested.a").unlink(missing_ok=True)
+        run("ar", "rc", "wrong/nested.a", *members)
+        return archive("wrong/nested.a", flags="rcT")
+
+    def gone():
+        """A thin archive whose first member is no longer there."""
+        shutil.copy("other.o", "wrong/gone.o")
+        path = archive("wrong/gone.o", "good.o", flags="rcT")
+        Path("wrong/gone.o").unlink()
+        return path
+
     def text(body):
         Path("wrong/libx.so").write_text(body)
         return Path("wrong/libx.so")
 
+    def raw(*parts):
+        """An archive of these names and contents, as tools other than GNU ar write them."""
+        out = b"!<arch>\n"
+        for name, data in parts:
+            out += f"{name:<16}{0:<12}{0:<6}{0:<6}{644:<8}{len(data):<10}`\n".encode() + data + b"\n" * (len(data) % 2)
+        Path("wrong/libx.a").write_bytes(out)
+        return Path("wrong/libx.a")
+
+    good_object, other_object = (Path(name).read_bytes() for name in ("good.o", "other.o"))
+    names, index = ("//", b"a_very_long_member_name.o/\n"), ("/", bytes(4))
     here = Path.cwd()
     good = f"INPUT({here}/good/libx.a)"
     cases = {
@@ -249,16 +278,44 @@ def machines(ref):
         "thin": lambda: archive("other.o", flags="rcT"),
         "archive fits": lambda: archive("good.o"),
         "thin fits": lambda: archive("good.o", flags="rcT"),
+        "thin with an index": lambda: archive("other.o", flags="rcsT"),
+        "thin with a long name": lambda: archive(shutil.copy("other.o", "wrong/a_very_long_member_name.o"), flags="rcT"),
+        "thin first of two": lambda: archive("other.o", "good.o", flags="rcT"),
+        "thin second of two": lambda: archive("good.o", "other.o", flags="rcT"),
+        "thin of an archive": lambda: nested("other.o", "good.o"),
+        "thin of an archive that fits": lambda: nested("good.o"),
+        "thin with nothing there": gone,
         "empty": lambda: archive(),
         "shared": lambda: Path(shutil.copy("other.o", "wrong/libx.so")),
         "relative": lambda: text("INPUT(member.o)"),
+        "executable": lambda: Path(shutil.copy("exec.o", "wrong/libx.so")),
+        "strange": lambda: Path(shutil.copy("strange.o", "wrong/libx.so")),
+        "archived executable": lambda: archive("exec.o"),
+        "bsd name": lambda: raw(("#1/8", b"mem.o\0\0\0" + other_object)),
+        "bsd index": lambda: raw(("__.SYMDEF", bytes(8)), ("m.o/", other_object)),
+        "index": lambda: raw(index, ("m.o/", other_object)),
+        "wide index": lambda: raw(("/SYM64/", bytes(8)), ("m.o/", other_object)),
+        "names": lambda: raw(names, ("/0", other_object)),
+        "index and names": lambda: raw(index, names, ("/0", other_object)),
+        "two indices and names": lambda: raw(index, index, names, ("/0", other_object)),
+        "odd index": lambda: raw(("/", bytes(5)), ("m.o/", other_object)),
+        "first of two": lambda: raw(("m.o/", other_object), ("n.o/", good_object)),
     }
     for name, line in {"none": "", "fits": "OUTPUT_FORMAT(elf64-x86-64)", "quoted": 'OUTPUT_FORMAT("elf64-x86-64")',
                        "other": "OUTPUT_FORMAT(elf32-i386)", "unknown": "OUTPUT_FORMAT(binary)",
                        "three": "OUTPUT_FORMAT(elf64-x86-64,elf64-x86-64,elf64-x86-64)",
                        "three quoted": 'OUTPUT_FORMAT("elf64-x86-64", "elf32-i386", "elf32-i386")',
                        "three others": 'OUTPUT_FORMAT("elf32-i386", "elf64-x86-64", "elf64-x86-64")',
-                       "two": "OUTPUT_FORMAT(elf64-x86-64) OUTPUT_FORMAT(elf32-i386)"}.items():
+                       "two": "OUTPUT_FORMAT(elf64-x86-64) OUTPUT_FORMAT(elf32-i386)",
+                       "two others": "OUTPUT_FORMAT(elf32-i386) OUTPUT_FORMAT(elf64-x86-64)",
+                       "freebsd": "OUTPUT_FORMAT(elf64-x86-64-freebsd)", "capitals": "OUTPUT_FORMAT(ELF64-X86-64)",
+                       "spaces": "OUTPUT_FORMAT\n(\telf32-i386 )", "comment": "/* OUTPUT_FORMAT(elf32-i386) */",
+                       "line comment": "# OUTPUT_FORMAT(elf32-i386)\n",
+                       "spaced list": "OUTPUT_FORMAT(elf64-x86-64 , elf32-i386 , elf32-i386)",
+                       "spaced quoted list": 'OUTPUT_FORMAT("elf64-x86-64" , "elf32-i386" , "elf32-i386")',
+                       "sections": "SECTIONS { OUTPUT_FORMAT(elf32-i386) }", "negated": "! OUTPUT_FORMAT(elf32-i386)",
+                       "listed": "INPUT(OUTPUT_FORMAT(elf32-i386))", "after a number": "5OUTPUT_FORMAT(elf32-i386)",
+                       "assigned": "a = 1; OUTPUT_FORMAT(elf32-i386);", "path": "OUTPUT_FORMAT(./elf64-x86-64)"}.items():
         cases[f"script {name}"] = lambda line=line: text(f"{line} {good}")
         cases[f"script {name} at the end"] = lambda line=line: text(f"{good} {line}")
     taken = {}
@@ -273,8 +330,17 @@ def machines(ref):
                 done = subprocess.run(["ld.bfd", *options, "-t"], capture_output=True, text=True)
                 files = done.stdout.splitlines() if done.returncode == 0 else []
                 gnu = {Path(file).absolute() for file in files if "libx" in file or "member" in file}
+                if bald:
+                    done = subprocess.run(["./ld.bfd", *options, "-t"], capture_output=True, text=True)
+                    files = done.stdout.splitlines() if done.returncode == 0 else []
+                    ours = {Path(file).absolute() for file in files if "libx" in file or "member" in file}
+                    require(gnu == ours, ("bald", name, request, folders, gnu, ours))
                 Path("reads").unlink(missing_ok=True)
                 done = subprocess.run([ref, *options, "--dependency-file=reads"], capture_output=True, text=True)
+                if name == "thin second of two":
+                    # The search accepts this archive. The reference then refuses its member for another machine.
+                    require("expected x86 ELF" in done.stderr, (request, folders, done.stderr))
+                    continue
                 files = Path("reads").read_text().replace("\\\n", " ").splitlines()[0].split() if done.returncode == 0 else []
                 ours = {Path(file).absolute() for file in files if "libx" in file or "member" in file}
                 require(gnu == ours, (name, request, folders, gnu, ours))
@@ -291,8 +357,6 @@ def neighbours(ref, bald):
     run("gcc", "-c", "-ffreestanding", "-x", "c", "-", "-o", "kept.o", source="void answer(void) {}")
     os.makedirs("site/sub/deep")
     os.mkdir("far")
-    if bald:
-        os.symlink(bald, "ld.bfd")
     requests = [[script] for script in ("site/sub/liby.so", "site//sub///liby.so", "./site/./sub/liby.so",
                                         f"{Path.cwd()}/site/sub//liby.so", "liby.so")]
     requests += [["-Lsite/sub", "-ly"], ["-Lsite/sub/", "-l:liby.so"], ["-L.", "-ly"]]
@@ -342,7 +406,7 @@ def main():
         complete(use)
         freestanding([cc for cc in ("gcc", "clang") if shutil.which(cc)], use)
         inputs(ref)
-        machines(ref)
+        machines(ref, bald)
         neighbours(ref, bald)
         os.chdir("/")
 

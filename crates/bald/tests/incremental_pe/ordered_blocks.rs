@@ -247,6 +247,29 @@ fn a_growing_function_stays_inside_its_code_dollar_group() {
     assert_bracketed(&t, "grown", b".text", START, &[ENTRY_A, ENTRY_B], END);
 }
 
+/// MSVC compiles functions to `.text$mn` and exception funclets, of which its
+/// CRT brings some, to `.text$x`. No program can tell their order, so without
+/// `/Gy` a function that outgrows its place moves past them in a patch.
+#[test]
+fn a_growing_function_moves_past_the_funclets_of_the_crt() {
+    skip_unless!(tools());
+    const FUNCTION: u64 = 0x6d6d_0000_0000_00a1;
+    let t = P::new();
+    let code = |name: &str, suffix: &str, body: &str| {
+        t.cc_target("x86_64-pc-windows-msvc", name, &format!(".section .text${suffix},\"xr\"\n.p2align 4\n{body}ret\n"))
+    };
+    let function = |padding: usize| {
+        code("f.s", "mn", &format!(".globl f\nf: movabsq ${FUNCTION:#x}, %rax\n.fill {padding},1,0x90\n"))
+    };
+    let start = code("start.s", "mn", ".globl entry\nentry: call f\n");
+    let funclet = code("crt.s", "x", "nop\n");
+    let objects = [start.as_path(), &function(0), &funclet];
+    link_grouped(&t, &objects, false);
+    function(9000);
+    let log = link_grouped(&t, &objects, false);
+    assert!(log.contains("patch-link"), "{log}");
+}
+
 /// The nonzero 8-byte words of `section` in `image` strictly between the
 /// `start` and `end` markers, in hex. Padding words are zero, and table
 /// walkers skip them.

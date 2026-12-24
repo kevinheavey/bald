@@ -365,3 +365,25 @@ fn a_local_import_goes_with_the_last_call_that_loads_its_member() {
         }
     }
 }
+
+/// An archive member's definition takes the place of a common that another
+/// object has. Once nothing asks for the member, the common stands again.
+#[test]
+fn a_common_stands_again_when_nothing_loads_the_member_that_defined_it() {
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+    assemble(&t, "member", ".data\n.globl value\nvalue: .long 0x4d4d4d4d\n.globl other\nother: .long 1\n");
+    run(Command::new("llvm-ar").arg("rcs").arg(t.path("member.lib")).arg(t.path("member.obj")));
+    assemble(&t, "common", ".text\n.globl uses\nuses: movl value(%rip), %eax\nret\n.comm value,4\n");
+    let inputs = ["entry.obj", "member.lib", "common.obj"];
+    let entry = ".text\n.globl entry\nentry: call uses\nret\n";
+    for name in ["value", "other"] {
+        for (loads, edit) in
+            [(true, format!("{entry}.data\n.quad {name}\n")), (false, format!("{entry}.data\n.quad 1\n"))]
+        {
+            assemble(&t, "entry", &edit);
+            let log = link_incremental(&t, &inputs);
+            let image = std::fs::read(t.path("app.exe")).unwrap();
+            assert_eq!(image.windows(4).any(|word| word == [0x4d; 4]), loads, "{name}: {log}");
+        }
+    }
+}

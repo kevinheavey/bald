@@ -4195,20 +4195,17 @@ dependencies = [
 name = "bald-elf-replace-drops"
 version = "2.0.0"
 dependencies = [
- "bald-elf-archive-patch",
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-old",
- "bald-elf-replace-others",
  "bald-elf-replace-relr",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
  "bald-input-name",
  "bald-par",
- "bald-rustc-unit-name",
  "rustc-hash",
 ]
 
@@ -4442,6 +4439,7 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-rustc-unit-name",
  "rustc-hash",
 ]
 
@@ -4450,6 +4448,7 @@ name = "bald-elf-replace-inputs-tables"
 version = "2.0.0"
 dependencies = [
  "bald-elf-replace",
+ "bald-elf-replace-eh",
  "bald-elf-replace-elf",
  "bald-elf-replace-index",
  "bald-elf-replace-old",
@@ -7079,6 +7078,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-selection",
  "bald-input-storage",
+ "bald-library-target",
  "bald-par",
  "bald-script-parse",
  "bald-script-targets",
@@ -11129,6 +11129,10 @@ dependencies = [
 
 [[package]]
 name = "bald-library-script"
+version = "1.0.0"
+
+[[package]]
+name = "bald-library-target"
 version = "1.0.0"
 
 [[package]]
@@ -19023,6 +19027,7 @@ dependencies = [
  "bald-pe-write-types",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -19467,7 +19472,9 @@ version = "1.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-input-cache-state",
  "bald-par",
+ "bald-pe-incr-absolute",
  "bald-pe-incr-live-users",
  "bald-pe-incr-model",
  "bald-pe-incr-refs",

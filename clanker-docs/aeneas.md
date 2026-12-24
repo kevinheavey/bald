@@ -2743,10 +2743,15 @@ do for a covered line.
   one file, or the files that a library script such as glibc's `libm.a` names, with a number for each GROUP. A name can stand
   for another script. Bald finds a
   file for every name that the reference reads, and never another one (`Opened.unique`). `Search` says what the theorems need
-  to know about the caller of `find` and `find_script_input`: its directories, and that its lookups report exactly the files that exist and suit
-  the machine. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
+  to know about the caller of `find` and `find_script_input`: its directories, and that its lookups take what
+  [CommandLookup](../verification/aeneas/CommandLookup.lean) says. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
   ([LinkReferenceSuits](../verification/LinkReferenceSuits.lean)): an object, an archive by its first member, a script by its
-  `OUTPUT_FORMAT`. The driver test compares 100 searches with GNU ld.
+  `OUTPUT_FORMAT`. The driver test compares 284 searches with GNU ld and Bald.
+- [LibraryJudge](../verification/aeneas/LibraryJudge.lean) in the entry `library-target`: `bald_library_target::suits` gives every
+  file the verdict of the reference (`judged`), whatever its bytes are. The first member of a thin archive is another file, or a
+  member of one ([LibraryThin](../verification/aeneas/LibraryThin.lean)). `Reads` says what the reader of the
+  file has to do, and `Beside` which file it opens for a member. `Lookup` in `CommandLookup` adds what `bald-input-libsearch`
+  does around it: a file with fewer than 20 bytes is taken.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
   `tree` makes the groups from the numbers in Bald's list. A script must be `Readable`: `bald_library_script::read` accepts
   it and every script that it leads to.

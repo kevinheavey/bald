@@ -578,6 +578,12 @@ class Proofs:
                     forms = [[('t', 'Table'), ('pc', 'Nat'), ('place', 'String')]]
                 else:
                     forms = [u.parameters for u in self.method(f, t) if u.parameters]
+                    # A local helper has no types: `let put := fun pc dst =>`.
+                    if not forms and t.unit and (local := re.search(
+                            rf"\blet {re.escape(t.text)} := fun ((?:[\w'!?]+ )+)=>", t.unit.text)):
+                        for (a, b), n in zip(self.arguments(f, t), local[1].split()):
+                            if n in BLOCK_PARAMETERS and a == b:
+                                every(a, b)
                 given = self.arguments(f, t) if forms else []
                 for form in forms:
                     # A dotted call supplies the receiver.

@@ -12,7 +12,6 @@ use bald_pe_resources::resources;
 use bald_pe_write_link::{ImageDestination, link_timed};
 use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
-use rayon::iter::ParallelIterator as _;
 use std::io::Write as _;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
 pub fn finish<'link>(
@@ -105,13 +104,9 @@ pub fn finish<'link>(
             .extend(definition.excluded_symbols.iter().map(|name| bald_input_file_name::encode(name).into_owned()));
     }
     if lld {
-        par.iter_mut(&mut objects).for_each(|object| {
-            for section in 0..object.sections.len() {
-                if object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_LNK_INFO != 0 {
-                    object.discard_section(section);
-                }
-            }
-        });
+        for object in &mut objects {
+            object.discard_info_sections();
+        }
     }
     let output_name =
         name.file_name().map_or_else(|| BString::from("a.dll"), |name| BString::from(name.as_encoded_bytes()));

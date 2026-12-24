@@ -98,6 +98,11 @@ Each patch below was wrong, and its test failed before the fix.
 | The import library kept `DATA` for a variable that became a function | Full link | `export_kinds` |
 | With GNU ld's rules, so it did for a label that gained a function type | Full link | `export_kinds` |
 | The symbol table and the PDB kept the old end of a resized pseudo-relocation table | Followed | `pseudo_labels` |
+| An object before the one whose COMDAT copy the image keeps changed its own copy, and the image kept the old value | Full link | `shadowed_comdats` |
+| The symbol table kept or lost a global at the very end of a section when its object changed | Followed | `empty_section_symbols` |
+| The last thread-local went, and `.tls` stayed with a virtual size of zero, at the address of the next section | Full link | `ordered_tables` |
+| Under lld-link, a common variable kept the value of an archive member that nothing asks for any more | Full link | `dropped_uses` |
+| A switch table that assembly keeps in a code section pointed into the place its cases had left | Followed | `displaced_entries` |
 
 These always link in full, so no patch of them can be wrong: `/opt:ref`, `/opt:icf`, `/order`,
 `/brepro`, `/release`, ARM64EC, ARM64X and images with DWARF.

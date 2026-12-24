@@ -18,7 +18,7 @@ use rustc_hash::FxHashSet;
 /// (any member may be the one that alone pulls such a member in).
 pub fn dropped(
     par: &bald_par::Par,
-    state: &State,
+    (state, cache): (&State, bald_input_cache_state::CacheRead<'_>),
     objects: &[(usize, CoffObject<'_>)],
     managed_import: impl Fn(u128) -> bool,
 ) -> Result<FxHashSet<u32>, String> {
@@ -114,6 +114,33 @@ pub fn dropped(
             name.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('(') && rest.ends_with(')'))
         })
     };
+    // Commons that gave way to a member's definition, and stand again in a full
+    // link without the member. A common asks for no member: a reference that goes
+    // may be what loaded it, whatever else refers to the name.
+    let stood_in: Vec<(u128, usize)> = (bald_pe_incr_absolute::common_names(state, cache).into_iter())
+        .filter_map(|key| {
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return None };
+            state.owner_of(rva).filter(|&owner| member(owner)).map(|owner| (key, owner))
+        })
+        .collect();
+    let common_returns = |owner: usize| {
+        Err(format!(
+            "{} may no longer be needed, and an object has a common of a name it defines",
+            state.objects[owner].name
+        ))
+    };
+    let refers_now = |user: u32, key: u128| {
+        objects.iter().filter(|(index, _)| *index == user as usize).any(|(_, object)| {
+            object.symbols.iter().any(|s| s.section_number == 0 && name_key(object.symbol_name(s)) == key)
+        })
+    };
+    for &(key, owner) in &stood_in {
+        let users = bald_pe_incr_live_users::users(state, key).map(|users| users.objects);
+        let left = |user: u32| user as usize != owner && patched(user) && !refers_now(user, key);
+        if users.is_none_or(|users| users.into_iter().any(left)) {
+            return common_returns(owner);
+        }
+    }
     let unreferenced = |key: u128| {
         if now.contains(&key) || outside(key) {
             return false;
@@ -295,6 +322,11 @@ pub fn dropped(
             "{} may no longer be needed, and a weak reference resolves to its definition",
             state.objects[owner].name
         ));
+    }
+    if let Some(members) = &closure
+        && let Some(&(_, owner)) = stood_in.iter().find(|&&(_, owner)| members.contains(&(owner as u32)))
+    {
+        return common_returns(owner);
     }
     let decline = closure.is_none_or(|members| members.into_iter().any(|index| effects(index as usize)));
     if decline {

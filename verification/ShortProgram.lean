@@ -9,7 +9,7 @@ where it should.
 How the kernel and the startup code of the C library fill memory is modelled here as well, in a few lines
 to compare with the ELF specification. -/
 namespace Short
-open LinkReference.TlsLower (Form gdForm subForm ieForm descForm apxForm evexForm)
+open LinkReference.TlsLower (Form gdForm ldForm subForm ieForm descForm apxForm evexForm)
 
 /-! ## What the kernel does -/
 
@@ -160,9 +160,9 @@ def packed (b : ByteArray) : (a : Nat) → (count next : Nat) → List Fixup
     if w % 2 = 0 then one w :: packed b (a+8) n (w+8)
     else ((List.range 63).filter fun i => w / 2^(i+1) % 2 = 1).map (fun i => one (next+8*i)) ++ packed b (a+8) n (next+8*63)
 
-/-- Everything that the loader changes: the tables of DT_RELR, DT_RELA and DT_JMPREL. -/
+/-- Everything that the loader changes: the tables of DT_RELR, DT_RELA and DT_JMPREL. An entry of kind 0 asks for nothing. -/
 def entries (b : ByteArray) : List Fixup :=
-  let part := fun t size => (tag b t).elim [] fun a => records b a ((tag b size).getD 0)
+  let part := fun t size => (tag b t).elim [] fun a => (records b a ((tag b size).getD 0)).filter (·.kind != 0)
   ((tag b 36).elim [] fun a => packed b a ((tag b 35).getD 0/8) 0) ++ part 7 8 ++ part 23 2
 
 /-- The entries make sense: each is of a kind that this description knows, and changes a word of its own that can be written. -/
@@ -192,7 +192,7 @@ inductive Purpose where
   | end_
   /-- The global offset table, from which some code counts. -/
   | table
-  /-- The start of the thread-local block. -/
+  /-- The place from which code counts the offsets of thread-local variables. -/
   | threads
   /-- The dynamic section, or zero without one. -/
   | dynamic
@@ -377,8 +377,8 @@ def Change.ofForm (f : Form) (call : Bool) : Change := ⟨f.back,f.code,f.imm.ma
 /-- The changes for a relocation of this kind. `old` are the bytes of the section around the field, which starts at `p`.
 The first group needs no slot any more, because the address is known. The second does the same for thread-local storage. -/
 def changes (gap kind : Nat) (old : Nat → Nat) (p : Nat) : List Change :=
-  let before := fun n => (List.range n).map fun i => old (p-n+i)
-  let after := (List.range 20).map fun i => old (p+4+i)
+  let before := fun n => if n ≤ p then (List.range n).map fun i => old (p-n+i) else []
+  let after := (List.range 15).map fun i => old (p+4+i)
   let r := old (p-1) / 8 % 8                       -- the register
   let direct := old (p-1) &&& 0xc7 == 5            -- an operand relative to the instruction
   match kind with
@@ -396,8 +396,8 @@ def changes (gap kind : Nat) (old : Nat → Nat) (p : Nat) : List Change :=
           else if op == 0x8b then ⟨2,[0x8d,old (p-1),0,0,0,0],some (2,2,0),false⟩ :: operand [0xc7,0xc0+r]
           else if op == 0x85 then operand [0xf7,0xc0+r]
           else if op < 0x40 && op % 8 == 3 then operand [0x81,0xc0+op-3+r] else [])
-  | 19 => ((gdForm (before 4) after).map fun f => .ofForm f.1 true).toList
-  | 20 => ((subForm gap (before 3) after).map fun f => .ofForm f.1 true).toList
+  | 19 => (((gdForm (before 4) after).or (gdForm (before 3) after)).map fun f => .ofForm f.1 true).toList
+  | 20 => ([subForm gap (before 3) after,if gap == 0 then ldForm (before 3) after else none].filterMap id).map fun f => .ofForm f.1 true
   | 22 => ((ieForm (before 3)).map (.ofForm · false)).toList
   | 34 => ((descForm (before 3)).map (.ofForm · false)).toList
   | 44 => ((apxForm 0x8b (before 4)).map (.ofForm · false)).toList
@@ -535,7 +535,7 @@ def Serves (a : Option Nat) : Purpose → Prop
     ∀ n ∈ l.commons, p ≤ l.common n
   | .end_ => ∃ p ∈ a, ∀ d ∈ l.data x, d.1+d.2.1 ≤ p
   | .table => True
-  | .threads => ∃ h ∈ template g.headers, a = some h.address
+  | .threads => a.isSome = true
   | .dynamic => a = (g.headers.find? (·.kind == 2)).map (·.address)
   | .choices last => match l.names (ascii "__rela_iplt_start"), l.names (ascii "__rela_iplt_end") with
     | some p, some q => Choices g.file p q l.choices ∧ a = some (if last then q else p)
@@ -690,8 +690,10 @@ structure Program (c : Request) : Prop where
       h.address+(if s.zeros then h.stored else 0) ≤ l.start q ∧ l.start q+s.size ≤ h.address+(if s.zeros then h.size else h.stored)
   threadsApart : (l.kept.filter fun q => (x.at_ q).threads && (x.at_ q).size != 0).Pairwise fun p q =>
     l.start p+(x.at_ p).size ≤ l.start q ∨ l.start q+(x.at_ q).size ≤ l.start p
-  /-- In data, offsets count from the start of the thread's block. In code they can count from its end. -/
-  block : ∀ q ∈ l.kept, l.gap q.1 q.2 = threadSize g.headers ∨ (x.at_ q).code = true ∧ l.gap q.1 q.2 = 0
+  /-- In data, offsets count from the start of the thread's block. In code they can count from its end. A name stands for that place. -/
+  block : ∀ q ∈ l.kept, (l.gap q.1 q.2 = threadSize g.headers ∨ (x.at_ q).code = true ∧ l.gap q.1 q.2 = 0) ∧
+    ∀ r ∈ x[q.1]!.relocs[q.2]!, let base := ascii "_TLS_MODULE_BASE_"
+      ∀ weak, Refers x q.1 r.symbol (.open_ base weak) 0 → l.names base = some (threadPointer g.headers-l.gap q.1 q.2)
   /-- The pieces of `.init` form one function that runs from its first to its last, and so do those of `.fini`. -/
   routines : ∀ name ∈ [".init",".fini"].map ascii, (∃ q ∈ l.kept, (x.at_ q).name = name) → ∃ stop, Row x g l name true stop
   /-- A resolver only runs if the program asks for the list of them. -/

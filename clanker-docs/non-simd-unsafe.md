@@ -352,6 +352,13 @@ without the fix.
 - A plugin's fatal message ended the process with `exit`, which destroyed LLVM's
   globals under its other backend threads: about one failing ThinLTO link in
   eight lost its plugin host to a crash. `abandon` runs no exit handlers.
+- `abandon` took the staged directories out of their lock before removing them,
+  so a second failing thread could end the process first and leave them behind.
+  Both it and the plugin's `fatal` now hold their lock until the process ends.
+- An output that is also a mapped input was truncated before it was read where
+  the file could be neither leased nor renamed (another user's writable file, or
+  a bind mount): the link succeeded with that input's data gone.
+  `bald_output_rename::is_mapped_input` refuses it.
 
 **How to repeat it.** Three things hide bugs or break the runtime, so change them
 in a scratch worktree, never here:
@@ -372,3 +379,28 @@ with `test-hooks`, from the same commit: some tests decode Bald's caches with th
 own copy of the code). ThreadSanitizer reports races wholly inside `libLLVM.so`,
 which is not instrumented: `ManagedStatic` and the remove-on-signal list
 synchronize with atomics it cannot see.
+
+To swap the binary, list the tests once (`cargo nextest list --message-format
+json --list-type binaries-only`, and `cargo metadata`), then hard-link the
+sanitized one over `ci-test/bald` and run nextest with `--binaries-metadata` and
+`--cargo-metadata`: Cargo does not run, so nothing puts the plain one back. Give
+the tests 10 minutes, and `incremental_pe` 50 under ThreadSanitizer. Use
+`detect_leaks=0:handle_segv=0:handle_sigbus=0` for ASan, and
+`history_size=4:handle_sigbus=0:report_thread_leaks=0` for ThreadSanitizer.
+
+First see each sanitizer report a deliberate bug. ThreadSanitizer finds a race
+only when the threads overlap, and then not every time: a bare race was reported
+in 23 of 36 runs. Repeat links at several thread counts.
+
+These reports and failures are not Bald's:
+
+- `crossbeam-deque` races on its job slots: a thief reads one before it knows that
+  it may, and drops what it read (see `Buffer::read`). Suppress
+  `race:crossbeam_deque::deque`; a report makes the link exit with 66.
+- "Signal handler spoils errno" in `on_interrupt`: the signal it raised again ends
+  the process when the handler returns.
+- Tests that cap the address space, count `madvise` calls, preload a `sigaction`
+  or run as another user (who cannot write to `log_path`) fail.
+- Miri does not fill in `statx`'s spare words, and rejects unmapping part of a
+  mapping. It also has no shared file mappings, leases, `posix_spawn` or
+  `sfence`, so the crates that write outputs are left to the sanitizers.

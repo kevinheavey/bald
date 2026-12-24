@@ -435,6 +435,10 @@ pub fn project(
                 }
                 let virtual_size = if pure && out.reserve.1 == 0 { end } else { out.size.max(end) };
                 if virtual_size != out.size {
+                    if virtual_size == 0 {
+                        // Windows loads no image with an empty section.
+                        return Err(Decline::from("the edit leaves nothing in .tls"));
+                    }
                     out.size = virtual_size;
                     image.write(header.at + 8, &(virtual_size as u32).to_le_bytes())?;
                     let next = updated.get_or_insert_with(|| headers.clone());

@@ -1,6 +1,7 @@
 //! The unchanged objects' symbol tables a relink reads, and what they say
 //! of the names it asks about.
 pub mod selection;
+mod unwind;
 mod users;
 use bald_elf_replace_elf::{Elf, SYMBOL_SIZE, Symbol, string};
 use bald_elf_replace_index::{Global, Lookup, Symbols, name_hash};
@@ -213,7 +214,20 @@ impl<'t> Tables<'t> {
             for (i, section) in elf.sections.iter().enumerate().filter(|(_, s)| matches!(s.kind, SHT_RELA | SHT_CREL)) {
                 let target = section.info as usize;
                 let loaded = elf.sections.get(target)?.flags & SHF_ALLOC != 0;
-                if live.contains(&target) && loaded {
+                // Unwind records are kept with the functions they describe.
+                if elf.section_name(target) == Some(&b".eh_frame"[..]) {
+                    let at = |sym: u32| {
+                        let symbol = Symbol::read(table.symtab, sym as usize * SYMBOL_SIZE)?;
+                        symbol.in_section().then_some(symbol.shndx as usize)
+                    };
+                    for (function, names) in unwind::users(elf.bytes(target)?, &elf.relas(par, i)?, at)? {
+                        let named =
+                            |sym| symbols.get(&sym).filter(|(_, own)| *own != Some(function)).map(|&(name, _)| name);
+                        if live.contains(&function) {
+                            sections.push((function, names.into_iter().filter_map(named).collect()));
+                        }
+                    }
+                } else if live.contains(&target) && loaded {
                     let named =
                         |sym: u32| symbols.get(&sym).filter(|(_, own)| *own != Some(target)).map(|&(name, _)| name);
                     sections

@@ -177,6 +177,16 @@ fn scan<'a>(
         spellings,
     })
 }
+fn recorded_commons(session: &Session, state: &State<'_>) -> Option<BTreeSet<u128>> {
+    let bytes = session.retained(key(state.generation.0, b"common-managed", 0))?;
+    Some(bytes.as_chunks::<16>().0.iter().map(|key| u128::from_le_bytes(*key)).collect())
+}
+/// The names that some object of the full link declared as commons.
+pub fn common_names(state: &State<'_>, cache: CacheRead<'_>) -> BTreeSet<u128> {
+    (Session::open_proven(cache, bald_relink_reuse::ReuseStore::Pe))
+        .and_then(|session| recorded_commons(&session, state))
+        .unwrap_or_default()
+}
 #[derive(Default)]
 pub struct Prepared {
     pub prior: Vec<(usize, u128)>,
@@ -202,13 +212,8 @@ pub(crate) fn prepare(
     let managed: BTreeSet<u128> = if let Some(view) = state.pseudo.as_deref().and_then(View::parse) {
         view.aliases().rows().map(|alias| alias.source).collect()
     } else {
-        let Some(bytes) = session.retained(key(state.generation.0, b"common-managed", 0)) else {
-            return Ok(Prepared::default());
-        };
-        if !bytes.len().is_multiple_of(16) {
-            return Err("unreadable native COMMON namespace".into());
-        }
-        bytes.as_chunks::<16>().0.iter().map(|key| u128::from_le_bytes(*key)).collect()
+        let Some(names) = recorded_commons(&session, state) else { return Ok(Prepared::default()) };
+        names
     };
     let managed = &managed;
     let mut changed = BTreeMap::new();

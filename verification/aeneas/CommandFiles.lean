@@ -1,5 +1,6 @@
 import Mathlib.Data.List.SplitBy
 import CommandInputs
+import CommandLookup
 import LibraryReference
 import ScriptPlaces
 import ScriptResolve
@@ -18,124 +19,7 @@ open LinkObjects (ResultOf)
 open BaldStage (Given Opens)
 namespace CommandFiles
 
-/-! ## The reference's reader on fixed files -/
-
-theorem run_bind {α β : Type} {x : Snapshot α} {f : α → Snapshot β} {files : Files} {y : β}
-    (h : (x >>= f).run files = .ok y) : ∃ v, x.run files = .ok v ∧ (f v).run files = .ok y := CoreLink.bind_ok.mp h
-
-/-- Files that are all known. Their reader cannot tell an unknown file. -/
-def whole (files : Files) : Files := {files with known := fun _ => true}
-
-theorem within (files : Files) : files.Within (whole files) := fun _ _ => ⟨rfl,rfl,rfl⟩
-
-/-- The same reader without the condition that a lookup is known. -/
-abbrev fixed (files : Files) : Disk ResultOf where
-  present path := .ok (files.read path).isSome
-  read path := match files.read path with
-    | some b => .ok b
-    | none => .error s!"cannot read {path}"
-  canonical path := .ok (files.canonical path)
-  fail e := .error e
-
-theorem run_forIn {α β : Type} {files : Files} {f : α → β → Snapshot (ForInStep β)} {g : α → β → ResultOf (ForInStep β)}
-    (same : ∀ a b, (f a b).run files = g a b) (xs : List α) (b : β) :
-    (forIn xs b f).run files = forIn xs b g := by
-  induction xs generalizing b with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.forIn_cons,List.forIn_cons]
-    change ((f x b).run files >>= fun v => (match v with | .done b => pure b | .yield b => forIn xs b f : Snapshot β).run files) = _
-    rw [same]
-    congr 1
-    funext v
-    cases v
-    · rfl
-    · exact ih _
-
-theorem bind_run {α β : Type} {files : Files} {x : Snapshot α} {y : ResultOf α} {f : α → Snapshot β} {g : α → ResultOf β}
-    (first : x.run files = y) (rest : ∀ v, (f v).run files = g v) : (x >>= f).run files = y >>= g := by
-  change (x.run files >>= fun v => (f v).run files) = _
-  rw [first]
-  congr 1
-  exact funext rest
-
-theorem ite_run {α : Type} {files : Files} {c : Prop} [Decidable c] {x y : Snapshot α} {a b : ResultOf α}
-    (yes : x.run files = a) (no : y.run files = b) : (if c then x else y).run files = if c then a else b := by
-  split <;> assumption
-
-theorem present_run (files : Files) (p : String) :
-    (Disk.present p : Snapshot Bool).run (whole files) = .ok (files.read p).isSome := rfl
-
-/-- Whether a search takes this file. -/
-def taken (files : Files) (p : String) : Bool :=
-  match @usable ResultOf (fixed files) (@suits ResultOf (fixed files) .x86) p with
-  | .ok b => b
-  | .error _ => false
-
-theorem suits_run (files : Files) (p : String) :
-    (suits .x86 p : Snapshot Bool).run (whole files) = @suits ResultOf (fixed files) .x86 p := by
-  unfold suits
-  refine bind_run rfl fun b => ?_
-  cases judge .x86 p b with
-  | now => rfl
-  | file => exact bind_run rfl fun _ => ite_run (bind_run rfl fun _ => rfl) rfl
-
-theorem usable_run (files : Files) (p : String) : (usable (suits .x86) p : Snapshot Bool).run (whole files) =
-    @usable ResultOf (fixed files) (@suits ResultOf (fixed files) .x86) p :=
-  bind_run rfl fun _ => ite_run (suits_run files p) rfl
-
-/-- The reference can judge every file that is there. -/
-theorem usable_taken (files : Files) (p : String) :
-    @usable ResultOf (fixed files) (@suits ResultOf (fixed files) .x86) p = .ok (taken files p) := by
-  unfold taken
-  have all : ∃ b, @usable ResultOf (fixed files) (@suits ResultOf (fixed files) .x86) p = .ok b := by
-    have look (q : String) : @Disk.present ResultOf (fixed files) q = .ok (files.read q).isSome := rfl
-    have open_ {q : String} {b : ByteArray} (h : files.read q = some b) : @Disk.read ResultOf (fixed files) q = .ok b := by
-      change (match files.read q with | some b => Except.ok b | none => .error _) = _
-      rw [h]
-    unfold usable suits
-    rw [look]
-    cases there : files.read p with
-    | none => exact ⟨false,rfl⟩
-    | some b =>
-      rw [open_ there]
-      change ∃ v, (match judge .x86 p b with | .now ok => _ | .file member at_ => _) = Except.ok v
-      cases judge .x86 p b with
-      | now ok => exact ⟨ok,rfl⟩
-      | file q at_ =>
-        dsimp only
-        rw [look]
-        cases there : files.read q with
-        | none => exact ⟨true,rfl⟩
-        | some b => rw [open_ there]; exact ⟨_,rfl⟩
-  obtain ⟨b,e⟩ := all
-  rw [e]
-
 attribute [local irreducible] usable suits
-
-macro "same_run" : tactic => `(tactic| repeat first
-  | exact rfl
-  | exact usable_run _ _
-  | dsimp only
-  | (refine ite_run ?_ ?_)
-  | (refine bind_run (run_forIn (fun _ _ => ?_) _ _) fun x => ?_)
-  | (refine bind_run ?_ fun x => ?_)
-  | (refine run_forIn (fun _ _ => ?_) _ _)
-  | (rename_i x; rcases x with ⟨_ | _,_⟩))
-
-theorem locate_run (files : Files) (dirs : List String) (n : String) :
-    (locate (suits .x86) dirs n true : Snapshot String).run (whole files) =
-      @locate ResultOf (fixed files) (@suits ResultOf (fixed files) .x86) dirs n true := by
-  unfold locate
-  same_run
-
-theorem library_run (files : Files) (dirs : List String) (n : String) (static : Bool) :
-    (library (suits .x86) dirs n static : Snapshot String).run (whole files) =
-      @library ResultOf (fixed files) (@suits ResultOf (fixed files) .x86) dirs n static := by
-  unfold library
-  split
-  · exact locate_run files dirs _
-  · same_run
 
 /-! ## One input -/
 
@@ -147,7 +31,7 @@ def spot {N H D : Type} (near : N → String) (here : H → String) (dir : D →
   | .Below d => (System.FilePath.mk (dir d) / System.FilePath.mk n).toString
 
 /-- What Bald gives `bald_input_selection::find` and `find_script_input`: its search directories, and lookups
-that find a file exactly if it is there and is not for another machine, by GNU ld's rule. -/
+that find the files which a `Lookup` takes. -/
 structure Search (files : Files) (dirs : List String) : Type 1 where
   {D T F I J N H G : Type}
   copy : core.marker.Copy D
@@ -164,7 +48,10 @@ structure Search (files : Files) (dirs : List String) : Type 1 where
   first : F
   found : String → T
   injective : Function.Injective found
-  honest : LibraryReference.Honest lookup dir (taken files) found
+  /-- Whether the lookups take the file at a path. -/
+  takes : String → Bool
+  judges : Lookup files takes
+  honest : LibraryReference.Honest lookup dir takes found
   /-- The lookup for a name of a script, its state, and the name that the state is for. -/
   ask : core.ops.function.FnMut G (bald_input_selection.ScriptPlace N H D) (Option T)
   about : G → String
@@ -175,7 +62,7 @@ structure Search (files : Files) (dirs : List String) : Type 1 where
   nears : ∀ p, ∃ a, near a = p
   heres : ∀ p, ∃ a, here a = p
   answers : ∀ g place, ∃ g', about g' = about g ∧ ask.call_mut g place =
-    ok (if taken files (spot near here dir (about g) place) then some (found (spot near here dir (about g) place)) else none,g')
+    ok (if takes (spot near here dir (about g) place) then some (found (spot near here dir (about g) place)) else none,g')
 
 variable {files : Files} {dirs : List String}
 
@@ -205,7 +92,7 @@ theorem finds (S : Search files dirs) {n : String} {static : Bool} {p : String} 
     exact ⟨both.1,both.2,relative r cut⟩
   intro lib f text valid room
   obtain ⟨paths,reason,run,ref⟩ := @LibraryReference.same_library ResultOf (fixed files) inferInstance _ _ _ _ _ S.copy S.into S.lookup S.places S.iter S.list
-      S.start S.reads lib n text static f valid room S.dir _ S.found S.honest _ (usable_taken files) named
+      S.start S.reads lib n text static f valid room S.dir _ S.found (S.judges.takes_taken ▸ S.honest) _ (usable_taken files) named
   rw [S.same,h] at ref
   rw [run]
   unfold LibraryReference.firstOf at ref
@@ -245,7 +132,7 @@ private theorem first_answer (S : Search files dirs) {n : String} (ps : List (ba
   | nil => rfl
   | cons p ps ih =>
     obtain ⟨g',same,run⟩ := S.answers g p
-    rw [about] at run
+    rw [about,S.judges.takes_taken] at run
     simp only [LibrarySearch.first,run,Std.bind_ok,List.map_cons,List.find?_cons]
     cases taken files (spot S.near S.here S.dir n p) with
     | true => rfl
