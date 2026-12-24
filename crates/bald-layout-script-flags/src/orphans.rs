@@ -1,5 +1,5 @@
 //! Allocation and load classes for unclaimed inputs sharing a script name.
-use bald_elf_types::{SHF_ALLOC, SHT_NOBITS};
+use bald_elf_types::{EM_PPC, EM_PPC64, EM_X86_64, SHF_ALLOC, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS};
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
@@ -19,6 +19,8 @@ enum Class {
     Unused,
     /// A section without flags, which only assignments made. It takes any.
     Open,
+    /// Only data statements, with the type the name implies, or 0.
+    Data(u32),
     Of(InputClass),
 }
 
@@ -95,10 +97,11 @@ impl<'a, 'link> Classes<'a, 'link> {
             if !output.nonalloc {
                 // ld types `.init_array` and its kin by name, whatever fills them.
                 let typed = |kind| bald_gnu_section_policy::array_type(output.name.as_bytes(), kind);
-                return first_type
-                    .map(|kind| (allocated, loaded, typed(kind)))
-                    .or_else(|| data.then_some((true, true, typed(bald_elf_types::SHT_PROGBITS))))
-                    .map_or(empty, Class::Of);
+                return match first_type {
+                    Some(kind) => Class::Of((allocated, loaded, typed(kind))),
+                    None if data => Class::Data(self.data_type(output.name.as_bytes())),
+                    None => empty,
+                };
             }
             if let Some(kind) = first_type {
                 Class::Of((false, loaded, if allocated { 0 } else { kind }))
@@ -109,10 +112,29 @@ impl<'a, 'link> Classes<'a, 'link> {
             }
         })
     }
+    /// The type BFD's special-section tables give a section of data statements.
+    /// One of another name has none yet when GNU ld places orphans.
+    fn data_type(&self, name: &[u8]) -> u32 {
+        let machine = self.files.first().map_or(0, |file| file.e_machine);
+        let family = |base: &[u8]| name.strip_prefix(base).is_some_and(|rest| rest.is_empty() || rest[0] == b'.');
+        let powerpc = match machine {
+            EM_PPC => family(b".sdata") || family(b".sdata2"),
+            EM_PPC64 => family(b".sdata") || matches!(name, b".toc" | b".toc1"),
+            _ => false,
+        };
+        if name.starts_with(b".note") {
+            SHT_NOTE
+        } else if powerpc {
+            SHT_PROGBITS
+        } else {
+            let large = if machine == EM_X86_64 { 0x1000_0000 } else { 0 };
+            bald_gnu_section_policy::partial_space(name, large).map_or(0, |(_, kind)| kind)
+        }
+    }
     /// LLD gives an orphan to the first description of its name. GNU ld gives
     /// it to the first that holds inputs of its class or only assigns symbols,
     /// else to the last that is unused. Input order must not decide between
-    /// them.
+    /// them. A lone description of data also takes ordinary data here.
     fn host(&self, name: &[u8], class: InputClass, lld: bool) -> Host {
         let names = self.names.get_or_init(|| {
             let mut names: FxHashMap<_, Vec<_>> = FxHashMap::default();
@@ -135,6 +157,9 @@ impl<'a, 'link> Classes<'a, 'link> {
             let takes = |description: &&Description<'_>| match self.class(description) {
                 Class::Unused => false,
                 Class::Open => true,
+                Class::Data(kind) => {
+                    class == (true, true, kind) || descriptions.len() == 1 && class == (true, true, SHT_PROGBITS)
+                }
                 Class::Of(held) => held == class,
             };
             let unused = |description: &&Description<'_>| self.class(description) == Class::Unused;
