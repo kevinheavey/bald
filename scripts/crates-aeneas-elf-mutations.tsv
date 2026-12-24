@@ -153,6 +153,8 @@ EagerSlots	layout-builtin-step	src/relro.rs	if rules.now && matches!	if !rules.n
 PadEmpty	layout-builtin-step	src/plain.rs	if section.size != 0 && is_bss	if section.size == 0 && is_bss	some (some 2)	some (some 1)	PaddedBss	found
 FileAlign	layout-unloaded	src/lib.rs	start.checked_add(section.size)?	end.checked_add(section.size)?	some ([4099, 4112, 4128], 4131)	some ([4099, 4112, 4121], 4124)	FilePlaces	placed
 FileBack	layout-unloaded	src/lib.rs	align = align.max(section.align);	align = align.min(section.align);	some ([4099, 4096, 4096], 4104)	some ([4099, 4099, 4099], 4104)	FilePlaces	placed
+RelroAsked	layout-default-addresses	src/lib.rs	Some(start) if options.relro =>	Some(start) if !options.relro =>	some [0, 0, 0, 12288]	some [8192, 8192, 4096, 12288]	DefaultStage	assigned
+LoadedEnd	layout-default-addresses	src/lib.rs	let mut file = at.offset;	let mut file = options.headers;	some [8192, 8192, 4096, 12288]	some [8192, 8192, 4096, 176]	DefaultStage	assigned
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
 ValueInside	layout-assign-symbols	src/lib.rs	value - start));	value));	some (7, 1)	some (7, 6)	SymbolValues	last_exact
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact

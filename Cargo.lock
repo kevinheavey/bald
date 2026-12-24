@@ -7935,11 +7935,13 @@ dependencies = [
  "bald-layout-builtin-segments",
  "bald-layout-builtin-step",
  "bald-layout-control",
+ "bald-layout-default-addresses",
  "bald-layout-default-queries",
  "bald-layout-insert-contract",
  "bald-layout-insert-projection",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-layout-reserved-headers",
  "bald-layout-script-empty",
  "bald-layout-script-imports",
  "bald-layout-script-order",
@@ -9045,6 +9047,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-default-addresses"
+version = "1.0.0"
+dependencies = [
+ "bald-address-domains",
+ "bald-arithmetic",
+ "bald-layout-builtin-step",
+ "bald-layout-control",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-segments",
+ "bald-layout-unloaded",
+]
+
+[[package]]
 name = "bald-layout-default-names"
 version = "3.0.0"
 dependencies = [
@@ -10127,6 +10143,21 @@ dependencies = [
  "bald-reloc",
  "bald-relr-collect",
  "bald-resolve-types",
+]
+
+[[package]]
+name = "bald-layout-reserved-headers"
+version = "1.0.0"
+dependencies = [
+ "bald-address-domains",
+ "bald-args-elf",
+ "bald-elf-types",
+ "bald-layout-builtin-segments",
+ "bald-layout-control",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-segments",
+ "bald-output-section-bits",
 ]
 
 [[package]]
