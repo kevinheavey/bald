@@ -225,3 +225,128 @@ fn a_member_a_patch_added_to_loads_after_another_the_edit_asks_for_first() {
     // (Only GNU ld's driver promises an order between members.)
     follow("-fuse-ld=bfd", "int unrelated;\n", &[("reg.c", REGISTERS), ("other.c", other)], &edits);
 }
+
+/// Two members define a name weakly, and the link keeps the one that it loads first. The second member asks for the
+/// first. An edit that asks for the first member directly has GNU ld load that before the second.
+#[test]
+fn an_edit_that_loads_a_member_sooner_binds_to_its_weak_definition() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let first = "int base(int x) { return x; }\n__attribute__((weak)) int extra(int x) { return x + 100; }\n";
+    let second = |grouped: &str| {
+        format!(
+            "int base(int);\nint other(int x) {{ return base(x) * 2; }}\n\
+             __attribute__((weak{grouped})) int extra(int x) {{ return x + 200; }}\n"
+        )
+    };
+    // One of the two can be in a COMDAT group, which the other is not part of.
+    for grouped in ["", ", section(\".text.extra,\\\"axG\\\",@progbits,extra,comdat#\")"] {
+        let main = |sum: &str| {
+            format!(
+                "__attribute__((weak)) int extra(int);\nint main(void) {{ int n = {sum}; printf(\"%d\\n\", n + extra(0)); }}"
+            )
+        };
+        let bodies = [main("other(1)"), main("other(2)"), main("other(3) + base(0)")];
+        let edits = [(bodies[0].as_str(), "202\n"), (&bodies[1], "204\n"), (&bodies[2], "106\n")];
+        let stats = follow("-fuse-ld=bfd", "int unrelated;\n", &[("a.c", first), ("b.c", &second(grouped))], &edits);
+        assert!(!stats[2].contains("replace-link"), "{}", stats[2]);
+    }
+}
+
+/// The image has a function from a member that the link loaded for another one. An edit that asks for the function
+/// itself has the link load the first member that defines it, as LLD does, with that one's constructor.
+#[test]
+fn a_first_request_loads_the_first_member_that_defines_the_name() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let first = "#include <stdio.h>\n__attribute__((weak)) int extra(int x) { return x + 100; }\n\
+        __attribute__((constructor)) static void init(void) { puts(\"init first\"); }\n";
+    let second = "int other(int x) { return x * 2; }\nint extra(int x) { return x + 200; }\n";
+    let main = |sum: &str| format!("int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}");
+    let bodies = [main("other(1)"), main("other(2)"), main("extra(0) + other(3)")];
+    let edits = [(bodies[0].as_str(), "2\n"), (&bodies[1], "4\n"), (&bodies[2], "init first\n206\n")];
+    follow("-O1", "int unrelated;\n", &[("a.c", first), ("b.c", second)], &edits);
+}
+
+/// A member that the link loads anyway gets a definition for which it loaded a later member before. A full link does not
+/// load the later one then. An object after the archive that defines the name weakly does not change this.
+#[test]
+fn a_definition_in_an_earlier_member_drops_the_later_one() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+    };
+    write(
+        "main.c",
+        "#include <stdio.h>\nint base(int), extra(int), late(int);\n\
+         int main(void) { int n = base(1) + extra(1) + late(0); printf(\"%d\\n\", n); }\n",
+    );
+    write(
+        "b.c",
+        "#include <stdio.h>\nint extra(int x) { return x + 100; }\n\
+         __attribute__((constructor)) static void init(void) { puts(\"init later\"); }\n",
+    );
+    write("late.c", "__attribute__((weak)) int extra(int x) { return x + 1000; }\nint late(int x) { return x; }\n");
+    let path = format!("-B{}", dir.display());
+    let link = |out: &str, cache: &str, extra: &str| {
+        checked(dir, "gcc", cache, &[&path, "-pie", "main.o", "libreg.a", "late.o", "-o", out, extra])
+    };
+    let cache = dir.join("cache");
+    let base = |body: &str| format!("int base(int x) {{ return x * {body}; }}\n");
+    let defines = "__attribute__((weak)) int extra(int x) { return x + 200; }\n";
+    for (first, expected) in [
+        (base("2"), "init later\n103\n"),
+        (base("3 + (x > 90 ? x * 7 : x / 5)"), "init later\n104\n"),
+        (base("3") + defines, "204\n"),
+    ] {
+        write("a.c", &first);
+        checked(dir, "ar", "0", &["rcs", "libreg.a", "a.o", "b.o"]);
+        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link");
+        assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
+    }
+}
+
+/// The link loads a member for its weak definition, which then loses to a strong one after the archive. Without that
+/// definition a full link does not load the member. The image has the name from elsewhere, before and after.
+#[test]
+fn a_member_goes_with_the_losing_definition_that_loaded_it() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-c", name]);
+    };
+    write(
+        "main.c",
+        "#include <stdio.h>\nint extra(int);\nint main(void) { int n = extra(1); printf(\"%d\\n\", n); }\n",
+    );
+    write("late.c", "int extra(int x) { return x + 1000; }\n");
+    let path = format!("-B{}", dir.display());
+    let link = |out: &str, cache: &str, extra: &str| {
+        checked(dir, "gcc", cache, &[&path, "-pie", "main.o", "libreg.a", "late.o", "-o", out, extra])
+    };
+    let cache = dir.join("cache");
+    let member = |number: u32, weak: &str| {
+        format!(
+            "#include <stdio.h>\n{weak}\n\
+             __attribute__((constructor)) static void init(void) {{ printf(\"init %d\\n\", {number}); }}\n"
+        )
+    };
+    let weak = "__attribute__((weak)) int extra(int x) { return x + 100; }";
+    for (text, expected) in [
+        (member(1, weak), "init 1\n1001\n"),
+        (member(2, weak), "init 2\n1001\n"),
+        (member(3, "int unrelated(int x) { return x + 100; }"), "1001\n"),
+    ] {
+        write("a.c", &text);
+        checked(dir, "ar", "0", &["rcs", "libreg.a", "a.o"]);
+        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link");
+        assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
+    }
+}

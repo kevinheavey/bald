@@ -33,6 +33,11 @@ struct FileSlot(usize);
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct FlatSection(u32);
 struct SectionInFile(usize);
+/// The next section of a chain, or whether a root ends it.
+enum Step {
+    To(FlatSection),
+    Ends(bool),
+}
 
 /// Whether the object of an owner changes.
 type Changed<'a> = &'a dyn Fn(u32) -> bool;
@@ -135,7 +140,8 @@ impl Reach {
     /// through no object `changed` holds of (by that entry too), the
     /// section's own aside.
     pub fn holds(&self, owner: u32, section: usize, changed: &dyn Fn(u32) -> bool) -> bool {
-        CacheOwner::recorded(owner).is_some_and(|owner| self.walk(owner, SectionInFile(section), (changed, None), None))
+        let start = CacheOwner::recorded(owner).and_then(|owner| self.start(owner, SectionInFile(section)));
+        start.is_some_and(|at| self.follow(at, changed, &[], &mut Vec::new()))
     }
 
     #[cfg(test)]
@@ -163,7 +169,14 @@ impl Reach {
         if noted.is_empty() {
             noted.resize(self.map.len() / 4, 0);
         }
-        self.walk(owner, SectionInFile(section), (changed, Some(rescued)), Some(noted))
+        // A section the record does not have, as one kept for a reason not
+        // on record.
+        let Some(at) = self.start(owner, SectionInFile(section)) else {
+            return rescued(owner.0, section);
+        };
+        let mut chain = Vec::new();
+        let held = self.follow(at, changed, noted, &mut chain);
+        self.settle(chain, held, rescued, noted)
     }
 }
 
@@ -174,57 +187,54 @@ impl Reach {
         Some((self.owner(file)?, SectionInFile(at.0.checked_sub(self.base(file)?.0)? as usize)))
     }
 
-    fn walk(
-        &self,
-        owner: CacheOwner,
-        section: SectionInFile,
-        (changed, rescued): (Changed<'_>, Option<Rescued<'_>>),
-        mut noted: Option<&mut Vec<u8>>,
-    ) -> bool {
-        let file = self.by_owner.get(&owner).copied();
-        let start = file.and_then(|file| {
-            let (first, next) = (self.base(file)?, self.base(FileSlot(file.0 + 1))?);
-            first.0.checked_add(u32::try_from(section.0).ok()?).map(FlatSection).filter(|&at| at < next)
-        });
-        // A section the record does not have, as one kept for a reason not
-        // on record.
-        let Some(mut at) = start else {
-            return rescued.is_some_and(|rescued| rescued(owner.0, section.0));
-        };
+    /// What marked section `at`, unless an object that changes did.
+    fn step(&self, at: FlatSection, changed: Changed<'_>) -> Step {
         let unchanged = |file: FileSlot| self.owner(file).is_some_and(|owner| !changed(owner.0));
-        let mut chain = Vec::new();
-        let mut held = false;
+        match self.parent(at) {
+            Some(Parent::Root) => Step::Ends(true),
+            Some(Parent::File(file)) => Step::Ends(unchanged(FileSlot(file))),
+            Some(Parent::Section(parent)) if self.file_of(FlatSection(parent)).is_some_and(unchanged) => {
+                Step::To(FlatSection(parent))
+            }
+            // Kept for a reason not on record, or through an object that
+            // changes: what the changed objects refer to now may hold it.
+            Some(Parent::Unknown | Parent::Section(_)) | None => Step::Ends(false),
+        }
+    }
+
+    /// Section `section` of the object of `owner`, if the record has it.
+    fn start(&self, owner: CacheOwner, section: SectionInFile) -> Option<FlatSection> {
+        let file = *self.by_owner.get(&owner)?;
+        let (first, next) = (self.base(file)?, self.base(FileSlot(file.0 + 1))?);
+        first.0.checked_add(u32::try_from(section.0).ok()?).map(FlatSection).filter(|&at| at < next)
+    }
+
+    /// Whether the chain of section `at` comes to a root, or to a section `noted` as held. Lists in `chain` the
+    /// sections before that.
+    fn follow(&self, mut at: FlatSection, changed: Changed<'_>, noted: &[u8], chain: &mut Vec<FlatSection>) -> bool {
         // Each step is to a section marked earlier: a chain ends.
         for _ in 0..=self.map.len() / 4 {
-            if let Some(&known) = noted.as_ref().and_then(|noted| noted.get(at.0 as usize)).filter(|&&known| known != 0)
-            {
-                held = known == HELD;
-                break;
+            let known = noted.get(at.0 as usize).copied().unwrap_or(0);
+            if known != 0 {
+                return known == HELD;
             }
             chain.push(at);
-            match self.parent(at) {
-                Some(Parent::Root) => held = true,
-                Some(Parent::File(file)) => held = unchanged(FileSlot(file)),
-                Some(Parent::Section(parent)) if self.file_of(FlatSection(parent)).is_some_and(unchanged) => {
-                    at = FlatSection(parent);
-                    continue;
-                }
-                // Kept for a reason not on record, or through an object that
-                // changes: what the changed objects refer to now may hold it.
-                Some(Parent::Unknown | Parent::Section(_)) | None => {}
+            match self.step(at, changed) {
+                Step::Ends(held) => return held,
+                Step::To(parent) => at = parent,
             }
-            break;
         }
-        // A new root may enter anywhere along the old chain. Propagate
-        // it towards the user only, never back into the lost ancestors.
-        for at in chain.into_iter().rev() {
-            if !held
-                && let Some(rescue) = rescued
-                && let Some((owner, section)) = self.place(at)
-            {
-                held = rescue(owner.0, section.0);
+        false
+    }
+
+    /// Whether the first section of `chain` is kept, if the chain is `held`. A new root may enter anywhere along it.
+    /// Propagate that towards the user only, never back into the lost ancestors.
+    fn settle(&self, mut chain: Vec<FlatSection>, mut held: bool, rescued: Rescued<'_>, noted: &mut [u8]) -> bool {
+        while let Some(at) = chain.pop() {
+            if !held && let Some((owner, section)) = self.place(at) {
+                held = rescued(owner.0, section.0);
             }
-            if let Some(known) = noted.as_mut().and_then(|noted| noted.get_mut(at.0 as usize)) {
+            if let Some(known) = noted.get_mut(at.0 as usize) {
                 *known = if held { HELD } else { HELD + 1 };
             }
         }

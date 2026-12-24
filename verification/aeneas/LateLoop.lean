@@ -38,7 +38,7 @@ theorem Lates.trans {t s t1 s1 t2 s2 l k} (h : Lates (σ := σ) members names m 
 /-- `W` holds of each state that the drain visits: no COMMON symbol waits for a definition, and the order is neither GNU ld's nor
 LLD's. -/
 structure Visits (t : Table) (late : List Entry) (W : State (σ := σ) → Prop) : Prop where
-  step : ∀ {s s'}, W s → Step members names m rename why (fun a _ b => a = b) t s t s' → W s'
+  step : ∀ {s s'}, W s → ∀ {new}, Step members names m rename why (fun a _ b => a = b) t s t s' new → W s'
   push : ∀ {s : State (σ := σ)} {q queue causes}, W s → q ∈ late → queue.val = s.queue.val ++ [q] → W { s with queue := queue, causes := causes }
   plain : ∀ {s}, W s → ∀ q ∈ s.queue.val, q.upgrade_common = false
   order : ∀ {s}, W s → Chosen.in_order s.chosen = ok false ∧ Chosen.lld_order s.chosen = ok false
@@ -47,11 +47,18 @@ theorem Visits.steps {t late W} (v : Visits (σ := σ) members names m rename wh
     (h : Steps members names m rename why (fun a _ b => a = b) t1 s t2 s') : t1 = t → W s → W s' := by
   induction h with
   | nil => exact fun _ w => w
-  | @cons t s t1 s1 t2 s2 one _ ih =>
+  | @cons t s t1 s1 t2 s2 _ one _ ih =>
     rintro rfl w
     have : t1 = t := by
       cases one with
       | idle | refuse | other => rfl
+      | batch _ raised =>
+        clear * - raised
+        generalize List.map Prod.snd _ = is at raised
+        induction raised with
+        | nil => rfl
+        | without _ _ ih => exact ih
+        | row _ up _ ih => exact ih.trans up.symm
       | load _ _ _ _ _ takes raised still =>
         rcases takes.what with ⟨none_,_,_⟩ | ⟨row,symbols,_⟩
         · exact still none_
@@ -68,7 +75,7 @@ def Settled (t : Table) (s : State (σ := σ)) (d : bald_resolve_extract_drain.D
   | (.Err _,_) => True
 
 theorem settle_exact {t : Table} {late} {W : State (σ := σ) → Prop} (v : Visits members names m rename why t late W) {MIN : Std.Usize} {par : bald_par.Par}
-    (same : Same (σ := σ) members names extract m rename why par t) {d : bald_resolve_extract_drain.DrainState (σ := σ)} (table : d.lazy = t) {head : Std.Usize} {e : E} {y}
+    (helps : SpeculateRun.Helps (σ := σ) members m) (neutral : DrainStep.Neutral (σ := σ) M members) {d : bald_resolve_extract_drain.DrainState (σ := σ)} (table : d.lazy = t) {head : Std.Usize} {e : E} {y}
     (w : W ⟨head,d.chosen,d.queue,d.causes,d.live⟩)
     (run : bald_resolve_extract_drain.settle MIN members names extract par m rename why d head e = ok y) :
     Settled members names m rename why t ⟨head,d.chosen,d.queue,d.causes,d.live⟩ d y := by
@@ -85,7 +92,7 @@ theorem settle_exact {t : Table} {late} {W : State (σ := σ) → Prop} (v : Vis
   simp only [Bool.false_eq_true,ite_false] at run
   replace run := bound run
   obtain ⟨⟨r,q,cs,f,c,h,e'⟩,looped,run⟩ := run
-  have got := loop_exact members names extract m rename why (s := ⟨head,d.chosen,d.queue,d.causes,d.live⟩) same
+  have got := loop_exact members names extract m rename why (s := ⟨head,d.chosen,d.queue,d.causes,d.live⟩) helps neutral
     (fun s' g => v.plain (v.steps members names m rename why g rfl w)) looped
   cases ok_inj run
   cases r with
@@ -112,7 +119,7 @@ def Decided (t : Table) (s : State (σ := σ)) (late : List Entry) :
   | (.Err _,_) => True
 
 theorem late_exact {t : Table} {late : List Entry} {W : State (σ := σ) → Prop} (v : Visits members names m rename why t late W) {MIN : Std.Usize} {par : bald_par.Par}
-    (same : Same (σ := σ) members names extract m rename why par t) {pool defs lists} {s : State (σ := σ)} {e : E} {iter} {y}
+    (helps : SpeculateRun.Helps (σ := σ) members m) (neutral : DrainStep.Neutral (σ := σ) M members) {pool defs lists} {s : State (σ := σ)} {e : E} {iter} {y}
     (items : iter.val.map Prod.fst = late) (w : W s) (over : s.queue.val.length ≤ s.head.val ∨ Chosen.needs_restart s.chosen = ok true)
     (run : bald_resolve_extract_drain.drain_with_threshold_loop MIN members names extract iter par m rename why e t pool defs lists s.queue s.causes s.flags s.chosen s.head = ok y) :
     Decided members names m rename why t s late y := by
@@ -201,7 +208,7 @@ theorem late_exact {t : Table} {late : List Entry} {W : State (σ := σ) → Pro
           replace one := bound one
           obtain ⟨⟨r1,d,h1,e1⟩,settle_,one⟩ := one
           have w1 := v.push (causes := cs1) w mem push
-          have got := settle_exact members names extract m rename why v same
+          have got := settle_exact members names extract m rename why v helps neutral
             (d := ⟨t,q1,cs1,f,c,pool,defs,lists⟩) rfl w1 settle_
           replace one := bound one
           obtain ⟨cf,hc,one⟩ := one
@@ -233,7 +240,7 @@ def Drained (t : Table) (s : State (σ := σ)) (late : List Entry) :
 
 /-- **The whole drain.** It serves the references that are not late, and then decides the late ones, unless it fails or asks for a
 restart. -/
-theorem whole_exact {t : Table} {MIN : Std.Usize} {par : bald_par.Par} (same : Same (σ := σ) members names extract m rename why par t)
+theorem whole_exact {t : Table} {MIN : Std.Usize} {par : bald_par.Par} (helps : SpeculateRun.Helps (σ := σ) members m) (neutral : DrainStep.Neutral (σ := σ) M members)
     {d : bald_resolve_extract_drain.DrainState (σ := σ)} (table : d.lazy = t) {e : E} {y}
     (order : Chosen.in_order d.chosen = ok false ∧ Chosen.lld_order d.chosen = ok false)
     (run : bald_resolve_extract_drain.drain_with_threshold MIN members names extract par m rename why d e = ok y) :
@@ -260,7 +267,7 @@ theorem whole_exact {t : Table} {MIN : Std.Usize} {par : bald_par.Par} (same : S
   refine ⟨chosen,queue,causes,begun,kept,fun W v w => ?_⟩
   replace run := bound run
   obtain ⟨⟨r,d1,h,e1⟩,settle_,run⟩ := run
-  have got := settle_exact members names extract m rename why v same (d := { d with queue := queue, causes := causes, chosen := chosen }) rfl w settle_
+  have got := settle_exact members names extract m rename why v helps neutral (d := { d with queue := queue, causes := causes, chosen := chosen }) rfl w settle_
   replace run := bound run
   obtain ⟨cf,hc,run⟩ := run
   cases r with
@@ -282,7 +289,7 @@ theorem whole_exact {t : Table} {MIN : Std.Usize} {par : bald_par.Par} (same : S
     replace run := bound run
     obtain ⟨⟨r1,q,cs,f,c⟩,looped,run⟩ := run
     have w1 := v.steps members names m rename why steps rfl w
-    have got := late_exact members names extract m rename why v same (s := ⟨h,d1.chosen,d1.queue,d1.causes,d1.live⟩) gone w1 end_ looped
+    have got := late_exact members names extract m rename why v helps neutral (s := ⟨h,d1.chosen,d1.queue,d1.causes,d1.live⟩) gone w1 end_ looped
     cases ok_inj run
     cases r1 with
     | Err _ => trivial

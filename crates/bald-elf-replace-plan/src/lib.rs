@@ -532,7 +532,7 @@ pub fn plan(
             &elsewhere,
             &mut claimed,
             (&image_globals, &imports, &image.elf),
-            &in_old,
+            (&in_old, (absolute, &address)),
         )?);
     }
     let lives = liveness(par, objects, discarded_sections, &definitions, options, image)?;

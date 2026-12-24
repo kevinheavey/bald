@@ -214,8 +214,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                 && ordered.is_none()
                 && naming.merge_sections
                 && !(opts.mode.lld()
-                    && (opts.orphan_policy.unique()
-                        || opts.unique.as_ref().is_some_and(|pattern| pattern.matches(in_name))))
+                    && (opts.orphan_policy.unique() || opts.unique.iter().any(|pattern| pattern.matches(in_name))))
                 && (script_place, naming.replacing_script) == (None, false)
                 && shdr.sh_flags & SHF_MERGE != 0
                 && !bald_layout_bin_classify::inserted_host(naming.lld, script, in_name)
@@ -299,8 +298,8 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             };
             let unique = (group_member[shndx] && rank.spec().is_none())
                 || (opts.orphan_policy.unique() && !sole() && orphan())
-                || opts.unique.as_ref().is_some_and(|p| p.matches(in_name));
-            if !opts.mode.lld() && opts.unique.as_ref().is_some_and(|p| p.matches(in_name)) {
+                || opts.unique.iter().any(|p| p.matches(in_name));
+            if !opts.mode.lld() && opts.unique.iter().any(|p| p.matches(in_name)) {
                 rank = ContribRank::ORPHAN;
             }
             let (sec_size, align) = obj.section_geometry(shndx);

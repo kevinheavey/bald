@@ -1,6 +1,6 @@
 import ElfReplaceReach
 
-/-! A few owners in two archives, single relocation rows, and pairs of definitions. -/
+/-! A few owners in two archives, single relocation rows, pairs of definitions, and one section with a note. -/
 open Aeneas Aeneas.Std Result bald_elf_replace_reach
 namespace RelinkReachCases
 
@@ -49,5 +49,28 @@ def owner (a b : archive.ordered.Binding) : Option Nat :=
   | _ => none
 def WeakLater := owner .Strong .Weak
 def StrongTwice := owner .Strong .Strong
+
+/-- A record without files. -/
+def record : Reach := ⟨.from [] (by simp),0#usize,⟨[]⟩⟩
+def never : Dyn (fun D => core.ops.function.Fn D Std.U32 Bool) := ⟨Unit,answer fun _ => false,()⟩
+def nothing : Dyn (fun D => core.ops.function.Fn D (Std.U32 × Std.Usize) Bool) := ⟨Unit,answer fun _ => false,()⟩
+
+/-- Whether a section is held that has this note already. -/
+def noteRead (note : Std.U8) : Option Bool :=
+  match (record.follow 0#u32 never (.from [note] (by simp; scalar_tac)) (alloc.vec.Vec.new FlatSection)).match with
+  | .ok (held,_) => some held
+  | _ => none
+def ReachNoted := [noteRead 1#u8,noteRead 2#u8]
+
+/-- What is noted of a section that nothing keeps. -/
+def ReachNotes := match (record.settle (.from [0#u32] (by simp; scalar_tac)) false nothing (.from [0#u8] (by simp; scalar_tac))).match with
+  | .ok (_,notes) => some (notes.val.map UScalar.val)
+  | _ => none
+
+/-- Behind a header of 32 bytes, two files with a section each: the file of section 1. -/
+def words : List Std.U8 := [0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,1#u8,0#u8,1#u8,2#u8].flatMap fun b => [b,0#u8,0#u8,0#u8]
+def ReachFile := match ((Reach.mk (.from words (by simp [words]; scalar_tac)) 2#usize ⟨[]⟩).file_of 1#u32).match with
+  | .ok (some file) => some file.val
+  | _ => none
 
 end RelinkReachCases

@@ -97,7 +97,7 @@ pub struct ImageOptions<'a> {
 /// Input-section selection, ordering, and output-section representation.
 pub struct SectionOptions<'a> {
     pub section_order: bald_args_elf::SectionOrder,
-    pub unique: Option<bald_symbol_pattern::Pattern>,
+    pub unique: Vec<bald_symbol_pattern::Pattern>,
     pub balanced_order: &'a bald_balanced_order_types::BalancedOrder,
     pub call_graph_profile_sort: bald_call_graph_types::CallGraphProfileSort,
     pub call_graph_order: &'a [bald_call_graph_types::NamedCallGraphEdge],

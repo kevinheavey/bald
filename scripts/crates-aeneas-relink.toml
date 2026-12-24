@@ -73,10 +73,16 @@ cases = "ArmPatchCases"
 modules = { StubBytes = [], LeFields = [], CodeRun = [], ArmRun = [], MessageText = [], WordBytes = [], ArmPatchCode = ["thunk_jumps", "stub_calls"] }
 
 [elf-replace-reach]
-include = ["bald_elf_replace_elf::_", "bald_elf_types::_", "bald_gc_edges::walk::Stack"]
-roots = ["crate::archive::select", "crate::input::edge", "crate::archive::ordered::Definition::with"]
+include = ["bald_elf_replace_elf::_", "bald_elf_types::_", "bald_gc_edges::walk::Stack", "bald_gc_edges::parent::_", "bald_binary_read::_"]
+roots = ["crate::archive::select", "crate::input::edge", "crate::archive::ordered::Definition::with", "crate::Reach::holds", "crate::Reach::holds_rescued"]
 cases = "RelinkReachCases"
-modules = { Straight = [], ArchiveSelect = ["loaded_scan", "select_exact"], ReachRows = ["edge_exact", "winner_exact"] }
+modules = { Straight = [], LoopRounds = [], ArchiveSelect = ["loaded_scan", "select_exact"], ReachRows = ["edge_exact", "winner_exact"], RecordedChain = ["holds_exact", "rescued_exact"], RecordTable = ["file_exact", "step_exact", "steps_exact"] }
+
+[elf-replace-reach.models]
+# The mapped record.
+"memmap2.Mmap" = "Slice Std.U8"
+"memmap2.Mmap.Insts.CoreOpsDerefDerefSliceU8.deref" = "ok"
+"U32.Insts.CoreHashHash.hash" = "fail"
 
 [elf-replace-unwind]
 roots = ["crate::merge_table", "crate::retired_rows", "crate::Remaining::after_retirement"]
@@ -125,7 +131,7 @@ modules = { Straight = [], StubBytes = [], HiddenCall = ["changed_exact"] }
 roots = ["crate::rescue::walk", "crate::record_uses", "crate::retained_uses", "crate::Uses::holds", "crate::Uses::wanted"]
 include = ["bald_elf_replace_state::Object"]
 cases = "BrokenChainCases"
-modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], RecordedUses = ["recorded", "retained", "holds_exact"] }
+modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], DroppedSection = ["stays_kept", "walk_drops"], RecordedUses = ["recorded", "retained", "holds_exact"] }
 
 [elf-replace-population]
 roots = ["crate::selection::membership::weak_change", "crate::selection::membership::Change::between", "bald_elf_replace_reach::archive::SelectedOwner::positions", "bald_elf_replace_reach::archive::SelectedOwner::index", "bald_elf_replace_reach::input::external"]

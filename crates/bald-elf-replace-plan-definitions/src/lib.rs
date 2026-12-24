@@ -1,7 +1,7 @@
 //! What each changed object a patch lays out defines: the sections that
 //! hold pinned names, and the globals it provides.
 
-use bald_elf_replace_copies::{Incumbent, entry::Pinned};
+use bald_elf_replace_copies::{Incumbent, Resolution, entry::Pinned};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_types::{SHF_TLS, STB_WEAK, STT_FUNC, STT_TLS};
@@ -29,7 +29,7 @@ pub fn definitions_of<'o>(
     elsewhere: &dyn Fn(&[u8]) -> Incumbent,
     claimed: &mut FxHashSet<&'o [u8]>,
     (image_globals, imports, output): ImageNames<'_>,
-    in_old: &dyn Fn(u64) -> bool,
+    (in_old, (absolute, address)): (&dyn Fn(u64) -> bool, Resolution<'_>),
 ) -> Result<Definitions, Refused> {
     let mut pinned_in: Vec<Vec<(u64, Pinned)>> = vec![Vec::new(); object.elf.sections.len()];
     let mut defined = FxHashMap::default();
@@ -104,7 +104,15 @@ pub fn definitions_of<'o>(
                 }
                 // Input order selects weak copies; COMDAT copies share one definition.
                 let grouped = (object.groups.iter()).any(|group| group.comdat && group.members.contains(&section));
-                let identical = || bald_elf_replace_copies::identical(par, object, section, symbol, other, output);
+                // A copy may be a pointer, as LLVM's headers give nearly every
+                // object one to check its build flags by. What it points to must
+                // stay where the image has it: the image's copy names its target
+                // by address alone, and an edit can part two names of one address.
+                let settled = |name: &[u8]| address(name).filter(|&at| !in_old(at));
+                let identical = || {
+                    let resolution: Resolution<'_> = (absolute, &settled);
+                    bald_elf_replace_copies::identical_resolved(par, object, section, symbol, other, output, resolution)
+                };
                 // A definition the image holds as a local does not show its strength.
                 if matches!(other.binding(), STB_WEAK | bald_elf_types::STB_LOCAL) && !grouped && !identical() {
                     return Err(format!(

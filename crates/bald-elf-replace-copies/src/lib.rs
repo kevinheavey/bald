@@ -52,6 +52,10 @@ pub type Resolution<'r> = (u32, &'r dyn Fn(&[u8]) -> Option<u64>);
 /// name it does not define into a word, as the `DW.ref` words a C++ unit
 /// keeps of a personality routine and the types it catches are: the same
 /// bytes once each word holds what the image resolves its name to.
+///
+/// Only the relocations of the copy's own bytes count: without
+/// `-fdata-sections` it shares `.data` with the object's other variables. One
+/// that starts before it and may reach into it makes the copy another.
 pub fn identical_resolved(
     par: &bald_par::Par,
     object: &Object<'_>,
@@ -61,10 +65,12 @@ pub fn identical_resolved(
     output: &Elf<'_>,
     (absolute, address): Resolution<'_>,
 ) -> bool {
-    let relocations = object.relocations_of(par, section);
+    let mut relocations = object.relocations_of(par, section);
     if relocations.is_empty() {
         return identical(par, object, section, symbol, other, output);
     }
+    let end = symbol.value.saturating_add(symbol.size);
+    relocations.retain(|rela| rela.offset < end && rela.offset.saturating_add(8) > symbol.value);
     let Some(mut mine) =
         object.elf.bytes(section).and_then(|bytes| span(bytes, symbol.value, symbol.size)).map(<[u8]>::to_vec)
     else {

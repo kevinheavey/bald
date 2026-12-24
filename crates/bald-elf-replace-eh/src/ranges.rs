@@ -20,10 +20,12 @@ pub fn apart(table: &[u8], address: u64, mut new: impl Iterator<Item = (u64, u64
         address.wrapping_add_signed(i64::from(relative))
     };
     new.all(|(start, size)| {
-        // Its own row, and then the next one.
+        // Its own row, perhaps the twin of a record that stays for a function others were folded into, and then the
+        // next function's.
         let own = rows.partition_point(|row| place(row) < start);
+        let next = rows.iter().skip(own).find(|row| place(row) != start);
         rows.get(own).is_some_and(|row| place(row) == start)
-            && start.checked_add(size).is_some_and(|end| rows.get(own + 1).is_none_or(|row| end <= place(row)))
+            && start.checked_add(size).is_some_and(|end| next.is_none_or(|row| end <= place(row)))
     })
 }
 

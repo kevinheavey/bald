@@ -31,11 +31,10 @@ mod checked {
             section: usize,
             known: impl FnOnce(usize) -> bool,
             siblings: &FxHashSet<Vec<u8>>,
-            uses: &FxHashSet<&[u8]>,
+            used: impl Fn(&[u8]) -> bool,
             live: impl FnOnce() -> Result<bool, String>,
         ) -> Result<Option<Self>, String> {
-            if known(section) || siblings.iter().any(|n| uses.contains(n.as_slice())) || !siblings.is_empty() && live()?
-            {
+            if known(section) || siblings.iter().any(|n| used(n)) || !siblings.is_empty() && live()? {
                 return Ok(None);
             }
             Ok(Some(Self(section)))
@@ -68,6 +67,8 @@ mod checked {
 use checked::{PrevailingWeak, UnreferencedSection};
 
 type Names = Vec<Vec<u8>>;
+/// Something the caller knows of a name.
+type Told<'a> = dyn Fn(&[u8]) -> bool + 'a;
 
 /// The objects followed before the link runs in full instead.
 const MOST: usize = 8;
@@ -91,7 +92,8 @@ pub fn object<'link>(shelf: &Shelf<'_, '_, 'link>, key: &str) -> Option<&'link [
 /// names the image imports or binds, `laid_out_uses` those the sections the patch
 /// lays out refer to, `skip` and `keys` tell the changed objects, and
 /// `known` the sections known to be kept. The imports that go with those
-/// sections, of those a patch can take out (`removable`), come last.
+/// sections, of those a patch can take out (`removable`), come last. What is
+/// `rooted`, exported or asked for by the command, stays without a use.
 pub fn harmless(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -99,7 +101,7 @@ pub fn harmless(
     names: Vec<Vec<u8>>,
     (bound, laid_out_uses): (&FxHashSet<&[u8]>, &FxHashSet<&[u8]>),
     (skip, keys, known): (&FxHashSet<usize>, &FxHashSet<&str>, &bald_elf_replace_inputs_tables::Kept<'_>),
-    removable: &dyn Fn(&[u8]) -> bool,
+    (removable, rooted): (&Told<'_>, &Told<'_>),
 ) -> Result<(Vec<String>, Names, Names), String> {
     // The sections that go with what is followed, by their objects' keys:
     // the objects' other sections still use what they did (`core`'s
@@ -108,11 +110,6 @@ pub fn harmless(
     let going = std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Vec<usize>>::default());
     let still = |key: &str, section: usize| {
         !going.borrow().get(key).is_some_and(|sections| sections.contains(&section)) && known(key, section)
-    };
-    // A full link starts from what it exports (its table has a versioned name without the version).
-    let exports = |names: &mut dyn Iterator<Item = &Vec<u8>>| {
-        let plain = |name| <[u8]>::split(name, |&byte| byte == b'@').next().unwrap_or_default();
-        image.exports(par, &names.map(|name| plain(name)).collect())
     };
     let (mut pending, mut followed) = (names, FxHashSet::default());
     // Where the sections that go are loaded, with their object's key, and
@@ -176,14 +173,11 @@ pub fn harmless(
                 .filter(|&other| other != name)
                 .map(<[u8]>::to_vec)
                 .collect();
-            if !exports(&mut siblings.iter()).is_empty() {
-                break;
-            }
             let Some(start) = UnreferencedSection::check(
                 section,
                 |i| known(path, i),
                 &siblings,
-                laid_out_uses,
+                |name| laid_out_uses.contains(name) || rooted(name),
                 || Ok(!shelf.live_users(par, &siblings, (skip, keys, &still)).ok_or_else(untold)?.is_empty()),
             )?
             else {
@@ -197,11 +191,8 @@ pub fn harmless(
                 (sections, &kept),
                 &|names, sections| {
                     let of = |i: usize| names.get(&i).into_iter().flatten();
-                    let live = |i: usize| {
-                        known(path, i)
-                            || of(i).any(|n| laid_out_uses.contains(n.as_slice()))
-                            || !exports(&mut of(i)).is_empty()
-                    };
+                    let live =
+                        |i: usize| known(path, i) || of(i).any(|n| laid_out_uses.contains(n.as_slice()) || rooted(n));
                     let wanted: FxHashSet<Vec<u8>> = sections.iter().flat_map(|&i| of(i).cloned()).collect();
                     let used = match wanted.is_empty() {
                         true => FxHashSet::default(),
@@ -250,11 +241,9 @@ pub fn harmless(
             }
             going.borrow_mut().entry(path.to_owned()).or_default().extend(sections.iter().copied());
             let live = shelf.live_users(par, &uses, (skip, keys, &still)).ok_or_else(untold)?;
-            for used in uses.into_iter().filter(|used| !live.contains(used) && !laid_out_uses.contains(used.as_slice()))
-            {
-                if !exports(&mut std::iter::once(&used)).is_empty() {
-                    continue;
-                }
+            let unused =
+                |used: &Vec<u8>| !(live.contains(used) || laid_out_uses.contains(used.as_slice()) || rooted(used));
+            for used in uses.into_iter().filter(unused) {
                 if bound.contains(used.as_slice()) {
                     if removable(&used) {
                         unimported.push(used);
@@ -462,8 +451,9 @@ fn unused_of(
 /// record does not hold: the names each section defines (including weak
 /// definitions at their prevailing address, of names `wanted` takes:
 /// telling one costs a look through the image's symbols), the loaded sections that
-/// refer to each, and those that refer to each global name the object
-/// leaves to others (unwind records aside, which go with their code).
+/// refer to each, and those that refer to each global name: also to one
+/// that the object defines, since another object's copy may have won
+/// (unwind records aside, which go with their code).
 pub struct Facts {
     pub defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>,
     pub referred: rustc_hash::FxHashMap<usize, Vec<usize>>,
@@ -487,18 +477,23 @@ impl Facts {
         }
         let weak: Vec<_> = symbols
             .iter()
-            .filter(|s| s.binding() == bald_elf_types::STB_WEAK && s.in_section())
+            .filter(|s| {
+                matches!(s.binding(), bald_elf_types::STB_WEAK | bald_elf_types::STB_GNU_UNIQUE) && s.in_section()
+            })
             .filter_map(|s| Some((s, elf.symbol_name(table, *s)?)))
             .filter(|(_, name)| wanted(name))
             .collect();
         if !weak.is_empty() {
+            // Without the names in the image, no one can tell which copy won.
+            image.symtab?;
             let winners = image.globals(par, &weak.iter().map(|&(_, name)| name).collect());
             let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key)?;
             let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
             for (s, name) in weak {
                 let section = s.shndx as usize;
-                if let Some(Some(winner)) = winners.get(name)
-                    && let Some((_, &(offset, _))) = blob.jobs.iter().find(|(job, _)| job.index() == section)
+                let Some(winner) = winners.get(name) else { continue };
+                let winner = winner.as_ref()?;
+                if let Some((_, &(offset, _))) = blob.jobs.iter().find(|(job, _)| job.index() == section)
                     && let Some(definition) = PrevailingWeak::check(image, offset, s, name, winner)
                 {
                     definition.register(&mut defines);
@@ -529,10 +524,12 @@ impl Facts {
                 let Some(symbol) = symbols.get(rela.sym as usize) else { continue };
                 if symbol.in_section() {
                     let to = symbol.shndx as usize;
-                    if to != from {
-                        referred.entry(to).or_default().push(from);
+                    if to == from {
+                        continue;
                     }
-                } else if symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_LOCAL {
+                    referred.entry(to).or_default().push(from);
+                }
+                if symbol.binding() != STB_LOCAL {
                     let users = naming.entry(elf.symbol_name(table, *symbol)?.to_vec()).or_default();
                     if !users.contains(&from) {
                         users.push(from);

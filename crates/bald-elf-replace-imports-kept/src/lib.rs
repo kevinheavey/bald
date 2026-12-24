@@ -159,6 +159,16 @@ impl<C: Fn(&[u8]) -> bool, R: Fn(&[u8]) -> bool> Uses<C, R> {
 
 mod rescue;
 
+/// Every name that `.dynsym` defines.
+fn export_names<'a>(image: &Image<'a>) -> FxHashSet<&'a [u8]> {
+    let Some(table) = image.dynsym else { return FxHashSet::default() };
+    let strings = image.elf.bytes(image.elf.sections[table].link as usize).unwrap_or_default();
+    let symbols = image.elf.bytes(table).unwrap_or_default().as_chunks::<{ bald_elf_replace_elf::SYMBOL_SIZE }>().0;
+    let symbols = symbols.iter().filter_map(|entry| bald_elf_replace_elf::Symbol::read(entry, 0));
+    let defined = symbols.filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF));
+    defined.filter_map(|symbol| bald_elf_replace_elf::string(strings, symbol.name)).collect()
+}
+
 #[cfg(test)]
 mod history;
 
@@ -184,6 +194,7 @@ pub fn settle(
     changed: &[Changed<'_>],
     shelf: &Shelf<'_, '_, '_>,
     (kept, reach): (&bald_elf_replace_resolve_kept::Names<'_>, Option<&bald_elf_replace_reach::Reach>),
+    required: &FxHashSet<Vec<u8>>,
     (added, patched, gone): Imports<'_>,
 ) -> Result<Settled, String> {
     if kept.thread_local {
@@ -298,13 +309,27 @@ pub fn settle(
             shelf.kept_by(par, object, uses.into_iter().flatten().map(Vec::as_slice).collect())
         })
         .collect();
-    let uses = Uses { current: |name: &[u8]| used.contains(name), retained: |name: &[u8]| laid_again.contains(name) };
+    // A definition the image exports or the command asks for is kept without a use. The chain that says so is lost
+    // when a patch lays its object out again.
+    let exports = std::cell::OnceCell::new();
+    let rooted = |name: &[u8]| {
+        // (The table has a versioned name without the version.)
+        let name = name.split(|&byte| byte == b'@').next().unwrap_or_default();
+        matches!(name, b"_init" | b"_fini")
+            || required.contains(name)
+            || exports.get_or_init(|| export_names(image)).contains(name)
+    };
+    let uses = Uses {
+        current: |name: &[u8]| used.contains(name) || rooted(name),
+        retained: |name: &[u8]| laid_again.contains(name),
+    };
     // Recover chains broken by the edit from the new live references.
     let facts =
         std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Option<bald_elf_replace_drops::Facts>>::default());
     // Owners back to keys, for a chain that comes to a changed object.
     let keyed = std::cell::OnceCell::new();
-    // The unchanged objects that name each global name, by its key.
+    // The unchanged objects that name each global name, by its key. One that defines it counts too:
+    // its references lead to another object's copy if that won.
     let naming = std::cell::OnceCell::new();
     let name_key = key;
     // Reach memoizes negative answers along the chain. An incomplete
@@ -337,7 +362,7 @@ pub fn settle(
                     if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
                         continue;
                     }
-                    for meta in entry.meta().iter().filter(|meta| meta.flags & 1 << 20 == 0) {
+                    for meta in entry.meta() {
                         naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
                     }
                 }
@@ -345,12 +370,16 @@ pub fn settle(
             })
         };
         // A weak definition counts where the walk can follow its name: to a use, or to another object.
-        let wanted = |name: &[u8]| uses.wanted(name, || naming().contains_key(&name_key(name)));
+        let wanted = |key: &str, name: &[u8]| {
+            uses.wanted(name, || {
+                naming().get(&name_key(name)).is_some_and(|users| users.iter().any(|&user| user != key))
+            })
+        };
         let changed = |other: u32| moved.contains(&other);
         let mut seen = FxHashSet::default();
         let mut inputs = rescue::Inputs {
             facts: &mut facts,
-            load: |key: &str| bald_elf_replace_drops::Facts::of(par, shelf, key, image, &wanted),
+            load: |key: &str| bald_elf_replace_drops::Facts::of(par, shelf, key, image, &|name| wanted(key, name)),
         };
         rescue::walk(
             (key.as_str(), owner, section),
@@ -377,10 +406,10 @@ pub fn settle(
     let users = (&skip, &keys, &held as &bald_elf_replace_inputs_tables::Kept<'_>);
     let live = shelf.live_users(par, &asked, users).ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
-    let unused = defined.into_iter().filter(|name| !live.contains(name)).collect();
+    let unused = defined.into_iter().filter(|name| !live.contains(name) && !rooted(name)).collect();
     let goes = |name: &[u8]| bald_elf_replace_unbind::removable(par, image, patched, name);
     let (again, names, unimported) =
-        bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users, &goes)?;
+        bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users, (&goes, &rooted))?;
     let mut relay = (again, names);
     if incomplete.get() {
         return Err("could not finish tracing the callers of a section".into());

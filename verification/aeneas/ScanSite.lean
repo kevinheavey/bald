@@ -42,6 +42,11 @@ theorem near_weak (s : Site) (text : X86Section) (far : (row s.rela).code ∉ [2
     | exact absurd rfl (no _ (by decide))
     | simp only [bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
 
+/-- Nor does data name one in code. -/
+theorem data_weak (s : Site) (text : X86Section) (data : text.executable = false) : weak_without_plt s text = ok false := by
+  unfold weak_without_plt
+  simp only [Site.shared,data,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_self]
+
 theorem no_flag (cx : FileCx) (known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length) (g : Option bald_input_types.GlobalId)
     (own : ∀ x, g = some x → x ∈ cx.globals.val) (home : ∀ x, g = some x → ∀ f, cx.global_flags.val[x.val]? = some f → f.val % 2 = 0) : FileCx.with_flag 1#u8 cx g = ok none := by
   cases g with

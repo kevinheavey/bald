@@ -47,10 +47,18 @@ pub struct Completed<'a> {
     /// The globals they may stop defining.
     pub unused: FxHashSet<Vec<u8>>,
     /// The names they use that no object of the link defines.
-    pub wanted: FxHashSet<Vec<u8>>,
+    pub wanted: Wanted,
     /// The names only sections the patch does not lay out use, each with the
     /// object whose definition of it a full link collects too.
     pub dead: FxHashMap<Vec<u8>, &'a [u8]>,
+}
+/// Names that a shared library may define.
+#[derive(Default)]
+pub struct Wanted {
+    /// Those that one has to define.
+    pub strong: FxHashSet<Vec<u8>>,
+    /// Those with weak references only in sections that stay, which are zero otherwise.
+    pub weak: FxHashSet<Vec<u8>>,
 }
 /// Add unchanged objects needed by new references: with `live_only`, those
 /// that sections the patch lays out use ([`bald_elf_replace_missing::Reach::live_only`]).
@@ -72,14 +80,14 @@ pub fn complete<'a>(
         return Ok(Completed {
             changed: sooner::TemplateChecked(changed),
             unused,
-            wanted: FxHashSet::default(),
+            wanted: Wanted::default(),
             dead: FxHashMap::default(),
         });
     }
     bald_elf_replace_demand::archive::transitions(par, shelf, image, &changed, tables)?;
     // The unchanged objects' symbols, read once, when first needed.
     let mut unused = FxHashSet::default();
-    let mut wanted = FxHashSet::default();
+    let mut wanted = Wanted::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
     let mut asked_dead: FxHashSet<Vec<u8>> = FxHashSet::default();
     let mut dead: FxHashMap<Vec<u8>, &'a [u8]> = FxHashMap::default();
@@ -230,7 +238,9 @@ pub fn complete<'a>(
             // No object defines it: a shared library must, which
             // `transitions` finds out with the other binding changes.
             if !weak && !seen.defined.contains_key(name) {
-                wanted.insert(name.clone());
+                wanted.strong.insert(name.clone());
+            } else if *weak && *live && seen.defined.get(name).is_none_or(|&i| !held[i].selected) {
+                wanted.weak.insert(name.clone());
             }
             // A weak reference does not select an archive member.
             if let Some(&index) = seen.defined.get(name)
@@ -317,7 +327,7 @@ pub fn transitions<'s>(
     image: &Image<'_>,
     changed: &[Changed<'_>],
     (shelf, tables): (&'s Shelf<'_, '_, '_>, &std::cell::OnceCell<Tables<'s>>),
-    wanted: &FxHashSet<Vec<u8>>,
+    Wanted { strong: wanted, weak: hoped }: &Wanted,
     localizes: bool,
     gc: &gc::Collection<'_>,
 ) -> Result<Bindings, String> {
@@ -361,7 +371,10 @@ pub fn transitions<'s>(
     for c in changed.iter().filter(|c| c.old.present.is_some()) {
         for (i, symbol) in c.object.symbols.iter().enumerate() {
             let name = c.object.symbol_name(i);
-            if symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_LOCAL && wanted.contains(name) {
+            if symbol.shndx == u32::from(SHN_UNDEF)
+                && symbol.binding() != STB_LOCAL
+                && (wanted.contains(name) || hoped.contains(name))
+            {
                 undefined.insert(name.to_vec());
             }
         }
@@ -394,7 +407,9 @@ pub fn transitions<'s>(
     // moved it to another codegen unit, and a hidden name is local to the
     // image's symbol table, which an LLD link writes.
     let before: FxHashSet<&[u8]> = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
-    new.retain(|name| !known.contains_key(name) && !before.contains(name.as_slice()));
+    let had = |name: &[u8]| known.contains_key(name) || before.contains(name);
+    bald_elf_replace_imports::doubled(par, &strong, changed, shelf, &had)?;
+    new.retain(|name| !had(name));
     if localizes {
         bald_elf_replace_weak::shadowed(par, image, changed, &new)?;
     }
@@ -564,6 +579,16 @@ pub fn transitions<'s>(
         !(resolved.contains(*name) || imports.contains_key(*name) || new.contains(*name) || name.contains(&b'@'))
     };
     let mut unbound: FxHashSet<&[u8]> = queried.iter().filter(nowhere).map(Vec::as_slice).collect();
+    // A strong reference to it in a section that the link collects is no error by itself, but it makes one of a weak
+    // reference in a section that the link keeps.
+    let hopes: FxHashSet<&[u8]> = unbound.iter().copied().filter(|name| hoped.contains(*name)).collect();
+    let keys = changed.iter().map(|c| c.key.as_str()).collect();
+    if !hopes.is_empty()
+        && let Some(name) =
+            hopes.iter().copied().find(|name| strong(name)).or_else(|| shelf.demanded_strongly(par, &hopes, &keys))
+    {
+        return Err(format!("nothing defines {}, to which another section refers strongly", lossy(name)));
+    }
     unbound.retain(|name| !strong(name));
     for c in changed {
         for (i, symbol) in c.object.symbols.iter().enumerate() {

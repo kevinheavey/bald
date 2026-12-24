@@ -7066,6 +7066,41 @@ Tried on Helix and not kept:
   fifth of the page faults, but ruff 93 ms against 87 and rust-analyzer 218
   against 203 (forced fallbacks).
 
+### Thirteen programs (Ryzen 9 7950X3D, 2026-12-24)
+
+Default links against `--no-incremental --cache=0` over real commits, Cargo
+projects at Cargo's output paths. Every arm's check output agreed at every
+step. "Served" links did not link in full.
+
+| program | links | default | full | served |
+|---|---:|---:|---:|---:|
+| ruff | 100 | 3.94 s | 8.28 s | 79 |
+| typst | 26 | 5.67 s | 7.63 s | 13 |
+| rust-analyzer | 100 | 15.87 s | 19.60 s | 53 |
+| ripgrep | 90 | 2.58 s | 2.74 s | 60 |
+| Wild | 60 | 9.21 s | 9.52 s | 8 |
+| curl (C) | 73 | 0.76 s | 0.76 s | 60 |
+| uv | 48 | 10.42 s | 10.22 s | 15 |
+| Helix | 60 | 9.83 s | 9.63 s | 15 |
+| Nushell | 56 | 24.31 s | 23.62 s | 7 |
+| Zed | 25 | 22.79 s | 21.37 s | 0 |
+| llama.cpp (C++) | 60 | 4.04 s | 3.72 s | 1 |
+| CMake (C++) | 53 | 4.29 s | 3.75 s | 8 |
+| LLVM `opt` (C++), before the fix below | 40 | 14.99 s | 13.32 s | 0 |
+| LLVM `opt`, after | 40 | 5.29 s | 13.41 s | 36 |
+
+**LLVM's weak pointer.** `abi-breaking.h` gives nearly every object a weak
+hidden `VerifyEnableABIBreakingChecks`, a pointer to a flag. Every attempt
+stopped at "a new weak definition ... may change input-order resolution":
+the check for a copy equal to the image's refused any section with
+relocations. It now resolves the pointer first (`identical_resolved`, as
+for `DW.ref` words), counting only the relocations of the copy's own
+bytes: without `-fdata-sections` the pointer shares `.data` with other
+variables, and a first version that wanted a section of its own changed
+nothing on LLVM. A pointer into an object the patch replaces still links in
+full. A commit that rebuilds three files re-places in 91 ms against 330 in
+full.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

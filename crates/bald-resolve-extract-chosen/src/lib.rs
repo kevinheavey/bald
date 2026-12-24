@@ -613,16 +613,12 @@ impl<'tracking> Chosen<'tracking> {
         }
     }
 
-    /// Whether a plain reference may extract `member`, its pick: no
-    /// reference before it extracted another provider of the name, and no
-    /// member extracted since defines it, unless that member came by lld's
-    /// choice and this pick is lld's choice too (lld extracts both then).
-    /// The scan reads the reference after the provider chosen when that
-    /// provider's archive comes before the pick's: the pick would be it
-    /// otherwise. Where another member of its archive has defined the name
-    /// since, GNU ld may have extracted that one first, on an earlier visit
-    /// of the archive or earlier in its walk, and found the name defined
-    /// (`note_redefined`).
+    /// Whether a plain reference may extract `member`, its pick: no reference before it extracted another provider
+    /// of the name, and no member extracted since defines it, unless that member came by lld's choice and this pick
+    /// is lld's choice too (lld extracts both then). The scan reads the reference after the provider chosen when
+    /// that provider's archive comes before the pick's: the pick would be it otherwise. Where another member of its
+    /// archive has defined the name since, GNU ld may have extracted that one first, on an earlier visit of the
+    /// archive or earlier in its walk, and found the name defined (`note_redefined`).
     #[inline]
     pub fn admits(&mut self, lazy: &LazyTable, entry: &QueueEntry<'_>, member: usize) -> bool {
         let order = lazy.order();
@@ -654,16 +650,12 @@ impl<'tracking> Chosen<'tracking> {
         !entry.upgrade_common && entry.entry.multi() && entry.entry.as_match(lazy).member.index() != member
     }
 
-    /// Record `member`, just extracted for `entry`, as the provider of every
-    /// name more than one archive provides that it defines: GNU ld finds
-    /// those names defined from then on, so no later reference extracts
-    /// another provider of one of them (an archive and its twin built with
-    /// other flags define the same names in different members, and an
-    /// archive named twice has two copies of each member). Where both
-    /// `entry` and a later reference to such a name take lld's choice,
-    /// lld extracts both members, and so does bald. Where GNU ld's scan
-    /// may extract `member` before the provider a reference to the name
-    /// chose, it extracts no other.
+    /// Record `member`, just extracted for `entry`, as the provider of every name more than one archive provides
+    /// that it defines: GNU ld finds those names defined from then on, so no later reference extracts another
+    /// provider of one of them (an archive and its twin built with other flags define the same names in different
+    /// members, and an archive named twice has two copies of each member). Where both `entry` and a later reference
+    /// to such a name take lld's choice, lld extracts both members, and so does bald. Where GNU ld's scan may
+    /// extract `member` before the provider a reference to the name chose, it extracts no other.
     pub fn claim_names(
         &mut self,
         lazy: &LazyTable,
@@ -735,12 +727,18 @@ impl<'tracking> Chosen<'tracking> {
     /// The table keys of the names more than one archive provides that a
     /// member defines, as a common symbol too: GNU ld finds such a name
     /// defined, so only a common upgrade extracts another provider.
-    pub fn multi_names<'a, 'link: 'a, 'table: 'a>(
-        lazy: &'a LazyTable,
-        symbols: MemberSymbols<'a, 'link, 'table>,
-    ) -> impl Iterator<Item = (usize, u8)> + 'a {
-        (0..symbols.0.len().min(symbols.2.len()))
-            .flat_map(move |index| Self::multi_names_at(lazy, symbols, index).into_iter().flatten())
+    pub fn multi_names(lazy: &LazyTable, symbols: MemberSymbols<'_, '_, '_>) -> Vec<(usize, u8)> {
+        let mut names = Vec::new();
+        for index in 0..symbols.0.len().min(symbols.2.len()) {
+            let [name, plain] = Self::multi_names_at(lazy, symbols, index);
+            if let Some(name) = name {
+                names.push(name);
+            }
+            if let Some(plain) = plain {
+                names.push(plain);
+            }
+        }
+        names
     }
     /// Those of the symbol at `index`: its name, and for a default version
     /// the plain one.

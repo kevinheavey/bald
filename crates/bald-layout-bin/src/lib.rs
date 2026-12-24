@@ -156,7 +156,7 @@ pub fn bin_finish<'link>(
             || gnu_text_groups & 16 != 0
             || !bald_performance_policy::merge::PRODUCTION
                 .parallel_bin(files.iter().map(|file| file.sections.len()).sum())
-            || core_options.unique.is_some()
+            || !core_options.unique.is_empty()
             || core_options.orphan_policy.unique()
             || files.iter().any(|file| file.section_features.has_gnu_mbind()))
     {

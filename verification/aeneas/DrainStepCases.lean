@@ -167,6 +167,23 @@ def LateSplit : Option (Nat × Nat) :=
   | .ok (apart,_,kept) => some (apart.val.length,kept.val.length)
   | _ => none
 
+/-- Foreign items that no case reaches. -/
+instance : Foreign Unit := by constructor <;> intros <;> exact Unit
+instance : Calls Unit := by constructor <;> intros <;> exact fail .undef
+
+/-- No input has rows. -/
+def nothing : core.ops.function.Fn Unit Std.Usize (Option (Slice bald_input_facts.member.LazySym × Slice bald_input_facts.member.GsymMeta ×
+    Slice (Option bald_resolve_lazy_table.EntryRef))) := ⟨⟨⟨fun _ _ => ok none⟩,fun f _ => ok (none,f)⟩,fun _ _ => ok none⟩
+
+/-- References to inputs 1, 2, 3 and 1, of which 2 is loaded: those that want a member, and the places of their members. -/
+def SegmentWants : Option (List (Nat × Nat) × List Nat × List Nat) :=
+  let wants (n : Std.U32) (h : n.val ≠ 0) := { entry 4#usize false false with member := some ⟨⟨n,h⟩⟩ }
+  match (bald_resolve_extract_speculate.segment_wants (σ := Unit) nothing .alone
+      (Slice.from [wants 2#u32 (by decide),wants 3#u32 (by decide),wants 4#u32 (by decide),wants 2#u32 (by decide)] (by scalar_tac))
+      (Slice.from [true,false,true,false] (by scalar_tac)) table ()).match with
+  | .ok w => some (w.tentative.val.map fun x => (x.1.val,x.2.val),w.slots.val.map (·.val),w.members.val.map (·.val))
+  | _ => none
+
 end References
 
 abbrev PickFirst := Providers.PickFirst
@@ -181,6 +198,8 @@ abbrev SeedHidden := References.SeedHidden
 abbrev LateAfter := References.LateAfter
 abbrev LateScript := References.LateScript
 abbrev LateSplit := References.LateSplit
+abbrev SegmentWants := References.SegmentWants
+abbrev SegmentPlaces := References.SegmentWants
 abbrev DrainWanted := References.DrainWanted
 abbrev DrainUnmet := References.DrainUnmet
 abbrev WriteKinds := References.WriteKinds

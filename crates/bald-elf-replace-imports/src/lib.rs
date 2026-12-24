@@ -2,7 +2,7 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_inputs_tables::Tables;
-use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
+use bald_elf_types::{SHN_UNDEF, STB_GLOBAL, STB_LOCAL, STB_WEAK};
 use rayon::iter::ParallelIterator as _;
 use rustc_hash::FxHashSet;
 use std::cell::OnceCell;
@@ -53,6 +53,37 @@ pub fn duplicated(
         Some(name) => Err(format!("{} is defined in unchanged code too", String::from_utf8_lossy(name))),
         None => Ok(()),
     }
+}
+/// Fail where a changed object newly defines strongly (outside of a COMDAT
+/// group) a name of `strong` that another object defines strongly too,
+/// changed or not. The plan sees that only of definitions it lays out, and
+/// a full link reports also one that it collects. `had` tells the names that
+/// the image or a changed object had: the others are [`duplicated`]'s.
+pub fn doubled(
+    par: &bald_par::Par,
+    strong: &FxHashSet<Vec<u8>>,
+    changed: &[Changed<'_>],
+    shelf: &Shelf<'_, '_, '_>,
+    had: &dyn Fn(&[u8]) -> bool,
+) -> Result<(), String> {
+    if strong.is_empty() {
+        return Ok(());
+    }
+    let mut defined: FxHashSet<&Vec<u8>> = FxHashSet::default();
+    for c in changed {
+        for (i, symbol) in c.object.symbols.iter().enumerate().filter(|(_, s)| s.binding() == STB_GLOBAL) {
+            let grouped = || c.object.group_of.get(symbol.shndx as usize).copied().flatten().is_some();
+            if symbol.in_section()
+                && let Some(name) = strong.get(c.object.symbol_name(i))
+                && !grouped()
+                && !defined.insert(name)
+            {
+                return Err(format!("{} is defined by two changed objects", String::from_utf8_lossy(name)));
+            }
+        }
+    }
+    let second = defined.into_iter().filter(|name| had(name)).cloned().collect();
+    duplicated(par, &second, changed, shelf)
 }
 /// Each versioned import's name as an object may spell a reference to
 /// it: `name@VERSION`.

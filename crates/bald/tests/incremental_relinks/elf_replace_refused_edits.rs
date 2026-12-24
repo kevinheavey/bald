@@ -79,6 +79,115 @@ fn a_patch_refuses_what_a_full_link_refuses() {
     });
 }
 
+/// The second strong definition of a name is an error, also where nothing uses it and the link collects it. A patch
+/// lays out no such section and used to accept the edit, if a patch had laid out the object with the first definition
+/// or if one edit adds both.
+#[test]
+fn a_second_definition_that_the_link_collects_is_refused() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let other = |room: &str, more: &str| {
+        format!("int unused(void) {{ return 9; }}\nint other(void) {{ volatile int x = 2; {room} return x; }}\n{more}")
+    };
+    let value = |more: &str| format!("int value(void) {{ volatile int x = 1; return x; }}\n{more}");
+    let grown = "if (x > 9) x += x * 3; if (x < -70) x -= x % 7;";
+    let twice = "int twice(void) { return 4; }\n";
+    let (unedited, before) = (value(""), [other("", ""), other(grown, "")]);
+    for linker in ["bfd", "lld"] {
+        for (name, other, value) in [
+            ("unused", other(grown, ""), value("int unused(void) { return 4; }\n")),
+            ("twice", other(grown, twice), value(twice)),
+        ] {
+            let temp = gnu_dir();
+            let dir = temp.path();
+            bald_as(dir, &format!("ld.{linker}"));
+            let compile = |name: &str, text: &str| {
+                std::fs::write(dir.join(name), text).unwrap();
+                assert!(gcc(dir, &["-O1", "-fPIE", "-ffunction-sections", "-c", name]).status.success());
+            };
+            let (bin, linker) = (format!("-B{}", dir.display()), format!("-fuse-ld={linker}"));
+            let link = || {
+                let inputs = ["-pie", &bin, &linker, "-Wl,--gc-sections,--incremental,--no-fork,--stats"];
+                gcc(dir, &[&inputs[..], &["main.o", "other.o", "value.o", "-o", "out"]].concat())
+            };
+            compile("main.c", MAIN);
+            compile("value.c", &unedited);
+            for first in &before {
+                compile("other.c", first);
+                assert!(link().status.success());
+            }
+            compile("other.c", &other);
+            compile("value.c", &value);
+            let output = link();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{linker}: a second definition of `{name}` was accepted\n{stderr}");
+            assert!(stderr.contains(name), "{linker}: {stderr}");
+        }
+    }
+}
+
+/// Nothing defines a name, and only code that the link collects refers to it strongly. That is no error until an edit
+/// adds a weak reference in code that the link keeps.
+#[test]
+fn a_weak_reference_beside_a_collected_strong_one_is_refused() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.lld");
+    let compile = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        assert!(gcc(dir, &["-O1", "-fPIE", "-ffunction-sections", "-c", name]).status.success());
+    };
+    let bin = format!("-B{}", dir.display());
+    let link = || {
+        let inputs = ["-pie", &bin, "-fuse-ld=lld", "-Wl,--gc-sections,--incremental,--no-fork,--stats"];
+        gcc(dir, &[&inputs[..], &["main.o", "other.o", "value.o", "-o", "out"]].concat())
+    };
+    compile("main.c", MAIN);
+    compile("other.c", "int absent(void);\nint unused(void) { return absent(); }\nint other(void) { return 3; }\n");
+    for body in ["1", "2"] {
+        compile("value.c", &format!("int value(void) {{ volatile int x = {body}; return x; }}\n"));
+        let output = link();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+    compile("value.c", "__attribute__((weak)) int absent(void);\nint value(void) { return absent ? absent() : 3; }\n");
+    let output = link();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("undefined symbol: absent"), "{stderr}");
+}
+
+/// As ld.lld, a link fails if nothing defines a name that its version script lists, also if it had collected the
+/// definition that goes.
+#[test]
+fn a_collected_definition_that_the_version_script_lists_has_to_stay() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.lld");
+    let compile = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        assert!(gcc(dir, &["-O1", "-fPIE", "-ffunction-sections", "-c", name]).status.success());
+    };
+    let bin = format!("-B{}", dir.display());
+    let link = || {
+        let options = "-Wl,--gc-sections,--version-script=versions,--incremental,--no-fork,--stats";
+        let inputs = ["-pie", &bin, "-fuse-ld=lld", options, "main.o", "other.o", "value.o"];
+        gcc(dir, &[&inputs[..], &["-o", "out"]].concat())
+    };
+    std::fs::write(dir.join("versions"), "V1 { global: listed; };\n").unwrap();
+    compile("main.c", MAIN);
+    compile("other.c", "int other(void) { return 3; }\n");
+    let value = |body: u32, more: &str| format!("int value(void) {{ volatile int x = {body}; return x; }}\n{more}\n");
+    for body in [1, 2] {
+        compile("value.c", &value(body, "int listed(void) { return 1; }"));
+        let output = link();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+    compile("value.c", &value(3, "int renamed(void) { return 1; }"));
+    let output = link();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("symbol not defined"), "{stderr}");
+}
+
 /// A plain weak definition wins over a COMDAT copy that a later object has,
 /// whose group the image holds all the same. Without the weak one, that copy
 /// is the definition: nothing may be left at the address of the old one.

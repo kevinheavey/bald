@@ -503,8 +503,8 @@ The suite replaced 379 Kani harnesses:
   (`exported_need`, `exported_full`). A PC-relative field to it is refused, but GNU mode leaves it to the loader if that is
   possible (`exported_distance`). The reference plans the same words and calls (`same_shared`) and refuses every such distance (`no_distance`).
   [ImportWeak](../verification/aeneas/ImportWeak.lean): a call goes through a PLT entry wherever the function is defined (`plt_need`), and the address of a weak name without a
-  definition is zero (`zero_need`) or left to the loader (`word_waits`).
-  Not covered: `-z nocopyreloc`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
+  definition is zero (`zero_need`) or left to the loader (`word_waits`, `far_need`).
+  Not covered: `-z nocopyreloc` in `same_plan`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
   and what the layout makes of the notes.
 - [SlotNeeds](../verification/aeneas/SlotNeeds.lean): which GOT slot the x86-64 scan asks for if the loader binds the symbol: one for each reference
   through the GOT (`address_slot`), and for thread-local accesses the slot that the reference gives the type (`thread_slot`, `same_slot`).
@@ -523,7 +523,7 @@ The suite replaced 379 Kani harnesses:
   `classify_gotpcrel_for` says about the instruction, which `classify_exact` describes in a translation of its own.
   [FileNotes](../verification/aeneas/FileNotes.lean) puts the sections of a file together (`file_notes`).
   Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
-  rewrites for a library's variable (`slot_kinds` leaves it out); distances to a weak name without a definition in a position-independent executable; IFUNCs of the image; `-z nocopyreloc`; and what the parser of
+  rewrites for a library's variable (`slot_kinds` leaves it out); IFUNCs of the image; sizes; and what the parser of
   `.eh_frame` asks for, which `file_notes` takes as an assumption.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
@@ -554,8 +554,9 @@ The suite replaced 379 Kani harnesses:
   reports no contested name loads the members that the reference loads as it goes through the
   archives and groups, in any queue order. Its steps are written by hand, and it takes the contents of
   the table and of the live flags as given. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves
-  that `drain_with_threshold` takes these steps, if `speculate` does what the serial steps do and no COMMON
-  symbol waits for a definition. DrainRun leaves out tentative definitions, and archives
+  that `drain_with_threshold` takes these steps, if no COMMON symbol waits for a
+  definition. It includes `speculate`, which takes a segment of the queue at once ([SpeculateRun](../verification/aeneas/SpeculateRun.lean),
+  [SegmentServe](../verification/aeneas/SegmentServe.lean)). DrainRun leaves out tentative definitions, and archives
   with a name in two members.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
@@ -1256,6 +1257,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `any` with `enumerate` and `with_min_len` | `validate_jobs` in `bald-output-content-validate` | [ContentRanges](../verification/aeneas/ContentRanges.lean) |
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
+| `enumerate`, `filter_map`, `map`, `collect` and `install_in` | `speculate` in `bald-resolve-extract-speculate`, where a segment of references claims its members | [SpeculateRun](../verification/aeneas/SpeculateRun.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
 | Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
 

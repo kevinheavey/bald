@@ -316,10 +316,12 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
 - The table lists the members that define each name (`Built`), which `build_table` should ensure.
 - `bald-resolve-extract-seed-inputs` lists every strong reference and tentative definition of the named files (`Seed`).
-- The speculative drain (`speculate`) loads what the serial one does, with the same claims and the same queue (`Same`). This is
-  false of the queue: `speculate` marks every member of a segment as loaded before it reads their references, so it leaves out
-  those to members that come later in the segment. The serial drain queues them and then skips them. The loaded members are the
-  same, but `members_exact` says nothing about a link that speculates until a true statement replaces `Same`.
+- `speculate` marks every member of a segment as loaded before it reads their references. So it never queues a reference to a member
+  that comes later in the segment, which the serial drain queues and then skips.
+  [SegmentServe](../verification/aeneas/SegmentServe.lean) proves that a segment still loads what the serial steps load, and
+  [SpeculateRun](../verification/aeneas/SpeculateRun.lean) that `speculate` does this, for every schedule. Two calls are assumed
+  to do what they say (`Helps`): `drop_defined_earlier`, and `append_runs` in `bald-parallel-write`. No member may define the
+  default version of a name (`World.defs`), because `drop_defined_earlier` looks only at the name itself.
 - Which code chooses the members depends on the link, and only the first of these has a proof about its Rust. `engine::select`
   calls them for a GNU ld command unless noted:
   - `drain_with_threshold`, which speculates, where the archives are small or have fewer members than the link has other files.
@@ -328,6 +330,10 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     `lld_order::settle`. The first two compute load times instead of walking a queue, and return nothing when they can't
     decide. Bald's tests compare them with the ordered drain (`BALD_INTERNAL_VERIFY_ONEPASS`,
     `BALD_INTERNAL_VERIFY_UNORDERED`). No stage statement mentions them.
+  - Of the 280 links that `verification/link_reference_covered.py` makes, taken by Bald in December 2026 as GNU ld commands, 210
+    freestanding ones name no archive member and 4 end in the serial steps of `drain_with_threshold`. **All 66 with a C library end
+    in `settle_in_scan_order`**: 42 start there, and 24 go back to it after the first drain, which speculated in 8. So its proof
+    matters most for real links, and `speculate` decided none of them.
 - `settle_in_scan_order` takes the steps of `Replay`, compared by reading. In particular, `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
 - The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
@@ -1166,7 +1172,7 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - `program_section` and `library_section` say what a section of an executable and of a shared library
   [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. Next: join
-  the notes to what [`Means`](link-claim.md) asks for, IFUNCs, `-z nocopyreloc`, and distances to weak names in position-independent executables. What the layout makes of the
+  the notes to what [`Means`](link-claim.md) asks for (stream 120 writes the statement), then IFUNCs. What the layout makes of the
   notes (which slots relocations share, copies, dynamic relocations) belongs to stream 123.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
@@ -1374,7 +1380,7 @@ any ELF output where the code is shared, not only for freestanding static progra
 | 92 | The cache reads back as it was written, and a damaged or stale one is refused | **Finished.** [What a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache): the store makes an `Image` (`store_fills`, `sealed_image`), which opens whole (`written_opens`). Any other bytes are refused or give the same values, unless a checksum of 32 bits fits by chance (`opened`, `damaged`). Assumed are the parallel copy, the memory map and `bytemuck` |
 | 93 | Edits that keep the layout give the bytes of a full link at that layout | [Stated for every kind of output, and proved for the operations that a patch runs](link-cache.md#what-a-patch-in-place-leaves). `patched`, `operations_exact` and `inspect_sound` hold for every kind of output, both modes and all targets, if `Fills` holds for the filler. That is proved for x86-64 in GNU mode only. Next: `Serves`, that `validate_patch_plan` and `build_patch_file` only accept plans with the right operation for each piece. Aeneas rejects both functions as they are |
 | 94 | Moved and added sections get free room, and every table that names them follows | `bald-elf-replace-room`, `bald-elf-replace-symtab` |
-| 95 | Changed definitions and live sections reach every object that needs repair | `bald-elf-replace-reach`, `bald-elf-replace-resolve` |
+| 95 | Changed definitions and live sections reach every object that needs repair | [Stated for every kind of output](link-cache.md#what-a-patch-does-when-names-change), and `right` and `dropped` are proved from what a patch checks. Ten faults are fixed, most of them found by random edits. Proved about the Rust: `Reach::holds`, `Reach::holds_rescued`, how they read the record, and the search for a lost chain. Next: the premises of `dropped` in `settle` and `harmless`, then `names` of `Checked` in `missing`, `added` and `definitions_of` |
 
 ## Streams 96 to 106: move Kani proofs to Lean
 
@@ -1836,7 +1842,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 | 83 Order | Names of output sections, places of inputs, order of constructors | `Arranged`, without `Plan`. Conditions `overlaps`, `constructors`, `startup routines`, `section ranges` | Room for `.got`, `.plt`, `.dynamic`, `.dynsym` and the other tables |
 | 84 Merging | Everything about pools and entries | `Merged` as "the entry's bytes are at its address". `Means` asks for no more, so it needs no `Plan` | Nothing |
 | 85 Addresses | LOADs, values of symbols, the thread-local block | Any base address, more segment types, thread-local offsets in shared objects | RELRO with bound and lazy slots, `_DYNAMIC`, values of dynamic symbols |
-| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for | IFUNCs, `-z nocopyreloc` | Slots shared between relocations |
+| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for | IFUNCs | Slots shared between relocations |
 | 87 Contents | The formula and its range for a given target address | The address is that of a slot or PLT entry. Changed GOT and thread-local code | Dynamic relocations, RELR, words of the GOT, PLT code |
 | 88 Unwinding | Search table, choice of records, contents | Personality and exception table through a GOT word or relative to the code. Absolute encodings that a PIC output changes | The list that a static program without `--eh-frame-hdr` registers |
 | 89 Headers | ELF header, section headers, build ID | The type of the file and the list of segments | Dynamic section, strings, symbols, hash tables, version tables |

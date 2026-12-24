@@ -143,7 +143,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     }
     /// One of `names` an input or a placed object defines strongly, the
     /// objects with `keys` aside: a link that collects an unused definition
-    /// leaves no trace of it in the image.
+    /// leaves no trace of it in the image. The record of a placed object
+    /// does not say how strong such a one is: it counts.
     pub fn defined_strongly<'n>(
         &self,
         par: &bald_par::Par,
@@ -152,8 +153,10 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     ) -> Option<&'n Vec<u8>> {
         let placed = self.state.iter().flat_map(|state| &state.objects);
         let mut again = placed.clone().filter(|object| !keys.contains(object.key.as_str()));
-        let found = again
-            .find_map(|object| object.names.iter().filter(|name| !name.weak).find_map(|name| names.get(&name.name)));
+        let found = again.find_map(|object| {
+            let strong = object.names.iter().filter(|name| !name.weak).map(|name| &name.name);
+            strong.chain(&object.spare).find_map(|name| names.get(name))
+        });
         if found.is_some() {
             return found;
         }
@@ -177,6 +180,40 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             let strong = |m: &&bald_input_types::GsymMeta| m.flags & (1 << 19 | 1 << 20) == 1 << 20;
             let name = entry.meta().iter().filter(strong).find_map(|m| wanted.get(m).copied())?;
             other(input).then_some(name)
+        })
+    }
+    /// One of `names` that an input or a placed object refers to strongly, the
+    /// objects with `keys` aside. In a section that the link collects, such
+    /// a reference is no error if nothing defines the name, but a weak one
+    /// that the link keeps is an error then.
+    pub fn demanded_strongly<'n>(
+        &self,
+        par: &bald_par::Par,
+        names: &FxHashSet<&'n [u8]>,
+        keys: &FxHashSet<&str>,
+    ) -> Option<&'n [u8]> {
+        use bald_input_types::GsymMeta;
+        let stable = bald_elf_replace_old::stable;
+        let placed: FxHashMap<&str, _> =
+            self.state.iter().flat_map(|state| &state.objects).map(|object| (object.key.as_str(), object)).collect();
+        for object in placed.values().filter(|object| !keys.contains(object.key.as_str())) {
+            let strong = object.undefined.iter().filter(|name| !object.weak_undefined.contains(name));
+            if let Some(name) = strong.filter_map(|name| names.get(name.as_slice())).next() {
+                return Some(name);
+            }
+        }
+        let hashed: FxHashMap<u64, &'n [u8]> =
+            names.iter().map(|name| (bald_input_name::name_confirm(self.keys, name), *name)).collect();
+        const OTHER: u32 = GsymMeta::GROUPED_DEFINITION
+            | GsymMeta::REPLACE_FULL_LINK
+            | GsymMeta::PLUGIN_IR_DEFINITION
+            | 1 << 19
+            | 1 << 20;
+        let entries: Vec<_> = self.loaded.index.iter().collect();
+        par.into_iter(entries).find_map_any(|(key, entry)| {
+            let name = entry.meta().iter().filter(|m| m.flags & OTHER == 0).find_map(|m| hashed.get(&m.c))?;
+            let key = stable(std::str::from_utf8(key).ok()?);
+            (!keys.contains(key.as_str()) && !placed.contains_key(key.as_str())).then_some(*name)
         })
     }
     /// Whether a changed object, recorded as `key` and now defining

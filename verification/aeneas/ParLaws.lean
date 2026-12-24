@@ -271,6 +271,139 @@ theorem collect_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} 
   | vis e k => simp [one] at ran
   | div => simp [one] at ran
 
+theorem kept_join {f : α → Result (Option β)} {xs ys : List α} {a b : List β} (one : kept f xs = ok a) (two : kept f ys = ok b) :
+    kept f (xs ++ ys) = ok (a ++ b) := by
+  unfold kept at one two ⊢
+  cases e : each f xs using Result.cases with
+  | ret l =>
+    cases g : each f ys using Result.cases with
+    | ret r =>
+      rw [e] at one; rw [g] at two
+      simp only [bind_ok,ok.injEq] at one two
+      rw [each_join e g]
+      simp only [bind_ok,List.filterMap_append,one,two]
+    | vis e k => simp [g] at two
+    | div => simp [g] at two
+  | vis e' k => simp [e] at one
+  | div => simp [e] at one
+
+theorem mapRuns_kept {f : α → Result (Option β)} : ∀ (r : Runs α) (n : Nat) (r' : Runs β),
+    r.mapRuns (fun _ => kept f) n = ok r' → kept f r.items = ok r'.items := by
+  intro r
+  induction r with
+  | one xs =>
+    intro n r' run
+    simp only [Runs.mapRuns] at run
+    cases one : kept f xs using Result.cases with
+    | ret ys =>
+      obtain rfl : Runs.one ys = r' := by simpa [one] using run
+      exact one
+    | vis e k => simp [one] at run
+    | div => simp [one] at run
+  | two l r il ir =>
+    intro n r' run
+    simp only [Runs.mapRuns] at run
+    cases one : l.mapRuns (fun _ => kept f) n using Result.cases with
+    | ret a =>
+      cases two : r.mapRuns (fun _ => kept f) (n + l.items.length) using Result.cases with
+      | ret b =>
+        obtain rfl : Runs.two a b = r' := by simpa [one,two] using run
+        exact kept_join (il _ _ one) (ir _ _ two)
+      | vis e k => simp [one,two] at run
+      | div => simp [one,two] at run
+    | vis e k => simp [one] at run
+    | div => simp [one] at run
+
+theorem vec_val {xs : List α} {v : alloc.vec.Vec α} (made : vec xs = ok v) : v.val = xs := by
+  unfold vec at made
+  split at made
+  · have := show _ = v by simpa using made
+    rw [← this]; simp
+  · simp at made
+
+/-- If a filtered iterator has a result, it is the items for which the closure returned something. -/
+theorem collect_filter_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)
+    (fn : core.ops.function.Fn F Item (Option R)) (f : F) {v : alloc.vec.Vec R}
+    (ran : collect.default (rayon.iter.filter_map.FilterMap.Insts.RayonIterParallelIterator inst fn)
+      (alloc.vec.Vec.Insts.RayonIterFromParallelIterator R) ⟨i,f⟩ = ok v) : kept (fn.call f) xs = ok v.val := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [collect.default,rayon.iter.filter_map.FilterMap.Insts.RayonIterParallelIterator,drive,bind_ok,Items.mapRuns] at ran
+  cases one : r.runs.mapRuns (fun _ => kept (fn.call f)) 0 using Result.cases with
+  | ret r' =>
+    simp only [one,bind_ok] at ran
+    rw [vec_val ran]
+    exact mapRuns_kept _ _ _ one
+  | vis e k => simp [one] at ran
+  | div => simp [one] at ran
+
+private theorem first {x : Result α} {f : α → Result β} {y : β} (h : (x >>= f) = ok y) : ∃ a, x = ok a ∧ f a = ok y := by
+  cases x using Result.cases with
+  | ret a => exact ⟨a,rfl,by simpa using h⟩
+  | vis e k => simp at h
+  | div => simp at h
+
+private theorem mapRuns_some (g : α → Option β) : ∀ (r : Runs α) (n : Nat) (r' : Runs β),
+    r.mapRuns (fun _ xs => ok (xs.filterMap g)) n = ok r' → r'.items = r.items.filterMap g := by
+  intro r
+  induction r with
+  | one xs =>
+    intro n r' run
+    have : Runs.one (xs.filterMap g) = r' := by simpa [Runs.mapRuns] using run
+    rw [← this]; rfl
+  | two l r il ir =>
+    intro n r' run
+    obtain ⟨a,one,run⟩ := first run
+    obtain ⟨b,two,run⟩ := first run
+    have : Runs.two a b = r' := by simpa using run
+    rw [← this]
+    simp only [Runs.items,il _ _ one,ir _ _ two,List.filterMap_append]
+
+/-- If a mapped iterator is collected without an error, every item was mapped without one. -/
+theorem collect_fine {F R E : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)
+    (fn : core.ops.function.Fn F Item (core.result.Result R E)) (f : F) {v : alloc.vec.Vec R}
+    (ran : collect.default (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn)
+      (core.result.Result.Insts.RayonIterFromParallelIteratorResult E (alloc.vec.Vec.Insts.RayonIterFromParallelIterator R)) ⟨i,f⟩ = ok (.Ok v)) :
+    each (fn.call f) xs = ok (v.val.map .Ok) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,bind_ok,Items.mapRuns] at ran
+  cases one : r.runs.mapRuns (fun _ => each (fn.call f)) 0 using Result.cases with
+  | ret r' =>
+    simp only [one,bind_ok,core.result.Result.Insts.RayonIterFromParallelIteratorResult] at ran
+    split at ran
+    · simp at ran
+    · rename_i none_
+      have clean : ∀ x ∈ r'.items, ∃ y, x = .Ok y := by
+        intro x hx
+        cases x with
+        | Ok y => exact ⟨y,rfl⟩
+        | Err e =>
+          exfalso
+          have no := ((Option.orElse_eq_none _ _).1 none_).2
+          rw [List.head?_eq_none_iff,List.filterMap_eq_nil_iff] at no
+          have := no _ hx
+          simp at this
+      obtain ⟨i2,two,ran⟩ := first ran
+      obtain ⟨r2,runs_,e⟩ := first two
+      have e : (⟨r.par,r2⟩ : Items R) = i2 := by simpa using e
+      subst e
+      obtain ⟨w,made,ran⟩ := first ran
+      have : w = v := by simpa using ran
+      subst this
+      have items := mapRuns_some _ _ _ _ runs_
+      rw [vec_val made]
+      refine (mapRuns_each _ _ _ one).trans (congrArg ok ?_)
+      show _ = r2.items.map _
+      rw [items]
+      clear * - clean
+      generalize r'.items = l at clean
+      induction l with
+      | nil => rfl
+      | cons x l ih =>
+        obtain ⟨y,rfl⟩ := clean x (by simp)
+        simp only [List.filterMap_cons,List.map_cons,← ih fun x h => clean x (by simp [h])]
+  | vis e k => simp [one] at ran
+  | div => simp [one] at ran
+
 theorem unzip_ok {inst : rayon.iter.ParallelIterator Self (α × β)} {i : Self} {xs : List (α × β)}
     {newA : core.default.Default (alloc.vec.Vec α)} {newB : core.default.Default (alloc.vec.Vec β)} (h : Gives inst i xs)
     (emptyA : newA.default = ok (alloc.vec.Vec.new α)) (emptyB : newB.default = ok (alloc.vec.Vec.new β))

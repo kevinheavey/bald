@@ -5,7 +5,7 @@ pub struct BinOptions<'a> {
     pub mode: bald_layout_default_names::LinkMode,
     pub fragment: Option<&'a bald_script_sections::Sections>,
     pub script: Option<&'a bald_script_sections::Sections>,
-    pub unique: Option<&'a bald_symbol_pattern::Pattern>,
+    pub unique: &'a Vec<bald_symbol_pattern::Pattern>,
     pub orphan_policy: bald_layout_orphan_diagnostics::CorePolicy,
     pub incremental: bool,
     pub page_size: u64,

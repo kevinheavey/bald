@@ -167,6 +167,38 @@ fn lld_mode_android_packing_keeps_irelative_in_rela_plt() {
     }
 }
 
+/// glibc reads DT_PLTGOT wherever DT_JMPREL is, and on LoongArch and RISC-V writes two words there: a static PIE without
+/// the tag crashed at start-up. LLD writes it too.
+#[test]
+fn lld_mode_irelative_records_alone_come_with_loader_words() {
+    let dir = &scratch_dir();
+    for (triple, call, word, reserved) in [
+        ("x86_64-linux-gnu", "call lf@PLT", ".quad", 24),
+        ("aarch64-linux-gnu", "bl lf", ".quad", 24),
+        ("loongarch64-linux-gnu", "bl lf", ".quad", 16),
+        ("riscv64-linux-gnu", "call lf", ".quad", 16),
+        ("s390x-linux-gnu", "brasl %r14, lf@PLT", ".quad", 24),
+    ] {
+        let source = format!(
+            ".text\n.globl lf\n.type lf,@gnu_indirect_function\nlf: nop\n.globl _start\n_start: {call}\n\
+             .data\n.p2align 3\nq: {word} q\n"
+        );
+        assemble(dir, triple, "t", &source);
+        linked(dir, "ld.lld", &["-pie", "--pack-dyn-relocs=android+relr", "t.o", "-o", "t"]);
+        let tags = readelf(&["-d"], &dir.join("t"));
+        assert!(tags.contains("(JMPREL)") && tags.contains("(PLTGOT)"), "{triple}:\n{tags}");
+        assert!(tags.contains("BIND_NOW"), "{triple}:\n{tags}");
+        let value = tags.lines().find(|line| line.contains("(PLTGOT)")).unwrap().split_whitespace().last().unwrap();
+        let sections = readelf(&["-S", "-W"], &dir.join("t"));
+        let table = sections.lines().find(|line| line.contains(" .got.plt ")).unwrap_or_else(|| panic!("{sections}"));
+        let mut fields = table.split_once("PROGBITS").unwrap().1.split_whitespace();
+        let address = u64::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        let size = u64::from_str_radix(fields.nth(1).unwrap(), 16).unwrap();
+        assert_eq!(value, format!("{address:#x}"), "{triple}:\n{sections}");
+        assert_eq!(size, reserved, "{triple}:\n{sections}");
+    }
+}
+
 #[test]
 fn gnu_mode_pack_relative_relocs_is_ignored_where_gnu_ld_lacks_relr() {
     let dir = &scratch_dir();
