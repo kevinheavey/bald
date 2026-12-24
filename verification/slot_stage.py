@@ -70,7 +70,7 @@ def main():
         jobs = [(linkers, args.checker.resolve(), *c) for c in commands(Path(root), args.only, args.random, args.seed)]
         for name, command, error, rows in pool.map(judge, jobs):
             if error:
-                totals["the reference refuses"] += 1
+                totals["the Lean linker refuses"] += 1
                 if not name.startswith("random") or args.verbose:
                     print(name, error)
             for row in rows:

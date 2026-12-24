@@ -1808,7 +1808,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 | 85 Addresses | LOADs, values of symbols, the thread-local block | Any base address, more segment types, thread-local offsets in shared objects | RELRO with bound and lazy slots, `_DYNAMIC`, values of dynamic symbols |
 | 86 Scan | The class of each relocation, and the walk over a section | The result: which GOT word, PLT entry, copy or dynamic relocation each relocation asks for, where now it is "no GOT slot" | Copies, PLT, thread-local models, slots shared between relocations |
 | 87 Contents | The formula and its range for a given target address | The address is that of a slot or PLT entry. Changed GOT and thread-local code | Dynamic relocations, RELR, words of the GOT, PLT code |
-| 88 Unwinding | Search table, choice of records, contents | Personality and exception table through a GOT word or relative to the code. Absolute encodings that a PIC output changes | The list that a static program without `--eh-frame-hdr` registers |
+| 88 Unwinding | Search table, choice of records, contents | Personality and exception table through a GOT word or relative to the code. Absolute encodings that a PIC output changes are outside the claim, since the Lean linker refuses them | The list that a static program without `--eh-frame-hdr` registers |
 | 89 Headers | ELF header, section headers, build ID | The type of the file and the list of segments | Dynamic section, strings, symbols, hash tables, version tables |
 | 90 Arguments | Words, response files, directories, common options | `Arguments` in the words of `Job`, before the kind of output matters | Interpreter, soname, run paths, version scripts, `-Bsymbolic`, `-z` options, and libraries found by `-l` |
 
@@ -1820,12 +1820,12 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 | --- | --- | --- | --- |
 | 120 Stages for all kinds | One statement for each stage of the second half, and a join that gives `SystemEquivalentIf` from them, like `BaldStages` and `BaldJoin`. The conditions of `Means` say what each writer owes | `Case.conditions`, `Selection`, and [the driver](aeneas.md#the-elf-driver) | Nothing. First of all |
 | 121 Shared libraries as inputs | Bald reads the same symbols, versions and names from a library as `SharedFile.read`, and keeps the same libraries | `bald-dynamic`, `bald-dso-definitions`, `bald-dso-selection-policy`, `bald-dso-group-rescan` | 120, 79 |
-| 122 Selection | Both load the same members and choose the same definitions, with libraries, versions and visibility. The kept sections are closed under references | `bald-resolve-dso-lookups`, `bald-resolve-dso-commons`, `bald-version-script-scope`, then the proofs of 80 to 82 | 121, 80 to 82 |
+| 122 Selection | Both load the same members and choose the same definitions, with libraries, versions and visibility. The kept sections are closed under references. [Statement](claim-stages.md#selection) | `bald-resolve-dso-lookups`, `bald-resolve-dso-commons`, `bald-version-script-scope`, then the proofs of 80 to 82 | 121, 80 to 82 |
 | 123 Slots | Each relocation gets the GOT word, PLT entry, copy or dynamic relocation that `Means` asks for | `bald-reloc-scan-x86-64`, `bald-layout-dyn-got`, `bald-layout-dyn-plt`, `bald-layout-dyn-copies` | 120, 86 |
 | 124 Dynamic tables | Symbols, strings, hash tables, versions and the dynamic section say what `exports`, `requests`, `hashed` and `directory` ask for | `bald-layout-dyn-gnu-order`, `bald-dso-gnu-hash`, `bald-output-dyn-symbols`, `bald-output-dyn-tables` | 120 |
 | 125 Layout | Sections, tables, RELRO and the thread-local block in the segments of every kind | `bald-layout-builtin-segments`, then the proofs of 83 to 85 | 120, 83 to 85 |
 | 126 Contents | Fields, GOT words, PLT code and dynamic relocations | `bald-output-apply-x86-64`, `bald-x86-got-relax`, `bald-output-plt`, `bald-output-dyn-relocs`, `bald-elf-relr` | 123, 87 |
-| 127 Unwinding and startup | Records in position-independent output, and what `libc.a` runs before `main` | `bald-eh-frame-rewrite`, `bald-plt-unwind`, `bald-iplt-table` | 120, 88 |
+| 127 Unwinding and startup | Records in position-independent output, and what `libc.a` runs before `main`. [Statement](claim-stages.md#unwinding) for the records | `bald-eh-frame-rewrite`, `bald-plt-unwind`, `bald-iplt-table` | 120, 88 |
 | 128 Arguments | The options of `gcc`, `clang` and `rustc` for all kinds | The proofs of 90 | 120, 90 |
 
 Order: 120 first, beside [129](#stream-129-the-limits-of-the-reference), which has started. Then 121, 123, 124 and 125 at once, as soon as their stage has a statement. 122, 126, 127 and
