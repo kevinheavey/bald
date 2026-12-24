@@ -131,6 +131,10 @@ def SecondTable : Option (Nat × List Nat) :=
   (value (bald_input_relocations.install (Array.make 2#usize [some (table 1#usize),none]).to_slice 1#usize
     (Array.make 3#usize [0#u32,1#u32,0#u32]).to_slice 2#usize (table 3#usize))).map fun (_,n,slots) => (n.val,slots.val.map (·.val))
 
+/-- Relocations may apply to the first section, but not to the null section. -/
+def FirstTarget := [0#usize,1#usize].map fun i =>
+  value (bald_input_relocations.read_table.closure.Insts.CoreOpsFunctionFnOnceTupleShared7Shared5ShdrBool.call_once false i (section_ 0#u64))
+
 /-- Only the whole mark stands for a missing member of a thin archive. -/
 def MissingThin := [value (bald_input_storage.is_missing_thin_member bald_input_storage.MISSING_THIN_MEMBER.to_slice),
   value (bald_input_storage.is_missing_thin_member (Std.Array.repeat 32#usize 127#u8).to_slice)]

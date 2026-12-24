@@ -14,7 +14,7 @@ theorem object_accepts [QuietTables σ] (layouts : Layouts σ) (relas_ : Casts �
     (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (rest : Rest storage nm d f) (others : Others storage nm d f)
+    (rest : Rest storage nm d f) (blames : Blames σ d) (others : Others storage nm d f)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (sound : ¬Malformed (bytes d.val) f) :
     ∃ o, object_file (σ := σ) par storage nm d options = ok (.Ok o) := by
   have short : d.val.length < 4294967295 := by
@@ -24,7 +24,7 @@ theorem object_accepts [QuietTables σ] (layouts : Layouts σ) (relas_ : Casts �
   obtain ⟨r,run⟩ := object_returns layouts relas_ texts ids_ gnu gnu_ short roomy full others ok_
   cases r with
   | Ok o => exact ⟨o,run⟩
-  | Err e => exact (sound (object_refuses layouts texts gnu gnu_ roomy rest ok_ run)).elim
+  | Err e => exact (sound (object_refuses layouts relas_ texts gnu gnu_ roomy rest blames ok_ run)).elim
 
 #print axioms object_accepts
 end bald_input_parse
