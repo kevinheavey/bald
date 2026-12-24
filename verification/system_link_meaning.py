@@ -80,6 +80,9 @@ def cases():
             [*link, "-Wl,--gc-sections", "-lm", "-pthread"]
         yield f"free-{mode}", {"free.c": FREE}, pic, [*link, "-nostdlib"]
         yield f"constants-{mode}", {"constants.c": CONSTANTS}, ["-O1", "-fno-asynchronous-unwind-tables", "-fcf-protection=none", *pic], [*link, "-nostdlib"]
+        if mode in ("dynamic", "pie"):
+            # The C library's startup file has a constant that no code uses, and the option exports it.
+            yield f"exported-{mode}", {"main.c": "int main(void) { return 0; }\n"}, pic, [*link, "-Wl,-E"]
         if mode != "shared":
             # The code for thread-local variables makes GNU ld leave an empty relocation in a static PIE.
             position = ["-fPIC"] if mode == "static-pie" else []
