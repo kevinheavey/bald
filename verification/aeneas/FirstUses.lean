@@ -109,6 +109,8 @@ theorem Same.mem {a b : List α} (h : Same a b) (x : α) : x ∈ a ↔ x ∈ b :
 
 theorem Same.refl (a : List α) : Same a a := rfl
 
+theorem Same.symm {a b : List α} (h : Same a b) : Same b a := Eq.symm h
+
 theorem Same.trans {a b c : List α} (h : Same a b) (k : Same b c) : Same a c := Eq.trans h k
 
 theorem same_firsts (l : List α) : Same (firsts l) l := firsts_self (nodup_firsts l)

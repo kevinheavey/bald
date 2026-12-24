@@ -1073,6 +1073,35 @@ roots = ["crate::init_priority_of"]
 cases = "InitPrioritiesCases"
 modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"] }
 
+# What the scan of a file returns: its lists without repeats. The hash of a key only decides where a set stores it.
+[reloc-scan]
+labels = true
+roots = ["crate::_::deduped", "crate::dedup", "crate::got_demands::dense_addresses"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_"]
+opaque = ["bald_got_key::_::hash"]
+cases = "ScanRepeatsCases"
+modules = { Straight = [], LoopRounds = [], LoopRun = [], FirstUses = [], KeepFirst = [], BitMemory = [], ScanRepeats = ["dedup_same"], DenseRepeats = ["classified_same"], ScanLists = ["deduped_same"] }
+
+[reloc-scan.models]
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
+"Isize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
+# The range starts at a place and goes to the end.
+"core.slice.Slice.copy_within" = """
+fun s r at_ => do
+    let first ← opsrangeRangeBoundsRUsizeInst.start_bound r
+    let last ← opsrangeRangeBoundsRUsizeInst.end_bound r
+    match first, last with
+    | .Included lo, .Unbounded =>
+      if lo.val ≤ s.val.length ∧ at_.val + (s.val.length - lo.val) ≤ s.val.length then
+        ok (.from (s.val.setSlice! at_.val (s.val.drop lo.val)) (by simp))
+      else fail .panic
+    | _, _ => fail .undef"""
+
 [reloc-scan-x86-64-classes]
 roots = ["crate::build_rclass", "crate::link_classes"]
 include = ["bald_elf_types::_"]
