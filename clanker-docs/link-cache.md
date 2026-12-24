@@ -168,13 +168,14 @@ an unwind record, if the loader relocates a place in it, or if it is the last us
 | [RecordedChain](../verification/aeneas/RecordedChain.lean) | `Reach::holds`, `Reach::holds_rescued` | The answer is yes exactly if the recorded chain of a section goes to a root through objects that do not change, or if something else keeps a section on it. What is noted for later questions is true |
 | [RecordTable](../verification/aeneas/RecordTable.lean) | `Reach::step`, `Reach::file_of` | A step of that chain reads the record right: what marked the section, whose object that is, and whether it changes. The search finds the file of a section |
 | [BrokenChain](../verification/aeneas/BrokenChain.lean) | `rescue::walk` | The search for something else that keeps a section is exact, up to a limit of 256 sections |
+| [DroppedSection](../verification/aeneas/DroppedSection.lean) | the same | A section that this search gives up goes in a full link too, if what `settle` tells the search covers what the link sees (`Covers`) |
 | [RecordedUses](../verification/aeneas/RecordedUses.lean) | `record_uses`, `retained_uses` | What earlier patches recorded of the uses of an object |
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
 | [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
 | [CopyOwners](../verification/aeneas/CopyOwners.lean) | `select_owner`, `Pinned::publish` | The owner of a name among changed objects, and when a function gives up its old address |
 
 **Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists. For `dropped`, the closures in
-`bald-elf-replace-imports-kept` have to supply its three premises: every root is known (`roots`), and so are all uses by changed
+`bald-elf-replace-imports-kept` have to supply its three premises (`Covers`): every root is known (`roots`), and so are all uses by changed
 objects (`used`) and all references of the others (`callers`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
 section after the one that refers to it (`Answers.older`).
 
