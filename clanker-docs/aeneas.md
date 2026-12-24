@@ -1437,6 +1437,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
   for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE
   still names its CIE after `retain_live_cies` drops unused ones, if `Vec::retain` keeps the order (`survivors`).
+- [FrameLive](../verification/aeneas/FrameLive.lean): an FDE stays exactly if the section of its code's symbol is not
+  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `CodeTargets`.
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;

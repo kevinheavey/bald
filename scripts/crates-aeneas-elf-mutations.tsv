@@ -523,6 +523,9 @@ FrameSpanPlace	eh-frame-runs	src/spans.rs	if offset >= size {	if offset > size {
 FrameSpanGrow	eh-frame-runs	src/spans.rs	spans[slot].high < incoming.low	spans[slot].high <= incoming.low	[0, 12]	[1, 12]	FrameSpans	grows
 FrameSpanSection	eh-frame-runs	src/spans.rs	spans[slot].section != incoming.section	spans[slot].section < incoming.section	[2, 9]	[1, 12]	FrameSpans	grows
 FrameSpanApart	eh-frame-runs	src/spans.rs	ranges[at].0 <= ranges[at - 1].1	ranges[at].0 < ranges[at - 1].1	[0]	[1]	FrameSpans	apart_exact
+FrameLiveDropped	eh-frame-runs	src/live.rs	match targets.own(symbol) {	match targets.global(symbol) {	some false	some true	FrameLive	keeps_exact
+FrameLiveLast	eh-frame-runs	src/live.rs	last == symbol	last >= symbol	some false	some true	FrameLive	answers_exact
+FrameLiveZero	eh-frame-runs	src/live.rs	!lld && symbol != 0	!lld && symbol < 9	some false	some true	FrameLive	keeps_exact
 FrameCollectOffset	eh-frame	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
 FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
 FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept

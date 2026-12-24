@@ -495,8 +495,11 @@ inputs in tables or across a loop:
 
 - `parse_records` and `retain_live_cies` in `bald-eh-frame` pass on the live FDEs, and with each one the
   number of its CIE in the section. Proved parts of them are [EhFrameWalk](../verification/aeneas/EhFrameWalk.lean)
-  (the reader gives the reference's records, without gaps), [FrameRelocs](../verification/aeneas/FrameRelocs.lean)
-  and [FrameCies](../verification/aeneas/FrameCies.lean).
+  (the reader gives the reference's records, without gaps), [FrameRelocs](../verification/aeneas/FrameRelocs.lean),
+  [FrameCies](../verification/aeneas/FrameCies.lean) and [FrameLive](../verification/aeneas/FrameLive.lean) (which FDEs
+  stay, given whether the link drops the section of a symbol). GNU mode also
+  drops FDEs with an empty range. The reference accepts none, and `covers` in
+  [FramePc](../verification/aeneas/FramePc.lean) proves the reading of the range.
 - `collect_serial` calls the proved steps in the order of the records. Its hash map returns
   the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same
   result, which a test compares.
@@ -1160,24 +1163,25 @@ These parts have no proof about Rust yet:
 - **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
   `placed` and `compact`.
 
-**Stream 88 so far.** Its claim, `UnwindClaim` in [BaldStages](../verification/aeneas/BaldStages.lean), is not proved.
-[FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr` hold the
-cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
-[FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main part
-of `sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`.
-[FrameRuns](../verification/aeneas/FrameRuns.lean) proves that, for a given list of record offsets and lengths, the runs
-that threads write are separate, and [FrameFill](../verification/aeneas/FrameFill.lean) that writing a run changes only
-its records and gaps. [FrameTouches](../verification/aeneas/FrameTouches.lean) derives `touches` from the slices that
-the writer cuts. [FrameRelocs](../verification/aeneas/FrameRelocs.lean) proves that each input record gets the
-relocations inside it, or that the table is sorted first, and [FrameCies](../verification/aeneas/FrameCies.lean) that
-each FDE keeps its CIE. [FrameCursor](../verification/aeneas/FrameCursor.lean) proves that `Renderer` applies the
-relocations inside each record, and [FrameStores](../verification/aeneas/FrameStores.lean) that this changes only their
-fields. [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that a certain header plan counts distinct
-addresses. [FrameLoaded](../verification/aeneas/FrameLoaded.lean) derives from
-stage 85's claim that loads hold both sections and that the displacements reach.
-[FrameFieldStore](../verification/aeneas/FrameFieldStore.lean) proves what a relocation stores in its record, given its
-symbol's address. Left: prove the rest of the
-claim (`sizes` and `complete`), and replace the assumptions with proofs, starting with the lookups of `Fields` and the rest of
+**Stream 88 so far.** Its claim, `UnwindClaim` in [BaldStages](../verification/aeneas/BaldStages.lean), is not
+proved. [FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr`
+hold the cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
+[FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main
+part of `sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`.
+[FrameRuns](../verification/aeneas/FrameRuns.lean) proves that, for a given list of record offsets and lengths, the
+runs that threads write are separate, and [FrameFill](../verification/aeneas/FrameFill.lean) that writing a run
+changes only its records and gaps. [FrameTouches](../verification/aeneas/FrameTouches.lean) derives `touches` from
+the slices that the writer cuts. [FrameRelocs](../verification/aeneas/FrameRelocs.lean) proves that each input record
+gets the relocations inside it, or that the table is sorted first, and
+[FrameCies](../verification/aeneas/FrameCies.lean) that each FDE keeps its CIE.
+[FrameLive](../verification/aeneas/FrameLive.lean) proves which FDEs stay.
+[FrameCursor](../verification/aeneas/FrameCursor.lean) proves that `Renderer` applies the relocations inside each
+record, and [FrameStores](../verification/aeneas/FrameStores.lean) that this changes only their fields.
+[FrameSpans](../verification/aeneas/FrameSpans.lean) proves that a certain header plan counts distinct addresses.
+[FrameLoaded](../verification/aeneas/FrameLoaded.lean) derives from stage 85's claim that loads hold both sections
+and that the displacements reach. [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean) proves what a
+relocation stores in its record, given its symbol's address. Left: prove the rest of the claim (`sizes` and
+`complete`), and replace the assumptions with proofs, starting with the lookups of `Fields` and the rest of
 `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so
 static links don't need that crate.
 
