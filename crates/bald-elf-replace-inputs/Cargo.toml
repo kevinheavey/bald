@@ -18,6 +18,7 @@ bald-elf-archive-units.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-replace-elf.workspace = true
+bald-elf-replace-filter.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-inputs-tables.workspace = true

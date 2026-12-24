@@ -334,6 +334,35 @@ fn invalid_range_is_rejected_before_any_mapped_copy() {
 }
 
 #[test]
+fn a_section_is_found_by_its_whole_name() {
+    // Sections: none, ".rela.text", ".text" (its tail), the names, and one
+    // whose name the table does not end.
+    let names = b"\0.rela.text\0.shstrtab\0.tex";
+    let mut file = vec![0; 64 + 5 * SECTION_SIZE];
+    file[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    file[40] = 64;
+    file[60] = 5;
+    file[62] = 3;
+    for (i, name) in [0u8, 1, 6, 12, 22].into_iter().enumerate() {
+        file[64 + i * SECTION_SIZE] = name;
+    }
+    let at = file.len() as u64;
+    let header = 64 + 3 * SECTION_SIZE;
+    file[header + 4] = 3;
+    file[header + 24..header + 32].copy_from_slice(&at.to_le_bytes());
+    file[header + 32] = names.len() as u8;
+    file.extend(names);
+    let elf = Elf::parse(&file).unwrap();
+    assert_eq!(elf.section_name(2), Some(&b".text"[..]));
+    for (name, index) in [(&b".rela.text"[..], 1), (b".text", 2), (b".shstrtab", 3), (b"", 0)] {
+        assert_eq!(elf.find(name), Some(index));
+    }
+    for absent in [&b".tex"[..], b".rela", b"text", b".text\0.shstrtab", b".text\0"] {
+        assert_eq!(elf.find(absent), None);
+    }
+}
+
+#[test]
 fn header_identity_and_section_table_bounds() {
     let mut file = [0; 192];
     file[..6].copy_from_slice(b"\x7fELF\x02\x01");
@@ -640,7 +669,16 @@ impl<'a> Elf<'a> {
     }
 
     pub fn find(&self, name: &[u8]) -> Option<usize> {
-        (0..self.sections.len()).find(|&i| self.section_name(i) == Some(name))
+        let names = self.sections.get(self.header.shstrndx)?.bytes(self.data)?;
+        if name.contains(&0) {
+            return None;
+        }
+        // Where the name would end tells most sections apart, unmeasured.
+        self.sections.iter().position(|section| {
+            let ends = |at: usize| Some((at, at.checked_add(name.len())?));
+            let place = usize::try_from(section.name).ok().and_then(ends);
+            place.is_some_and(|(at, end)| names.get(end) == Some(&0) && names.get(at..end) == Some(name))
+        })
     }
 
     pub fn bytes(&self, index: usize) -> Option<&'a [u8]> {
@@ -652,8 +690,9 @@ impl<'a> Elf<'a> {
         use rayon::iter::ParallelIterator as _;
         let table = self.bytes(index)?;
         let count = table.len() / SYMBOL_SIZE;
+        let rows = table.as_chunks::<SYMBOL_SIZE>().0;
         let read = |i: usize| {
-            let mut symbol = Symbol::read(table, i * SYMBOL_SIZE)?;
+            let mut symbol = Symbol::read(rows.get(i)?, 0)?;
             if symbol.shndx == u32::from(SHN_XINDEX) {
                 symbol.shndx = u32_at(self.extended?, i * 4)?;
             }
@@ -661,7 +700,11 @@ impl<'a> Elf<'a> {
         };
         // A debug image has most of a million symbols.
         if count < 1 << 16 {
-            return (0..count).map(read).collect();
+            let mut symbols = Vec::with_capacity(count);
+            for i in 0..count {
+                symbols.push(read(i)?);
+            }
+            return Some(symbols);
         }
         // Each in its place, with no list of parts to join: a failure is
         // noted aside.

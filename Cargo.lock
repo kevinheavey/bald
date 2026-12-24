@@ -1694,6 +1694,9 @@ version = "1.0.0"
 [[package]]
 name = "bald-code-addresses"
 version = "1.0.0"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "bald-code-rewrite"
@@ -4216,8 +4219,8 @@ name = "bald-elf-replace-dso"
 version = "3.0.0"
 dependencies = [
  "bald-elf-replace-elf",
+ "bald-elf-replace-filter",
  "bald-elf-types",
- "bald-par",
  "rustc-hash",
 ]
 
@@ -4278,6 +4281,14 @@ dependencies = [
  "bald-elf-types",
  "bald-par",
  "bald-version-script",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-replace-filter"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
  "rustc-hash",
 ]
 
@@ -4427,6 +4438,7 @@ dependencies = [
  "bald-elf-archive-units",
  "bald-elf-replace",
  "bald-elf-replace-elf",
+ "bald-elf-replace-filter",
  "bald-elf-replace-index",
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-object",
@@ -4525,6 +4537,7 @@ name = "bald-elf-replace-localized"
 version = "5.0.0"
 dependencies = [
  "bald-elf-replace-elf",
+ "bald-elf-replace-filter",
  "bald-elf-replace-image",
  "bald-elf-replace-old",
  "bald-elf-replace-state",
@@ -4750,6 +4763,7 @@ dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-arrays",
  "bald-elf-replace-elf",
+ "bald-elf-replace-filter",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-object",
@@ -5160,6 +5174,7 @@ version = "9.0.0"
 dependencies = [
  "bald-elf-replace-dynsym",
  "bald-elf-replace-elf",
+ "bald-elf-replace-filter",
  "bald-elf-replace-headers",
  "bald-elf-replace-image",
  "bald-elf-replace-object",

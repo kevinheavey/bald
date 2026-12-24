@@ -1,4 +1,5 @@
-use bald_elf_replace_elf::{Elf, string, u16_at, u32_at};
+use bald_elf_replace_elf::{Elf, Symbol, string, u16_at, u32_at};
+use bald_elf_replace_filter::NameFilter;
 use bald_elf_types::{ET_DYN, SHN_UNDEF, SHT_DYNSYM, STB_LOCAL};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -16,12 +17,18 @@ pub struct Facts {
     pub alternatives: FxHashMap<Vec<u8>, Vec<Option<Vec<u8>>>>,
 }
 
-pub fn scan(par: &bald_par::Par, data: &[u8], names: &FxHashSet<Vec<u8>>) -> Result<Option<Facts>, String> {
+pub fn scan(data: &[u8], names: &FxHashSet<Vec<u8>>) -> Result<Option<Facts>, String> {
     let Some(elf) = Elf::parse(data).filter(|e| e.header.kind == ET_DYN) else {
         return Ok(None);
     };
     let table = elf.sections.iter().position(|s| s.kind == SHT_DYNSYM).ok_or("a DSO has no dynamic symbols")?;
-    let symbols = elf.symbols(par, table).ok_or("a DSO's dynamic symbols are unreadable")?;
+    let symbols = elf.bytes(table).ok_or("a DSO's dynamic symbols are unreadable")?;
+    let symbols = symbols.as_chunks::<{ bald_elf_replace_elf::SYMBOL_SIZE }>().0;
+    let strings = elf.bytes(elf.sections[table].link as usize).ok_or("a DSO's dynamic names are unreadable")?;
+    // (Every name ends if the last does.)
+    if strings.last().is_some_and(|&last| last != 0) {
+        return Err("a DSO's dynamic name is unreadable".into());
+    }
     let versions =
         elf.find(b".gnu.version").map(|i| elf.bytes(i).ok_or("a DSO's symbol versions are unreadable")).transpose()?;
     let mut definitions = FxHashMap::default();
@@ -47,8 +54,15 @@ pub fn scan(par: &bald_par::Par, data: &[u8], names: &FxHashSet<Vec<u8>>) -> Res
         }
     }
     let bases: FxHashSet<&[u8]> = names.iter().map(|n| n.split(|&c| c == b'@').next().unwrap()).collect();
+    // Few of a library's names are asked for, and the C library has thousands.
+    let likely = NameFilter::new(bases.iter().copied());
     let mut facts = Facts::default();
-    for (index, symbol) in symbols.into_iter().enumerate().skip(1) {
+    for (index, row) in symbols.iter().enumerate().skip(1) {
+        if !likely.may_hold(strings, u32::from_le_bytes([row[0], row[1], row[2], row[3]])) {
+            continue;
+        }
+        // (An extended section index is a definition's all the same.)
+        let symbol = Symbol::read(row, 0).ok_or("a DSO's dynamic symbols are unreadable")?;
         if symbol.binding() == STB_LOCAL || matches!(symbol.visibility(), 1 | 2) {
             continue;
         }

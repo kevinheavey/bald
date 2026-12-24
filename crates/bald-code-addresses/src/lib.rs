@@ -6,9 +6,10 @@
 /// instead use the named public entry. Require an in-body CALL destination so
 /// arbitrary displacement bytes are not mistaken for local calls.
 pub fn x86(bytes: &[u8], rip_relative: bool, mut relocated: impl FnMut(usize) -> bool) -> bool {
-    bytes.iter().enumerate().any(|(at, &opcode)| {
-        let operand = if rip_relative
-            && opcode == 0x8d
+    // (Where only calls count, the second byte sought is the first again.)
+    memchr::memchr2_iter(0xe8, if rip_relative { 0x8d } else { 0xe8 }, bytes).any(|at| {
+        let opcode = bytes[at];
+        let operand = if opcode == 0x8d
             && bytes.get(at + 1).is_some_and(|&modrm| modrm & 0xc7 == 0x05)
             && bytes.get(at + 2..at + 6).is_some()
         {
@@ -44,7 +45,8 @@ pub fn x86(bytes: &[u8], rip_relative: bool, mut relocated: impl FnMut(usize) ->
 /// pattern.
 pub fn x86_64_references(bytes: &[u8], compiled: bool, mut relocated: impl FnMut(usize) -> bool) -> Option<Vec<usize>> {
     let mut targets = Vec::new();
-    for (at, &opcode) in bytes.iter().enumerate() {
+    for at in memchr::memchr2_iter(0x8d, if compiled { 0x8d } else { 0xe8 }, bytes) {
+        let opcode = bytes[at];
         if opcode == 0x8d && bytes.get(at + 1).is_some_and(|&modrm| modrm & 0xc7 == 0x05) {
             let Some(field) = bytes.get(at + 2..at + 6) else {
                 continue;
