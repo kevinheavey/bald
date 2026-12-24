@@ -245,5 +245,11 @@ def ScanLeaves := [6#u8,2#u8].map fun flags => found (X86.leaves_image { linker 
   { reference 2#u32 with flags := flags })
 /-- What code notes at fixed addresses about a weak name without a definition -/
 def ImportZero := kinds (import_need options 16#u8 { reference 2#u32 with flags := 33#u8 } 0#u32 (text false) demands ⟨0#u32,0#u32⟩)
+/-- What a word in read-only data notes about a library's data under `-z nocopyreloc` -/
+def ImportBarred := kinds (import_need options 96#u8 { reference 1#u32 with cx := { imported with common := { imported.common with no_copy_reloc := true } } }
+  0#u32 (text false) demands ⟨0#u32,0#u32⟩)
+/-- What a 64-bit distance from data notes about a weak name without a definition in a position-independent executable -/
+def ImportFar := kinds (import_need options 16#u8 { reference 24#u32 with flags := 33#u8, cx := { imported with common := { imported.common with pic := true } } }
+  0#u32 ⟨Slice.new _,false,false⟩ demands ⟨0#u32,0#u32⟩)
 
 end ScanCases

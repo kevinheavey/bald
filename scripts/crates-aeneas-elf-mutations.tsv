@@ -659,3 +659,5 @@ ImportLoop	reloc-scan-x86-64	src/lib.rs	class & (RC_FULL | RC_PIE_ABS | RC_SYMBO
 ScanOwn	reloc-scan-x86-64	src/lib.rs	&& (self.options.pie || s.shared())	&& self.options.pie	[some 1, some 0]	[some 0, some 0]	OwnLoads	own_load
 ScanLeaves	reloc-scan-x86-64	reloc-scan:src/lib.rs	(GF_RELAXABLE | GF_BASE_REL | GF_DYNAMIC) == GF_RELAXABLE	(GF_RELAXABLE | GF_BASE_REL | GF_DYNAMIC) != GF_RELAXABLE	[some false, some true]	[some true, some false]	ProgramNotes	stays_inside
 ImportZero	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	out.import(global, ImportKind::WeakCodeZero);	out.import(global, ImportKind::Direct);	some [0]	some [1]	ImportWeak	zero_need
+ImportBarred	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	} else if s.flags & GF_DYNAMIC != 0 && nocopy_object_word(s.cx.common, global) {	} else if s.flags & GF_DYNAMIC == 0 && nocopy_object_word(s.cx.common, global) {	some [5, 7]	some [5, 1]	ImportNeeds	library_need
+ImportFar	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	&& (s.rtype == R_X86_64_PC64 || section.writable && s.rtype == R_X86_64_PC32)	&& (section.writable && s.rtype == R_X86_64_PC32)	some [5]	none	ImportWeak	far_need
