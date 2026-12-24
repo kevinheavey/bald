@@ -101,6 +101,24 @@ pub fn select(objects: &[&CoffObject<'_>], modules: &FxHashMap<usize, (usize, Fx
     selection
 }
 
+/// Add each alias that leads to a name in `defined`.
+fn define_aliases(defined: &mut FxHashSet<Vec<u8>>, aliases: &[(&[u8], &[u8])]) {
+    let mut waiting = FxHashMap::<&[u8], Vec<&[u8]>>::default();
+    let mut reached = Vec::new();
+    for &(from, to) in aliases {
+        if defined.contains(to) {
+            reached.push(from);
+        } else {
+            waiting.entry(to).or_default().push(from);
+        }
+    }
+    while let Some(name) = reached.pop() {
+        if defined.insert(name.to_vec()) {
+            reached.extend(waiting.remove(name).into_iter().flatten());
+        }
+    }
+}
+
 /// IR references nothing defines before code generation, with their objects.
 /// Weak IR declarations remain optional even when another IR module has a
 /// plain undefined declaration, as in lld-link's merged symbol table.
@@ -128,17 +146,7 @@ pub fn undefined_with_weak(
         defined.insert([b"__imp_".as_slice(), &import.name].concat());
     }
     let aliases = bald_coff::alternate_names(objects.iter().copied())?;
-    loop {
-        let before = defined.len();
-        for &(from, to) in &aliases {
-            if defined.contains(to) {
-                defined.insert(from.to_vec());
-            }
-        }
-        if before == defined.len() {
-            break;
-        }
-    }
+    define_aliases(&mut defined, &aliases);
     let mut seen = FxHashSet::default();
     let mut undefined = Vec::new();
     for object in objects {
@@ -244,4 +252,20 @@ fn synthetic(name: &[u8]) -> bool {
             | b"__RUNTIME_PSEUDO_RELOC_LIST_END__"
             | b"___RUNTIME_PSEUDO_RELOC_LIST_END__"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::define_aliases;
+
+    #[test]
+    fn aliases_are_defined_in_any_order() {
+        let names: Vec<_> = (0..100_000).map(|at| at.to_string().into_bytes()).collect();
+        let mut aliases: Vec<_> = names.windows(2).rev().map(|pair| (pair[1].as_slice(), pair[0].as_slice())).collect();
+        aliases.extend([(b"x".as_slice(), b"y".as_slice()), (b"y", b"x"), (&names[0], &names[9])]);
+        let mut defined = rustc_hash::FxHashSet::from_iter([names[3].clone()]);
+        define_aliases(&mut defined, &aliases);
+        assert_eq!(defined.len(), names.len());
+        assert!(names.iter().all(|name| defined.contains(name)));
+    }
 }
