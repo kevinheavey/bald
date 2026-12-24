@@ -22821,6 +22821,7 @@ dependencies = [
  "bald-reloc-scan-loop",
  "bald-reloc-scan-split",
  "bald-reloc-scan-x86-64-classes",
+ "bald-reloc-scan-x86-64-imports",
  "bald-resolve-types",
  "bald-undefined-references",
  "bald-x86-got-relax",
@@ -22832,6 +22833,25 @@ name = "bald-reloc-scan-x86-64-classes"
 version = "2.1.0"
 dependencies = [
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-reloc-scan-x86-64-imports"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-abi",
+ "bald-elf-error-policy",
+ "bald-elf-types",
+ "bald-elf-x86-64",
+ "bald-error",
+ "bald-got-key",
+ "bald-input-types",
+ "bald-layout-types",
+ "bald-reloc-scan",
+ "bald-reloc-scan-loop",
+ "bald-reloc-scan-x86-64-classes",
+ "bald-resolve-types",
 ]
 
 [[package]]

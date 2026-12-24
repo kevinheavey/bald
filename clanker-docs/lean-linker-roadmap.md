@@ -1078,11 +1078,16 @@ read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) fi
 reference accepts without an error, and asks for no GOT slot. [What this assumes](#stream-10-rust-equivalence).
 `ScanClaim` itself is open.
 
+For links with shared libraries it is proved [what one relocation notes](aeneas.md#small-crates-from-one-catalog) if a library defines its symbol, and that
+the reference plans the same. State new theorems about the scan like this, with "no GOT slot" as a special case.
+
 The code of the scan should not get slower to suit Aeneas, so the fork changes instead.
 
 **Next**
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
+- Join `library_need` and `library_full` to the loop over a section (`ScanLoop`), and prove `record_got_need`: which GOT slot each type asks for. Then add
+  shared libraries as outputs, weak names, copies and dynamic relocations of symbols that the image defines itself.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
   is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in

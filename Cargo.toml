@@ -1377,6 +1377,7 @@ bald-reloc-scan-sparc64 = { path = "crates/bald-reloc-scan-sparc64", version = "
 bald-reloc-scan-tls-rescan = { path = "crates/bald-reloc-scan-tls-rescan", version = "15.0.0" }
 bald-reloc-scan-x86-64 = { path = "crates/bald-reloc-scan-x86-64", version = "12.0.0" }
 bald-reloc-scan-x86-64-classes = { path = "crates/bald-reloc-scan-x86-64-classes", version = "2.1.0" }
+bald-reloc-scan-x86-64-imports = { path = "crates/bald-reloc-scan-x86-64-imports", version = "1.0.0" }
 bald-reproduce = { path = "crates/bald-reproduce", version = "6.0.0" }
 bald-reproduce-archive = { path = "crates/bald-reproduce-archive", version = "1.0.0" }
 bald-resolve-assign = { path = "crates/bald-resolve-assign", version = "4.0.0" }

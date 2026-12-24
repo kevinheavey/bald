@@ -51,10 +51,10 @@ instance : Calls Unit where
   function17 := fun _ _ _ _ _ => fail .panic
   function18 := fun _ _ _ _ _ _ _ _ => fail .panic
   function19 := fun _ _ _ _ _ _ => fail .panic
-  function20 := fun _ => ok (.Ok ())
-  function21 := fun _ _ _ _ _ => fail .panic
-  function22 := fun _ _ _ _ _ _ => fail .panic
-  function23 := fun _ _ => fail .panic
+  function20 := fun _ _ => fail .panic
+  function21 := fun _ _ _ _ _ _ _ => fail .panic
+  function22 := fun _ _ _ _ _ => fail .panic
+  function23 := fun _ => ok (.Ok ())
 
 /-- An empty value of a field that no case reads. -/
 macro "nothing" : tactic => `(tactic| first

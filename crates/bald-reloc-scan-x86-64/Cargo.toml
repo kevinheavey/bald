@@ -24,6 +24,7 @@ bald-elf-x86-64.workspace = true
 bald-layout-placement.workspace = true
 bald-reloc-scan-split.workspace = true
 bald-reloc-scan-x86-64-classes.workspace = true
+bald-reloc-scan-x86-64-imports.workspace = true
 anyhow.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
