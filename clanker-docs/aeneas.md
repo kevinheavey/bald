@@ -745,6 +745,10 @@ The suite replaced 379 Kani harnesses:
   ranks, with zero-filled orphans after `.bss` (`sorted`). So protected sections come before other writable ones (`before`),
   if each rank fits the protection (`Fits`). That holds because `order_sections` changes the ranks of `.toc`, `.got2`
   and `.igot`; it is not translated. The later moves of notes are not covered.
+- [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
+  `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
+  unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
+  thread-local block ends before the loaded part of the file does. `NoteStage` bounds the notes, but nothing joins its types yet.
 - [LayoutStage](../verification/aeneas/LayoutStage.lean): `sited` turns the result of `LoadStage`, which follows the
   order of the file, into the fields of `BaldStage.Addressed` about numbered output sections and LOADs. `framed` derives
   its field about `.eh_frame` and `.eh_frame_hdr`. Both assume that the order leaves out only sections without memory.

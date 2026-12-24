@@ -360,6 +360,7 @@ about the shipped `scan_sections` for the x86-64 target:
 
 - `Given`, `Rowed`, `Labelled` and `Known`: the layout gives the headers the segments, sections and notes that the claims
   speak about. The table has room for its rows, which are at most 1170, and headers and notes end inside the file.
+  `LayoutRows.rowed` derives `Rowed` from the proof of the layout, with a few assumptions left.
 - `Made` and `Shaped`: the driver plans the end of the file with `bald-output-section-headers`, and writes the notes, the
   headers, the symbol tables and the section headers from the same layout. The symbol tables stay in their place.
   The contents of symbol tables are not covered, since the reference writes none.
