@@ -161,19 +161,26 @@ pub fn field(rtype: u32) -> Option<Field> {
 
 /// [`field`], and the field of each type only a `-r` link carries out: that
 /// link rebases the addend and leaves the type to the final linker.
+#[inline]
 pub fn relocatable_field(rtype: u32) -> Option<Field> {
-    field(rtype).or_else(|| {
-        Some(match rtype {
-            // BREL_ADJ, the TLS and dynamic words, BASE_ABS, ABS32_NOI,
-            // REL32_NOI, PLT32_ABS, GOT_ABS, IRELATIVE.
-            12 | 13 | 17..=23 | 31 | 55 | 56 | 94 | 95 | 160 => Field::Word,
-            39 => Field::Prel31,
-            // ABS12, SBREL_11_0_NC, GOT_BREL12, GOTOFF12, TLS_LDO12, TLS_LE12,
-            // TLS_IE12GP; then LDC_PC_G0 to G2.
-            6 | 35 | 97 | 98 | 109..=111 => Field::Pc(PcField::ArmLdr),
-            67..=69 => Field::ArmLdc,
-            _ => return None,
-        })
+    match field(rtype) {
+        None => final_only_field(rtype),
+        known => known,
+    }
+}
+
+#[cold]
+fn final_only_field(rtype: u32) -> Option<Field> {
+    Some(match rtype {
+        // BREL_ADJ, the TLS and dynamic words, BASE_ABS, ABS32_NOI,
+        // REL32_NOI, PLT32_ABS, GOT_ABS, IRELATIVE.
+        12 | 13 | 17..=23 | 31 | 55 | 56 | 94 | 95 | 160 => Field::Word,
+        39 => Field::Prel31,
+        // ABS12, SBREL_11_0_NC, GOT_BREL12, GOTOFF12, TLS_LDO12, TLS_LE12,
+        // TLS_IE12GP; then LDC_PC_G0 to G2.
+        6 | 35 | 97 | 98 | 109..=111 => Field::Pc(PcField::ArmLdr),
+        67..=69 => Field::ArmLdc,
+        _ => return None,
     })
 }
 

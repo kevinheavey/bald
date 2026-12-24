@@ -54,6 +54,32 @@ fn gnu_ignored_in(obj: &ObjectFile<'_>, section: usize) -> bool {
         || matches!((obj.e_machine, name), (EM_PPC64, b".toc" | b".toc1") | (EM_PPC, b".got2" | b".fixup"))
 }
 
+/// The symbol of each output section.
+struct SectionSymbols<'a> {
+    /// The section indices, where they do not just follow the output's order.
+    renumbered: Option<&'a [u32]>,
+    n_groups: u32,
+}
+impl SectionSymbols<'_> {
+    // Most relocations of a link need one, and the compiler left some of the
+    // calls out of line.
+    #[inline(always)]
+    fn get(&self, output_section: u32) -> Result<u32> {
+        if self.renumbered.is_some() {
+            return self.get_renumbered(output_section);
+        }
+        output_section.checked_add(1).context("relocatable section-symbol index exceeds u32")
+    }
+
+    #[cold]
+    fn get_renumbered(&self, output_section: u32) -> Result<u32> {
+        (self.renumbered.and_then(|indices| indices.get(output_section as usize)))
+            .and_then(|index| index.checked_sub(self.n_groups))
+            .filter(|index| *index != 0)
+            .context("relocation refers to a hidden output section")
+    }
+}
+
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn plan<'link>(
     par: &bald_par::Par,
@@ -65,14 +91,19 @@ pub fn plan<'link>(
     settings: (SymbolOptions<'_>, &[bald_elf_partial_align::Padding], &bald_layout_placement::Deletions),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<(RelPlan, Option<(u64, u8)>)> {
-    if settings.0.lld {
-        plan_for::<true>(par, storage, files, resolution, bin, symbols, settings, reuse)
-    } else {
-        plan_for::<false>(par, storage, files, resolution, bin, symbols, settings, reuse)
-    }
+    // Other machines have no markers that need care, and checking for them cost
+    // each relocation of an x86-64 `-r` link 1% of the link.
+    let markers = files.iter().any(|obj| matches!(obj.e_machine, EM_SH | EM_LOONGARCH));
+    let plan = match (settings.0.lld, markers) {
+        (true, false) => plan_for::<true, false>,
+        (false, false) => plan_for::<false, false>,
+        (true, true) => plan_for::<true, true>,
+        (false, true) => plan_for::<false, true>,
+    };
+    plan(par, storage, files, resolution, bin, symbols, settings, reuse)
 }
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
-fn plan_for<'link, const LLD: bool>(
+fn plan_for<'link, const LLD: bool, const MARKERS: bool>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
@@ -136,15 +167,9 @@ fn plan_for<'link, const LLD: bool>(
     } else {
         shndx_of.iter().filter(|index| **index != 0).count()
     };
-    let section_symbol = |output_section: u32| -> Result<u32> {
-        if hidden.is_empty() && bin.script_aux.order().is_empty() {
-            return output_section.checked_add(1).context("relocatable section-symbol index exceeds u32");
-        }
-        shndx_of
-            .get(output_section as usize)
-            .and_then(|index| index.checked_sub(n_groups as u32))
-            .filter(|index| *index != 0)
-            .context("relocation refers to a hidden output section")
+    let section_symbols = SectionSymbols {
+        renumbered: (!hidden.is_empty() || !bin.script_aux.order().is_empty()).then_some(&shndx_of),
+        n_groups: n_groups as u32,
     };
     let symbol_capacity =
         (n_headers + 1).checked_next_power_of_two().context("relocatable section-symbol capacity exceeds usize")?;
@@ -257,7 +282,7 @@ fn plan_for<'link, const LLD: bool>(
                     .get(section.index())
                     .context("group signature references a missing input section")?;
                 let output = placement.out_sec.output_section().context("group signature section was discarded")?;
-                section_symbol(output.index() as u32)?
+                section_symbols.get(output.index() as u32)?
             } else if si >= obj.first_global {
                 let global = resolution
                     .file_globals
@@ -337,7 +362,7 @@ fn plan_for<'link, const LLD: bool>(
                 }
                 // SH relaxation markers describe boundaries, including the
                 // end of a section; they do not name a field to write there.
-                let marker = obj.e_machine == EM_SH && bald_elf_sh4::relaxation_marker(rela.rtype());
+                let marker = MARKERS && obj.e_machine == EM_SH && bald_elf_sh4::relaxation_marker(rela.rtype());
                 let end_marker = marker && rela.r_offset == input_size;
                 if rela.rtype() != R_X86_64_NONE && rela.r_offset >= input_size && !end_marker {
                     bail!(
@@ -369,9 +394,8 @@ fn plan_for<'link, const LLD: bool>(
                         String::from_utf8_lossy(obj.section_name(input_section))
                     );
                 }
-                let operand = rela.r_addend;
-                let mut mapped_addend = operand;
-                let target = 'target: {
+                let mut mapped_addend = rela.r_addend;
+                let mut target = 'target: {
                     if discarded_alloc {
                         None
                     } else if si == 0 {
@@ -421,7 +445,7 @@ fn plan_for<'link, const LLD: bool>(
                                     .flatten()
                                 {
                                     Some((out_sec, offset)) => Some((
-                                        section_symbol(out_sec)?,
+                                        section_symbols.get(out_sec)?,
                                         i64::try_from(add_u64(offset, sym.st_value, "COMDAT survivor value")?)
                                             .map_err(|e| integer(e, "COMDAT survivor offset exceeds i64"))?,
                                     )),
@@ -434,10 +458,10 @@ fn plan_for<'link, const LLD: bool>(
                                     .checked_add_signed(rela.r_addend)
                                     .context("merged section reference overflows")?;
                                 mapped_addend = 0;
-                                Some((section_symbol(map.outsec.get())?, i64::try_from(map.map_offset(offset)?)?))
+                                Some((section_symbols.get(map.outsec.get())?, i64::try_from(map.map_offset(offset)?)?))
                             } else if let Some(output_section) = tp.out_sec.output_section() {
                                 Some((
-                                    section_symbol(output_section.get())?,
+                                    section_symbols.get(output_section.get())?,
                                     i64::try_from(add_u64(tp.offset, sym.st_value, "section-symbol value")?)
                                         .map_err(|e| integer(e, "section-symbol addend exceeds i64"))?,
                                 ))
@@ -471,16 +495,15 @@ fn plan_for<'link, const LLD: bool>(
                 // That an R_LARCH_ALIGN has a symbol says how to read its addend
                 // (log2 of the alignment). Which symbol does not matter: keep
                 // one, and the addend, if this one is dropped or a section.
-                let target = if obj.e_machine == EM_LOONGARCH
+                if MARKERS
+                    && obj.e_machine == EM_LOONGARCH
                     && rela.rtype() == 102
                     && si != 0
                     && (target.is_none() || sym.sym_type() == STT_SECTION)
                 {
                     mapped_addend = rela.r_addend;
-                    Some((section_symbol(p.out_sec.output_index() as u32)?, 0))
-                } else {
-                    target
-                };
+                    target = Some((section_symbols.get(p.out_sec.output_index() as u32)?, 0));
+                }
                 let relaxed = deletions.remap(input_id, rela.r_offset.into()).get();
                 let relaxed = legacy.as_ref().map_or(relaxed, |array| array.offset(relaxed));
                 let r_offset = add_u64(p.offset, relaxed, "relocation output offset")?;
@@ -497,6 +520,7 @@ fn plan_for<'link, const LLD: bool>(
                     );
                     tombstones.push((p.out_sec.output_index(), r_offset, rela.rtype(), value));
                 }
+                let input = rela;
                 let rela = Rela { r_addend: mapped_addend, ..rela };
                 let (source, rewritten_target) = if LLD && target.is_none() {
                     let section_symbol = sym.sym_type() == STT_SECTION;
@@ -504,12 +528,13 @@ fn plan_for<'link, const LLD: bool>(
                 } else {
                     (rela, target)
                 };
-                let mut relocation = bald_elf_partial_reuse::rewrite(source, r_offset, rewritten_target, got2, reuse)?;
+                let relocation = bald_elf_partial_reuse::rewrite(source, r_offset, rewritten_target, got2, reuse)?;
                 if marker && relocation.r_info != 0 {
                     // Its operand, not an offset into the section it names.
-                    relocation.r_addend = operand;
+                    records.push(Rela { r_addend: input.r_addend, ..relocation });
+                } else {
+                    records.push(relocation);
                 }
-                records.push(relocation);
             }
             Ok(())
         },

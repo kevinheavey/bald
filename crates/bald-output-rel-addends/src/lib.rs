@@ -50,11 +50,15 @@ pub fn write_rel_addends(
         let section_offset =
             *section_offsets.get(section_index).context("REL relocation layout is missing an output section")?;
         for relocation in relocations {
-            let Some(width) = field_width(arch, relocation.rtype()) else {
-                if relocation.r_addend != 0
-                    && arch.is_arm()
-                    && bald_elf_arm::relocatable_field(relocation.rtype()).is_none()
-                {
+            // Looked up once: `-r` output has millions of these.
+            let kind = arch.is_arm().then(|| bald_elf_arm::relocatable_field(relocation.rtype())).flatten();
+            let width = match kind {
+                Some(kind) => Some(kind.width()).filter(|&width| width != 0),
+                None if arch.is_arm() => None,
+                None => field_width(arch, relocation.rtype()),
+            };
+            let Some(width) = width else {
+                if relocation.r_addend != 0 && arch.is_arm() && kind.is_none() {
                     bail!(
                         "{} at {:#x} in section {}: a relocatable link cannot move the addend of this type",
                         bald_elf_arm::names::rtype_name(relocation.rtype()),
@@ -77,7 +81,7 @@ pub fn write_rel_addends(
             let addend = relocation.r_addend;
             if arch.is_arm() {
                 let rtype = relocation.rtype();
-                let kind = bald_elf_arm::relocatable_field(rtype).context("ARM relocation without a field")?;
+                let kind = kind.context("ARM relocation without a field")?;
                 let kept = if arch.big_endian() {
                     rewrite_arm::<true>(field, kind, rtype, addend)
                 } else {
