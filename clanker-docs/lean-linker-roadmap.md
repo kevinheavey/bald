@@ -52,6 +52,11 @@ have all passed on a recent `main`, fetch and see what changed since:
 - For proofs, `scripts/changed-proofs.py REV` tells you which these are. REV is the commit of your
   last proof run, so that it covers both your commits and what `main` brought. Prove its first
   list again and compare the translations of the second, both with the commands that it prints.
+- If that list is long because of other streams' commits, commit your work, rebase and use
+  `scripts/changed-proofs.py origin/main` instead. It lists only what your own commits can break. Every other
+  proof reads what it reads on `main`, so your push can't break it. Do both lists on the rebased tree. If `main` moves
+  again before you push, run the script with the commit of that proof run, and rerun only those of your list that
+  it names again. If a proof fails without your commits too, tell stream 107 and push.
 
 Push finished work to your session's own branch before you start, so that it is not lost
 with the container. After three failed tries, leave it there and tell stream 107,
@@ -108,6 +113,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Finished |
 | [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
+| [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference still refuses | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1126,7 +1132,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 ### Options that the reference refuses
 
 Bald accepts 142 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
-reference should support, the most useful first. Nothing here is decided or started. A search for the
+reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
+adds the first five rows. The others are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
 `debug`, `dll`, `export`, `fuse-ld`, `help`, `help-all`, `help-hidden`, `out-implib`, `pic-veneer`, `print-sysroot`,
 `reproduce`, `target-help` and `trace`, some of them certainly for other programs. The order and the users below are
@@ -1631,6 +1638,33 @@ Most options that Lean had stopped supporting work again, and [the document](tra
 - Comparing in parallel takes three times the processor time of comparing in turn, as all tasks count references to the same objects.
 - [Replays of recorded links](link-capture.md) keep all inputs in memory, so the debug builds of Firefox and Clang do not fit there.
 - zstd debug sections need a decompressor in Lean.
+
+## Stream 117: common options that the reference refuses
+
+Add the first five rows of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
+takes the default flags of distributions and the usual flags of kernels, boot code and firmware. Own these options
+in the parser and the code for them in the stages of the reference.
+
+For each option, compare with GNU ld and LLD first: real links that check the file, the exit status and, for reports,
+the text that programs may read. Follow the linker that `--flavor` names. If Bald differs from it, add a test and
+fix Bald in a separate commit, or record why the difference is right.
+
+**Next**
+- `--package-metadata`: the note `.note.package`, with the escapes that GNU ld and LLD accept in its text.
+- `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`: the addresses, the segments they give and where the headers go. Include
+  sections that no input has, addresses that are not aligned to a page, and overlaps.
+- `-n`, `-N`, `--nmagic` and `--omagic`: alignment and permissions of the segments, whether headers are loaded, and what
+  they change about the search for shared libraries.
+- `--error-rwx-segments` and `--error-execstack`, with the order of the positive and negative forms.
+- The reports: `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `--trace`, `-y` and `--trace-symbol`.
+
+**Limits.** The [claims about an ordinary link](#streams-75-to-95-prove-an-elf-link) must stay true. The refusal of an option
+keeps it out of the claims, so when the reference starts to take it, exclude it in `unshared` in the same commit, unless the
+claim is proved with it. Streams 85, 89 and 90 own the proofs and `unshared`: tell them what you add. Don't make the stages
+harder to prove for ordinary links. Where an option changes the layout, prefer a separate case to a condition in the common one.
+
+**Done when** the reference takes all these options in both modes, tests in CI compare it with GNU ld and LLD, a small
+freestanding program with each layout option starts, and [the list of options](link-options.md) is up to date.
 
 ## Not planned
 

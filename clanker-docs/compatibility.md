@@ -2068,6 +2068,13 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   relaxing link keeps it aligned (GNU ld PR 34175). Code whose only marker
   is an `R_RISCV_ALIGN` shrinks too and counts as relaxable (GNU ld and LLD
   18 skip it, and the final link misaligns the input or fails).
+- <a id="relaxation-labels"></a>Deliberate choice, also on LoongArch: `.symtab` leaves out the assembler's
+  temporary labels (`.L*`, `L0^A`) in both modes, as GNU ld does by default.
+  Assemblers keep them in objects only so that the linker can relax.
+  ld.lld keeps most by default, and `L0^A` even with `-X`, which Clang
+  passes on both machines and GCC on RISC-V. LLVM's symbolizer then names
+  addresses inside a function `L0`. `--discard-none` keeps them. With
+  `--emit-relocs`, relocations keep their targets without them.
 - Under any `SUBALIGN`, what `R_RISCV_ALIGN` keeps is measured again on each
   layout until it settles, as the input may sit below its own alignment.
 - A PC-relative address of an IFUNC in a library or PIE is its local stub,
@@ -2159,6 +2166,7 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   delete it regardless, and branches land one instruction too far.
 - **Layout**: non-PIE base 0x120000000; 64 KiB max page size (mold's; GNU ld
   uses 16 KiB).
+- `.symtab` has [no relaxation labels](#relaxation-labels), also in LLD mode.
 - No range-extension thunks (as in mold): compilers emit CALL36.
 
 **loongarch32** (`-m elf32loongarch`, text at 0x10000) shares the above at
