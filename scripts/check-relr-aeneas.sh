@@ -421,7 +421,8 @@ RS
     # count and read closure, including the extended section index lookup.
     grep -Fq 'let symbols = image.elf.symbols(par, table).ok_or(' "$dynsym"
     grep -Fq 'let symbols = image.dynsym.and_then(|table| image.elf.symbols(par, table)).unwrap_or_default();' "$src"
-    for binding in 'let table = self.bytes(index)?;' 'return (0..count).map(read).collect();' \
+    for binding in 'let table = self.bytes(index)?;' 'let mut symbols = Vec::with_capacity(count);' \
+        'for i in 0..count {' 'symbols.push(read(i)?);' 'return Some(symbols);' \
         'let symbols: Vec<Symbol> = par.into_iter(0..count).map(or_note).collect();' \
         '(!failed.into_inner()).then_some(symbols)'; do
         grep -Fq "$binding" "$elf" || { echo "Unexpected symbol collection at $binding" >&2; exit 1; }
@@ -435,6 +436,7 @@ RS
     sed -n '/^    pub fn symbols(/,/^    }$/ { s/^        let count = \(.*\);$/\1/p; }' "$elf"
     echo '}'
     echo 'fn symbol_at(table: &[u8], extended: Option<&[u8]>, i: usize) -> Option<Symbol> {'
+    sed -n '/^    pub fn symbols(/,/^    }$/ { /^        let rows = /p; }' "$elf"
     sed -n '/^        let read = |i: usize| {$/,/^        };$/ {
         /^        let read =/d; /^        };/d; s/self.extended/extended/; p
     }' "$elf"
@@ -466,13 +468,16 @@ RS
     view="$root/crates/bald-elf64-view/src/lib.rs"
     echo 'fn name_index(encoded: u16, first_link: u32) -> usize {'
     sed -n '/^pub fn section_name_index(/,/^}/ { /^pub fn/d; s/headers.get(0).map_or(0, |first| first.u32_le::<40>() as usize)/first_link as usize/; p; }' "$view"
-    # The driver models directory traversal and the byte-name comparison.
+    # Elf::find compares at the offset that a header gives.
+    echo "fn is_named(names: &[u8], section: &Section, name: &[u8]) -> bool {"
+    sed -n '/^    pub fn find(/,/^    }$/ { /^            let ends = /,/^            place\.is_some_and/p; }' "$elf"
+    echo '}'
+    # The driver models directory traversal in order, for names without a zero byte.
     # Keep its input bindings synchronized with the production callers.
     for binding in 'let shoff = u64_at(data, 40)?;' 'if shoff == 0 { 0 } else { u16_at(data, 60)? }' \
         'let shstrndx = u16_at(data, 62)?;' 'bald_elf64_view::section_name_index(sections, shstrndx)' \
         'let names = self.sections.get(self.header.shstrndx)?.bytes(self.data)?;' \
-        'string(names, self.sections.get(index)?.name)' \
-        '(0..self.sections.len()).find(|&i| self.section_name(i) == Some(name))' \
+        'if name.contains(&0) {' 'self.sections.iter().position(|section| {' \
         'self.sections.get(index)?.bytes(self.data)' 'return Some(&[]);'; do
         grep -Fq "$binding" "$elf" || { echo "Unexpected section lookup at $binding" >&2; exit 1; }
     done
