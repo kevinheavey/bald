@@ -170,7 +170,7 @@ def fallback : List Trace :=
    [.fast, .none, .expand, .scripts, .failure],
    [.fast, .none, .expand, .scripts, .implied, .failure],
    [.fast, .none, .expand, .scripts, .implied, .prepare, .err, .failure],
-   [.fast, .none, .expand, .scripts, .implied, .prepare, .ok, .finish]]
+   [.fast, .none, .expand, .scripts, .implied, .prepare, .ok, .finish, .locate]]
 
 /-- Bound the normal shapes after inlining both full-link pool strategies.
 Failure while preparing pools may precede a probe. Only a decline leads

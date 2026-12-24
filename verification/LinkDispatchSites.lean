@@ -103,7 +103,8 @@ def fullLabels : Labels := ⟨
 
 def expandedLabels : Labels := ⟨
   [(0, " = prepare_link_expanded(", .prepare),
-   (4, "_0 = finish_link_expanded(", .finish),
+   (4, "_12 = finish_link_expanded(", .finish),
+   (7, "_0 = Result::<(), anyhow::Error>::map_err::<anyhow::Error, {closure", .locate),
    (5, "::from_residual(", .failure)],
   [(2, "0", .ok),
    (2, "1", .err)]⟩
