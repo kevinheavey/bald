@@ -22,7 +22,7 @@ RELATIVE, IRELATIVE = 8, 37
 UNWINDING = {"__do_init", "__do_fini"}
 
 # Raise this when a change here can change a verdict: earlier results then count as missing.
-VERSION = 3
+VERSION = 6
 
 
 class Image:
@@ -104,6 +104,10 @@ class Image:
         at = data.find(b"\xff\x25")
         return address+at+6+struct.unpack_from("<i", data, at+2)[0] if 0 <= at <= 6 and len(data) >= at+6 else None
 
+    def missing(self, address):
+        """Whether a call of this address is one of an undefined weak function, which has no address or a stub for none."""
+        return address == 0 or bool(at := self.stub(address)) and self.slot(at) == ("address", 0)
+
 
 class Pair:
     def __init__(self, ours, theirs):
@@ -112,6 +116,8 @@ class Pair:
 
     def _same(self, a, b, depth=0):
         """Whether an address of one file leads to the same thing as one of the other file."""
+        if 0 in (a, b) and self.a.missing(a) and self.b.missing(b):
+            return True
         first, second = self.a.section(a), self.b.section(b)
         if first is None or second is None:
             return bool(self.a.names(a) & self.b.names(b))
@@ -152,7 +158,8 @@ class Pair:
                     continue
                 target = struct.unpack_from("<i", p, far)[0]+(0 if direct == b"\xc7" else start+far+4)
                 slot = other.slot(end+at+6+struct.unpack_from("<i", q, at+2)[0])
-                if slot and slot[0] == "address" and (self.same(slot[1], target) if flip else self.same(target, slot[1])):
+                # An undefined weak symbol is at 0 in both.
+                if slot and slot[0] == "address" and (target == slot[1] == 0 or (self.same(slot[1], target) if flip else self.same(target, slot[1]))):
                     return at+6
         return None
 
