@@ -869,8 +869,9 @@ fn lay_out(
             ));
         }
         let executable = section.flags & SHF_EXECINSTR != 0;
-        if executable && section.flags & SHF_WRITE != 0 {
-            return Err("writable executable sections need a full link".into());
+        // `ld.lld` refuses the mergeable ones.
+        if section.flags & SHF_WRITE != 0 && (executable || section.flags & bald_elf_types::SHF_MERGE != 0) {
+            return Err("writable sections with code or mergeable data need a full link".into());
         }
         let shared = pinned_in[i].iter().any(|(_, pinned)| pinned.shared);
         // A definition folding put at an address that is other sections'

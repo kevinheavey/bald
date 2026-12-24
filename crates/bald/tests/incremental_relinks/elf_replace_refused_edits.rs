@@ -103,6 +103,38 @@ fn a_comdat_copy_the_image_holds_replaces_a_weak_definition_that_goes() {
     run("11\n");
 }
 
+/// The loader finds `.interp` by a program header, which a patch adds none of.
+#[test]
+fn a_shared_library_that_gains_or_loses_an_interpreter_links_in_full() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    compile(dir, "main.c", "int value(void);\nint total(void) { return value() + 1; }\n");
+    let bin = format!("-B{}", dir.display());
+    let interpreted = || {
+        let inputs = ["-shared", &bin, "-fuse-ld=bfd", "main.o", "value.o", "-Wl,--incremental", "-o", "out.so"];
+        let output = gcc(dir, &inputs);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let elf = std::fs::read(dir.join("out.so")).unwrap();
+        let count = usize::from(u16::from_le_bytes(elf[56..58].try_into().unwrap()));
+        let header = elf[64..].chunks(56).take(count).find(|header| header[0] == 3)?;
+        let field = |at: usize| usize::try_from(u64::from_le_bytes(header[at..at + 8].try_into().unwrap())).unwrap();
+        Some(String::from_utf8_lossy(&elf[field(8)..][..field(32)]).into_owned())
+    };
+    let value = "int value(void) { volatile int x = 4; return x; }\n";
+    let with =
+        |path: &str| format!("{value}const char interp[] __attribute__((section(\".interp\"), used)) = \"{path}\";\n");
+    compile(dir, "value.c", value);
+    assert_eq!(interpreted(), None);
+    for path in ["/lib64/ld-linux-x86-64.so.2", "/lib/ld.so"] {
+        compile(dir, "value.c", &with(path));
+        assert_eq!(interpreted(), Some(format!("{path}\0")));
+    }
+    compile(dir, "value.c", value);
+    assert_eq!(interpreted(), None);
+}
+
 /// One object reads a library's variable by its offset and by a call, as
 /// `ld -r` of `-fPIE` and `-fPIC` code does. The slot of the offset is not
 /// what the call takes.

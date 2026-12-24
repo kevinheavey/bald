@@ -3,8 +3,9 @@
 use bald_elf_types::{SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_NOTE, SHT_PREINIT_ARRAY};
 
 /// What compilers and linkers name loaded sections, or start their names
-/// with before a dot.
-const STANDARD: [&[u8]; 49] = [
+/// with before a dot. `.interp` is not among them: the loader finds it by its
+/// place, which a program header gives.
+const STANDARD: [&[u8]; 48] = [
     b".text",
     b".ltext",
     b".rodata",
@@ -36,7 +37,6 @@ const STANDARD: [&[u8]; 49] = [
     b".note",
     b".gnu",
     b".debug_gdb_scripts",
-    b".interp",
     b".hash",
     b".dynsym",
     b".dynstr",
@@ -91,7 +91,7 @@ mod tests {
         for name in [&b".text"[..], b".text.unlikely.f", b".data.rel.ro.x", b".rodata.str1.1", b".got.plt", b".bss.b"] {
             assert!(!is_custom(name, 0), "{}", name.escape_ascii());
         }
-        for name in [&b".cmds"[..], b".mytab", b".textual", b"set_x", b".database.x"] {
+        for name in [&b".cmds"[..], b".interp", b".mytab", b".textual", b"set_x", b".database.x"] {
             assert!(is_custom(name, 0), "{}", name.escape_ascii());
         }
     }
