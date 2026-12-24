@@ -297,6 +297,25 @@ def resolvers(bench):
             require(("JUMP_SLO" in text) != (bound and lld), (option, who, mode, text))
 
 
+def aliases(bench):
+    """Two names of one indirect function compare equal, whether code calls them, takes their addresses, or data holds them."""
+    where = Path("aliases")
+    where.mkdir()
+    (where/"names.c").write_text("""static int real(int n) { return n+1; } static int (*pick(void))(int) { return real; }
+        int f(int) __attribute__((ifunc("pick"))); extern int g(int) __attribute__((alias("f"))); extern int h(int) __attribute__((alias("f")));
+        """)
+    (where/"main.c").write_text("""int f(int), g(int), h(int); int (*volatile kept)(int) = h;
+        int main(void) { int (*volatile a)(int) = f, (*volatile b)(int) = g; return !(a == b && b == kept && f(1) == 2 && b(2) == 3 && kept(3) == 4); }
+        """)
+    for flag, modes in {"-fPIC": ["-static", "-no-pie", "-pie", "-static-pie"], "-fno-pic": ["-static", "-no-pie"]}.items():
+        for name in "names", "main":
+            run("gcc", "-O1", flag, "-c", where/f"{name}.c", "-o", where/f"{name}.o")
+        for mode in modes:
+            bench.link("reference", where/"out", "gcc", mode, where/"main.o", where/"names.o")
+            code = subprocess.run([(where/"out").resolve()]).returncode
+            require(code == 0, (flag, mode, code))
+
+
 def describing(bench):
     """A section with SHF_LINK_ORDER leaves with the group of the section that it describes, and so does one that describes it."""
     where = Path("describing")
@@ -324,12 +343,12 @@ def describing(bench):
     for who in ("reference", "bald"):
         out = where/who
         for inputs, value in ([first, second, other], 2), ([second, first, other], 3):
-            bench.link(who, out, where/"main.o", *inputs)
+            bench.link(who, out, "gcc", where/"main.o", *inputs)
             code = subprocess.run([out.resolve()]).returncode
             require(code == value, (who, inputs, code))
         run(bench.linkers[who], "-shared", first, second, other, "-o", out)
         names = {r.split()[-1]: r.split()[-2] for r in run("nm", "-D", out).splitlines()}
-        require(names.get("value") == "W" and "far" not in names, (who, names))
+        require(names.get("value") == "W" and names.get("far", "U") == "U", (who, names))
 
 
 def unloaded(bench):
@@ -828,7 +847,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

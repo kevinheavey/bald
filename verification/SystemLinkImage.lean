@@ -101,11 +101,14 @@ def defined (k : Key) : Nat :=
   | .layout _ => x.boundary (x.plan.label k)
   | _ => 0
 
+/-- Two names of one indirect function compare equal, so both have the address of the first one's stub. -/
+def leader (k : Key) (n : Nat) : Nat := (x.plan.resolvers.findIdx? fun j => x.plan.place j == x.plan.place k).getD n
+
 /-- S in the relocation formulas. A name bound by the loader has a
 fixed address only through a PLT entry or a copy, and is zero otherwise. -/
 def symbol (k : Key) : Nat :=
   match x.resolverAt[k]? with
-  | some n => x.stub (x.plan.calls.size+n)
+  | some n => x.stub (x.plan.calls.size+x.leader k n)
   | none =>
     if !x.plan.dynamic k then x.defined k else
     if x.plan.canonical.contains k then ((x.callAt[k]?).map x.stub).getD 0 else
