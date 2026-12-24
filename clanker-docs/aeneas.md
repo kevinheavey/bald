@@ -1124,6 +1124,12 @@ The suite replaced 379 Kani harnesses:
   succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
   symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
   `GnuHashShape` gives, and is for 64-bit files. That `hash_of` gives the hash of the symbol's name is not proved.
+- [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
+  `write_needs` and `write_definitions` fill a section of the right size with exactly the bytes that
+  [DynWriter](dyn-writer.md) lists for the records, or `write_needs` and `write_definitions` fail because a count does not fit its 16 bits.
+  `needs_size` and `definitions_size` return the right size if they succeed.
+- [SectionStart](../verification/aeneas/SectionStart.lean): the place that `section_start` returns for such a table is the start of its
+  section in the file, and the table fits both the section and the file.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
@@ -2971,9 +2977,7 @@ exactly the listed calls, in this order and with these arguments. `scripts/check
   checks the types, operators, constants and argument positions that the
   standalone index and strength rules rely on.
 * The [version layout](dyn-layout.md) checks cover assignment, strength
-  and provider selection. [Writer.lean](../verification/aeneas/control/Writer.lean)
-  proves byte equality for all five record constructors given their
-  field values and checks the branches and strides in the Rust loops.
+  and provider selection. The [writers](dyn-writer.md) of the version tables have functional proofs.
 * Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
   dimensions, the total table size and the writer of the table have functional proofs.
 * The [x86-64 relocation](dyn-emit.md) checks prove field equations

@@ -15976,7 +15976,6 @@ dependencies = [
  "bald-output-section-bits",
  "bald-parallel-write",
  "bald-test-support-output-section",
- "bytemuck",
 ]
 
 [[package]]

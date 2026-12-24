@@ -1,4 +1,4 @@
--- Successful write specification. The Aeneas operands and paths are checked in aeneas/control/Writer.lean.
+-- Successful write specification. aeneas/VersionTables.lean proves that the shipped writers produce the bytes that `DynWriter` lists.
 import RelrCodec
 
 namespace Relr.Dynamic.Writer

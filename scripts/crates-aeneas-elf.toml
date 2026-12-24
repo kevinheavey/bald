@@ -292,15 +292,20 @@ cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
 [output-dyn-meta]
-roots = ["crate::write_gnu_table"]
-include = ["bald_binary_read::_", "bald_elf_hash::_"]
+roots = ["crate::write_gnu_table", "crate::section_start", "crate::write_symbol_versions", "crate::needs_size", "crate::write_needs", "crate::definitions_size", "crate::write_definitions"]
+include = ["bald_binary_read::_", "bald_elf_hash::_", "bald_layout_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]
 labels = true
-cases = "GnuTableCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"] }
+cases = "DynMetaCases"
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"] }
 
 [output-dyn-meta.models]
 "anyhow.Error" = "Unit"
 "anyhow.__private.format_err" = "fun _ => ok ()"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"bald_error.implementation.integer_context_message" = "fun _ _ => ok ()"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 16 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
 
 [gc-closure]
 seconds = 990
