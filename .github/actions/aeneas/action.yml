@@ -56,7 +56,29 @@ runs:
           timeout 300 gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/aeneas-tools.zip" || return
           unzip -p "$RUNNER_TEMP/aeneas-tools.zip" | tar --zstd -xf - -C "$RUNNER_TEMP/aeneas"
         }
-        if fetch; then
+        # After the pin changes, that workflow needs 18 minutes, and a job no less.
+        # Wait for it, unless it still waits for a runner, which this job may hold.
+        building() {
+          local sha
+          [[ $GITHUB_WORKFLOW_REF != */aeneas-tools.yml@* ]] || return
+          sha=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/aeneas-tools.yml/runs" \
+            -f status=in_progress -f branch="$SOURCE_BRANCH" --jq '.workflow_runs[0].head_sha // empty') || return
+          [[ -n "$sha" ]] || return
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GITHUB_REPOSITORY/contents/scripts/check-relr-aeneas.sh?ref=$sha" | grep -xF "pin=$PIN" > /dev/null
+        }
+        found() {
+          local tries
+          for tries in {1..25}; do
+            if fetch; then return; fi
+            building || break
+            echo "Waiting for the workflow that builds $name"
+            sleep 60
+          done
+          # It may have ended between the two.
+          fetch
+        }
+        if found; then
           echo "found=true" >> "$GITHUB_OUTPUT"
         else
           echo "::warning title=Aeneas tools::Found no artifact $name, so this job builds them."

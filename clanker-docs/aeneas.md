@@ -26,8 +26,8 @@ Bald's own code is checked anew, and the `relr` job compiles all of these module
 from scratch in each run on main.
 
 CI keeps the built tools as an artifact. When the pin changes on `main`, [one job](../.github/workflows/aeneas-tools.yml)
-rebuilds them for all proof jobs, in about 20 minutes. Start the proof workflows after it: a job that finds
-no artifact builds the tools itself and says so in a warning. They were a cache before. Its 2 GB were
+rebuilds them for all proof jobs, in about 20 minutes. Proof jobs that start meanwhile wait for it. A job that
+finds neither the artifact nor that build makes the tools itself and says so in a warning. They were a cache before. Its 2 GB were
 gone 45 minutes after the build, since GitHub drops the oldest beyond 10 GB, and 23 jobs took 15 minutes longer.
 
 The workflow runs nightly on main and for pull requests that touch its inputs.
