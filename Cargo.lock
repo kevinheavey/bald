@@ -3193,6 +3193,7 @@ dependencies = [
  "bald-layout-bin-types",
  "bald-layout-common-storage",
  "bald-layout-control",
+ "bald-layout-dyn-common",
  "bald-layout-dyn-demand",
  "bald-layout-placement",
  "bald-memory-advice",
@@ -24948,8 +24949,8 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-input-types",
- "bald-script-fill-eval",
  "bald-layout-control",
+ "bald-script-fill-eval",
 ]
 
 [[package]]

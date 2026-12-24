@@ -47,8 +47,6 @@ not only a fix.
 
 ## Diagnostics: wording, order and completeness
 
-- GNU's "DSO missing from command line" is missing, and a failed link does not
-  add "needed by ... not found" to an undefined reference of an object.
 - Mach-O: no "cannot export hidden symbol" warning for a symbol of a
   `-hidden-l` library (the symbol stays hidden, as with ld64.lld); the
   `-application_extension` warning names only the install name; a

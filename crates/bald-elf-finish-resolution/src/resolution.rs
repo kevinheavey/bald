@@ -4,6 +4,7 @@ use bald_elf_lto_diagnostics::check;
 use bald_elf_section_edits::discard_common;
 use bald_input_types::FileRef;
 use bald_layout_bin_types::{PreLayout, PreLayoutPrescan};
+use bald_layout_dyn_common::needed;
 use bald_resolve_types::{self as resolve_types, Resolution};
 use {bald_gc_pre::GcPre, bald_resolve_shards::ResolveMid};
 use {bald_layout_bin_core::MergePreparation, bald_layout_bin_merge_dedup::prescan_merge_pipelined};
@@ -580,6 +581,21 @@ pub fn run<'link>(
             .chain(resolution.undefined_tail..resolution.globals.len())
             .map(|index| &resolution.globals[index])
             .filter(|global| global.rank == resolve_types::RANK_UNDEF);
+        if !resolve.symbols.ld_lld {
+            let names = undefined.clone().map(|global| global.name());
+            let mut used = vec![false; dsos.len()];
+            for global in resolution.globals.iter() {
+                if let resolve_types::Definition::Dynamic { source, .. } = global.def
+                    && let Some(dso) = source.dso()
+                {
+                    used[dso.index()] = true;
+                }
+            }
+            let used = |index: usize| used[index];
+            for hint in undefined_hints(dsos, gc.needed, used, names) {
+                diag.warn(format_args!("{hint}"));
+            }
+        }
         if undefined.into_iter().any(|global| dsos.iter().any(|dso| dso.defs.table_misses(global.name()))) {
             bald_dso_gnu_hash::distrust_tables();
         }
@@ -695,4 +711,33 @@ fn versions_bind_no_sections(mid: &bald_resolve_shards::ResolveMid<'_>, files: &
             symbol.is_undef() && [&name[..at], name].iter().all(|name| !defined_in_section(mid, name))
         })
     })
+}
+
+/// What GNU ld adds to a failed link's undefined references: the libraries it
+/// could not find, and those it loaded that define such a name, which only
+/// those on the line may provide.
+#[cold]
+fn undefined_hints<'n>(
+    dsos: &[bald_dynamic::SharedObject<'_>],
+    loaded: &needed::NeededLibraries<'_>,
+    used: impl Fn(usize) -> bool,
+    undefined: impl Iterator<Item = &'n [u8]>,
+) -> Vec<String> {
+    let kept = needed::closure(dsos, |index| !dsos[index].as_needed || used(index), loaded);
+    let mut hints = kept.missing_warnings();
+    for name in undefined {
+        let provider = loaded
+            .libraries
+            .iter()
+            .enumerate()
+            .find(|&(index, library)| kept.keeps_loaded(index) && library.definition(name).is_some());
+        if let Some((_, library)) = provider {
+            hints.push(format!(
+                "symbol `{}' is defined in {}: DSO missing from command line",
+                String::from_utf8_lossy(name),
+                library.name
+            ));
+        }
+    }
+    hints
 }
