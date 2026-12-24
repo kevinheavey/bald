@@ -565,6 +565,12 @@ pub struct ShardDedup<'link> {
     pub writes: Option<Vec<Vec<MergeWrite<'link>>>>,
 }
 
+/// The length and the alignment of a name's region in each shard.
+#[inline]
+pub fn name_regions<const SHARDS: usize>(shards: &[ShardDedup<'_>], name: usize) -> [(u64, u64); SHARDS] {
+    std::array::from_fn(|sh| (shards[sh].sizes[name], shards[sh].aligns[name]))
+}
+
 pub enum PreDedup<'link> {
     Small(PreDedupN<'link, SMALL_MERGE_OFFSETS>),
     Large(PreDedupN<'link, LARGE_MERGE_OFFSETS>),

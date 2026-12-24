@@ -21,4 +21,15 @@ def RowRebased : Option Nat :=
   | .ok row => some row.out_off.val
   | _ => none
 
+/-- The bases for the first of three output sections, which has the second name. -/
+def TableBased : Option (List Nat) :=
+  let bases : Result (Array Std.U32 2#usize) := do
+    let names ← names_of_outputs (.from [2#u32,0#u32] (by simp; scalar_tac)) 3#usize
+    bases_in names.slice (.from [Array.make 2#usize [10#u64,20#u64],Array.make 2#usize [30#u64,40#u64]] (by simp; scalar_tac)) 0#u32
+  match bases.match with
+  | .ok bases => some (bases.val.map fun x : Std.U32 => x.val)
+  | _ => none
+
+def OutputNamed := TableBased
+
 end ShardRegionsCases

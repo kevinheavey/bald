@@ -237,4 +237,11 @@ def ShardsCounted : Option (Bool × Bool) := got (do
   let b ← bald_layout_bin_merge_core.countable 1048576#usize 1#u64 4398046511104#u64
   ok (a,b))
 
+/-- The regions of the second name in two shards. -/
+def RegionsNamed : Option (List (Nat × Nat)) :=
+  let vec (a b : Std.U64) : alloc.vec.Vec Std.U64 := .from [a,b] (by simp; scalar_tac)
+  got (do
+    let r ← name_regions 2#usize (slice [⟨vec 5#u64 7#u64,vec 2#u64 1#u64,none⟩,⟨vec 6#u64 9#u64,vec 4#u64 8#u64,none⟩]) 1#usize
+    ok (r.val.map fun p => (p.1.val,p.2.val)))
+
 end MergeTableCases

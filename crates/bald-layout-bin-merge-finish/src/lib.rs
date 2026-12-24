@@ -7,7 +7,7 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::MergeInputId;
-use bald_layout_bin_merge_dedup::{PreDedupN, expand_results, first_result, ordered_starts};
+use bald_layout_bin_merge_dedup::{PreDedupN, expand_results, first_result, name_regions, ordered_starts};
 use bald_layout_bin_merge_names::MergeNameId;
 use bald_layout_merge_types::{FragMap, LazyFrags, MergeFrag, MergeWritePlan, MergeWritePlanBuilder, OutputSectionId};
 use bald_layout_placement::{Placement, merge::MergeRows};
@@ -57,6 +57,31 @@ fn place_name<const SHARDS: usize>(ordinary: u64, regions: [(u64, u64); SHARDS])
     }
     let (bases, size) = lay_shards(0, regions);
     if size <= u32::MAX as u64 { Some((bases, size, true)) } else { None }
+}
+
+/// The merged name in each of `sections` output sections, given the section of each name.
+#[inline]
+fn names_of_outputs(osec_of: &[OutputSectionId], sections: usize) -> Vec<Option<MergeNameId>> {
+    let mut names = vec![None; sections];
+    for name in 0..osec_of.len() {
+        names[osec_of[name].index()] = Some(MergeNameId::from_usize_unchecked(name));
+    }
+    names
+}
+
+/// The bases of the shards in an output section, given those of each name.
+#[inline]
+fn bases_in<const SHARDS: usize>(
+    name_of_output: &[Option<MergeNameId>],
+    shard_base: &[[u64; SHARDS]],
+    outsec: OutputSectionId,
+) -> [u32; SHARDS] {
+    let name = name_of_output[outsec.index()];
+    let Some(name) = name else {
+        return [0; SHARDS];
+    };
+    let bases = &shard_base[name.index()];
+    std::array::from_fn(|shard| bases[shard] as u32)
 }
 
 /// Move a shard's fragment to the place of the shard.
@@ -169,10 +194,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
 
     // Lay the shard regions end to end within each output section. The
     // fixed-size per-section array avoids a per-section allocation.
-    let mut name_of_output: Vec<Option<MergeNameId>> = vec![None; noutsec];
-    for (ni, &os) in osec_of.iter().enumerate() {
-        name_of_output[os.index()] = Some(MergeNameId::from_usize_unchecked(ni));
-    }
+    let name_of_output = names_of_outputs(&osec_of, noutsec);
     // By name: a partial link has far more sections than merged names.
     let mut shard_base = vec![[0u64; SHARDS]; names.len()];
     let mut behind = Vec::new();
@@ -180,7 +202,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         let Some(name) = name_of_output[osec_i] else {
             continue;
         };
-        let regions = std::array::from_fn(|sh| (shards[sh].sizes[name.index()], shards[sh].aligns[name.index()]));
+        let regions = name_regions(&shards, name.index());
         let osec = &mut outsecs.secs[osec_i];
         let ordinary = osec.size;
         let Some((bases, size, others_behind)) = place_name(ordinary, regions) else {
@@ -196,10 +218,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         }
     }
 
-    let shard_base = |outsec: OutputSectionId| match name_of_output[outsec.index()] {
-        Some(name) => shard_base[name.index()],
-        None => [0; SHARDS],
-    };
+    let shard_bases = |outsec| bases_in(&name_of_output, &shard_base, outsec);
 
     for (id, size, alignment) in small_tail.into_iter().chain(behind) {
         bald_layout_section_init::append_tail(&mut outsecs.secs, placements, id, size, alignment);
@@ -216,7 +235,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
                 continue;
             }
             let outsec = osec_of[ni];
-            let base = shard_base(outsec)[sh] as u32;
+            let base = shard_bases(outsec)[sh];
             streams.push((outsec, writes, base, outsecs.secs[outsec].size));
         }
     }
@@ -230,7 +249,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         if deferred[table] {
             return;
         }
-        let bases = shard_base(sec_out[si.index()]).map(|base| base as u32);
+        let bases = shard_bases(sec_out[si.index()]);
         // One giant table (a link's .rodata.str) would otherwise run alone.
         par.iter_mut(&mut **frags).with_min_len(1 << 14).for_each(|row| rebase(row, &bases));
     });
@@ -239,7 +258,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         let Some(results) = results.filter(|_| deferred[table]) else {
             return FinishedTable::Eager(frags);
         };
-        let bases = shard_base(sec_out[si.index()]).map(|base| base as u32);
+        let bases = shard_bases(sec_out[si.index()]);
         let scan = scanned[si.index()];
         let results = &results[result_start[table]..result_start[table + 1]];
         let first = first_result::<SHARDS, OFFSETS>(scan, results, bases);
@@ -274,7 +293,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
 
 #[cfg(test)]
 mod tests {
-    use super::{lay_shards, place_name};
+    use super::{MergeNameId, OutputSectionId, bases_in, lay_shards, names_of_outputs, place_name};
 
     #[test]
     fn regions_follow_each_other_and_empty_ones_take_no_room() {
@@ -291,5 +310,14 @@ mod tests {
         assert_eq!(place_name(four_gib - 1, [(0, 1)]), Some(([0], four_gib - 1, false)));
         assert_eq!(place_name(0, [(four_gib, 1)]), None);
         assert_eq!(place_name(7, [(four_gib, 1)]), None);
+    }
+
+    #[test]
+    fn a_table_gets_the_bases_of_the_name_in_its_output_section() {
+        let sections = [2, 0].map(OutputSectionId::from_usize_unchecked);
+        let names = names_of_outputs(&sections, 3);
+        assert_eq!(names.iter().map(|name| name.map(MergeNameId::index)).collect::<Vec<_>>(), [Some(1), None, Some(0)]);
+        let bases = [0, 1, 2].map(|id| bases_in(&names, &[[1, 2], [3, 4]], OutputSectionId::from_usize_unchecked(id)));
+        assert_eq!(bases, [[3, 4], [0, 0], [1, 2]]);
     }
 }
