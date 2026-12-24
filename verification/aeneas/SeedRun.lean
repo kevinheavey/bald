@@ -4,7 +4,7 @@ import DrainRun
 files, and queues those that `keeps_seed` keeps once every named file is in
 the table. From there the drain loads the members that the reference linker
 loads. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline bald_resolve_extract_pipeline.bald_resolve_extract_worklist
 open LinkResolve (Object Demand Served Lazy Links Owners Shelf Place demands demands_of)
 namespace SeedRun
 
@@ -21,12 +21,12 @@ theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object 
   have chose := DrainRun.chosen_eq s here entry pick place_
   obtain ⟨j,index,ej⟩ := ProviderPick.index_exact m
   have open_ : a.base.order.blocks j i = ok false := by
-    unfold bald_resolve_extract_worklist.bald_resolve_scan_order.ScanOrder.blocks
+    unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.blocks
     simp only [b.free,Bool.false_eq_true,ite_false]
   have back := s.back b (i := j) (j := i) (by rw [ej]; exact b.sub _ _ place_) here
   obtain ⟨g,group,late⟩ : ∃ g, (if i > j then (do
       let so ← bald_resolve_lazy_table.LazyTable.impl.order a.base
-      let c ← bald_resolve_extract_worklist.bald_resolve_scan_order.ScanOrder.backward so j i
+      let c ← bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.backward so j i
       ok (¬c)) else ok false : Result Bool) = ok g ∧ (decide (i > j) = true → g = false → (place o).unit < (place p).unit) := by
     by_cases late : i > j
     · refine ⟨_,(ite_eq_left late).trans ((Straight.pass (x := a.base.order) rfl _).trans (Straight.pass back _)),fun _ h => ?_⟩

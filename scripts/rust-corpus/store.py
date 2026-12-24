@@ -363,6 +363,12 @@ def export(path):
 
 
 def import_(path):
+    """Add an archive's contents to the store. Runs that both have are listed once."""
     ROOT.mkdir(parents=True, exist_ok=True)
+    log = ROOT/"runs.jsonl"
+    before = log.read_text().splitlines() if log.exists() else []
     with tarfile.open(path) as file:
         file.extractall(ROOT, filter="data")
+    if before:
+        both = set(before)|set(log.read_text().splitlines())
+        log.write_text("".join(f"{line}\n" for line in sorted(both, key=lambda line: (json.loads(line)["time"], line))))

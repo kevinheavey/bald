@@ -378,6 +378,17 @@ impl Machine {
         }
     }
 
+    /// Whether a relocation of type `kind` is of thread-local storage: any
+    /// other holds a thread-local's address in the image's template in a GNU
+    /// link, and its offset there in LLD's.
+    pub fn is_thread_local(self, kind: u32) -> bool {
+        match self {
+            Machine::X86_64 => matches!(kind, 16..=23 | 34..=36 | 44 | 45 | 47 | 48 | 50 | 51),
+            Machine::Aarch64 => matches!(kind, 512..=573 | 1028..=1031),
+            Machine::Riscv64 => matches!(kind, 6..=12 | 21 | 22 | 29..=32 | 62..=65),
+        }
+    }
+
     /// How a relocation of type `kind` in a shared library reaches a
     /// thread-local, where a patch of one follows it. x86-64's `DTPOFF`
     /// types, a variable's offset in the library's own block, take no

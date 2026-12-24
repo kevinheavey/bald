@@ -1272,7 +1272,9 @@ dependencies = [
 name = "bald-coff-index"
 version = "2.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-coff-types",
+ "bytemuck",
 ]
 
 [[package]]
@@ -3019,7 +3021,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-relocations"
-version = "15.1.0"
+version = "15.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3157,7 +3159,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-storage"
-version = "12.2.0"
+version = "12.3.0"
 dependencies = [
  "allocator-api2",
  "anyhow",

@@ -4,7 +4,7 @@
 use bald_elf_replace_copies::{Incumbent, entry::Pinned};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_refused::{Movement, Refused};
-use bald_elf_types::{SHF_TLS, STB_WEAK, STT_FUNC};
+use bald_elf_types::{SHF_TLS, STB_WEAK, STT_FUNC, STT_TLS};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A provided global: its section, value, whether it is a function and
@@ -85,6 +85,11 @@ pub fn definitions_of<'o>(
             }
             pinned_in[section].push((symbol.value, pinned));
         } else if let Some(other) = image_globals.get(name) {
+            // A full link reports a thread-local and an ordinary definition of one name.
+            if (other.kind() == STT_TLS) != (symbol.kind() == STT_TLS) {
+                let name = String::from_utf8_lossy(name);
+                return Err(format!("{name} is thread-local in one of its definitions only").into());
+            }
             if !in_old(other.value) {
                 if bald_elf_replace_copies::promotion(object, symbol, other) {
                     return Err(Refused::Moves(Movement::Promote(name.to_vec())));

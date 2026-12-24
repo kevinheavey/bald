@@ -1,4 +1,7 @@
 import TableRows
+import NumberedRows
+import TlsParts
+import ThreadSections
 
 /-! Stage 83 for GNU mode. `Supplied` lists what is still assumed about Bald's `arrange`: it runs the proved binners,
 the proved sort of constructors and the proved packing of COMMON symbols, and stores their results in its tables.
@@ -25,6 +28,11 @@ structure Ran (d : BaldStage.Demand) (sizes : List Nat) (s : Sections) (m : Bald
   After one, `StoredOffsets.store_exact` stored the offset that `OffsetAssign.assign_exact` gave. -/
   rows : ∀ k, ((∀ a ∈ mine k, mine k = all.filter (·.2.1 == a.2.1)) ∧ ∀ a ∈ mine k, TableRows.Row s m (meant a) k a.2.2) ∨
     ∀ e ∈ (mine k).zip (TableRows.slots meant (mine k)), TableRows.Row s m (meant e.1) k e.2
+  /-- An output section has thread-local inputs only, or none (`ThreadSections.alike`). -/
+  kinds : ∀ a ∈ all, ∀ c ∈ all, c.2.1 = a.2.1 → ThreadSections.tls c.1.flags = ThreadSections.tls a.1.flags
+  /-- Merged sections and COMMON symbols do not go to one with thread-local data. -/
+  others : ∀ a ∈ all, Loaded a → meant a ∈ t.tls → ∀ p ∈ t.job.parts, (∀ c ∈ all, Loaded c → meant c ≠ p) →
+    out p.block.id ≠ out (meant a).block.id
   /-- Output sections have small numbers. -/
   small : ∀ p, Copied s m t p → out p.block.id < 2^32 - 3
   /-- The tables have the slots of COMMON symbols and of the note, too. -/
@@ -53,9 +61,28 @@ def Supplied (s : Stages σ) : Prop :=
 
 variable {d : BaldStage.Demand} {sizes : List Nat} {s : Sections} {m : BaldStage.Match} {b : BaldStage.Binding σ} {t : Target}
 
-theorem Ran.delivered (R : Ran d sizes s m b t) (scanned : Scanned t) :
+/-- Thread-local data has output sections of its own. -/
+theorem Ran.alone (R : Ran d sizes s m b t) (chosen : Selects d t) : ∀ a ∈ R.all, Loaded a → R.meant a ∈ t.tls →
+    ∀ p ∈ t.job.parts, R.out p.block.id ≠ R.out (R.meant a).block.id := by
+  intro a ma la mt p mp near
+  by_cases stored : ∃ c ∈ R.all, Loaded c ∧ R.meant c = p
+  · obtain ⟨c,mc,lc,rfl⟩ := stored
+    have same := R.kinds a ma c mc ((R.kept.numbers c mc a ma lc la).mp near)
+    have bits (x : Place) (mx : x ∈ R.all) (lx : Loaded x) : LinkObjects.isTls (R.meant x).flags = decide (ThreadSections.tls x.1.flags ≠ 0#64) := by
+      rw [← (R.kept.means x mx lx).flags,LinkObjects.isTls,Bool.eq_iff_iff,bne_iff_ne,decide_eq_true_eq,not_iff_not,← BitVec.toNat_inj]
+      rfl
+    have yes := chosen.kinds.1 _ mt
+    have no := chosen.kinds.2 (List.ne_nil_of_mem mt) _ mp
+    rw [bits a ma la] at yes
+    rw [bits c mc lc,same,yes] at no
+    cases no
+  · exact R.others a ma la mt p mp (fun c mc lc eq => stored ⟨c,mc,lc,eq⟩) near
+
+theorem Ran.delivered (R : Ran d sizes s m b t) (chosen : Selects d t) (scanned : Scanned t) :
     Delivered d sizes s m b t R.out R.last R.all R.meant R.mine R.tail where
   toKept := R.kept
+  alone := R.alone chosen
+  threads := chosen.kinds.1
   tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) R.rest
   arrays := fun numbers p mp some_ q mq same first =>
     .inr (.inr (arrays_delivered R.kept.meets R.held (R.sorted numbers) R.spots p mp some_ q mq same first))
@@ -74,7 +101,22 @@ theorem whole {s : Stages σ} (supplied : Supplied s) : ∀ files args d xs raw 
           Arranged d sizes o m p.binding t g := by
   refine whole_of_bins fun files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned => ?_
   obtain ⟨R⟩ := supplied files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned
-  exact ⟨_,_,binned_of_rows (rows_of_delivered (R.delivered scanned)),R.zeros⟩
+  exact ⟨_,_,binned_of_rows (rows_of_delivered (R.delivered knows.selects scanned)),R.zeros⟩
+
+/-- Bald's tables have rows for sections with contents and for COMMON symbols only. -/
+def Tidy (s : Stages σ) : Prop :=
+  ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
+    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
+    ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Rowed o m p.binding p.files raw i ps
+
+/-- **No two rows are about one section.** Stage 85 asks for this. -/
+theorem numbered {s : Stages σ} (tidy : Tidy s) {files args d xs raw m p n sizes o t} (u : Understood s files args d xs raw m p)
+    (linked : Linked files args) (scan : s.scan p = some n) (unwind : s.unwind p = some sizes) (arrange : s.arrange p n sizes = some o)
+    (knows : Knows p.settings d raw p.files m p.binding p.live t) : Numbered o m p.binding t.job.source.input := by
+  obtain ⟨opt,i,ps,offers,decoded,same,files_,_⟩ := knows.world
+  subst same
+  exact numbered_of_rows files_ decoded (tidy files args d xs raw m p n sizes o u linked scan unwind arrange opt _ ps offers decoded)
 
 #print axioms whole
+#print axioms numbered
 end ArrangeClaims

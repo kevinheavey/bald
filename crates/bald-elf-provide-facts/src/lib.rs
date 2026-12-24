@@ -395,11 +395,11 @@ pub fn adjusted(
         let library_references =
             || library_references.get_or_init(|| dsos.iter().flat_map(|dso| &dso.refs).map(|r| r.name).collect());
         let roots: FxHashSet<&[u8]> = args.elf.dynamic.undefined.iter().map(|root| root.as_bytes()).collect();
-        elf.dynamic.wrap.retain(|name| {
-            roots.contains(name.as_bytes())
-                || regular.mentioned(name.as_bytes())
-                || dsos.iter().any(|dso| dso.defs.contains_key(name.as_bytes()))
-                || library_references().contains(name.as_bytes())
+        bald_wrap_rename::retain_known(&mut elf.dynamic.wrap, |name| {
+            roots.contains(name)
+                || regular.mentioned(name)
+                || dsos.iter().any(|dso| dso.defs.contains_key(name))
+                || library_references().contains(name)
         });
         if elf.dynamic.wrap.len() != args.elf.dynamic.wrap.len() {
             bald_script_wrap::restore_assignments(elf.script.script_sections.as_mut(), &elf.dynamic.wrap);

@@ -6,6 +6,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 mod jumps;
 pub mod rewrite;
+mod types;
 
 use bald_elf_replace_elf::{u16_at, u32_at};
 use bald_elf_replace_object::Object;

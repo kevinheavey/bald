@@ -131,7 +131,8 @@ theorem lld_rule : Rule lld := by
     have in_ : x.called ∈ lld.keys out := List.mem_map.mpr ⟨s,List.mem_of_getElem? at_,called⟩
     refine ⟨i,_,merged s x.seen,run,⟨fun n => ?_,fun u mem => ?_⟩,rfl,by rw [show ({out with secs := v} : OutSecs).secs.val = v.val from rfl,is]; simp,?_,
       by rw [show ({out with secs := v} : OutSecs).secs.val = v.val from rfl,is]; simp [low],⟨h.packed,h.align,fun e => ?_,fun all last => ?_,by rw [← h.flags]; rfl⟩,
-      called,fun k u ne e => ?_,grows_set (i := i.val) (s := s) (t := merged s x.seen) is at_ rfl⟩
+      called,fun k u ne e => ?_,grows_set (i := i.val) (s := s) (t := merged s x.seen) is at_ rfl,
+      fun t h => by rw [at_] at h; cases h; exact ⟨rfl,rfl⟩⟩
     · have named_ : ∀ l : List OutputSection, l.findIdx? (named n) = (l.map (·.name)).findIdx? (fun m => decide (m = n)) :=
         fun l => by rw [List.findIdx?_map]; rfl
       show (bound out n).map _ = v.val.findIdx? _
@@ -160,7 +161,7 @@ theorem lld_rule : Rule lld := by
       have := f u mem
       rw [named,show u.name = x.called from e] at this; simp at this
     refine ⟨i,mid,s,run,table,mode,by simp [secs],?_,by rw [secs,here]; simp,new_awaits st here ?_ fresh.size fresh.align (fun h => by rw [fresh.kind]; exact h),
-      fresh.called,only_new secs here,grows_new secs⟩
+      fresh.called,only_new secs here,grows_new secs,fun t h => by rw [here,List.getElem?_eq_none (Nat.le_refl _)] at h; cases h⟩
     · show mid.secs.val.map (·.name) = _
       rw [secs,List.map_append]
       exact (congrArg (fun k : Slice Std.U8 => out.secs.val.map (·.name) ++ [k]) fresh.called).trans (ite_eq_right out_).symm

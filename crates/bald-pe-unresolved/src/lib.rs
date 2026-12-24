@@ -377,9 +377,8 @@ fn unresolved<'a>(
                     let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
                     id.is_some_and(|id| symbols.definitions.get_at(Some(id as usize), name).is_some())
                 };
-                (object.externals())
-                    .filter(|(_, symbol)| symbol.section_number == 0 && symbol.value == 0)
-                    .map(|(index, symbol)| (index, object.symbol_name(symbol)))
+                (object.symbol_index().undefined.iter())
+                    .map(|&index| (index as usize, object.symbol_name(&object.symbols[index as usize])))
                     .filter(|&(index, name)| !defined(index, name))
                     .map(|(_, name)| name)
                     .filter(|name| {

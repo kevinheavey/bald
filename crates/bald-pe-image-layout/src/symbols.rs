@@ -2,10 +2,10 @@ use anyhow::{Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
 use bald_pe_locations::{Locations, Site, definition};
-use bald_pe_names::names::NameMap;
+use bald_pe_names::names::{IdItem, NONE, NameMap};
 use bald_pe_resolve_target::RelocTargetContext;
 use bald_pe_section_symbols as section_symbols;
-use bald_pe_symbol_events::Definition;
+use bald_pe_symbol_events::{Definition, Events};
 use bald_pe_write_plan::{Def, NO_RVA};
 use bald_pe_write_prepare::Prepared;
 use bstr::BString;
@@ -129,102 +129,47 @@ pub fn resolve_with_synthetics<'a>(
             bald_pe_symbol_events::events(index, object, prepared, &options.command_absolute_values, collect_aliases)
         })
         .collect();
-    // With the link's name table, the definitions are indexed by name ID.
+    // Each name's first input definition.
     let mut definitions = match prepared.names {
         Some(table) => {
-            let groups: Vec<Vec<_>> = par
-                .iter(&pending)
-                .enumerate()
-                .map(|(object_index, (_, events))| {
-                    let ids = objects[object_index].name_ids(table.table());
-                    let id = |symbol: usize| ids.and_then(|ids| ids.get(symbol)).copied().filter(|&id| id != u32::MAX);
-                    (events.iter())
-                        .filter_map(|event| {
-                            let Definition::Input(name, definition, symbol) = event else { return None };
-                            Some((*name, id(*symbol), *definition))
-                        })
-                        .collect()
-                })
-                .collect();
-            NameMap::from_groups_with_ids(par, &groups, table, |_, _| {})
+            NameMap::from_groups_with_ids(par, par.iter(&pending).map(|events| events.inputs.clone()).collect(), table)
         }
         None => {
             let groups: Vec<Vec<_>> = par
                 .iter(&pending)
-                .map(|(_, events)| {
-                    (events.iter())
-                        .filter_map(|event| {
-                            if let Definition::Input(name, definition, _) = event {
-                                Some((*name, *definition))
-                            } else {
-                                None
-                            }
-                        })
-                        .collect()
-                })
+                .map(|events| events.inputs.iter().map(|input| (input.name, input.value)).collect())
                 .collect();
             NameMap::from_groups(par, &groups, |_, _| {})
         }
     };
-    // Each name's first input definition, as `definitions` holds it, by name
-    // ID where every input definition's symbol has one: found without
-    // hashing each name again.
-    let first_by_id = prepared.names.and_then(|table| {
-        let mut first = vec![u64::MAX; table.count()];
-        for (object_index, (_, events)) in pending.iter().enumerate() {
-            let ids = objects[object_index].name_ids(table.table())?;
-            for event in events {
-                if let Definition::Input(_, _, symbol_index) = event {
-                    let slot = first.get_mut(*ids.get(*symbol_index)? as usize)?;
-                    if *slot == u64::MAX {
-                        *slot = ((object_index as u64) << 32) | *symbol_index as u64;
-                    }
-                }
-            }
-        }
-        Some((first, table.table()))
-    });
     let collect_publics =
         !allow_multiple_definition && prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb());
-    let duplicates: Vec<_> = par
+    // Before which of each object's other events its first duplicate
+    // definition comes, if it has one, and its public symbols.
+    let duplicates: Vec<(Option<usize>, Vec<usize>)> = par
         .iter(&pending)
-        .enumerate()
-        .map(|(object_index, (_, events))| {
-            let mut publics = Vec::new();
+        .map(|Events { inputs, others, .. }| {
             if allow_multiple_definition {
-                return (None, publics);
+                return (None, Vec::new());
             }
-            let duplicate = events.iter().enumerate().find_map(|(index, event)| {
-                match event {
-                    Definition::Input(name, _, symbol_index) => {
-                        let by_id = first_by_id.as_ref().and_then(|(first, table)| {
-                            let id = objects[object_index].name_ids(*table)?[*symbol_index];
-                            first.get(id as usize).map(|&source| ((source >> 32) as usize, source as u32 as usize))
-                        });
-                        let (first_object, first_symbol) = by_id.unwrap_or_else(|| {
-                            definitions
-                                .get(name)
-                                .and_then(|first| first.source())
-                                .expect("every input definition was indexed")
-                        });
-                        if (first_object, first_symbol) != (object_index, *symbol_index) {
-                            return Some(index);
-                        }
-                        if collect_publics {
-                            publics.push(*symbol_index);
-                        }
-                    }
-                    Definition::Collected(name) => {
-                        if definitions.contains_key(name) {
-                            return Some(index);
-                        }
-                    }
-                    Definition::Absolute(..) | Definition::Section(_) | Definition::Alias(_) | Definition::Error(_) => {
-                    }
+            let first = |input: &IdItem<'a, Def>| {
+                let id = (input.id != NONE).then_some(input.id as usize);
+                definitions.get_at(id, input.name).and_then(|first| first.source())
+            };
+            let input = (inputs.iter().position(|input| first(input) != input.value.source()))
+                .map(|at| others.partition_point(|&(before, _)| before <= at));
+            let collected = others.iter().position(|(_, event)| match event {
+                Definition::Collected(name) => definitions.contains_key(name),
+                Definition::Absolute(..) | Definition::Section(_) | Definition::Alias(_) | Definition::Error(_) => {
+                    false
                 }
-                None
             });
-            (duplicate, publics)
+            let publics = if collect_publics {
+                inputs.iter().filter_map(|input| input.value.source()).map(|(_, symbol)| symbol).collect()
+            } else {
+                Vec::new()
+            };
+            (input.into_iter().chain(collected).min(), publics)
         })
         .collect();
     let locations = Locations::new(objects, prepared.spelling);
@@ -233,8 +178,36 @@ pub fn resolve_with_synthetics<'a>(
     let mut absolutes = FxHashMap::default();
     let command = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name));
     let command_names = bald_par::Once::<FxHashSet<&[u8]>>::new();
-    for (object_index, (mut local, events)) in pending.into_iter().enumerate() {
-        for (event_index, event) in events.into_iter().enumerate() {
+    for (object_index, Events { mut local, inputs, others }) in pending.into_iter().enumerate() {
+        // `/FORCE:MULTIPLE` and its like drop all but the first definition.
+        let mut kept = 0;
+        let mut drop_later = |inputs: &[IdItem<'a, Def>], definitions: &NameMap<'a, Def>, warnings: &mut Vec<_>| {
+            for input in inputs {
+                let Some((_, symbol_index)) = input.value.source() else { continue };
+                if let Some(first) = definitions.get(input.name)
+                    && !first.is_source(object_index, symbol_index)
+                {
+                    if warn_multiple {
+                        let site = definition(&objects[object_index].symbols[symbol_index]);
+                        let sites = [source(objects, first), (object_index, site)];
+                        warnings.push(locations.duplicate(input.name, sites).into());
+                    }
+                    // References, even from this object, resolve to the
+                    // first definition, as in lld-link and ld.
+                    local[symbol_index] = NO_RVA;
+                }
+            }
+        };
+        let duplicate = duplicates[object_index].0;
+        let last = others.len();
+        for (event_index, (before, event)) in others.into_iter().enumerate() {
+            if duplicate == Some(event_index) {
+                return Err(every_duplicate(par, objects, prepared, options));
+            }
+            if allow_multiple_definition {
+                drop_later(&inputs[kept..before], &definitions, &mut warnings);
+                kept = before;
+            }
             match event {
                 Definition::Alias(name) => alias_publics.push(name),
                 Definition::Error(error) => return Err(error),
@@ -298,28 +271,6 @@ pub fn resolve_with_synthetics<'a>(
                     }
                     absolutes.entry(name).or_insert(value);
                 }
-                Definition::Input(name, _, symbol_index) if allow_multiple_definition => {
-                    if let Some(first) = definitions.get(name)
-                        && !first.is_source(object_index, symbol_index)
-                    {
-                        if warn_multiple {
-                            warnings.push(
-                                locations
-                                    .duplicate(
-                                        name,
-                                        [
-                                            source(objects, first),
-                                            (object_index, definition(&objects[object_index].symbols[symbol_index])),
-                                        ],
-                                    )
-                                    .into(),
-                            );
-                        }
-                        // References, even from this object, resolve to the
-                        // first definition, as in lld-link and ld.
-                        local[symbol_index] = NO_RVA;
-                    }
-                }
                 Definition::Collected(name) if allow_multiple_definition => {
                     if warn_multiple && let Some(first) = definitions.get(name) {
                         warnings.push(
@@ -332,12 +283,15 @@ pub fn resolve_with_synthetics<'a>(
                         );
                     }
                 }
-                Definition::Input(..) | Definition::Collected(_) => {
-                    if duplicates[object_index].0 == Some(event_index) {
-                        return Err(every_duplicate(par, objects, prepared, options));
-                    }
-                }
+                // `duplicate` stops at the first that matters.
+                Definition::Collected(_) => {}
             }
+        }
+        if duplicate == Some(last) {
+            return Err(every_duplicate(par, objects, prepared, options));
+        }
+        if allow_multiple_definition {
+            drop_later(&inputs[kept..], &definitions, &mut warnings);
         }
         local_rvas.push(local);
     }
@@ -505,35 +459,37 @@ fn every_duplicate<'a>(
         .iter(objects)
         .enumerate()
         .map(|(index, object)| {
-            bald_pe_symbol_events::events(index, object, prepared, &options.command_absolute_values, false).1
+            bald_pe_symbol_events::events(index, object, prepared, &options.command_absolute_values, false)
         })
         .collect();
     let mut first: FxHashMap<&[u8], (usize, usize)> = FxHashMap::default();
-    for (object, events) in events.iter().enumerate() {
-        for event in events {
-            if let Definition::Input(name, _, symbol) = event {
-                first.entry(name).or_insert((object, *symbol));
-            }
+    for input in events.iter().flat_map(|events| &events.inputs) {
+        if let Some(source) = input.value.source() {
+            first.entry(input.name).or_insert(source);
         }
     }
     let locations = Locations::new(objects, prepared.spelling);
     let limit = options.error_limit.0;
     let mut messages = Vec::new();
-    for (index, events) in events.iter().enumerate() {
+    for (index, Events { inputs, others, .. }) in events.iter().enumerate() {
         let object = &objects[index];
-        for event in events {
-            let (name, site) = match event {
-                Definition::Input(name, _, symbol) if first[name] != (index, *symbol) => {
-                    (*name, definition(&object.symbols[*symbol]))
-                }
-                Definition::Collected(name) if first.contains_key(name) => (*name, named(object, name)),
-                Definition::Input(..)
-                | Definition::Collected(_)
-                | Definition::Absolute(..)
-                | Definition::Section(_)
-                | Definition::Alias(_)
-                | Definition::Error(_) => continue,
-            };
+        let later = (inputs.iter().enumerate())
+            .filter_map(|(at, input)| Some((at, input.name, input.value.source()?)))
+            .filter(|(_, name, source)| first[name] != *source)
+            .map(|(at, name, (_, symbol))| ((at, true), name, definition(&object.symbols[symbol])));
+        let collected = others.iter().filter_map(|(before, event)| match event {
+            Definition::Collected(name) if first.contains_key(name) => {
+                Some(((*before, false), *name, named(object, name)))
+            }
+            Definition::Collected(_)
+            | Definition::Absolute(..)
+            | Definition::Section(_)
+            | Definition::Alias(_)
+            | Definition::Error(_) => None,
+        });
+        let mut found: Vec<_> = later.chain(collected).collect();
+        found.sort_by_key(|&(at, ..)| at);
+        for (_, name, site) in found {
             let (earlier, symbol) = first[name];
             let earlier = (earlier, definition(&objects[earlier].symbols[symbol]));
             messages.push(locations.duplicate(name, [earlier, (index, site)]));

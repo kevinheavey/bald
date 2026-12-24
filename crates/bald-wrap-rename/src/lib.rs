@@ -29,3 +29,16 @@ pub fn build_wrap_rename_mode<'link>(
     }
     WrapRenames::new(rename)
 }
+
+/// LLD goes through the `--wrap` options in order and passes over a name that it does not know. The names
+/// `__wrap_foo` and `__real_foo` are known after `--wrap=foo`, also if no input has them.
+pub fn retain_known(wrap: &mut Vec<String>, mut mentioned: impl FnMut(&[u8]) -> bool) {
+    let mut made = rustc_hash::FxHashSet::default();
+    wrap.retain(|name| {
+        let known = made.contains(name) || mentioned(name.as_bytes());
+        if known {
+            made.extend(["__wrap_", "__real_"].map(|prefix| format!("{prefix}{name}")));
+        }
+        known
+    });
+}

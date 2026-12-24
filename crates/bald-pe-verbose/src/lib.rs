@@ -4,8 +4,8 @@
 
 use bald_coff::CoffObject;
 use bald_pe_comdat::Comdat;
+use bald_pe_icf_types::folds::Folds;
 use bald_pe_write_types::InputSectionRef;
-use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 
@@ -58,7 +58,7 @@ pub fn sections(
     objects: &[CoffObject<'_>],
     roles: &[Vec<Option<Comdat<'_>>>],
     (selected, kept): (Option<&[Vec<bool>]>, &[Vec<bool>]),
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: &Folds,
 ) {
     let named = |section: InputSectionRef| {
         !matches!(
@@ -67,7 +67,7 @@ pub fn sections(
         )
     };
     let mut groups: BTreeMap<InputSectionRef, Vec<InputSectionRef>> = BTreeMap::new();
-    for (&removed, &representative) in folds {
+    for &(removed, representative) in folds.rows() {
         if named(removed) {
             groups.entry(representative).or_default().push(removed);
         }

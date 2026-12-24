@@ -149,7 +149,7 @@ impl Selection {
         let force = self.force_multiple.then_some(&mut self.duplicates);
         let mut warnings = Vec::new();
         let kept = if self.gnu_ld {
-            bald_pe_comdat_select::select_comdats_gnu(par, &objects, &roles, force, &mut warnings)
+            bald_pe_comdat_select::select_comdats_gnu(par, &objects, &roles, None, force, &mut warnings)
         } else {
             select_comdats(par, &objects, &roles, self.mingw, force)
         }?;

@@ -3,7 +3,7 @@ import FrameRuns
 
 /-! The records that Bald's collector places pass the check that allows threads to share `.eh_frame`. -/
 open Aeneas Aeneas.Std Result
-open bald_eh_frame.bald_layout_script_types
+open bald_eh_frame_collect.bald_layout_script_types
 namespace FrameShared
 
 /-- Offset and length of the records, which are copied without a rewrite. -/
@@ -22,7 +22,7 @@ theorem fits (length : Frag → Std.U64) (same : ∀ f, (length f).val = f.len.v
     exact rest
 
 /-- **The check accepts every plan of the collector.** `run_exact` then describes each run. -/
-theorem accepted {R : Type} {inst : bald_eh_frame_runs.Records R} {records : R} {p : bald_eh_frame.Placed} (kept : FrameCollect.Kept p)
+theorem accepted {R : Type} {inst : bald_eh_frame_runs.Records R} {records : R} {p : bald_eh_frame_collect.Placed} (kept : FrameCollect.Kept p)
     (length : Frag → Std.U64) (same : ∀ f, (length f).val = f.len.val)
     (lists : FrameRuns.Lists inst records (spans length p.frags.val)) :
     bald_eh_frame_runs.in_order inst records p.size = ok true ∧ FrameRuns.Fits p.size.val 0 (spans length p.frags.val) := by

@@ -3,15 +3,15 @@ import ShortCheck
 /-! `ShortMain --command PROGRAM[,PROGRAM]... WORD...` says for each program whether it is correct for the words of a linker's command.
 `--files WORD...` only prints the names that each file defines which takes part, in order.
 
-`ShortMain ENTRY[,gc][,index] PROGRAM[,PROGRAM]... OBJECT... +MEMBER...` says for each program whether it is a correct link of these
+`ShortMain ENTRY[,gc][,index][,pie] PROGRAM[,PROGRAM]... OBJECT... +MEMBER...` says for each program whether it is a correct link of these
 files. A plus marks a file that comes from an archive.
 
 `ShortMain --map PROGRAM FILE` writes what the model of the kernel puts into memory to a file, and prints the address, size and
 access of each segment. A test compares this with a process.
 
-`ShortMain --same ENTRY[,gc][,index] PROGRAM,PROGRAM... OBJECT... +MEMBER...` finds the layout of the first program and checks all of them for it.
+`ShortMain --same ENTRY[,gc][,index][,pie] PROGRAM,PROGRAM... OBJECT... +MEMBER...` finds the layout of the first program and checks all of them for it.
 
-`ShortMain --places ENTRY[,gc][,index] PROGRAM OBJECT... +MEMBER...` prints the address and size of each piece of a section in the program. -/
+`ShortMain --places ENTRY[,gc][,index][,pie] PROGRAM OBJECT... +MEMBER...` prints the address and size of each piece of a section in the program. -/
 open Short Short.Check
 
 def verify (g : Bound) (c : Request) (path : String) : IO Bool := do
@@ -23,7 +23,8 @@ def verify (g : Bound) (c : Request) (path : String) : IO Bool := do
   match r with
   | .ok l =>
     let n := (l.kept.map fun q => g.x[q.1]!.relocs[q.2]!.length).sum
-    IO.println s!"correct {path}: {l.kept.length} sections, {n} references, {l.choices.length} resolvers"
+    let chosen := if c.moves then ((entries b).filter (·.kind == 37)).length else l.choices.length
+    IO.println s!"correct {path}: {l.kept.length} sections, {n} references, {chosen} resolvers"
     return true
   | .error e => IO.println s!"wrong {path}: {e}"; return false
 
@@ -53,7 +54,8 @@ def places (c : Request) (path : String) (x : Inputs) : IO Unit := do
 
 def map (path out : String) : IO Unit := do
   let b ← IO.FS.readBinFile path
-  let r := ready b []
+  -- The addresses are those in the file, before any relocation.
+  let r := {ready (num b 16 2 == 3) b 0 [] with sites := {}}
   let mut bytes := .empty
   for h in r.loads do
     let first := h.address/page*page
@@ -63,7 +65,9 @@ def map (path out : String) : IO Unit := do
       match r.memory (first+i) with
       | some (.byte c) => bytes := bytes.push c.toUInt8
       | _ => throw (.userError "no memory")
-  for c in (lists b) do IO.println s!"resolver {c.site} {c.resolver}"
+  let chosen := if num b 16 2 == 3 then ((entries b).filter (·.kind == 37)).map fun e => ⟨e.site,e.addend⟩ else lists b
+  for c in chosen do IO.println s!"resolver {c.site} {c.resolver}"
+  if num b 16 2 == 3 then for e in entries b do if e.kind == 8 then IO.println s!"relative {e.site} {e.addend}"
   IO.FS.writeBinFile out bytes
 
 /-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
@@ -87,10 +91,10 @@ def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
     else if b.size < 10000 && (pool (fun _ => none) false [] b).isNone then todo := (scriptWords b).filter (·.contains '/') ++ todo
   return out
 
-/-- `ENTRY`, with `,gc` for `--gc-sections` and `,index` for `--eh-frame-hdr`. -/
+/-- `ENTRY`, with `,gc` for `--gc-sections` `,index` for `--eh-frame-hdr` and `,pie` for `-pie`. -/
 def request (s : String) : Request :=
   let words := s.splitOn ","
-  {entry := ascii (words.headD ""), collect := words.contains "gc", index := words.contains "index"}
+  {entry := ascii (words.headD ""), collect := words.contains "gc", index := words.contains "index", moves := words.contains "pie"}
 
 def main : List String → IO UInt32
   | ["--map",path,out] => do map path out; return 0
@@ -112,4 +116,4 @@ def main : List String → IO UInt32
     let g := bind (← read files)
     let ok ← (paths.splitOn ",").mapM (verify g (request c))
     return if ok.all id then 0 else 1
-  | _ => do IO.eprintln "usage: ShortMain ENTRY[,gc][,index] PROGRAM[,PROGRAM]... OBJECT... [+MEMBER]..."; return 2
+  | _ => do IO.eprintln "usage: ShortMain ENTRY[,gc][,index][,pie] PROGRAM[,PROGRAM]... OBJECT... [+MEMBER]..."; return 2

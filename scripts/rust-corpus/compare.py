@@ -19,7 +19,7 @@ history = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(history)
 
 # Raise this when a change here can change a verdict: earlier results then count as missing.
-VERSION = 7
+VERSION = 8
 
 # What GNU ld has more of than Bald and LLD: functions and imports that nothing uses, and calls that could be relaxed.
 LOOSE_IN_GNU = {"global", "import", "note", "relocation", "relro", "segment", "unwinding", "version"}
@@ -82,9 +82,20 @@ def examine(path):
 
 
 def difference(ours, theirs):
-    """For each kind of fact that differs, what our file lacks and what it adds."""
+    """For each kind of fact that differs in a way that matters, what our file lacks and what it adds."""
     ours, theirs = view(ours), view(theirs)
+    # LLD keeps the personality routine that unwind records name, and all that it calls, also where no kept function has such
+    # a record. In a Rust library that exports nothing this is most of the file, with its imports and thread-locals.
+    unused = any("'rust_eh_personality'" in row for row in theirs.get("unwinding", ())) and not any("'rust_eh_personality'" in row for row in ours.get("unwinding", ()))
     for kind in sorted(ours.keys() | theirs.keys()):
         lacks, adds = theirs.get(kind, Counter())-ours.get(kind, Counter()), ours.get(kind, Counter())-theirs.get(kind, Counter())
+        if not lacks and kind in ("global", "unwinding"):
+            # Bald kept a function that nothing uses.
+            continue
+        if unused and kind in ("TLS", "global", "import", "relocation", "relro", "unwinding", "version"):
+            continue
+        if unused and kind == "dynamic":
+            # Fewer libraries, and then no table of their versions.
+            lacks = Counter({row: count for row, count in lacks.items() if not row.startswith(("(1, ", "(1879048176,", "(1879048190,", "(1879048191,"))})
         if lacks or adds:
             yield kind, f"lacks {sum(lacks.values())}: {sorted(lacks)[:6]}; adds {sum(adds.values())}: {sorted(adds)[:6]}"

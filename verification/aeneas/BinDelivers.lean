@@ -113,8 +113,6 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
   /-- Merged parts and COMMON symbols meet the others as in GNU ld. -/
   others : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts, ((∀ a ∈ all, Loaded a → meant a ≠ p) ∨ ∀ a ∈ all, Loaded a → meant a ≠ q) →
     (out q.block.id = out p.block.id ↔ Named.together p q = true)
-  /-- Thread-local data has output sections of its own. -/
-  alone : ∀ a ∈ all, Loaded a → meant a ∈ t.tls → ∀ p ∈ t.job.parts, out p.block.id ≠ out (meant a).block.id
   lanes : ∀ p ∈ t.tls, Copied s m t p → 0 < p.size → ∀ o, s.outputs[out p.block.id]? = some o →
     Shown t.job.parts p o.flags.val ∧ LinkObjects.isTls o.flags.val = true
   pools : ∀ k, ∀ r ∈ s.pools k, ∃ e ∈ slotted (pieces meant (mine k) (tail k)), e.1.1 = .pool ∧ e.2 = r.1 ∧ e.1.2.room = r.2
@@ -123,13 +121,15 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
   merging : ∀ k, s.pools k ≠ [] → k ∉ s.frames ∧ k ∉ s.metadata ∧ s.note ≠ some k
   notes : ∀ k ∈ s.frames, s.note ≠ some k ∧ k ∉ s.metadata
   rooms : List.Forall₂ (fun k n => ∃ o, s.outputs[k]? = some o ∧ o.size.val = n) s.frames sizes
-  threads : ∀ p ∈ t.tls, LinkObjects.isTls p.flags = true
   whole : ∀ p ∈ t.job.parts, (LinkArrays.family p.name).isSome ∨ LinkObjects.startup p.name p.flags = true → Lone p ∧ Copied s m t p
 
 /-- The binners' sections in the finished layout. -/
 structure Delivered (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : Binding σ) (t : Target) (out : Nat → Nat)
     (last : OutSecs) (all : List Place) (meant : Place → Part) (mine : Nat → List Place) (tail : Nat → List Tail) : Prop
     extends Kept d sizes s m b t out last all meant mine tail where
+  /-- Thread-local data has output sections of its own. -/
+  alone : ∀ a ∈ all, Loaded a → meant a ∈ t.tls → ∀ p ∈ t.job.parts, out p.block.id ≠ out (meant a).block.id
+  threads : ∀ p ∈ t.tls, LinkObjects.isTls p.flags = true
   tables : ∀ p, Copied s m t p → ∀ n, (BaldStage.cargo p,n) ∈ slotted (pieces meant (mine (out p.block.id)) (tail (out p.block.id))) → ∀ es,
     Spot s m b t.job.source.input es p.block.id (out p.block.id,n)
   arrays : (∀ p ∈ t.job.parts, Order.numbered p.name = true) → ∀ p ∈ t.job.parts, (LinkArrays.family p.name).isSome →

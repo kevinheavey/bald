@@ -121,7 +121,9 @@ def _places(elf):
             (_, name), size = named[starts[i]]
             if address < starts[i] + size:
                 return f"{name}+{address - starts[i]:#x}"
+        # Thread-local zeros take no memory: another section has their addresses.
         return next((s["name"] for s in elf.sections if s["flags"] & 2 and
+                     not (s["flags"] & 0x400 and s["type"] == 8) and
                      s["addr"] <= address < s["addr"] + s["size"]), "nowhere")
     return place
 

@@ -894,6 +894,11 @@ scripts/replay-git-history.py ~/src/lua --bald target/release/bald --work /tmp/l
   --test 'cd testes && ../lua -e "_U=true" all.lua'
 ```
 
+It also takes MinGW builds, whose programs `--test` can run with Wine. They are compared by `pe_facts.py`: header, imports,
+exports, symbols, thread-local storage and constructor lists. The checker is then `PeLinkMeaningReplay`
+([how to build it](../clanker-docs/pe-link-meaning.md#run-it)). Ubuntu's MinGW GCC ignores `-B` when it looks for a
+linker, so `--setup` has to put a `collect2` that starts `$TOOLS/ld` or `$TOOLS/ld.lld` into `$TOOLS`.
+
 Libtool and Automake delete the output before each link, so those links are never patches. Put an `rm` that
 spares it first in `PATH` to test them. [What such runs found](../clanker-docs/elf-relink-histories.md#replayed-git-histories).
 

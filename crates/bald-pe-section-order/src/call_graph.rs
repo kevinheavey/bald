@@ -9,13 +9,14 @@ use bald_call_graph_sort::{Edge, NodeId};
 use bald_call_graph_types::NamedCallGraphEdge;
 use bald_coff_index::SectionFamilies;
 use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, Symbol};
+use bald_pe_icf_types::folds::Folds;
 use rayon::prelude::*;
 
 pub(super) fn order(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     placements: &[Placements],
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: &Folds,
     contributions: &mut [Contribution],
     (named, named_file, print): (&[NamedCallGraphEdge], bool, Option<&std::path::Path>),
 ) -> Result<()> {
@@ -54,7 +55,7 @@ pub(super) fn order(
             return None;
         }
         let input = InputSectionRef::from_indices_unchecked(oi, si);
-        nodes.get(folds.get(&input).unwrap_or(&input)).copied()
+        nodes.get(&folds.representative(input)).copied()
     };
     let mut globals = FxHashMap::default();
     for (oi, o) in objects.iter().enumerate() {
@@ -201,7 +202,7 @@ mod tests {
         let mut contributions = vec![(input(0), output(0), 0), (input(1), output(0), 0)];
         contributions.push((input(2), output(1), 0));
         let named = [NamedCallGraphEdge { caller: "c".into(), callee: "b".into(), weight: 100 }];
-        let folds = FxHashMap::default();
+        let folds = Folds::default();
         bald_test_support_par::par(|par| {
             order(par, &objects, &placements, &folds, &mut contributions, (&named, true, None)).unwrap();
         });

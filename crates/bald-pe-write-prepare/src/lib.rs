@@ -318,7 +318,7 @@ pub fn prepare_timed<'a>(
         },
         discovery,
         slotted,
-        (call_graph, entry, attributes),
+        (call_graph, entry, attributes, names),
         phase,
     )?;
     if let Some(script) = script_sections {

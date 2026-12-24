@@ -139,7 +139,7 @@ where
     M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
 {
     let order = lazy.order();
-    let tentative: Vec<(usize, usize)> = par
+    let mut tentative: Vec<(usize, usize)> = par
         .iter(segment)
         .enumerate()
         .with_min_len(1024)
@@ -164,26 +164,44 @@ where
         .map(|&member| members(member).map_or_else(Vec::new, |s| Chosen::multi_names(lazy, s).collect()))
         .collect();
     let mut taken = vec![false; candidates.len()];
+    let mut kept = 0;
+    for index in 0..tentative.len() {
+        let (offset, member) = tentative[index];
+        let slot = slots[&member];
+        if taken[slot] || !chosen.admits(lazy, &segment[offset], member) {
+            continue;
+        }
+        // `admits` sees no definition a member claimed before raised.
+        if segment[offset].entry.dup()
+            && (candidates.iter().zip(&taken))
+                .any(|(&other, &taken)| taken && provides(members, other, &segment[offset]))
+        {
+            chosen.note_redefined(order, member);
+        }
+        taken[slot] = true;
+        chosen.note_lld_pick(lazy, &segment[offset], member);
+        chosen.claim_names(lazy, &segment[offset], member, names[slot].iter().copied());
+        tentative[kept] = (offset, member);
+        kept += 1;
+    }
+    tentative.truncate(kept);
     tentative
-        .into_iter()
-        .filter(|&(offset, member)| {
-            let slot = slots[&member];
-            if taken[slot] || !chosen.admits(lazy, &segment[offset], member) {
-                return false;
+}
+/// The keys of the names among these references that something defines by now.
+struct Risen<'found, 'table> {
+    lazy: &'found LazyTable,
+    entries: std::slice::Iter<'found, QueueEntry<'table>>,
+}
+impl Iterator for Risen<'_, '_> {
+    type Item = usize;
+    fn next(&mut self) -> Option<usize> {
+        loop {
+            let entry = self.entries.next()?;
+            if entry.definition_state(self.lazy) != Definition::None {
+                return Some(entry.entry.key());
             }
-            // `admits` sees no definition a member claimed before raised.
-            if segment[offset].entry.dup()
-                && (candidates.iter().zip(&taken))
-                    .any(|(&other, &taken)| taken && provides(members, other, &segment[offset]))
-            {
-                chosen.note_redefined(order, member);
-            }
-            taken[slot] = true;
-            chosen.note_lld_pick(lazy, &segment[offset], member);
-            chosen.claim_names(lazy, &segment[offset], member, names[slot].iter().copied());
-            true
-        })
-        .collect()
+        }
+    }
 }
 /// Drop each claimed member's references to symbols that it, or a member
 /// claimed before it, defines: the serial drain raises those definitions
@@ -203,15 +221,8 @@ fn drop_defined_earlier<'a, 'link, 'table, M>(
     'table: 'a,
     M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
 {
-    let risen: FxHashSet<usize> = par
-        .iter(&*found)
-        .flat_map_iter(|(entries, _)| {
-            entries
-                .iter()
-                .filter(|entry| entry.definition_state(lazy) != Definition::None)
-                .map(|entry| entry.entry.key())
-        })
-        .collect();
+    let risen: FxHashSet<usize> =
+        par.iter(&*found).flat_map_iter(|(entries, _)| Risen { lazy, entries: entries.iter() }).collect();
     if risen.is_empty() {
         return;
     }
@@ -243,24 +254,47 @@ fn drop_defined_earlier<'a, 'link, 'table, M>(
             }
             left
         });
-    par.iter_mut(found).enumerate().for_each(|(position, (entries, member_causes))| {
-        let kept = |entry: &QueueEntry<'_>| {
-            let kept = (first_definer.get(&entry.entry.key())).is_none_or(|&definer| definer > position);
-            if !kept && entry.entry.multi() {
-                chosen.note_defined(lazy, entry.entry, claimed[position].1);
-            }
-            if !kept && entry.entry.dup() && !live[entry.target()] {
-                chosen.contest();
+    par.iter_mut(found).enumerate().for_each(|(position, (entries, causes))| {
+        let undefined = |entry: &QueueEntry<'_>| {
+            let kept = first_definer.get(&entry.entry.key()).is_none_or(|&definer| definer > position);
+            if !kept {
+                note_dropped(lazy, chosen, live, entry, claimed[position].1);
             }
             kept
         };
-        if want_why {
-            let mut index = 0;
-            member_causes.retain(|_| {
-                index += 1;
-                kept(&entries[index - 1])
-            });
-        }
-        entries.retain(kept);
+        keep(entries, causes, want_why, undefined);
     });
+}
+/// Note a reference that was dropped because its name is defined, as the serial drain does.
+fn note_dropped(lazy: &LazyTable, chosen: &Chosen, live: &[bool], entry: &QueueEntry<'_>, member: usize) {
+    let (name, target) = (entry.entry, entry.target());
+    if name.multi() {
+        chosen.note_defined(lazy, name, member);
+    }
+    if name.dup() && !live[target] {
+        chosen.contest();
+    }
+}
+/// Keep the references that `keeps` accepts, in order, and their causes.
+fn keep<'link, 'table>(
+    entries: &mut Vec<QueueEntry<'table>>,
+    causes: &mut Vec<Cause<'link>>,
+    want_why: bool,
+    keeps: impl Fn(&QueueEntry<'_>) -> bool,
+) {
+    let mut kept = 0;
+    for index in 0..entries.len() {
+        let entry = entries[index];
+        if keeps(&entry) {
+            entries[kept] = entry;
+            if want_why {
+                causes[kept] = causes[index];
+            }
+            kept += 1;
+        }
+    }
+    entries.truncate(kept);
+    if want_why {
+        causes.truncate(kept);
+    }
 }

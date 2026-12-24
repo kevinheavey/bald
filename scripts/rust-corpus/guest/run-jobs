@@ -9,7 +9,7 @@ import signal
 import subprocess
 import time
 
-LIMIT = 200_000
+LIMIT = 4_000_000
 
 
 def run(number, job):

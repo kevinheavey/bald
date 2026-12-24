@@ -222,6 +222,11 @@ pub fn resolve<'a>(
                 let Some(target) = targets[index].as_mut() else {
                     continue;
                 };
+                let thread_local = object.symbols[index].kind() == STT_TLS;
+                if options.lld && thread_local && !machine.is_thread_local(rela.kind) && object.allocated(*section) {
+                    let name = String::from_utf8_lossy(&name);
+                    return Err(format!("an ordinary reference to the thread-local {name} holds its offset"));
+                }
                 // Shared TLS accesses reuse loader-filled slots from the full link.
                 // Missing slots indicate new access patterns.
                 if let (Some(kind), true) = (machine.thread_use(rela.kind), options.shared.is_some()) {

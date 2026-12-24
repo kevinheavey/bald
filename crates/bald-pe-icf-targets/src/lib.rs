@@ -3,10 +3,12 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, SymbolId};
 use bald_pe_comdat::Comdat;
-use bald_pe_icf_types::{Candidates, Target};
+use bald_pe_icf_types::{Candidates, Node, Target};
+use bald_pe_names::names::NONE;
 use bald_pe_section_gc::gc;
 use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 mod weak;
 
@@ -23,6 +25,23 @@ fn described_function(object: &CoffObject<'_>, row: usize) -> Option<usize> {
     (section < object.sections.len()).then_some(section)
 }
 
+/// Nodes to a job.
+const NODES: usize = 4096;
+
+/// Gives each node its range of `children`, which are in the order of the nodes.
+pub fn attach_children(par: &bald_par::Par, nodes: &mut [Node], children: &[(u32, Target<'_>)]) {
+    assert!(u32::try_from(children.len()).is_ok(), "too many PE ICF associations");
+    par.chunks_mut(nodes, NODES).enumerate().for_each(|(chunk, nodes)| {
+        let first = (chunk * NODES) as u32;
+        let mut start = children.partition_point(|&(owner, _)| owner < first);
+        for (owner, node) in (first..).zip(nodes) {
+            let count = children[start..].iter().take_while(|child| child.0 == owner).count();
+            node.children = start as u32..(start + count) as u32;
+            start += count;
+        }
+    });
+}
+
 #[expect(clippy::too_many_arguments, reason = "resolve's arguments and the Par its work needs")]
 pub fn resolve<'a>(
     par: &bald_par::Par,
@@ -35,21 +54,49 @@ pub fn resolve<'a>(
     command_absolute_values: &[u64],
     imports: &[bald_coff_archive::ShortImport],
 ) -> Vec<Target<'a>> {
-    let Candidates { ids, nodes, classes, .. } = candidates;
-    let mut sizes = vec![0u32; nodes.len()];
-    let mut target_count = 0;
+    let Candidates { ids, nodes, classes, children, .. } = candidates;
+    let classes = &*classes;
+    // Whether each class has a member besides the one that names it.
+    let shared: Vec<AtomicBool> = par.into_iter(0..nodes.len()).map(|_| AtomicBool::new(false)).collect();
+    let foldable = |node: usize| classes[node] as usize != node || shared[node].load(Relaxed);
+    let target_count;
     let section_target = {
         // Initial singleton classes can never fold or change representative.
         // Their outgoing relocations cannot influence another class, so resolve
         // targets only for candidates that still need an exact refinement pass.
-        for &class in classes.iter() {
-            sizes[class as usize] += 1;
-        }
-        for (index, node) in nodes.iter_mut().enumerate() {
-            let count = if sizes[classes[index] as usize] > 1 { node.targets.len() } else { 0 };
-            node.targets = target_count..target_count + count;
-            target_count += count;
-        }
+        par.iter(classes).enumerate().for_each(|(node, &class)| {
+            // Load first: a large class would otherwise contend on one line.
+            if class as usize != node && !shared[class as usize].load(Relaxed) {
+                shared[class as usize].store(true, Relaxed);
+            }
+        });
+        // Number each chunk's targets from zero, then add the chunks before.
+        let counts: Vec<usize> = par
+            .chunks_mut(nodes, NODES)
+            .enumerate()
+            .map(|(chunk, nodes)| {
+                let mut count = 0;
+                for (index, node) in nodes.iter_mut().enumerate() {
+                    let len = if foldable(chunk * NODES + index) { node.targets.len() } else { 0 };
+                    node.targets = count..count + len;
+                    count += len;
+                }
+                count
+            })
+            .collect();
+        let mut total = 0;
+        let bases: Vec<usize> = (counts.into_iter())
+            .map(|count| {
+                total += count;
+                total - count
+            })
+            .collect();
+        target_count = total;
+        par.chunks_mut(nodes, NODES).zip(bases).for_each(|(nodes, base)| {
+            for node in nodes {
+                node.targets = node.targets.start + base..node.targets.end + base;
+            }
+        });
         |input: InputSectionRef, value| {
             let id = ids[input.object().index()][input.section().index()];
             id.get().map_or(Target::Section(input, value), |id| Target::Candidate(id, value))
@@ -145,6 +192,7 @@ pub fn resolve<'a>(
             for node in group.iter().filter(|node| !node.targets.is_empty()) {
                 let oi = node.input.object().index();
                 let object = &objects[oi];
+                let names = definitions.id_table().and_then(|table| object.name_ids(table));
                 let mut resolve = |symbol_id: SymbolId| {
                     // Malformed indices, which relocation resolution reports,
                     // name nothing.
@@ -193,7 +241,8 @@ pub fn resolve<'a>(
                         return Target::Absolute(u64::from(symbol.value));
                     }
                     let name = object.symbol_name(symbol);
-                    if let Some(&target) = definitions.get(name) {
+                    let id = names.and_then(|ids| ids.get(symbol_id.index())).filter(|&&id| id != NONE);
+                    if let Some(&target) = definitions.get_at(id.map(|&id| id as usize), name) {
                         return target;
                     }
                     // A weak name may have a different absolute fallback in each
@@ -223,14 +272,14 @@ pub fn resolve<'a>(
     // Each associative section a foldable parent carries, and each unwind row
     // of a foldable function associated with another one, found in parallel
     // over every section of every object (serially, most of this function's
-    // 100 ms on Chromium's link thread); attached in input order.
-    let classes = &*classes;
-    let children: Vec<(u32, Target<'a>)> = par
+    // 100 ms on Chromium's link thread). An owner is of the same object, so
+    // sorting each object's by owner, in input order for each, sorts them all.
+    let found: Vec<Vec<(u32, Target<'a>)>> = par
         .iter(roles)
         .enumerate()
-        .flat_map_iter(|(oi, object_roles)| {
-            let (sizes, kept, ids, section_target) = (&sizes, &kept, &*ids, &section_target);
-            object_roles.iter().enumerate().flat_map(move |(si, role)| {
+        .map(|(oi, object_roles)| {
+            let (foldable, kept, ids, section_target) = (&foldable, &kept, &*ids, &section_target);
+            let found = object_roles.iter().enumerate().flat_map(move |(si, role)| {
                 let object = &objects[oi];
                 let owners = match role {
                     Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => {
@@ -244,19 +293,19 @@ pub fn resolve<'a>(
                 };
                 owners.into_iter().flatten().filter_map(move |owner| {
                     let owner = ids[oi][owner].get()?;
-                    if sizes[classes[owner as usize] as usize] == 1 || !kept[oi][si] || object.is_droppable_section(si)
-                    {
+                    if !foldable(owner as usize) || !kept[oi][si] || object.is_droppable_section(si) {
                         return None;
                     }
                     Some((owner, section_target(InputSectionRef::from_indices_unchecked(oi, si), 0)))
                 })
-            })
+            });
+            let mut found: Vec<_> = found.collect();
+            found.sort_by_key(|&(owner, _)| owner);
+            found
         })
         .collect();
-    for (parent, child) in children {
-        nodes[parent as usize].children.push(child);
-    }
-    drop(sizes);
+    *children = bald_parallel_write::par_flatten(par, found);
+    attach_children(par, nodes, children);
     phase("pe-icf-targets");
     targets
 }

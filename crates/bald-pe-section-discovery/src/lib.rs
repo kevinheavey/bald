@@ -3,6 +3,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{
     IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_COMDAT,
 };
+use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::Placements;
 use bald_pe_section_plan::{Discovered, attributes::standard_characteristics};
 use bald_pe_write_plan::{OutSec, Placement, canonical};
@@ -62,7 +63,7 @@ pub fn discover<'a>(
     objects: &'a [CoffObject<'a>],
     comdat_kept: &[Vec<bool>],
     selected: Option<&[Vec<bool>]>,
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: &Folds,
     export_targets: &[&[u8]],
     DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, .. }: DiscoveryOptions,
 ) -> Discovered<'a> {
@@ -111,6 +112,7 @@ pub fn discover<'a>(
             let import_member = !demanded.is_empty()
                 && o.sections.iter().enumerate().any(|(si, _)| o.section_name_at(si) == b".idata$5")
                 && o.origin.source(&o.name).with_native_parts(|_, member| member.is_some());
+            let mut folded = folds.of_object(oi);
             for (si, sh) in o.sections.iter().enumerate() {
                 if !comdat_kept[oi][si] && selected.is_none() {
                     continue;
@@ -240,7 +242,10 @@ pub fn discover<'a>(
                     script_sequence: 0,
                 };
                 let input = InputSectionRef::from_indices_unchecked(oi, si);
-                if !folds.contains_key(&input) {
+                while folded.first().is_some_and(|&(removed, _)| removed < input) {
+                    folded.split_off_first();
+                }
+                if folded.first().is_none_or(|&(removed, _)| removed != input) {
                     contributions.push((input, idx, key));
                 }
             }

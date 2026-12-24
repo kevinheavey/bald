@@ -3,7 +3,7 @@ import ProviderPick
 /-! What the drain queues for an undefined name of a member that it has
 loaded: a reference to the provider that the scan reaches first from that
 member, unless the provider is loaded already. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 namespace MemberReference
 
 open ProviderPick (Ready row label several stored number Sooner)
@@ -34,7 +34,7 @@ theorem queued {t : Table} {e : bald_resolve_lazy_table.EntryRef} {r : Std.Usize
     exact (Straight.pass pick _).trans ((Straight.pass r1 _).trans (Straight.pass r2 _))
   | false =>
     have open_ : t.order.blocks i r = ok false := by
-      unfold bald_resolve_extract_worklist.bald_resolve_scan_order.ScanOrder.blocks
+      unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.blocks
       simp only [free,Bool.false_eq_true,ite_false]
     let q : Entry := ⟨e,some m,m,false,false,false,hidden,false,false,false,false⟩
     refine ⟨some q,?_,.inr ⟨here,q,rfl,?_⟩⟩

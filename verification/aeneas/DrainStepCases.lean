@@ -1,7 +1,7 @@
-import ResolveExtractWorklist
+import ResolveExtractPipeline
 
 /-! Tables of archive names, and what the archive drain does with them. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline bald_resolve_extract_pipeline.bald_resolve_extract_worklist
 namespace DrainStepCases
 
 /-! Two archives in one group and a later one that provide the same name. -/
@@ -14,7 +14,7 @@ def words (l : List Std.U32) (h : l.length ≤ Usize.max := by scalar_tac) : all
 def member (n : Std.U32) (h : n.val ≠ 0 := by decide) : MemberIndex := ⟨⟨n,by scalar_tac⟩⟩
 
 /-- Input 0 is an object, 1 and 2 belong to archives in one group, and 3 to a later archive. -/
-def order : bald_resolve_extract_worklist.bald_resolve_scan_order.ScanOrder :=
+def order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder :=
   ⟨words [2#u32,4#u32,4#u32,10#u32],none,alloc.vec.Vec.from [] (by scalar_tac),words [0#u32,1#u32,2#u32,3#u32],
     false,false,false,false⟩
 
@@ -159,6 +159,14 @@ def WriteRaise : List (List (Option (Option Nat))) :=
     | .ok r => some (r.map fun x : Std.U8 => x.val)
     | _ => none
 
+/-- An early reference and two late ones: how many go apart, and how many stay. -/
+def LateSplit : Option (Nat × Nat) :=
+  let q := entry 4#usize false false
+  let late := { q with after_provider := true }
+  match (bald_resolve_extract_drain.take_late_references (words [late,q,late] (by scalar_tac)) (words [] (by scalar_tac)) false false).match with
+  | .ok (apart,_,kept) => some (apart.val.length,kept.val.length)
+  | _ => none
+
 end References
 
 abbrev PickFirst := Providers.PickFirst
@@ -172,6 +180,7 @@ abbrev SeedUpgrade := References.SeedUpgrade
 abbrev SeedHidden := References.SeedHidden
 abbrev LateAfter := References.LateAfter
 abbrev LateScript := References.LateScript
+abbrev LateSplit := References.LateSplit
 abbrev DrainWanted := References.DrainWanted
 abbrev DrainUnmet := References.DrainUnmet
 abbrev WriteKinds := References.WriteKinds

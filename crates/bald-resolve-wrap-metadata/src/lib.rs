@@ -1,4 +1,5 @@
 //! LLD parses binding/visibility under original names before wrapping references.
+mod chains;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_types::{
@@ -139,6 +140,7 @@ pub fn transfer<'a>(
     keys: &NameHashKeys,
     globals: &mut [Global],
 ) {
+    let chains = chains::Chains::new(par, files, wrap, shards, keys, globals);
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
     let mut references = rustc_hash::FxHashMap::default();
     let found = real_references(par, files, &wrapped);
@@ -199,6 +201,7 @@ pub fn transfer<'a>(
             }
         }
     }
+    chains.bind(globals);
 }
 
 /// Each input's undefined `__real_` references to a wrapped name, in symbol

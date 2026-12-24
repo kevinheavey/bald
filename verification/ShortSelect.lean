@@ -53,6 +53,8 @@ structure Request where
   collect : Bool := false
   /-- `--eh-frame-hdr` -/
   index : Bool := false
+  /-- `-pie`: the program can be at any address. -/
+  moves : Bool := false
   /-- `-u`: names that count as referred to. -/
   asked : List Name := []
   /-- `--defsym`: names with the address of another name, if there is one, plus a number. -/
@@ -65,13 +67,15 @@ structure Command where
   /-- `-L`, in order. -/
   directories : List Name := []
   whole : Bool := false
+  /-- `-l` only finds archives. Without this it also finds shared libraries, which this description doesn't cover yet. -/
+  static : Bool := false
   /-- What has been read so far. While a group is open, `outer` has what stands before it. -/
   items : List Group := []
   outer : Option (List Group) := none
 
 /-- Options that don't change what a static program is, alone and with a value behind them. -/
 def ignored : List String :=
-  ["-static","-Bstatic","-non_shared","-dn","--as-needed","--no-as-needed","--push-state","--pop-state","--no-dynamic-linker","-O1","--build-id",
+  ["--as-needed","--no-as-needed","--push-state","--pop-state","--no-dynamic-linker","-O1","--build-id",
    "-nostdlib","--no-undefined","--trace","-t","--stats","--fatal-warnings","-s","-S","--strip-all","--strip-debug","--no-gc-sections","-X","-x"]
 def ignoredPrefixes : List String := ["--hash-style=","-plugin-opt=","--build-id=","--sysroot=","-Map=","--threads="]
 def ignoredValues : List String := ["-o","-m","-plugin","-dynamic-linker","-z","-Map","--sysroot"]
@@ -134,14 +138,17 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
       (definition (w.drop 9).toString).bind fun d => set {c.request with defined := c.request.defined ++ [d]}
     else if w.startsWith "--wrap=" then set {c.request with wrapped := c.request.wrapped ++ [ascii (w.drop 7).toString]}
     else match w with
+      | "-static" | "-Bstatic" | "-non_shared" | "-dn" => Command.read files {c with static := true} ws
       | "--gc-sections" => set {c.request with collect := true}
+      | "-pie" | "--pie" | "--pic-executable" => set {c.request with moves := true}
+      | "-no-pie" | "--no-pie" => set {c.request with moves := false}
       | "--eh-frame-hdr" => set {c.request with index := true}
       | "--whole-archive" => Command.read files {c with whole := true} ws
       | "--no-whole-archive" => Command.read files {c with whole := false} ws
       | "--start-group" | "-(" => if c.outer.isSome then none else Command.read files {c with outer := some c.items, items := []} ws
       | "--end-group" | "-)" => c.outer.bind fun before => Command.read files {c with outer := none, items := before ++ [c.items.flatten]} ws
       | _ =>
-        if w.startsWith "-l" then file (library files c.directories (ascii (w.drop 2).toString))
+        if w.startsWith "-l" then if !c.static then none else file (library files c.directories (ascii (w.drop 2).toString))
         else if w.startsWith "-L" && w != "-L" then Command.read files {c with directories := c.directories ++ [ascii (w.drop 2).toString]} ws
         else if !w.startsWith "-" then file ((files (ascii w)).map (ascii w,·))
         else match ws with

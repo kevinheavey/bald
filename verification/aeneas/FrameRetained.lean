@@ -1,19 +1,19 @@
 import EhFrameRuns
 import FrameCies
+import FrameGather
 import FrameRetain
 
 /-! What `retain_live_cies` leaves of the records of a link. -/
-open Aeneas Aeneas.Std Result bald_eh_frame
+open Aeneas Aeneas.Std Result bald_eh_frame_collect
 namespace FrameRetained
+open FrameGather (isFde)
 
 private abbrev Inst := Owners.Insts.Bald_eh_frame_runsCiesOwned
 
 /-- `bald-eh-frame-runs` is translated on its own and for its caller. -/
 private theorem same (records : Slice Rec) (numbers : Slice Std.U32) :
-    bald_eh_frame.bald_eh_frame_runs.cies.renumber Inst records numbers =
+    bald_eh_frame_collect.bald_eh_frame_runs.cies.renumber Inst records numbers =
       _root_.bald_eh_frame_runs.cies.renumber ⟨Inst.count,Inst.cie⟩ records numbers := rfl
-
-def isFde (r : Rec) : Bool := r.kind matches .Fde
 
 /-- The CIE that each FDE names. -/
 def owners (rs : List Rec) : List (Option Std.U32) := rs.map fun r => if isFde r then some r.payload else none
@@ -32,12 +32,11 @@ private theorem lists (rs : Slice Rec) : FrameCies.Lists (R := Slice Rec) ⟨Ins
     obtain ⟨a,b,c,d,k⟩ := r
     change Owners.Insts.Bald_eh_frame_runsCiesOwned.cie rs i = _
     simp only [Owners.Insts.Bald_eh_frame_runsCiesOwned.cie,at_,bind_ok]
-    cases k <;> simp [Rec.is_cie,isFde,core.bool.Bool.then_some,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,
-      RecKind.Insts.CoreCmpPartialEqRecKind.eq,Discriminant.read_discriminant,
-      RecKind.read_discriminant]
+    simp only [FrameGather.is_cie_exact,bind_ok]
+    cases k <;> rfl
 
 private theorem agree {α : Type} (live : Nat → Bool) (new : List Std.U32) : ∀ (xs : List α) (a : Nat),
-    (∀ n, n < xs.length → (new[a+n]? = some bald_eh_frame.bald_eh_frame_runs.cies.DEAD ↔ live (a+n) = false)) →
+    (∀ n, n < xs.length → (new[a+n]? = some bald_eh_frame_collect.bald_eh_frame_runs.cies.DEAD ↔ live (a+n) = false)) →
     FrameRetain.survivors new a xs = FrameCies.survivors live a xs
   | [], _, _ => rfl
   | x :: xs, a, h => by
@@ -54,18 +53,18 @@ private theorem agree {α : Type} (live : Nat → Bool) (new : List Std.U32) : �
 
 /-- **GNU's pruning drops exactly the CIEs that no FDE names**, keeps the order, and each record that stays still has the CIE
 that it had. -/
-theorem retained (records : alloc.vec.Vec Rec) (keys : alloc.vec.Vec CieKey) (small : keys.val.length < 2^32)
+theorem retained {K : Type} (records : alloc.vec.Vec Rec) (keys : alloc.vec.Vec K) (small : keys.val.length < 2^32)
     (inside : ∀ r ∈ records.val, r.payload.val < keys.val.length) :
     ∃ records' keys' new, retain_live_cies records keys = ok (records',keys') ∧
       records'.val = (records.val.filter fun r => FrameRetain.stays new r).map (FrameRetain.moved new) ∧
       (∀ r ∈ records.val, FrameRetain.stays new r = true ↔ Used records.val r) ∧
       ∀ r ∈ records.val, Used records.val r → keys'.val[(FrameRetain.moved new r).payload.val]? = keys.val[r.payload.val]? := by
-  let blank : Slice Std.U32 := Slice.from (List.replicate keys.val.length bald_eh_frame.bald_eh_frame_runs.cies.DEAD) (by simp)
+  let blank : Slice Std.U32 := Slice.from (List.replicate keys.val.length bald_eh_frame_collect.bald_eh_frame_runs.cies.DEAD) (by simp)
   have named (r : Rec) : FrameCies.named (owners records.val) r.payload.val = true ↔ Used records.val r := by
     simp only [FrameCies.named,owners,List.any_map,List.any_eq_true,Function.comp,Used]
     refine exists_congr fun f => and_congr_right fun _ => ?_
     cases isFde f <;> simp [UScalar.eq_equiv]
-  have dead : (bald_eh_frame.bald_eh_frame_runs.cies.DEAD : Std.U32).val = 2^32-1 := by simp [bald_eh_frame.bald_eh_frame_runs.cies.DEAD,U32.rMax]
+  have dead : (bald_eh_frame_collect.bald_eh_frame_runs.cies.DEAD : Std.U32).val = 2^32-1 := by simp [bald_eh_frame_collect.bald_eh_frame_runs.cies.DEAD,U32.rMax]
   have whole : (alloc.vec.Vec.deref records).val = records.val := by simp [alloc.vec.Vec.deref]
   have list := lists (alloc.vec.Vec.deref records)
   rw [whole] at list
@@ -80,7 +79,7 @@ theorem retained (records : alloc.vec.Vec Rec) (keys : alloc.vec.Vec CieKey) (sm
   have long : blank.val.length = keys.val.length := by simp [blank]
   rw [long] at size all
   have at_ (c : Nat) (lt : c < keys.val.length) : ∃ x, out.val[c]? = some x ∧
-      (x = bald_eh_frame.bald_eh_frame_runs.cies.DEAD ↔ FrameCies.named (owners records.val) c = false) ∧
+      (x = bald_eh_frame_collect.bald_eh_frame_runs.cies.DEAD ↔ FrameCies.named (owners records.val) c = false) ∧
       (FrameCies.named (owners records.val) c = true → x.val = FrameCies.before (FrameCies.named (owners records.val)) 0 c) := by
     obtain ⟨x,there,is⟩ := all c lt
     have le := FrameCies.before_le (FrameCies.named (owners records.val)) c 0

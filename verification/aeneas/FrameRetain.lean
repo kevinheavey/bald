@@ -1,11 +1,12 @@
-import EhFrame
+import EhFrameCollect
 import LoopRounds
 import Straight
 
 /-! GNU mode drops the CIEs that no FDE uses. `retain_live_cies` compacts the records and the keys of the CIEs, given
 the new number of each CIE. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_eh_frame
+open Aeneas Aeneas.Std Result ControlFlow bald_eh_frame_collect
 namespace FrameRetain
+variable {K : Type}
 
 /-- The entries of `xs` that stay, where the first one has the number `a` and `numbers` has `DEAD` for each one that goes. -/
 def survivors {α : Type} (numbers : List Std.U32) (a : Nat) : List α → List α
@@ -40,24 +41,24 @@ private theorem retain_cons {T F : Type} (pred : core.ops.function.FnMut F T Boo
 
 /-- The records that stay. -/
 theorem kept (numbers : alloc.vec.Vec Std.U32) : ∀ rs : List Rec, (∀ r ∈ rs, r.payload.val < numbers.val.length) →
-    alloc.vec.retainList retain_live_cies.closure.Insts.CoreOpsFunctionFnMutTupleShared4RecBool numbers rs =
+    alloc.vec.retainList (retain_live_cies.closure.Insts.CoreOpsFunctionFnMutTupleShared3RecBool K) numbers rs =
       ok (rs.filter (stays numbers.val))
   | [], _ => rfl
   | r :: rs, inside => by
     have lt := inside r List.mem_cons_self
-    have call : core.ops.function.FnMut.call_mut retain_live_cies.closure.Insts.CoreOpsFunctionFnMutTupleShared4RecBool numbers r =
+    have call : core.ops.function.FnMut.call_mut (retain_live_cies.closure.Insts.CoreOpsFunctionFnMutTupleShared3RecBool K) numbers r =
         ok (stays numbers.val r,numbers) := by
       have one := get numbers (UScalar.cast .Usize r.payload) (by rw [wide]; exact lt)
       simp only [wide] at one
-      simp only [retain_live_cies.closure.Insts.CoreOpsFunctionFnMutTupleShared4RecBool.call_mut,lift,bind_ok,one,stays,
+      simp only [retain_live_cies.closure.Insts.CoreOpsFunctionFnMutTupleShared3RecBool.call_mut,lift,bind_ok,one,stays,
         List.getElem?_eq_getElem lt]
       by_cases h : numbers.val[r.payload.val] = bald_eh_frame_runs.cies.DEAD <;> simp [h]
     refine (retain_cons _ call (kept numbers rs fun x m => inside x (List.mem_cons_of_mem _ m))).trans ?_
     cases h : stays numbers.val r <;> simp [h]
 
 /-- The keys that stay. The closure counts them. -/
-theorem keys_kept (numbers : alloc.vec.Vec Std.U32) : ∀ (ks : List CieKey) (i : Std.Usize), i.val + ks.length = numbers.val.length →
-    alloc.vec.retainList retain_live_cies.closure_1.Insts.CoreOpsFunctionFnMutTupleShared6CieKeyBool (numbers,i) ks =
+theorem keys_kept (numbers : alloc.vec.Vec Std.U32) : ∀ (ks : List K) (i : Std.Usize), i.val + ks.length = numbers.val.length →
+    alloc.vec.retainList (retain_live_cies.closure_1.Insts.CoreOpsFunctionFnMutTupleShared4KBool K) (numbers,i) ks =
       ok (survivors numbers.val i.val ks)
   | [], _, _ => rfl
   | k :: ks, i, all => by
@@ -66,12 +67,12 @@ theorem keys_kept (numbers : alloc.vec.Vec Std.U32) : ∀ (ks : List CieKey) (i 
     have top := numbers.property
     obtain ⟨j,add,wrap,is⟩ := Straight.plusSize i 1#usize (by change _+1 ≤ _; omega)
     change j.val = i.val+1 at is
-    have call : core.ops.function.FnMut.call_mut retain_live_cies.closure_1.Insts.CoreOpsFunctionFnMutTupleShared6CieKeyBool (numbers,i) k =
+    have call : core.ops.function.FnMut.call_mut (retain_live_cies.closure_1.Insts.CoreOpsFunctionFnMutTupleShared4KBool K) (numbers,i) k =
         ok (numbers.val[i.val] != bald_eh_frame_runs.cies.DEAD,(numbers,j)) := by
       have pure_ {α : Type} (x : α) : lift x = ok x := rfl
       have both := And.intro (And.intro add wrap) @pure_
       simp only [core.ops.function.FnMut.dropBack,
-        retain_live_cies.closure_1.Insts.CoreOpsFunctionFnMutTupleShared6CieKeyBool.call_mut,get numbers i lt,bind_ok,both,uncurry]
+        retain_live_cies.closure_1.Insts.CoreOpsFunctionFnMutTupleShared4KBool.call_mut,get numbers i lt,bind_ok,both,uncurry]
       exact bind_ok _ _
     refine (retain_cons _ call (keys_kept numbers ks j (by omega))).trans ?_
     rw [survivors,List.getElem?_eq_getElem lt,is]
@@ -125,7 +126,7 @@ private theorem walk (numbers : alloc.vec.Vec Std.U32) (s : Slice Rec) (inside :
 
 /-- **What pruning leaves**, given the numbers: the records and the keys that stay, in order, and each record with the new
 number of its CIE. -/
-theorem retain_exact (records : alloc.vec.Vec Rec) (keys : alloc.vec.Vec CieKey) (blank numbers : Slice Std.U32)
+theorem retain_exact (records : alloc.vec.Vec Rec) (keys : alloc.vec.Vec K) (blank numbers : Slice Std.U32)
     (clear : blank.val = List.replicate keys.val.length bald_eh_frame_runs.cies.DEAD)
     (run : bald_eh_frame_runs.cies.renumber Owners.Insts.Bald_eh_frame_runsCiesOwned (alloc.vec.Vec.deref records) blank = ok numbers)
     (size : numbers.val.length = keys.val.length) (inside : ∀ r ∈ records.val, r.payload.val < keys.val.length) :
@@ -137,21 +138,21 @@ theorem retain_exact (records : alloc.vec.Vec Rec) (keys : alloc.vec.Vec CieKey)
     rw [Slice.eq_iff,clear]
     exact is
   let out : alloc.vec.Vec Std.U32 := ⟨numbers⟩
-  have one := kept out records.val (fun r m => by change _ < numbers.val.length; rw [size]; exact inside r m)
+  have one := kept (K := K) out records.val (fun r m => by change _ < numbers.val.length; rw [size]; exact inside r m)
   have two := keys_kept out keys.val 0#usize (by change 0+_ = numbers.val.length; omega)
   obtain ⟨last,three,whole⟩ := walk out (Slice.from (records.val.filter (stays numbers.val)) ((List.length_filter_le _ _).trans records.property))
     (fun r m => by change _ < numbers.val.length; rw [size]; exact inside r (List.mem_filter.mp (by simpa using m)).1) _ 0 (fun im => im) rfl (Nat.zero_le _)
   have three : retain_live_cies_loop ⟨Slice.from (records.val.filter (stays numbers.val)) ((List.length_filter_le _ _).trans records.property),0⟩
     (fun im => im) out = ok last := three
-  have pre : alloc.vec.Vec.retain retain_live_cies.closure.Insts.CoreOpsFunctionFnMutTupleShared4RecBool records out =
+  have pre : alloc.vec.Vec.retain (retain_live_cies.closure.Insts.CoreOpsFunctionFnMutTupleShared3RecBool K) records out =
       ok ⟨Slice.from (records.val.filter (stays numbers.val)) ((List.length_filter_le _ _).trans records.property)⟩ := by
     unfold alloc.vec.Vec.retain
     rw [one]
     simp only [bind_ok]
     rw [dite_eq_left_of_eq_true (eq_true ((List.length_filter_le _ _).trans records.property))]
     rfl
-  have post : ∃ keys' : alloc.vec.Vec CieKey, keys'.val = survivors numbers.val 0 keys.val ∧
-      alloc.vec.Vec.retain retain_live_cies.closure_1.Insts.CoreOpsFunctionFnMutTupleShared6CieKeyBool keys (out,0#usize) = ok keys' := by
+  have post : ∃ keys' : alloc.vec.Vec K, keys'.val = survivors numbers.val 0 keys.val ∧
+      alloc.vec.Vec.retain (retain_live_cies.closure_1.Insts.CoreOpsFunctionFnMutTupleShared4KBool K) keys (out,0#usize) = ok keys' := by
     unfold alloc.vec.Vec.retain
     rw [two]
     simp only [bind_ok]

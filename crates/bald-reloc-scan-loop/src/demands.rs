@@ -107,7 +107,9 @@ impl Demands {
     /// The loader binds `global` for a reference of `kind`.
     #[inline(always)]
     pub fn import(&mut self, global: GlobalId, kind: ImportKind) {
-        if self.filter.keys().is_some_and(|keys| keys.seen_or_insert(global, kind)) {
+        if let Some(keys) = self.filter.keys()
+            && keys.seen_or_insert(global, kind)
+        {
             return;
         }
         self.imports.push((global, kind));

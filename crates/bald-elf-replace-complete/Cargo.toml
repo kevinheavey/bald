@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-reserved-symbols.workspace = true
 bald-elf-replace-template.workspace = true
 bald-args-elf.workspace = true
 bald-elf-replace-arrays.workspace = true

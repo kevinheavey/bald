@@ -73,9 +73,8 @@ fn local_imports<'a>(
     let undefined: Vec<Vec<&[u8]>> = par
         .iter(objects)
         .map(|object| {
-            (object.externals())
-                .filter(|(_, symbol)| symbol.section_number == 0 && symbol.value == 0)
-                .map(|(_, symbol)| object.symbol_name(symbol))
+            (object.symbol_index().undefined.iter())
+                .map(|&index| object.symbol_name(&object.symbols[index as usize]))
                 .filter(|&name| local(name))
                 .collect()
         })

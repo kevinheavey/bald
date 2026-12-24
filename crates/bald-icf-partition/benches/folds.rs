@@ -3,7 +3,6 @@ use bald_icf_partition::folds::reuse;
 use bald_input_cache_state::{CacheHandles, open_for_output};
 use bald_input_storage::LinkStorage;
 use bald_relink_reuse::Session;
-use rustc_hash::FxHashMap;
 use std::{hint::black_box, time::Instant};
 
 fn main() {
@@ -13,7 +12,7 @@ fn main() {
     let wide = fields[1] == "wide";
     let warm = fields[2] == "warm";
     let iterations: usize = args[2].parse().unwrap();
-    let expected: FxHashMap<_, _> = (0..count)
+    let expected: Vec<_> = (0..count)
         .map(|i| {
             if wide {
                 ((i.wrapping_mul(1000003), usize::MAX / 2 + i), (i.wrapping_mul(1000003), usize::MAX / 2 - i))
@@ -56,7 +55,7 @@ fn main() {
         assert_eq!(output, expected);
         session.save_current();
     }
-    let mut rows: Vec<_> = expected.iter().map(|(&(a, b), &(c, d))| [a, b, c, d]).collect();
+    let mut rows: Vec<_> = expected.iter().map(|&((a, b), (c, d))| [a, b, c, d]).collect();
     rows.sort_unstable();
     let fingerprint = rows.iter().flatten().fold(0u64, |h, &v| h.wrapping_mul(31).wrapping_add(v as u64));
     let mut elapsed = 0;

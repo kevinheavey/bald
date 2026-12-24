@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod commons;
+pub mod recorded;
 pub mod slots;
 
 #[cfg(test)]

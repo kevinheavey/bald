@@ -120,3 +120,46 @@ fn an_archive_that_loses_its_index_is_not_the_one_a_relink_knew() {
         t.objects.pop();
     }
 }
+
+/// GNU ld fetches a name an edit newly uses from the member the archive's
+/// index gives it to, though another member defines it (`ar rS` leaves the
+/// index as it was).
+#[test]
+fn a_newly_used_name_comes_from_the_member_its_archive_index_gives() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let function = |name: &str, body: &str| {
+        format!(
+            ".text\n.globl {name}\n{name}: .cfi_startproc\n{body}\n.cfi_endproc\n\
+             .section .note.GNU-stack,\"\",@progbits\n"
+        )
+    };
+    let start = "sub $8,%rsp; call work; mov %eax,%edi; mov $60,%eax; syscall";
+    t.compile("entry.s", &function("_start", start), &[]);
+    t.compile("work.s", &function("work", "mov $42,%eax; ret"), &[]);
+    let foo = t.obj("foo.s", &function("foo", "mov $43,%eax; ret"), &[]);
+    let spare = t.obj("spare.s", &function("spare", "ret"), &[]);
+    let archive = t.archive("lib.a", &[&foo, &spare], "rcs");
+    let indexed = std::fs::read(&archive).unwrap();
+    // Two names' members, after the magic, the header and the count.
+    let mut stale = indexed.clone();
+    stale[8 + 60 + 4..][..8].rotate_left(4);
+    let flags = ["--no-fork", "--stats", "--incremental"];
+    for (bytes, status) in [(&indexed, Some(43)), (&stale, None)] {
+        std::fs::write(&archive, bytes).unwrap();
+        for (call, status) in [("mov $42,%eax; ret", Some(42)), ("jmp foo", status)] {
+            t.objects.remove(1);
+            t.compile("work.s", &function("work", call), &[]);
+            t.objects.swap(1, 2);
+            let (image, output) = t.link(&flags);
+            let log = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.success(), status.is_some(), "{call} {log}");
+            match status {
+                Some(status) => assert_eq!(run(&image).status.code(), Some(status), "{call} {log}"),
+                None => assert!(log.contains("undefined reference to `foo'"), "{log}"),
+            }
+            if status == Some(43) {
+                assert!(log.contains("replace-link:"), "{log}");
+            }
+        }
+    }
+}

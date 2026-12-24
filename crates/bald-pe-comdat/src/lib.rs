@@ -124,6 +124,14 @@ pub fn lto_roles<'a>(objects: &'a [CoffObject<'_>], probes: &[usize]) -> Result<
 }
 
 pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
+    comdat_info_noting(o, |_, _| {})
+}
+/// [`comdat_info`], telling `note` of each section with a leader symbol and
+/// that symbol's index.
+pub fn comdat_info_noting<'a>(
+    o: &'a CoffObject,
+    mut note: impl FnMut(usize, usize),
+) -> Result<Vec<Option<Comdat<'a>>>> {
     let mut info: Vec<Option<Comdat<'a>>> = vec![None; o.sections.len()];
     if !o.sections.iter().any(|section| section.characteristics & IMAGE_SCN_LNK_COMDAT != 0) {
         return Ok(info);
@@ -195,7 +203,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 continue;
             }
             let leader = if let Some(leader) = immediate {
-                Some(leader)
+                Some((leader_idx, leader))
             } else {
                 let leaders = fallback_leaders.get_or_insert_with(|| {
                     // COFF symbol counts are u32; MAX cannot be a valid index.
@@ -224,9 +232,11 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                     }
                     index
                 });
-                (leaders[sidx].0 != u32::MAX).then(|| &o.symbols[leaders[sidx].0 as usize])
+                let at = leaders[sidx].0;
+                (at != u32::MAX).then(|| (at as usize, &o.symbols[at as usize]))
             };
-            let (key, selection) = if let Some(leader) = leader {
+            let (key, selection) = if let Some((index, leader)) = leader {
+                note(sidx, index);
                 let mode = if selection.rule == LeaderSelection::Any && autortfm::has_prefix(o, sidx, leader) {
                     LeaderMode::AUTO_RTFM_ANY
                 } else {

@@ -26,3 +26,20 @@ MinGW also works from Linux, with Wine, which is how to try a change of the scri
 The [relink fuzzers](../scripts/README.md#relink-fuzzing) make many more kinds of edits, but
 compare files, and run their programs in emulators or Wine. This makes few edits, and
 finds what depends on the system: signatures, locks on running files, compilers, debuggers.
+
+## What it found
+
+- An incremental Mach-O image with a constructor or a C++ static initializer kept no
+  state for patches that move code, because its `__init_offsets` did not allow for them.
+- A Mach-O patch took `___dso_handle`, which every object with a static destructor names,
+  for a definition that had gone.
+- A PE patch refused any replaced Rust codegen unit with a thread-local, for lack of a
+  reserve that `.tls` never has.
+- A null link on Windows failed if the program was running: it opened it for writing to
+  set its time.
+
+Each of these linked in full instead, with a right result, except the last, which made
+the link fail.
+
+rustc passes `/OPT:REF` on Windows, which turns `/INCREMENTAL` off, as with link.exe: Rust
+programs are patched only with `-Clink-arg=/opt:noref` as well. ARM64EC links are always full.

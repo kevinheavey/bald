@@ -1,112 +1,68 @@
 use anyhow::{Context, Result, ensure};
-use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
-use bstr::ByteSlice;
+use bald_coff::{CoffObject, Names};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
-use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::hash_map::Entry;
-use std::sync::atomic::{AtomicBool, Ordering};
+use rustc_hash::FxHashMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use super::IcfOptions;
 
-/// Definitions are merged in this many shards, by name hash, in parallel.
-const SHARDS: usize = 64;
-/// A definition's (object, section).
-type At = (usize, usize);
+/// No entry, in a chain of them.
+const NONE: u32 = u32::MAX;
+/// Marks a name that the link's table lacks: the rest is its position in
+/// `Scan::missing`, until `keep_unique` gives it an ID after the table's.
+const MISSING: u32 = 1 << 31;
 
-/// Each section's external names, flat: section `si`'s are
-/// `names[starts[si]..starts[si + 1]]` (one vector per section
-/// costs millions of allocations).
+/// One object's sections' marks and names, by the names' IDs.
 #[derive(Default)]
-struct SectionNames<'a> {
-    starts: Vec<u32>,
-    names: Vec<&'a [u8]>,
-}
-
-impl<'a> SectionNames<'a> {
-    fn new(sections: usize, mut pairs: Vec<(u32, &'a [u8])>) -> Self {
-        pairs.sort_by_key(|&(section, _)| section);
-        let mut starts = vec![0; sections + 1];
-        for &(section, _) in &pairs {
-            starts[section as usize + 1] += 1;
-        }
-        for index in 0..sections {
-            starts[index + 1] += starts[index];
-        }
-        Self { starts, names: pairs.into_iter().map(|(_, name)| name).collect() }
-    }
-
-    fn of(&self, section: usize) -> &[&'a [u8]] {
-        &self.names[self.starts[section] as usize..self.starts[section + 1] as usize]
-    }
-}
-
-/// One shard's definitions: each name's first, and any further ones.
-#[derive(Default)]
-struct Definitions<'a> {
-    first: FxHashMap<&'a [u8], At>,
-    more: FxHashMap<&'a [u8], Vec<At>>,
-}
-
-fn shard(name: &[u8]) -> usize {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = rustc_hash::FxHasher::default();
-    name.hash(&mut hasher);
-    (hasher.finish() >> 58) as usize
-}
-
-/// A run of objects' names, sharded by name hash. Objects are scanned in
-/// runs: one set of shard vectors per object costs millions of allocations.
-struct Names<'a> {
-    significant: [Vec<&'a [u8]>; SHARDS],
-    definitions: [Vec<(&'a [u8], At)>; SHARDS],
-    aliases: [Vec<(&'a [u8], &'a [u8])>; SHARDS],
-}
-
-impl Default for Names<'_> {
-    fn default() -> Self {
-        Self {
-            significant: std::array::from_fn(|_| Vec::new()),
-            definitions: std::array::from_fn(|_| Vec::new()),
-            aliases: std::array::from_fn(|_| Vec::new()),
-        }
-    }
-}
-
-/// One object's sections' marks and names.
 struct Scan<'a> {
     unique: Vec<AtomicBool>,
-    section_names: SectionNames<'a>,
+    /// The external names each section defines, by section.
+    defined: Vec<(u32, u32)>,
+    /// Static weak defaults: a section defines the name for references, but
+    /// the name is not one of its own.
+    defaults: Vec<(u32, u32)>,
+    significant: Vec<u32>,
+    aliases: Vec<(u32, u32)>,
+    missing: Vec<&'a [u8]>,
+}
+
+impl Scan<'_> {
+    fn ids(&mut self) -> impl Iterator<Item = &mut u32> {
+        let defined = self.defined.iter_mut().chain(&mut self.defaults).map(|(_, name)| name);
+        let aliases = self.aliases.iter_mut().flat_map(|(from, to)| [from, to]);
+        defined.chain(&mut self.significant).chain(aliases)
+    }
 }
 
 /// One object's share of [`keep_unique`].
-fn scan<'a>(oi: usize, object: &'a CoffObject<'a>, options: IcfOptions<'_>, names: &mut Names<'a>) -> Result<Scan<'a>> {
-    ensure!(
-        object.symbols.iter().all(|symbol| symbol.section_number as i64 <= object.sections.len() as i64),
-        "{}: COFF symbol names a missing section during safe ICF",
-        object.name
-    );
-    let mut out = Scan {
-        unique: (0..object.sections.len()).map(|_| AtomicBool::new(false)).collect(),
-        section_names: SectionNames::default(),
+fn scan<'a>(object: &'a CoffObject<'a>, options: IcfOptions<'_>, names: Names<'_>) -> Result<Scan<'a>> {
+    let mut out =
+        Scan { unique: (0..object.sections.len()).map(|_| AtomicBool::new(false)).collect(), ..Scan::default() };
+    let ids = names.and_then(|names| object.name_ids(names.table()));
+    let mut missing = Vec::new();
+    let mut id = |index: usize| {
+        let known = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+        let name = || object.symbol_name(&object.symbols[index]);
+        let known = known.or_else(|| names.and_then(|names| names.lookup(name())).map(|id| id as u32));
+        known.unwrap_or_else(|| {
+            missing.push(name());
+            MISSING | (missing.len() - 1) as u32
+        })
     };
-    let mut section_names = Vec::new();
+    let missing_section = || format!("{}: COFF symbol names a missing section during safe ICF", object.name);
     let mut mark = |out: &mut Scan<'a>, index: usize| {
         let symbol = &object.symbols[index];
         if symbol.section_number > 0 {
-            *out.unique[symbol.section_number as usize - 1].get_mut() = true;
+            let section = out.unique.get_mut(symbol.section_number as usize - 1);
+            *section.with_context(missing_section)?.get_mut() = true;
         }
         if matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
-            let name = object.symbol_name(symbol);
-            names.significant[shard(name)].push(name);
+            out.significant.push(id(index));
         }
+        anyhow::Ok(())
     };
-    let mut has_table = false;
-    for (si, section) in object.sections.iter().enumerate() {
-        if object.section_name_at(si) != b".llvm_addrsig" {
-            continue;
-        }
-        has_table = true;
+    for section in object.addrsig_sections() {
         let data = object.section_data(section);
         let mut position = 0;
         while position < data.len() {
@@ -117,178 +73,186 @@ fn scan<'a>(oi: usize, object: &'a CoffObject<'a>, options: IcfOptions<'_>, name
                 "{}: invalid symbol index {index} in .llvm_addrsig",
                 object.name
             );
-            mark(&mut out, index as usize);
+            mark(&mut out, index as usize)?;
         }
     }
-    if !has_table {
+    if object.addrsig_sections().len() == 0 {
         // Without compiler evidence, references in this object can observe
         // addresses of definitions in any other object as well as its own.
         for index in 0..object.symbols.len() {
-            mark(&mut out, index);
+            mark(&mut out, index)?;
         }
     }
-    for (index, symbol) in object.symbols.iter().enumerate() {
-        let name = object.symbol_name(symbol);
-        if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0 {
-            let si = symbol.section_number as usize - 1;
-            names.definitions[shard(name)].push((name, (oi, si)));
-            section_names.push((si as u32, name));
-            if (options.export_all && options.filter.allows(&object.name, name)) || *out.unique[si].get_mut() {
-                names.significant[shard(name)].push(name);
-            }
+    for (index, symbol) in object.externals().filter(|(_, symbol)| symbol.section_number > 0) {
+        let si = symbol.section_number as usize - 1;
+        let name = id(index);
+        out.defined.push((si as u32, name));
+        if *out.unique.get_mut(si).with_context(missing_section)?.get_mut()
+            || options.export_all && options.filter.allows(&object.name, object.symbol_name(symbol))
+        {
+            out.significant.push(name);
         }
-        if let Some(fallback) = object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index)) {
-            let fallback = object.symbols.get(fallback.index()).context("COFF weak alias names a missing symbol")?;
-            let target = object.symbol_name(fallback);
-            names.aliases[shard(name)].push((name, target));
+    }
+    for &index in &object.symbol_index().weaks {
+        if let Some(target) = object.weak_fallback_index(SymbolId::from_u32(index)) {
+            let fallback = object.symbols.get(target.index()).context("COFF weak alias names a missing symbol")?;
+            let to = id(target.index());
+            out.aliases.push((id(index as usize), to));
             if fallback.section_number > 0 && fallback.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
-                names.definitions[shard(target)].push((target, (oi, fallback.section_number as usize - 1)));
+                ensure!(fallback.section_number as usize <= object.sections.len(), missing_section());
+                out.defaults.push((fallback.section_number as u32 - 1, to));
             }
         }
     }
-    out.section_names = SectionNames::new(object.sections.len(), section_names);
+    out.defined.sort_by_key(|&(section, _)| section);
+    out.missing = missing;
     Ok(out)
 }
 
-/// One shard of the names: where each is defined, which are significant,
-/// and the fallback names each one's references may reach.
-#[derive(Default)]
-struct Shard<'a> {
-    definitions: Definitions<'a>,
-    significant: FxHashSet<&'a [u8]>,
-    aliases: FxHashMap<&'a [u8], Vec<&'a [u8]>>,
+/// Entries by name ID, chained from each name's last: the order names and
+/// their definitions are visited in does not matter to the fixed point.
+struct ByName {
+    last: Vec<AtomicU32>,
+    before: Vec<AtomicU32>,
 }
 
-fn keep_unique(par: &bald_par::Par, objects: &[CoffObject<'_>], options: IcfOptions<'_>) -> Result<Vec<Vec<bool>>> {
+impl ByName {
+    fn new(par: &bald_par::Par, names: usize, entries: &[(u32, u64)]) -> Self {
+        let empty = |count| par.into_iter(0..count).with_min_len(4096).map(|_| AtomicU32::new(NONE)).collect();
+        let (last, before): (Vec<_>, Vec<_>) = (empty(names), empty(entries.len()));
+        par.iter(entries).enumerate().for_each(|(at, &(name, _))| {
+            before[at].store(last[name as usize].swap(at as u32, Ordering::Relaxed), Ordering::Relaxed);
+        });
+        Self { last, before }
+    }
+
+    fn of<'e>(&'e self, entries: &'e [(u32, u64)], name: u32) -> impl Iterator<Item = u64> + 'e {
+        let entry = |at: u32| (at != NONE).then_some(at as usize);
+        let first = entry(self.last[name as usize].load(Ordering::Relaxed));
+        std::iter::successors(first, move |&at| entry(self.before[at].load(Ordering::Relaxed))).map(|at| entries[at].1)
+    }
+}
+
+/// Give the names the link's table lacks IDs after its own; returns the
+/// count of all.
+fn number_missing(par: &bald_par::Par, scans: &mut [Scan<'_>], known: usize) -> usize {
+    let mut added: FxHashMap<&[u8], u32> = FxHashMap::default();
+    let numbered: Vec<Vec<u32>> = (scans.iter())
+        .map(|scan| {
+            (scan.missing.iter())
+                .map(|&name| {
+                    let next = (known + added.len()) as u32;
+                    *added.entry(name).or_insert(next)
+                })
+                .collect()
+        })
+        .collect();
+    par.iter_mut(scans).zip(numbered).filter(|(_, numbers)| !numbers.is_empty()).for_each(|(scan, numbers)| {
+        for id in scan.ids().filter(|id| **id & MISSING != 0) {
+            *id = numbers[(*id & !MISSING) as usize];
+        }
+    });
+    known + added.len()
+}
+
+fn keep_unique<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    options: IcfOptions<'a>,
+    names: Names<'_>,
+) -> Result<Vec<Vec<bool>>> {
     // Each object's marks, significant names, definitions and aliases are
     // its own: scan them in parallel. The fixed point below does not depend
     // on the order names are merged or visited in.
-    let run = objects.len().div_ceil(8 * rayon::current_num_threads()).max(1);
     let (alternates, scans) = par.join(
         |_| bald_coff::alternate_names(objects),
-        |par| {
-            (par.chunks(objects, run).enumerate())
-                .map(|(index, run_objects)| {
-                    let mut names = Names::default();
-                    let scans = (run_objects.iter().enumerate())
-                        .map(|(at, object)| scan(index * run + at, object, options, &mut names))
-                        .collect::<Result<Vec<_>>>()?;
-                    Ok((names, scans))
-                })
-                .collect::<Result<Vec<_>>>()
-        },
+        |par| par.iter(objects).map(|object| scan(object, options, names)).collect::<Vec<Result<_>>>(),
     );
-    let (alternates, runs) = (alternates?, scans?);
-    let (names, scans): (Vec<Names<'_>>, Vec<Vec<Scan<'_>>>) = runs.into_iter().unzip();
-    // Merging into one map serially is expensive; each shard is merged on
-    // its own.
-    let mut shards: Vec<Shard<'_>> = par
-        .into_iter(0..SHARDS)
-        .map(|index| {
-            // Sized up front: growing shards rehashed millions of names.
-            let count = names.iter().map(|names| names.definitions[index].len()).sum();
-            let mut definitions = Definitions {
-                first: FxHashMap::with_capacity_and_hasher(count, Default::default()),
-                more: FxHashMap::default(),
-            };
-            for names in &names {
-                for &(name, at) in &names.definitions[index] {
-                    match definitions.first.entry(name) {
-                        Entry::Occupied(first) => {
-                            definitions.more.entry(name).or_insert_with(|| vec![*first.get()]).push(at)
-                        }
-                        Entry::Vacant(first) => {
-                            first.insert(at);
-                        }
-                    }
-                }
-            }
-            // Objects without an address-significance table make every one
-            // of their names significant.
-            let count = names.iter().map(|names| names.significant[index].len()).sum();
-            let mut significant = FxHashSet::with_capacity_and_hasher(count, Default::default());
-            significant.extend(names.iter().flat_map(|names| names.significant[index].iter().copied()));
-            let mut aliases: FxHashMap<_, Vec<_>> = FxHashMap::default();
-            let own = alternates.iter().copied().filter(|&(from, _)| shard(from) == index);
-            for (from, to) in own.chain(names.iter().flat_map(|names| names.aliases[index].iter().copied())) {
-                aliases.entry(from).or_default().push(to);
-            }
-            Shard { definitions, significant, aliases }
+    let alternates = alternates?;
+    let mut scans = scans.into_iter().collect::<Result<Vec<Scan<'a>>>>()?;
+    // Command-line and directive names join as one more object's.
+    let mut extra = Scan::default();
+    let id = |extra: &mut Scan<'a>, name: &'a [u8]| {
+        names.and_then(|names| names.lookup(name)).map_or_else(
+            || {
+                extra.missing.push(name);
+                MISSING | (extra.missing.len() - 1) as u32
+            },
+            |id| id as u32,
+        )
+    };
+    for export in options.exports.iter().filter(|export| !export.is_forwarder()) {
+        let name = id(&mut extra, export.target_name());
+        extra.significant.push(name);
+    }
+    for &(from, to) in &alternates {
+        let alias = (id(&mut extra, from), id(&mut extra, to));
+        extra.aliases.push(alias);
+    }
+    scans.push(extra);
+    let known = names.map_or(0, |names| names.count());
+    ensure!(known < MISSING as usize / 2, "too many symbol names for ICF");
+    let count = number_missing(par, &mut scans, known);
+    let place = |object: usize, section: u32| (object as u64) << 32 | u64::from(section);
+    let definitions: Vec<(u32, u64)> = (par.iter(&scans).enumerate())
+        .flat_map_iter(|(oi, scan)| {
+            scan.defined.iter().chain(&scan.defaults).map(move |&(section, name)| (name, place(oi, section)))
         })
         .collect();
-    par.into_iter(names).for_each(drop);
-    for export in options.exports {
-        if !export.is_forwarder() {
-            let name = export.target_name().as_bytes();
-            shards[shard(name)].significant.insert(name);
-        }
-    }
-    let (unique, section_names): (Vec<_>, Vec<_>) =
-        scans.into_iter().flatten().map(|scan| (scan.unique, scan.section_names)).unzip();
-    // The closure in rounds: each round's names are looked up in parallel,
-    // the sections they define are marked, and the names new to the set are
-    // the next round. A section's names are taken by whichever lookup marks
-    // it first.
-    let mut frontier: Vec<&[u8]> = par.iter(&shards).flat_map_iter(|shard| shard.significant.iter().copied()).collect();
+    let aliases: Vec<(u32, u64)> =
+        par.iter(&scans).flat_map_iter(|scan| scan.aliases.iter().map(|&(from, to)| (from, u64::from(to)))).collect();
+    ensure!(definitions.len().max(aliases.len()) < NONE as usize, "too many definitions for ICF");
+    let (defined, aliased) =
+        par.join(|par| ByName::new(par, count, &definitions), |par| ByName::new(par, count, &aliases));
+    let significant: Vec<AtomicBool> =
+        par.into_iter(0..count).with_min_len(4096).map(|_| AtomicBool::new(false)).collect();
+    let fresh = |name: u32| {
+        let flag = &significant[name as usize];
+        !flag.load(Ordering::Relaxed) && !flag.swap(true, Ordering::Relaxed)
+    };
+    // The closure in rounds: the sections that each round's names define are
+    // marked, and the names new to the set are the next round. A section's
+    // names are taken by whichever lookup marks it first.
+    let mut frontier: Vec<u32> =
+        par.iter(&scans).flat_map_iter(|scan| scan.significant.iter().copied().filter(|&name| fresh(name))).collect();
     while !frontier.is_empty() {
-        let names: Vec<&[u8]> = par
+        frontier = par
             .iter(&frontier)
-            .fold(Vec::new, |mut names, &name| {
-                let shard = &shards[shard(name)];
-                if let Some(targets) = shard.aliases.get(name) {
-                    // Protect all fallback candidates conservatively, including
-                    // those hidden by a strong definition or another weak alias.
-                    names.extend(targets.iter().copied());
-                }
-                let mut mark = |(oi, si): At| {
-                    let flag = &unique[oi][si];
+            .with_min_len(64)
+            .fold(Vec::new, |mut next, &name| {
+                // Protect all fallback candidates conservatively, including
+                // those hidden by a strong definition or another weak alias.
+                next.extend(aliased.of(&aliases, name).map(|to| to as u32).filter(|&to| fresh(to)));
+                for at in defined.of(&definitions, name) {
+                    let (scan, section) = (&scans[(at >> 32) as usize], at as u32);
+                    let flag = &scan.unique[section as usize];
                     if !flag.load(Ordering::Relaxed) && !flag.swap(true, Ordering::Relaxed) {
                         // Local aliases inside a discarded COMDAT must also keep the
                         // selected definition's address distinct.
-                        names.extend(section_names[oi].of(si).iter().copied());
+                        let start = scan.defined.partition_point(|&(other, _)| other < section);
+                        let own = scan.defined[start..].iter().take_while(|&&(other, _)| other == section);
+                        next.extend(own.map(|&(_, name)| name).filter(|&name| fresh(name)));
                     }
-                };
-                if let Some(defined) = shard.definitions.more.get(name) {
-                    defined.iter().copied().for_each(&mut mark);
-                } else if let Some(&first) = shard.definitions.first.get(name) {
-                    mark(first);
                 }
-                names
+                next
             })
             .reduce(Vec::new, |mut names, more| {
                 names.extend(more);
                 names
             });
-        let buckets: Vec<[Vec<&[u8]>; SHARDS]> = par
-            .chunks(&names, 4096)
-            .map(|chunk| {
-                let mut buckets: [Vec<&[u8]>; SHARDS] = std::array::from_fn(|_| Vec::new());
-                for &name in chunk {
-                    buckets[shard(name)].push(name);
-                }
-                buckets
-            })
-            .collect();
-        frontier = par
-            .iter_mut(&mut shards)
-            .enumerate()
-            .flat_map_iter(|(index, shard)| {
-                (buckets.iter().flat_map(|buckets| buckets[index].iter().copied()))
-                    .filter(|&name| shard.significant.insert(name))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
     }
-    Ok(par.into_iter(unique).map(|flags| flags.into_iter().map(AtomicBool::into_inner).collect()).collect())
+    scans.pop();
+    Ok(par.into_iter(scans).map(|scan| scan.unique.into_iter().map(AtomicBool::into_inner).collect()).collect())
 }
 
 /// Safe ICF protects every significant address; All additionally folds code and vtables.
-pub fn constraints(
+pub fn constraints<'a>(
     par: &bald_par::Par,
-    objects: &[CoffObject<'_>],
+    objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>],
     kept: &[Vec<bool>],
-    options: IcfOptions<'_>,
+    options: IcfOptions<'a>,
+    names: Names<'_>,
 ) -> Result<Option<Vec<Vec<bool>>>> {
     let safe = options.mode == bald_pe_write_plan::IcfMode::Safe;
     if !safe
@@ -302,11 +266,11 @@ pub fn constraints(
     {
         return Ok(None);
     }
-    let mut unique = keep_unique(par, objects, options)?;
+    let mut unique = keep_unique(par, objects, options, names)?;
     if !safe {
         par.iter_mut(&mut unique).zip(objects).zip(roles).for_each(|((unique, object), roles)| {
             for (si, role) in roles.iter().enumerate() {
-                if bald_pe_icf_candidates::ignores_significance(object, si, role) {
+                if unique[si] && bald_pe_icf_candidates::ignores_significance(object, si, role) {
                     unique[si] = false;
                 }
             }

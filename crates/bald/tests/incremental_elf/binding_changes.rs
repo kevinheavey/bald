@@ -6,8 +6,12 @@ use bald_test_support_elf::elf_harness::driver;
 use std::path::PathBuf;
 
 fn check(old: &str, new: &str, script: Option<&str>, expected: i32) {
+    check_as("-static", old, new, script, expected);
+}
+
+fn check_as(kind: &str, old: &str, new: &str, script: Option<&str>, expected: i32) {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let flags = ["-O1", "-ffunction-sections", "-fasynchronous-unwind-tables"];
+    let flags = ["-O1", "-ffunction-sections", "-fasynchronous-unwind-tables", "-fPIC", "-fcf-protection=none"];
     let main = t.obj("main.c", "int g(void); int main(void){return g();}", &flags);
     let edit = t.obj("edit.c", old, &flags);
     let mut inputs: Vec<PathBuf> = vec![main, edit];
@@ -21,7 +25,7 @@ fn check(old: &str, new: &str, script: Option<&str>, expected: i32) {
         }
         let exe = t.path(if cold { "fresh" } else { "out" });
         driver(&t, "cc")
-            .args(["-static", "-Wl,--incremental,--no-fork,--eh-frame-hdr"])
+            .args([kind, "-Wl,--incremental,--no-fork,--eh-frame-hdr"])
             .args(&inputs)
             .arg("-o")
             .arg(&exe)
@@ -71,6 +75,22 @@ fn new_weak_references_to_section_bounds() {
         check(
             "int g(void){return 1;}",
             &format!("extern char at[] __asm__(\"{name}\") __attribute__((weak)); int g(void){{return at ? 42 : 7;}}"),
+            None,
+            42,
+        );
+    }
+}
+
+/// The patch of a dynamic image left these to the loader, which has none.
+#[test]
+fn new_weak_references_to_names_of_the_link_in_dynamic_images() {
+    for (kind, name) in
+        ["-pie", "-no-pie"].iter().flat_map(|kind| [(kind, "__ehdr_start"), (kind, "__init_array_start")])
+    {
+        check_as(
+            kind,
+            "int g(void){return 1;}",
+            &format!("extern char {name}[] __attribute__((weak)); int g(void){{return {name} ? 42 : 7;}}"),
             None,
             42,
         );

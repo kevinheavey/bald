@@ -38,7 +38,7 @@ impl std::error::Error for UnknownPatch {}
 
 pub fn compiler(machine: u16) -> Result<PathBuf> {
     let arm_host = cfg!(all(windows, target_arch = "aarch64"));
-    ensure!(!arm_host || machine == 0xaa64, "use x64 Bald to link x86 or x64 MSVC /GL inputs");
+    ensure!(!arm_host || !matches!(machine, 0x8664 | 0x14c), "use x64 Bald to link x86 or x64 MSVC /GL inputs");
     if let Some(path) = bald_env::c2_dll() {
         return Ok(path);
     }
@@ -46,6 +46,7 @@ pub fn compiler(machine: u16) -> Result<PathBuf> {
         0x8664 => "x64",
         0x14c => "x86",
         0xaa64 => "arm64",
+        0xa641 => anyhow::bail!("MSVC /GL inputs for ARM64EC are not supported"),
         _ => anyhow::bail!("unsupported /GL machine 0x{machine:04x}"),
     };
     let root = bald_env::get(bald_env::Var::VcToolsInstallDir)

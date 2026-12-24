@@ -36,7 +36,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-macos
       - &mac_build
-        run: cargo build --locked --no-default-features -p bald-macho
+        name: Build Bald
+        run: |
+          features=--no-default-features
+          if [[ " $OPTIONS " == *" --lto "* ]]; then
+            features=
+            LLVM_CONFIG=$(ls "$(brew --prefix)"/opt/llvm@*/bin/llvm-config | tail -1)
+            export LLVM_CONFIG
+          fi
+          cargo build --locked $features -p bald-macho
       - &mac_relinks
         name: Edit, relink, run and debug
         run: |
@@ -44,7 +52,7 @@ jobs:
           python3 scripts/verify-native-relinks.py --bald target/debug/bald-macho --debug "${options[@]}"
 
   macos-26:
-    # Its LLDB is the first that steps through a patch's jumps.
+    # The LLDB of macOS 26 is the first that steps through a patch's jumps.
     if: contains(format(' {0} ', inputs.systems), ' macos-26 ')
     runs-on: macos-26
     timeout-minutes: 45
@@ -56,11 +64,10 @@ jobs:
 
   macos-intel:
     if: contains(format(' {0} ', inputs.systems), ' macos-intel ')
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-macos
       - *mac_build
       - *mac_relinks
 
@@ -108,7 +115,7 @@ jobs:
       - *windows_build
       - *windows_msvc
       - name: Edit, relink and run ARM64EC programs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !contains(inputs.options, '--lto') }}
         shell: bash
         run: |
           read -ra options <<< "$OPTIONS"

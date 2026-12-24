@@ -272,9 +272,10 @@ impl From<FileHeader> for ObjectHeader {
     }
 }
 
-/// Section header — 40 bytes, naturally sized.
+/// Section header — 40 bytes, as in the file, at the even addresses that
+/// archives give their members.
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
-#[repr(C)]
+#[repr(C, packed(2))]
 pub struct SectionHeader {
     pub name: [u8; 8],
     pub virtual_size: u32,

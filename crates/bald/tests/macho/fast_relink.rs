@@ -3132,6 +3132,49 @@ fn chained_rebases(d: &[u8]) -> Vec<(u64, u64)> {
     rebases
 }
 
+/// Each object that registers a C++ destructor passes `___dso_handle`, which
+/// no object defines. A patch took it for a definition that had gone, and so
+/// every edit of such an object linked in full.
+#[test]
+fn objects_that_name_the_image_header_patch() {
+    let Some(p) = Project::new() else { return };
+    for target in ["arm64-apple-macos14", "x86_64-apple-macos14"] {
+        let arch = target.split('-').next().unwrap();
+        let object = |value: usize| {
+            let body = "    v += 1; v -= 1;\n".repeat(value);
+            let source = format!(
+                "extern char __dso_handle __attribute__((visibility(\"hidden\")));\nextern char _mh_execute_header;\n\
+                 char *handle = &__dso_handle, *header = &_mh_execute_header;\n\
+                 int main(void) {{\n    volatile int v = {value};\n{body}    return v + (handle != &__dso_handle);\n}}\n"
+            );
+            p.t.compile(&["clang", "-target", target], "main.c", &source, &["-O0"])
+        };
+        let dir = p.t.path(arch);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("app");
+        let link = |object: &Path| {
+            let mut command = Command::new(bald_test_support_base::bald_executable());
+            command.args(INCREMENTAL).args(["-arch", arch, "-platform_version", "macos", "14.0", "14.0"]);
+            command.arg("-syslibroot").arg(&p.sdk.path).arg("-lSystem").output_file(&out).arg(object);
+            let stats = link_stats(&mut command, Some(dir.join("cache")), "bald --incremental");
+            p.settle();
+            stats
+        };
+        link(&object(1));
+        for value in [2, 90, 3] {
+            let stats = link(&object(value));
+            assert!(patched(&stats), "{arch} {value}: {stats}");
+            let image = std::fs::read(&out).unwrap();
+            let header = bald_test_support_macho::macho::sym_addr(&out, "__mh_execute_header");
+            let pointers = chained_rebases(&image);
+            for name in ["_handle", "_header"] {
+                let at = bald_test_support_macho::macho::sym_addr(&out, name);
+                assert!(pointers.contains(&(at, header)), "{arch} {value}: {name} in {pointers:x?}");
+            }
+        }
+    }
+}
+
 /// A body that moves behind a thunk keeps a symbol of its own, as a fresh
 /// link names its code: the exported name stays on the thunk, and a local
 /// of the same name marks the body, so backtraces and profilers do not

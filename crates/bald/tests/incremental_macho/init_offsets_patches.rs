@@ -44,7 +44,7 @@ fn link(t: &Md, arch: &str, input: &Path, incremental: bool, fresh: bool) -> (Pa
     (output, String::from_utf8_lossy(&result.stderr).into_owned())
 }
 
-fn verify(image: &Path, arch: &str, expected: u32) {
+fn verify(image: &Path, arch: &str, incremental: bool, expected: u32) {
     let data = std::fs::read(image).unwrap();
     let value =
         bald_test_support_incremental::constant_return_value(sym_addr(image, "_value"), arch == "arm64", |address| {
@@ -52,13 +52,20 @@ fn verify(image: &Path, arch: &str, expected: u32) {
         });
     assert_eq!(value, expected);
     let segments = segments(&data);
+    let sections = || segments.iter().flat_map(|segment| &segment.sections);
+    if incremental {
+        // Patches place its pointers.
+        assert!(sections().any(|section| section.name == "__mod_init_func"));
+        assert!(!sections().any(|section| section.name == "__init_offsets"));
+        return;
+    }
     let text = segments.iter().find(|segment| segment.name == "__TEXT").unwrap();
     let init = text.sections.iter().find(|section| section.name == "__init_offsets").unwrap();
     assert_eq!(init.size, 4);
     let at = init.file_offset as usize;
     let offset = u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
     assert_eq!(u64::from(offset) + text.vmaddr, sym_addr(image, "_ctor"));
-    assert!(!segments.iter().flat_map(|segment| &segment.sections).any(|section| section.name == "__mod_init_func"));
+    assert!(!sections().any(|section| section.name == "__mod_init_func"));
 }
 
 #[test]
@@ -69,15 +76,65 @@ fn chained_constructor_tables_keep_plain_body_patches() {
             let t = Md::new();
             let input = object(&t, arch, 1);
             let (image, _) = link(&t, arch, &input, incremental, false);
-            verify(&image, arch, 1);
+            verify(&image, arch, incremental, 1);
             for value in [2, 3] {
                 object(&t, arch, value);
                 let (cached, log) = link(&t, arch, &input, incremental, false);
                 assert!(log.contains("patch-link:"), "{arch} incremental={incremental}: {log}");
                 let (fresh, _) = link(&t, arch, &input, incremental, true);
-                verify(&cached, arch, value);
-                verify(&fresh, arch, value);
+                verify(&cached, arch, incremental, value);
+                verify(&fresh, arch, incremental, value);
             }
+        }
+    }
+}
+
+/// An image with a constructor used to keep no state for structural patches,
+/// so that edits which moved a function, or changed the constructors, linked
+/// any C++ program with a static initializer in full.
+#[test]
+fn programs_with_constructors_take_structural_patches() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O compiler or LLVM tools unavailable");
+    for arch in ["arm64", "x86_64"] {
+        let t = Md::new();
+        let source = |constructors: &[&str], padding: usize| {
+            let nops = "nop\n".repeat(padding);
+            let bodies: String = constructors.iter().map(|name| format!("{name}:\n{nops}ret\n")).collect();
+            let table: String = constructors.iter().map(|name| format!(".quad {name}\n")).collect();
+            t.cc_for(
+                &format!("{arch}-apple-macos14"),
+                "input.s",
+                &format!(
+                    ".text\n.globl _value\n_value:\n{nops}ret\n{bodies}\
+                     .section __DATA,__mod_init_func,mod_init_funcs\n.p2align 3\n{table}.subsections_via_symbols\n"
+                ),
+            )
+        };
+        let input = source(&["_first"], 1);
+        link(&t, arch, &input, true, false);
+        // Another table links in full, and the image it leaves is patched again.
+        let edits: [(&[&str], usize, bool); 5] = [
+            (&["_first"], 400, true),
+            (&["_first", "_second"], 400, false),
+            (&["_first", "_second"], 900, true),
+            (&["_second"], 900, false),
+            (&["_second"], 1500, true),
+        ];
+        for (constructors, padding, patched) in edits {
+            source(constructors, padding);
+            let (cached, log) = link(&t, arch, &input, true, false);
+            assert!(!patched || log.contains("patch-link:"), "{arch} {constructors:?} {padding}: {log}");
+            let data = std::fs::read(&cached).unwrap();
+            let segments = segments(&data);
+            let table = segments.iter().flat_map(|segment| &segment.sections);
+            let table = table.into_iter().find(|section| section.name == "__mod_init_func").unwrap();
+            let at = table.file_offset as usize;
+            // A chained rebase holds its target in the low 36 bits.
+            let pointers = data[at..at + table.size as usize].as_chunks::<8>().0.iter();
+            let pointers = pointers.map(|word| u64::from_le_bytes(*word) & ((1 << 36) - 1));
+            let base = segments.iter().find(|segment| segment.name == "__TEXT").unwrap().vmaddr;
+            let expected: Vec<u64> = constructors.iter().map(|name| sym_addr(&cached, name) - base).collect();
+            assert_eq!(pointers.collect::<Vec<_>>(), expected, "{arch} {constructors:?} {padding}");
         }
     }
 }

@@ -1,0 +1,243 @@
+"""Compare the code and data of two linkers' x86-64 files for the same inputs, function by function.
+
+Two linkers place things at different addresses, so equal functions differ where they hold addresses. For each such place this
+looks at what the two addresses lead to: the same symbol, import, thread-local or bytes. It thus finds a wrong address in code
+that no test runs.
+"""
+
+import bisect
+import functools
+import gc
+from pathlib import Path
+import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from elf_facts import Elf  # noqa: E402
+
+RELATIVE, IRELATIVE = 8, 37
+
+# Raise this when a change here can change a verdict: earlier results then count as missing.
+VERSION = 2
+
+
+class Image:
+    def __init__(self, path):
+        self.elf = elf = Elf(Path(path).read_bytes())
+        self.places = sorted((s["addr"], s["addr"]+s["size"], s) for s in elf.sections if s["flags"] & 2 and s["size"] and not (s["flags"] & 0x400 and s["type"] == 8))
+        self.starts = [place[0] for place in self.places]
+        self.tls = next((s for s in elf.segments if s["type"] == 7), None)
+        self.block = -(-self.tls["memsz"]//self.tls["align"])*self.tls["align"] if self.tls else 0
+        table = next((s for s in elf.sections if s["type"] == 2), None)
+        rows = [s for s in elf.symbols(table) if s["shndx"] and s["shndx"] < 0xff00 and s["type"] in (0, 1, 2, 6, 10) and s["name"]] if table else []
+        self.named = {}
+        self.sized, self.thread, self.exact = [], [], {}
+        for s in rows:
+            if s["type"] == 6:
+                self.thread.append((s["value"], s["size"], s["name"]))
+            else:
+                self.exact.setdefault(s["value"], set()).add(s["name"])
+                if s["size"]:
+                    self.sized.append((s["value"], s["size"], s["name"]))
+                    self.named.setdefault((s["name"], s["size"], s["type"]), []).append(s["value"])
+        self.sized.sort()
+        self.symbol_starts = [s[0] for s in self.sized]
+        # Caches of its own, so that the file goes when this object does.
+        self.names, self.thread_names = functools.lru_cache(None)(self._names), functools.lru_cache(None)(self._thread_names)
+        self.dynamic = {}
+        for s in elf.sections:
+            if s["type"] in (4, 9) and s["flags"] & 2:
+                names = [one["name"] for one in elf.symbols(elf.sections[s["link"]])] if s["link"] else []
+                for place, kind, symbol, addend in elf.relocations(s):
+                    self.dynamic[place] = (kind, names[symbol] if symbol else "", addend or 0)
+
+    def section(self, address):
+        i = bisect.bisect_right(self.starts, address)-1
+        return self.places[i][2] if i >= 0 and address < self.places[i][1] else None
+
+    def read(self, address, count):
+        s = self.section(address)
+        if s is None or s["type"] == 8:
+            return b""
+        at = address-s["addr"]
+        return self.elf.data[s["offset"]+at:s["offset"]+min(at+count, s["size"])]
+
+    def _names(self, address):
+        """The symbols that an address is in or at, with its distance from their start."""
+        found = {(name, 0) for name in self.exact.get(address, ())}
+        i = bisect.bisect_right(self.symbol_starts, address)-1
+        while i >= 0 and i > bisect.bisect_right(self.symbol_starts, address)-12:
+            start, size, name = self.sized[i]
+            # The end of an object is an address in it too: loops compare with it.
+            if address <= start+size:
+                found.add((name, address-start))
+            i -= 1
+        return found
+
+    def _thread_names(self, value):
+        """The thread-locals at a distance from the thread pointer, or from the start of the file's block."""
+        offsets = (value, value+self.block) if self.tls else ()
+        return {(name, offset-start) for start, size, name in self.thread for offset in offsets if start <= offset <= start+size}
+
+    def slot(self, address):
+        """What a GOT entry holds, as a name or an address."""
+        if address in self.dynamic:
+            kind, name, addend = self.dynamic[address]
+            return ("name", kind if kind not in (6, 7) else 6, name, addend) if kind not in (RELATIVE, IRELATIVE) else ("address", addend)
+        s = self.section(address)
+        if s is None or not s["name"].startswith((".got", ".data.rel.ro", ".relro")):
+            return None
+        data = self.read(address, 8)
+        value = struct.unpack("<Q", data)[0] if len(data) == 8 else 0
+        return ("address", value)
+
+    def stub(self, address):
+        """The GOT entry that a stub for an import jumps through."""
+        s = self.section(address)
+        if s is None or not s["name"].startswith((".plt", ".iplt")):
+            return None
+        data = self.read(address, 16)
+        at = data.find(b"\xff\x25")
+        return address+at+6+struct.unpack_from("<i", data, at+2)[0] if 0 <= at <= 6 and len(data) >= at+6 else None
+
+
+class Pair:
+    def __init__(self, ours, theirs):
+        self.a, self.b = Image(ours), Image(theirs)
+        self.same = functools.lru_cache(None)(self._same)
+
+    def _same(self, a, b, depth=0):
+        """Whether an address of one file leads to the same thing as one of the other file."""
+        first, second = self.a.section(a), self.b.section(b)
+        if first is None or second is None:
+            return bool(self.a.names(a) & self.b.names(b))
+        if self.a.names(a) & self.b.names(b):
+            return True
+        if depth > 3:
+            return False
+        one, other = self.a.stub(a), self.b.stub(b)
+        if one and other:
+            return self.same(one, other, depth+1)
+        one, other = self.a.slot(a), self.b.slot(b)
+        if one and other and (one[0] == "name" or other[0] == "name"):
+            return one == other
+        if one and other and self.same(one[1], other[1], depth+1):
+            return True
+        x, y = self.a.read(a, 16), self.b.read(b, 16)
+        if first["type"] == 8 or second["type"] == 8:
+            return first["type"] == second["type"] and first["name"] == second["name"] and not self.a.names(a) and not self.b.names(b)
+        # The length of a constant without a symbol is not known, and another one follows it. So its first byte has to do, or
+        # for the end of a constant the bytes before it.
+        if not (first["flags"] | second["flags"]) & 5 and (x[:1] == y[:1] or (before := self.a.read(a-4, 4)) == self.b.read(b-4, 4) or before[-1:] == self.b.read(b-1, 1) != b"\0"):
+            return True
+        if len(x) >= 8 and len(y) >= 8:
+            p, q = struct.unpack_from("<Q", x)[0], struct.unpack_from("<Q", y)[0]
+            if p and q and self.a.section(p) and self.b.section(q) and self.same(p, q, depth+1):
+                return True
+            return all(p == q or self.same(a+p, b+q, depth+1) for p, q in zip(struct.unpack_from("<2i", x), struct.unpack_from("<2i", y)))
+        return False
+
+    def relaxed(self, x, y, at, a, b):
+        """The same for a use of a GOT entry that only one of the linkers made direct."""
+        for p, q, one, other, start, end, flip in ((x, y, self.a, self.b, a, b, False), (y, x, self.b, self.a, b, a, True)):
+            for direct, indirect, back in ((b"\x67\xe8", b"\xff\x15", 0), (b"\xe9", b"\xff\x25", 1), (b"\x8d", b"\x8b", 0), (b"\xc7", b"\x8b", 0)):
+                if p[at:at+len(direct)] != direct or q[at:at+len(indirect)] != indirect:
+                    continue
+                far = at+(1 if direct == b"\xe9" else 2)
+                if far+4+back > len(p):
+                    continue
+                target = struct.unpack_from("<i", p, far)[0]+(0 if direct == b"\xc7" else start+far+4)
+                slot = other.slot(end+at+6+struct.unpack_from("<i", q, at+2)[0])
+                if slot and slot[0] == "address" and (self.same(slot[1], target) if flip else self.same(target, slot[1])):
+                    return at+6
+        return None
+
+    def block(self, x, y, at):
+        """The end of the start of the thread-local block. LLD takes the thread pointer for it, and changes the distances from it."""
+        for p, q, image in ((x, y, self.a), (y, x, self.b)):
+            if p[at:at+8] == bytes.fromhex("31c064488b00482d") and q[at:at+12] == bytes.fromhex("66666664488b042500000000") and \
+                    struct.unpack_from("<I", p, at+8)[0] == image.block:
+                return at+12
+        return None
+
+    def filled(self, x, y, at, a, b):
+        """The same for an address that the loader fills in, whatever the file has there."""
+        for start in range(max(0, at-7), at+1):
+            if a+start in self.a.dynamic and b+start in self.b.dynamic:
+                one, other = self.a.slot(a+start), self.b.slot(b+start)
+                if one == other or one[0] == other[0] == "address" and self.same(one[1], other[1]):
+                    return start+8
+        return None
+
+    def field(self, x, y, at, a, b):
+        """The end of the address that starts at `at` in both functions if both addresses lead to the same thing."""
+        if at+4 <= len(x):
+            p, q = struct.unpack_from("<i", x, at)[0], struct.unpack_from("<i", y, at)[0]
+            for after in (4, 5, 6, 8):
+                if self.same(a+at+after+p, b+at+after+q):
+                    return at+4
+            if self.a.thread_names(p) & self.b.thread_names(q) or p > 0 and q > 0 and self.same(p, q):
+                return at+4
+        if at+8 <= len(x):
+            p, q = struct.unpack_from("<Q", x, at)[0], struct.unpack_from("<Q", y, at)[0]
+            if p and q and self.same(p, q):
+                return at+8
+        return None
+
+    def differences(self):
+        """Yields each function or object whose bytes differ in another way, and last how many were compared."""
+        compared = 0
+        for key in sorted(self.a.named.keys() & self.b.named.keys()):
+            ours, theirs = self.a.named[key], self.b.named[key]
+            if len(set(ours)) != 1 or len(set(theirs)) != 1:
+                continue
+            a, b, size = ours[0], theirs[0], key[1]
+            x, y = self.a.read(a, size), self.b.read(b, size)
+            compared += 1
+            if x == y:
+                continue
+            if len(x) != len(y):
+                yield key[0], "one has no contents"
+                continue
+            at = end = 0
+            while at < len(x):
+                if x[at:at+64] == y[at:at+64]:
+                    at += 64
+                    continue
+                if x[at] == y[at]:
+                    at += 1
+                    continue
+                done = self.relaxed(x, y, at, a, b) or self.block(x, y, at) or self.filled(x, y, at, a, b)
+                for start in range(at, max(end, at-4)-1, -1):
+                    if done:
+                        break
+                    done = self.field(x, y, start, a, b)
+                    done = done if done and done > at else None
+                if not done:
+                    yield key[0], f"at {at:#x} of {size:#x} ({a+at:#x} and {b+at:#x}): {x[max(0, at-6):at+10].hex()}, not {y[max(0, at-6):at+10].hex()}"
+                    break
+                at = end = done
+        self.compared = compared
+
+
+def examine(ours, theirs):
+    """The number of functions and objects compared, and those that differ, for a worker process."""
+    pair = Pair(ours, theirs)
+    wrong = list(pair.differences())
+    found = dict(compared=pair.compared, differ=len(wrong), first=wrong[:5])
+    # The caches refer back to their objects.
+    del pair
+    gc.collect()
+    return found
+
+
+def main():
+    pair = Pair(*sys.argv[1:3])
+    for name, text in pair.differences():
+        print(name, text)
+    print(pair.compared, "compared")
+
+
+if __name__ == "__main__":
+    main()

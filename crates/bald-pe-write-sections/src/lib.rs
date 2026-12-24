@@ -1,12 +1,12 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
-use bald_pe_comdat::comdat_info;
-use bald_pe_comdat_select::select_with_displaced;
+use bald_pe_comdat::comdat_info_noting;
+use bald_pe_comdat_select::{Leaders, select_with_displaced};
+use bald_pe_icf_types::folds::Folds;
 use bald_pe_section_gc::gc::{self, GcOptions};
 use bald_pe_section_icf::{IcfOptions, addrsig, icf};
 use bald_pe_section_plan::{CallGraphOptions, DefaultMerges, SectionPlan, attributes::Overrides};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 const PARALLEL_COMDAT_MIN_SECTIONS: usize = 32 * 1024;
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the section-planning inputs")]
 pub fn plan_with_security_timed<'a>(
@@ -16,17 +16,29 @@ pub fn plan_with_security_timed<'a>(
     icf: IcfOptions<'_>,
     discovery: bald_pe_section_discovery::DiscoveryOptions,
     slotted: Option<&rustc_hash::FxHashSet<String>>,
-    (call_graph, entry, attributes): (CallGraphOptions<'_>, &str, &Overrides<'a>),
+    (call_graph, entry, attributes, names): (CallGraphOptions<'_>, &str, &Overrides<'a>, bald_coff::Names<'_>),
     phase: &mut dyn FnMut(&str),
 ) -> Result<SectionPlan<'a>> {
     let total_sections: usize = objects.iter().map(|object| object.sections.len()).sum();
-    let mut comdat_info: Vec<_> = if total_sections >= PARALLEL_COMDAT_MIN_SECTIONS && rayon::current_num_threads() > 1
-    {
-        let classified: Vec<Result<_>> = par.iter(objects).map(comdat_info).collect();
-        classified.into_iter().collect::<Result<_>>()?
-    } else {
-        objects.iter().map(comdat_info).collect::<Result<_>>()?
+    // The roles, and the name IDs of the leaders that have them.
+    let classify = |object: &'a CoffObject<'a>| {
+        let ids = names.and_then(|names| object.name_ids(names.table()));
+        let mut leaders = Vec::new();
+        let roles = comdat_info_noting(object, |section, symbol| {
+            if let Some(&id) = ids.and_then(|ids| ids.get(symbol)) {
+                leaders.push((section as u32, id));
+            }
+        });
+        roles.map(|roles| (roles, leaders))
     };
+    let (mut comdat_info, leaders): (Vec<_>, Vec<_>) =
+        if total_sections >= PARALLEL_COMDAT_MIN_SECTIONS && rayon::current_num_threads() > 1 {
+            let classified: Vec<Result<_>> = par.iter(objects).map(classify).collect();
+            classified.into_iter().collect::<Result<_>>()?
+        } else {
+            objects.iter().map(classify).collect::<Result<_>>()?
+        };
+    let leaders = names.map(|names| Leaders { ids: &leaders, names });
     phase("pe-comdat-info");
     let mut warnings = Vec::new();
     let mut gnu_warnings = Vec::new();
@@ -36,6 +48,7 @@ pub fn plan_with_security_timed<'a>(
                 par,
                 objects,
                 &comdat_info,
+                leaders,
                 discovery.force_multiple.then_some(&mut warnings),
                 &mut gnu_warnings,
             )?,
@@ -46,8 +59,8 @@ pub fn plan_with_security_timed<'a>(
             par,
             objects,
             &mut comdat_info,
-            discovery.mingw,
-            discovery.msvc_ltcg,
+            leaders,
+            (discovery.mingw, discovery.msvc_ltcg),
             discovery.force_multiple.then_some(&mut warnings),
         )?
     };
@@ -100,7 +113,7 @@ pub fn plan_with_security_timed<'a>(
         Vec::new()
     };
     let folds = if icf.mode.enabled() {
-        let unique = addrsig::constraints(par, objects, &comdat_info, &comdat_kept, icf)?;
+        let unique = addrsig::constraints(par, objects, &comdat_info, &comdat_kept, icf, names)?;
         let entry_thunks =
             if discovery.arm64ec { bald_pe_arm64ec_thunks::folding_thunks(objects, &comdat_kept)? } else { Vec::new() };
         let key = icf.reuse.map(|_| {
@@ -129,7 +142,7 @@ pub fn plan_with_security_timed<'a>(
         })
     } else {
         drop(definitions);
-        FxHashMap::default()
+        Folds::default()
     };
     phase("pe-icf");
     if discovery.verbose {

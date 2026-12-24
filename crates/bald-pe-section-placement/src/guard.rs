@@ -3,6 +3,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, align_of_characteristics};
 use bald_par::Par;
 use bald_pe_comdat::Comdat;
+use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::Placements;
 use bald_pe_write_plan::Placement;
 use bald_pe_write_types::InputSectionRef;
@@ -14,7 +15,7 @@ pub fn aligned<'a>(
     objects: &'a [CoffObject<'_>],
     placements: &[Placements],
     roles: &[Vec<Option<Comdat<'_>>>],
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: &Folds,
     roots: &[&'a [u8]],
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
     classify::<true>(par, objects, placements, roles, folds, roots)
@@ -24,7 +25,7 @@ pub(super) fn placement(
     objects: &[CoffObject<'_>],
     placements: &[Placements],
     roles: &[Vec<Option<Comdat<'_>>>],
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: &Folds,
     roots: &[&[u8]],
 ) -> Vec<Vec<bool>> {
     classify::<false>(par, objects, placements, roles, folds, roots).0
@@ -40,7 +41,7 @@ fn classify<'a, const IMPORTS: bool>(
     objects: &'a [CoffObject<'_>],
     placements: &[Placements],
     roles: &[Vec<Option<Comdat<'_>>>],
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: &Folds,
     roots: &[&'a [u8]],
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
     // Every object's relocations or `.gfids` tables, in parallel.
@@ -138,7 +139,7 @@ fn classify<'a, const IMPORTS: bool>(
                 };
                 if explicit || symbol.sym_type & 0x30 == 0x20 {
                     let target = InputSectionRef::from_indices_unchecked(oi, symbol.section_number as usize - 1);
-                    let target = folds.get(&target).copied().unwrap_or(target);
+                    let target = folds.representative(target);
                     let (oi, si) = (target.object().index(), target.section().index());
                     let covered = !IMPORTS && needs_alignment(&objects[oi], &placements[oi], &result[oi], si);
                     result[oi][si] = true;
@@ -162,7 +163,7 @@ fn object_marks<'a>(
     object: &'a CoffObject<'_>,
     placements: &[Placements],
     roles: &[Option<Comdat<'_>>],
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: &Folds,
 ) -> Marks<'a> {
     let (mut targets, mut names) = (Vec::new(), Vec::new());
     let cfg = object.symbols.iter().any(|s| {
@@ -201,7 +202,7 @@ fn object_marks<'a>(
             let target = InputSectionRef::from_indices_unchecked(oi, symbol.section_number as usize - 1);
             let function = symbol.sym_type & 0x30 == 0x20;
             if (explicit || function) && !placements[target.object().index()][target.section().index()].dropped() {
-                let target = folds.get(&target).copied().unwrap_or(target);
+                let target = folds.representative(target);
                 targets.push((target.object().index(), target.section().index()));
             }
         };

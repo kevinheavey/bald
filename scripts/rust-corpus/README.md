@@ -51,6 +51,7 @@ Everything is kept in `$RUST_CORPUS` (default `~/rust-corpus`):
   files where they differ. `--as ld.bfd` tests Bald's GNU ld behaviour with the same
   links. `--against lld` compares with LLD where the build used GNU ld, and
   `--bald lld` tests LLD itself, which shows what is not Bald's fault.
+  `--with=--icf=all` adds an argument to every link of both linkers.
 - `status` says what is built and what each run found.
 - `export FILE` and `import FILE` move the store to another machine, or merge the
   parts that several machines built with `--shard`. The archive is not
@@ -82,16 +83,23 @@ command in seconds (default 2400).
   every function's unwind record. A digest of these is kept for the reference. If it
   differs, the reference links once more to show how. Where GNU ld is the
   reference, only the header, libraries, exports and thread-local storage are compared:
-  it keeps more unused functions and imports than Bald and LLD.
+  it keeps more unused functions and imports than Bald and LLD. Functions that LLD
+  keeps only for an unused `rust_eh_personality` may be missing.
+- The bytes of every function and object that both files name (`contents.py`). Where they
+  differ, both must hold an address of the same symbol, import, thread-local or constant.
+  This finds a wrong address in code that no test runs. Links by GNU ld are left out.
 - The source lines that `addr2line` gives for 300 functions in up to two programs of
   each unit.
 - Whether the loader finds all libraries and symbols of each program and
-  loads each shared library.
+  loads each shared library. Static programs have no loader, so they only run.
 - What each program prints for `--version` and `--help`.
 - Each test of the crate's own test programs. What differs runs three more
   times with both linkers, and counts only if no run agrees.
 
 Tests that need the network, Cargo or root fail with both linkers.
+
+Raise `VERSION` in `compare.py` or `contents.py` with every change that could change a verdict.
+Results of an earlier version count as missing.
 
 ## Safety
 

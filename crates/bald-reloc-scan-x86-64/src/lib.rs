@@ -12,24 +12,24 @@ use bald_elf_types::{
     R_X86_64_TPOFF32, R_X86_64_TPOFF64, SHF_EXECINSTR, SHF_WRITE, STT_FILE,
 };
 use bald_elf_x86_64::rtype_name;
-use bald_got_key::{GotEntry, GotTarget};
-use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
+use bald_got_key::GotEntry;
+use bald_input_types::{FileId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
 use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
-use bald_reloc_scan::x86_errors::{local_relative, shared_local_exec, symbol_name, unsupported_relocation};
+use bald_reloc_scan::x86_errors::{shared_local_exec, symbol_name, unsupported_relocation};
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK, ScanCommonInputs, ScanResult, X86ScanOptions,
-    absolute_global, absolute_pc_error, dynamic_pc32, gotpcrel_relaxable, gottpoff_relaxable, local_zero_weak,
-    nocopy_object_word, pic_error, target_of, tlsdesc_relaxable, tlsgd_form, tlsld_form,
+    absolute_global, absolute_pc_error, gotpcrel_relaxable, gottpoff_relaxable, local_zero_weak, pic_error, target_of,
+    tlsdesc_relaxable, tlsgd_form, tlsld_form,
 };
 use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_sections};
 use bald_reloc_scan_split::split_sections;
 use bald_reloc_scan_x86_64_classes::{
-    RC_ABS64, RC_FULL, RC_KNOWN, RC_PIE_ABS, RC_SYMBOL, RK_ABSDIRECT, RK_ABSREF, RK_DIRECT, RK_DTPOFF_SH, RK_MASK,
-    RK_PLTCALL, RK_SHIFT, RK_SIZE, RK_TLSERR,
+    RC_ABS64, RC_FULL, RC_KNOWN, RC_PIE_ABS, RC_SYMBOL, RK_MASK, RK_PLTCALL, RK_SHIFT,
 };
+use bald_reloc_scan_x86_64_imports::{Full, X86Section, direct_binding_error, full_need, import_need};
 use bald_undefined_references::refused::Collector;
 use bald_x86_got_relax::{GotUse, classify_gotpcrel_for, evex_gottpoff_add};
 use rayon::prelude::*;
@@ -38,15 +38,6 @@ struct X86<'a> {
     placements: ScanTargets<'a>,
     options: X86ScanOptions<'a>,
     classes: &'static [u8; 256],
-}
-/// The section being scanned: relaxation reads its instructions.
-struct X86Section<'a> {
-    bytes: &'a [u8],
-    executable: bool,
-    /// A writable section's absolute pointers to an import stay dynamic
-    /// relocations: GNU ld makes no canonical PLT entry or copy for them.
-    /// So does lld's in any section under `-z notext`.
-    writable: bool,
 }
 impl RelocScan for X86<'_> {
     /// The relocation type's class byte.
@@ -86,140 +77,6 @@ impl RelocScan for X86<'_> {
         bald_reloc_scan_eh_x86_64::scan(cx, shndx, out, self.placements)
     }
 }
-/// GNU ld's read-only word naming a library's object under `-z nocopyreloc`
-/// ([`nocopy_object_word`]): a symbolic text relocation, not a copy.
-#[cold]
-#[inline(never)]
-fn nocopy_word(out: &mut Demands, global: GlobalId) {
-    out.import(global, ImportKind::AbsRef);
-    out.import(global, ImportKind::TextWord);
-}
-/// A loader-bound SIZE field; keep the rare arm outside the scan loop.
-#[cold]
-#[inline(never)]
-fn loader_site(out: &mut Demands, shndx: usize, index: usize, global: GlobalId, kind: ImportKind) {
-    out.absolute.push(SectionRelocationId::from_usize_unchecked(shndx, index));
-    out.import(global, kind);
-}
-/// A PIE's unresolved weak reference may need loader lookup.
-#[inline(always)]
-fn loader_weak(cx: &FileCx<'_>, flags: u8) -> bool {
-    cx.common.pic && flags & GF_UNDEFINED_WEAK != 0
-}
-#[cold]
-fn direct_binding_error(cx: &FileCx<'_>, relocation: &Rela) -> anyhow::Error {
-    let si = SymbolId::from_u32(relocation.sym()).index();
-    pic_error(
-        rtype_name,
-        cx.obj,
-        relocation.rtype(),
-        si,
-        if cx.shared {
-            "cannot bind to a preemptible symbol in a shared library"
-        } else if cx.ignored_undefined(cx.global(si)) {
-            "cannot bind to an undefined symbol the loader may bind in a PIE"
-        } else {
-            "cannot bind to an undefined weak symbol the loader may bind in a PIE"
-        },
-    )
-}
-/// Provider-free weak imports retain link-time zero DTPOFF fields.
-#[inline]
-fn unresolved_weak(cx: &FileCx<'_>, global: GlobalId) -> bool {
-    matches!(cx.common.resolution.globals[global.index()].def,
-        bald_resolve_types::Definition::Dynamic { source, weak: true, .. } if source.dso().is_none())
-}
-#[inline(always)]
-fn record_interposable_import(
-    s: Full<'_>,
-    section: &X86Section<'_>,
-    global: GlobalId,
-    out: &mut Demands,
-    site: SectionRelocationId,
-) -> Result<()> {
-    match s.rtype {
-        _ if local_relative(s.flags, s.rtype) => {}
-        R_X86_64_PC32
-            if s.cx.common.pic
-                && !s.shared()
-                && s.flags & GF_DYNAMIC != 0
-                && nocopy_object_word(s.cx.common, global) =>
-        {
-            out.has_pc_relative_imports = true;
-            out.absolute.push(site);
-            out.import(global, ImportKind::AbsRef);
-            out.import(global, ImportKind::TextWord);
-        }
-        R_X86_64_PC32 | R_X86_64_PC64
-            if !s.cx.common.lld
-                && (s.shared()
-                    || loader_weak(s.cx, s.flags)
-                    || section.writable
-                        && s.flags & GF_DYNAMIC != 0
-                        && !dynamic_pc32(s.cx.common.resolution, global))
-                && (s.rtype == R_X86_64_PC64 || section.writable) =>
-        {
-            out.has_pc_relative_imports = true;
-            out.absolute.push(site);
-            out.import(global, ImportKind::AbsRef);
-        }
-        R_X86_64_GOTPCREL
-        | R_X86_64_GOTPCRELX
-        | R_X86_64_REX_GOTPCRELX
-        | R_X86_64_CODE_4_GOTPCRELX
-        | R_X86_64_CODE_5_GOTPCRELX
-        | R_X86_64_CODE_6_GOTPCRELX
-        | R_X86_64_GOT32
-        | R_X86_64_GOT64
-        | R_X86_64_GOTPCREL64
-        | R_X86_64_GOTPLT64 => out.import(global, ImportKind::Got),
-        R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64
-            if s.shared() || loader_weak(s.cx, s.flags) =>
-        {
-            // Absolute symbols select this full path; keep the preemption check.
-            bald_elf_error_policy::report(
-                s.cx.common.report_errors.filter(|_| s.cx.common.lld),
-                s.cx.common.lld,
-                direct_binding_error(s.cx, s.rela),
-            )?;
-            out.import(global, ImportKind::AbsRef);
-        }
-        R_X86_64_GOTOFF64 => out.import(global, ImportKind::Direct),
-        R_X86_64_GOTTPOFF
-        | R_X86_64_CODE_4_GOTTPOFF
-        | R_X86_64_CODE_5_GOTTPOFF
-        | R_X86_64_CODE_6_GOTTPOFF
-        | R_X86_64_TLSGD
-        | R_X86_64_GOTPC32_TLSDESC
-        | R_X86_64_CODE_4_GOTPC32_TLSDESC
-        | R_X86_64_CODE_5_GOTPC32_TLSDESC
-        | R_X86_64_CODE_6_GOTPC32_TLSDESC => out.import(global, ImportKind::Tls),
-        R_X86_64_TLSLD | R_X86_64_DTPOFF32 | R_X86_64_DTPOFF64
-            if s.shared() && (s.flags & GF_DYNAMIC == 0 || unresolved_weak(s.cx, global)) => {}
-        R_X86_64_TLSLD | R_X86_64_TPOFF32 | R_X86_64_TPOFF64 | R_X86_64_DTPOFF32 | R_X86_64_DTPOFF64
-            if !s.shared() && s.flags & GF_DYNAMIC == 0 => {}
-        R_X86_64_TPOFF32 | R_X86_64_TPOFF64
-            if !s.shared() && (!s.cx.common.lld || !s.cx.common.pic) && s.flags & GF_UNDEFINED_WEAK != 0 => {}
-        R_X86_64_TLSLD | R_X86_64_TPOFF32 | R_X86_64_TPOFF64 | R_X86_64_DTPOFF32 | R_X86_64_DTPOFF64 => {
-            return Err(unsupported_imported_tls(s.cx.obj, s.rela));
-        }
-        R_X86_64_NONE | R_X86_64_TLSDESC_CALL => {}
-        R_X86_64_PLT32 | R_X86_64_PLTOFF64 if s.flags & bald_reloc_scan::GF_RELAXABLE == 0 => {
-            out.import(global, ImportKind::PltCall)
-        }
-        R_X86_64_PLT32 | R_X86_64_PLTOFF64 => {}
-        R_X86_64_64 if s.shared() || section.writable => out.import(global, ImportKind::AbsRef),
-        R_X86_64_64 if s.flags & GF_DYNAMIC != 0 && nocopy_object_word(s.cx.common, global) => {
-            nocopy_word(out, global);
-        }
-        R_X86_64_64 | R_X86_64_32 | R_X86_64_32S => {
-            out.import(global, ImportKind::AbsRef);
-            out.import(global, ImportKind::Direct);
-        }
-        _ => out.import(global, ImportKind::Direct),
-    }
-    Ok(())
-}
 /// Scan only calls that an executable's GD/LD relaxation will remove.
 /// Check the instruction sequence and the relocation that resolves its call.
 #[inline(never)]
@@ -242,7 +99,7 @@ fn scan_tls_call(
         flags: gidx.map_or(0, |global| cx.global_flags[global.index()]),
     };
     if let Some(global) = s.interposable() {
-        record_interposable_import(s, section, global, out, site)?;
+        full_need(&s, global, section, out, site)?;
     }
     let bytes = section.bytes;
     let (distance, large, indirect) = if s.rtype == R_X86_64_TLSGD {
@@ -289,49 +146,6 @@ fn scan_tls_call(
     Ok(1)
 }
 
-/// A relocation on the full path, rebuilt from the loop's `Site` there and
-/// only there: passing the `Site` itself to these helpers would make every
-/// relocation, on the fast path too, spill it to the stack.
-#[derive(Clone, Copy)]
-struct Full<'a> {
-    cx: &'a FileCx<'a>,
-    rela: &'a Rela,
-    rtype: u32,
-    si: usize,
-    gidx: Option<GlobalId>,
-    flags: u8,
-}
-
-impl Full<'_> {
-    #[inline(always)]
-    fn shared(&self) -> bool {
-        self.cx.shared
-    }
-
-    #[inline(always)]
-    fn interposable(&self) -> Option<GlobalId> {
-        self.gidx.filter(|_| {
-            self.flags & GF_INTERPOSABLE != 0
-                && (self.flags & bald_reloc_scan::GF_IFUNC == 0 || self.rtype == R_X86_64_64)
-        })
-    }
-
-    /// Whether GNU ld gives this field zero for an undefined weak symbol in code.
-    #[inline(always)]
-    fn settled_weak(&self, executable: bool) -> bool {
-        !self.shared()
-            && !self.cx.common.lld
-            && executable
-            && self.flags & GF_UNDEFINED_WEAK != 0
-            && matches!(self.rtype, R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64)
-    }
-
-    #[inline(always)]
-    fn got_target(&self) -> GotTarget {
-        target_of(self.gidx, InputSymbolId::new(self.cx.file, SymbolId::from_u32(self.rela.sym())))
-    }
-}
-
 /// Whether GNU PIE code reaches an undefined weak symbol directly, which the
 /// loader may still bind.
 #[inline(always)]
@@ -343,6 +157,11 @@ fn weak_without_plt(s: &Site<'_>, section: &X86Section<'_>) -> bool {
         && matches!(s.rtype(), R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64)
         && s.flags() & GF_UNDEFINED_WEAK != 0
         && !s.cx.ignored_undefined(s.gidx())
+}
+
+#[inline(always)]
+fn full_site<'a>(s: &Site<'a>) -> Full<'a> {
+    Full { cx: s.cx, rela: s.rela, rtype: s.rtype(), si: s.si(), gidx: s.gidx(), flags: s.flags() }
 }
 
 impl X86<'_> {
@@ -369,7 +188,10 @@ impl X86<'_> {
         }
         if class & (RC_FULL | RC_PIE_ABS) == 0 {
             return match s.interposable() {
-                Some(global) => self.import_need(class, global, s, section, out),
+                Some(global) => {
+                    let site = SectionRelocationId::from_usize_unchecked(s.shndx, s.index);
+                    import_need(&self.options, class, &full_site(s), global, section, out, site)
+                }
                 None => Ok(0),
             };
         }
@@ -379,12 +201,7 @@ impl X86<'_> {
             // Keep their state and validation out of unrelated scan paths.
             return scan_tls_call(s.cx, s.rela, section, s.relas.get(s.index + 1).as_ref(), out, site);
         }
-        self.full(
-            Full { cx: s.cx, rela: s.rela, rtype: s.rtype(), si: s.si(), gidx: s.gidx(), flags: s.flags() },
-            section,
-            out,
-            site,
-        )
+        self.full(full_site(s), section, out, site)
     }
 
     /// Whether a TLS access loses its call to the resolver.
@@ -400,134 +217,6 @@ impl X86<'_> {
                     InputSymbolId::new(s.cx.file, SymbolId::from_usize_unchecked(s.si())),
                 ))
             })
-    }
-
-    /// What a relocation without a GOT slot needs if its symbol can be bound elsewhere.
-    #[inline(always)]
-    fn import_need(
-        &self,
-        class: u8,
-        global: GlobalId,
-        s: &Site<'_>,
-        section: &X86Section<'_>,
-        out: &mut Demands,
-    ) -> Result<usize> {
-        let kind = (class >> RK_SHIFT) & RK_MASK;
-        // Non-PIC and GNU PIE code references settle weak symbols locally.
-        if (!s.cx.common.pic
-            || (!s.shared()
-                && !s.cx.common.lld
-                && section.executable
-                && (matches!(kind, RK_ABSREF | RK_ABSDIRECT) || s.rtype() == R_X86_64_PC64)))
-            && s.flags() & GF_UNDEFINED_WEAK != 0
-            && matches!(kind, RK_DIRECT | RK_ABSREF | RK_ABSDIRECT)
-        {
-            if s.cx.common.lld || self.options.publish_weak {
-                out.relaxed_imports.push(global);
-            }
-            if !s.cx.common.lld && section.executable {
-                out.import(global, ImportKind::WeakCodeZero);
-            }
-            return Ok(0);
-        }
-        match kind {
-            RK_DIRECT
-                if match s.rtype() {
-                    R_X86_64_PC32 => self.options.symbolic_ifuncs.is_some_and(|ids| ids.contains(&global)),
-                    R_X86_64_PC64 => s.cx.x86_pc64_uses_plt(&self.options, global),
-                    _ => false,
-                } =>
-            {
-                out.import(global, ImportKind::PltCall);
-            }
-            RK_DIRECT if local_relative(s.flags(), s.rtype()) => {}
-            RK_DIRECT
-                if self.options.pie
-                    && s.rtype() == R_X86_64_PC32
-                    && s.flags() & GF_DYNAMIC != 0
-                    && nocopy_object_word(s.cx.common, global) =>
-            {
-                out.has_pc_relative_imports = true;
-                loader_site(out, s.shndx, s.index, global, ImportKind::AbsRef);
-                out.import(global, ImportKind::TextWord);
-            }
-            RK_DIRECT
-                if !s.cx.common.lld
-                    && (s.shared()
-                        || loader_weak(s.cx, s.flags())
-                        || section.writable
-                            && s.flags() & GF_DYNAMIC != 0
-                            && !dynamic_pc32(s.cx.common.resolution, global))
-                    && (s.rtype() == R_X86_64_PC64 || section.writable && s.rtype() == R_X86_64_PC32) =>
-            {
-                out.has_pc_relative_imports = true;
-                loader_site(out, s.shndx, s.index, global, ImportKind::AbsRef);
-            }
-            RK_DIRECT
-                if (s.shared() || loader_weak(s.cx, s.flags()))
-                        && matches!(
-                            s.rtype(),
-                            R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64
-                        )
-                        // ld.lld refuses these even when undefined symbols are ignored.
-                        && (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx())) =>
-            {
-                bald_elf_error_policy::report(
-                    s.cx.common.report_errors.filter(|_| s.cx.common.lld),
-                    s.cx.common.lld,
-                    direct_binding_error(s.cx, s.rela),
-                )?;
-                out.import(global, ImportKind::AbsRef);
-            }
-            RK_DIRECT => out.import(global, ImportKind::Direct),
-            RK_ABSREF => out.import(global, ImportKind::AbsRef),
-            RK_ABSDIRECT
-                if (section.writable || !s.cx.common.lld && loader_weak(s.cx, s.flags()))
-                    && (s.rtype() == R_X86_64_64 || s.cx.obj.elf32 && s.rtype() == R_X86_64_32) =>
-            {
-                out.import(global, ImportKind::AbsRef);
-            }
-            RK_ABSDIRECT
-                if (s.rtype() == R_X86_64_64 || s.cx.obj.elf32 && s.rtype() == R_X86_64_32)
-                    && s.flags() & GF_DYNAMIC != 0
-                    && nocopy_object_word(s.cx.common, global) =>
-            {
-                nocopy_word(out, global);
-            }
-            RK_ABSDIRECT => {
-                out.import(global, ImportKind::AbsRef);
-                out.import(global, ImportKind::Direct);
-            }
-            RK_PLTCALL if s.flags() & bald_reloc_scan::GF_RELAXABLE != 0 => {}
-            RK_PLTCALL => out.import(global, ImportKind::PltCall),
-            // In GNU mode a protected definition's size binds within its own DSO.
-            RK_SIZE
-                if !s.cx.common.lld
-                    && s.flags() & GF_DYNAMIC == 0
-                    && s.cx.common.resolution.globals[global.index()].visibility() == 3 => {}
-            // Undefined weak SIZE fields are link-time zero, including GNU PIE.
-            RK_SIZE if s.flags() & GF_UNDEFINED_WEAK != 0 && (!s.cx.common.pic || !s.cx.common.lld && !s.shared()) => {
-                if s.cx.common.lld {
-                    out.relaxed_imports.push(global);
-                }
-            }
-            // LLD read-only SIZE fields require a copy or canonical PLT.
-            RK_SIZE if s.cx.common.lld && !s.shared() && !section.writable && s.flags() & GF_DYNAMIC != 0 => {
-                out.import(global, ImportKind::Size);
-                out.import(global, ImportKind::Direct);
-            }
-            RK_SIZE => loader_site(out, s.shndx, s.index, global, ImportKind::Size),
-            RK_DTPOFF_SH if s.flags() & GF_DYNAMIC == 0 || unresolved_weak(s.cx, global) => {}
-            RK_TLSERR if !s.shared() && s.flags() & GF_DYNAMIC == 0 => {}
-            RK_TLSERR
-                if !s.shared()
-                    && (!s.cx.common.lld || !s.cx.common.pic)
-                    && s.flags() & GF_UNDEFINED_WEAK != 0
-                    && matches!(s.rtype(), R_X86_64_TPOFF32 | R_X86_64_TPOFF64) => {}
-            RK_DTPOFF_SH | RK_TLSERR => return Err(unsupported_imported_tls(s.cx.obj, s.rela)),
-            _ => {}
-        }
-        Ok(0)
     }
 
     /// Keep slots for disabled relaxation, non-PIC absolute symbols, or far targets.
@@ -604,7 +293,7 @@ impl X86<'_> {
             return Ok(0);
         }
         if let Some(global) = s.interposable() {
-            record_interposable_import(s, section, global, out, site)?;
+            full_need(&s, global, section, out, site)?;
         }
         self.record_got_need(s, section, out)
     }
@@ -902,18 +591,4 @@ fn non_tls_target(obj: &ObjectFile, si: usize, relocation: &Rela) -> Result<()> 
         return Ok(());
     }
     bail!("{}: {} against non-TLS symbol `{}`", obj.name, rtype_name(relocation.rtype()), symbol_name(obj, relocation))
-}
-
-#[cold]
-fn unsupported_imported_tls(obj: &ObjectFile<'_>, relocation: &Rela) -> anyhow::Error {
-    // Only an explicit -ftls-model yields these forms for an import; -fPIC does not override it.
-    let model =
-        if matches!(relocation.rtype(), R_X86_64_TPOFF32 | R_X86_64_TPOFF64) { "local-exec" } else { "local-dynamic" };
-    bald_error::unsupported(format!(
-        "{}: TLS access form {} against imported `{}` is not supported: the {model} model needs the variable \
-         defined in this module (only GD/IE reach imported thread-locals); recompile without -ftls-model={model}",
-        obj.name,
-        rtype_name(relocation.rtype()),
-        symbol_name(obj, relocation)
-    ))
 }

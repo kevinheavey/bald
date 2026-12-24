@@ -1,6 +1,6 @@
 import ScanCalls
 import ScanAccess
-open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan LinkReference.TlsLower
+open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_reloc_scan_x86_64.bald_reloc_scan LinkReference.TlsLower
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
@@ -127,7 +127,8 @@ theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b 
     unfold X86.site
     simp only [(kind_exact c).1,(kind_exact c).2,lift,note,weak,shift.1,shift.2,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,
       show (8#u8 ||| 4#u8 : Std.U8) = 12#u8 from by decide,high,rid,call_,rtype,si,gidx,flags_,decide_eq_true_eq]
-  · exact ite_eq_right other
+  · rw [ite_eq_right other]
+    simp only [bald_reloc_scan_x86_64.full_site,rtype,si,gidx,flags_,bind_ok,bind_tc_ok]
   · simp only [ri,wi,same,ite_true,bind_ok,bind_tc_ok]
 
 /-- An access that the reference rewrites alone needs nothing either. -/

@@ -2,20 +2,20 @@
 //! usual single section.
 /// Cache the allocation-free common case; multiple sections use a lazy scan.
 #[derive(Clone, Default)]
-pub(crate) enum RawSectionsCache<'a> {
+pub enum RawSectionsCache<'a> {
     #[default]
     Empty,
     One(&'a [u8]),
     Multiple,
 }
 impl<'a> RawSectionsCache<'a> {
-    pub(crate) fn push(&mut self, data: &'a [u8]) {
+    pub fn push(&mut self, data: &'a [u8]) {
         *self = match self {
             Self::Empty => Self::One(data),
             Self::One(_) | Self::Multiple => Self::Multiple,
         };
     }
-    pub(crate) fn iter<I: Iterator<Item = &'a [u8]>>(&self, fallback: I) -> RawSections<'a, I> {
+    pub fn iter<I: Iterator<Item = &'a [u8]>>(&self, fallback: I) -> RawSections<'a, I> {
         match self {
             Self::Empty => RawSections::Single(None.into_iter()),
             Self::One(data) => RawSections::Single(Some(*data).into_iter()),

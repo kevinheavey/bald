@@ -5,7 +5,7 @@ loaded. It is meant to be read. Another stream describes the file in detail, wit
 ([equivalence with Bald](link-reference.md#equivalence-with-bald)), and Lean is to prove that the detailed description
 implies this one ([stream 119](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program)).
 
-So far it covers static x86-64 programs at a fixed address, with or without a C library. **It is
+So far it covers static x86-64 programs, at a fixed address or as static PIEs, with or without a C library. **It is
 tested. [Proofs](#what-is-proved) cover how it reads objects and selects files, but
 not the output file yet.**
 
@@ -26,12 +26,15 @@ files, the kernel accepts the program, no name has two ordinary definitions, and
    stays writable. The stack holds no code, unless an input asks for that or doesn't say.
 5. **Identity.** Different data has different addresses. Only equal strings, constants and unwind records can share theirs.
 6. **Startup.** Execution starts at the entry symbol. Constructors are in one row without gaps, by priority and then in the order of the command. The
-   pieces of `.init` form one function, and so do those of `.fini`.
+   pieces of `.init` form one function, and so do those of `.fini`. Between them there can only be instructions without an effect. The words of an old
+   `.ctors` section are turned around, since such a list runs from its end.
 7. **Threads.** The template for thread-local storage holds each thread-local section, initialized ones in its stored part.
 8. **Indirect functions.** The startup code fills one word for each with what the resolver returns, and calls go through that word.
 9. **Unwinding.** From the records that the program registers, and from the search table if there is one, an unwinder that stops in
    a function finds the function's own record, with its handler and rules.
-10. **Names of the linker**, such as `_end`, `__bss_start` or `__start_x`, serve their purpose. Any value that does is right.
+10. **Any address.** All of this holds for a static PIE wherever the kernel puts it. Its startup code adds the address to the words
+    that the tables of the dynamic section name (`Image.moved`), and to nothing else.
+11. **Names of the linker**, such as `_end`, `__bss_start` or `__start_x`, serve their purpose. Any value that does is right.
 
 The files of a command are selected like this:
 
@@ -58,6 +61,7 @@ A program can use some names that no input defines. The linker chooses their val
 | `__rela_iplt_start`, `__rela_iplt_end` | the start and the end of the list of resolvers |
 | `_GLOBAL_OFFSET_TABLE_` | anything, as long as all code that counts from it uses the same |
 | `_TLS_MODULE_BASE_` | the start of the template for thread-local storage |
+| `_DYNAMIC` | the start of the dynamic section, or zero without one |
 
 Any other undefined name has to be weak, and its address is zero.
 
@@ -66,10 +70,10 @@ Any other undefined name has to be weak, and its address is zero.
 - [ShortObject](../verification/ShortObject.lean) reads object files from their bytes and says which definition a name has.
 - [ShortSelect](../verification/ShortSelect.lean) reads archives and the words of the command, and selects the files.
 - [ShortProgram](../verification/ShortProgram.lean) has the model of the kernel (`Loads`, `mapped`, `access`), the startup code of
-  the C library (`Choices`, `started`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
+  the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 794 lines of code and 227 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 878 lines of code and 253 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -79,7 +83,10 @@ another rule, so its files are checked for the objects that its `--trace` names.
 
 - All four make files that the description accepts: a C program with glibc, with and without `--gc-sections`, a C++
   program with exceptions and thread-local strings, with and without a search table, and a small one without libraries. Also a
-  C program with `--defsym`, `--wrap`, `.ctors`, thread-local variables of the large code model and CREL relocations, as far as each linker supports them.
+  C program with `--defsym`, `--wrap`, `.ctors`, thread-local variables of the large code model, `@size`, a negative absolute symbol and CREL relocations, as
+  far as each linker supports them.
+- The same for static PIEs, with and without packed relocations (`-z pack-relative-relocs`), and with up to 6 faults in the tables
+  that the startup code reads. The checker tries two load addresses, while the description speaks about all of them.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same
   order as GNU ld.
 - 16 faults in the C program and 8 in the unwind information of the C++ program are each refused at the true placement, so some clause
@@ -87,8 +94,8 @@ another rule, so its files are checked for the objects that its `--trace` names.
 - In the small program, a change to any byte of a section breaks a clause at the true placement, and a change to
   another byte breaks none. A few changed files are right with another placement. An example is a changed distance to
   zero-filled storage that then lies at another free place. These programs run like the original.
-- A process has exactly the bytes and the access of the kernel model after `execve`. When `main` starts, each resolver
-  has filled its word, constants are unchanged, and the pages of RELRO are read-only.
+- A process has exactly the bytes and the access of the kernel model after `execve`, also at the random address of a static PIE. When `main` starts, each resolver
+  has filled its word, the words that move have moved, constants are unchanged, and the pages of RELRO are read-only.
 
 By hand, a program with musl and one from Clang also passed. LLD 18's musl program did not: `musl-gcc -static` passes a dynamic loader too, LLD asks the kernel
 for it, and the program crashes. GNU ld and Bald ignore that loader in a static link. The replacements for APX instructions are not tested.
@@ -121,7 +128,10 @@ These are free on purpose. Two correct programs can differ in them:
 - unused strings, and padding between sections and at the end of unwind records
 - the instruction, where the table has several for one purpose
 - the offset of a weak thread-local variable that nothing defines. glibc refers to some, tests another name first, and the linkers store different values
-- whether offsets in a block of thread-local variables count from its start or from the thread pointer
+- what a call to a weak function does that nothing defines. The code tests its address first
+- whether `__rela_iplt_start` and `__rela_iplt_end` have one address or none in a program without such a list
+- whether offsets in a block of thread-local variables count from its start or from the thread pointer, where code uses them. In data they
+  count from the start, as `__tls_get_addr` needs them
 
 It says nothing about these, so nothing is guaranteed for them:
 
@@ -131,5 +141,8 @@ It says nothing about these, so nothing is guaranteed for them:
 - what is cut from the end of an unwind record, beyond that it is zeros
 
 Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
-LLD's order of searching archives, and all position-independent and dynamic output. LLD leaves `.ctors` where they are, so
-nothing runs them, and the description refuses that.
+LLD's order of searching archives, and dynamic programs and shared libraries.
+
+LLD 18 differs from GNU ld and Bald in two ways that the description refuses. It leaves `.ctors` where they are, so nothing runs them. And in
+the data of a program it stores `x@dtpoff` as a distance from the thread pointer, where the other linkers count from the start of the block. Compilers only
+use that in debug information.

@@ -3,7 +3,6 @@ use bald_icf_partition::folds::reuse;
 use bald_input_cache_state::{CacheHandles, open_for_output};
 use bald_input_storage::LinkStorage;
 use bald_relink_reuse::Session;
-use rustc_hash::FxHashMap;
 
 #[test]
 fn compact_fold_maps_reuse_and_bad_records_rebuild() {
@@ -21,7 +20,7 @@ fn compact_fold_maps_reuse_and_bad_records_rebuild() {
     .unwrap();
     let read = CacheHandles::new(Some(&cache)).commit().read();
     let rows = [[0, 0, 0, 1], [0, 2, 0, 3], [0, 4, 0, 5], [0, 6, 0, 7], [0, 8, 0, 9]];
-    let expected: FxHashMap<_, _> = rows.iter().map(|&[a, b, c, d]| ((a, b), (c, d))).collect();
+    let expected: Vec<_> = rows.iter().map(|&[a, b, c, d]| ((a, b), (c, d))).collect();
     let binary = indices::encode(&rows).unwrap();
     let mut truncated = binary.clone();
     truncated.pop();

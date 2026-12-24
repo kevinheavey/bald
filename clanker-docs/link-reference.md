@@ -249,8 +249,8 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 
 [Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options.
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
-Of 79, [object_file_reads](../verification/aeneas/ParseReads.lean) proves `ReadsTables` for Bald's parser:
-everything in `Reads` except the relocations.
+Of 79, [object_file_relocations](../verification/aeneas/ReaderFile.lean) proves `Reads` for Bald's parser,
+with [assumptions about CREL](#reading-objects).
 For 86, the scan of one section's relocations [is proved](aeneas.md#small-crates-from-one-catalog).
 
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
@@ -423,12 +423,15 @@ functions of Bald have a theorem, for any input:
 
 What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-catalog). The rest of `ParseClaim`:
 
-* `relocations` is open. Aeneas rejects `parse_impl` in `bald-input-relocations`: it stores borrows in growing
-  buffers. A form without them (a17b79cc15) translates at `lean-fixes` commit `d4d10135`, but
-  took 0.10% to 0.69% more instructions, so the fork has to learn this one instead. What each table holds is proved for CREL
-  ([rows](../verification/aeneas/CrelRows.lean) and [compact rows](../verification/aeneas/CrelCompact.lean)).
-  RELA rows are a cast, like the symbol table. A CREL table without addends still needs `decoded::addends`
-  against `implicitWord`.
+* `relocations`: [object_file_relocations](../verification/aeneas/ReaderFile.lean) proves all of `Reads` for every object that both
+  programs read, in GNU mode. For a loaded section, `relas_for` returns the rows of the one table that names it, in the
+  order of the file. [ReaderSlots](../verification/aeneas/ReaderSlots.lean) follows the reader over the headers: no second table takes a slot,
+  and only tables of sections that are not loaded are left for later. [ReaderRows](../verification/aeneas/ReaderRows.lean) compares the
+  rows, and [ExpandKeeps](../verification/aeneas/ExpandKeeps.lean) shows that the reference changes no other section when it expands CREL.
+  `Decoders` lists what is assumed of the CREL decoders, which the parser's translation leaves out. `explicit`: `retained` gives the
+  records of the table. Its two decoders are proved ([rows](../verification/aeneas/CrelRows.lean),
+  [compact rows](../verification/aeneas/CrelCompact.lean)), but `retained` itself is not. `implicit`: `addends` reads the addends from
+  the section as `implicitWord` does. Nothing is proved of this.
 * `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
   4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
@@ -3910,14 +3913,10 @@ placements from the entry and relocation graph alone.
    wrapping. The count and scatter walks are replays over the rows,
    with the Rust offset loop and name lookup translated directly.
 
-   A [compiler check](../verification/aeneas/control/Scatter.lean)
-   follows the two counting loops with and without a distinct-name
-   sketch. It checks the cursor source, pre-increment position,
-   keyed slot index, mask update and the direct write of each
-   occurrence at the saved cursor. The returned slice takes its data
-   and length from the same typed buffer and travels with the original
-   boundaries. The check reverses branch successors and mutates
-   operands, including the destination index and slice length.
+   [ScatteredNames](../verification/aeneas/ScatteredNames.lean) proves the
+   two loops themselves, as Aeneas translates them. Each name gets a place
+   of its own in the range of its shard, in the order of the file. The
+   offsets between the two loops come from the sums proved above.
 
    Rust's [occurrence constructors](../verification/aeneas/LinkOccIdentity.lean)
    keep the key flag separate from a 31-bit length. All ones in the

@@ -2,6 +2,7 @@
 """List the proofs that a change can break, and the commands that check them.
 
     scripts/changed-proofs.py REV [FORK]
+    scripts/changed-proofs.py --copied REV
 
 REV is a commit on which the proofs passed, for example the `main` that you last ran them on.
 The change is everything since then in this checkout: your commits, what `main` brought in
@@ -14,6 +15,11 @@ The second list may also change. Its entries take a few items from a crate with 
 a type, trait, function or constant of a crate whose code they do not translate, and its declaration
 changed, or that of a type in it. To see whether the translation shows that, no Lean is needed: the
 command compares it with the one of REV. Prove the entries that it calls changed.
+
+Some proofs quote the compiled code of a function, with the numbers of its blocks and locals, so that
+nearly any edit of it breaks them. --copied lists only those functions that changed while the proofs'
+copy did not. It takes a second, and check-before-commit.sh shows it. It can miss a change of a type
+or of a derived function.
 
 This reads names, and no compiler, so the second list is longer than need be. It ignores comments,
 version numbers and tests. It leaves out the Kani harnesses, for which there is kani-changes.py, and
@@ -242,6 +248,54 @@ def suites(known, crates):
            | {"verification/proof_mir.py"})
 
 
+def functions(text):
+    """The texts of the functions and constants of a source file, by name."""
+    found = {}
+    for match in re.finditer(r"^( *)(?:pub(?:\([^)]*\))? )?(?:(?:const|async|unsafe|extern \"\w+\") )*fn (\w+)[^{;]*"
+                             r"(?:\{.*\}$|\{(?:.*\n)*?\1\})|^ *(?:pub(?:\([^)]*\))? )?(?:const|static) (\w+):[^;]*;",
+                             COMMENT.sub("", text), re.M):
+        found.setdefault(match[2] or match[3], []).append(" ".join(match[0].split()))
+    return found
+
+
+def copied(change):
+    """The functions with new code whose old code a proof copies, and the command that brings the copy up to date."""
+    control = "verification/aeneas/control"
+    quoted = {}
+    for path in (ROOT / control).glob("*.txt"):
+        for line in path.read_text().splitlines():
+            if line.strip() and not line.startswith("#"):
+                crate, _, pattern = line.split(None, 2)
+                quoted.setdefault(f"bald-{crate}", set()).update(re.findall(r"\w+", pattern.partition(" @")[0]))
+    # A program with another digest than before was generated again.
+    digests = f"{control}/control.sha256"
+    fresh = {line.split()[1] for line in {*change.before(digests).splitlines()} ^ {*(ROOT / digests).read_text().splitlines()}}
+    renumber = "scripts/renumber-aeneas-proofs.py FORK, then scripts/check-aeneas.sh FORK --control"
+    copies = [(crate, words, renumber) for crate, words in quoted.items() if f"Control_{crate.replace('-', '_')}.lean" not in fresh]
+    tables = {f"verification/{name}.lean" for name in ("LinkTransactionSites", "LinkDispatchSites", "LinkDispatchGraphReplay")}
+    if not tables & change.files:
+        text = "".join((ROOT / path).read_text() for path in sorted(tables))
+        words = {name for name in re.findall(r'"(\w+)(?:::\{closure#\d+\})*"', text)}
+        script = (ROOT / "scripts/check-relr-proof.sh").read_text()
+        crates = re.search(r"^link_crates=\((.*?)\)", script, re.M | re.S)[1].split()
+        copies += [(f"bald-{crate}", words, "scripts/check-relr-proof.sh --static, which compares verification/Link*Sites.lean")
+                   for crate in crates]
+    stale = {}
+    for crate, words, command in copies:
+        texts = [{}, {}]
+        for path in change.files:
+            if path.startswith(f"crates/{crate}/src/") and not re.search(r"/tests?(?:/|\.rs$)", path):
+                now = (ROOT / path).read_text(errors="replace") if (ROOT / path).exists() else ""
+                for found, text in zip(texts, (change.before(path), now)):
+                    for name, bodies in functions(text).items():
+                        found.setdefault(name, []).extend(bodies)
+        old, new = texts
+        for name in sorted(words & (old.keys() | new.keys())):
+            if sorted(old.get(name, [])) != sorted(new.get(name, [])):
+                stale.setdefault(command, []).append(f"{crate}: {name}")
+    return stale
+
+
 def entries(script, change, known, crates):
     """Each catalog entry: its format and name, whether it changed, the crates whose proofs it needs,
     those that it takes items from, and its files."""
@@ -262,11 +316,19 @@ def entries(script, change, known, crates):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--copied", action="store_true", help="list only the functions whose compiled code a proof copies")
     parser.add_argument("rev", metavar="REV")
     parser.add_argument("fork", metavar="FORK", nargs="?", default="~/aeneas")
     args = parser.parse_args()
     rev = git("rev-parse", "--verify", f"{args.rev}^{{commit}}").strip()
-    change, depends, known, script = Change(rev), dependencies(), modules(), catalogs()
+    change = Change(rev)
+    if args.copied:
+        for command, names in copied(change).items():
+            print(f"The proofs copy the compiled code of these functions, which changed since {rev[:10]}:")
+            print(*(f"  {name}" for name in names), sep="\n")
+            print(f"Bring them up to date with {command.replace('FORK', args.fork)}")
+        return
+    depends, known, script = dependencies(), modules(), catalogs()
     shown = Shown(change, depends)
     crates = set(depends)
 

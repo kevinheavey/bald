@@ -65,6 +65,16 @@ class ChangedProofs(unittest.TestCase):
     def test_signature(self):
         self.assertEqual(self.shown("free(x: u32)", "free(x: u8)"), ({"bald-low"}, {"bald-caller"}))
 
+    def test_functions(self):
+        """Constants count, and comments do not."""
+        spec = importlib.util.spec_from_file_location("changed_proofs", SCRIPT)
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        found = script.functions("pub const A: u8 = 1;\nimpl T {\n    // Why.\n    pub(crate) fn go(&self) -> u8 {\n"
+                                 "        if self.x {\n            1\n        } else {\n            2\n        }\n    }\n}\nfn short() {}\n")
+        self.assertEqual({name: len(texts) for name, texts in found.items()}, {"A": 1, "go": 1, "short": 1})
+        self.assertTrue(found["go"][0].startswith("pub(crate) fn go") and found["go"][0].endswith("2 } }"))
+
 
 if __name__ == "__main__":
     unittest.main()

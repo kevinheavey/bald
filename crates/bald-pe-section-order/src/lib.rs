@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use bald_coff::CoffObject;
 use bald_coff_index::SectionFamilies;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::Placements;
 use bald_pe_section_plan::{CallGraphOptions, Contribution};
 
@@ -174,7 +175,7 @@ pub fn order(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     placements: &[Placements],
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    folds: &Folds,
     mut contributions: Vec<Contribution>,
     call_graph: CallGraphOptions<'_>,
     phase: &mut dyn FnMut(&str),

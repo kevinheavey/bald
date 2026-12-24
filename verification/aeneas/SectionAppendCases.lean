@@ -46,10 +46,14 @@ def PlacedRow : Option (Option Nat × Nat) :=
 def PlacedClass : Option (List (Nat × Nat × Nat)) :=
   let id (n : Std.U32) : bald_layout_merge_types.OutputSectionId := n
   let starts : List (bald_layout_merge_types.OutputSectionId × Std.U64) := [(id 7#u32,40#u64)]
-  let classes : List bald_layout_bin_chunks.PackedClass := [⟨2#u32,0#u32,0#u32⟩,⟨0#u32,0#u32,0#u32⟩,⟨5#u32,5#u32,0#u32⟩]
-  let merge : core.ops.function.Fn Unit bald_layout_bin_chunks.FileMergeId bald_layout_merge_types.MergeMapId :=
-    ⟨⟨⟨fun _ _ => fail .undef⟩,fun _ _ => fail .undef⟩,fun _ _ => fail .undef⟩
-  match (classes.mapM fun c => runs.place_class merge c (Slice.from starts (by simp [starts]; scalar_tac)) ()).match with
+  let place c :=
+    runs.place_class ⟨⟨⟨fun _ _ => fail .undef⟩,fun _ _ => fail .undef⟩,fun _ _ => fail .undef⟩ c
+      (Slice.from starts (by simp [starts]; scalar_tac)) ()
+  match (do
+    let a ← place ⟨2#u32,0#u32,0#u32⟩
+    let b ← place ⟨0#u32,0#u32,0#u32⟩
+    let c ← place ⟨5#u32,5#u32,0#u32⟩
+    ok [a,b,c]).match with
   | .ok new => some (new.map fun c => (c.code.val,c.low.val,c.high.val))
   | _ => none
 
@@ -72,6 +76,13 @@ def GnuEmpty : Option (List Nat) := gnu
 def StoreFlags : Option Nat :=
   match (store (output 1#u32 4#u64 5#u64) ⟨1#u64,1#u32,0#u64,4#u64,3#u64⟩ 62#u16 false false).match with
   | .ok (_,new) => some new.flags.val
+  | _ => none
+
+/-- Whether a section with an ordinary input takes a thread-local one. -/
+def StoreKind : Option Bool :=
+  match (store {output 1#u32 4#u64 5#u64 with inputs := 1#u8} ⟨1026#u64,1#u32,0#u64,4#u64,3#u64⟩ 62#u16 false false).match with
+  | .ok (.Ok _,_) => some true
+  | .ok (.Err _,_) => some false
   | _ => none
 
 /-- LLD mode: the type of a section after an input without contents and one with contents. -/

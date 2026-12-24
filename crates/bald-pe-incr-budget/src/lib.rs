@@ -70,6 +70,11 @@ pub fn new_objects_fit(
                 continue;
             }
             let Some(out) = bald_pe_incr_model::output_named(&state.outputs, &state.merges, name) else { continue };
+            // The patch lays thread-locals out again, in what the replaced
+            // objects leave and the section's padding: `.tls` has no reserve.
+            if state.outputs[out as usize].name == b".tls" {
+                continue;
+            }
             let align = bald_coff_types::align_of_characteristics(header.characteristics).max(1);
             let at = needs[out as usize].next_multiple_of(align);
             needs[out as usize] = at + u64::from(header.size_of_raw_data);

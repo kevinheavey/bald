@@ -1,7 +1,6 @@
 use bald_coff::CoffObject;
 use bald_pe_section_discovery::{DiscoveryOptions, discover};
 use bald_pe_write_types::InputSectionRef;
-use rustc_hash::FxHashMap;
 use std::process::Command;
 
 /// LLD's MinGW mode strips the `$suffix` of a COMDAT `.text$x`, `.data$x`,
@@ -35,7 +34,7 @@ fn mingw_comdat_dollar_sections_keep_input_order() {
     let kept = vec![vec![true; objects[0].sections.len()]];
     let options = DiscoveryOptions { mingw: true, mingw_names: true, ..DiscoveryOptions::default() };
     let discovered =
-        bald_test_support_par::par(|par| discover(par, &objects, &kept, None, &FxHashMap::default(), &[], options));
+        bald_test_support_par::par(|par| discover(par, &objects, &kept, None, &Default::default(), &[], options));
     let key = |wanted: &[u8]| {
         let index = (0..objects[0].sections.len()).find(|&i| objects[0].section_name_at(i) == wanted).unwrap();
         let input = InputSectionRef::from_indices_unchecked(0, index);

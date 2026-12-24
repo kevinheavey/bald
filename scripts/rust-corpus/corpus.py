@@ -17,7 +17,6 @@ import time
 import urllib.request
 
 import build
-import compare
 import replay
 import store
 from store import ROOT, crates, fresh, read_json, write_json
@@ -129,10 +128,11 @@ def runs():
 
 def previous(linker, name, mode, against):
     """A unit's newest result from another linker that ran under the same name."""
-    kind = linker.partition("-as-")[2]
+    def kind(linker):
+        return re.sub("^bald-[0-9a-f]+", "", linker)
     for run in reversed(runs()):
         path = result_path(run["linker"], name, mode)
-        if run["linker"] != linker and run["linker"].partition("-as-")[2] == kind and run["against"] == against and path.exists():
+        if run["linker"] != linker and kind(run["linker"]) == kind(linker) and run["against"] == against and path.exists():
             return read_json(path)
     return None
 
@@ -140,8 +140,8 @@ def previous(linker, name, mode, against):
 def test(options):
     """Replay the units' links, and say what is wrong and what changed since the run before."""
     label = options.label or subprocess.run(["git", "-C", store.HERE, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-    linker = replay.Linker("lld" if options.bald == "lld" else os.path.realpath(options.bald), options.name, label)
-    against = replay.Linker("lld" if options.against == "lld" else None)
+    linker = replay.Linker("lld" if options.bald == "lld" else os.path.realpath(options.bald), options.name, label, options.with_)
+    against = replay.Linker("lld" if options.against == "lld" else None, extra=options.with_)
     units = [unit for unit in chosen(options) if build.is_built(*unit)]
     if options.failed:
         def failed(unit):
@@ -161,7 +161,7 @@ def test(options):
         recorded = read_json(build.unit_path(name, mode))
         if path.exists() and not options.again:
             old = read_json(path)
-            if old["version"] == compare.VERSION and old["against"] == against.id and \
+            if old["version"] == replay.VERSION and old["against"] == against.id and \
                     old["unit"] == replay.unit_key(recorded):
                 return unit, old, False
         work = Path(tempfile.mkdtemp(prefix="test.", dir=ROOT/"work"))
@@ -254,6 +254,7 @@ def main():
     one.add_argument("--bald", required=True, help="the linker's file, or `lld` for the toolchain's LLD")
     one.add_argument("--as", dest="name", choices=("ld", "ld.lld", "ld.bfd"), help="the name to run it under (default: the one that the build used)")
     one.add_argument("--against", choices=("default", "lld"), default="default", help="the reference: the linker that the build used, or LLD")
+    one.add_argument("--with", dest="with_", metavar="ARGUMENT", action="append", default=[], help="add an argument to every link of both linkers, such as --with=--icf=all")
     one.add_argument("--label", help="what to call this Bald (default: this repository's commit)")
     one.add_argument("--failed", action="store_true", help="only units that had problems last time")
     one.add_argument("--again", action="store_true", help="also units that this linker has done")

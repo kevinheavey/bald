@@ -1,3 +1,4 @@
+pub mod folds;
 use bald_pe_write_types::InputSectionRef;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target<'a> {
@@ -17,10 +18,11 @@ impl Target<'_> {
     }
 }
 
-pub struct Node<'a> {
+pub struct Node {
     pub input: InputSectionRef,
     pub targets: std::ops::Range<usize>,
-    pub children: Vec<Target<'a>>,
+    /// Its associated sections, as a range of `Candidates::children`.
+    pub children: std::ops::Range<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -38,7 +40,9 @@ impl CandidateId {
 }
 pub struct Candidates<'a> {
     pub ids: Vec<Vec<CandidateId>>,
-    pub nodes: Vec<Node<'a>>,
+    pub nodes: Vec<Node>,
+    /// Each node's associated sections, by node.
+    pub children: Vec<(u32, Target<'a>)>,
     pub classes: Vec<u32>,
     pub uniform_alignment: bool,
 }

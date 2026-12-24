@@ -91,12 +91,20 @@ which they passed. It prints two lists, with the commands for each:
 1. Entries and suites that read what changed: the code of their crate, a Lean module, their
    catalog entry or script. Prove these again.
 2. Entries that take a few items from a crate with new code, or only name a changed type or
-   signature of another crate, perhaps through a type in between. `scripts/check-crates-aeneas.py --compare REV` translates these at both commits
-   and names those that differ. It runs no Lean. Three entries took two minutes with nothing
-   compiled yet.
+   signature of another crate, perhaps through a type in between.
+   `scripts/check-crates-aeneas.py --compare REV` translates these at both commits and names
+   those that differ. It runs no Lean. Three entries took two minutes with nothing compiled yet.
 
 It works with names and runs no compiler. It does not list the Kani harnesses or the programs that
 compare finished links, and a change of the Aeneas pin concerns all proofs.
+
+The control proofs and `verification/Link*Sites.lean` copy the compiled code of some functions, so
+nearly any edit of these breaks `check-aeneas.sh --control` or `check-relr-proof.sh --static`.
+`scripts/changed-proofs.py --copied REV` names the edited ones in a second. The commit checks print
+the same as a note, which does not fail them. In December 2026 it named every control program that
+the last eight updates of the digests without a new pin had to follow. It can miss a change of a type
+or of a derived function. Without a built Aeneas, push the change and tell stream 107, which brings
+the proofs up to date.
 
 ### Small crates from one catalog
 
@@ -426,8 +434,11 @@ The suite replaced 379 Kani harnesses:
   ([ParseHeader](../verification/aeneas/ParseHeader.lean)), the casts to ELF records
   ([ParseTables](../verification/aeneas/ParseTables.lean)), the walk over sections
   ([ParseSections](../verification/aeneas/ParseSections.lean)) and the symbol table
-  ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). Relocations, COMDAT groups, section
+  ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). COMDAT groups, section
   classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
+- [ReaderFile](../verification/aeneas/ReaderFile.lean): `relas_for` returns the relocations that the reference reads for each
+  loaded section, if [the CREL decoders](link-reference.md#reading-objects) do what `Decoders` says. To go over a function with many early
+  returns, state what holds of every result (`Every` in [ReaderSlots](../verification/aeneas/ReaderSlots.lean)) and let `paths` split it.
 - [GroupHashes](../verification/aeneas/GroupHashes.lean): the row of each global in `hash_globals` holds the length of its name
   and the two hashes that `c_str_hash2` gives, also when threads share the work.
   [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads.
@@ -483,6 +494,21 @@ The suite replaced 379 Kani harnesses:
   Both are about the x86-64 `RelocScan` itself. The loops are fast because one relocation and one section have
   `#[inline(always)]` functions of their own, and all that lists further errors is in functions apart.
   [What it assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
+- [ImportAdds](../verification/aeneas/ImportAdds.lean) and [ImportNeeds](../verification/aeneas/ImportNeeds.lean): what the x86-64 scan of an
+  executable notes about a relocation whose symbol a shared library defines (`library_need`, and `library_full` for the types with a GOT
+  slot): a PLT entry for a call, a GOT slot, a word that the loader fills, or an address fixed in the executable. The filter for repeats never hides an
+  import that is not listed. In GNU mode a PC-relative field of writable data that names a library's data stays with the loader.
+  [ImportPlan](../verification/aeneas/ImportPlan.lean): the reference plans the same, apart from that case (`same_plan`).
+  [ImportShared](../verification/aeneas/ImportShared.lean): the same for a shared library with a symbol that another module can define
+  (`exported_need`, `exported_full`). A PC-relative field to it is refused, but GNU mode leaves it to the loader if that is
+  possible (`exported_distance`). The reference plans the same words and calls (`same_shared`) and refuses every such distance (`no_distance`).
+  Not covered: weak names without a definition in an executable, `-z nocopyreloc`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
+  and what the layout makes of the notes. `site` calls these functions, but no theorem joins them to the loop yet.
+- [SlotNeeds](../verification/aeneas/SlotNeeds.lean): which GOT slot the x86-64 scan asks for if the loader binds the symbol: one for each reference
+  through the GOT (`address_slot`), and for thread-local accesses the slot that the reference gives the type (`thread_slot`, `same_slot`).
+  [SlotCalls](../verification/aeneas/SlotCalls.lean): a whole relocation with such a type notes the use of the symbol, then the slot (`site_full`,
+  `full_slot`, `site_address`), and a general-dynamic call that an executable rewrites asks for the offset from the thread pointer (`call_slot`).
+  Not covered: descriptors that an executable rewrites, and accesses that become initial-exec because another file makes one.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later
@@ -510,9 +536,10 @@ The suite replaced 379 Kani harnesses:
   `Definition::promotion` returns.
   [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions and
   reports no contested name loads the members that the reference loads as it goes through the
-  archives and groups, in any queue order. Its steps are written by hand after `serial_step`,
-  `append_rows` and the claims of `Chosen`, which the pinned Aeneas does not translate, and it takes the contents of
-  the table and of the live flags as given. It leaves out tentative definitions, and archives
+  archives and groups, in any queue order. Its steps are written by hand, and it takes the contents of
+  the table and of the live flags as given. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves
+  that `drain_with_threshold` takes these steps, if `speculate` does what the serial steps do and no COMMON
+  symbol waits for a definition. DrainRun leaves out tentative definitions, and archives
   with a name in two members.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
@@ -623,6 +650,21 @@ The suite replaced 379 Kani harnesses:
   archive members that were loaded out of order.
   [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
   the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
+- [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
+  groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
+  [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
+- [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
+  `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
+  (`Together.definition`). The steps after the walk are the subject of OrderedNames.
+- [BindVisits](../verification/aeneas/BindVisits.lean): the same for all names of a shard at once (`Files.winners`), if the
+  occurrences of the shard list the global symbols of its names in order and numbers agree exactly for equal names (`Occurs`).
+- [BindObjects](../verification/aeneas/BindObjects.lean): after the walk over a shard, the global of a name has the definition
+  that the reference picks from the same objects, and Bald reports a name exactly if the reference has two strong
+  definitions of it (`Objects.winner`). It starts from what the [parser](../verification/aeneas/ParseReads.lean) is proved to
+  deliver, and `Objects` lists what is still assumed about each file. [BindRows](../verification/aeneas/BindRows.lean) puts
+  the files together, which Bald takes in the order of the command and the reference in the order of loading.
+  [LinkReferenceNameRows](../verification/LinkReferenceNameRows.lean) says what the reference reads: the command's own
+  definitions, then one for each global symbol with a section of each selected file (`name_rows`).
 - [UndefinedNames](../verification/aeneas/UndefinedNames.lean): what Bald binds a name to if no object defines it, for a
   static x86-64 link without libraries. `pending` lists exactly the candidates that nothing has defined. For each of them
   `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
@@ -637,6 +679,15 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
+  first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
+  names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
+  anywhere in the link have one global exactly if their names agree (`one_global`). That the hash table finds what was added, and that the
+  numbers fit in 32 bits, are assumptions. The numbers of names with a key are only proved for
+  [a model](../verification/aeneas/LinkKeyIntern.lean).
+- [ScatteredNames](../verification/aeneas/ScatteredNames.lean): the first pass sorts the global names of a file by shard. Each
+  shard gets the names that belong to it, in the order of the file (`scattered`, `listed`). Bald uses the same loops with
+  --wrap, where the names of some symbols change first.
 - [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.
@@ -1277,6 +1328,35 @@ cover the supported shapes. Four limits remain:
   type-check (mostly "expected a product type"). Write a `match`, or return the values and
   let the caller store them.
 
+**Borrows as the elements of a mutable slice.** `&mut &mut T` translates, also in a loop. A write through
+`&mut [&mut [T]]` or `Vec<&mut [T]>` does not, because `index_mut` is then a generic call whose elements are mutable borrows:
+
+```rust
+pub fn put(rows: &mut [&mut [u32]], file: usize, at: usize) { rows[file][at] = 1; }
+pub fn store(rows: &mut [&mut [u32]], places: &[(usize, usize)]) {
+    for &(file, at) in places { rows[file][at] = 1; }
+}
+```
+
+- `put` fails with "Unreachable" (`abs_to_given_back` in `SymbolicToPureValues.ml`). Letting it pass is not enough: Aeneas then expects
+  `index_mut` to return a second backward function, for the lifetime inside the elements, and the models in the Lean library have
+  none. The type of a function does not say what the second one does (`swap` also moves the inner borrows), so each library function
+  would need its own model.
+- `store` fails with "Found a case of unsupported nested borrows" (`destructure_abs` in `InterpBorrows.ml`, called from
+  `loop_join_origin_with_continue_ctxs` in `InterpJoin.ml`). `src/interp` treats nested borrows in about 30 places, and upstream skips
+  its own tests of functions that take them.
+
+Both were left on 2026-12-24. Judge them again if more code needs them. Until then, write through a private trait:
+
+```rust
+trait Rows { fn put(&mut self, file: usize, at: usize); }
+fn walk<R: Rows + ?Sized>(rows: &mut R, places: &[(usize, usize)]) {
+    for &(file, at) in places { rows.put(file, at); }
+}
+```
+
+`walk` translates, and a theorem about it can state what `put` does as a law. The implementation for `[&mut [u32]]` stays outside.
+
 `group` translates since the pin 3f1ae8db, but Lean rejects the result: the generated closure
 over `impl Fn(&T) -> usize` has the parameters of its type in the wrong places.
 
@@ -1456,8 +1536,25 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   without loops.
 - [FrameCollect](../verification/aeneas/FrameCollect.lean): the steps of the collector for small links
   keep records without gaps, number the CIEs, and give each FDE an earlier CIE.
-- [FrameOnce](../verification/aeneas/FrameOnce.lean): if all inputs have the same CIE, these steps keep it once,
-  before all of the FDEs.
+- [FrameGather](../verification/aeneas/FrameGather.lean) checks all of `collect_serial` in
+  `bald-eh-frame-collect`, which small links use. By `collected`, the output has every FDE of the inputs in order and each CIE once. Each FDE names an equal CIE before it.
+  The records lie one after another, then follow 4 zero bytes. A hash map is a list of its entries. `collect_serial`
+  takes any type of key, so Aeneas does not see that the keys borrow from the inputs.
+- [FrameParse](../verification/aeneas/FrameParse.lean) and [FrameParsed](../verification/aeneas/FrameParsed.lean) check
+  `walk::records`, which finds the records of one input section. By `records_exact`, if the reference accepts the section,
+  the walk returns its CIE and in order exactly the FDEs whose functions the link keeps, or nothing if it keeps none. The
+  reader and the CIE parser are their own translations, and this holds for every policy of GNU ld and ld.lld. Assumed:
+  the answers of `Source` in `bald-eh-frame` (`Asks`), that the section is below 4 GiB, and that the observer returns.
+  [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to `collect_serial`: by `serial`, a small link keeps
+  every live FDE of these sections and no other.
+- [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
+  (`Frames.read`). By `reads`, they match one for one in each accepted section. By `link_live`, the FDEs that stay in all
+  sections together are the reference's records whose code the link keeps, in the same order and with the same bytes.
+- [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these for small links. By `gathered`, `collect_serial`
+  returns one CIE and then those records, in order and without gaps, or nothing if there are none. By `records`, they meet
+  most of what `FrameClaims.Records` asks for. What is left there is about the layout: both sections are loaded, `.eh_frame`
+  has room and is below 4 GiB, the index has one row for each record, and no two functions overlap. Assumed: what the
+  parser gave for each section (`Parsed`, from `records_exact`), and equal keys for all CIEs.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records
@@ -1480,23 +1577,23 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   not be right. By `distinct`, if `apart` accepts the sorted ranges of all spans, all addresses differ. It is not proved
   that `Tracker` in `bald-eh-frame-plan` starts a run when the symbol changes, that `classify` gives the right input
   section, or that `needed` in `bald-layout-settle` passes the range of each span.
-- [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `parse_records` gives to a record of
+- [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `walk::records` gives to a record of
   an input `.eh_frame` (`relocs::inside`), and the check after its walk (`relocs::ordered_after`). By `shares_exact`,
   if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By
   `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
-  (`Walk`), not derived from `parse_records`, and that `RelocOffsets` gives the offsets of the table.
+  (`Walk`) and that `Source` gives the offsets of the table.
 - [FrameCursor](../verification/aeneas/FrameCursor.lean) proves the same of `Cursor::take`, by which `Renderer` in
   `bald-output-apply-eh` chooses the relocations that it applies to a record, whatever records it wrote before. The
-  table must be in order; `Renderer` sorts those that `parse_records` found out of order.
-- [FrameCies](../verification/aeneas/FrameCies.lean) checks how `parse_records` finds the CIE of an FDE. By
+  table must be in order; `Renderer` sorts those that the walk found out of order.
+- [FrameCies](../verification/aeneas/FrameCies.lean) checks how `walk::records` finds the CIE of an FDE. By
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
   for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE
   still names its CIE after `retain_live_cies` drops unused ones, if `Vec::retain` keeps the order (`survivors`).
-- [FrameRetained](../verification/aeneas/FrameRetained.lean) checks all of `retain_live_cies` (`bald-eh-frame`), which GNU
+- [FrameRetained](../verification/aeneas/FrameRetained.lean) checks all of `retain_live_cies` (`bald-eh-frame-collect`), which GNU
   mode calls once it has dropped an FDE. By `retained`, the records that go are exactly the CIEs that no FDE names. The
   others keep their order and their fields, and the key of the CIE that each one names.
 - [FrameLive](../verification/aeneas/FrameLive.lean): an FDE stays exactly if the section of its code's symbol is not
-  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `CodeTargets`.
+  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `Source`.
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;

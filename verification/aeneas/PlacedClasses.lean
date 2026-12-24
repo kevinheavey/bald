@@ -3,7 +3,7 @@ import PlacedRows
 /-! The parallel binner turns the class table of a file into its placements. Each slot gets the row of its class. -/
 open Aeneas Aeneas.Std Result
 open bald_layout_bin_serial
-open bald_layout_bin_chunks (PackedClass SecClass FileMergeId)
+open bald_layout_bin_serial.bald_layout_bin_chunks (PackedClass SecClass FileMergeId)
 open bald_layout_merge_types (OutputSectionId MergeMapId)
 open bald_layout_placement (Placement)
 namespace PlacedClasses
@@ -45,7 +45,7 @@ theorem class_placed {merge : M} {starts : Slice (OutputSectionId × Std.U64)} {
     obtain ⟨p,made,target,offset⟩ := PlacedRows.placed_exact starts (UScalar.cast .Usize chunk) rel (by simpa using run) room
     obtain ⟨new,packed,back⟩ := packs p
     refine ⟨new,?_,i,start,run,back ▸ target,back ▸ offset⟩
-    simp only [runs.place_class,is,bald_layout_bin_chunks.ChunkId.index,made,packed,bind_ok]
+    simp only [runs.place_class,is,bald_layout_bin_serial.bald_layout_bin_chunks.ChunkId.index,made,packed,bind_ok]
   | Merge id =>
     obtain ⟨n,row,number,made⟩ := ready
     obtain ⟨new,packed,back⟩ := packs row

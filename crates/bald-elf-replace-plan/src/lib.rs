@@ -355,7 +355,7 @@ pub fn plan(
     }
     // Whether an object the patch leaves alone holds a group's copy.
     let elsewhere = |k: usize, group: usize| {
-        !told[k][group].held(&objects[k].1.globals) && told[k][group].elsewhere(other).is_some()
+        told[k][group].goes((objects[k].0, group), &objects[k].1.globals, &objects[k].1.beaten, other)
     };
     let edited = |&(_, (_, old)): &(usize, &(&Object<'_>, &Old))| old.was.is_none() && old.present.is_none();
     let edited = objects.iter().enumerate().filter(edited).map(|(k, (object, _))| (ObjectIndex(k), *object));

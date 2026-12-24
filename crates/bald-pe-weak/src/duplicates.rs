@@ -25,35 +25,11 @@ pub fn definitions(
         .iter(objects)
         .map(|object| object.symbol_index().weaks.iter().map(|&index| index as usize).collect())
         .collect();
-    let weak: FxHashSet<&[u8]> = (objects.iter().zip(&weak_by_object))
-        .flat_map(|(object, indices)| indices.iter().map(|&i| object.symbol_name(&object.symbols[i])))
-        .collect();
-    if weak.is_empty() {
-        return Vec::new();
-    }
-    let lengths = bald_name_table::Lengths::of(weak.iter().copied());
-    let strong_by_object: Vec<Vec<&[u8]>> = par
-        .iter(objects)
-        .enumerate()
-        .map(|(oi, object)| {
-            (object.externals())
-                .filter(|(_, symbol)| {
-                    symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
-                        || symbol.common_size().is_some()
-                        || symbol.section_number > 0 && live(oi, symbol.section_number as usize - 1)
-                })
-                .map(|(_, symbol)| object.symbol_name(symbol))
-                .filter(|name| lengths.admits(name) && weak.contains(name))
-                .collect()
-        })
-        .collect();
     let mut first = FxHashMap::default();
-    let mut strong = FxHashSet::default();
-    let mut duplicates = Vec::new();
+    // Conflicting defaults first: hardly any link has one, and only for one do
+    // strong definitions matter.
+    let mut conflicts: Vec<(usize, &[u8])> = Vec::new();
     for (oi, object) in objects.iter().enumerate() {
-        // Ordinary definitions in this object precede its weak aux records;
-        // definitions in later objects cannot undo an existing duplicate.
-        strong.extend(strong_by_object[oi].iter().copied());
         for &index in &weak_by_object[oi] {
             let symbol = &object.symbols[index];
             let Some((id, search)) = object.weak_external(SymbolId::from_usize_unchecked(index)) else {
@@ -74,17 +50,45 @@ pub fn definitions(
             };
             let name = object.symbol_name(symbol);
             if let Some(previous) = first.get_mut(name) {
-                if bald_coff_types::conflicting_weak_default(previous, (target, search), msvc) && !strong.contains(name)
-                {
-                    duplicates.push(Warning::DuplicateWeak {
-                        symbol: String::from_utf8_lossy(name).into_owned(),
-                        file: object.name.to_string(),
-                    });
+                if bald_coff_types::conflicting_weak_default(previous, (target, search), msvc) {
+                    conflicts.push((oi, name));
                 }
             } else {
                 first.insert(name, (target, search));
             }
         }
     }
-    duplicates
+    if conflicts.is_empty() {
+        return Vec::new();
+    }
+    let names: FxHashSet<&[u8]> = conflicts.iter().map(|&(_, name)| name).collect();
+    // The first object that defines each strongly, if any. An object's own
+    // definitions precede its weak records; those of later objects cannot
+    // undo a duplicate.
+    let strong: Vec<(usize, &[u8])> = par
+        .iter(objects)
+        .enumerate()
+        .flat_map_iter(|(oi, object)| {
+            let (names, live) = (&names, &live);
+            (object.externals())
+                .filter(move |(_, symbol)| {
+                    symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
+                        || symbol.common_size().is_some()
+                        || symbol.section_number > 0 && live(oi, symbol.section_number as usize - 1)
+                })
+                .map(move |(_, symbol)| (oi, object.symbol_name(symbol)))
+                .filter(move |(_, name)| names.contains(name))
+        })
+        .collect();
+    let mut defined = FxHashMap::default();
+    for (oi, name) in strong {
+        defined.entry(name).or_insert(oi);
+    }
+    (conflicts.into_iter())
+        .filter(|(oi, name)| defined.get(name).is_none_or(|definer| definer > oi))
+        .map(|(oi, name)| Warning::DuplicateWeak {
+            symbol: String::from_utf8_lossy(name).into_owned(),
+            file: objects[oi].name.to_string(),
+        })
+        .collect()
 }

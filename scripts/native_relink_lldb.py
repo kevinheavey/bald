@@ -44,11 +44,12 @@ def session(debugger):
         debugger.HandleCommand("thread step-out")
         seen.append(look("out", thread))
         process.Continue()
-    # A breakpoint on a name must stop in the function itself, once.
+    # A breakpoint on a name must stop in the function itself, once. After a
+    # patch moved it, LLDB also names the place in the jump, without a line.
     if process.IsValid():
         process.Kill()
     for _, _, name in stops:
-        point = target.BreakpointCreateByName(name)
+        point = [p for p in target.BreakpointCreateByName(name) if p.GetAddress().GetLineEntry().GetLine()]
         for location in point:
             print(f"@@ place {name} {location.GetAddress().GetFunction().GetStartAddress().GetFileAddress():x}")
         places = [p.GetAddress().GetLineEntry() for p in point]

@@ -18,7 +18,7 @@ theorem object_file_names {look : BaldStage.Lookup} (layouts : Layouts σ) {par 
     (carried : u.file.gsym_meta.val = a.gsym_meta.val.map nameRow) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     List.Forall₂ (fun m s => m.len.val = s.name.length ∧ m.c.val = look.hash s.name ∧ m.h.val % 16 = look.route s.name)
       u.file.gsym_meta.val (f.symbols.toList.drop u.file.first_global.val) := by
-  obtain ⟨hs,scan,t,ob,keys,lookup,o,record,ct,metas,g,looked⟩ := object_run layouts gnu run ok
+  obtain ⟨hs,scan,t,ob,_,keys,lookup,o,record,ct,metas,g,looked⟩ := object_run layouts gnu run ok
   exact names_indexed (law keys) ob same_ (reads_of ob same_ ok) small carried (globals_hashed cache before ob metas g looked)
 
 #print axioms object_file_names
