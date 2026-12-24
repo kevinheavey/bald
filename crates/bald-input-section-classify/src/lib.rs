@@ -131,7 +131,7 @@ pub struct Classified<'link> {
 }
 
 /// Classify every section of an object under the storage's policies.
-#[inline]
+#[inline(always)]
 pub fn classify_object<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,

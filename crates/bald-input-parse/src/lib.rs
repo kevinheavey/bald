@@ -64,6 +64,7 @@ fn usable_cache_key<'link>(options: ParseOptions<'link>, symbols: SymbolTables<'
             || (!symbols.symbols.is_empty() && bald_input_cache_state::incremental_enabled(options.cache.read()))
     })
 }
+#[inline(always)]
 fn lookup_cache<'link>(
     cache_session: CacheRead<'link>,
     headers: Headers<'link>,
@@ -130,6 +131,7 @@ fn fresh_metadata<'link>(
     }
     rows
 }
+#[inline(always)]
 fn global_symbol_metadata<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -193,6 +195,7 @@ struct Recorded<'a> {
     signatures: &'a [GsymMeta],
     name_lengths: &'a [SectionNameLength],
 }
+#[inline(always)]
 fn record_tables<'link>(
     cache: CacheRecorder<'link>,
     key: Option<Key<'link>>,
@@ -215,6 +218,7 @@ fn record_tables<'link>(
     };
     record(cache, &file)
 }
+#[inline(always)]
 fn section_sizes<'link>(
     storage: &'link LinkStorage,
     sections: &[Shdr],
@@ -222,6 +226,7 @@ fn section_sizes<'link>(
     bald_input_facts::section_sizes::SectionSizes::record(sections, storage.slice(sections.len(), 0u16))
 }
 /// Parse an object, or return `None` at the LTO probe.
+#[inline(always)]
 fn object_file<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,

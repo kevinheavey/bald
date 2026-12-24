@@ -88,6 +88,7 @@ fn native_image<'link>(
 ) -> Result<&'link [u8]> {
     if elf32::needs_transcoding(data) { elf32::transcode(par, storage, name, data) } else { Ok(data) }
 }
+#[inline(always)]
 pub fn parse_headers<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -137,6 +138,7 @@ pub enum Walk<'link> {
     Unaligned,
 }
 /// Scan the sections, after repairing their alignments if GNU ld would.
+#[inline(always)]
 pub fn scan_sections<'link>(
     storage: &'link LinkStorage,
     name: &str,
@@ -313,6 +315,7 @@ fn extended_indices<'link>(
     }
     Ok(indices)
 }
+#[inline(always)]
 fn symbol_names<'link>(name: &str, headers: Headers<'link>, section: usize) -> Result<&'link [u8]> {
     let Some(header) = headers.sections.get(section) else {
         return Err(msg(format!("{name}: bad symbol-table string-table link")));
@@ -324,6 +327,7 @@ fn symbol_names<'link>(name: &str, headers: Headers<'link>, section: usize) -> R
     let names = section_data(headers.data, headers.sections, section, name)?;
     validate_elf_string_table(name, names, "symbol string table")
 }
+#[inline(always)]
 pub fn symbol_tables<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,

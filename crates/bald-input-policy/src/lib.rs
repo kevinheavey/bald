@@ -108,6 +108,7 @@ pub fn missing_symtab(name: &str, sections: &[bald_elf_abi::Shdr]) -> Result<()>
 
 /// One bit per section, set for allocated SHF_MERGE sections; empty when
 /// there are none.
+#[inline(always)]
 pub fn merge_section_bits(sections: &[bald_elf_abi::Shdr]) -> Vec<u64> {
     let merge = bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC;
     let mut bits = Vec::new();
