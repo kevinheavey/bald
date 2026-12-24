@@ -1093,6 +1093,8 @@ These are proved about the functions. Bald never removes single fragments.
   | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows" |
   | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `name_regions`, `place_name`, `names_of_outputs`, `bases_in` and `rebase`. That it joins them so is read from the code. `names_apart` shows that no two names share an output section |
 
+- Cover `--wrap`, which `Asks` leaves out of the whole claim. It adds symbols behind the global ones and joins those that get the
+  same name, so `Match.symbol` has to know the joined ones before `prepared_moved` can hold for it (84a).
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
   `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks. Derive the `Steps` of `merge_shard_ends` from the theorems about the

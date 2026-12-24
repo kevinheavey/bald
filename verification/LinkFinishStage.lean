@@ -45,10 +45,16 @@ def unchanged (old new : Object) : Bool :=
     (List.range old.sections.size).all fun i =>
       (old.sections[i]?.map (·.data.size)) == (new.sections[i]?.map (·.data.size))
 
+/-- What the check of an edited file says when it fails. -/
+def blame (ok : Bool) (b new : ByteArray) : String :=
+  if ok then "" else if LinkReference.Edited.movedSections b new then "the edit of an object changed a symbol" else
+    "the edit of an object changed a section"
+
 /-- The edited file. The claims about Bald need its sections to hold what they held before. -/
 def Options.edited (o : Options) (b : ByteArray) (x : Object) : ResultOf (Option ByteArray) := do
   let new ← LinkEdit.encode x
-  need (if o.wrap.isEmpty then LinkReference.Edited.moved b new else LinkReference.Edited.movedSections b new) "the edit of an object changed a section"
+  let ok := if o.wrap.isEmpty then LinkReference.Edited.moved b new else LinkReference.Edited.movedSections b new
+  need ok (blame ok b new)
   return some new
 
 /-- Edit an input without markers: the linker records the placement itself,
