@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-macho-switches"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-pe"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -839,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-startup"
-version = "40.0.0"
+version = "41.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -881,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-tables"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-args-build-id",
  "bald-args-common",
