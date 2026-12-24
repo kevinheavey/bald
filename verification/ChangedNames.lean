@@ -196,6 +196,31 @@ theorem right {c : Command File Name Say} {quiet : Part File → Prop} {old new 
   exact ⟨⟨⟨now.clear,fun s n h => now.found s n (there s h)⟩,there,fun s h => (check.spare s h).imp (b.keeps s).mpr id,
     fun s n h => now.leads s n (there s h)⟩,now⟩
 
+/-- A section refers to another one of its file, or to one that a name means. -/
+def Link.refers (l : Link File Name Say) (p s : Part File) : Prop :=
+  (s.1 = p.1 ∧ (l.input p.1).own p.2 s.2) ∨ ∃ n k, (l.input p.1).uses p.2 n ∧ l.means n = some (.place s k)
+
+/-- **When a patch may clear a section** of a file that did not change. It asks two questions: whether the chain of references
+that the full link recorded is intact (`held`), and whether something else keeps the section (`saved`). If both answers are
+no, a full link of the new files drops it too. `holds_exact` in `RecordedChain` is about the first answer in Bald's Rust, and
+`walk_exact` in `BrokenChain` about the second. -/
+theorem dropped {c : Command File Name Say} {new : Link File Name Say} (full : Full c new) {changed : File → Prop}
+    {held saved : Part File → Prop}
+    (roots : ∀ s, ¬changed s.1 → c.root new.means new.said s → held s ∨ saved s)
+    (used : ∀ p s, changed p.1 → new.kept p → new.refers p s → saved s)
+    (callers : ∀ p s, ¬changed p.1 → held p ∨ saved p → new.refers p s → saved s) :
+    ∀ s, ¬changed s.1 → ¬held s → ¬saved s → ¬new.kept s := by
+  have found : ∀ s, Reached c new s → ¬changed s.1 → held s ∨ saved s := by
+    intro s h
+    have on : ∀ {p s}, Reached c new p → (¬changed p.1 → held p ∨ saved p) → new.refers p s → held s ∨ saved s :=
+      fun {p s} from_ ih edge => .inr <| Classical.byCases (fun moved : changed p.1 => used p s moved ((full.keeps p).mpr from_) edge)
+        fun same => callers p s same (ih same) edge
+    induction h with
+    | root h => exact fun same => roots _ same h
+    | own from_ h ih => exact fun _ => on from_ ih (.inl ⟨rfl,h⟩)
+    | name from_ h m ih => exact fun _ => on from_ ih (.inr ⟨_,_,h,m⟩)
+  exact fun s same no none_ kept => (found s ((full.keeps s).mp kept) same).elim no none_
+
 /-- A full link leaves a file from which a patch can start, if its fields hold what the names mean. -/
 theorem first {l : Link File Name Say} {p : Patched File Name} (clear : ∀ n, l.means n ≠ none)
     (found : ∀ s n, l.kept s → (l.input s.1).uses s.2 n → l.means n ≠ some .missing) (has : ∀ s, p.has s ↔ l.kept s)
@@ -205,3 +230,4 @@ theorem first {l : Link File Name Say} {p : Patched File Name} (clear : ∀ n, l
 end ChangedNames
 
 #print axioms ChangedNames.right
+#print axioms ChangedNames.dropped

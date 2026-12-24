@@ -141,6 +141,53 @@ with a full link byte by byte. `ld` starts Bald in LLD mode, like `ld.lld`; only
 - In GNU mode a full link refuses unwind records whose ranges overlap. Neither patch noticed an edit that makes a range too long.
   Both now compare each longer or new range with the next row of the search table, and leave an overlap to a full link.
 
+## What a patch does when names change
+
+An edit can add, remove or change definitions and references. A patch then has to give each name the meaning that a full
+link of the new inputs gives it, keep the sections that it keeps, and repair every object with an address that changed.
+[ChangedNames](../verification/ChangedNames.lean) says this for every kind of output, both modes and all targets. It compares
+Bald with itself.
+
+- **`right`**: a patch that passes its checks (`Checked`) leaves a file in which each reference of a section that the full link keeps
+  leads to what the name means there. "Leads to" follows the jump at the old address of a function that moved. The next patch can start
+  from this file (`Sound`).
+- **Assumed of a full link** (`Full`): which files take part depends on what files say of names. The meaning of a name depends on what those files
+  say of *that* name. A section stays exactly if a root reaches it. [Streams 80 to 82](lean-linker-roadmap.md#stages-of-a-fresh-link) prove these.
+- **`untouched`** follows from the second: only names that an edited, added or dropped file has can change their meaning.
+- **`dropped`**: a patch may clear a section if neither the recorded chain of references nor anything else keeps it.
+
+**More than a full link keeps** (`Spare`). A patch may leave a section that a full link would drop. That is on purpose: its file is not laid out again.
+Nothing may tell from outside, so the patch lays the file out again, or links in full, if the section has thread-local data or
+an unwind record, if the loader relocates a place in it, or if it is the last user of an import
+([why](../crates/bald-elf-replace-drops/src/lib.rs)). In `.symtab` such a section still shows, with its symbols.
+
+**Proved about the shipped Rust** (catalog `relink`):
+
+| Module | About | Says |
+| --- | --- | --- |
+| [RecordedChain](../verification/aeneas/RecordedChain.lean) | `Reach::holds`, `Reach::holds_rescued` | The answer is yes exactly if the recorded chain of a section goes to a root through objects that do not change, or if something else keeps a section on it. What is noted for later questions is true |
+| [BrokenChain](../verification/aeneas/BrokenChain.lean) | `rescue::walk` | The search for something else that keeps a section is exact, up to a limit of 256 sections |
+| [RecordedUses](../verification/aeneas/RecordedUses.lean) | `record_uses`, `retained_uses` | What earlier patches recorded of the uses of an object |
+| [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
+| [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
+| [CopyOwners](../verification/aeneas/CopyOwners.lean) | `select_owner`, `Pinned::publish` | The owner of a name among changed objects, and when a function gives up its old address |
+
+**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists. For `dropped`, the closures in
+`bald-elf-replace-imports-kept` have to supply its three premises: every root is known (`roots`), and so are all uses by changed
+objects (`used`) and all references of the others (`callers`). For `holds`, the words of the record are assumed to say what the link marked, each
+section after the one that refers to it (`Answers`).
+
+**Tested** by [changed_names.py](../verification/changed_names.py), with random programs in six kinds of output and both modes. Each function
+and table prints which definition each of its references reached. The symbols, imports, versions and libraries of both files are compared as well.
+On 2026-12-24 it found these faults, now fixed:
+
+- A function that only a shared library calls was cleared when its last use in the link went, if a patch had laid out its object before.
+  `roots` is the premise that failed.
+- An edit made the link load an archive member sooner, whose weak definition then came first. The patch kept the other one.
+- As ld.lld, a new reference loads the first member that defines the name. The patch used a later one, which the link had loaded for another name.
+- A second strong definition was accepted if the link collects it, although a full link refuses it.
+- A function that came back with an edit refers weakly to a library. The patch left the reference at zero.
+
 ## The deleted Kani checks
 
 > **Deleted (2026-12-19):** the driver and its proof crates spliced extracted

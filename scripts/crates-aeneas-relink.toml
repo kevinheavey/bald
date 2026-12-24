@@ -18,6 +18,10 @@ fun s r at_ => do
       else fail .panic
     | _, _ => fail .undef"""
 "core.mem.maybe_uninit.MaybeUninit" = "Option T"
+# elf-replace-reach: the mapped record.
+"memmap2.Mmap" = "Slice Std.U8"
+"memmap2.Mmap.Insts.CoreOpsDerefDerefSliceU8.deref" = "ok"
+"U32.Insts.CoreHashHash.hash" = "fun _ _ => fail .undef"
 # elf-replace-arch: only x86-64 is proved there.
 "bald_elf_replace_reloc_aarch64.code.STUB_SIZE" = "fail .undef"
 "bald_elf_replace_reloc_aarch64.code.stub" = "fail"
@@ -73,10 +77,10 @@ cases = "ArmPatchCases"
 modules = { StubBytes = [], LeFields = [], CodeRun = [], ArmRun = [], MessageText = [], WordBytes = [], ArmPatchCode = ["thunk_jumps", "stub_calls"] }
 
 [elf-replace-reach]
-include = ["bald_elf_replace_elf::_", "bald_elf_types::_", "bald_gc_edges::walk::Stack"]
-roots = ["crate::archive::select", "crate::input::edge", "crate::archive::ordered::Definition::with"]
+include = ["bald_elf_replace_elf::_", "bald_elf_types::_", "bald_gc_edges::walk::Stack", "bald_gc_edges::parent::_", "bald_binary_read::_"]
+roots = ["crate::archive::select", "crate::input::edge", "crate::archive::ordered::Definition::with", "crate::Reach::holds", "crate::Reach::holds_rescued"]
 cases = "RelinkReachCases"
-modules = { Straight = [], ArchiveSelect = ["loaded_scan", "select_exact"], ReachRows = ["edge_exact", "winner_exact"] }
+modules = { Straight = [], LoopRounds = [], ArchiveSelect = ["loaded_scan", "select_exact"], ReachRows = ["edge_exact", "winner_exact"], RecordedChain = ["holds_exact", "rescued_exact"] }
 
 [elf-replace-unwind]
 roots = ["crate::merge_table", "crate::retired_rows", "crate::Remaining::after_retirement"]
