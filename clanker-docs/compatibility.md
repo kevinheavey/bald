@@ -556,6 +556,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   sections. Linux uses `text_size = _etext - _stext` in the expression
   that advances `.` for `.orc_lookup`. Adding the section base twice would
   inflate that table or wrap the location counter at high kernel addresses.
+  In GNU mode this holds for a symbol set to `.` between sections and used
+  inside one too (`_image_ram_size = . - _image_ram_start` in Zephyr).
+- A `KEEP` in `/DISCARD/` keeps what the section refers to under
+  `--gc-sections`, as in GNU ld and LLD. Zephyr's first link discards its
+  interrupt list that way, and the handlers it names must stay.
 - A `MEMORY` region declared twice is a warning (lld refuses). Region
   expressions depending on script symbols are unsupported in `TYPE`.
 - In LLD mode padding up to an empty section at the end of a `PHDRS` LOAD with
@@ -578,7 +583,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `.comment`). The description goes beside it before the orphans are sorted by
   kind, so it stays there only among sections of its own kind. Where such a
   description has no input sections, only `.` or data, its flags (LLD takes the
-  section's before it) and so its place may differ from LLD's.
+  section's before it) and so its place may differ from LLD's. LLD also makes
+  an empty `.gnu.sgstubs` of every ARM link, so orphans can land after that
+  description there and before it here.
 - Where an `ONLY_IF_RO` or `ONLY_IF_RW` fails, LLD puts an orphan with the
   description's name in its place and sorts every description after it as if it
   were an orphan. Bald keeps the script's order, with the orphan by its kind.
@@ -2083,8 +2090,11 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   `R_RISCV_TLS_DTPREL32`/`64` in allocated sections (lld refuses them).
 - **Relaxation** is planned once on the unrelaxed layout, as in mold, so
   targets brought into range only by other relaxations stay unrelaxed and
-  `.text` can be slightly longer than ld.lld's fixed point. Script-pinned,
-  absolute and linker-defined targets are not relaxed.
+  `.text` can be slightly longer than ld.lld's fixed point. Absolute and
+  linker-defined targets are not relaxed, nor are targets in another output
+  section of a script unless it puts the two in one memory region (or uses
+  none), one after the other, with nothing but alignments and constants
+  between them.
 - TLS descriptors relax to IE or LE in executables (GNU ld 2.44 keeps them).
 - A TLS addend (`la.tls.ie a0, tls+4`) is kept in an initial-exec slot of
   its own, in both personalities (GNU ld drops it, LLD adds it to the
@@ -2127,7 +2137,8 @@ supports everything riscv64 does, with mold's RV32 differences:
 
 - `R_RISCV_32` is the pointer relocation; `R_RISCV_64` in allocated sections
   is refused.
-- Not done on either: GNU ld's relaxation to `c.jal`, `c.j` and `c.lui`, which
+- Calls and tail calls within 2 KiB become `c.jal` (RV32 only) and `c.j`, as
+  in GNU ld and LLD. GNU ld's relaxation to `c.lui` is not done on either; it
   only affects size.
 
 ## 32-bit ARM ELF
@@ -2144,7 +2155,12 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   and pre-EABI relocations are refused.
 - **Static base / RWPI.** The origin for `SBREL32`, MOVW/MOVT BREL and SB
   groups is the word-aligned start of the symbol's load segment.
-- **Unwind tables.** Code without unwind information more than 1 GiB from
+- **Bare metal or Linux.** In GNU mode the emulation decides what
+  `R_ARM_TARGET2` means, and so whether C++ exceptions work. Without `-m` it
+  comes from the linker's name or directory (`arm-none-eabi/bin/ld.bfd`), else
+  from GCC's `COLLECT_GCC` (`arm-none-eabi-g++`), else it is Linux.
+- **Unwind tables.** Equal neighbouring rows are merged as in GNU ld, also
+  across the output sections of a script. Code without unwind information more than 1 GiB from
   `.ARM.exidx` gets no `EXIDX_CANTUNWIND` entry, in both modes: a PREL31 field
   cannot name it. A row up to a table's length out of reach of code it only
   marks names the lowest address it can. Described code out of reach of its
@@ -2158,7 +2174,8 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   does (LLD copies the first input's, which can understate the architecture);
   architectures or profiles GNU ld cannot combine are refused, as is mixing
   VFP and core-register argument passing.
-- **Layout.** Non-PIE base 0x10000; 64 KiB segment alignment (mold's). Code
+- **Layout.** Non-PIE base 0x10000; 64 KiB segment alignment (mold's), or
+  4 KiB for bare metal in GNU mode (GNU ld's). Code
   padding is zeros.
 - **Erratum veneers** (off by default): `--vfp11-denorm-fix=scalar|vector`,
   `--fix-stm32l4xx-629360[=default|all]`. A long `vldmdb` veneer loads its

@@ -231,7 +231,10 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 && state.optimization.args.emulation.is_none()
                 && state.optimization.emulation_error.is_none()
             {
-                let program_default = bald_args_gnu_defaults::program_emulation(program);
+                let program_default = bald_args_gnu_defaults::program_emulation(program).or_else(|| {
+                    let driver = bfd.then(|| bald_env::get(bald_env::Var::CollectGcc)).flatten()?;
+                    bald_args_gnu_defaults::driver_emulation(&driver)
+                });
                 let name = gnu_emulation.or(program_default.as_deref());
                 if let Some(name) = name {
                     state.optimization.args.emulation_default = gnu_emulation.is_none();
