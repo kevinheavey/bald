@@ -764,6 +764,19 @@ models = { "core.sync.atomic.AtomicBoolAlign1U8.get_mut" = "fun a => ok (a.1, fu
 seconds = 2500
 modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pick_first", "pick_upgrade"], SeedNeeds = ["keeps_exact"], LateSettled = ["settled_exact"], MemberReference = ["queued_only", "queued_first"], DrainChoice = ["unmet_exact", "wanted_exact", "choice_exact"], DrainRun = ["run_exact", "drain_exact"], TableWrites = ["defines_exact", "promotion_exact", "loaded_exact"], SeedRun = ["reference_exact", "link_exact"], AppendRows = ["rows_exact"], ServeStep = ["step_exact"], ClaimStep = ["claim_exact", "admits_exact"], ClaimRows = ["claims_exact"], DrainStep = ["admit_exact", "owns_exact", "load_exact"], PartialLoop = [], SegmentClaims = [], LateRefs = ["split_exact"], SegmentWants = ["wants_exact"], SegmentLoop = ["segment_exact"], SpeculateRun = ["speculate_exact"], SettleRun = ["pass_exact", "loop_exact"], SegmentServe = ["serve_exact", "batch_exact"], DrainLoop = ["steps_exact"], LateLoop = ["settle_exact", "late_exact", "whole_exact"], LoadedMembers = ["members_exact"] }
 
+[dso-tables]
+roots = ["crate::cast_slice", "crate::linked_strtab", "crate::parse_versym", "crate::parse_verdef", "crate::parse_verneed"]
+include = ["bald_elf_abi::_", "bald_elf_types::_", "bald_elf_string_table::_", "bald_binary_read::nul_strings::_", "bald_input_name::c_str", "bald_error::implementation::message"]
+arbitrary = true
+cases = "DsoTablesCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], ParseRun = [], DsoStrings = ["cast_ok", "record_ok", "linked_ok", "name_ok"], ParseLoops = [], IteratorStream = [], DsoVersions = ["put_exact"], DsoVerdef = ["verdef_at_ok", "verdef_loop_ok", "parse_verdef_ok"], DsoVersym = ["parse_versym_ok"] }
+
+[dso-tables.models]
+"core.mem.size_of" = "arbitrary"
+"anyhow.Error" = "Unit"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+
 [dso-gnu-hash]
 roots = ["crate::_::find_hashed"]
 include = ["bald_elf_abi::_", "bald_elf_types::_"]

@@ -136,7 +136,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
-| [121](#proposed-streams) | Prove that Bald reads shared libraries as the claim says | Now |
+| [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
 | [123](#proposed-streams), [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's GOT, PLT and copies, its dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
 
 Streams 10 and 11 join
@@ -1931,6 +1931,36 @@ not run. Bald and the reference are right.
 In Bald, nothing that breaks the claim. With 1,500 random links it linked everything that the reference linked, and each file was right,
 apart from the differences in `System.beyond`. One of these can make Bald refuse a link that GNU ld accepts: because it goes back to an
 archive, it can load a member with a second strong definition of a name (seed 10145 of `system_link_meaning_random.py`).
+
+## Stream 121: shared libraries as inputs
+
+Prove `LibraryClaim` of stream 120 about `SharedObject::parse_with_policy` in `bald-dynamic`. All of the parser translates with the present pin,
+with `definition`, `copy_alignment`, `enlarges_common` and `displaces_common`. `Definitions::keys` does not yet.
+
+**Proved** for `bald-dso-tables`, with both settings of overflow checks. Each theorem is about what a reader returns without an error:
+
+| Reader | Theorem | What it says |
+| --- | --- | --- |
+| `cast_slice` | [cast_ok](../verification/aeneas/DsoStrings.lean) | The records at this place of the file, as many as asked for |
+| `linked_strtab` | [linked_ok](../verification/aeneas/DsoStrings.lean) | The bytes of the string table that the section links to |
+| `c_str` | [name_ok](../verification/aeneas/DsoStrings.lean) | The name at the offset, up to its zero byte |
+| `parse_verdef` | [parse_verdef_ok](../verification/aeneas/DsoVerdef.lean) | It follows the chain of records to its end. An index has the name of the last record with it |
+| `parse_versym` | [parse_versym_ok](../verification/aeneas/DsoVersym.lean) | An entry for each two bytes of the section, which is the number there |
+
+[HashedNames](../verification/aeneas/HashedNames.lean) already proves that a lookup by `.gnu.hash` finds what a scan of all symbols finds, if the table covers them.
+
+**Assumed**
+- `Host`: Bald runs on a 64-bit computer, and `nul_len` finds the first zero byte.
+- `Casts` and `DefinedLayouts`: rustc gives the version records the layout of the C structures, and `bytemuck` casts bytes to them only
+  if they hold whole records. The host is little-endian.
+
+**Next**
+1. `parse_verneed`. It stops at damage without an error, so its theorem has to start from what the reference reads.
+2. The headers, the symbol table, `Dynsyms::symbol` and `DynamicEntries::read`, then the joins `read_symbols`, `read_tables` and `parse_with_policy`.
+3. `build_map` and `KeyListBuilder::finish` in `bald-dso-definitions`. The model is for two private modules only: `records.rs` returns the record that its
+   closure makes for an index, and `cell.rs` holds the map that was stored first. A theorem about `finish` also needs a model of `bald_fill_regions::append_pair`.
+4. The comparison with `SharedFile.read`. `LibraryClaim` is false for files with one odd field, such as an empty DT_SONAME, two DT_RUNPATH, or an
+   `e_phentsize` that is not 56. Stream 120 has the list of 14 and decides how the statement changes. Bald is not clearly wrong in any of them.
 
 ## Stream 119: a short description of a correct program
 
