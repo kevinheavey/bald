@@ -44,18 +44,24 @@ extern const char zeros[]; __asm__(".pushsection .rozero,\\"a\\",@nobits\\n.glob
 int main(void) { cell = 0; if (zeros[5] || mine() != 3) return 2; return first() == second() && known == look() && known() == 1 && !missing() && !remote() && strlen(other) == 13 ? 0 : 1; }
 """
 
-# Two names for one indirect function, and startup code that calls the resolvers like that of the C library.
+# Two names for one indirect function, and startup code like that of the C library, which calls the resolvers and can look for the program
+# headers behind the ELF header.
 TWINS = """
 struct record { unsigned long site, info, resolver; };
 extern const struct record __rela_iplt_start[] __attribute__((visibility("hidden"))), __rela_iplt_end[] __attribute__((visibility("hidden")));
 static int seven(void) { return 7; }
 static int (*pick(void))(void) { return seven; }
+extern const char __ehdr_start[] __attribute__((visibility("hidden")));
+/* So no page of the file is in memory twice. */
+static volatile char variables[3*4096] = {1};
 int first(void) __attribute__((ifunc("pick"))), second(void) __attribute__((ifunc("pick")));
 void _start(void) {
   for (const struct record *r = __rela_iplt_start; r < __rela_iplt_end; r++) {
     if (r->info != 37) __builtin_trap();
     *(unsigned long *)r->site = ((unsigned long (*)(void))r->resolver)();
   }
+  const unsigned *headers = (const unsigned *)(__ehdr_start + *(const unsigned long *)(__ehdr_start+32));
+  if (*headers != 6 && *headers != 1 || *variables != 1) __builtin_trap();
   int sum = first(); sum += second();
   __asm__ volatile("syscall" :: "a"(60), "D"(sum)); __builtin_unreachable();
 }
@@ -257,6 +263,18 @@ def twins(data):
     out["one entry for two names"] = turned
     for name, kind in ("a relative relocation", 8), ("an empty relocation", 0):
         out[name+" for the startup code"] = turned[:record+8]+struct.pack("<Q", kind)+turned[record+16:]
+    # The headers at the end of the last segment, which LLD puts at another distance in memory than in the file.
+    last, start = heads.index(loads[-1]), u("<Q", data, 32)[0]
+    end, size = loads[-1][2]+loads[-1][5], 56*len(heads)
+    if loads[-1][5] == loads[-1][6] and loads[-1][3]-loads[-1][2] != loads[0][3]:
+        bad = bytearray(data)
+        struct.pack_into("<QQ", bad, start+56*last+32, loads[-1][5]+size, loads[-1][6]+size)
+        struct.pack_into("<Q", bad, 32, end)
+        for i, h in enumerate(heads):
+            if h[0] == 6:
+                struct.pack_into("<QQQQQ", bad, start+56*i+8, end, loads[-1][3]+loads[-1][5], loads[-1][3]+loads[-1][5], size, size)
+        bad[end:end+size] = bad[start:start+size]
+        out["program headers far from the ELF header"] = bytes(bad)
     # In GNU ld's file, the first words of the next page are reserved for a loader.
     stop = code[3]+4096
     after = next((h for h in loads if h[3] == stop and h[2] == code[2]+4096), None)

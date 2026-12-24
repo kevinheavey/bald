@@ -765,7 +765,10 @@ def edges : Bool := c.places.edge.toList.all fun (name,a) =>
   | "_end" | "end" => bounds (fun d => !(d.zero && d.tls)) none_
   | "_GLOBAL_OFFSET_TABLE_" => (c.view.tags.lookup 3).all (· == a)
   | "_DYNAMIC" => if c.view.tags.isEmpty then a == 0 else c.view.segments.any fun s => s.kind == 2 && s.vaddr == a
-  | "__ehdr_start" | "__executable_start" => c.view.segments.any fun s => s.kind == 1 && s.offset == 0 && s.vaddr == a
+  | "__ehdr_start" | "__executable_start" =>
+    -- Startup code finds the program headers from here.
+    let start := Elf.number c.bytes 32 8
+    c.near a 64 == some 0 && c.near (a+start) (56*Elf.number c.bytes 56 2) == some start
   | "__GNU_EH_FRAME_HDR" => c.view.segments.any fun s => s.kind == 0x6474e550 && s.vaddr == a
   | "__rela_iplt_start" => (c.places.edge["__rela_iplt_end"]?).any fun b => (c.places.startup.getD (a,a)).1 == a || a == b && c.view.entries.isEmpty
   | "__rela_iplt_end" => (c.places.edge["__rela_iplt_start"]?).any fun b => (c.places.startup.getD (a,a)).2 == a || a == b && c.view.entries.isEmpty
