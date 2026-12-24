@@ -168,6 +168,9 @@ structure Put (rules : plain.Rules) (bss : Bool) (traits : plain.Traits) (s s' :
   runs : overlay s = false → 0 < s.size.val → (rules.relro && traits.relro) = true → w'.relro = true
   keeps : w.relro = true → w'.relro = true ∨ Mir.up c.address.val rules.pages.relro.val ≤ c'.address.val
   starts : (w.relro = true → c.relro_start ≠ none) → Began (fun x => x = s' ∧ Guarded rules traits) w' c c'
+  /-- The next section can start where this one ends, and RELRO goes on only if it protects this one. -/
+  ends : overlay s = false → c'.address.val = s'.addr.val + s'.size.val ∧
+    (0 < s'.size.val → w'.relro = (rules.relro && traits.relro))
 
 theorem began (over relro prev near : Bool) (from_ next : Option Std.U64) (size addr : Std.U64) (run : prev = true → from_ ≠ none)
     (is : next.map UScalar.val = if over = true then from_.map UScalar.val else
@@ -353,7 +356,7 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
       rcases nv with z|⟨a,b,-⟩
       · exact .inl z
       · exact .inr ⟨a,b⟩
-    refine ⟨?_,?_,?_,⟨rfl,rfl,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> try simp only [size]
+    refine ⟨?_,?_,?_,⟨rfl,rfl,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> try simp only [size]
     · exact same
     · exact ⟨grown,exact_⟩
     · exact ⟨safeAlign,safeEnd⟩
@@ -415,6 +418,11 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
       exact ⟨a,fun x y z => ⟨_,⟨rfl,(b x y z).2.2.2⟩,by
         obtain ⟨u,v,-⟩ := b x y z
         exact ⟨by rw [flat]; exact u,by rw [size]; exact v⟩,(b x y z).2.2.1⟩,d⟩
+    · intro own
+      refine ⟨by rw [still own]; exact endV trivial own,fun live => ?_⟩
+      have : (k.val != 0) = true := by simp only [bne_iff_ne]; omega
+      simp only [holds_,own,this,Mir.nextRun,Bool.false_eq_true,ite_false,ite_true]
+      cases rules.relro && traits.relro <;> rfl
   cases e
   · exact ⟨_,_,_,_,rfl,fun _ => result _ _ fun before =>
       ⟨(start_ before).1,fun x y z => by obtain ⟨a,b,d,e⟩ := (start_ before).2.1 x y z; exact ⟨a,b,d,.inl e⟩,(start_ before).2.2⟩⟩

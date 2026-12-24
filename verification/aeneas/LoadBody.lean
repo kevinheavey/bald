@@ -236,6 +236,8 @@ structure Filled (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   shield : Shielded rules T ss ss' (fun i => first ≤ i ∧ i < n) c'.address.val w'.relro
   starts : (w.relro = true → c.relro_start ≠ none) → Began (At rules T ss ss' fun i => first ≤ i ∧ i < n) w' c c'
   quiet : (w.relro = true → c.relro_start ≠ none) → Quiet rules T ss (fun i => first ≤ i ∧ i < n) c c'
+  ends : ∀ k s s', first ≤ k → k + 1 = n → ss[k]? = some s → ss'[k]? = some s' → overlay s' = false →
+    c'.address.val = fin s' ∧ (0 < s'.size.val → w'.relro = (rules.relro && (T s).relro))
 
 theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s s' : Section} {id : Id} {bss : Bool} (fit : Fit rules)
     (x : Filled rules T order ss first k w w' c c' ss') (low : first ≤ k) (at_ : ss[k]? = some s) (is : order.val[k]? = some id)
@@ -252,7 +254,7 @@ theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s 
   have new : (ss'.set k s')[k]? = some s' := List.getElem?_set_self len
   have old i (h : i < k) : (ss'.set k s')[i]? = ss'[i]? := List.getElem?_set_ne (by omega)
   refine ⟨whole,⟨y.line.1.trans x.line.1,y.line.2.1.trans x.line.2.1,y.line.2.2⟩,
-    ⟨by have := x.later; have := y.later; omega,by have := x.later; have := y.later; omega⟩,⟨?_,?_⟩,⟨?_,?_⟩,?_,?_⟩
+    ⟨by have := x.later; have := y.later; omega,by have := x.later; have := y.later; omega⟩,⟨?_,?_⟩,⟨?_,?_⟩,?_,?_,?_⟩
   · intro i r ⟨a,b⟩ f z
     by_cases e : i = k
     · subst e
@@ -318,13 +320,19 @@ theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s 
     rintro j t rfl f z
     obtain rfl := Option.some.inj (at_.symm.trans f)
     exact (y.starts from_.runs).runs (y.runs z.1 z.2.1 z.2.2) gone
+  · intro j r r' _ e f f' own
+    obtain rfl : j = k := by omega
+    obtain rfl := Option.some.inj (at_.symm.trans f)
+    obtain rfl := Option.some.inj (new.symm.trans f')
+    exact y.ends (by rw [← m.kinds.1]; exact own)
 
 theorem Filled.start (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (n : Nat)
     (w : plain.Within) (c : plain.Cursor) (line : Line w c) : Filled rules T order ss n n w w c c ss :=
   ⟨Spread.none _ _ _ (fun i => by omega) _ _ _ _,⟨rfl,rfl,line⟩,⟨le_rfl,le_rfl⟩,
     ⟨fun i _ h => absurd h (by omega),fun i _ h => absurd h (by omega)⟩,
     ⟨fun _ i _ _ h => absurd h (by omega),fun i _ _ _ _ _ h => absurd h (by omega)⟩,
-    fun before => ⟨fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),before⟩,fun _ _ _ j _ h => absurd h (by omega)⟩
+    fun before => ⟨fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),before⟩,fun _ _ _ j _ h => absurd h (by omega),
+    fun k _ _ a b => absurd a (by omega)⟩
 
 /-- The tests on sections that the caller supplies: any that always return. -/
 def Tests {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f : F) (T : Section → plain.Traits) : Prop :=

@@ -37,7 +37,7 @@ theorem headed (now : Bool) (outsecs : Slice Step.Section) (order : Slice LoadBo
           ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
             LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Padded rules order ss ss' ∧
             ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
-              Laid (ss.map staged) (ss'.map staged) a size.val ∧
+              Laid (ss.map staged) (ss'.map staged) a size.val ∧ Ends rules T ss ss' a ∧
                 (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish)) := by
   obtain ⟨T',tests,is'⟩ := RelroTests.tests now
   obtain rfl : T = T' := funext fun s => by
