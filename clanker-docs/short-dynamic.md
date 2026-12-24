@@ -105,9 +105,9 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
 - **Other processes:** the same holds with a preloaded file that replaces functions and variables, and for a plugin that the program loads itself.
 - **Faults:** 45 kinds of damage are refused, at the placement of the good file. For each clause about the file, at least one damaged file is refused by it alone. The test checks that.
 - **Random bytes:** a program and a library are copied with one byte changed in what the loader reads. Each copy that the description accepts runs like the original, with late and with immediate binding.
-- **Random links:** 300 small programs with libraries, versions, visibility, weak and COMMON names, archives and options that change exports, linked by GNU ld. The description accepts them, apart
-  from the faults of GNU ld below.
-- **Real links, by hand:** the [surveys](link-reference-coverage.md) that compare Bald with the Lean linker. RESULTS PENDING.
+- **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 141 of them. The description
+  accepts 97 files, has no meaning for the options of 34, and refuses 10 because of the faults of GNU ld below.
+- **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. RESULTS PENDING.
 
 [ShortCheckDynamic](../verification/ShortCheckDynamic.lean) can't try every process. It takes three in which each name and version has an address of its own: the file's own definitions come first, or
 other files define everything before it, and optional names are there or not.
