@@ -18318,6 +18318,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-error",
+ "bald-input-cache-state",
  "bald-input-file-name",
  "bald-input-format",
  "bald-input-load",
