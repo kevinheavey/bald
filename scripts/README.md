@@ -879,6 +879,23 @@ without root, rounding timestamps to whole seconds (`--tick 2` for FAT,
 filesystems; `--readdir-delay S` holds a forked link's teardown open. It exits
 77 without FUSE.
 
+### Real Git histories
+
+[`replay-git-history.py`](replay-git-history.py) builds consecutive commits of an ELF project over each other
+with the project's own build system. It links each output through the cache and from scratch and
+compares the two, runs the project's test, and counts how often links were patched:
+
+```sh
+scripts/build-link-checkers.sh /tmp/checkers
+scripts/replay-git-history.py ~/src/lua --bald target/release/bald --work /tmp/lua \
+  --checker /tmp/checkers/LinkReferenceCompare --count 60 \
+  --build 'make -s CC="gcc -B$TOOLS" CFLAGS="-O0 -g -std=c99 -DLUA_USE_LINUX" MYLIBS=-ldl lua' \
+  --test 'cd testes && ../lua -e "_U=true" all.lua'
+```
+
+Libtool and Automake delete the output before each link, so those links are never patches. Put an `rm` that
+spares it first in `PATH` to test them. [What such runs found](../clanker-docs/elf-relink-histories.md#replayed-git-histories).
+
 ## Runtime differential fuzzing
 
 `difftest-elf-runtime.py` generates small programs from a seed, links each
