@@ -1227,14 +1227,6 @@ requirements() {
         requirements.log
 }
 
-hash_index() {
-    translate elf_hash elf-hash --start-from crate::gnu_hash --start-from crate::gnu_hash_cstr \
-        --start-from crate::GnuHashShape::new --start-from crate::GnuHashShape::table_size
-    cp "$v/DynIndexMir.lean" "$src"/DynHash{Loops,Groups,Refines}.lean .
-    local modules=(ElfHash DynIndexMir DynHashLoops DynHashGroups DynHashRefines)
-    audit_modules Relr.Dynamic.Index.Extracted plain string dimensions tableSize
-}
-
 # Check complete translations and their proofs in dependency order.
 # Each caller supplies its local modules array and its public theorems.
 audit_modules() {
@@ -1906,7 +1898,7 @@ if (( setup_status != 0 )); then
 fi
 # The reference suite supplies its own placement, archive and COMDAT prerequisites.
 proofs=(wire_and_backend plt_arch requirements placement merge_sections
-    archive_selection hash_index spans_proofs tls_layout provider_order
+    archive_selection spans_proofs tls_layout provider_order
     retention selection movement script_parser driver_routes gc_calls)
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"

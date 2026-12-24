@@ -705,3 +705,6 @@ TagPlt	output-dyn-tags	src/lib.rs	push(entries, DT_JMPREL, relocations.addr);	pu
 TagVersions	output-dyn-tags	src/lib.rs	metadata.verneeds.len() as u64	metadata.verdefs.len() as u64	[(1879048176, 800), (1879048190, 900), (1879048191, 1)]	[(1879048176, 800), (1879048190, 900), (1879048191, 0)]	DynamicTags	listed
 TagFlags	output-dyn-tags	src/lib.rs	push(entries, DT_FLAGS_1, sections.dt_flags_1);	push(entries, DT_FLAGS_1, sections.dt_flags_1 | 2);	[(30, 24), (1879048187, 1)]	[(30, 24), (1879048187, 3)]	DynamicTags	listed
 TagEnd	output-dyn-tags	src/lib.rs	entries.resize(sections.dyn_count as usize,	entries.resize(sections.dyn_count as usize + 1,	(30, 4)	(31, 5)	DynamicTags	listed
+NameHash	elf-hash	src/lib.rs	return gnu_hash_tail(h, bytes);	return gnu_hash_tail(h + 1, bytes);	some 359345080	some 1650813049	DynHashRefines	string
+HashShape	elf-hash	src/lib.rs	nbucket: (symbols / 4).max(1)	nbucket: (symbols / 8).max(1)	some (25, 32)	some (12, 32)	DynHashRefines	dimensions
+SymbolHash	output-dyn-meta	src/lib.rs	index.checked_sub(1)	index.checked_sub(2)	[some 4, some 177670]	[some 2, some 177670]	HashNames	named

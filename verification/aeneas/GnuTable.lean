@@ -401,7 +401,7 @@ theorem stepped {buckets first : Std.U32} {count filters bo co : Std.Usize} {old
     obtain ⟨i3,a3,b3,v3⟩ := Straight.minusSize filters 1#usize (by simp; omega)
     obtain ⟨i4,a4,v4⟩ := left_over h 64#u32 (by decide)
     obtain ⟨i5,a5,b5,v5⟩ := bit (k := i4) (by rw [v4]; exact Nat.mod_lt _ (by decide))
-    have s26 : bald_elf_hash.GNU_HASH_SHIFT2 = 26#u32 := by unfold bald_elf_hash.GNU_HASH_SHIFT2; rfl
+    have s26 : bald_output_dyn_meta.bald_elf_hash.GNU_HASH_SHIFT2 = 26#u32 := by unfold bald_output_dyn_meta.bald_elf_hash.GNU_HASH_SHIFT2; rfl
     have a8 := Straight.shrBy h 26#u32 (by decide)
     have b8 := Straight.shrU32By h 26#u32 (by decide)
     obtain ⟨i9,a9,v9⟩ := left_over ⟨h.bv >>> (26#u32 : Std.U32).val⟩ 64#u32 (by decide)
@@ -687,7 +687,7 @@ theorem closed {buckets first : Std.U32} {count filters bo co : Std.Usize} {old 
     exact ⟨one,two⟩
 
 /-- If the function succeeds, the bytes are a table for the hashes that it asked for, whatever the section held before. -/
-theorem filled (shape : bald_elf_hash.GnuHashShape) (first : Std.U32) (count : Std.Usize) (table : Slice Std.U8)
+theorem filled (shape : bald_output_dyn_meta.bald_elf_hash.GnuHashShape) (first : Std.U32) (count : Std.Usize) (table : Slice Std.U8)
     (some_ : shape.nbucket.val ≠ 0) (pow : ∃ n, shape.mask_words.val = 2^n) (small : first.val+count.val ≤ 2^32)
     (size : table.val.length = 16+8*shape.mask_words.val+4*shape.nbucket.val+4*count.val) :
     Gives (write_gnu_table inst table shape 64#u32 first count f) fun r => ∀ u, r.1 = core.result.Result.Ok u →
@@ -710,7 +710,7 @@ theorem filled (shape : bald_elf_hash.GnuHashShape) (first : Std.U32) (count : S
   obtain ⟨t2,p2,s2⟩ := put32_set t1 4#usize first (by rw [s1]; simp; omega)
   obtain ⟨t3,p3,s3⟩ := put32_set t2 8#usize shape.mask_words (by rw [s2,LeFields.set_length,s1]; simp; omega)
   obtain ⟨t4,p4,s4⟩ := put32_set t3 12#usize 26#u32 (by rw [s3,LeFields.set_length,s2,LeFields.set_length,s1]; simp; omega)
-  have s26 : bald_elf_hash.GNU_HASH_SHIFT2 = 26#u32 := by unfold bald_elf_hash.GNU_HASH_SHIFT2; rfl
+  have s26 : bald_output_dyn_meta.bald_elf_hash.GNU_HASH_SHIFT2 = 26#u32 := by unfold bald_output_dyn_meta.bald_elf_hash.GNU_HASH_SHIFT2; rfl
   unfold write_gnu_table
   simp only [a0,word_,a1,b1,a2,b2,a3,b3,a4,b4,lift,bind_ok,s26]
   change Gives (put32 table 0#usize shape.nbucket >>= fun t1 => put32 t1 4#usize first >>= fun t2 => put32 t2 8#usize shape.mask_words >>= fun t3 =>

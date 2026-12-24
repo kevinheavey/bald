@@ -1,11 +1,14 @@
 import ElfHash
 import DynIndexMir
+import Straight
 
 /-! Identify the byte-at-a-time and four-byte Rust updates, including the
 NUL test on a little-endian word. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_elf_hash
 
 namespace Relr.Dynamic.Index.Extracted
+-- Each build leaves the other's rewrites unused.
+set_option linter.unusedSimpArgs false
 open Mir
 
 abbrev Block := Array Std.U8 4#usize
@@ -101,12 +104,25 @@ theorem quad (s : Slice Block) (i : Nat) (q : Block) (qs : List Block)
     gnu_hash_loop0.body ⟨s,i⟩ h ⦃ out => ∃ y : Std.U32, out = cont (⟨s,i+1⟩,y) ∧
       y.val = four h.val a.bv b.bv c.bv d.bv ⦄ := by
   obtain ⟨a0,b1,c2,d3⟩ := indices q a b c d hv
+  have wide (x : Std.U8) : (core.convert.num.FromU32U8.from x).val = x.val := core.convert.num.FromU32U8.from_val_eq x
+  have small (x : Std.U8) : x.val < 256 := x.hBounds
+  have := small a; have := small b; have := small c; have := small d
+  obtain ⟨i1,m1,n1,v1⟩ := Straight.times32 (core.convert.num.FromU32U8.from a) 33#u32 (by rw [wide]; scalar_tac)
+  obtain ⟨first,m2,n2,v2⟩ := Straight.plus32 i1 (core.convert.num.FromU32U8.from b) (by rw [v1,wide,wide]; scalar_tac)
+  obtain ⟨i4,m3,n3,v3⟩ := Straight.times32 (core.convert.num.FromU32U8.from c) 33#u32 (by rw [wide]; scalar_tac)
+  obtain ⟨second,m4,n4,v4⟩ := Straight.plus32 i4 (core.convert.num.FromU32U8.from d) (by rw [v3,wide,wide]; scalar_tac)
+  rw [v1,wide,wide] at v2
+  rw [v3,wide,wide] at v4
+  change first.val = a.val*33+b.val at v2
+  change second.val = c.val*33+d.val at v4
+  obtain ⟨i7,m5,n5,v5⟩ := Straight.times32 first 1089#u32 (by rw [v2]; scalar_tac)
+  rw [v2] at v5
+  change i7.val = (a.val*33+b.val)*1089 at v5
+  obtain ⟨i8,m6,n6,v6⟩ := Straight.plus32 i7 second (by rw [v5,v4]; scalar_tac)
   unfold gnu_hash_loop0.body
-  simp [nextItem s i q qs eq, a0,b1,c2,d3, lift]
-  step*
-  refine ⟨_, rfl, ?_⟩
-  simp only [core.num.U32.wrapping_add_val_eq, core.num.U32.wrapping_mul_val_eq, UScalar.size_def,
-    i8_post, i7_post, second_post, i4_post, first_post, i1_post, core.convert.num.FromU32U8.from_val_eq]
+  simp only [nextItem s i q qs eq,bind_ok,uncurry,a0,b1,c2,d3,lift,m1,n1,m2,n2,m3,n3,m4,n4,m5,n5,m6,n6,WP.spec_ok]
+  refine ⟨_,rfl,?_⟩
+  simp only [core.num.U32.wrapping_add_val_eq,core.num.U32.wrapping_mul_val_eq,UScalar.size_def,v6,v5,v4]
   rfl
 
 end Relr.Dynamic.Index.Extracted

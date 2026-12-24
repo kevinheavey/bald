@@ -98,26 +98,23 @@ pub fn write_hash_tables(out: &mut ImageMut<'_>, layout: HashLayout<'_>, dynsyms
         let required = usize::try_from(shape.table_size(nexp, word as u64))
             .map_err(|e| int_context(e, "GNU hash-table size overflows usize"))?;
         let g0 = section_start(out.len(), layout.outsecs, gh_sec, required, ".gnu.hash")?;
-        let hash_of = |k: usize| -> Result<u32> {
-            if layout.dynsym_hashes.is_empty() {
-                let name = usize::try_from(dynsyms[symoffset_usize + k].st_name)
-                    .map_err(|e| int_context(e, "dynamic-string offset exceeds usize"))?;
-                Ok(gnu_hash_cstr(layout.dynstr.get(name..).context("dynamic-string offset is outside .dynstr")?))
-            } else {
-                let hash_index = symoffset_usize
-                    .checked_add(k)
-                    .and_then(|index| index.checked_sub(1))
-                    .context("GNU hash index precedes the first dynamic symbol")?;
-                Ok(layout
-                    .dynsym_hashes
-                    .get(hash_index)
-                    .context("GNU hash export range exceeds precomputed hashes")?
-                    .gnu)
-            }
-        };
+        let hash_of = |k: usize| gnu_hash_of(layout, dynsyms, symoffset_usize + k);
         write_gnu_table(&mut out[g0..g0 + required], shape, bits, symoffset, nexp_usize, hash_of)?;
     }
     Ok(())
+}
+
+/// The GNU hash of the name of dynamic symbol `index`.
+#[inline(always)]
+fn gnu_hash_of(layout: HashLayout<'_>, dynsyms: &[Sym], index: usize) -> Result<u32> {
+    if layout.dynsym_hashes.is_empty() {
+        let name = usize::try_from(dynsyms[index].st_name)
+            .map_err(|e| int_context(e, "dynamic-string offset exceeds usize"))?;
+        Ok(gnu_hash_cstr(layout.dynstr.get(name..).context("dynamic-string offset is outside .dynstr")?))
+    } else {
+        let hash_index = index.checked_sub(1).context("GNU hash index precedes the first dynamic symbol")?;
+        Ok(layout.dynsym_hashes.get(hash_index).context("GNU hash export range exceeds precomputed hashes")?.gnu)
+    }
 }
 
 /// Fill the `.gnu.hash` section `table` for `count` symbols from `first` on, in bucket order. `hash_of` gives

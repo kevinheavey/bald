@@ -25,11 +25,11 @@ little-endian target. They cover both iterators, the first 16 bytes,
 early exits and the packed NUL test, so the block loop has no Kani harness.
 They also prove the table dimensions
 for a positive word width and the table size for words of at most eight
-bytes. The proof discharges the overflow bound for `next_power_of_two`.
+bytes. The proof discharges the overflow bound for `next_power_of_two`. All four theorems hold with and without overflow checks.
 
 [GnuTable](../verification/aeneas/GnuTable.lean) proves the shipped loop with its stores (`write_gnu_table`), for 64-bit files: if it
-succeeds, the section holds a right table for the hashes that it asked for, whatever was there before. For 32-bit files, and for where each hash comes
-from (a list, or the name), [a Rust test](../crates/bald-output-dyn-meta/tests/hashes.rs) compares whole tables with an independent construction.
+succeeds, the section holds a right table for the hashes that it asked for, whatever was there before. [HashNames](../verification/aeneas/HashNames.lean) proves
+that each hash is that of the symbol's own name, or the one that layout stored for it. For 32-bit files [a Rust test](../crates/bald-output-dyn-meta/tests/hashes.rs) compares whole tables with an independent construction.
 
 `verification/DynIndex.lean` proves the following steps.
 
