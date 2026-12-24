@@ -1943,13 +1943,19 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
 Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim`](claim-stages.md#layout) says.
 
 **Done.** The statement, tested on Bald's layouts of all kinds with the usual options. It gives all conditions of the claim that this stream owes, under
-[hypotheses about other stages](claim-stages.md#layout).
+[hypotheses about other stages](claim-stages.md#layout), which are tested on the same links. The tests found two faults of Bald, which are fixed.
 
-**Assumed.** Nothing yet: no theorem about Rust.
+**In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it). Proved about the shipped code, for programs, PIEs and shared libraries:
+- `HeaderKinds.headers`: the exact program headers, in GNU and LLD mode.
+- `RelroRange`: where RELRO ends. It covers every section that it should protect, and ends on a page before the first one that stays writable.
+- `LayoutHeaders` and `LayoutPlaces`: 16 of the 17 conditions about places and headers follow from what stage 85 says of a layout (`Sited`) and from the two results above.
 
 **Next**
-- Lift `OrdinaryStage.placed` (stream 85) to the statement: the end of RELRO, `.plt.got` and `.plt.sec`, the headers besides the LOADs, and PT_TLS of libraries.
-- The glue: `bald-layout-builtin-segments`, `bald-layout-assign-addresses`, `bald-layout-assign-sections`, `bald-layout-assign` and the rest of `bald-layout-assign-finish`. Stream 85b has the parts about symbol values.
+- The last condition, the thread-local block, also for libraries. Then the hypotheses of `LayoutPlaces` for an ordinary link (`OrdinaryStage.placed`), and `.plt.got` and `.plt.sec` in the order.
+- The contents of the rooms (`LayoutRooms`), from stream 83's binners, and the names of the linker, from stream 85b.
+- The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links. It rejects `build_load_segments`,
+  `headers_apart` or `has_relro` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign`
+  (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of `bald-layout-assign-finish` in 6.
 - Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.
 
 **Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
