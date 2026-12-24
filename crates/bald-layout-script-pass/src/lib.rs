@@ -630,7 +630,8 @@ pub fn symbols(
     if moved_inputs || !bounds.is_empty() {
         objects.to_mut().extend(bounds);
     }
-    if let Some(ends) = data_ends {
+    if let Some((data, image)) = data_ends {
+        let ends = (data, image, inputs.base + if inputs.headerless { 0 } else { headers_size });
         for symbol in objects.to_mut().values_mut() {
             symbol.settle(outsecs, ends);
         }

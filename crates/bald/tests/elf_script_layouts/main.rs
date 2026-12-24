@@ -12,6 +12,7 @@ mod data_segment_relro_packing;
 mod defsym_and_assignments;
 mod defsym_and_script_alias_chains;
 mod defsym_empty_data_bounds;
+mod defsym_iplt_and_exidx_bounds;
 mod description_splitting;
 mod discard_and_positional_insert_regressions;
 mod discarded_common_diagnostics;

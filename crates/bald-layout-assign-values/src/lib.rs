@@ -154,7 +154,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             shared: policy.shared,
             lld: policy.lld,
             gc_sections: policy.gc_sections,
-            gnu_arrays: !policy.lld && policy.script.is_none(),
+            gnu_arrays: !policy.lld && policy.script.is_none_or(|script| script.only_assigns_after_default()),
             relocation_needed: policy.relocation_needed,
             linker_aliases: policy.linker_aliases,
             start_stop_renamed: policy.start_stop_renamed,

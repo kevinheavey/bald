@@ -47,6 +47,12 @@ pub enum Bound {
     GnuGlobalPointer(u64),
     /// ld.lld's: 0x800 past `.sdata`, or past the image base without one.
     LldGlobalPointer(u64),
+    /// The end of the read-only statements GNU ld's default script puts ahead
+    /// of a missing `.ARM.exidx`.
+    ReadOnlyEnd,
+    /// GNU ld's empty `.rela.iplt`: the end of the read-only statements ahead
+    /// of it, else of the headers at this image base, rounded up to this power of two.
+    IpltPosition(u64, u8),
     /// A value `settled` worked out.
     At(u64),
 }
@@ -57,9 +63,9 @@ impl Bound {
         if small { Self::SmallBssStart } else { Self::BssStart }
     }
 
-    /// The bound in a finished image whose `_edata` and unaligned `_end` are `ends`.
+    /// The bound in a finished image whose `_edata`, unaligned `_end` and headers' end are `ends`.
     /// Section addresses alone do not tell where the default script starts an empty data segment.
-    pub fn settled(self, outsecs: &[OutputSection], ends: (u64, u64)) -> Self {
+    pub fn settled(self, outsecs: &[OutputSection], ends: (u64, u64, u64)) -> Self {
         Self::At(self.value_with(outsecs, Some(ends)))
     }
 
@@ -69,13 +75,19 @@ impl Bound {
     }
 
     /// `value`, from the finished image's `ends` if they are known.
-    fn value_with(self, outsecs: &[OutputSection], ends: Option<(u64, u64)>) -> u64 {
+    fn value_with(self, outsecs: &[OutputSection], ends: Option<(u64, u64, u64)>) -> u64 {
         // The finished image drops an empty `.bss`.
         let kept = |id: &OutputSectionId| ends.is_none() || outsecs[*id].size != 0;
         match self {
-            Self::FileBackedEnd | Self::DataEnd if let Some((data, _)) = ends => data,
-            Self::ImageEnd(align) if let Some((_, end)) = ends => end.next_multiple_of(align.max(1)),
+            Self::FileBackedEnd | Self::DataEnd if let Some((data, ..)) = ends => data,
+            Self::ImageEnd(align) if let Some((_, end, _)) = ends => end.next_multiple_of(align.max(1)),
             Self::Base(address) | Self::At(address) => address,
+            // `target_order` ranks: `.ARM.exidx` follows 27, `.rela.iplt` 13.
+            Self::ReadOnlyEnd => read_only_end(outsecs, 27).unwrap_or_else(|| Self::ExecEnd.value(outsecs)),
+            Self::IpltPosition(base, align) => {
+                let headers = ends.map_or(base, |(_, _, headers)| headers);
+                read_only_end(outsecs, 13).unwrap_or(headers).next_multiple_of(1 << align)
+            }
             Self::Start(section) => outsecs[section].addr,
             Self::Stop(section) => {
                 let section = &outsecs[section];
@@ -137,7 +149,13 @@ impl Bound {
                 .min_by_key(|&(index, section)| (section.addr, index))
                 .map(|(index, _)| OutputSectionId::from_usize_unchecked(index)),
             Self::BssStart => named(outsecs, b".bss").or_else(|| Self::FileBackedEnd.section(outsecs)),
-            Self::FileBackedEnd | Self::DataEnd | Self::ExecEnd | Self::ImageEnd(_) | Self::At(_) => self.last(outsecs),
+            Self::FileBackedEnd
+            | Self::DataEnd
+            | Self::ExecEnd
+            | Self::ImageEnd(_)
+            | Self::At(_)
+            | Self::ReadOnlyEnd
+            | Self::IpltPosition(..) => self.last(outsecs),
             Self::SmallBssStart => small_bss(outsecs).or_else(|| Self::FileBackedEnd.section(outsecs)),
             Self::BssEnd(_) => Self::BssStart.section(outsecs),
             Self::DataBegin => data_start(outsecs).or_else(|| Self::FileBackedEnd.section(outsecs)),
@@ -173,6 +191,8 @@ impl Bound {
                 | Self::SdataBegin
                 | Self::GnuGlobalPointer(_)
                 | Self::LldGlobalPointer(_)
+                | Self::ReadOnlyEnd
+                | Self::IpltPosition(..)
                 | Self::At(_) => true,
             })
             .max_by_key(|&(index, section)| (section.addr + section.size, section.size != 0, index))
@@ -204,6 +224,14 @@ pub fn data_start(outsecs: &[OutputSection]) -> Option<OutputSectionId> {
     sections
         .min_by_key(|(_, section)| (section.rank != DATA_RANK, section.addr))
         .map(|(index, _)| OutputSectionId::from_usize_unchecked(index))
+}
+
+/// Where the last read-only section up to `rank` ends.
+#[cold]
+fn read_only_end(outsecs: &[OutputSection], rank: u16) -> Option<u64> {
+    let sections = allocated(outsecs)
+        .filter(|(_, section)| section.flags & SHF_WRITE == 0 && section.rank <= rank && section.size != 0);
+    sections.map(|(_, section)| section.addr + section.size).max()
 }
 
 /// The lower of `.sbss` and `.bss`.
@@ -296,8 +324,31 @@ fn target_symbol(
     script: &bald_script_sections::Sections,
     arch: bald_elf_types::Arch,
 ) -> Option<Bound> {
+    // GNU ld's Arm script keeps `.rela.iplt` behind the `.rel.iplt` records.
+    let rela_start_is_end = !script.lld && arch.is_arm();
+    let made = |section: &[u8], end: bool| {
+        named(outsecs, section).map(|id| if end { Bound::Stop(id) } else { Bound::Start(id) })
+    };
+    let made = match name {
+        b"__rela_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_start" | b"__rel_iplt_end" => {
+            let end = name.ends_with(b"_end") || rela_start_is_end && name == b"__rela_iplt_start";
+            made(b".rela.iplt", end).or_else(|| made(b".rel.iplt", end))
+        }
+        b"__exidx_start" | b"__exidx_end" => made(b".ARM.exidx", name.ends_with(b"_end")),
+        _ => None,
+    };
+    if made.is_some() && (script.lld || !replaces_default(script)) {
+        return made;
+    }
     if script.lld {
-        return (name == b"__global_pointer$").then_some(Bound::LldGlobalPointer(base));
+        return match name {
+            b"__global_pointer$" => Some(Bound::LldGlobalPointer(base)),
+            b"__exidx_start" | b"__exidx_end" => Some(named(outsecs, b".text").map_or(Bound::Base(base), Bound::Start)),
+            b"__rela_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_start" | b"__rel_iplt_end" => {
+                Some(Bound::Base(base))
+            }
+            _ => None,
+        };
     }
     if replaces_default(script) {
         return None;
@@ -305,6 +356,10 @@ fn target_symbol(
     let small = small_bss_follows_start(arch);
     match name {
         b"__global_pointer$" => Some(Bound::GnuGlobalPointer(arch.word_size())),
+        b"__exidx_start" | b"__exidx_end" => Some(Bound::ReadOnlyEnd),
+        b"__rela_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_start" | b"__rel_iplt_end" => {
+            Some(Bound::IpltPosition(base, if arch == bald_elf_types::Arch::X86_64 { 3 } else { 0 }))
+        }
         b"__data_start" | b"__DATA_BEGIN__" => Some(Bound::DataBegin),
         b"__SDATA_BEGIN__" => Some(Bound::SdataBegin),
         b"__bss_start__" => Some(Bound::bss_start(small)),
@@ -366,6 +421,8 @@ pub fn for_script(
             | Bound::SdataBegin
             | Bound::GnuGlobalPointer(_)
             | Bound::LldGlobalPointer(_)
+            | Bound::ReadOnlyEnd
+            | Bound::IpltPosition(..)
             | Bound::At(_) => original,
         });
     }

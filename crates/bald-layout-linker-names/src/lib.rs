@@ -140,6 +140,10 @@ impl<'a> LinkerNames<'a, '_> {
         match name {
             b"_DYNAMIC" => Some(self.bounds::<false>(b".dynamic").0),
             b"_PROCEDURE_LINKAGE_TABLE_" => Some(self.bounds::<false>(b".plt").0),
+            // ld.lld keeps an empty `.ARM.exidx`.
+            b"__exidx_start" | b"__exidx_end" if self.lld && !self.symbols.by_name.contains_key(&b".ARM.exidx"[..]) => {
+                Some(self.array_bounds(b".ARM.exidx").0)
+            }
             b"__exidx_start" => Some(self.bounds::<false>(b".ARM.exidx").0),
             b"__exidx_end" => Some(self.bounds::<false>(b".ARM.exidx").1),
             _ => None,
