@@ -34,13 +34,11 @@ impl<'a> Ordinary<'a> {
         if flags.iter().any(|f| f & !63 != 0 || !matches!(f & CHECK_BITS, 0 | 8 | 16 | 32)) {
             return None;
         }
-        let sized = flags.iter().filter(|&&f| matches!(f & CHECK_BITS, 0 | 8)).count();
-        let hashed = flags.iter().filter(|&&f| f & CHECK_BITS == 0).count();
-        let windows = flags.iter().filter(|&&f| f & 4 != 0).count();
+        let super::Sparse { sized, hashed, relocated, .. } = super::Sparse::stored(flags);
         let mut at = (PATCH_BLOB_HEADER_LEN + h.section_count).checked_next_multiple_of(8)?;
         let sizes = bytes.get(at..at.checked_add(sized * 4)?)?;
         at = at.checked_add(sized * 4)?.checked_next_multiple_of(8)?;
-        at = at.checked_add((hashed + windows) * 8)?;
+        at = at.checked_add((hashed + relocated) * 8)?;
         let slots_offset = at;
         let slots = rows::<8>(bytes, &mut at, h.symtab_slot_count)?;
         let jobs_offset = at;
@@ -97,34 +95,45 @@ pub fn write_placement(old: &[u8], placement: &Placement<'_>, blob: &mut [u8]) -
     blob[PATCH_MODE_OFFSET] = old[PATCH_MODE_OFFSET];
     let mut put = |at: usize, bytes: &[u8]| blob[at..at + bytes.len()].copy_from_slice(bytes);
     for (i, slot) in placement.symtab_slots.iter().enumerate() {
-        put(shape.symtab_slots + i * 8, &slot.input.get().to_le_bytes());
-        put(shape.symtab_slots + i * 8 + 4, &slot.output.get().to_le_bytes());
+        put(shape.layout.symtab_slots + i * 8, &slot.input.get().to_le_bytes());
+        put(shape.layout.symtab_slots + i * 8 + 4, &slot.output.get().to_le_bytes());
     }
     for (i, slot) in placement.dynsym_slots.iter().enumerate() {
-        put(shape.dynsym_slots + i * 8, &slot.input.get().to_le_bytes());
-        put(shape.dynsym_slots + i * 8 + 4, &slot.output.get().to_le_bytes());
+        put(shape.layout.dynsym_slots + i * 8, &slot.input.get().to_le_bytes());
+        put(shape.layout.dynsym_slots + i * 8 + 4, &slot.output.get().to_le_bytes());
     }
-    super::write_fdes(
-        header.fde_count,
-        placement.fde_slots,
-        |i| read_u32_le(old, shape.fdes + i * 16),
-        |i, offset| {
-            put(shape.fdes + i * 16 + 8, &offset.to_le_bytes());
-            Some(())
-        },
-    )?;
+    super::write_fdes(&mut PlacedFdes { old, at: shape.layout.fdes }, blob, header.fde_count, placement.fde_slots)?;
     // Whether a job's section was dropped is the placement's too.
     for job in placement.jobs {
         *blob.get_mut(PATCH_BLOB_HEADER_LEN + job.section.index())? &= !128;
     }
     for (i, job) in placement.jobs.iter().enumerate() {
-        let row = shape.jobs + i * 16;
+        let row = shape.layout.jobs + i * 16;
         blob[row + 8..row + 16].copy_from_slice(&job.output_offset.to_le_bytes());
         if job.output_offset == u64::MAX {
             *blob.get_mut(PATCH_BLOB_HEADER_LEN + job.section.index())? |= 128;
         }
     }
     Some(())
+}
+
+/// The rows of `old`, in `blob` with new places.
+struct PlacedFdes<'a> {
+    old: &'a [u8],
+    at: usize,
+}
+
+impl super::FdeRows for PlacedFdes<'_> {
+    #[inline]
+    fn input(&self, i: usize) -> Option<u32> {
+        read_u32_le(self.old, self.at + i * 16)
+    }
+    #[inline]
+    fn write(&mut self, blob: &mut [u8], i: usize, output: u64) -> Option<()> {
+        let at = self.at + i * 16 + 8;
+        blob[at..at + 8].copy_from_slice(&output.to_le_bytes());
+        Some(())
+    }
 }
 
 /// Whether [`write_placement`] writes a blob of `old` for `placement`.
@@ -136,10 +145,7 @@ pub fn fits_placement(old: &[u8], placement: &Placement<'_>) -> bool {
 /// found to be a placement's.
 struct Shape {
     header: PatchBlobHeader,
-    symtab_slots: usize,
-    dynsym_slots: usize,
-    fdes: usize,
-    jobs: usize,
+    layout: super::PatchBlobLayout,
 }
 
 impl Shape {
@@ -163,42 +169,27 @@ impl Shape {
         if flags.iter().any(|flag| flag & 2 != 0) {
             return None;
         }
-        let count = |stores: fn(u8) -> bool| flags.iter().filter(|&&flag| stores(flag)).count();
-        let sized = count(|flag| matches!(flag & CHECK_BITS, 0 | 8));
-        let hashed = count(|flag| flag & CHECK_BITS == 0);
-        let windows = count(|flag| flag & 4 != 0);
-        let snapshot_table = sections.checked_mul(4)?.checked_next_multiple_of(8)?;
-        let mut at = PATCH_BLOB_HEADER_LEN.checked_add(sections.checked_next_multiple_of(8)?)?;
-        at = at.checked_add(sized.checked_mul(4)?.checked_next_multiple_of(8)?)?;
-        at = at.checked_add(hashed.checked_add(windows)?.checked_mul(8)?)?;
-        let lengths = at.checked_add(snapshot_table)?;
-        at = at.checked_add(snapshot_table.checked_mul(2)?)?;
-        at = at.checked_add(header.symbol_size_count.checked_mul(4)?.checked_next_multiple_of(8)?)?;
-        let symtab_slots = at;
-        let dynsym_slots = symtab_slots.checked_add(placement.symtab_slots.len().checked_mul(8)?)?;
-        let fdes = dynsym_slots.checked_add(placement.dynsym_slots.len().checked_mul(8)?)?;
-        let jobs = fdes.checked_add(header.fde_count.checked_mul(16)?)?;
-        let end = jobs.checked_add(placement.jobs.len().checked_mul(16)?)?;
+        let layout = super::PatchBlobLayout::new(&header, &super::Sparse::stored(flags), 0, 0)?;
         // The relocation snapshots follow the tables: the blob is exactly
         // as long as they say, or it is not one an encoder wrote.
         let mut snapshots = 0usize;
         for i in 0..sections {
-            let len = read_u32_le(payload, lengths.checked_add(i * 4)?)? as usize;
+            let len = read_u32_le(payload, layout.relocation_lengths.checked_add(i * 4)?)? as usize;
             snapshots = snapshots.checked_add(len.checked_next_multiple_of(8)?)?;
         }
-        if end.checked_next_multiple_of(8)?.checked_add(snapshots)? != payload.len() {
+        if layout.snapshots.checked_add(snapshots)? != payload.len() {
             return None;
         }
         // The same jobs, of the same sections and sizes: a section's flags
         // say whether its job is shorter than its body, which the blob
         // stores only for some sections.
         for (i, job) in placement.jobs.iter().enumerate() {
-            let row = jobs + i * 16;
+            let row = layout.jobs + i * 16;
             if read_u32_le(payload, row)? != job.section.get() || u64::from(read_u32_le(payload, row + 4)?) != job.size
             {
                 return None;
             }
         }
-        Some(Self { header, symtab_slots, dynsym_slots, fdes, jobs })
+        Some(Self { header, layout })
     }
 }

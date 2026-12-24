@@ -325,8 +325,8 @@ The suite replaced 379 Kani harnesses:
   [NotesRead](../verification/aeneas/NotesRead.lean) and
   [NotesWrite](../verification/aeneas/NotesWrite.lean): so do the files that a link read.
   [CacheLookup](../verification/aeneas/CacheLookup.lean): an entry about another object is refused.
-  [CacheGc](../verification/aeneas/CacheGc.lean) and [PatchHead](../verification/aeneas/PatchHead.lean):
-  the GC table and the header of a patch are read only as their bytes say.
+  [CacheGc](../verification/aeneas/CacheGc.lean): the GC table is read only as its bytes say.
+  [PatchBack](../verification/aeneas/PatchBack.lean): what a later patch needs to know of an object reads back.
 - [ExactRead](../verification/aeneas/ExactRead.lean): a cache candidate is used only if
   exactly the expected bytes were read, for any number of short reads and interruptions
   (Kani checked three). It takes from rustix that a read appends the bytes it counts.

@@ -1,10 +1,10 @@
-import InputCacheTypes
+import InputCacheFingerprint
 import CacheEncode
 
 /-! The first 112 bytes of what a patch has to know of an object: counts, hashes and places. -/
 open Aeneas Aeneas.Std Result
 namespace PatchHead
-open CacheImage CacheFields CacheWrites bald_input_cache_types bald_input_cache_types.patch_header
+open CacheImage CacheFields CacheWrites bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 set_option linter.unusedSimpArgs false
 
 def bit (b : Bool) : Nat := if b then 1 else 0
@@ -268,10 +268,10 @@ private theorem num_self16 (d : Bytes) (k : Nat) (v : Std.U16) (h : k + 2 ≤ d.
 private theorem num_other16 (d : Bytes) (k : Nat) (v : Std.U16) (a n : Nat) (h : k + 2 ≤ d.length) (apart : a + n ≤ k ∨ k + 2 ≤ a) :
     num (put d k (le16 v)) a n = num d a n := by
   rw [num,part_other d k (le16 v) a n (by rw [le16_length]; exact h) (by rw [le16_length]; exact apart),num]
-private theorem num_self8 (d : Bytes) (k : Nat) (v : Std.U8) (h : k + 1 ≤ d.length) : num (put d k [v]) k 1 = v.val := by
+theorem num_self8 (d : Bytes) (k : Nat) (v : Std.U8) (h : k + 1 ≤ d.length) : num (put d k [v]) k 1 = v.val := by
   have := part_self d k [v] (by simpa using h)
   rw [num,show 1 = [v].length from rfl,this]; simp [Stub.unsigned]
-private theorem num_other8 (d : Bytes) (k : Nat) (v : Std.U8) (a n : Nat) (h : k + 1 ≤ d.length) (apart : a + n ≤ k ∨ k + 1 ≤ a) :
+theorem num_other8 (d : Bytes) (k : Nat) (v : Std.U8) (a n : Nat) (h : k + 1 ≤ d.length) (apart : a + n ≤ k ∨ k + 1 ≤ a) :
     num (put d k [v]) a n = num d a n := by
   rw [num,part_other d k [v] a n (by simpa using h) (by simpa using apart),num]
 

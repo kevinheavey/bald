@@ -1,5 +1,6 @@
 //! Relocation transplants and fixed instruction-window restoration for resizes.
 #![forbid(unsafe_code)]
+pub mod fields;
 use bald_binary_read::{read_u32_le as rd_u32, read_u64_le as rd_u64};
 use bald_elf_types::{
     Arch, R_AARCH64_ABS16, R_AARCH64_ABS32, R_AARCH64_ABS64, R_AARCH64_CALL26, R_AARCH64_JUMP26, R_AARCH64_NONE,
@@ -187,11 +188,8 @@ fn scalar_plan(section: &Section, old_rela: &[u8], new_rela: &[u8], body: Option
 /// No two fields overlap, at their old or at their new offsets.
 #[inline(always)]
 fn separate(fields: &[RelocTransplant]) -> bool {
-    bald_input_cache_fingerprint::fields::independent(
-        fields.iter().map(|t| (u64::from(t.old_offset), u64::from(t.reloc.width()))),
-    ) && bald_input_cache_fingerprint::fields::independent(
-        fields.iter().map(|t| (u64::from(t.new_offset), u64::from(t.reloc.width()))),
-    )
+    fields::independent(fields.iter().map(|t| (u64::from(t.old_offset), u64::from(t.reloc.width()))))
+        && fields::independent(fields.iter().map(|t| (u64::from(t.new_offset), u64::from(t.reloc.width()))))
 }
 fn branch(section: &Section, old: &[u8; 24], new: &[u8; 24], body: Option<&[u8]>) -> Option<PatchReloc> {
     if !section.alloc || old != new {

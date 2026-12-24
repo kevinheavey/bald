@@ -1,4 +1,3 @@
-pub mod fields;
 pub mod geometry;
 use bald_binary_read::{Cursor, FixedRecordIter, FixedRecordTable};
 use bald_elf_types::Arch;
@@ -7,32 +6,53 @@ use bald_input_cache_types::patch_header::{
     PatchSymtab,
 };
 use bald_input_cache_types::{FdeOutputSlot, SectionCopyRecord, SectionDeletion, SymbolSlot};
-use bald_input_fingerprint::{Fingerprint, SectionCheck};
+use bald_input_fingerprint::{FdeRec, Fingerprint, SecFp, SectionCheck};
 use bald_input_types::{DynamicSymbolId, SectionId, SymbolId, SymbolTableId};
 use bald_input_window_proof::WindowProofs;
 use rustc_hash::FxHashMap;
 use std::num::NonZeroU32;
 
+/// The rows that [`write_fdes`] fills in.
+trait FdeRows {
+    /// Where row `i`'s FDE is in its input.
+    fn input(&self, i: usize) -> Option<u32>;
+    fn write(&mut self, buf: &mut [u8], i: usize, output: u64) -> Option<()>;
+}
+
+/// Rows after one another in a new blob.
+struct AppendedFdes<'a> {
+    at: usize,
+    fdes: &'a [FdeRec],
+}
+
+impl FdeRows for AppendedFdes<'_> {
+    #[inline]
+    fn input(&self, i: usize) -> Option<u32> {
+        Some(self.fdes.get(i)?.in_off)
+    }
+    #[inline]
+    fn write(&mut self, buf: &mut [u8], i: usize, output: u64) -> Option<()> {
+        let fde = self.fdes.get(i)?;
+        append(buf, &mut self.at, &pair(fde.in_off, fde.len))?;
+        append(buf, &mut self.at, &output.to_le_bytes())
+    }
+}
+
 /// Match the first output slot for each input FDE. Slots follow output
 /// order, which can differ from the input order after layout.
-fn write_fdes(
-    count: usize,
-    slots: &[FdeOutputSlot],
-    input: impl Fn(usize) -> Option<u32>,
-    mut write: impl FnMut(usize, u64) -> Option<()>,
-) -> Option<()> {
+fn write_fdes(rows: &mut impl FdeRows, buf: &mut [u8], count: usize, slots: &[FdeOutputSlot]) -> Option<()> {
     if count <= 8 || slots.len() <= 8 || !slots.is_sorted_by_key(|s| s.input_offset) {
         for i in 0..count {
-            let at = input(i)?;
+            let at = rows.input(i)?;
             let slot = slots.iter().find(|s| s.input_offset == at);
-            write(i, slot.map_or(u64::MAX, |s| s.output_offset.get()))?;
+            rows.write(buf, i, slot.map_or(u64::MAX, |s| s.output_offset.get()))?;
         }
         return Some(());
     }
     let mut remaining = slots;
     let mut last = 0;
     for i in 0..count {
-        let at = input(i)?;
+        let at = rows.input(i)?;
         if at < last {
             remaining = slots;
         }
@@ -43,7 +63,7 @@ fn write_fdes(
             remaining = &remaining[1..];
         }
         let slot = remaining.first().filter(|s| s.input_offset == at);
-        write(i, slot.map_or(u64::MAX, |s| s.output_offset.get()))?;
+        rows.write(buf, i, slot.map_or(u64::MAX, |s| s.output_offset.get()))?;
     }
     Some(())
 }
@@ -85,6 +105,60 @@ struct PatchBlobLayout {
     encoded_len: usize,
 }
 
+impl PatchBlobLayout {
+    /// Where each table of a blob with this header goes, one after the other.
+    #[inline]
+    fn new(header: &PatchBlobHeader, sparse: &Sparse, deletions: usize, proofs: usize) -> Option<Self> {
+        fn take(cursor: &mut usize, len: usize) -> Option<usize> {
+            let start = *cursor;
+            *cursor = start.checked_add(len)?;
+            Some(start)
+        }
+        let nsec = header.section_count;
+        // Snapshot locations exist only under --incremental; without it they
+        // were all zero, an eighth of a big link's cache.
+        let snapshot_table = if header.incremental { nsec.checked_mul(4)?.checked_next_multiple_of(8)? } else { 0 };
+        let deletion_table =
+            if header.arch == PatchArch::Riscv64 { deletions.checked_mul(12)?.checked_add(8)? } else { 0 };
+        let mut cursor = PATCH_BLOB_HEADER_LEN;
+        let flags = take(&mut cursor, nsec.checked_next_multiple_of(8)?)?;
+        let sizes = take(&mut cursor, sparse.sized.checked_mul(4)?.checked_next_multiple_of(8)?)?;
+        let section_hashes = take(&mut cursor, sparse.hashed.checked_mul(8)?)?;
+        let window_hashes = take(&mut cursor, sparse.relocated.checked_mul(8)?)?;
+        let relocation_offsets = take(&mut cursor, snapshot_table)?;
+        let relocation_lengths = take(&mut cursor, snapshot_table)?;
+        let symbol_sizes = take(&mut cursor, header.symbol_size_count.checked_mul(4)?.checked_next_multiple_of(8)?)?;
+        let symtab_slots = take(&mut cursor, header.symtab_slot_count.checked_mul(8)?)?;
+        let dynsym_slots = take(&mut cursor, header.dynsym_slot_count.checked_mul(8)?)?;
+        let fdes = take(&mut cursor, header.fde_count.checked_mul(16)?)?;
+        let jobs = take(&mut cursor, header.job_count.checked_mul(16)?)?;
+        let deletions = take(&mut cursor, deletion_table)?;
+        cursor = cursor.checked_next_multiple_of(8)?;
+        let snapshots = take(&mut cursor, sparse.snapshot_len)?;
+        let proofs = take(&mut cursor, proofs)?;
+        if cursor > u32::MAX as usize {
+            return None;
+        }
+        Some(Self {
+            flags,
+            sizes,
+            section_hashes,
+            window_hashes,
+            relocation_offsets,
+            relocation_lengths,
+            symbol_sizes,
+            symtab_slots,
+            dynsym_slots,
+            fdes,
+            jobs,
+            deletions,
+            snapshots,
+            proofs,
+            encoded_len: cursor,
+        })
+    }
+}
+
 /// A patch-blob writer coupled to the exact validated wire layout it sized.
 #[derive(Clone, Copy)]
 pub struct PatchBlobPlan<'a> {
@@ -93,140 +167,74 @@ pub struct PatchBlobPlan<'a> {
     layout: PatchBlobLayout,
 }
 
-impl<'a> PatchBlobPlan<'a> {
-    pub fn new(input: PatchBlobInputs<'a>) -> Option<Self> {
-        let PatchBlobInputs {
-            fingerprint: fp,
-            jobs,
-            deletions,
-            symtab_slots,
-            dynsym_slots,
-            incremental,
-            data,
-            has_dynsym,
-            symtab_off,
-            dynsym_off,
-            ..
-        } = input;
-        let nsec = fp.secs.len();
-        if !fp.window_proofs.is_empty() {
-            let (prefix, _) = WindowProofs::split(&fp.window_proofs, nsec)?;
-            if !prefix.is_empty() {
-                return None;
-            }
-        }
-        let nsyms = if incremental { fp.sym_sizes.len() } else { 0 };
-        let eh = fp.eh.as_ref().filter(|_| incremental);
-        let nfdes = eh.map_or(0, |value| value.fdes.len());
-        for count in [nsec, nsyms, symtab_slots.len(), dynsym_slots.len(), nfdes, jobs.len()] {
-            u32::try_from(count).ok()?;
-        }
-        // Only riscv64 blobs carry deletions; elsewhere a section that lost
-        // bytes keeps its smaller job size, which no patch accepts.
-        let deletions = if fp.arch == Arch::Riscv64 { deletions } else { &[] };
-        // No patch blob for other targets, so they always relink in full.
-        // 32-bit ARM depends on that: its erratum stubs (the Cortex-A8 fix
-        // is on by default for ARMv7-A) and CMSE veneers follow the code,
-        // which a patch would rewrite without them.
-        let arch = PatchArch::for_arch(fp.arch)?;
-        let symtab_idx = PatchSymtab::for_section(fp.symtab_idx)?;
-        if u32::try_from(deletions.len()).is_err() || jobs.iter().any(|job| u32::try_from(job.size).is_err()) {
-            return None;
-        }
-
-        // Count every sparse table while validating the sections that supply it.
-        let (mut sized, mut hashed, mut relocated) = (0usize, 0usize, 0usize);
-        let mut snapshot_len = 0usize;
-        for section in &fp.secs {
-            u32::try_from(section.body.len).ok()?;
-            sized += usize::from(stores_size(section.check));
-            hashed += usize::from(section.check == SectionCheck::Hashed);
-            relocated += usize::from(section.relocated);
-            if incremental
-                && snapshotted(section)
-                && let Some(rela) = &section.rela
-            {
-                let len = rela.bytes(data)?.len();
-                u32::try_from(len).ok()?;
-                snapshot_len = snapshot_len.checked_add(len.checked_next_multiple_of(8)?)?;
-            }
-        }
-
-        fn take(cursor: &mut usize, len: usize) -> Option<usize> {
-            let start = *cursor;
-            *cursor = start.checked_add(len)?;
-            Some(start)
-        }
-        let mut cursor = PATCH_BLOB_HEADER_LEN;
-        let flags = take(&mut cursor, nsec.checked_next_multiple_of(8)?)?;
-        let u32_sections = nsec.checked_mul(4)?.checked_next_multiple_of(8)?;
-        let sizes = take(&mut cursor, sized.checked_mul(4)?.checked_next_multiple_of(8)?)?;
-        let section_hashes = take(&mut cursor, hashed.checked_mul(8)?)?;
-        let window_hashes = take(&mut cursor, relocated.checked_mul(8)?)?;
-        // Snapshot locations exist only under --incremental; without it they
-        // were all zero, an eighth of a big link's cache.
-        let snapshot_table = if incremental { u32_sections } else { 0 };
-        let relocation_offsets = take(&mut cursor, snapshot_table)?;
-        let relocation_lengths = take(&mut cursor, snapshot_table)?;
-        let symbol_sizes = take(&mut cursor, nsyms.checked_mul(4)?.checked_next_multiple_of(8)?)?;
-        let symtab_slots_offset = take(&mut cursor, symtab_slots.len().checked_mul(8)?)?;
-        let dynsym_slots_offset = take(&mut cursor, dynsym_slots.len().checked_mul(8)?)?;
-        let fdes = take(&mut cursor, nfdes.checked_mul(16)?)?;
-        let jobs_offset = take(&mut cursor, jobs.len().checked_mul(16)?)?;
-        let deletion_table =
-            if fp.arch == Arch::Riscv64 { deletions.len().checked_mul(12)?.checked_add(8)? } else { 0 };
-        let deletions_offset = take(&mut cursor, deletion_table)?;
-        cursor = cursor.checked_next_multiple_of(8)?;
-        let snapshots = take(&mut cursor, snapshot_len)?;
-        let proofs = take(&mut cursor, fp.window_proofs.len())?;
-        if cursor > u32::MAX as usize {
-            return None;
-        }
-        let header = PatchBlobHeader {
-            section_count: nsec,
-            job_count: jobs.len(),
+impl PatchBlobInputs<'_> {
+    /// The header of the blob, once every count fits its field.
+    #[inline]
+    fn header(&self) -> Option<PatchBlobHeader> {
+        let fp = self.fingerprint;
+        let eh = fp.eh.as_ref();
+        let (symbols, eh_struct_hash, eh_shndx, fdes) = match (self.incremental, eh) {
+            (false, _) => (0, 0, None, 0),
+            (true, None) => (fp.sym_sizes.len(), 0, None, 0),
+            (true, Some(eh)) => (fp.sym_sizes.len(), eh.struct_hash, Some(eh.shndx), eh.fdes.len()),
+        };
+        Some(PatchBlobHeader {
+            section_count: narrow(fp.secs.len())?,
+            job_count: narrow(self.jobs.len())?,
             shdr_hash: fp.shdr_hash,
             strtab_hash: fp.strtab_hash,
-            incremental,
+            incremental: self.incremental,
             has_window_proofs: !fp.window_proofs.is_empty(),
-            has_dynsym,
-            arch,
-            symtab_idx,
-            symbol_size_count: nsyms,
-            symtab_slot_count: symtab_slots.len(),
-            out_symtab_off: symtab_off,
-            dynsym_slot_count: dynsym_slots.len(),
+            has_dynsym: self.has_dynsym,
+            // No patch blob for other targets, so they always relink in full.
+            // 32-bit ARM depends on that: its erratum stubs (the Cortex-A8 fix
+            // is on by default for ARMv7-A) and CMSE veneers follow the code,
+            // which a patch would rewrite without them.
+            arch: PatchArch::for_arch(fp.arch)?,
+            symtab_idx: PatchSymtab::for_section(fp.symtab_idx)?,
+            symbol_size_count: narrow(symbols)?,
+            symtab_slot_count: narrow(self.symtab_slots.len())?,
+            out_symtab_off: self.symtab_off,
+            dynsym_slot_count: narrow(self.dynsym_slots.len())?,
             masked_symtab_hash: fp.masked_symtab_hash,
-            eh_struct_hash: eh.map_or(0, |value| value.struct_hash),
-            eh_shndx: eh.map(|value| value.shndx),
-            fde_count: nfdes,
-            out_dynsym_off: dynsym_off,
+            eh_struct_hash,
+            eh_shndx,
+            fde_count: narrow(fdes)?,
+            out_dynsym_off: self.dynsym_off,
             aggregate_hash: fp.aggregate_hash,
             branch_hash: fp.branch_hash,
             tls_shape: fp.tls_shape,
             notes: fp.notes,
-        };
-        Some(Self {
-            input,
-            header,
-            layout: PatchBlobLayout {
-                flags,
-                sizes,
-                section_hashes,
-                window_hashes,
-                relocation_offsets,
-                relocation_lengths,
-                symbol_sizes,
-                symtab_slots: symtab_slots_offset,
-                dynsym_slots: dynsym_slots_offset,
-                fdes,
-                jobs: jobs_offset,
-                deletions: deletions_offset,
-                snapshots,
-                proofs,
-                encoded_len: cursor,
-            },
         })
+    }
+}
+
+/// `count`, if its field of 32 bits holds it.
+#[inline]
+fn narrow(count: usize) -> Option<usize> {
+    u32::try_from(count).is_ok().then_some(count)
+}
+
+/// Whether the window proofs hold as many sections as the fingerprint, and nothing else.
+#[inline]
+fn whole_proofs(proofs: &[u8], sections: usize) -> bool {
+    proofs.is_empty() || WindowProofs::split(proofs, sections).is_some_and(|(prefix, _)| prefix.is_empty())
+}
+
+impl<'a> PatchBlobPlan<'a> {
+    pub fn new(input: PatchBlobInputs<'a>) -> Option<Self> {
+        let fp = input.fingerprint;
+        if !whole_proofs(&fp.window_proofs, fp.secs.len()) {
+            return None;
+        }
+        let header = input.header()?;
+        let deletions = stored_deletions(fp.arch, input.deletions).len();
+        if u32::try_from(deletions).is_err() || input.jobs.iter().any(|job| u32::try_from(job.size).is_err()) {
+            return None;
+        }
+        let sparse = Sparse::of(&fp.secs, input.data, input.incremental)?;
+        let layout = PatchBlobLayout::new(&header, &sparse, deletions, fp.window_proofs.len())?;
+        Some(Self { input, header, layout })
     }
 
     pub fn encoded_len(self) -> usize {
@@ -234,115 +242,171 @@ impl<'a> PatchBlobPlan<'a> {
     }
 
     pub fn encode_into(self, buf: &mut [u8]) -> Option<()> {
-        if buf.len() != self.layout.encoded_len {
+        let PatchBlobInputs { fingerprint: fp, incremental, data, .. } = self.input;
+        let layout = &self.layout;
+        if buf.len() != layout.encoded_len {
             return None;
         }
-        // Advance each table independently in the validated layout. Empty
+        // Each table has a cursor of its own in the validated layout. Empty
         // tables and alignment padding consume no writes.
-        let mut next = self.layout;
-        fn append(buf: &mut [u8], at: &mut usize, bytes: &[u8]) -> Option<()> {
-            let end = at.checked_add(bytes.len())?;
-            buf.get_mut(*at..end)?.copy_from_slice(bytes);
-            *at = end;
-            Some(())
-        }
-        let PatchBlobInputs {
-            fingerprint: fp,
-            jobs,
-            deletions,
-            symtab_slots,
-            dynsym_slots,
-            fde_slots,
-            incremental,
-            data,
-            ..
-        } = self.input;
-        let nsyms = if incremental { fp.sym_sizes.len() } else { 0 };
-        buf.get_mut(..PATCH_BLOB_HEADER_LEN)?.copy_from_slice(&self.header.encode());
-        if self.input.opaque {
-            *buf.get_mut(PATCH_MODE_OFFSET)? |= PATCH_OPAQUE;
-        }
-        for (i, section) in fp.secs.iter().enumerate() {
-            *buf.get_mut(self.layout.flags.checked_add(i)?)? = section.eligible as u8
-                | (section.pad as u8) << 1
-                | (section.relocated as u8) << 2
-                | check_bits(section.check);
-            if stores_size(section.check) {
-                append(buf, &mut next.sizes, &(section.body.len as u32).to_le_bytes())?;
-            }
-            if section.check == SectionCheck::Hashed {
-                append(buf, &mut next.section_hashes, &section.sechash.to_le_bytes())?;
-            }
-            if section.relocated {
-                append(buf, &mut next.window_hashes, &section.winhash.to_le_bytes())?;
-            }
-        }
-        for &sz in fp.sym_sizes.iter().take(nsyms) {
-            append(buf, &mut next.symbol_sizes, &sz.to_le_bytes())?;
-        }
-        for slot in symtab_slots {
-            append(buf, &mut next.symtab_slots, &slot.input.get().to_le_bytes())?;
-            append(buf, &mut next.symtab_slots, &slot.output.get().to_le_bytes())?;
-        }
-        for slot in dynsym_slots {
-            append(buf, &mut next.dynsym_slots, &slot.input.get().to_le_bytes())?;
-            append(buf, &mut next.dynsym_slots, &slot.output.get().to_le_bytes())?;
-        }
-        if let Some(eh) = fp.eh.as_ref().filter(|_| incremental) {
-            write_fdes(
-                eh.fdes.len(),
-                fde_slots,
-                |i| Some(eh.fdes[i].in_off),
-                |i, out_off| {
-                    let f = &eh.fdes[i];
-                    append(buf, &mut next.fdes, &f.in_off.to_le_bytes())?;
-                    append(buf, &mut next.fdes, &f.len.to_le_bytes())?;
-                    append(buf, &mut next.fdes, &out_off.to_le_bytes())
-                },
-            )?;
-        }
-        for job in jobs {
-            if job.output_offset == u64::MAX {
-                *buf.get_mut(self.layout.flags.checked_add(job.section.index())?)? |= 128;
-            }
-            // Bit 6 retains layout deletions independently of mutable sizes.
-            if job.size < fp.secs.get(job.section.index())?.body.len as u64 {
-                *buf.get_mut(self.layout.flags.checked_add(job.section.index())?)? |= 64;
-            }
-            append(buf, &mut next.jobs, &job.section.get().to_le_bytes())?;
-            append(buf, &mut next.jobs, &u32::try_from(job.size).ok()?.to_le_bytes())?;
-            append(buf, &mut next.jobs, &job.output_offset.to_le_bytes())?;
-        }
-        if fp.arch == Arch::Riscv64 {
-            append(buf, &mut next.deletions, &u32::try_from(deletions.len()).ok()?.to_le_bytes())?;
-            next.deletions = next.deletions.checked_add(4)?; // reserved word
-            for deletion in deletions {
-                append(buf, &mut next.deletions, &deletion.section.get().to_le_bytes())?;
-                append(buf, &mut next.deletions, &deletion.start.to_le_bytes())?;
-                append(buf, &mut next.deletions, &deletion.len.to_le_bytes())?;
-            }
-        }
-        if incremental {
-            for section in &fp.secs {
-                let (ro, rl) = if snapshotted(section)
-                    && let Some(rela) = &section.rela
-                {
-                    let records = rela.bytes(data)?;
-                    let here = next.snapshots;
-                    append(buf, &mut next.snapshots, records)?;
-                    next.snapshots = next.snapshots.checked_next_multiple_of(8)?;
-                    (here as u32, records.len() as u32)
-                } else {
-                    (0, 0)
-                };
-                append(buf, &mut next.relocation_offsets, &ro.to_le_bytes())?;
-                append(buf, &mut next.relocation_lengths, &rl.to_le_bytes())?;
-            }
-        }
-        if next.snapshots != next.proofs {
+        write_head(buf, &self.header, self.input.opaque)?;
+        write_sections(buf, layout, &fp.secs)?;
+        write_symbols(buf, layout.symbol_sizes, fp.sym_sizes.get(..self.header.symbol_size_count)?)?;
+        write_symtab_slots(buf, layout.symtab_slots, self.input.symtab_slots)?;
+        write_dynsym_slots(buf, layout.dynsym_slots, self.input.dynsym_slots)?;
+        write_frames(buf, layout.fdes, incremental, fp, self.input.fde_slots)?;
+        write_jobs(buf, layout, self.input.jobs, &fp.secs)?;
+        write_deletions(buf, layout.deletions, fp.arch, self.input.deletions)?;
+        if write_snapshots(buf, layout, incremental, &fp.secs, data)? != layout.proofs {
             return None;
         }
-        append(buf, &mut next.proofs, &fp.window_proofs)
+        let mut at = layout.proofs;
+        append(buf, &mut at, &fp.window_proofs)
+    }
+}
+
+#[inline]
+fn write_head(buf: &mut [u8], header: &PatchBlobHeader, opaque: bool) -> Option<()> {
+    buf.get_mut(..PATCH_BLOB_HEADER_LEN)?.copy_from_slice(&header.encode());
+    if opaque {
+        *buf.get_mut(PATCH_MODE_OFFSET)? |= PATCH_OPAQUE;
+    }
+    Some(())
+}
+
+#[inline]
+fn write_symbols(buf: &mut [u8], mut at: usize, sizes: &[u32]) -> Option<()> {
+    for &size in sizes {
+        append(buf, &mut at, &size.to_le_bytes())?;
+    }
+    Some(())
+}
+
+#[inline]
+fn write_symtab_slots(buf: &mut [u8], mut at: usize, slots: &[SymbolSlot<SymbolTableId>]) -> Option<()> {
+    for slot in slots {
+        append(buf, &mut at, &pair(slot.input.get(), slot.output.get()))?;
+    }
+    Some(())
+}
+
+#[inline]
+fn write_dynsym_slots(buf: &mut [u8], mut at: usize, slots: &[SymbolSlot<DynamicSymbolId>]) -> Option<()> {
+    for slot in slots {
+        append(buf, &mut at, &pair(slot.input.get(), slot.output.get()))?;
+    }
+    Some(())
+}
+
+#[inline]
+fn write_frames(buf: &mut [u8], at: usize, incremental: bool, fp: &Fingerprint, slots: &[FdeOutputSlot]) -> Option<()> {
+    match &fp.eh {
+        Some(eh) if incremental => write_fdes(&mut AppendedFdes { at, fdes: &eh.fdes }, buf, eh.fdes.len(), slots),
+        _ => Some(()),
+    }
+}
+
+/// Two fields of 32 bits, one after the other.
+#[inline]
+fn pair(first: u32, second: u32) -> [u8; 8] {
+    (u64::from(first) | u64::from(second) << 32).to_le_bytes()
+}
+
+#[inline]
+fn append(buf: &mut [u8], at: &mut usize, bytes: &[u8]) -> Option<()> {
+    let end = at.checked_add(bytes.len())?;
+    buf.get_mut(*at..end)?.copy_from_slice(bytes);
+    *at = end;
+    Some(())
+}
+
+#[inline]
+fn write_sections(buf: &mut [u8], layout: &PatchBlobLayout, sections: &[SecFp]) -> Option<()> {
+    let (mut flag, mut sizes) = (layout.flags, layout.sizes);
+    let (mut section_hashes, mut window_hashes) = (layout.section_hashes, layout.window_hashes);
+    for section in sections {
+        *buf.get_mut(flag)? = section.eligible as u8
+            | (section.pad as u8) << 1
+            | (section.relocated as u8) << 2
+            | check_bits(section.check);
+        flag += 1;
+        if stores_size(section.check) {
+            append(buf, &mut sizes, &(section.body.len as u32).to_le_bytes())?;
+        }
+        if section.check == SectionCheck::Hashed {
+            append(buf, &mut section_hashes, &section.sechash.to_le_bytes())?;
+        }
+        if section.relocated {
+            append(buf, &mut window_hashes, &section.winhash.to_le_bytes())?;
+        }
+    }
+    Some(())
+}
+
+#[inline]
+fn write_jobs(buf: &mut [u8], layout: &PatchBlobLayout, jobs: &[SectionCopyRecord], sections: &[SecFp]) -> Option<()> {
+    let mut at = layout.jobs;
+    for job in jobs {
+        if job.output_offset == u64::MAX {
+            *buf.get_mut(layout.flags.checked_add(job.section.index())?)? |= 128;
+        }
+        // Bit 6 retains layout deletions independently of mutable sizes.
+        if job.size < sections.get(job.section.index())?.body.len as u64 {
+            *buf.get_mut(layout.flags.checked_add(job.section.index())?)? |= 64;
+        }
+        append(buf, &mut at, &pair(job.section.get(), u32::try_from(job.size).ok()?))?;
+        append(buf, &mut at, &job.output_offset.to_le_bytes())?;
+    }
+    Some(())
+}
+
+#[inline(always)]
+fn write_deletions(buf: &mut [u8], mut at: usize, arch: Arch, deletions: &[SectionDeletion]) -> Option<()> {
+    if arch != Arch::Riscv64 {
+        return Some(());
+    }
+    append(buf, &mut at, &pair(u32::try_from(deletions.len()).ok()?, 0))?;
+    for deletion in deletions {
+        append(buf, &mut at, &deletion.section.get().to_le_bytes())?;
+        append(buf, &mut at, &pair(deletion.start, deletion.len))?;
+    }
+    Some(())
+}
+
+/// Returns where the snapshots end.
+#[inline]
+fn write_snapshots(
+    buf: &mut [u8],
+    layout: &PatchBlobLayout,
+    incremental: bool,
+    sections: &[SecFp],
+    data: &[u8],
+) -> Option<usize> {
+    if !incremental {
+        return Some(layout.snapshots);
+    }
+    let mut snapshots = layout.snapshots;
+    let (mut offsets, mut lengths) = (layout.relocation_offsets, layout.relocation_lengths);
+    for section in sections {
+        let (offset, len) = write_snapshot(buf, &mut snapshots, section, data)?;
+        append(buf, &mut offsets, &offset.to_le_bytes())?;
+        append(buf, &mut lengths, &len.to_le_bytes())?;
+    }
+    Some(snapshots)
+}
+
+/// Where the section's relocation records went, and their length.
+#[inline]
+fn write_snapshot(buf: &mut [u8], at: &mut usize, section: &SecFp, data: &[u8]) -> Option<(u32, u32)> {
+    match &section.rela {
+        Some(rela) if snapshotted(section) => {
+            let records = rela.bytes(data)?;
+            let here = *at;
+            append(buf, at, records)?;
+            *at = at.checked_next_multiple_of(8)?;
+            Some((here as u32, records.len() as u32))
+        }
+        _ => Some((0, 0)),
     }
 }
 
@@ -352,6 +416,13 @@ pub struct FdeBlobRec {
     pub len: u32,
     /// Output file offset of the FDE record, or `None` when it was not emitted.
     pub out_off: Option<u64>,
+}
+
+impl FdeBlobRec {
+    fn read(row: &bald_binary_read::FixedRecord<'_, 16>) -> Self {
+        let out_off = row.u64_le::<8>();
+        Self { in_off: row.u32_le::<0>(), len: row.u32_le::<4>(), out_off: (out_off != u64::MAX).then_some(out_off) }
+    }
 }
 
 pub struct PatchBlobView<'a> {
@@ -466,8 +537,21 @@ impl PatchBlobView<'_> {
 /// over, or to find the records an edit changed. Both are for loaded
 /// sections. Debug sections' records, most of a debug build's, are not
 /// kept: an edit that changes only those links in full or is re-placed.
-fn snapshotted(section: &bald_input_fingerprint::SecFp) -> bool {
+fn snapshotted(section: &SecFp) -> bool {
     section.eligible && section.alloc
+}
+
+/// The room for the relocation records that a cache keeps of the section.
+#[inline]
+fn snapshot_len_of(section: &SecFp, data: &[u8]) -> Option<usize> {
+    match &section.rela {
+        Some(rela) if snapshotted(section) => {
+            let len = rela.bytes(data)?.len();
+            u32::try_from(len).ok()?;
+            len.checked_next_multiple_of(8)
+        }
+        _ => Some(0),
+    }
 }
 
 /// Flag bits 3-5: the section's `SectionCheck`, all clear for `Hashed`.
@@ -538,6 +622,103 @@ fn read_symbol_slots<T>(
     Some(slots)
 }
 
+#[inline]
+fn read_sizes(cursor: &mut Cursor<'_>, flags: &[u8]) -> Option<Vec<u32>> {
+    let mut sizes = Vec::with_capacity(flags.len());
+    for &flag in flags {
+        sizes.push(if has_size_word(flag)? { cursor.read_u32_le()? } else { 0 });
+    }
+    Some(sizes)
+}
+
+#[inline]
+fn read_jobs(cursor: &mut Cursor<'_>, count: usize, sections: usize) -> Option<FxHashMap<SectionId, (u64, u64)>> {
+    let mut jobs = FxHashMap::default();
+    for row in records::<16>(cursor, count)? {
+        // A job names one of this object's sections: the patch indexes the
+        // per-section tables with it.
+        let section = SectionId::from_u32(row.u32_le::<0>());
+        if section.index() >= sections {
+            return None;
+        }
+        jobs.insert(section, (row.u64_le::<8>(), u64::from(row.u32_le::<4>())));
+    }
+    Some(jobs)
+}
+
+#[inline]
+fn read_deletions(cursor: &mut Cursor<'_>) -> Option<FxHashMap<SectionId, Vec<(u32, u32)>>> {
+    let count = cursor.read_u32_le()? as usize;
+    cursor.skip(4)?;
+    let mut deletions: FxHashMap<SectionId, Vec<(u32, u32)>> = FxHashMap::default();
+    for row in records::<12>(cursor, count)? {
+        let section = SectionId::from_u32(row.u32_le::<0>());
+        let (start, len) = (row.u32_le::<4>(), row.u32_le::<8>());
+        let ranges = deletions.entry(section).or_default();
+        // Sorted and disjoint, or the input-to-output map is not one.
+        if len == 0 || ranges.last().is_some_and(|&(prev, plen)| u64::from(prev) + u64::from(plen) > start.into()) {
+            return None;
+        }
+        ranges.push((start, len));
+    }
+    Some(deletions)
+}
+
+#[inline]
+fn read_snapshots(blob: &[u8], offsets: &[[u8; 4]], lengths: &[[u8; 4]]) -> Option<Vec<(u32, u32)>> {
+    let mut snapshots = Vec::with_capacity(offsets.len());
+    for (&offset, &len) in offsets.iter().zip(lengths) {
+        let (offset, len) = (u32::from_le_bytes(offset), u32::from_le_bytes(len));
+        bald_binary_read::range_end(blob, offset as usize, len as usize)?;
+        snapshots.push((offset, len));
+    }
+    Some(snapshots)
+}
+
+/// How many sections each sparse table has a row for.
+struct Sparse {
+    sized: usize,
+    hashed: usize,
+    relocated: usize,
+    snapshot_len: usize,
+}
+
+impl Sparse {
+    /// The counts that a blob's flags tell. They do not tell the length of the snapshots.
+    fn stored(flags: &[u8]) -> Self {
+        let count = |stores: fn(u8) -> bool| flags.iter().filter(|&&flag| stores(flag)).count();
+        Self {
+            sized: count(|flag| matches!(flag & CHECK_BITS, 0 | 8)),
+            hashed: count(|flag| flag & CHECK_BITS == 0),
+            relocated: count(|flag| flag & 4 != 0),
+            snapshot_len: 0,
+        }
+    }
+    /// Count every sparse table while validating the sections that supply it.
+    #[inline]
+    fn of(sections: &[SecFp], data: &[u8], incremental: bool) -> Option<Self> {
+        let (mut sized, mut hashed, mut relocated) = (0usize, 0usize, 0usize);
+        let mut snapshot_len = 0usize;
+        for section in sections {
+            u32::try_from(section.body.len).ok()?;
+            sized += usize::from(stores_size(section.check));
+            hashed += usize::from(section.check == SectionCheck::Hashed);
+            relocated += usize::from(section.relocated);
+            if incremental {
+                snapshot_len = snapshot_len.checked_add(snapshot_len_of(section, data)?)?;
+            }
+        }
+        Some(Self { sized, hashed, relocated, snapshot_len })
+    }
+}
+
+/// Only riscv64 blobs carry deletions; elsewhere a section that lost
+/// bytes keeps its smaller job size, which no patch accepts.
+#[inline]
+fn stored_deletions(arch: Arch, deletions: &[SectionDeletion]) -> &[SectionDeletion] {
+    if arch == Arch::Riscv64 { deletions } else { &[] }
+}
+
 fn split_payload(blob: &[u8], sections: usize) -> Option<(&[u8], WindowProofs<'_>)> {
     if blob.get(PATCH_MODE_OFFSET)? & PATCH_WINDOW_PROOFS != 0 {
         WindowProofs::split(blob, sections)
@@ -549,6 +730,7 @@ fn split_payload(blob: &[u8], sections: usize) -> Option<(&[u8], WindowProofs<'_
 pub fn decode_patch_blob(blob: &[u8]) -> Option<PatchBlobView<'_>> {
     let header = PatchBlobHeader::decode(blob)?;
     let nsec = header.section_count;
+    let snapshot_table_len = if header.incremental { nsec.checked_mul(4)? } else { 0 };
     let (blob, window_proofs) = split_payload(blob, nsec)?;
     // Every read below must be inside the blob before it happens: this
     // decoder runs on an on-disk file where torn writes are a fact of
@@ -558,20 +740,15 @@ pub fn decode_patch_blob(blob: &[u8]) -> Option<PatchBlobView<'_>> {
     let align =
         |cursor: &mut Cursor<'_>| cursor.skip(cursor.position().checked_next_multiple_of(8)? - cursor.position());
     align(&mut cursor)?;
-    let u32_table_len = nsec.checked_mul(4)?;
     // Sizes are stored for hashed and output-compared sections, section
     // hashes for hashed ones, and window hashes for relocated ones.
     let sizes_off = cursor.position();
-    let mut sizes = Vec::with_capacity(nsec);
-    for &flag in flags {
-        sizes.push(if has_size_word(flag)? { cursor.read_u32_le()? } else { 0 });
-    }
+    let sizes = read_sizes(&mut cursor, flags)?;
     align(&mut cursor)?;
     let sechash_off = cursor.position();
     let (sechash, sechash_slot) = read_hashes(&mut cursor, flags, |flag| flag & CHECK_BITS == 0)?;
     let winhash_off = cursor.position();
     let (winhash, window_slot) = read_hashes(&mut cursor, flags, |flag| flag & 4 != 0)?;
-    let snapshot_table_len = if header.incremental { u32_table_len } else { 0 };
     let offsets = cursor.take(snapshot_table_len)?.as_chunks::<4>().0;
     align(&mut cursor)?;
     let lengths = cursor.take(snapshot_table_len)?.as_chunks::<4>().0;
@@ -581,47 +758,10 @@ pub fn decode_patch_blob(blob: &[u8]) -> Option<PatchBlobView<'_>> {
     align(&mut cursor)?;
     let sym_slots = read_symbol_slots(&mut cursor, header.symtab_slot_count, SymbolTableId::from_u32)?;
     let dynsym_slots = read_symbol_slots(&mut cursor, header.dynsym_slot_count, DynamicSymbolId::from_u32)?;
-    let rows = records::<16>(&mut cursor, header.fde_count)?;
-    let mut fdes = Vec::with_capacity(header.fde_count);
-    for row in rows {
-        let out_off = row.u64_le::<8>();
-        fdes.push(FdeBlobRec {
-            in_off: row.u32_le::<0>(),
-            len: row.u32_le::<4>(),
-            out_off: (out_off != u64::MAX).then_some(out_off),
-        });
-    }
-    let mut jobs = FxHashMap::default();
-    for row in records::<16>(&mut cursor, header.job_count)? {
-        // A job names one of this object's sections: the patch indexes the
-        // per-section tables with it.
-        let section = SectionId::from_u32(row.u32_le::<0>());
-        if section.index() >= nsec {
-            return None;
-        }
-        jobs.insert(section, (row.u64_le::<8>(), u64::from(row.u32_le::<4>())));
-    }
-    let mut deletions: FxHashMap<SectionId, Vec<(u32, u32)>> = FxHashMap::default();
-    if header.arch == PatchArch::Riscv64 {
-        let count = cursor.read_u32_le()? as usize;
-        cursor.skip(4)?;
-        for row in records::<12>(&mut cursor, count)? {
-            let section = SectionId::from_u32(row.u32_le::<0>());
-            let (start, len) = (row.u32_le::<4>(), row.u32_le::<8>());
-            let ranges = deletions.entry(section).or_default();
-            // Sorted and disjoint, or the input-to-output map is not one.
-            if len == 0 || ranges.last().is_some_and(|&(prev, plen)| u64::from(prev) + u64::from(plen) > start.into()) {
-                return None;
-            }
-            ranges.push((start, len));
-        }
-    }
-    let mut rela_snap = Vec::with_capacity(offsets.len());
-    for (&offset, &len) in offsets.iter().zip(lengths) {
-        let (ro, rl) = (u32::from_le_bytes(offset), u32::from_le_bytes(len));
-        bald_binary_read::range_end(blob, ro as usize, rl as usize)?;
-        rela_snap.push((ro, rl));
-    }
+    let fdes = records::<16>(&mut cursor, header.fde_count)?.map(|row| FdeBlobRec::read(&row)).collect();
+    let jobs = read_jobs(&mut cursor, header.job_count, nsec)?;
+    let deletions = if header.arch == PatchArch::Riscv64 { read_deletions(&mut cursor)? } else { FxHashMap::default() };
+    let rela_snap = read_snapshots(blob, offsets, lengths)?;
     Some(PatchBlobView {
         window_proofs,
         aggregate_hash: header.aggregate_hash,
@@ -659,6 +799,3 @@ pub fn decode_patch_blob(blob: &[u8]) -> Option<PatchBlobView<'_>> {
         blob,
     })
 }
-
-#[cfg(test)]
-mod tests;

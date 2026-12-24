@@ -1,4 +1,4 @@
-use bald_input_cache_fingerprint::fields::independent;
+use bald_input_patch_relocs::fields::independent;
 
 #[test]
 fn transplants_distinguish_overlap_from_unordered_independent_fields() {

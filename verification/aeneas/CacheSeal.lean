@@ -17,15 +17,6 @@ theorem masked_get (b : Bytes) (len : b.length = 152) (i : Nat) : (masked b)[i]?
   rw [blank_get _ _ _ _ (by omega),blank_get _ _ _ _ (by omega),blank_get _ _ _ _ (by omega),blank_get _ _ _ _ (by omega)]
   split_ifs <;> first | rfl | omega
 
-/-- Storing inside of a part. -/
-theorem put_part (d x : Bytes) (a n k : Nat) (inside : k + x.length ≤ n) (room : a + n ≤ d.length) : part (put d (a + k) x) a n = put (part d a n) k x := by
-  have len := part_length d a n room
-  apply List.ext_getElem?
-  intro j
-  rw [put_get _ _ _ (by omega)]
-  simp only [part,Stub.field,List.getElem?_take,List.getElem?_drop,put_get d (a + k) x (by omega)]
-  split_ifs <;> first | rfl | omega | (congr 1; omega)
-
 /-- The checksum of an entry does not cover itself. -/
 theorem masked_put (b x : Bytes) (len : b.length = 152) (lx : x.length = 4) : masked (put b 44 x) = masked b := by
   apply List.ext_getElem?

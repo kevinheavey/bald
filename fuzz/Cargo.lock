@@ -2900,7 +2900,6 @@ dependencies = [
  "bald-binary-read",
  "bald-elf-incr-route",
  "bald-elf-types",
- "bald-input-cache-fingerprint",
  "bald-input-fingerprint",
  "bald-input-patch-spans",
 ]

@@ -125,9 +125,27 @@ Two of an entry's tables are packed. [CacheGc](../verification/aeneas/CacheGc.le
 that the reader of the GC table gives exactly the lists that its bytes store and refuses
 all other bytes (`gc_read`), and that the writer stores them (`gc_written`).
 [MergeScanBlob](../verification/aeneas/MergeScanBlob.lean) does this for merged sections.
-Both take from `bytemuck` that a cast keeps the bytes. For the patch,
-[PatchHead](../verification/aeneas/PatchHead.lean) proves this of its first 112 bytes.
-Its tables have no such theorem yet.
+Both take from `bytemuck` that a cast keeps the bytes.
+
+The patch of an entry says what the link before knew of the object: which sections it had, their
+sizes and hashes, where each went in the output, its symbols, frames and relocation records.
+[PatchBack](../verification/aeneas/PatchBack.lean) proves that this reads back
+(`read_back`). If `PatchBlobPlan::new` accepts an object, `encode_into` fills the buffer, and
+`decode_patch_blob` gives the header, every table and the window proofs again. The kept relocation
+records are where the blob says.
+
+- The flags read back with the marks of the jobs: 128 for a dropped section and 64 for one that
+  the layout made shorter.
+- A section without a stored size or hash reads as zero, as `View` states.
+- The theorem covers every target but riscv64, whose blobs also carry deletions.
+- It assumes that each job names a section of the object and that the frame section is not number
+  2³² − 1. The writer also returns no blob for a job that names another section.
+- `check_order`, which looks at each window proof, is arbitrary: the reader calls it with the bytes
+  for which the writer called it.
+
+For the proof, the reader and the writer became one function for each table. For the same bytes, four objects
+take 3 to 6% fewer instructions to read and 2 to 15% fewer to write, except that the smallest takes 0.3% more
+to write.
 
 A link takes the tables of an object from the entry with its path.
 [CacheLookup](../verification/aeneas/CacheLookup.lean) proves that this entry must have the

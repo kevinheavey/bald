@@ -1,6 +1,11 @@
-use super::*;
+//! The tables of a patch blob, as a link writes them and reads them back.
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_fingerprint::{FileSpan, RelaRecords, SecFp};
+use bald_elf_types::Arch;
+use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan, decode_patch_blob};
+use bald_input_cache_types::patch_header::PATCH_BLOB_HEADER_LEN;
+use bald_input_cache_types::{SectionCopyRecord, SectionDeletion, SymbolSlot};
+use bald_input_fingerprint::{FileSpan, Fingerprint, RelaRecords, SecFp, SectionCheck};
+use bald_input_types::{SectionId, SymbolId, SymbolTableId};
 
 #[test]
 fn patch_blob_plan_couples_validation_size_and_encoding() {
@@ -59,7 +64,9 @@ fn patch_blob_plan_couples_validation_size_and_encoding() {
     let decoded = decode_patch_blob(&exact).unwrap();
     assert_eq!(decoded.shdr_hash, fingerprint.shdr_hash);
     // A corrupt job naming a section the object lacks is no cache.
-    let job = plan.layout.jobs;
+    // Eight tables come before the jobs, each of one row and eight bytes.
+    let job = PATCH_BLOB_HEADER_LEN + 8 * 8;
+    assert_eq!(exact[job + 8..job + 16], 31u64.to_le_bytes());
     let mut corrupt = exact.clone();
     Le::put_at(&mut corrupt, job, 1u32);
     assert!(decode_patch_blob(&corrupt).is_none());
@@ -84,8 +91,10 @@ fn patch_blob_plan_couples_validation_size_and_encoding() {
     assert_eq!(decoded.sechash, [23, 0, 0, 0, 23]);
     assert_eq!(decoded.winhash, [29, 0, 29, 0, 0]);
     let offsets = |index| decoded.hash_field_offsets(SectionId::from_u32(index)).unwrap();
-    assert_eq!(offsets(4).section, Some(plan.layout.section_hashes + 8));
-    assert_eq!(offsets(2).relocation_window, Some(plan.layout.window_hashes + 8));
+    // Behind the flags and three sizes, each padded: two section hashes, then two window hashes.
+    let hashes = PATCH_BLOB_HEADER_LEN + 8 + 16;
+    assert_eq!(offsets(4).section, Some(hashes + 8));
+    assert_eq!(offsets(2).relocation_window, Some(hashes + 16 + 8));
     assert!(offsets(2).section.is_none() && offsets(4).relocation_window.is_none());
     for end in 0..blob.len() {
         assert!(decode_patch_blob(&blob[..end]).is_none(), "accepted truncation at {end}");

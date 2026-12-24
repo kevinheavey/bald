@@ -1130,8 +1130,8 @@ static links don't need that crate.
 statement that [stream 11](#stream-11-incremental-equivalence) can use. For 91 it is
 [what is known when a patch is tried](link-cache.md#when-a-patch-may-be-tried). For 92 it is
 [what a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache), proved for the header,
-entries, notes and checksums. Still open are the tables of the patch inside an entry, and
-that the store puts each table in its place (`Filled`).
+entries, notes and checksums, and for the patch inside an entry. Still open is that the store
+puts each table in its place (`Filled`).
 
 | Stream | Claim | Start with |
 | --- | --- | --- |
