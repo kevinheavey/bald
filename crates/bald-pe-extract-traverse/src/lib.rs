@@ -101,6 +101,7 @@ pub fn extract<'a>(
         replay: recorded_members,
         arm64ec,
         types_ahead,
+        archive_origins,
         ..
     } = cache;
     check_inputs(paths.len(), datas.len(), objects.len(), object_slots.len())?;
@@ -536,6 +537,8 @@ pub fn extract<'a>(
             PreparedWalk::Lld { symbol_count, eager_parsed, queue_defined, stage_two, lto_output } => {
                 use bald_pe_extract_queue as queue;
                 let defaults: rustc_hash::FxHashSet<usize> = requesters.iter().map(|&(slot, _)| slot).collect();
+                // A library `/wholearchive` loaded whole has nothing left to offer.
+                let offers = |slot: &usize| !defaults.contains(slot) && !archive_origins.contains_key(&paths[*slot]);
                 let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
                     .map(|i| {
                         (
@@ -543,9 +546,7 @@ pub fn extract<'a>(
                             queue::Step::Object(&eager_parsed[i]),
                         )
                     })
-                    .chain(
-                        archives.keys().filter(|slot| !defaults.contains(slot)).map(|&s| (s, queue::Step::Library(s))),
-                    )
+                    .chain(archives.keys().filter(|slot| offers(slot)).map(|&s| (s, queue::Step::Library(s))))
                     .collect();
                 steps.sort_by_key(|&(slot, _)| slot);
                 // lld-link keeps what it loaded before code generation.
