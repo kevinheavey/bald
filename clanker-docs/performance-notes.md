@@ -10290,7 +10290,7 @@ with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
 | --- | ---: | ---: | ---: |
 | Godot, i9-14900K | 1,052 ms | 810 ms | 593 ms |
 | Debug Clang, i9 | 2,366 ms | 1,975 ms | 1,248 ms |
-| Chromium, i9 | 29-39 s | 22-24 s | 5.5-7.6 s |
+| Chromium, i9 | 29-39 s | 9.0 s | 5.2 s |
 | Godot, EPYC 9454P (6.8, loaded host) | 3,107 ms | 1,458 ms | 1,194 ms |
 | Debug Clang, EPYC (loaded host) | 2,377 ms | 2,027 ms | 1,941 ms |
 
@@ -10305,6 +10305,12 @@ with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
   input and run on 16 workers; 24 and 48 were slower on both hosts.
 - **The type merge** has a pool of its own where CPUs are idle. In the shared
   one it held 11 of 12 workers for 600 ms while COMDAT planning ran on four.
+- **Huge pages within a budget.** Only ELF links priced their huge-page advice
+  against free memory. A PE link asked for them without limit, and on a host
+  with fragmented memory each fault compacted it: 32,000 direct compactions
+  and a quarter of Chromium's CPU in one kernel spin lock. With the budget and
+  the watch on free blocks it takes 9 s instead of 20, with no compaction.
+  Godot loses 2% while few huge pages are free, and nothing otherwise.
 - **Rare kinds noted once** (`bald-coff-index`). Debug Clang selects 12.7
   million sections and 30 million symbol records. A dozen passes read them all
   to find import headers, `.edata`, weak externals or COMMONs, 10-30 ms each.

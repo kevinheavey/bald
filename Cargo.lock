@@ -2907,9 +2907,11 @@ dependencies = [
  "bald-execution",
  "bald-input-name",
  "bald-jobserver",
+ "bald-memory-advice",
  "bald-par",
  "bald-performance-policy",
  "bald-pool-policy",
+ "bald-rayon",
  "bald-thread-reservoir",
  "tempfile",
 ]

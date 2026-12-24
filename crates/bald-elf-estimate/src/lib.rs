@@ -229,6 +229,25 @@ pub fn short_link_bytes(inputs: &[Input]) -> u64 {
     total
 }
 
+/// Allow a PE link huge pages, within what its memory needs and the host has
+/// free (`bald_memory_advice::configure`).
+///
+/// Its metadata takes some three times its inputs' bytes: 14 GB for Debug
+/// Clang's 5, 47 for Chromium's 18. Unbounded, Chromium's faults compacted
+/// fragmented memory 32,000 times, the kernel taking half the link's CPU: 20 s,
+/// against 8.8 bounded.
+pub fn allow_pe_huge_pages(par: &bald_par::Par, inputs: &[Input<'_>]) {
+    use rayon::iter::ParallelIterator as _;
+    bald_memory_advice::allow_thp_for_link();
+    if cfg!(target_os = "linux") {
+        let bytes: u64 = par.iter(inputs).map(price).sum();
+        // `configure` takes half of what it is given for the metadata, and bounds
+        // advice once that passes a quarter of the free huge pages. Given the
+        // full need, it bounded Godot's 5 GB with 8.5 GB free: 4% slower.
+        bald_memory_advice::configure(bytes.saturating_mul(3));
+    }
+}
+
 /// The size of `input`, from `primed` when it priced this input.
 pub fn input_size_estimate(primed: Option<&PrimedSizes>, input: &Input) -> u64 {
     if let Some(primed) = primed {
