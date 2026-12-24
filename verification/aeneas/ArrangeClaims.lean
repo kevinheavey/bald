@@ -1,4 +1,5 @@
 import TableRows
+import CommonRows
 import NumberedRows
 import TlsParts
 import ThreadSections
@@ -36,10 +37,14 @@ structure Ran (d : BaldStage.Demand) (sizes : List Nat) (s : Sections) (m : Bald
     out p.block.id ≠ out (meant a).block.id
   /-- Output sections have small numbers. -/
   small : ∀ p, Copied s m t p → out p.block.id < 2^32 - 3
-  /-- The tables have the slots of COMMON symbols and of the note, too. -/
-  rest : ∀ p, Copied s m t p → ∀ q n, .part q ∈ tail (out p.block.id) →
-    (BaldStage.cargo q,n) ∈ BaldStage.slotted (pieces meant (mine (out p.block.id)) (tail (out p.block.id))) →
-      ∀ es, BaldStage.Spot s m b t.job.source.input es q.block.id (out p.block.id,n)
+  /-- What a step appends to a section: pieces, a block of COMMON symbols, and pieces. The table of COMMON symbols has the
+  offsets of the block, which `CommonPack.pack_exact` packs from the end of the section on. -/
+  blocks : ∀ k, ∃ (before : List Tail) (cs : List BinDelivers.Part) (after : List Tail), tail k = before ++ (cs.map .part ++ after) ∧
+    (∀ e ∈ cs.zip (RunPacking.pack (RunPacking.pack 0 ((pieces meant (mine k) before).map Prod.snd)).2 (cs.map fun p => (BaldStage.cargo p).2)).1,
+      CommonRows.Row s b t.job.source.input e.1 k e.2) ∧
+    /- The other part is the note for a build ID. -/
+    ∀ q n, .part q ∈ before ++ after → (BaldStage.cargo q,n) ∈ BaldStage.slotted (pieces meant (mine k) (tail k)) →
+      ∀ es, BaldStage.Spot s m b t.job.source.input es q.block.id (k,n)
   /-- Bald merges no section without bytes. -/
   zeros : ∀ p ∈ t.job.parts, p.zeroFill = true → Copied s m t p
   /-- The order of the command line is the order of these numbers. -/
@@ -61,6 +66,26 @@ def Supplied (s : Stages σ) : Prop :=
     ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t → Nonempty (Ran d sizes o m p.binding t)
 
 variable {d : BaldStage.Demand} {sizes : List Nat} {s : Sections} {m : BaldStage.Match} {b : BaldStage.Binding σ} {t : Target}
+
+/-- What later steps append has the places of the tables, too. -/
+theorem Ran.rest (R : Ran d sizes s m b t) (k : Nat) (q : BinDelivers.Part) (n : Nat) (mq : .part q ∈ R.tail k)
+    (me : (BaldStage.cargo q,n) ∈ BaldStage.slotted (pieces R.meant (R.mine k) (R.tail k))) (es) :
+    BaldStage.Spot s m b t.job.source.input es q.block.id (k,n) := by
+  obtain ⟨before_,cs,after,shape,rows,others⟩ := R.blocks k
+  have split : pieces R.meant (R.mine k) (R.tail k) = pieces R.meant (R.mine k) before_ ++ (cs.map BaldStage.cargo ++ after.map Tail.cargo) := by
+    have same : (cs.map Tail.part).map Tail.cargo = cs.map BaldStage.cargo := by rw [List.map_map]; exact List.map_congr_left fun _ _ => rfl
+    simp only [pieces,shape,List.map_append,same,List.append_assoc]
+  by_cases common : q ∈ cs
+  · have once := R.kept.once k
+    rw [split] at once me
+    exact CommonRows.block_spots once (Eq.refl _) rows q common n me
+  · refine others q n ?_ me es
+    rw [shape] at mq
+    simp only [List.mem_append,List.mem_map] at mq ⊢
+    rcases mq with h | ⟨_,h,e⟩ | h
+    · exact .inl h
+    · cases e; exact absurd h common
+    · exact .inr h
 
 /-- Thread-local data has output sections of its own. -/
 theorem Ran.alone (R : Ran d sizes s m b t) (chosen : Selects d t) : ∀ a ∈ R.all, Loaded a → R.meant a ∈ t.tls →
@@ -84,7 +109,7 @@ theorem Ran.delivered (R : Ran d sizes s m b t) (chosen : Selects d t) (scanned 
   toKept := R.kept
   alone := R.alone chosen
   threads := chosen.kinds.1
-  tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) R.rest
+  tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) fun p _ q n mq me es => R.rest _ q n mq me es
   arrays := fun numbers p mp some_ q mq same first =>
     .inr (.inr (arrays_delivered R.kept.meets R.held (R.sorted numbers) R.spots p mp some_ q mq same first))
   routines n mn := by

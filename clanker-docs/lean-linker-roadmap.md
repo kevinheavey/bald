@@ -543,14 +543,17 @@ shows. It has a copy of the conditions, so change both together:
   - Serial binner, for fewer than 8,192 sections, `-r`, `--unique` and SHF_GNU_MBIND: `file_placements[shndx] = Placement { out_sec:
     idx.into(), offset }` in the closure `assign` of [lib.rs](../crates/bald-layout-bin-serial/src/lib.rs) is assumed. `idx` and `offset`
     are the results of the proved lookup and of `store`. Aeneas does not translate the closure. Moving the store and
-    the row, or the fields of `Stored`, to functions costs one to five instructions per section with `--unique`, so do not split it like that.
+    the row, or the fields of `Stored`, to functions costs up to 25,000 instructions in an ordinary link of 7,000 sections and up to five
+    for each section with `--unique`. So a closure of its own for `--unique` does not help.
   - Sorts: [StoredOffsets](../verification/aeneas/StoredOffsets.lean) proves that `store` gives each input the offset that it is paired
     with and changes no other row. The callers pair the inputs with the result of `assign`. Assumed is the write in `Rows` in
     [lib.rs](../crates/bald-layout-bin-order/src/lib.rs), `self[input.file().index()][input.section().index()].offset = offset`. Aeneas
     rejects a write through a slice of mutable slices, and stream 79 does not plan to change that.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
     [lib.rs](../crates/bald-layout-bin-ordering/src/lib.rs) is assumed as a whole.
-- The tables also have the slots of COMMON symbols and of the note for a build ID (`rest`).
+- The COMMON symbols of a section are one block, and `s.commons` has the offsets that `pack_checked` gave them from the end of the
+  section on (`blocks`). [CommonRows](../verification/aeneas/CommonRows.lean) derives their places from it. The note for a build ID has
+  the place of its section.
 - The tables have rows for sections with contents and for COMMON symbols only (`Tidy`). `ArrangeClaims.numbered` derives from it that
   no two rows are about one section, which stage 85 needs (`Numbered`).
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. `pack_section` does this in the parallel
