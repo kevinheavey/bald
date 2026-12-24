@@ -243,6 +243,18 @@ def Refers (x : Inputs) (o i : Nat) (t : Target) (kind : Nat) : Prop :=
     ((∀ p < x.size, ∀ j < x[p]!.symbols.size, x[p]!.symbols[j]!.name = s.name → strength x p x[p]!.symbols[j]! = 0) ∧
       t = .open_ s.name (s.bind == 2) ∧ kind = 0)
 
+/-- The size and alignment of COMMON storage: the largest that any file asks for. -/
+def commonSize (x : Inputs) (name : List Nat) : Nat × Nat :=
+  x.foldl (fun n o => o.symbols.foldl (fun n s =>
+    if s.name == name && s.bind != 0 && s.common then (max n.1 s.size,max n.2 s.value) else n) n) (0,1)
+
+/-- The size of the thing that symbol `i` of file `o` refers to. It is that of the definition, not of the reference. -/
+def Sized (x : Inputs) (o i n : Nat) : Prop :=
+  let s := x[o]!.symbols[i]!
+  if s.bind = 0 then n = s.size
+  else ∀ p j, Wins x p j → let d := x[p]!.symbols[j]!
+    d.name = s.name → n = if d.common then (commonSize x d.name).1 else d.size
+
 /-- No two ordinary definitions of one name. -/
 def Single (x : Inputs) : Prop :=
   ∀ o < x.size, ∀ i < x[o]!.symbols.size, ∀ p < x.size, ∀ j < x[p]!.symbols.size,

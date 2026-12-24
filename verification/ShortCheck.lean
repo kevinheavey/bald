@@ -103,6 +103,12 @@ def Bound.refers (g : Bound) (o i : Nat) : Option (Target × Nat) :=
     | some (_,p,j) => let t := g.x[p]!.symbols[j]!; some (t.target p,t.kind)
     | none => some (.open_ s.name (s.bind == 2),0)
 
+def Bound.size (g : Bound) (o i : Nat) : Nat :=
+  let s := g.x[o]!.symbols[i]!
+  if s.bind == 0 then s.size else (g.globals[s.name]?).elim 0 fun (_,p,j) =>
+    let d := g.x[p]!.symbols[j]!
+    if d.common then (commonSize g.x d.name).1 else d.size
+
 /-- A program at one address, with tables for a quick look into its memory. -/
 structure Ready where
   file : ByteArray
@@ -300,6 +306,7 @@ def placeRow (name : List Nat) (a : Nat) : Solve Unit := do
 /-- The function behind a jump. -/
 def follow (a : Nat) : Option Nat := do
   let a := if m.number a 4 == some 0xfa1e0ff3 then a+4 else a
+  let a := if m.number a 1 == some 0xf2 then a+1 else a
   guard (m.number a 2 == some 0x25ff)
   let q ← m.names (a+2) 4 (-4)
   match ← m.word q with
@@ -647,10 +654,11 @@ def distinct (ds : List (Nat × Nat)) : Bool :=
   (List.range (ds.size-1)).all fun i => ds[i]!.1+ds[i]!.2 ≤ ds[i+1]!.1
 
 def holds (m : Memory) (a n : Nat) (r : Range) (v : Int) : Bool :=
-  m.number a n == some (v % 256^n).toNat && match r with
-    | .signed => -(256^n/2) ≤ v && v < 256^n/2
-    | .unsigned => 0 ≤ v && v < 256^n
-    | .either => -(256^n/2) ≤ v && v < 256^n
+  let u := (v % 2^64).toNat
+  m.number a n == some (u % 256^n) && match r with
+    | .signed => -(256^n/2) ≤ signed u && signed u < 256^n/2
+    | .unsigned => u < 256^n
+    | .either => u < 256^n || -(256^n/2) ≤ signed u && signed u < 0
     | .wrap => true
 
 variable (l : Layout)
@@ -683,8 +691,10 @@ def means (data : Array (Nat × Nat)) (tp gap : Nat) (t : Target) (symbolKind si
     | .tableSlot => (m.number p n).any fun v =>
         let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
         m.word q == some (l.word g.x t symbolKind) && quiet data q
-    | .fromTable => holds m p n range (a+addend-table)
-    | .tableCall => if symbolKind == 10 then (m.number p n).any fun v => follow m (((v : Int)+table-addend) % 2^64).toNat == some a
+    | .fromTable => match l.word g.x t symbolKind with
+      | .number v => holds m p n range (v+addend-table)
+      | .chosen _ => false
+    | .tableCall => absent g.x t || if symbolKind == 10 then (m.number p n).any fun v => follow m (((v : Int)+table-addend) % 2^64).toNat == some a
         else holds m p n range (a+addend-table)
     | .table => holds m p n range (table+addend-p)
     | .thread => absent g.x t || holds m p n range (offset+addend)
@@ -841,7 +851,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
         | .open_ n weak => served[n]?.getD false && (weak || (l.names n).isSome)) s!"{where_}: missing target"
       let good := fun k p addend =>
         let u := spot x t kind addend
-        means g m l writable tp (l.gap o s) u.1 kind x[o]!.symbols[r.symbol]!.size k u.2 p
+        means g m l writable tp (l.gap o s) u.1 kind (if k == 32 || k == 33 then g.size o r.symbol else 0) k u.2 p
       test (match l.changed o s n, c with
         | none, _ => good r.kind (l.place o s r.offset) r.addend
         | some _, none => false

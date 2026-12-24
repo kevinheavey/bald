@@ -73,7 +73,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 869 lines of code and 252 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 878 lines of code and 253 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -83,7 +83,8 @@ another rule, so its files are checked for the objects that its `--trace` names.
 
 - All four make files that the description accepts: a C program with glibc, with and without `--gc-sections`, a C++
   program with exceptions and thread-local strings, with and without a search table, and a small one without libraries. Also a
-  C program with `--defsym`, `--wrap`, `.ctors`, thread-local variables of the large code model and CREL relocations, as far as each linker supports them.
+  C program with `--defsym`, `--wrap`, `.ctors`, thread-local variables of the large code model, `@size`, a negative absolute symbol and CREL relocations, as
+  far as each linker supports them.
 - The same for static PIEs, with and without packed relocations (`-z pack-relative-relocs`), and with up to 6 faults in the tables
   that the startup code reads. The checker tries two load addresses, while the description speaks about all of them.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same

@@ -264,11 +264,6 @@ def cut (o : Object) (s : Section) (i : Nat) : Bool :=
   (s.records o).any (·.stop == i) || s.merges && s.entry != 0 && i % s.entry == 0 &&
     (!s.strings || (List.range s.entry).all fun k => byte o.bytes (s.offset+i-1-k) == 0)
 
-/-- The size and alignment of COMMON storage: the largest that any file asks for. -/
-def commonSize (x : Inputs) (name : List Nat) : Nat × Nat :=
-  x.foldl (fun n o => o.symbols.foldl (fun n s =>
-    if s.name == name && s.bind != 0 && s.common then (max n.1 s.size,max n.2 s.value) else n) n) (0,1)
-
 def Layout.address (l : Layout) (x : Inputs) : Target → Nat
   | .inside o s i => l.place o s i
   | .number v => v
@@ -293,19 +288,21 @@ def threadSize (hs : List Header) : Nat := threadPointer hs - (template hs).elim
 inductive Range where
   | signed | unsigned | either | wrap
 
-/-- The field of `n` bytes at `a` holds this number. -/
+/-- The field of `n` bytes at `a` holds this number. Addresses count modulo 2^64. -/
 def Memory.holds (m : Memory) (a n : Nat) (r : Range) (v : Int) : Prop :=
-  m.number a n = some (v % 256^n).toNat ∧ match r with
-    | .signed => -(256^n/2) ≤ v ∧ v < 256^n/2
-    | .unsigned => 0 ≤ v ∧ v < 256^n
-    | .either => -(256^n/2) ≤ v ∧ v < 256^n
+  let u := (v % 2^64).toNat
+  m.number a n = some (u % 256^n) ∧ match r with
+    | .signed => -(256^n/2) ≤ signed u ∧ signed u < 256^n/2
+    | .unsigned => u < 256^n
+    | .either => u < 256^n ∨ -(256^n/2) ≤ signed u ∧ signed u < 0
     | .wrap => True
 
 /-- Code at `a` that jumps to the function that the resolver at `f` has chosen: `jmp *slot(%rip)`,
-perhaps behind `endbr64`. -/
+perhaps behind `endbr64` and with the prefix `bnd`. -/
 def Jumps (m : Memory) (a f : Nat) : Prop :=
-  ∃ skip ∈ [0,4], (skip = 4 → m.number a 4 = some 0xfa1e0ff3) ∧ m.number (a+skip) 2 = some 0x25ff ∧
-    ∃ d ∈ m.number (a+skip+2) 4, m.word ((a+skip+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64) = some (.chosen f)
+  ∃ front ∈ [[],[0xf3,0x0f,0x1e,0xfa],[0xf2],[0xf3,0x0f,0x1e,0xfa,0xf2]], let p := a+front.length
+    (∀ i < front.length, m (a+i) = some (.byte front[i]!)) ∧ m.number p 2 = some 0x25ff ∧
+    ∃ d ∈ m.number (p+2) 4, m.word ((p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64) = some (.chosen f)
 
 /-- What a relocation puts into its field. In the comments, S is the address of the definition, A the addend and P the place of the field. -/
 inductive Formula where
@@ -369,8 +366,7 @@ before the field of the relocation. -/
 structure Change where
   back : Nat
   code : List Nat
-  /-- The new field: its place in the code, its relocation, and what is added to the old addend. An operand
-  counts from the end of its instruction, 4 bytes behind the field, so the old addend has -4 for that. -/
+  /-- The new field: its place in the code, its relocation, and what is added to the old addend. -/
   field : Option (Nat × Nat × Int)
   /-- It also replaces the call that follows, together with its relocation. -/
   call : Bool := false
@@ -386,18 +382,20 @@ def changes (gap kind : Nat) (old : Nat → Nat) (p : Nat) : List Change :=
   let r := old (p-1) / 8 % 8                       -- the register
   let direct := old (p-1) &&& 0xc7 == 5            -- an operand relative to the instruction
   match kind with
-  | 9 | 41 | 42 =>
+  | 9 | 41 | 42 | 43 =>
     let rex := old (p-3)
-    -- With a REX prefix of 48 or 4c, the register moves to the other field of the instruction.
-    let (wide,prefix_) := if kind == 41 then (0,[]) else (1,[rex &&& 0xfb ||| rex / 4 % 2])
+    -- With a prefix that has a bit of the register's number, that bit moves with the register to the other field of the instruction.
+    let (wide,prefix_) := if kind == 41 then (0,[]) else
+      (1,[if kind == 43 then rex / 8 % 2 * 8 + rex / 64 % 2 * 16 + rex / 4 % 2 else rex / 8 * 8 + rex / 4 % 2])
+    -- The old addend has -4, since the operand counted from the end of the instruction. The new one is a plain number.
+    let operand := fun op => if kind == 9 then [] else [⟨2+wide,prefix_ ++ op ++ [0,0,0,0],some (2+wide,11,4),false⟩]
     (match old (p-2), old (p-1) with
-      | 0xff, 0x15 => [⟨2,[0x67,0xe8,0,0,0,0],some (2,2,0),false⟩,⟨2,[0xe8,0,0,0,0,0x90],some (1,2,0),false⟩]
-      | 0xff, 0x25 => [⟨2,[0xe9,0,0,0,0,0x90],some (1,2,0),false⟩]
-      | 0x8b, _ => if direct then
-          [⟨2,[0x8d,old (p-1),0,0,0,0],some (2,2,0),false⟩,⟨2+wide,prefix_ ++ [0xc7,0xc0+r,0,0,0,0],some (2+wide,11,4),false⟩] else []
-      | 0x85, _ => if direct then [⟨2+wide,prefix_ ++ [0xf7,0xc0+r,0,0,0,0],some (2+wide,11,4),false⟩] else []
-      | op, _ => if direct && op < 0x40 && op % 8 == 3 then
-          [⟨2+wide,prefix_ ++ [0x81,0xc0+op-3+r,0,0,0,0],some (2+wide,11,4),false⟩] else [])
+      | 0xff, 0x15 => [⟨2,[0x67,0xe8,0,0,0,0],some (2,4,0),false⟩,⟨2,[0xe8,0,0,0,0,0x90],some (1,4,0),false⟩]
+      | 0xff, 0x25 => [⟨2,[0xe9,0,0,0,0,0x90],some (1,4,0),false⟩]
+      | op, _ => if !direct then []
+          else if op == 0x8b then ⟨2,[0x8d,old (p-1),0,0,0,0],some (2,2,0),false⟩ :: operand [0xc7,0xc0+r]
+          else if op == 0x85 then operand [0xf7,0xc0+r]
+          else if op < 0x40 && op % 8 == 3 then operand [0x81,0xc0+op-3+r] else [])
   | 19 => ((gdForm (before 4) after).map fun f => .ofForm f.1 true).toList
   | 20 => ((subForm gap (before 3) after).map fun f => .ofForm f.1 true).toList
   | 22 => ((ieForm (before 3)).map (.ofForm · false)).toList
@@ -464,8 +462,10 @@ def Means (gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (
     | .slot => ∃ q ∈ m.names p n addend, m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
     | .tableSlot => ∃ v ∈ m.number p n, let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
         m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
-    | .fromTable => m.holds p n range (a+addend-table)
-    | .tableCall => if symbolKind = 10 then ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat a
+    | .fromTable => match l.word x t symbolKind with
+      | .number v => m.holds p n range (v+addend-table)
+      | .chosen _ => False
+    | .tableCall => absent x t = true ∨ if symbolKind = 10 then ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat a
         else m.holds p n range (a+addend-table)
     | .table => m.holds p n range (table+addend-p)
     | .thread => absent x t = true ∨ m.holds p n range (offset+addend)
@@ -580,8 +580,7 @@ def Layout.gone (o s n : Nat) : Bool :=
 /-- Relocation `n` of a kept section: its field, or the code that replaces it, leads to the definition of its symbol. -/
 def Linked (o s n : Nat) (r : Reloc) : Prop :=
   r.kind = 0 ∨ l.gone x o s n = true ∨
-  ∃ t kind, Refers x o r.symbol t kind ∧ l.Has x g (spot x t kind r.addend).1 ∧
-    let size := x[o]!.symbols[r.symbol]!.size
+  ∃ t kind size, Refers x o r.symbol t kind ∧ Sized x o r.symbol size ∧ l.Has x g (spot x t kind r.addend).1 ∧
     let means := fun k p addend => let u := spot x t kind addend; Means x g l (l.gap o s) u.1 kind size k u.2 p
     match l.changed o s n with
     | none => means r.kind (l.place o s r.offset) r.addend

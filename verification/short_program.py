@@ -114,6 +114,9 @@ extern __thread int far_thread;
 int order[4], count, target = 3;
 /* An offset in data counts from the start of the block, whatever the code does. LLD counts from the end. */
 __asm__(".pushsection .rodata\\n.globl offsets\\noffsets: .quad far_thread@dtpoff, far_thread@tpoff\\n.popsection");
+__asm__(".globl minus\\n.set minus, -1\\n.pushsection .rodata\\n.globl sizes\\nsizes: .long far_thread@size, common_table@size, 0\\n.popsection");
+__attribute__((common)) char common_table[40]; extern const int sizes[];
+long get_minus(void);
 static void one(void) { order[count++] = 1; }
 static void two(void) { order[count++] = 2; }
 __attribute__((section(".ctors"), used)) static void (*first)(void) = one;
@@ -132,12 +135,16 @@ int main(void) {
   if (a != b || (long)c != 0x1234) return 1;
   if (count != 4 || order[0] != 2 || order[1] != 4 || order[2] != 3 || order[3] != 1) return 2;
   if (!wrapped) return 3;
+  if (get_minus() != -1) return 5;
+  if (sizes[0] != 4 || sizes[1] != 40 || *(volatile char *)common_table) return 6;
   return get_thread() == 11 ? 7 : 4;
 }
 """
 LARGE = """
 __thread int far_thread = 5; static __thread int near_thread = 6; extern int target;
+__attribute__((common)) char common_table[30];
 int get_thread(void) { return target == 3 ? far_thread + near_thread : 0; }
+long get_minus(void) { long r; __asm__("mov $minus, %q0" : "=r"(r)); return r; }
 """
 
 
