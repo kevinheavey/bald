@@ -605,7 +605,12 @@ class Check:
         spans = sorted((p.place, p.place+max(p.size, 1)) for p in [*self.found, *self.before] if p.name != ".eh_frame")
         starts = [a for a, _ in spans]
 
+        # A patch can also load a member of an archive that nothing used before.
+        added_code = new.section(".bald.text")
+
         def edited(address):
+            if added_code and added_code[3] <= address < added_code[3]+added_code[5]:
+                return True
             i = bisect.bisect_right(starts, address)
             return i and address < max(b for _, b in spans[max(0, i-8):i]) or address in self.slots or address in self.old_slots
 
