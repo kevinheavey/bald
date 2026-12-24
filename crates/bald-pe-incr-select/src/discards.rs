@@ -144,12 +144,12 @@ pub fn hold<'i>(
         .collect()
 }
 
-/// A COMDAT the object keeps whose copy changed though an earlier object
-/// holds an identical one a full link would keep instead (`State::shadowed`),
-/// or a copy of either that brings data the other may not: its name.
+/// A COMDAT whose copy the image keeps from a later object than a full link
+/// would (`State::shadowed`), where the object holds that copy or one before it
+/// and the edit makes the two differ, or brings data the other may not: its name.
 pub fn shadowed_change<'o, 'i>(
     state: &State,
-    object: &CoffObject<'o>,
+    (oi, object): (usize, &CoffObject<'o>),
     (roles, leader_keys): (&[Option<Comdat<'o>>], &[u128]),
     keep: &[Option<bool>],
     image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
@@ -167,12 +167,17 @@ pub fn shadowed_change<'o, 'i>(
         if shadowed && bring.get_or_init(|| bald_pe_comdat::bring_data(object, roles))[si] {
             return Some(key);
         }
-        let shadowed = shadowed && keep[si] == Some(true);
+        let shadowed = shadowed && keep[si].is_some();
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) =
             shadowed.then(|| state.resolve_key(leader_keys[si])).flatten()
         else {
             return None;
         };
+        // One after the image's copy is no link's choice.
+        let after = |owner| bald_pe_incr_load_order::loads_before(state, owner, oi);
+        if keep[si] == Some(false) && state.owner_of(rva).is_some_and(after) {
+            return None;
+        }
         (!crate::same_copy(state, object, si, (rva, symbol.value), image)).then_some(key)
     })
 }

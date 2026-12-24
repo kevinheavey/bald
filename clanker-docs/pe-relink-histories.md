@@ -98,6 +98,7 @@ Each patch below was wrong, and its test failed before the fix.
 | The import library kept `DATA` for a variable that became a function | Full link | `export_kinds` |
 | With GNU ld's rules, so it did for a label that gained a function type | Full link | `export_kinds` |
 | The symbol table and the PDB kept the old end of a resized pseudo-relocation table | Followed | `pseudo_labels` |
+| An object before the one whose COMDAT copy the image keeps changed its own copy, and the image kept the old value | Full link | `shadowed_comdats` |
 
 These always link in full, so no patch of them can be wrong: `/opt:ref`, `/opt:icf`, `/order`,
 `/brepro`, `/release`, ARM64EC, ARM64X and images with DWARF.
