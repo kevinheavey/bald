@@ -135,6 +135,38 @@ fn a_shared_library_that_gains_or_loses_an_interpreter_links_in_full() {
     assert_eq!(interpreted(), None);
 }
 
+/// Neither an unchanged link nor a patch may drop what the user asked to read.
+#[test]
+fn relinks_repeat_the_reports_on_relative_relocations_and_isa_levels() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    std::thread::scope(|scope| {
+        for (option, expected) in
+            [("report-relative-reloc", "R_X86_64_RELATIVE"), ("isa-level-report=all", "x86 ISA needed")]
+        {
+            scope.spawn(move || {
+                let temp = gnu_dir();
+                let dir = temp.path();
+                bald_as(dir, "ld.bfd");
+                let note = "__asm__(\".section .note.gnu.property,\\\"a\\\",@note\\n.p2align 3\\n\
+                    .long 4,16,5\\n.asciz \\\"GNU\\\"\\n.long 0xc0008002,4,1,0\\n.previous\");\n";
+                compile(
+                    dir,
+                    "main.c",
+                    "extern int value(void);\nint (*pointer)(void) = value;\nint main(void) { return pointer(); }\n",
+                );
+                let bin = format!("-B{}", dir.display());
+                for body in ["return 0;", "return 0;", "volatile int x = 0; return x;"] {
+                    compile(dir, "value.c", &format!("{note}int value(void) {{ {body} }}\n"));
+                    let flag = format!("-Wl,--incremental,-z,{option}");
+                    let output = gcc(dir, &["-pie", &bin, "-fuse-ld=bfd", "main.o", "value.o", &flag, "-o", "out"]);
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    assert!(output.status.success() && stderr.contains(expected), "{option} {body}\n{stderr}");
+                }
+            });
+        }
+    });
+}
+
 /// One object reads a library's variable by its offset and by a call, as
 /// `ld -r` of `-fPIE` and `-fPIC` code does. The slot of the offset is not
 /// what the call takes.
