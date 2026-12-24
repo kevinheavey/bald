@@ -10118,3 +10118,56 @@ Before is a release build, after a `ci-test` build without LTO.
 Left alone, as no real link has the shape: thousands of `-rpath` or
 `-allowable_client` options (20,000: 0.3-0.5 s), and GNU scripts for PE with
 as many exact section patterns as sections (20,000: 16 s; GNU ld 8 s).
+
+## Mold 3.1.0 against Bald, ELF and PE (i9-14900K, Linux 6.17, 2026-12-24)
+
+Bald `950e5374bf`, Mold 3.1.0 (`8293c8b8f5`), LLD 23.1.1; interleaved links,
+fresh outputs on ext4, warm inputs, `BALD_CACHE=0`, no incremental layout.
+Development comparisons, not qualification runs.
+
+**Build.** Mold's `dist.sh` now relinks Mold with itself for `--icf=all`. A
+plain `cargo build --release --locked --bin mold` gets the same folding, since
+rustc links with LLD on x86-64 Linux: `.text` is within 0.3% of the official
+binary's, and so were the link times (16 links, 1.660 and 1.658 over Bald).
+
+**ELF.** Over 16 README links (8 rounds) Mold/Bald is 1.66, against 1.70 for
+the previous pin `331ac66366`; Bald is ahead on all 16. ClickHouse debug was
+too noisy to use. Mold 3.1.0 takes 0.98 of the previous pin's time: Godot
+release 0.87, Chrome arm64 release 0.90, Chrome x86-64 release 0.93, but
+Godot debug 1.07 and libmergedlo debug 1.09.
+
+- ICF gathers its edges while it hashes sections (`22eb4e13f`), one pass
+  instead of three: 206 -> 142 ms on Chrome release.
+- The symbol shards' HyperLogLog used 32 of its 2,048 registers, because the
+  hash bits that pick the shard also picked the register (`289964976`).
+  `bald-cardinality` mixes the hash first and tests that case.
+- mimalloc 3.7.2 (`9b7bdb265`): 8-14% less peak memory, by Mold's figures.
+
+**PE.** Mold now links PE images and PDBs, and on this host it is faster than
+Bald on every link tried:
+
+| Link | Bald | Mold 3.1.0 | LLD 23.1.1 |
+| --- | ---: | ---: | ---: |
+| Godot, full PDB (9 rounds) | 1,041 ms | 601 ms | 2,342 ms |
+| Clang, Debug (9 rounds) | 2,372 ms | 1,240 ms | 5,532 ms |
+| Chromium `chrome.dll` (3-4 links each) | 29-39 s | 5.2-7.6 s | |
+
+Mold's Godot runs under Wine. Tmpfs outputs give the same ratios. Chromium's
+LLD repro lacks 2,821 thin-archive members LLD never loaded; Mold opens every
+member, so they were empty objects for both linkers. Nothing here says how
+the two compare on Windows, where the published PE results were measured.
+
+- Width: with 8 threads Godot is level (1,035 against 1,099 ms); with 16 it
+  is 960 against 565. Debug Clang goes 2,417 -> 2,340 ms, Mold 1,412 -> 1,187.
+- By phase on Debug Clang: `pe-pdb-msf` 472 ms at 2.4 CPUs, against 223 ms for
+  all of Mold's PDB writing. `pe-comdat-info` and `pe-comdat-select` take 429
+  ms; Mold selects COMDATs from their keys before it builds any section
+  (`0cef72bd2`), 83 ms.
+- Mold sizes every PDB stream first, then encodes types, symbols and modules
+  straight into the mapped file. Each stream is one contiguous slice; the few
+  pages that belong to free page maps are moved at the end (`dd39c3289`,
+  `b0a2b5452`, `a228fc422`, `f22f5a710`).
+- Chromium: `pe-pdb-msf` alone takes 13-14 s at about 3 CPUs, with 1.6 million
+  faults and no disk reads. The link caused 35,425 direct compaction stalls,
+  and 23% of all samples were in a kernel spin lock. Memory was fragmented
+  (46 days up). Without that phase Bald still takes about 17 s.
