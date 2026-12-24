@@ -42,11 +42,10 @@ def EarlyLocal : List (Option Bool) :=
 
 open bald_input_parse_groups
 
-/-- Every name is two bytes long. Nothing else that a case needs is arbitrary. -/
+/-- Nothing arbitrary that a case needs is more than a zero. -/
 instance : Calls Unit := by
   constructor <;> intros <;>
     first
-    | exact ok ((Array.make 2#usize [65#u8,66#u8]).to_slice,0#u64,0#u64)
     | exact ok 0#u32
     | exact fail .undef
 
@@ -57,8 +56,11 @@ def GroupOrder : Option (List Nat × List Nat) :=
   (value (by_shard (σ := Unit) () (Array.make 4#usize [group 3#u8,group 0#u8,group 3#u8,group 1#u8]).to_slice)).map
     fun (order,offsets) => (order.val.map (·.val),offsets.val.map (·.val))
 
+def keys : bald_input_name.NameHashKeys := Std.Array.repeat 1026#usize 0#u64
+
+/-- The name `AB`. -/
 def GlobalRow : Option Nat :=
-  (value (global_row (σ := Unit) () (Std.Array.empty Std.U8).to_slice ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩)).map (·.len.val)
+  (value (global_row keys (Array.make 3#usize [65#u8,66#u8,0#u8]).to_slice ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩)).map (·.len.val)
 
 /-- An object with three sections has members 1 and 2. -/
 def MissingMember := [value (missing_member (Array.make 2#usize [1#u32,2#u32]).to_slice 3#usize),
@@ -85,7 +87,7 @@ def FilledSlots : Option (List Nat) :=
 def object : Object (σ := Unit) :=
   let row (len : Std.U32) : bald_input_facts.member.GsymMeta := ⟨len,0#u32,0#u64,0#u64⟩
   let none_ : Slice Std.U8 := (Std.Array.empty Std.U8).to_slice
-  { storage := (), keys := (), «name» := toStr "a.o", globals := (Std.Array.empty _).to_slice,
+  { storage := (), keys, «name» := toStr "a.o", globals := (Std.Array.empty _).to_slice,
     headers := ⟨none_,⟨Std.Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,
       (Std.Array.empty _).to_slice,none_⟩,
     symbols :=
@@ -221,13 +223,13 @@ def RowBehind : Option Bool :=
   (value (bald_input_relocations.check_one (toStr "") 5#u32
     (.Full (Array.make 2#usize [⟨9#u64,0#u64,0#i64⟩,⟨1#u64,0#u64,0#i64⟩]).to_slice,false,4#u64))).map fun | .Ok _ => true | .Err _ => false
 
-/-- An archive scan finds the name at offset 1, which is inside a text of two bytes. -/
+/-- An archive scan finds the name `AB` at offset 1. -/
 def ScannedName : Option (List Nat) :=
   let rows : bald_input_scan.rows.Rows (σ := Unit) := {
     storage := (), «name» := toStr "", view := {
       section_headers := { bytes := (Std.Array.empty Std.U8).to_slice, len := 0#usize }, section_names := (Std.Array.empty Std.U8).to_slice,
       section_table_offset := 0#usize, object_type := 1#u16, machine := 62#u16 },
-    keys := (), strtab := (Array.make 2#usize [0#u8,0#u8]).to_slice, extended := (Std.Array.empty Std.U8).to_slice, first_global := 1#usize }
+    keys, strtab := (Array.make 4#usize [0#u8,65#u8,66#u8,0#u8]).to_slice, extended := (Std.Array.empty Std.U8).to_slice, first_global := 1#usize }
   let record : Std.Array Std.U8 24#usize := Array.make 24#usize [1#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8]
   (value (rows.fill (Array.make 1#usize [record]).to_slice (Array.make 1#usize [⟨0#u32,0#u32,0#u64,0#u64⟩]).to_slice)).bind fun
     | (.Ok _,out) => some (out.val.map (·.len.val))

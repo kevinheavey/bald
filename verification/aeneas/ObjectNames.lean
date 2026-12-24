@@ -12,14 +12,14 @@ variable {σ : Type} [Foreign σ] [Calls σ] {τ : Type} [bald_output_apply_type
 
 /-- The rows for binding names belong to the names that the reference reads, with or without a relink cache and an archive scan. -/
 theorem object_file_names {look : BaldStage.Lookup} (layouts : Layouts σ) {par storage options} {nm : Str}
-    {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false) (law : ∀ keys, Names (σ := σ) look keys)
+    {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false) (law : ∀ keys, KeysOf (σ := σ) storage keys → Names look keys)
     (cache : CacheHolds storage a) (before : ScanHolds storage options a) (small : d.val.length < 2^32)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
     (carried : u.file.gsym_meta.val = a.gsym_meta.val.map nameRow) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     List.Forall₂ (fun m s => m.len.val = s.name.length ∧ m.c.val = look.hash s.name ∧ m.h.val % 16 = look.route s.name)
       u.file.gsym_meta.val (f.symbols.toList.drop u.file.first_global.val) := by
   obtain ⟨hs,scan,t,ob,_,keys,lookup,o,record,ct,metas,g,looked⟩ := object_run layouts gnu run ok
-  exact names_indexed (law keys) ob same_ (reads_of ob same_ ok) small carried (globals_hashed cache before ob metas g looked)
+  exact names_indexed (law keys g.hashing) ob same_ (reads_of ob same_ ok) small carried (globals_hashed cache before ob metas g looked)
 
 #print axioms object_file_names
 

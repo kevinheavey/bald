@@ -186,7 +186,7 @@ attribute [returns ↓] policy_returns
 set_option maxHeartbeats 1000000 in
 /-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet`, `QuietTables`, `QuietClasses`
 and `QuietContents` assume the same of the functions outside the translation. -/
-theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
@@ -240,7 +240,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
       omega
   dsimp only
   go probe _p by called
-  go r scan_ by exact scan_sections_returns texts gnu one (by omega) (by omega) short_
+  go r scan_ by exact scan_sections_returns gnu one (by omega) (by omega) short_
   obtain ⟨r,hs'⟩ := r
   dsimp only [Std.uncurry]
   go cf go_ by called
@@ -285,7 +285,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
       intro x mem
       obtain ⟨k,get⟩ := List.mem_iff_getElem?.mp mem
       exact ((names_inside ok_ agree seen syms).2 k x get).1
-    have measured_ : scan.names.lengths.val.length = l.val.length := (scan_named texts gnu short_ scan_).2
+    have measured_ : scan.names.lengths.val.length = l.val.length := (scan_named gnu short_ scan_).2
     have found : scan.groups.val.map (·.val) = (List.range l.val.length).filter fun i => (l.val[i]?).any (·.sh_type.val == 17) :=
       seen.groups (by dsimp only; omega)
     have some_ : scan.groups.val.length ≤ l.val.length := by
@@ -362,7 +362,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     obtain ⟨ct,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
     go r classes by
-      obtain ⟨is,long⟩ := scan_named texts gnu short_ scan_
+      obtain ⟨is,long⟩ := scan_named gnu short_ scan_
       refine classify_returns (fun i inside => ?_) (by rw [is,long])
       obtain ⟨_,_,_,_,_,_,there⟩ := reader_ok gnu_ (by omega) (fun none_ j x here kind => by
         have := seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
@@ -378,7 +378,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     go _x _y by
       exact specified (group_bytes_ok (by
         have := (classify_sized chunked classes)
-        rwa [(scan_named texts gnu short_ scan_).1] at this) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
+        rwa [(scan_named gnu short_ scan_).1] at this) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
     go _x _y by called
     go i3 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_TRANSCODED_MSB])
     through

@@ -292,6 +292,7 @@ LookupBytes	input-name	src/lib.rs	(name, route, confirm)	(rest, route, confirm)	
 LookupPast	input-name	src/lib.rs	let empty = &strtab[..0];	let empty = &strtab[..1];	some []	some [0]	NameLookup	lookup_exact
 LookupHash	input-name	src/lib.rs	let (_, route, confirm) = name_key(keys, name);	let (_, route, confirm) = name_key(keys, rest);	some true	some false	NameLookup	lookup_exact
 LookupLength	input-name	src/lib.rs	(len as u32, name_route_hash(name), confirm)	(len as u32 + 1, name_route_hash(name), confirm)	some 5	some 6	NameLookup	short_exact
+LookupWords	input-name	src/lib.rs	while wi + 4 <= words.len() {	while wi + 3 <= words.len() {	some 24	none	NameTotal	lookup_total
 KeptStem	section-hints	layout-bin-names:src/lib.rs	Some(b'h') => (1, b"hot"),	Some(b'h') => (1, b"hop"),	some [46, 116, 101, 120, 116, 46, 104, 111, 116]	some [46, 116, 101, 120, 116]	KeptText	default_exact
 KeptPlace	section-hints	layout-bin-names:src/lib.rs	Some(b's') => (6, b"split"),	Some(b's') => (5, b"split"),	some [46, 116, 101, 120, 116, 46, 115, 112, 108, 105, 116]	some [46, 116, 101, 120, 116, 46, 101, 120, 105, 116]	KeptText	default_exact
 KeptThird	section-hints	layout-bin-names:src/lib.rs	suffix.get(2) == Some(&b'k')	suffix.get(1) == Some(&b'k')	some [46, 116, 101, 120, 116, 46, 117, 110, 107, 110, 111, 119, 110]	some [46, 116, 101, 120, 116]	KeptText	default_exact

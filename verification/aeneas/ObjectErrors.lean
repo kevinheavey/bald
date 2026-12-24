@@ -42,7 +42,7 @@ theorem file_present {d : Slice Std.U8} {f b} (ok_ : readInfoAs 8 1 (bytes d.val
 set_option maxHeartbeats 1000000 in
 /-- An error of the parser in GNU mode means that the object is in the list of malformed ones. It says nothing about a run that
 panics or does not end. -/
-theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
+theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (restores : Restores σ) (blames : Blames σ) (chunked : Chunked σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
@@ -99,7 +99,7 @@ theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald
   peel h with cf go
   obtain ⟨walk,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
   case inr =>
-    obtain ⟨x,mem,bad⟩ := scan_refuses texts (by exact gnu) short scan_
+    obtain ⟨x,mem,bad⟩ := scan_refuses (by exact gnu) short scan_
     rw [headers.data] at bad
     exact broken_malformed headers ok_ mem bad
   cases walk with
@@ -141,7 +141,7 @@ theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald
     peel h with cf go
     obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
     case inr =>
-      exact slim_refuses (hs := {hs with sections := l}) texts ok_ headers.names (labels_of headers tables repaired) agree seen syms
+      exact slim_refuses (hs := {hs with sections := l}) ok_ headers.names (labels_of headers tables repaired) agree seen syms
         (scan_lto (by exact gnu) scan_) slim_
     peel h with r relocs
     rw [gnu] at relocs
@@ -193,7 +193,7 @@ theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald
     obtain ⟨c,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
     case inr =>
       have reason := (classify_tells chunked _ classes).1 e rfl
-      rw [(scan_named texts (by exact gnu) short scan_).1] at reason
+      rw [(scan_named (by exact gnu) short scan_).1] at reason
       exact unordered_malformed agree reason
     exfalso
     repeat (replace h := bind_ok.mp h; obtain ⟨_,_,h⟩ := h)
