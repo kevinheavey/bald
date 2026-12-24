@@ -1,4 +1,5 @@
 import LinkCrel
+import LinkZlib
 import LinkStaticBytes
 
 /-! Expand selected x86-64 relocation inputs before choosing the GOT
@@ -26,6 +27,14 @@ def implicitWord (b : ByteArray) (s : Section) (r : Record) : ResultOf Nat := do
   let x := number b (s.start+r.offset) n
   return if x < 2^(8*n-1) then x else 2^64 - 2^(8*n) + x
 
+/-- The file and section to read implicit addends from. Those of a compressed section are in its expanded contents. -/
+def opened (b : ByteArray) (s : Section) : ResultOf (ByteArray × Section) := do
+  if s.flags &&& 0x800 == 0 then return (b,s)
+  let data := b.extract s.start (s.start+s.size)
+  need (data.size ≥ 24 && number data 0 4 == 1) "implicit addends in a section with an unknown compression"
+  let out ← LinkZlib.inflate (data.extract 24 data.size) (number data 8 8)
+  return (out,{s with start := 0, size := out.size})
+
 def decodeTable (b : ByteArray) (t : Section) : ResultOf LinkCrel.Table := do
   if t.kind == crelKind then
     need (t.stride == 0 || t.stride == 1) "invalid CREL entry size"
@@ -41,10 +50,11 @@ def records (b : ByteArray) (f : FileInfo) (t : Section) : ResultOf (List Record
     f.table != 0 && t.start+t.size ≤ b.size) "invalid relocation table"
   let table ← decodeTable b t
   need (table.rows.isEmpty || s.kind != 8) "relocation applied to NOBITS"
+  let (held,s) ← if table.hasAddends || table.rows.isEmpty then pure (b,s) else opened b s
   table.rows.mapM fun r => do
     need (r.symbol < f.symbols.size) "bad relocation symbol index"
     if table.hasAddends then return r
-    return {r with addend := ← implicitWord b s r}
+    return {r with addend := ← implicitWord held s r}
 
 private def append (b : ByteArray) (n value : Nat) : ByteArray := Id.run do
   let mut out := b

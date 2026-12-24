@@ -225,7 +225,7 @@ def main():
                     found[reasons[0]] += 1
         # A test that refuses nothing would show nothing. Only `huge` needs a file of 4 GiB.
         expected = {"marked", "sectionNames", "nameless", "unnamed", "alignment", "symbolNames", "mixed", "localCommon", "slim",
-                    "target", "shared", "unlinked", "implicit", "stride", "compact", "outside", "behind", "signature", "member", "contents"}
+                    "target", "shared", "unlinked", "implicit", "stride", "compact", "outside", "signature", "member", "contents"}
         require(set(found) == expected, sorted(expected ^ set(found)))
         os.chdir("/")
     print(f"Malformed objects: {len(read)} files, {found.total()} refused for one listed reason")
