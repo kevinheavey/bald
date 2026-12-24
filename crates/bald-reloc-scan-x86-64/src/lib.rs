@@ -27,8 +27,8 @@ use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_sections};
 use bald_reloc_scan_split::split_sections;
 use bald_reloc_scan_x86_64_classes::{
-    RC_ABS64, RC_FULL, RC_KNOWN, RC_PIE_ABS, RC_SYMBOL, RCLASS, RK_ABSDIRECT, RK_ABSREF, RK_DIRECT, RK_DTPOFF_SH,
-    RK_MASK, RK_PLTCALL, RK_SHIFT, RK_SIZE, RK_TLSERR,
+    RC_ABS64, RC_FULL, RC_KNOWN, RC_PIE_ABS, RC_SYMBOL, RK_ABSDIRECT, RK_ABSREF, RK_DIRECT, RK_DTPOFF_SH, RK_MASK,
+    RK_PLTCALL, RK_SHIFT, RK_SIZE, RK_TLSERR,
 };
 use bald_undefined_references::refused::Collector;
 use bald_x86_got_relax::{GotUse, classify_gotpcrel_for, evex_gottpoff_add};
@@ -818,13 +818,14 @@ pub(crate) fn scan_file_in(
             && object.symbols[..object.first_global.min(object.symbols.len())]
                 .iter()
                 .any(|sym| sym.is_abs() && (sym.sym_type() != STT_FILE || sym.st_value != 0));
-    let classes = if object.elf32 { &bald_reloc_scan_x86_64_classes::X32_RCLASS } else { &RCLASS };
+    let symbols = options.has_interposable || inputs.has_ifuncs || has_absolute && options.pie;
     let scan = X86 {
         placements,
         options,
-        classes: &classes[options.pie as usize][inputs.shared as usize]
-            [(options.has_interposable || inputs.has_ifuncs || has_absolute && options.pie) as usize]
-            [options.no_reloc_overflow as usize][has_absolute as usize],
+        classes: bald_reloc_scan_x86_64_classes::link_classes(
+            object.elf32,
+            [options.pie, inputs.shared, symbols, options.no_reloc_overflow, has_absolute],
+        ),
     };
     // A fully static link has no interposable symbol, so no scan can record
     // an import: only then is the repeat filter worth its table.

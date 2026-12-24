@@ -1019,10 +1019,10 @@ cases = "InitPrioritiesCases"
 modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"] }
 
 [reloc-scan-x86-64-classes]
-roots = ["crate::build_rclass"]
+roots = ["crate::build_rclass", "crate::link_classes"]
 include = ["bald_elf_types::_"]
 cases = "ScanClassCases"
-modules = { Straight = [], LoopRounds = [], ScanClasses = ["static_class"] }
+modules = { Straight = [], LoopRounds = [], ScanClasses = ["static_class", "classes_exact"] }
 
 # The error messages, and what a symbol of another module needs, stay arbitrary.
 [reloc-scan-x86-64]

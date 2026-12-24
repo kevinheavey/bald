@@ -337,7 +337,8 @@ not show threads:
 **Assumptions about the relocation scan.** `file_slots` in [ScanFile](../verification/aeneas/ScanFile.lean) is
 about the shipped `scan_sections` for the x86-64 target:
 
-- `scan_file_in` picks the table that `build_rclass(false, false, symbols, false, absolute)` makes. In a static link without an IFUNC
+- `scan_file_in` asks `link_classes` for the link's options, and the classes are then the ones of `build_rclass`
+  (`classes_exact` in [ScanClasses](../verification/aeneas/ScanClasses.lean)). In a static link without an IFUNC
   nothing outside of `scan_sections` asks for a slot. The sections of a large file are scanned in ranges, whose results are joined.
 - This is the ordinary scan. Only after an error does Bald scan again with `all_errors`, to list every refused relocation.
 - `relas_for` gives the relocations of a section, and `section_bytes` its bytes (`Placed`).
@@ -1039,8 +1040,6 @@ reference accepts without an error, and asks for no GOT slot. [What this assumes
 The code of the scan should not get slower to suit Aeneas, so the fork changes instead.
 
 **Next**
-- Prove that a link gets the class table for its options. Branch `claude/scan-rest-86`, whose code must not land, has this
-  for a flat table (`classes_exact`). The five-dimensional table on `main` translates as it is.
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-resolve-run`, before
