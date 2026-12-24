@@ -76,7 +76,7 @@ pub fn record_after_link<'link>(
         // deletes it. Keep incremental outputs immediately and plain
         // snapshots once rustc has been seen deleting the output.
         if let Some(cache) = context.cache_read().cache_path() {
-            if saved.is_some() || patchable && bald_relink_strategy::keeps_copy(cache) {
+            if saved.is_some() || patchable && bald_output_deleted::keeps_copy(cache) {
                 bald_output_retain::retain(par, &output, cache);
             } else {
                 bald_output_retain::forget(cache);

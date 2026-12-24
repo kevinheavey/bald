@@ -4361,9 +4361,11 @@ dependencies = [
  "bald-output-renamed",
  "bald-output-retain-sparse",
  "bald-output-spare",
+ "bald-output-stage",
  "bald-par",
  "bald-retained-build-id",
  "libc",
+ "rustix",
  "tempfile",
 ]
 

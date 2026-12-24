@@ -15,6 +15,7 @@ mod interrupt;
 use bald_input_name::MetadataIdentity;
 use bald_par::Mutex;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The largest renamed output copied back to patch; a larger one is moved.
 /// Copying costs about a millisecond per 1.5 MB, little against a link of
@@ -24,7 +25,14 @@ pub const MAX_BYTES: u64 = 4 << 20;
 /// One link's cleanup owns this slot. Workers can arm it but only the
 /// owner can consume it, after the link has joined its workers.
 #[derive(Default)]
-pub struct Rollback(Mutex<Option<Box<MovedOutput>>>);
+pub struct Rollback {
+    moved: Mutex<Option<Box<MovedOutput>>>,
+    /// The build deletes this output before each link, and a copy is kept
+    /// beside its cache (`bald_output_retain::apart`).
+    apart: AtomicBool,
+    /// The file made from that copy.
+    restored: Mutex<Option<MetadataIdentity>>,
+}
 
 struct MovedOutput {
     output: PathBuf,
@@ -57,8 +65,35 @@ impl Unwritten {
 }
 
 impl Rollback {
+    pub fn keep_apart(&self, keep: bool) {
+        self.apart.store(keep, Ordering::Relaxed);
+    }
+    pub fn keeps_apart(&self) -> bool {
+        self.apart.load(Ordering::Relaxed)
+    }
+    /// Note the file this link made from the copy. Always true.
+    pub fn note_restored(&self, made: MetadataIdentity) -> bool {
+        self.restored.with(|restored| *restored = Some(made));
+        true
+    }
+    pub fn has_restored(&self) -> bool {
+        self.restored.with(|restored| restored.is_some())
+    }
+    /// After a failed link: its output was gone when it began, so a file it
+    /// made from the copy goes too, whatever the linker it stands for does
+    /// with an old output. Another link's file at that name stays.
+    pub fn remove_restored(&self, output: &Path) {
+        let Some(made) = self.restored.with(Option::take) else { return };
+        let ours = std::fs::symlink_metadata(output).is_ok_and(|metadata| {
+            let now = bald_input_name::metadata_identity(&metadata);
+            (now.device, now.inode) == (made.device, made.inode)
+        });
+        if ours {
+            let _ = std::fs::remove_file(output);
+        }
+    }
     pub fn put_back(self, par: &bald_par::Par) -> bool {
-        self.0.into_inner().and_then(|moved| moved.unwritten(par)).is_some_and(Unwritten::put_back)
+        self.moved.into_inner().and_then(|moved| moved.unwritten(par)).is_some_and(Unwritten::put_back)
     }
 }
 
@@ -82,7 +117,7 @@ pub fn checked(
     if expected.size <= MAX_BYTES {
         return copy(&previous, output, expected);
     }
-    rollback.0.with(|noted| {
+    rollback.moved.with(|noted| {
         if noted.is_some() {
             return false;
         }

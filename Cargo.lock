@@ -11443,10 +11443,14 @@ dependencies = [
  "bald-exiting",
  "bald-input-cache-state",
  "bald-input-cache-store",
+ "bald-input-load",
  "bald-native-types",
+ "bald-output-deleted",
  "bald-output-io",
  "bald-output-retain",
+ "bald-output-superseded",
  "bald-par",
+ "bald-relink-strategy",
  "bald-special-output",
  "bald-subprocess",
  "bald-timing",
@@ -14007,11 +14011,11 @@ dependencies = [
  "bald-macho-patch-snapshot",
  "bald-macho-types",
  "bald-output-clone",
+ "bald-output-deleted",
  "bald-output-io",
  "bald-output-patch-write",
  "bald-output-retain",
  "bald-par",
- "bald-relink-strategy",
  "bald-test-support-par",
  "memmap2",
  "rustc-hash",
@@ -15946,6 +15950,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-deleted"
+version = "1.0.0"
+dependencies = [
+ "bald-args-types",
+ "bald-fast-relink-probe",
+ "bald-input-cache-io",
+ "bald-input-cache-state",
+ "bald-input-format",
+ "bald-output-renamed",
+ "bald-output-retain",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-output-digest"
 version = "3.1.0"
 dependencies = [
@@ -17086,11 +17104,13 @@ dependencies = [
  "bald-output-renamed",
  "bald-output-retain-sparse",
  "bald-output-spare",
+ "bald-output-stage",
  "bald-output-stat",
  "bald-par",
  "bald-retained-build-id",
  "bald-test-support-par",
  "libc",
+ "rustix",
  "tempfile",
 ]
 
@@ -22677,6 +22697,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-input-storage",
+ "bald-output-deleted",
  "bald-output-renamed",
  "bald-output-retain",
  "bald-par",

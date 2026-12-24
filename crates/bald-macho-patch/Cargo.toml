@@ -9,13 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-deleted.workspace = true
 bald-par.workspace = true
 bald-input-generation-note.workspace = true
 bald-binary-read.workspace = true
 bald-macho-incr-record.workspace = true
 bald-input-name.workspace = true
 bald-output-retain.workspace = true
-bald-relink-strategy.workspace = true
 bald-macho-incr-state.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-cache-state.workspace = true
