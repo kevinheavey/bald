@@ -362,7 +362,7 @@ fn once<'d, D: AsRef<[u8]>>(
         phase("pe-replace-pull");
     }
     let managed = |key| bald_pe_incr_pseudo_live::lifecycle::managed(&state, key);
-    let retiring = bald_pe_incr_drop::dropped(par, &state, &objects, managed)
+    let retiring = bald_pe_incr_drop::dropped(par, (&state, source.cache), &objects, managed)
         .map_err(|reason| Miss::proof(reason, cold.clone()))?;
     state.vacated = pull::vacated(&state, &objects, &given_up);
     bald_pe_incr_adopt::adopt(&mut state, &objects, free);

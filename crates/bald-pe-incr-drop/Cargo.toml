@@ -11,7 +11,9 @@ rust-version.workspace = true
 [dependencies]
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+bald-input-cache-state.workspace = true
 bald-par.workspace = true
+bald-pe-incr-absolute.workspace = true
 bald-pe-incr-live-users.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-refs.workspace = true

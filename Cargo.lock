@@ -19472,7 +19472,9 @@ version = "1.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-input-cache-state",
  "bald-par",
+ "bald-pe-incr-absolute",
  "bald-pe-incr-live-users",
  "bald-pe-incr-model",
  "bald-pe-incr-refs",
