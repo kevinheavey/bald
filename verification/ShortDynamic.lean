@@ -247,6 +247,11 @@ def Unprotected (a n : Nat) : Prop := ∀ h ∈ headers b, h.kind = 0x6474e552 �
   let last := (h.address+h.size)/page*page
   last ≤ first ∨ a+n ≤ first ∨ last ≤ a
 
+/-- The tags that this description knows. Others could tell the loader something, such as DT_REL, DT_TEXTREL or DT_FILTER. DT_DEBUG (21) is for debuggers, and
+the last two are for the code by which older versions of glibc fill in a descriptor late. -/
+def knownTags : List Nat := List.range' 1 16 ++ [20,21] ++ List.range' 23 8 ++ [32,33,35,36,37,0x6ffffef5,0x6ffffff0,0x6ffffff9,0x6ffffffb,0x6ffffffc,0x6ffffffd,
+  0x6ffffffe,0x6fffffff,0x6ffffef6,0x6ffffef7]
+
 /-- The entries make sense: each is of a kind that the loader knows, and changes bytes of its own that can be written. -/
 structure Orders : Prop where
   known : ∀ e ∈ entries b, [8,37].contains e.kind ∧ e.symbol = 0 ∨ [16,17,18,36].contains e.kind ∨ [1,5,6,7,33].contains e.kind ∧ e.symbol ≠ 0
@@ -258,6 +263,7 @@ structure Orders : Prop where
   counted : ∀ e ∈ (((tag b 7).elim [] fun a => records b a ((tag b 8).getD 0)).take ((tag b 0x6ffffff9).getD 0)), e.kind = 8
   /-- The size of each kind of record, and that DT_JMPREL has the same kind as DT_RELA. The loader needs the last one to look at DT_JMPREL. -/
   sizes : (∀ t ∈ [(9,24),(11,24),(20,7),(37,8)], ∀ v ∈ tag b t.1, v = t.2) ∧ ((tag b 23).isSome = true → (tag b 20).isSome = true)
+  understood : ∀ t ∈ tags b, t.1 ∈ knownTags
   /-- The loader finds the dynamic section in memory. Only the names of libraries can repeat. -/
   directory : (∀ h ∈ headers b, h.kind = 2 → stored b h.address = h.offset) ∧ (((tags b).map (·.1)).filter (· != 1)).Nodup
 
@@ -328,6 +334,8 @@ structure Requests (unasked : List Name) : Prop where
     (itselfFirst b = true → c.symbolic = true) ∧
     (eager b = true ↔ (c.settings.filter fun s => s == "now" || s == "lazy").getLast? = some "now") ∧
     (c.shared = true → (∀ f ∈ loaderFlags, (tag b 0x6ffffffb).getD 0 &&& f.2 ≠ 0 ↔ f.1 ∈ c.settings) ∧
+      -- DF_1_PIE marks a program, which the loader doesn't take for a library.
+      (tag b 0x6ffffffb).getD 0 &&& 0x08000000 = 0 ∧
       -- DF_STATIC_TLS: the block of this library has to be at a fixed distance from the thread pointer.
       ((∃ e ∈ entries b, e.kind = 18) → (tag b 30).getD 0 &&& 16 = 16))
   understood : (readRules c.script).isSome = true ∧ (readRules c.listed).isSome = true ∧ ¬(c.listed.isSome = true ∧ c.symbolic = true)
@@ -352,7 +360,8 @@ structure Dynamic (unasked : List Name) : Prop where
   starts : Starts x c b l
   exports : Exports x c b l
   copied : ∀ e ∈ entries b, e.kind = 5 → Copied x c b e
-  late : eager b = false → ∀ q ∈ (((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx), q.1.kind = 7 → Late b q.2 q.1
+  /-- The loader only knows how to wait with functions. The others in the same table are descriptors and resolvers. -/
+  late : eager b = false → ∀ q ∈ (((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx), q.1.kind = 7 ∧ Late b q.2 q.1 ∨ q.1.kind = 36 ∨ q.1.kind = 37
   /-- In every process with this file, each reference leads to what the loader finds, and the program is as in `Program`. -/
   runs : ∀ (p : Process) k, p.Holds c k b → let m := p[k]!
     let g := m.image (p.find k) fun n => p.find? (·.number = n)
@@ -364,7 +373,7 @@ structure Dynamic (unasked : List Name) : Prop where
 
 /-- The file is a correct program or library for these inputs and this request. -/
 def DynamicLinks : Prop :=
-  Fits (c.moves || c.shared) b ∧ (c.shared = false → Visible b) ∧ Single (objects x) ∧ ∃ l unasked, Dynamic x c b l unasked
+  Mappable (c.moves || c.shared) b ∧ (c.shared = false → Visible b) ∧ Single (objects x) ∧ ∃ l unasked, Dynamic x c b l unasked
 
 /-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
 def Right (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=

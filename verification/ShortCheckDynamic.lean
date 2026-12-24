@@ -199,6 +199,7 @@ def orders (r : Reading) : Clauses :=
    ("orders.writable",test (r.entries.all fun e => (List.range (e.width b)).all fun i => access b (e.site+i) &&& 2 == 2) "memory that can't be written"),
    ("orders.counted",test (((((tag b 7).elim [] fun a => records b a ((tag b 8).getD 0)).take ((tag b 0x6ffffff9).getD 0)).all (·.kind == 8))) "DT_RELACOUNT"),
    ("orders.sizes",test ([(9,24),(11,24),(20,7),(37,8)].all (fun t => (tag b t.1).all (· == t.2)) && ((tag b 23).isNone || (tag b 20).isSome)) "sizes"),
+   ("orders.understood",test ((tags b).all fun t => knownTags.contains t.1) "a tag without a meaning here"),
    ("orders.directory",test ((headers b).all (fun h => h.kind != 2 || stored b h.address == h.offset) && single.eraseDups.length == single.length) "the dynamic section")]
 
 /-- The name that a library of the command has for a request. -/
@@ -236,7 +237,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
    ("requests.settings",test (c.settings.all fun s => settings.contains s || s.startsWith "max-page-size=" || s.startsWith "common-page-size=") "a setting without a meaning here"),
    ("requests.symbolic",test (!itselfFirst b || c.symbolic) "DT_SYMBOLIC"),
    ("requests.eager",test (eager b == ((c.settings.filter fun s => s == "now" || s == "lazy").getLast? == some "now")) "when functions are bound"),
-   ("requests.flags",test (!c.shared || loaderFlags.all fun f => ((tag b 0x6ffffffb).getD 0 &&& f.2 != 0) == c.settings.contains f.1) "DT_FLAGS_1"),
+   ("requests.flags",test (!c.shared || loaderFlags.all fun f => ((tag b 0x6ffffffb).getD 0 &&& f.2 != 0) == c.settings.contains f.1 && (tag b 0x6ffffffb).getD 0 &&& 0x08000000 == 0) "DT_FLAGS_1"),
    ("requests.threads",test (!c.shared || !r.entries.any (·.kind == 18) || (tag b 30).getD 0 &&& 16 == 16) "DF_STATIC_TLS"),
    ("requests.understood",test ((readRules c.script).isSome && (readRules c.listed).isSome && !(c.listed.isSome && c.symbolic)) "a list of names without a meaning here")]
 
@@ -427,7 +428,7 @@ def Names.clauses (r : Reading) (l : Layout) : Clauses :=
   [("copied",do for e in r.entries do if e.kind == 5 then copied t r e),
    ("late",do
       if !eager b then for (e,i) in ((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx do
-        if e.kind == 7 then test (late r i e) s!"the late call of {show_ (r.row e.symbol).name}")] ++
+        test (e.kind == 7 && late r i e || e.kind == 36 || e.kind == 37) s!"the late call of {show_ (r.row e.symbol).name}")] ++
   [("alone",alone t r)] ++
   -- Not the loader, but the file fixes the place of a program that can't move.
   let there := num b 16 2 == 2

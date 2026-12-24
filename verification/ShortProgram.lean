@@ -38,7 +38,7 @@ def Header.covers (h : Header) (a : Nat) : Bool := h.address/page*page ≤ a && 
 
 /-- The kernel or a loader can map the file, at a fixed address or at any. No page belongs to two segments, so the
 order in which it maps them does not matter. -/
-structure Fits (moves : Bool) (b : ByteArray) : Prop where
+structure Mappable (moves : Bool) (b : ByteArray) : Prop where
   /-- A 64-bit little-endian ELF file for x86-64, of type EXEC or DYN. -/
   elf : num b 0 6 = 0x0102464c457f ∧ num b 16 2 = (if moves then 3 else 2) ∧ num b 18 2 = 62 ∧ num b 54 2 = 56
   fits : ∀ h ∈ loads b, h.offset % page = h.address % page ∧ h.stored ≤ h.size ∧ h.offset+h.stored ≤ b.size ∧
@@ -50,7 +50,7 @@ structure Fits (moves : Bool) (b : ByteArray) : Prop where
 def Visible (b : ByteArray) : Prop := ∃ h ∈ loads b, h.offset ≤ num b 32 8 ∧ num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored
 
 /-- The kernel accepts the file as a program. -/
-structure Loads (moves : Bool) (b : ByteArray) : Prop extends Fits moves b where
+structure Loads (moves : Bool) (b : ByteArray) : Prop extends Mappable moves b where
   /-- No other program is asked to load it. -/
   alone : ∀ h ∈ headers b, h.kind ≠ 3
   visible : Visible b
@@ -768,8 +768,8 @@ structure Program (c : Request) : Prop where
   /-- Startup code of the compiler gives the unwinder the records from a place in `.eh_frame` on. The files before it have none there. -/
   registered : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!, ∀ o s i kind, Refers x q.1 r.symbol (.inside o s i) kind →
     (x.at_ (o,s)).frames = true → ∃ records, Stream g.memory (l.place o s i) records ∧ Unwinds x g l o records
-  /-- The unwinder finds the table through its program header. -/
-  indexed : c.index = true → ∃ h ∈ g.headers, h.kind = 0x6474e550 ∧ ∃ records, Indexed g.memory h.address records ∧ Unwinds x g l 0 records
+  /-- The unwinder finds the table through its program header. Without any record there is no need for one. -/
+  indexed : c.index = true → (∃ o ∈ x, ∃ s ∈ o.sections, s.records o ≠ []) → ∃ h ∈ g.headers, h.kind = 0x6474e550 ∧ ∃ records, Indexed g.memory h.address records ∧ Unwinds x g l 0 records
   /-- The stack holds no code, unless some file asks for that or doesn't say. -/
   stack : (∃ h ∈ g.headers, h.kind = 0x6474e551 ∧ h.flags % 2 = 0) ∨
     ∃ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).name = ascii ".note.GNU-stack" → (x.at_ (o,s)).code = true

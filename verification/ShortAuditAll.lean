@@ -1,4 +1,5 @@
-import ShortCheck
+import ShortCheckDynamic
+import ShortDynamicProofs
 import ShortDecodeProofs
 import ShortEntryProofs
 import Lean.Elab.Command

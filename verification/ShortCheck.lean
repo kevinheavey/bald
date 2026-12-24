@@ -946,7 +946,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
   for q in l.kept do
     if (x.at_ q).frames && ((x.at_ q).records x[q.1]!).isEmpty then
       test (unwinds g m l kept q.1 (stream m 1000000 (l.start q))) "registered unwind records"
-  if c.index then
+  if c.index && x.any fun o => o.sections.any fun s => !(s.records o).isEmpty then
     let some h := b.heads.find? (·.kind == 0x6474e550) | throw "no table for unwinding"
     test (indexed m h.address) "table for unwinding"
     test (unwinds g m l kept 0 (tabled m h.address)) "unwind records in the table"

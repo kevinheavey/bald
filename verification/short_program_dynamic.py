@@ -49,6 +49,7 @@ SCRIPT = "P1 { global: f; copied*; constant; aligned; common_storage; log?; logg
     "P2 { global: f; plain; taken; preempted; ask_*; guarded; same_*; threads; hooks; resolved; } P1; /* the rest */\n"
 PROGRAM = """
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <errno.h>
 #include <link.h>
 #include <stdio.h>
@@ -94,6 +95,7 @@ static int show(struct dl_phdr_info *i, size_t n, void *data) {
 }
 __attribute__((noinline)) void stop(void) { __asm__("nop"); }
 int main(int argc, char **argv) {
+  if (argc > 2 && !dlopen(argv[2], RTLD_NOW)) return 20;
   if (argc > 1) { dl_iterate_phdr(show, 0); stop(); }
   return 0;
 }
@@ -183,7 +185,7 @@ class Links:
         return made
 
 
-def process(main, path, sealed_only=False, environment=None):
+def process(main, path, *arguments, environment=None):
     """Stop a program at `stop`, and compare every word that the loader fills in, in all files, with the model."""
     b = path.read_bytes()
     stop = symbols(path)["stop"]
@@ -193,7 +195,7 @@ def process(main, path, sealed_only=False, environment=None):
         try:
             ptrace(0, 0)
             os.dup2(writer, 1)
-            os.execve(path, [str(path), "stop"], {**os.environ, "LD_BIND_NOW": "1", **(environment or {})})
+            os.execve(path, [str(path), "stop", *map(str, arguments)], {**os.environ, "LD_BIND_NOW": "1", **(environment or {})})
         finally:
             os._exit(1)
     os.close(writer)
@@ -340,6 +342,7 @@ def program_damage(path):
     yield "an addend for a function", d.change(d.number(jump[0]+16, 8))
     yield "a binding at the start", d.retag(21, 24, 0)
     yield "a tag twice", d.retag(21, 11, 24)
+    yield "a filter", d.retag(21, 0x7fffffff, d.tag(1))
     yield "another size of symbols", d.change(d.number(d.at[11][0]+8, 32))
     yield "another first function", d.change(d.number(d.at[12][0]+8, d.tag(12)+4))
     yield "a constructor too few", d.change(d.number(d.at[27][0]+8, d.tag(27)-8))
@@ -452,12 +455,23 @@ def part_loader(test, d):
     links = Links(test, d)
     links.provider()
     for name, (flags, options) in WAYS.items():
-        for path, _ in links.program(name, *options, flags=flags).values():
+        made = links.program(name, *options, flags=flags)
+        for path, _ in made.values():
             process(test.main, path)
+    # A file that comes before the library and has some of its names, and one that is opened later.
+    (d / "early.c").write_text("int plain(void) { return 3; } int preempted(void) { return 1; } int thread_zero_; __thread int thread_one = 11; int no_hook(void) { return 0; }\n")
+    (d / "plugin.c").write_text("""extern int plain(void), preempted(void), copied[4], hook(void); extern __thread int thread_one; int also(void) { return preempted(); }
+      static __thread int own = 3; int *addresses[] = {copied, 0}; int (*functions[])(void) = {plain, hook, also};
+      int sum(void) { return plain() + hook() + thread_one + ++own + also(); }\n""")
+    for name in ("early", "plugin"):
+        links.compile(f"{name}.o", f"{name}.c", "-fPIC")
+        links.make(name, "gcc", "-shared", f"{name}.o", f"-Wl,-soname,{name}.so")
+    for linker, (path, _) in made.items():
+        process(test.main, path, d / f"plugin.{linker}", environment={"LD_PRELOAD": str(d / f"early.{linker}")})
 
 
 # What is about the file. The others are about the command, or about the choices that the search makes.
-CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.directory
+CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.directory
 requests.loader requests.needed requests.named requests.names requests.versions requests.packed requests.symbolic requests.eager requests.flags requests.threads
 starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
 
