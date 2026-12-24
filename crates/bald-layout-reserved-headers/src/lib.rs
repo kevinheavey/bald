@@ -2,14 +2,14 @@
 use bald_elf_types::Arch;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, ehdr_size, phdr_size};
-pub(super) struct Headers {
+pub struct Headers {
     original: Vec<(usize, usize, u32)>,
     sizes: Vec<u64>,
     extra: u64,
     arch: Arch,
 }
 impl Headers {
-    pub(super) fn new(
+    pub fn new(
         segments: &[Segment],
         outputs: &[OutputSection],
         order: &[OutputSectionId],
@@ -28,11 +28,11 @@ impl Headers {
             arch,
         })
     }
-    pub(super) fn settled(&self, loads: usize) -> (u64, u64) {
+    pub fn settled(&self, loads: usize) -> (u64, u64) {
         let count = self.extra + loads as u64;
         (count, ehdr_size(self.arch) + count * phdr_size(self.arch))
     }
-    pub(super) fn restart(&self, outputs: &mut [OutputSection]) -> Vec<Segment> {
+    pub fn restart(&self, outputs: &mut [OutputSection]) -> Vec<Segment> {
         outputs.iter_mut().zip(&self.sizes).for_each(|(output, &size)| output.size = size);
         self.original
             .iter()
