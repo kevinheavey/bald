@@ -68,7 +68,7 @@ inductive Table where
   /-- Words for the results of the resolvers of this file. -/
   | resolverWords
   | callCode | lazyCode | resolverCode
-  /-- A variable of a library that lives in the program. -/
+  /-- A variable of a library that lives in the program. There is one entry for each variable. -/
   | copy | constantCopy
   | properties | identity | frames | frameIndex
   deriving DecidableEq, Repr, Inhabited

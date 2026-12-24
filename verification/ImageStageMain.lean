@@ -1,7 +1,12 @@
-import ImageStage
+import ImageStageJoin
+import ImageStageFewer
+import SystemLinkMeaningFind
+import LinkReferenceCommand
+import LinkReferenceUnfold
 
 /-! Check a layout that Bald writes with `BALD_INTERNAL_TEST_LAYOUT_DUMP` against the claim about this stage. The request
-comes from the inputs and from the tables that earlier stages ask for. -/
+comes from the inputs and from the tables that earlier stages ask for. `--program` compares the parts of one layout with those that
+`LayoutInput.of` takes from the command, and checks what `ImageStageJoin` assumes about other stages. -/
 open SystemLink SystemLink.Stages
 
 private structure Dump where
@@ -11,6 +16,7 @@ private structure Dump where
   /-- Table, size, alignment and address. -/
   copies : List (Table × Nat × Nat × Nat) := []
   pieces : Array Piece := #[]
+  files : Array String := #[]
   pools : List String := []
   headers : Array Header := #[]
   names : List (String × Nat) := []
@@ -39,7 +45,7 @@ private def parse (text : String) : IO Dump := do
     | "copy"::fields =>
       let some [constant,size,align,addr] := numbers fields | bad
       d := {d with copies := (if constant == 1 then .constantCopy else .copy,size,align,addr)::d.copies}
-    | ["file",_,kind] => file := file+1; named := kind == "named"
+    | ["file",path,kind] => file := file+1; named := kind == "named"; d := {d with files := d.files.push path}
     | ["input",index,name,flags,kind,align,size,room,offset,link] =>
       let some [index,flags,kind,align,size,room,offset,link] := numbers [index,flags,kind,align,size,room,offset,link] | bad
       if flags &&& 2 == 0 || name == ".eh_frame" then continue
@@ -108,7 +114,58 @@ private def judge (path : String) (o : Choices) : IO Bool := do
   IO.println s!"{if failed.isEmpty then "serves" else "differs"} {path}: {", ".intercalate failed}"
   return failed.isEmpty
 
+/-- What Bald and the reference have in common, and what 122 has to supply. -/
+private def compare (d : Dump) (p : Meaning.Selection) : List String := Id.run do
+  let mut out := []
+  let atoms := List.range p.atoms.size
+  let label := fun (i : Nat) => let a := p.atoms[i]!; s!"{p.link.source.files[a.file]!.path}:{a.data.name}"
+  let keys := atoms.map fun i => (p.atoms[i]!.file,p.atoms[i]!.data.index)
+  if (Std.HashSet.ofList keys).size != keys.length then out := "a section is there twice"::out
+  for (a,b) in keys.zip (keys.drop 1) do
+    if a.1 == b.1 && b.2 ≤ a.2 then out := s!"sections out of order: {a} {b}"::out
+  -- Bald numbers its files in its own way. A name can be there twice.
+  let paths := p.link.source.files.map (·.path)
+  let turn := fun (l : Array String) (k : Nat) => (l[k]!,((l.toList.take k).filter (· == l[k]!)).length)
+  let theirs := Std.HashMap.ofList ((List.range paths.size).map fun k => (turn paths k,k))
+  let mut kept : Std.HashMap (Nat × Nat) Piece := {}
+  for s in d.pieces do
+    match theirs[turn d.files (s.file-1)]? with
+    | some f => kept := kept.insert (f,s.index) s
+    | none => out := s!"unknown file {d.files[s.file-1]!}"::out
+  let mut known : Std.HashSet (Nat × Nat) := {}
+  for i in atoms do
+    let a := p.atoms[i]!
+    let one := whole (Slots.source p a)
+    if one != whole a.data then out := s!"changed kind: {label i}"::out
+    if !one then continue
+    match kept[(a.file,a.data.index)]? with
+    | some s =>
+      known := known.insert (a.file,a.data.index)
+      let t := LayoutPart.of p i
+      if {s.toLayoutPart with file := t.file,named := t.named} != t then out := s!"{label i}: {(reprStr s.toLayoutPart).replace "\n" ""} is not {(reprStr t).replace "\n" ""}"::out
+    | none =>
+      if a.data.size != 0 && !a.data.zero && Live.implicit a.data then out := s!"a root is not kept: {label i}"::out
+      let name := outputName a.data.name
+      if a.data.size != 0 && d.names.any fun (n,_) => n == "__start_"++name || n == "__stop_"++name then out := s!"a part of a range is not kept: {label i}"::out
+  for (key,s) in kept do
+    -- `LayoutResult.Serves.fewer` leaves out sections that nothing in the program looks for.
+    if !known.contains key && (!LayoutRooms.unnamed s.toLayoutPart || d.pieces.any fun t => t.file == s.file && t.owner == some s.index) then out := s!"the program does not have {paths[key.1]!}:{s.name} (section {s.index}, {s.size} bytes)"::out
+  for name in [".tm_clone_table",".ctors",".dtors",".jcr"] do
+    let own := atoms.filter fun i => p.atoms[i]!.data.name == name
+    let there := own.filter fun i => kept.contains (p.atoms[i]!.file,p.atoms[i]!.data.index)
+    if !there.isEmpty && there.length != own.length then out := s!"only some parts of {name}"::out
+  return out.reverse
+
+private def program (path : String) (args : List String) : IO UInt32 := do
+  let d ← parse (← IO.FS.readFile path)
+  let s ← LinkReference.Command.interpret args
+  let (x,_,notes) ← LinkReference.System.plan s.job.unfolded
+  let differences := compare d (Meaning.Selection.ofPlan x.plan notes.named)
+  for line in differences do IO.println line
+  return if differences.isEmpty then 0 else 1
+
 def main : List String → IO UInt32
+  | "--program"::path::"--"::args => program path args
   | relro::now::still::stack::paths => do
     let o := {relro := relro == "relro",now := now == "now",still := still == "rodynamic",stack := if stack == "any" then none else some (stack == "code")}
     let mut good := true

@@ -3,6 +3,9 @@
 A build with the hooks for tests writes the layout of each link to a file. The programs are those of the tests about whole
 links, in every kind of output, and random ones, each with options that change the layout. Then copies of the layouts with
 one change must break the condition that is about it, and no other.
+
+`--program` of the checker compares the input sections of each layout with those that the reference selects, and tests what `ImageStageJoin` assumes
+about the selection.
 """
 
 import argparse
@@ -217,7 +220,7 @@ def main():
         flavor, options = choose.choice([("ld.bfd", GNU), ("ld.lld", LLD)])
         return [(f"random {seed} {flavor}", *lay(folder, 0, flavor, [*words, *choose.choice(options)]))]
 
-    totals, bad, good, reasons = Counter(), 0, [], Counter()
+    totals, bad, good, reasons, refused = Counter(), 0, [], Counter(), Counter()
     with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(os.cpu_count()) as pool:
         root = Path(root)
         jobs = [(cc, case) for n, case in enumerate(cases()) for cc in ("gcc", "clang")
@@ -237,6 +240,21 @@ def main():
             else:
                 good.append((name, words, dump))
 
+        def compared(row):
+            name, words, dump = row
+            p = subprocess.run([checker, "--program", dump, "--", *(["--flavor=ld.lld"] if " ld.lld" in name else []), *words], cwd=dump.parent,
+                               text=True, capture_output=True)
+            return name, words, p
+
+        for name, words, p in pool.map(compared, made):
+            what = "same program" if not p.returncode else "other program" if p.stdout else "refused by the reference"
+            totals[what] += 1
+            if p.stdout:
+                bad += 1
+                print(f"{name} {' '.join(words[-4:])}: {p.stdout[:1000]}")
+            elif p.returncode:
+                refused[p.stderr.strip()[-150:]] += 1
+
         def damage(row):
             name, words, dump = row
             copies = []
@@ -254,6 +272,7 @@ def main():
                     print(f"{name}: a change of {part} gives {', '.join(sorted(failed)) or 'nothing'}")
     print(", ".join(f"{n} {what}" for what, n in sorted(totals.items())))
     print("damaged: "+", ".join(f"{n} {part}" for part, n in sorted(reasons.items())))
+    print("refused by the reference: "+", ".join(f"{n} {why}" for why, n in refused.most_common()))
     require(not bad, f"{bad} problems")
 
 

@@ -133,13 +133,23 @@ Then the statement gives every condition that 125 owes, and more:
 - [ImageStageProofs](../verification/ImageStageProofs.lean): `pages`, `program headers` (`headers`), and that a loader can map the file (`readable`, for `File.open`), if the file has the layout's headers (`Shown`, from 89).
 - [ImageStageJoin](../verification/ImageStageJoin.lean): `addresses`, `overlaps`, `kept sections` (`keeps`), `section_ranges`, `startup_tables` and `entry_point`.
 
-Their hypotheses name what other streams have to supply: 122 keeps the roots and all parts of a table that somebody walks, no file has two sections of one number, 84 gives merged parts their places
-(`Asked`), and 85b the value of the entry symbol.
+- [ImageStageFewer](../verification/ImageStageFewer.lean): Bald can keep a section that the program does not need, for example `.stapsdt.base` for the notes of debuggers, as GNU ld does.
+  A layout that is right for these sections too is right for the program alone (`fewer`), if nothing looks for them by name.
+
+Their hypotheses name what other streams have to supply:
+
+- 122 (`Chosen.lost` of 120): the roots are kept, and so are all parts of a table that somebody walks.
+- 120: the sections of a `Selection` are in order (`orderly`), and none is there twice (`distinct`).
+- 84 (`Asked`): merged parts have places in the order of the table, the first one at its start (`merged`). A room with merged constants has a part with constants (`pools`). No section with `SHF_LINK_ORDER` describes
+  a merged one (`plain`).
+- 85b (`entry_point`): the entry address is the address of the section of the entry symbol plus the symbol's offset there.
 
 **The test.** A build with `--features bald-env/test-hooks` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
 The test compares it with the inputs and the options, for the programs of the tests about whole links, two with alignments and data of all kinds, and random links, in GNU and LLD mode and with options such as `-z separate-code`,
 `-z noseparate-code`, `-z norelro`, `-z now`, `-z max-page-size`, `-z rodynamic`, `-z pack-relative-relocs` and `--no-rosegment`. The sizes of rooms without inputs are Bald's own, so `sizes` only
 means something in a proof, and tentative definitions are not listed. On 2026-12-24, 797 layouts were right, and each of 1,150 copies with one change broke exactly the condition that is about it.
+The test also compares the input sections of each layout with those that the reference selects, and checks the hypotheses about 120 and 122 on them:
+674 of 768 layouts have a counterpart there, the reference refuses the options of the other 94, and nothing differs.
 It found that a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss` in GNU mode, which is fixed.
 
 To prove it, stream 85's `OrdinaryStage.placed` is the start: it covers the order and the addresses of an ordinary GNU link for any image base. Missing are the end of RELRO, the headers besides the LOADs, PT_TLS of
