@@ -18,6 +18,7 @@ bald-layout-builtin-order.workspace = true
 bald-layout-builtin-step.workspace = true
 bald-layout-builtin-segments.workspace = true
 bald-layout-control.workspace = true
+bald-layout-default-order.workspace = true
 bald-layout-gnu-notes.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-orphan-diagnostics.workspace = true
