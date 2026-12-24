@@ -371,7 +371,7 @@ pub fn bin_finish<'link>(
         });
         let bss = match command {
             Some(command) => outsecs.get_script_sec(cname, SHF_ALLOC | SHF_WRITE, SHT_NOBITS, command),
-            None => outsecs.get_sec(cname, SHF_ALLOC | SHF_WRITE, SHT_NOBITS),
+            None => common_output(&mut outsecs, cname, SHF_ALLOC | SHF_WRITE, opts.lld, scripted || relocatable),
         };
         outsecs.secs[bss].flags |= SHF_ALLOC | SHF_WRITE;
         if let Some(description) =
@@ -442,7 +442,7 @@ pub fn bin_finish<'link>(
         };
         let sec = match command {
             Some(c) => outsecs.get_script_sec(name, flags, SHT_NOBITS, c),
-            None => outsecs.get_sec(name, flags, SHT_NOBITS),
+            None => common_output(&mut outsecs, name, flags, opts.lld, scripted || relocatable),
         };
         tls_common_sec = Some(sec);
         let (bytes, alignment) = bald_layout_common_storage::pack(&tls_commons, 0, &mut common_offsets)?;
@@ -775,4 +775,23 @@ pub fn bin_finish<'link>(
         bin.append_linker_version();
     }
     Ok(bin)
+}
+
+/// The output section for COMMON symbols: the one that inputs of this name
+/// share, even if those have contents. A script's sections have rules of
+/// their own.
+fn common_output(
+    outsecs: &mut bald_layout_script_types::OutSecs,
+    name: &[u8],
+    flags: u64,
+    lld: bool,
+    ruled: bool,
+) -> bald_layout_merge_types::OutputSectionId {
+    if ruled {
+        outsecs.get_sec(name, flags, SHT_NOBITS)
+    } else if lld {
+        outsecs.get_sec_for(name, flags, SHT_NOBITS, true)
+    } else {
+        outsecs.get_default_sec(name, flags, SHT_NOBITS)
+    }
 }
