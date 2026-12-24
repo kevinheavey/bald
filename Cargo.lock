@@ -21237,8 +21237,6 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
- "bald-error",
- "bald-error-core",
  "bald-par",
  "bald-pe-arm64ec-imports",
  "bald-pe-image-layout",

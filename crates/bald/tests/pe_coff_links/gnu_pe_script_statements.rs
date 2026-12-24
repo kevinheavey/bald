@@ -288,6 +288,35 @@ fn references_to_discarded_definitions_are_cleared() {
     }
 }
 
+/// Only a script's own discards are cleared. A name that only a COMDAT copy
+/// which lost to another defines is undefined, and is reported without those
+/// that the script discards.
+#[test]
+fn names_of_losing_comdat_copies_stay_undefined() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    let script = "SECTIONS { /DISCARD/ : { *(.gone) *first*(COMMON) } .text __image_base__ + 0x1000 : { *(.text*) }
+         .data BLOCK(0x1000) : { *(.data) } .reloc BLOCK(0x1000) : { *(.reloc) } }";
+    let copy = |more: &str| {
+        format!(
+            "\t.section .text$f,\"xr\",discard,f\n\t.globl f\nf:\n{more}\tret\n\t.section .gone,\"dw\"\n\t.long 0\n"
+        )
+    };
+    for (target, pointer) in TARGETS.into_iter().zip([".quad", ".long"]) {
+        let first = "\t.globl gone\ngone:\n\t.long 7\n\t.comm dropped, 8, 3\n";
+        let first = t.assemble("first", target, &(copy("") + first));
+        let second = t.assemble("second", target, &copy("\t.globl only\nonly:\n"));
+        let user = format!("\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t{pointer} f, gone, dropped, only\n");
+        let user = t.assemble("user", target, &user);
+        let script = write_fixture(t.path("s.ld"), script);
+        let mut command = bald_command(&t, &format!("{target}-ld"));
+        command.args(["-e", "start", "-T"]).arg(script).args([&first, &second, &user]);
+        let output = command.arg("-o").arg(t.path("out.exe")).output().unwrap();
+        let error = text(&output);
+        assert!(!output.status.success() && error.contains("undefined symbol `only`"), "{target}: {error}");
+        assert_eq!(error.matches("undefined symbol").count(), 1, "{target}: {error}");
+    }
+}
+
 /// Two objects whose common symbols, `ca` and `cs` of the first and `cb` and
 /// `large` of the second, `.data` refers to between two marks.
 fn commons(t: &P, target: &str, pointer: &str) -> [PathBuf; 2] {

@@ -70,10 +70,7 @@ pub fn apply<'a>(
                 for &(oi, si) in named.inputs(index, 0) {
                     if !claimed[oi][si] {
                         claimed[oi][si] = true;
-                        let placement = &mut plan.placements[oi][si];
-                        if !placement.collected() {
-                            placement.disposition = bald_pe_write_plan::Disposition::Discarded;
-                        }
+                        plan.placements[oi][si].discard_by_script();
                     }
                 }
             }
