@@ -389,5 +389,129 @@ theorem assigned (copies : Slice bald_layout_types.CopyRelocation) (sources : So
     obtain ⟨l,a,b,c,d⟩ := done_
     exact ⟨l,a,c,b,d⟩
 
+/-- A room after some of the aliases, which can only have made it larger. -/
+structure Grown (aliases : List bald_layout_types.CopyAlias) (of : List Std.Usize) (k : Nat) (s : Nat) (r r' : Slot) : Prop where
+  lead : r'.lead = r.lead
+  alignment : r'.alignment = r.alignment
+  readonly : r'.readonly = r.readonly
+  zero : r'.zero_initialized = r.zero_initialized
+  larger : r.size.val ≤ r'.size.val
+  /-- The object that the loader copies fills the room. -/
+  whole : r' = r ∨ ∃ (i : Std.Usize) (a : bald_layout_types.CopyAlias), r'.largest = .Alias i ∧ aliases[i.val]? = some a ∧ a.size = r'.size ∧ a.copy.val = r.lead.val
+  /-- Each of these aliases has room. -/
+  fits : ∀ (i : Nat) (a : bald_layout_types.CopyAlias), i < k → aliases[i]? = some a → a.copy.val = r.lead.val → (∃ t : Std.Usize, t.val = s ∧ of[a.copy.val]? = some t) → a.size.val ≤ r'.size.val
+
+private theorem Grown.next {aliases of k s r r'} (h : Grown aliases of k s r r') {a : bald_layout_types.CopyAlias} (at_ : aliases[k]? = some a)
+    (ok_ : a.copy.val = r.lead.val → (∃ t : Std.Usize, t.val = s ∧ of[a.copy.val]? = some t) → a.size.val ≤ r'.size.val) : Grown aliases of (k+1) s r r' := by
+  refine {h with fits := fun i b less x y z => ?_}
+  rcases Nat.lt_succ_iff_lt_or_eq.1 less with less | rfl
+  · exact h.fits i b less x y z
+  · obtain rfl : a = b := Option.some.inj (at_.symm.trans x)
+    exact ok_ y z
+
+private abbrev Some_ (aliases : Slice bald_layout_types.CopyAlias) (of : Slice Std.Usize) (slots : Slice Slot) (k : Nat)
+    (x : Enumerate (core.slice.iter.Iter bald_layout_types.CopyAlias) × Slice Slot) : Prop :=
+  Before aliases k x.1 ∧ x.2.val.length = slots.val.length ∧ ∀ s r, slots.val[s]? = some r → ∃ r', x.2.val[s]? = some r' ∧ Grown aliases.val of.val k s r r'
+
+private theorem alias_round (aliases : Slice bald_layout_types.CopyAlias) (of : Slice Std.Usize) (slots : Slice Slot) (x) (k : Nat) (h : Some_ aliases of slots k x) :
+    Every (share_with_aliases_loop.body of x.1 x.2) fun r => match r with
+      | .cont y => k < aliases.val.length ∧ Some_ aliases of slots (k+1) y
+      | .done after => after.val.length = slots.val.length ∧ ∀ s r, slots.val[s]? = some r → ∃ r', after.val[s]? = some r' ∧ Grown aliases.val of.val aliases.val.length s r r' := by
+  obtain ⟨it,now⟩ := x
+  obtain ⟨before,size,grown⟩ := h
+  dsimp only at before size grown ⊢
+  unfold share_with_aliases_loop.body
+  refine Every.step fun p hp => ?_
+  obtain ⟨o,it'⟩ := p
+  dsimp only [uncurry]
+  rcases next_ok before hp with ⟨rfl,past⟩ | ⟨i,a,rfl,iv,here,before'⟩
+  · refine Every.value ⟨size,fun s r x => ?_⟩
+    obtain ⟨r',y,g⟩ := grown s r x
+    exact ⟨r',y,{g with fits := fun i b less x => g.fits i b (by omega) x}⟩
+  have inside := (List.getElem?_eq_some_iff.1 here).1
+  refine Every.known (x := (UScalar.cast .Usize a.copy : Std.Usize)) rfl ?_
+  have value : (UScalar.cast .Usize a.copy : Std.Usize).val = a.copy.val := by simp
+  refine Every.step fun o1 h1 => ?_
+  have got_ : o1 = of.val[a.copy.val]? := by
+    rw [← value]; simpa [core.slice.Slice.get,core.slice.index.Usize.get] using h1.symm
+  cases o1 with
+  | none =>
+    refine Every.value ⟨inside,before',size,fun s r x => ?_⟩
+    obtain ⟨r',y,g⟩ := grown s r x
+    exact ⟨r',y,g.next here fun _ ⟨t,_,z⟩ => by rw [← got_] at z; cases z⟩
+  | some t =>
+    dsimp only
+    refine Every.step fun q hq => ?_
+    have there : now.val[t.val]? = some q := by
+      unfold Slice.index_usize at hq
+      rw [Slice.getElem?_Usize_eq] at hq
+      split at hq
+      · simp at hq
+      · cases ParseRun.same hq; assumption
+    have room := (List.getElem?_eq_some_iff.1 there).1
+    refine Every.either (fun leads => ?_) fun other => ?_
+    · obtain ⟨⟨q',put⟩,write,is,rfl⟩ := Straight.result (Slice.index_mut_usize_spec now t room)
+      obtain rfl : q' = q := by
+        have := List.getElem?_eq_getElem room
+        rw [there] at this
+        exact is.trans (Option.some.inj this).symm
+      simp only [write,fit_exact,Std.bind_ok,bind_tc_ok,uncurry]
+      refine Every.value ⟨inside,before',by simpa using size,fun s r x => ?_⟩
+      obtain ⟨r',y,g⟩ := grown s r x
+      have first : a.copy.val = q'.lead.val := by rw [← value,leads]
+      simp only [Slice.set_val_eq]
+      by_cases e : t.val = s
+      · subst e
+        obtain rfl : q' = r' := Option.some.inj (there.symm.trans y)
+        refine ⟨_,(at_set _ _ _ _ _ room).2 (.inl ⟨rfl,rfl⟩),?_⟩
+        by_cases bigger : q'.size.val < a.size.val
+        · simp only [bigger,ite_true]
+          exact {
+            lead := g.lead, alignment := g.alignment, readonly := g.readonly, zero := g.zero
+            larger := g.larger.trans (Nat.le_of_lt bigger)
+            whole := .inr ⟨i,a,rfl,by rw [iv]; exact here,rfl,by rw [first,g.lead]⟩
+            fits := fun j b less x y z => by
+              rcases Nat.lt_succ_iff_lt_or_eq.1 less with less | rfl
+              · exact (g.fits j b less x y z).trans (Nat.le_of_lt bigger)
+              · obtain rfl : a = b := Option.some.inj (here.symm.trans x)
+                exact Nat.le_refl _ }
+        · simp only [bigger,ite_false]
+          exact g.next here fun _ _ => Nat.le_of_not_lt bigger
+      · refine ⟨r',(at_set _ _ _ _ _ room).2 (.inr ⟨e,y⟩),g.next here fun _ ⟨t',e',z⟩ => absurd ?_ e⟩
+        rw [← e',Option.some.inj (got_.trans z)]
+    · refine Every.value ⟨inside,before',size,fun s r x => ?_⟩
+      obtain ⟨r',y,g⟩ := grown s r x
+      refine ⟨r',y,g.next here fun l ⟨t',e,z⟩ => absurd ?_ other⟩
+      obtain rfl : t = t' := Option.some.inj (got_.trans z)
+      rw [← e,there] at y
+      obtain rfl := Option.some.inj y
+      exact UScalar.eq_of_val_eq (by rw [g.lead,value]; exact l.symm)
+
+/-- `share_with_aliases` makes the room of a copy large enough for the other names of its address. -/
+theorem aliased (aliases : Slice bald_layout_types.CopyAlias) (of : Slice Std.Usize) (slots : Slice Slot) :
+    Every (share_with_aliases aliases of slots) fun after => after.val.length = slots.val.length ∧
+      ∀ s r, slots.val[s]? = some r → ∃ r', after.val[s]? = some r' ∧ Grown aliases.val of.val aliases.val.length s r r' := by
+  unfold share_with_aliases
+  refine Every.step fun i hi => Every.step fun it hit => fun after run => ?_
+  cases ParseRun.same hi
+  cases ParseRun.same hit
+  unfold share_with_aliases_loop at run
+  exact loop_ok (fun x => ∃ k, k ≤ aliases.val.length ∧ Some_ aliases of slots k x) (fun x => aliases.val.length - x.1.count.val)
+    (fun after => after.val.length = slots.val.length ∧ ∀ s r, slots.val[s]? = some r → ∃ r', after.val[s]? = some r' ∧ Grown aliases.val of.val aliases.val.length s r r')
+    (by
+      rintro ⟨it,now⟩ ⟨it',now'⟩ ⟨k,_,h⟩ go
+      obtain ⟨less,h'⟩ := alias_round aliases of slots _ k h _ go
+      refine ⟨⟨k+1,less,h'⟩,?_⟩
+      have a := h.1.2
+      have b := h'.1.2
+      dsimp only at a b ⊢
+      omega)
+    (by
+      rintro ⟨it,now⟩ z ⟨k,_,h⟩ go
+      exact alias_round aliases of slots _ k h _ go)
+    (⟨⟨aliases,0⟩,0#usize⟩,slots) _
+    ⟨0,Nat.zero_le _,⟨rfl,rfl⟩,rfl,fun s r x => ⟨r,x,⟨rfl,rfl,rfl,rfl,Nat.le_refl _,.inl rfl,fun i a less => absurd less (Nat.not_lt_zero _)⟩⟩⟩ run
+
 #print axioms assigned
+#print axioms aliased
 end CopyRooms
