@@ -662,6 +662,8 @@ The suite replaced 379 Kani harnesses:
   them. Its proof found that a note of a shared library went behind a `.rodata` without memory. `sort_exact` assumes that no
   `.plt.got` or `.plt.sec` is without memory or zero-filled, because GNU ld puts those names beside `.plt`. Both sorts take from the inputs that zero-filled data is writable and that nothing is both writable
   and code. They say nothing about `--section-start`, `--section-ordering-file` and headerless images.
+  [OrderStage](../verification/aeneas/OrderStage.lean) derives from `Final` what LoadStage assumes of an order (`Usual`),
+  apart from the alignments.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A

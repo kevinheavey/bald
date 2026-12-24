@@ -800,7 +800,8 @@ functions = ["bald_layout_default_names.named_by_default_script", "bald_gnu_defa
 labels = true
 parallel = true
 cases = "SectionOrderCases"
-modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"] }
+uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
+modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"] }
 
 [layout-gnu-notes]
 roots = ["crate::place", "crate::move_property_after_text"]

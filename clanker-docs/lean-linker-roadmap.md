@@ -1094,8 +1094,9 @@ These parts have no proof about Rust yet:
 - **Glue.** `LoadStage` composes the calls in Lean, and `NoteStage` those for PT_NOTE. The drivers around them, in
   `bald-layout-builtin-segments`, `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`, are not translated.
-- **Order.** That the shipped order of output sections meets `Usual`. `SectionOrder` proves `front` and `threads` for
-  x86-64 (`SectionOrder.Final`). The join to `LoadStage` is missing.
+- **Order.** `OrderStage` derives `LoadStage.Usual` from the order that `SectionOrder` proves for x86-64. It still assumes
+  that the alignments are powers of two and the facts about the inputs in `SectionOrder.Ready`. In GNU mode the order in
+  which `bald-layout-gnu-notes` puts notes has no proof, and a zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
 - **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable
   first LOAD, and large-model data after `.bss`.
 - **Definitions.** `GlobalValues` proves which value `resolve_general` gives each kind of definition:
