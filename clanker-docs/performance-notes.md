@@ -9319,7 +9319,8 @@ only 128 MB of them was too much:
 
 The figures are of the last edit. "Before" is a release build and "after" a
 ci-test build on a busier machine, so compare a relink with its own cold link.
-Wasm `-r` still costs about twice its cold link; only the growth is gone.
+Wasm `-r` still cost about twice its cold link then; only the growth was gone
+(see the next section).
 
 - A cache (`bald-relink-store`) now keeps history up to twice the size of the
   output or of the link's own results, 4 MB at least, the last used first. Age
@@ -9333,6 +9334,86 @@ Wasm `-r` still costs about twice its cold link; only the growth is gone.
   up costs more than the addition it saves. Wasm `-r` has since stopped
   keeping any: at 90 chunks, making or looking up the records cost over twice
   the relocation itself, even with half of them reused.
+
+### Winning back relinks after the audits of 23 and 24 December (4-core cloud VM, 2026-12-24)
+
+Several correctness fixes had made incremental relinks slightly slower. None
+was reverted; the relink path does less work around them instead. Figures are
+millions of instructions under Callgrind (one thread, `--no-fork`), as the
+machine was too noisy for times. All builds are release builds made the same
+way. "Audits before" is e91a2a954, "after" 412b13ae1, and "now" is 412b13ae1
+with the changes below. Each row adds up the relinks after edits to one source
+file (five for ELF, two or three for PE).
+
+| Relinks | Audits before | after | now | now against before |
+|---|---:|---:|---:|---:|
+| ELF x86-64, Lua | 33.27 | 36.25 | 31.25 | −6.1% |
+| ELF x86-64, Zstandard | 68.15 | 70.45 | 62.25 | −8.7% |
+| ELF x86-64, HarfBuzz | 86.30 | 100.37 | 80.98 | −6.2% |
+| ELF AArch64, Lua | 38.17 | 40.30 | 35.11 | −8.0% |
+| ELF AArch64, Zstandard | 112.44 | 115.41 | 108.27 | −3.7% |
+| ELF AArch64, HarfBuzz | 152.94 | 159.60 | 143.35 | −6.3% |
+| PE GNU mode, patches: Lua | 64.93 | 66.00 | 61.39 | −5.5% |
+| PE GNU mode, patches: Zstandard | 52.40 | 52.95 | 48.84 | −6.8% |
+| PE GNU mode, patches: HarfBuzz | 75.38 | 76.26 | 69.22 | −8.2% |
+| PE LLD mode, patches: Lua | 41.73 | 42.04 | 39.71 | −4.8% |
+| PE LLD mode, patches: Zstandard | 38.64 | 38.90 | 36.58 | −5.3% |
+| PE LLD mode, patches: HarfBuzz | 35.58 | 35.77 | 34.63 | −2.7% |
+| PE GNU mode with DWARF, planned again: HarfBuzz | 3,373 | 3,404 | 3,360 | −0.4% |
+| PE LLD mode, planned again: HarfBuzz | 457 | 425 | 373 | −18.3% |
+
+The changes left ELF cold links level (within 0.02%). Cold PE links with
+`--incremental` became 1 to 16% cheaper, as they record the same state. The
+PE outputs of all three builds were identical.
+
+What the audits cost, each commit against its parent:
+
+| Commit | Lua | Zstandard | HarfBuzz |
+|---|---:|---:|---:|
+| f8b2e61fe, pointers to a moved function, x86-64 | +7.4% | +1.8% | +12.2% |
+| 1cc0ba88b, checksums of cache records, x86-64 | +0.6% | +0.2% | +0.8% |
+| 92f22c330, old symbols of merged constants, AArch64 | +0.2% | +0.1% | +0.1% |
+
+- PE in GNU mode lost 1.0 to 1.7%, not between e91a2a954 and 630b36d5c (at
+  most 0.1% for GNU-mode patches) but later. In Lua it was mostly de7292ddf: it
+  searched the image's contributions for every static symbol, though the
+  answer matters only for objects placed again. The patch now asks that first.
+- **ELF**: a re-placing patch hashed every name and address it met to find the
+  few that matter. `bald-elf-replace-filter` refuses most of them with a small
+  bit table first; whatever passes is still looked up exactly.
+- **PE**: names of up to 240 bytes are hashed without copying the hash's
+  default secret, small pieces of an archive's proof are gathered before
+  hashing, and an archive's members are parsed for ELF objects only where a
+  walk over their headers finds that one may be there.
+- Part of the saving is memory that is no longer zeroed. Callgrind counts each
+  byte of `rep stosb` as an instruction, so times gain less than these figures.
+
+**Costs that remain, as the fixes need them**: comparing the checksum of a
+cache part when it is first used, and following each pointer to a function
+that moved. Leaving either out would bring back wrong output.
+
+**`--gdb-index`** relinks did not become slower. The 19 and 26 ms above came
+from different kinds of build. With the same kind, the 99th edit of such a
+history costs 33.28 before the cache limit and 33.29 now, and an edit that
+keeps the sizes 2.17 and 2.25. An edit that changes them links in full, so it
+costs about as much as a cold link (36.8).
+
+**Wasm `-r`**, one edit whose link falls back to a full one:
+
+| Files | Cold, no cache | First link before | now | Relink before | now | Relink patched before | now |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 40 | 66.4 | 95.7 | 79.3 | 98.0 | 81.7 | 6.20 | 6.07 |
+| 120 | 371.6 | 541.5 | 439.5 | 553.9 | 452.6 | 21.7 | 20.9 |
+
+- A relink in full still costs 22 to 23% more than a cold link (it was 48 to
+  49%).
+  At 120 files that is mainly hashing the placed sections (about 46), which is
+  part of the recorded format, writing the snapshot (34), and reading the old
+  one before declining it (9).
+- Most edits with `-g` fall back, because the recorded structure covers the
+  contents of the debug sections. Treating `.debug_*` sections of unchanged
+  length like data would let those edits patch. It needs a new format version
+  and has not been tried.
 
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
