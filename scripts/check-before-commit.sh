@@ -2,7 +2,7 @@
 # Run the checks AGENTS.md requires before every commit, and optionally some
 # tests, stopping at the first failure:
 #
-#   scripts/check-before-commit.sh                         # the checks, clippy and the Kani proofs' types
+#   scripts/check-before-commit.sh                         # the checks, clippy and the types of the proof tests
 #   scripts/check-before-commit.sh --test elf_options_output -p bald-args
 #   scripts/check-before-commit.sh --quick                 # the checks alone
 #
@@ -77,7 +77,10 @@ if ! $quick; then
         grep -E '^(warning|error)' -A8 <<<"$clippy" | head -80 >&2
         fail "clippy"
     fi
-    # Clippy does not see cfg(kani).
+    # Clippy does not see the programs of the proof tests. This reads what it left.
+    echo "check-before-commit: check-proof-probes"
+    python3 scripts/check-proof-probes.py || fail "check-proof-probes"
+    # Nor does it see cfg(kani).
     echo "check-before-commit: check-kani-compile"
     python3 scripts/check-kani-compile.py || fail "check-kani-compile"
 fi

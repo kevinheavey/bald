@@ -20,7 +20,7 @@ fn main() {
         .map(|(index, data)| {
             let (symtab, strtab, first_global) = symbol_tables(data).unwrap();
             Table {
-                member: Member { data, name: None, path: index.to_string(), recorded: Some(index.to_string()) },
+                member: Member { data, name: None, archive: None, path: index.to_string(), recorded: Some(index.to_string()) },
                 symtab,
                 strtab,
                 first_global,
