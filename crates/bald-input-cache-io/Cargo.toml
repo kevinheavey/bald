@@ -22,7 +22,8 @@ bald-relink-args.workspace = true
 libc.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["time"] }
+# valgrind unmaps the vDSO: ask libc, which knows, where it is.
+rustix = { workspace = true, features = ["time", "use-libc-auxv"] }
 nix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
