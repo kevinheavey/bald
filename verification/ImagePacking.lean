@@ -225,4 +225,62 @@ theorem alike_of (homes : ∀ p ∈ ps, p.size ≠ 0 → ∃ r, rooms[p.room]? =
         refine List.any_eq_true.mpr ⟨s,ms,?_⟩
         simp only [room,name_,w,change_same name_ thread w,c,beq_self_eq_true,Bool.and_self]
 
+/-! ## Order -/
+
+theorem inTurn_iff {before : Piece → Piece → Bool} : ∀ {l : List Piece}, inTurn before l = true ↔ l.Pairwise fun p q => before q p = false
+  | [] => by simp [inTurn]
+  | p::l => by
+    unfold inTurn
+    rw [Bool.and_eq_true,inTurn_iff,List.pairwise_cons,List.all_eq_true]
+    simp only [Bool.not_eq_true']
+
+/-- The parts of a room come in this order, apart from empty ones. -/
+theorem inTurn_filter {before : Piece → Piece → Bool} {l : List Piece} (h : l.Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → before q p = false) :
+    inTurn before (l.filter (·.size != 0)) = true := by
+  rw [inTurn_iff,List.pairwise_filter]
+  exact h.imp fun h x y => h (by simpa using x) (by simpa using y)
+
+/-- What a named room has to have for the program to find its parts. -/
+structure Table (rooms : Array LayoutRoom) (ps : List Piece) (name : String) (k : Nat) (r : LayoutRoom) : Prop where
+  room : rooms[k]? = some r
+  called : r.name = name
+  single : (rooms.toList.filter (·.name == name)).length ≤ 1
+  parts : ∀ p ∈ ps, p.size ≠ 0 → (outputName p.name = name ↔ p.room = k)
+
+/-- There are no parts with the name, or there is a room for exactly these. -/
+def Kept (rooms : Array LayoutRoom) (ps : List Piece) (name : String) (good : Nat → LayoutRoom → Prop) : Prop :=
+  (∀ p ∈ ps, p.size ≠ 0 → outputName p.name ≠ name) ∨ ∃ k r, Table rooms ps name k r ∧ good k r
+
+theorem Packed.kept (h : Packed rooms ps mine) {name : String} {holds : List Piece → LayoutRoom → Bool}
+    (k : Kept rooms ps name fun k r => holds ((mine k).filter (·.size != 0)) r = true) : LayoutRooms.whole rooms ps name holds = true := by
+  rcases k with none_|⟨k,r,t,good⟩
+  · unfold LayoutRooms.whole
+    have : (ps.filter fun p => p.size != 0 && outputName p.name == name) = [] := List.filter_eq_nil_iff.mpr fun p m => by
+      by_cases z : p.size = 0
+      · simp [z]
+      · simp [none_ p m z]
+    simp only [this]
+  · exact h.whole t.room t.called t.single t.parts good
+
+/-- Constructors before others of a higher number, and then in the order of the command. -/
+def sooner (p s : Piece) : Bool := priority p.name < priority s.name ||
+  priority p.name == priority s.name && (p.name == s.name || priority s.name == 65536) && ordered p s
+
+/-- **Constructors**: the arrays are full, and in order. -/
+theorem Packed.constructors (h : Packed rooms ps mine) (all : ∀ name ∈ [".preinit_array",".init_array",".fini_array"],
+    Kept rooms ps name fun k r => Chain 0 (mine k) r.size ∧ calm 0 (mine k) ∧ (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → sooner q p = false) :
+    LayoutRooms.constructors rooms ps = true := by
+  refine List.all_eq_true.mpr fun name m => h.kept ?_
+  rcases all name m with none_|⟨k,r,t,c,q,o⟩
+  · exact .inl none_
+  · exact .inr ⟨k,r,t,(Bool.and_eq_true _ _).mpr ⟨c.fills q,inTurn_filter o⟩⟩
+
+/-- **Startup routines** come in the order of the command. -/
+theorem Packed.routines (h : Packed rooms ps mine) (all : ∀ name ∈ [".init",".fini"],
+    Kept rooms ps name fun k _ => (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → ordered q p = false) : LayoutRooms.routines rooms ps = true := by
+  refine List.all_eq_true.mpr fun name m => h.kept ?_
+  rcases all name m with none_|⟨k,r,t,o⟩
+  · exact .inl none_
+  · exact .inr ⟨k,r,t,inTurn_filter o⟩
+
 end SystemLink.Stages.LayoutRooms
