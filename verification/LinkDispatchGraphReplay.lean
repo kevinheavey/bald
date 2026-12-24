@@ -135,10 +135,10 @@ def main (args : List String) : IO Unit := do
   staged Mir.completed [[(16,"otherwise"), (19,"0"), (42,"otherwise"), (45,"0")]]
   -- Keep the labels and table fixed. The independent reader must notice
   -- a new return path as well as fail closed on an unknown terminator.
-  let changed := driver.replace "[1: bb33, 0: bb34," "[1: bb34, 0: bb33,"
+  let changed := driver.replace "[1: bb35, 0: bb36," "[1: bb36, 0: bb35,"
   let graph ← IO.ofExcept (parse changed "link_inner" innerLabels [])
   if check [graph] Mir.inner then throw (IO.userError "missed swapped fast result")
-  let malformed := driver.replace "switchInt(move _47) -> [1: bb33" "unknown() -> [1: bb33"
+  let malformed := driver.replace "switchInt(move _50) -> [1: bb35" "unknown() -> [1: bb35"
   if let .ok _ := parse malformed "link_inner" innerLabels [] then
     throw (IO.userError "accepted unsupported MIR terminator")
   IO.println "Lean checked all 19 dispatch tables against rustc MIR and rejected 38 altered tables and three MIR edits."
