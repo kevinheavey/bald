@@ -1847,6 +1847,12 @@ prefix and takes three bytes when replaced by a NOP.
 - In GNU mode the first default of a weak name wins, as in GNU ld, except
   between LTO's own outputs: there an optional reference in one ThinLTO module
   does not hide the default another module defines, as in full LTO.
+- In lld-link and MinGW LLD mode, two ThinLTO modules that both refer weakly
+  to a name nothing defines fail with "duplicate symbol", as in LLD 18 and 23.
+  The native objects LLVM makes of them fail in both linkers too: each defines
+  the name's default. Full LTO links them.
+- In full LTO, `dllimport` is lost when another module refers to the name
+  without it first, so a data import can be undefined. LLD fails the same way.
 - An archive with a symbol index is read as lld-link reads it: a member is
   read only when a link extracts it, and is named `lib.a(member.o)` in
   diagnostics, maps and PDB modules even when other members share its name.

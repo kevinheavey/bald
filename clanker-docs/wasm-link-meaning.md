@@ -146,6 +146,9 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - wasm-ld runs the constructors of every object named on the command line and of
   `--whole-archive` members. Those of a member that was loaded to supply a symbol run only if
   something in it is live after garbage collection. `Image.live` is that set of files.
+- When two files define the same weak constructor and one of them is a loaded archive member with nothing live
+  in it, wasm-ld runs the constructor twice: it checks whether the function is live, and the other file's copy
+  makes it so. Bald runs it once, as neither linker runs that member's other constructors.
 - One strong reference to a missing name makes all its weak references strong. They
   then get the import too, instead of null. `Link.wanted` holds the strong one.
 - A stub library, which is text that starts with `#STUB`, lists functions that the host
