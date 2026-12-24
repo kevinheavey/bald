@@ -164,6 +164,34 @@ fn defsym_expressions_read_the_target_markers() {
     }
 }
 
+/// GNU ld rounds the end of `.bss` up to a word only if `.bss` holds
+/// something. Beside `.sbss` an empty one ends right behind `.data`.
+#[test]
+fn an_empty_bss_ends_unpadded_in_expressions() {
+    for (triple, emulation) in [("aarch64-linux-gnu", "aarch64linux"), ("arm-linux-gnueabihf", "armelf_linux_eabi")] {
+        if Command::new(format!("{triple}-as")).arg("--version").output().is_err() {
+            eprintln!("skipping: no {triple}-as");
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        let source = ".globl _start\n_start: nop\n.data\n.space 5\n.globl data_end\ndata_end:\n\
+                      .section .sbss,\"aw\",%nobits\n.balign 16\n.space 20\n";
+        std::fs::write(path("a.s"), source).unwrap();
+        Command::new(format!("{triple}-as")).input_output(path("a.s"), path("a.o")).checked_output();
+        for name in ["__bss_end__", "_bss_end__"] {
+            bald_ld()
+                .args(["-flavor", "ld.bfd", "-m", emulation])
+                .args([format!("--defsym=x={name}+4"), format!("--defsym=alias={name}")])
+                .input_output(path("a.o"), path("exe"))
+                .checked_output();
+            let end = symbol(&path("exe"), "data_end");
+            assert_eq!(symbol(&path("exe"), "alias"), end, "{emulation} {name}");
+            assert_eq!(symbol(&path("exe"), "x"), end + 4, "{emulation} {name}");
+        }
+    }
+}
+
 /// Without `.data` its start is the next writable section's, `.bss` at the
 /// last. Any script beside the default one used to give the image base.
 #[test]
