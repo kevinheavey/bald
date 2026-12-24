@@ -27,10 +27,11 @@ pub fn sparse_imports(per_file: &[bald_reloc_scan::ScanResult]) -> (ImportFlags,
     let mut order = Vec::new();
     for scan in per_file {
         for &(gidx, kind) in &scan.imports {
-            let flags = flags.entry(gidx).or_insert_with(|| {
+            let flags = flags.entry(gidx).or_insert(RefFlags(0));
+            // Every kind has a bit, so only a new entry has none.
+            if flags.0 == 0 {
                 order.push(gidx);
-                RefFlags::default()
-            });
+            }
             flags.set(bit(kind));
         }
     }

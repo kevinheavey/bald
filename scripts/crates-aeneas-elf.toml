@@ -1073,6 +1073,41 @@ roots = ["crate::init_priority_of"]
 cases = "InitPrioritiesCases"
 modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"] }
 
+# The table of the GOT: which words it has, in which order and where. Box and allocator are left out.
+[got-types]
+labels = true
+roots = ["crate::_::add", "crate::_::get", "crate::_::extend_global_addresses", "crate::_::address_entry"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_"]
+opaque = ["bald_got_key::_::hash"]
+cases = "GotTableCases"
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"] }
+
+[got-types.models]
+"bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
+"Isize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.as_deref_mut" = "fun o => match o with | none => ok (none, fun _ => none) | some x => do let (y, back) ← opsderefDerefMutInst.deref_mut x; ok (some y, fun o => o.map back)"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+# The new key is in the map when the entry goes back to it.
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+
+# The imports of all files: how each is used, and in which order they come.
+[layout-import-flags]
+labels = true
+roots = ["crate::sparse_imports", "crate::bit"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_layout_dyn_select::_", "bald_reloc_scan::ScanResult"]
+opaque = ["bald_got_key::_::hash"]
+cases = "ImportListsCases"
+modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["listed", "used"] }
+
+[layout-import-flags.models]
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+
 # What the scan of a file returns: its lists without repeats. The hash of a key only decides where a set stores it.
 [reloc-scan]
 labels = true
