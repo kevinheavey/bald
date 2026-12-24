@@ -172,3 +172,44 @@ fn an_object_loses_one_function_after_another() {
         patched(&session.step("main.c", &main(value), expected));
     }
 }
+
+/// The names of `file` that `nm` lists with `args`.
+fn names(dir: &Path, file: &str, args: &[&str]) -> Vec<String> {
+    let output = Command::new("nm").current_dir(dir).args(args).arg(file).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.lines().filter_map(|line| line.split_whitespace().last()).map(str::to_owned).collect()
+}
+
+/// An edit stops calling a hidden function of an unchanged object that also
+/// exports one, in the same section or as what the hidden one calls. A full
+/// link keeps what it exports, though nothing in the program uses it.
+#[test]
+fn an_exported_function_outlives_the_last_call_of_a_hidden_one() {
+    skip_unless!(available("gcc") && available("nm"), "skipping: gcc or nm not available");
+    for (sections, body) in [("-fno-function-sections", "x + 1"), ("-ffunction-sections", "shown(x) - 8")] {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        let flags = ["-fPIE", "-pie", sections, "-Wl,--gc-sections,--export-dynamic"];
+        let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "far.o"] };
+        let far = format!(
+            "__attribute__((noinline)) int shown(int x) {{ return x + 9; }}\n\
+             __attribute__((visibility(\"hidden\"))) int hidden(int x) {{ return {body}; }}\n"
+        );
+        std::fs::write(dir.join("far.c"), far).unwrap();
+        session.run("0", &[&["-O1", "-c", "far.c"][..], &flags].concat());
+        let main = |value: &str| {
+            format!(
+                "#include <stdio.h>\nint hidden(int);\nint main(void) {{ printf(\"%d\\n\", {value}); return 0; }}\n"
+            )
+        };
+        session.step("main.c", &main("hidden(1)"), "2\n");
+        session.step("main.c", &main("hidden(1) + hidden(1)"), "4\n");
+        for (value, expected) in [("4", "4\n"), ("5 + hidden(1)", "7\n"), ("6", "6\n")] {
+            let stats = session.step("main.c", &main(value), expected);
+            patched(&stats);
+            let exported = names(dir, "out", &["-D", "--defined-only"]);
+            assert!(exported.iter().any(|name| name == "shown"), "{sections}, {value}: {exported:?}\n{stats}");
+        }
+    }
+}

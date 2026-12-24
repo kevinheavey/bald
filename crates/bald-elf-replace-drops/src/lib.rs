@@ -9,7 +9,8 @@
 //! table) or holds a place the loader relocates (`.rela.dyn`, `DT_RELR`).
 //! So the sections that would go are followed from the definition, through
 //! the objects that define what they use, as far as a name that another
-//! kept section uses too: there a full link keeps what the patch keeps.
+//! kept section uses too, or one the image exports: there a full link
+//! keeps what the patch keeps.
 //! An object with records of the last two kinds is laid out again, which
 //! leaves out what it no longer keeps and the records with it.
 use bald_elf_replace_elf::{Elf, Symbol};
@@ -125,6 +126,11 @@ pub fn harmless(
     let still = |key: &str, section: usize| {
         !going.borrow().get(key).is_some_and(|sections| sections.contains(&section)) && known(key, section)
     };
+    // A full link starts from what it exports (its table has a versioned name without the version).
+    let exports = |names: &mut dyn Iterator<Item = &Vec<u8>>| {
+        let plain = |name| <[u8]>::split(name, |&byte| byte == b'@').next().unwrap_or_default();
+        image.exports(par, &names.map(|name| plain(name)).collect())
+    };
     let (mut pending, mut followed) = (names, FxHashSet::default());
     // Where the sections that go are loaded, with their object's key, and
     // the global names they define.
@@ -187,6 +193,9 @@ pub fn harmless(
                 .filter(|&other| other != name)
                 .map(<[u8]>::to_vec)
                 .collect();
+            if !exports(&mut siblings.iter()).is_empty() {
+                break;
+            }
             let Some(start) = UnreferencedSection::check(
                 section,
                 |i| known(path, i),
@@ -205,7 +214,11 @@ pub fn harmless(
                 (sections, &kept),
                 &|names, sections| {
                     let of = |i: usize| names.get(&i).into_iter().flatten();
-                    let live = |i: usize| known(path, i) || of(i).any(|n| laid_out_uses.contains(n.as_slice()));
+                    let live = |i: usize| {
+                        known(path, i)
+                            || of(i).any(|n| laid_out_uses.contains(n.as_slice()))
+                            || !exports(&mut of(i)).is_empty()
+                    };
                     let wanted: FxHashSet<Vec<u8>> = sections.iter().flat_map(|&i| of(i).cloned()).collect();
                     let used = match wanted.is_empty() {
                         true => FxHashSet::default(),
@@ -256,6 +269,9 @@ pub fn harmless(
             let live = shelf.live_users(par, &uses, (skip, keys, &still)).ok_or_else(untold)?;
             for used in uses.into_iter().filter(|used| !live.contains(used) && !laid_out_uses.contains(used.as_slice()))
             {
+                if !exports(&mut std::iter::once(&used)).is_empty() {
+                    continue;
+                }
                 if bound.contains(used.as_slice()) {
                     if removable(&used) {
                         unimported.push(used);
