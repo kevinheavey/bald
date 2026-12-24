@@ -410,6 +410,8 @@ pub fn resolve_with_synthetics<'a>(
                 continue;
             }
             symbols.warnings.push(message.into());
+            // A call to it is out of reach, unlike one to a real absolute zero.
+            symbols.unresolved.insert(name);
             symbols.absolutes.insert(name, 0);
         }
     }
