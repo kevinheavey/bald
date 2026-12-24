@@ -74,13 +74,8 @@ not only a fix.
 
 ## Build-system integration
 
-- [Failed ELF links](compatibility.md#core-linking) can now write a dependency
-  rule. The precise failure stage still matters. For example, GNU ld writes
-  a rule on a failed linker-script `ASSERT` while Bald in GNU mode can leave
-  the old rule in place. Multiple errors in different stages can also change
-  whether a rule is written. LLD mode retains `./` in paths, lists thin-archive
-  members, escapes spaces in targets and indents with two spaces where LLD
-  uses one.
+- A failed ELF link with errors in different stages can write a dependency
+  rule where the reference writes none, or the reverse.
 - ld.lld `--reproduce` writes nothing when a later option or script is
   invalid, which is when a reproducer is wanted. Needs a restructure.
 - Mach-O `-dependency_info` uses absolute paths and is not written when the
@@ -118,6 +113,18 @@ not only a fix.
 - BTI and GCS report messages are worded differently from LLD.
 - GNU `-V` lists no emulations, `-t` does not list implicit scripts such as
   `libc.so`, and `--print-sysroot` ignores a later `--sysroot`.
+
+## Decided: left as they are
+
+These were open questions here. Each was looked at again, with the reason to
+leave it.
+
+- Dependency rules in LLD's mode keep `./` in paths, list the members of thin
+  archives, escape spaces in targets and indent by two spaces. LLD removes
+  the `./`, lists only the archive, leaves the target unescaped and indents by
+  one. Make and Ninja read both spellings of a path as the same file. LLD's
+  unescaped target names two targets, and its rule misses an edit to a member
+  that the archive's own file does not show.
 
 ## Policy questions
 

@@ -416,3 +416,40 @@ fn gnu_tls_only_static_link_spends_no_memory_on_got_plt() {
     let ram = usage.lines().find(|line| line.trim_start().starts_with("RAM:")).unwrap_or_default();
     assert!(ram.contains(" 20 B"), "RAM usage should be 20 B as in GNU ld:\n{usage}");
 }
+
+/// GNU ld carries on past a refused but complete layout to its dependency
+/// rule: a failed `ASSERT`, a full region, overlapping sections. An error that
+/// stops the layout leaves no rule.
+#[test]
+fn a_refused_layout_still_writes_the_gnu_dependency_rule() {
+    skip_unless!(available("as"), "skipping: no as");
+    let case = Case::new();
+    case.assemble("a", ".globl _start\n_start: ret\n.data\n.long 1\n");
+    let scripts = [
+        ("SECTIONS { .text : { *(.text) } } ASSERT(0, \"no\")\n", true),
+        (
+            "MEMORY { r : ORIGIN = 0x1000, LENGTH = 2 } SECTIONS { .text : { *(.text) } >r .data : { *(.data) } >r }\n",
+            true,
+        ),
+        ("SECTIONS { .text 0x1000 : { *(.text) } .data 0x1000 : { *(.data) } }\n", true),
+        ("SECTIONS { .data : { *(.data) . = 1; } }\n", false),
+    ];
+    for linker in [bald_test_support_host_tools::gnu_ld(), case.dir.join("ld")] {
+        for (script, rule) in &scripts {
+            case.write("s.ld", script);
+            let _ = std::fs::remove_file(case.dir.join("out.d"));
+            let out = command_in(&linker, &case.dir)
+                .args(["-T", "s.ld", "a.o", "-o", "out", "--dependency-file=out.d"])
+                .output()
+                .unwrap();
+            let name = format!("{} {script}{}", linker.display(), String::from_utf8_lossy(&out.stderr));
+            assert!(!out.status.success(), "{name}");
+            let text = std::fs::read_to_string(case.dir.join("out.d")).unwrap_or_default();
+            assert_eq!(
+                text.starts_with("out:") && text.contains("a.o") && text.contains("s.ld"),
+                *rule,
+                "{name}{text}"
+            );
+        }
+    }
+}

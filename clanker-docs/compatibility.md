@@ -51,8 +51,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - ELF `--dependency-file` can still produce a Make rule after a failed
   link. Both modes report ordinary unresolved references, late relocation
   errors and fatal warnings after layout. Missing inputs leave a previous
-  rule alone. GNU mode also reports duplicate definitions and architecture
-  mismatches, and lists incompatible libraries opened during a successful
+  rule alone. GNU mode also reports duplicate definitions, architecture
+  mismatches and a complete layout that it refuses (`ASSERT`, a full region,
+  overlaps), and lists incompatible libraries opened during a successful
   `-l` search. LLD mode reports unresolved hidden references and missing
   `--defsym` targets. The failure paths protect inputs and the image from
   being overwritten by the rule. See [publication and recovery](link-transaction.md)

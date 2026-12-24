@@ -100,7 +100,7 @@ pub fn compute<'link>(
             .with_kind(ErrorKind::InvalidInput)?;
     }
     if let Some(overlap) = layout.script.overlap.take() {
-        let error = bald_error::invalid_invocation(overlap);
+        let error = bald_error::settled_layout("", overlap.as_bytes());
         match script.is_some_and(|script| script.noinhibit_exec) {
             true => diagnostics.warn(format_args!("{error}")),
             false => return Err(error).with_kind(malformed),

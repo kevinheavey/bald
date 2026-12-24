@@ -137,12 +137,7 @@ pub fn assign_refined(
 }
 fn check_assertions(failures: &[Vec<u8>]) -> Result<()> {
     match failures.first() {
-        Some(msg) => Err(bald_error::message_bytes(
-            bald_error_core::ErrorKind::InvalidInvocation,
-            "linker script assertion failed: ",
-            msg,
-        )
-        .into_anyhow()),
+        Some(msg) => Err(bald_error::settled_layout("linker script assertion failed: ", msg)),
         None => Ok(()),
     }
 }
@@ -422,7 +417,9 @@ fn assign(
             if check_sections && !sc.noinhibit_exec && pass.address_diagnostics.iter().any(|(error, _)| *error) {
                 let errors = pass.address_diagnostics.iter().filter(|(error, _)| *error);
                 let message = errors.map(|(_, message)| message.as_str()).collect::<Vec<_>>().join("\n");
-                anyhow::ensure!(arch.relaxes_code(), message);
+                if !arch.relaxes_code() {
+                    return Err(bald_error::settled_layout("", message.as_bytes()));
+                }
                 overlap = Some(message);
             }
             let assertion_failure = if sc.noinhibit_exec {

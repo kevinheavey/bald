@@ -73,7 +73,7 @@ pub fn check_spent(regions: &[bald_layout_script_types::MemoryRegionUsage]) -> R
         .map(|r| format!("region `{}' overflowed by {} bytes", r.name, r.used - r.length));
     let failures: Vec<_> = misplaced.chain(overflows).collect();
     if !failures.is_empty() {
-        return Err(bald_error::invalid_invocation(format!("linker script: {}", failures.join("\n"))));
+        return Err(bald_error::settled_layout("linker script: ", failures.join("\n").as_bytes()));
     }
     Ok(())
 }

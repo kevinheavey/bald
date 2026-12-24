@@ -221,7 +221,7 @@ pub fn write_failure_reports(
     write_side_reports(par, diagnostics, transaction, args, command, dependencies, phases, elf)?;
     if elf
         && let Some(path) = &args.common.dependency_file
-        && diagnostics.error_dependencies()
+        && (diagnostics.error_dependencies() || bald_error::refused_settled_layout(error))
         && matches!(
             error.kind(),
             ErrorKind::InvalidInput | ErrorKind::InvalidInvocation | ErrorKind::SymbolResolution | ErrorKind::FatalWarnings
