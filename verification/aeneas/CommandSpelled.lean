@@ -10,9 +10,43 @@ namespace CommandSpelled
 def separate : List String :=
   ["--hash-style","--orphan-handling","--unresolved-symbols","--compress-debug-sections","--pack-dyn-relocs"]
 
-/-- Bald leaves a word such as `-library` or `-lto-O2` to its handlers of long names. GNU ld takes `-l`. -/
-def clash (w x : String) : Bool := w == "-l" && ["ibrary","to-O","arge-address-aware"].any fun n =>
-  n.toByteArray.data.toList.isPrefixOf x.toByteArray.data.toList
+/-- The words that Bald reads without a value in the same word, except files. -/
+def tableWords : List String := ["-","-z","-m","-O0","-O1","-O2","-O3","-plugin","--dll"] ++ choices.map (·.1) ++ bases ++ askers ++
+  requests.map (·.1) ++ scopes.map (·.1) ++ sections.map (·.1) ++ removals.map (·.1) ++ kinds.map (·.1) ++ modes.map (·.1) ++
+  operands.map (·.1) ++ settings.map (·.1) ++ names.map (·.1)
+
+/-- Names of other linkers and ports. -/
+def foreign : List String :=
+  ["-emit-stub-syms","-enable-extra-pe-debug","-error-limit","-execute-only","-undefined-glob","-use-android-relr-tags","-use-blx"]
+
+/-- GNU ld completes the start of such a name. -/
+def completions : List String :=
+  ["-eh-frame-hdr","-embedded-relocs","-emit-relocs","-enable-linker-version","-enable-new-dtags",
+   "-enable-non-contiguous-regions-warnings","-end-group","-entry","-error-execstack","-error-handling-script",
+   "-error-rwx-segments","-error-unresolved-symbols","-exclude-libs","-export-dynamic-symbol-list",
+   "-undefined-version","-unique","-unresolved-symbols"]
+
+def starts (n w : String) : Bool := n.toByteArray.data.toList.isPrefixOf w.toByteArray.data.toList
+
+/-- The words of the tables that start with one of `letters`. -/
+def letterWords : List String :=
+  ["-L","-l","-e","-u","-export-dynamic","-eh-frame-hdr","-emit-relocs","-enable-new-dtags","-end-group","-end-lib",
+   "-error-unresolved-symbols","-entry","-exclude-libs","-undefined","-unresolved-symbols"]
+
+/-- Bald leaves a word such as `-library`, `-lto-O2` or `-eh` to its handlers of long names. -/
+def clash (w x : String) : Bool := letterWords.contains (w ++ x) ||
+  w == "-l" && ["-library","-lto-O","-large-address-aware"].any (starts · (w ++ x)) ||
+  ["-e","-u"].contains w && (foreign.contains (w ++ x) || completions.any (starts (w ++ x) ·) || (w ++ x).toByteArray.data.toList.contains 61)
+
+/-- The reference knows this long option, and it can have a value. -/
+def pairs (w : String) : Bool := match longName w with
+  | some n => (valued n).isSome
+  | none => false
+
+/-- The reference knows this word as a long option that never takes the next word. -/
+def flag (w : String) : Bool := match longName w with
+  | some n => (nullary n).isSome && ((valued n).isNone || optionalValue.contains n)
+  | none => false
 
 /-- The first line spells some options of the second, a covered one, with their value in the same word. -/
 inductive Spelled : List String → List String → Prop
@@ -38,13 +72,20 @@ inductive Spelled : List String → List String → Prop
       Spelled (("--build-id" ++ "=" ++ ("0x" ++ x))::raw) (("--build-id" ++ "=" ++ ("0x" ++ x))::ws)
   | level {w raw ws} : w ∈ levels → Spelled raw ws → Spelled (w::raw) (w::ws)
   | plugin {x raw ws} : Spelled raw ws → Spelled ("-plugin"::x::raw) ("-plugin"::x::ws)
-  | hint {x raw ws} : Spelled raw ws → Spelled (("-plugin-opt=" ++ x)::raw) (("-plugin-opt=" ++ x)::ws)
-  | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library"] →
+  | hint {x raw ws} : ("jobs=".toList.isPrefixOf x.toList) = false → Spelled raw ws → Spelled (("-plugin-opt=" ++ x)::raw) (("-plugin-opt=" ++ x)::ws)
+  | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library","--dynamic-linker","-dynamic-linker"] →
       Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
-  | apart {w o x raw ws} : names.lookup w = some o → full o x = true → w ∈ attached → Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
+  | apart {w o x raw ws} : names.lookup w = some o → full o x = true → w ∈ joining → Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
   /-- A name such as `-undefined` is a long option with one dash. -/
-  | short {w o x raw ws} : operands.lookup w = some o → w ∈ ["-L","-l"] → x ≠ "" → clash w x = false → longName (w ++ x) = none →
-      Spelled raw ws → Spelled ((w ++ x)::raw) (w::x::ws)
+  | short {w o x raw ws} : operands.lookup w = some o → w ∈ letters → x ≠ "" → clash w x = false → longName (w ++ x) = none →
+      abbreviates (w ++ x) = false → Spelled raw ws → Spelled ((w ++ x)::raw) (w::x::ws)
+  /-- `-melf_x86_64`. -/
+  | emulation {w target raw ws} : targets.lookup w = some target → Spelled raw ws → Spelled (("-m" ++ w)::raw) ("-m"::w::ws)
+  /-- `-hash-style=gnu` for `--hash-style=gnu`. -/
+  | joined {d w x raw ws} : doubles.lookup d = some w → pairs w = true → (w ++ "=" ++ x).toByteArray.size < 2^31 → Spelled ((w ++ "=" ++ x)::raw) ws →
+      Spelled ((d ++ "=" ++ x)::raw) ws
+  /-- `-gc-sections` for `--gc-sections`. -/
+  | dashed {d w raw ws} : doubles.lookup d = some w → (raw = [] → flag w = true) → Spelled (w::raw) ws → Spelled (d::raw) ws
 
 theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   induction h with
@@ -70,14 +111,123 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | apart a f _ _ ih => exact .named a f ih
   | level a _ ih => exact .level a ih
   | plugin _ ih => exact .plugin ih
-  | hint _ ih => exact .hint ih
+  | hint a _ ih => exact .hint a ih
   | long a _ _ ih => exact .value a ih
-  | short a _ _ _ _ _ ih => exact .value a ih
+  | short a _ _ _ _ _ _ ih => exact .value a ih
+  | emulation a _ ih => exact .machine a ih
+  | joined _ _ _ _ ih => exact ih
+  | dashed _ _ _ ih => exact ih
 
 local macro "in_dash " n:term : tactic => `(tactic| exact read_dash (n := $n) _ _ rfl (by decide +kernel)
   (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel))
 local macro "in_long " n:term : tactic => `(tactic| exact read_long (n := $n) _ _ rfl (by decide +kernel)
   (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel))
+
+/-- The reference finds this long option behind one dash too. -/
+def alike (n : String) : Bool := cut n = (n,none) && !(n.length < 2) && !n.startsWith "-" && !attaches n && !misread.contains n &&
+  !n.toList.contains '=' &&
+  match valued n with
+  | some _ => !optionalValue.contains n || (nullary n).isSome
+  | none => (nullary n).isSome
+
+theorem long_two (n : String) : longName ("--" ++ n) = some n := by
+  have text : (("--" ++ n).drop 2).toString = n := String.toList_inj.mp (by simp)
+  have two : ("--" ++ n).startsWith "--" = true := by simp
+  simp only [longName,two,text,↓reduceIte]
+
+theorem long_one {r n : String} (size : ¬ r.length < 2) (first : r.startsWith "-" = false) (front : (cut r).1 = n)
+    (free : attaches n = false ∧ misread.contains n = false) (known : ((nullary n).isSome || (valued n).isSome) = true) :
+    longName ("-" ++ r) = some r := by
+  have text : (("-" ++ r).drop 1).toString = r := String.toList_inj.mp (by simp)
+  have two : ("-" ++ r).startsWith "--" = false := by
+    cases l : r.toList with
+    | nil => simp [← String.length_toList,l] at size
+    | cons d ds =>
+      have : d ≠ '-' := by
+        rintro rfl
+        simp only [String.startsWith_string_eq_false_iff,show "-".toList = ['-'] from rfl,l] at first
+        exact first ⟨ds,rfl⟩
+      simp only [String.startsWith_string_eq_false_iff,String.toList_append,l,show "-".toList = ['-'] from rfl,
+        show "--".toList = ['-','-'] from rfl]
+      rintro ⟨r,e⟩
+      simp only [List.cons_append,List.nil_append,List.cons.injEq,true_and] at e
+      exact this e.1.symm
+  have one : ("-" ++ r).startsWith "-" = true := by simp
+  have three : ¬ ("-" ++ r).length < 3 := by
+    simp only [String.length_append,show "-".length = 1 from rfl]; omega
+  unfold longName
+  simp only [text,two,one,three,front,free.1,free.2]
+  simp [known]
+
+theorem read_alike {s : State} {n : String} (h : alike n = true) {raw : List String}
+    (more : raw = [] → flag ("--" ++ n) = true) : parse s (("-" ++ n)::raw) = parse s (("--" ++ n)::raw) := by
+  simp only [alike,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not] at h
+  obtain ⟨⟨⟨⟨⟨⟨whole_,size⟩,first⟩,free⟩,free'⟩,_⟩,known⟩ := h
+  have named_ : ((nullary n).isSome || (valued n).isSome) = true := by
+    revert known
+    cases valued n <;> simp
+  have one := long_one size first (by rw [whole_]) ⟨free,free'⟩ named_
+  have long := long_two n
+  cases v : (valued n).isSome && !optionalValue.contains n with
+  | false =>
+    have some_ : (nullary n).isSome = true := by
+      revert known v
+      cases valued n <;> cases optionalValue.contains n <;> simp
+    obtain ⟨f,read⟩ := Option.isSome_iff_exists.mp some_
+    rw [read_switch raw one whole_ size v read,read_switch raw long whole_ size v read]
+  | true =>
+    rw [Bool.and_eq_true,Bool.not_eq_true'] at v
+    obtain ⟨f,read⟩ := Option.isSome_iff_exists.mp v.1
+    cases raw with
+    | nil =>
+      have := more rfl
+      unfold flag at this
+      rw [long] at this
+      simp only [read,v.2,Option.isNone_some,Bool.or_self,Bool.and_false,Bool.false_eq_true] at this
+    | cons x raw => rw [read_valued x raw one whole_ size v.2 read,read_valued x raw long whole_ size v.2 read]
+
+theorem singles_alike : ∀ n ∈ singles, alike n = true := List.all_eq_true.mp (by decide +kernel)
+
+theorem read_double {s : State} {d w : String} (row : doubles.lookup d = some w) {raw : List String}
+    (more : raw = [] → flag w = true) : parse s (d::raw) = parse s (w::raw) := by
+  obtain ⟨n,m,e⟩ := List.mem_map.mp (lookup_mem row)
+  cases e
+  exact read_alike (singles_alike n m) more
+
+theorem targets_alike : ∀ r ∈ targets, r.1 ≠ "" ∧ longName ("-m" ++ r.1) = none ∧ abbreviates ("-m" ++ r.1) = false ∧
+    shortNullary.lookup ("-m" ++ r.1) = none := by
+  have all : ∀ w ∈ targets.map (·.1), w ≠ "" ∧ longName ("-m" ++ w) = none ∧ abbreviates ("-m" ++ w) = false ∧
+      shortNullary.lookup ("-m" ++ w) = none := by decide +kernel
+  exact fun r m => all _ (List.mem_map_of_mem m)
+
+theorem read_emulation {s : State} {w : String} {target} (row : targets.lookup w = some target) {raw : List String} :
+    parse s (("-m" ++ w)::raw) = parse s ("-m"::w::raw) := by
+  obtain ⟨some_,other,full,no⟩ := targets_alike _ (lookup_mem row)
+  exact read_attached (n := "m") (d := 'm') _ _ some_ rfl other (by decide) (by decide) no (by decide +kernel) rfl
+    (by decide +kernel) (by decide +kernel) full
+
+/-- The same with a value after `=`. -/
+theorem read_pair {s : State} {d w x : String} (row : doubles.lookup d = some w) (value : pairs w = true) {raw : List String} :
+    parse s ((d ++ "=" ++ x)::raw) = parse s ((w ++ "=" ++ x)::raw) := by
+  obtain ⟨n,m,e⟩ := List.mem_map.mp (lookup_mem row)
+  cases e
+  have h := singles_alike n m
+  simp only [alike,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not] at h
+  obtain ⟨⟨⟨⟨⟨⟨whole_,size⟩,first⟩,free⟩,free'⟩,plain⟩,_⟩ := h
+  simp only [pairs,long_two] at value
+  obtain ⟨f,read⟩ := Option.isSome_iff_exists.mp value
+  have cutting : cut (n ++ "=" ++ x) = (n,some x) := cut_joined x (by simpa using plain)
+  have front : (n ++ "=" ++ x).startsWith "-" = false := by
+    cases l : n.toList with
+    | nil => simp [← String.length_toList,l] at size
+    | cons c cs => simpa [String.toList_append,l] using first
+  have long : ¬ (n ++ "=" ++ x).length < 2 := by
+    simp only [String.length_append]; omega
+  have one := long_one long front (by rw [cutting]) ⟨free,free'⟩ (by simp [read])
+  have two := long_two (n ++ "=" ++ x)
+  rw [show "-" ++ n ++ "=" ++ x = "-" ++ (n ++ "=" ++ x) by simp only [String.append_assoc],
+    show "--" ++ n ++ "=" ++ x = "--" ++ (n ++ "=" ++ x) by simp only [String.append_assoc],
+    read_joined raw one cutting size read,read_joined raw two cutting size read]
 
 /-- The reference reads both lines alike. -/
 theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s raw = parse s ws := by
@@ -124,10 +274,12 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     intro s
     obtain ⟨n,read⟩ := read_named (lookup_mem o)
     refine Eq.trans ?_ (((read s _ _).trans (congrArg _ (funext ih))).trans (read s _ _).symm)
-    simp only [attached,List.mem_cons,List.not_mem_nil,or_false] at a
-    obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    simp only [joining,List.mem_cons,List.not_mem_nil,or_false] at a
+    obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl := a
+    · cases o
+    · cases o
     · cases o
     · cases o
     · cases o
@@ -158,29 +310,39 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · in_long "Map"
   | level a _ ih => intro s; rw [read_level a,read_level a,ih]
   | plugin _ ih => intro s; rw [read_plugin,read_plugin,ih]
-  | hint _ ih => intro s; rw [read_hint,read_hint,ih]
+  | hint _ _ ih => intro s; rw [read_hint,read_hint,ih]
   | long o a _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_value (lookup_mem o)
     refine Eq.trans ?_ (((read s _ _).trans (congrArg _ (funext ih))).trans (read s _ _).symm)
     simp only [List.mem_cons,List.not_mem_nil,or_false] at a
-    obtain rfl | rfl | rfl | rfl | rfl := a
+    obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl := a
     · in_long "undefined"
     · in_long "output"
     · in_long "entry"
     · in_long "library-path"
     · in_long "library"
-  | @short _ _ _ raw _ o a some_ _ other _ ih =>
+    · in_long "dynamic-linker"
+    · in_dash "dynamic-linker"
+  | @short _ _ _ raw _ o a some_ _ other full _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_value (lookup_mem o)
     refine Eq.trans ?_ (((read s _ _).trans (congrArg _ (funext ih))).trans (read s _ _).symm)
     have at_once := fun n d letters dash plain b h c {f} (k : valued n = some f) =>
       read_attached (s := s) (n := n) (d := d) _ raw some_ letters other dash plain
-        (none_ (by rw [← String.length_toList,letters]; rfl) some_) b k h c
-    simp only [List.mem_cons,List.not_mem_nil,or_false] at a
-    obtain rfl | rfl := a
+        (none_ (by rw [← String.length_toList,letters]; rfl) some_) b k h c full
+    simp only [CommandTables.letters,List.mem_cons,List.not_mem_nil,or_false] at a
+    obtain rfl | rfl | rfl | rfl := a
     · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "undefined" 'u' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+  | emulation a _ ih =>
+    intro s
+    rw [read_emulation a]
+    rw [read_machine (lookup_mem a),read_machine (lookup_mem a),ih]
+  | joined row value _ _ ih => intro s; rw [read_pair row value,ih]
+  | dashed row more _ ih => intro s; rw [read_double row more,ih]
 
 /-- What a word after `-z` with a number asks for. -/
 def sized (w : String) : Option Word := match cut w with
@@ -282,23 +444,65 @@ theorem of_paired {w n x} (h : paired w = some (n,x)) : w = n ++ "=" ++ x ∧ (c
 
 /-- The option and the value in a word, if `Spelled` splits it. -/
 def parts (w : String) : Option (String × String) :=
-  match attached.find? fun n => (n ++ "=").toList.isPrefixOf w.toList with
+  match joining.find? fun n => (n ++ "=").toList.isPrefixOf w.toList with
   | some n =>
     let x := String.ofList (w.toList.drop (n.length + 1))
     if (names.lookup n).all (full · x) then some (n,x) else none
-  | none => match ["-L","-l"].find? fun n => n.toList.isPrefixOf w.toList with
+  | none => match letters.find? fun n => n.toList.isPrefixOf w.toList with
     | some n =>
       let x := String.ofList (w.toList.drop 2)
-      if x ≠ "" ∧ clash n x = false ∧ longName (n ++ x) = none then some (n,x) else none
+      if x ≠ "" ∧ clash n x = false ∧ longName (n ++ x) = none ∧ abbreviates (n ++ x) = false then some (n,x) else none
     | none => none
+
+def hinted (w : String) : Bool := "-plugin-opt=".toList.isPrefixOf w.toList &&
+  !"jobs=".toList.isPrefixOf (String.ofList (w.toList.drop 12)).toList
+
+/-- The word with two dashes, if it can have one. -/
+def undash (d : String) : String := if d.startsWith "--" || !d.startsWith "-" then d else match doubles.lookup d with
+  | some w => w
+  | none => match cut d with
+    | (n,some x) => match doubles.lookup n with
+      | some w => if pairs w && (w ++ "=" ++ x).toByteArray.size < 2^31 then w ++ "=" ++ x else d
+      | none => d
+    | _ => d
+
+theorem of_undash {d : String} {raw ws : List String} (more : (raw.isEmpty && (doubles.lookup d).any (!flag ·)) = false)
+    (h : Spelled (undash d::raw) ws) : Spelled (d::raw) ws := by
+  unfold undash at h
+  split at h
+  · exact h
+  split at h
+  · rename_i w row
+    refine .dashed row (fun e => ?_) h
+    simpa [row,e] using more
+  · split at h
+    · rename_i n x e
+      split at h
+      · rename_i w row
+        split at h
+        · rename_i value
+          rw [Bool.and_eq_true,decide_eq_true_eq] at value
+          rw [of_cut e]
+          exact .joined row value.1 value.2 h
+        · exact h
+      · exact h
+    · exact h
+
+/-- The machine in a word such as `-melf_x86_64`. -/
+def emulated (w : String) : Option String :=
+  let x := String.ofList (w.toList.drop 2)
+  if "-m".toList.isPrefixOf w.toList && (targets.lookup x).isSome then some x else none
 
 /-- The words of `Spelled`, if it covers the line. -/
 def spell : List String → Option (List String)
   | [] => some []
-  | w::raw =>
-    if let some (n,v) := equals w then (spell raw).map (n::v::·)
+  | d::raw =>
+    let w := undash d
+    if raw.isEmpty && (doubles.lookup d).any (!flag ·) then none
+    else if let some (n,v) := equals w then (spell raw).map (n::v::·)
+    else if let some x := emulated w then (spell raw).map ("-m"::x::·)
     else if isFile w || (scopes.lookup w).isSome || (sections.lookup w).isSome || (removals.lookup w).isSome ||
-        (kinds.lookup w).isSome || (settings.lookup w).isSome || w ∈ levels || "-plugin-opt=".toList.isPrefixOf w.toList ||
+        (kinds.lookup w).isSome || (settings.lookup w).isSome || w ∈ levels || hinted w ||
         (paired w).isSome || (based? w).isSome || (requests.lookup w).isSome || (digits? w).isSome then (spell raw).map (w::·)
     else match raw with
       | x::rest =>
@@ -334,8 +538,8 @@ theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Sp
     have e := of_prefix front
     rw [String.length_append,show "=".length = 1 from rfl] at e
     conv => arg 1; rw [← e]
-    have all : ∀ n ∈ attached, (names.lookup n).isSome = true ∨ (operands.lookup n).isSome = true ∧
-        n ∈ ["--undefined","--output","--entry","--library-path","--library"] := by
+    have all : ∀ n ∈ joining, (names.lookup n).isSome = true ∨ (operands.lookup n).isSome = true ∧
+        n ∈ ["--undefined","--output","--entry","--library-path","--library","--dynamic-linker","-dynamic-linker"] := by
       decide +kernel
     rcases all _ named with some_ | ⟨some_,long⟩
     · obtain ⟨o,look⟩ := Option.isSome_iff_exists.mp some_
@@ -347,7 +551,7 @@ theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Sp
       have named := List.mem_of_find?_eq_some found
       have front := List.find?_some found
       have e := of_prefix front
-      have all : ∀ n ∈ ["-L","-l"], (operands.lookup n).isSome ∧ n.length = 2 := by decide +kernel
+      have all : ∀ n ∈ letters, (operands.lookup n).isSome ∧ n.length = 2 := by decide +kernel
       obtain ⟨some_,two⟩ := all _ named
       obtain ⟨o,look⟩ := Option.isSome_iff_exists.mp some_
       rw [two] at e
@@ -356,21 +560,40 @@ theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Sp
       · rename_i free
         cases h
         conv => arg 1; rw [← e]
-        exact .short look named free.1 free.2.1 free.2.2 rest
+        exact .short look named free.1 free.2.1 free.2.2.1 free.2.2.2 rest
       · cases h
     · cases h
 
 theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled raw ws
   | [],_,h => by cases h; exact .nil
-  | w::raw,_,h => by
+  | d::raw,ws,h => by
     have get {α : Type} {o : Option α} (h : o.isSome = true) := Option.isSome_iff_exists.mp h
     rw [spell.eq_def] at h
     simp only at h
+    split at h
+    · cases h
+    rename_i more
+    refine of_undash (by simpa using more) ?_
+    clear more
+    generalize undash d = w at h ⊢
     split at h
     · rename_i joined
       obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨rfl,named,fine⟩ := of_equals joined
       exact .equal named fine (of_spell rest)
+    split at h
+    · rename_i x known
+      obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [emulated,Bool.and_eq_true] at known
+      split at known
+      · rename_i both
+        cases known
+        obtain ⟨t,row⟩ := get both.2
+        have e := of_prefix both.1
+        rw [show "-m".length = 2 from rfl] at e
+        conv => arg 1; rw [← e]
+        exact .emulation row (of_spell rest)
+      · cases known
     split at h
     · rename_i one
       obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
@@ -384,7 +607,9 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
       · obtain ⟨_,e⟩ := get one; exact .kind e rest
       · obtain ⟨_,e⟩ := get one; exact .setting e rest
       · exact .level one rest
-      · rw [← of_prefix one]; exact .hint rest
+      · unfold hinted at one
+        rw [Bool.and_eq_true,Bool.not_eq_true'] at one
+        rw [← of_prefix one.1]; exact .hint one.2 rest
       · obtain ⟨⟨n,x⟩,e⟩ := get one
         obtain ⟨rfl,some_⟩ := of_paired e
         obtain ⟨_,look⟩ := get some_
@@ -508,7 +733,14 @@ theorem rust_debug_spelled : ∃ words, Spelled rust_debug words := by spelled
 /-- `rustc -O` adds these after the libraries. -/
 theorem rust_release_spelled : ∃ words, Spelled (rust_debug ++ ["-O1","--strip-debug"]) words := by spelled
 
+/-- GNU ld takes these names with one dash too. -/
+theorem dashed_spelled : ∃ words, Spelled
+    ["-eh-frame-hdr","-hash-style","gnu","-require-defined","main","-no-warn-mismatch","main.o","-gc-sections","-melf_x86_64",
+     "-emain","-u_start","-version-script=x.map","-entry=main","--dynamic-linker=/lib/ld.so","-flto"] words := by spelled
+
 #print axioms covered
+#print axioms read_double
+#print axioms read_pair
 #print axioms same_line
 #print axioms clang_spelled
 #print axioms clang_pie_spelled
@@ -516,4 +748,5 @@ theorem rust_release_spelled : ∃ words, Spelled (rust_debug ++ ["-O1","--strip
 #print axioms gcc_spelled
 #print axioms rust_debug_spelled
 #print axioms rust_release_spelled
+#print axioms dashed_spelled
 end CommandSpelled

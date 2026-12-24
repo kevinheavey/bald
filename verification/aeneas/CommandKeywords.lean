@@ -113,7 +113,7 @@ end flags
 
 /-- What `keyword::set` does with a word, given what its tables say. -/
 theorem set_steps {w : String} {a : Str} (t : Text a w) (other : w ≠ "nognustack") (link : bald_args_state.ElfLinkState) :
-    bald_args_tables.keyword.set a link =
+    bald_args_tables.keyword.known a link =
       match (switches.lookup w).join with
       | some (s,on) => do let z ← Switch.set s link.z on; ok (true,{link with z})
       | none => match marks.lookup w with
@@ -140,7 +140,7 @@ theorem set_steps {w : String} {a : Str} (t : Text a w) (other : w ≠ "nognusta
     rintro rfl
     have : ok w = ok "nognustack" := t.symm.trans (text_str small)
     exact other (by simpa using this)
-  simp only [bald_args_tables.keyword.set,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,no,decide_false,
+  simp only [bald_args_tables.keyword.known,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,no,decide_false,
     Bool.false_eq_true,↓reduceIte,parse_switch,p2,flag_eq,p1,parse_feature,p3,decide_eq_true_eq]
   cases (switches.lookup w).join with
   | some r => rfl
@@ -152,7 +152,7 @@ theorem set_steps {w : String} {a : Str} (t : Text a w) (other : w ≠ "nognusta
 set_option maxHeartbeats 1000000 in
 /-- Bald takes a covered keyword that no target owns, and both programs then hold the same settings. -/
 theorem set_plain {w k} (m : (w,k) ∈ keywords) (plain : ∀ f, k ≠ .feature f) {a : Str} (t : Text a w) {s : State} {b : Bald σ}
-    (h : Carries s b) : ∃ z, bald_args_tables.keyword.set a b.link = ok (true,{b.link with z}) ∧
+    (h : Carries s b) : ∃ z, bald_args_tables.keyword.known a b.link = ok (true,{b.link with z}) ∧
       Carries (told k s) {b with link := {b.link with z}} := by
   obtain ⟨other,knows⟩ := knows _ m
   have found := set_steps t other b.link
@@ -367,7 +367,7 @@ theorem sized {w x : String} (h : w = "max-page-size" ∨ w = "stack-size") :
 
 theorem set_sized {w x : String} (h : w = "max-page-size" ∨ w = "stack-size") {a : Str} (t : Text a (w ++ "=" ++ x))
     {link : bald_args_state.ElfLinkState} {z} (made : bald_args_tables.keyword.size a link.z = ok (true,z)) :
-    bald_args_tables.keyword.set a link = ok (true,{link with z}) := by
+    bald_args_tables.keyword.known a link = ok (true,{link with z}) := by
   obtain ⟨k1,k2,k3,no⟩ := sized (x := x) h
   have apart {y : String} (m : y ∈ ["nognustack","defs","undefs","muldefs"]) : a ≠ str y := by
     rintro rfl
@@ -385,7 +385,7 @@ theorem even {n : Nat} (h : 2^n.log2 = n) : n.isPowerOfTwo := ⟨n.log2,h.symm�
 
 theorem set_page {x : String} {n : Nat} (read : numeral x = .ok n) (even_ : 2^n.log2 = n) {a : Str}
     (t : Text a ("max-page-size=" ++ x)) (link : bald_args_state.ElfLinkState) : ∃ v : Std.U64, v.val = n ∧
-      bald_args_tables.keyword.set a link = ok (true,{link with z := {link.z with max_page_size := some v}}) := by
+      bald_args_tables.keyword.known a link = ok (true,{link with z := {link.z with max_page_size := some v}}) := by
   obtain ⟨u,cutting,tu⟩ := stripped (by rw [U32.max_eq]; decide +kernel) t
   obtain ⟨v,number,is⟩ := number_ok tu read
   refine ⟨v,is,set_sized (w := "max-page-size") (.inl rfl) t ?_⟩
@@ -396,7 +396,7 @@ theorem set_page {x : String} {n : Nat} (read : numeral x = .ok n) (even_ : 2^n.
 
 theorem set_stack {x : String} {n : Nat} (read : numeral x = .ok n) (top : n < 2^63) {a : Str}
     (t : Text a ("stack-size=" ++ x)) (link : bald_args_state.ElfLinkState) : ∃ v : Std.U64, v.val = n ∧
-      bald_args_tables.keyword.set a link = ok (true,
+      bald_args_tables.keyword.known a link = ok (true,
         {link with z := {link.z with flags := {link.z.flags with stack_size := some v}}}) := by
   obtain ⟨u,cutting,tu⟩ := stripped (by rw [U32.max_eq]; decide +kernel) t
   obtain ⟨v,number,is⟩ := number_ok tu read
@@ -420,9 +420,9 @@ theorem set_stack {x : String} {n : Nat} (read : numeral x = .ok n) (top : n < 2
   simp only [bald_args_tables.keyword.size,toStr_str,no,cutting,bind_ok,number,small,↓reduceIte]
 
 /-- Bald takes a covered keyword, and both programs then hold the same settings. -/
-theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State} {b : Bald σ} (h : Carries s b)
+theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State} {b : Bald σ} (h : Carries s b)
     {j : Nat} (r : Spare b (j+1)) :
-    ∃ link, bald_args_tables.keyword.set a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j := by
+    ∃ link, bald_args_tables.keyword.known a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j := by
   have less := r.less (Nat.le_succ j)
   have old := h.more
   cases m with
@@ -456,6 +456,30 @@ theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State}
       simp only [lengths,List.forall_mem_cons] at all
       rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
       all_goals omega
+
+/-- Bald takes a covered keyword, and both programs then hold the same settings. The words about text relocations also
+drop what an earlier `--warn-textrel` asked. -/
+theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State} {b : Bald σ} (h : Carries s b)
+    {j : Nat} (r : Spare b (j+1)) :
+    ∃ link, bald_args_tables.keyword.set a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j := by
+  have main (reports) : ∃ link, bald_args_tables.keyword.known a {b.link with reports} = ok (true,link) ∧
+      Carries (told k s) {b with link} ∧ Spare {b with link} j := by
+    have old := h.more
+    exact known_keyword (b := {b with link := {b.link with reports}}) m t (carried% h h.switches (kept% old))
+      ⟨r.inputs,r.dirs,r.forced,r.plugins,r.names⟩
+  obtain ⟨on,eq⟩ : ∃ on : Bool, bald_args_tables.keyword.set a b.link = bald_args_tables.keyword.known a
+      {b.link with reports := if on then {b.link.reports with text_relocations := none} else b.link.reports} := by
+    unfold bald_args_tables.keyword.set
+    simp only [core.str.traits.PartialEqStr.eq,bind_ok]
+    split
+    · exact ⟨true,by simp only [bind_ok,↓reduceIte]⟩
+    split
+    · exact ⟨true,by simp only [bind_ok,↓reduceIte]⟩
+    split
+    · exact ⟨true,by simp only [bind_ok,↓reduceIte]⟩
+    · exact ⟨false,by simp only [bind_ok,Bool.false_eq_true,↓reduceIte]⟩
+  rw [eq]
+  exact main _
 
 #print axioms flag_eq
 #print axioms set_keyword

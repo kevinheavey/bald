@@ -232,12 +232,16 @@ LoaderNamed	args	args-plain:src/lib.rs	layout.args.dynamic_linker_given = true;	
 StackKeyword	args	args-z-switches:src/lib.rs	z.execstack = Some(on);	z.execstack = z.execstack.or(Some(on));	some false	some true	CommandKeywords	set_keyword
 LineMachine	args	args-tables:src/machine.rs	"elf_x86_64" => (Arch::X86_64, false)	"elf_x86_64" => (Arch::X32, false)	some (3, true, 1)	some (3, false, 1)	CommandTables	parse_target
 LineCount	args	args-plain:src/words.rs	left.value.is_none()	left.value.is_some()	some (2, false, 1)	some (2, false, 0)	CommandTaken	word_alone
-LineNext	args	args-plain:src/words.rs	line.word(done + 1)	line.word(done)	some (2, false, [99])	some (2, false, [45, 111])	CommandTaken	reads_more
+LineNext	args	args-plain:src/words.rs	line.word(done + 1)	line.word(done)	some (2, false, [99])	some (2, false, [45, 111])	CommandTaken	reads_loop
 JoinedLong	args	args-plain:src/words.rs	"--output"	"--outputs"	some (1, false, [99])	some (0, false, [97, 46, 111, 117, 116])	CommandTables	attached_eq
-JoinedLevel	args	args-plain:src/words.rs	value.starts_with("to-O")	value.starts_with("to-o")	some (1, false, 1)	some (2, false, 2)	CommandTaken	joined_eq
+JoinedLevel	args	args-plain:src/letters.rs	arg.starts_with("-lto-O")	arg.starts_with("-lto-o")	some (1, false, 1)	some (2, false, 2)	CommandTaken	short_eq
 LineLevel	args	args-plain:src/words.rs	"-O1" => Some(1)	"-O1" => Some(0)	some (2, false, 1, 1)	some (2, false, 0, 1)	CommandTaken	level_eq
 LinePlugin	args	args-plain:src/words.rs	arg == "-plugin"	arg == "-plug"	some (3, false, 1)	some (0, false, 0)	CommandTaken	word_plugin
 LineHint	args	args-plain:src/words.rs	strip_prefix("-plugin-opt=")	strip_prefix("-plugin-opts=")	some (2, false, 1)	some (0, false, 0)	CommandTaken	word_hint
+DashRow	args	args-words:src/double.rs	"-no-gnu-unique" => "--no-gnu-unique"	"-no-gnu-unique" => "--gnu-unique"	some (1, false, false)	some (1, false, true)	CommandTables	parse_double
+DashNext	args	args-plain:src/words.rs	return listed(long, next,	return listed(long, None,	some (3, false, 1)	some (0, false, 0)	CommandTaken	word_double
+JoinedEntry	args	args-plain:src/letters.rs	Some("-e")	Some("-u")	some (1, false, true, 0)	some (0, false, false, 0)	CommandTaken	short_eq
+LevelMerge	args	args-plain:src/words.rs	merge_sections = level != 0	merge_sections = level != 1	some (1, false, false)	some (1, false, true)	CommandTaken	word_level
 SettingRow	args	args-tables:src/settings.rs	"--no-gnu-unique" => Self::UniqueSymbols(false)	"--no-gnu-unique" => Self::UniqueSymbols(true)	some false	some true	CommandTables	parse_setting
 SettingSet	args	args-tables:src/settings.rs	dynamic.args.legacy_rpath = !on	dynamic.args.legacy_rpath = on	some false	some true	CommandNamed	set_setting
 NamedRow	args	args-tables:src/named.rs	"-P" | "--depaudit"	"--depaudit"	some (0, 1)	none	CommandTables	parse_named
@@ -252,9 +256,9 @@ MapLast	args	args-tables:src/named.rs	common.print_map = false;	common.print_map
 GroupMark	args	args-tables:src/settings.rs	link.z.flags.dt_flags_1 |= DF_1_GROUP;	link.z.flags.dt_flags_1 = DF_1_GROUP;	some (3, false, 4100)	some (3, false, 4)	CommandNamed	set_setting
 FeatureRow	args	args-tables:src/feature.rs	"shstk" => Self::ShadowStack	"shstk" => Self::LandingPlt	some (2, false, true)	some (2, false, false)	CommandTables	parse_feature
 FeatureSet	args	args-tables:src/feature.rs	z.flags.cet.shstk = true	z.flags.cet.ibt_plt = true	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
-HexNumber	args	args-tables:src/number.rs	digits(hex, 16)	digits(hex, 10)	some (2, false, some 16)	some (2, false, some 10)	CommandNumbers	number_ok
+HexNumber	args	args-words:src/number.rs	digits(hex, 16)	digits(hex, 10)	some (2, false, some 16)	some (2, false, some 10)	CommandNumbers	number_ok
 StackSize	args	args-tables:src/keyword.rs	z.flags.stack_size = Some(size);	z.max_page_size = Some(size);	some (2, false, some 16)	some (2, false, none)	CommandKeywords	set_keyword
-BaseAddress	args	args-tables:src/number.rs	unwrap_or(text), 16)	unwrap_or(text), 10)	some (1, false, some 16)	some (1, false, some 10)	CommandNumbers	address_ok
+BaseAddress	args	args-words:src/number.rs	unwrap_or(text), 16)	unwrap_or(text), 10)	some (1, false, some 16)	some (1, false, some 10)	CommandNumbers	address_ok
 RequestRow	args	args-tables:src/request.rs	"--fatal-warnings" => Self::FatalWarnings(true)	"--fatal-warnings" => Self::FatalWarnings(false)	some (1, false, true)	some (1, false, false)	CommandTables	parse_request
 RequestSet	args	args-tables:src/request.rs	common.args.no_warnings = true;	common.args.no_warnings = false;	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
 HintRow	args	args-tables:src/hint.rs	"--no-warn-common" => Self::WarnCommon(false)	"--no-warn-common" => Self::WarnCommon(true)	some (1, false, some false)	some (1, false, some true)	CommandTables	parse_hint
@@ -263,7 +267,7 @@ NumberSettled	args	args-values:src/lib.rs	state.args.defsyms.push((name, value))
 ArchiveKept	args	args-tables:src/request.rs	dynamic.args.exclude_libs.push(value.into())	dynamic.exports.push(Export::Pattern(value.into()))	some (2, false, 1, 0)	some (2, false, 0, 1)	CommandRequests	set_asked
 VersionsKept	args	args-tables:src/request.rs	Export::Versions(Source {	Export::List(Source {	some (2, false, [[99]])	some (2, false, [[]])	CommandRequests	set_asked
 NumberDefined	args	args-tables:src/request.rs	name: name.into(), value,	name: name.into(), value: value & 1,	some (1, false, [([99], 6)])	some (1, false, [([99], 0)])	CommandRequests	set_defined
-IdentityBytes	args	args-tables:src/identity.rs	bytes.push(high | low)	bytes.push(high & low)	some (1, false, [28])	some (1, false, [0])	CommandIdentity	bytes_ok
+IdentityBytes	args	args-words:src/identity.rs	bytes.push(high | low)	bytes.push(high & low)	some (1, false, [28])	some (1, false, [0])	CommandIdentity	bytes_ok
 StartGnu	args	args-plain:src/words.rs	if before.gnu {	if before.lld {	some (1, true, true)	some (0, false, true)	BaldStageCommand	readied
 StartMode	args	args-plain:src/words.rs	set_lld(before.lld,	set_lld(before.gnu,	some (1, true, true)	some (1, true, false)	BaldStageCommand	readied
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact

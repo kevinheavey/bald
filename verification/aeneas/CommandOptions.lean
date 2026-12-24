@@ -573,7 +573,37 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
         ⟨rfl,by simp only [State.loading,State.link,↓reduceIte]; rintro _ ⟨⟩; rfl⟩,kept% more⟩,
       ⟨less,by simp only; omega,by simp only; omega,by simp only; omega,r4⟩⟩
 
+/-- A word that no table has changes nothing. -/
+theorem step_none {a : Str} {b : Bald σ} {s : State} (h : Carries s b) (later : Later a) (n : pick modes a = none)
+    (p : pick operands a = none) {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (j : I) :
+    bald_args_plain.step it gnu a j b.input b.stack b.common b.layout b.link b.dynamic b.macho b.optimization =
+      ok (.Ok .Unrecognized,b.input,b.common,j,b.stack,b.layout,b.link,b.dynamic,b.macho,b.optimization) := by
+  obtain ⟨g,mode,_⟩ := h.kind
+  obtain ⟨ld64,out,_⟩ := h.elf
+  have far : ∀ r ∈ operands, a ≠ str r.1 := by
+    revert p
+    induction operands with
+    | nil => nofun
+    | cons r rows ih =>
+      intro p
+      simp only [pick] at p
+      split at p
+      · cases p
+      · rename_i no
+        exact List.forall_mem_cons.mpr ⟨no,ih p⟩
+  simp only [operands,List.forall_mem_cons] at far
+  have own (llvm lld ld64) (e : llvm = false) : bald_args_state.operand.Operand.take it a j llvm lld ld64 = ok (none,j) := by
+    simp only [bald_args_state.operand.Operand.take,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,far,e,decide_false,
+      Bool.false_eq_true,↓reduceIte,ite_self]
+  simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
+    core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,
+    parse_setting,later.setting,parse_named,later.named,ld64,out,gnu]
+  simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,n,mode,core.option.Try.branch,
+    core.option.FromResidual.from_residual,bald_args_output_mode.OutputMode.lld,own]
+  rw [← mode]
+
 #print axioms took_scope
+#print axioms step_none
 #print axioms took_section
 #print axioms took_removal
 #print axioms took_mode

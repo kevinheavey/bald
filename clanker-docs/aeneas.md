@@ -2987,7 +2987,7 @@ do for a covered line.
   `options` promises, and each version script and list of names was read once, in order. What reading a file does
   (`Files`), and what goes to the diagnostics, stay without a theorem. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
-  `Hint::parse` has 87 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
+  `Hint::parse` has 100 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
   `--no-warn-rwx-segments`. The reference ignores them, and `set_hint` shows that they change nothing the two have in common.
   `settle_front` also passes on what they ask of the messages.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
@@ -3004,8 +3004,11 @@ do for a covered line.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): only an entry option changes the start.
   `finish_job` says what the reference settles after the last word.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
-  like two words. For short options the theorems cover this for `-L` and `-l`. Bald takes a few words
-  that start with `-l`, such as `-library` and `-lto-O2`, for long names, which `clash` leaves out. `spell` decides
+  like two words. In Bald, `halves` splits such a word and `glued` reads the option. For short options the theorems cover this
+  for `-L`, `-l`, `-e`, `-u` and `-m`. Bald takes a few words such as `-library`, `-lto-O2` and `-eh` for long names, which
+  `clash` leaves out. `bald_args_words::double` finds the long name behind one dash, as in `-gc-sections`. `read_double` and
+  `read_pair` for the reference, and `word_double` and `word_split` for Bald, show that both programs then do the same as with two
+  dashes. So no other theorem has to know the short spelling of these 155 names. `spell` decides
   whether a line is covered. `clang_spelled`, `gcc_spelled`, `rust_debug_spelled` and the theorems beside them
   use it to show that the whole commands that Clang 18 and GCC 13 run on Ubuntu for a static program and a PIE, and Clang for
   `rustc main.rs` with and without `-O`, are covered.
@@ -3068,9 +3071,9 @@ lists those of `-z` without a value (`Keyword` adds `max-page-size=` and `stack-
 the two options for the address of the output. To cover another option without a value, or with a value that Bald keeps as it is,
 add a row to `Setting` or `Named` in Rust and to its table, and a case to the four theorems about it. `Choice` is for options
 that take one of a few words. An empty `-soname`, `--build-id=uuid`,
-and `--icf` with its mode in the next word still go to the other handlers. `levels` has `-O1` to `-O3`, which
+and `--icf` with its mode in the next word still go to the other handlers. `levels` has `-O0` to `-O3`, which
 the reference ignores, like GCC's `-plugin` and `-plugin-opt=`. Bald notes the plugin, for inputs that need LTO. The theorems do
-not say that it leaves the plugin alone without such inputs. `-O0` goes to the other handlers, because it turns off merging in Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
+not say that it leaves the plugin alone without such inputs. After `-O0`, Bald merges strings only in GNU mode, which is the one covered here. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
 the theorems to a whole command.
 
 The Rust test `both_routes_read_every_word_alike` in `bald-args-parser` sends every option name that Bald knows

@@ -899,6 +899,7 @@ dependencies = [
  "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
+ "bald-args-words",
  "bald-native-argv",
 ]
 
@@ -1062,6 +1063,7 @@ dependencies = [
  "bald-args-targets",
  "bald-args-unresolved",
  "bald-args-values",
+ "bald-args-words",
  "bald-args-z-loader",
  "bald-args-z-switches",
  "bald-call-graph-types",
@@ -1122,6 +1124,10 @@ dependencies = [
  "bald-lto-control",
  "twox-hash",
 ]
+
+[[package]]
+name = "bald-args-words"
+version = "1.0.0"
 
 [[package]]
 name = "bald-args-z-loader"

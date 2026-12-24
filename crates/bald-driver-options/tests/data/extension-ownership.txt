@@ -231,6 +231,7 @@
 0 -msvc-c2
 0 -msvc-ltcg
 0 -needed
+0 -no-android-memtag-note
 0 -no-bp-compression-sort-startup-functions
 0 -no-branch-to-branch
 0 -no-build-id

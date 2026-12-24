@@ -40,7 +40,8 @@ theorem parse_setting (a : Str) : Setting.parse a = ok (pick settings a) := by
 
 /-- The options of `Hint::parse`. The reference ignores them. -/
 def hints : List (String × Hint) :=
-  [("-Qy",.Nothing),("--accept-unknown-input-arch",.Nothing),("--no-accept-unknown-input-arch",.Nothing),
+  [("-Qy",.Nothing),("-flto",.Nothing),("--no-android-memtag-note",.Nothing),
+   ("--accept-unknown-input-arch",.Nothing),("--no-accept-unknown-input-arch",.Nothing),
    ("--check-uleb128",.Nothing),("--no-check-uleb128",.Nothing),("--ctf-variables",.Nothing),
    ("--no-ctf-variables",.Nothing),("--ctors-in-init-array",.Nothing),("--detach",.Nothing),
    ("--no-detach",.Nothing),("--disable-linker-version",.Nothing),("--disable-multiple-abs-defs",.Nothing),
@@ -72,7 +73,12 @@ def hints : List (String × Hint) :=
    ("--no-warn-rwx-segments",.WarnWritableCode false),("--no-error-rwx-segments",.WritableCodeIsNoError),
    ("--gdb-index",.IndexForGdb true),("--no-gdb-index",.IndexForGdb false),("--debug-names",.IndexNames true),
    ("--no-debug-names",.IndexNames false),("--no-warn-search-mismatch",.HideSkippedLibraries),
-   ("--no-cref",.NoCrossReference)]
+   ("--no-cref",.NoCrossReference),("--warn-textrel",.WarnTextRelocations true true),
+   ("--warn-shared-textrel",.WarnTextRelocations true false),("--no-warn-textrel",.WarnTextRelocations false false),
+   ("--no-warn-shared-textrel",.WarnTextRelocations false false),("--warn-backrefs",.WarnBackwardReferences true),
+   ("--no-warn-backrefs",.WarnBackwardReferences false),("--no-demangle",.MangledNames),
+   ("--traditional-format",.TraditionalFormat),("--warn-section-align",.WarnSectionAlign),
+   ("--verbose-bp-section-orderer",.VerboseOrder),("--no-bp-compression-sort-startup-functions",.PlainStartup)]
 
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4000 in
@@ -158,17 +164,102 @@ theorem parse_feature (a : Str) : Feature.parse a = ok (pick features a) := by
     features,pick,decide_eq_true_eq,toStr_str]
   simp only [apply_ite ok]
 
-/-- The long options that take a value after `=`. -/
-def attached : List String :=
-  ["--output","--library","--library-path","--entry","--undefined","--rpath","-rpath",
+/-- The long names of `step` that can have their value after `=`. -/
+def joining : List String :=
+  ["--output","--library","--library-path","--entry","--dynamic-linker","-dynamic-linker","--undefined","--rpath","-rpath",
    "--rpath-link","-rpath-link","--init","-init","--fini","-fini","--audit","--depaudit",
    "--filter","--auxiliary","--sysroot","--ignore-unresolved-symbol","--require-defined",
    "--keep-unique","--wrap","--soname","-soname","--dependency-file","--architecture","-Map","--Map"]
 
+/-- The letters of `step` that can have their value in the same word. -/
+def letters : List String := ["-L","-l","-e","-u"]
+
+def attached : List String := joining ++ letters
+
 theorem attached_eq (a : Str) : bald_args_plain.words.attached a = ok (pick (attached.map (·,())) a).isSome := by
   simp only [bald_args_plain.words.attached,core.str.traits.PartialEqStr.eq,bind_ok,
-    attached,List.map_cons,List.map_nil,pick,decide_eq_true_eq,toStr_str]
+    attached,joining,letters,List.cons_append,List.nil_append,List.map_cons,List.map_nil,pick,decide_eq_true_eq,toStr_str]
   simp only [apply_ite Option.isSome,apply_ite ok,Option.isSome_some,Option.isSome_none]
+
+/-- The long names that `double` finds behind one dash, for each of its tables. -/
+def firstSingles : List String :=
+  ["accept-unknown-input-arch","allow-multiple-definition","allow-shlib-undefined","as-needed","build-id",
+   "check-sections","check-uleb128","ctf-variables","ctors-in-init-array","debug-names","detach",
+   "disable-linker-version","disable-multiple-abs-defs","disable-new-dtags","discard-none","dynamic-list-cpp-new",
+   "dynamic-list-cpp-typeinfo","dynamic-list-data","eh-frame-hdr","emit-relocs","enable-new-dtags","end-group",
+   "end-lib","error-unresolved-symbols","fat-lto-objects","fatal-warnings","fork","fortran-common","gc-sections",
+   "gdb-index","gnu-unique","ignore-data-address-equality","ignore-function-address-equality","keep-files-mapped",
+   "keep-memory","mmap-output-file"]
+
+def negativeSingles : List String :=
+  ["no-accept-unknown-input-arch","no-add-needed","no-allow-multiple-definition","no-allow-shlib-undefined",
+   "no-apply-dynamic-relocs","no-as-needed","no-build-id","no-call-graph-profile-sort","no-check-sections",
+   "no-check-uleb128","no-copy-dt-needed-entries","no-cref","no-ctf-variables","no-debug-names",
+   "no-dependent-libraries","no-detach","no-detect-odr-violations","no-dynamic-linker","no-eh-frame-hdr",
+   "no-enum-size-warning","no-error-execstack","no-error-rwx-segments","no-execute-only","no-export-dynamic",
+   "no-fat-lto-objects","no-fatal-warnings","no-fortran-common","no-gc-sections","no-gdb-index","no-gnu-unique",
+   "no-icf","no-keep-files-mapped","no-keep-memory","no-ld-generated-unwind-info","no-map-whole-files",
+   "no-mmap-output-file","no-posix-fallocate","no-print-gc-sections","no-print-icf-sections",
+   "no-print-map-discarded","no-print-map-locals","no-quick-exit","no-relax","no-rosegment","no-strip-discarded",
+   "no-text-reorder","no-undefined-version","no-warn-common","no-warn-constructors","no-warn-drop-version",
+   "no-warn-execstack","no-warn-ifunc-textrel","no-warn-mismatch","no-warn-rwx-segments","no-warn-search-mismatch",
+   "no-warn-symbol-ordering","no-warnings","no-wchar-size-warning","no-whole-archive","no-xosegment"]
+
+def lastSingles : List String :=
+  ["pic-executable","pop-state","posix-fallocate","preread-archive-symbols","print-icf-sections","print-map",
+   "push-state","quick-exit","reduce-memory-overheads","relax","relocatable","rosegment","secure-plt","start-group",
+   "start-lib","strip-all","strip-debug","strip-discarded","strip-lto-sections","text-reorder","verbose",
+   "vs-diagnostics","warn-alternate-em","warn-common","warn-constructors","warn-drop-version","warn-execstack",
+   "warn-execstack-objects","warn-ifunc-textrel","warn-multiple-gp","warn-once","warn-rwx-segments",
+   "warn-search-mismatch","warn-symbol-ordering","warn-unresolved-symbols","whole-archive","xosegment"]
+
+def valuedSingles : List String :=
+  ["audit","auxiliary","compress-debug-sections","defsym","depaudit","dependency-file","dynamic-list","entry",
+   "exclude-libs","filter","hash-style","ignore-unresolved-symbol","image-base","keep-unique","orphan-handling",
+   "pack-dyn-relocs","require-defined","sysroot","undefined","unresolved-symbols","version-script","wrap"]
+
+def singles : List String := firstSingles ++ negativeSingles ++ lastSingles ++ valuedSingles
+
+/-- The rows of `double`: each name with one dash, and with two. -/
+def twice (names : List String) : List (String × String) := names.map fun n => ("-" ++ n,"--" ++ n)
+
+def doubles : List (String × String) := twice singles
+
+set_option maxRecDepth 2000 in
+theorem parse_first (a : Str) : bald_args_words.double.first a = ok ((pick (twice firstSingles) a).map str) := by
+  simp only [bald_args_words.double.first,core.str.traits.PartialEqStr.eq,bind_ok,
+    twice,firstSingles,List.map_cons,List.map_nil,pick,decide_eq_true_eq,toStr_str]
+  simp only [apply_ite (Option.map str),apply_ite ok,Option.map_some,Option.map_none]
+  rfl
+
+set_option maxRecDepth 2000 in
+theorem parse_negative (a : Str) : bald_args_words.double.negative a = ok ((pick (twice negativeSingles) a).map str) := by
+  simp only [bald_args_words.double.negative,core.str.traits.PartialEqStr.eq,bind_ok,
+    twice,negativeSingles,List.map_cons,List.map_nil,pick,decide_eq_true_eq,toStr_str]
+  simp only [apply_ite (Option.map str),apply_ite ok,Option.map_some,Option.map_none]
+  rfl
+
+set_option maxRecDepth 2000 in
+theorem parse_last (a : Str) : bald_args_words.double.last a = ok ((pick (twice lastSingles) a).map str) := by
+  simp only [bald_args_words.double.last,core.str.traits.PartialEqStr.eq,bind_ok,
+    twice,lastSingles,List.map_cons,List.map_nil,pick,decide_eq_true_eq,toStr_str]
+  simp only [apply_ite (Option.map str),apply_ite ok,Option.map_some,Option.map_none]
+  rfl
+
+set_option maxRecDepth 2000 in
+theorem parse_valued (a : Str) : bald_args_words.double.valued a = ok ((pick (twice valuedSingles) a).map str) := by
+  simp only [bald_args_words.double.valued,core.str.traits.PartialEqStr.eq,bind_ok,
+    twice,valuedSingles,List.map_cons,List.map_nil,pick,decide_eq_true_eq,toStr_str]
+  simp only [apply_ite (Option.map str),apply_ite ok,Option.map_some,Option.map_none]
+  rfl
+
+theorem parse_double (a : Str) : bald_args_words.double.double a = ok ((pick doubles a).map str) := by
+  have whole : pick doubles a = (((pick (twice firstSingles) a).or (pick (twice negativeSingles) a)).or
+      (pick (twice lastSingles) a)).or (pick (twice valuedSingles) a) := by
+    simp only [doubles,singles,twice,List.map_append,pick_append]
+  rw [whole]
+  simp only [bald_args_words.double.double,parse_first,parse_negative,parse_last,parse_valued,bind_ok]
+  cases pick (twice firstSingles) a <;> cases pick (twice negativeSingles) a <;> cases pick (twice lastSingles) a <;> rfl
 
 /-- The options of `Choice::parse`, and the values that it knows. -/
 def choices : List (String × List (String × Choice)) :=
@@ -200,7 +291,7 @@ theorem of_choice {w x : String} {c} (h : choice w x = some c) :
 def bases : List String := ["--image-base","-Ttext-segment"]
 
 theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" ∨ a = str "-Ttext-segment" then do
-      let v ← bald_args_tables.number.address x
+      let v ← bald_args_words.number.address x
       ok (v.map .Base)
     else ok ((pick choices a).bind (pick · x)) := by
   by_cases base : a = str "--image-base" ∨ a = str "-Ttext-segment"
@@ -229,6 +320,7 @@ theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" 
   all_goals simp_all [core.option.Try.branch,pick]
 
 #print axioms attached_eq
+#print axioms parse_double
 #print axioms parse_feature
 #print axioms parse_choice
 #print axioms parse_hint

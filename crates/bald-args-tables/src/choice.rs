@@ -1,11 +1,11 @@
 //! Options whose value is one of a few words, or an address.
-use crate::identity;
-use crate::number::address;
 use bald_args_build_id::Selection;
 use bald_args_common::IcfArg;
 use bald_args_elf::{BuildId, DebugCompress, HashStyle, OrphanHandling, Unresolved};
 use bald_args_elf_formats::{BuildIdHash, relocation_packing::PackingFormat};
 use bald_args_state::{CommonState, ElfLayoutState, ElfLinkState, IcfRequest, InputState};
+use bald_args_words::identity;
+use bald_args_words::number::address;
 
 pub enum Choice {
     Folding(IcfArg),

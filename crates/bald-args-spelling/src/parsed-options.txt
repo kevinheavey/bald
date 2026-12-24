@@ -187,6 +187,7 @@ long no-accept-unknown-input-arch
 long no-add-needed
 long no-allow-multiple-definition
 long no-allow-shlib-undefined
+long no-android-memtag-note
 long no-apply-dynamic-relocs
 long no-as-needed
 long no-bind
@@ -204,6 +205,7 @@ long no-ctf-variables
 long no-ctors-in-init-array
 long no-debug-names
 long no-define-common
+long no-demangle
 long no-dependent-libraries
 long no-detach
 long no-detect-odr-violations

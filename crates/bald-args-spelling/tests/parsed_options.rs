@@ -16,6 +16,8 @@ fn scan(path: &Path, names: &mut BTreeSet<String>, single: &mut BTreeSet<String>
             scan(&path, names, single, skip_pe);
         } else if path.extension().is_some_and(|extension| extension == "rs")
             && (!skip_pe || path.file_name().unwrap() != "pe.rs")
+            // It names long options only to leave them to the handlers.
+            && !path.ends_with("bald-args-plain/src/letters.rs")
         {
             let source = std::fs::read_to_string(&path).unwrap();
             if source.starts_with("#![cfg(test)]") {
