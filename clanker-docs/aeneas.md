@@ -741,6 +741,10 @@ The suite replaced 379 Kani harnesses:
   in a LOAD. If that LOAD has bytes in the file for this address, `file_offset` returns their place (`placed`). Nothing
   else lies before the start on its page (`alone`), if the order puts protected sections before other writable ones
   (`Ahead`). The driver that passes the start on is not translated.
+- [RelroOrder](../verification/aeneas/RelroOrder.lean): the key of GNU ld's order puts writable sections in the order of their
+  ranks, with zero-filled orphans after `.bss` (`sorted`). So protected sections come before other writable ones (`before`),
+  if each rank fits the protection (`Fits`). That holds because `order_sections` changes the ranks of `.toc`, `.got2`
+  and `.igot`; it is not translated. The later moves of notes are not covered.
 - [LayoutStage](../verification/aeneas/LayoutStage.lean): `sited` turns the result of `LoadStage`, which follows the
   order of the file, into the fields of `BaldStage.Addressed` about numbered output sections and LOADs. `framed` derives
   its field about `.eh_frame` and `.eh_frame_hdr`. Both assume that the order leaves out only sections without memory.

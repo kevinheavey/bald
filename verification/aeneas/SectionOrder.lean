@@ -74,7 +74,7 @@ private theorem any_total {T F : Type} (inst : core.ops.function.FnMut F T Bool)
 
 /-! # The first sort -/
 
-private theorem at_index (secs : Slice OutputSection) (i : OutputSectionId) (s : OutputSection) (h : secs.val[i.val]? = some s) :
+theorem at_index (secs : Slice OutputSection) (i : OutputSectionId) (s : OutputSection) (h : secs.val[i.val]? = some s) :
     ∃ j : Std.Usize, OutputSectionId.index i = ok j ∧ Slice.index_usize secs j = ok s := by
   have val : (UScalar.cast .Usize i : Std.Usize).val = i.val := by simp
   obtain ⟨low,is⟩ := List.getElem?_eq_some_iff.mp h
