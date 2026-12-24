@@ -1,4 +1,5 @@
 import SystemLinkMeaningMap
+import ShortConditions
 import LinkReferenceCommand
 import LinkReferenceUnfold
 import LinkReferenceSystemLimits
@@ -28,13 +29,19 @@ def locate (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : Strin
   let extra := if p.options.gc then more.filter (p.spare known all names) else []
   return do return (← ofMap (p.grown extra) b parts,extra)
 
+/-- The conditions that fail. If there are none, also those under which the short description follows. -/
+def failuresOr (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
+  let failed ← failures p w b extra
+  if !failed.isEmpty then return failed
+  return (Case.unusual ⟨p.grown extra,w,← File.open b w.startup⟩).map ("unusual "++·)
+
 def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) : IO (Result (List String)) := do
   if path == "own" then
     return do
       let b ← x.emit
-      failures p (ofLayout x p (← View.read b x.machine x.startup) b) b
+      failuresOr p (ofLayout x p (← View.read b x.machine x.startup) b) b
   let b ← IO.FS.readBinFile path
-  return (← locate x p freedom path b) >>= fun (w,extra) => failures p w b extra
+  return (← locate x p freedom path b) >>= fun (w,extra) => failuresOr p w b extra
 
 /-- Copies of one file with some damage, at the places of that file, so that the statement itself has to refuse them. -/
 def judgeCopies (x : Image) (p : Selection) (freedom : Compare.Freedom) (good : String) (paths : List String) : IO (List (String × Result (List String))) := do
