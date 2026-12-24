@@ -71,11 +71,8 @@ pub fn script_keep_roots(
         if !names.may_match(name) {
             return false;
         }
-        match sc.place(file, name, shdr.sh_flags) {
-            Some(Place::Into { keep, .. }) => keep || keeps.iter().any(|s| s.matches(file, name, shdr.sh_flags)),
-            None => keeps.iter().any(|s| s.matches(file, name, shdr.sh_flags)),
-            Some(Place::Discard) => false,
-        }
+        matches!(sc.place(file, name, shdr.sh_flags), Some(Place::Into { keep: true, .. }))
+            || keeps.iter().any(|s| s.matches(file, name, shdr.sh_flags))
     };
     par.iter(files)
         .enumerate()
