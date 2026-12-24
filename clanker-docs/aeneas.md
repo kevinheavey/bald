@@ -701,6 +701,10 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [BindFinish](../verification/aeneas/BindFinish.lean) joins the walk, these steps and `bind_all` (`finished`). The names that
+  the linker defines itself are then reserved ones, since the walk leaves a name undefined, COMMON or defined by one of
+  its symbols ([WalkKinds](../verification/aeneas/WalkKinds.lean)). The three crates are separate translations, so it assumes that
+  their globals are the same (`Handled` and `Merged`), for links without versioned names and `--wrap`.
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
