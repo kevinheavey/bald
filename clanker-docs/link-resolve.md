@@ -186,6 +186,10 @@ No link reached `bald_resolve_extract_unordered::drain` or `lld_order::settle`.
 | `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` ([ScanWait](../verification/aeneas/ScanWait.lean), for any `later_provider`) |
 | Left out | `Skipped`, `GroupPasses::allows`, linker scripts (`map_walk`) |
 
+The proof about `next_sweep` assumes that the table orders the archives as the command does (`Placed`). Stream 90 has proved that
+`bald_input_rank::scan_ranks` [gives the inputs the groups of the command](aeneas.md#command-lines-of-an-ordinary-elf-link). Stream 80 still
+has to prove that `ScanOrder::new` keeps this order in its table, for `Placed` and for [`Seated`](lean-linker-roadmap.md#stream-10-rust-equivalence).
+
 Bald queues no reference to a member that is already loaded, and `discard_current` drops those that wait for one. `Replay` keeps them,
 but they change nothing ([Replay.idle](../verification/LinkResolveIdle.lean)).
 

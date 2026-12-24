@@ -1304,6 +1304,11 @@ Lean reports.
   what makes a result right for a run of items, and a proof that the operator keeps that.
 - The stable sorts are `List.mergeSort`. An unstable one leaves the order of equal items open.
   Both need a strict weak order only of the items that are there.
+- The catalog entry `resolve-extract-pipeline` has models of `BinaryHeap`, of `entry`, `or_insert` and `pop_first` of `BTreeMap`, and
+  of `as_slice` of a vector's iterator. The heap leaves the order of equal items open, and so does its iterator for all items.
+  In December 2026 the models of `BinaryHeap` and `BTreeMap`, with the fork's `insert`, gave the same results as Rust for 300 random
+  series of 60 operations. Some keys were equal but not identical. For the heap this compared only the keys, since either of two
+  equal items may come first. `as_slice` was not compared.
 - A closure over `&mut` items returns what it leaves in them. The script turns its `Fn` instance
   into `Writes`, and `for_each` puts each result back in its own place.
 - The model runs a closure on every item, also where Rayon stops early. So it may fail where Rust

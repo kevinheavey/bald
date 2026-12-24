@@ -80,7 +80,7 @@ theorem grow (v : alloc.vec.Vec (alloc.vec.Vec Std.U64)) (i : Std.Usize) (x : St
 theorem arrive (t : Ties) (fine : ScanTies.Fine t) (x : Std.U64) :
     ∃ g, alloc.collections.binary_heap.BinaryHeap.push (core.cmp.Reverse.Insts.CoreCmpOrd core.cmp.OrdU64) t.arrived x = ok g ∧
       ScanTies.Fine { t with arrived := g } ∧ (ScanTies.all { t with arrived := g }).Perm (x :: ScanTies.all t) := by
-  obtain ⟨g,run,up,perm⟩ := ScanTies.push_exact t.arrived fine.arrived x
+  obtain ⟨g,run,up,perm⟩ := ScanTies.push_exact t.arrived x
   exact ⟨g,run,⟨fine.waited,up⟩,(List.Perm.append_left _ perm).trans List.perm_middle⟩
 
 theorem rows_length {f : Nat → List Std.U64} {es : Entries} (used : ∀ e ∈ es, f e.2.val ≠ []) : es.length ≤ (rows f es).length := by

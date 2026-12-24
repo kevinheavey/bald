@@ -788,12 +788,13 @@ modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pi
 "core.cmp.Reverse.Insts.CoreCmpPartialOrdReverse.partial_cmp" = "fun a b => PartialOrdInst.partial_cmp b a"
 "core.cmp.Reverse.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp b a"
 "alloc.alloc.Global.Insts.CoreDefaultDefault.default" = "ok .mk"
-# A heap is its items from the greatest to the least, since `peek` has no order. Its iterator gives them in an unknown order.
+# A heap is its items from the greatest to the least, since `peek` has no order. Equal items are in an unknown order
+# (`ties`), and so are all items in the heap's iterator.
 "alloc.collections.binary_heap.BinaryHeap" = "List T"
 "alloc.collections.binary_heap.BinaryHeapTGlobal.Insts.CoreDefaultDefault.default" = "ok []"
 "alloc.collections.binary_heap.BinaryHeapTGlobal.new" = "ok []"
 "alloc.collections.binary_heap.BinaryHeap.pop" = "fun h => ok (h.head?, h.tail)"
-"alloc.collections.binary_heap.BinaryHeap.push" = "fun h x => do let orders ← h.mapM (corecmpOrdInst.cmp · x); let n := (orders.takeWhile (· == .gt)).length; ok (h.take n ++ x :: h.drop n)"
+"alloc.collections.binary_heap.BinaryHeap.push" = "fun h x => (core.slice.Slice.ties (x :: h)).val.foldlM (fun h x => do let orders ← h.mapM (corecmpOrdInst.cmp · x); let n := (orders.takeWhile (· == .gt)).length; ok (h.take n ++ x :: h.drop n)) []"
 "alloc.collections.binary_heap.BinaryHeap.peek" = "fun h => ok h.head?"
 "alloc.collections.binary_heap.BinaryHeap.is_empty" = "fun h => ok h.isEmpty"
 "alloc.collections.binary_heap.IntoIter" = "List T"
