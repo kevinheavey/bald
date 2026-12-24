@@ -205,7 +205,13 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   if s.kind = 6 then r.kind = 6 ∧ r.size = s.size ∧ a = (template (headers b)).elim 0 (·.address)+r.value
   -- An indirect function that has a second address is an ordinary function there.
   else if s.kind = 10 then r.kind = 10 ∧ r.value = a ∨ r.kind = 2 ∧ l.stub a = some r.value
-  else r.value = a ∧ (s.same.isSome = true ∨ r.kind = (if s.common then 1 else s.kind) ∧ r.size = if s.common then (commonSize y s.name).1 else s.size)
+  -- A linker can take the type and size from a library if the object has none.
+  else r.value = a ∧ (s.kind = 0 ∧ r.kind ≤ 2 ∨ r.kind = (if s.common then 1 else s.kind) ∧ r.size = if s.common then (commonSize y s.name).1 else s.size)
+
+/-- The definition is in a section that takes no memory, such as Rust's metadata. Then the row for its name says nothing. -/
+def Unloaded (o i : Nat) : Prop := match (objects x)[o]!.symbols[i]!.target o with
+  | .inside _ s _ => ((objects x).at_ (o,s)).loaded = false
+  | _ => False
 
 /-- The library of the command that has the variable of a copy, and the variable. -/
 def copySource (e : Fixup) : Option (Object × NameRow) :=
@@ -224,11 +230,11 @@ structure Exports : Prop where
   /-- With `--gc-sections`, a program can leave out what only `-E` or a list asks for. -/
   complete : ∀ o i, Wins (objects x) o i → let s := (objects x)[o]!.symbols[i]!
     (shown x c s.name).isSome = true →
-      (∃ t ∈ tables b, ∃ j ∈ t (splitName s.name).1, Presents x c b l o i (nameRow b j)) ∨
+      (∃ t ∈ tables b, ∃ j ∈ t (splitName s.name).1, Presents x c b l o i (nameRow b j)) ∨ Unloaded x o i ∨
       c.collect = true ∧ c.shared = false ∧ mentioned x (splitName s.name).1 = false ∧ (o,s.place) ∉ l.kept
   honest : ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
     r.place ≠ 0 →
-      (∃ o i, Wins (objects x) o i ∧ Presents x c b l o i r) ∨ (c.shared = false ∧ Shares x b r) ∨
+      (∃ o i, Wins (objects x) o i ∧ (Presents x c b l o i r ∨ Unloaded x o i ∧ (splitName (objects x)[o]!.symbols[i]!.name).1 = r.name)) ∨ (c.shared = false ∧ Shares x b r) ∨
       -- Names of the linker, such as `_end`, and the versions themselves.
       (∃ q ∈ purpose (objects x) r.name, ownDefinition x r.name = none ∧ Serves (objects x) (.fixed b []) l (some r.value) q) ∨
       r.place = 0xfff1 ∧ ∃ v ∈ versions b, v.version.2 = r.name

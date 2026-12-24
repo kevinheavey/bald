@@ -261,7 +261,11 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
   t.has l kept u && r.place != 0 && (r.place == 0xfff1) == (u matches .number _) &&
   if s.kind == 6 then r.kind == 6 && r.size == s.size && a == (template (headers b)).elim 0 (·.address)+r.value
   else if s.kind == 10 then r.kind == 10 && r.value == a || r.kind == 2 && l.stub a == some r.value
-  else r.value == a && (s.same.isSome || r.kind == (if s.common then 1 else s.kind) && r.size == if s.common then (commonSize y s.name).1 else s.size)
+  else r.value == a && (s.kind == 0 && r.kind ≤ 2 || r.kind == (if s.common then 1 else s.kind) && r.size == if s.common then (commonSize y s.name).1 else s.size)
+
+def Names.unloaded (o i : Nat) : Bool := match t.own.x[o]!.symbols[i]!.target o with
+  | .inside _ s _ => !(t.own.x.at_ (o,s)).loaded
+  | _ => false
 
 def exports_ (r : Reading) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : Except String Unit := do
   let b := r.b
@@ -275,7 +279,7 @@ def exports_ (r : Reading) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : 
     if q.place == 0 then continue
     -- A definition can have its version in its name in the object file.
     let full := q.version.elim q.name fun v => versioned q.name v.2
-    let mine := [q.name,full].any fun n => (t.own.globals[n]?).any fun (_,o,i) => presents t l b kept o i q
+    let mine := [q.name,full].any fun n => (t.own.globals[n]?).any fun (_,o,i) => presents t l b kept o i q || t.unloaded o i
     let shares := !t.c.shared && copies.any fun e => q.value == e.site && (t.source (r.row e.symbol)).any fun (o,d) =>
       t.libraries[o]!.2.any fun a => a.defines && a.value == d.value && q.name == a.name && (q.version == a.version || q.version.isNone) && q.kind == a.kind && q.size == a.size
     let linker := !t.own.globals.contains q.name && (purpose y q.name).any fun p =>
@@ -290,7 +294,7 @@ def exports_ (r : Reading) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : 
     if (t.shown n).isNone then continue
     let base := (splitName n).1
     let there := r.tables.any fun u => (u.getD base []).any fun j => presents t l b kept o i (r.row j)
-    test (there || t.c.collect && !t.c.shared && !t.mentioned.contains base && !kept.contains (o,y[o]!.symbols[i]!.place)) s!"others can't find {show_ n}"
+    test (there || t.unloaded o i || t.c.collect && !t.c.shared && !t.mentioned.contains base && !kept.contains (o,y[o]!.symbols[i]!.place)) s!"others can't find {show_ n}"
 
 def starts (b : ByteArray) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : Except String Unit := do
   for (code,n) in [(12,t.c.init),(13,t.c.fini)] do
@@ -353,7 +357,7 @@ def Names.unasked (r : Reading) : List Name :=
 def Names.seeds (g : Bound) (b : Ready) (r : Reading) : Solve Unit := do
   let m := b.memory
   for (n,_,o,i) in t.own.globals do
-    if (t.shown n).isNone then continue
+    if (t.shown n).isNone || t.unloaded o i then continue
     let s := t.own.x[o]!.symbols[i]!
     let some js := (r.tables.head?.bind (·[(splitName n).1]?)) | continue
     let some j := js.find? fun j => let q := r.row j; q.place != 0 && some (q.version,q.hidden) == t.shown n | continue

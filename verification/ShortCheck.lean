@@ -396,7 +396,8 @@ def infer (gap : Nat) (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Sol
     | _ => throw s!"no slot for the field at {p}"
   | .pair => if let some a := returns b m (distance p (value-addend)) then meet g m t kind (.number a) false
   | .descriptor => if let some a := b.described (distance p (value-addend)) then meet g m t kind (.number a) false
-  | .size | .ownPair | .descriptorCall => pure ()
+  | .ownPair => if returns b m (distance p (value-addend)) != some (threadPointer b.heads-gap) then throw "offsets count from another place"
+  | .size | .descriptorCall => pure ()
 
 /-- Follow the references in one section or entry. -/
 def visit (o s e : Nat) : Solve Unit := do
@@ -654,7 +655,8 @@ def solveAt (g : Bound) (b : Ready) (c : Request) (choices : List Choice) (more 
   let l := z.layout g.x (threadSize b.heads) choices
   -- Back to the addresses in the file. A weak name that nothing defines has the address zero at any place.
   return { l with
-    place := fun o s i => l.place o s i-b.bias
+    -- What is left out has no place. Any will do, if it goes on from byte to byte.
+    place := fun o s i => let a := l.place o s i; if a < b.bias then a else a-b.bias
     common := fun n => l.common n-b.bias
     names := fun n => (l.names n).map (·-b.bias)
     first := fun n => l.first n-b.bias

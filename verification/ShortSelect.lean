@@ -118,9 +118,10 @@ counts as a member of an archive if it can be left out. -/
 def library (path : Name) (b : ByteArray) (optional : Bool) : Object :=
   { (default : Object) with bytes := b, member := optional, sections := #[{ (default : Section) with name := path }] }
 
-/-- An object, which always takes part, a shared library, or an archive. With `--whole-archive` all members take part. -/
-def pool (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) : Option Pool :=
-  if slice b 0 4 == [127,69,76,70] then some [if num b 16 2 = 3 then (library path b optional,!optional) else (readObject b false,true)]
+/-- An object, which always takes part, a shared library, or an archive. With `--whole-archive` all members take part. `word` is how
+the command names the file. -/
+def pool (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) (word : Name := path) : Option Pool :=
+  if slice b 0 4 == [127,69,76,70] then some [if num b 16 2 = 3 then (library (if (ascii "-l").isPrefixOf word then (path.reverse.takeWhile (· != 47)).reverse else word) b optional,!optional) else (readObject b false,true)]
   else if slice b 0 8 == ascii "!<arch>\n" || slice b 0 8 == ascii "!<thin>\n" then
     some ((members files (path.reverse.dropWhile (· != 47)).reverse b).map fun m => (readObject m true,whole))
   else none
@@ -144,11 +145,11 @@ def scriptFiles (files : Name → Option ByteArray) (look : Name → Option (Nam
   | _, ")" :: ws => scriptFiles files look whole false ws
   | optional, w :: ws => do
     let (path,b) ← look (ascii w)
-    return (← pool files whole path b optional) :: (← scriptFiles files look whole optional ws)
+    return (← pool files whole path b optional (ascii w)) :: (← scriptFiles files look whole optional ws)
 
 /-- What a file of the command is. A script names other files, as a `GROUP` or one by one. -/
-def item (files : Name → Option ByteArray) (look : Name → Option (Name × ByteArray)) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) : Option (List Group) :=
-  match pool files whole path b optional with
+def item (files : Name → Option ByteArray) (look : Name → Option (Name × ByteArray)) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) (word : Name := path) : Option (List Group) :=
+  match pool files whole path b optional word with
   | some p => some [[p]]
   | none =>
     let words := scriptWords b
@@ -204,7 +205,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
   | w :: ws =>
     let file := fun (x : Option (Name × ByteArray)) => do
       let (path,b) ← x
-      Command.read files {c with items := c.items ++ (← item files (lookup files c.static c.directories) c.whole path b c.optional)} ws
+      Command.read files {c with items := c.items ++ (← item files (lookup files c.static c.directories) c.whole path b c.optional (ascii w))} ws
     let set := fun (r : Request) => Command.read files {c with request := r} ws
     -- An option can have its value behind a sign or in the next word.
     let name := (w.dropWhile (· == '-')).toString
