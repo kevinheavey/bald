@@ -3,7 +3,8 @@ import SystemLinkMeaningFind
 import LinkReferenceCommand
 import LinkReferenceUnfold
 
-/-! Look at each word of the GOT and each PLT entry of a finished file. Some name of the program has to explain it. -/
+/-! Look at each word of the GOT and each PLT entry of a finished file. Some name of the program has to explain it,
+and each symbol that a relocation names. -/
 namespace SystemLink.Stages
 open Std LinkReference LinkReference.Command Meaning
 
@@ -37,6 +38,8 @@ def unexplained (c : Case) (rows : List LinkFinish.Row) : Nat × List String := 
   let sites := (within [".plt",".plt.sec",".plt.got",".iplt"] 8).filterMap fun a => (c.entry a false).map (a,·)
   for (a,site) in sites do
     unless keys.any (c.bound site) do bad := s!"entry at {hex a}" :: bad
+  for row in (c.view.entries.map (·.row)).eraseDups do
+    unless row == 0 || keys.any (c.finds · row) do bad := s!"relocations by symbol {row}" :: bad
   return (words.length+sites.length,bad.reverse)
 
 private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) : SystemLink.Result (Nat × List String) := do

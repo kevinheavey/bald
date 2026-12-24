@@ -50,7 +50,7 @@ theorem delivered {c : Case} (all : ∀ stage, Delivers stage c) : ∀ x ∈ c.c
 /-! ## The stages as functions
 
 `σ` is what Bald knows once names are bound, `τ` the slots with all that Bald keeps about them, and `υ` a layout. The claims compare these with the
-reference's `Selection`, `Slots` and `Places` through relations that the streams define. -/
+Lean linker's `Selection`, `Slots` and `Places` through relations that the streams define. -/
 
 structure Pipeline (σ τ υ : Type) where
   /-- 121, 122 and 128: from the command to the chosen definitions and the kept sections. -/
@@ -85,7 +85,7 @@ structure Meanings (σ τ υ : Type) where
   /-- The addresses that the layout gives, in the words of the claim. The order of the dynamic symbols is settled with the slots. -/
   places : τ → υ → SystemLink.Meaning.Places
 
-/-- What the reference has to have done for a claim to say anything. -/
+/-- What the Lean linker has to have done for a claim to say anything. -/
 def Linked (m : Meanings σ τ υ) (files : Files) (args : List String) (p : Selection) : Prop :=
   m.on files args ∧ AsksSystem files args p ∧ (reference files args).isSome
 
@@ -100,7 +100,7 @@ structure ScanClaim (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop where
   complete : ∀ files args p kept x, Linked m files args p → m.knows x p kept → (s.scan x).isSome ∨ Excused p
 
 /-- Contradicting inputs are refused. Two definitions of a name belong to 122, and a name without one to 123. This is about the whole link, because Bald
-refuses a use of `__tls_get_addr` that nothing defines only when it writes the section. The reference refuses these inputs, so no other claim is about them. -/
+refuses a use of `__tls_get_addr` that nothing defines only when it writes the section. The Lean linker refuses these inputs, so no other claim is about them. -/
 def Refuses (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop := ∀ files args, m.on files args → Clashes files args → s.link files args = none
 
 /-- What is known when the layout is done: the start for 124, 126 and 127. -/
