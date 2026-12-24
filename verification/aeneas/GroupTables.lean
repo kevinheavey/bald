@@ -56,43 +56,26 @@ def AllCached (o : Object (σ := σ)) (ids : Slice SectionId) : Prop :=
   ∀ ps words (n : Std.Usize) p x, places (σ := σ) o.headers ids false = ok (ps,words) → ps.val[n.val]? = some p →
     o.headers.sections.val[p.section.val]? = some x → Cached o n (UScalar.cast .Usize x.sh_info)
 
-/-- The groups that `comdat_tables` returns are those of the reference, in the same order. -/
-theorem comdats_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.ObjectFile (σ := σ)}
-    {u : BaldStage.Parsed τ} {o : Object (σ := σ)} (layouts : Layouts σ) (ids_ : Ids σ) (law : Names look o.keys) (ob : ObjectOf d hs scan t a)
-    (same_ : Carried a u.file) (reads : BaldStage.ReadsTables u (bytes d.val) f) (small : d.val.length < 4294967296) (feeds : Feeds o d a t)
-    {ids : Slice SectionId} {record ct} (cached : AllCached o ids)
+/-- Each group of the tables is one that was read, unless there is none. -/
+theorem comdats_read {o : Object (σ := σ)} {ids : Slice SectionId} {record ct}
     (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok false)
-    (walked : ids.val = scan.groups.val)
-    (roomy : ids.val.length * d.val.length ≤ Std.Usize.max)
     (h : comdat_tables o ids record = ok (.Ok ct)) :
-    List.Forall₂ (BaldStage.SameGroup look (bytes d.val) f) (ct.groups.val.map groupRow)
-      (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size)) := by
+    (ids.val = [] ∧ ct.groups.val = []) ∨ ∃ ps words kept, places (σ := σ) o.headers ids false = ok (ps,words) ∧
+      copies (σ := σ) o.storage o.headers (alloc.vec.Vec.deref ps) words = ok kept ∧
+      List.Forall₂ (fun p g => ∃ n row, ps.val[Std.UScalar.val n]? = some p ∧ read_group o n p kept = ok (.Ok (g,row))) ps.val ct.groups.val := by
   unfold comdat_tables at h
   peel h with b none_
   obtain ⟨yes,h⟩ | ⟨_,h⟩ := tested h
-  · have empty : ids.val = [] := by
-      have := same none_
+  · refine .inl ⟨?_,?_⟩
+    · have := same none_
       rw [← this] at yes
       simpa using yes
-    have found := found_of ob (LinkObjects.tables reads.read) small
-    rw [← walked,empty] at found
-    peel h with s e
-    peel h with s1 e1
-    peel h with s2 e2
-    cases same h
-    have none_ : f.sections.toList.filter (fun s => s.kind == 17 && decide (4 ≤ s.size)) = [] := by
-      rw [List.filter_eq_nil_iff]
-      intro s mem yes
-      obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
-      have : i ∈ (List.range f.sections.toList.length).filter fun i => (f.sections.toList[i]?).any (·.kind == 17) :=
-        List.mem_filter.mpr ⟨List.mem_range.mpr lt,by
-          rw [List.getElem?_eq_getElem lt]
-          simp only [Bool.and_eq_true] at yes
-          simpa using yes.1⟩
-      rw [← found] at this
-      simp at this
-    rw [none_,← same e]
-    simp [Std.Array.empty]
+    · peel h with s e
+      peel h with s1 e1
+      peel h with s2 e2
+      cases same h
+      rw [← same e]
+      simp [Std.Array.empty]
   · peel h with lld flag
     cases same (flag.symm.trans gnu)
     peel h with r listed
@@ -101,7 +84,6 @@ theorem comdats_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} 
     peel h with r run
     pass h with gs e
     subst e
-    have each_ := listed_ok run
     have done_ : ct.groups = gs := by
       obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
       · peel h with r _r
@@ -113,8 +95,36 @@ theorem comdats_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} 
         peel h with r _r
         cases same h
         rfl
-    rw [done_]
-    exact groups_same layouts ids_ law ob same_ reads small feeds walked roomy listed copied
+    exact .inr ⟨ps,words,kept,listed,copied,by rw [done_]; exact listed_ok run⟩
+
+/-- The groups that `comdat_tables` returns are those of the reference, in the same order. -/
+theorem comdats_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.ObjectFile (σ := σ)}
+    {u : BaldStage.Parsed τ} {o : Object (σ := σ)} (layouts : Layouts σ) (ids_ : Ids σ) (law : Names look o.keys) (ob : ObjectOf d hs scan t a)
+    (same_ : Carried a u.file) (reads : BaldStage.ReadsTables u (bytes d.val) f) (small : d.val.length < 4294967296) (feeds : Feeds o d a t)
+    {ids : Slice SectionId} {record ct} (cached : AllCached o ids)
+    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok false)
+    (walked : ids.val = scan.groups.val)
+    (roomy : ids.val.length * d.val.length ≤ Std.Usize.max)
+    (h : comdat_tables o ids record = ok (.Ok ct)) :
+    List.Forall₂ (BaldStage.SameGroup look (bytes d.val) f) (ct.groups.val.map groupRow)
+      (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size)) := by
+  obtain ⟨empty,none'⟩ | ⟨ps,words,kept,listed,copied,each_⟩ := comdats_read gnu h
+  · have found := found_of ob (LinkObjects.tables reads.read) small
+    rw [← walked,empty] at found
+    have none_ : f.sections.toList.filter (fun s => s.kind == 17 && decide (4 ≤ s.size)) = [] := by
+      rw [List.filter_eq_nil_iff]
+      intro s mem yes
+      obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+      have : i ∈ (List.range f.sections.toList.length).filter fun i => (f.sections.toList[i]?).any (·.kind == 17) :=
+        List.mem_filter.mpr ⟨List.mem_range.mpr lt,by
+          rw [List.getElem?_eq_getElem lt]
+          simp only [Bool.and_eq_true] at yes
+          simpa using yes.1⟩
+      rw [← found] at this
+      simp at this
+    rw [none_,none']
+    exact .nil
+  · exact groups_same layouts ids_ law ob same_ reads small feeds walked roomy listed copied
       (fun n p x => cached _ _ n p x listed) each_
 
 /-- The symbol table of the object `a`. -/

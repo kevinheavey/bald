@@ -438,8 +438,10 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   compressed sections and `classify_object`, and `Texts` that `c_str` returns the name up to its zero byte.
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists those that do for all arguments, or for a name inside
-  the table; this was checked by reading them. `Others` has the five that index with what the parser found: the relocation reader,
-  `parse_for_link`, `classify_object`, `standalone` and `comdat_group_bytes`. It speaks only of the arguments that they get here.
+  the table; this was checked by reading them. `Others` has the three that index with what the parser found: the relocation reader,
+  `parse_for_link` and `classify_object`. It speaks only of the arguments that they get here, and says that `classify_object` returns
+  a class for each section. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the two others, the size
+  estimate of section groups and the test for an object with a single function.
   The last assumption is that a relink cache has a row for each global.
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
   Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it

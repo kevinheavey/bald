@@ -108,4 +108,12 @@ def SlimMarker : Option Bool :=
       has_large_common := false, renamed_references := false, versioned_globals := false }
   (value (reject_slim_lto () (toStr "a.o") tables false false)).map fun | .Ok _ => true | .Err _ => false
 
+/-- One word of bits is enough for two sections. -/
+def MemberBits : Option (List Nat) :=
+  let header (size : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,0#u64,size,0#u32,0#u32,0#u64,0#u64⟩
+  let copied : bald_section_class.SectionClass := bald_section_class.SectionClass.COPIED
+  (value (bald_input_groups.comdat_group_bytes (σ := Unit) () (Array.make 2#usize [header 7#u64,header 5#u64]).to_slice
+    (Array.make 2#usize [copied,copied]).to_slice
+    (Array.make 1#usize [⟨0#u64,(Array.make 1#usize [1#u32]).to_slice,0#u32,0#u8,true⟩]).to_slice)).map fun s => s.val.map (·.val)
+
 end ObjectTableCases
