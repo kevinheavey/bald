@@ -31,6 +31,18 @@ fn patience(bytes: u64, linked: u64) -> Duration {
     Duration::from_millis((bytes >> 20).max(linked).max(50)).min(LONGEST)
 }
 
+/// Open or make the lock file at `path` and take it with
+/// [`lock_with_patience`]. `None` too for anything but a regular file: a pipe
+/// would be opened only once something reads it.
+pub fn open_lock(path: &Path) -> Option<std::fs::File> {
+    let mut options = std::fs::File::options();
+    options.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let file = options.open(path).ok()?;
+    (file.metadata().ok()?.is_file() && lock_with_patience(&file)).then_some(file)
+}
+
 /// Lock `file`, which another link's teardown may hold, for as long as the
 /// largest output's teardown is waited for. False if that link still holds
 /// it: one stopped by a signal never lets go.
@@ -160,6 +172,19 @@ pub fn wait_up_to(_cache: &Path, _limit: Duration) -> Option<Duration> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pipe_at_the_name_of_a_lock_is_not_waited_for() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("lock");
+        assert!(open_lock(&path).is_some());
+        std::fs::remove_file(&path).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+        assert!(open_lock(&path).is_none());
+        // Opening it succeeds while something reads it.
+        let _reader = std::fs::File::options().read(true).write(true).open(&path).unwrap();
+        assert!(open_lock(&path).is_none());
+    }
 
     #[test]
     fn a_link_waits_for_a_running_teardown_and_not_for_a_dead_one() {

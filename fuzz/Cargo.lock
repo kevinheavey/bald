@@ -5669,6 +5669,7 @@ name = "bald-teardown-marker"
 version = "9.1.0"
 dependencies = [
  "bald-input-cache-io",
+ "libc",
 ]
 
 [[package]]
