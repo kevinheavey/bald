@@ -23964,7 +23964,6 @@ dependencies = [
  "bald-resolve-types",
  "bald-resolve-walk",
  "bald-test-support-par",
- "bald-undefined-references",
  "bald-wrap-rename",
  "bytemuck",
  "rustc-hash",

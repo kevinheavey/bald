@@ -139,9 +139,43 @@ pub struct Clashes<'a, 'link> {
     pub shard: usize,
     pub real_bindings: &'a FxHashMap<Vec<u8>, bool>,
     pub demangle: bool,
-    pub lines: bald_undefined_references::lines::LineCache,
     pub unique_sources: Option<FxHashMap<&'link [u8], &'link str>>,
+    /// The first line of each error, with its line break.
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
+    /// What the rest of each says.
+    pub places: Vec<DefinedTwice>,
+}
+
+/// The two definitions of an error in [`Clashes::errors`].
+pub struct DefinedTwice {
+    /// The first one's file and symbol, or the text for one without them.
+    previous: Result<(usize, usize), String>,
+    file: usize,
+    symbol: usize,
+}
+
+/// Add the places to the errors that `limit` leaves room for.
+///
+/// This waits for the errors of all shards because a source line needs its
+/// whole file's line table: most files have names in every shard.
+#[cold]
+pub fn add_places<'e>(
+    files: &[FileRef<'_>],
+    errors: impl Iterator<Item = (&'e mut bald_args_diagnostics::ResolveError, DefinedTwice)>,
+    limit: usize,
+    (demangle, lld): (bool, bool),
+) {
+    let errors: Vec<_> = errors.collect();
+    let last = bald_args_diagnostics::last_shown(errors.iter().map(|(error, _)| error.message.as_str()), limit);
+    let lines = bald_undefined_references::lines::LineCache::new(lld);
+    let shown = |name: &[u8]| bald_args_diagnostics::symbol_name(name, demangle, lld).into_owned();
+    let place = |file, index| bald_undefined_references::lld_definition((files, &lines), (file, index), shown);
+    for (error, DefinedTwice { previous, file, symbol }) in errors {
+        if last.as_ref().is_none_or(|last| error.message <= *last) {
+            let previous = previous.map_or_else(|text| text, |(file, symbol)| place(file, symbol));
+            error.message.push_str(&format!("{previous}\n{}", place(file, symbol)));
+        }
+    }
 }
 
 impl<'link> Report<'link> for Clashes<'_, 'link> {
@@ -162,9 +196,7 @@ impl<'link> Report<'link> for Clashes<'_, 'link> {
         {
             return; // keep the first definition, ignore the rest
         }
-        let shown = |name: &[u8]| bald_args_diagnostics::symbol_name(name, self.demangle, lld_duplicates).into_owned();
-        let place = |file, index| bald_undefined_references::lld_definition((files, &self.lines), (file, index), shown);
-        let prev = if previous_unique && g.unique.is_lost() {
+        let previous = if previous_unique && g.unique.is_lost() {
             let name = g.unique.lost_file().map_or_else(
                 || {
                     self.unique_sources.get_or_insert_with(|| {
@@ -173,16 +205,17 @@ impl<'link> Report<'link> for Clashes<'_, 'link> {
                 },
                 |file| files[file].name,
             );
-            format!(">>> defined in {name}")
+            Err(format!(">>> defined in {name}"))
         } else {
             g.def.section().map_or_else(
-                || ">>> defined in <internal>".to_owned(),
-                |previous| place(previous.file.index(), previous.sym.index()),
+                || Err(">>> defined in <internal>".to_owned()),
+                |previous| Ok((previous.file.index(), previous.sym.index())),
             )
         };
-        let report = format!("duplicate symbol: {}\n{prev}\n{}", shown(g.name()), place(file, symbol));
-        self.errors
-            .push(bald_args_diagnostics::ResolveError::new(bald_args_diagnostics::ResolveErrorKind::Duplicate, report));
+        let name = bald_args_diagnostics::symbol_name(g.name(), self.demangle, lld_duplicates);
+        let kind = bald_args_diagnostics::ResolveErrorKind::Duplicate;
+        self.errors.push(bald_args_diagnostics::ResolveError::new(kind, format!("duplicate symbol: {name}\n")));
+        self.places.push(DefinedTwice { previous, file, symbol });
     }
 }
 

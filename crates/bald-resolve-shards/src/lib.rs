@@ -280,6 +280,9 @@ pub struct ResolvePolicy<'a> {
     pub duplicate_warnings: Option<&'a bald_args_diagnostics::Diagnostics>,
     pub lld_duplicates: bool,
     pub demangle: bool,
+    /// How many errors the link prints (0 for all): duplicates past it have
+    /// only their first line.
+    pub error_limit: usize,
     /// Record each global's defining section (`ResolveMid::def_sections`).
     pub def_sections: bool,
 }
@@ -315,6 +318,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         duplicate_warnings,
         lld_duplicates,
         demangle,
+        error_limit,
         def_sections,
     } = policy;
     let definitions = bald_resolve_binding::DefinitionPolicy { lld_duplicates, allow_multiple_def };
@@ -418,6 +422,8 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     type Work<'r, 'link> = (((u32, u32, Shard), Slots<'r, 'link>), &'r mut [u32]);
     let inputs = Inputs { files, discarded, policy: definitions };
     let names = Names { files, per_file: &per_file, wrapped: &wrapped, word_bases, word_bits, slots: fg_out };
+    // The shards with a name defined twice, and where.
+    let clashed = bald_par::Mutex::new(Vec::new());
     let resolve_shard = |(s, (((_, _, mut map), region), sections)): (usize, Work<'_, 'link>)| {
         let base = bases[s];
         // The shard's map of unkeyed names, now by global.
@@ -432,11 +438,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             shard: s,
             real_bindings: &real_bindings,
             demangle,
-            lines: bald_undefined_references::lines::LineCache::new(lld_duplicates),
             unique_sources: None,
             errors: Vec::new(),
+            places: Vec::new(),
         };
         walk_shard(&inputs, &mut region, sections, &mut notes, &mut clashes);
+        if !clashes.places.is_empty() {
+            let places = std::mem::take(&mut clashes.places);
+            clashed.with(|all| all.push((s, places)));
+        }
         let ShardNotes { undefined_types: _, mut tls_touched, positional_history, saw_common } = notes;
         let globals = region.finish();
         let undefined = undefined_globals(globals, base);
@@ -469,6 +479,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     } else {
         par.into_iter(work).map(resolve_shard).collect()
     };
+    let mut clashed = clashed.into_inner();
+    if !clashed.is_empty() {
+        clashed.sort_unstable_by_key(|&(shard, _)| shard);
+        let mut places = clashed.into_iter().flat_map(|(_, places)| places);
+        let errors = shard_out.iter_mut().flat_map(|out| &mut out.errors).zip(&mut places);
+        // `--noinhibit-exec` prints them all, as warnings.
+        let limit = if duplicate_warnings.is_some() { 0 } else { error_limit };
+        bald_resolve_walk::region::add_places(files, errors, limit, (demangle, lld_duplicates));
+    }
     // Reported here, sorted like errors, since shards finish in any order.
     if let Some(diagnostics) = duplicate_warnings {
         let mut duplicates: Vec<_> = shard_out.iter_mut().flat_map(|out| std::mem::take(&mut out.errors)).collect();
