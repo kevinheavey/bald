@@ -10,7 +10,8 @@ directory with `ld`, `ld.bfd` and `ld.lld`, which the build has to use: `gcc -B$
 `clang --ld-path=$TOOLS/ld.lld`. They stand for this script, which links twice, through the
 cache and from scratch, and compares the two ELF files: the loader's view, the symbols, the
 unwind records, the warnings and, with --checker, what LinkReferenceCompare
-(scripts/build-link-checkers.sh) says of the inputs. After every tenth commit the history
+(scripts/build-link-checkers.sh) says of the inputs. PE files are compared by scripts/pe_facts.py,
+and by PeLinkMeaningReplay as the checker (clanker-docs/pe-link-meaning.md). After every tenth commit the history
 goes back some commits and forward again, as a bisection does.
 
 A test that fails runs again with the clean files in place of the others. `test failed only
@@ -34,6 +35,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from elf_facts import Elf
 from elf_verify import check
 from incremental_elf_oracle import loader_view
+import pe_facts
+import pe_verify
 
 LINKERS = ("ld", "ld.bfd", "ld.lld")
 
@@ -103,8 +106,30 @@ def unwinding(elf):
     return Counter((s["name"], s["size"], rows.get(s["value"])) for s in symbols(elf) if s["type"] == 2 and s["shndx"] and s["size"])
 
 
-def compare(live, clean, args, checker, unchecked):
+def compare(live, clean, flavor, args, checker, unchecked):
     """What is wrong with the file linked through the cache. Why the checker says nothing of it goes to `unchecked`."""
+    pe = live.read_bytes().startswith(b"MZ")
+    if pe:
+        usual = {rule for rule, _ in pe_verify.check(clean)}
+        yield from ((f"invalid {rule}", message) for rule, message in pe_verify.check(live) if rule not in usual)
+        ours, theirs = (pe_facts.views(path.read_bytes()) for path in (live, clean))
+        for what, view in ours.items():
+            # A patch can leave a symbol for the jump to a function that moved.
+            lacks = theirs[what]-view if what == "symbols" else view != theirs[what]
+            if lacks:
+                yield what, str(lacks if what == "symbols" else f"{view}, not {theirs[what]}")[:2000]
+    else:
+        yield from compare_elf(live, clean)
+    if checker:
+        args = [Path(sys.argv[0]).name if pe else f"--flavor={flavor}", *args]
+        said = [subprocess.run([checker, path, *args], capture_output=True, text=True, errors="replace") for path in (live, clean)]
+        if said[1].returncode:
+            unchecked.append((said[1].stderr or said[1].stdout)[:300])
+        elif said[0].returncode:
+            yield "inputs", (said[0].stderr or said[0].stdout)[-1000:]
+
+
+def compare_elf(live, clean):
     def kinds(path):
         return {re.sub(r"0x[0-9a-f]+", "", str(problem)): problem for problem in check(path)}
     broken, usual = kinds(live), kinds(clean)
@@ -120,16 +145,11 @@ def compare(live, clean, args, checker, unchecked):
         if lacks:
             some = [sorted(map(repr, list(a-b)))[:8] for a, b in ((theirs, ours), (ours, theirs))]
             yield what, f"missing {some[0]}, extra {some[1]}"
-    if checker:
-        said = [subprocess.run([checker, path, *args], capture_output=True, text=True, errors="replace") for path in (live, clean)]
-        if said[1].returncode:
-            unchecked.append(said[1].stderr[:300])
-        elif said[0].returncode:
-            yield "inputs", said[0].stderr[-1000:]
 
 
 def warnings(text, output, clean):
-    return Counter(line for line in text.replace(str(clean), output).splitlines() if "warning" in line)
+    return Counter(line for line in text.replace(str(clean), output).splitlines()
+                   if "warning" in line and "declined" not in line)
 
 
 def link():
@@ -162,7 +182,7 @@ def link():
         same = Path(output).read_bytes() == clean.read_bytes()
         if not same:
             flavor = "ld.lld" if name == "ld.lld" else "ld.bfd"
-            problems += compare(Path(output), clean, [f"--flavor={flavor}", *again[:-2]], checker, unchecked)
+            problems += compare(Path(output), clean, flavor, again[:-2], checker, unchecked)
     said = [line for line in live.stderr.splitlines() if re.search("re-place|(null|patch|replace)-link: |declined|strategy", line)]
     with open(Path(log)/"links.jsonl", "a") as file:
         file.write(json.dumps(dict(step=os.environ["REPLAY_STEP"], output=output, same=same, route=said, problems=problems, unchecked=unchecked))+"\n")
@@ -204,7 +224,7 @@ def main():
     parser.add_argument("--range", default="HEAD", help="the last commit, or a range as for git rev-list")
     parser.add_argument("--count", type=int, default=60)
     parser.add_argument("--ldflags", default="--incremental")
-    parser.add_argument("--checker", type=Path, help="LinkReferenceCompare")
+    parser.add_argument("--checker", type=Path, help="LinkReferenceCompare or PeLinkMeaningReplay")
     parser.add_argument("--seconds", type=float, default=1800, help="start no further commit after this long")
     options = parser.parse_args()
     work = options.work.resolve()
