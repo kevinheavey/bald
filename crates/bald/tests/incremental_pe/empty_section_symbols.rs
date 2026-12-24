@@ -162,3 +162,40 @@ fn a_local_label_in_an_archive_members_empty_section_survives_a_patch() {
         assert!(listed_like_fresh(&t, flavor, &inputs, &edits, &["edge", "next"]) > 0, "{flavor}");
     }
 }
+
+/// The next object's data starts where such a name lies, and after the last
+/// object nothing does.
+#[test]
+fn a_global_at_a_sections_end_moves_and_goes_with_its_object() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
+    let entry = t.assemble("entry.s", TRIPLE, ".text\n.globl entry\nentry: ret\n");
+    let section = |body: &str| format!(".section .own,\"dw\"\n{body}");
+    let other = t.assemble("other.s", TRIPLE, &section(".quad 1\n"));
+    let [ends, starts, without] =
+        [".quad 7\nedge:\n.globl edge\n", ".globl edge\nedge: .quad 7\n", ".quad 7\n"].map(section);
+    for flavor in ["ld.bfd", "ld.lld"] {
+        for last in [false, true] {
+            let cache = t.path(&format!("cache-{flavor}-{last}"));
+            for (step, source) in [&ends, &starts, &ends, &without, &ends].into_iter().enumerate() {
+                let edited = t.assemble("edited.s", TRIPLE, source);
+                let link = |image: &str, cache: &std::path::Path| {
+                    let output = command_in(bald_executable(), t.path(""))
+                        .args(["-flavor", flavor, "--no-fork", "--stats", "--incremental", "-m", "i386pep"])
+                        .args(["-e", "entry", "-o", image])
+                        .arg(&entry)
+                        .args(if last { [&other, &edited] } else { [&edited, &other] })
+                        .env("BALD_CACHE", cache)
+                        .output()
+                        .unwrap();
+                    assert!(output.status.success(), "{}", stderr(&output));
+                    stderr(&output)
+                };
+                let log = link("warm.exe", &cache);
+                assert_eq!(log.contains("patch-link"), step > 0, "{flavor} {last} {step}: {log}");
+                link("fresh.exe", "0".as_ref());
+                let [warm, fresh] = ["warm.exe", "fresh.exe"].map(|image| symbols(&t, image));
+                assert_eq!(warm, fresh, "{flavor} {last} {step}");
+            }
+        }
+    }
+}

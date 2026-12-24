@@ -99,11 +99,12 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Whether an old slot held a name at `rva`. An empty one covers no address:
-    /// it did if the name resolves elsewhere `now` (`None`: not known).
+    /// Whether an old slot held a name at `rva`. One at its end, or in an empty
+    /// slot, may be the next slot's: this one held it if the name resolves
+    /// elsewhere `now` (`None`: not known).
     pub fn held(&self, rva: u64, now: impl Fn() -> Option<Option<Resolved>>) -> bool {
         let moved = || now().is_some_and(|now| !matches!(now, Some(Resolved::Defined { rva: now, .. }) if now == rva));
-        self.old_ranges.iter().any(|&(a, b)| a <= rva && rva < b || a == b && a == rva && moved())
+        self.old_ranges.iter().any(|&(a, b)| a <= rva && rva < b || rva == b && moved())
     }
 
     /// Ordinary placements populate `outs`. Unwind records go directly to the exception table.

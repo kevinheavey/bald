@@ -520,11 +520,11 @@ fn rewrite(
             if class == IMAGE_SYM_CLASS_EXTERNAL && listed.contains(name) {
                 continue;
             }
+            // `NO_RVA` is in no output. A name at the end of the last contribution
+            // lies beyond its output.
             let rva = layout.actual[index];
-            if rva == bald_pe_write_plan::NO_RVA {
-                continue;
-            }
-            let Some((value, section)) = locate(headers, state, rva) else {
+            let end = || layout.outs[si].and_then(|out| locate_definition(headers, state, rva, out));
+            let Some((value, section)) = locate(headers, state, rva).or_else(end) else {
                 continue;
             };
             if state.outputs.iter().any(|o| {
