@@ -2249,12 +2249,18 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 
 **Next**
 - 120 checks that the statement fits the join. That `LoadedTables.read` and `View.read` find the same tags and versions is not proved.
-- Try the translation of all writers and list what Aeneas rejects. Then prove `write_hash_tables` and `write_version_tables` in `bald-output-dyn-meta`,
+- Of the writers, `order` in `bald-layout-dyn-gnu-order` and `write_gnu_table` in `bald-output-dyn-meta` translate. Aeneas rejects `write_version_tables` (`try_fold`), the
+  rest of `write_hash_tables` (closures that keep values borrowed from `layout`) and `write` in `bald-output-dyn-tables` (closures that return borrowed sections).
+  `write_symbols` has not been tried.
+- Prove `write_gnu_table` first, with the lemmas of stream 94 about the table of a patch. Then `write_version_tables`, the SysV table,
   the choice of tags in `bald-output-dyn-tables`, and the rows in `bald-output-dyn-symbols`.
 
 **For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
 - With `-Bsymbolic-functions` or a dynamic list, a shared object calls its own exported indirect function through a JUMP_SLOT with its name. The reference binds it to the file.
 - Seeds 2001 and 2547 of `system_link_meaning_random.py`: `--export-dynamic-symbol` for a function that a library also defines, and `-Bsymbolic-functions` with a tentative definition.
+
+One more difference is open: in seed 2197, `-Bsymbolic -Bsymbolic-functions --export-dynamic-symbol=n0` with a tentative `n1` that a library also defines, GNU ld and the
+reference leave `n1` open to other files and Bald binds it. Without the library, GNU ld binds it too.
 
 ## Stream 125: layout for all kinds
 
