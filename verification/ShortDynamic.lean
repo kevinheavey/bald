@@ -48,11 +48,32 @@ def Symbol.plain (s : Symbol) : Symbol := match splitName s.name with
   | _ => s
 
 /-- The files of the link that are not libraries. -/
-def objects (x : Inputs) : Inputs := (x.filter (!·.shared)).map fun o => {o with symbols := o.symbols.map Symbol.plain}
+def plainObjects (x : Inputs) : Inputs := (x.filter (!·.shared)).map fun o => {o with symbols := o.symbols.map Symbol.plain}
+
+/-- The strictest visibility that any object asks for: STV_INTERNAL (1), STV_HIDDEN (2), STV_PROTECTED (3) and then STV_DEFAULT (0). A name of `--defsym` takes
+that of the other name too. -/
+def visibility (x : Inputs) (n : Name) : Nat :=
+  let names := n :: (plainObjects x).toList.flatMap fun o => o.symbols.toList.filterMap fun s => if s.name = n then s.same.map (·.1) else none
+  (plainObjects x).foldl (fun v o =>
+    let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
+    o.symbols.toList.zipIdx.foldl (fun v (s,i) =>
+      let w := byte o.bytes (table+24*i+5) % 4
+      if !names.contains s.name || s.bind == 0 || w == 0 then v else if v == 0 then w else min v w) v) 0
 
 /-- The definition that a library of the command has for a name. The first library counts. -/
 def supplied (x : Inputs) (n : Name) : Option (Object × NameRow) :=
   (libraries x).findSome? fun o => (o.rows.find? fun r => r.defines && r.names.contains n).map (o,·)
+
+/-- The strongest definition of a name in the objects, as in `strength`. -/
+def strongest (x : Inputs) (n : Name) : Nat := (List.range x.size).foldl (fun k o => x[o]!.symbols.foldl (fun k s => if s.name = n then max k (strength x o s) else k) k) 0
+
+/-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden. -/
+def yields (x : Inputs) (n : Name) : Bool :=
+  strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) &&
+    (supplied x n).any fun (o,r) => r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
+
+/-- The same files, where names that give way are only references. -/
+def objects (x : Inputs) : Inputs := (plainObjects x).map fun o => {o with symbols := o.symbols.map fun s => if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s}
 
 /-- A library refers to the name or defines it, so it has to see the program's definition. -/
 def mentioned (x : Inputs) (n : Name) : Bool := (libraries x).any fun o => o.rows.any fun r => r.bind != 0 && r.name == n
@@ -116,21 +137,13 @@ def tagged (n : Name) : Option (Option Version × Bool) :=
   | (base,some (v,default)) => if (ruleFor (rs.filter (·.version == v)) base).any (·.hides) then none else some (tag v,!default)
   | (base,none) => (ruleFor rs base).elim (some (none,false)) fun r => if r.hides then none else some (tag r.version,false)
 
-/-- The strictest visibility that any object asks for: STV_INTERNAL (1), STV_HIDDEN (2), STV_PROTECTED (3) and then STV_DEFAULT (0). -/
-def visibility (n : Name) : Nat := (objects x).foldl (fun v o =>
-  let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
-  o.symbols.toList.zipIdx.foldl (fun v (s,i) =>
-    let w := byte o.bytes (table+24*i+5) % 4
-    if s.name != n || s.bind == 0 || w == 0 then v else if v == 0 then w else min v w) v) 0
-
 /-- The definition of a name in an object: the kind of thing, and the name with its version. -/
 def ownDefinition (n : Name) : Option (Nat × Name) :=
   let raw := x.filter (!·.shared)
   let all := (List.range raw.size).flatMap fun o => (List.range raw[o]!.symbols.size).filterMap fun i =>
     let s := (objects x)[o]!.symbols[i]!
     if s.name = n ∧ strength (objects x) o s ≠ 0 then some (strength (objects x) o s,s.kind,raw[o]!.symbols[i]!.name) else none
-  let best := (all.map (·.1)).foldl max 0
-  (all.find? (·.1 == best)).map (·.2)
+  (all.find? (·.1 == strongest (objects x) n)).map (·.2)
 
 /-- `--dynamic-list` has the name. -/
 def listed (n : Name) : Bool := (ruleFor ((readRules c.listed).getD []) n).isSome
@@ -202,11 +215,16 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   let a := l.address y t
   r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = shown x c s.name ∧ r.bind = s.bind ∧ r.visibility = visibility x s.name ∧
   l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧ (r.place = 0xfff1 ↔ t matches .number _) ∧
-  if s.kind = 6 then r.kind = 6 ∧ r.size = s.size ∧ a = (template (headers b)).elim 0 (·.address)+r.value
+  -- `--defsym` can name a thread-local variable.
+  if s.kind = 6 ∨ s.same.isSome = true ∧ r.kind = 6 then r.kind = 6 ∧ (s.same.isSome = true ∨ r.size = s.size) ∧ a = (template (headers b)).elim 0 (·.address)+r.value
   -- An indirect function that has a second address is an ordinary function there.
   else if s.kind = 10 then r.kind = 10 ∧ r.value = a ∨ r.kind = 2 ∧ l.stub a = some r.value
   -- A linker can take the type and size from a library if the object has none.
-  else r.value = a ∧ (s.kind = 0 ∧ r.kind ≤ 2 ∨ r.kind = (if s.common then 1 else s.kind) ∧ r.size = if s.common then (commonSize y s.name).1 else s.size)
+  else r.value = a ∧ (s.kind = 0 ∧ r.kind ≤ 2 ∨
+    if s.common then
+      -- COMMON storage can grow to the size of a library's variable. Nothing else is there.
+      r.kind = 1 ∧ (commonSize y s.name).1 ≤ r.size ∧ ∀ d ∈ l.data y, d.1 = a ∨ d.1+d.2.1 ≤ a ∨ a+r.size ≤ d.1
+    else r.kind = s.kind ∧ r.size = s.size)
 
 /-- The definition is in a section that takes no memory, such as Rust's metadata. Then the row for its name says nothing. -/
 def Unloaded (o i : Nat) : Prop := match (objects x)[o]!.symbols[i]!.target o with
@@ -303,7 +321,7 @@ def Copied (e : Fixup) : Prop :=
 def loaderFlags : List (String × Nat) := [("global",2),("nodelete",8),("loadfltr",0x10),("initfirst",0x20),("nodlopen",0x40),("origin",0x80),("interpose",0x400),("nodefaultlib",0x800)]
 
 /-- Settings that this description needs no words for: they are about protection, the layout or errors. -/
-def settings : List String := ["now","lazy","defs","undefs","relro","norelro","text","noexecstack","combreloc","separate-code","noseparate-code",
+def settings : List String := ["now","lazy","defs","undefs","relro","norelro","text","nocopyreloc","noexecstack","combreloc","separate-code","noseparate-code",
   "pack-relative-relocs","nopack-relative-relocs"] ++ loaderFlags.map (·.1)
 
 /-- The file asks for the libraries of the command, and for nothing that the command doesn't give it a reason for. -/
@@ -338,7 +356,7 @@ structure Requests (unasked : List Name) : Prop where
       (tag b 0x6ffffffb).getD 0 &&& 0x08000000 = 0 ∧
       -- DF_STATIC_TLS: the block of this library has to be at a fixed distance from the thread pointer.
       ((∃ e ∈ entries b, e.kind = 18) → (tag b 30).getD 0 &&& 16 = 16))
-  understood : (readRules c.script).isSome = true ∧ (readRules c.listed).isSome = true ∧ ¬(c.listed.isSome = true ∧ c.symbolic = true)
+  understood : (readRules c.script).isSome = true ∧ (readRules c.listed).isSome = true ∧ ¬(c.shared = true ∧ c.listed.isSome = true ∧ c.symbolic = true)
 
 /-- The loader finds the constructors and destructors, in order. -/
 structure Starts : Prop where

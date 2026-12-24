@@ -506,7 +506,7 @@ def part_options(test, d):
     # A command with something that the description has no words for is right for no file.
     path, words = links.make("again", "gcc", "small.o")["bfd"]
     (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')
-    for more in (["-z", "nocopyreloc"], ["--version-script=strange.map"], ["--icf=all"], ["-T", "x"], ["--filter=x"]):
+    for more in (["-z", "execstack"], ["--version-script=strange.map"], ["--icf=all"], ["-T", "x"], ["--filter=x"]):
         p = run(test.main, "--command", path, *words, *more, cwd=d, ok=False)
         assert p.returncode, (more, p.stdout)
 

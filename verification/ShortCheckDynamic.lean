@@ -56,7 +56,18 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
   for ((_,rows),i) in libraries.zipIdx do for r in rows do
     if r.bind != 0 then mentioned := mentioned.insert r.name ()
     if r.defines then for n in r.names do supplied := supplied.insertIfNew n (i,r)
-  let own := bind (objects x)
+  let plain := bind (plainObjects x)
+  let mut hidden : HashMap Name Unit := {}
+  for o in plain.x do
+    let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
+    for i in [:o.symbols.size] do
+      let w := byte o.bytes (table+24*i+5) % 4
+      if o.symbols[i]!.bind != 0 && (w == 1 || w == 2) then hidden := hidden.insert o.symbols[i]!.name ()
+  -- `yields`, for each name.
+  let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && (supplied[n]?).any fun (i,r) =>
+    let b := libraries[i]!.1.bytes
+    r.bind == 1 && r.kind == 1 && stored b r.value < b.size
+  let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map fun s => if s.bind != 0 && gives s.name then {s with place := 0} else s})
   let mut visible := {}
   let mut strong := {}
   for o in own.x do
@@ -68,6 +79,11 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
       let v := visible.getD s.name 0
       visible := visible.insert s.name (if w == 0 then v else if v == 0 then w else min v w)
       strong := strong.insert s.name (strong.getD s.name false || s.bind != 2)
+  for o in own.x do for s in o.symbols do
+    if let some (other,_) := s.same then
+      let v := visible.getD s.name 0
+      let w := visible.getD other 0
+      visible := visible.insert s.name (if w == 0 then v else if v == 0 then w else min v w)
   return {x, raw, c, own, libraries, supplied, mentioned, visibilities := visible, strong,
           rules := (readRules c.script).getD [], listed := (readRules c.listed).getD []}
 
@@ -239,7 +255,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
    ("requests.eager",test (eager b == ((c.settings.filter fun s => s == "now" || s == "lazy").getLast? == some "now")) "when functions are bound"),
    ("requests.flags",test (!c.shared || loaderFlags.all fun f => ((tag b 0x6ffffffb).getD 0 &&& f.2 != 0) == c.settings.contains f.1 && (tag b 0x6ffffffb).getD 0 &&& 0x08000000 == 0) "DT_FLAGS_1"),
    ("requests.threads",test (!c.shared || !r.entries.any (·.kind == 18) || (tag b 30).getD 0 &&& 16 == 16) "DF_STATIC_TLS"),
-   ("requests.understood",test ((readRules c.script).isSome && (readRules c.listed).isSome && !(c.listed.isSome && c.symbolic)) "a list of names without a meaning here")]
+   ("requests.understood",test ((readRules c.script).isSome && (readRules c.listed).isSome && !(c.shared && c.listed.isSome && c.symbolic)) "a list of names without a meaning here")]
 
 variable (l : Layout)
 
@@ -264,9 +280,11 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
   let a := l.address y u
   r.name == (splitName s.name).1 && some (r.version,r.hidden) == t.shown s.name && r.bind == s.bind && r.visibility == t.visibilities.getD s.name 0 &&
   t.has l kept u && r.place != 0 && (r.place == 0xfff1) == (u matches .number _) &&
-  if s.kind == 6 then r.kind == 6 && r.size == s.size && a == (template (headers b)).elim 0 (·.address)+r.value
+  if s.kind == 6 || s.same.isSome && r.kind == 6 then r.kind == 6 && (s.same.isSome || r.size == s.size) && a == (template (headers b)).elim 0 (·.address)+r.value
   else if s.kind == 10 then r.kind == 10 && r.value == a || r.kind == 2 && l.stub a == some r.value
-  else r.value == a && (s.kind == 0 && r.kind ≤ 2 || r.kind == (if s.common then 1 else s.kind) && r.size == if s.common then (commonSize y s.name).1 else s.size)
+  else r.value == a && (s.kind == 0 && r.kind ≤ 2 ||
+    if s.common then r.kind == 1 && (commonSize y s.name).1 ≤ r.size && (l.data y).all fun d => d.1 == a || d.1+d.2.1 ≤ a || a+r.size ≤ d.1
+    else r.kind == s.kind && r.size == s.size)
 
 def Names.unloaded (o i : Nat) : Bool := match t.own.x[o]!.symbols[i]!.target o with
   | .inside _ s _ => !(t.own.x.at_ (o,s)).loaded
@@ -374,7 +392,7 @@ def Names.seeds (g : Bound) (b : Ready) (r : Reading) : Solve Unit := do
     let some js := (r.tables.head?.bind (·[(splitName n).1]?)) | continue
     let some j := js.find? fun j => let q := r.row j; q.place != 0 && some (q.version,q.hidden) == t.shown n | continue
     let q := r.row j
-    let a := q.value+if s.kind == 6 then (template b.heads).elim 0 (·.address) else b.bias
+    let a := q.value+if q.kind == 6 then (template b.heads).elim 0 (·.address) else b.bias
     if s.kind == 10 && q.kind != 10 then meet g m (s.target o) 10 (.number a) false
     else if s.kind == 10 then meet g m (s.target o) 10 (.chosen a) true
     else meet g m (s.target o) s.kind (.number a) false

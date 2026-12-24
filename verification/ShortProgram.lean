@@ -41,7 +41,7 @@ order in which it maps them does not matter. -/
 structure Mappable (moves : Bool) (b : ByteArray) : Prop where
   /-- A 64-bit little-endian ELF file for x86-64, of type EXEC or DYN. -/
   elf : num b 0 6 = 0x0102464c457f ∧ num b 16 2 = (if moves then 3 else 2) ∧ num b 18 2 = 62 ∧ num b 54 2 = 56
-  fits : ∀ h ∈ loads b, h.offset % page = h.address % page ∧ h.stored ≤ h.size ∧ h.offset+h.stored ≤ b.size ∧
+  fits : ∀ h ∈ loads b, h.offset % page = h.address % page ∧ h.stored ≤ h.size ∧ (h.stored = 0 ∨ h.offset+h.stored ≤ b.size) ∧
     (moves = true ∨ 0x10000 ≤ h.address) ∧ h.address+h.size ≤ 2^46
   apart : (loads b).Pairwise fun g h => up page (g.address+g.size) ≤ h.address/page*page ∨
     up page (h.address+h.size) ≤ g.address/page*page

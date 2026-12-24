@@ -279,6 +279,14 @@ def agrees (z : State) : (depth : Nat) → (o s a : Nat) → Bool
               match depth with
               | 0 => true
               | depth+1 => matches_ g m p t to && agrees z depth p t to
+    | some (t,kind), some (f,n,_) =>
+      let known := match t with
+        | .number v => some v
+        | .common n => z.commons[n]?
+        | .open_ n _ | .same n _ _ => if absent g.x t then some 0 else z.names[n]?
+        | _ => none
+      kind == 10 || (f != Formula.plain && f != .relative) || known.all fun v =>
+        m.number (a+r.offset) n == some (((v : Int)+r.addend-(if f == Formula.plain then 0 else a+r.offset : Nat)) % 256^n).toNat
     | _, _ => true
 
 def members (name : List Nat) : List (Nat × Nat) :=
@@ -567,7 +575,9 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
     if let some k := m.number a 4 then if k != 0 then index := index.alter k fun l => some (a :: l.getD [])
   let access := b.access
   let relro := b.heads.filter (·.kind == 0x6474e552)
-  for (_,o,s) in left.mergeSort fun p q => decide (p.1 ≥ q.1) do
+  -- Among those that look alike, the larger ones come first, and then those of earlier files.
+  let size := fun (q : Nat × Nat × Nat) => (g.x.at_ q.2).size
+  for (_,o,s) in left.reverse.mergeSort fun p q => p.1 > q.1 || p.1 == q.1 && size p ≥ size q do
     let z ← get
     let t := g.x.at_ (o,s)
     if z.kept.contains (o,s) || !tables && (ascii ".gcc_except_table").isPrefixOf t.name then continue
@@ -575,6 +585,7 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
     let bytes := g.x[o]!.bytes
     let fits := fun a => a % max 1 t.align == 0 && (if t.writes then access a &&& 2 == 2 else access a &&& 2 == 0 || t.zeros) && (!t.code || access a &&& 1 == 1) &&
       (!t.writes || t.settled || free_ relro a t.size) &&
+      (!t.threads || (template b.heads).any fun h => h.address ≤ a && a+t.size ≤ h.address+h.size) &&
       (List.range t.size).all (fun i => !z.used.contains (a+i)) && matches_ g m o s a && agrees g m z 1 o s a
     let key := if t.zeros then none else (List.range (t.size-3)).find? fun i =>
       (List.range 4).all (fun k => !free[i+k]!) && num bytes (t.offset+i) 4 != 0
@@ -803,7 +814,7 @@ def indexed (a : Nat) : Bool :=
 def mappable (moves : Bool) (b : ByteArray) : Except String Unit := do
   let ls := loads b
   test (num b 0 6 == 0x0102464c457f && num b 16 2 == (if moves then 3 else 2) && num b 18 2 == 62 && num b 54 2 == 56) "file header"
-  test (ls.all fun h => h.offset % page == h.address % page && h.stored ≤ h.size && h.offset+h.stored ≤ b.size &&
+  test (ls.all fun h => h.offset % page == h.address % page && h.stored ≤ h.size && (h.stored == 0 || h.offset+h.stored ≤ b.size) &&
     (moves || 0x10000 ≤ h.address) && h.address+h.size ≤ 2^46) "segments"
   test (distinct (ls.map fun h => (h.address/page*page,up page (h.address+h.size)-h.address/page*page))) "pages of segments"
 
@@ -894,7 +905,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
           let a := l.place o s (r.offset-c.back)
           c.back ≤ r.offset &&
           (List.range c.code.length).all (fun i => c.field.any (fun f => f.1 ≤ i && i < f.1+4) || m (a+i) == some (.byte c.code[i]!)) &&
-          c.field.all fun f => good f.2.1 (a+f.1) (r.addend+f.2.2)) s!"{where_}: wrong value"
+          c.field.all fun f => good f.2.1 (a+f.1) (r.addend+f.2.2)) s!"{where_}: wrong value, not {l.address x (spot x t kind r.addend).1}"
     let mut last := l.place o s 0
     test (t.size == 0 || t.frames || l.omits o s 0 || last % align == 0) s!"{name}: alignment"
     for i in [:t.size] do
