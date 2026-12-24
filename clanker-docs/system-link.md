@@ -959,6 +959,8 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 - A hidden symbol that a library needs is an error, as in GNU ld. LLD links it, and so does `--flavor ld.lld`.
 - An indirect function that a program exports is published as its PLT entry, so
   every module sees one address. GNU ld gives it two in a PIE.
+- All names of one indirect function have the address of one PLT entry, so they compare equal. GNU ld and LLD give two names different
+  addresses in some programs at a fixed address.
 - For a name with a version, only the version script node of that version
   can make it local, as in GNU ld. LLD lets the version in the name win.
 - A program publishes a definition with a version if a library defines the name
