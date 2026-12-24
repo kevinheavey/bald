@@ -169,7 +169,7 @@ theorem calls_home (h : Fixed c first last) {a : Nat} {k : Key} {seen : Bool} (o
 
 /-- What `Case.calls` accepts is code that jumps to the choice of the function's resolver. -/
 theorem jumps (h : Fixed c first last) {a f : Nat} {k : Key} {seen : Bool} (ok : c.calls a k seen = true) {g n off : Nat}
-    (place : c.place k = .inside g n off) (home : c.home (g,n) off = some f) : Jumps (image c).memory a f := by
+    (place : c.place k = .inside g n off) (home : c.home (g,n) off = some f) : Jumps (image c).memory a (.chosen f) := by
   obtain ⟨site,entry,bound⟩ := any_some ok
   have chosen := h.bound_word bound place home
   unfold Case.entry at entry
@@ -341,7 +341,7 @@ variable (x : Inputs) (l : Layout)
 
 /-- The second address of an indirect function is that of the detailed description, if there is code that jumps to the function. -/
 def StubAt (l : Layout) (c : Case) (f : Nat) (spot : Option Nat) : Prop :=
-  (∀ a, spot = some a → Jumps (image c).memory a f → l.stub f = some a) ∧ (spot = none → l.stub f = none)
+  (∀ a, spot = some a → Jumps (image c).memory a (.chosen f) → l.stub f = some a) ∧ (spot = none → l.stub f = none)
 
 /-- What the two descriptions know about one relocation. The short one says that it is to `t`, a thing of this `kind` and `size`. -/
 structure Agrees (c : Case) (base file : Nat) (d : SystemLink.Contribution) (r : SystemLink.Reloc) (width : Nat) (t : Target) (kind size : Nat) : Prop where
@@ -644,7 +644,7 @@ theorem reaches_plain (h : Fixed c first last) {k : Key} {a : Nat} {n : Int} (ok
 /-- Code that goes to a place runs the function there, or the one that its resolver chooses. -/
 theorem Agrees.goes (h : Fixed c first last) (s : Agrees x l c base file d r width t kind size) {q : Nat × Int} (mem : q ∈ leadsTo c base r width)
     (way : q.2 = r.addend ∨ ∀ n, spot x t kind n = (t,n)) (ok : c.reaches (c.link.key file r.symbol) q.1 q.2 = true) : absent x t = true ∨
-      kind = 10 ∧ Jumps (image c).memory q.1 (l.address x t) ∨
+      kind = 10 ∧ Jumps (image c).memory q.1 (.chosen (l.address x t)) ∨
       kind ≠ 10 ∧ ((l.address x (spot x t kind r.addend).1 : Int)+(spot x t kind r.addend).2-r.addend-q.1) % 2^64 = 0 := by
   by_cases gone : c.place (c.link.key file r.symbol) = .missing
   · exact .inl (s.missing gone).1
@@ -728,7 +728,7 @@ theorem branch_right (h : Fixed c first last) (s : Agrees x l c base file d r 4 
     exact ⟨_,names_there here (.inl rfl) _,by simpa using jumps⟩
   · right
     rw [ite_eq_right ten]
-    refine holds_signed (number_small image_small here) here (.inr (.inr rfl)) ?_
+    refine .inl (holds_signed (number_small image_small here) here (.inr (.inr rfl)) ?_)
     unfold less at same
     dsimp only at same
     omega
@@ -819,7 +819,7 @@ theorem branch_from_right (h : Fixed c first last) (s : Agrees x l c base file d
     simpa using jumps
   · right
     rw [ite_eq_right ten]
-    refine holds_there (number_small image_small here) here (.inr ⟨rfl,rfl⟩) ?_
+    refine .inl (holds_there (number_small image_small here) here (.inr ⟨rfl,rfl⟩) ?_)
     unfold less at same
     dsimp only at same
     omega
@@ -993,7 +993,7 @@ theorem slot_right (h : Fixed c first last) (s : Agrees x l c base file d r widt
       exact jumps
     · right
       rw [ite_eq_right ten]
-      refine holds_signed (number_small image_small here) here (.inr (.inr rfl)) ?_
+      refine .inl (holds_signed (number_small image_small here) here (.inr (.inr rfl)) ?_)
       unfold less at to
       omega
   split at ok
