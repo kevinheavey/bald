@@ -291,6 +291,17 @@ parallel = true
 cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
+[output-dyn-meta]
+roots = ["crate::write_gnu_table"]
+include = ["bald_binary_read::_", "bald_elf_hash::_"]
+labels = true
+cases = "GnuTableCases"
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"] }
+
+[output-dyn-meta.models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+
 [gc-closure]
 seconds = 990
 roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved", "crate::targets::file_targets", "crate::targets::record_target", "bald_gc_pre::rank_and_renumber_inner", "bald_gc_pre::dense_idx", "bald_gc_unwind::chase::settle", "bald_gc_unwind::conditional::fixpoint", "bald_gc_unwind::chase::chase_waiting", "bald_gc_unwind::chase::follow_group", "bald_gc_unwind::chase::follow_shared", "bald_gc_unwind::chase::waiting_records", "bald_gc_unwind::arm_records", "bald_gc_unwind::late::finish_marks", "bald_gc_unwind::roots::mark_roots", "bald_gc_unwind::roots::named_roots", "bald_gc_unwind::roots::undefined_functions", "bald_gc_unwind::marker_group", "bald_gc_pre::record_groups", "bald_gc_pre::markers::marked_ranks", "bald_gc_pre::markers::referring_sections", "bald_gc_state::sweep_file", "bald_gc_state::definition_section", "bald_gc_state::exported_section", "bald_gc_section_scan::symbol_edge", "bald_gc_section_scan::EdgeFilter::new", "bald_gc_section_scan::EdgeFilter::insert", "bald_gc_section_scan::scan_rows", "bald_gc_section_scan::start_section", "bald_gc_section_scan::scan_sections", "bald_gc_section_scan::scan_chunk", "bald_gc_section_scan::scan_records"]

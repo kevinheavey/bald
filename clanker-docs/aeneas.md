@@ -1120,6 +1120,10 @@ The suite replaced 379 Kani harnesses:
 - [ExportOrder](../verification/aeneas/ExportOrder.lean): the parallel sort of exported symbols by
   hash bucket gives the stable order, for any symbols, runs and buckets (Kani checked four in two runs).
   The closure that stores a position is a parameter, and `par` itself is not translated.
+- [GnuTable](../verification/aeneas/GnuTable.lean): the `.gnu.hash` table of a full link (`write_gnu_table`). If the function
+  succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
+  symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
+  `GnuHashShape` gives, and is for 64-bit files. That `hash_of` gives the hash of the symbol's name is not proved.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
@@ -2971,8 +2975,7 @@ exactly the listed calls, in this order and with these arguments. `scripts/check
   proves byte equality for all five record constructors given their
   field values and checks the branches and strides in the Rust loops.
 * Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
-  dimensions and the total table size have functional proofs. The writer
-  checks use the actual Aeneas operands for every per-export calculation.
+  dimensions, the total table size and the writer of the table have functional proofs.
 * The [x86-64 relocation](dyn-emit.md) checks prove field equations
   for 20 successful constructor paths. The [PLT checks](dyn-plt-x86.md)
   read the classic stores and split IBT patches, including displacements,
