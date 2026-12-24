@@ -239,8 +239,14 @@ inductive Places (d : Demand) (l : LinkPlan.Layout) (ps : List Program) :
       Places d l ps block (Tls.Audit.withParts (Frames.Audit.cut (Named.store x.job ids) es)
         ((Frames.Audit.cut (Named.store x.job ids) es).parts ++ Frames.Audit.moved x ids es) block)
 
-/-- The unwind index holds distances of 32 bits with a sign. They reach everything in a smaller program than this. -/
-def Wide (d : Demand) (j : LinkObjects.Job) : Prop := d.index = true ∧ 2^31 ≤ room j
+/-- An input has unwind records. The reference leaves them out if the command asks for no index, but other linkers keep them. -/
+def Unwinds (d : Demand) : Prop :=
+  ∃ rm ms i ps a, archiveGroup d.request.regular.length d.request.archives rm = .ok ms ∧
+    decodeWith d.request.regular ms d.request.options rm = .ok (i,ps,a) ∧ ∃ p ∈ ps, p.block.unwind = true
+
+/-- Unwind records and their index hold distances of 32 bits with a sign. They reach everything in a smaller program than this.
+This only allows Bald to refuse the link, never a different output. -/
+def Wide (d : Demand) (j : LinkObjects.Job) : Prop := (d.index = true ∨ Unwinds d) ∧ 2^31 ≤ room j
 
 /-- Some compact placement puts a target out of reach of its field, for
 example a 16-bit distance between two sections, or can do so for unwind records. Linkers order sections

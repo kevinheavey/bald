@@ -46,14 +46,11 @@ inductive Within (a : Addresses) (t : Target) (g : Plan) (u : Nat) : Prop
   | part {p} : p ∈ (g.whole t a.block).parts → (LinkPlan.atId (g.layout a t) p.block.id).address ≤ u →
       u ≤ (LinkPlan.atId (g.layout a t) p.block.id).address+p.size → Within a t g u
 
-/-- **Every distance in the unwind index has a value**, unless the program is too large for it. -/
+/-- **Every distance in the unwind sections has a value**, unless the program is too large for it. -/
 theorem reaches {d : Demand} {raw : List ByteArray} {m : Match} {s : Sections} {a : Addresses} {t : Target} {g : Plan}
-    (addressed : Addressed d raw m s a t g) (asked : d.index = true)
-    (narrow : ¬LinkReference.Equivalence.Wide d (g.whole t a.block)) {u v : Nat} (one : Within a t g u) (two : Within a t g v) :
-    ∃ w, Frames.relative u v = .ok w := by
+    (addressed : Addressed d raw m s a t g) (small : LinkReference.Equivalence.room (g.whole t a.block) < 2^31)
+    {u v : Nat} (one : Within a t g u) (two : Within a t g v) : ∃ w, Frames.relative u v = .ok w := by
   obtain ⟨base,-,parts,loads_,-⟩ := addressed.compact
-  have small : LinkReference.Equivalence.room (g.whole t a.block) < 2^31 := by
-    by_contra big; exact narrow ⟨asked,by omega⟩
   have kind : ∀ h ∈ a.loads, h.segment.kind = 1 := by
     intro h hm; obtain ⟨_,_,rfl⟩ := List.mem_map.mp hm; rfl
   have window : ∀ {u}, Within a t g u → base ≤ u ∧ u ≤ base+LinkReference.Equivalence.room (g.whole t a.block) := by

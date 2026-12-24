@@ -1444,6 +1444,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
   that these lie inside is assumed.
+- [FrameClaims](../verification/aeneas/FrameClaims.lean) proves the claim of stage 88, `UnwindClaim`, by `claim`. Its
+  assumptions, `Supplied`, are [listed here](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
   encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
   cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are

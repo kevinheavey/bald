@@ -232,7 +232,7 @@ the traversal, some input decoding and the glue between crates.
 Bald's stages [together imply](link-reference.md#the-stages-of-bald) `Equivalent`, if each meets its claim.
 [Bald's driver](aeneas.md#the-elf-driver) gives what these stages give in their order, on every route of a fresh link.
 
-It now waits for streams 79 to 88 and 90, which prove the claims. Streams 82 and 87 to 89 also have to prove one fact
+It now waits for streams 79 to 86 and 90, which prove the claims. Streams 82 and 87 to 89 also have to prove one fact
 each about the driver, `Faithful.overlap` and `Faithful.apart`, which the list of assumptions below explains.
 
 **Next**
@@ -500,10 +500,20 @@ are about single functions. Stream 84 should remove the last of these:
   a scan of its own section, and each row is the result of its fragment, moved by the base of its shard. On the
   grouped route (`bald-layout-bin-merge-grouped`) `scan_group` calls `split` for each section in turn, and its closure only calls `note` (`noting`).
 
-**Assumptions about unwind records.** The theorems in
-[FrameImage](../verification/aeneas/FrameImage.lean) assume these of the Rust around the
-functions that they prove. Aeneas does not translate that code, which holds borrows of the
-inputs in tables or across a loop:
+**Assumptions about unwind records.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from
+`Supplied`. Aeneas does not translate the Rust that this is about, because it holds borrows of the inputs in tables or
+across a loop:
+
+- `sizes`: the collector succeeds for inputs that the reference links.
+- `Records`: with an index, it passes on one FDE for each live function, each after its CIE, in a form that
+  the reference accepts, and no two functions overlap. The reference refuses overlaps, but no theorem carries that over
+  to Bald's addresses. The layout reserves exactly the room for the records and their index, below 4 GiB.
+- `Stored`: the image gets what the translated functions return, the records and then the header for the sorted table.
+- `Writer`: the writer changes the image only through slices of its two sections. It succeeds exactly if all distances
+  of 32 bits fit, and both ends of each lie in the program.
+- `none`: if no function is live, the index is empty or missing, as the reference allows.
+
+These say more about single steps:
 
 - `parse_records` and `retain_live_cies` in `bald-eh-frame` pass on the live FDEs, and with each one the
   number of its CIE in the section. Proved parts of them are [EhFrameWalk](../verification/aeneas/EhFrameWalk.lean)
@@ -519,14 +529,10 @@ inputs in tables or across a loop:
   `Renderer` gives `link` what `cie_pointer` returns. [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean)
   proves the bytes that follow (`wrote`). `Written` gives the offset and length of each record. The symbol's value and
   `section_target` give the address of the code.
-- The only relocation of an FDE is that of its code address, so exception tables (LSDA pointers) are not covered.
-  Each CIE's bytes in the output, with its personality pointer, are taken to be the reference's.
-- The layout reserves room for exactly these records and the header, at addresses that reach each other.
-  `write_eh_frame` writes only through slices of these two sections.
+- The only relocation of an FDE is that of its code address, and each CIE in the output has the bytes of the reference's one.
+  The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
   into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
-- Read-only loads hold both sections, a read-only header names the search table, and four zero bytes follow the
-  records. [FrameLoaded](../verification/aeneas/FrameLoaded.lean) takes the rest from the claims of streams 85 and 89.
 - No live FDE has an empty range. The reference refuses such inputs ([FrameInputs](../verification/aeneas/FrameInputs.lean)),
   and Bald leaves those FDEs out of the header.
 
@@ -1028,7 +1034,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
-| 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
+| 88 | Unwind records and `.eh_frame_hdr` | **Finished.** [The theorem](aeneas.md#small-crates-from-one-catalog) and [what it assumes](#stream-10-rust-equivalence) |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
@@ -1198,27 +1204,14 @@ These parts have no proof about Rust yet:
 - **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
   `placed` and `compact`.
 
-**Stream 88 so far.** Its claim, `UnwindClaim` in [BaldStages](../verification/aeneas/BaldStages.lean), is not
-proved. [FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr`
-hold the cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
-[FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main
-part of `sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`.
-[FrameRuns](../verification/aeneas/FrameRuns.lean) proves that, for a given list of record offsets and lengths, the
-runs that threads write are separate, and [FrameFill](../verification/aeneas/FrameFill.lean) that writing a run
-changes only its records and gaps. [FrameTouches](../verification/aeneas/FrameTouches.lean) derives `touches` from
-the slices that the writer cuts. [FrameRelocs](../verification/aeneas/FrameRelocs.lean) proves that each input record
-gets the relocations inside it, or that the table is sorted first, and
-[FrameCies](../verification/aeneas/FrameCies.lean) that each FDE keeps its CIE.
-[FrameLive](../verification/aeneas/FrameLive.lean) proves which FDEs stay.
-[FrameCursor](../verification/aeneas/FrameCursor.lean) proves that `Renderer` applies the relocations inside each
-record, and [FrameStores](../verification/aeneas/FrameStores.lean) that this changes only their fields.
-[FrameSpans](../verification/aeneas/FrameSpans.lean) proves that a certain header plan counts distinct addresses.
-[FrameLoaded](../verification/aeneas/FrameLoaded.lean) derives from stage 85's claim that loads hold both sections
-and that the displacements reach. [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean) proves what a
-relocation stores in its record, given its symbol's address. Left: prove the rest of the claim (`sizes` and
-`complete`), and replace the assumptions with proofs, starting with the lookups of `Fields` and the rest of
-`parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so
-static links don't need that crate.
+**Stream 88 is finished.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the
+[assumptions about unwind records](#stream-10-rust-equivalence). `sound` joins [FrameIndexed](../verification/aeneas/FrameIndexed.lean)
+(the reference finds one correct entry for each function), [FrameLoaded](../verification/aeneas/FrameLoaded.lean) (loads
+hold both sections, and the distances reach) and [FrameTouches](../verification/aeneas/FrameTouches.lean) (its part of
+`Faithful.apart`). [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`. The assumptions list the lemmas about
+the steps of the collector and the writer. Anyone who wants to remove an assumption can start from them. Bald only rewrites
+absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate, or
+`bald-eh-frame-plan` beyond `Tracker`, which only GNU mode uses.
 
 ### Parts of an incremental link
 
