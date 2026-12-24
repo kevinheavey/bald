@@ -1363,10 +1363,12 @@ These parts have no proof about Rust yet:
   `link_reference_tls.py` tests both cases with real links.
 - **The entry.** `GlobalStage.entry` derives the field `entry` from the value of the entry's global, under
   [assumptions about symbol values](#stream-10-rust-equivalence).
-- **Records in the order of what they describe.** `LinkedOrder` derives `linked` from `Packed`. Open: that `apply_link_order` in
-  `bald-layout-bin-ordering` gives `Packed`, which needs its parallel sort and the loops around `assign` and `store`, and `Climbs` for records
-  that describe several output sections. For those, `bald-layout-assign-link-order` repeats the layout and sorts by the addresses of the last one
-  until no record moves, so `Climbs` should follow from where that loop stops.
+- **Records in the order of what they describe.** `LinkedOrder` derives `linked` from `Packed`, and [LinkedRows](../verification/aeneas/LinkedRows.lean)
+  derives `Packed` from the three functions that `apply_link_order` in `bald-layout-bin-ordering` calls for each output section: `sort_linked`
+  ([LinkedSort](../verification/aeneas/LinkedSort.lean)), `offsets::assign` and `store`. Open: that `apply_link_order` gives them the right rows
+  (`Rows`, `rooms`) and stores what they return, and `Climbs` for records that describe several output sections. For those,
+  `bald-layout-assign-link-order` repeats the layout and sorts by the addresses of the last one until no record moves, so `Climbs` should
+  follow from where that loop stops.
 - **How far the addresses go.** `OrdinaryStage.placed` puts the sections and LOADs between the base and the end of all memory (`Held`), and bounds
   that end by the base, the headers, 20 page pairs, the sizes and alignments of the output sections and what a lazy GOT needs.
   `LoadBody.spent` counts what each section can add, [LoadCosts](../verification/aeneas/LoadCosts.lean) adds it up (RELRO ends once, one

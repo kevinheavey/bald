@@ -6,7 +6,7 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_constructors::sort_gnu_inits;
 use bald_layout_bin_names::{InitPriority, init_priority};
 use bald_layout_bin_order::{
-    collect_call_graph, lay_out, lay_out_reordered, place_first, slot_advance, write_symbol_order,
+    Linked, collect_call_graph, lay_out, lay_out_reordered, place_first, slot_advance, sort_linked, write_symbol_order,
 };
 use bald_layout_bin_script::splitmix64;
 use bald_layout_bin_section_order as section_order;
@@ -614,14 +614,16 @@ pub fn apply_link_order(
                     continue;
                 }
             }
-            let mut keyed: Vec<_> = par
+            let mut linked: Vec<Linked> = par
                 .iter(&contribs)
-                .map(|&section| {
-                    let target = target_of(section);
-                    (target.is_none(), target.unwrap_or((OutputSectionId::from_u32(0), 0)), section)
+                .map(|&input| {
+                    let target = target_of(input);
+                    let (section, offset) = target.unwrap_or((OutputSectionId::from_u32(0), 0));
+                    Linked { last: target.is_none() == lld, rank: 0, offset, input, target: section }
                 })
                 .collect();
-            let mut targets = keyed.iter().filter(|key| !key.0).map(|key| key.1.0);
+            let describes = |row: &&Linked| row.last != lld;
+            let mut targets = linked.iter().filter(describes).map(|row| row.target);
             let target_sec = targets.next();
             let mixed = target_sec.is_some_and(|first| targets.any(|t| t != first));
             const SHT_ARM_EXIDX: u32 = 0x7000_0001;
@@ -629,32 +631,24 @@ pub fn apply_link_order(
             if mixed && !exidx && addresses.is_none() {
                 link_order_targets.push(LinkOrderTarget { section: out_idx, target: out_idx });
             }
-            par.sort_unstable_by_key(&mut keyed, |&(unlinked, target, section)| {
-                (
-                    if lld { unlinked } else { !unlinked },
-                    addresses.map_or_else(
-                        || {
-                            if mixed && !lld && plans.is_empty() {
-                                (u64::from({
-                                    let s = &outsecs[target.0];
-                                    bald_layout_script_order::rank::section_rank(&s.name, s.flags, s.sh_type)
-                                }) << 32)
-                                    | u64::from(target.0.get())
-                            } else {
-                                u64::from(target.0.get())
-                            }
-                        },
-                        |a| a[target.0.index()],
-                    ),
-                    target.1,
-                    section,
-                )
+            let by_rank = mixed && !lld && plans.is_empty();
+            par.iter_mut(&mut linked).for_each(|row| {
+                row.rank = match addresses {
+                    Some(addresses) => addresses[row.target.index()],
+                    None if by_rank => {
+                        let s = &outsecs[row.target];
+                        let rank = bald_layout_script_order::rank::section_rank(&s.name, s.flags, s.sh_type);
+                        (u64::from(rank) << 32) | u64::from(row.target.get())
+                    }
+                    None => u64::from(row.target.get()),
+                };
             });
-            if let Some(target) = if lld { keyed.iter().find(|key| !key.0).map(|key| key.1.0) } else { target_sec } {
+            sort_linked(par, &mut linked);
+            if let Some(target) = if lld { linked.iter().find(describes).map(|row| row.target) } else { target_sec } {
                 link_order_targets.push(LinkOrderTarget { section: out_idx, target });
             }
             if let Some(plan) = plans.iter_mut().find(|p| p.out_sec == out_idx) {
-                let ranks: FxHashMap<_, _> = keyed.iter().enumerate().map(|(rank, key)| (key.2, rank)).collect();
+                let ranks: FxHashMap<_, _> = linked.iter().enumerate().map(|(rank, row)| (row.input, rank)).collect();
                 for group in &mut plan.order_groups {
                     reorder_inputs(&mut plan.items[group.range_mut().clone()], |items| {
                         items.sort_by_key(|item| match item {
@@ -666,8 +660,8 @@ pub fn apply_link_order(
             }
             let output_name = &outsecs[out_idx].name;
             let mut geometry: Vec<(u64, u64)> = par
-                .iter(&keyed)
-                .map(|&(_, _, section)| {
+                .iter(&linked)
+                .map(|&Linked { input: section, .. }| {
                     let file = &files[section.file().index()];
                     let (size, align) = file.section_geometry(section.section().index());
                     let size = size - deletions.total(section);
@@ -682,7 +676,7 @@ pub fn apply_link_order(
                 .collect();
             let size = bald_layout_bin_order::assign(&mut geometry, output_name)?;
             let mut offsets: Vec<(InputSectionId, u64)> =
-                keyed.iter().zip(geometry).map(|(&(_, _, section), (offset, _))| (section, offset)).collect();
+                linked.iter().zip(geometry).map(|(row, (offset, _))| (row.input, offset)).collect();
             // Store the offsets, many of them file by file in parallel.
             if offsets.len() < 4096 {
                 bald_layout_bin_order::store(&mut *placements, offsets.into_iter());

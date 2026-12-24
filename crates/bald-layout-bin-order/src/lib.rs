@@ -200,6 +200,24 @@ pub fn assign(geometry: &mut [(u64, u64)], output: &[u8]) -> Result<u64> {
     offsets::assign(geometry).map_err(|e| anyhow!("{}: {e}", String::from_utf8_lossy(output)))
 }
 
+/// An input of an output section with SHF_LINK_ORDER inputs, and what it describes.
+#[derive(Clone, Copy)]
+pub struct Linked {
+    /// GNU ld puts inputs that describe nothing first, and LLD puts them last.
+    pub last: bool,
+    /// The place of the output section it describes among the others.
+    pub rank: u64,
+    /// The offset in that output section.
+    pub offset: u64,
+    pub input: InputSectionId,
+    pub target: OutputSectionId,
+}
+
+/// Put inputs in the order of what they describe.
+pub fn sort_linked(par: &bald_par::Par, rows: &mut [Linked]) {
+    par.sort_unstable_by_key(rows, |row| (row.last, row.rank, (row.offset, row.input)));
+}
+
 /// The rows of a link's inputs.
 pub trait Rows {
     /// Move an input within its output section.

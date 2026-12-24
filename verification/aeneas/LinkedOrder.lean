@@ -31,16 +31,18 @@ structure Sorted (g : Plan) (t : Target) (rank : Nat → Nat) : Prop where
 
 /-- One line of the sort: its key, and the room that the record takes. -/
 structure Row where
+  /-- The record describes something. The others come before or after all of these. -/
+  linked : Bool
   rank : Nat
   offset : Nat
   item : RunPacking.Item
 
 /-- The records of an output section are in the order of their keys, and packed one after the other. -/
 structure Packed (g : Plan) (t : Target) (rank : Nat → Nat) (k : Nat) (rows : List Row) : Prop where
-  sorted : rows.Pairwise fun x y => x.rank < y.rank ∨ x.rank = y.rank ∧ x.offset ≤ y.offset
+  sorted : rows.Pairwise fun x y => x.linked = true → y.linked = true → x.rank < y.rank ∨ x.rank = y.rank ∧ x.offset ≤ y.offset
   aligned : ∀ x ∈ rows.map Row.item, 0 < x.align
   rows : ∀ p ∈ (g.cut t).parts, 0 < p.size → (g.place p.block.id).1 = k → ∀ o ∈ p.block.linkOrder, ∃ (i : Nat) (x : Row),
-    rows[i]? = some x ∧ x.rank = rank (g.place o).1 ∧ x.offset = (g.place o).2 ∧ p.size ≤ x.item.room ∧
+    rows[i]? = some x ∧ x.linked = true ∧ x.rank = rank (g.place o).1 ∧ x.offset = (g.place o).2 ∧ p.size ≤ x.item.room ∧
     (RunPacking.pack 0 (rows.map Row.item)).1[i]? = some (g.place p.block.id).2
 
 theorem sorted {rank : Nat → Nat} (kept : ∀ p ∈ (g.cut t).parts, ∀ o ∈ p.block.linkOrder, ∃ q ∈ g.parts t, q.block.id = o)
@@ -54,8 +56,8 @@ theorem sorted {rank : Nat → Nat} (kept : ∀ p ∈ (g.cut t).parts, ∀ o ∈
     have same := one p q peers (Option.isSome_iff_exists.mpr ⟨o,eo⟩) (Option.isSome_iff_exists.mpr ⟨r,er⟩)
     refine ⟨same,?_⟩
     have P := packed (g.place q.block.id).1
-    obtain ⟨i,x,fx,rx,ox,sx,px⟩ := P.rows p peers.1 peers.2.2.2.1 same o eo
-    obtain ⟨j,y,fy,ry,oy,sy,py⟩ := P.rows q peers.2.1 peers.2.2.2.2 rfl r er
+    obtain ⟨i,x,fx,lx,rx,ox,sx,px⟩ := P.rows p peers.1 peers.2.2.2.1 same o eo
+    obtain ⟨j,y,fy,ly,ry,oy,sy,py⟩ := P.rows q peers.2.1 peers.2.2.2.2 rfl r er
     generalize rows (g.place q.block.id).1 = l at *
     obtain ⟨hi,vi⟩ := List.getElem?_eq_some_iff.mp fx
     obtain ⟨hj,vj⟩ := List.getElem?_eq_some_iff.mp fy
@@ -71,6 +73,7 @@ theorem sorted {rank : Nat → Nat} (kept : ∀ p ∈ (g.cut t).parts, ∀ o ∈
         omega
       · have := List.pairwise_iff_getElem.mp P.sorted j i hj hi h
         rw [vi,vj] at this
+        have := this ly lx
         omega
     have ordered := List.pairwise_iff_getElem.mp (RunPacking.pack_ordered 0 (l.map Row.item) P.aligned)
     obtain ⟨ni,wi⟩ := List.getElem?_eq_some_iff.mp px

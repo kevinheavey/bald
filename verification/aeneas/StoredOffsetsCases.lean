@@ -1,6 +1,6 @@
 import LayoutBinOrder
 
-/-! The offsets that a sort gives to three inputs, as they are stored. -/
+/-! The offsets that a sort gives to three inputs, as they are stored, and the order of three SHF_LINK_ORDER inputs. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_order
 namespace StoredOffsetsCases
 
@@ -15,6 +15,14 @@ def StoredPlace : Option (List (Nat × Nat × Nat)) :=
   let pairs := [(id 1#u32 4#u32,0#u64),(id 0#u32 2#u32,8#u64),(id 1#u32 3#u32,16#u64)]
   match (store written (core.iter.traits.iterator.IteratorSliceIter _) [] ⟨Slice.from pairs (by simp [pairs]; scalar_tac),0⟩).match with
   | .ok rows => some rows
+  | _ => none
+
+/-- The sections of file 0 in their order. The first two describe something, the third nothing. -/
+def LinkedOrder : Option (List Nat) :=
+  let row (last : Bool) (rank offset : Std.U64) (sec : Std.U32) : Linked := ⟨last,rank,offset,⟨0#u32,sec⟩,⟨0#u32⟩⟩
+  let rows := [row true 0#u64 0#u64 3#u32,row false 5#u64 1#u64 2#u32,row false 2#u64 9#u64 1#u32]
+  match (sort_linked .alone (Slice.from rows (by simp [rows]; scalar_tac))).match with
+  | .ok rows => some (rows.val.map fun r => let sec : Std.U32 := r.input.section; sec.val)
   | _ => none
 
 end StoredOffsetsCases
