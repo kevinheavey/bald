@@ -42,6 +42,14 @@ theorem Numbered.at (n : Numbered outs outs' order ss ss') {k : Nat} (mem : k �
 
 variable {a : BaldStage.Addresses} {start : Nat}
 
+/-- RELRO starts at `start`, which has this place in the file. The start lies in a LOAD, and nothing that is
+loaded before it shares its page. -/
+def Fence (a : BaldStage.Addresses) (start offset : Nat) : Prop :=
+  (∀ o ∈ a.outputs, Lives o → o.addr.val < start → o.addr.val + o.size.val ≤ start / a.page * a.page) ∧
+  (∃ h ∈ a.loads, h.segment.vaddr ≤ start ∧ start < h.segment.vaddr + h.segment.memsz) ∧
+  ∀ h ∈ a.loads, h.segment.vaddr ≤ start → start < h.segment.vaddr + h.segment.filesz →
+    offset + h.segment.vaddr = h.segment.offset + start
+
 /-- What stage 85 says about the output sections and the segments that load them. -/
 structure Sited (before : List Out.Section) (a : BaldStage.Addresses) : Prop where
   same : a.outputs.length = before.length ∧ ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' →

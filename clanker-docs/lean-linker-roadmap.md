@@ -1322,7 +1322,8 @@ These parts have no proof about Rust yet:
 - **Glue.** `OrdinaryStage.placed` covers the order and the address stage of an ordinary link, and `NoteStage` composes the
   calls for PT_NOTE. Not translated are the choice of these paths (`ordinary::options` in `bald-layout-assign-addresses`, and a condition in
   `bald-layout-assign-section-order`) and the drivers around them, `bald-layout-assign`, `bald-layout-assign-sections` and
-  `bald-layout-assign-finish`. `LayoutRows.relro` has the same content as `Fenced`, for the types of the header writer, and nothing joins them yet.
+  `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
+  From there `HeaderHandover` covers the way to the header writer.
 - **Order.** `DefaultOrder` covers the whole order of an ordinary link, and its `usable` gives what `DefaultStage.Ready` asks of
   it. Open are its assumptions about the sections (`Inputs`), which stages 83 and 84 make, and that at most one section has the
   rank of `.got.plt`. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
