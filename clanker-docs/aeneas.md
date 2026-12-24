@@ -524,9 +524,12 @@ The suite replaced 379 Kani harnesses:
   ([OwnSlots](../verification/aeneas/OwnSlots.lean)). [OwnLoads](../verification/aeneas/OwnLoads.lean) says when an image needs a slot for an address of its own (`own_load`), given what
   `classify_gotpcrel_for` says about the instruction, which `classify_exact` describes in a translation of its own.
   [FileNotes](../verification/aeneas/FileNotes.lean) puts the sections of a file together (`file_notes`).
+  [IfuncNotes](../verification/aeneas/IfuncNotes.lean): what a relocation adds if its symbol is an IFUNC of the image
+  (`ifunc_noted`). The scan lists the IFUNC, except for a word that the loader fills by calling the resolver. A relocation that takes the
+  address of the function also asks for a PLT entry that stands for it (`stub_exact`). The section and file theorems include both lists.
   Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
-  rewrites for a library's variable (`slot_kinds` leaves it out); IFUNCs of the image; sizes; and what the parser of
-  `.eh_frame` asks for, which `file_notes` takes as an assumption.
+  rewrites for a library's variable (`slot_kinds` leaves it out); `-Bsymbolic` with IFUNCs, and the word of an IFUNC that another
+  module can define; sizes; and what the parser of `.eh_frame` asks for, which `file_notes` takes as an assumption.
 - The tables of the slots, from the notes of all files. [FirstUses](../verification/aeneas/FirstUses.lean) has the members of a list in the order of
   their first use, and [SlotPlaces](../verification/aeneas/SlotPlaces.lean) puts slots in a row without gaps.
   - [ScanEnd](../verification/aeneas/ScanEnd.lean): the result of a file has every note, at its first use, also if a large file was scanned in parts.

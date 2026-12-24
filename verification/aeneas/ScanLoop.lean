@@ -72,8 +72,8 @@ abbrev target : RelocScan X86 Std.U8 := X86.Insts.Bald_reloc_scan_loopRelocScanU
 /-- The x86-64 scan leaves out sections that are not loaded. -/
 theorem quiet_debug : RelocScan.DEBUG.default X86 Std.U8 = false := by simp only [RelocScan.DEBUG.default]
 
-theorem classify_exact (x : X86) (cx : FileCx) (r : bald_elf_abi.Rela) (a : Bool) (c : Std.U8) (is : X86.class_of x cx.obj r = ok (.Ok c)) :
-    X86.Insts.Bald_reloc_scan_loopRelocScanU8.classify false x cx r a = ok (.Ok (some c)) := by
+theorem classify_exact (x : X86) (cx : FileCx) (r : bald_elf_abi.Rela) (a : Bool) {ifuncs : Bool} (c : Std.U8) (is : X86.class_of x cx.obj r = ok (.Ok c)) :
+    X86.Insts.Bald_reloc_scan_loopRelocScanU8.classify ifuncs x cx r a = ok (.Ok (some c)) := by
   simp only [X86.Insts.Bald_reloc_scan_loopRelocScanU8.classify,is,bind_ok,bind_tc_ok,core.result.Result.Insts.CoreOpsTry.branch]
 
 theorem absolute_total (x : X86) (c : Std.U8) : ∃ b, X86.Insts.Bald_reloc_scan_loopRelocScanU8.absolute x c = ok b := by
