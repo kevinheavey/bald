@@ -1,5 +1,6 @@
 import ShortCheck
 import ShortDecodeProofs
+import ShortEntryProofs
 import Lean.Elab.Command
 
 /-! No theorem about the short description depends on an axiom besides Lean's own three. -/

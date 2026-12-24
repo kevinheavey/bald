@@ -48,7 +48,7 @@ theorem stack (h : Fixed c first last) (heads : c.headers = true)
   rcases Nat.mod_two_eq_zero_or_one g.flags with e | e <;> rw [odd,e] at this ⊢
   simp at this
 
-/-- The program starts at its entry symbol. `k` is the reference's name for the symbol that the short description finds. -/
+/-- The program starts at its entry symbol. `k` is the Lean linker's name for the symbol that the short description finds. -/
 theorem entry (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (ok : c.enters = true) {name : Name} {k : Key}
     (known : c.link.source.index[c.options.entry.getD "_start"]? = some k) {o i : Nat} {t : Target} {kind : Nat}
     (wins : Wins x o i) (named : x[o]!.symbols[i]!.name = name) (refers : Refers x o i t kind) (meets : Meets x c common k (c.place k) t)

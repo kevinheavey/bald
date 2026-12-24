@@ -73,7 +73,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 884 lines of code and 255 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 914 lines of code and 269 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -107,16 +107,16 @@ file can still be right.
 
 ## What is proved
 
-- **Objects** ([decoded_same](../verification/ShortDecodeProofs.lean)): if the reference accepts an object file for x86-64, then
+- **Objects** ([decoded_same](../verification/ShortDecodeProofs.lean)): if the Lean linker accepts an object file for x86-64, then
   `readObject` finds the same symbols and COMDAT groups in its bytes. The [sections](../verification/ShortObjectProofs.lean) are the same too (`section_same`).
   Relocations are not proved yet.
-- **Files of a command** ([reference_selects](../verification/ShortSelectProofs.lean)): if the reference's search in GNU ld's order succeeds, `select` loads the same
+- **Files of a command** ([reference_selects](../verification/ShortSelectProofs.lean)): if the Lean linker's search in GNU ld's order succeeds, `select` loads the same
   files in the same order, for all archives, groups, weak and COMMON definitions and COMDAT groups. How the words of a command become these archives and groups is only tested.
 
 Both leave out symbol versions in objects, as in `name@VERSION`, placement scripts, and symbol tables whose first row isn't empty. They also leave out definitions in
-sections with SHF_EXCLUDE, which linkers drop. The reference acts as if such a name had no definition there, and the short rules don't.
+sections with SHF_EXCLUDE, which linkers drop. The Lean linker acts as if such a name had no definition there, and the short rules don't.
 
-These theorems say that the reference and the description agree. A mistake that both make would stay unnoticed, so the tests against GNU ld still matter.
+These theorems say that the Lean linker and the description agree. A mistake that both make would stay unnoticed, so the tests against GNU ld still matter.
 
 ### The output file
 
@@ -132,9 +132,12 @@ It covers programs at a fixed address so far. These parts are proved:
   both find the same definition for each name in the inputs, which is not proved yet. The program doesn't write the words from which its code takes addresses.
 - [No two things share memory](../verification/ShortWholeProofs.lean), thread-local sections lie in the template, RELRO covers no data that stays writable, and
   COMMON storage is clear.
+- [The start](../verification/ShortStartProofs.lean): the entry point, the stack, the words that resolvers fill, and that every section is there that has to be.
+- [Constructors and `.init`](../verification/ShortRowProofs.lean) are in rows, in an order that the command allows.
+- [Names of the linker](../verification/ShortServeProofs.lean) serve their purpose, also `__start_x` with `__stop_x`.
+- [Strings and constants](../verification/ShortEntryProofs.lean) have the right bytes, alignment and access.
 
-Still open are strings and unwind records as contents, the names that the linker defines, constructors and `.init`, what has to be there, the entry point, and
-that the relocations, names and words of the command are read alike. Then the parts have to be put together.
+Still open are unwind records, and that the relocations, names and words of the command are read alike. Then the parts have to be put together.
 
 The proof also found [faults in this description and gaps in the detailed one](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program). Some
 facts will stay as named conditions of the theorem, since the detailed description allows more:
@@ -145,7 +148,9 @@ facts will stay as named conditions of the theorem, since the detailed descripti
 | The entry symbol is defined | Only a command with an unusual `-e` or without the startup files breaks this, and GNU ld warns about it. |
 | If the program has indirect functions, its code refers to the list of resolvers | Only a program without a C library can break this. Then no code calls the resolvers, whatever the linker does. |
 | Calls to optional and indirect functions use the relocations for calls, and code refers to strings by a name of their own | Compilers and assemblers write them like that. For other objects the theorem says nothing. |
-| A static program has its accesses to thread-local variables by calls and descriptors replaced | GNU ld, LLD, Bald and the reference always do that. This description refuses a file that keeps them. |
+| A program that refers to `__start_x` or `__stop_x` refers to both | With only one of them, code can't know where the row ends or starts. |
+| No resolver writes between two pieces of `.init` or `.fini` | Only padding is there, and a linker has no reason to put a resolver's word into it. The proof just can't rule it out. |
+| A static program has its accesses to thread-local variables by calls and descriptors replaced | GNU ld, LLD, Bald and the Lean linker always do that. This description refuses a file that keeps them. |
 
 ## What it leaves open
 

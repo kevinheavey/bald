@@ -110,10 +110,10 @@ theorem fills_packed {origin : Nat → Nat × Nat} {g : Image} : ∀ {ps : List 
 
 /-! ## The sections of the inputs -/
 
-/-- Where a section of the reference comes from. -/
+/-- Where a section of the Lean linker comes from. -/
 abbrev from_ (c : Case) (i : Nat) : Nat × Nat := (c.program.atoms[i]!.file,c.program.atoms[i]!.data.index)
 
-/-- The reference has the sections of the inputs, each once, and storage for COMMON names. This is about the inputs only. -/
+/-- The Lean linker has the sections of the inputs, each once, and storage for COMMON names. This is about the inputs only. -/
 structure Same (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) : Prop where
   own : ∀ i < c.program.atoms.size, common (from_ c i) = none → (from_ c i).1 < x.size ∧ (from_ c i).2 < x[(from_ c i).1]!.sections.size ∧
     Contents x[(from_ c i).1]! (from_ c i).2 (c.data i) ∧ Contents x[(from_ c i).1]! (from_ c i).2 c.program.atoms[i]!.data ∧
@@ -406,5 +406,289 @@ theorem family_row {common : Nat × Nat → Option Name} (ad : Addressed x l c c
         · exact h.1 (ascii_inj e)
         · exact h.2 (by omega)
       · rw [this] at h; cases h
+
+/-! ## `.init` and `.fini` -/
+
+theorem idle_same : ∀ (fuel : Nat) (code : List Nat), Case.idle fuel code = idle fuel code
+  | _, [] => by unfold Case.idle idle; rfl
+  | 0, _ :: _ => rfl
+  | fuel+1, a :: code => by
+    unfold Case.idle idle
+    rw [show Case.idle fuel = idle fuel from funext (idle_same fuel)]
+    rfl
+
+/-- What `Case.routines` says about neighbours. -/
+def Follow (c : Case) (p q : Nat × Nat) : Prop :=
+  let stop := p.2+(c.data p.1).size
+  stop ≤ q.2 ∧ ∃ at_, c.near stop (q.2-stop) = some at_ ∧ Case.idle (q.2-stop) ((List.range (q.2-stop)).map fun n => Elf.bytes c.bytes (at_+n)) = true
+
+/-- The pieces of a function lie one after another, with idle code between them. No resolver writes there. -/
+theorem runs_packed (h : Fixed c first last) {origin : Nat → Nat × Nat} : ∀ {ps : List (Nat × Nat)} {p : Nat × Nat},
+    (∀ i base, (i,base) ∈ p :: ps → l.start (origin i) = base ∧ (x.at_ (origin i)).size = (c.data i).size) →
+    (∀ r ∈ (p :: ps).zip ps, Follow c r.1 r.2 ∧ Still c.view (r.1.2+(c.data r.1.1).size) (r.2.2-(r.1.2+(c.data r.1.1).size))) →
+    ∃ stop, Packed x (image c) l true (l.start (origin p.1)+(x.at_ (origin p.1)).size) (ps.map fun p => origin p.1) stop := by
+  intro ps
+  induction ps with
+  | nil => intro p _ _; exact ⟨_,rfl⟩
+  | cons q ps ih =>
+    intro p known pairs
+    obtain ⟨⟨le,at_,near,idles⟩,still⟩ := pairs (p,q) (by simp)
+    obtain ⟨stop,rest⟩ := ih (p := q) (fun i base mem => known i base (List.mem_cons_of_mem _ mem)) (fun r mem => pairs r (by
+      rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ mem))
+    obtain ⟨sp,zp⟩ := known p.1 p.2 List.mem_cons_self
+    obtain ⟨sq,zq⟩ := known q.1 q.2 (List.mem_cons_of_mem _ List.mem_cons_self)
+    refine ⟨stop,?_,rest⟩
+    simp only [ite_true]
+    rw [sp,sq,zp]
+    refine ⟨le,(List.range (q.2-(p.2+(c.data p.1).size))).map fun n => Elf.bytes c.bytes (at_+n),?_,by simp,fun i lt => ?_⟩
+    · rw [← idle_same]
+      simpa using idles
+    · simp only [List.length_map,List.length_range] at lt
+      rw [h.byte_there near still lt]
+      simp [lt,byte_eq]
+
+/-- The pieces of `.init` or `.fini` form one function. -/
+theorem routine_row (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (same : Same x c common)
+    {name : String} (hf : name ∈ [".init",".fini"]) {p : Nat × Nat} {ps : List (Nat × Nat)}
+    (ok : c.parts (fun d => d.name == name) = some (p :: ps)) (order : Case.inTurn c.ordered (p :: ps) = true)
+    (pairs : ∀ r ∈ (p :: ps).zip ps, Follow c r.1 r.2 ∧ Still c.view (r.1.2+(c.data r.1.1).size) (r.2.2-(r.1.2+(c.data r.1.1).size)))
+    (row : l.row (ascii name) = (p :: ps).map fun p => from_ c p.1) (start : l.first (ascii name) = p.2)
+    (flat : ∀ i base, (i,base) ∈ p :: ps → Case.mergeable (origin_ c (from_ c i)) = false) : ∃ stop, Row x (image c) l (ascii name) true stop := by
+  have facts : ∀ name ∈ [".init",".fini"], families.contains (ascii name) = false ∧ older (ascii name) = none ∧ (".bss" == name) = false ∧
+      (ascii ".note.gnu.property" == ascii name) = false ∧ (ascii ".note.gnu.build-id" == ascii name) = false := by decide
+  obtain ⟨family,old,bss,no1,no2⟩ := facts name hf
+  have which : ∀ i < c.program.atoms.size, c.program.atoms[i]!.data.size ≠ 0 → (((fun d : SystemLink.Contribution => d.name == name) c.program.atoms[i]!.data) = true ↔
+      common (from_ c i) = none ∧ member x (ascii name) (from_ c i) = true) := by
+    intro i lt some_
+    dsimp only
+    cases own : common (from_ c i) with
+    | some n => rw [same.storage i lt n own,bss]; simp
+    | none =>
+      obtain ⟨_,_,_,k,loaded,taken⟩ := same.own i lt own
+      have size : (x.at_ (from_ c i)).size ≠ 0 := fun e => some_ (k.size.trans e)
+      unfold member
+      dsimp only
+      rw [loaded,taken,family,old,show (x.at_ (from_ c i)).name = ascii c.program.atoms[i]!.data.name from k.name]
+      have : (ascii c.program.atoms[i]!.data.name == ascii name) = (c.program.atoms[i]!.data.name == name) := by
+        rw [Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq]; exact ⟨ascii_inj,fun e => by rw [e]⟩
+      simp [size,this]
+  obtain ⟨mem,_,_⟩ := parts_mem ok
+  have known : ∀ i base, (i,base) ∈ p :: ps → l.start (from_ c i) = base ∧ (x.at_ (from_ c i)).size = (c.data i).size := by
+    intro i base m
+    obtain ⟨lt,some_,yes,at_⟩ := (mem i base).mp m
+    obtain ⟨none_,_⟩ := (which i lt some_).mp yes
+    exact ⟨by unfold Layout.start; rw [ad.whole _ none_ (flat i base m) _ at_]; rfl,(same.own i lt none_).2.2.1.size.symm⟩
+  obtain ⟨stop,packed⟩ := runs_packed h (origin := from_ c) known pairs
+  refine ⟨stop,row_of ad same ok which row ?_ flat (fun _ => ?_) (fun _ => ?_)⟩
+  · intro q is
+    unfold member at is
+    simp only [Bool.and_eq_true] at is
+    have is := is.2
+    rw [family,old] at is
+    simp only [Bool.false_and,Bool.or_false,Option.any_none] at is
+    rw [Bool.eq_false_iff]
+    intro made
+    unfold Section.replaced at made
+    simp only [List.any_cons,List.any_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at made
+    rcases made with e | e
+    · rw [← e,no1] at is; cases is
+    · rw [← e,no2] at is; cases is
+  · refine List.pairwise_map.mpr ((inTurn_pairs order).imp_of_mem ?_)
+    intro p q mp mq no before
+    obtain ⟨lp,sp,yp,_⟩ := (mem p.1 p.2).mp mp
+    obtain ⟨lq,sq,yq,_⟩ := (mem q.1 q.2).mp mq
+    obtain ⟨np,_⟩ := (which _ lp sp).mp yp
+    obtain ⟨nq,_⟩ := (which _ lq sq).mp yq
+    -- Without a number, only the order of the command counts.
+    have equal : ∀ i < c.program.atoms.size, common (from_ c i) = none → c.program.atoms[i]!.data.name = name → priority (ascii name) (x.at_ (from_ c i)).name = 65536 := by
+      intro i lt none_ is
+      rw [(same.own i lt none_).2.2.2.1.name,is]
+      exact (by decide : ∀ name ∈ [".init",".fini"], priority (ascii name) (ascii name) = 65536) name hf
+    unfold Before at before
+    dsimp only at before
+    rw [equal _ lp np (beq_iff_eq.mp yp),equal _ lq nq (beq_iff_eq.mp yq)] at before
+    rcases before with lt | ⟨_,_,before⟩
+    · exact absurd lt (Nat.lt_irrefl _)
+    · rw [ordered_of same lq lp nq np before] at no; cases no
+  · rw [start]
+    have first_ := (known p.1 p.2 List.mem_cons_self).1
+    refine ⟨?_,packed⟩
+    simp only [ite_true]
+    rw [first_]
+    exact ⟨Nat.le_refl _,[],by decide,by simp,nofun⟩
+
+/-! ## Sections between `__start_x` and `__stop_x` -/
+
+theorem dropped_start (s : String) : ∃ t, ("__start_"++s).dropPrefix? "__start_" = some t ∧ t.toString = s := by
+  cases e : ("__start_"++s).dropPrefix? "__start_" with
+  | none =>
+    rw [String.dropPrefix?_eq_dropPrefix?_toSlice,String.Slice.dropPrefix?_eq_none_iff,← String.startsWith_eq_startsWith_toSlice] at e
+    have : ("__start_"++s).startsWith "__start_" = true := by
+      rw [String.startsWith_string_iff,String.toList_append]
+      exact List.prefix_append _ _
+    rw [this] at e; cases e
+  | some t =>
+    refine ⟨t,rfl,?_⟩
+    have := String.eq_append_of_dropPrefix?_string_eq_some e
+    have := congrArg String.toList this
+    simp only [String.toList_append] at this
+    exact String.toList_inj.mp (List.append_cancel_left this).symm
+
+/-- Only names that start with a dot share an output section with others. -/
+theorem outputName_own {n s : String} (plain : s.toList.head? ≠ some '.') : SystemLink.outputName n = s ↔ n = s := by
+  have dots : ∀ g ∈ outputs, g.toList.head? = some '.' := by decide
+  have front : ∀ {p : String}, p.toList.head? = some '.' → s.startsWith p = false := by
+    intro p dot
+    rw [Bool.eq_false_iff]
+    intro yes
+    obtain ⟨t,e⟩ := String.startsWith_string_iff.mp yes
+    rw [← e] at plain
+    cases l : p.toList with
+    | nil => rw [l] at dot; cases dot
+    | cons a as => rw [l] at dot plain; exact plain dot
+  let once : List (String × String) := [(".gnu.linkonce.t.",".text"),(".gnu.linkonce.r.",".rodata"),(".gnu.linkonce.d.rel.ro.",".data.rel.ro"),
+      (".gnu.linkonce.d.",".data"),(".gnu.linkonce.b.",".bss"),(".gnu.linkonce.td.",".tdata"),(".gnu.linkonce.tb.",".tbss"),
+      (".gnu.linkonce.armexidx.",".ARM.exidx"),(".gnu.linkonce.armextab.",".ARM.extab")]
+  have onces : ∀ q ∈ once, q.1.toList.head? = some '.' ∧ q.2 ∈ outputs := by decide
+  -- The last step only turns names with a dot into others.
+  have last : ∀ b : String, (match b with
+      | ".ctors" => ".init_array" | ".dtors" => ".fini_array" | ".bss.rel.ro" => ".data.rel.ro" | s => s) = s → b = s := by
+    intro b
+    split <;> intro h
+    · rw [← h] at plain; exact absurd rfl plain
+    · rw [← h] at plain; exact absurd rfl plain
+    · rw [← h] at plain; exact absurd rfl plain
+    · exact h
+  constructor
+  · intro out
+    have base := last _ out
+    split at base
+    · rename_i f found
+      exact absurd (base ▸ dots f (List.mem_of_find?_eq_some found)) plain
+    · cases found : once.find? (fun q => n.startsWith q.1) with
+      | none =>
+        change ((once.find? fun q => n.startsWith q.1).map (·.2)).getD n = s at base
+        rw [found] at base
+        exact base
+      | some q =>
+        change ((once.find? fun q => n.startsWith q.1).map (·.2)).getD n = s at base
+        rw [found] at base
+        exact absurd (base ▸ dots q.2 (onces q (List.mem_of_find?_eq_some found)).2) plain
+  · rintro rfl
+    have one : outputs.find? (fun g => n == g || n.startsWith (g++".")) = none := by
+      refine List.find?_eq_none.mpr fun g mem => ?_
+      rw [front (p := g++".") (by
+        rw [String.toList_append]
+        have := dots g mem
+        cases l : g.toList with
+        | nil => rw [l] at this; cases this
+        | cons a as => rw [l] at this; exact this)]
+      simp only [Bool.or_false,beq_iff_eq]
+      rintro rfl
+      exact plain (dots _ mem)
+    have two : once.find? (fun q => n.startsWith q.1) = none :=
+      List.find?_eq_none.mpr fun q mem => by rw [front (onces q mem).1]; simp
+    unfold SystemLink.outputName
+    unfold outputs at one
+    dsimp only
+    rw [one]
+    change (match ((once.find? fun q => n.startsWith q.1).map (·.2)).getD n with
+      | ".ctors" => ".init_array" | ".dtors" => ".fini_array" | ".bss.rel.ro" => ".data.rel.ro" | s => s) = n
+    rw [two]
+    simp only [Option.map_none,Option.getD_none]
+    split
+    · exact absurd rfl plain
+    · exact absurd rfl plain
+    · exact absurd rfl plain
+    · rfl
+
+/-- All sections with a name lie between the two symbols for it, if the program refers to both. -/
+theorem range_row {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (same : Same x c common) (ok : c.ranges = true) {g : Image}
+    {s : String} (plain : s.toList.head? ≠ some '.') {a b : Nat} (start : c.places.edge["__start_"++s]? = some a) (stop : c.places.edge["__stop_"++s]? = some b)
+    (own : ∃ k moves, c.link.source.index["__start_"++s]? = some k ∧ c.place k = .layout moves)
+    (flat : ∀ i < c.program.atoms.size, c.program.atoms[i]!.data.name = s → Case.mergeable (c.data i) = false ∧ Case.mergeable (origin_ c (from_ c i)) = false)
+    (row : ∀ ps, c.parts (fun d => SystemLink.outputName d.name == s) = some ps → l.row (ascii s) = ps.map fun p => from_ c p.1)
+    (first_ : l.first (ascii s) = a) : Row x g l (ascii s) false b := by
+  have mine := List.all_eq_true.mp ok _ (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr start)
+  obtain ⟨t,drop,text⟩ := dropped_start s
+  obtain ⟨k,moves,index,place⟩ := own
+  dsimp only at mine
+  rw [drop] at mine
+  dsimp only at mine
+  rw [text,index,stop] at mine
+  simp only [Option.all_some,place,Bool.not_true,Bool.false_eq_true,ite_false] at mine
+  split at mine
+  · rename_i ps q parts_ eq
+    cases eq
+    obtain ⟨mem,_,_⟩ := parts_mem parts_
+    have named : ∀ i base, (i,base) ∈ ps → i < c.program.atoms.size ∧ c.program.atoms[i]!.data.name = s := by
+      intro i base m
+      obtain ⟨lt,_,yes,_⟩ := (mem i base).mp m
+      exact ⟨lt,(outputName_own plain).mp (beq_iff_eq.mp yes)⟩
+    have no : (ps.any fun (i,_) => Case.mergeable (c.data i)) = false := by
+      rw [List.any_eq_false]
+      intro ⟨i,base⟩ m
+      dsimp only
+      rw [(flat i (named i base m).1 (named i base m).2).1]
+      simp
+    rw [no,Bool.false_or,Bool.and_eq_true] at mine
+    have dotted : ∀ n ∈ families ++ [".init",".fini",".bss",".note.gnu.property",".note.gnu.build-id",".ctors",".dtors"].map ascii, n.head? = some 46 := by decide
+    have away : ∀ n ∈ families ++ [".init",".fini",".bss",".note.gnu.property",".note.gnu.build-id",".ctors",".dtors"].map ascii, ascii s ≠ n := by
+      intro n mem e
+      have := dotted n mem
+      rw [← e] at this
+      apply plain
+      unfold ascii at this
+      cases l : s.toList with
+      | nil => rw [l] at this; cases this
+      | cons c cs =>
+        rw [l] at this
+        simp only [List.map_cons,List.head?_cons,Option.some.injEq] at this ⊢
+        exact Char.toNat_inj.mp this
+    have family : families.contains (ascii s) = false := by
+      rw [Bool.eq_false_iff]
+      intro yes
+      exact away _ (List.mem_append_left _ (List.contains_iff_mem.mp yes)) rfl
+    have old : older (ascii s) = none := by
+      unfold older
+      rw [ite_eq_right (away _ (by decide)),ite_eq_right (away _ (by decide))]
+    refine row_of ad same parts_ (fun i lt some_ => ?_) (row ps parts_) ?_ (fun i base m => (flat i (named i base m).1 (named i base m).2).2) ?_
+      (fun known => by rw [first_]; exact fills_packed known mine.1)
+    · rw [beq_iff_eq,outputName_own plain]
+      cases own : common (from_ c i) with
+      | some n =>
+        rw [same.storage i lt n own]
+        simp only [reduceCtorEq,false_and,iff_false]
+        rintro rfl
+        exact plain rfl
+      | none =>
+        obtain ⟨_,_,_,k,loaded,taken⟩ := same.own i lt own
+        have size : (x.at_ (from_ c i)).size ≠ 0 := fun e => some_ (k.size.trans e)
+        unfold member
+        dsimp only
+        rw [loaded,taken,family,old,show (x.at_ (from_ c i)).name = ascii c.program.atoms[i]!.data.name from k.name]
+        have : (ascii c.program.atoms[i]!.data.name = ascii s) ↔ c.program.atoms[i]!.data.name = s := ⟨ascii_inj,fun e => by rw [e]⟩
+        simp [size,this]
+    · intro q is
+      unfold member at is
+      simp only [Bool.and_eq_true] at is
+      have is := is.2
+      rw [family,old] at is
+      simp only [Bool.false_and,Bool.or_false,Option.any_none,beq_iff_eq] at is
+      rw [Bool.eq_false_iff]
+      intro made
+      unfold Section.replaced at made
+      simp only [List.any_cons,List.any_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at made
+      rcases made with e | e <;> exact away _ (by decide) (is.symm.trans e.symm)
+    · intro special
+      exfalso
+      refine away (ascii s) ?_ rfl
+      rcases List.mem_append.mp special with m | m
+      · exact List.mem_append_left _ m
+      · refine List.mem_append_right _ ?_
+        simp only [List.map_cons,List.map_nil,List.mem_cons,List.not_mem_nil,or_false] at m ⊢
+        rcases m with m | m <;> simp [m]
+  · rename_i eq; cases eq
+  · cases mine
 
 end Short

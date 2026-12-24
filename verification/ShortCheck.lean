@@ -306,16 +306,17 @@ def placeRow (name : List Nat) (a : Nat) : Solve Unit := do
     left := left.erase q
   modify fun z => {z with rows := z.rows.insert name out.reverse, firsts := z.firsts.insert name a}
 
-/-- The word that a jump goes through. -/
-def through (a : Nat) : Option Word := do
+/-- The word that a jump goes through, with its place. -/
+def through (a : Nat) : Option (Nat × Word) := do
   let a := if m.number a 4 == some 0xfa1e0ff3 then a+4 else a
   let a := if m.number a 1 == some 0xf2 then a+1 else a
   guard (m.number a 2 == some 0x25ff)
-  m.word (← m.names (a+2) 4 (-4))
+  let q ← m.names (a+2) 4 (-4)
+  return (q,← m.word q)
 
 /-- The indirect function behind a jump. -/
 def follow (a : Nat) : Option Nat := do
-  let .chosen f ← through m a | none
+  let (_,.chosen f) ← through m a | none
   return f
 
 /-- A reference to this target gives this address. -/
@@ -690,6 +691,9 @@ def quiet (data : Array (Nat × Nat)) (a : Nat) : Bool := Id.run do
     if data[mid]!.1 < a+8 then lo := mid+1 else hi := mid
   return lo == 0 || data[lo-1]!.1+data[lo-1]!.2 ≤ a
 
+/-- `Layout.Jumps` -/
+def jumps (data : Array (Nat × Nat)) (a : Nat) (to : Word) : Bool := (through m a).any fun (q,w) => w == to && quiet data q
+
 def means (data : Array (Nat × Nat)) (tp gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (p : Nat) : Bool :=
   let a := l.address g.x t
   let table := (l.names (ascii "_GLOBAL_OFFSET_TABLE_")).getD 0
@@ -704,8 +708,8 @@ def means (data : Array (Nat × Nat)) (tp gap : Nat) (t : Target) (symbolKind si
     | .relative => match l.word g.x t symbolKind with
       | .number v => holds m p n range (v+addend-p)
       | .chosen _ => false
-    | .call => absent g.x t || if symbolKind == 10 then (m.names p n addend).any fun q => follow m q == some a
-        else holds m p n range (a+addend-p) || (m.names p n addend).any fun q => through m q == some (.number a)
+    | .call => absent g.x t || if symbolKind == 10 then (m.names p n addend).any fun q => jumps m data q (.chosen a)
+        else holds m p n range (a+addend-p) || (m.names p n addend).any fun q => jumps m data q (.number a)
     | .slot => (m.names p n addend).any fun q => m.word q == some (l.word g.x t symbolKind) && quiet data q
     | .tableSlot => (m.number p n).any fun v =>
         let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
@@ -713,8 +717,8 @@ def means (data : Array (Nat × Nat)) (tp gap : Nat) (t : Target) (symbolKind si
     | .fromTable => match l.word g.x t symbolKind with
       | .number v => holds m p n range (v+addend-table)
       | .chosen _ => false
-    | .tableCall => absent g.x t || if symbolKind == 10 then (m.number p n).any fun v => follow m (((v : Int)+table-addend) % 2^64).toNat == some a
-        else holds m p n range (a+addend-table) || (m.number p n).any fun v => through m (((v : Int)+table-addend) % 2^64).toNat == some (.number a)
+    | .tableCall => absent g.x t || if symbolKind == 10 then (m.number p n).any fun v => jumps m data (((v : Int)+table-addend) % 2^64).toNat (.chosen a)
+        else holds m p n range (a+addend-table) || (m.number p n).any fun v => jumps m data (((v : Int)+table-addend) % 2^64).toNat (.number a)
     | .table => holds m p n range (table+addend-p)
     | .thread => absent g.x t || holds m p n range (offset-b.behind+addend)
     | .block => absent g.x t || holds m p n range (offset+gap+addend)
