@@ -73,7 +73,7 @@ fn inside_a_section_a_location_is_an_address() {
     assert_eq!(at(&bin(BinOp::Sub, Expr::Num(0x2008), sym("loc"))).0, 0x2000 + 0x1000);
     assert_eq!(at(&bin(BinOp::Sub, sym("loc"), sym("loc"))).0, 0x2000);
     // So is the distance to an address in a section, either way round.
-    assert_eq!(at(&bin(BinOp::Sub, sym("loc"), Expr::Dot)).0, 0x2000 + 0x1008u64.wrapping_sub(0x2004));
+    assert_eq!(at(&bin(BinOp::Sub, sym("loc"), Expr::Dot)).0, 0x2000 + 0x1008 - 0x2004);
     assert_eq!(at(&bin(BinOp::Sub, Expr::Dot, sym("loc"))).0, 0x2000 + 0xffc);
     // Literal symbols stay numbers, offsets from the section start.
     assert_eq!(at(&bin(BinOp::Add, sym("lit"), Expr::Num(4))).0, 0x2014);
