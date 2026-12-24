@@ -80,8 +80,12 @@ def content (b : ByteArray) : ByteArray := Id.run do
         (1,23,(s.c.toUInt64 ||| s.d.toUInt64 <<< 32) ^^^ rotl tag 29)]
       for (i,turn,half) in halves do
         sums := sums.modify ((lane+i)%3) fun x => rotl ((x ^^^ mix half)*0x100000001b3) turn
-  let salt := b.size.toUInt64 ^^^ sums[0]! ^^^ rotl sums[1]! 21 ^^^ rotl sums[2]! 43
-  let words := (List.range 3).map fun i => mix (sums[i]! ^^^ rotl salt (19*i.toUInt64))
+  -- Each word depends on all three sums and the size.
+  let x := mix (sums[0]! ^^^ b.size.toUInt64)
+  let y := mix (x ^^^ sums[1]!)
+  let first := mix (y ^^^ sums[2]!)
+  let second := mix (y ^^^ rotl first 32)
+  let words := [first,second,mix (x ^^^ rotl second 32)]
   return ⟨((List.range 20).map fun i => ((words[i/8]!) >>> (8*(i%8)).toUInt64).toUInt8).toArray⟩
 
 /-- SHA-256. For a file of more than one MiB, it is the hash of the hashes of each
