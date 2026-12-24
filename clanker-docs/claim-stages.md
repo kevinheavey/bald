@@ -79,9 +79,12 @@ and 126 readable relocation tables. And the `Extends` of the last step belongs t
 
 ## Freestanding links
 
-`Means` could also cover the first half of the claim, static programs without a C library. The checker already plans such a command with the system stages. In a first try on 2026-12-24, with 189 random static programs that the
-Lean linker accepts, it accepted all of the Lean linker's files, and 167 each of Bald's and GNU ld's. For the other 22 of each it said "unknown" ("nothing to start from", "invalid ELF header").
-Nobody has looked at these, so it is open whether they are limits of the search for places. In the way are:
+`Means` could also cover the first half of the claim, static programs without a C library. The checker already plans such a command with the system stages, and it accepts what linkers make: on
+2026-12-24, 638 random static programs, each linked by GNU ld, Bald and the Lean linker. The only files about which it says nothing ("unknown") are empty programs, whose entry point is missing so that
+`--gc-sections` leaves nothing. That is a limit of the search for places. So `Means` is not too strict here.
+
+What one claim would save is reading: the conditions of the first half take 23,076 lines of definitions, and those of the second half 9,686 ([sizes](link-claim.md#what-to-read-in-this-order)). It would
+not save proofs, since the finished ones of 79 to 90 are about the first half. In the way are:
 
 - **Two choices of files and sections.** `System.program` and the freestanding stages have rules of their own (`odd` in LinkReferenceSystem): the freestanding ones look for a definition even if
   only dead code needs it, and keep definitions of names that GNU ld's script assigns. For `Means`, `Asks` would have to describe the command by `System.program`.
