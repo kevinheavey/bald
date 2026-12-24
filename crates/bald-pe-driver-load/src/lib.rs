@@ -945,7 +945,7 @@ fn load_objects<'link>(
         LoadedInputs {
             msvc_ltcg: bald_pe_msvc_inputs::generated_index(ltcg.generated, &objects),
             msvc_weak,
-            symbol_names: Some(symbol_names),
+            symbol_names,
             implicit_assignments,
             objects,
             imports,

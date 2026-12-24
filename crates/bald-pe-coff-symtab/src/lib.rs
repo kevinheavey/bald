@@ -297,7 +297,7 @@ fn referenced<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>) -> FxHashSet<&'a 
         .map(|objects| {
             let mut names = FxHashSet::default();
             for object in objects {
-                let definition = definitions(inputs, object);
+                let definition = inputs.definitions.of_object(object);
                 for (at, symbol) in object.symbols.iter().enumerate() {
                     // References, weak ones, and absolute definitions,
                     // which resolve to the linker's values.
@@ -322,24 +322,10 @@ fn referenced<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>) -> FxHashSet<&'a 
     parts.into_iter().flatten().collect()
 }
 
-/// Finds the definition of the symbol at an index of `object`, by its name's
-/// ID where the link recorded one.
-fn definitions<'a>(
-    inputs: &'a Inputs<'_>,
-    object: &'a CoffObject<'_>,
-) -> impl Fn(usize, &[u8]) -> Option<&'a Def> + use<'a> {
-    let map = inputs.definitions;
-    let ids = map.id_table().and_then(|names| object.name_ids(names));
-    move |at, name| {
-        let id = ids.and_then(|ids| ids.get(at)).filter(|&&id| id != u32::MAX);
-        map.get_at(id.map(|&id| id as usize), name)
-    }
-}
-
 /// GNU ld's rows for one input: its named definitions that are in the image.
 fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
     let object = &inputs.objects[oi];
-    let definition = definitions(inputs, object);
+    let definition = inputs.definitions.of_object(object);
     let locals = inputs.local_rvas.object(oi, object, &inputs.placements[oi]);
     let mut index = 0;
     while index < object.symbols.len() {
@@ -396,7 +382,7 @@ fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut 
     if object.name.starts_with("<auto-import") {
         return;
     }
-    let definition = definitions(inputs, object);
+    let definition = inputs.definitions.of_object(object);
     let locals = inputs.local_rvas.object(oi, object, &inputs.placements[oi]);
     let mut push = |name, value, section, kind, class, claim| {
         rows.push(Row { name, value, section, kind, class, claim });
