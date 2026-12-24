@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bald-args-diagnostics.workspace = true
 bald-error.workspace = true
 bald-source-lines.workspace = true
 bald-elf-types.workspace = true

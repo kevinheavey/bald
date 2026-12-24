@@ -9309,6 +9309,7 @@ dependencies = [
  "bald-script-claim",
  "bald-script-sections",
  "bald-tls-ie-bounds",
+ "bald-undefined-references",
  "bald-version-codes",
  "bald-version-script",
  "rustc-hash",
@@ -14713,10 +14714,13 @@ name = "bald-output-apply"
 version = "3.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-elf-amdgpu",
  "bald-elf-arm",
+ "bald-elf-error-policy",
  "bald-elf-types",
  "bald-i386-tls",
+ "bald-input-relocations",
  "bald-input-types",
  "bald-layout-types",
  "bald-output-apply-aarch64",
@@ -14739,8 +14743,10 @@ dependencies = [
  "bald-output-apply-x86-64-section",
  "bald-output-debug-relocs",
  "bald-par",
+ "bald-reloc-records",
  "bald-reloc-recovery",
  "bald-resolve-types",
+ "bald-undefined-references",
  "bald-veneer-routes",
 ]
 
@@ -15245,7 +15251,6 @@ dependencies = [
  "bald-reloc-records",
  "bald-reloc-recovery",
  "bald-resolve-types",
- "bald-undefined-references",
  "bald-veneer-routes",
 ]
 
@@ -15443,6 +15448,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-output-apply",
  "bald-output-apply-types",
  "bald-output-build",
  "bald-output-bytes",
@@ -15461,6 +15467,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-types",
  "bald-sframe",
+ "bald-undefined-references",
 ]
 
 [[package]]
@@ -22383,6 +22390,7 @@ dependencies = [
  "bald-reloc-scan-split",
  "bald-reloc-scan-x86-64-classes",
  "bald-resolve-types",
+ "bald-undefined-references",
  "bald-x86-got-relax",
  "rustc-hash",
 ]
@@ -25185,6 +25193,7 @@ name = "bald-undefined-references"
 version = "3.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-elf-amdgpu",
  "bald-elf-loongarch",
  "bald-elf-m68k",

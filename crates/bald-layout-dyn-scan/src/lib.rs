@@ -1,4 +1,5 @@
 mod ifunc_binding;
+mod refused;
 use anyhow::Result;
 use bald_elf_types::{Arch, EM_ARM, EM_PPC, EM_SPARCV9, SHT_NOBITS, STT_OBJECT};
 use bald_input_origin::archive_member_is_excluded;
@@ -683,7 +684,8 @@ pub fn scan_pre(
             }
             Ok(result)
         }),
-    )?;
+    )
+    .map_err(|error| refused::all(par, &scan_context, placements, error))?;
     if !lld && opts.arch == Arch::X86 {
         bald_reloc_scan_i386::tls_models::merge(par, &scan_context, placements, &mut per_file_got)?;
     } else if !lld && opts.arch.is_aarch64() && binding.shared {

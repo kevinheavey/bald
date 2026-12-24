@@ -8,7 +8,10 @@ pub fn report(diagnostics: Option<&Diagnostics>, lld: bool, error: anyhow::Error
     if lld {
         diagnostics.warn(format_args!("{error}"));
     } else {
-        diagnostics.recovered_error(format_args!("{error} (--noinhibit-exec: writing the output anyway)"));
+        // Lines that follow the message say where the error is.
+        let text = error.to_string();
+        let (message, places) = text.split_at(text.find('\n').unwrap_or(text.len()));
+        diagnostics.recovered_error(format_args!("{message} (--noinhibit-exec: writing the output anyway){places}"));
     }
     Ok(())
 }

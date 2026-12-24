@@ -30,6 +30,7 @@ use bald_reloc_scan_x86_64_classes::{
     RC_ABS64, RC_FULL, RC_KNOWN, RC_PIE_ABS, RC_SYMBOL, RCLASS, RK_ABSDIRECT, RK_ABSREF, RK_DIRECT, RK_DTPOFF_SH,
     RK_MASK, RK_PLTCALL, RK_SHIFT, RK_SIZE, RK_TLSERR,
 };
+use bald_undefined_references::refused::Collector;
 use bald_x86_got_relax::{GotUse, classify_gotpcrel_for, evex_gottpoff_add};
 use rayon::prelude::*;
 #[derive(Clone, Copy)]
@@ -842,8 +843,7 @@ pub(crate) fn scan_file_in(
     }
     // A single large object's section ranges scan in parallel; their demands
     // concatenate in section order, so `finish`'s first-occurrence dedup gives
-    // the serial result. Every range runs to its end or first error, and the
-    // first range's error is the one reported, whichever thread ended first.
+    // the serial result, and so do their errors.
     let parallel = |par: &bald_par::Par| {
         par.into_iter(ranges)
             .map(|sections| {
@@ -854,10 +854,14 @@ pub(crate) fn scan_file_in(
             .collect::<Vec<Result<_>>>()
     };
     let parts = parallel(par);
-    let mut demands = new_demands();
+    let (mut demands, refused) = (new_demands(), Collector::default());
     for part in parts {
-        demands.extend(part?);
+        match part {
+            Ok(part) => demands.extend(part),
+            Err(error) => refused.push(error),
+        }
     }
+    refused.finish()?;
     Ok(demands.finish())
 }
 

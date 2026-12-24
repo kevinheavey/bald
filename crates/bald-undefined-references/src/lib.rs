@@ -4,6 +4,7 @@ use bald_input_types::{FileRef, GlobalId, ObjectFile};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod lines;
+pub mod refused;
 mod symbols;
 
 /// Where an undefined symbol is referenced, as ld.lld lists it: the first
@@ -182,7 +183,7 @@ fn gnu_place(object: &FileRef<'_>, source: Option<usize>, section: usize, offset
 /// `objdump -r` lists it (GNU ld PR 10957).
 #[cold]
 #[inline(never)]
-pub fn at_relocation(object: &ObjectFile<'_>, section: usize, offset: u64, error: anyhow::Error) -> anyhow::Error {
+fn at_relocation(object: &ObjectFile<'_>, section: usize, offset: u64, error: anyhow::Error) -> anyhow::Error {
     let text = format!("{error:#}");
     let Some(rest) = text.strip_prefix(object.name).and_then(|rest| rest.strip_prefix(": ")) else { return error };
     let name = object.sections.get(section).map_or(&b""[..], |header| object.section_name(header));
@@ -190,27 +191,6 @@ pub fn at_relocation(object: &ObjectFile<'_>, section: usize, offset: u64, error
     match bald_error::category_in(&error) {
         Some(kind) => bald_error::message(kind, text).into(),
         None => anyhow::Error::msg(text),
-    }
-}
-
-/// [`at_relocation`], then the source line and function, for an error that
-/// ends the link.
-#[cold]
-#[inline(never)]
-pub fn failed_relocation(object: &ObjectFile<'_>, section: usize, offset: u64, error: anyhow::Error) -> anyhow::Error {
-    let error = at_relocation(object, section, offset, error);
-    let lines = lines::LineCache::default();
-    let symbols = lines.symbols(&[object], 0);
-    let known = symbols.source.is_some() || symbols.enclosing(section, offset).is_some();
-    if !known && lines.find(&[object], (0, section, offset)).is_none() {
-        return error;
-    }
-    let mut site = Locations::default();
-    site.push((0, section, offset), 1);
-    let place = lld_references(&[object], (&site, &lines), |name| String::from_utf8_lossy(name).into_owned());
-    match bald_error::category_in(&error) {
-        Some(kind) => bald_error::message(kind, format!("{error:#}{place}")).into(),
-        None => anyhow::Error::msg(format!("{error:#}{place}")),
     }
 }
 

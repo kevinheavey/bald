@@ -8,28 +8,20 @@ use bald_parallel_write::SharedMut;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 
-/// Keep the first failing contribution in input order, independent of
-/// worker completion, output placement and comparison fallback.
-pub struct ErrorSlot(bald_par::Mutex<Option<((usize, usize), anyhow::Error)>>);
+/// The jobs that failed, and why.
+#[derive(Default)]
+pub struct JobErrors(bald_par::Mutex<Vec<(Job, anyhow::Error)>>);
 
-impl Default for ErrorSlot {
-    fn default() -> Self {
-        Self(bald_par::Mutex::new(None))
-    }
-}
-impl ErrorSlot {
+impl JobErrors {
+    #[cold]
     pub fn report(&self, job: &Job, error: anyhow::Error) {
-        self.record((job.section.file().index(), job.section.section().index()), error);
+        self.0.with(|errors| errors.push((*job, error)));
     }
-    fn record(&self, key: (usize, usize), error: anyhow::Error) {
-        self.0.with(|slot| {
-            if slot.as_ref().is_none_or(|(prior, _)| key < *prior) {
-                *slot = Some((key, error));
-            }
-        });
-    }
-    pub fn into_inner(self) -> Option<anyhow::Error> {
-        self.0.into_inner().map(|(_, error)| error)
+    /// In the order of the inputs, whichever worker ended first.
+    pub fn into_inner(self) -> Vec<(Job, anyhow::Error)> {
+        let mut errors = self.0.into_inner();
+        errors.sort_by_key(|(job, _)| (job.section.file().index(), job.section.section().index()));
+        errors
     }
 }
 
@@ -141,7 +133,7 @@ pub unsafe fn run<F>(
     context: &Context<'_, '_>,
     plan: (&[Job], &[JobSpan], &[JobGap]),
     output: SharedMut<'_, u8>,
-    error: &ErrorSlot,
+    error: &JobErrors,
     fallback: F,
 ) where
     F: Fn(&bald_par::Par, &Job, (JobGap, Option<(Arch, bool)>)) + Sync,

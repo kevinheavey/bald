@@ -53,22 +53,19 @@ impl<'link> RelaTables<'link> {
             Self { slots, tables, deferred: false }
         })
     }
+    /// This cold view, made with [`Self::section`], with other rows.
+    pub fn with_rows(self, storage: &'link LinkStorage, rows: Relocations<'link>) -> Self {
+        Self { tables: storage.with_arena(|arena| arena.copy_slice(&[rows])), ..self }
+    }
     /// Replace a cold edited section while retaining every other table.
     pub fn replaced(self, storage: &'link LinkStorage, count: usize, section: usize, rows: &[Rela]) -> Self {
         storage.with_arena(|arena| {
             let slots = arena.slice(count, 0u32);
-            let tables = self.replace_into(slots, section, arena.copy_slice(rows));
+            slots[..self.slots.len()].copy_from_slice(self.slots);
+            slots[section] = self.tables.len() as u32 + 1;
+            let tables = [self.tables, &[Relocations::Full(arena.copy_slice(rows))]].concat();
             Self { slots, tables: arena.copy_slice(&tables), deferred: self.deferred }
         })
-    }
-    #[inline(always)]
-    fn replace_into(self, slots: &mut [u32], section: usize, rows: &'link [Rela]) -> Vec<Relocations<'link>> {
-        slots[..self.slots.len()].copy_from_slice(self.slots);
-        let mut tables = Vec::with_capacity(self.tables.len() + 1);
-        tables.extend_from_slice(self.tables);
-        slots[section] = tables.len() as u32 + 1;
-        tables.push(Relocations::Full(rows));
-        tables
     }
     /// Whether allocated targets' tables still need [`Walked::check_deferred`].
     #[inline]

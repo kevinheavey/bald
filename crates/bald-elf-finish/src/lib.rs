@@ -774,7 +774,7 @@ pub fn finish_link_expanded<'link>(
         bald_elf_replan::write_retaining(
             par,
             output::WriteRequest {
-                report_errors: args.elf.linking.noinhibit_exec.then_some((diagnostics, opts.dynamic.text)),
+                report_errors: (diagnostics, args.elf.linking.noinhibit_exec.then_some(opts.dynamic.text)),
                 image_edits: bald_output_image_edits::ImageEdits {
                     record_a53: opts.target.errata.a53_843419 || opts.target.errata.a53_835769,
                     rewrite_endbr: opts.image.cet.rewrite_endbr,

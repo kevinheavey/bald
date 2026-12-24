@@ -9,7 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-diagnostics.workspace = true
 bald-elf-amdgpu.workspace = true
+bald-elf-error-policy.workspace = true
+bald-input-relocations.workspace = true
+bald-reloc-records.workspace = true
+bald-undefined-references.workspace = true
 bald-par.workspace = true
 bald-layout-types.workspace = true
 bald-output-apply-arm-site.workspace = true

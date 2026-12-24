@@ -1,4 +1,6 @@
 use super::scratch::{LIMIT, update};
+use bald_input_types::{FileId, InputSectionId, SectionId};
+use bald_output_apply_types::{Job, OutputRange};
 
 #[test]
 fn bounded_and_canonical_calls_share_nesting_and_keep_distinct_budgets() {
@@ -145,18 +147,23 @@ fn metadata_budget_keeps_full_canonical_render_and_transactional_errors() {
 }
 
 #[test]
-fn input_order_wins_even_if_the_last_worker_reports_a_later_section() {
+fn errors_come_in_input_order_whichever_worker_ends_first() {
     for shift in 0..4 {
-        let slot = super::ErrorSlot::default();
-        let mut jobs = [(9, 1), (3, 9), (3, 2), (8, 0)];
-        jobs.rotate_left(shift);
+        let errors = super::JobErrors::default();
+        let job = |(file, section)| Job {
+            section: InputSectionId::new(FileId::from_usize_unchecked(file), SectionId::from_usize_unchecked(section)),
+            output: OutputRange::within(0, 0, 0).unwrap(),
+            addr: 0,
+        };
+        let mut keys = [(9, 1), (3, 9), (3, 2), (8, 0)];
+        keys.rotate_left(shift);
         std::thread::scope(|scope| {
-            for key in jobs {
-                let slot = &slot;
-                scope.spawn(move || slot.record(key, anyhow::anyhow!("{key:?}")));
+            for key in keys {
+                let errors = &errors;
+                scope.spawn(move || errors.report(&job(key), anyhow::anyhow!("{key:?}")));
             }
         });
-        slot.record((3, 4), anyhow::anyhow!("late"));
-        assert_eq!(slot.into_inner().unwrap().to_string(), "(3, 2)");
+        let texts: Vec<_> = errors.into_inner().into_iter().map(|(_, error)| error.to_string()).collect();
+        assert_eq!(texts, ["(3, 2)", "(3, 9)", "(8, 0)", "(9, 1)"]);
     }
 }
