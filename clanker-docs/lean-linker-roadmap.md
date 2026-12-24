@@ -283,9 +283,9 @@ start at `words::start`. Stream 90 should remove all of these except the last:
   `bald-response` also expands files inside it. Nothing in the environment adds options.
 - `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - `bald-input` passes `bald_input_selection::find` the directories of the command, without a leading `=` or `$SYSROOT`, then
-  `x86_64_dirs`, and opens what it returns. Its lookup accepts each file that is there, except those for another machine.
-  `Target` in `bald-input-libsearch` decides that like `ScriptSource.suits`. It differs for scripts whose `OUTPUT_FORMAT` names a
-  FreeBSD format or a list without quotes: Bald takes them and GNU ld goes on. For a library script it opens the names that `bald_library_script::read` returns, in order, and asks `find_script_input` for a relative one.
+  `x86_64_dirs`, and opens what it returns. Its lookup accepts each file that is there, except those for another machine:
+  `bald-input-libsearch` gives `bald_library_target::suits` the bytes of the file and follows its verdict
+  ([Lookup](../verification/aeneas/CommandLookup.lean)). For a thin archive, `Target` decides like `ScriptSource.suits`. For a library script it opens the names that `bald_library_script::read` returns, in order, and asks `find_script_input` for a relative one.
 - Each input gets its rank from `bald_input_rank::scan_ranks`, and each name in a script from `EntryRanks::next`. Later stages
   take the inputs of one rank as a group. [The proofs](aeneas.md#command-lines-of-an-ordinary-elf-link) show that these ranks
   make the groups of `CommandOpens.tree`.
@@ -1183,7 +1183,7 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
-  move its choice of files into pure functions.
+  move its choice of files into pure functions. For thin archives, `bald_library_target::suits` should name the first member.
 - Library scripts that `bald_library_script::read` leaves to the general parser are not covered, such as those with quoted names, commas or
   `INCLUDE`, and no command with `--sysroot`, or with `-m` for another machine.
 - Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 142 the

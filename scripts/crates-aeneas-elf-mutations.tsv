@@ -96,6 +96,10 @@ ScriptGroup	library-script	src/lib.rs	if group { groups } else { 0 }	groups	some
 ScriptComment	library-script	src/lib.rs	return Some(at + 2);	return Some(at + 1);	some (some (false, [("b.o", false, 0)]))	some none	ScriptWords	words_run
 ScriptEmpty	library-script	src/lib.rs	            if empty {	            if !empty && at == 0 {	some none	some (some (false, [("b.o", false, 0)]))	ScriptLists	read_run
 ScriptName	library-script	src/lib.rs	first == b'_' || is_lower(first)	first == b'_' || in_name(first)	some none	some (some (false, [("A", false, 0)]))	ScriptLists	read_run
+TargetPad	library-target	src/lib.rs	.checked_add(size % 2)	.checked_add(0)	some (some false)	some (some true)	LibraryMember	member_run
+TargetQuote	library-target	src/lib.rs	if said == 2 && !fits(&text[at + 1..end], format, alias) {	if said == 1 && !fits(&text[at + 1..end], format, alias) {	some (some false)	some (some true)	LibraryFormats	formats_exact
+TargetSecond	library-target	src/lib.rs	if said == 2 && !fits(word, format, alias) {	if said == 1 && !fits(word, format, alias) {	some (some false)	some (some true)	LibraryFormats	formats_exact
+TargetField	library-target	src/lib.rs	first[19] == wanted[3]	first[19] == first[19]	some (some false)	some (some true)	LibraryJudge	judged
 GroupTail	reproduce	src/arguments.rs	if delimiter && head == "--" {	if !delimiter && head == "--" {	(some (some (true, 2), 0), some (some (false, 1), 1))	(some (some (false, 1), 1), some (some (true, 2), 0))	ArgumentGroups	next_exact
 GroupNext	reproduce	src/arguments.rs	rest.first().copied()	None	some (some (false, 1), 1)	some (some (false, 0), 2)	ArgumentGroups	next_exact
 GroupEnd	reproduce	src/arguments.rs	.min(rest.len())	.min(rest.len() / 2)	some (some (false, 2), 0)	some (some (false, 1), 1)	ArgumentGroups	next_exact
