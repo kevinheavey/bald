@@ -543,6 +543,9 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
             --bald "$PWD/target/release/bald" --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS" \
             ${FUZZ_SEED:+--seed "$FUZZ_SEED"}
     done
+    fuzz_command fuzz-shared-library-relinks
+    fuzz_start fuzz-shared-library-relinks "${runner[@]}" --bald "$PWD/target/release/bald" --jobs 1 \
+        --sessions "$((FUZZ_SECS * 2))" --seed "${FUZZ_SEED:-$RANDOM}"
     fuzz_fail=0
     fuzz_finish || fuzz_fail=1
     [ "$fuzz_fail" = 0 ] || { echo "FUZZ SWEEP FAILED"; exit 1; }

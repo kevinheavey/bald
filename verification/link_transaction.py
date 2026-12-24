@@ -13,7 +13,7 @@ from link_history import History, audit, provider, require
 
 def keys(work):
     data = (work / "cache").read_bytes()
-    require(data[:8] == b"BALDHCF\0", "cache missing after failed completion")
+    require(data[:8] == b"BALDHCG\0", "cache missing after failed completion")
     return tuple(struct.unpack_from("<Q", data, i)[0] for i in (32, 112))
 
 

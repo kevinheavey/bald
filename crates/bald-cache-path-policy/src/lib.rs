@@ -183,7 +183,7 @@ impl CachePaths {
 
 /// The leading bytes of a cache file at an explicit cache path.
 fn is_cache_magic(magic: &[u8; 8]) -> bool {
-    matches!(magic, b"BALDHCE\0" | b"BALDHCF\0")
+    matches!(magic, b"BALDHCE\0" | b"BALDHCF\0" | b"BALDHCG\0")
 }
 
 #[inline]

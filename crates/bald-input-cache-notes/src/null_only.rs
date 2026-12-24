@@ -18,13 +18,21 @@ const TOOL_RECORD: &str = "\x000062616c642d746f6f6c00";
 pub const WARNED_RAW: &[u8] = b"\0bald-warned\0";
 const WARNED_RECORD: &str = "\x000062616c642d7761726e656400";
 
+/// What a link took from its shared libraries (see `bald-dso-interface-record`): this prefix, then the
+/// link's word on what it reads, or a library and its interface.
+pub const INTERFACE_RAW: &[u8] = b"\0bald-interface\0";
+pub const INTERFACE_RECORD: &str = "\x000062616c642d696e7465726661636500";
+
 pub fn is_marker(path: &str) -> bool {
     path == RECORD
 }
 
 /// Whether a missing-path record is one of these rather than a path.
 pub fn is_reserved(path: &str) -> bool {
-    is_marker(path) || path.starts_with(TOOL_RECORD) || path.starts_with(WARNED_RECORD)
+    is_marker(path)
+        || path.starts_with(TOOL_RECORD)
+        || path.starts_with(WARNED_RECORD)
+        || path.starts_with(INTERFACE_RECORD)
 }
 
 /// The path a tool record names.
@@ -66,5 +74,6 @@ mod tests {
         assert_eq!(encoded(super::RAW), super::RECORD);
         assert_eq!(encoded(super::TOOL_RAW), super::TOOL_RECORD);
         assert_eq!(encoded(super::WARNED_RAW), super::WARNED_RECORD);
+        assert_eq!(encoded(super::INTERFACE_RAW), super::INTERFACE_RECORD);
     }
 }

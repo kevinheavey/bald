@@ -2104,6 +2104,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-dso-interface-reads"
+version = "1.0.0"
+dependencies = [
+ "bald-dso-interface",
+ "bald-dso-interface-record",
+ "bald-elf-types",
+ "bald-input-cache-state",
+ "bald-input-types",
+ "bald-layout-types",
+ "bald-resolve-types",
+]
+
+[[package]]
+name = "bald-dso-interface-record"
+version = "1.0.0"
+dependencies = [
+ "bald-dso-interface",
+ "bald-input-cache-notes",
+]
+
+[[package]]
+name = "bald-dso-interface-relink"
+version = "1.0.0"
+dependencies = [
+ "bald-args-types",
+ "bald-chroot",
+ "bald-driver-reports",
+ "bald-dso-interface",
+ "bald-dso-interface-record",
+ "bald-env",
+ "bald-input-cache-format",
+ "bald-input-cache-io",
+ "bald-input-cache-notes",
+ "bald-input-cache-state",
+ "bald-input-fingerprint",
+ "bald-input-generation-note",
+ "bald-input-name",
+ "bald-input-storage",
+ "memchr",
+]
+
+[[package]]
 name = "bald-dso-selection-policy"
 version = "28.0.0"
 dependencies = [
@@ -6676,6 +6718,8 @@ dependencies = [
  "bald-cache-output-identity",
  "bald-cache-session-config",
  "bald-chroot",
+ "bald-dso-interface",
+ "bald-dso-interface-record",
  "bald-elf-archive-patch",
  "bald-env",
  "bald-execution",
@@ -6839,6 +6883,7 @@ dependencies = [
  "anyhow",
  "bald-ar",
  "bald-binary-read",
+ "bald-dso-interface-reads",
  "bald-elf-types",
  "bald-error",
  "bald-input-archive",
@@ -14748,6 +14793,7 @@ dependencies = [
  "bald-default-cache",
  "bald-driver-options",
  "bald-driver-reports",
+ "bald-dso-interface-relink",
  "bald-elf-estimate",
  "bald-elf-replace-spaced",
  "bald-elf-types",
@@ -14852,6 +14898,7 @@ dependencies = [
  "bald-android-relocs",
  "bald-args-diagnostics",
  "bald-arithmetic",
+ "bald-dso-interface-reads",
  "bald-elf-replace-admit",
  "bald-elf-replace-folds",
  "bald-elf-replace-state",

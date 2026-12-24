@@ -23,6 +23,7 @@ mod metadata_after_edits;
 mod nobits_sections;
 mod production_defaults;
 mod requested_reports;
+mod shared_library_interfaces;
 mod size_dependencies;
 mod size_observers_folds_and_branch_graphs;
 mod symbol_sizes;

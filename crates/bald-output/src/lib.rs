@@ -661,6 +661,7 @@ fn write_inner(
     // place, and a renamed input (rustc's codegen units, every link) its
     // FILE name. Only standalone objects with cache records keep theirs.
     let record = |par: &bald_par::Par| {
+        bald_dso_interface_reads::note(cache, layout, files, resolution);
         if layout.image.incremental.uses_slots() {
             cache::record_text_slots(cache);
         } else if layout.image.incremental.enabled()

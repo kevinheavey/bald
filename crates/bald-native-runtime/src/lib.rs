@@ -625,14 +625,12 @@ fn run(
         }
         .with_layout(layout);
         let mut cache_session = if input_format != InputFormat::Coff || parsed.elf.linking.incremental {
-            bald_input_cache_state::open_for_output(
+            bald_dso_interface_relink::open_for_output(
                 link_storage,
                 &cache_mode,
-                &parsed.common.output,
-                keys.strict.0,
-                keys.rename.0,
-                keys.churn.0,
-                input_format == InputFormat::Elf && parsed.elf.linking.incremental && !parsed.common.relocatable,
+                &parsed,
+                (keys.strict.0, keys.rename.0, keys.churn.0),
+                input_format == InputFormat::Elf,
             )
         } else {
             None

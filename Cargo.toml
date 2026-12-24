@@ -200,6 +200,9 @@ bald-dso-first-definition = { path = "crates/bald-dso-first-definition", version
 bald-dso-gnu-hash = { path = "crates/bald-dso-gnu-hash", version = "3.2.0" }
 bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "25.0.0" }
 bald-dso-interface = { path = "crates/bald-dso-interface", version = "1.0.0" }
+bald-dso-interface-reads = { path = "crates/bald-dso-interface-reads", version = "1.0.0" }
+bald-dso-interface-record = { path = "crates/bald-dso-interface-record", version = "1.0.0" }
+bald-dso-interface-relink = { path = "crates/bald-dso-interface-relink", version = "1.0.0" }
 bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version = "28.0.0" }
 bald-dwarf-read = { path = "crates/bald-dwarf-read", version = "3.0.0" }
 bald-dynamic = { path = "crates/bald-dynamic", version = "10.1.0" }

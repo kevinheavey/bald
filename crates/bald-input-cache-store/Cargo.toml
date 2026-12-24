@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-dso-interface.workspace = true
+bald-dso-interface-record.workspace = true
 bald-par.workspace = true
 bald-atomic-write.workspace = true
 bald-cache-gc-codec.workspace = true
@@ -32,6 +34,7 @@ bald-input-cache-state.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-member-hashes.workspace = true
 bald-input-name.workspace = true
+bald-input-note.workspace = true
 bald-input-shared-digests.workspace = true
 bald-input-snapshots.workspace = true
 bald-input-types.workspace = true
@@ -44,7 +47,6 @@ bald-input-generation-note.workspace = true
 tempfile.workspace = true
 bald-cache-session-config = { path = "../bald-cache-session-config" }
 bald-fast-relink-plan = { path = "../bald-fast-relink-plan" }
-bald-input-note = { path = "../bald-input-note" }
 bald-fast-relink-cache = { path = "../bald-fast-relink-cache" }
 
 bald-env = { path = "../bald-env" }

@@ -188,6 +188,7 @@ pub fn binary_input<'link>(
 ) -> Result<RawGroup<'link>> {
     let data = mmap_input_at(par, input_context, path.as_path(), position)?;
     let storage = input_context.storage();
+    bald_dso_interface_reads::note_raw(input_context.cache_recorder(), data);
     // The file's bytes are mapped behind the headers, not copied.
     let obj = mapped_binary_object(storage, path.as_path(), data)
         .unwrap_or_else(|| binary_object(storage, path.as_path(), data));

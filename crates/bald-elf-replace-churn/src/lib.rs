@@ -196,6 +196,9 @@ impl<'link> Absent<'link> {
             self.plugin = true;
             return self;
         }
+        if bald_input_cache_notes::null_only::is_reserved(path) {
+            return self;
+        }
         match bald_input_cache_notes::replayed_warning(path) {
             Some(warning) => self.warnings.push(warning),
             None => self.misses.push(Cow::Borrowed(path)),

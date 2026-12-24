@@ -1464,6 +1464,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-dso-interface"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "rustc-hash",
+ "twox-hash",
+]
+
+[[package]]
+name = "bald-dso-interface-record"
+version = "1.0.0"
+dependencies = [
+ "bald-dso-interface",
+ "bald-input-cache-notes",
+]
+
+[[package]]
 name = "bald-dynamic"
 version = "10.1.0"
 dependencies = [
@@ -2529,6 +2546,8 @@ dependencies = [
  "bald-cache-gc-codec",
  "bald-cache-output-identity",
  "bald-chroot",
+ "bald-dso-interface",
+ "bald-dso-interface-record",
  "bald-elf-archive-patch",
  "bald-execution",
  "bald-input-cache-check",
@@ -2547,6 +2566,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-member-hashes",
  "bald-input-name",
+ "bald-input-note",
  "bald-input-shared-digests",
  "bald-input-snapshots",
  "bald-input-types",

@@ -126,7 +126,7 @@ markers do not describe any live contribution. -/
 def held (cache side : ByteArray) : ResultOf (List (Nat × Nat)) := do
   let count := number side 24 8
   let names := 40 + count*16 + number side 32 8 * 4
-  need (cache.size ≥ 248 && (cache.extract 0 8).data == "BALDHCF\x00".toUTF8.data &&
+  need (cache.size ≥ 248 && (cache.extract 0 8).data == "BALDHCG\x00".toUTF8.data &&
     (side.extract 0 8).data == "BALDFOLD".toUTF8.data &&
     (side.extract 8 24).data == (cache.extract 44 60).data &&
     names + 8 ≤ side.size && names + 8 + 48 * number side names 8 == side.size)

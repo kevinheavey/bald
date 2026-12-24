@@ -16,6 +16,9 @@ the output of an earlier static x86-64 link:
 
 A cache that opens is assumed to say what the earlier link wrote (`Describes`). That is
 [stream 92](lean-linker-roadmap.md#parts-of-an-incremental-link).
+Before the comparison, `bald-dso-interface-relink` can write the size, times and hash of a changed shared library into
+its note, if a link reads the same from it ([why](shared-library-interface.md)). For such an input `stays`
+speaks of the new bytes, and `Describes` also assumes that a link with them writes the same output. This is tested and not proved.
 The recorded hashes of the command and the identity and digest of the output have no checksum of their own.
 Damage there is noticed only because the exact comparisons fail.
 
