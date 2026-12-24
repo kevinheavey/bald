@@ -31,10 +31,10 @@ mod checked {
             section: usize,
             known: impl FnOnce(usize) -> bool,
             siblings: &FxHashSet<Vec<u8>>,
-            uses: &FxHashSet<&[u8]>,
+            used: impl Fn(&[u8]) -> bool,
             live: impl FnOnce() -> Result<bool, String>,
         ) -> Result<Option<Self>, String> {
-            if known(section) || siblings.iter().any(|n| uses.contains(n.as_slice())) || !siblings.is_empty() && live()?
+            if known(section) || siblings.iter().any(|n| used(n)) || !siblings.is_empty() && live()?
             {
                 return Ok(None);
             }
@@ -91,7 +91,8 @@ pub fn object<'link>(shelf: &Shelf<'_, '_, 'link>, key: &str) -> Option<&'link [
 /// names the image imports or binds, `laid_out_uses` those the sections the patch
 /// lays out refer to, `skip` and `keys` tell the changed objects, and
 /// `known` the sections known to be kept. The imports that go with those
-/// sections, of those a patch can take out (`removable`), come last.
+/// sections, of those a patch can take out (`removable`), come last. What is
+/// `rooted`, exported or asked for by the command, stays without a use.
 pub fn harmless(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -99,7 +100,7 @@ pub fn harmless(
     names: Vec<Vec<u8>>,
     (bound, laid_out_uses): (&FxHashSet<&[u8]>, &FxHashSet<&[u8]>),
     (skip, keys, known): (&FxHashSet<usize>, &FxHashSet<&str>, &bald_elf_replace_inputs_tables::Kept<'_>),
-    removable: &dyn Fn(&[u8]) -> bool,
+    (removable, rooted): (&dyn Fn(&[u8]) -> bool, &dyn Fn(&[u8]) -> bool),
 ) -> Result<(Vec<String>, Names, Names), String> {
     // The sections that go with what is followed, by their objects' keys:
     // the objects' other sections still use what they did (`core`'s
@@ -108,11 +109,6 @@ pub fn harmless(
     let going = std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Vec<usize>>::default());
     let still = |key: &str, section: usize| {
         !going.borrow().get(key).is_some_and(|sections| sections.contains(&section)) && known(key, section)
-    };
-    // A full link starts from what it exports (its table has a versioned name without the version).
-    let exports = |names: &mut dyn Iterator<Item = &Vec<u8>>| {
-        let plain = |name| <[u8]>::split(name, |&byte| byte == b'@').next().unwrap_or_default();
-        image.exports(par, &names.map(|name| plain(name)).collect())
     };
     let (mut pending, mut followed) = (names, FxHashSet::default());
     // Where the sections that go are loaded, with their object's key, and
@@ -176,14 +172,11 @@ pub fn harmless(
                 .filter(|&other| other != name)
                 .map(<[u8]>::to_vec)
                 .collect();
-            if !exports(&mut siblings.iter()).is_empty() {
-                break;
-            }
             let Some(start) = UnreferencedSection::check(
                 section,
                 |i| known(path, i),
                 &siblings,
-                laid_out_uses,
+                |name| laid_out_uses.contains(name) || rooted(name),
                 || Ok(!shelf.live_users(par, &siblings, (skip, keys, &still)).ok_or_else(untold)?.is_empty()),
             )?
             else {
@@ -197,11 +190,7 @@ pub fn harmless(
                 (sections, &kept),
                 &|names, sections| {
                     let of = |i: usize| names.get(&i).into_iter().flatten();
-                    let live = |i: usize| {
-                        known(path, i)
-                            || of(i).any(|n| laid_out_uses.contains(n.as_slice()))
-                            || !exports(&mut of(i)).is_empty()
-                    };
+                    let live = |i: usize| known(path, i) || of(i).any(|n| laid_out_uses.contains(n.as_slice()) || rooted(n));
                     let wanted: FxHashSet<Vec<u8>> = sections.iter().flat_map(|&i| of(i).cloned()).collect();
                     let used = match wanted.is_empty() {
                         true => FxHashSet::default(),
@@ -250,11 +239,10 @@ pub fn harmless(
             }
             going.borrow_mut().entry(path.to_owned()).or_default().extend(sections.iter().copied());
             let live = shelf.live_users(par, &uses, (skip, keys, &still)).ok_or_else(untold)?;
-            for used in uses.into_iter().filter(|used| !live.contains(used) && !laid_out_uses.contains(used.as_slice()))
-            {
-                if !exports(&mut std::iter::once(&used)).is_empty() {
-                    continue;
-                }
+            let unused = |used: &Vec<u8>| {
+                !(live.contains(used) || laid_out_uses.contains(used.as_slice()) || rooted(used))
+            };
+            for used in uses.into_iter().filter(unused) {
                 if bound.contains(used.as_slice()) {
                     if removable(&used) {
                         unimported.push(used);

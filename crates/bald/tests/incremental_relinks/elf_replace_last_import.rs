@@ -177,3 +177,35 @@ fn a_librarys_last_import_takes_the_library_with_it() {
     let stats = step("x + 4", "7\n");
     assert!(stats.contains("the last import a shared library was linked for goes"), "{stats}");
 }
+
+/// A definition that the image exports is kept without a use in the link. That holds too after a patch laid its
+/// object out again, which ends the recorded chain from a root to it. A patch used to clear such a function when the
+/// last code that called it in the link went, and the library then called into padding.
+#[test]
+fn a_function_only_a_library_calls_outlives_its_last_use_in_the_link() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let compile = ["-O1", "-c", "-fPIE", "-ffunction-sections"];
+    let write = |name: &str, text: &str, args: &[&str]| {
+        std::fs::write(dir.join(name), text).unwrap();
+        assert!(Command::new("gcc").current_dir(dir).args(args).arg(name).status().unwrap().success());
+    };
+    let kept = |version: u32, room: &str| {
+        format!("#include <stdlib.h>\nint inner(int);\nint kept(int x) {{ {room} return inner(x) + {version}; }}\n")
+    };
+    let value = |uses: &str| format!("int chain(int), outside(int);\nint value(int x) {{ return {uses}; }}\n");
+    let library = "int kept(int) __attribute__((weak));\nint outside(int x) { return kept(x); }\n";
+    write("outside.c", library, &["-O1", "-shared", "-fPIC", "-o", "liboutside.so"]);
+    write("main.c", MAIN, &compile);
+    write("chain.c", "int kept(int);\nint chain(int x) { return kept(x) + 1; }\n", &compile);
+    write("inner.c", "int inner(int x) { return x + 1; }\n", &compile);
+    write("value.c", &value("chain(x) + outside(x)"), &compile);
+    let flags = ["-fPIE", "-pie", "-ffunction-sections", "-Wl,--gc-sections", "liboutside.so", "-Wl,-rpath,$ORIGIN"];
+    let objects = &["main.o", "value.o", "chain.o", "kept.o", "inner.o"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects };
+    session.step("kept.c", &kept(10, ""), "29\n");
+    // The function moves with its object, and then loses its callers.
+    patched(&session.step("kept.c", &kept(20, "if (x > 90) abort(); if (x < -90) exit(3);"), "49\n"));
+    patched(&session.step("value.c", &value("outside(x)"), "24\n"));
+}

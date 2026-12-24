@@ -770,6 +770,7 @@ fn place(
                     changed,
                     &shelf,
                     (&kept, reach.as_ref()),
+                    &attempt.required,
                     names,
                 )?;
                 let mut settled = settled.borrow_mut();
