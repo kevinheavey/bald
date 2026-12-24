@@ -256,4 +256,12 @@ def RegionsNamed : Option (List (Nat × Nat)) :=
     let r ← name_regions 2#usize (slice [⟨vec 5#u64 7#u64,vec 2#u64 1#u64,none⟩,⟨vec 6#u64 9#u64,vec 4#u64 8#u64,none⟩]) 1#usize
     ok (r.val.map fun p => (p.1.val,p.2.val)))
 
+/-- No sections have one bound, and two small sections make one batch. -/
+def GroupsBounded : Option (List Nat) := got (do
+  let r ← bald_layout_bin_merge_grouped.group_bounds (slice []) (slice [])
+  ok (r.val.map (·.val)))
+def BatchEnded : Option Nat := got (do
+  let r ← bald_layout_bin_merge_grouped.batch_end (slice [slice [1#u8,0#u8],slice [0#u8]]) 0#usize
+  ok r.val)
+
 end MergeTableCases

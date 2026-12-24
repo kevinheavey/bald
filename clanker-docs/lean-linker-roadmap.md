@@ -1114,9 +1114,9 @@ These are proved about the functions. Bald never removes single fragments.
 
   | Function | What Aeneas rejects |
   |---|---|
-  | `scan_reusing`, `for_each_fragment` | `files[file].sections[section]` in a loop: "Cannot destructure a projected shared borrow" |
-  | `scan_group` | `note` in a closure passed as `&mut impl FnMut`: the Lean does not type-check. The scratch vector is a `thread_local!` |
-  | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows" |
+  | `record_section` | `note` in a closure passed as `&mut impl FnMut`: the Lean does not type-check. The rest of `scan_group` translates, if its `thread_local!` scratch vector is modeled |
+  | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows". As a loop that pushes the tables it translates, but the Lean does not type-check, because the model of `Vec::push` returns no backward function |
+  | `dedup_in_batches` | It passes a slice of `&[u8]` on in a loop: "Cannot destructure a projected shared borrow". `group_bounds` and `batch_end` have proofs |
   | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `name_regions`, `place_name`, `names_of_outputs`, `bases_in` and `rebase`. That it joins them so is read from the code. `names_apart` shows that no two names share an output section |
 
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
