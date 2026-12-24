@@ -187,6 +187,10 @@ On 2026-12-24 it found these faults, now fixed:
 - As ld.lld, a new reference loads the first member that defines the name. The patch used a later one, which the link had loaded for another name.
 - A second strong definition was accepted if the link collects it, although a full link refuses it.
 - A function that came back with an edit refers weakly to a library. The patch left the reference at zero.
+- An archive member got a definition for which the link had loaded a later member. The patch kept that one's, if an object after the
+  archive defines the name too.
+- Nothing defines a name, and a section that the link collects refers to it strongly. A weak reference in a section that stays is an error then,
+  and the patch set it to zero.
 
 ## The deleted Kani checks
 
