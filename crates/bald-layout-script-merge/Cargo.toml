@@ -23,6 +23,7 @@ bald-error.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-layout-bin-merge-core.workspace = true
+bald-layout-bin-merge-finish.workspace = true
 bald-layout-bin-merge-grouped.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true

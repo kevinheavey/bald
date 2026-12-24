@@ -10421,6 +10421,7 @@ dependencies = [
  "bald-input-types",
  "bald-join",
  "bald-layout-bin-merge-core",
+ "bald-layout-bin-merge-finish",
  "bald-layout-bin-merge-grouped",
  "bald-layout-merge-types",
  "bald-layout-placement",

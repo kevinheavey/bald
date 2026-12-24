@@ -1236,8 +1236,8 @@ One session has everything that is left. Bald never removes single fragments.
   | `dedup_in_batches` | It passes a slice of `&[u8]` on in a loop: an internal error, also with the pin of 24 December 2026. `group_bounds` and `batch_end` have proofs |
   | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `names_of_outputs`, `place_names`, `bases_in` and `rebase`. That it calls them in this order, with its own shards and output sections, is read from the code. `names_apart` shows that no two names share an output section |
 
-- For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
-  `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid`.
+- For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` places the shards with the same `lay_shards` and `rebase` as the
+  ordinary route, so `lay_shards_sound` and `rebase_ends` cover it. That it passes the shards on in order is read from the code.
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
   of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). `named_returns` in [MergeNamedEnds](../verification/aeneas/MergeNamedEnds.lean)
   proves that `dedup_named` returns. The estimates of the scan only size its tables, so that they return for any estimate is assumed.
