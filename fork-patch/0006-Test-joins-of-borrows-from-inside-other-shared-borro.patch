@@ -1,7 +1,7 @@
-From d147d44d9bf3b331b9ecd3e1ec85f47890733c47 Mon Sep 17 00:00:00 2001
+From 8b6bf2b4e2f477276bf9154b05b782c9ce9e7037 Mon Sep 17 00:00:00 2001
 From: Kevin Heavey <kevinheavey123@gmail.com>
-Date: Thu, 24 Dec 2026 03:13:59 +0000
-Subject: [PATCH 06/11] Test joins of borrows from inside other shared borrows
+Date: Thu, 24 Dec 2026 06:37:38 +0000
+Subject: [PATCH 06/13] Test joins of borrows from inside other shared borrows
 
 ---
  tests/lean/NestedSharedJoins.lean         | 755 ++++++++++++++++++++++

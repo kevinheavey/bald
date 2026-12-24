@@ -1,7 +1,7 @@
-From 9723163a1cdcac23db8554690e58036e15ee0ff7 Mon Sep 17 00:00:00 2001
+From 8c3646398fa27b1183a9831c9b99ec14f92dd2a9 Mon Sep 17 00:00:00 2001
 From: Kevin Heavey <kevinheavey123@gmail.com>
-Date: Thu, 24 Dec 2026 04:55:40 +0000
-Subject: [PATCH 09/11] Join more contexts whose shared borrows differ between
+Date: Thu, 24 Dec 2026 06:37:39 +0000
+Subject: [PATCH 09/13] Join more contexts whose shared borrows differ between
  the branches
 
 - Match ignored mutable loans in the abstraction of a longer lifetime.

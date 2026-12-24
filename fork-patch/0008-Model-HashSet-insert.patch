@@ -1,7 +1,7 @@
-From b8a98fee7d62373dc981937cb8563efce775b07a Mon Sep 17 00:00:00 2001
+From f2f63449ebeea75c5cc432624de6fde54a62efa5 Mon Sep 17 00:00:00 2001
 From: Kevin Heavey <kevinheavey123@gmail.com>
-Date: Thu, 24 Dec 2026 03:45:56 +0000
-Subject: [PATCH 08/11] Model HashSet::insert
+Date: Thu, 24 Dec 2026 06:37:39 +0000
+Subject: [PATCH 08/13] Model HashSet::insert
 
 ---
  backends/lean/Aeneas/Std/HashSet.lean | 17 +++++++++++++++++

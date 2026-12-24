@@ -263,7 +263,7 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
     (reads : ∀ rs : List Std.Usize, rs.map (·.val) = List.range (min row.1.val.length row.2.2.val.length) → Reads a row.1 row.2.2 rs (hard o))
     (shadow : ∀ (F : Type) (inst : core.ops.function.FnOnce F Unit Bool) e (h : F), Chosen.group_shadow inst after later.order e i h ≠ ok true)
     (quiet : ∀ d ∈ hard o, Quiet a later (ownOf a after) i o d) :
-    ∃ new, queue'.val = queue.val ++ new.map Slot.entry ∧ Known a (live ++ [o]) after ∧ ∀ slots result,
+    ∃ new, queue'.val = queue.val ++ new.map Slot.entry ∧ Known a (live ++ [o]) after ∧ Appended a later flags' (ownOf a after) i o (hard o) new ∧ ∀ slots result,
       Drain a start (live ++ [o]) (slots ++ new) (ownOf a after) result → Drain a start live (slot :: slots) (ownOf a c) result := by
   rcases takes.what with ⟨none_,_⟩ | ⟨row',symbols',marks,noted,cause,before,claimed,raised,note,cause_,claim,_,rest⟩
   · rw [symbols] at none_; cases ok_inj none_
@@ -344,7 +344,7 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
     obtain ⟨ls,given,list⟩ := range_gives n (min row.1.val.length row.2.2.val.length) 0#usize (by rw [count]; simp)
     obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names range given (reads ls (by rw [list,List.range_eq_range']; rfl)) shadow quiet rows
     cases e
-    refine ⟨new,all,known2,fun slots result drain => ?_⟩
+    refine ⟨new,all,known2,adds,fun slots result drain => ?_⟩
     rw [own'] at drain adds
     exact .load (mid := ownOf a admitted) now wants member passed (fun h => ⟨fun _ _ x => (Option.some_ne_none _ (x.symm.trans (own1 h).1)).elim,(own1 h).2⟩) own2 taken owned next adds drain
 #print axioms load_exact

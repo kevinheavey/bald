@@ -1,7 +1,7 @@
-From 58cc2c69857cb360c088ee0056463053d7a6c91f Mon Sep 17 00:00:00 2001
+From d5edda137ec41b60cafab11a434d6aa7e23f416b Mon Sep 17 00:00:00 2001
 From: Kevin Heavey <kevinheavey123@gmail.com>
-Date: Thu, 24 Dec 2026 02:13:48 +0000
-Subject: [PATCH 04/11] End borrowed calls early only if a join fails otherwise
+Date: Thu, 24 Dec 2026 06:37:37 +0000
+Subject: [PATCH 04/13] End borrowed calls early only if a join fails otherwise
 
 ---
  src/interp/InterpBorrows.ml    | 16 +++++++++-------

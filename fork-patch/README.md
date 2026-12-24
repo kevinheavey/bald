@@ -1,13 +1,13 @@
 Changes to the Aeneas fork for the archive drain (stream 80), on top of 68fef15d. Not for `main`: they belong
 in kevinheavey/aeneas. Apply them there with `git am`.
 
-With them these functions translate as they ship on `main`: `append_rows` in bald-resolve-extract-symbols, and
-`serial_step` and `Chosen::admits` in the drain and chosen crates. `Chosen::claim_multi_names` also needs the two
-small edits on `claude/stream-80-claim-shapes`. All files in `examples` translate except b2, g2, g8, h2, h6, i4 and m1.
-In m1 the translation reads `r[i]` twice and does not know that both reads give the same value.
+With them the whole drain translates except its two ordered forms: `drain_with_threshold`, `settle`, `take_late_references` and
+`serial_step` in bald-resolve-extract-drain, `append_rows` in bald-resolve-extract-symbols, and `admits` and
+`claim_multi_names` in bald-resolve-extract-chosen. The drain needs the by-value `DrainState` of `state.patch`, or
+of `main` once it is there. All files in `examples` translate except b2, g2, g8, h6, i4 and m1. In m1 the translation reads
+`r[i]` twice and does not know that both reads give the same value.
 
-`settle_in_scan_order` does not translate yet. All its inner loops do. The join at the end of its main loop
-fails with "Nested borrows are not supported yet".
+`settle_in_scan_order` and `lld_order::settle` do not translate yet.
 
 Why each change keeps the translation sound. These are arguments, not proofs. In all of them, a borrow
 matters to the translation only if ending it gives a value back, which only mutable borrows do. A shared borrow is a copy of the
@@ -48,13 +48,26 @@ and rustc has checked that already.
 - `HashSet::insert`, `HashMap::entry` and `Entry::or_insert` in the library: models of the standard functions, like those next to them. A key keeps
   its place, and `or_insert` gives the value that is there or the new one (`HashMap.entry_or_insert.spec`).
 
+The last two patches are not finished: they need tests, and the code is not formatted yet. Their arguments:
+
+- Nested shared borrows in a join, and shared projections of a value that was given back in part: nothing can be updated through them, so
+  the value stays the same.
+- A pair of a shared loan and its only borrows in one abstraction (`close_shared_pairs`): they end together.
+- Regions that are one region on one side of a match (`unify_regions_like`), and abstractions that are merged on one side
+  (`flatten_like_source`): merging regions only makes the borrow check stricter. If the match then fails, so does the translation.
+- A structure that is expanded on one side (`expand_like_source`): naming the fields of an unknown value is always allowed.
+- Shared borrows of the same loan in one abstraction count once: they end together.
+- Values that must stay fixed in a loop are compared without the numbers of their shared borrows. Each join gives
+  new numbers, and they only keep the borrows apart.
+- The search for the fixed point of a loop may take 6 passes instead of 2. The result is checked as before.
+
 Checks on 2026-12-24:
 
 - The fork's extraction tests: apart from the line number of one expected error, no output changed. IteratorLast.lean differs from the file in
   the fork, but the pin gives the same output here. multi-target and target-features did not run, because a macOS target
   was missing. Lean accepts the output of the new test nested_shared_joins; the other outputs were not compiled.
 - All 275 entries of Bald's catalogs gave the same Lean code as with 68fef15d. That was with every change except the last
-  two commits. The extraction tests above ran with the first six commits only.
+  four commits. The extraction tests above ran with the first six commits only.
 
 `proof/AppendRows.lean` proves that `append_rows` adds to the queue what `Appended` in DrainRun says. It needs one
 translation with the roots of `resolve-extract-worklist` and `append_rows`, made through bald-resolve-extract-pipeline.
@@ -85,7 +98,21 @@ go through an atomic. `proof/ClaimRows.lean` proves what `claim_multi_names` rec
 - `note_lld_pick` and `extraction_cause` change no provider and report nothing (`Neutral`);
 - two names never share an entry (`Distinct`), and the link needs no archive that GNU ld has passed for good.
 
-Not proved yet: the loop around the steps (`settle`, `drain_with_threshold`), `speculate`, which takes many entries at once in
-parallel, and the late references.
+`proof/SettleRun.lean` proves that the loop of `settle` serves the queue in order to its end, or until a restart is asked for
+(`loop_exact`). `proof/LateRefs.lean` proves what `take_late_references` splits off. `proof/LateLoop.lean` joins them for
+`drain_with_threshold` (`drain_exact`). `proof/DrainLoop.lean` and `proof/LoadedMembers.lean` show that such a run is a run of `Drain`, and
+that **the members it marks are those that the reference linker loads** (`loaded_exact`). These assume besides:
+
+- `speculate` reaches a state that the serial steps reach too (`Same`). This is not proved;
+- no COMMON symbol waits for a definition, and the drain has neither GNU ld's order of visits nor LLD's (`Visits`);
+- the run contests no name (`Calm`, `Waits`), so it asks for no restart;
+- raising the names of a member puts them in the table (`World.raises`). The translation has the same table before and after, since
+  the names are raised through atomics. The steps therefore say which table each of them sees. For the translated loop it is always the same one,
+  and `loaded_exact` is for the tables that Rust has. The two are not joined by a proof.
+
+Not proved yet: `speculate`, COMMON symbols, a name in two members of one archive, the two ordered drains, how the table and the queue
+are built (`Built`, `Seated`, `Rest`), and the files that the drain gets.
+
+They also need PartialLoop from `verification/aeneas`, and `appends_exact` and `appended_exact` in DrainRun without `private`.
 
 None of these proofs uses axioms other than propext, Classical.choice and Quot.sound.

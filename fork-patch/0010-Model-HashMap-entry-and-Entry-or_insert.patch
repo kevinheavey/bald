@@ -1,7 +1,7 @@
-From cd9db05739b072d467d397e4f226ccf81c507fd9 Mon Sep 17 00:00:00 2001
+From 5a543c2647b314adda7d3a04341b8a379a11fc44 Mon Sep 17 00:00:00 2001
 From: Kevin Heavey <kevinheavey123@gmail.com>
-Date: Thu, 24 Dec 2026 05:29:14 +0000
-Subject: [PATCH 10/11] Model HashMap::entry and Entry::or_insert
+Date: Thu, 24 Dec 2026 06:37:39 +0000
+Subject: [PATCH 10/13] Model HashMap::entry and Entry::or_insert
 
 ---
  backends/lean/Aeneas/Std/HashMap.lean | 121 ++++++++++++++++++++++++++

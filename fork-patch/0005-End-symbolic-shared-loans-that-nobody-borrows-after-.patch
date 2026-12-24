@@ -1,7 +1,7 @@
-From 3861beca80ff1b18975b9390df40180bca687fef Mon Sep 17 00:00:00 2001
+From 3082b914cb926ef8fb174940a703a4ef2eb04761 Mon Sep 17 00:00:00 2001
 From: Kevin Heavey <kevinheavey123@gmail.com>
-Date: Thu, 24 Dec 2026 02:34:00 +0000
-Subject: [PATCH 05/11] End symbolic shared loans that nobody borrows after a
+Date: Thu, 24 Dec 2026 06:37:38 +0000
+Subject: [PATCH 05/13] End symbolic shared loans that nobody borrows after a
  join
 
 ---

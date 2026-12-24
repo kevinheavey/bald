@@ -1,0 +1,668 @@
+From e591b7dfee4d5fe3d7f2746a950ad45e9efdb1d1 Mon Sep 17 00:00:00 2001
+From: Kevin Heavey <kevinheavey123@gmail.com>
+Date: Thu, 24 Dec 2026 06:37:40 +0000
+Subject: [PATCH 12/13] WIP: join nested shared borrows, structures and regions
+ in more loops
+
+---
+ src/Config.ml                        |   2 +-
+ src/interp/InterpAbs.ml              |   3 +-
+ src/interp/InterpBorrows.ml          | 167 ++++++++++++++++++++++++--
+ src/interp/InterpJoin.ml             | 169 ++++++++++++++++++++++++---
+ src/interp/InterpJoin.mli            |   5 +
+ src/interp/InterpLoops.ml            |   3 +
+ src/interp/InterpMatchCtxs.ml        |  87 ++++++++++++--
+ src/symbolic/SymbolicToPureValues.ml |  25 +++-
+ 8 files changed, 414 insertions(+), 47 deletions(-)
+
+diff --git a/src/Config.ml b/src/Config.ml
+index cd2ef1e..d0b9256 100644
+--- a/src/Config.ml
++++ b/src/Config.ml
+@@ -179,7 +179,7 @@ let return_unit_end_abs_with_no_loans = true
+     reasonable number of iterations. If we fail to do so, it is likely a bug: we
+     thus use this bound to detect a loop, fail and report the case to the user.
+ *)
+-let loop_fixed_point_max_num_iters = 2
++let loop_fixed_point_max_num_iters = 6
+ 
+ (** {1 Translation} *)
+ 
+diff --git a/src/interp/InterpAbs.ml b/src/interp/InterpAbs.ml
+index fe6be12..82fa692 100644
+--- a/src/interp/InterpAbs.ml
++++ b/src/interp/InterpAbs.ml
+@@ -159,7 +159,8 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
+     | VBorrow bc -> (
+         let _, ref_ty, kind = ty_as_ref v.ty in
+         [%cassert_recover] recover span (ty_no_regions ref_ty)
+-          "Nested borrows are not supported yet";
++          ("Nested borrows are not supported yet: "
++          ^ tvalue_to_string ctx v);
+         match bc with
+         | VSharedBorrow (bid, sid) ->
+             (* Push a region abstraction for this borrow *)
+diff --git a/src/interp/InterpBorrows.ml b/src/interp/InterpBorrows.ml
+index e977c3e..2e66578 100644
+--- a/src/interp/InterpBorrows.ml
++++ b/src/interp/InterpBorrows.ml
+@@ -926,6 +926,100 @@ let check_borrow_disappeared (span : Meta.span) (fun_name : string)
+               ^ eval_ctx_to_string ~span:(Some span) ctx));
+           [%internal_error] span)
+ 
++(** End the symbolic shared loans of an abstraction whose borrows are all in the
++    same abstraction, together with those borrows.
++
++    This happens with an input of type [&'a mut S<'s, 'l>] where
++    [struct S<'s, 'l> { c: &'s mut T<'l> }] and ['l] is only used for shared
++    borrows. Once we ended ['a] and ['s], the abstraction for ['l] holds the
++    original loans, the borrows we got back, and the loans and borrows between
++    them, at different levels:
++    {[
++      abs('l) {
++        ended_ignored_mut_loan {
++          child = S { ended_ignored_mut_loan { child = proj_loans s0; given_back = s1 <: T<'l> } };
++          given_back = S { ended_ignored_mut_borrow (s0 <: T<'l>, proj_loans s1) } } }
++    ]}
++    Ending a level then requires ending another level first, and conversely. But
++    nothing is given back through shared borrows, so we can end such pairs at
++    any time. *)
++let close_shared_pairs (span : Meta.span) (abs_id : AbsId.id) (ctx : eval_ctx) :
++    eval_ctx =
++  let abs = ctx_lookup_abs ctx abs_id in
++  let owned = abs.regions.owned in
++  let shared_only ty =
++    not (ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos owned ty)
++  in
++  let loans = ref SymbolicValueId.Set.empty in
++  let borrows = ref SymbolicValueId.Set.empty in
++  let mutable_ = ref SymbolicValueId.Set.empty in
++  let collect =
++    object
++      inherit [_] iter_abs as super
++      method! visit_ty _ _ = ()
++
++      method! visit_aproj env aproj =
++        (match aproj with
++        | AProjLoans { proj; consumed = []; borrows = [] } ->
++            if shared_only proj.proj_ty then
++              loans := SymbolicValueId.Set.add proj.sv_id !loans
++            else mutable_ := SymbolicValueId.Set.add proj.sv_id !mutable_
++        | AProjBorrows { proj; loans = [] } ->
++            if shared_only proj.proj_ty then
++              borrows := SymbolicValueId.Set.add proj.sv_id !borrows
++            else mutable_ := SymbolicValueId.Set.add proj.sv_id !mutable_
++        | AProjLoans { proj; _ } | AProjBorrows { proj; _ } ->
++            mutable_ := SymbolicValueId.Set.add proj.sv_id !mutable_
++        | _ -> ());
++        super#visit_aproj env aproj
++    end
++  in
++  collect#visit_abs () { abs with cont = None };
++  let pairs =
++    SymbolicValueId.Set.diff
++      (SymbolicValueId.Set.inter !loans !borrows)
++      !mutable_
++  in
++  if SymbolicValueId.Set.is_empty pairs then ctx
++  else
++    (* The value must not be used anywhere else *)
++    let others =
++      { ctx with env = env_filter_abs (fun a -> a.abs_id <> abs_id) ctx.env }
++    in
++    let used = ref SymbolicValueId.Set.empty in
++    let visitor =
++      object
++        inherit [_] iter_eval_ctx
++        method! visit_ty _ _ = ()
++        method! visit_abs_cont _ _ = ()
++
++        method! visit_symbolic_value_id _ id =
++          used := SymbolicValueId.Set.add id !used
++      end
++    in
++    visitor#visit_eval_ctx () others;
++    let pairs = SymbolicValueId.Set.diff pairs !used in
++    if SymbolicValueId.Set.is_empty pairs then ctx
++    else
++      let close =
++        object
++          inherit [_] map_abs as super
++          method! visit_ty _ ty = ty
++          method! visit_abs_cont _ cont = cont
++
++          method! visit_aproj env aproj =
++            match aproj with
++            | AProjLoans { proj; consumed = []; borrows = [] }
++              when SymbolicValueId.Set.mem proj.sv_id pairs ->
++                AEndedProjLoans
++                  { proj = proj.sv_id; consumed = []; borrows = [] }
++            | AProjBorrows { proj; loans = [] }
++              when SymbolicValueId.Set.mem proj.sv_id pairs -> AEmpty
++            | _ -> super#visit_aproj env aproj
++        end
++      in
++      fst (ctx_subst_abs span ctx abs_id (close#visit_abs () abs))
++
+ (** End a borrow identified by its borrow id in a context.
+ 
+     This function **preserves invariants** provided [allowed_abs] is [None]: if
+@@ -1226,6 +1320,8 @@ and end_abs_aux (config : config) (span : Meta.span) ~(snapshots : bool)
+           ("Can't end abstraction " ^ AbsId.to_string abs.abs_id
+          ^ " as it is set as non-endable");
+ 
++      let ctx = close_shared_pairs span abs_id ctx in
++
+       (* End the parent abstractions first - we end them completely (level 0) *)
+       let ctx, cc =
+         let parents =
+@@ -2154,11 +2250,10 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
+             let ignored = mk_aignored span child_av.ty None in
+             let value = ALoan (AMutLoan (pm, bid, ignored)) in
+             push { value; ty }
+-        | AIgnoredMutLoan (opt_bid, child_av) ->
++        | AIgnoredMutLoan (_, child_av) ->
+             [%cassert_recover] recoverable span
+               (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
+               "Nested mutable borrows are not supported yet";
+-            [%sanity_check] span (opt_bid = None);
+             (* Loans below it are shared, so they stand on their own *)
+             list_avalues 0 push child_av
+         | AEndedSharedLoan (sv, child_av) ->
+@@ -2223,14 +2318,22 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
+             (* Nothing specific to do: keep the value as it is *)
+             push av
+         | AIgnoredMutBorrow (opt_bid, child_av) ->
+-            (* We don't support nested borrows for now *)
+-            [%cassert] span
+-              (not
+-                 (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
+-              "Found a case of unsupported nested borrows";
+-            [%sanity_check] span (opt_bid = None);
+-            (* Just explore the child *)
+-            list_avalues (allow_borrows - 1) push_fail child_av
++            if ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty
++            then (
++              (* This is the abstraction of a longer lifetime, for a mutable
++                 borrow of a value which contains shared borrows. Keep those
++                 borrows: they are shared, so they stand on their own. We forget
++                 that the mutable borrow will give other shared borrows back. *)
++              [%cassert] span
++                (not
++                   (ty_has_mut_borrow_for_region_in_set
++                      ctx.type_ctx.type_infos abs0.regions.owned child_av.ty))
++                "Found a case of unsupported nested borrows";
++              list_avalues (allow_borrows - 1) push child_av)
++            else (
++              [%sanity_check] span (opt_bid = None);
++              (* Just explore the child *)
++              list_avalues (allow_borrows - 1) push_fail child_av)
+         | AEndedIgnoredMutBorrow
+             { child = child_av; given_back; given_back_meta = _ } ->
+             (* Just explore the child *)
+@@ -2871,6 +2974,41 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
+       let ctx = update_aproj_loans_to_ended span abs_id sv ctx in
+       rec_call ctx
+ 
++(** Find a shared loan inside a mutable borrow inside another mutable borrow, in
++    an anonymous value.
++
++    For instance:
++    {[
++      _ -> MB l0 (MB l1 (SL l2 v))    abs { SB l2 }
++    ]}
++    We can not end [l1] because its value is still shared, and joins do not
++    support the nested borrow. As nobody can use the anonymous value anymore, we
++    can end [l2]. *)
++let find_shared_loan_in_dead_nested_borrow (ctx : eval_ctx) : loan_id option =
++  let exception FoundLoan of loan_id in
++  let visitor =
++    object
++      inherit [_] iter_tvalue as super
++
++      method! visit_VMutBorrow depth bid v =
++        super#visit_VMutBorrow (depth + 1) bid v
++
++      method! visit_VSharedLoan depth lid v =
++        if depth >= 2 then raise (FoundLoan lid);
++        super#visit_VSharedLoan depth lid v
++
++      method! visit_VSharedBorrow _ _ _ = ()
++    end
++  in
++  try
++    List.iter
++      (function
++        | EBinding (BDummy _, v) -> visitor#visit_tvalue 0 v
++        | _ -> ())
++      ctx.env;
++    None
++  with FoundLoan lid -> Some lid
++
+ let simplify_dummy_values_useless_abs ?(end_shared = false) (config : config)
+     ?(snapshots : bool = true) ?(filter_avalues : bool = true)
+     (span : Meta.span) : cm_fun =
+@@ -2884,8 +3022,13 @@ let simplify_dummy_values_useless_abs ?(end_shared = false) (config : config)
+     in
+     Invariants.check_invariants span ctx;
+     if not !changed then (
+-      [%ldebug "Done:\n" ^ eval_ctx_to_string ctx];
+-      (ctx, cc))
++      match find_shared_loan_in_dead_nested_borrow ctx with
++      | Some lid ->
++          let ctx, cc' = end_loan config span ~snapshots lid ctx in
++          comp (cc_comp cc cc') (simplify ctx)
++      | None ->
++          [%ldebug "Done:\n" ^ eval_ctx_to_string ctx];
++          (ctx, cc))
+     else (
+       [%ldebug "Not finished:\n" ^ eval_ctx_to_string ctx];
+       comp cc (simplify ctx))
+diff --git a/src/interp/InterpJoin.ml b/src/interp/InterpJoin.ml
+index a0a0e63..94035af 100644
+--- a/src/interp/InterpJoin.ml
++++ b/src/interp/InterpJoin.ml
+@@ -306,6 +306,128 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
+   ignore span;
+   go ctx
+ 
++(** If an abstraction of [ctx] is the same as the one of [src_ctx] once we
++    flatten its ADTs, give it the form that it has in [src_ctx].
++
++    Joins destructure abstractions: an abstraction introduced by a call which
++    returns a structure has a value of the shape [S { f = _; g = proj_loans s }],
++    and [proj_loans s] after a join. We want to recognize it as an abstraction
++    which is the same in both contexts. *)
++let flatten_like_source (src_ctx : eval_ctx) (ctx : eval_ctx) : eval_ctx =
++  let rec flatten (av : tavalue) : tavalue list =
++    match av.value with
++    | AAdt adt -> List.concat_map flatten adt.fields
++    | AIgnored _ -> []
++    | _ -> [ av ]
++  in
++  let src_abs = env_get_abs src_ctx.env in
++  let update (abs : abs) : abs =
++    match AbsId.Map.find_opt abs.abs_id src_abs with
++    | Some abs0
++      when abs.can_end
++           && List.concat_map flatten abs0.avalues
++              = List.concat_map flatten abs.avalues
++           && { abs0 with cont = None; avalues = [] }
++              = { abs with cont = None; avalues = [] } ->
++        { abs with avalues = abs0.avalues }
++    | _ -> abs
++  in
++  ctx_map_abs update ctx
++
++(** Identify regions of [ctx] if the corresponding regions of [src_ctx] are the
++    same.
++
++    If a loop moves values with shared borrows from a variable to another, their
++    types have the same region in the fixed point, and a different one for each
++    variable after an iteration:
++    {[
++      fixed point:         x -> s0 : Vec<T<'a>>    y -> s1 : Vec<T<'a>>
++      after an iteration:  x -> s2 : Vec<T<'b>>    y -> s3 : Vec<T<'c>>
++    ]}
++    As the match maps regions one to one it fails, unless we identify ['b] and
++    ['c]. This only adds constraints: the borrows then have to end together. We
++    only do this for the regions of shared borrows. *)
++let unify_regions_like (span : Meta.span) (src_ctx : eval_ctx) (ctx : eval_ctx) :
++    eval_ctx =
++  ignore span;
++  let infos = ctx.type_ctx.type_infos in
++  let ty_free_regions ty =
++    let rl = ref [] in
++    let visitor =
++      object
++        inherit [_] iter_ty
++
++        method! visit_region _ r =
++          match r with
++          | RVar (Free rid) ->
++              rl :=
++                ( rid,
++                  not
++                    (ty_has_mut_borrow_for_region_in_set infos
++                       (RegionSet.singleton r) ty) )
++                :: !rl
++          | _ -> ()
++      end
++    in
++    visitor#visit_ty () ty;
++    !rl
++  in
++  (* For every region of [src_ctx], the regions of [ctx] *)
++  let pairs : RegionId.id list RegionId.Map.t ref = ref RegionId.Map.empty in
++  let mutable_ = ref RegionId.Set.empty in
++  let rec visit (v0 : tvalue) (v1 : tvalue) : unit =
++    match (v0.value, v1.value) with
++    | VSymbolic sv0, VSymbolic sv1 ->
++        let rl0 = ty_free_regions sv0.sv_ty in
++        let rl1 = ty_free_regions sv1.sv_ty in
++        if List.length rl0 = List.length rl1 then
++          List.iter2
++            (fun (r0, shared0) (r1, shared1) ->
++              if not (shared0 && shared1) then
++                mutable_ := RegionId.Set.add r1 !mutable_;
++              pairs :=
++                RegionId.Map.update r0
++                  (function
++                    | None -> Some [ r1 ]
++                    | Some l -> Some (if List.mem r1 l then l else l @ [ r1 ]))
++                  !pairs)
++            rl0 rl1
++    | VAdt adt0, VAdt adt1
++      when List.length adt0.fields = List.length adt1.fields ->
++        List.iter2 visit adt0.fields adt1.fields
++    | VBorrow (VMutBorrow (_, v0)), VBorrow (VMutBorrow (_, v1))
++    | VLoan (VSharedLoan (_, v0)), VLoan (VSharedLoan (_, v1)) -> visit v0 v1
++    | _ -> ()
++  in
++  List.iter
++    (fun e ->
++      match e with
++      | EBinding (BVar b, v0) ->
++          List.iter
++            (fun e ->
++              match e with
++              | EBinding (BVar b', v1) when b = b' -> visit v0 v1
++              | _ -> ())
++            ctx.env
++      | _ -> ())
++    src_ctx.env;
++  let subst =
++    RegionId.Map.fold
++      (fun _ rl subst ->
++        match rl with
++        | r :: (_ :: _ as others)
++          when not
++                 (List.exists (fun r -> RegionId.Set.mem r !mutable_) rl
++                 || List.exists (fun r -> List.mem_assoc r subst) rl) ->
++            List.map (fun r' -> (r', r)) others @ subst
++        | _ -> subst)
++      !pairs []
++  in
++  if subst = [] then ctx
++  else
++    let r_subst rid = Option.value (List.assoc_opt rid subst) ~default:rid in
++    { ctx with env = Substitute.env_subst_rids r_subst ctx.env }
++
+ (** Auxiliary helper for [reborrow_ashared_loans_symbolic_borrows] *)
+ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
+     ~(with_abs_conts : bool) : cm_fun =
+@@ -1780,6 +1902,9 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
+     "- tgt_ctx after simplify_dummy_values_useless_abs (ii):\n"
+     ^ eval_ctx_to_string tgt_ctx];
+ 
++  (* The fixed point may have destructured an abstraction of the target *)
++  let tgt_ctx = flatten_like_source src_ctx tgt_ctx in
++
+   (* Removed the ended shared loans and destructure the shared loans.
+      We destructure the shared loans in the abstractions which appear in
+      [tgt_ctx] but not [src_ctx]. TODO: generalize. *)
+@@ -1927,29 +2052,35 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
+ 
+   (* Check that the source context (i.e., the fixed-point context) matches
+      the resulting target context. *)
+-  let src_to_joined_maps =
++  let joined_ctx, src_to_joined_maps =
+     let open InterpBorrowsCore in
+-    let lookup_shared_loan lid ctx : tvalue =
+-      match snd (ctx_lookup_loan span ek_all lid ctx) with
+-      | Concrete (VSharedLoan (_, v)) -> v
+-      | Abstract (ASharedLoan (pm, _, v, _)) ->
+-          [%sanity_check] span (pm = PNone);
+-          v
+-      | _ -> [%craise] span "Unreachable"
+-    in
+-    let lookup_in_src id = lookup_shared_loan id src_ctx in
+-    let lookup_in_joined id = lookup_shared_loan id joined_ctx in
+-    (* Match *)
+-    let fixed_ids =
+-      { empty_ids_sets with aids = ctx_get_frozen_abs_set src_ctx }
+-    in
+-    match
++    let try_match joined_ctx =
++      let lookup_shared_loan lid ctx : tvalue =
++        match snd (ctx_lookup_loan span ek_all lid ctx) with
++        | Concrete (VSharedLoan (_, v)) -> v
++        | Abstract (ASharedLoan (pm, _, v, _)) ->
++            [%sanity_check] span (pm = PNone);
++            v
++        | _ -> [%craise] span "Unreachable"
++      in
++      let lookup_in_src id = lookup_shared_loan id src_ctx in
++      let lookup_in_joined id = lookup_shared_loan id joined_ctx in
++      (* Match *)
++      let fixed_ids =
++        { empty_ids_sets with aids = ctx_get_frozen_abs_set src_ctx }
++      in
+       try_match_ctxs span ~check_equiv:false ~check_kind:false
+         ~check_can_end:false fixed_ids lookup_in_src lookup_in_joined src_ctx
+         joined_ctx
+-    with
+-    | Some ctx -> ctx
+-    | None -> [%craise_recover] recoverable span "Could not match the contexts"
++    in
++    match try_match joined_ctx with
++    | Some maps -> (joined_ctx, maps)
++    | None -> (
++        let joined_ctx = unify_regions_like span src_ctx joined_ctx in
++        match try_match joined_ctx with
++        | Some maps -> (joined_ctx, maps)
++        | None ->
++            [%craise_recover] recoverable span "Could not match the contexts")
+   in
+   [%ltrace
+     "The match was successful:" ^ "\n\n- src_ctx: "
+diff --git a/src/interp/InterpJoin.mli b/src/interp/InterpJoin.mli
+index 9ce0ede..ec41824 100644
+--- a/src/interp/InterpJoin.mli
++++ b/src/interp/InterpJoin.mli
+@@ -8,6 +8,11 @@ open InterpJoinCore
+     The first context is the context before the branching. *)
+ val undo_shared_expansions : Meta.span -> eval_ctx -> eval_ctx -> eval_ctx
+ 
++(** If an abstraction of the second context is the same as the one of the first
++    context once we flatten its ADTs, give it the form that it has in the first
++    context. *)
++val flatten_like_source : eval_ctx -> eval_ctx -> eval_ctx
++
+ (** Undo, in the context at the end of a branch (the second context), the copies
+     of the symbolic values which only contain shared borrows.
+ 
+diff --git a/src/interp/InterpLoops.ml b/src/interp/InterpLoops.ml
+index f70dd2b..a3f47de 100644
+--- a/src/interp/InterpLoops.ml
++++ b/src/interp/InterpLoops.ml
+@@ -357,6 +357,9 @@ let eval_loop_symbolic (config : config) (span : span)
+   let fp_ctx, fixed_ids =
+     compute_loop_entry_fixed_point config span loop_id eval_loop_body ctx
+   in
++  (* The fixed point may have destructured abstractions which the loop doesn't
++     change: we want to recognize them below. *)
++  let ctx = InterpJoin.flatten_like_source fp_ctx ctx in
+   let input_abs_list =
+     List.rev
+       (env_filter_map_abs
+diff --git a/src/interp/InterpMatchCtxs.ml b/src/interp/InterpMatchCtxs.ml
+index 6346689..e6dd553 100644
+--- a/src/interp/InterpMatchCtxs.ml
++++ b/src/interp/InterpMatchCtxs.ml
+@@ -480,11 +480,15 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
+            projections, even if its type has nested borrows. Still run
+            the matcher to register and check its identity mapping. *)
+         if sv0 <> sv1 then (
++          (* Shared borrows inside shared borrows are fine: nothing can be
++             updated through them *)
+           [%cassert_recover] M.recover M.span
+-            (not
+-               (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
+-                  v0.ty))
+-            "Nested borrows are not supported yet.";
++            ((not
++                (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
++                   v0.ty))
++            || not (ty_has_mut_borrows ctx0.type_ctx.type_infos v0.ty))
++            ("Nested borrows are not supported yet: can not join\n- "
++            ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1);
+           [%cassert_recover] M.recover M.span
+             (not
+                (ety_has_nested_borrows (Some span) ctx1.type_ctx.type_infos
+@@ -1466,9 +1470,10 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
+       (* The caller should have checked that the symbolic values don't contain
+          nested borrows, but we can check more *)
+       [%sanity_check_recover] S.recover span
+-        (not
+-           (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
+-              sv0.sv_ty));
++        ((not
++            (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
++               sv0.sv_ty))
++        || not (ty_has_mut_borrows ctx0.type_ctx.type_infos sv0.sv_ty));
+       (* TODO: the symbolic values may contain bottoms: we're being conservatice,
+          and fail (for now) if part of a symbolic value contains a bottom.
+          A more general approach would be to introduce a symbolic value
+@@ -2675,8 +2680,22 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
+     let filter_ignored =
+       List.filter (fun (v : tavalue) -> not (is_aignored v.value))
+     in
+-    let avalues0 = filter_ignored avalues0 in
+-    let avalues1 = filter_ignored avalues1 in
++    (* Two shared borrows of the same loan end together: one is enough *)
++    let filter_duplicates (avl : tavalue list) : tavalue list =
++      let seen = ref [] in
++      List.filter
++        (fun (v : tavalue) ->
++          match v.value with
++          | ABorrow (ASharedBorrow (pm, bid, _)) ->
++              if List.mem (pm, bid) !seen then false
++              else (
++                seen := (pm, bid) :: !seen;
++                true)
++          | _ -> true)
++        avl
++    in
++    let avalues0 = filter_duplicates (filter_ignored avalues0) in
++    let avalues1 = filter_duplicates (filter_ignored avalues1) in
+     let _ =
+       if List.length avalues0 <> List.length avalues1 then
+         raise_distinct "Region abstractions with not the same number of values"
+@@ -2926,6 +2945,53 @@ let ctxs_are_equivalent (span : Meta.span) (fixed_ids : ids_sets)
+     (try_match_ctxs span ~check_equiv:true fixed_ids lookup_shared_value
+        lookup_shared_value ctx0 ctx1)
+ 
++(** Expand the symbolic structures of [tgt_ctx] which are expanded in
++    [src_ctx], if they contain borrows.
++
++    For instance, a loop may read the fields of a structure, while the body of
++    the loop ends with a call which updates the structure as a whole. We can only
++    match the projections in the region abstractions if the structure is
++    expanded on both sides. *)
++let expand_like_source (span : Meta.span) (src_ctx : eval_ctx) : cm_fun =
++ fun tgt_ctx ->
++  let infos = tgt_ctx.type_ctx.type_infos in
++  let rec find (v0 : tvalue) (v1 : tvalue) : symbolic_value option =
++    match (v0.value, v1.value) with
++    | VAdt { variant_id = None; _ }, VSymbolic ({ sv_ty = TAdt _; _ } as sv)
++      when ty_has_borrows (Some span) infos sv.sv_ty -> Some sv
++    | VAdt adt0, VAdt adt1
++      when adt0.variant_id = adt1.variant_id
++           && List.length adt0.fields = List.length adt1.fields ->
++        List.find_map
++          (fun (v0, v1) -> find v0 v1)
++          (List.combine adt0.fields adt1.fields)
++    | VBorrow (VMutBorrow (_, v0)), VBorrow (VMutBorrow (_, v1)) -> find v0 v1
++    | _ -> None
++  in
++  let rec expand : cm_fun =
++   fun ctx ->
++    let sv =
++      List.find_map
++        (function
++          | EBinding (BVar b, v0) ->
++              List.find_map
++                (function
++                  | EBinding (BVar b', v1) when b = b' -> find v0 v1
++                  | _ -> None)
++                ctx.env
++          | _ -> None)
++        src_ctx.env
++    in
++    match sv with
++    | None -> (ctx, fun e -> e)
++    | Some sv ->
++        let ctx, cc =
++          InterpExpansion.expand_symbolic_value_no_branching span sv None ctx
++        in
++        comp cc (expand ctx)
++  in
++  expand tgt_ctx
++
+ let prepare_match_ctx_with_target (config : config) (span : Meta.span)
+     ~(recoverable : bool) (fresh_abs_kind : abs_kind) (src_ctx : eval_ctx) :
+     cm_fun =
+@@ -2936,6 +3002,7 @@ let prepare_match_ctx_with_target (config : config) (span : Meta.span)
+     ^ eval_ctx_to_string ~span:(Some span) src_ctx
+     ^ "\n- tgt_ctx: "
+     ^ eval_ctx_to_string ~span:(Some span) tgt_ctx];
++  let tgt_ctx, cc0 = expand_like_source span src_ctx tgt_ctx in
+   (* End the loans which lead to mismatches when joining *)
+   let rec reorganize_join_tgt : cm_fun =
+    fun tgt_ctx ->
+@@ -3054,4 +3121,4 @@ let prepare_match_ctx_with_target (config : config) (span : Meta.span)
+       comp cc (reorganize_join_tgt ctx)
+   in
+   Invariants.check_invariants span ctx;
+-  (ctx, cc)
++  (ctx, cc_comp cc0 cc)
+diff --git a/src/symbolic/SymbolicToPureValues.ml b/src/symbolic/SymbolicToPureValues.ml
+index 28d0146..fb63d04 100644
+--- a/src/symbolic/SymbolicToPureValues.ml
++++ b/src/symbolic/SymbolicToPureValues.ml
+@@ -566,10 +566,20 @@ and aborrow_content_to_consumed_aux ~(filter : bool) (ctx : bs_ctx)
+   | V.AEndedSharedBorrow | V.AProjSharedBorrow _ ->
+       [%craise] ctx.span "Unimplemented"
+ 
+-and aproj_to_consumed_aux (ctx : bs_ctx) (_abs_regions : T.region_set)
++and aproj_to_consumed_aux (ctx : bs_ctx) (abs_regions : T.region_set)
+     (abs_level : abs_level) (current_level : abs_level) (aproj : V.aproj)
+     (ty : T.ty) : texpr option =
+   match aproj with
++  | V.AEndedProjLoans { proj = msv; _ }
++    when abs_level = current_level
++         && not (TypesUtils.ty_has_mut_borrows ctx.type_ctx.type_infos ty) ->
++      (* We only get here with shared borrows inside of an ADT which also
++         contains mutable borrows. Nothing can be updated through shared
++         borrows, so the value we consume is the original one. We don't use
++         the values given back by the ended borrows: they are not in the
++         translated code. *)
++      let msv : V.symbolic_value = { sv_id = msv; sv_ty = ty } in
++      Some (symbolic_value_to_texpr ctx msv)
+   | V.AEndedProjLoans { proj = msv; consumed = []; borrows = [] } ->
+       if abs_level = current_level then
+         (* The symbolic value was left unchanged.
+@@ -591,9 +601,16 @@ and aproj_to_consumed_aux (ctx : bs_ctx) (_abs_regions : T.region_set)
+            for nested borrows.
+         *)
+         [%sanity_check] ctx.span
+-          (not
+-             (TypesUtils.ty_has_nested_borrows (Some ctx.span)
+-                ctx.type_ctx.type_infos ty));
++          ((not
++              (TypesUtils.ty_has_nested_borrows (Some ctx.span)
++                 ctx.type_ctx.type_infos ty))
++          (* If this abstraction owns all the mutable borrows, the others are
++             shared: they can not be updated separately. *)
++          || not
++               (TypesUtils.ty_has_mut_borrow_for_region_in_pred
++                  ctx.type_ctx.type_infos
++                  (fun r -> not (T.RegionSet.mem r abs_regions))
++                  ty));
+         (* The symbolic value was updated.
+ 
+          We're using the projection type as the type of the symbolic value -
+-- 
+2.43.0
+

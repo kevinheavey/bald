@@ -1,7 +1,7 @@
-From 04d3a74ceb83bb0ef9e7b67ec305ac4446651fde Mon Sep 17 00:00:00 2001
+From 82a69f2db34c5d0788e3479281e998a4c7449016 Mon Sep 17 00:00:00 2001
 From: Kevin Heavey <kevinheavey123@gmail.com>
-Date: Thu, 24 Dec 2026 03:45:56 +0000
-Subject: [PATCH 07/11] Match mutable loans that ended before the control-flow
+Date: Thu, 24 Dec 2026 06:37:38 +0000
+Subject: [PATCH 07/13] Match mutable loans that ended before the control-flow
  split
 
 Require the same given back value on both sides: the continuations are not
