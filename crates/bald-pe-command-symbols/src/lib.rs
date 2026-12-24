@@ -24,6 +24,43 @@ pub struct Renames {
     gnu: bool,
 }
 
+/// Where as many steps as there are aliases lead, for aliases that end in a
+/// cycle: always a member of it.
+#[derive(Default)]
+struct Around<'a> {
+    ends: FxHashMap<&'a [u8], &'a [u8]>,
+    /// Each cycle member's predecessor in its cycle.
+    before: FxHashMap<&'a [u8], &'a [u8]>,
+}
+
+impl<'a> Around<'a> {
+    fn end(&mut self, aliases: &'a FxHashMap<Vec<u8>, Vec<u8>>, target: &'a [u8]) -> &'a [u8] {
+        let mut path = Vec::new();
+        let mut at = target;
+        let mut places = FxHashMap::<&[u8], usize>::default();
+        while !self.ends.contains_key(at) {
+            if let Some(&start) = places.get(at) {
+                let cycle = path.split_off(start);
+                for (i, &name) in cycle.iter().enumerate() {
+                    self.before.insert(cycle[(i + 1) % cycle.len()], name);
+                    self.ends.insert(name, cycle[(i + aliases.len()) % cycle.len()]);
+                }
+                break;
+            }
+            places.insert(at, path.len());
+            path.push(at);
+            at = &aliases[at];
+        }
+        // One step earlier in the walk ends one step earlier in the cycle.
+        let mut end = self.ends[at];
+        for name in path.into_iter().rev() {
+            end = self.before[end];
+            self.ends.insert(name, end);
+        }
+        self.ends[target]
+    }
+}
+
 impl Renames {
     pub fn new(wrap: &[String], i386: bool, lld: bool, aliases: &[(String, String)]) -> Self {
         let aliases: FxHashMap<Vec<u8>, Vec<u8>> = aliases
@@ -32,13 +69,15 @@ impl Renames {
             .map(|(name, target)| (name.as_bytes().to_vec(), target.as_bytes().to_vec()))
             .collect();
         let mut ends = FxHashMap::default();
-        let step = |target| aliases.get(target).ok_or(Some(target));
+        let mut around = Around::default();
+        let step = |target| aliases.get(target).map(Vec::as_slice).ok_or(Some(target));
         let resolved = aliases
             .iter()
             .map(|(name, target)| {
-                let around = || (0..aliases.len()).fold(target, |target, _| &aliases[target]);
-                let target = bald_pe_names::chains::end(&mut ends, target, None, step).unwrap_or_else(around);
-                (name.clone(), target.clone())
+                let around = || around.end(&aliases, target);
+                let target =
+                    bald_pe_names::chains::end(&mut ends, target.as_slice(), None, step).unwrap_or_else(around);
+                (name.clone(), target.to_vec())
             })
             .collect::<FxHashMap<_, _>>();
         let mut wrapped = import_wrap::renames(wrap, i386, lld);
@@ -259,6 +298,30 @@ mod tests {
         let i386 = wrap_renames(&["f".into()], true);
         assert_eq!(i386[b"_f".as_slice()], b"___wrap_f");
         assert_eq!(i386[b"___real_f".as_slice()], b"_f");
+    }
+
+    #[test]
+    fn aliases_into_a_cycle_end_where_a_plain_walk_does() {
+        let mut state = 3u32;
+        let mut random = |below: usize| {
+            state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+            (state >> 16) as usize % below
+        };
+        for size in 1..120 {
+            // Every name is an alias, so every walk meets a cycle.
+            let name = |at: usize| at.to_string().into_bytes();
+            let aliases: FxHashMap<_, _> = (0..size)
+                .map(|at| {
+                    let next = if random(size) < 3 { random(size) } else { (at + 1) % size };
+                    (name(at), name(next))
+                })
+                .collect();
+            let mut around = Around::default();
+            for target in aliases.values() {
+                let plain = (0..aliases.len()).fold(target, |target, _| &aliases[target]);
+                assert_eq!(around.end(&aliases, target), plain);
+            }
+        }
     }
 
     #[test]
