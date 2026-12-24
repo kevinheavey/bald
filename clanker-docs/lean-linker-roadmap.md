@@ -2055,6 +2055,38 @@ use these proofs.
 **Done when** no proof depends on block numbers or digests of compiled code, apart from those that Kevin Heavey decided to keep,
 and the scripts that renumber proofs are gone.
 
+## Stream 127: unwinding and startup
+
+Prove about Bald that its unwind records are correct: those in `.eh_frame`, their search table and the records of the PLT, for every
+kind of x86-64 output. Then the table of resolvers that a static program runs. Stream 88 has static programs at a fixed address, `write_eh_frame` and links with
+65,536 or more records. Its theorems are reused and made more general.
+
+**Proved:** [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
+functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). The statement for the stage, `UnwindClaim`, and the proofs
+that use it come with stream 120.
+
+**What Aeneas says** about the functions behind the claim, on 2026-12-24:
+
+| Functions | State |
+| --- | --- |
+| `walk::records`, `collect_serial`, `retain_live_cies`, `fill`, `in_order`, `relocate`, `EhReloc::store`, `bald_eh_frame_hdr::write` and their helpers | Translated, with theorems of 88 |
+| `IpltTable::try_add` | Translated, with a theorem (`IpltSlots`) |
+| `Plan::hints` and the bytes of the PLT record (`describe`, `relocate`) | Translated, with theorems (`PltRecord`) |
+| `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
+| `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |
+| `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
+| `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88 |
+| `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
+| `clear_header_tail`, `write` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut` |
+| `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
+
+**Next**
+1. Records whose header names a personality routine or an exception table. The proofs of 88 about the reader take the 24-byte header of GNU as for `zR` and one relocation for each record.
+2. The addresses that relocations give, when a personality routine is reached through a word of the GOT (123) or by distance.
+3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
+4. The functions in the table above, first with rewrites that cost nothing.
+5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
+
 ## Not planned
 
 AMDGPU, LTO compilation and PDB files are outside this roadmap. Add streams
