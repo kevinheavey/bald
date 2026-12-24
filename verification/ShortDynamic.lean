@@ -250,7 +250,7 @@ def Unprotected (a n : Nat) : Prop := ∀ h ∈ headers b, h.kind = 0x6474e552 �
 /-- The entries make sense: each is of a kind that the loader knows, and changes bytes of its own that can be written. -/
 structure Orders : Prop where
   known : ∀ e ∈ entries b, [8,37].contains e.kind ∧ e.symbol = 0 ∨ [16,17,18,36].contains e.kind ∨ [1,5,6,7,33].contains e.kind ∧ e.symbol ≠ 0
-  -- Loaders differ in whether they add it.
+  /-- glibc ignores the addend of these, as the specification says, and musl adds it. -/
   plain : ∀ e ∈ entries b, [5,6,7,16].contains e.kind → e.addend = 0
   apart : (entries b).Pairwise fun e f => e.site+e.width b ≤ f.site ∨ f.site+f.width b ≤ e.site
   writable : ∀ e ∈ entries b, ∀ i < e.width b, access b (e.site+i) &&& 2 = 2

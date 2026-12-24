@@ -170,10 +170,10 @@ def Module.filled (e : Fixup) : Option Word :=
   let found := m.target find e
   let lost := if (nameRow m.file e.symbol).bind = 2 then some (Word.number (if e.kind = 1 then e.addend else 0)) else none
   match e.kind with
-  | 1 | 6 | 7 => found.elim lost fun f =>                                      -- R_X86_64_64: S + A. GLOB_DAT, JUMP_SLOT: S
-      match f.word with
+  | 1 => found.elim lost fun f => match f.word with                            -- R_X86_64_64: S + A
       | .number a => some (.number ((a+e.addend) % 2^64))
       | .chosen a => if e.addend = 0 then some (.chosen a) else none
+  | 6 | 7 => found.elim lost fun f => some f.word                              -- GLOB_DAT, JUMP_SLOT: S
   | 8 => some (.number ((m.bias+e.addend) % 2^64))                             -- RELATIVE: B + A
   | 16 => found.elim lost fun f => some (.number f.1.number)                   -- DTPMOD64: the number of the file with S
   | 17 => found.elim lost fun f => some (.number ((f.2.value+e.addend) % 2^64)) -- DTPOFF64: the offset of S in its block, plus A

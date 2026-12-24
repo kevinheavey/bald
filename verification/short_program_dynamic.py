@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import os
+import re
 from pathlib import Path
 import signal
 import struct
@@ -201,7 +202,8 @@ def process(main, path, sealed_only=False, environment=None):
                         good = struct.unpack("<Q", read(site, 8))[0] == int(values[0])
                     elif kind == "chosen":
                         chosen, = struct.unpack("<Q", read(site, 8))
-                        good = chosen != int(values[0]) and access.get(chosen//4096*4096, 0) & 1
+                        # Some resolvers of glibc return nothing on this processor.
+                        good = chosen != int(values[0]) and access.get(chosen//4096*4096, 0) & 1 or not chosen and "libc" in row[0]
                     elif kind == "descriptor":
                         # For a block at a fixed distance, the second word is the offset from the thread pointer.
                         function, offset = struct.unpack("<Qq", read(site, 16))
@@ -209,7 +211,7 @@ def process(main, path, sealed_only=False, environment=None):
                     else:
                         raise AssertionError((path, row[0], line))
                     # The files can have changed their own data since.
-                    assert good or not fixed or "ld-" in row[0] or "libc" in row[0], (path, row[0], line, read(site, 16).hex())
+                    assert good or not fixed or "ld-" in row[0], (path, row[0], line, read(site, 16).hex())
                     same, other = same+bool(good), other+(not good)
                 assert same >= 9*other, (path, row[0], same, other)
                 counts[Path(row[0]).name] = f"{same} of {same+other}"
@@ -218,6 +220,147 @@ def process(main, path, sealed_only=False, environment=None):
         os.close(reader)
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
+
+
+class Dynamic:
+    """The tables of a file, to damage them. An address is that in the file."""
+
+    def __init__(self, path):
+        self.b, self.at = path.read_bytes(), {}
+        self.header = next(h for h in headers(self.b) if h[1] == 2)
+        for p in range(self.header[3], self.header[3]+self.header[6], 16):
+            tag, _ = struct.unpack_from("<QQ", self.b, p)
+            if tag == 0:
+                break
+            self.at.setdefault(tag, []).append(p)
+        self.names = [self.row(i)[0] for i in range(self.count())]
+
+    def tag(self, tag):
+        return struct.unpack_from("<Q", self.b, self.at[tag][0]+8)[0]
+
+    def text(self, i):
+        p = position(self.b, self.tag(5))+i
+        return self.b[p:self.b.index(b"\0", p)].decode()
+
+    def count(self):
+        start, count = struct.unpack_from("<Q", self.b, 40)[0], struct.unpack_from("<H", self.b, 60)[0]
+        return next(struct.unpack_from("<Q", self.b, start+64*i+32)[0]//24 for i in range(count) if struct.unpack_from("<I", self.b, start+64*i+4)[0] == 11)
+
+    def symbol(self, i):
+        """The place of row `i` in the file."""
+        return position(self.b, self.tag(6))+24*i
+
+    def row(self, i):
+        name, info, other, place, value, size = struct.unpack_from("<IBBHQQ", self.b, self.symbol(i))
+        return self.text(name), info, other, place, value, size
+
+    def entries(self, table=7, size=8):
+        """The places of the entries in the file, with their fields."""
+        if table not in self.at:
+            return []
+        first = position(self.b, self.tag(table))
+        return [(first+i, *struct.unpack_from("<QIIq", self.b, first+i)) for i in range(0, self.tag(size), 24)]
+
+    def entry(self, kind, name=None):
+        return next(e for e in self.entries()+self.entries(23, 2) if e[2] == kind and (name is None or self.names[e[3]] == name))
+
+    def change(self, *parts):
+        """A copy with other bytes at some places in the file."""
+        c = bytearray(self.b)
+        for p, new in parts:
+            c[p:p+len(new)] = new
+        return bytes(c)
+
+    def number(self, p, value, code="<Q"):
+        return p, struct.pack(code, value)
+
+    def retag(self, old, new, value):
+        """The entry for tag `old` gets another meaning."""
+        p = self.at[old][0]
+        return self.change(self.number(p, new), self.number(p+8, value))
+
+    def hidden_from(self, name):
+        """The table of the kind DT_GNU_HASH no longer has the row of the name."""
+        t = position(self.b, self.tag(0x6ffffef5))
+        buckets, first, blooms = struct.unpack_from("<III", self.b, t)
+        p = t+16+8*blooms+4*buckets+4*(self.names.index(name)-first)
+        return p, struct.pack("<I", struct.unpack_from("<I", self.b, p)[0] ^ 2)
+
+
+def program_damage(path):
+    """Copies of the program at a fixed address with one fault each."""
+    d = Dynamic(path)
+    b = d.b
+    yield "another machine", d.change((18, b"\x03"))
+    end = len(b)+-len(b) % 4096
+    table, count = struct.unpack_from("<Q", b, 32)[0], struct.unpack_from("<H", b, 56)[0]
+    moved = bytearray(b+bytes(end-len(b))+b[table:table+56*count])
+    struct.pack_into("<Q", moved, 32, end)
+    yield "program headers outside of memory", bytes(moved)
+    yield "another loader", d.change((b.index(b"/lib64/ld-linux"), b"/lib32"))
+    p, q = d.at[1][:2]
+    yield "two libraries swapped", d.change((p, b[q:q+16]), (q, b[p:p+16]))
+    jump = d.entry(7, "plain")
+    yield "an addend for a function", d.change(d.number(jump[0]+16, 8))
+    yield "a binding at the start", d.retag(21, 24, 0)
+    yield "a tag twice", d.retag(21, 11, 24)
+    yield "another size of symbols", d.change(d.number(d.at[11][0]+8, 32))
+    yield "another first function", d.change(d.number(d.at[12][0]+8, d.tag(12)+4))
+    yield "a constructor too few", d.change(d.number(d.at[27][0]+8, d.tag(27)-8))
+    # The first value of the word is the address of the code that asks for the function.
+    late = position(b, struct.unpack_from("<Q", b, position(b, jump[1]))[0])
+    late += 4*(b[late:late+4] == b"\xf3\x0f\x1e\xfa")
+    yield "another number in a late call", d.change(d.number(late+1, struct.unpack_from("<I", b, late+1)[0] ^ 1, "<I"))
+    copy = d.entry(5, None)
+    name = "copied_first"
+    yield "a name less for a copy", d.change(d.hidden_from(name))
+    yield "a copy that is too short", d.change(d.number(d.symbol(d.names.index(name))+16, 8))
+    yield "a copy of another variable", d.change(d.number(copy[0]+12, d.names.index("aligned" if d.names[copy[3]] != "aligned" else "constant"), "<I"))
+    taken = position(b, d.row(d.names.index("taken"))[4])
+    taken += 4*(b[taken:taken+4] == b"\xf3\x0f\x1e\xfa")
+    assert b[taken:taken+2] == b"\xff\x25"
+    yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", b, taken+2)[0]+8, "<i"))
+    row = d.symbol(jump[3])
+    yield "a request for another name", d.change(d.number(row, struct.unpack_from("<I", b, d.symbol(d.names.index("hook")))[0], "<I"))
+    # A table of versions without a use of the number.
+    versions = position(b, d.tag(0x6ffffff0))
+    yield "a request for another version", d.change((versions+2*jump[3], b[versions+2*d.names.index("__libc_start_main"):][:2]))
+
+
+def library_damage(path):
+    """Copies of the library with one fault each."""
+    d = Dynamic(path)
+    b = d.b
+    relative = d.entry(8)
+    yield "a moved word with a name", d.change(d.number(relative[0]+12, d.names.index("plain"), "<I"))
+    yield "another address in a moved word", d.change(d.number(relative[0]+16, relative[4]+8))
+    if 0x6ffffff9 in d.at:
+        yield "too many moved words", d.change(d.number(d.at[0x6ffffff9][0]+8, d.tag(0x6ffffff9)+1))
+        yield "a search in itself first", d.retag(0x6ffffff9, 16, 0)
+        yield "a library that stays", d.retag(0x6ffffff9, 0x6ffffffb, 8)
+    if d.tag(23) == d.tag(7)+d.tag(8):
+        yield "entries that count twice", d.change(d.number(d.at[8][0]+8, d.tag(8)+24))
+    yield "another name for itself", d.change(d.number(d.at[14][0]+8, d.tag(14)+3))
+    optional = d.symbol(d.names.index("no_hook"))
+    yield "a name that it insists on", d.change((optional+4, bytes([0x10 | b[optional+4] & 15])))
+    t = position(b, d.tag(0x6ffffef5))
+    blooms, = struct.unpack_from("<I", b, t+8)
+    yield "an empty filter", d.change((t+16, bytes(8*blooms)))
+    yield "a function that nobody finds", d.change(d.hidden_from("plain"))
+    versions = position(b, d.tag(0x6ffffff0))
+    plain = d.names.index("plain")
+    yield "a hidden version", d.change((versions+2*plain+1, b"\x80"))
+    yield "another version", d.change((versions+2*plain, b[versions+2*d.names.index("constant"):][:2]))
+    yield "another address for others", d.change(d.number(d.symbol(plain)+8, d.row(plain)[4]+4))
+    yield "a variable for others that is too long", d.change(d.number(d.symbol(d.names.index("aligned"))+16, 8))
+    yield "a protected function that isn't", d.change((d.symbol(d.names.index("guarded"))+5, b"\0"))
+    yield "a thread-local variable at another place", d.change(d.number(d.symbol(d.names.index("thread_one"))+8, 8))
+    one = d.entry(7, "preempted")
+    yield "a function that others can't replace", d.change(d.number(one[0]+8, 8, "<I"), d.number(one[0]+12, 0, "<I"), d.number(one[0]+16, d.row(d.names.index("preempted"))[4]))
+    if "P1" in d.names:
+        yield "a version with an address", d.change(d.number(d.symbol(d.names.index("P1"))+6, 1, "<H"))
+    module = next(e for e in d.entries() if e[2] == 17)
+    yield "another offset in the block", d.change(d.number(module[0]+16, module[4]+4))
 
 
 # Each way to compile and link the program, with what its name stands for.
@@ -238,4 +381,38 @@ def part_loader(test, d):
             process(test.main, path)
 
 
-PARTS = {"loader": part_loader}
+def refuse(test, made, damage, alone):
+    """The description refuses each damaged copy, at the layout of the good file. `alone` gets the clauses that refuse one by themselves."""
+    def one(linker):
+        path, words = made[linker]
+        copies = []
+        for name, b in damage(path):
+            assert b != path.read_bytes(), name
+            copies.append((name, path.with_name(f"{path.name}-{len(copies)}")))
+            copies[-1][1].write_bytes(b)
+        out = run(test.main, "--like", ",".join(map(str, [path, *(p for _, p in copies)])), *words, cwd=test.directory, ok=False).stdout.splitlines()
+        assert len(out) == len(copies)+1 and out[0].startswith("correct "), (path, out[:3])
+        lines = []
+        for (name, p), line in zip(copies, out[1:]):
+            p.unlink()
+            assert not line.startswith("correct "), f"accepted {path.name} with {name}"
+            clauses = re.findall(r"\[(\w+(?:\.\w+)?)\]", line)
+            if len(clauses) == 1:
+                alone.add(clauses[0])
+            lines.append(f"  {path.name} with {name}: {', '.join(clauses)}")
+        return lines
+    with ThreadPoolExecutor(4) as pool:
+        for lines in pool.map(one, made):
+            print("\n".join(lines))
+
+
+def part_faults(test, d):
+    """Damaged copies. For each clause about the file, one is refused by it alone."""
+    links, alone = Links(test, d), set()
+    library = links.provider("-Wl,-z,lazy")
+    refuse(test, library, library_damage, alone)
+    refuse(test, links.program("fixed", *WAYS["fixed"][1], flags=WAYS["fixed"][0]), program_damage, alone)
+    print("refused by one clause alone:", ", ".join(sorted(alone)))
+
+
+PARTS = {"loader": part_loader, "faults": part_faults}

@@ -386,16 +386,29 @@ def Names.solve (r : Reading) : Except String Layout := do
   let g := bind (w.objects t r m (t.unasked r))
   solveAt g b t.c [] (t.seeds g b r)
 
-/-- Our file in one process. -/
+/-- Our file in one process. It doesn't run if something is missing, and then the description says nothing. -/
 def World.check (w : World) (r : Reading) (l : Layout) (unasked : List Name) : Clauses :=
   let (g,m) := w.load t r
-  [("runs.found",test (r.entries.all fun e => e.kind == 36 || e.kind == 5 || (m.filled (w.find t r m) e).isSome) "a name that nothing defines"),
-   ("runs.program",checkAt (bind (w.objects t r m unasked)) g (l.shift w.bias) t.c),
+  if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone then [] else
+  [("runs.program",checkAt (bind (w.objects t r m unasked)) g (l.shift w.bias) t.c),
    ("runs.addresses",do
       for u in r.tables do for (_,js) in u do for j in js do
         let q := r.row j
         if q.place == 0 && q.value != 0 then
           test (!t.c.shared && (w.find t r m .call q.name q.version).all fun f => through g.memory (w.bias+q.value) == some f.word) s!"the address for {show_ q.name}")]
+
+/-- The file and the libraries of the command are a process by themselves, so `Dynamic.runs` says something. Only a library can need names
+from the program that loads it. -/
+def alone (r : Reading) : Except String Unit := do
+  let block := threadSize (headers r.b)
+  let p : Process := ⟨r.b,0,1,block⟩ :: t.libraries.toList.zipIdx.map fun ((o,_),i) => ⟨o.bytes,0x10000000*(i+1),i+2,block+0x1000*(i+1)⟩
+  let mut seen : HashMap (Nat × Nat) Unit := {}
+  for e in r.entries do
+    if e.symbol == 0 || seen.contains (e.kind,e.symbol) then continue
+    seen := seen.insert (e.kind,e.symbol) ()
+    let q := r.row e.symbol
+    let found := (p[0]!.target (p.find 0) e).isSome
+    test (found || q.bind == 2 || t.c.shared && (t.source q).isNone) s!"no library of the command has {show_ q.name}"
 
 /-- All of `DynamicLinks`, with the processes that this tries. -/
 def Names.clauses (r : Reading) (l : Layout) : Clauses :=
@@ -409,6 +422,7 @@ def Names.clauses (r : Reading) (l : Layout) : Clauses :=
    ("late",do
       if !eager b then for (e,i) in ((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx do
         if e.kind == 7 then test (late r i e) s!"the late call of {show_ (r.row e.symbol).name}")] ++
+  [("alone",alone t r)] ++
   -- Not the loader, but the file fixes the place of a program that can't move.
   let there := num b 16 2 == 2
   ([⟨0,false,true⟩,⟨if there then 0 else 0x555555400000,true,true⟩,⟨if there then 0 else 0x555555400000,true,false⟩] : List World).flatMap fun w => w.check t r l unasked
