@@ -21,7 +21,7 @@ use bald_input_fingerprint::{Fingerprint, SecFp, SectionCheck, aggregate_hash, f
 use bald_input_patch_bytes::InputBytes;
 use bald_input_patch_compare::{Comparison, compare_output};
 use bald_input_patch_spans::union::WindowUnion;
-use bald_input_patch_spans::{GapCopy, PatchWindow, gap_copies};
+use bald_input_patch_spans::{GapCopy, PatchWindow, gap_copies, relaxed_size};
 use bald_input_types::{SectionId, SymbolId};
 
 pub enum PatchMode {
@@ -423,6 +423,10 @@ fn restore(sec: &SecFp, out_off: u64, windows: WindowUnion, comparison: Comparis
     OutputPatch { out_off: Some(out_off), size: sec.body.len as u64, src_off: sec.body.offset, mode }
 }
 
+fn size_write(output_offset: u64, value: u64) -> FieldWrite {
+    FieldWrite { target: FieldTarget::Section, output_offset, value, width: 8 }
+}
+
 /// Shape-check one changed object against its cached fingerprint and build
 /// its patch instructions. None on any shape drift or missing state — the
 /// caller falls back to a full link.
@@ -769,32 +773,28 @@ pub fn build_patch_file(
             if st_shndx >= nsec || !patched[st_shndx] {
                 return None;
             }
-            let mut new_size = rd_u64(e, 16)?;
             let start = rd_u64(e, 8)?;
-            if let Some(ranges) = pb.deletions.get(&SectionId::from_usize_unchecked(st_shndx))
-                && let Some(end) = start.checked_add(new_size)
-            {
-                // Match Deletions::remap_size: the tables describe the relaxed
-                // output, while st_size and deletion coordinates name the input.
-                // Skip unrelated predecessors without scanning them per symbol.
-                let first = ranges.partition_point(|&(offset, count)| u64::from(offset) + u64::from(count) <= start);
-                let removed = ranges[first..]
-                    .iter()
-                    .take_while(|&&(offset, count)| u64::from(offset) + u64::from(count) <= end)
-                    .map(|&(_, count)| u64::from(count))
-                    .sum::<u64>();
-                new_size = new_size.saturating_sub(removed);
-            }
+            // The sizes that a link writes for this input's.
+            let deletions = pb.deletions.get(&SectionId::from_usize_unchecked(st_shndx)).map_or(&[][..], |d| d);
+            let raw_size = rd_u64(e, 16)?;
+            let new_size = relaxed_size(deletions, start, raw_size);
+            let old_size = relaxed_size(deletions, start, u64::from(pb.sym_sizes[k]));
+            // The entry's size field, unless the link left it at zero: an indirect
+            // function's symbol can name its stub. Any other size was not expected.
+            let size_field = |entry: u64| -> Option<Option<u64>> {
+                let row = output.get(usize::try_from(entry).ok()?..)?.first_chunk::<24>()?;
+                let stub = st_info & 15 == bald_elf_types::STT_GNU_IFUNC && row[4] & 15 == bald_elf_types::STT_FUNC;
+                match rd_u64(row, 16)? {
+                    0 if stub => (old_size != 0).then_some(None),
+                    size => (size == old_size).then_some(Some(entry + 16)),
+                }
+            };
             if let Some(&slot) = pb.sym_slots.get(&input_symbol) {
                 if pb.out_symtab_off == 0 {
                     return None;
                 }
-                writes.push(FieldWrite {
-                    target: crate::FieldTarget::Section,
-                    output_offset: pb.out_symtab_off + slot.index() as u64 * 24 + 16,
-                    value: new_size,
-                    width: 8,
-                });
+                let field = size_field(pb.out_symtab_off + slot.index() as u64 * 24)?;
+                writes.extend(field.map(|output_offset| size_write(output_offset, new_size)));
             }
             // If the symbol was not emitted into the output symtab (stripped
             // or unnamed), there is nothing to repair.
@@ -806,15 +806,12 @@ pub fn build_patch_file(
                 && pb.has_dynsym
                 && let Some(&slot) = pb.dynsym_slots.get(&input_symbol)
             {
-                if pb.out_dynsym_off == 0 {
+                // A GNU link keeps an earlier size where the input gives none.
+                if pb.out_dynsym_off == 0 || raw_size == 0 {
                     return None;
                 }
-                writes.push(FieldWrite {
-                    target: crate::FieldTarget::Section,
-                    output_offset: pb.out_dynsym_off + slot.index() as u64 * 24 + 16,
-                    value: new_size,
-                    width: 8,
-                });
+                let field = size_field(pb.out_dynsym_off + slot.index() as u64 * 24)?;
+                writes.extend(field.map(|output_offset| size_write(output_offset, new_size)));
             }
         }
         let symbol_sizes = secs_symsize_commits(patch_blob_file_off, &pb, &fp)?;
