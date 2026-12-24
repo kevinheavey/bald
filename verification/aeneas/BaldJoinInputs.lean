@@ -34,7 +34,7 @@ theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options
     t.job.options.script = none ∧
     ∃ opt i ps start, Offers d own opt ∧ Decoded d opt i ps ∧ t.job.source.input = i ∧
       (winners i).find (key opt.start.bytes) = some start ∧ t.job.start = start ∧
-      ∀ p ∈ t.job.parts ++ t.tls, p ∈ alive d.request.gc opt i ps start ∧ p.block.unwind = false := by
+      ∀ p, p ∈ t.job.parts ++ t.tls ↔ p ∈ alive d.request.gc opt i ps start ∧ p.block.unwind = false := by
   cases h with
   | @ordinary c j mode found =>
     have reading : d.reading = .reference := by simp [Equivalence.Demand.reading,mode]
@@ -53,11 +53,8 @@ theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options
     · change j.options.script = none
       rw [opts]
       exact plain
-    · intro p mem
-      have mem : p ∈ j.parts.filter (!·.block.unwind) := by
-        simpa [Named.unframed,Target.tls] using mem
-      obtain ⟨here,code⟩ := List.mem_filter.mp mem
-      exact ⟨parts ▸ here,by simpa using code⟩
+    · intro p
+      simp [Named.unframed,Target.tls,parts]
   | @runtime x mode found =>
     have reading : d.reading = .runtime := by simp [Equivalence.Demand.reading,mode]
     unfold Frames.Audit.prepare at found
@@ -79,13 +76,11 @@ theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options
     obtain ⟨i,ps,start,decoded,win,begin_,input,opts,parts⟩ :=
       parsed (d := d) (opt := d.request.options) (reading ▸ members) (reading ▸ read)
     refine ⟨rfl,_,i,ps,start,.plain,decoded,input,win,begin_,?_⟩
-    intro p mem
-    have mem : p ∈ j.parts.filter (!·.block.unwind) := by
-      simp only [Target.tls,List.partition_eq_filter_filter,Option.map_some,Option.getD_some,
-        List.mem_append,List.mem_filter,Function.comp_apply] at mem ⊢
-      grind
-    obtain ⟨here,code⟩ := List.mem_filter.mp mem
-    exact ⟨parts ▸ here,by simpa using code⟩
+    intro p
+    rw [← parts]
+    simp only [Target.tls,List.partition_eq_filter_filter,Option.map_some,Option.getD_some,
+      List.mem_append,List.mem_filter,Function.comp_apply]
+    grind
 
 theorem script {files args d} (asks : Asks files args d) : d.request.options.script = none := by
   obtain ⟨_,_,_,_,_,_,_,_,_,_,plain,_⟩ := asks
@@ -112,7 +107,7 @@ theorem Understood.knows {s : Stages σ} {files args d xs raw m p t}
     Knows p.settings d raw p.files m p.binding p.live t := by
   obtain ⟨_,opt,i,ps,start,offer,read,input,win,begin_,parts⟩ := chosen.world (own := p.binding.Own) (script u.asks)
   obtain ⟨same,bound⟩ := u.bound opt i ps offer read
-  exact ⟨chosen,opt,i,ps,offer,read,input,same,bound,u.live opt i ps offer read,start,win,begin_,parts⟩
+  exact ⟨chosen,opt,i,ps,offer,read,input,same,bound,u.live opt i ps offer read,start,win,begin_,fun p mp => (parts p).mp mp⟩
 
 private theorem members_read {r : Request} {j} (ok : prepare r = .ok j) : ∃ ms i ps a,
     archiveGroup r.regular.length r.archives .reference = .ok ms ∧
