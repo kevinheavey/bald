@@ -421,6 +421,16 @@ given. Stream 85 should prove the first three:
 - `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
   that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
 
+[EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
+
+- `Tight`: no LOAD ends later than its sections. `LoadStage.Laid` should say so. Stream 85.
+- `Usual` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
+  one run, and there are ordinary data and no large data. Streams 83 and 85.
+- `Taken`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value` and keeps the
+  results. `.bss` is the first zero-filled section, and no option gives a section an address.
+- `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
+- The values for the ELF header, which only names such as `__ehdr_start` need.
+
 [LocalStage](../verification/aeneas/LocalStage.lean) does the same for local symbols of files without IFUNCs, whose values
 `visit` in `bald-layout-local-value` stores. It takes as given that the driver calls it with the finished tables for each
 local symbol, and that `section_sym_value` is the function that `SymbolStage` is about.
@@ -1210,10 +1220,12 @@ These parts have no proof about Rust yet:
   [GlobalStage](../verification/aeneas/GlobalStage.lean) derives `missing` from it, and the field `values` for
   names, under [assumptions about symbol values](#stream-10-rust-equivalence). [ImageNames](../verification/aeneas/ImageNames.lean) proves which edge
   of the image names such as `_end` stand for, and that the reference accepts these values if the edges are right (`Edges`).
+  [EdgeStage](../verification/aeneas/EdgeStage.lean) derives `Edges` for an ordinary GNU mode image with data, under
+  [assumptions about symbol values](#stream-10-rust-equivalence).
   `LocalStage` does so for local symbols, one at a time. [NamedBounds](../verification/aeneas/NamedBounds.lean)
   proves which ends of a section names such as `__start_x` and `__init_array_start` stand for, and that these serve the reference
   (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`). Left: those assumptions,
-  `Edges` from `prepare_globals`, and `Follows` from the tables of stage 83.
+  `Edges` for images without data and in LLD mode, and `Follows` from the tables of stage 83.
 - **The thread-local block.** `TlsStage.template` derives `template` from `tls_layout_in` and the places
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
   GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.

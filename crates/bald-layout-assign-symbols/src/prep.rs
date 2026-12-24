@@ -4,6 +4,7 @@ use bald_input_types::{GlobalId, SectionId};
 use bald_iplt_table::IpltSlotId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::SectionNames;
+use bald_layout_symbol_range::edges;
 use bald_layout_types::{DynInfo, IPLT_ENTRY_SIZE, TlsInfo};
 use bald_resolve_types::{Definition, Resolution};
 /// Keep the missing-placement diagnostic off every resolved global's path.
@@ -268,7 +269,6 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     let end_of = |s: &&OutputSection| s.addr + s.size;
     let mut image_end = image.last().map_or(vaddr, end_of);
     // The last initialized section, ahead of the trailing NOBITS run.
-    let ordinary = |s: &&OutputSection| arch != Arch::X86_64 || s.flags & (1 << 28) == 0;
     let gnu_plt = script.filter(|s| !s.lld).map(|s| s.z.now && !s.z.norelro);
     let statement = |section: &OutputSection| {
         bald_layout_insert_contract::target_order(arch, gnu_plt, &section.name, section.flags, section.sh_type)
@@ -281,16 +281,11 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
             by_name.get(name).map(|id| statement(&outsecs[*id]))
         })
     };
-    let initialized = |s: &&&OutputSection| {
-        !s.is_nobits()
-            && (lld || !(relro_range.0 <= s.addr && s.addr < relro_range.1))
-            && ordinary(s)
-            && (lld
-                || inserted_at(s).is_none_or(|(position, after)| {
-                    position < data1_statement || position == data1_statement && !after
-                }))
+    let before_data1 = |s: &OutputSection| {
+        lld || inserted_at(s)
+            .is_none_or(|(position, after)| position < data1_statement || position == data1_statement && !after)
     };
-    let file = image.iter().rfind(initialized);
+    let file = edges::last_initialized(&image, (arch, lld), relro_range, before_data1).map(|index| &image[index]);
     let mut file_backed_end = file.map_or(empty_text_cursor.unwrap_or(base), end_of);
     // A default empty description can survive without being placed (-n).
     // GNU default/INSERT bounds align that logical cursor below; other
@@ -336,7 +331,8 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     // the data statements, including BEFORE .data1, precedes edata too.
     let empty_data = file.is_none_or(|section| section.flags & SHF_WRITE == 0)
         && !image.iter().any(|section| {
-            initialized(&section)
+            edges::initialized(section, (arch, lld), relro_range)
+                && before_data1(section)
                 && (section.flags & SHF_WRITE != 0
                     || inserted_at(section).is_some_and(|(position, after)| {
                         data_statement <= position
@@ -393,7 +389,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         if let Some((position, after)) = inserted_at(section) {
             position < bss_statement || position == bss_statement && !after
         } else {
-            (ordinary(section) || section.flags & SHF_EXECINSTR != 0)
+            (edges::ordinary(section, arch) || section.flags & SHF_EXECINSTR != 0)
                 && bss.map_or_else(|| statement(section) < bss_statement, |bss| section.rank < bss.rank)
         }
     };
@@ -440,7 +436,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
             .rfind(|s| s.flags & SHF_WRITE == 0 && is_exec(s) && script.is_none())
             .or_else(|| image.iter().rfind(|s| s.flags & SHF_WRITE == 0))
     } else {
-        image.iter().skip_while(|s| !is_exec(s)).take_while(|s| is_exec(s)).last()
+        edges::last_code(&image).map(|index| &image[index])
     };
     let exec_end =
         exec.map_or_else(|| empty_text_cursor.map_or(base, |cursor| empty_data_cursor.text_end(cursor)), end_of);
