@@ -2,12 +2,29 @@
 use bald_elf_replace_elf::Rela;
 use bald_elf_replace_object::{Group, Object};
 use bald_elf_types::{SHF_ALLOC, SHT_NOBITS, STB_LOCAL};
+use rustc_hash::FxHashMap;
+
+/// An object, and its first COMDAT group of each signature.
+pub struct Copies<'o, 'a> {
+    object: &'o Object<'a>,
+    groups: FxHashMap<&'a [u8], &'o Group<'a>>,
+}
+impl<'o, 'a> Copies<'o, 'a> {
+    pub fn of(object: &'o Object<'a>) -> Self {
+        let mut groups = FxHashMap::default();
+        for group in object.groups.iter().filter(|group| group.comdat) {
+            groups.entry(group.signature).or_insert(group);
+        }
+        Self { object, groups }
+    }
+}
 
 /// Whether the copies `a` and `b` have of the group `signature` are the same
 /// to a link: loaded sections of the same names, bytes and relocations, each
 /// against the same global name or place in the group.
-pub fn copy(par: &bald_par::Par, a: &Object<'_>, b: &Object<'_>, signature: &[u8]) -> bool {
-    let (Some(here), Some(there)) = (group(a, signature), group(b, signature)) else { return false };
+pub fn copy(par: &bald_par::Par, a: &Copies<'_, '_>, b: &Copies<'_, '_>, signature: &[u8]) -> bool {
+    let (Some(here), Some(there)) = (a.groups.get(signature), b.groups.get(signature)) else { return false };
+    let (a, b) = (a.object, b.object);
     let (here, there) = (loaded(a, here), loaded(b, there));
     let target = |object: &Object<'_>, sections: &[usize], rela: &Rela| {
         let symbol = object.symbols.get(rela.sym as usize)?;
@@ -37,10 +54,6 @@ pub fn copy(par: &bald_par::Par, a: &Object<'_>, b: &Object<'_>, signature: &[u8
                         && to == target(b, &there, q)
                 })
         })
-}
-
-fn group<'o, 'a>(object: &'o Object<'a>, signature: &[u8]) -> Option<&'o Group<'a>> {
-    object.groups.iter().find(|group| group.comdat && group.signature == signature)
 }
 
 /// The members of `group` that a link places in memory.
