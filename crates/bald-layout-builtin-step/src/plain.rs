@@ -55,6 +55,26 @@ struct Within {
     tbss: Option<u64>,
 }
 
+/// The section that GNU ld pads: the first `.bss` with memory, unless `word` is zero.
+pub fn padded_bss(outsecs: &[OutputSection], word: u64) -> Option<usize> {
+    if word == 0 {
+        return None;
+    }
+    let mut index = 0;
+    while index < outsecs.len() {
+        let section = &outsecs[index];
+        if section.size != 0 && is_bss(&section.name) {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn is_bss(name: &[u8]) -> bool {
+    matches!(name, b".bss")
+}
+
 /// Give every LOAD and its sections places after the headers, which end at the cursor. The first
 /// LOAD maps the headers too, or they get a LOAD of their own. `base` moves down to a page boundary.
 pub fn layout_with_headers(

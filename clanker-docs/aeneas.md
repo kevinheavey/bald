@@ -833,6 +833,8 @@ The suite replaced 379 Kani harnesses:
   file, also one without file bytes: it states the page as its alignment if it does not start on the wider
   one that a section asks for. The theorem composes the
   calls; it does not translate the code between them.
+- [PaddedBss](../verification/aeneas/PaddedBss.lean): `plain::padded_bss` chooses the section that GNU ld pads to whole
+  words, the first `.bss` with memory (`found`), so no other section grows (`named`).
 - [HeadStage](../verification/aeneas/HeadStage.lean): the same for `plain::layout_with_headers`, which
   `bald-layout-builtin-segments` calls for a default layout. It moves the image base down to a page
   boundary and adds the LOAD of the headers. The base stays on a page, and every byte of the headers
@@ -859,8 +861,9 @@ The suite replaced 379 Kani harnesses:
   `.data.rel.ro` and `.bss.rel.ro`, and that `order_sections`, which is not translated, stores the rank that it computes.
 - [OrderNotes](../verification/aeneas/OrderNotes.lean): GNU mode moves notes after the sort. `arranged` composes both calls: the
   final order still has what the layout needs (`SectionOrder.Final`), and writable sections in the order of their ranks.
-  `ahead` derives `RelroPlace.Ahead` from that and from `LoadStage.Padded` (only the section that GNU ld pads changes its size). It assumes that the notes that move are read-only. Bald and GNU ld also move a
-  writable note, for which the GNU assembler warns. Without a build ID, Bald then puts it into the LOAD of the RELRO
+  `ahead` derives `RelroPlace.Ahead` from that, from `LoadStage.Padded` (only the section that GNU ld pads
+  changes its size) and from `PaddedBss`. It assumes that the notes that move are read-only and that no `.bss` has the
+  flag SHF_TLS. Bald and GNU ld also move a writable note, for which the GNU assembler warns. Without a build ID, Bald then puts it into the LOAD of the RELRO
   data, and RELRO protects nothing, while GNU ld still protects its data.
 - [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
