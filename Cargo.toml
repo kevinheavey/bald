@@ -516,6 +516,7 @@ bald-input-cache-store = { path = "crates/bald-input-cache-store", version = "9.
 bald-input-cache-types = { path = "crates/bald-input-cache-types", version = "19.0.0" }
 bald-input-copy-hash = { path = "crates/bald-input-copy-hash", version = "3.0.0" }
 bald-input-decompress = { path = "crates/bald-input-decompress", version = "12.0.0" }
+bald-input-decompress-shards = { path = "crates/bald-input-decompress-shards", version = "1.0.0" }
 bald-input-dedup = { path = "crates/bald-input-dedup", version = "23.0.0" }
 bald-input-elf32 = { path = "crates/bald-input-elf32", version = "9.0.0" }
 bald-input-expansion-group = { path = "crates/bald-input-expansion-group", version = "13.0.0" }

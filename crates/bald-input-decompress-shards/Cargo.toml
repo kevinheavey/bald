@@ -1,0 +1,24 @@
+[package]
+name = "bald-input-decompress-shards"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+native-zstd = ["dep:zstd-safe"]
+
+[dependencies]
+bald-par.workspace = true
+memchr.workspace = true
+miniz_oxide = { workspace = true, features = ["block-boundary"] }
+rayon.workspace = true
+ruzstd.workspace = true
+zlib-rs.workspace = true
+zstd-safe = { version = "8.0.0", optional = true, default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

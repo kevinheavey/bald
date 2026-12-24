@@ -2653,12 +2653,24 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-input-decompress-shards",
  "bald-input-storage",
+ "bald-par",
+ "bald-rayon",
+ "miniz_oxide",
+ "rustc-hash",
+ "ruzstd",
+ "zlib-rs",
+]
+
+[[package]]
+name = "bald-input-decompress-shards"
+version = "1.0.0"
+dependencies = [
  "bald-par",
  "bald-rayon",
  "memchr",
  "miniz_oxide",
- "rustc-hash",
  "ruzstd",
  "zlib-rs",
 ]
