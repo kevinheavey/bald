@@ -3,7 +3,9 @@
 
 #![cfg_attr(windows, allow(dead_code))]
 
-use anyhow::{Context as _, Result, bail};
+#[cfg(unix)]
+use anyhow::Context as _;
+use anyhow::{Result, bail};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 #[cfg(unix)]
 mod plugin_copy;
