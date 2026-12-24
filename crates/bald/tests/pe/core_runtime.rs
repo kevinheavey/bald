@@ -1027,6 +1027,27 @@ fn mingw_library_search_skips_other_machines() {
     assert_eq!(code, Some(5));
 }
 
+/// GNU `ld -r` joins the `.debug_frame$<name>` COMDATs of an object into one
+/// COMDAT section that has a definition symbol for each and no leader. It
+/// belongs to its object alone.
+#[test]
+fn mingw_partial_link_joins_debug_frame_comdats() {
+    let (assembler, ld) = (mingw_tool("x86_64", "as"), mingw_tool("x86_64", "ld"));
+    skip_unless!(has(&assembler) && has(&ld), "skipping: x86_64 mingw-w64 not installed");
+    let t = P::new();
+    write_fixture(
+        t.path("a.s"),
+        ".globl main\nmain: ret\n.section .debug_frame$f,\"dr\"\n.linkonce discard\n.ascii \"frame f \"\n\
+         .section .debug_frame$g,\"dr\"\n.linkonce discard\n.ascii \"frame g \"\n",
+    );
+    run(command_in(&assembler, t.dir.path()).args(["a.s", "-o", "a.o"]));
+    run(command_in(&ld, t.dir.path()).args(["-r", "a.o", "-o", "r.o"]));
+    let lld = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    run(command_in(&lld, t.dir.path()).args(["-m", "i386pep", "-e", "main", "r.o", "-o", "out.exe"]));
+    let image = std::fs::read(t.path("out.exe")).unwrap();
+    assert!(image.windows(16).any(|bytes| bytes == b"frame f frame g "));
+}
+
 /// A C++ inline function's `.debug_frame$<name>` is a COMDAT like its code:
 /// the copies that lose selection go with it, as GNU ld drops them, rather
 /// than leaving duplicate FDEs for address zero.

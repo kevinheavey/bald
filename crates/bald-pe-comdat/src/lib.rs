@@ -214,8 +214,11 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                         } else if matches!(
                             symbol.storage_class,
                             IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL
-                        ) && symbol.aux_count == 0
+                        ) && (symbol.aux_count == 0 || symbol.value != 0)
                         {
+                            // Past the start, a symbol with an aux record is
+                            // the definition of another fragment: GNU `ld -r`
+                            // joins the `.debug_frame$...` COMDATs into one.
                             *local = true;
                         }
                     }
