@@ -11,11 +11,13 @@ pub struct CliFailure {
     color: Option<bool>,
     /// A line printed after the error, once.
     note: Option<&'static str>,
+    /// Whether the report gives the error's category, as `error[category]:`.
+    tagged: bool,
 }
 
 impl CliFailure {
     pub fn new(error: bald_error_core::Error) -> Self {
-        Self { error, exit_code: NonZeroU8::MIN, color: None, note: None }
+        Self { error, exit_code: NonZeroU8::MIN, color: None, note: None, tagged: true }
     }
 
     pub fn categorized(kind: ErrorKind, error: impl Into<anyhow::Error>) -> Self {
@@ -43,8 +45,10 @@ impl CliFailure {
     }
 
     /// Keep a detected frontend's policy when the caller supplied a fallback.
-    pub fn with_default_color(self, color: bool) -> Self {
-        Self { color: self.color.or(Some(color)), ..self }
+    /// A command line for link.exe reports a plain `error:`, since MSBuild
+    /// takes no line that has `error[` for an error.
+    pub fn with_frontend(self, color: bool, link_exe: bool) -> Self {
+        Self { color: self.color.or(Some(color)), tagged: !link_exe, ..self }
     }
 
     pub fn with_note(self, note: &'static str) -> Self {
@@ -56,10 +60,37 @@ impl CliFailure {
         self.report_as("bald");
     }
 
+    /// Print each error of the failure (a blank line separates them) as a
+    /// line starting `NAME: error: `; false if this process does not print.
+    #[cold]
+    fn report_untagged(&self, name: &str, color: bool) -> bool {
+        use std::io::Write as _;
+        if bald_env::isolated::active() || bald_error::already_reported(&self.error) {
+            return false;
+        }
+        let bytes = bald_error::display_bytes(&self.error).unwrap_or_else(|| format!("{:#}", self.error).into_bytes());
+        let bytes = bald_input_file_name::restore(&bytes);
+        let head = if color { "\x1b[1;31merror:\x1b[0m" } else { "error:" };
+        let mut stderr = std::io::stderr().lock();
+        let mut rest: &[u8] = &bytes;
+        while !rest.is_empty() {
+            let end = rest.windows(2).position(|pair| pair == b"\n\n").map_or(rest.len(), |at| at + 2);
+            let _ = write!(stderr, "{name}: {head} ");
+            let _ = stderr.write_all(&rest[..end]);
+            rest = &rest[end..];
+        }
+        if !bytes.is_empty() {
+            let _ = writeln!(stderr);
+        }
+        true
+    }
+
     /// Print a cold CLI failure under the selected frontend's name.
     pub fn report_as(&self, name: &str) {
         let color = self.color.unwrap_or(false);
-        bald_error::report_as(name, color, &self.error);
+        if self.tagged || !self.report_untagged(name, color) {
+            bald_error::report_as(name, color, &self.error);
+        }
         if let Some(note) = self.note {
             if color {
                 eprintln!("{name}: \x1b[1;36mnote:\x1b[0m {note}");

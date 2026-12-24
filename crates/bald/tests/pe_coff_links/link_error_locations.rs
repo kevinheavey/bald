@@ -53,6 +53,20 @@ fn has(text: &str, parts: &[&str]) {
     }
 }
 
+/// MSBuild knows an error by `error:` or `error CODE:`, not by `error[CODE]:`.
+#[test]
+fn lld_link_errors_have_the_form_msbuild_reads() {
+    let t = P::new();
+    for args in [&["missing.obj"][..], &["/base:zz"]] {
+        assert!(fails(lld_link(&t, args)).starts_with("bald: error: "));
+    }
+    if clang_tools(&[]) {
+        cc_for(&t, X64, "u.c", "void a(void); void b(void); void start(void) { a(); b(); }\n", &[]);
+        let error = fails(lld_link(&t, &["u.obj"]));
+        has(&error, &["bald: error: undefined symbol `a`\n", "\n\nbald: error: undefined symbol `b`\n"]);
+    }
+}
+
 /// CodeView gives each use's line, on every machine.
 #[test]
 fn undefined_symbols_name_their_codeview_lines_and_functions() {
