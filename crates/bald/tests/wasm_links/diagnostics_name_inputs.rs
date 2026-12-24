@@ -3,6 +3,7 @@
 
 use crate::support::{archive, compile, link, setup_with_ar};
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_wasm_objects::gc_links::archive_bytes;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -59,12 +60,10 @@ fn inputs_that_are_not_objects_say_so() {
     assert_mentions(&stderr, &["module.wasm: missing linking metadata: final modules are not object files"]);
     // A member's name appears once.
     let bytes = std::fs::read(&start).unwrap();
-    let cut = write_fixture(dir.join("cut.o"), &bytes[..bytes.len() / 2]);
-    let library = dir.join("libcut.a");
-    // No symbol table, which `llvm-ar` cannot make for a cut object.
-    Command::new("llvm-ar").arg("rcS").args([&library, &cut]).checked_output();
+    // Not `llvm-ar`, which can abort on a cut object even without a symbol table.
+    let library = write_fixture(dir.join("libcut.a"), archive_bytes(&bytes[..bytes.len() / 2]));
     let stderr = refused(dir, &["--whole-archive"], &[&start, &library]);
-    assert_eq!(stderr.matches("libcut.a(cut.o)").count(), 1, "{stderr}");
+    assert_eq!(stderr.matches("libcut.a(member.o)").count(), 1, "{stderr}");
 }
 
 #[test]

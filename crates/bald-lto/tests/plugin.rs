@@ -42,7 +42,7 @@ fn a_fatal_message_ends_the_process_without_the_plugins_destructors() {
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("bald: error: fatal during claim"), "{stderr}");
+    assert!(stderr.contains("bald: error: a.o: fatal during claim"), "{stderr}");
     assert_eq!(output.status.code(), Some(1), "{stderr}");
 }
 

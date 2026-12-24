@@ -211,9 +211,11 @@ fn stub_symbols_that_depend_on_each_other() {
         stubs += &format!("s{i}: {next}\n");
     }
     let stubs = save(dir.path(), "stubs.so", stubs);
-    // The first dependency nothing defines is a stub symbol itself.
+    // The dependencies nothing defines are stub symbols themselves.
     let error = link(dir.path(), &[&a, &stubs], None).unwrap_err().to_string();
-    assert_eq!(error, "undefined symbol: s1. Required by a stub library symbol");
+    let first = format!("{}: undefined symbol: s1. Required by s0\n", stubs);
+    assert!(error.starts_with(&first), "{error}");
+    assert!(error.ends_with(&format!("to see all {} more)", MANY - 1 - 20)), "{error}");
 }
 
 /// Each member's constructor calls into the next member, so each is live only
