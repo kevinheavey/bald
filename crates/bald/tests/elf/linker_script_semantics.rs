@@ -1110,6 +1110,50 @@ fn partial_scripts_type_symbol_only_sections_by_their_names() {
     }
 }
 
+/// GNU ld gives an orphan to the first description of its name that holds its
+/// class, or only assigns symbols. Under `-r` Bald chose the one an earlier
+/// input had fed, so constructors changed order; and it skipped the latter.
+#[test]
+fn orphans_join_the_first_description_open_to_them() {
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
+    let mut object = |tag: u8, extra: &str| {
+        let source = format!(
+            ".section .init_array,\"aw\",@init_array\n.quad {tag}\n\
+             .section .init_array.200,\"aw\",@init_array\n.quad {tag}2\n{extra}"
+        );
+        t.object(&format!("orphan{tag}.s"), &source)
+    };
+    let (first, second) = (object(1, ".globl _start\n.text\n_start: ret\n"), object(2, ""));
+    let bald = bald_bfd_executable();
+    for body in [
+        "{ *orphan2.o(.init_array .init_array.*) } .init_array : { *(.init_array.*) }",
+        "{ *orphan2.o(.init_array) } .init_array : { *orphan1.o(.init_array.*) }",
+        "{ mark = .; } .init_array : { *orphan1.o(.init_array.*) }",
+        "{ *orphan1.o(.init_array.*) } .init_array : { mark = .; }",
+        "{ *(.none) } .init_array : { *orphan1.o(.init_array.*) }",
+    ] {
+        let script = t.write("orphans.ld", format!("SECTIONS {{ .init_array : {body} }}\n"));
+        for args in [&["-r"][..], &[]] {
+            let [expected, observed] = [Path::new(&ld), bald.as_path()].map(|linker| {
+                let output = t.path("orphans.out");
+                run_script(Command::new(linker).args(args), &script, &[&first, &second], &output);
+                let bytes = std::fs::read(&output).unwrap();
+                let table = readelf_ok(&["-SW"], &output);
+                let sections = table.lines().filter_map(|line| line.split_once("] .init_array "));
+                sections
+                    .map(|(_, line)| {
+                        let field = |at| line.split_whitespace().nth(at).unwrap();
+                        let [offset, size] = [2, 3].map(|at| usize::from_str_radix(field(at), 16).unwrap());
+                        bytes[offset..][..size].iter().step_by(8).copied().collect::<Vec<u8>>()
+                    })
+                    .filter(|entries| !entries.is_empty())
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(expected, observed, "{args:?} {body}");
+        }
+    }
+}
+
 fn check_common_script(script: &str, reads_common: bool, partial: bool) {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let target = if reads_common { "result" } else { "datum" };

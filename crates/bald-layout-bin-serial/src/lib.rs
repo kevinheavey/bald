@@ -389,7 +389,9 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
         } else {
             match rank.spec().and_then(|spec| bindings.command(spec, name)) {
                 Some(command) => outsecs.get_script_sec(name, flags, sh_type, command),
-                None if relocatable && !opts.mode.lld() => partial_secs.section(&mut outsecs, name, flags, sh_type),
+                None if relocatable && !opts.mode.lld() => (orphan_classes.as_ref())
+                    .and_then(|classes| classes.partial(&mut outsecs, name, flags, sh_type))
+                    .unwrap_or_else(|| partial_secs.section(&mut outsecs, name, flags, sh_type)),
                 None => match &orphan_classes {
                     Some(classes) => {
                         let (name, sh_type) =

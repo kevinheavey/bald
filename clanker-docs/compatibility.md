@@ -628,6 +628,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   with an assignment or `FILL` matches `w`. (GNU ld also makes the former
   match `w` if an earlier statement uses its `ADDR` or `LOADADDR`; Bald does
   not.)
+- In GNU mode an orphan joins the only description of its name when that holds
+  nothing but data statements, as in LLD; GNU ld writes a second section of
+  that name. The first orphan of an otherwise empty description does not fix
+  its class either: one of another class (`@nobits`, not allocated) joins it
+  too, where GNU ld separates them.
 - In a scripted output section, branch veneers go beside code where a branch
   reaches such a place, as in GNU ld and LLD, rather than into a table that the
   script bounds with symbols.
