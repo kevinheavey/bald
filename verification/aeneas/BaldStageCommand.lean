@@ -422,11 +422,14 @@ theorem root_same {b : Bald σ} {w : String} (h : Rooted b.link.args.sysroot w) 
     rw [e]
     simp only [named_text text]
 
+/-- The machine of `-m`, or else x86-64. -/
+def wanted (b : Bald σ) : SystemLink.Machine :=
+  ((b.optimization.args.emulation.map CommandOptions.code).bind SystemLink.Machine.ofCode).getD .x86
+
 /-- Where both programs look for libraries: the directories of the command, then the usual ones of the target. -/
 def searched (b : Bald σ) (dirs : List String) : List String :=
   (dirs ++ if b.common.information.no_standard_libraries then [] else
-    standardDirs (((b.optimization.args.emulation.map CommandOptions.code).bind SystemLink.Machine.ofCode).getD .x86)).map
-      (LinkReference.ScriptSource.rooted (root b))
+    standardDirs (wanted b)).map (LinkReference.ScriptSource.rooted (root b))
 
 /-- **Stage 90, for the options of covered lines.** They say the same in both programs, and so do the
 inputs and search directories. `raw` is the command without response files, and `words` has
@@ -438,7 +441,8 @@ theorem options {files : Files} {args raw words : List String}
     {b : Bald σ} (start : Default b) :
     ∃ b' last, ReadAll rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
-      Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs := by
+      Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs ∧
+      s.job.wanted = wanted b' := by
   have steps : (interpret args : Snapshot State).run files =
       ((CoreLink.Command.expand .gnu 16 args : Snapshot _).run files >>= fun w =>
         (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files >>= fun s =>
@@ -462,10 +466,14 @@ theorem options {files : Files} {args raw words : List String}
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
   rw [closed,shut] at items
-  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact root_same h.more.root,?_⟩
+  have wanted : t.job.wanted = wanted b' := by
+    unfold Job.wanted BaldStageCommand.wanted
+    rw [h.more.machine]
+  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact root_same h.more.root,?_,
+    by rw [same]; exact wanted⟩
   rotate_left
   · rw [same]
-    unfold Job.searchDirs searched
+    unfold Job.searchDirs Job.wanted searched BaldStageCommand.wanted
     simp only [root_same h.more.root,h.more.machine,h.more.standard]
     cases b'.common.information.no_standard_libraries <;> rfl
   rw [same]

@@ -1,9 +1,6 @@
 import LinkReferenceScriptCombine
-import DynScriptPlan
-import LinkObjects
-import CoreLinkDisk
-import LinkReferenceThin
 import LinkReferenceSearch
+import LinkReferenceSuits
 
 /-! Resolve the input-producing part of a script in argument order.
 Expand INCLUDE at its lexical position, including inside a SECTIONS body.
@@ -52,6 +49,8 @@ structure State where
   inputs : Array Argument := #[]
   startup : Option String := none
   machine : Option Nat := none
+  /-- Libraries for other machines are passed over. -/
+  wanted : SystemLink.Machine := .x86
   /-- Scripts that were read on the way to the inputs. -/
   scripts : Array String := #[]
   deriving Repr
@@ -65,32 +64,17 @@ def rooted (sysroot path : String) : String :=
 def State.files (s : State) : List Argument :=
   (s.startup.toList.map (.file · {})) ++ s.inputs.toList
 
-def target (name : String) : Option Nat :=
-  match name with
-  | "i386:x86-64" | "elf64-x86-64" => some 62
-  | "i386:x64-32" | "elf32-x86-64" => some 0x1003e
-  | "i386" | "elf32-i386" => some 3
-  | "arm" | "elf32-littlearm" => some 40
-  | "s390:64-bit" | "elf64-s390" => some 22
-  | "m68k" | "elf32-m68k" => some 4
-  | "sh" | "sh4" | "elf32-sh-linux" => some 42
-  | "powerpc" | "powerpc:common" | "elf32-powerpc" => some 20
-  | "sparc:v9" | "elf64-sparc" => some 43
-  | "powerpc:common64" | "powerpc64" | "powerpc64le" | "elf64-powerpcle" => some 21
-  | "loongarch" | "loongarch64" | "elf64-loongarch" => some 258
-  | "aarch64" | "elf64-littleaarch64" => some 183
-  | "riscv" | "riscv:rv64" | "elf64-littleriscv" => some 243
-  | _ => none
-
 def constrain (s : State) (name : String) : ResultOf State := do
   let some machine := target name | throw "unsupported script target"
   unless s.machine.all (· == machine) do throw "inconsistent script targets"
   return {s with machine := some machine}
 
-def inputPath [Disk m] (dirs : List String) (name : String) (static fromScript : Bool) : m String := do
+def State.suits [Disk m] (s : State) : String → m Bool := LinkReference.ScriptSource.suits s.wanted
+
+def inputPath [Disk m] (s : State) (name : String) (static fromScript : Bool) : m String := do
   if name.startsWith "-l" && name.length > 2 then
-    return ← library dirs (name.drop 2).toString static
-  if fromScript then return ← locate dirs name false
+    return ← library s.suits s.dirs (name.drop 2).toString static
+  if fromScript then return ← locate s.suits s.dirs name false
   return name
 
 def searched (name : String) (flags : Flags) : Flags :=
@@ -136,18 +120,6 @@ def constraint [Disk m] (s : State) (t : String) (names : List String) : m State
     Disk.lift (constrain s name)
   | _,_ => Disk.fail s!"invalid {t} arguments"
 
-def words (src : String) : Option Script.Words := do
-  let ps ← Script.lex src.length src.toList
-  return (Script.chunks ps).toList.map String.join
-
-/-- An input that is neither ELF nor an archive but plain text is a
-library script, as in glibc's libc.so and libm.a. -/
-def libraryScript [Disk m] (path : String) : m (Option String) := do
-  let b ← Disk.read path
-  if b.isEmpty || b.size > 65536 || b.data[0]? == some 0x7f || isArchive b || Thin.magic b ||
-      b.data.contains 0 then return none
-  return String.fromUTF8? b
-
 /-- Whether a path lies in the sysroot, by its spelling. -/
 def inside (sysroot path : String) : Bool :=
   let parts := fun (s : String) => (s.startsWith "/",(s.splitOn "/").filter fun x => x != "" && x != ".")
@@ -160,14 +132,14 @@ names files of that system. A relative name can lie next to the script, and is
 looked for there before the working directory and the search directories. -/
 def scriptPath [Disk m] (s : State) (script name : String) (static : Bool) : m String := do
   if name.startsWith "-l" && name.length > 2 then
-    return ← library s.dirs (name.drop 2).toString static
+    return ← library s.suits s.dirs (name.drop 2).toString static
   if name.startsWith "=" then return rooted s.sysroot name
   if name.startsWith "/" then return if inside s.sysroot script then s.sysroot ++ name else name
   if let some dir := (System.FilePath.mk script).parent then
     let near := (dir / name).toString
-    if ← Disk.present near then return near
-  if ← Disk.present name then return name
-  locate s.dirs name true
+    if ← usable s.suits near then return near
+  if ← usable s.suits name then return name
+  locate s.suits s.dirs name true
 
 /-- Put the words of a file in place of each INCLUDE in a library script, and list the files. -/
 def spliced [Disk m] (dirs : List String) : Nat → Script.Words → m (Script.Words × List String)
@@ -175,7 +147,7 @@ def spliced [Disk m] (dirs : List String) : Nat → Script.Words → m (Script.W
   | fuel+1,ts => do
     let some i := ts.idxOf? "INCLUDE" | return (ts,[])
     let file::rest := ts.drop (i+1) | Disk.fail "missing INCLUDE filename"
-    let path ← locate dirs (Script.unquote file) false
+    let path ← locate (fun _ => pure true) dirs (Script.unquote file) false
     let some more := words (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
     let (ts,paths) ← spliced dirs fuel (ts.take i ++ more ++ rest)
     return (ts,path::paths)
@@ -227,7 +199,7 @@ def scriptDepth : Nat := 64
 mutual
 def State.expand [Disk m] (s : State) (fromScript : Bool) : Argument → m (State × List Argument)
   | .file name flags => do
-    resolve scriptDepth s (searched name flags) (← inputPath s.dirs name flags.static fromScript)
+    resolve scriptDepth s (searched name flags) (← inputPath s name flags.static fromScript)
   | .group items => do
     let (s,xs) ← s.expandAll fromScript items
     return (s,[.group xs])
@@ -258,8 +230,10 @@ def applyDirective [Disk m] (s : State) (flags : Flags) (t : String) (args : Scr
     s.add (.group files) true
   | "STARTUP",[(name,_)] =>
     if s.startup.isSome then Disk.fail "duplicate STARTUP"
-    return {s with startup := some (← inputPath s.dirs name flags.static true)}
-  | "OUTPUT_ARCH",_ | "TARGET",_ | "OUTPUT_FORMAT",_ => constraint s t (names.map Prod.fst)
+    return {s with startup := some (← inputPath s name flags.static true)}
+  | "OUTPUT_ARCH",_ | "TARGET",_ | "OUTPUT_FORMAT",_ =>
+    let s ← constraint s t (names.map Prod.fst)
+    return {s with wanted := (s.machine.bind SystemLink.Machine.ofCode).getD s.wanted}
   | _,_ => Disk.fail s!"invalid {t} arguments"
 
 /-- A file may appear again once its expansion has finished. Use the
@@ -269,7 +243,7 @@ def expand [Disk m] : Nat → List String → State → String → Flags → m (
   | 0,_,_,_,_ => Disk.fail "script include depth exceeded"
   | fuel+1,active,init,name,flags => do
     let parent := (active.head?.bind fun p => (System.FilePath.mk p).parent).toList.map (·.toString)
-    let path ← locate (init.dirs ++ parent) name false
+    let path ← locate (fun _ => pure true) (init.dirs ++ parent) name false
     let key ← Disk.canonical path
     if active.contains key then Disk.fail s!"cyclic script INCLUDE {name}"
     let some tokens := words (← Disk.text path) | Disk.fail "unsupported script"
@@ -295,8 +269,9 @@ def expand [Disk m] : Nat → List String → State → String → Flags → m (
       if ts.head? == some ";" then ts := ts.tail
     return (s,out.toList)
 
-def read [Disk m] (dirs : List String) (sysroot : String) (items : List Item) : m (State × Option String) := do
-  let mut s : State := {dirs,sysroot}
+def read [Disk m] (wanted : SystemLink.Machine) (dirs : List String) (sysroot : String) (items : List Item) :
+    m (State × Option String) := do
+  let mut s : State := {dirs,sysroot,wanted}
   let mut src := #[]
   for item in items do
     match item with

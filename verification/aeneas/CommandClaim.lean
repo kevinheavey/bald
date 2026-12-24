@@ -9,7 +9,7 @@ open LinkReference LinkReference.ScriptSource CommandWords CommandInputs Command
 open CoreLink (Files Snapshot)
 open bald_args
 open BaldStage (Given Settings)
-open BaldStageCommand (ReadAll root searched settings)
+open BaldStageCommand (ReadAll root searched settings wanted)
 namespace CommandClaim
 variable {σ : Type} [bald_args.Foreign σ]
 
@@ -25,7 +25,7 @@ structure Driver (σ : Type) [bald_args.Foreign σ] where
 
 /-- The command is for x86-64 and has no other root directory. The usual directories depend on both. -/
 def Ordinary (b : CommandOptions.Bald σ) : Prop :=
-  root b = "" ∧ ((b.optimization.args.emulation.map CommandOptions.code).bind SystemLink.Machine.ofCode).getD .x86 = .x86
+  root b = "" ∧ wanted b = .x86
 
 /-- The usual directories, unless the command has `-nostdlib`. -/
 def usual (b : CommandOptions.Bald σ) : List String :=
@@ -138,7 +138,7 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
   have ordinary := handled.ordinary b _ took
   rw [searches ordinary] at opened
   have all := handled.inputs b _ took
-  obtain ⟨⟨gs,found,exists_⟩,same⟩ := opened (d.look files b s.job.dirs) ordinary.1 (fun i m => (all i m).1) (fun i m => (all i m).2)
+  obtain ⟨⟨gs,found,exists_⟩,same⟩ := opened (d.look files b s.job.dirs) ordinary.1 ordinary.2 (fun i m => (all i m).1) (fun i m => (all i m).2)
   obtain ⟨ts,made⟩ := exists_ (CommandGathered.prepared read prepared static)
   exact ⟨(settings b args,ts),⟨b,_,gs,took,found,made,rfl⟩,same gs ts found made⟩
 
