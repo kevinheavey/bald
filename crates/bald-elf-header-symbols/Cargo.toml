@@ -10,6 +10,8 @@ rust-version.workspace = true
 
 [dependencies]
 bald-undefined-diagnose.workspace = true
+bald-env.workspace = true
+bald-layout-dump.workspace = true
 bald-layout-control.workspace = true
 bald-layout-options.workspace = true
 bald-layout-placement.workspace = true

@@ -70,6 +70,8 @@ vars! {
     InternalTestIncrementalCodeLevel = "BALD_INTERNAL_TEST_INCREMENTAL_CODE_LEVEL",
     /// Narrows the AArch64 (and ARM, PowerPC) branch range to force thunks.
     InternalTestAarch64BranchRange = "BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE",
+    /// A file for the layout of an ELF link, which `verification/image_stage.py` checks.
+    InternalTestLayoutDump = "BALD_INTERNAL_TEST_LAYOUT_DUMP",
     /// `0` keeps PE relinks to the in-place patch.
     InternalTestPeReplace = "BALD_INTERNAL_TEST_PE_REPLACE",
     /// `1` aborts a patch commit just before its final cache marker.
@@ -665,6 +667,12 @@ pub fn internal_user_cache() -> Option<PathBuf> {
 /// A forced incremental code-reserve level, for tests of small images.
 pub fn incremental_code_level() -> Option<u8> {
     checked(incremental_code_level_value())
+}
+
+/// Where to describe the finished layout of an ELF link.
+#[inline]
+pub fn layout_dump() -> Option<PathBuf> {
+    hook(Var::InternalTestLayoutDump).map(PathBuf::from)
 }
 
 fn incremental_code_level_value() -> Parsed<Option<u8>> {
