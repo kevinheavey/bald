@@ -515,7 +515,16 @@ impl Facts {
         let mut naming: rustc_hash::FxHashMap<Vec<u8>, Vec<usize>> = rustc_hash::FxHashMap::default();
         for i in relocations {
             let from = elf.sections[i].info as usize;
-            let unwinding = elf.section_name(from) == Some(&b".eh_frame"[..]);
+            // Unwind records hold for the functions they describe.
+            if elf.section_name(from) == Some(&b".eh_frame"[..]) {
+                let at = |sym: u32| symbols.get(sym as usize).filter(|s| s.in_section()).map(|s| s.shndx as usize);
+                for (function, named) in bald_elf_replace_eh::users::of(elf.bytes(from)?, &elf.relas(par, i)?, at)? {
+                    for to in named.into_iter().filter_map(at).filter(|&to| to != function) {
+                        referred.entry(to).or_default().push(function);
+                    }
+                }
+                continue;
+            }
             for rela in elf.relas(par, i)? {
                 let Some(symbol) = symbols.get(rela.sym as usize) else { continue };
                 if symbol.in_section() {
@@ -523,7 +532,7 @@ impl Facts {
                     if to != from {
                         referred.entry(to).or_default().push(from);
                     }
-                } else if !unwinding && symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_LOCAL {
+                } else if symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_LOCAL {
                     let users = naming.entry(elf.symbol_name(table, *symbol)?.to_vec()).or_default();
                     if !users.contains(&from) {
                         users.push(from);

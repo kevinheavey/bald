@@ -1,3 +1,4 @@
+pub mod users;
 use bald_eh_frame_read::{
     Entry, Format, Record,
     augmentation::{Cie, replacement_cie},
