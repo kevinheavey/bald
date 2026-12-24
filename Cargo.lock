@@ -10159,6 +10159,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-riscv-encoding",
  "bald-script-expr",
+ "bald-script-name",
  "bald-script-operators",
  "bald-script-sections",
 ]

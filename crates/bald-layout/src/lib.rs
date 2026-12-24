@@ -325,7 +325,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 par,
                 (files, resolution),
                 &layout,
-                (retry.pinned, retry.relax, script),
+                ((retry.pinned, retry.addressed), retry.relax, script),
                 entry,
                 self.inputs.folds,
             )?)
@@ -336,7 +336,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 resolution,
                 &layout,
                 relax,
-                (retry.pinned, script),
+                ((retry.pinned, retry.addressed), script),
             )?)
         } else {
             None
