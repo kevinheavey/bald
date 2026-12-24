@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 enum Names {
     All,
-    Listed(bald_version_script::DynamicList),
+    Listed(Box<bald_version_script::DynamicList>),
 }
 
 /// The names `changed` defines that `script` makes local: with GNU ld, only in an image with a dynamic section.
@@ -46,7 +46,7 @@ impl Policy {
         let names = if elf.linking.export_dynamic || shared {
             Names::All
         } else {
-            Names::Listed(elf.dynamic.dynamic_list.clone()?)
+            Names::Listed(Box::new(elf.dynamic.dynamic_list.clone()?))
         };
         // A script without named versions only says which names stay
         // global, and every export is of the base version.

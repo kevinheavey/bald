@@ -19,7 +19,10 @@ pub struct DynamicList {
     exact: FxHashSet<Vec<u8>>,
     globs: AnyPattern,
     all_data: bool,
-    cpp: Vec<Pattern>,
+    /// Whether an `extern "C++"` entry asks for demangled names.
+    has_cpp: bool,
+    exact_cpp: FxHashSet<Vec<u8>>,
+    cpp: AnyPattern,
 }
 impl DynamicList {
     /// User list provenance differs from the built-in all-data filter,
@@ -50,7 +53,13 @@ impl DynamicList {
         self.lld = lld;
         for node in Arc::unwrap_or_clone(script.nodes) {
             node.globals.into_iter().for_each(|pattern| self.add(pattern));
-            self.cpp.extend(node.cpp_globals);
+            for pattern in node.cpp_globals {
+                self.has_cpp = true;
+                match pattern.into_exact() {
+                    Ok(name) => _ = self.exact_cpp.insert(name),
+                    Err(glob) => self.cpp.push(glob),
+                }
+            }
         }
         Ok(())
     }
