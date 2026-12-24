@@ -268,6 +268,16 @@ impl LinkStorage {
         self.with_arena(|arena| arena.slice(len, fill))
     }
     #[inline(always)]
+    pub fn slice_uninit<T>(&self, len: usize) -> &mut [std::mem::MaybeUninit<T>] {
+        self.with_arena(|arena| arena.slice_uninit(len))
+    }
+    /// Zeros for the relocation tables of an object. This is apart from `slice`,
+    /// because code that several crates share is not inlined.
+    #[inline(always)]
+    pub fn relocation_slots(&self, len: usize) -> &mut [u32] {
+        self.with_arena(|arena| arena.slice(len, 0u32))
+    }
+    #[inline(always)]
     pub fn slice_zeroed<T: bytemuck::Zeroable>(&self, len: usize) -> &mut [T] {
         self.with_arena(|arena| arena.slice_zeroed(len))
     }

@@ -81,8 +81,21 @@ pub(crate) fn addends<'a>(
         let (expanded, _) = bald_input_decompress::decompress_section(storage, raw, target, false, false, lld)?;
         (contents, size) = (Some(expanded), expanded.len() as u64);
     }
+    let maximum = read_addends(&mut rows, data, contents, size, target, machine)?;
+    Ok((Relocations::Full(storage.retain(rows).as_slice()), maximum))
+}
+/// Read the addends from the fields in the target's `contents`, and return the highest symbol.
+#[inline(always)]
+fn read_addends(
+    rows: &mut [Rela],
+    data: &[u8],
+    contents: Option<&[u8]>,
+    size: u64,
+    target: &bald_elf_abi::Shdr,
+    machine: u16,
+) -> Result<u32> {
     let mut maximum = 0;
-    for row in &mut rows {
+    for row in rows {
         maximum = maximum.max(row.sym());
         let (width, skip) = bald_reloc_wire::implicit::field(machine, row.rtype())?;
         anyhow::ensure!(
@@ -99,7 +112,7 @@ pub(crate) fn addends<'a>(
             row.r_addend = bald_reloc_wire::implicit::addend(machine, row.rtype(), field, big);
         }
     }
-    Ok((Relocations::Full(storage.retain(rows).as_slice()), maximum))
+    Ok(maximum)
 }
 #[cfg(test)]
 mod tests {
