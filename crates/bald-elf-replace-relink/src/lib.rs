@@ -112,8 +112,7 @@ pub struct Attempt<'a> {
     discard_locals: bool,
     named_order: bool,
     output: FinalImage,
-    /// The link packs relative relocations (`-z pack-relative-relocs`).
-    packs_relative: bool,
+    loaded_words: bald_elf_replace::LoadedWords,
     icf: IcfArg,
     /// The link rewrites code by what its bytes are: branches to branches; errata or landing pads.
     code: CodeTransformations,
@@ -325,7 +324,10 @@ fn attempt<'cmd>(
             || elf.dynamic.dynamic_list.is_some()
             || elf.dynamic.version_script.is_some(),
         output,
-        packs_relative: elf.layout.pack_relative_relocs,
+        loaded_words: bald_elf_replace::LoadedWords {
+            packs_relative: elf.layout.pack_relative_relocs,
+            applied: elf.layout.content.apply_dynamic_relocs == Some(true),
+        },
         icf: args.common.icf,
         code: CodeTransformations {
             forward_branches: elf.optimization.branch_to_branch,
@@ -838,7 +840,7 @@ fn place(
                 kept: if gc { Some(&kept) } else { None },
                 routes: &routes,
                 exported_bounds: &exported_bounds,
-                packs_relative: attempt.packs_relative,
+                loaded_words: attempt.loaded_words,
             };
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.
