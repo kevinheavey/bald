@@ -123,7 +123,9 @@ python3 link_reference_covered.py "$LEAN_PATH/LinkReferenceCoveredMain"
 The checker prints `means`, `differs` with the conditions that fail, or `unknown` if it finds no places for the sections. The search for places is
 [SystemLinkCompare](system-link.md#comparing-other-linkers). It need not be trusted, since `Means` only asks whether places exist
 (`means_of_failures`). It can be stricter than the statement. If it finds no places at which the file is right, the checker takes those of the linker's own map from `FILE.parts`, if there is one
-([SystemLinkMeaningMap](../verification/SystemLinkMeaningMap.lean), `parts` in [the test](../verification/system_link_meaning.py)). `outside`, with exit status 3, means that `System.beyond` leaves the link out.
+([SystemLinkMeaningMap](../verification/SystemLinkMeaningMap.lean), `parts` in [the test](../verification/system_link_meaning.py)).
+`differs` with `unusual` means that the file is right, but breaks a [condition](../verification/ShortConditions.lean) of the proof about the
+[short description](short-program.md#the-output-file). No file here does. `outside`, with exit status 3, means that `System.beyond` leaves the link out.
 
 Results on 2026-12-24:
 
