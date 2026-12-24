@@ -15,7 +15,7 @@ const MERGE: u64 = 0x10;
 /// The permissions to write and to execute.
 const ACCESS: u64 = 5;
 
-/// `Named.collected`: the sections in which GNU ld's script collects others, with their usual permissions.
+/// The entries of `Named.collected` that matter here: the sections in which GNU ld's script collects others, with their usual permissions.
 const COLLECTED: [(&str, u64, &[&str], &str); 13] = [
     (".text", 4, &[".text", ".stub"], ".gnu.linkonce.t."),
     (".rodata", 0, &[".rodata"], ".gnu.linkonce.r."),
@@ -237,7 +237,7 @@ fn static_programs_meet_what_the_proof_of_their_layout_assumes() {
     let t = GccLinks::new();
     let bald = t.linker_dir("bfd", "ld.bfd", None);
     let program = t.obj("program", PROGRAM, &["-fcommon", "-ffunction-sections", "-fdata-sections"]);
-    // An empty section that makes read-only data writable. `Separate.empty` leaves such inputs out.
+    // An empty section that makes read-only data writable. `Separate.spare` leaves such inputs out.
     let writable = t.obj("writable", "__asm__(\".section ro,\\\"aw\\\"\\n\");", &[]);
     let link = |arguments: &[&str]| {
         t.link(&bald, "bfd", &[&["-static", "-Wl,-Map=map", program.as_str()], arguments].concat(), "program");

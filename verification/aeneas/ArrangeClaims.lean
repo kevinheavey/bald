@@ -127,12 +127,13 @@ theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)}
   toKept := R.kept
   spare a ma la gone p mp near live := R.kept.spare separate (R.shown files contents) (R.known knows contents) ma la ((left a ma la gone).imp id (·.imp id (·.1))) mp near live
   usual a ma la o at_ := R.kept.usual separate (R.shown files contents) (R.known knows contents) ma la at_
+  meets := R.kept.gathered (R.known knows contents)
   alone a ma la mt := R.kept.alone separate (R.shown files contents) (R.known knows contents) knows.selects.kinds ma la mt
   threads := knows.selects.kinds.1
   tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) fun p _ q n mq me es => R.rest _ q n mq me es
   arrays := fun numbers p mp some_ q mq same first => by
     obtain ⟨_,i,ps,_,decoded,_,files,_⟩ := knows.world
-    refine .inr (.inr (arrays_delivered R.kept.meets (fun p mp yes => R.held p mp (.inl yes)) (R.sorted numbers) ?_ p mp some_ q mq same first))
+    refine .inr (.inr (arrays_delivered (R.kept.gathered (R.known knows contents)) (fun p mp yes => R.held p mp (.inl yes)) (R.sorted numbers) ?_ p mp some_ q mq same first))
     intro p mp q mq one two before_
     obtain ⟨a,ma,rfl⟩ := R.held p mp (.inl one)
     obtain ⟨c,mc,rfl⟩ := R.held q mq (.inl two)
