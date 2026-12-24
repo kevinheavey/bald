@@ -81,3 +81,73 @@ fn unsupported_or_inconsistent_tables_fail_instead_of_losing_relocations() {
         }
     }
 }
+
+/// GNU ld 2.42 reads an object whose relocations link to a second symbol
+/// table, as long as they all link to that one. Bald reads it if both tables
+/// hold the same symbols.
+#[test]
+fn relocations_may_link_to_a_copy_of_the_symbol_table() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object = t.obj(
+        "copy.s",
+        ".globl _start\n_start: mov value(%rip),%rax\n mov (%rax),%edi\n mov $60,%eax\n syscall\n\
+         .data\nvalue: .quad number\nnumber: .long 42\n.section .note.GNU-stack,\"\",@progbits\n",
+        &[],
+    );
+    let original = std::fs::read(object).unwrap();
+    let view = Elf64View::parse(&original).unwrap();
+    let headers = view.section_table_offset();
+    let count = view.sections().count();
+    let symtab = view.sections().position(|section| section.section_type() == 2).unwrap();
+    let relocations: Vec<usize> = view
+        .sections()
+        .enumerate()
+        .filter(|(_, section)| section.section_type() == 4)
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(relocations.len(), 2);
+    for (same, partial) in [(true, false), (true, true), (false, false)] {
+        let mut bytes = original.clone();
+        for &index in &relocations {
+            put(&mut bytes, headers + index * 64 + 40, count as u64, 4);
+        }
+        let table = bytes[headers..headers + count * 64].to_vec();
+        let mut copy = original[headers + symtab * 64..headers + (symtab + 1) * 64].to_vec();
+        if !same {
+            // One symbol fewer: an index may name something else.
+            let size = u64::from_le_bytes(copy[32..40].try_into().unwrap());
+            put(&mut copy, 32, size - 24, 8);
+        }
+        bytes.resize(bytes.len().next_multiple_of(8), 0);
+        let moved = bytes.len();
+        bytes.extend_from_slice(&table);
+        bytes.extend_from_slice(&copy);
+        put(&mut bytes, 40, moved as u64, 8); // e_shoff
+        put(&mut bytes, 60, count as u64 + 1, 2); // e_shnum
+        let input = write_fixture(t.path("two-tables.o"), bytes);
+        let link = |input: &std::path::Path, output: &str, partial: bool| {
+            let mut command = Command::new(bald_bfd_executable());
+            command.env("BALD_CACHE", "0").arg("--no-fork");
+            if partial {
+                command.arg("-r");
+            }
+            command.arg(input).arg("-o").arg(t.path(output)).output().unwrap()
+        };
+        let output = link(&input, "image", partial);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !same {
+            assert!(
+                !output.status.success() && stderr.contains("does not link to the object's symbol table"),
+                "{stderr}"
+            );
+            continue;
+        }
+        assert!(output.status.success(), "partial {partial}: {stderr}");
+        if partial {
+            let output = link(&t.path("image"), "final", false);
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        }
+        let program = t.path(if partial { "final" } else { "image" });
+        assert_eq!(Command::new(program).status().unwrap().code(), Some(42));
+    }
+}
