@@ -85,10 +85,10 @@ resolve-extract selectLiveInputs6Once select::{impl * for *::{closure#6}<*>}::ca
 resolve-extract selectLiveInputs17Once select::{impl * for *::{closure#17}<*>}::call_once
 resolve-extract selectLiveInputs14Once select::{impl * for *::{closure#14}<*>}::call_once
 resolve-extract selectConst1 select::{promoted_const#1}
-resolve-extract selectConst2 {promoted_const#2}
-resolve-extract selectConst3 {promoted_const#3}
-resolve-extract selectConst4 {promoted_const#4}
-resolve-extract selectConst5 {promoted_const#5}
+resolve-extract selectConst2 select::{promoted_const#2}
+resolve-extract selectConst3 select::{promoted_const#3}
+resolve-extract selectConst4 select::{promoted_const#4}
+resolve-extract selectConst5 select::{promoted_const#5}
 resolve-extract selectConst select::{promoted_const}
 resolve-extract-chosen +forget bald_resolve_extract_chosen::forget_attempt
 resolve-extract-chosen +contested Chosen<*>}::contested

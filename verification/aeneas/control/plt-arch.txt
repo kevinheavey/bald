@@ -19,9 +19,9 @@ output-plt i386 bald_output_plt::write_plt_i386
 output-plt +i386Classic bald_output_plt::write_plt_i386_classic
 output-plt +i386a write_plt_i386_classic::{promoted_const#1}
 output-plt +i386b write_plt_i386_classic::{promoted_const#2}
-output-plt +i386c {promoted_const#3}
-output-plt +i386d {promoted_const#4}
-output-plt +i386e {promoted_const#5}
+output-plt +i386c write_plt_i386_classic::{promoted_const#3}
+output-plt +i386d write_plt_i386_classic::{promoted_const#4}
+output-plt +i386e write_plt_i386_classic::{promoted_const#5}
 output-plt +i386f write_plt_i386_classic::{promoted_const}
 output-plt +i386Ibt bald_output_plt::write_plt_i386_ibt
 output-plt +endbr write_plt_i386_ibt::ENDBR32
