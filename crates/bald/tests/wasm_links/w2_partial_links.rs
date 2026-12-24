@@ -531,3 +531,20 @@ fn a_wrapped_definition_needs_no_stub_dependencies() {
         }
     }
 }
+
+/// Every missing dependency is named, with its library and what needs it.
+#[test]
+fn partial_links_name_each_missing_stub_dependency() {
+    let Some(t) = W::new() else { return };
+    let object = t.cc("stub_users", "int one(void), two(void);\nint run(void) { return one() + two(); }");
+    let stub = t.path("several.so");
+    std::fs::write(&stub, "#STUB\none: nowhere, gone\ntwo: absent\n").unwrap();
+    for linker in [BALD, LLD] {
+        let out = t.try_link(linker, &[&object, &stub], &["-r"], &t.path("several.wasm"));
+        assert!(!out.ok(), "{linker:?} linked");
+        for (name, by) in [("nowhere", "one"), ("gone", "one"), ("absent", "two")] {
+            let message = format!("several.so: undefined symbol: {name}. Required by {by}");
+            assert!(out.stderr.contains(&message), "{linker:?}: {}", out.stderr);
+        }
+    }
+}

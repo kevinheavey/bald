@@ -17,7 +17,7 @@ use bald_wasm_types::table_type::INDIRECT;
 /// Report the stub-library dependencies nothing defines, in the libraries'
 /// order, each with its library and a symbol this link uses that needs it.
 #[cold]
-fn missing_dependencies(
+pub fn missing_dependencies(
     mut missing: BTreeSet<String>,
     requirements: &[(String, String, Vec<String>)],
     objects: &[Object<'_>],
