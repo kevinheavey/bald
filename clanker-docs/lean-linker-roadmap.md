@@ -429,10 +429,11 @@ given. Stream 85 should prove the first three:
 - `Closing`: after `.tbss`, or an empty section, come stored data with the same permissions. RELRO protects no code, and
   other memory follows what it protects. `EdgeStage.tight` then proves that no LOAD ends later than its sections (`Tight`), as
   `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. Stream 85.
-- `Usual` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
-  one run, and there are ordinary data and no large data. Streams 83 and 85.
-- `Taken`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value` and keeps the
-  results. `.bss` is the first zero-filled section, and no option gives a section an address.
+- `Usual`, `Stocked` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
+  one run, and there is no large data. Streams 83 and 85.
+- `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
+  `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `.bss` is the first zero-filled section, and
+  no option gives a section an address.
 - `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
@@ -1242,13 +1243,13 @@ These parts have no proof about Rust yet:
   [GlobalStage](../verification/aeneas/GlobalStage.lean) derives `missing` from it, and the field `values` for
   names, under [assumptions about symbol values](#stream-10-rust-equivalence). [ImageNames](../verification/aeneas/ImageNames.lean) proves which edge
   of the image names such as `_end` stand for, and that the reference accepts these values if the edges are right (`Edges`).
-  [EdgeStage](../verification/aeneas/EdgeStage.lean) derives `Edges` for an ordinary GNU mode image with data, under
+  [EdgeStage](../verification/aeneas/EdgeStage.lean) derives `Edges` for an ordinary GNU mode image, with or without data, under
   [assumptions about symbol values](#stream-10-rust-equivalence).
   `LocalStage` does so for local symbols, one at a time. [NamedBounds](../verification/aeneas/NamedBounds.lean)
   proves which ends of a section names such as `__start_x` and `__init_array_start` stand for, and that these serve the reference
   (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`, from `RowFollows` of stage 83). GNU ld splits inputs
   of one name by type, and the names then bound the output section of the first input (`Named.leading`). LLD has one section, so
-  the reference accepts both. Left: those assumptions, `Edges` for images without data and in LLD mode, and that the
+  the reference accepts both. Left: those assumptions, `Edges` in LLD mode, and that the
   inputs in the row are those that `Named.Spans` asks for.
 - **The thread-local block.** `TlsStage.template` derives `template` from `tls_layout_in` and the places
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
