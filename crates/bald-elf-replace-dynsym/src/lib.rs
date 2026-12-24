@@ -127,6 +127,15 @@ fn same_names(
     Some(resized)
 }
 
+/// An export that lost its size. GNU ld gives it that of an earlier library's definition, which only a full
+/// link looks up, and which the cache does not know as a use of the library's sizes.
+fn check_size(had: Symbol, now: Symbol, name: &[u8]) -> Result<(), String> {
+    if had.size != 0 && now.size == 0 {
+        return Err(format!("the exported {} lost its size", String::from_utf8_lossy(name)));
+    }
+    Ok(())
+}
+
 /// Rebuild the tables if the patch changes what the image exports, imports
 /// a name more (`imports`, numbered from [`imports::provisional`]) or stops
 /// importing one (`unimported`).
@@ -150,6 +159,7 @@ pub fn rewrite(
         same_names(image, table, exports, &defined).filter(|_| imports.is_empty() && unimported.is_empty())
     {
         for (i, symbol) in resized {
+            check_size(symbols[i], symbol, string(names, symbols[i].name).unwrap_or_default())?;
             writes.put(section.offset + (i * bald_elf_replace_elf::SYMBOL_SIZE) as u64, symbol.encode().to_vec());
         }
         return Ok(None);
@@ -207,6 +217,7 @@ pub fn rewrite(
             match defined.get(name) {
                 Some(now) => {
                     symbol = Symbol { name: symbol.name, other: symbol.other, ..*now };
+                    check_size(had, symbol, name)?;
                     if symbol != had {
                         resized.push((i, symbol));
                     }
