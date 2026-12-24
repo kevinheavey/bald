@@ -97,7 +97,7 @@ pub struct Reporter<'a> {
     pub diagnostics: &'a Diagnostics,
     pub lld: bool,
     /// Demangle the names that the errors quote. Both linkers do it for a
-    /// field that is out of range; ld.bfd prints other names as they are.
+    /// field that is out of range; ld.bfd and gold print other names as they are.
     pub demangle: bool,
 }
 

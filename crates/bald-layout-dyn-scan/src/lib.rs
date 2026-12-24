@@ -51,6 +51,7 @@ pub struct ScanOptions<'a> {
     pub emit_symtab: bool,
     pub tls_ie_layout: bool,
     pub noinhibit_exec: bool,
+    pub gold: bool,
     pub arch: Arch,
     pub pie: bool,
     pub pack_relative_relocs: bool,
@@ -685,7 +686,7 @@ pub fn scan_pre(
             Ok(result)
         }),
     )
-    .map_err(|error| refused::all(par, &scan_context, placements, error))?;
+    .map_err(|error| refused::all(par, &scan_context, placements, opts.gold, error))?;
     if !lld && opts.arch == Arch::X86 {
         bald_reloc_scan_i386::tls_models::merge(par, &scan_context, placements, &mut per_file_got)?;
     } else if !lld && opts.arch.is_aarch64() && binding.shared {

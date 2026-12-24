@@ -11,7 +11,7 @@ use rayon::prelude::*;
 /// Every relocation that the target refuses. The scan stopped with `first` at
 /// one file, so it runs again to its end.
 #[cold]
-pub fn all(par: &Par, context: &ScanContext<'_>, placements: &[ScanTargets<'_>], first: Error) -> Error {
+pub fn all(par: &Par, context: &ScanContext<'_>, placements: &[ScanTargets<'_>], gold: bool, first: Error) -> Error {
     let Some(diagnostics) = context.diagnostics else { return first };
     let held = diagnostics.held();
     let mut context = *context;
@@ -25,6 +25,6 @@ pub fn all(par: &Par, context: &ScanContext<'_>, placements: &[ScanTargets<'_>],
         })
         .collect();
     let refused = files.iter().zip(errors).filter_map(|(object, error)| Some((*object, Refused::of(error?))));
-    let reporter = Reporter { diagnostics, lld: context.lld, demangle: context.lld };
+    let reporter = Reporter { diagnostics, lld: context.lld, demangle: context.lld && !gold };
     reporter.report(refused).unwrap_or(first)
 }
