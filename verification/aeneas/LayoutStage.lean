@@ -45,7 +45,7 @@ variable {a : BaldStage.Addresses} {start : Nat}
 /-- What stage 85 says about the output sections and the segments that load them. -/
 structure Sited (before : List Out.Section) (a : BaldStage.Addresses) : Prop where
   same : a.outputs.length = before.length ∧ ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' →
-    o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ o'.align = o.align
+    o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ max 1 o.align.val ∣ max 1 o'.align.val
   aligned : ∀ o ∈ a.outputs, Takes o → o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47
   carried : ∀ o ∈ a.outputs, Takes o → 0 < o.size.val → ∃ h ∈ a.loads, BaldStage.Carries o h
   apart : ∀ (i j : Nat) o o', i ≠ j → a.outputs[i]? = some o → a.outputs[j]? = some o' → Takes o → Takes o' →
@@ -54,16 +54,33 @@ structure Sited (before : List Out.Section) (a : BaldStage.Addresses) : Prop whe
   segments : ∀ h ∈ a.loads, BaldStage.Sound h
   order : a.loads.Pairwise LinkReference.NextLoad
 
+/-- The same for the sections as they were before they were put in order. -/
+theorem Sited.earlier {first before : List Out.Section} {a : BaldStage.Addresses} (S : Sited before a) (len : before.length = first.length)
+    (each : ∀ (k : Nat) o o', first[k]? = some o → before[k]? = some o' →
+      o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o'.size = o.size ∧ max 1 o.align.val ∣ max 1 o'.align.val) : Sited first a where
+  same := ⟨S.same.1.trans len,fun k o o' f f' => by
+    obtain ⟨m,g⟩ : ∃ m, before[k]? = some m := ⟨_,List.getElem?_eq_getElem (by rw [len]; exact (List.getElem?_eq_some_iff.mp f).1)⟩
+    obtain ⟨a,b,c,d⟩ := each k o m f g
+    obtain ⟨a',b',c',d'⟩ := S.same.2 k m o' g f'
+    exact ⟨a'.trans a,b'.trans b,c ▸ c',Nat.dvd_trans d d'⟩⟩
+  aligned := S.aligned
+  carried := S.carried
+  apart := S.apart
+  files := S.files
+  segments := S.segments
+  order := S.order
+
 theorem sited (n : Numbered outs outs' order ss ss') (L : Laid (ss.map staged) (ss'.map staged) a start)
     (is : a.outputs = outs'.val.map staged) (heads : a.headers ≤ start) : Sited (outs.val.map staged) a := by
   have kept (k : Nat) (o o' : Step.Section) (f : outs.val[k]? = some o) (f' : outs'.val[k]? = some o') :
-      o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ o'.align = o.align := by
+      o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ max 1 o.align.val ∣ max 1 o'.align.val := by
     by_cases mem : k ∈ order.val.map LoadBody.number
     · obtain ⟨i,-,p,q⟩ := n.at mem
-      exact L.same.2 i (staged o) (staged o') (by simp [p,f]) (by simp [q,f'])
+      obtain ⟨a,b,c,d⟩ := L.same.2 i (staged o) (staged o') (by simp [p,f]) (by simp [q,f'])
+      exact ⟨a,b,c,by rw [show o'.align = o.align from d]⟩
     · have := (n.others.2 k mem).symm.trans f'
       obtain rfl := Option.some.inj (f.symm.trans this)
-      exact ⟨rfl,rfl,Nat.le_refl _,rfl⟩
+      exact ⟨rfl,rfl,Nat.le_refl _,Nat.dvd_refl _⟩
   -- A section with memory has a place in the order.
   have find {k : Nat} {o : Out.Section} (f : a.outputs[k]? = some o) (l : o.flags.val.testBit 1) :
       ∃ i : Nat, (order.val.map LoadBody.number)[i]? = some k ∧ (ss'.map staged)[i]? = some o := by
