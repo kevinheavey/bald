@@ -312,6 +312,9 @@ SeedHidden	resolve-extract-worklist	src/lib.rs	return entry.entry.regular_state(
 MEM2	layout-assign-symbols	src/lib.rs	self.order[p]	self.order[self.order.len() - 1 - p]	some 0	some 3	SymbolRuns	take_exact
 RunCount	layout-assign-symbols	src/lib.rs	locals += local;	locals += record.max(local);	some [1, 1, 2, 1]	some [1, 1, 2, 2]	SymbolRuns	count_exact
 RunStarts	layout-assign-symbols	src/lib.rs	next += if local { locals } else { present - locals };	next += if local { present - locals } else { locals };	some [0, 1, 2, 2, 3]	some [0, 0, 1, 2, 3]	SymbolRuns	starts_exact
+EdgeCode	layout-symbol-range	src/edges.rs	if image[index].flags & SHF_EXECINSTR != 0 {	if image[index].flags & SHF_EXECINSTR == 0 {	some (some 2)	some (some 0)	ImageEnds	code_exact
+EdgeData	layout-symbol-range	src/edges.rs	!section.is_nobits() && !protected	!section.is_nobits() && (protected || !protected)	some (some 0)	some (some 1)	ImageEnds	data_exact
+EdgeEnd	layout-symbol-range	src/lib.rs	value.wrapping_add(mask) & !mask	value.wrapping_add(mask) | mask	some 16	some 23	ImageEnds	end_exact
 NamedEnds	layout-symbol-range	src/lib.rs	(section.addr, section.addr + section.size)	(section.addr, section.addr + 1)	[some (4096, 4120), some (7, 7), some (9, 9)]	[some (4096, 4097), some (7, 7), some (9, 9)]	NamedBounds	present
 LocalPlaced	layout-local-value	src/lib.rs	outsecs[section.index()].addr.wrapping_add(placement.offset)	outsecs[section.index()].addr	some 119	some 103	LocalValues	ordinary
 LocalWide	layout-local-value	src/lib.rs	if object.elf32 {	if !object.elf32 {	some 4294967315	some 19	LocalValues	merged
