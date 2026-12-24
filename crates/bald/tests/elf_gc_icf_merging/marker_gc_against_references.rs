@@ -207,3 +207,45 @@ fn marker_owner_exposes_more_live_marker_references() {
         check(&t, &[&start, &other], &["-z", "start-stop-gc"], BOTH, &["beta"], false);
     }
 }
+
+/// GNU ld gives inputs of one name but another type their own output section, and
+/// the markers bound the one of the first input, even if that is empty. LLD has one section.
+#[test]
+fn markers_bound_the_output_section_of_the_first_input() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let start = t.obj(
+        "start",
+        ".text\n.globl _start\n_start: lea __stop_registry(%rip),%rdi\nlea __start_registry(%rip),%rax\n\
+         sub %rax,%rdi\nmov $60,%eax\nsyscall\n",
+    );
+    let input =
+        |name: &str, kind: &str, size: u32| t.obj(name, &format!(".section registry,\"aw\",@{kind}\n.zero {size}\n"));
+    let data = input("data", "progbits", 8);
+    let zeros = input("zeros", "nobits", 24);
+    let no_data = input("no-data", "progbits", 0);
+    let no_zeros = input("no-zeros", "nobits", 0);
+    let cases: [(&[&str], i32, i32); 6] = [
+        (&[&data, &zeros], 8, 32),
+        (&[&zeros, &data], 24, 32),
+        (&[&no_data, &zeros], 0, 24),
+        (&[&no_zeros, &data], 0, 8),
+        (&[&no_data, &zeros, &data], 8, 32),
+        (&[&no_zeros, &data, &zeros], 24, 32),
+    ];
+    let gnu = bald_test_support_host_tools::gnu_ld();
+    let lld = reference_lld_path(Flavor::LdLld);
+    for (inputs, first, all) in cases {
+        let args = [&[start.as_str()], inputs].concat();
+        let gnu_args = [&["-flavor", "ld.bfd"], args.as_slice()].concat();
+        let links = [
+            (gnu.to_path_buf(), &args, first),
+            (t.bald("bald"), &gnu_args, first),
+            (lld.to_path_buf(), &args, all),
+            (t.bald("ld.lld"), &args, all),
+        ];
+        for (linker, args, expected) in links {
+            t.link_to_ok(&linker, "out", args, false);
+            assert_eq!(t.exit_code("out"), Some(expected), "{} {inputs:?}", linker.display());
+        }
+    }
+}

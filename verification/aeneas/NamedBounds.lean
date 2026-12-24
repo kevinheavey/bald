@@ -127,7 +127,9 @@ theorem packed {a : Addresses} {g : Plan} {t : Target} {k : Nat} {o : bald_outpu
 in a row and nothing else (`Follows`), and `present` and `array` say what the names are. -/
 theorem spans {a : Addresses} {g : Plan} {t : Target} {j : Job} {k : Nat}
     {o : bald_output_apply_types.bald_layout_merge_types.OutputSection} (there : a.outputs[k]? = some o)
-    {x : SectionBounds.Binding} {qs : List Part} (inputs : qs.Perm (j.parts.filter fun p => x.edge.ids.contains p.block.id))
+    {x : SectionBounds.Binding} {qs : List Part}
+    (inputs : let ps := j.parts.filter fun p => x.edge.ids.contains p.block.id
+      qs.Perm ps ∨ qs.Perm (Named.leading ps))
     (all : ∀ p ∈ qs, atId (g.layout a t) p.block.id = g.base a p ∧ (g.place p.block.id).1 = k ∧ o.addr.val % max 1 p.alignment = 0)
     (row : Follows g 0 qs o.size.val) (value : x.target.value = if x.edge.stop then o.addr.val + o.size.val else o.addr.val)
     (bases : x.target.bases = x.edge.ids.map fun id => (id,(atId (g.layout a t) id).address)) :

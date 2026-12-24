@@ -1235,8 +1235,10 @@ These parts have no proof about Rust yet:
   [assumptions about symbol values](#stream-10-rust-equivalence).
   `LocalStage` does so for local symbols, one at a time. [NamedBounds](../verification/aeneas/NamedBounds.lean)
   proves which ends of a section names such as `__start_x` and `__init_array_start` stand for, and that these serve the reference
-  (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`). Left: those assumptions,
-  `Edges` for images without data and in LLD mode, and `Follows` from the tables of stage 83.
+  (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`, from `RowFollows` of stage 83). GNU ld splits inputs
+  of one name by type, and the names then bound the output section of the first input (`Named.leading`). LLD has one section, so
+  the reference accepts both. Left: those assumptions, `Edges` for images without data and in LLD mode, and that the
+  inputs in the row are those that `Named.Spans` asks for.
 - **The thread-local block.** `TlsStage.template` derives `template` from `tls_layout_in` and the places
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
   GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.
