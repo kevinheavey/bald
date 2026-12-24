@@ -155,6 +155,7 @@ RelroFile	layout-builtin-step	src/relro.rs	section.offset + (start - section.add
 RelroStart	layout-builtin-step	src/plain.rs	Some(at.relro_start.unwrap_or(section.addr))	Some(section.addr)	some (some 69632)	some (some 73704)	LoadPlace	put
 ForeignToc	layout-builtin-step	src/relro.rs	b".toc" => !rules.ppc64,	b".toc" => rules.ppc64,	some 37	some 34	RankLink	linked_exact
 EagerSlots	layout-builtin-step	src/relro.rs	if rules.now && matches!	if !rules.now && matches!	some 34	some 37	RankLink	linked_exact
+PadEmpty	layout-builtin-step	src/plain.rs	if section.size != 0 && is_bss	if section.size == 0 && is_bss	some (some 2)	some (some 1)	PaddedBss	found
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
 ValueInside	layout-assign-symbols	src/lib.rs	value - start));	value));	some (7, 1)	some (7, 6)	SymbolValues	last_exact
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact
