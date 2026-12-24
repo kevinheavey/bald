@@ -53,7 +53,7 @@ theorem placed (total : SectionKeys.Total σ)
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
             Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
             (ClosingStage.Stocked now T outs.val → EdgeStage.Closing (DefaultStage.ruled o bss) T ss ss') ∧
-            (∃ low ≤ UScalar.val (ty := .U64) o.base, Held low A.memory.val a) ∧
+            (∃ low ≤ UScalar.val (ty := .U64) o.base, UScalar.val (ty := .U64) o.base < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a) ∧
             -- The end of all memory, from the sizes and alignments.
             A.memory.val ≤ UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers +
               20 * (UScalar.val (ty := .U64) o.pages.load + UScalar.val (ty := .U64) o.pages.relro) +

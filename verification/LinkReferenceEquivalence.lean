@@ -224,9 +224,10 @@ def Meets (d : Demand) (b : ByteArray) : Prop :=
     | .ordinary => Realizes d.request d.named own
     | .runtime => RealizesRuntime d.request d.named d.index own
 
-/-- More than any linker needs for these parts, with padding, headers and tables. -/
+/-- More than any linker needs for these parts, with padding, headers and tables. A thread-local block can need the largest
+alignment three times: before `.tbss`, inside it and after its end. -/
 def room (j : LinkObjects.Job) : Nat :=
-  2^20 + 2 * (j.parts.map fun p => p.size + max 1 p.alignment).sum
+  2^20 + 2 * (j.parts.map fun p => p.size + 2 * max 1 p.alignment).sum
 
 /-- Everything lies in one window near the usual start of an executable. -/
 def Compact (j : LinkObjects.Job) (l : LinkPlan.Layout) (ps : List Program) (block : Tls.Audit.Template) : Prop :=

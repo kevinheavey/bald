@@ -144,6 +144,9 @@ structure Loaded (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   /-- The LOAD goes no further than the cost of its sections and a page at each end. -/
   reach : c'.address.val + spent rules T order ss g.first.val g.first.val ≤
     c.address.val + (rules.pages.load.val + rules.pages.relro.val) + spent rules T order ss g.first.val (g.last.val + 1)
+  /-- What `Filled.hangs` says about its `.tbss` sections. -/
+  hangs : ∀ h, Hung rules order ss (Within g) h → ∀ i s', Within g i → ss'[i]? = some s' → overlay s' = true →
+    c.address.val ≤ s'.addr.val ∧ fin s' + upTo h g.first.val ≤ c'.address.val + upTo h (g.last.val + 1)
 
 /-- Where the headers end, in memory and in the file. -/
 structure Headers (rules : plain.Rules) (base : Std.U64) (c : plain.Cursor) : Prop where
@@ -227,7 +230,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   have co₃ : c₃.offset.val = c₂.offset.val := congrArg _ file.1
   have onPage : p.val % rules.pages.load.val = v.val % rules.pages.load.val := mod_.symm
   have back {i t} (h : Within g i) (k : ss'[i]? = some t) := state.spread.back h k
-  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.symm.trans k),?_,?_,?_,?_⟩
+  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.symm.trans k),?_,?_,?_,?_,fun h all_ i t p f own => ?_⟩
   · intro _ i a b h q r z
     cases on : w₂.relro with
     | false => exact le_trans (state.shield.shut on i a b h q r z) grown
@@ -293,6 +296,8 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
         exact ⟨z,le,by rw [← (start.fresh lead).1,is]⟩
     have := state.reach rfl (by omega) z s at_ near
     omega
+  · have := (state.hangs rfl h all_).2 i t p.1 p.2 f own
+    omega
 
 /-! ## All LOADs -/
 
@@ -314,6 +319,9 @@ structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Sli
   /-- What `Loaded.reach` says about all of them. -/
   reach : ∀ m, (∀ k g, k < n → gs[k]? = some g → g.last.val < m) →
     c'.address.val ≤ c.address.val + n * (rules.pages.load.val + rules.pages.relro.val) + spent rules T order ss 0 m
+  /-- What `Loaded.hangs` says about all of them. -/
+  hangs : ∀ h, Hung rules order ss (Covered gs n) h → ∀ m, (∀ k g, k < n → gs[k]? = some g → g.last.val < m) →
+    ∀ i s', Covered gs n i → ss'[i]? = some s' → overlay s' = true → c.address.val ≤ s'.addr.val ∧ fin s' ≤ c'.address.val + upTo h m
   /-- LOADs share neither pages nor bytes of the file. -/
   order : ∀ j k g h, j < k → k < n → gs'[j]? = some g → gs'[k]? = some h →
     Mir.up (g.vaddr.val + g.memsz.val) rules.pages.load.val ≤ h.vaddr.val ∧ g.offset.val + g.filesz.val ≤ h.offset.val
@@ -359,7 +367,7 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
   have a₁ := x.later
   have a₂ := y.later
   refine ⟨(x.spread.join y.spread early ⟨a₁.1,le_rfl,a₂.1⟩ ⟨a₁.2,le_rfl,a₂.2⟩).cast split,⟨?_,?_⟩,
-    ⟨by omega,by omega⟩,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_,?_⟩
+    ⟨by omega,by omega⟩,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_,?_,?_⟩
   · intro _ i s s' h f f' z
     rcases (split i).mp h with h|h
     · rw [kept i h] at f'
@@ -404,6 +412,14 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
     have e := spent_mono rules T order ss 0 (show g.last.val + 1 ≤ m from high n g (by omega) at_)
     rw [Nat.add_mul,Nat.one_mul]
     omega
+  · intro h all_ m high i t p f own
+    rcases (split i).mp p with p|p
+    · rw [kept i p] at f
+      have := x.hangs h (fun j s q => all_ j s ((split j).mpr (.inl q))) m (fun k g lt => high k g (by omega)) i t p f own
+      omega
+    · have := y.hangs h (fun j s q e => all_ j s ((split j).mpr (.inr q)) ((fresh j q).symm.trans e)) i t p f own
+      have := upTo_mono h (show g.last.val + 1 ≤ m from high n g (by omega) at_)
+      omega
   · intro j k h h' lt most f f'
     rw [old j (by omega)] at f
     by_cases e : k = n
@@ -463,7 +479,7 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
       ⟨le_rfl,le_rfl⟩,⟨⟨0#u64,0#u64,false,false,none⟩,fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),by simp⟩,
-      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ k _ _ _ lt => absurd lt (by omega),
+      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun _ k _ _ _ lt => absurd lt (by omega),
         fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega)⟩,fun _ _ _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩

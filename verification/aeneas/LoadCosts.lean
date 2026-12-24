@@ -118,5 +118,36 @@ theorem total {rules : plain.Rules} {T : Step.Section → plain.Traits} {order :
   rw [List.take_length] at this
   exact le_trans this (Nat.add_le_add (Nat.add_le_add_left (paid_le ..) _) (paid_le ..))
 
+/-- What a `.tbss` section adds to the thread-local block. -/
+def hang (s : Step.Section) : Nat := if LoadPlace.overlay s = true then s.size.val + s.align.val else 0
+
+/-- All `.tbss` sections together pass the end of memory by their sizes and alignments and one word. -/
+theorem hung {rules : plain.Rules} {order : Slice Id} {ss : List Step.Section} (once : (order.val.map number).Nodup) :
+    ∃ h, Hung rules order ss (fun _ => True) h ∧ upTo h ss.length ≤ (ss.map hang).sum + rules.word.val := by
+  classical
+  refine ⟨fun i => (ss[i]?.map hang).getD 0 + fee (grows rules order) rules.word.val i,fun i s _ f own => ?_,?_⟩
+  · simp only [f,Option.map_some,Option.getD_some,hang,own,ite_true]
+    exact ⟨Nat.le_add_right ..,fun g => by unfold fee; rw [ite_eq_left g]⟩
+  have all_ (n : Nat) (le : n ≤ ss.length) : upTo (fun i => (ss[i]?.map hang).getD 0 + fee (grows rules order) rules.word.val i) n ≤
+      ((ss.take n).map hang).sum + paid (grows rules order) rules.word.val n := by
+    induction n with
+    | zero => exact Nat.zero_le _
+    | succ n ih =>
+      have ih := ih (by omega)
+      have at_ : ss[n]? = some (ss[n]'(by omega)) := List.getElem?_eq_getElem _
+      generalize ss[n]'(by omega) = s at at_
+      have sum : ((ss.take (n + 1)).map hang).sum = ((ss.take n).map hang).sum + hang s := by
+        rw [List.take_add_one,at_]; simp
+      have words := paid_step (P := grows rules order) rules.word.val n fun _ _ => grows_once once
+      rw [sum]
+      show upTo _ n + ((ss[n]?.map hang).getD 0 + fee (grows rules order) rules.word.val n) ≤ _
+      rw [at_]
+      simp only [Option.map_some,Option.getD_some]
+      omega
+  have := all_ ss.length le_rfl
+  rw [List.take_length] at this
+  exact le_trans this (Nat.add_le_add_left (paid_le ..) _)
+
+#print axioms hung
 #print axioms total
 end LoadCosts

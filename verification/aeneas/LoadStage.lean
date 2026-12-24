@@ -445,6 +445,9 @@ structure Near (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section 
   shield : LoadBody.Shielded rules T ss ss' (fun k => ∃ s, ss'[k]? = some s ∧ loaded s) top false
   reach : top ≤ low + n * (rules.pages.load.val + rules.pages.relro.val) + LoadBody.spent rules T order ss 0 ss.length
   below : ∀ s ∈ ss', loaded s → LoadPlace.overlay s = false → low ≤ s.addr.val ∧ LoadBody.fin s ≤ top
+  /-- `.tbss` can pass the end of memory. -/
+  hangs : ∀ h, LoadBody.Hung rules order ss (fun _ => True) h → ∀ s ∈ ss', loaded s → LoadPlace.overlay s = true →
+    low ≤ s.addr.val ∧ LoadBody.fin s ≤ top + LoadBody.upTo h ss.length
 
 /-- A default layout: group the sections into LOADs, give them addresses and
 leave out empty LOADs. The headers can have a LOAD of their own. If this succeeds below 2^47, stage 85 holds for its
@@ -592,7 +595,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
   have near : Near rules T order ss ss' v.val.length c.address.val c'.address.val := by
     have in_ {k : Nat} (h : ∃ s, ss'[k]? = some s ∧ loaded s) : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k :=
       h.elim fun _ h => covered h.1 h.2
-    refine ⟨⟨fun e i s s' p => L.shield.shut e i s s' (in_ p),fun i j s s' t t' p q => L.shield.pages i j s s' t t' (in_ p) (in_ q)⟩,?_,fun s mem l own => ?_⟩
+    refine ⟨⟨fun e i s s' p => L.shield.shut e i s s' (in_ p),fun i j s s' t t' p q => L.shield.pages i j s s' t t' (in_ p) (in_ q)⟩,?_,fun s mem l own => ?_,fun h all_ s mem l own => ?_⟩
     · have := L.reach ss.length fun k g _ f => by
         obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f)
         exact (inside g₀ mem).2
@@ -600,6 +603,10 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
     · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
       obtain ⟨-,-,-,at_,-⟩ := spread.back (covered f l) f
       exact at_ own
+    · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+      exact L.hangs h (fun i s _ => all_ i s trivial) ss.length (fun k g _ f => by
+        obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f)
+        exact (inside g₀ mem).2) k s (covered f l) f own
   refine ⟨v₂,finish,ss',run₃,o',others,starts_,padded,near,fun a segs top paged => ?_⟩
   have wide := valid_pos fit.load
   have kept {x : Seg.Segment} (mem : x ∈ v₂.val) : x ∈ lead ∨ ∃ (n : Nat) (g' : Step.Segment), segs'.val[n]? = some g' ∧ x = closed g' := by
