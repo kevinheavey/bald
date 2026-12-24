@@ -218,6 +218,22 @@ fn stub_symbols_that_depend_on_each_other() {
     assert!(error.ends_with(&format!("to see all {} more)", MANY - 1 - 20)), "{error}");
 }
 
+#[test]
+fn one_missing_dependency_of_many_stub_symbols() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = save(dir.path(), "a.o", caller("s").bytes());
+    // The stub symbols are used in the reverse of the library's order.
+    let functions = each("n").filter(|n| !["n7", "n9"].contains(&n.as_str())).map(|n| (n, 0, vec![])).collect();
+    let b = save(dir.path(), "b.o", Input { types: plain(&[0]), functions, ..Input::default() }.bytes());
+    let mut lines: Vec<String> = (0..MANY).rev().map(|i| format!("s{i}: n{i}")).collect();
+    lines.extend(["unused: n7".into(), "s1: n7, n9, n7".into(), "s1: n9".into()]);
+    let stubs = save(dir.path(), "stubs.so", format!("#STUB\n{}\n", lines.join("\n")));
+    let error = link(dir.path(), &[&a, &b, &stubs], None).unwrap_err().to_string();
+    let required = [("n9", "s9"), ("n7", "s7"), ("n7", "s1"), ("n9", "s1"), ("n7", "s1"), ("n9", "s1")];
+    let errors = required.map(|(name, by)| format!("{stubs}: undefined symbol: {name}. Required by {by}"));
+    assert_eq!(error, errors.join("\n"));
+}
+
 /// Each member's constructor calls into the next member, so each is live only
 /// after the walk has followed the one before it.
 #[test]
