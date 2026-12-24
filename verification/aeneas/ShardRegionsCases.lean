@@ -32,4 +32,28 @@ def TableBased : Option (List Nat) :=
 
 def OutputNamed := TableBased
 
+/-- The regions of the second name in two shards. -/
+def RegionsNamed : Option (List (Nat × Nat)) :=
+  let vec (a b : Std.U64) : alloc.vec.Vec Std.U64 := .from [a,b] (by simp; scalar_tac)
+  let regions : Result (Array (Std.U64 × Std.U64) 2#usize) := bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.name_regions 2#usize
+    (.from [⟨vec 5#u64 7#u64,vec 2#u64 1#u64,none⟩,⟨vec 6#u64 9#u64,vec 4#u64 8#u64,none⟩] (by simp; scalar_tac)) 1#usize
+  match regions.match with
+  | .ok r => some (r.val.map fun p => (p.1.val,p.2.val))
+  | _ => none
+
+/-- The size of a section with ten bytes and the first of two names, and the bases of both names. -/
+def NamesPlaced : Option (List Nat × List (List Nat)) :=
+  let vec (a b : Std.U64) : alloc.vec.Vec Std.U64 := .from [a,b] (by simp; scalar_tac)
+  let sec : bald_layout_merge_types.OutputSection := {
+    «name» := .from [] (by simp), flags := 2#u64, sh_type := 1#u32, script_command := none, align := 8#u64, size := 10#u64, entsize := 0#u64,
+    addr := 0#u64, lma := 0#u64, offset := 0#u64, rank := 0#u16, mbind_node := 0#u16, inputs := (), script_name_primary := true,
+    backend_metadata := (), script_input_policy := () }
+  let placed : Result (Option Std.Usize × Slice bald_layout_merge_types.OutputSection × Slice (Array Std.U64 2#usize) ×
+      alloc.vec.Vec (bald_layout_merge_types.OutputSectionId × Std.U64 × Std.U64)) := place_names (SHARDS := 2#usize) (.from [⟨vec 5#u64 7#u64,vec 2#u64 1#u64,none⟩,⟨vec 6#u64 9#u64,vec 4#u64 8#u64,none⟩] (by simp; scalar_tac))
+    (.from [some 0#u32] (by simp; scalar_tac)) (.from [sec] (by simp; scalar_tac))
+    (.from [Array.make 2#usize [0#u64,0#u64],Array.make 2#usize [0#u64,0#u64]] (by simp; scalar_tac)) (alloc.vec.Vec.new _)
+  match placed.match with
+  | .ok (none,secs,bases,_) => some (secs.val.map (fun s : bald_layout_merge_types.OutputSection => s.size.val),bases.val.map fun b : Array Std.U64 2#usize => b.val.map fun x : Std.U64 => x.val)
+  | _ => none
+
 end ShardRegionsCases

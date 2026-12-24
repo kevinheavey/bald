@@ -7,9 +7,11 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::MergeInputId;
-use bald_layout_bin_merge_dedup::{PreDedupN, expand_results, first_result, name_regions, ordered_starts};
+use bald_layout_bin_merge_dedup::{PreDedupN, ShardDedup, expand_results, first_result, name_regions, ordered_starts};
 use bald_layout_bin_merge_names::MergeNameId;
-use bald_layout_merge_types::{FragMap, LazyFrags, MergeFrag, MergeWritePlan, MergeWritePlanBuilder, OutputSectionId};
+use bald_layout_merge_types::{
+    FragMap, LazyFrags, MergeFrag, MergeWritePlan, MergeWritePlanBuilder, OutputSection, OutputSectionId,
+};
 use bald_layout_placement::{Placement, merge::MergeRows};
 use bald_layout_script_types::OutSecs;
 
@@ -57,6 +59,34 @@ fn place_name<const SHARDS: usize>(ordinary: u64, regions: [(u64, u64); SHARDS])
     }
     let (bases, size) = lay_shards(0, regions);
     if size <= u32::MAX as u64 { Some((bases, size, true)) } else { None }
+}
+
+/// `place_name` for every name, in the order of the output sections. The first
+/// section that is too large, if there is one. `behind` gets the ordinary
+/// contents that go behind the shards: their section, size and alignment.
+fn place_names<const SHARDS: usize>(
+    shards: &[ShardDedup<'_>],
+    name_of_output: &[Option<MergeNameId>],
+    sections: &mut [OutputSection],
+    shard_base: &mut [[u64; SHARDS]],
+    behind: &mut Vec<(OutputSectionId, u64, u64)>,
+) -> Option<usize> {
+    for index in 0..name_of_output.len() {
+        let name = name_of_output[index];
+        let Some(name) = name else {
+            continue;
+        };
+        let ordinary = sections[index].size;
+        let Some((bases, size, others_behind)) = place_name(ordinary, name_regions(shards, name.index())) else {
+            return Some(index);
+        };
+        shard_base[name.index()] = bases;
+        sections[index].size = size;
+        if others_behind {
+            behind.push((OutputSectionId::from_usize_unchecked(index), ordinary, sections[index].align));
+        }
+    }
+    None
 }
 
 /// The merged name in each of `sections` output sections, given the section of each name.
@@ -198,24 +228,11 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     // By name: a partial link has far more sections than merged names.
     let mut shard_base = vec![[0u64; SHARDS]; names.len()];
     let mut behind = Vec::new();
-    for osec_i in 0..noutsec {
-        let Some(name) = name_of_output[osec_i] else {
-            continue;
-        };
-        let regions = name_regions(&shards, name.index());
-        let osec = &mut outsecs.secs[osec_i];
-        let ordinary = osec.size;
-        let Some((bases, size, others_behind)) = place_name(ordinary, regions) else {
-            return Err(bald_error::unsupported(format!(
-                "merged output section {} is larger than 4 GiB",
-                String::from_utf8_lossy(&osec.name)
-            )));
-        };
-        shard_base[name.index()] = bases;
-        osec.size = size;
-        if others_behind {
-            behind.push((OutputSectionId::from_usize_unchecked(osec_i), ordinary, osec.align));
-        }
+    if let Some(osec) = place_names(&shards, &name_of_output, &mut outsecs.secs, &mut shard_base, &mut behind) {
+        return Err(bald_error::unsupported(format!(
+            "merged output section {} is larger than 4 GiB",
+            String::from_utf8_lossy(&outsecs.secs[osec].name)
+        )));
     }
 
     let shard_bases = |outsec| bases_in(&name_of_output, &shard_base, outsec);

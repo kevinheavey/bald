@@ -11,8 +11,8 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open bald_layout_bin_merge_dedup (Bytes startOf Rests Distinct Owned Book RowAt)
-open bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (FragStage)
+open _root_.bald_layout_bin_merge_dedup (Bytes startOf Rests Distinct Owned Book RowAt)
+open _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (FragStage)
 
 /-- What the shards keep of one output name, laid out by `lay_shards`. -/
 def poolOf {K : Type} (stands : K → Bytes → Prop) (distinct : Distinct stands) (kept : Nat → List (Owned K)) {shards : Std.Usize}

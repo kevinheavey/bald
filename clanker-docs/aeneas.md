@@ -2523,7 +2523,7 @@ functions of nine crates together, since one table passes through all of them.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
   aligned. An empty shard gets no place, so `Laid` says nothing about it. `place_name` puts them behind the other contents of the
   output section, or before those if it would pass 4 GiB, and `rebase` adds the base of a row's shard.
-  [MergeRegions](../verification/aeneas/MergeRegions.lean) and [ShardBases](../verification/aeneas/ShardBases.lean): the lengths come from the shards, and a
+  [ShardNames](../verification/aeneas/ShardNames.lean) and [ShardBases](../verification/aeneas/ShardBases.lean): the lengths come from the shards, and a
   table gets the bases of its own name, if no two names share an output section.
   [NamesApart](../verification/aeneas/NamesApart.lean) proves that they don't, as long as no section is SHF_GNU_MBIND.
 - [SectionKept](../verification/aeneas/SectionKept.lean): Bald reads a loaded section without SHF_COMPRESSED as the file has it, never from `decompressed`.
@@ -2551,7 +2551,8 @@ functions of nine crates together, since one table passes through all of them.
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
 - [MergeStageNames](../verification/aeneas/MergeStageNames.lean) puts the output names of a link together. `rests_of_names` gives the field `rests` of `Computed`
-  for all tables of either route, if `finish_merge_dedup` combines the results of the functions above as `Names` says, which is read from the code.
+  for all tables of either route, if the shards and the output sections are as `Names` says. `names_of_placed` proves its other fields from `place_names`, which
+  `finish_merge_dedup` calls for all names at once.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 
