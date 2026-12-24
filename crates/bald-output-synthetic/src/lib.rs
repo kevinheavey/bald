@@ -318,7 +318,9 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
         16
     };
     // A stub that is only called gets %ebx from its callers in this module.
-    let any_caller = if sections.tail == IpltTail::AnyCaller { layout.table.address_taken() } else { Vec::new() };
+    let every = sections.tail == IpltTail::AnyCaller(true);
+    let some = sections.tail == IpltTail::AnyCaller(false);
+    let any_caller = if some { layout.table.address_taken() } else { Vec::new() };
     for (i, &resolver) in layout.resolvers.iter().enumerate() {
         let stub_addr = iplt.addr + i as u64 * stride;
         // One slot per resolver, at the target's word size — or an ELFv1
@@ -431,7 +433,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
             Le::put_at::<u32>(out, stub + 8, 0xe59c_f000); // ldr pc, [ip]
             let literal = slot_addr.wrapping_sub(stub_addr + 12) as u32;
             bald_elf_byteorder::write(out, stub + 12, 4, layout.arch.big_endian(), literal.into());
-        } else if any_caller.get(i) == Some(&true) {
+        } else if every || any_caller.get(i) == Some(&true) {
             let tail = iplt.addr + layout.resolvers.len() as u64 * 16;
             write_i386_any_caller_stub(&mut out[stub..stub + 16], layout.ibt, [stub_addr, slot_addr, tail]);
         } else if sections.tail == IpltTail::Retpoline {
@@ -509,7 +511,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
     if sections.tail != IpltTail::None {
         let thunk = (iplt.offset + layout.resolvers.len() as u64 * 16).get() as usize;
         let thunk = thunk..thunk + bald_x86_retpoline::IPLT_THUNK_SIZE as usize;
-        if sections.tail == IpltTail::AnyCaller {
+        if every || some {
             write_i386_any_caller_tail(&mut out[thunk]);
         } else {
             bald_x86_retpoline::write_iplt_thunk(&mut out[thunk], layout.arch.is_x86_64());

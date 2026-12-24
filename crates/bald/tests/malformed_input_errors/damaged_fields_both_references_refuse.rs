@@ -85,6 +85,8 @@ fn a_library_reference_with_an_unknown_version_index_is_refused() {
     let view = Elf64View::parse(&bytes).unwrap();
     let versions = view.sections().find(|s| view.section_name(*s) == Some(b".gnu.version")).unwrap();
     let range = versions.file_range(bytes.len()).unwrap();
+    let needs = view.sections().find(|s| view.section_name(*s) == Some(b".gnu.version_r")).unwrap();
+    let needs = needs.file_range(bytes.len()).unwrap();
     let mut patched = 0;
     for entry in bytes[range].as_chunks_mut::<2>().0 {
         if *entry == [2, 0] {
@@ -93,6 +95,15 @@ fn a_library_reference_with_an_unknown_version_index_is_refused() {
         }
     }
     assert_eq!(patched, 1, "only un is versioned");
+    // LLD accepts an index without a need below one that has a need.
+    let mut gap = bytes.clone();
+    assert_eq!(gap[needs.start + 22..needs.start + 24], [2, 0], "vna_other of V1");
+    gap[needs.start + 22] = 12;
+    std::fs::write(&library, gap).unwrap();
+    let out = link(&t, "ld.lld", &["-shared"], &[&start, &library, &needed]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    refused(&link(&t, "ld.lld", &[], &[&start, &library, &needed]), "un@");
+    refused(&link(&t, "ld.bfd", &["-shared"], &[&start, &library, &needed]), "with no version need");
     std::fs::write(&library, bytes).unwrap();
     for flavor in ["ld.bfd", "ld.lld"] {
         refused(
@@ -138,10 +149,16 @@ fn lld_refuses_truncated_property_notes_on_every_target() {
             assert!(gnu.status.success(), "{target} {note}: {}", String::from_utf8_lossy(&gnu.stderr));
         }
     }
-    let wide = ".globl _start\n_start: nop\n.section .note.gnu.property,\"a\",%note\n.p2align 3\n\
-                .long 4, 16, 5, 0x554e47, 0xc0000002, 8, 3, 0\n";
-    let object = clang_object(&t.path("wide.s"), wide, &["-target", "x86_64-linux-gnu"]);
-    assert!(link(&t, "ld.lld", &["-m", "elf_x86_64"], &[&object]).status.success());
+    // A wide FEATURE_1_AND, and a short 0xc0000000, which is another property on x86.
+    for property in ["0xc0000002, 8, 3, 0", "0xc0000000, 3, 3, 0"] {
+        let source = format!(
+            ".globl _start\n_start: nop\n.section .note.gnu.property,\"a\",%note\n.p2align 3\n\
+             .long 4, 16, 5, 0x554e47, {property}\n"
+        );
+        let object = clang_object(&t.path("accepted.s"), &source, &["-target", "x86_64-linux-gnu"]);
+        let lld = link(&t, "ld.lld", &["-m", "elf_x86_64"], &[&object]);
+        assert!(lld.status.success(), "{property}: {}", String::from_utf8_lossy(&lld.stderr));
+    }
 }
 
 /// LLD: "invalid sh_link index: 99"; GNU ld: "file not recognized", also with

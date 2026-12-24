@@ -1154,6 +1154,51 @@ fn orphans_join_the_first_description_open_to_them() {
     }
 }
 
+/// GNU ld gives a section of data statements the type its name implies. Most
+/// names imply none, and then the section takes no orphan. Bald took it for
+/// ordinary data, and merged an orphan of two descriptions into it.
+#[test]
+fn orphans_join_described_data_only_of_the_type_its_name_implies() {
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
+    let bald = bald_bfd_executable();
+    for (name, kind) in [
+        (".foo", "\"aw\""),
+        (".foo", "\"ax\""),
+        (".ctors", "\"aw\""),
+        (".data", "\"aw\""),
+        (".rodata.x", "\"a\""),
+        (".note.x", "\"a\",@note"),
+        (".init_array", "\"aw\",@init_array"),
+        (".init_array.5", "\"aw\",@init_array"),
+    ] {
+        let source = format!(
+            ".globl _start\n.text\n_start: ret\n.section {name},{kind}\n.quad 1\n\
+             .section .claimed,{kind}\n.quad 2\n"
+        );
+        let input = t.object("described.s", &source);
+        for (first, second) in [("BYTE(1)", "*(.claimed)"), ("BYTE(1)", "*(.none)"), ("*(.none)", "BYTE(1)")] {
+            let script = t.write(
+                "described.ld",
+                format!("SECTIONS {{ .text : {{ *(.text) }} {name} : {{ {first} }} {name} : {{ {second} }} }}\n"),
+            );
+            for args in [&["-r"][..], &[]] {
+                let [expected, observed] = [Path::new(&ld), bald.as_path()].map(|linker| {
+                    let output = t.path("described.out");
+                    run_script(Command::new(linker).args(args), &script, &[&input], &output);
+                    let table = readelf_ok(&["-SW"], &output);
+                    let mut sizes: Vec<_> = (table.lines())
+                        .filter_map(|line| line.split_once(&format!("] {name} "))?.1.split_whitespace().nth(3))
+                        .map(|size| u64::from_str_radix(size, 16).unwrap())
+                        .collect();
+                    sizes.sort_unstable();
+                    sizes
+                });
+                assert_eq!(expected, observed, "{args:?} {name},{kind} {{ {first} }} {{ {second} }}");
+            }
+        }
+    }
+}
+
 fn check_common_script(script: &str, reads_common: bool, partial: bool) {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let target = if reads_common { "result" } else { "datum" };

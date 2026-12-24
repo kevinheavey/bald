@@ -84,10 +84,26 @@ fn every_table_must_name_the_selected_symbol_table() {
     for kind in [SHT_RELA, SHT_CREL] {
         for link in [0, 1, 3, u32::MAX, 4] {
             let mut sections = headers(kind, false);
-            sections.push(sections[2]); // A different, well-typed symbol table is insufficient.
+            sections.push(sections[2]);
+            sections[4].sh_size = 1; // A well-typed symbol table with other contents is insufficient.
             sections[3].sh_link = link;
             assert!(error(&sections, &[8, 0]).contains("does not link"));
         }
+    }
+}
+
+#[test]
+fn a_table_may_link_to_a_copy_of_the_symbol_table() {
+    for kind in [SHT_RELA, SHT_CREL] {
+        let mut sections = headers(kind, false);
+        if kind == SHT_CREL {
+            sections[3].sh_size = 1; // An empty CREL table has a header.
+        }
+        sections.push(sections[2]);
+        sections[3].sh_link = 4;
+        bald_test_support_par::par(|par| {
+            assert!(parse(par, &LinkStorage::new(), "copy.o", &[0, 0], &sections, (1, Some(2)), 1).is_ok());
+        });
     }
 }
 

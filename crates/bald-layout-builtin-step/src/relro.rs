@@ -90,6 +90,54 @@ fn gnu_only(name: &[u8], ranked: bool, lazy: bool) -> bool {
     }
 }
 
+/// What `linked_rank` needs to know about the link.
+#[derive(Clone, Copy)]
+pub struct RankRules {
+    pub lld: bool,
+    pub now: bool,
+    pub scripted: bool,
+    pub ppc64: bool,
+    pub ppc32: bool,
+    pub aarch64: bool,
+}
+
+/// Moves sections in or out of the RELRO run (rank 34) where the target or the options ask for it.
+pub fn linked_rank(rank: u32, name: &[u8], flags: u64, sh_type: u32, rules: RankRules) -> u32 {
+    // AArch64 small-PIC loads use unsigned 15-bit Page(GOT) offsets.
+    // IFUNC slots resolve at startup even for lazy PLTs; keep .igot near .got in RELRO.
+    if rules.aarch64 && matches!(name, b".igot" | b".igot.plt") {
+        return 34;
+    }
+    if rules.lld {
+        return rank;
+    }
+    if flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE {
+        if rules.now && matches!(name, b".igot" | b".igot.plt" | b".iplt") {
+            return 34;
+        }
+        if rules.ppc64 && !rules.scripted && sh_type != SHT_NOBITS && ppc64_table(name) {
+            return 34;
+        }
+    }
+    if rank == 34 && foreign_table(name, rules) {
+        return 37;
+    }
+    rank
+}
+
+pub fn ppc64_table(name: &[u8]) -> bool {
+    matches!(name, b".opd" | b".toc1" | b".tocbss")
+}
+
+/// A table that only another PowerPC target protects.
+fn foreign_table(name: &[u8], rules: RankRules) -> bool {
+    match name {
+        b".toc" => !rules.ppc64,
+        b".got2" => !rules.ppc32,
+        _ => false,
+    }
+}
+
 /// Where the RELRO range starts in the file. Zero-filled memory has no place there, so its distance
 /// from the image base stands in.
 pub fn file_offset(outsecs: &[OutputSection], start: u64, base: u64) -> FileOffset {

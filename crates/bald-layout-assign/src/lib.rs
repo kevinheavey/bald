@@ -177,6 +177,9 @@ pub fn assign_addresses<'link>(
         let id = resolution.lookup_idx(b"__data_start");
         id.is_some_and(|id| matches!(resolution.globals[id.index()].def, Definition::LinkerDefined))
     });
+    // Placed by address, only an empty `.rodata` moves the cursor and not `.bss`.
+    let real_rodata = layout.sections.outsecs.iter().any(|s| s.name.as_ref() == b".rodata" && s.size != 0);
+    let gnu_default = !options.sections.lld && layout_script.is_none();
     let prep = prepare_globals(GlobalPrepRequest {
         placed_data,
         crossrefs: options.sections.no_cross_refs,
@@ -218,8 +221,8 @@ pub fn assign_addresses<'link>(
             || starts.iter().any(|(name, _)| {
                 name == ".data"
                     || name == ".rodata"
-                        && (options.sections.lld
-                            || layout_script.is_some()
+                        && !real_rodata
+                        && (!gnu_default
                             || !bald_layout_segments::empty_rodata_start_ignored(
                                 &layout.sections.outsecs,
                                 &layout.sections.order,
@@ -228,10 +231,9 @@ pub fn assign_addresses<'link>(
             }),
         empty_text_cursor,
         empty_rodata_cursor: image.control.rodata_segment.filter(|_| {
-            !options.sections.lld
-                && layout_script.is_none()
+            gnu_default
                 && image.control.builtin_separate_code(target.arch, false) != bald_layout_control::SeparateCode::Off
-                && !layout.sections.outsecs.iter().any(|s| s.name.as_ref() == b".rodata" && s.size != 0)
+                && !real_rodata
         }),
         relro_range: (layout.image.relro_addr, layout.image.relro_addr + layout.image.relro_size),
         empty_data_cursor: bald_layout_user_placement::empty_data::Cursor::new(

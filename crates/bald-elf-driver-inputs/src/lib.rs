@@ -238,8 +238,9 @@ pub fn check_shlib_undefined_with_action<'link>(
     {
         // LLD 23 reads a version only from a library on the line named as
         // `.gnu.version_r` names it, and checks nothing else: the reference
-        // may bind to any `name` at run time.
-        Some(version) if lld && !sonames.contains(version.file) => None,
+        // may bind to any `name` at run time. An empty version is that of
+        // an index without a need, which no library provides.
+        Some(version) if lld && !version.name.is_empty() && !sonames.contains(version.file) => None,
         Some(version) => versioned(name, version.name).map(std::borrow::Cow::from),
         None => {
             let real = name.strip_prefix(b"__real_").filter(|real| lld && wraps(real));

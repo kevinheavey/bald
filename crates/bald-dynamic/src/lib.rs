@@ -23,8 +23,9 @@ fn unsupported_machine(name: &str, machine: u16) -> anyhow::Error {
         bald_elf_types::Arch::SUPPORTED_MACHINES
     ))
 }
-/// A version an undefined reference asks for, and the library its `.gnu.version_r` entry names (`vn_file`).
-#[derive(Clone, Copy)]
+/// A version an undefined reference asks for, and the library its `.gnu.version_r` entry names (`vn_file`). Both
+/// are empty for LLD if the index has no entry but a larger one has: it refuses only an index past them all.
+#[derive(Clone, Copy, Default)]
 pub struct NeededVersion<'link> {
     pub name: &'link [u8],
     pub file: &'link [u8],
@@ -463,13 +464,10 @@ impl<'link> SharedObject<'link> {
                     let scan = |range: std::ops::Range<usize>| -> Result<DynsymPart<'link>> {
                         let mut part = DynsymPart::new(range.len());
                         for (i, sym) in syms.iter().enumerate().take(range.end).skip(range.start) {
-                            // SPARC application-register reservations are ABI metadata,
-                            // even though their symbols have SHN_UNDEF.
-                            if ehdr.e_machine == bald_elf_types::EM_SPARCV9 && sym.sym_type() == 13 {
-                                continue;
-                            }
-                            // GNU ld and LLD read a library's symbols from sh_info on.
-                            if i < shdr.sh_info as usize {
+                            // GNU ld and LLD read a library's symbols from sh_info on. SPARC application-register
+                            // reservations are ABI metadata, even though their symbols have SHN_UNDEF.
+                            let reservation = ehdr.e_machine == bald_elf_types::EM_SPARCV9 && sym.sym_type() == 13;
+                            if i < shdr.sh_info as usize || reservation {
                                 continue;
                             }
                             if sym.binding() == STB_LOCAL {
@@ -497,7 +495,9 @@ impl<'link> SharedObject<'link> {
                                     versym.and_then(|v| v.get(i).copied()).map_or(0, |raw| raw & !VERSYM_HIDDEN);
                                 let version = if index > VER_NDX_GLOBAL {
                                     let names = part.verneed_names.get_or_insert_with(|| parse_verneed(data, sections));
-                                    Some(*names.get(&index).ok_or_else(|| {
+                                    let gap = || lld && names.keys().any(|&known| known > index);
+                                    let need = names.get(&index).copied().or_else(|| gap().then(Default::default));
+                                    Some(need.ok_or_else(|| {
                                         missing_message(format!(
                                             "{name}: undefined `{}` uses version index {index} with no version need",
                                             String::from_utf8_lossy(nm)

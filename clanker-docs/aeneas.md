@@ -548,6 +548,8 @@ The suite replaced 379 Kani harnesses:
   - [ApplyRun](../verification/aeneas/ApplyRun.lean): the loop, given what each turn stores.
   - [ApplyRefuse](../verification/aeneas/ApplyRefuse.lean) and [ApplyDecide](../verification/aeneas/ApplyDecide.lean): for the types of a
     static executable, the loop returns an error exactly when some value does not fit its field.
+  - [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean): the loop over a loaded section returns an error at a use of
+    `__tls_get_addr` that TLS relaxation did not remove, if no input defines the name.
   - [ApplyClaims](../verification/aeneas/ApplyClaims.lean): [stage 87](link-reference.md#relocated-contents) of a static link.
 
   The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
@@ -646,6 +648,10 @@ The suite replaced 379 Kani harnesses:
 - [FoundReferences](../verification/aeneas/FoundReferences.lean): in GNU mode, Bald finds every use of such a name by a relocation
   of a section that the output keeps (`uses_found`). It assumes that the iterator over the relocations of a section ends. Which
   sections are kept, which symbol a relocation names and which unwind tables are dead come from functions that are not translated.
+- [UndefinedVerdict](../verification/aeneas/UndefinedVerdict.lean): `judge` in `bald-undefined-diagnose` decides what the link does with one
+  such name. A strong reference is an error if a live relocation uses the name and no option waives it (`live_refused`).
+  In GNU mode no option waives a hidden name (`hidden_refused`). A name with default visibility that only objects refer to
+  passes if no live relocation uses it (`unused_passes`).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -750,14 +756,16 @@ The suite replaced 379 Kani harnesses:
   (`Ahead`). The driver that passes the start on is not translated.
 - [RelroOrder](../verification/aeneas/RelroOrder.lean): the key of GNU ld's order puts writable sections in the order of their
   ranks, with zero-filled orphans after `.bss` (`sorted`). So protected sections come before other writable ones (`before`),
-  if each rank fits the protection (`Fits`). That holds because `order_sections` changes the ranks of `.toc`, `.got2`
-  and `.igot`; it is not translated. The later moves of notes are not covered.
-  A temporary test ran pairs of sections with 43 names and the usual flags and types through the shipped sort. A proof of
-  `Fits` has to exclude what it found: protected names with the flag for large data (ranks 41 and 42), zero-filled
-  tables such as `.ctors` (rank 40), `SHF_TLS` on names that are not thread-local, writable sections called `.plt`, `.iplt`,
-  `.plt.got` or `.plt.sec`, and a `.got` with lazily bound slots, which only ARM has. Without these, no other pair was in the wrong
-  order. Dynamic programs with 17 such names, linked lazily and eagerly, could still write to `.data` and `.bss` where they
-  started. A protected section with the large flag loses its protection in Bald, but not in GNU ld.
+  if each rank fits the protection (`Fits`) and at most one section has the rank of `.got.plt`. The later moves of notes are not covered.
+- [RankFits](../verification/aeneas/RankFits.lean): the shipped ranks fit in x86-64 links in GNU mode without a script (`fits`),
+  so protected sections come before other writable ones in what the sort returns (`protected_first`). `linked_rank` makes the last
+  changes to a rank, such as those of `.toc`, `.got2` and `.igot`; [RankLink](../verification/aeneas/RankLink.lean) says which.
+  [RelroNames](../verification/aeneas/RelroNames.lean) says exactly which sections `in_relro_for` protects in GNU mode. `Ordinary` lists
+  what the proof excludes, because Bald's order really breaks there: protected sections with the flag for large data,
+  zero-filled tables such as `.ctors`, `SHF_TLS` on `.toc`, `.got2` or `.got.plt`, writable sections called `.plt` or
+  `.iplt` (except as data with eager binding), and `.plt.got` and `.plt.sec`. A protected section with the large flag
+  loses its protection in Bald, but not in GNU ld. The proof assumes that GNU ld's script names
+  `.data.rel.ro` and `.bss.rel.ro`, and that `order_sections`, which is not translated, stores the rank that it computes.
 - [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
@@ -776,6 +784,8 @@ The suite replaced 379 Kani harnesses:
 - [SymbolStage](../verification/aeneas/SymbolStage.lean): those values are the addresses that
   `Plan.address` gives the same definitions, for sections that are copied whole and for merged ones.
   `whole_of_spots` and `entry_of_tables` get the places of the sections and entries from the tables of stages 83 and 84.
+- [LinkSlotDeferred](../verification/aeneas/LinkSlotDeferred.lean) (in the reference suite): `global_slot` in `bald-layout-assign-locals` gives the
+  flag `DEFERRED` to every use of a `DeferredUndef` name that is not swept, whatever the type of the use is. The `MIXED_TLS` variant is not covered.
 - [LocalValues](../verification/aeneas/LocalValues.lean): the value that `visit` in `bald-layout-local-value` stores for a
   local symbol of a file without IFUNCs. An undefined symbol is zero, and one in a section that is copied whole moves with it.
   In a merged section it gets the result of `section_sym_value`. Labels in `.eh_frame` and absolute symbols are not covered.

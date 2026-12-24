@@ -64,8 +64,6 @@ pub const R_ARM_TLS_LDM32: u32 = 105;
 pub const R_ARM_TLS_LDO32: u32 = 106;
 pub const R_ARM_TLS_IE32: u32 = 107;
 pub const R_ARM_TLS_LE32: u32 = 108;
-#[cfg(test)]
-const R_ARM_THM_TLS_DESCSEQ32: u32 = 130;
 pub const R_ARM_THM_ALU_ABS_G0_NC: u32 = 132;
 pub const R_ARM_THM_ALU_ABS_G3_NC: u32 = 135;
 
@@ -180,6 +178,10 @@ fn final_only_field(rtype: u32) -> Option<Field> {
         // TLS_IE12GP; then LDC_PC_G0 to G2.
         6 | 35 | 97 | 98 | 109..=111 => Field::Pc(PcField::ArmLdr),
         67..=69 => Field::ArmLdc,
+        // THM_SWI8, TLS_DESCSEQ, GOTRELAX, GNU_VTENTRY and GNU_VTINHERIT, the
+        // PRIVATE types, ME_TOO, both THM_TLS_DESCSEQ and the obsolete RREL32 to
+        // RBASE keep no addend in the bytes they mark: GNU ld leaves those alone.
+        14 | 92 | 99..=101 | 112..=130 | 252..=255 => Field::None,
         _ => return None,
     })
 }

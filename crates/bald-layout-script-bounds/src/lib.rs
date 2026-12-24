@@ -35,7 +35,7 @@ pub enum Bound {
     /// `.bss`: the lower of the two, else the end of the file-backed image.
     SmallBssStart,
     /// GNU ld's Arm `__bss_end__`: `.bss`'s end, rounded up to this word
-    /// size, else where `.bss` goes.
+    /// size, else where the empty or missing `.bss` goes.
     BssEnd(u64),
     /// GNU ld's `__data_start` and RISC-V `__DATA_BEGIN__`: `.data`, or the
     /// section that starts the data segment without one.
@@ -114,6 +114,8 @@ impl Bound {
                 None => Self::FileBackedEnd.value_with(outsecs, ends),
             },
             Self::BssEnd(word) => match named(outsecs, b".bss").filter(kept) {
+                // GNU ld pads only a `.bss` with something in it.
+                Some(section) if outsecs[section].size == 0 => outsecs[section].addr,
                 Some(section) => Self::Stop(section).value(outsecs).next_multiple_of(word),
                 None => Self::FileBackedEnd.value_with(outsecs, ends),
             },

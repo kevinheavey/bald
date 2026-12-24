@@ -506,12 +506,12 @@ modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["group
 
 [layout-builtin-step]
 seconds = 690
-roots = ["crate::place_label", "crate::_::lazy_got", "crate::plain::layout", "crate::plain::layout_with_headers", "crate::plain::header_load", "crate::relro::file_offset"]
+roots = ["crate::place_label", "crate::_::lazy_got", "crate::plain::layout", "crate::plain::layout_with_headers", "crate::plain::header_load", "crate::relro::file_offset", "crate::relro::linked_rank"]
 include = ["bald_layout_user_placement::next_segment_start", "bald_layout_user_placement::pads_between", "bald_layout_control::SeparateCode", "bald_layout_placement::Segment", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
 labels = true
 cases = "SectionStepCases"
 uses = ["layout-segments", "output-apply-types"]
-modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"], RelroTests = ["tests"], HeadStage = ["headed"], RelroPlace = ["placed", "alone"], LayoutStage = ["sited", "framed"], IteratorStream = [], IteratorIndex = [], DynTlsFilter = [], DynTlsLoop = [], DynTlsRefines = ["segment"], TlsStage = ["template"] }
+modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"], RelroTests = ["tests"], NameTests = [], RelroNames = ["kept_exact", "header_exact"], RankLink = ["linked_exact"], HeadStage = ["headed"], RelroPlace = ["placed", "alone"], LayoutStage = ["sited", "framed"], IteratorStream = [], IteratorIndex = [], DynTlsFilter = [], DynTlsLoop = [], DynTlsRefines = ["segment"], TlsStage = ["template"] }
 
 [output-notes]
 roots = ["crate::notes", "crate::note_offset"]
@@ -805,6 +805,12 @@ roots = ["crate::output_name"]
 cases = "OutputNamesCases"
 modules = { Straight = [], OutputNames = ["collector_exact", "output_name_exact", "canonical_exact"] }
 
+[layout-script-order]
+roots = ["crate::rank::section_rank"]
+include = ["bald_elf_types::_"]
+cases = "RankBandsCases"
+modules = { Straight = [], RankBands = ["bands"], RankNames = ["read_only_exact", "rank_exact"] }
+
 [layout-builtin-order]
 roots = ["crate::sort", "crate::sort_lld", "crate::sort_execute_only", "crate::sort_read_only_first"]
 include = ["bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_elf_types::_", "bald_layout_default_names::small_rank", "bald_layout_default_names::small_target", "bald_layout_default_names::plt_parts", "bald_layout_default_names::lld_small_data", "bald_layout_default_names::small_data", "bald_layout_default_names::ppc64_small_data", "bald_layout_default_names::foreign_table"]
@@ -813,8 +819,8 @@ functions = ["bald_layout_default_names.named_by_default_script", "bald_gnu_defa
 labels = true
 parallel = true
 cases = "SectionOrderCases"
-uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
-modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"] }
+uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-script-order"]
+modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "protected_first"] }
 
 [layout-gnu-notes]
 roots = ["crate::place", "crate::move_property_after_text"]
@@ -822,12 +828,6 @@ include = ["bald_layout_section_init::default_statement", "bald_layout_merge_typ
 labels = true
 cases = "NotePlacesCases"
 modules = { Straight = [], LoopRounds = [], NotePlaces = ["position_exact", "place_exact", "property_exact"] }
-
-[layout-script-order]
-roots = ["crate::rank::section_rank"]
-include = ["bald_elf_types::_"]
-cases = "RankBandsCases"
-modules = { Straight = [], RankBands = ["bands"], RankNames = ["read_only_exact", "rank_exact"] }
 
 [layout-common-storage]
 roots = ["crate::pack_checked"]
@@ -965,7 +965,11 @@ functions = [
     "bald_output_apply_errors.bad_symbol",
 ]
 cases = "X86ApplyCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], ApplyAbsent = ["row_quiet", "absent_step"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], SectionFields = [], ApplySection = ["section_written", "section_planned"], ApplyImage = ["new_settled", "static_known"], ApplyRefuse = ["refused"], ApplyDecide = ["short_refused", "section_decided"], ApplyClaims = ["claim"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], ApplyAbsent = ["row_quiet", "absent_step"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], SectionFields = [], ApplySection = ["section_written", "section_planned"], ApplyImage = ["new_settled", "static_known"], ApplyRefuse = ["refused"], ApplyDecide = ["short_refused", "section_decided"], ApplyDeferred = ["value_deferred", "section_deferred"], ApplyClaims = ["claim"] }
+
+[output-apply-x86-64-section.models]
+# The text of an error, which no theorem reads.
+"bald_output_apply_merge.undefined" = "fun _ _ => ok ()"
 
 [resolve-comdat]
 roots = ["crate::walk_shard", "crate::file_mask"]
@@ -1237,6 +1241,13 @@ models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "f
 cases = "NoteGroupCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
 modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["inside"] }
+
+[undefined-diagnose]
+labels = true
+roots = ["crate::verdict::judge"]
+include = ["bald_resolve_types::StrongReference", "bald_args_elf::UndefAction", "bald_args_elf::Unresolved", "bald_args_elf::_::diagnostic", "bald_args_elf::_::eq", "bald_input_types::FileId", "bald_input_types::_::from_usize_unchecked"]
+cases = "VerdictCases"
+modules = { UndefinedVerdict = ["live_refused", "hidden_refused", "unused_passes"] }
 
 [undefined-collect]
 roots = ["crate::candidates::undefined_candidates", "crate::file_references"]

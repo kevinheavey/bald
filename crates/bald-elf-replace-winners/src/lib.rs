@@ -73,6 +73,8 @@ pub fn settle<'a>(
     if asked.is_empty() {
         return Ok(false);
     }
+    unmasked(par, shelf, changed, &asked)?;
+    handed_over(par, shelf, changed, &asked)?;
     let added = overtaken(par, image, shelf, changed, &asked, collects)?;
     // Each object's groups whose copy the image has from an unchanged object.
     let mut open: Vec<Open> = Vec::new();
@@ -168,6 +170,70 @@ pub fn settle<'a>(
         bald_elf_replace_moves::adopt(par, shelf.loaded, image, shelf.state, changed, key, data, &shelf.copies)?;
     }
     Ok(added || !read.is_empty())
+}
+
+/// Fail if an edit takes away a copy that came before the image's
+/// (`Old::ahead`) while another object has one that lost to it alone: that
+/// may come before the image's too, and differ from it.
+fn unmasked(
+    par: &bald_par::Par,
+    shelf: &Shelf<'_, '_, '_>,
+    changed: &[Changed<'_>],
+    asked: &[usize],
+) -> Result<(), String> {
+    let Some(state) = shelf.state else { return Ok(()) };
+    for c in asked.iter().map(|&k| &changed[k]).filter(|c| !c.old.ahead.is_empty()) {
+        let told = Told::of(&c.object);
+        let has: FxHashSet<&[u8]> = told.iter().flat_map(|told| &told.0).map(|(name, ..)| *name).collect();
+        for name in c.old.ahead.iter().filter(|name| !has.contains(name.as_slice())) {
+            let lost = |object: &&bald_elf_replace_state::Object| {
+                object.key != c.key && object.spare.contains(name) && !object.ahead.contains(name)
+            };
+            let first = |object: &bald_elf_replace_state::Object| {
+                let mut behind = c.old.behind.iter().filter_map(|key| std::str::from_utf8(key).ok());
+                behind.any(|key| before(par, shelf, &object.key, key) != Some(false))
+            };
+            if state.objects.iter().filter(lost).any(first) {
+                let name = String::from_utf8_lossy(name);
+                return Err(format!("{name} goes from the first object that had it, and another may be next"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Fail if the object whose copy the image has for an earlier one's
+/// (`Old::ahead`) is edited along with another that has the group too: of
+/// the two the first would get the name, although the earlier one's copy is
+/// the link's, and that object's record would not say whom it stands before.
+fn handed_over(
+    par: &bald_par::Par,
+    shelf: &Shelf<'_, '_, '_>,
+    changed: &[Changed<'_>],
+    asked: &[usize],
+) -> Result<(), String> {
+    let edited = |key: &[u8]| asked.iter().map(|&k| &changed[k]).find(|c| c.key.as_bytes() == key);
+    for object in shelf.state.iter().flat_map(|state| &state.objects).filter(|object| !object.ahead.is_empty()) {
+        let holders: Vec<&Changed<'_>> = object.behind.iter().filter_map(|key| edited(key)).collect();
+        if holders.is_empty() || edited(object.key.as_bytes()).is_some() {
+            continue;
+        }
+        let stands = |name: &[u8]| {
+            object.ahead.iter().any(|ahead| ahead == name) && holders.iter().any(|c| c.old.globals.contains_key(name))
+        };
+        for c in asked.iter().map(|&k| &changed[k]) {
+            let told = Told::of(&c.object);
+            let names = told.iter().flat_map(|told| &told.0).map(|(name, ..)| *name);
+            let mut names = names.filter(|&name| !c.old.globals.contains_key(name) && stands(name));
+            if let Some(name) = names.next()
+                && before(par, shelf, &object.key, &c.key) != Some(false)
+            {
+                let name = String::from_utf8_lossy(name);
+                return Err(format!("{name} would go to an object after the first that has it"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Give the groups that changed objects `asked` have, and no unchanged one

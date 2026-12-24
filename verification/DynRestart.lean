@@ -14,18 +14,18 @@ def choice (lld direct compact : Bool) :=
   else if Source.depth lld compact then .depth
   else if lld then .watched else .speculative
 
-def initial (lld groups loads reads externs providers forced split large globs host report conditional : Bool) :=
+def initial (lld groups loads reads named externs providers forced split large globs host report conditional : Bool) :=
   let small := Source.small (Source.compact globs host lld report) split forced conditional loads
-  choice lld (Source.direct lld groups loads reads externs providers forced split large) small
+  choice lld (Source.direct lld groups loads reads named externs providers forced split large) small
 
-theorem initialGnu (groups loads reads externs providers forced split large globs host report conditional : Bool) :
-    initial false groups loads reads externs providers forced split large globs host report conditional =
-    if groups || loads || reads || externs || providers || forced || split && large
+theorem initialGnu (groups loads reads named externs providers forced split large globs host report conditional : Bool) :
+    initial false groups loads reads named externs providers forced split large globs host report conditional =
+    if groups || loads || reads || named || externs || providers || forced || split && large
     then .scan else .speculative := by
   simp [initial,choice,Source.direct,Source.depth]
 
-theorem initialLld (groups loads reads externs providers forced split large globs host report conditional : Bool) :
-    initial true groups loads reads externs providers forced split large globs host report conditional =
+theorem initialLld (groups loads reads named externs providers forced split large globs host report conditional : Bool) :
+    initial true groups loads reads named externs providers forced split large globs host report conditional =
     if globs || host || report || split || forced || conditional || loads then .depth else .watched := by
   simp [initial,choice,Source.direct,Source.depth,Source.small,Source.compact]
 

@@ -2,7 +2,7 @@
 //! source lines, functions and objects that use or define it, and the input
 //! or option at fault.
 
-use crate::support::{assemble, bald_command, cc_for, clang_tools};
+use crate::support::{assemble, bald_command, cc_for, clang_tools, mc_tools};
 use bald_test_support_pe::pe::P;
 use std::process::Command;
 
@@ -236,6 +236,25 @@ fn strong_references_beside_weak_ones_are_named_with_their_places() {
     cc_for(&t, MINGW, "strong.c", "void a(void), b(void);\nvoid use(void) {\n a();\n b(); }\n", &["-g", "-O0"]);
     let error = fails(mingw(&t, "ld", &["weak.obj", "strong.obj"]));
     has(&error, &["undefined symbol `a`", "undefined symbol `b`", "strong.c:3\n", "strong.c:4\n", "strong.obj:(use)"]);
+}
+
+/// A weak reference that cannot reach address zero, in an object read before
+/// the strong one, reported its relocation out of range instead of the name.
+#[test]
+fn a_weak_reference_out_of_reach_does_not_hide_the_undefined_name() {
+    if !mc_tools(&[]) {
+        return;
+    }
+    let t = P::new();
+    let weak = "\t.text\n\t.globl start\nstart:\n\tleaq gone(%rip), %rax\n\tret\n\t.weak gone\n";
+    let weak = t.assemble("weak", MINGW, weak);
+    let strong = t.assemble("strong", MINGW, "\t.text\nuse:\n\tcall gone\n\tret\n");
+    let [weak, strong] = [&weak, &strong].map(|path| path.to_str().unwrap());
+    for inputs in [[weak, strong], [strong, weak]] {
+        has(&fails(mingw(&t, "ld", &inputs)), &["undefined symbol `gone`", "strong.obj:("]);
+    }
+    let alone = fails(mingw(&t, "ld", &[weak]));
+    assert!(alone.contains("relocation against `gone`") && !alone.contains("undefined"), "{alone}");
 }
 
 /// A statement after `LIBRARY name` is not one of its attributes.

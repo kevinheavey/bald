@@ -117,12 +117,19 @@ fn labels(owner: usize, object: &CoffObject<'_>, name_key: impl Fn(&[u8]) -> u12
     labels
 }
 
+/// The count comes last, so that the labels can be split off the policy.
 fn write_labels(out: &mut Vec<u8>, labels: &[(u32, u128)]) {
-    out.extend_from_slice(&(labels.len() as u32).to_le_bytes());
     for (owner, key) in labels {
         out.extend_from_slice(&owner.to_le_bytes());
         out.extend_from_slice(&key.to_le_bytes());
     }
+    out.extend_from_slice(&(labels.len() as u32).to_le_bytes());
+}
+
+/// A policy's part that patches keep, and its labels, which they change.
+pub fn split_labels(policy: &[u8]) -> (&[u8], &[u8]) {
+    let count = policy.last_chunk::<4>().map_or(0, |count| u32::from_le_bytes(*count) as usize);
+    policy.split_at(policy.len().saturating_sub(4 + 20 * count))
 }
 
 /// Record what a patch's `objects` now hold.
@@ -146,7 +153,7 @@ pub fn refresh(
         let mut now: Vec<_> = kept.copied().collect();
         now.extend(objects.iter().flat_map(|(index, object)| labels(*index, object, &name_key)));
         if now != old {
-            policy.truncate(policy.len() - 4 - 20 * old.len());
+            policy.truncate(split_labels(policy).0.len());
             write_labels(policy, &now);
         }
     }
@@ -194,9 +201,9 @@ pub fn decode(bytes: &[u8]) -> Result<Policy<'_>, String> {
     }
     let linker = keys(&mut rest)?;
     let absolute = keys(&mut rest)?;
-    let count = u32_at::<0>(rest).ok_or("short COFF label count")? as usize;
-    let (rows, rest) = rest[4..].as_chunks::<20>();
-    if rows.len() != count || !rest.is_empty() {
+    let (rows, count) = rest.split_last_chunk::<4>().ok_or("short COFF label count")?;
+    let (rows, rest) = rows.as_chunks::<20>();
+    if rows.len() != u32::from_le_bytes(*count) as usize || !rest.is_empty() {
         return Err("trailing COFF symbol policy bytes".into());
     }
     let labels = rows.iter().map(|row| {
@@ -242,23 +249,31 @@ pub fn symbol_shape(object: &CoffObject<'_>) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(&bytes).to_le_bytes()
 }
 
-/// Ordinary images omit symbol-overlay facts entirely, including their count.
+/// The shapes and the policy's labels, which patches change. Ordinary images
+/// omit symbol-overlay facts entirely, including their count.
 pub fn write_shapes(out: &mut Vec<u8>, policy: &[u8], shapes: &[[u8; 16]]) {
     if policy.first().is_some_and(|flags| flags & 1 != 0) {
         bald_cache_codec::write_usize(out, shapes.len());
         for shape in shapes {
             out.extend_from_slice(shape);
         }
+        write_blob(out, split_labels(policy).1);
     }
 }
-pub fn read_shapes(cursor: &mut Cursor<'_>, policy: &[u8], expected: usize) -> Option<Vec<[u8; 16]>> {
+/// Gives `policy`, stored without its labels, those written with the shapes.
+pub fn read_shapes(cursor: &mut Cursor<'_>, policy: &mut Vec<u8>, expected: usize) -> Option<Vec<[u8; 16]>> {
     if policy.first().is_some_and(|flags| flags & 1 != 0) {
         let count = cursor.count::<16>()?;
         if count != expected {
             return None;
         }
-        (0..count).map(|_| cursor.array::<16>()).collect()
+        let shapes = (0..count).map(|_| cursor.array::<16>()).collect::<Option<_>>()?;
+        policy.extend_from_slice(cursor.blob()?);
+        Some(shapes)
     } else {
+        if !policy.is_empty() {
+            write_labels(policy, &[]);
+        }
         Some(Vec::new())
     }
 }

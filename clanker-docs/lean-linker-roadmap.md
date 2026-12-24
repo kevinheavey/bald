@@ -1077,11 +1077,15 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
-  is proved. The loop in `diagnose_undefined`, which refuses the link, is not translated. The proof
-  also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet, and that a
-  surviving reference to an undefined `__tls_get_addr` (`DeferredUndef`) is refused.
-- The scan accepts such a reference to `__tls_get_addr`, and Bald refuses the link only when it applies the relocation
-  (`bald-output-apply-merge`). `ScanClaim.refuses` therefore is about the whole link. That part of its proof belongs with stream 87's.
+  is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in
+  `bald-undefined-collect`, which puts the uses of all files together, and the loop in `diagnose_undefined`, which writes
+  the text of each error. In GNU mode that loop writes one text for each place in the list from `join`, so this list must not be empty. The proof
+  also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.
+- The scan accepts a reference to a `__tls_get_addr` that no input defines, and Bald refuses the link only when it applies the relocation, so
+  `ScanClaim.refuses` is about the whole link. It is proved that the loop over a loaded section returns an error at a
+  symbol with the flag `DEFERRED` (`section_deferred` in [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean)), and that `global_slot`
+  gives a `DeferredUndef` name of value zero this flag (`deferred` in [LinkSlotDeferred](../verification/aeneas/LinkSlotDeferred.lean), without
+  the `MIXED_TLS` variant).
 
 **Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
 if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
@@ -1191,7 +1195,8 @@ Two sessions share what is left:
 - **85a, layout:** glue, order, other layouts, the other fields, and the
   layout facts that [the header proof assumes](#stream-10-rust-equivalence). `RelroPlace` proves those about the start of
   PT_GNU_RELRO, but it assumes `Ahead`: protected sections come before other writable ones. `RelroOrder` derives that from the
-  key by which Bald sorts, if each section's rank fits its protection (`Fits`). `order_sections` gives the ranks and has no proof.
+  key by which Bald sorts, and `RankFits` proves that each section's rank fits its protection. Open: `Ahead` for the final
+  order (the moves of notes), and `RankFits.Ordinary` from the inputs of a link.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
 These parts have no proof about Rust yet:

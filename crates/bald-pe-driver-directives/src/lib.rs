@@ -162,21 +162,12 @@ fn check_value(
         value.map(|value| format!(":{}", text(value))).unwrap_or_default()
     );
     ensure!(
-        option != Directive::AlignComm || value.is_none_or(names_alignment),
+        option != Directive::AlignComm
+            || value.is_none_or(|value| bald_coff_directive_option::common_alignment(value).is_some()),
         "{object}: /aligncomm: invalid argument: {}",
         text(value.unwrap_or_default())
     );
     Ok(())
-}
-
-/// Whether an `/ALIGNCOMM` value ends in `,` and a number.
-fn names_alignment(value: &[u8]) -> bool {
-    let Some(comma) = value.iter().rposition(|&byte| byte == b',') else { return false };
-    let digits = &value[comma + 1..];
-    match digits.strip_prefix(b"0x") {
-        Some(hex) => !hex.is_empty() && hex.iter().all(u8::is_ascii_hexdigit),
-        None => !digits.is_empty() && digits.iter().all(u8::is_ascii_digit),
-    }
 }
 
 /// The image settings lld-link takes from `.drectve` (`#pragma

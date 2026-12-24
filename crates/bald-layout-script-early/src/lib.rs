@@ -26,11 +26,7 @@ impl bald_script_early::Inputs for Inputs<'_> {
         }
     }
     fn defined(&self, name: &[u8]) -> bool {
-        self.0
-            .layout
-            .object_symbols
-            .get(name)
-            .is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_, false) | ObjSym::Undefined(_)))
+        self.0.layout.object_symbols.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_, false)))
     }
     fn defined_at(&self, name: &[u8], assignment: &bald_script_expr::Assign) -> bool {
         self.0

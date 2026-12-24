@@ -109,11 +109,13 @@ pub fn read_checked(
             };
             let payload = &rest[8..];
             if pr_datasz as usize > payload.len() || !valid_size(pr_type, pr_datasz) {
+                // FEATURE_1_AND is 0xc0000002 on x86, the only target that
+                // asks for a size of that property, and 0xc0000000 on
+                // AArch64 and RISC-V. LLD reads x86's 0xc0000000 at any size.
+                let feature = if valid_size(0xc000_0002, 0) { 0xc000_0000 } else { 0xc000_0002 };
                 return Err(ReadError {
                     kind: Some(pr_type),
-                    // x86's FEATURE_1_AND, and AArch64's and RISC-V's.
-                    truncated: pr_datasz as usize > payload.len()
-                        || pr_datasz < 4 && matches!(pr_type, 0xc000_0002 | 0xc000_0000),
+                    truncated: pr_datasz as usize > payload.len() || pr_datasz < 4 && pr_type == feature,
                     message: format!("corrupt GNU_PROPERTY_TYPE ({ntype}) type ({pr_type:#x}) datasz: {pr_datasz:#x}"),
                 });
             }

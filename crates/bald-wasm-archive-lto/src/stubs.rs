@@ -62,7 +62,12 @@ pub fn activate(
         used.sort_by_cached_key(|id| (!needed.contains(id) || !pending(id), *id));
         for id in used.drain(..) {
             let name = names.get(id);
-            let name = name.strip_prefix("__real_").filter(|name| wrapped.contains(name)).unwrap_or(name);
+            let real = name.strip_prefix("__real_").filter(|name| wrapped.contains(name));
+            // `__real_` of a defined name is that definition, not the stub.
+            if real.and_then(|real| names.find(real)).is_some_and(|id| !undefined(&id, names) || !pending(&id)) {
+                continue;
+            }
+            let name = real.unwrap_or(name);
             if waiting.stubs.remove(name)
                 && let Some(pending) = stubs.get_mut(name)
             {

@@ -54,7 +54,7 @@ fn scoped_alignments_preserve_every_other_directive_and_invalid_alignment_diagno
             .filter(|(name, value)| {
                 !(name.eq_ignore_ascii_case(b"aligncomm")
                     && value
-                        .and_then(bald_pe_write_symbols::symbols::common_alignment)
+                        .and_then(bald_coff_directive_option::common_alignment)
                         .is_some_and(|(name, _)| name == b"bound"))
             })
             .collect();
@@ -65,7 +65,7 @@ fn scoped_alignments_preserve_every_other_directive_and_invalid_alignment_diagno
         (b" /include:kept".as_slice(), b" /include:other".as_slice()),
         (b" /alternatename:a=bound", b" /alternatename:a=other"),
         (b" -aligncomm:other,4", b" -aligncomm:other,8"),
-        (b" -aligncomm:bound,99", b" -aligncomm:bound,4"),
+        (b" -aligncomm:bound,08", b" -aligncomm:bound,4"),
     ] {
         assert_ne!(digest(before), digest(after));
     }

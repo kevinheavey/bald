@@ -36,6 +36,23 @@ pub fn dropped_by_partial_link(symbol: &Symbol) -> bool {
         && symbol.aux_count != 0
 }
 
+/// The externals defined in sections a GNU linker script discards, whose
+/// references GNU ld clears. A COMDAT copy that lost to another is not
+/// among them: a name that only it defines is undefined.
+pub fn script_discards<'a>(objects: &'a [CoffObject<'a>], placements: &[Vec<Placement>]) -> FxHashSet<&'a [u8]> {
+    let named = objects.iter().zip(placements).flat_map(|(object, placements)| {
+        let dead = move |symbol: &&Symbol| {
+            // Every common a script keeps is defined.
+            symbol.common_size().is_some()
+                || symbol.section_number > 0
+                    && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                    && placements.get(symbol.section_number as usize - 1).is_some_and(Placement::discarded_by_script)
+        };
+        object.symbols.iter().filter(dead).map(|symbol| object.symbol_name(symbol))
+    });
+    named.collect()
+}
+
 /// Symbols COFF deliberately does not enter into the linker symbol table.
 /// A discarded COMDAT's external can still bind to its winner, and LLD and
 /// GNU ld take an external of a REMOVE section as undefined; the other

@@ -7,7 +7,7 @@
 //! supported eager, branch-free expressions. Any branch, self-reference, indirect LOADADDR, or
 //! division makes the proof inapplicable. Normal layout retains those cases.
 use bald_layout_merge_types::OutputSection;
-use bald_layout_script_state::{ObjSym, PassInputs};
+use bald_layout_script_state::PassInputs;
 use bald_script_early::{FactKind, SortedFacts};
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_sections::{Command, SecCommand};
@@ -226,12 +226,10 @@ fn prove<'a>(
 ) -> bald_error_core::Result<()> {
     let script = inputs.layout.sections;
     let mut state = State::default();
-    for (name, symbol) in inputs.layout.object_symbols {
+    for name in inputs.layout.object_symbols.keys() {
         // Every genuine input definition is credited before script opening.
         // This is intentionally earlier than GNU for later-positioned inputs.
-        if !matches!(symbol, ObjSym::Undefined(_)) {
-            state.symbols.insert(name.as_slice(), true);
-        }
+        state.symbols.insert(name.as_slice(), true);
     }
     // Non-provider leaves may be supplied by later linker machinery. Grant
     // them immediately; this proof concerns only the ordered provider graph.

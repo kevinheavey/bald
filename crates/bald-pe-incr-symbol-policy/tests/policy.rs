@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::Cursor;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC};
-use bald_pe_incr_symbol_policy::{decode, encode, read_shapes, symbol_shape, write_shapes};
+use bald_pe_incr_symbol_policy::{decode, encode, read_shapes, split_labels, symbol_shape, write_shapes};
 use bald_pe_write_plan::PeOptions;
 
 #[test]
@@ -17,9 +17,9 @@ fn retained_names_and_linker_identities_have_separate_bounds() {
     bytes.extend_from_slice(&1u32.to_le_bytes());
     bytes.extend_from_slice(&91u128.to_le_bytes());
     bytes.extend_from_slice(&0u32.to_le_bytes());
-    bytes.extend_from_slice(&1u32.to_le_bytes());
     bytes.extend_from_slice(&3u32.to_le_bytes());
     bytes.extend_from_slice(&17u128.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
     let policy = decode(&bytes).unwrap();
     assert_eq!(policy.labels, [(3, 17)]);
     let (flags, retain, identities) = (policy.flags, policy.retain, policy.linker);
@@ -40,14 +40,18 @@ fn ordinary_images_omit_symbol_shapes_from_the_cache() {
     write_shapes(&mut out, &[], &[shape]);
     assert!(out.is_empty());
     let mut cursor = Cursor::new(&[31]);
-    assert_eq!(read_shapes(&mut cursor, &[], 1), Some(Vec::new()));
+    assert_eq!(read_shapes(&mut cursor, &mut Vec::new(), 1), Some(Vec::new()));
     assert_eq!(cursor.array::<1>(), Some([31]));
-    write_shapes(&mut out, &[1], &[shape]);
+    let stored = [1, 5, 6, 7, 0, 0, 0, 0];
+    write_shapes(&mut out, &stored, &[shape]);
     out.push(31);
     let mut cursor = Cursor::new(&out);
-    assert_eq!(read_shapes(&mut cursor, &[1], 1), Some(vec![shape]));
+    let mut policy = split_labels(&stored).0.to_vec();
+    assert_eq!(policy, [1, 5, 6, 7]);
+    assert_eq!(read_shapes(&mut cursor, &mut policy, 1), Some(vec![shape]));
+    assert_eq!(policy, stored);
     assert_eq!(cursor.array::<1>(), Some([31]));
-    assert!(read_shapes(&mut Cursor::new(&[0; 15]), &[1], 1).is_none());
+    assert!(read_shapes(&mut Cursor::new(&[0; 15]), &mut vec![1], 1).is_none());
 }
 
 fn symbol_object(name: &[u8], class: u8, auxiliary: bool) -> Vec<u8> {

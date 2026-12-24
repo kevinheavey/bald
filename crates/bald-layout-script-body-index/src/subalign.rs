@@ -15,10 +15,9 @@ impl BaseEnv for Commands<'_> {
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
         match self.inputs.object_symbols.get(name) {
-            Some(ObjSym::Abs(value)) => Some(*value),
+            Some(ObjSym::Abs(value) | ObjSym::Undefined(value)) => Some(*value),
             Some(ObjSym::Discarded) => Some(0),
             Some(ObjSym::Sec { val, .. } | ObjSym::Common { val, .. }) => Some(*val),
-            Some(ObjSym::Undefined(_)) => None,
             Some(_) => Some(0),
             None => self.inputs.sections.assigns(name).then_some(0),
         }

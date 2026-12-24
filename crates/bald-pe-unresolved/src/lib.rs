@@ -94,9 +94,10 @@ pub fn report<'a>(
     Ok(())
 }
 
-/// The error a GNU link fails with when `failed`, which applying its
-/// relocations returned, is an undefined name: one for every name live
-/// sections refer to and nothing defines, not only the first.
+/// The error a GNU link fails with when applying its relocations returned
+/// `failed`: one for every name that live sections refer to and nothing
+/// defines, or `failed` itself if there is none. An undefined name may first
+/// show as another failure, such as a weak reference's null out of reach.
 #[cold]
 pub fn explain<'a>(
     par: &bald_par::Par,
@@ -106,9 +107,8 @@ pub fn explain<'a>(
     (mingw, error_limit): (bool, (usize, bool)),
     failed: anyhow::Error,
 ) -> anyhow::Error {
-    if bald_error::category_in(&failed) != Some(bald_error_core::ErrorKind::SymbolResolution) {
-        return failed;
-    }
+    // References to these are cleared (`bald_pe_image_relocations`).
+    let cleared = bald_pe_resolve_target::script_discards(objects, &prepared.placements);
     let found: Vec<Vec<&[u8]>> = par
         .iter(objects)
         .enumerate()
@@ -129,10 +129,13 @@ pub fn explain<'a>(
                 .filter_map(|reloc| Some((reloc, object.symbols.get(reloc.symbol.index())?)))
                 .filter(|(reloc, symbol)| {
                     symbol.section_number == 0
-                        && !(mingw && bald_pe_resolve_target::absent_symbol(object, symbol, placements))
+                        && !(mingw
+                            && (bald_pe_resolve_target::absent_symbol(object, symbol, placements)
+                                || bald_pe_resolve_target::dropped_by_partial_link(symbol)))
                         && resolve_target(object, symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err()
                 })
                 .map(|(_, symbol)| object.symbol_name(symbol))
+                .filter(|name| !cleared.contains(name))
                 .collect()
         })
         .collect();

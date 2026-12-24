@@ -288,6 +288,35 @@ fn references_to_discarded_definitions_are_cleared() {
     }
 }
 
+/// Only a script's own discards are cleared. A name that only a COMDAT copy
+/// which lost to another defines is undefined, and is reported without those
+/// that the script discards.
+#[test]
+fn names_of_losing_comdat_copies_stay_undefined() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    let script = "SECTIONS { /DISCARD/ : { *(.gone) *first*(COMMON) } .text __image_base__ + 0x1000 : { *(.text*) }
+         .data BLOCK(0x1000) : { *(.data) } .reloc BLOCK(0x1000) : { *(.reloc) } }";
+    let copy = |more: &str| {
+        format!(
+            "\t.section .text$f,\"xr\",discard,f\n\t.globl f\nf:\n{more}\tret\n\t.section .gone,\"dw\"\n\t.long 0\n"
+        )
+    };
+    for (target, pointer) in TARGETS.into_iter().zip([".quad", ".long"]) {
+        let first = "\t.globl gone\ngone:\n\t.long 7\n\t.comm dropped, 8, 3\n";
+        let first = t.assemble("first", target, &(copy("") + first));
+        let second = t.assemble("second", target, &copy("\t.globl only\nonly:\n"));
+        let user = format!("\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t{pointer} f, gone, dropped, only\n");
+        let user = t.assemble("user", target, &user);
+        let script = write_fixture(t.path("s.ld"), script);
+        let mut command = bald_command(&t, &format!("{target}-ld"));
+        command.args(["-e", "start", "-T"]).arg(script).args([&first, &second, &user]);
+        let output = command.arg("-o").arg(t.path("out.exe")).output().unwrap();
+        let error = text(&output);
+        assert!(!output.status.success() && error.contains("undefined symbol `only`"), "{target}: {error}");
+        assert_eq!(error.matches("undefined symbol").count(), 1, "{target}: {error}");
+    }
+}
+
 /// Two objects whose common symbols, `ca` and `cs` of the first and `cb` and
 /// `large` of the second, `.data` refers to between two marks.
 fn commons(t: &P, target: &str, pointer: &str) -> [PathBuf; 2] {
@@ -345,6 +374,23 @@ fn commons_go_to_the_section_that_names_their_file() {
         let image = link(&t, target, &script, &[], &inputs);
         let fast = symbol(&image, "mark").0;
         assert!(["ca", "cs", "cb", "large"].iter().all(|name| symbol(&image, name).0 == fast), "{target}");
+
+        // One file's wildcard takes its commons, and no pattern names the rest.
+        for (file, taken, rest) in [("first", ["ca", "cs"], ["cb", "large"]), ("second", ["cb", "large"], ["ca", "cs"])]
+        {
+            let script = format!(
+                "SECTIONS {{ {head} .fast BLOCK(0x1000) : {{ LONG(1) mark = .; *{file}*(*) }}
+                 .data BLOCK(0x1000) : {{ *(.data) }} }}"
+            );
+            let image = link(&t, target, &script, &[], &inputs);
+            let mark = symbol(&image, "mark");
+            for name in taken {
+                let place = symbol(&image, name);
+                assert!(place.0 == mark.0 && place.1 >= mark.1, "{target} {name}: {place:?}");
+            }
+            let [one, other] = rest.map(|name| symbol(&image, name));
+            assert!(one.0 == other.0 && one.0 != mark.0 && one.1 != other.1, "{target} {file}: {one:?} {other:?}");
+        }
     }
 }
 
@@ -365,6 +411,42 @@ fn references_to_discarded_commons_are_cleared() {
             let zero = |at: usize, len: usize| image[start + at..start + at + len].iter().all(|&byte| byte == 0);
             assert!(zero(0, width) && zero(2 * width, 4), "{target} {pattern}");
             assert_eq!((zero(width, width), zero(2 * width + 4, 4)), (all, all), "{target} {pattern}");
+        }
+    }
+}
+
+/// Common symbols went to an output whose `ONLY_IF_RO` or `ONLY_IF_RW` had
+/// failed, and did not count as the writable inputs they are.
+#[test]
+fn commons_avoid_outputs_whose_constraint_fails() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let start = "\t.text\n\t.globl start\nstart:\n\tret\n\t.comm ca, 16, 4\n";
+        let constant = "\t.section .ro,\"dr\"\n\t.long 3\n";
+        let first = t.assemble("first", target, start);
+        let plain = t.assemble("plain", target, constant);
+        let common = t.assemble("common", target, &format!("{constant}\t.comm cx, 8, 3\n"));
+        // Whether the constrained output takes the commons.
+        for (constraint, input, taken) in [
+            ("ONLY_IF_RW", &plain, false),
+            ("ONLY_IF_RW", &common, true),
+            ("ONLY_IF_RO", &plain, true),
+            ("ONLY_IF_RO", &common, false),
+        ] {
+            let pattern = input.file_stem().unwrap().to_str().unwrap();
+            let script = format!(
+                "SECTIONS {{ .text __image_base__ + 0x1000 : {{ *(.text) }}
+                 .fast BLOCK(0x1000) : {constraint} {{ *{pattern}*(.ro COMMON) }}
+                 .last BLOCK(0x1000) : {{ LONG(1) }} }}"
+            );
+            let image = link(&t, target, &script, &[], &[&first, input]);
+            let sections = sections(&image);
+            let home = |name| sections[symbol(&image, name).0 as usize - 1].0.as_str();
+            let expected = if taken { ".fast" } else { ".bss" };
+            assert_eq!(home("ca"), expected, "{target} {constraint} {pattern}");
+            if pattern == "common" {
+                assert_eq!(home("cx"), expected, "{target} {constraint}");
+            }
         }
     }
 }

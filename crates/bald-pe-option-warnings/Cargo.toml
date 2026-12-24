@@ -14,7 +14,6 @@ bald-args-pe.workspace = true
 bald-coff.workspace = true
 bald-coff-directive-option.workspace = true
 bald-coff-types.workspace = true
-bald-pe-write-symbols.workspace = true
 
 [lints]
 workspace = true

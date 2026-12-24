@@ -82,6 +82,26 @@ fn a_script_or_defsym_alias_stops_archive_extraction() {
     }
 }
 
+/// `--defsym=f=g` takes `g` from the first archive that defines it, although
+/// `need` loads a member with a weak `g` from a later one.
+#[test]
+fn an_alias_reads_its_operand_from_the_first_archive() {
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
+    let first = gcc(&t, "first.c", "int first_marker = 1;\nvoid g (void) {}\n");
+    let replaced = gcc(&t, "replaced.c", "int replaced_marker = 1;\nvoid f (void) {}\n");
+    let later = gcc(&t, "later.c", "__attribute__ ((weak)) void g (void) {}\nvoid need (void) {}\n");
+    let first = b11_archive(&t, "libfirst.a", &[&first, &replaced]);
+    let later = b11_archive(&t, "liblater.a", &[&later]);
+    let main = gcc(&t, "main.c", "void f (void);\nvoid need (void);\nvoid _start (void) { need (); f (); }\n");
+    let plain = t.write("plain.t", "SECTIONS { .text : { *(.text) } .data : { *(.data) } }");
+    for args in [&["--defsym=f=g"][..], &["-T", plain.to_str().unwrap(), "--defsym=f=g"]] {
+        let exe = linked(t.path("a.out"), args, &[&main, &first, &later]);
+        let symbols = nm(&[], &exe);
+        assert!(symbols.contains("first_marker") && !symbols.contains("replaced_marker"), "{args:?}: {symbols}");
+        assert_eq!(nm_address(&exe, "f"), nm_address(&exe, "g"), "{args:?}");
+    }
+}
+
 /// PR ld/12066: `. = (0x6803 - code16_start)` inside an output section placed
 /// at `code16_start` (SeaBIOS' generated scripts) was evaluated as an
 /// absolute address, giving "cannot move location counter backwards".

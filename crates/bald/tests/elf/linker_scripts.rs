@@ -2708,12 +2708,19 @@ fn defined_holds_for_a_definition_in_a_dropped_section() {
         ".globl _start\n.text\n_start: ret\n.section .gone,\"ax\"\n.globl gsym\ngsym: .byte 1\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    for (script, extra) in [(&script, None), (&collect, Some("--gc-sections"))] {
+    // Nor does an assignment after the read take the definition away.
+    let replaced = t.write(
+        "replaced.ld",
+        "SECTIONS { . = 0x10000; .text : { *(.text) *(.gone) } s_v = DEFINED(gsym) ? 7 : 9; gsym = 5; }\n",
+    );
+    for (script, extra, gsym) in
+        [(&script, None, None), (&collect, Some("--gc-sections"), None), (&replaced, Some("--gc-sections"), Some(5))]
+    {
         let (exe, out) =
             t.link(&[&["-T", script.to_str().unwrap()][..], extra.as_slice(), &[object.to_str().unwrap()]].concat());
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         assert_eq!(symbol_value(&exe, "s_v"), Some(7), "{extra:?}");
-        assert_eq!(symbol_value(&exe, "gsym"), None, "{extra:?}");
+        assert_eq!(symbol_value(&exe, "gsym"), gsym, "{extra:?}");
     }
 }
 

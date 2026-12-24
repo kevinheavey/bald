@@ -52,6 +52,10 @@ name = "init_zero_threads"
 path = "tests/init_zero_threads.rs"
 
 [[test]]
+name = "refused_workers"
+path = "tests/refused_workers.rs"
+
+[[test]]
 name = "scope_join"
 path = "tests/scope_join.rs"
 

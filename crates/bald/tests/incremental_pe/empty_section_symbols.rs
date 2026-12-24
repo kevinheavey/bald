@@ -117,6 +117,21 @@ fn a_local_label_at_a_sections_end_stays_with_its_object() {
     }
 }
 
+/// A label that a patch added is still its object's in the next patch.
+#[test]
+fn a_local_label_a_patch_adds_leaves_with_its_object() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
+    let without = ".text\n.globl f\nf: ret\n";
+    let with = ".text\n.globl f\nf: ret\n.data\nedge:\n";
+    let mut edits =
+        vec![("entry", ".text\n.globl entry\nentry: ret\n.data\n.zero 64\n"), ("next", ".data\nnext: .quad 1\n")];
+    edits.extend([without, with, without, with].map(|source| ("edited", source)));
+    for flavor in ["ld.bfd", "ld.lld", "lld-link"] {
+        let inputs = ["entry.obj", "edited.obj", "next.obj"];
+        assert_eq!(listed_like_fresh(&t, flavor, &inputs, &edits, &["edge", "next"]), 3, "{flavor}");
+    }
+}
+
 #[test]
 fn a_name_moving_to_a_dropped_section_leaves_the_symbol_table() {
     let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };

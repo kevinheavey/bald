@@ -69,7 +69,7 @@ pub fn configure_ifunc_sections(
     }
 
     let tail = if arch == Arch::X86 && pic && !iplt.canonical.is_empty() {
-        IpltTail::AnyCaller
+        IpltTail::AnyCaller(retpoline)
     } else if retpoline && arch.is_x86_family() {
         IpltTail::Retpoline
     } else {

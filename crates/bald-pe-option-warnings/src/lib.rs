@@ -46,7 +46,7 @@ pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: 
     if !pe.call_graph_order.is_empty() && !pe.ignore_missing_order() {
         missing_call_graph_symbols(objects, pe, warnings);
     }
-    let aligned = |value| bald_pe_write_symbols::symbols::common_alignment(value).map(|(name, _)| name);
+    let aligned = |value| bald_coff_directive_option::common_alignment(value).map(|(name, _)| name);
     let command_line = pe.directives.iter().filter_map(|directive| directive.strip_prefix("/aligncomm:"));
     let mut names: BTreeSet<&[u8]> = command_line.filter_map(|value| aligned(value.as_bytes())).collect();
     // Compilers align an object's own commons, so its symbols answer first.

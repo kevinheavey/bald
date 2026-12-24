@@ -101,6 +101,73 @@ fn an_edit_of_a_copy_that_stood_for_an_earlier_one_is_not_the_programs() {
     assert_eq!(edit(1, 4), "replace");
 }
 
+/// The image keeps the last object's copy for the first's, which is the
+/// same. The second's lost to the first's alone: once that goes, the second's
+/// is the program's, also if an edit of the second or the last comes with it.
+#[test]
+fn a_copy_that_lost_to_one_the_image_stands_for_is_next_when_that_goes() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let copy = |add: i32| format!("inline long shared(long x) {{ return x * 3 + {add}; }}\n");
+    for along in [None, Some((1, 5)), Some((2, 6))] {
+        let main = compile_cxx(&t, "main.cc", &main_of(3));
+        let with = |i: usize, add: i32| {
+            compile_cxx(&t, &format!("f{i}.cc"), &unit(&copy(add), i, &format!("return shared(x) + {i};")))
+        };
+        let without = |i: usize| compile_cxx(&t, &format!("f{i}.cc"), &unit("", i, "return x;"));
+        let inputs = [main, without(0), without(1), with(2, 1)];
+        link(&t, &inputs, false);
+        let same = |expected: Option<&str>| {
+            let (image, log) = link(&t, &inputs, false);
+            let (fresh, _) = link(&t, &inputs, true);
+            assert_eq!(stdout(&image, &[]), stdout(&fresh, &[]), "{along:?}: {log}");
+            assert!(expected.is_none_or(|expected| route(&log) == expected), "{log}");
+        };
+        with(0, 1);
+        same(Some("replace"));
+        with(1, 2);
+        same(Some("replace"));
+        without(0);
+        if let Some((i, add)) = along {
+            with(i, add);
+        }
+        same(None);
+    }
+}
+
+/// The image keeps the last object's copy for the first's, which is the
+/// same. The second gains that copy as the last is edited: a later edit of
+/// the second's is not the program's. (A link that collects sections looks
+/// for the first copy at every edit, and does not show this.)
+#[test]
+fn a_copy_that_stands_for_an_earlier_one_does_not_go_to_another_edited_object() {
+    let copy =
+        |add: i32| format!("inline long added = {add};\ninline long shared(long x) {{ return x * 3 + added; }}\n");
+    for personality in ["bfd", "lld"] {
+        let Some(t) = TestDir::x86_64() else { return };
+        let object = |i: usize, header: &str, body: &str| compile_cxx(&t, &format!("f{i}.cc"), &unit(header, i, body));
+        let inputs = [
+            compile_cxx(&t, "main.cc", &main_of(3)),
+            object(0, "", "return x;"),
+            object(1, "", "return x;"),
+            object(2, &copy(1), "return shared(x);"),
+        ];
+        let image = |cold: bool| personality_link(&t, personality, &["-Wl,--no-gc-sections"], &inputs, cold);
+        image(false);
+        let same = || {
+            let (output, log) = image(false);
+            assert_eq!(output, image(true).0, "{personality}: {log}");
+            route(&log)
+        };
+        object(0, &copy(1), "return shared(x);");
+        assert_eq!(same(), "replace");
+        object(1, &copy(1), "return shared(x);");
+        object(2, &copy(1), "return shared(x) + 7;");
+        same();
+        object(1, &copy(2), "return shared(x);");
+        same();
+    }
+}
+
 /// The same choice of a hidden function's copy, which the image holds as a
 /// local symbol: a patch bound the edited object, whose copy is the first,
 /// to the later one's.

@@ -67,24 +67,6 @@ struct RelocationInputs<'a> {
     /// What `script_discards` names, listed once a name does not resolve.
     discarded_names: bald_par::Once<FxHashSet<&'a [u8]>>,
 }
-/// The externals defined in sections a GNU linker script discards. Those of a
-/// section no link keeps (`IMAGE_SCN_LNK_REMOVE`) stay undefined.
-fn script_discards<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'_>) -> FxHashSet<&'a [u8]> {
-    let named = objects.iter().zip(&prepared.placements).flat_map(|(object, placements)| {
-        let dead = move |symbol: &&bald_coff_types::Symbol| {
-            // Every common a script keeps is defined.
-            symbol.common_size().is_some()
-                || symbol.section_number > 0 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && {
-                    let section = symbol.section_number as usize - 1;
-                    placements.get(section).is_some_and(|placement| placement.discarded())
-                        && (!object.is_droppable_section(section) || object.is_kept_dwarf(section))
-                }
-        };
-        object.symbols.iter().filter(dead).map(|symbol| object.symbol_name(symbol))
-    });
-    named.collect()
-}
-
 #[expect(clippy::too_many_arguments, reason = "runtime-owned fields retain their reserved pseudo-relocation proof")]
 pub fn apply(
     par: &bald_par::Par,
@@ -305,7 +287,7 @@ fn apply_section(
             Err(_)
                 if opts.gnu
                     && discarded_names
-                        .get_or_init(|| script_discards(objects, prepared))
+                        .get_or_init(|| bald_pe_resolve_target::script_discards(objects, &prepared.placements))
                         .contains(object.symbol_name(symbol)) =>
             {
                 return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });

@@ -40,15 +40,17 @@ private def partitioned (w : Write) :=
 
 def direct : Region where
   entry := 316
-  stop := output 346 "_761"
+  stop := output 351 "_761"
   inputs := [("_91",.input "lld"),("_644",.input "loads"),("_538",.input "providers")]
   external pc w := match pc, w.value with
     | 318,_ => empty w "groups"
     | 321,_ => empty w "reads"
-    | 323,.call "core::option::{core::option::Option<T>}::is_none_or" [_,_] => some (.neg (.input "externs"))
-    | 326,_ => unforced w
-    | 329,_ => partitioned w
-    | 336,.call "bald_performance_policy::extraction::{bald_performance_policy::extraction::ExtractionPolicy}::ordered_gnu"
+    | 325,.call "core::slice::iter::{impl core::iter::traits::iterator::Iterator<&'a T> for core::slice::iter::Iter<'a, T>}::any"
+        [_,_] => some (.input "named")
+    | 328,.call "core::option::{core::option::Option<T>}::is_none_or" [_,_] => some (.neg (.input "externs"))
+    | 331,_ => unforced w
+    | 334,_ => partitioned w
+    | 341,.call "bald_performance_policy::extraction::{bald_performance_policy::extraction::ExtractionPolicy}::ordered_gnu"
         [.read "bald_performance_policy::extraction::PRODUCTION" _,_,_] => some (.input "large")
     | _,_ => none
 
@@ -63,12 +65,12 @@ def compact : Region where
     | _,_ => none
 
 def small : Region where
-  entry := 349
-  stop := output 360 "_794"
+  entry := 354
+  stop := output 365 "_803"
   inputs := [("_725",.input "compact"),("_731",.input "conditional"),("_644",.input "loads")]
   external pc w := match pc with
-    | 351 => partitioned w
-    | 354 => unforced w
+    | 356 => partitioned w
+    | 359 => unforced w
     | _ => none
 
 def depth : Region where
@@ -89,19 +91,19 @@ def early : Region where
     | _ => none
 
 def lldReplay : Region where
-  entry := 388
+  entry := 393
   inputs := [("_91",.input "lld")]
-  stop := branchTo 391 448
-  external pc w := if pc == 389 then getCall w (chosen "lld_conflict") "conflict" else none
+  stop := branchTo 396 453
+  external pc w := if pc == 394 then getCall w (chosen "lld_conflict") "conflict" else none
 
 def gnuReplay : Region where
-  entry := 448
+  entry := 453
   inputs := [("_91",.input "lld")]
-  stop := branchTo 460 477
+  stop := branchTo 465 482
   external pc w := match pc with
-    | 449 => getCall w (chosen "in_order") "scan"
-    | 452 => getCall w (chosen "contested") "contest"
-    | 456 => getCall w "core::slice::{[T]}::is_sorted" "sorted"
+    | 454 => getCall w (chosen "in_order") "scan"
+    | 457 => getCall w (chosen "contested") "contest"
+    | 461 => getCall w "core::slice::{[T]}::is_sorted" "sorted"
     | _ => none
 
 def reverseLoad : Region where
@@ -130,18 +132,19 @@ variable (r : String → Bool)
 
 theorem direct_eq :
     (project bool_fn_select direct).map (Expr.eval r) =
-    some (Source.direct (r "lld") (r "groups") (r "loads") (r "reads") (r "externs")
+    some (Source.direct (r "lld") (r "groups") (r "loads") (r "reads") (r "named") (r "externs")
       (r "providers") (r "forced") (r "split") (r "large")) := by
   have tree : project bool_fn_select direct = some
     (.branch (.input "lld") (.const false)
       (.branch (.neg (.input "groups"))
         (.branch (.input "loads") (.const true)
           (.branch (.neg (.input "reads"))
-            (.branch (.neg (.input "externs"))
-              (.branch (.input "providers") (.const true)
-                (.branch (.neg (.input "forced"))
-                  (.branch (.input "split") (.input "large") (.const false))
-                  (.const true))) (.const true)) (.const true))) (.const true))) := by decide +kernel
+            (.branch (.input "named") (.const true)
+              (.branch (.neg (.input "externs"))
+                (.branch (.input "providers") (.const true)
+                  (.branch (.neg (.input "forced"))
+                    (.branch (.input "split") (.input "large") (.const false))
+                    (.const true))) (.const true))) (.const true))) (.const true))) := by decide +kernel
   rw [tree]
   simp [Expr.eval,Source.direct] <;> grind
 

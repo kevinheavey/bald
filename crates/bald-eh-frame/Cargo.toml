@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-error-core.workspace = true
+bald-elf-sh4.workspace = true
 bald-elf-types.workspace = true
 bald-eh-frame-convert.workspace = true
 bald-eh-frame-pc-begin.workspace = true

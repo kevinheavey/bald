@@ -750,6 +750,7 @@ pub enum Disposition {
 #[derive(Clone, Copy, Default)]
 pub struct Placement {
     /// Statement sequence, retained when zero-sized inputs share offsets.
+    /// `u32::MAX` in a section that `discard_by_script` dropped.
     pub script_sequence: u32,
     pub out: OutputSectionId,
     pub off: u64,
@@ -768,6 +769,17 @@ impl Placement {
     }
     pub fn dropped(&self) -> bool {
         self.disposition != Disposition::Retained
+    }
+    /// Drop a section that a linker script's /DISCARD/ names, unless
+    /// something else has dropped it already.
+    pub fn discard_by_script(&mut self) {
+        if !self.dropped() {
+            self.disposition = Disposition::Discarded;
+            self.script_sequence = u32::MAX;
+        }
+    }
+    pub fn discarded_by_script(&self) -> bool {
+        self.discarded() && self.script_sequence == u32::MAX
     }
     pub fn collected(&self) -> bool {
         self.disposition == Disposition::Collected

@@ -85,6 +85,35 @@ fn gc_sections_follows_defsym_aliases_from_final_resolution() {
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
+/// An assignment that makes the new value from an input's definition still
+/// needs the section that held it.
+#[test]
+fn gc_sections_keeps_a_section_that_a_script_moves_a_symbol_in() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".section .text._start,\"ax\"\n.globl _start\n_start: ret\n\
+         .section .data.use,\"aw\"\n.globl use\nuse: .quad foo\n\
+         .section .data.mine,\"aw\"\n.globl foo, mark\nfoo: mark: .quad 7\n",
+    );
+    let place = "SECTIONS { . = 0x401000; .text : { *(.text*) } .data : { *(.data*) }";
+    for (text, inserted) in [
+        ("foo = foo + 5;".to_owned(), false),
+        ("foo += 5;".to_owned(), false),
+        ("foo = DEFINED(foo) ? foo + 5 : 9;".to_owned(), false),
+        (format!("{place} foo = foo + 5; }}"), true),
+    ] {
+        let script = t.write("s.ld", text.as_str());
+        let script = script.to_str().unwrap();
+        let place: &[&str] = if inserted { &["-T", script] } else { &[script] };
+        let arguments = [&["--gc-sections", "--entry=_start", "-u", "use"], place].concat();
+        for exe in [t.link_ok(&arguments), link_lld_ok(&t, &arguments)] {
+            let addresses = sym_addrs(&exe, &["foo", "mark"]);
+            assert_eq!(addresses[0], addresses[1] + 5, "{text}");
+        }
+    }
+}
+
 /// A script assignment replaces the definition of an input, so a use of the
 /// name does not keep the section that held it. A PROVIDE does not replace it.
 #[test]

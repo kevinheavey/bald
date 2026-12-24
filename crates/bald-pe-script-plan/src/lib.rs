@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, align_of_characteristics};
+use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SYM_CLASS_EXTERNAL, align_of_characteristics};
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::OutputSectionId;
@@ -53,6 +53,16 @@ pub fn apply<'a>(
         names.entry(output.name.as_bytes()).or_insert(id);
         plan.script_outputs[index] = Some(id);
     }
+    // The objects whose common symbols no statement has claimed yet. Only
+    // ONLY_IF_RO and ONLY_IF_RW ask for them here.
+    let constrained = script.commands().iter().filter_map(Command::output).any(|output| output.only_if_write.is_some());
+    let mut commons = if constrained { common_inputs(objects) } else { Vec::new() };
+    let takes_commons = |command: &Command, oi: usize| {
+        let source = objects[oi].origin.source(&objects[oi].name);
+        command
+            .input_specs()
+            .any(|spec| spec.common && spec.matches_flags(script.common_flags()) && spec.matches_common_file(source))
+    };
     let mut values = FxHashMap::default();
     values.insert(b"__section_alignment__".as_slice(), section_alignment);
     values.insert(b"__image_base__".as_slice(), image_base);
@@ -67,25 +77,25 @@ pub fn apply<'a>(
             }
             Command::Assert(..) => {}
             Command::Discard(_) => {
+                commons.retain(|&oi| !takes_commons(command, oi));
                 for &(oi, si) in named.inputs(index, 0) {
                     if !claimed[oi][si] {
                         claimed[oi][si] = true;
-                        let placement = &mut plan.placements[oi][si];
-                        if !placement.collected() {
-                            placement.disposition = bald_pe_write_plan::Disposition::Discarded;
-                        }
+                        plan.placements[oi][si].discard_by_script();
                     }
                 }
             }
             Command::Output(output) => {
                 let id = plan.script_outputs[index].unwrap();
                 if let Some(writable) = output.only_if_write
-                    // Whether any unclaimed input that the section names is writable.
+                    // Whether any unclaimed input that the section names is writable,
+                    // as common symbols are.
                     && writable
-                        != (0..output.body.len()).flat_map(|item| named.inputs(index, item)).any(|&(oi, si)| {
-                            objects[oi].sections[si].characteristics & bald_coff_types::IMAGE_SCN_MEM_WRITE != 0
-                                && !claimed[oi][si]
-                        })
+                        != (commons.iter().any(|&oi| takes_commons(command, oi))
+                            || (0..output.body.len()).flat_map(|item| named.inputs(index, item)).any(|&(oi, si)| {
+                                objects[oi].sections[si].characteristics & bald_coff_types::IMAGE_SCN_MEM_WRITE != 0
+                                    && !claimed[oi][si]
+                            }))
                 {
                     // ONLY_IF_RO or ONLY_IF_RW: the description is not there. A
                     // later one of the same name then goes by that name.
@@ -100,6 +110,7 @@ pub fn apply<'a>(
                     }
                     continue;
                 }
+                commons.retain(|&oi| !takes_commons(command, oi));
                 ensure!(
                     output.overlay.is_none()
                         && output.at.is_none()
@@ -278,6 +289,33 @@ pub fn apply<'a>(
         }
     }
     Ok(())
+}
+
+/// The objects for which GNU ld makes a `COMMON` input section: those with a
+/// common symbol that was new, or larger than before, when they were read.
+fn common_inputs(objects: &[CoffObject<'_>]) -> Vec<usize> {
+    // Each name's largest size so far, or `None` once it is defined.
+    let mut largest: FxHashMap<&[u8], Option<u32>> = FxHashMap::default();
+    let mut inputs = Vec::new();
+    for (oi, object) in objects.iter().enumerate() {
+        let mut makes = false;
+        for symbol in object.symbols.iter().filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL) {
+            if let Some(size) = symbol.common_size() {
+                if let Some(old) = largest.entry(object.symbol_name(symbol)).or_insert(Some(0))
+                    && size > *old
+                {
+                    *old = size;
+                    makes = true;
+                }
+            } else if symbol.section_number != bald_coff_types::IMAGE_SYM_UNDEFINED {
+                largest.insert(object.symbol_name(symbol), None);
+            }
+        }
+        if makes {
+            inputs.push(oi);
+        }
+    }
+    inputs
 }
 
 /// `IMAGE_SCN_MEM_DISCARDABLE`, all that `(NOLOAD)` sets.

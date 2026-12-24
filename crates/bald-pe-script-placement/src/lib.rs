@@ -134,18 +134,20 @@ pub fn layout<'a>(
             }
         }
         for (oi, si, off) in program.offsets {
-            changed |= prepared.placements[oi][si].off != off;
-            prepared.placements[oi][si].off = off;
+            changed |= std::mem::replace(&mut prepared.placements[oi][si].off, off) != off;
         }
         if program.commons.iter().any(Option::is_some) {
             prepared.common_spans.clear();
+            // An output section that the script does not describe keeps its commons as they are.
+            let named = prepared.common_out.is_some_and(|out| prepared.script_outputs.contains(&Some(out)));
             for (common, off) in prepared.script_commons.iter_mut().zip(program.commons) {
                 if let Some((_, old)) = &mut common.elsewhere {
                     let off = off.unwrap_or(*old);
                     changed |= std::mem::replace(old, off) != off;
                     continue;
                 }
-                let off = off.context("PE script left a common symbol unplaced")?;
+                let unnamed = prepared.common_place.get(common.name).copied().filter(|_| !named);
+                let off = off.or(unnamed).context("PE script left a common symbol unplaced")?;
                 changed |= prepared.common_place.insert(common.name, off) != Some(off);
                 prepared.common_spans.push((off, common.size));
             }
@@ -154,13 +156,11 @@ pub fn layout<'a>(
         let thunks: rustc_hash::FxHashMap<_, _> = program.thunks.into_iter().collect();
         for thunk in prepared.arm64_range_thunks.values_mut() {
             if let Some(&off) = thunks.get(&(thunk.out, thunk.off)) {
-                changed |= thunk.off != off;
-                thunk.off = off;
+                changed |= std::mem::replace(&mut thunk.off, off) != off;
             }
         }
         if let Some(base) = program.import_thunks {
-            changed |= prepared.thunk_base != base;
-            prepared.thunk_base = base;
+            changed |= std::mem::replace(&mut prepared.thunk_base, base) != base;
         }
         for (id, (size, alignment)) in program.sizes {
             changed |= prepared.outsecs[id.index()].align != alignment;

@@ -49,4 +49,10 @@ def ApplyReach : Option Bool :=
   | .ok (.Ok _, _) => some false
   | _ => none
 
+/-- A symbol with the flag for a name that TLS relaxation should have removed has no value. -/
+def ApplyDeferred : List (Option (Option Nat)) := [8#u8, 0#u8].map fun flags =>
+  match (bald_input_types.SymbolValue.get 5#u64 flags).match with
+  | .ok v => some (v.map (·.val))
+  | _ => none
+
 end X86ApplyCases

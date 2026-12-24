@@ -4,11 +4,11 @@ use bald_elf_replace_reloc_riscv64::code as riscv;
 use bald_elf_types::{
     EM_AARCH64, EM_RISCV, EM_X86_64, R_AARCH64_ABS64, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_CALL26, R_AARCH64_COPY,
     R_AARCH64_GLOB_DAT, R_AARCH64_IRELATIVE, R_AARCH64_JUMP_SLOT, R_AARCH64_JUMP26, R_AARCH64_LD64_GOT_LO12_NC,
-    R_AARCH64_RELATIVE, R_AARCH64_TLS_TPREL64, R_RISCV_64, R_RISCV_COPY, R_RISCV_IRELATIVE, R_RISCV_JUMP_SLOT,
-    R_RISCV_RELATIVE, R_RISCV_TLS_TPREL64, R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_COPY, R_X86_64_GLOB_DAT,
-    R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_GOTTPOFF, R_X86_64_IRELATIVE, R_X86_64_JUMP_SLOT, R_X86_64_PC32,
-    R_X86_64_PC64, R_X86_64_PLT32, R_X86_64_RELATIVE, R_X86_64_REX_GOTPCRELX, R_X86_64_TLSGD, R_X86_64_TLSLD,
-    R_X86_64_TPOFF32, R_X86_64_TPOFF64,
+    R_AARCH64_RELATIVE, R_AARCH64_TLS_TPREL64, R_RISCV_64, R_RISCV_BRANCH, R_RISCV_COPY, R_RISCV_IRELATIVE,
+    R_RISCV_JAL, R_RISCV_JUMP_SLOT, R_RISCV_RELATIVE, R_RISCV_RVC_BRANCH, R_RISCV_RVC_JUMP, R_RISCV_TLS_TPREL64,
+    R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_COPY, R_X86_64_GLOB_DAT, R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX,
+    R_X86_64_GOTTPOFF, R_X86_64_IRELATIVE, R_X86_64_JUMP_SLOT, R_X86_64_PC32, R_X86_64_PC64, R_X86_64_PLT32,
+    R_X86_64_RELATIVE, R_X86_64_REX_GOTPCRELX, R_X86_64_TLSGD, R_X86_64_TLSLD, R_X86_64_TPOFF32, R_X86_64_TPOFF64,
 };
 
 /// AArch64's thread control block, which the thread pointer names: the
@@ -423,6 +423,22 @@ impl Machine {
         }
     }
 
+    /// Whether a relocation of type `kind` holds the distance from its place
+    /// to its symbol, or is a call or jump. An absolute symbol stays where it
+    /// is while the image moves, so a full link of a position-independent
+    /// image refuses these. (The other PC-relative types of `AArch64` and
+    /// RISC-V refuse it where they are applied.)
+    fn distance(self, kind: u32) -> bool {
+        match self {
+            Machine::X86_64 => matches!(kind, R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_PC64),
+            Machine::Aarch64 => matches!(kind, R_AARCH64_CALL26 | R_AARCH64_JUMP26),
+            Machine::Riscv64 => {
+                bald_elf_replace_reloc_riscv64::is_call(kind)
+                    || matches!(kind, R_RISCV_BRANCH | R_RISCV_JAL | R_RISCV_RVC_BRANCH | R_RISCV_RVC_JUMP)
+            }
+        }
+    }
+
     /// What the relocations of a section whose first byte loads at `base`
     /// take from one another, each given with its symbol's target: on
     /// RISC-V, a low part reads the value of the high part it names.
@@ -452,6 +468,9 @@ impl Machine {
         context: &Context,
         paired: &Paired,
     ) -> Result<Option<Dynamic>, String> {
+        if target.absolute && context.pie && self.distance(relocation.0) {
+            return Err("a PC-relative reference to an absolute symbol in a position-independent image".into());
+        }
         match self {
             Machine::X86_64 => bald_elf_replace_reloc::apply(section, base, executable, relocation, target, context),
             Machine::Aarch64 => bald_elf_replace_reloc_aarch64::apply(section, base, relocation, target, context),
@@ -477,6 +496,29 @@ mod tests {
         // RISC-V's is the template itself, which LLD takes to be aligned.
         assert_eq!(Machine::Riscv64.thread_pointer(false, 0x11298, 0x40, 64), 0x11298);
         assert_eq!(Machine::Riscv64.thread_pointer(true, 0x11298, 0x40, 64), 0x11280);
+    }
+
+    #[test]
+    fn a_distance_to_an_absolute_symbol_needs_a_fixed_image() {
+        use bald_elf_replace_reloc::{Context, Paired, Target};
+        use bald_elf_types::{R_AARCH64_CALL26, R_RISCV_CALL_PLT, R_RISCV_JAL};
+        use bald_elf_types::{R_X86_64_PC32, R_X86_64_PC64, R_X86_64_PLT32};
+        let target = Target { address: 0x1010, absolute: true, ..Target::default() };
+        for (machine, kind) in [
+            (Machine::X86_64, R_X86_64_PC32),
+            (Machine::X86_64, R_X86_64_PLT32),
+            (Machine::X86_64, R_X86_64_PC64),
+            (Machine::Aarch64, R_AARCH64_CALL26),
+            (Machine::Riscv64, R_RISCV_CALL_PLT),
+            (Machine::Riscv64, R_RISCV_JAL),
+        ] {
+            for pie in [false, true] {
+                let context = Context { thread_pointer: None, pie, shared: false, relax: true, lld: false };
+                let fields = (kind, 0, 0);
+                let applied = machine.apply(&mut [0; 8], 0x1000, true, fields, &target, &context, &Paired::default());
+                assert_eq!(applied.is_err(), pie, "{kind} {pie}");
+            }
+        }
     }
 
     #[test]

@@ -29,43 +29,43 @@ def operands (t : Table) := Observe.writes t [
   (82,"_193",.use (.copy "_131" .u64)),
   (82,"_164",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::max"
     [.move "_165" .u64,.move "_193" .u64]),
-  (164,"_371",.use (.copy "_307" .usize)),
-  (164,"_370",.cast .u64 (.move "_371" .usize)),
-  (164,"_372",.use (.copy "_339" .u64)),
-  (164,"_373",.binary (.add .panic) (.copy "_370" .u64) (.copy "_372" .u64)),
-  (164,"_369",.use (.move "_373" .u64)),
-  (165,"_377",.other "&_96"),
-  (165,"_376",.call "core::option::{core::option::Option<T>}::is_none" [.move "_377" .other]),
-  (167,"_378",.use (.copy "_164" .u64)),
-  (167,"_380",.use (.copy "_369" .u64)),
-  (167,"_381",.use (.copy "_158" .u64)),
-  (167,"_379",minimum "_380" "_381"),
-  (168,"_374",.binary .lt (.move "_378" .u64) (.move "_379" .u64)),
-  (171,"_383",.use (.copy "_374" .bool)),
-  (466,"_635",.use (.copy "_369" .u64)),
-  (466,"_636",.use (.copy "_158" .u64)),
-  (466,"_634",minimum "_635" "_636"),
-  (467,"_131",.use (.move "_634" .u64))]
+  (166,"_372",.use (.copy "_308" .usize)),
+  (166,"_371",.cast .u64 (.move "_372" .usize)),
+  (166,"_373",.use (.copy "_340" .u64)),
+  (166,"_374",.binary (.add .panic) (.copy "_371" .u64) (.copy "_373" .u64)),
+  (166,"_370",.use (.move "_374" .u64)),
+  (167,"_378",.other "&_96"),
+  (167,"_377",.call "core::option::{core::option::Option<T>}::is_none" [.move "_378" .other]),
+  (169,"_379",.use (.copy "_164" .u64)),
+  (169,"_381",.use (.copy "_370" .u64)),
+  (169,"_382",.use (.copy "_158" .u64)),
+  (169,"_380",minimum "_381" "_382"),
+  (170,"_375",.binary .lt (.move "_379" .u64) (.move "_380" .u64)),
+  (173,"_384",.use (.copy "_375" .bool)),
+  (468,"_636",.use (.copy "_370" .u64)),
+  (468,"_637",.use (.copy "_158" .u64)),
+  (468,"_635",minimum "_636" "_637"),
+  (469,"_131",.use (.move "_635" .u64))]
 
 def deficit : Region where
-  entry := 164
-  stop pc := if pc == 171 then some (.place "_374") else none
+  entry := 166
+  stop pc := if pc == 173 then some (.place "_375") else none
   inputs := [("_20",.input "lld")]
   external pc w := match pc, w.place with
-    | 165, "_376" => some (.input "implicit")
-    | 168, "_374" => some (.input "below")
+    | 167, "_377" => some (.input "implicit")
+    | 170, "_375" => some (.input "below")
     | _, _ => none
 
 def update : Region where
-  entry := 465
-  stop pc := if pc == 466 then some (.value true)
-             else if pc == 468 then some (.value false) else none
-  inputs := [("_374",.input "short")]
+  entry := 467
+  stop pc := if pc == 468 then some (.value true)
+             else if pc == 470 then some (.value false) else none
+  inputs := [("_375",.input "short")]
 
 def recover (g : Graph) (r : Region) : Option Expr := do
   guard (operands g.writes)
-  guard (g.edge? 171 == some (.branch (.move "_383" .bool) 193 172))
-  guard (g.edge? 466 == some (.jump 467) && g.edge? 467 == some (.jump 468))
+  guard (g.edge? 173 == some (.branch (.move "_384" .bool) 195 174))
+  guard (g.edge? 468 == some (.jump 469) && g.edge? 469 == some (.jump 470))
   project g r
 
 private def bindInputs (lld implicitHeaders : Bool) (headers actual capacity : Nat) : String → Bool

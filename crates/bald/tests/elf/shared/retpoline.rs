@@ -99,6 +99,30 @@ fn retpolineplt_refuses_forced_ibt_and_mark_plt() {
     t.link_ok(&["-z", "ibtplt", "-z", "retpolineplt"]);
 }
 
+/// An i386 PIC image that takes the address of one IFUNC and only calls
+/// another reached the second with a plain `jmp *slot(%ebx)`. In lld's output
+/// no `.iplt` stub jumps through memory.
+#[test]
+fn i386_iplt_stubs_all_use_retpolines_beside_an_address_taken_one() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let source = ".globl called, taken, f\n.hidden called, taken\n\
+        .type called, @gnu_indirect_function\n.type taken, @gnu_indirect_function\n\
+        impl: ret\ncalled: taken: lea impl@GOTOFF(%ebx), %eax\n ret\n\
+        f: call called@PLT\n lea taken@GOTOFF(%ebx), %eax\n ret\n";
+    let object = t.obj("ifuncs.s", source, &["-m32"]);
+    for kind in ["-shared", "-pie"] {
+        let image = t.path(&format!("ifuncs{kind}"));
+        checked(
+            Command::new(bald_bfd_executable())
+                .args(["-flavor", "ld.lld", "-m", "elf_i386", kind, "-z", "retpolineplt", "-e", "f", "-o"])
+                .args([&image, &object]),
+        );
+        let code = disassemble(&image, ".iplt");
+        assert!(code.contains("pause") && code.contains("ret"), "{kind}: {code}");
+        assert!(!code.lines().any(|line| line.contains("jmp") && line.contains('*')), "{kind}: {code}");
+    }
+}
+
 const LIBRARY: &str = "int lib_a(int x) { return x + 1; }\nint lib_b(int x) { return x * 2; }\n";
 const PROGRAM: &str = r#"
 #include <dlfcn.h>

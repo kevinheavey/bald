@@ -182,16 +182,41 @@ impl BaseEnv for AliasEnv<'_, '_> {
     }
 }
 
-/// GNU's script aliases are GC edges only when their typed result belongs
-/// to an input section. ABSOLUTE aliases never turn an entry into a root.
+/// The sections that uses of a script's symbols keep: those of GNU's aliases,
+/// and those that held a symbol whose first new value is made from the old.
 pub fn edges(
     script: Option<&Sections>,
     resolution: &Resolution<'_>,
     files: &[FileRef<'_>],
 ) -> FxHashMap<Vec<u8>, InputSectionId> {
-    let Some(script) = script.filter(|script| !script.lld) else {
+    let Some(script) = script else {
         return FxHashMap::default();
     };
+    let mut edges = if script.lld { FxHashMap::default() } else { alias_edges(script, resolution, files) };
+    if !resolution.original_script_defs.is_empty() {
+        let mut assigned = FxHashSet::default();
+        for assignment in script.effective_assignments() {
+            let name = assignment.name.as_bytes();
+            if assigned.insert(name)
+                && assignment.expr.reads_value(name)
+                && let Some(id) = resolution.lookup_idx(name)
+                && let Some(&Definition::Section(symbol)) = resolution.original_script_defs.get(&id)
+                && let Some(section) = files[symbol.file.index()].sym_real_section(symbol.sym.index())
+            {
+                edges.entry(name.to_vec()).or_insert(InputSectionId::new(symbol.file, section));
+            }
+        }
+    }
+    edges
+}
+
+/// GNU's script aliases are GC edges only when their typed result belongs
+/// to an input section. ABSOLUTE aliases never turn an entry into a root.
+fn alias_edges(
+    script: &Sections,
+    resolution: &Resolution<'_>,
+    files: &[FileRef<'_>],
+) -> FxHashMap<Vec<u8>, InputSectionId> {
     let assignments = script
         .effective_assignments()
         .filter(|a| resolution.lookup(&a.name).is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))

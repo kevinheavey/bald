@@ -2,6 +2,7 @@
 #![cfg(unix)]
 
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_macho::image::symbol_table;
 use bald_test_support_macho::macho::{Md, Sdk, link_command};
 
 const END: &str = ".subsections_via_symbols\n";
@@ -105,5 +106,46 @@ fn a_dylib_edit_behind_the_same_interface_is_patched() {
         };
         assert!(patched, "{call}: {log}");
         assert_eq!(code("out")[..4], code("fresh/out")[..4], "{call}: {log}");
+    }
+}
+
+/// A flat program loads archive members for the names its flat dylibs
+/// import, so an edit to those imports is not behind the interface.
+#[test]
+fn a_flat_dylib_edit_that_imports_another_name_links_in_full() {
+    let Some(t) = Md::with_tools() else { return };
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let build = Build { t, sdk: Sdk::stand_in() };
+    build.compile("main", ".text\n.globl _main\n.p2align 2\n_main: b _f\n");
+    build.compile("pad", ".text\n.space 65536\n");
+    build.compile("member", ".text\n.globl _held\n.p2align 2\n_held: ret\n");
+    build.t.archive("libm.a", &[&build.t.path("member.o")]);
+    let flat = ["-flat_namespace", "-undefined", "dynamic_lookup"];
+    for mode in ["--incremental", "--no-incremental"] {
+        for name in ["out", "cache"] {
+            let _ = std::fs::remove_file(build.t.path(name));
+        }
+        let link = |fresh: bool| {
+            let mut command = link_command();
+            command
+                .args(["--threads=1", "--stats", mode, "-flat_namespace"])
+                .args(["main.o", "pad.o", "libl.dylib", "libm.a"].map(|name| build.t.path(name)))
+                .args(build.sdk.libs());
+            let log = crate::link_edit(&build.t, &mut command, fresh);
+            let image = std::fs::read(build.t.path(if fresh { "fresh/out" } else { "out" })).unwrap();
+            (log, symbol_table(&image).iter().any(|symbol| symbol.name == "_held"))
+        };
+        for (step, (import, value, patches)) in
+            [("_gone", 1, false), ("_gone", 2, true), ("_held", 2, false), ("_held", 3, true), ("_gone", 3, false)]
+                .into_iter()
+                .enumerate()
+        {
+            build.dylib(&format!(".text\n.globl _f\n.p2align 2\n_f: mov w0, #{value}\nb {import}\n"), &flat);
+            let (log, loaded) = link(false);
+            assert_eq!(loaded, import == "_held", "{mode} {step}: {log}");
+            assert_eq!(link(true).1, loaded, "{mode} {step}");
+            let patched = log.contains("patch-link:") || log.contains("patch-plain:");
+            assert_eq!(patched, patches, "{mode} {step}: {log}");
+        }
     }
 }

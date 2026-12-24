@@ -35,7 +35,7 @@ theorem noSection {s : Slots.bald_elf_abi.Sym} (read : obj.symbols.val[i.val]? =
     simp [ObjectFile.impl.sym_real_section,Slice.index_usize,read,h,bald_elf_types.SHN_UNDEF,
       bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_XINDEX]
 
-private theorem smallLimit : symbol_flags.SMALL_ADDRESS_LIMIT = ok 0x7f000000#u64 := by
+theorem smallLimit : symbol_flags.SMALL_ADDRESS_LIMIT = ok 0x7f000000#u64 := by
   rw [symbol_flags.SMALL_ADDRESS_LIMIT,
     show 1#u64 <<< 31#i32 = ok 0x80000000#u64 by rfl,bind_ok,
     show 16#u64 <<< 20#i32 = ok 0x1000000#u64 by rfl,bind_ok]

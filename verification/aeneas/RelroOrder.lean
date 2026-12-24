@@ -117,18 +117,18 @@ open LoadStage OrderStage in
 /-- The rank fits the protection. The driver gives `.igot` and foreign `.toc` a rank of their own for this. -/
 structure Fits (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits)
     (s : Step.Section) : Prop where
-  kept : (rules.relro && (T s).relro) = true → place (OrderStage.sorted s) ≤ 136
+  kept : (rules.relro && (T s).relro) = true → place (OrderStage.sorted s) ≤ 140
   lazy : (T s).lazy = true → place (OrderStage.sorted s) = 140
   free : s.flags &&& 1#u64 ≠ 0#u64 → LoadPlace.overlay s = false → ¬LoadPlace.Guarded rules (T s) → 144 ≤ place (OrderStage.sorted s)
 
 open LoadStage OrderStage in
-/-- The clause `before` of `RelroPlace.Ahead`. -/
+/-- The clause `before` of `RelroPlace.Ahead`. At most one section has the rank of `.got.plt`. -/
 theorem before {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section → bald_layout_builtin_step.plain.Traits}
     {secs : Slice OutputSection} {order : List OutputSectionId} {ss : List Step.Section}
     (row : order.map (fun i => secs.val[i.val]?) = ss.map fun s => some (OrderStage.sorted s))
     (pairs : order.Pairwise fun a b => ∀ s t, secs.val[a.val]? = some s → secs.val[b.val]? = some t →
       s.flags &&& 1#u64 ≠ 0#u64 → t.flags &&& 1#u64 ≠ 0#u64 → place s ≤ place t)
-    (fits : ∀ s ∈ ss, Fits rules T s) (one : ss.Pairwise fun s t => (T s).lazy = true → ¬(T t).lazy = true)
+    (fits : ∀ s ∈ ss, Fits rules T s) (one : ss.Pairwise fun s t => place (OrderStage.sorted s) = 140 → place (OrderStage.sorted t) ≠ 140)
     (writes : ∀ s ∈ ss, loaded s → LoadPlace.Guarded rules (T s) → s.flags &&& 1#u64 ≠ 0#u64) {i j : Nat} {s t : Step.Section} (lt : i < j)
     (hs : ss[i]? = some s) (ht : ss[j]? = some t) (lives : loaded t) (own : LoadPlace.overlay s = false) (w : s.flags &&& 1#u64 ≠ 0#u64)
     (guard : LoadPlace.Guarded rules (T t)) : (rules.relro && (T s).relro) = true := by
@@ -150,13 +150,11 @@ theorem before {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section 
   by_contra no
   have low : place (OrderStage.sorted t) ≤ 140 := by
     rcases guard with g|g
-    · exact Nat.le_trans ((fits t mt).kept g) (by decide)
+    · exact (fits t mt).kept g
     · exact ((fits t mt).lazy g).le
   by_cases z : (T s).lazy = true
-  · have := (fits s ms).lazy z
-    rcases guard with g|g
-    · have := (fits t mt).kept g; omega
-    · exact pair one hs ht z g
+  · have here := (fits s ms).lazy z
+    exact pair one hs ht here (by omega)
   · have := (fits s ms).free w own (fun h => h.elim no z)
     omega
 

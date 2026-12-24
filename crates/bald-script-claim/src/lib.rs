@@ -33,6 +33,9 @@ pub trait Claim {
     fn common_home(&self, file: Source<'_>) -> Option<Place<'_>> {
         self.common_place_for(Some(file)).or_else(|| self.common_place())
     }
+    /// The same when the link itself knows which output descriptions, by
+    /// command index, are not there.
+    fn common_home_without(&self, file: Source<'_>, gone: &dyn Fn(usize) -> bool) -> Option<Place<'_>>;
 }
 
 impl Claim for Sections {
@@ -77,54 +80,58 @@ impl Claim for Sections {
         (!met.is_empty()).then_some(met)
     }
     fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>> {
-        if !self.claim_state().has_common || self.default_precedes && !self.common_before_default {
-            return None;
-        }
-        // GNU ld puts commons that no pattern takes with the first pattern
-        // spelled `COMMON`, whatever flags that one asks for.
-        let leftover = || {
-            file.is_none()
-                && !self.lld
-                && !self.commands().iter().enumerate().any(|(ci, command)| {
-                    !self.dropped(ci)
-                        && command.input_specs().any(|spec| {
-                            spec.common && spec.file.is_any() && spec.exclude.is_empty() && spec.matches_flags(0)
-                        })
-                })
-        };
-        let leftover = &leftover;
-        let candidates = self.commands().iter().enumerate().flat_map(|(ci, command)| {
-            command.input_specs().filter_map(move |spec| {
-                if !spec.common
-                    || !file.map_or_else(|| spec.takes_other_commons(), |file| spec.matches_common_file(file))
-                {
-                    return None;
-                }
-                let place = match command {
-                    Command::Discard(_) => Place::Discard,
-                    Command::Output(output)
-                        if !self.dropped(ci)
-                            && (spec.matches_flags(self.common_flags()) || spec.common_default && leftover()) =>
-                    {
-                        Place::Into {
-                            name: output.name.as_bytes(),
-                            rank: spec.rank,
-                            sort: SortKind::None,
-                            keep: spec.keep,
-                        }
-                    }
-                    Command::Assign(_) | Command::Output(_) | Command::Assert(..) => return None,
-                };
-                Some((!command.output().is_some_and(|output| output.overwrite), spec.rank, place))
-            })
-        });
-        if self.classes.is_some() || self.match_source_order {
-            candidates.min_by_key(|&(ordinary, rank, _)| (ordinary, rank))
-        } else {
-            candidates.min_by_key(|&(ordinary, ..)| ordinary)
-        }
-        .map(|(.., place)| place)
+        common_place_without(self, file, &|ci| self.dropped(ci))
     }
+    fn common_home_without(&self, file: Source<'_>, gone: &dyn Fn(usize) -> bool) -> Option<Place<'_>> {
+        common_place_without(self, Some(file), gone).or_else(|| common_place_without(self, None, gone))
+    }
+}
+
+fn common_place_without<'s>(
+    script: &'s Sections,
+    file: Option<Source<'_>>,
+    gone: &dyn Fn(usize) -> bool,
+) -> Option<Place<'s>> {
+    if !script.claim_state().has_common || script.default_precedes && !script.common_before_default {
+        return None;
+    }
+    // GNU ld puts commons that no pattern takes with the first pattern
+    // spelled `COMMON`, whatever flags that one asks for.
+    let leftover = || {
+        file.is_none()
+            && !script.lld
+            && !script.commands().iter().enumerate().any(|(ci, command)| {
+                !gone(ci)
+                    && command.input_specs().any(|spec| {
+                        spec.common && spec.file.is_any() && spec.exclude.is_empty() && spec.matches_flags(0)
+                    })
+            })
+    };
+    let leftover = &leftover;
+    let candidates = script.commands().iter().enumerate().flat_map(|(ci, command)| {
+        command.input_specs().filter_map(move |spec| {
+            if !spec.common || !file.map_or_else(|| spec.takes_other_commons(), |file| spec.matches_common_file(file)) {
+                return None;
+            }
+            let place = match command {
+                Command::Discard(_) => Place::Discard,
+                Command::Output(output)
+                    if !gone(ci)
+                        && (spec.matches_flags(script.common_flags()) || spec.common_default && leftover()) =>
+                {
+                    Place::Into { name: output.name.as_bytes(), rank: spec.rank, sort: SortKind::None, keep: spec.keep }
+                }
+                Command::Assign(_) | Command::Output(_) | Command::Assert(..) => return None,
+            };
+            Some((!command.output().is_some_and(|output| output.overwrite), spec.rank, place))
+        })
+    });
+    if script.classes.is_some() || script.match_source_order {
+        candidates.min_by_key(|&(ordinary, rank, _)| (ordinary, rank))
+    } else {
+        candidates.min_by_key(|&(ordinary, ..)| ordinary)
+    }
+    .map(|(.., place)| place)
 }
 
 /// Names some input specs could match, from the first bytes of each pattern.
