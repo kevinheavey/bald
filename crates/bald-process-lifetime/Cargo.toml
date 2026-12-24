@@ -14,3 +14,6 @@ workspace = true
 [target.'cfg(unix)'.dependencies]
 bald-par.workspace = true
 nix = { workspace = true, features = ["process", "signal"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+tempfile.workspace = true

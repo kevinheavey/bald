@@ -64,15 +64,18 @@ pub fn stage_directory(directory: PathBuf) {
 /// End a failed process while a plugin's threads may still be running. `exit`
 /// would destroy the plugin's globals under them (LLVM's backend threads then
 /// crash), so only what Bald itself has left to do is done: remove the staged
-/// directories and flush the output.
+/// directories and flush the output. The lock is held to the end, so another
+/// failing thread waits here and cannot end the process half way through.
 pub fn abandon(status: libc::c_int) -> ! {
-    for directory in STAGED.with(std::mem::take) {
-        let _ = std::fs::remove_dir_all(directory);
-    }
-    let _ = std::io::stdout().flush();
-    // SAFETY: flushing every C stream has no preconditions.
-    unsafe { libc::fflush(std::ptr::null_mut()) };
-    exit_now(status)
+    STAGED.with(|staged| -> ! {
+        for directory in std::mem::take(staged) {
+            let _ = std::fs::remove_dir_all(directory);
+        }
+        let _ = std::io::stdout().flush();
+        // SAFETY: flushing every C stream has no preconditions.
+        unsafe { libc::fflush(std::ptr::null_mut()) };
+        exit_now(status)
+    })
 }
 
 /// Fork a worker whose status the parent can collect. A build tool may
@@ -100,4 +103,36 @@ pub fn report_file_size_limit() {
     let action = SigAction::new(SigHandler::Handler(nothing), SaFlags::SA_RESTART, SigSet::empty());
     // SAFETY: the handler does nothing, so it is async-signal-safe.
     let _ = unsafe { sigaction(Signal::SIGXFSZ, &action) };
+}
+
+#[cfg(test)]
+mod tests {
+    /// Several of a plugin's threads can fail at once. The first to end the
+    /// process must finish removing the directories.
+    #[test]
+    fn abandoning_from_two_threads_still_removes_the_staged_directory() {
+        const CHILD: &str = "BALD_TEST_ABANDONED_TWICE";
+        if let Some(directory) = std::env::var_os(CHILD) {
+            super::stage_directory(directory.into());
+            std::thread::scope(|scope| {
+                for _ in 0..2 {
+                    scope.spawn(|| super::abandon(3));
+                }
+            });
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let staged = directory.path().join("staged");
+        std::fs::create_dir(&staged).unwrap();
+        for part in 0..2000 {
+            std::fs::write(staged.join(part.to_string()), b"").unwrap();
+        }
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env(CHILD, &staged)
+            .args(["--exact", "unix::tests::abandoning_from_two_threads_still_removes_the_staged_directory"])
+            .output()
+            .unwrap()
+            .status;
+        assert_eq!(status.code(), Some(3));
+        assert!(!staged.exists());
+    }
 }
