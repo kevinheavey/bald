@@ -413,8 +413,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   the library uses another definition of `foo@V`, or the program does not
   start if there is none.
   (`elf_dynamic_links/lld_exports_that_change_programs.rs`.)
-- Known gap: LLD 23 exports `_end` with `-E -u _end`. Bald's LLD mode does
-  not, so `dlsym` finds no `_end` there. Neither exports it with `-E` alone.
+- In both modes `-u _end` (or another image bound, such as `etext`) defines
+  the name, and `-E` then exports it. With `-E` alone GNU mode exports `_end`,
+  `_edata` and `__bss_start`, as GNU ld does; LLD mode exports none.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
 - Deliberate difference: after `--defsym g=v+8`, or `g = v + 8` in a script, `g` moves with a PIE
