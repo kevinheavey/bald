@@ -216,6 +216,9 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "static" | "Bstatic" | "dn" | "non_shared" =>
     flag fun s => {s with flags.static := true, leading := s.leading || s.fresh}
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
+  -- Only GNU ld has these. The layout stage reads them from the list of given options.
+  | "error-execstack" | "error-rwx-segments" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}" else pure s
   -- Both also search only for archives. In LLD, -N wins over -n in any order.
   | "nmagic" => flag fun s => {s.packed (if s.job.loading.magic == .omagic && s.job.options.flavor == some .lld then .omagic else .nmagic) with
       flags.static := true}

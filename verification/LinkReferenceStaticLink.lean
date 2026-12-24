@@ -25,6 +25,7 @@ import LinkReferenceScriptRoots
 import LinkReferenceScriptOrigins
 import LinkIdenticalFiles
 import LinkRelocatableFiles
+import SystemLinkInput
 
 /-! Links without a dynamic loader: static executables on every
 supported machine and static PIEs on x86-64. -/
@@ -394,7 +395,7 @@ unless it was named. `pick` can choose the members in place of the usual search.
 def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
     (pick : Option (LinkOptions → List (Sequence.Tree Sequence.Item) → ResultOf (List ByteArray)) := none) :
     m (List ByteArray × (ByteArray → String) × Notes) := do
-  Disk.lift (job.refuse (Command.loaderSettings.filter (· != "--package-metadata")))
+  Disk.lift (job.refuse (Command.loaderSettings.filter (!["--package-metadata","--error-execstack","--error-rwx-segments"].contains ·)))
   let (src,source) ← job.read
   if source.isSome then Disk.fail "linker scripts are unsupported with -r"
   if job.kind != .executable then Disk.fail "-r and -static-pie may not be used together"
@@ -411,9 +412,18 @@ def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
   let (files,name) ← Disk.lift (selected opt known inputs)
   return (files,name,notes)
 
+/-- None of these objects asks for an executable stack. -/
+def stackless [Disk m] (name : ByteArray → String) : List ByteArray → m Unit
+  | [] => pure ()
+  | b::rest => do
+    if (← Disk.lift (SystemLink.ObjectFile.read (name b) b)).execStack then
+      Disk.fail s!"{name b} requires an executable stack, which --error-execstack forbids"
+    stackless name rest
+
 /-- `-r` writes an object. -/
 def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
   let (files,name,notes) ← job.members
+  stackless name (if job.strict "execstack" && !job.stacked then files else [])
   -- LLD leaves the note to the final link.
   let o := if job.options.flavor == some .lld then {job.finish with package := none} else job.finish
   return (.object (← Disk.lift (LinkRelocatable.run o name files)),notes)

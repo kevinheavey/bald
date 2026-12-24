@@ -35,6 +35,8 @@ Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-sy
 Dynamic section: `h` `soname` `rpath` `R` `just-symbols` `enable-new-dtags` `disable-new-dtags` `init` `fini` `F` `filter` `f`
 `auxiliary` `audit` `depaudit` `P` `hash-style` `pack-dyn-relocs`
 
+Checks of GNU ld: `error-execstack` `error-rwx-segments`
+
 As in GNU ld, `-R` and `--just-symbols` with a directory, or with a name that does not exist, are like `-rpath`. With a file
 they are an error here, because reading only the symbols of a file is not supported.
 
@@ -59,6 +61,10 @@ Details that differ from GNU ld or LLD:
   and has no script.
 - `--fatal-warnings` turns `--warn-unresolved-symbols` and the warning about `--package-metadata` into errors, unless `-w`
   hides the warning. No other warning exists. In GNU ld `-w` also writes a file in spite of undefined names.
+- `--error-execstack` and `--error-rwx-segments` refuse an object that asks for an executable stack, and a segment that is writable and
+  executable. As in GNU ld, `--no-error-…` after it takes it back, and so does `--no-warn-…` in any place, unless `--warn-…` follows that. With
+  `-z execstack` or `-z noexecstack` the objects have no say. LLD has neither option, so with `--flavor ld.lld` both are errors. The
+  warnings themselves are not printed, so `--fatal-warnings` does not refuse these files.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, missing names count as
   weak ones. Their address is zero, unless the loader finds a definition.
@@ -153,7 +159,7 @@ Reports about the link: `t` `trace` `y` `trace-symbol` `cref` `print-gc-sections
 `print-symbol-counts` `print-archive-stats` `print-dependencies` `why-extract` `why-live` `time-trace`
 `time-trace-file` `time-trace-granularity` `help` `help-all` `help-hidden` `target-help`
 
-Errors on request: `error-execstack` `error-rwx-segments` `error-handling-script` `assert`
+Errors on request: `error-handling-script` `assert`
 
 Output in spite of errors: `noinhibit-exec` `noinhibit_exec`
 

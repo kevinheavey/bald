@@ -263,6 +263,14 @@ def package (m : SystemLink.Machine) (text : ByteArray) : Input :=
     sections := #[default,⟨1,".note.package",7,2,4,data.size,0,0,data,#[]⟩], symbols := #[default]
     comdats := [], groups := [], features := 3, markers := [], execStack := false, bytes := .empty, cuts := #[]}
 
+/-- `asks` says that an input needs an executable stack, and that the command leaves it to them. -/
+def stackless (j : Job) (asks : Bool) : CoreLink.Result Unit :=
+  CoreLink.require (!(asks && j.strict "execstack")) "an input requires an executable stack, which --error-execstack forbids"
+
+def separated (j : Job) (x : SystemLink.Image) : CoreLink.Result Unit :=
+  CoreLink.require (!(j.strict "rwx-segments" && x.layout.segments.any fun s => s.kind == 1 && s.flags &&& 3 == 3))
+    "a LOAD segment is writable and executable, which --error-rwx-segments forbids"
+
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
   -- A comparison writes nothing.
@@ -278,12 +286,14 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
       | some all => SystemLink.Finish.fold j.finish all o inputs
       | none => pure (inputs,"")
     -- GNU ld makes the stack executable for an object that asks.
-    let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
+    let decided := o.lazy || j.stacked
     let asks := !decided && inputs.any asksForStack
     let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
+    let _ ← stackless j asks
     let o := {o with execStack := o.execStack || asks,
                      inputs := if o.lazy && j.finish.loadedOnly then inputs.flatMap listed else []}
     let x ← SystemLink.prepare o (inputs ++ (j.finish.package.map (package o.machine)).toList)
+    let _ ← separated j x
     let missing ← if o.report then (·.overlooked) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []

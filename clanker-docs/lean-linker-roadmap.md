@@ -1176,9 +1176,10 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 ### Options that the reference refuses
 
-Bald accepts 133 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 131 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
-adds the first two rows, and has added `--package-metadata`, `-Ttext`, `-Tdata`, `-Tbss`, `--section-start`, `-n` and `-N`. The others are not decided or started. A search for the
+adds the first row, and has added `--package-metadata`, `-Ttext`, `-Tdata`, `-Tbss`, `--section-start`, `-n`, `-N`, `--error-rwx-segments` and
+`--error-execstack`. The others are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
 `debug`, `dll`, `export`, `fuse-ld`, `help`, `help-all`, `help-hidden`, `out-implib`, `pic-veneer`, `print-sysroot`,
 `reproduce`, `target-help` and `trace`, some of them certainly for other programs. The order and the users below are
@@ -1187,7 +1188,6 @@ therefore a judgement about projects' own flags and distributions, not a count.
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
 | `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `-y`, `--trace`, `--trace-symbol` | Firmware projects, and people looking for a problem | Reports only, like `-Map` |
-| `--error-rwx-segments`, `--error-execstack` | Hardened builds | 85, a check of the finished layout |
 | `-d`, `--dc`, `--dp`, `--define-common`, `--force-group-allocation`, `--unique`, `-Ur` | `-r` links of kernel modules and old build systems | 84 and 85, for object files |
 | `--copy-dt-needed-entries`, `--add-needed` | Old packages that rely on libraries of libraries | 90, the search for libraries, and symbol resolution |
 | `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` | Few libraries | 90 and the tables of symbols |
@@ -1695,7 +1695,7 @@ Most options that Lean had stopped supporting work again, and [the document](tra
 
 ## Stream 117: common options that the reference refuses
 
-Add the first two rows of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
+Add the first row of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
 takes the default flags of distributions and the usual flags of kernels, boot code and firmware. Own these options
 in the parser and the code for them in the stages of the reference.
 
@@ -1704,7 +1704,6 @@ the text that programs may read. Follow the linker that `--flavor` names. If Bal
 fix Bald in a separate commit, or record why the difference is right.
 
 **Next**
-- `--error-rwx-segments` and `--error-execstack`, with the order of the positive and negative forms.
 - The reports: `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `--trace`, `-y` and `--trace-symbol`.
 
 **Limits.** The [claims about an ordinary link](#streams-75-to-95-prove-an-elf-link) must stay true. The refusal of an option

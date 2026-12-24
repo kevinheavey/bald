@@ -34,6 +34,7 @@ private theorem prepared_note {files : Files} {j : Command.Job} {p : Planned} (r
       cases e
       unfold StaticLink.join at joined
       obtain ⟨_,_,joined⟩ := snapshot_bind joined
+      obtain ⟨_,_,joined⟩ := snapshot_bind joined
       obtain ⟨_,_,e⟩ := snapshot_bind joined
       cases e
     · obtain ⟨p,_,made⟩ := snapshot_bind made

@@ -216,7 +216,9 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
     split at ok
     all_goals
       obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+      obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
       obtain ⟨y,made,ok⟩ := CoreLink.bind_ok.mp ok
+      obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
       have : y = x := by
         dsimp only at ok
         split at ok
