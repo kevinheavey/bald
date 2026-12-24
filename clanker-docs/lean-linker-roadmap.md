@@ -1093,8 +1093,8 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
 **Next**
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
-- Join `library_need` and `library_full` to the loop over a section (`ScanLoop`), and prove `record_got_need`: which GOT slot each type asks for. Then add
-  weak names, copies and dynamic relocations of symbols that the image defines itself.
+- Join `library_need` and `library_full` to the loop over a section (`ScanLoop`), together with the slots (`address_slot`, `thread_slot`) and the general-dynamic accesses that an executable
+  rewrites to initial-exec. Then add weak names, copies and dynamic relocations of symbols that the image defines itself.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
   is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in

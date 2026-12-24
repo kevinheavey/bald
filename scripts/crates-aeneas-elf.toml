@@ -1085,7 +1085,7 @@ include = ["bald_reloc_scan::_", "bald_reloc_scan_loop::_", "bald_x86_got_relax:
 opaque = ["bald_reloc_scan_loop::scan_each_section", "bald_reloc_scan_loop::scan_checked_relocations", "bald_reloc_scan::pic_error", "bald_reloc_scan::absolute_pc_error", "bald_input_types::_::sym_display_name", "bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_reloc_scan::import_filter::_", "bald_reloc_scan::x86_errors::shared_local_exec", "bald_reloc_scan::x86_errors::unsupported_relocation", "bald_reloc_scan::x86_errors::symbol_name", "bald_reloc_scan::symbol_name", "crate::fixed_target", "bald_reloc_scan_loop::demands::_::import", "bald_reloc_scan_loop::scan_ifunc", "bald_reloc_scan_eh_x86_64::scan", "bald_layout_placement::ScanTargets", "bald_layout_placement::_::get", "bald_layout_placement::_::indices"]
 arbitrary = true
 cases = "ScanCases"
-modules = { ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], ScanSite = [], ScanTypes = ["no_slot"], ScanLoop = ["scan_keeps", "section_slots"], ScanFile = ["file_slots"] }
+modules = { ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], SlotNeeds = ["address_slot", "thread_slot", "same_slot"], ScanSite = [], ScanTypes = ["no_slot"], ScanLoop = ["scan_keeps", "section_slots"], ScanFile = ["file_slots"] }
 
 [reloc-scan-x86-64.models]
 # A box is its content.

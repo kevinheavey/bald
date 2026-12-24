@@ -503,7 +503,10 @@ The suite replaced 379 Kani harnesses:
   (`exported_need`, `exported_full`). A PC-relative field to it is refused, but GNU mode leaves it to the loader if that is
   possible (`exported_distance`). The reference plans the same words and calls (`same_shared`) and refuses every such distance (`no_distance`).
   Not covered: weak names without a definition in an executable, `-z nocopyreloc`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
-  the slots themselves, and what the layout makes of the notes. `site` calls these functions, but no theorem joins them to the loop yet.
+  and what the layout makes of the notes. `site` calls these functions, but no theorem joins them to the loop yet.
+- [SlotNeeds](../verification/aeneas/SlotNeeds.lean): which GOT slot the x86-64 scan asks for if the loader binds the symbol: one for each reference
+  through the GOT (`address_slot`), and for thread-local accesses the slot that the reference gives the type (`thread_slot`, `same_slot`).
+  Not covered: accesses that an executable rewrites to initial-exec, and those that become initial-exec because another file makes one.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later
