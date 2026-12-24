@@ -4,8 +4,8 @@ import GcStartStop
 open Aeneas Aeneas.Std Result bald_gc_start_stop
 namespace SelectionCases
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
-instance : Calls Unit := ⟨fun s _ => ok s⟩
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Calls Unit := ⟨fun _ => ok (.new _),fun s _ => ok s⟩
 
 private def header (name_ : Std.U32) (flags : Std.U64) : bald_elf_abi.Shdr := ⟨name_,1#u32,flags,0#u64,0#u64,0#u64,0#u32,0#u32,0#u64,0#u64⟩
 
@@ -40,5 +40,13 @@ def Selected : Option (List Nat) := match (selection.Selection.start names file 
 def Selected.order := Selected
 def Selected.start := Selected
 def Selected.length := Selected
+
+/-- What is left of `__start_x`, `__stop_y`, `__start_` and `x`. -/
+def MarkerNames : Option (List (Option (List Nat))) :=
+  let spell (s : String) (h : (s.toList.map fun c => Std.U8.ofNat (c.toNat % 256) (by scalar_tac)).length ≤ Std.Usize.max) := Slice.from _ h
+  [spell "__start_x" (by simp; scalar_tac),spell "__stop_y" (by simp; scalar_tac),spell "__start_" (by simp; scalar_tac),spell "x" (by simp; scalar_tac)].mapM fun name_ =>
+    match (bald_resolve_types.start_stop_suffix name_).match with
+    | .ok o => some (o.map fun s => s.val.map (·.val))
+    | _ => none
 
 end SelectionCases
