@@ -2,7 +2,7 @@ pub mod archive_answer;
 pub mod arrays;
 use bald_elf_archive_patch::{archive_blob, is_archive, is_thin, member_unchanged, regular_members};
 use bald_elf_archive_units::AllRecordedKeys;
-use bald_elf_replace_budget::{fewer, loose, rustc, sooner};
+use bald_elf_replace_budget::{fewer, loose, rustc, sooner, unrecorded};
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, span, string, symbol_tables};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -177,7 +177,7 @@ pub fn from_cache(
         return Err("old non-section definitions need a full link".into());
     }
     let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())
-        .ok_or("a changed object's cache record is unreadable")?;
+        .ok_or_else(|| unrecorded(image.elf.sections.iter().map(|section| section.flags)))?;
     let mut old = Old { tls_shape: Some(blob.tls_shape), notes: Some(blob.notes), ..Old::default() };
     if image.has_gnu_hidden_calls.is_some_and(|has_calls| has_calls()) {
         for &section in blob.jobs.keys() {

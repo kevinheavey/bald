@@ -299,3 +299,34 @@ fn a_build_that_renames_its_tmp_output_still_patches_a_copy() {
     assert_eq!(std::fs::read(t.path("installed")).unwrap(), before, "the other name still has the old output");
     assert_eq!(run(&t.path("app.tmp")).status.code(), Some(47));
 }
+
+/// Where there is no place for a cache, as in a build sandbox without a home directory (Bazel's, Nix's), no
+/// link can patch what an earlier one left: each output is as small as without the incremental layout.
+#[test]
+fn a_link_without_a_place_for_a_cache_leaves_no_room() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.compile("entry.s", &entry(42), &["-g"]);
+    let link = |output: &str, flags: &[&str]| {
+        let result = command_in(bald_executable(), t.dir.path())
+            .args(["--no-fork", "-o", output, "entry.o"])
+            .args(flags)
+            .env("HOME", t.path("missing"))
+            .env_remove("XDG_CACHE_HOME")
+            .env_remove("BALD_INTERNAL_USER_CACHE")
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INCREMENTAL")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        std::fs::read(t.path(output)).unwrap()
+    };
+    let plain = link("plain", &["--no-incremental"]);
+    let first = link("out", &[]);
+    let second = link("out", &[]);
+    let asked = link("asked", &["--incremental"]);
+    assert_eq!(run(&t.path("out")).status.code(), Some(42));
+    assert!(first == plain && second == plain);
+    assert!(asked.len() > plain.len(), "asked for, the room stays");
+    assert!(!t.path("missing").exists());
+}

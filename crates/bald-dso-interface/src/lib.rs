@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
 use twox_hash::XxHash3_128;
 
 /// The rule's version, hashed first: a changed rule never matches an older hash.
-const RULE: u64 = 1;
+const RULE: u64 = 2;
 
 /// Which facts the link that read a library may have used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,7 +170,9 @@ impl<'a> Library<'a> {
             | elf::SHF_STRINGS
             | elf::SHF_INFO_LINK
             | elf::SHF_TLS;
-        if name.starts_with(b".gnu.warning") || section.flags & !known != 0 {
+        // `-gz` compresses what describes the source, which no link reads either.
+        let packed = if section.flags & elf::SHF_ALLOC == 0 { elf::SHF_COMPRESSED } else { 0 };
+        if name.starts_with(b".gnu.warning") || section.flags & !(known | packed) != 0 {
             return true;
         }
         if section.kind == elf::SHT_NULL {
@@ -196,7 +198,8 @@ impl<'a> Library<'a> {
             && (name.starts_with(b".debug_")
                 || name.starts_with(b".zdebug_")
                 || matches!(name, b".comment" | b".gnu_debuglink" | b".gnu_debugdata" | b".gdb_index"));
-        !(section.kind == elf::SHT_SYMTAB || (strings && section.kind == elf::SHT_STRTAB) || source)
+        let plain = section.flags & elf::SHF_COMPRESSED == 0;
+        !(plain && (section.kind == elf::SHT_SYMTAB || (strings && section.kind == elf::SHT_STRTAB)) || source)
     }
 
     /// Notes, but for the build ID itself, which differs in every build.

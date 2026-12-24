@@ -101,6 +101,14 @@ Bald is designed to be a drop-in replacement for existing linkers. For most use 
 | Clang targeting WebAssembly | Use `-fuse-ld=/path/to/bald-wasm` (or point it at `bald`). |
 | Clang targeting MSVC | Use `-fuse-ld=lld -B<dir>`, with `lld-link` in that directory pointing to `bald-pe` or `bald`. |
 | GCC targeting ELF | Use `-B<dir>`, with `ld` in that directory pointing to `bald-elf` or `bald`. |
+| GCC targeting MinGW | As for ELF, with `bald-pe` or `bald`, unless the GCC was built for one fixed linker, as Debian's and Ubuntu's MinGW GCC are: these ignore `-B` and run GNU ld without a warning. Use Clang there. |
+
+To see which linker a compiler runs, add `-Wl,--version` to a link. Bald's
+version line contains `bald-`. Check this once per project: some build
+systems choose a linker themselves. Bazel passes `-fuse-ld=lld` if
+LLD is installed, and then `-B<dir>` has no effect. With Clang, use
+`--linkopt=--ld-path=/path/to/ld.bald` there. `zig cc` always uses its own
+linker.
 
 Give Clang a link whose name starts with `ld`, as above
 (`ln -s "$(command -v bald)" /path/to/ld.bald`), not `bald` itself. CMake
@@ -132,7 +140,14 @@ On Windows, use a copy of `bald.exe` or `bald-pe.exe` named `lld-link.exe`.
 Run `cargo build` in Visual Studio Developer PowerShell to pick up the MSVC
 and Windows SDK libraries.
 
-Other languages such as Go are also supported.
+### Go and Swift
+
+Go runs an external linker only for some programs, mainly those with cgo. To
+use Bald for these, pass
+`-ldflags='-linkmode=external -extldflags=--ld-path=/path/to/ld.bald'` with
+`CC=clang`. Go links in a new temporary directory each time, so every link is
+a full one. Swift packages on Linux take
+`-Xswiftc -use-ld=/path/to/ld.bald`.
 
 ## Using Bald from the command line
 
@@ -166,9 +181,15 @@ Pass `/lldignoreenv` directly on the command line to skip these defaults and
 the `LIB` search path.
 
 Links with debug information are incremental by default, except AMDGPU
-device links and optimized links such as those using `-O1` or LTO.
-To choose, pass `--incremental` or
-`--no-incremental`. With `--cache=0`, Bald reuses nothing from earlier
+device links and optimized links: those given `-O1` or above, as rustc gives
+release builds, or LTO, and those that GCC runs with `-O1` or above on its own
+command line, as CMake's `RelWithDebInfo` does.
+Other links are only patched for edits that keep the size of the changed code.
+[What builds get by default](clanker-docs/default-incremental-builds.md) lists
+this by build system. To choose, pass `--incremental` or
+`--no-incremental`. `--stats` tells why a link ran in full.
+Bald patches its last output, so a build that deletes the output before each
+link, as Automake, libtool and Bazel do, always links in full. With `--cache=0`, Bald reuses nothing from earlier
 links, not even the output of an unchanged one. Unless asked for with
 `--incremental`, a link's cache is first written on its output's second
 link. The cache goes in your cache directory (`~/.cache/bald/links`, or

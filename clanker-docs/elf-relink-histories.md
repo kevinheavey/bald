@@ -54,7 +54,7 @@ counted. Every image behaved as the clean link's did.
 | No thread-local segment to lay out again; the last thread-local data goes | The image gains or loses a segment. |
 | The address of an image indirect function | The function must have one address in the whole program. Calls are patched. |
 | `.init_array` changes size, which the loader does not read | The startup code of a static program has the array's end in its instructions. See [initializers](elf-relink-initializers.md). |
-| A shared library of the link changed ("a changed object is not one the cache recorded") | Its symbols, versions and dependencies decide what the program imports. This holds only if they changed: [a new library with the same interface](shared-library-interface.md) counts as unchanged. |
+| A shared library of the link changed ("a shared library now exports or needs other symbols") | Its symbols, versions and dependencies decide what the program imports. This holds only if they changed: [a new library with the same interface](shared-library-interface.md) counts as unchanged. |
 | A symbol no longer demands its archive member | A full link would not load the member, with its initializers and data. |
 | A new reference to a common that an unselected archive member defines | A common keeps no member out: a full link loads it for a reference read before the common. |
 | Selected archive properties | The new member's notes or thread-local data change what the image declares. |

@@ -205,6 +205,10 @@ fn empty_block(rest: &mut [u8]) {
     }
 }
 
+const DW_UT_COMPILE: u8 = 1;
+const DW_UT_PARTIAL: u8 = 3;
+const DW_UT_SKELETON: u8 = 4;
+
 enum RecordKind {
     Unit,
     Ranges,
@@ -251,8 +255,12 @@ pub(crate) fn empty_units(info: &mut [u8], abbreviations: u32) -> Result<(), Str
         let (abbrev_at, entries) = match version {
             2..=4 => (6, 11),
             5 => {
-                if !matches!(unit[6], 1 | 3) {
-                    return Err("split and type units are not re-placed".into());
+                match unit[6] {
+                    DW_UT_COMPILE | DW_UT_PARTIAL => {}
+                    // `-gsplit-dwarf`: the rest of the unit is in a `.dwo` file, found by the ID after the
+                    // header. An ordinary unit has no ID there, so the emptied one names no such file.
+                    DW_UT_SKELETON => unit[6] = DW_UT_COMPILE,
+                    _ => return Err("type units are not re-placed".into()),
                 }
                 (8, 12)
             }
@@ -366,6 +374,17 @@ mod tests {
         let mut info = vec![8, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 5];
         empty_units(&mut info, 0x40).unwrap();
         assert_eq!(info[10..], [8, 2]);
+    }
+
+    #[test]
+    fn an_emptied_skeleton_unit_names_no_split_file() {
+        // Version 5, type 4, address size 8, abbreviations at 0, the ID of a `.dwo` file, then entries.
+        let mut info = vec![20, 0, 0, 0, 5, 0, 4, 8, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9];
+        let split_type = [&info[..6], &[6], &info[7..]].concat();
+        empty_units(&mut info, 0x40).unwrap();
+        assert_eq!(info[..14], [20, 0, 0, 0, 5, 0, 1, 8, 0x40, 0, 0, 0, 1, 10]);
+        assert_eq!(info[14..], [0; 10]);
+        assert!(empty_units(&mut split_type.clone(), 0x40).is_err());
     }
 
     #[test]

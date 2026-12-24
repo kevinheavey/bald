@@ -928,7 +928,10 @@ turned off by `--no-incremental` or `BALD_INCREMENTAL=0`,
 prepares no cache on its output's first link: a build
 from scratch links most outputs once, and preparing a cache costs CPU. Nor
 does that first link leave room for patches, as nothing will patch its
-output, so it writes what `--no-incremental` writes. The
+output, so it writes what `--no-incremental` writes. A link that has no
+place for a cache (no home directory, as in Bazel's and Nix's sandboxes)
+leaves none either. [What ordinary builds get](default-incremental-builds.md)
+from these defaults was measured for the usual build systems. The
 output's next link prepares the cache (and leaves the room), so the first
 relink after a clean build links in full and later ones patch. Nor does such a link prepare one when the
 output's last link left it moved or changed (a build that moves it elsewhere,

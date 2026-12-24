@@ -37,6 +37,19 @@ pub fn loose(changes: &ForeignChanges) -> impl Iterator<Item = &[u8]> + Clone {
     let loose = |file: &&ChangedInput| !file.data.starts_with(b"!<arch>\n");
     changes.files.iter().filter(loose).map(|file| file.data)
 }
+/// Whether a changed input is an ELF shared library, of either byte order.
+pub fn library(file: &[u8]) -> bool {
+    file.starts_with(b"\x7fELF") && matches!(file.get(16..18), Some([3, 0] | [0, 3]))
+}
+/// Why the cache has no placements for an object of an image whose sections have these flags.
+pub fn unrecorded(mut sections: impl Iterator<Item = u64>) -> &'static str {
+    // A compiler driver given `-gz` hands it to the link too.
+    if sections.any(|flags| flags & (SHF_ALLOC | SHF_COMPRESSED) == SHF_COMPRESSED) {
+        "the output's debug sections are compressed (--compress-debug-sections or -gz)"
+    } else {
+        "a changed object's cache record is unreadable"
+    }
+}
 /// The bytes of `object` as the budget of a patch of an image of `size`
 /// bytes counts them. A patch spends its time on sections, symbols and
 /// relocations of code and data. It moves debug information as a whole:
@@ -107,6 +120,19 @@ pub fn sooner<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_library_is_told_from_an_object() {
+        let file = |order: u8, kind: [u8; 2]| {
+            let mut file = [0; 64];
+            file[..6].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, order]);
+            file[16..18].copy_from_slice(&kind);
+            file
+        };
+        assert!(library(&file(1, [3, 0])) && library(&file(2, [0, 3])));
+        assert!(!library(&file(1, [1, 0])) && !library(&file(2, [0, 1])));
+        assert!(!library(b"\x7fELF") && !library(b"BC\xc0\xde"));
+    }
 
     /// An object of sections with these names, flags and sizes, which are not
     /// there, and `rest` bytes more.

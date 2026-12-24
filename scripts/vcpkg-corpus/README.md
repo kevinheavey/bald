@@ -39,6 +39,8 @@ none. Images that came with the sources are the same in both builds, and are lis
 - What `dbghelp.dll` finds in the PDB: names, sizes, files and lines of all functions.
 - Whether all DLLs load with all their exports, what tools print for `--version` and `--help`, and
   the result of `smoke/PORT.c` or `.cpp`.
+- The port's own tests, for the ports in `suites.toml`. They are compiled once. After running them as
+  `link.exe` linked them, every linked file is deleted, and only the links are done again with Bald.
 
 A difference that lld-link shares is a note and not a fault.
 
