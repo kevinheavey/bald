@@ -180,4 +180,49 @@ theorem Packed.whole (h : Packed rooms ps mine) {name : String} {holds : List Pi
     · have row_ : LayoutRooms.row ps k = (p::l).mergeSort fun p s => p.offset ≤ s.offset := by unfold LayoutRooms.row; rw [e]
       exact ⟨by rw [row_,List.length_mergeSort],by rw [h.row is]; exact good⟩
 
+/-- A room has the flags that its parts ask for, and is writable only for one of them. -/
+structure Toned (ps : List Piece) (p : Piece) (r : LayoutRoom) : Prop where
+  code : p.code = true → r.code = true
+  zero : r.zero = true → p.zero = true
+  thread : p.thread = r.thread
+  note : p.note = true → r.note = true
+  head : r.head = 0
+  /-- When the room can change follows from its name, as for its parts. -/
+  change : r.change = .never ∧ p.writes = false ∨ r.change = LayoutRooms.change {p.toLayoutPart with writes := true} ∧
+    ∃ s ∈ ps, s.room = p.room ∧ outputName s.name = outputName p.name ∧ s.thread = p.thread ∧ s.writes = true
+
+theorem change_same {p s : LayoutPart} (name_ : outputName s.name = outputName p.name) (thread : s.thread = p.thread) (w : s.writes = true) :
+    change s = change {p with writes := true} := by
+  unfold LayoutRooms.change
+  simp only [name_,thread,w]
+
+/-- **Each part is in a room of its kind.** -/
+theorem alike_of (homes : ∀ p ∈ ps, p.size ≠ 0 → ∃ r, rooms[p.room]? = some r ∧ Toned ps p r) : alike rooms ps = true := by
+  refine List.all_eq_true.mpr fun p m => ?_
+  by_cases z : p.size = 0
+  · simp [z]
+  obtain ⟨r,is,t⟩ := homes p m z
+  refine Bool.or_eq_true _ _ |>.mpr (.inr ?_)
+  simp only [is,Option.any_some,Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq]
+  refine ⟨⟨⟨⟨⟨?_,?_⟩,t.thread⟩,?_⟩,?_⟩,t.head⟩
+  · cases c : p.code
+    · exact .inl rfl
+    · exact .inr (t.code c)
+  · cases c : r.zero
+    · exact .inr rfl
+    · exact .inl (t.zero c)
+  · cases c : p.note
+    · exact .inl rfl
+    · exact .inr (t.note c)
+  · rcases t.change with ⟨c,w⟩|⟨c,s,ms,room,name_,thread,w⟩
+    · left; rw [c]; unfold LayoutRooms.change; simp [w]
+    · cases w' : p.writes with
+      | true => left; rw [c]; exact change_same rfl rfl w'
+      | false =>
+        right
+        unfold drawn
+        simp only [w',Bool.not_false,Bool.true_and]
+        refine List.any_eq_true.mpr ⟨s,ms,?_⟩
+        simp only [room,name_,w,change_same name_ thread w,c,beq_self_eq_true,Bool.and_self]
+
 end SystemLink.Stages.LayoutRooms
