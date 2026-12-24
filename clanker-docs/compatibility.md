@@ -641,6 +641,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - LLD mode's `.eh_frame_hdr` has no rows for functions of no length. LLD 23
   can list one in place of the function that follows it, whose exceptions
   then end the program.
+- With `--gc-sections`, LLD keeps each section without code that an FDE
+  names, such as an LSDA or a string, also if its function is dropped
+  (checked with LLD 18). GNU ld and Bald keep it only for a live function,
+  in LLD mode too.
 - A global defined in an input section the link drops (`/DISCARD/`,
   `--gc-sections`) stays defined to GNU-mode `DEFINED` and `PROVIDE`, as in
   GNU ld. LLD demotes it to undefined, so its `PROVIDE` of the same name
