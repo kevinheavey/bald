@@ -1,5 +1,6 @@
 import NotePlaces
 import RankFits
+import PaddedBss
 
 /-! The final order of an x86-64 link in GNU mode without a script: the notes move after the sort, and the order still has all that
 the layout and RELRO need. -/
@@ -84,7 +85,7 @@ theorem arranged (total : SectionKeys.Total σ)
 #print axioms arranged
 
 open LoadStage in
-/-- `RelroPlace.Ahead` for such an order. `headed` gives `padded`, and the driver pads only `.bss`. -/
+/-- `RelroPlace.Ahead` for such an order. `headed` gives `padded`, and only a `.bss` grows. -/
 theorem ahead (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
     {now : Bool} {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section → bald_layout_builtin_step.plain.Traits}
     (on : rules.relro = true)
@@ -96,8 +97,9 @@ theorem ahead (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layo
     (row : order.map (fun i => secs.val[i.val]?) = ss.map fun s => some (OrderStage.sorted s))
     (one : ss.Pairwise fun s t => RelroOrder.place (OrderStage.sorted s) = 140 → RelroOrder.place (OrderStage.sorted t) ≠ 140)
     {numbers : Slice LoadBody.Id} (padded : Padded rules numbers ss ss')
-    (bss : ∀ (i : Nat) (s : Step.Section), LoadBody.grows rules numbers i → ss[i]? = some s →
-      NameTests.bytes s.name = Relr.Dynamic.Merge.str ".bss" ∧ s.flags.val.testBit 10 = false) :
+    {outsecs : Slice Step.Section} (ordered : LoadBody.Ordered outsecs numbers ss) {word : Std.U64}
+    (chosen : bald_layout_builtin_step.plain.padded_bss outsecs word = ok rules.bss)
+    (shared : ∀ s ∈ ss, NameTests.bytes s.name = Relr.Dynamic.Merge.str ".bss" → s.flags.val.testBit 10 = false) :
     RelroPlace.Ahead rules T ss ss' := by
   have wrote (s : Step.Section) : s.flags &&& 1#u64 ≠ 0#u64 ↔ s.flags.val.testBit 0 = true := by
     rw [ne_eq,UScalar.eq_equiv,UScalar.val_and]
@@ -113,7 +115,8 @@ theorem ahead (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layo
     exact ⟨this.1,this.2.1⟩
   refine ⟨fun s m _ g => (small s m g).2,fun i j s t lt hs ht _ own w guard => ?_,fun i s s' f f' k => padded i s s' f f' fun g => ?_⟩
   rotate_left
-  · obtain ⟨name_,own⟩ := bss i s g f
+  · have name_ := PaddedBss.named ordered chosen g f
+    have own := shared s (List.mem_of_getElem? f) name_
     have a := (tests s).1.symm.trans (RelroNames.bss_free s now name_ own)
     have : (T s).relro = false := by simpa using a
     rw [this,Bool.and_false] at k; cases k
