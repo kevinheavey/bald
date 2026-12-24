@@ -346,8 +346,9 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
   reference checks the second, and `Placed` demands the first.
 * An input can have a table for stack traces, `.sframe`. Bald merges these tables and leaves out functions that section GC drops, while the reference
-  copies them like data. With section GC, Bald keeps such a table and the reference and GNU ld 2.42 drop it. Bald also reads sections such as `.eh_frame.x` as unwind records.
-  The claims are not about links with either (`Separate.traces`).
+  copies them like data. With section GC, the reference, GNU ld 2.42 and GNU ld 2.44 drop such a table. Bald and a snapshot of GNU ld 2.47.50 (December 2026) keep the entries
+  of live functions. Bald also reads sections such as `.eh_frame.x` as unwind records. The claims are not about links with either (`Separate.traces`).
+  This exclusion should go one day, since a toolchain can turn these tables on by default (`as --gsframe`).
 * The reference refuses a section in two groups, and unwind records in a group or with a follower. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
@@ -446,14 +447,19 @@ These functions of Bald have a theorem, for any input:
 * The step from the theorems in this table to `Marking`. [Graphed.marking](../verification/aeneas/GcStage.lean) gives it from the least set that
   `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
   joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
-  * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`), a symbol leads
-    where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says, and the rings are those of the groups.
-  * `Waits`: the groups of conditional edges lead from each owner to its followers, and from code that uses `__start_x` to the sections `x`.
+  * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`), and a symbol leads
+    where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. The rings are done, if each file has the one that `group_ring`
+    gives and the parsed groups are those of the file: [Ringed.rings and Ringed.sibling](../verification/aeneas/GcRings.lean).
+  * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
+    one that `link_order_group` gives for each file, then the one of the markers. Missing is `Referred`: which sections refer to `__start_x`
+    (`marked_exact`, `referring_exact`) and what it selects (`chosen`).
   * The roots: names of the command and pinned sections, and nothing that GNU ld does not keep (`Origin`).
   * The sweep drops what has no mark, what lost its group, and the followers of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). The reference refuses such an object, but no theorem says so yet.
 * What `Aside` lists. A global that Bald takes from a file has the same definition in the reference even if the program does not
-  contain it (`Firm`; stage 81 says this only for definitions in the program). `-u` names no `__start_x`, since stage 81 says nothing about names of the
+  contain it (`Firm`; stage 81 says this only for definitions in the program). This is false for a link with a strong definition in a section
+  with `SHF_EXCLUDE`, or in a section that follows one of a lost group, and a weak one in an ordinary section: the reference picks the
+  strong one, and Bald skips it. `-u` names no `__start_x`, since stage 81 says nothing about names of the
   command. And there is no `--wrap`, for which `Moved` says less.
 
 ### Reading objects
