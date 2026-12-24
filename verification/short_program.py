@@ -218,7 +218,7 @@ class Test:
             (directory / name).mkdir()
             script = directory / name / "ld"
             program, *options = shlex.split(path)
-            script.write_text(f'#!/bin/sh\nexec {shlex.join([shutil.which(program), *options])} "$@"\n')
+            script.write_text(f'#!/bin/sh\nexec {shlex.join([os.path.abspath(shutil.which(program)), *options])} "$@"\n')
             script.chmod(0o755)
 
     def verify(self, paths, files, request="_start", same=False):
