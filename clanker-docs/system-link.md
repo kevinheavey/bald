@@ -985,6 +985,8 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 - A definition in a section that is not loaded counts, but no code can refer to it. One in a section with SHF_EXCLUDE does not count.
 - For GNU ld, `--dynamic-list-data` and `-Bsymbolic-functions` only look at the symbols that have a type for data, and thread-local
   names stay open to other modules if a dynamic list names others.
+- GNU ld leaves an exported indirect function of a shared object to other modules with any `-Bsymbolic` option or dynamic list, unless it is
+  protected. LLD does so for `-Bsymbolic-functions`.
 - `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
   An archive offers its members when it is read, and a strong reference before
   or after it takes one at once. A library stays if any object needs it. A test
