@@ -189,7 +189,7 @@ pub fn finish<'link>(
         }
     }
     if lld && !auto_import_names.is_empty() {
-        let aliases = bald_pe_auto_import_aliases::refptr_aliases(&mut objects, &auto_import_names);
+        let aliases = bald_pe_auto_import_aliases::refptr_aliases(par, &mut objects, &auto_import_names);
         if !aliases.is_empty() {
             let bytes = bald_pe_auto_import_aliases::object(machine, &aliases)?;
             let bytes = input_context.storage().retain(bytes);

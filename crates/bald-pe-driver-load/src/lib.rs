@@ -615,7 +615,7 @@ pub fn load<'link>(
             );
         }
         settings = if lld {
-            directives::image_settings(objects.iter().map(|object| &**object))?
+            directives::image_settings(par, &objects)?
         } else if !request.ld_lld {
             directives::gnu_image_settings(objects.iter().map(|object| &**object))
         } else {
@@ -721,7 +721,7 @@ pub fn load<'link>(
                 continue;
             }
             if pe_args.auto_import.unwrap_or(!pe_args.lld_link)
-                && let Some(aliases) = auto_imports.discover(&objects, &imports, &extraction_cache, gnu)?
+                && let Some(aliases) = auto_imports.discover(par, &objects, &imports, &extraction_cache, gnu)?
             {
                 let bytes = auto_imports.object((&objects, pe_args.machine), &aliases, &extraction_cache, i386)?;
                 paths.push(bald_coff_types::SyntheticObject::AutoImport.name().into());

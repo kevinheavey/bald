@@ -228,7 +228,9 @@ The suite replaced 379 Kani harnesses:
   the rest. [TailPack](../verification/aeneas/TailPack.lean): every name of any
   number reads back at its offset, and in sorted order the table holds exactly
   the names which no earlier name ends with. It does not show that equal names
-  get equal offsets, which Kani checked for three names.
+  get equal offsets, which Kani checked for three names. Tables of more than
+  32,768 names are packed in runs; that joining the runs gives what one packing
+  would is tested, not proven.
 - [WeakRecord](../verification/aeneas/WeakRecord.lean): a stored weak PE
   candidate reads back unchanged. [WeakChoice](../verification/aeneas/WeakChoice.lean):
   the incremental index elects the same definition as a fresh link, for any

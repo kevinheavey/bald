@@ -110,7 +110,7 @@ pub fn apply(
     } else {
         None
     };
-    let stage_debug = bald_pe_image_section_layout::debug_tail(prepared, objects).is_some();
+    let stage_debug = bald_pe_image_section_layout::debug_tail(par, prepared, objects).is_some();
     let output = SharedMut::new(file);
     let inputs = RelocationInputs {
         objects,

@@ -238,18 +238,23 @@ pub fn override_gnu_sizes(
 
 /// Read the `/ENTRY`, `/SUBSYSTEM`, `/STACK` and `/RELEASE` directives of
 /// `objects`, in order.
-pub fn image_settings<'o, 'a: 'o>(
-    objects: impl IntoIterator<Item = &'o bald_coff::CoffObject<'a>>,
-) -> Result<ImageSettings> {
+pub fn image_settings<'a, O>(par: &bald_par::Par, objects: &[O]) -> Result<ImageSettings>
+where
+    O: std::ops::Deref<Target = bald_coff::CoffObject<'a>> + Sync,
+{
+    use bald_coff_directive_option::DirectiveOption as Directive;
+    use rayon::prelude::*;
+    let kind = |name: &[u8]| {
+        let mut kinds = [Directive::Entry, Directive::Subsystem, Directive::Stack, Directive::Release].into_iter();
+        kinds.find(|kind| kind.is(name))
+    };
+    // Read on every extraction round, and few objects have any.
+    let objects: Vec<&O> =
+        par.iter(objects).filter(|object| object.directives().any(|(name, _)| kind(name).is_some())).collect();
     let mut settings = ImageSettings::default();
     for object in objects {
         for (name, value) in object.directives() {
-            // Read on every extraction round: decide without allocating.
-            use bald_coff_directive_option::DirectiveOption as Directive;
-            let Some(kind) = [Directive::Entry, Directive::Subsystem, Directive::Stack, Directive::Release]
-                .into_iter()
-                .find(|kind| kind.is(name))
-            else {
+            let Some(kind) = kind(name) else {
                 continue;
             };
             let value = std::str::from_utf8(value.unwrap_or_default())
@@ -428,7 +433,7 @@ mod tests {
             validate(par, std::slice::from_ref(&parsed), false, false, &bald_args_diagnostics::Diagnostics::default())
         })
         .unwrap();
-        let settings = image_settings([&parsed]).unwrap();
+        let settings = bald_test_support_par::par(|par| image_settings(par, &[&parsed])).unwrap();
         assert_eq!(
             settings,
             ImageSettings {

@@ -321,7 +321,7 @@ pub fn prepare_timed<'a>(
         phase,
     )?;
     if let Some(script) = script_sections {
-        bald_pe_script_plan::apply(objects, script, &mut sections, sect_align, image.base)?;
+        bald_pe_script_plan::apply(par, objects, script, &mut sections, sect_align, image.base)?;
     }
     phase("pe-section-layout");
     let mut symbols = symbols::plan(par, objects, opts, &mut sections, source_imports, names)?;

@@ -61,7 +61,10 @@ fn check(script: &str, archive: bool, reverse: bool) -> Vec<Vec<Placement>> {
     }
     let mut plan = one_section(&[2, 2], reverse);
     let script = bald_script::parse(script).unwrap();
-    bald_pe_script_plan::apply(&objects, script.sections.as_ref().unwrap(), &mut plan, 4096, 0x140000000).unwrap();
+    bald_test_support_par::par(|par| {
+        bald_pe_script_plan::apply(par, &objects, script.sections.as_ref().unwrap(), &mut plan, 4096, 0x140000000)
+    })
+    .unwrap();
     plan.placements
 }
 #[test]
@@ -141,7 +144,10 @@ fn each_input_goes_to_the_first_statement_that_names_it() {
         }
         place(&|_, _| true, false);
         let mut plan = one_section(&[sections.len(); 3], false);
-        bald_pe_script_plan::apply(&objects, script, &mut plan, 4096, 0x140000000).unwrap();
+        bald_test_support_par::par(|par| {
+            bald_pe_script_plan::apply(par, &objects, script, &mut plan, 4096, 0x140000000)
+        })
+        .unwrap();
         for (placed, expected) in plan.placements.iter().zip(&expected) {
             for (placed, expected) in placed.iter().zip(expected) {
                 assert_eq!(if placed.dropped() { u64::MAX } else { placed.off }, expected.unwrap(), "{discard}{body}");
@@ -160,6 +166,9 @@ fn thousands_of_statements_place_thousands_of_inputs() {
     let body: String = (0..COUNT).rev().map(|i| format!("*(.{i}) ")).collect();
     let script = bald_script::parse(&format!("SECTIONS {{ .out : {{ {body} }} }}")).unwrap();
     let mut plan = one_section(&[COUNT], false);
-    bald_pe_script_plan::apply(&objects, script.sections.as_ref().unwrap(), &mut plan, 4096, 0x140000000).unwrap();
+    bald_test_support_par::par(|par| {
+        bald_pe_script_plan::apply(par, &objects, script.sections.as_ref().unwrap(), &mut plan, 4096, 0x140000000)
+    })
+    .unwrap();
     assert!((0..COUNT).all(|i| plan.placements[0][i].off == (COUNT - 1 - i) as u64));
 }

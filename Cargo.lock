@@ -1801,6 +1801,9 @@ name = "bald-coff-tail-merge"
 version = "3.0.0"
 dependencies = [
  "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-test-support-par",
  "bstr",
 ]
 
@@ -17744,7 +17747,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-import-aliases"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17752,8 +17755,11 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-par",
  "bald-pe-command-symbols",
  "bald-pe-extract-types",
+ "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -17787,6 +17793,7 @@ dependencies = [
  "bald-coff-tail-merge",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-coff-symtab-table",
  "bald-pe-image-buf",
  "bald-pe-names",
  "bald-pe-warning",
@@ -17795,6 +17802,19 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bstr",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-coff-symtab-table"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-pe-warning",
+ "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -17879,6 +17899,7 @@ dependencies = [
  "bald-pe-pseudo-reloc",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -18006,7 +18027,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-directives"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -18876,10 +18897,12 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-image-buf"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-output-stage",
  "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
 ]
 
@@ -19000,6 +19023,7 @@ dependencies = [
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
  "bald-pe-write-types",
+ "bald-rayon",
  "bald-relink-reuse",
  "bald-test-support-par",
  "bald-test-support-pe-prepared",
@@ -20904,8 +20928,9 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-layout-script-input-order",
- "bald-pe-section-placement",
+ "bald-par",
  "bald-pe-section-plan",
+ "bald-pe-traditional-import",
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-script",
@@ -20915,6 +20940,7 @@ dependencies = [
  "bald-script-sections",
  "bald-script-sort-kind",
  "bald-script-spec-index",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -21043,6 +21069,7 @@ dependencies = [
  "bald-pe-arm64ec-thunks",
  "bald-pe-comdat",
  "bald-pe-section-plan",
+ "bald-pe-traditional-import",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -21173,6 +21200,20 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-arm64ec-names",
  "memchr",
+]
+
+[[package]]
+name = "bald-pe-traditional-import"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-arithmetic",
+ "bald-coff",
+ "bald-par",
+ "bald-pe-write-plan",
+ "bald-pe-write-types",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]

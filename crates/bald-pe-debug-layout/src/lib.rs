@@ -9,6 +9,7 @@ use bald_pe_incr_refs::RelocationOptions;
 use bald_pe_pseudo_reloc as pseudo_reloc;
 use bald_pe_write_plan::{NO_RVA, aligned_size};
 use bald_pe_write_prepare::Prepared;
+use rayon::prelude::*;
 
 pub struct Contexts<'a, 'link> {
     pub objects: &'a [CoffObject<'link>],
@@ -32,7 +33,7 @@ pub fn finish(
     let result = if !sites.is_empty()
         && context.layout.explicit_reloc.is_none()
         && prepared.script_reloc.is_none()
-        && let Some(first) = layout::debug_tail(prepared, context.objects)
+        && let Some(first) = layout::debug_tail(par, prepared, context.objects)
     {
         insert(par, file, prepared, symbols, sites, context.layout, context.objects, first)?
     } else {
@@ -117,13 +118,13 @@ fn insert(
     for definition in symbols.definitions.values_mut() {
         definition.rva += shifts[definition.out.index()];
     }
-    for (oi, object) in objects.iter().enumerate() {
-        for (si, symbol) in object.symbols.iter().enumerate() {
-            if symbol.section_number > 0 && symbols.local_rvas[oi][si] != NO_RVA {
-                let place = prepared.placements[oi][symbol.section_number as usize - 1];
-                symbols.local_rvas[oi][si] += shifts[place.out.index()];
+    let placements = &prepared.placements;
+    par.iter_mut(&mut symbols.local_rvas).zip(objects).zip(placements).for_each(|((rvas, object), places)| {
+        for (rva, symbol) in rvas.iter_mut().zip(&object.symbols) {
+            if symbol.section_number > 0 && *rva != NO_RVA {
+                *rva += shifts[places[symbol.section_number as usize - 1].out.index()];
             }
         }
-    }
+    });
     Ok(result)
 }

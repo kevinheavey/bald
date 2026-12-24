@@ -9106,6 +9106,33 @@ than a full link:
 No other Mach-O, PE or Wasm shape grew faster than about four times for four
 times the input, and none lost to LLD.
 
+## Large MinGW links (Ryzen 9 7950X3D, 2026-12-24)
+
+Until now the largest PE link measured on Linux was 40 MB of ripgrep. LLVM
+built with `clang --target=x86_64-w64-mingw32 -g -gcodeview -O0` and ruff's
+debug build for `x86_64-pc-windows-gnu` gave links of 0.2 to 2.3 GB, and
+showed work that small ones hide. Medians of 7 interleaved runs, ms:
+
+| Link | Before | After |
+|---|---:|---:|
+| Clang, debug sections kept in the image (614 MB) | 4,469 | 2,885 |
+| LLD, likewise (235 MB) | 1,713 | 1,169 |
+| ruff debug, DWARF | 204 | 141 |
+| ripgrep, sqlite, zstd, 8,000 small objects | | unchanged |
+
+- **The COFF symbol table** was made on one thread: 1.8 s of the Clang link.
+  Each row looked its name up by hash, though extraction had recorded the
+  name's ID. Runs of objects now gather rows in parallel. LLD lists a symbol
+  where the first input names it, so rows compete for each definition with an
+  atomic minimum of their input positions, and rows that lose are dropped
+  before sizes and offsets are known. Names are packed in runs that start
+  where no tail is shared, each by the proven `pack`.
+- **Loops over every section or symbol for a few objects.** Import
+  descriptors, import groups, auto-import candidates, `.refptr` sections,
+  `/ENTRY`-like directives, the check for a DWARF tail and its shift each
+  took 30-70 ms on one thread, mostly in cache misses. They now find the few
+  objects in parallel and handle those in input order as before.
+
 ### Reusing a link with a large map
 
 A link whose map was over 64 MB was never reused, nor one whose cache left
