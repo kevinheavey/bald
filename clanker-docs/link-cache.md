@@ -166,6 +166,7 @@ an unwind record, if the loader relocates a place in it, or if it is the last us
 | Module | About | Says |
 | --- | --- | --- |
 | [RecordedChain](../verification/aeneas/RecordedChain.lean) | `Reach::holds`, `Reach::holds_rescued` | The answer is yes exactly if the recorded chain of a section goes to a root through objects that do not change, or if something else keeps a section on it. What is noted for later questions is true |
+| [RecordTable](../verification/aeneas/RecordTable.lean) | `Reach::step`, `Reach::file_of` | A step of that chain reads the record right: what marked the section, whose object that is, and whether it changes. The search finds the file of a section |
 | [BrokenChain](../verification/aeneas/BrokenChain.lean) | `rescue::walk` | The search for something else that keeps a section is exact, up to a limit of 256 sections |
 | [RecordedUses](../verification/aeneas/RecordedUses.lean) | `record_uses`, `retained_uses` | What earlier patches recorded of the uses of an object |
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
@@ -174,8 +175,8 @@ an unwind record, if the loader relocates a place in it, or if it is the last us
 
 **Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists. For `dropped`, the closures in
 `bald-elf-replace-imports-kept` have to supply its three premises: every root is known (`roots`), and so are all uses by changed
-objects (`used`) and all references of the others (`callers`). For `holds`, the words of the record are assumed to say what the link marked, each
-section after the one that refers to it (`Answers`).
+objects (`used`) and all references of the others (`callers`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
+section after the one that refers to it (`Answers.older`).
 
 **Tested** by [changed_names.py](../verification/changed_names.py), with random programs in six kinds of output and both modes. Each function
 and table prints which definition each of its references reached. The symbols, imports, versions and libraries of both files are compared as well.
@@ -191,6 +192,10 @@ On 2026-12-24 it found these faults, now fixed:
   archive defines the name too.
 - Nothing defines a name, and a section that the link collects refers to it strongly. A weak reference in a section that stays is an error then,
   and the patch set it to zero.
+- A member stopped defining the name for which the link had loaded it, while an earlier member's definition of it was the one in use.
+  The patch kept the member.
+- As ld.lld, a version script lists a function that the link collected. The edit removed the function, and the patch did not say that the
+  version script names nothing.
 
 ## The deleted Kani checks
 

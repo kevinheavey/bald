@@ -39,6 +39,7 @@ WeakLater	elf-replace-reach	src/archive/ordered.rs	(_, Binding::Weak) => Some(se
 StrongTwice	elf-replace-reach	src/archive/ordered.rs	(Binding::Strong, Binding::Strong) => None	(Binding::Strong, Binding::Strong) => Some(self)	none	some 1	ReachRows	winner_exact
 ReachNoted	elf-replace-reach	src/lib.rs	return known == HELD;	return true;	[some true, some false]	[some true, some true]	RecordedChain	holds_exact
 ReachNotes	elf-replace-reach	src/lib.rs	*known = if held { HELD } else { HELD + 1 };	*known = HELD;	some [2]	some [1]	RecordedChain	rescued_exact
+ReachFile	elf-replace-reach	src/lib.rs	+ 1))? <= section	+ 1))? < section	some 1	some 0	RecordTable	file_exact
 RowsTied	elf-replace-unwind	src/lib.rs	added[placed] < row	added[placed].0 < row.0	some [4, 4, 50, 4, 100, 8, 101, 12, 102]	some [4, 4, 100, 4, 50, 8, 101, 12, 102]	FdeTable	merged_exact
 RowsMerged	elf-replace-unwind	src/lib.rs	gone[went] == index	gone[went] > index	some [3, 4, 100, 9, 50, 12, 102]	some [3, 8, 101, 9, 50, 12, 102]	FdeTable	merged_exact
 RowsRetired	elf-replace-unwind	src/lib.rs	.wrapping_sub(start) < size	.wrapping_sub(start) <= size	some (0, 2)	some (0, 3)	FdeTable	retired_exact

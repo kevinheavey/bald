@@ -67,4 +67,10 @@ def ReachNotes := match (record.settle (.from [0#u32] (by simp; scalar_tac)) fal
   | .ok (_,notes) => some (notes.val.map UScalar.val)
   | _ => none
 
+/-- Behind a header of 32 bytes, two files with a section each: the file of section 1. -/
+def words : List Std.U8 := [0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,1#u8,0#u8,1#u8,2#u8].flatMap fun b => [b,0#u8,0#u8,0#u8]
+def ReachFile := match ((Reach.mk (.from words (by simp [words]; scalar_tac)) 2#usize ⟨[]⟩).file_of 1#u32).match with
+  | .ok (some file) => some file.val
+  | _ => none
+
 end RelinkReachCases
