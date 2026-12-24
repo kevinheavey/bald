@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_arithmetic::checked_align_up;
 use bald_coff::CoffObject;
+use bald_coff_index::SectionFamilies;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
 use bald_par::Par;
 use bald_pe_write_plan::OutSec;
@@ -279,12 +280,14 @@ fn repack_native(
         }
         cursor = cursor.checked_add(chunk.size).context("merged native chunk size overflows")?;
     }
-    for place in prepared.placements.iter_mut().flatten().filter(|p| !p.dropped() && p.out == source) {
-        if let Some(&offset) = offsets.get(&place.off) {
-            place.out = destination;
-            place.off = offset;
+    par.iter_mut(&mut prepared.placements).for_each(|places| {
+        for place in places.iter_mut().filter(|p| !p.dropped() && p.out == source) {
+            if let Some(&offset) = offsets.get(&place.off) {
+                place.out = destination;
+                place.off = offset;
+            }
         }
-    }
+    });
     if prepared.common_out == Some(source) {
         for offset in prepared.common_place.values_mut() {
             if let Some(&new) = offsets.get(offset) {
@@ -395,6 +398,7 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
     let scanned: Vec<Result<Vec<_>>> = par
         .iter(objects)
         .zip(&prepared.placements)
+        .filter(|(object, _)| object.has_sections(SectionFamilies::ZERO_BACKED))
         .map(|(object, placements)| {
             let mut ranges = Vec::new();
             for (section, placement) in object.sections.iter().zip(placements) {

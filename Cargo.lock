@@ -17504,6 +17504,7 @@ dependencies = [
  "bald-pdb-model",
  "bald-rayon",
  "bald-test-support-par",
+ "bald-zeroed",
  "bytemuck",
  "rustc-hash",
 ]
@@ -18070,6 +18071,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff",
  "bald-coff-directive-option",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-par",
  "bald-pe-write-plan",
@@ -19054,6 +19056,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff",
  "bald-coff-archive",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-error",
  "bald-input-file-name",
@@ -21379,6 +21382,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-name-table",
  "bald-par",
  "bald-pe-arm64ec-names",
  "bald-pe-warning",
@@ -21476,6 +21480,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-rayon",
+ "bald-zeroed",
 ]
 
 [[package]]
@@ -21756,6 +21761,7 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-par",
  "bald-pe-write-plan",
@@ -27690,6 +27696,15 @@ dependencies = [
 [[package]]
 name = "bald-x86-retpoline"
 version = "1.1.0"
+
+[[package]]
+name = "bald-zeroed"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+]
 
 [[package]]
 name = "base64"

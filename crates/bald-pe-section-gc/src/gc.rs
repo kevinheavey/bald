@@ -229,10 +229,7 @@ pub fn retain_reachable<'a>(
             let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
             let mut definitions = Vec::new();
             let mut weak = Vec::new();
-            // Weak externals, where there are any, take their turn among the externals.
-            let has_weak = object.symbol_index().weak;
-            let all = if has_weak { &object.symbols[..] } else { &[] };
-            for (index, symbol) in all.iter().enumerate().chain(object.externals().filter(|_| !has_weak)) {
+            for (index, symbol) in object.named_symbols() {
                 if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                     let name = object.symbol_name(symbol);
                     if symbol.section_number > 0 {

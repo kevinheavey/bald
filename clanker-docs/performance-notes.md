@@ -10288,9 +10288,9 @@ with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
 
 | Link | Before | Now | Mold 3.1.0 |
 | --- | ---: | ---: | ---: |
-| Godot, i9-14900K | 1,052 ms | 810 ms | 593 ms |
-| Debug Clang, i9 | 2,366 ms | 1,975 ms | 1,248 ms |
-| Chromium, i9 | 29-39 s | 9.0 s | 5.2 s |
+| Godot, i9-14900K | 1,052 ms | 836 ms | 613 ms |
+| Debug Clang, i9 | 2,366 ms | 1,852 ms | 1,242 ms |
+| Chromium, i9 | 29-39 s | 8.6 s | 5.2 s |
 | Godot, EPYC 9454P (6.8, loaded host) | 3,107 ms | 1,458 ms | 1,194 ms |
 | Debug Clang, EPYC (loaded host) | 2,377 ms | 2,027 ms | 1,941 ms |
 
@@ -10317,8 +10317,14 @@ with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
 - **Serial stretches**, about 200 ms of Debug Clang: code padding filled on one
   thread (which first touched the image), the GC's setup, zero storage moved
   after each reservation, and GNU ld's section accounting in lld-link links.
+  Then 3-5% more: the PDB's record stream zeroed on one thread (66 ms), the
+  first alias copying a full name table (27 ms), and vectors of millions of
+  names or ranges grown by doubling. `serial` profiles found them: bin samples
+  by 2 ms and list what runs where at most two threads have any.
 
-What is left, by phase, is planning: 2.9 of Debug Clang's 12.7 million sections
+What is left is planning: linked with `/DEBUG:NONE /OPT:NOREF,NOICF`, Debug
+Clang takes 960 ms against Mold's 490, and the type merge beside it adds some
+300 ms of contention. 2.9 of Debug Clang's 12.7 million sections
 survive COMDAT selection. Mold keeps only those from there on and reads
 headers, symbols and relocations from the mapped file; Bald decodes about 130
 bytes a section and 24 a symbol, and most passes walk every section. More

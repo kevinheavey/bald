@@ -468,7 +468,7 @@ pub fn build(
         })
         .collect();
     let mut plans = Vec::with_capacity(laid.len());
-    let mut globals = Vec::new();
+    let mut globals = Vec::with_capacity(laid.iter().flatten().map(|(_, globals, _)| globals.len()).sum());
     let mut scope_free_counts = Vec::with_capacity(laid.len());
     for laid in laid {
         let (plan, module_globals, count) = laid?;
@@ -484,7 +484,7 @@ pub fn build(
     phase("pe-pdb-global-layout");
     // Offsets are final, so populate one allocation in parallel rather than
     // growing (and faulting in) the large globals stream on one thread.
-    let mut records = vec![0; total_size];
+    let mut records = bald_zeroed::bytes(par, total_size, total_size);
     let shared = SharedMut::new(&mut records);
     par.iter(&public_plan).for_each(|(p, at, size)| {
         // SAFETY: the checked prefix sum above gives each record an exclusive

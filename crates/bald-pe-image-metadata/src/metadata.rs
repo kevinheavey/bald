@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
+use bald_coff_index::SectionFamilies;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE};
 use bald_error::implementation::integer_context as int_context;
 use bald_pe_export as export;
@@ -847,6 +848,9 @@ fn set_tls_alignment(
         .iter(&prepared.placements)
         .zip(objects)
         .map(|(placements, object)| {
+            if !object.has_sections(SectionFamilies::TLS) {
+                return 0;
+            }
             placements
                 .iter()
                 .zip(&object.sections)

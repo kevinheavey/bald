@@ -6,15 +6,15 @@
 //! workers, and planning made a dozen to find a few import headers, weak
 //! externals or COMMON symbols, most often none.
 
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, Symbol};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SectionHeader, Symbol};
 
 /// An object's external symbols, and which rare kinds it has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SymbolIndex {
     /// The indices of the symbols of class EXTERNAL, ascending.
     pub externals: Box<[u32]>,
-    /// Whether a symbol is of class WEAK_EXTERNAL.
-    pub weak: bool,
+    /// The indices of the symbols of class WEAK_EXTERNAL, ascending.
+    pub weaks: Box<[u32]>,
     /// Whether an external symbol is COMMON.
     pub common: bool,
 }
@@ -22,16 +22,32 @@ pub struct SymbolIndex {
 impl SymbolIndex {
     pub fn of(symbols: &[Symbol]) -> Self {
         let mut index = Self::default();
-        let mut externals = Vec::new();
+        let (mut externals, mut weaks) = (Vec::new(), Vec::new());
         for (at, symbol) in (0u32..).zip(symbols) {
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                 externals.push(at);
                 index.common |= symbol.common_size().is_some();
             }
-            index.weak |= symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL;
+            if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+                weaks.push(at);
+            }
         }
         index.externals = externals.into_boxed_slice();
+        index.weaks = weaks.into_boxed_slice();
         index
+    }
+
+    /// The indices of the external and weak external symbols, ascending.
+    pub fn named(&self) -> impl Iterator<Item = u32> + Clone + '_ {
+        let (mut externals, mut weaks) = (&self.externals[..], &self.weaks[..]);
+        std::iter::from_fn(move || {
+            let from = match (externals.first(), weaks.first()) {
+                (Some(external), Some(weak)) if weak < external => &mut weaks,
+                (Some(_), _) => &mut externals,
+                (None, _) => &mut weaks,
+            };
+            from.split_off_first().copied()
+        })
     }
 }
 
@@ -48,15 +64,31 @@ impl SectionFamilies {
     pub const RSRC: Self = Self(4);
     pub const CALL_GRAPH_PROFILE: Self = Self(8);
 
+    /// `.tls` and every `.tls$N`.
+    pub const TLS: Self = Self(16);
+    /// A section with a size but no bytes in the file, whatever its name.
+    pub const ZERO_BACKED: Self = Self(32);
+
     /// The family of a section called `name`; empty for most.
     pub fn of(name: &[u8]) -> Self {
         match name {
             [b'.', b'i', b'd', b'a', b't', b'a', ..] | [b'.', b'd', b'i', b'd', b'a', b't', ..] => Self::IDATA,
             b".edata" => Self::EDATA,
             [b'.', b'r', b's', b'r', b'c', ..] => Self::RSRC,
+            [b'.', b't', b'l', b's', ..] => Self::TLS,
             b".llvm.call-graph-profile" => Self::CALL_GRAPH_PROFILE,
             _ => Self(0),
         }
+    }
+
+    /// [`Self::of`] `name` and, of its header and its bytes in the file,
+    /// whether it is zero-backed.
+    pub fn of_section(name: &[u8], header: &SectionHeader, bytes: &[u8]) -> Self {
+        let mut families = Self::of(name);
+        if bytes.is_empty() && header.size_of_raw_data.max(header.virtual_size) != 0 {
+            families.insert(Self::ZERO_BACKED);
+        }
+        families
     }
 
     pub fn insert(&mut self, other: Self) {
@@ -83,11 +115,15 @@ mod tests {
         let undefined = symbol(IMAGE_SYM_CLASS_EXTERNAL, 0, 0);
         let local = symbol(IMAGE_SYM_CLASS_STATIC, 1, 0);
         let plain = SymbolIndex::of(&[local, defined, Symbol::placeholder(), undefined]);
-        assert_eq!(plain, SymbolIndex { externals: [1, 3].into(), weak: false, common: false });
+        assert_eq!(plain, SymbolIndex { externals: [1, 3].into(), weaks: [].into(), common: false });
         let common = SymbolIndex::of(&[symbol(IMAGE_SYM_CLASS_EXTERNAL, 0, 16)]);
-        assert_eq!(common, SymbolIndex { externals: [0].into(), weak: false, common: true });
+        assert_eq!(common, SymbolIndex { externals: [0].into(), weaks: [].into(), common: true });
         let weak = SymbolIndex::of(&[symbol(IMAGE_SYM_CLASS_WEAK_EXTERNAL, 0, 0)]);
-        assert_eq!(weak, SymbolIndex { externals: [].into(), weak: true, common: false });
+        assert_eq!(weak, SymbolIndex { externals: [].into(), weaks: [0].into(), common: false });
+        let weak = |at| symbol(IMAGE_SYM_CLASS_WEAK_EXTERNAL, 0, at);
+        let mixed = SymbolIndex::of(&[weak(0), defined, local, weak(3), weak(4), undefined, weak(6)]);
+        assert_eq!(mixed.named().collect::<Vec<_>>(), [0, 1, 3, 4, 5, 6]);
+        assert_eq!(plain.named().collect::<Vec<_>>(), [1, 3]);
     }
 
     #[test]

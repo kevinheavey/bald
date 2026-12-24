@@ -1,6 +1,7 @@
 //! The zero fill of file-backed BSS a PE link merges into code.
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
+use bald_coff_index::SectionFamilies;
 use bald_pe_write_types::OutputSectionId;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 
@@ -18,6 +19,7 @@ pub fn zero_code_storage(
     };
     // Scan the many input sections in parallel; few, if any, need a fill.
     let scanned: Vec<Result<Vec<_>>> = (par.iter(objects).zip(&prepared.placements))
+        .filter(|(object, _)| object.has_sections(SectionFamilies::ZERO_BACKED))
         .map(|(object, placements)| {
             let mut ranges = Vec::new();
             for (header, placement) in object.sections.iter().zip(placements) {

@@ -173,10 +173,8 @@ impl<'a> Selection<'a> {
         use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
         let found: Vec<Vec<Alias<'a>>> = (par.iter(objects).enumerate())
             .map(|(oi, object)| {
-                let symbols = if object.symbol_index().weak { object.symbols.len() } else { 0 };
-                (0..symbols)
-                    .filter(|&index| object.symbols[index].storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL)
-                    .filter_map(|index| Alias::at(object, oi, index).transpose())
+                (object.symbol_index().weaks.iter())
+                    .filter_map(|&index| Alias::at(object, oi, index as usize).transpose())
                     .collect()
             })
             .collect::<Result<_>>()?;

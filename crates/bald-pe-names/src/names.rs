@@ -24,7 +24,10 @@ struct Shard<'a, V> {
 }
 impl<'a, V> Shard<'a, V> {
     fn with_capacity(capacity: usize) -> Self {
-        Self { table: HashTable::with_capacity(capacity), entries: Vec::with_capacity(capacity) }
+        // Room for the names defined after a map is built (aliases): full, each
+        // shard's first copied all its entries, 27 ms of Debug Clang's link.
+        let entries = Vec::with_capacity(capacity + capacity / 16);
+        Self { table: HashTable::with_capacity(capacity), entries }
     }
     fn find(&self, hash: u64, name: &[u8]) -> Option<usize> {
         let entries = &self.entries;

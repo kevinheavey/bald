@@ -27,6 +27,7 @@ bald-pe-image-layout.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-coff.workspace = true
+bald-coff-index.workspace = true
 bald-coff-archive.workspace = true
 bald-pe-pdb-synthetic.workspace = true
 bald-pe-export.workspace = true

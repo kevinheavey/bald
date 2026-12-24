@@ -4474,6 +4474,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-zeroed",
  "bytemuck",
  "rustc-hash",
 ]
@@ -7592,6 +7593,14 @@ version = "1.1.0"
 dependencies = [
  "bald-par",
  "cc",
+]
+
+[[package]]
+name = "bald-zeroed"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]

@@ -290,9 +290,7 @@ fn unresolved<'a>(
                     && (placements.get(symbol.section_number as usize - 1))
                         .is_some_and(|placement| placement.collected())
             };
-            let weak = object.symbol_index().weak;
-            let all = if weak { &object.symbols[..] } else { &[] };
-            (all.iter().enumerate().chain(object.externals().filter(move |_| !weak)))
+            (object.named_symbols())
                 .filter(move |&(index, symbol)| match symbol.storage_class {
                     IMAGE_SYM_CLASS_EXTERNAL => gone(symbol),
                     // A weak external stands for its static default, whose
