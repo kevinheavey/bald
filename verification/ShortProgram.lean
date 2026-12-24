@@ -114,10 +114,16 @@ structure Image where
   /-- The program headers, with the addresses of this run. -/
   headers : List Header
   entry : Nat
+  /-- How much farther from the thread pointer the file's block of thread-local variables is than in a program, where it ends there. -/
+  behind : Int
+  /-- What `__tls_get_addr` returns for the number of a file and an offset, as if the template were the block of the thread. -/
+  lookup : Nat → Nat → Option Nat
+  /-- The thread-local variable that a descriptor at this address finds. Without a loader there are none. -/
+  described : Nat → Option Nat
 
 /-- A program at a fixed address. -/
 def Image.fixed (b : ByteArray) (cs : List Choice) : Image :=
-  ⟨b,Memory.choose (fun a => (mapped b a).map .byte) cs,Short.access b,Short.headers b,num b 24 8⟩
+  ⟨b,Memory.choose (fun a => (mapped b a).map .byte) cs,Short.access b,Short.headers b,num b 24 8,0,fun _ _ => none,fun _ => none⟩
 
 /-! ## What a loader does
 
@@ -176,7 +182,8 @@ def Image.moved (b : ByteArray) (bias : Nat) : Image :=
   ⟨b,near fun a => match (entries b).find? fun e => e.site ≤ a && a < e.site+8 with
       | some e => some (if e.kind = 37 then .chosen (bias+e.addend) (a-e.site) else .byte ((bias+e.addend) / 256^(a-e.site) % 256))
       | none => (mapped b a).map .byte,
-    fun a => if bias ≤ a then Short.access b (a-bias) else 0,(Short.headers b).map fun h => {h with address := bias+h.address},bias+num b 24 8⟩
+    fun a => if bias ≤ a then Short.access b (a-bias) else 0,(Short.headers b).map fun h => {h with address := bias+h.address},bias+num b 24 8,
+    0,fun _ _ => none,fun _ => none⟩
 
 /-! ## Where things are -/
 
@@ -297,12 +304,12 @@ def Memory.holds (m : Memory) (a n : Nat) (r : Range) (v : Int) : Prop :=
     | .either => u < 256^n ∨ -(256^n/2) ≤ signed u ∧ signed u < 0
     | .wrap => True
 
-/-- Code at `a` that jumps to the function that the resolver at `f` has chosen: `jmp *slot(%rip)`,
+/-- Code at `a` that jumps to the address in a word, which is this one: `jmp *slot(%rip)`,
 perhaps behind `endbr64` and with the prefix `bnd`. -/
-def Jumps (m : Memory) (a f : Nat) : Prop :=
+def Jumps (m : Memory) (a : Nat) (to : Word) : Prop :=
   ∃ front ∈ [[],[0xf3,0x0f,0x1e,0xfa],[0xf2],[0xf3,0x0f,0x1e,0xfa,0xf2]], let p := a+front.length
     (∀ i < front.length, m (a+i) = some (.byte front[i]!)) ∧ m.number p 2 = some 0x25ff ∧
-    ∃ d ∈ m.number (p+2) 4, m.word ((p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64) = some (.chosen f)
+    ∃ d ∈ m.number (p+2) 4, m.word ((p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64) = some to
 
 /-- What a relocation puts into its field. In the comments, S is the address of the definition, A the addend and P the place of the field. -/
 inductive Formula where
@@ -330,6 +337,14 @@ inductive Formula where
   | threadSlot
   /-- The size of the symbol, plus A -/
   | size
+  /-- The distance from P to two words for which `__tls_get_addr` returns S, plus A -/
+  | pair
+  /-- The distance from P to two words for which it returns the start of the block of this file, plus A -/
+  | ownPair
+  /-- The distance from P to a descriptor that finds S, plus A -/
+  | descriptor
+  /-- No field, but the call through a descriptor -/
+  | descriptorCall
   deriving DecidableEq, Repr
 
 /-- The relocations of the x86-64 ABI, with the size of the field and the numbers that it can hold. -/
@@ -357,6 +372,10 @@ def formula : Nat → Option (Formula × Nat × Range)
   | 28 => some (.slot,8,.wrap)            -- GOTPCREL64
   | 29 => some (.table,8,.wrap)           -- GOTPC64
   | 31 => some (.tableCall,8,.wrap)       -- PLTOFF64
+  | 19 => some (.pair,4,.signed)          -- TLSGD
+  | 20 => some (.ownPair,4,.signed)       -- TLSLD
+  | 34 | 45 => some (.descriptor,4,.signed) -- GOTPC32_TLSDESC, and that of APX
+  | 35 => some (.descriptorCall,0,.wrap)  -- TLSDESC_CALL
   | 32 => some (.size,4,.unsigned)        -- SIZE32
   | 33 => some (.size,8,.wrap)            -- SIZE64
   | _ => none
@@ -373,6 +392,13 @@ structure Change where
   deriving Inhabited, Repr
 
 def Change.ofForm (f : Form) (call : Bool) : Change := ⟨f.back,f.code,f.imm.map (·,23,4),call⟩
+
+/-- Instead of a number, `add x@gottpoff(%rip),%rax` adds the word with the distance from the thread pointer. -/
+def Change.added (f : Form) : Change := ⟨f.back,f.code.take 9 ++ [0x48,0x03,0x05,0,0,0,0] ++ f.code.drop 16,some (12,22,0),true⟩
+
+/-- The same for a descriptor: `mov x@gottpoff(%rip)` into its register instead of `lea x@tlsdesc(%rip)`. -/
+def Change.loaded (code : List Nat) (kind : Nat) : Change :=
+  ⟨code.length,code.set (code.length-2) 0x8b ++ [0,0,0,0],some (code.length,kind,0),false⟩
 
 /-- The changes for a relocation of this kind. `old` are the bytes of the section around the field, which starts at `p`.
 The first group needs no slot any more, because the address is known. The second does the same for thread-local storage. -/
@@ -396,12 +422,12 @@ def changes (gap kind : Nat) (old : Nat → Nat) (p : Nat) : List Change :=
           else if op == 0x8b then ⟨2,[0x8d,old (p-1),0,0,0,0],some (2,2,0),false⟩ :: operand [0xc7,0xc0+r]
           else if op == 0x85 then operand [0xf7,0xc0+r]
           else if op < 0x40 && op % 8 == 3 then operand [0x81,0xc0+op-3+r] else [])
-  | 19 => (((gdForm (before 4) after).or (gdForm (before 3) after)).map fun f => .ofForm f.1 true).toList
+  | 19 => ((gdForm (before 4) after).or (gdForm (before 3) after)).toList.flatMap fun f => [.ofForm f.1 true,.added f.1]
   | 20 => ([subForm gap (before 3) after,if gap == 0 then ldForm (before 3) after else none].filterMap id).map fun f => .ofForm f.1 true
   | 22 => ((ieForm (before 3)).map (.ofForm · false)).toList
-  | 34 => ((descForm (before 3)).map (.ofForm · false)).toList
+  | 34 => (descForm (before 3)).toList.flatMap fun f => [.ofForm f false,.loaded (before 3) 22]
   | 44 => ((apxForm 0x8b (before 4)).map (.ofForm · false)).toList
-  | 45 => ((apxForm 0x8d (before 4)).map (.ofForm · false)).toList
+  | 45 => (apxForm 0x8d (before 4)).toList.flatMap fun f => [.ofForm f false,.loaded (before 4) 44]
   | 50 => ((evexForm (before 6)).map (.ofForm · false)).toList
   | 35 => [⟨0,[0x66,0x90],none,false⟩]
   | _ => []
@@ -441,6 +467,10 @@ def absent (t : Target) : Bool :=
   | .open_ n weak => (purpose x n).isNone && weak
   | _ => false
 
+/-- The two words at `q` make `__tls_get_addr` return `a`. -/
+def Returns (q a : Nat) : Prop :=
+  ∃ file offset, g.memory.word q = some (.number file) ∧ g.memory.word (q+8) = some (.number offset) ∧ g.lookup file offset = some a
+
 /-- The field at `p` is right for a relocation of this kind. -/
 def Means (gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (p : Nat) : Prop :=
   let m := g.memory
@@ -458,20 +488,25 @@ def Means (gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (
       | .number v => m.holds p n range (v+addend-p)
       | .chosen _ => False
     -- A weak function that nothing defines is never called, since the code tests its address.
-    | .call => absent x t = true ∨ if symbolKind = 10 then ∃ q ∈ m.names p n addend, Jumps m q a else m.holds p n range (a+addend-p)
+    | .call => absent x t = true ∨ if symbolKind = 10 then ∃ q ∈ m.names p n addend, Jumps m q (.chosen a)
+        else m.holds p n range (a+addend-p) ∨ ∃ q ∈ m.names p n addend, Jumps m q (.number a)
     | .slot => ∃ q ∈ m.names p n addend, m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
     | .tableSlot => ∃ v ∈ m.number p n, let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
         m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
     | .fromTable => match l.word x t symbolKind with
       | .number v => m.holds p n range (v+addend-table)
       | .chosen _ => False
-    | .tableCall => absent x t = true ∨ if symbolKind = 10 then ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat a
-        else m.holds p n range (a+addend-table)
+    | .tableCall => absent x t = true ∨ if symbolKind = 10 then ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat (.chosen a)
+        else m.holds p n range (a+addend-table) ∨ ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat (.number a)
     | .table => m.holds p n range (table+addend-p)
-    | .thread => absent x t = true ∨ m.holds p n range (offset+addend)
+    | .thread => absent x t = true ∨ m.holds p n range (offset-g.behind+addend)
     | .block => absent x t = true ∨ m.holds p n range (offset+gap+addend)
-    | .threadSlot => absent x t = true ∨ ∃ q ∈ m.names p n addend, m.word q = some (.number (offset % 2^64).toNat) ∧ l.Quiet x q
+    | .threadSlot => absent x t = true ∨ ∃ q ∈ m.names p n addend, m.word q = some (.number ((offset-g.behind) % 2^64).toNat) ∧ l.Quiet x q
     | .size => m.holds p n range (size+addend)
+    | .pair => absent x t = true ∨ ∃ q ∈ m.names p n addend, Returns g q a ∧ l.Quiet x q ∧ l.Quiet x (q+8)
+    | .ownPair => ∃ q ∈ m.names p n addend, Returns g q (threadPointer g.headers-gap) ∧ l.Quiet x q ∧ l.Quiet x (q+8)
+    | .descriptor => absent x t = true ∨ ∃ q ∈ m.names p n addend, g.described q = some a
+    | .descriptorCall => True
 
 /-- Older names of constructors and destructors. Their priorities count down. -/
 def older (name : Name) : Option Name :=
@@ -710,7 +745,7 @@ structure Program (c : Request) : Prop where
   /-- Two resolvers never fill one place, and none fills the program's own data except for the pointers there. -/
   filled : l.choices.Pairwise fun c d => c.site+8 ≤ d.site ∨ d.site+8 ≤ c.site
   /-- A second address of an indirect function works like the function. -/
-  stubs : ∀ f, ∀ a ∈ l.stub f, Jumps g.memory a f
+  stubs : ∀ f, ∀ a ∈ l.stub f, Jumps g.memory a (.chosen f)
   /-- Nothing is missing, except for what a command with `--gc-sections` leaves out. -/
   present : ∀ o < x.size, ∀ s < x[o]!.sections.size, let t := x.at_ (o,s)
     t.loaded = true → t.size ≠ 0 → dropped x o s = false → t.replaced = false → t.frames = false →
@@ -732,8 +767,11 @@ structure Program (c : Request) : Prop where
   /-- The stack holds no code, unless some file asks for that or doesn't say. -/
   stack : (∃ h ∈ g.headers, h.kind = 0x6474e551 ∧ h.flags % 2 = 0) ∨
     ∃ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).name = ascii ".note.GNU-stack" → (x.at_ (o,s)).code = true
-  /-- The program starts at its entry symbol. -/
-  entry : ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = c.entry ∧ Refers x o i t kind ∧ l.Has x g t ∧ g.entry = l.address x t
+  /-- The program starts at its entry symbol. A shared library has none. -/
+  entry : c.shared = true ∨ ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = c.entry ∧ Refers x o i t kind ∧ l.Has x g t ∧ g.entry = l.address x t
+  /-- Code that finds a descriptor and the call through it are replaced together. -/
+  paired : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, ∀ s ∈ x[q.1]!.relocs[q.2]!.zipIdx, r.1.symbol = s.1.symbol →
+    r.1.kind = 34 ∨ r.1.kind = 45 → s.1.kind = 35 → (l.changed q.1 q.2 r.2 = none ↔ l.changed q.1 q.2 s.2 = none)
 
 /-- The file is a correct program for these objects and this request. A program that can move is right at every address
 where the kernel can put it. -/
