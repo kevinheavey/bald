@@ -73,7 +73,7 @@ the reference accepts, and asks for no GOT slot. The demands stay as they are,
 apart from what a call to a hidden symbol notes, which keeps `keep`. -/
 theorem no_slot (self : X86) (fixed_ : Fixed self) (symbols absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false false symbols false absolute = ok self.classes)
-    (s : Site) (text : X86Section) (a : demands.Demands) (closed : Closed s.cx) (pic : s.cx.common.pic = false)
+    (s : Site) (text : X86Section) (a : demands.Demands) (program : Program s.cx) (home : Home s.cx (row s.rela).symbol) (pic : s.cx.common.pic = false)
     (keep : demands.Demands → Prop) (kept : keep a) (quiet : ∃ b, demands.Demands.local_call a s = ok b ∧ keep b)
     (small : s.shndx.val < 2^32 ∧ s.index.val < 2^32) (more : s.index.val + 1 ≤ Std.Usize.max)
     (next : Option bald_elf_abi.Rela)
@@ -102,10 +102,10 @@ theorem no_slot (self : X86) (fixed_ : Fixed self) (symbols absolute : Bool)
     · exact ⟨b,note,same⟩
     · exact ⟨a,rfl,kept⟩
   rcases accepted with h | h | ⟨y,rfl,h⟩
-  · exact ⟨c,_,b,run,ordinary self c s text a b closed pic noted (low h),same,.inl rfl⟩
-  · refine ⟨c,_,b,run,tls_access self fixed_ c s text a b closed pic noted (high ?_) small own inside room h,same,.inl rfl⟩
+  · exact ⟨c,_,b,run,ordinary self c s text a b program home pic noted (low h),same,.inl rfl⟩
+  · refine ⟨c,_,b,run,tls_access self fixed_ c s text a b program home pic noted (high ?_) small own inside room h,same,.inl rfl⟩
     rcases h with ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩ <;> rw [h] <;> decide
-  · refine ⟨c,_,b,run,tls_call self c s text a b closed pic noted (high ?_) small more y after inside room h,same,.inr ⟨rfl,rfl⟩⟩
+  · refine ⟨c,_,b,run,tls_call self c s text a b program home pic noted (high ?_) small more y after inside room h,same,.inr ⟨rfl,rfl⟩⟩
     obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := h <;> rw [h] <;> decide
 
 #print axioms no_slot

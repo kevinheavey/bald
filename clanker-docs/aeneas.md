@@ -487,8 +487,7 @@ The suite replaced 379 Kani harnesses:
   [ScanLoads](../verification/aeneas/ScanLoads.lean) and [ScanEvex](../verification/aeneas/ScanEvex.lean): the
   x86-64 relocation scan recognizes exactly the thread-local accesses that the reference rewrites to
   local-exec. The writer decides with the same functions.
-  [ScanClasses](../verification/aeneas/ScanClasses.lean) gives the class of each relocation type in a
-  position-dependent executable. [ScanTypes](../verification/aeneas/ScanTypes.lean) joins these: in a static
+  [ScanClasses](../verification/aeneas/ScanClasses.lean) gives the class of each relocation type in every kind of output (`every_table`). [ScanTypes](../verification/aeneas/ScanTypes.lean) joins these: in a static
   link at fixed addresses, one relocation that the reference accepts is accepted, needs no GOT slot, and a call
   to `__tls_get_addr` also takes the relocation of the call (`no_slot`).
   [ScanLoop](../verification/aeneas/ScanLoop.lean) runs the shipped loop over a whole loaded section with that
@@ -505,12 +504,24 @@ The suite replaced 379 Kani harnesses:
   (`exported_need`, `exported_full`). A PC-relative field to it is refused, but GNU mode leaves it to the loader if that is
   possible (`exported_distance`). The reference plans the same words and calls (`same_shared`) and refuses every such distance (`no_distance`).
   Not covered: weak names without a definition in an executable, `-z nocopyreloc`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
-  and what the layout makes of the notes. `site` calls these functions, but no theorem joins them to the loop yet.
+  and what the layout makes of the notes.
 - [SlotNeeds](../verification/aeneas/SlotNeeds.lean): which GOT slot the x86-64 scan asks for if the loader binds the symbol: one for each reference
   through the GOT (`address_slot`), and for thread-local accesses the slot that the reference gives the type (`thread_slot`, `same_slot`).
   [SlotCalls](../verification/aeneas/SlotCalls.lean): a whole relocation with such a type notes the use of the symbol, then the slot (`site_full`,
   `full_slot`, `site_address`), and a general-dynamic call that an executable rewrites asks for the offset from the thread pointer (`call_slot`).
+  [ImportSlots](../verification/aeneas/ImportSlots.lean) joins this to the use of the symbol in `ImportNeeds` and `ImportShared`: one relocation adds
+  exactly that use and that slot to the demands (`slot_site`, `slot_pair`).
   Not covered: descriptors that an executable rewrites, and accesses that become initial-exec because another file makes one.
+- [LoopNotes](../verification/aeneas/LoopNotes.lean): the loop over a loaded section adds what its relocations ask for, in their order, and nothing else
+  (`section_notes`). [ProgramNotes](../verification/aeneas/ProgramNotes.lean) uses it for an executable at fixed addresses that links shared libraries
+  (`program_section`): `Asked` lists the uses of symbols and the GOT slots of each relocation, for symbols of the image and of a library. The slots have the kinds that the reference
+  gives the types (`slot_kinds`).
+  [LibraryNotes](../verification/aeneas/LibraryNotes.lean) does the same for a shared library (`library_section`, `Exports`), with the slots for thread-local variables of its own
+  ([OwnSlots](../verification/aeneas/OwnSlots.lean)), and
+  [FileNotes](../verification/aeneas/FileNotes.lean) puts the sections of a file together (`file_notes`).
+  Not covered: position-independent executables; GOT loads of a shared library for symbols of its own, if the linker may change their code; the general-dynamic access that Bald
+  rewrites for a library's variable (`slot_kinds` leaves it out); names without a definition; IFUNCs of the image; `-z nocopyreloc`; and what the parser of
+  `.eh_frame` asks for, which `file_notes` takes as an assumption.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later

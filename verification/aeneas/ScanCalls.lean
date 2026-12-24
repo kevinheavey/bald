@@ -50,7 +50,7 @@ theorem seventh (s : Slice Std.U8) (p a b c d : Nat) (h : (after (nats s) p 15).
   exact ⟨long,h.2.2.2.1⟩
 
 /-- Bald accepts each call that the reference rewrites, consumes the next row and records no demand. -/
-theorem call (cx : bald_reloc_scan_loop.FileCx) (closed : Closed cx) (x y : bald_elf_abi.Rela) (text : X86Section)
+theorem call (cx : bald_reloc_scan_loop.FileCx) (program : Program cx) (x : bald_elf_abi.Rela) (home : Home cx (row x).symbol) (y : bald_elf_abi.Rela) (text : X86Section)
     (out : bald_reloc_scan_loop.demands.Demands) (site : bald_input_types.SectionRelocationId)
     (inside : (row x).offset ≤ text.bytes.val.length) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
     (same : Call (nats text.bytes) cx.obj (row x) (row y)) :
@@ -58,7 +58,7 @@ theorem call (cx : bald_reloc_scan_loop.FileCx) (closed : Closed cx) (x y : bald
   obtain ⟨u,ru,vu⟩ := symbol x
   obtain ⟨g,rg,own⟩ := listed cx (UScalar.cast .Usize u)
   obtain ⟨t,rt,vt⟩ := code x
-  obtain ⟨f,rf,even⟩ := flags cx closed g own
+  obtain ⟨f,rf,even⟩ := flags cx program.known g own (home.even vu rg)
   obtain ⟨form,c,access,at_,code_,addend,named⟩ := same
   have gdn : bald_elf_types.R_X86_64_TLSGD = 19#u32 := by simp [bald_elf_types.R_X86_64_TLSGD]
   have ldn : bald_elf_types.R_X86_64_TLSLD = 20#u32 := by simp [bald_elf_types.R_X86_64_TLSLD]
@@ -74,7 +74,7 @@ theorem call (cx : bald_reloc_scan_loop.FileCx) (closed : Closed cx) (x y : bald
         (ad : c.addend = if large then 0 else 2^64-4) :=
       resolved cx.obj x y i large indirect (by rw [← cs]; exact code_) (by rw [← di]; exact at_) (by rw [← ad]; exact addend) named
     have no : (decide (19#u32 = 19#u32) || decide (19#u32 = 20#u32)) = true := by decide
-    simp only [ite_true,form_,bind_ok,bind_tc_ok,Option.map_some,closed.wide,Full.shared,closed.shared,own_,
+    simp only [ite_true,form_,bind_ok,bind_tc_ok,Option.map_some,program.wide,Full.shared,program.shared,own_,
       core.option.Option.is_some,Option.isSome_none,Bool.false_eq_true,ite_false]
     have picks : c = largeCallee ∨ c = ⟨8,[2,4],2^64-4⟩ ∧ (after (nats text.bytes) (row x).offset 15).take 4 = [0x66,0x66,0x48,0xe8] ∨
         c = ⟨8,[9,41],2^64-4⟩ ∧ (after (nats text.bytes) (row x).offset 15).take 4 = [0x66,0x48,0xff,0x15] := by

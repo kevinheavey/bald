@@ -1121,7 +1121,7 @@ read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) fi
 reference accepts without an error, and asks for no GOT slot. [What this assumes](#stream-10-rust-equivalence).
 `ScanClaim` itself is open.
 
-For links with shared libraries it is proved [what one relocation notes](aeneas.md#small-crates-from-one-catalog) if a library defines its symbol, and that
+For links with shared libraries it is proved [what one relocation, a section and a file note](aeneas.md#small-crates-from-one-catalog) if a library defines its symbol, and that
 the reference plans the same. State new theorems about the scan like this, with "no GOT slot" as a special case.
 
 The code of the scan should not get slower to suit Aeneas, so the fork changes instead.
@@ -1129,8 +1129,9 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
 **Next**
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
-- Join `library_need` and `library_full` to the loop over a section (`ScanLoop`), together with the slots (`site_full`, `call_slot`). The two crates are translated apart, so
-  the scan's proofs take the result of `full_need` as an assumption. Then add weak names, copies and dynamic relocations of symbols that the image defines itself.
+- `program_section` and `library_section` say what a section of an executable at fixed addresses and of a shared library
+  [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. Next: GOT loads of a shared library for symbols of its own,
+  where the linker may change the code (`classify_exact` in [GotForms](../verification/aeneas/GotForms.lean) says when), then position-independent executables, weak names, and copies and dynamic relocations of symbols that the image defines itself.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
   is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in

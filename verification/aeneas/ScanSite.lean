@@ -15,17 +15,17 @@ theorem shift : bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_FULL = 
   · simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_FULL]; rw [Straight.shl _ _ (by decide)]; rfl
   · simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_PIE_ABS]; rw [Straight.shl _ _ (by decide)]; rfl
 
-theorem no_flag (cx : FileCx) (closed : Closed cx) (g : Option bald_input_types.GlobalId)
-    (own : ∀ x, g = some x → x ∈ cx.globals.val) : FileCx.with_flag 1#u8 cx g = ok none := by
+theorem no_flag (cx : FileCx) (known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length) (g : Option bald_input_types.GlobalId)
+    (own : ∀ x, g = some x → x ∈ cx.globals.val) (home : ∀ x, g = some x → ∀ f, cx.global_flags.val[x.val]? = some f → f.val % 2 = 0) : FileCx.with_flag 1#u8 cx g = ok none := by
   cases g with
   | none => rfl
   | some x =>
-    have lt := closed.known x (own x rfl)
+    have lt := known x (own x rfl)
     have same : (UScalar.cast .Usize x : Std.Usize).val = x.val := by
       rw [UScalar.cast_val_eq]
       exact Nat.mod_eq_of_lt (by have := x.hBounds; have : x.val < 2^32 := this; scalar_tac)
     obtain ⟨b,run,is⟩ := Straight.result (Slice.index_usize_spec cx.global_flags (UScalar.cast .Usize x) (by rw [same]; exact lt))
-    have even : b.val % 2 = 0 := by rw [is]; exact closed.fixed _ (List.getElem_mem _)
+    have even : b.val % 2 = 0 := home x rfl b (by rw [is,List.getElem?_eq_getElem lt]; simp only [same])
     have bit : (b &&& 1#u8) = 0#u8 := by
       apply UScalar.eq_of_val_eq
       rw [UScalar.val_and]
@@ -48,7 +48,7 @@ def Noted (c : Std.U8) (s : Site) (a b : demands.Demands) : Prop :=
     then demands.Demands.local_call a s else ok a) = ok b
 
 /-- A type without a slot or a TLS access needs nothing. -/
-theorem ordinary (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands) (closed : Closed s.cx)
+theorem ordinary (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands) (program : Program s.cx) (home : Home s.cx (row s.rela).symbol)
     (pic : s.cx.common.pic = false) (noted : Noted c s a b) (low : c &&& 12#u8 = 0#u8) :
     X86.site self c s text a = ok (.Ok 0#usize,b) := by
   have note := noted
@@ -59,7 +59,7 @@ theorem ordinary (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b :
     simp only [Site.gidx,Site.si,ru,bald_input_types.SymbolId.from_u32,bald_input_types.SymbolId.index,bind_ok,bind_tc_ok,rg]
   have none_ : Site.interposable s = ok none := by
     simp only [Site.interposable,gidx,bind_ok,bind_tc_ok]
-    exact no_flag s.cx closed g own
+    exact no_flag s.cx program.known g own (home.even vu rg)
   have weak : weak_without_plt s text = ok false := by
     unfold weak_without_plt
     simp only [pic,Bool.false_eq_true,ite_false,ite_self]
@@ -81,7 +81,7 @@ theorem site_id (n i : Std.Usize) (h : n.val < 2^32) (k : i.val < 2^32) :
   exact ⟨_,rfl⟩
 
 /-- What the scan passes on about a relocation with a slot or a TLS access. -/
-theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands) (closed : Closed s.cx)
+theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands) (program : Program s.cx) (home : Home s.cx (row s.rela).symbol)
     (pic : s.cx.common.pic = false) (noted : Noted c s a b) (high : c &&& 12#u8 ≠ 0#u8)
     (small : s.shndx.val < 2^32 ∧ s.index.val < 2^32) : ∃ t : Std.U32, ∃ si : Std.Usize, ∃ g f id, t.val = (row s.rela).code ∧
       si.val = (row s.rela).symbol ∧ f.val % 2 = 0 ∧
@@ -96,7 +96,7 @@ theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b 
   obtain ⟨u,ru,vu⟩ := symbol s.rela
   obtain ⟨g,rg,own⟩ := listed s.cx (UScalar.cast .Usize u)
   obtain ⟨t,rt,vt⟩ := code s.rela
-  obtain ⟨f,rf,even⟩ := flags s.cx closed g own
+  obtain ⟨f,rf,even⟩ := flags s.cx program.known g own (home.even vu rg)
   have cast : (UScalar.cast .Usize u : Std.Usize).val = (row s.rela).symbol := by
     rw [UScalar.cast_val_eq,← vu]
     exact Nat.mod_eq_of_lt (by have := u.hBounds; have : u.val < 2^32 := this; scalar_tac)
@@ -114,7 +114,7 @@ theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b 
   obtain ⟨id,rid⟩ := id_
   have call_ : X86.rewrites_call self s = ok (decide (t.val = 19 ∨ t.val = 20)) := by
     unfold X86.rewrites_call
-    simp only [Site.shared,closed.shared,rtype,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+    simp only [Site.shared,program.shared,rtype,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
     split
     · rfl
     · rfl
@@ -133,29 +133,29 @@ theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b 
 
 /-- An access that the reference rewrites alone needs nothing either. -/
 theorem tls_access (self : X86) (fixed_ : Fixed self) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands)
-    (closed : Closed s.cx) (pic : s.cx.common.pic = false) (noted : Noted c s a b) (high : c &&& 12#u8 ≠ 0#u8)
+    (program : Program s.cx) (home : Home s.cx (row s.rela).symbol) (pic : s.cx.common.pic = false) (noted : Noted c s a b) (high : c &&& 12#u8 ≠ 0#u8)
     (small : s.shndx.val < 2^32 ∧ s.index.val < 2^32)
     (own : ∀ n : Std.Usize, n.val = (row s.rela).symbol → Local s.cx.obj n)
     (inside : (row s.rela).offset ≤ text.bytes.val.length) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
     (single : Single (nats text.bytes) (row s.rela)) : X86.site self c s text a = ok (.Ok 0#usize,b) := by
-  obtain ⟨t,si,g,f,id,vt,vs,even,run,_⟩ := full_site self c s text a b closed pic noted high small
+  obtain ⟨t,si,g,f,id,vt,vs,even,run,_⟩ := full_site self c s text a b program home pic noted high small
   have kind : t.val ∈ accesses := by
     rw [vt]
     rcases single with ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩ <;> rw [h] <;> decide
   have other : ¬(t.val = 19 ∨ t.val = 20) := by
     have : ∀ n ∈ accesses, ¬(n = 19 ∨ n = 20) := by decide
     exact this _ kind
-  rw [run other,full_access self fixed_ _ text b id closed.shared even kind]
-  exact access self fixed_ _ text b closed.shared closed.wide even vt (own si vs) inside room single
+  rw [run other,full_access self fixed_ _ text b id program.shared even kind]
+  exact access self fixed_ _ text b program.shared program.wide even vt (own si vs) inside room single
 
 /-- A call that the reference rewrites together with the next relocation consumes that one and needs nothing. -/
 theorem tls_call (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands)
-    (closed : Closed s.cx) (pic : s.cx.common.pic = false) (noted : Noted c s a b) (high : c &&& 12#u8 ≠ 0#u8)
+    (program : Program s.cx) (home : Home s.cx (row s.rela).symbol) (pic : s.cx.common.pic = false) (noted : Noted c s a b) (high : c &&& 12#u8 ≠ 0#u8)
     (small : s.shndx.val < 2^32 ∧ s.index.val < 2^32) (more : s.index.val + 1 ≤ Std.Usize.max) (y : bald_elf_abi.Rela)
     (next : ∀ i : Std.Usize, i.val = s.index.val + 1 → bald_reloc_records.Relocations.get s.relas i = ok (some y))
     (inside : (row s.rela).offset ≤ text.bytes.val.length) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
     (same : Call (nats text.bytes) s.cx.obj (row s.rela) (row y)) : X86.site self c s text a = ok (.Ok 1#usize,b) := by
-  obtain ⟨t,si,g,f,id,vt,vs,even,_,run⟩ := full_site self c s text a b closed pic noted high small
+  obtain ⟨t,si,g,f,id,vt,vs,even,_,run⟩ := full_site self c s text a b program home pic noted high small
   have kind : t.val = 19 ∨ t.val = 20 := by
     rw [vt]
     obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := same
@@ -164,6 +164,6 @@ theorem tls_call (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b :
   obtain ⟨i,ri,wi,vi⟩ := Straight.plusSize s.index 1#usize more
   rw [run kind i ri wi]
   simp only [next i vi,core.option.Option.as_ref,bind_ok,bind_tc_ok]
-  exact call s.cx closed s.rela y text b id inside room same
+  exact call s.cx program s.rela home y text b id inside room same
 
 end Scan.Static

@@ -3,7 +3,7 @@ import ImportPlan
 /-! What an x86-64 relocation of a shared library asks of the loader if another module can define its symbol. -/
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false
-open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64_imports bald_elf_types
+open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_elf_types
 open bald_layout_types (ImportKind)
 open bald_reloc_scan_loop.demands (Demands)
 namespace Imports
