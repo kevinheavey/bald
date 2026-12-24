@@ -425,13 +425,19 @@ fn first_unselected(
     // An archive can have a million symbols: a bit for the length and last byte rules most of them out.
     let bit = |name: &[u8]| 1u64 << ((name.len() + 7 * usize::from(name.last().copied().unwrap_or(0))) % 64);
     let bits = names.iter().fold(0, |bits, name| bits | bit(name));
-    for (at, path) in archives {
+    // What each archive's table says of them, in its order, read on every core: Zed links 1,095 archives.
+    let mapped: Vec<_> =
+        archives.into_iter().map(|(at, path)| (at, path, shelf.others.mapped(shelf.others.now(path)).1)).collect();
+    let named = |&(name, _): &(&[u8], usize)| bits & bit(name) != 0 && names.contains(name);
+    let listed: Vec<_> = (par.iter(&mapped))
+        .map(|&(.., data)| Some(bald_ar::gnu_symbols(data?)?.filter(named).collect::<Vec<_>>()))
+        .collect();
+    for ((at, path, data), symbols) in mapped.into_iter().zip(listed) {
         if pending.is_empty() {
             break;
         }
-        let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
-        let Some(symbols) = bald_ar::gnu_symbols(data) else {
+        let Some(symbols) = symbols else {
             pending.retain(|name| open(name, at));
             if unselected_member(par, shelf, (path, &selected), &pending)? {
                 return Ok(true);
@@ -440,7 +446,7 @@ fn first_unselected(
         };
         let members = std::cell::LazyCell::new(|| bald_elf_archive_patch::regular_members(data));
         for (name, header) in symbols {
-            if bits & bit(name) == 0 || !pending.remove(name) {
+            if !pending.remove(name) {
                 continue;
             }
             // (A member's bytes follow its header.)
