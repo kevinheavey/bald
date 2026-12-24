@@ -51,68 +51,63 @@ theorem fill_loop_sound {shards : Std.Usize} {inst : Runs (Slice FragScan)} {bas
     (len1 : order.val.length = v.val.length) (roomy : Roomy inst base room)
     (counts_ : ∀ s, before (shardOf shards.val) v.val s v.val.length ≤ room s)
     (inside : ∀ s, 0 < room s → base s + room s ≤ frags.val.length) :
-    Ends (fill_loop inst ⟨order,0⟩ (fun im => im) frags (Array.repeat shards 0#usize) (alloc.vec.Vec.new LongFrag) first ⟨v,0⟩) fun r =>
-      Dealt (shardOf shards.val) v.val base room first.val v.val.length frags.val r.1.val ∧
-      r.2.1.val.map (fun l => (l.in_off.val,l.len.val)) = (longs v.val v.val.length).map (fun p => (first.val + p.1,p.2)) ∧
-      r.2.2.slice.val.length = v.val.length ∧
-      ∀ (j : Nat) (f : FragStage), v.val[j]? = some f → ∃ e : Std.U16, r.2.2.slice.val[j]? = some e ∧
+    Ends (fill_loop inst ⟨0#usize,Slice.len order⟩ frags order (Array.repeat shards 0#usize) (alloc.vec.Vec.new LongFrag) first v) fun r =>
+      Dealt (shardOf shards.val) v.val base room first.val v.val.length frags.val r.2.1.val ∧
+      r.1.val.map (fun l => (l.in_off.val,l.len.val)) = (longs v.val v.val.length).map (fun p => (first.val + p.1,p.2)) ∧
+      r.2.2.val.length = v.val.length ∧
+      ∀ (j : Nat) (f : FragStage), v.val[j]? = some f → ∃ e : Std.U16, r.2.2.val[j]? = some e ∧
         e.val = min f.len.val 2047 * 32 + shardOf shards.val f := by
   unfold fill_loop
-  refine Ends.loops (fun x : core.slice.iter.IterMut Std.U16 × Back × Slice FragScan × Array Std.Usize shards × alloc.vec.Vec LongFrag ×
-      Std.U32 × core.slice.iter.Iter FragStage => ∃ k, k ≤ v.val.length ∧ x.1.slice.val.length = v.val.length ∧ x.1.i = k ∧
-        x.2.2.2.2.2.2 = ⟨v,k⟩ ∧ Waiting v.val (shardOf shards.val) k x.2.1 ∧
-        Dealt (shardOf shards.val) v.val base room first.val k frags.val x.2.2.1.val ∧
+  have whole : (Slice.len order).val = v.val.length := by simpa using len1
+  refine Ends.loops (fun x : core.ops.range.Range Std.Usize × Slice FragScan × Slice Std.U16 × Array Std.Usize shards × alloc.vec.Vec LongFrag ×
+      Std.U32 => ∃ k, k ≤ v.val.length ∧ x.1.start.val = k ∧ x.1.end.val = v.val.length ∧ x.2.2.1.val.length = v.val.length ∧
+        (∀ (j : Nat) (f : FragStage), j < k → v.val[j]? = some f → ∃ e : Std.U16, x.2.2.1.val[j]? = some e ∧
+          e.val = min f.len.val 2047 * 32 + shardOf shards.val f) ∧
+        Dealt (shardOf shards.val) v.val base room first.val k frags.val x.2.1.val ∧
         (∀ s : Nat, s < shards.val → ∃ c, x.2.2.2.1.val[s]? = some c ∧ c.val = before (shardOf shards.val) v.val s k) ∧
         x.2.2.2.2.1.val.map (fun l => (l.in_off.val,l.len.val)) = (longs v.val k).map (fun p => (first.val + p.1,p.2)) ∧
-        x.2.2.2.2.2.1.val = first.val + startOf v.val k) (fun x => v.val.length - x.1.i) ?_
-    ⟨0,Nat.zero_le _,len1,rfl,rfl,fun im len => ⟨len,fun j f lt => absurd lt (Nat.not_lt_zero _),fun _ _ => rfl⟩,
+        x.2.2.2.2.2.val = first.val + startOf v.val k) (fun x => v.val.length - x.1.start.val) ?_
+    ⟨0,Nat.zero_le _,rfl,whole,len1,fun j f lt => absurd lt (Nat.not_lt_zero _),
       ⟨rfl,fun j f lt => absurd lt (Nat.not_lt_zero _),fun _ _ => rfl⟩,fun s lt => ⟨0#usize,by simp [Array.repeat,lt],rfl⟩,rfl,rfl⟩
-  rintro ⟨iter,back,now,filled,long,in_off,staged⟩ ⟨k,within,len,pos,stands,waits,dealt,counts,long_,offset⟩
-  dsimp only at len pos stands waits dealt counts long_ offset
-  subst stands
+  rintro ⟨iter,now,entries,filled,long,in_off⟩ ⟨k,within,pos,stop,len,done_,dealt,counts,long_,offset⟩
+  dsimp only at pos stop len done_ dealt counts long_ offset
   dsimp only [uncurry]
   unfold fill_loop.body
-  refine (element_mut_returns _).step fun x next => ?_
-  obtain ⟨y,run,same,nothing,cases_⟩ := Straight.result (core.slice.iter.IteratorIterMut.next.spec iter)
-  rw [next] at run
-  have : x = y := by simpa using run
-  subst this
-  obtain ⟨o,iter1,next_back⟩ := x
-  dsimp only at same nothing cases_
+  refine (range_returns _).step fun x next => ?_
+  obtain ⟨over,go⟩ := next_range x next
+  obtain ⟨o,iter1⟩ := x
+  dsimp only at over go
   cases o with
   | none =>
-    have over : v.val.length ≤ k := by rw [← len,← pos]; exact cases_.1
-    obtain rfl := le_antisymm within over
-    dsimp only
-    refine Ends.ret ?_
-    dsimp only
-    rw [nothing]
-    obtain ⟨len_,done_,_⟩ := waits iter1 (by rw [same]; exact len)
-    exact ⟨dealt,long_,len_,fun j f at_ => done_ j f (List.getElem?_eq_some_iff.mp at_).1 at_⟩
-  | some old =>
-    obtain ⟨lt,_,fwd,write⟩ := cases_
-    have lt : k < v.val.length := by rw [← len,← pos]; exact lt
-    refine (element_returns _).step fun x stage => ?_
-    obtain ⟨keep,stop,go⟩ := next_element x stage
-    obtain ⟨o1,staged1⟩ := x
-    cases o1 with
-    | none =>
-      have := (stop rfl).1
-      dsimp only at this
-      omega
-    | some fs =>
-      obtain ⟨at_,fwd'⟩ := go fs rfl
-      dsimp only at at_ fwd' keep ⊢
+    have over := over rfl
+    obtain rfl : k = v.val.length := by omega
+    exact Ends.ret ⟨dealt,long_,len,fun j f at_ => done_ j f (List.getElem?_eq_some_iff.mp at_).1 at_⟩
+  | some index =>
+    obtain ⟨rfl,lt,fwd,same⟩ := go _ rfl
+    have lt : k < v.val.length := by omega
+    · refine (read_slice (by omega)).step fun fs here => ?_
+      have at_ := at_slice fs here
+      rw [pos] at at_
       refine (shard_returns shards fs.h some_).step fun sh shard => (entry_returns sh fs.len).step fun entry entered => ?_
       have shard := shard_value shards fs some_ sh shard
       have low := shard_small shards.val fs some_
+      refine (write_slice (by omega)).step fun entries1 wrote => ?_
+      have wrote := (set_slice entries1 wrote).2
+      rw [pos] at wrote
       have entered := entry_value sh fs.len (by omega) entry entered
       obtain ⟨c,hc,vc⟩ := counts _ low
       have wide : filled.val.length = shards.val := filled.property
-      refine (read_array (by omega)).step fun i idx => (new_returns fs.h fs.h2 in_off fs.len).step fun fs1 made => ?_
+      refine (read_array (by omega)).step fun i idx => ?_
       have idx := at_array i idx
       rw [shard,hc] at idx
       cases idx
+      have few := before_le (shardOf shards.val) v.val (shardOf shards.val fs) k
+      have := v.property
+      obtain ⟨z,run,wraps,sum⟩ := Straight.plusSize c 1#usize (by rw [vc]; have : (1#usize : Std.Usize).val = 1 := rfl; omega)
+      simp only [run,wraps,lift,bind_ok]
+      refine (write_array (by omega)).step fun filled1 set_ => ?_
+      obtain ⟨room',seta⟩ := set_array filled1 set_
+      refine (new_returns fs.h fs.h2 in_off fs.len).step fun fs1 made => ?_
       have mine : c.val < room (shardOf shards.val fs) := by
         have := before_lt' (g := shardOf shards.val) at_
         have := counts_ (shardOf shards.val fs)
@@ -122,12 +117,6 @@ theorem fill_loop_sound {shards : Std.Usize} {inst : Runs (Slice FragScan)} {bas
       obtain ⟨fits,room_,put⟩ := window _ _ _ _ now1 put
       rw [shard] at fits room_ put
       have where_ : base (shardOf shards.val fs) + c.val = slot (shardOf shards.val) v.val base k fs := by rw [vc]; rfl
-      have few := before_le (shardOf shards.val) v.val (shardOf shards.val fs) k
-      have := v.property
-      obtain ⟨z,run,wraps,sum⟩ := Straight.plusSize c 1#usize (by rw [vc]; have : (1#usize : Std.Usize).val = 1 := rfl; omega)
-      simp only [run,wraps,lift,bind_ok]
-      refine (write_array (by omega)).step fun filled1 set_ => ?_
-      obtain ⟨room',seta⟩ := set_array filled1 set_
       simp only [order_long,bind_ok]
       have some_long : long.val.length ≤ k := by
         have := congrArg List.length long_
@@ -136,53 +125,35 @@ theorem fill_loop_sound {shards : Std.Usize} {inst : Runs (Slice FragScan)} {bas
         exact longs_few v.val k
       refine Returns.step (by
         split
-        · obtain ⟨l,run⟩ := push_returns (v := long) (x := ⟨in_off,fs.len⟩) (by omega)
-          exact ⟨(l,fun i4 im => next_back im (some i4)),by simp [run]⟩
-        · exact ⟨_,rfl⟩) fun pair pushed => ?_
-      obtain ⟨long1,back1⟩ := pair
-      have both : back1 = (fun i5 im => next_back im (some i5)) ∧
-          long1.val.map (fun l => (l.in_off.val,l.len.val)) = (longs v.val (k+1)).map (fun p => (first.val + p.1,p.2)) := by
+        · exact push_returns (by omega)
+        · exact ⟨_,rfl⟩) fun long1 pushed => ?_
+      have long_1 : long1.val.map (fun l => (l.in_off.val,l.len.val)) = (longs v.val (k+1)).map (fun p => (first.val + p.1,p.2)) := by
         rw [longs_step at_]
         have edge : (fs.len ≥ core.convert.num.FromU32U16.from 2047#u16) ↔ 2047 ≤ fs.len.val := by
           rw [ge_iff_le,UScalar.le_equiv]
           rfl
         by_cases big : 2047 ≤ fs.len.val
         · rw [ite_eq_left (edge.mpr big)] at pushed
-          obtain ⟨long2,push,pushed⟩ := bound pushed
-          simp only [ok.injEq,Prod.mk.injEq] at pushed
-          obtain ⟨rfl,rfl⟩ := pushed
-          refine ⟨rfl,?_⟩
-          rw [PartialLoop.pushed long2 push,List.map_append,long_,ite_eq_left big]
+          rw [PartialLoop.pushed long1 pushed,List.map_append,long_,ite_eq_left big]
           simp [offset]
         · rw [ite_eq_right (fun h => big (edge.mp h))] at pushed
-          simp only [ok.injEq,Prod.mk.injEq] at pushed
-          obtain ⟨rfl,rfl⟩ := pushed
-          exact ⟨rfl,by rw [long_,ite_eq_right big,List.append_nil]⟩
-      obtain ⟨rfl,long_1⟩ := both
+          have : long = long1 := by simpa using pushed
+          rw [← this,long_,ite_eq_right big,List.append_nil]
       have upto := start_mono v.val (Nat.succ_le_of_lt lt)
       rw [start_step at_] at upto
       obtain ⟨t,run2,wraps2,sum2⟩ := Straight.plus32 in_off fs.len (by rw [offset]; scalar_tac)
       simp only [run2,wraps2,bind_ok]
-      refine Ends.ret ⟨⟨k+1,lt,by dsimp only; rw [same]; exact len,by dsimp only; omega,?_,?_,?_,?_,long_1,
+      refine Ends.ret ⟨⟨k+1,lt,by dsimp only; omega,by dsimp only; rw [same]; exact stop,by dsimp only; rw [wrote,List.length_set]; exact len,?_,?_,?_,long_1,
         by dsimp only; rw [sum2,offset,start_step at_,Nat.add_assoc]⟩,by dsimp only; omega⟩
-      · dsimp only
-        cases staged1
-        simp_all
-      · intro im im_
+      · intro j f less at'
         dsimp only
-        rw [write]
-        obtain ⟨len_,done_,rest_⟩ := waits { im with slice := im.slice.setAtNat iter.i entry } (by simpa [Slice.setAtNat] using im_)
-        refine ⟨len_,fun j f less at' => ?_,fun j more => ?_⟩
-        · rcases Nat.lt_succ_iff_lt_or_eq.mp less with less | rfl
-          · exact done_ j f less at'
-          · rw [at_] at at'
-            cases at'
-            refine ⟨entry,?_,by rw [entered,shard]⟩
-            rw [rest_ _ (le_refl _)]
-            simp [Slice.setAtNat,pos,im_,lt]
-        · rw [rest_ j (by omega)]
-          have : iter.i ≠ j := by omega
-          simp [Slice.setAtNat,List.getElem?_set,this]
+        rw [wrote,List.getElem?_set]
+        rcases Nat.lt_succ_iff_lt_or_eq.mp less with less | rfl
+        · rw [ite_eq_right (by omega)]
+          exact done_ j f less at'
+        · rw [at_] at at'
+          cases at'
+          exact ⟨entry,by rw [ite_eq_left rfl,ite_eq_left (by omega)],by rw [entered,shard]⟩
       · dsimp only
         refine ⟨by rw [put,List.length_set]; exact dealt.size,fun j f less at' => ?_,fun p free => ?_⟩
         · rw [put,List.getElem?_set,where_]
@@ -209,6 +180,19 @@ theorem fill_loop_sound {shards : Std.Usize} {inst : Runs (Slice FragScan)} {bas
           simp
         · exact ⟨y,by simp [eq,ny],by rw [before_step at_,vy]; simp [eq]⟩
 
+/-- A slice up to the length is the whole vector. -/
+theorem all_index {T : Type} (v : alloc.vec.Vec T) (n : Std.Usize) (all : n.val = v.val.length) :
+    Ends (alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice T) v { «end» := n }) fun s => s = alloc.vec.Vec.deref v := by
+  unfold Ends
+  simp only [alloc.vec.Vec.index,core.slice.index.SliceIndexRangeToUsizeSlice.index]
+  split
+  · refine ⟨_,rfl,Slice.ext _ _ ?_⟩
+    simp [alloc.vec.Vec.deref,all]
+    exact List.take_length
+  · rename_i no
+    have same : v.slice.val.length = v.val.length := rfl
+    exact absurd (show n.val ≤ v.slice.val.length by omega) (by simpa [Slice.length] using no)
+
 theorem part_filled {shards : Std.Usize} {inst : Runs (Slice FragScan)} {base room : Nat → Nat} (window : Window inst base room)
     (apart : ∀ s t, s < t → base s + room s ≤ base t) (part : Part shards) (order : Slice Std.U16) (frags : Slice FragScan)
     (some_ : 0 < shards.val) (most : shards.val ≤ 32)
@@ -227,15 +211,14 @@ theorem part_filled {shards : Std.Usize} {inst : Runs (Slice FragScan)} {base ro
   have cast : (UScalar.cast .U32 part.range.start).val = part.range.start.val := by
     rw [UScalar.cast_val_eq]
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) total)
-  simp only [lift,bind_ok,core.slice.Slice.iter_mut]
-  refine Ends.step (mid := fun a => a = ⟨alloc.vec.Vec.deref part.fragments,0⟩) ⟨_,rfl,rfl⟩ fun staged first => ?_
-  subst first
-  dsimp only [uncurry]
+  simp only [lift,bind_ok]
+  refine Ends.step (mid := fun v => v = alloc.vec.Vec.deref part.fragments) (all_index part.fragments (Slice.len order) (by simp [len1])) fun v all => ?_
+  subst all
   have deref : (alloc.vec.Vec.deref part.fragments).val = part.fragments.val := by simp [alloc.vec.Vec.deref]
   have done_ := fill_loop_sound window apart (alloc.vec.Vec.deref part.fragments) order frags (UScalar.cast .U32 part.range.start) some_ most
     (by rw [deref,cast]; exact total) (by rw [deref]; exact len1) roomy (by rw [deref]; exact counts_) inside
   rw [deref,cast] at done_
-  exact Ends.step done_ fun r good => Ends.ret good
+  exact done_
 
 #print axioms part_filled
 end bald_layout_bin_merge_dedup

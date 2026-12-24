@@ -651,6 +651,13 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     let (frag_table_of, frag_table_sections) = number_tables(&representatives);
     let nnames = names.len();
     let representative_frags: usize = representative_frags_by_name.iter().sum();
+    if !bald_layout_bin_merge_core::countable(
+        representative_frags,
+        representative_bytes,
+        name_align.iter().copied().max().unwrap_or(1),
+    ) {
+        anyhow::bail!("the merged sections are too large for their alignment");
+    }
     // Debug-heavy links are usually about 20-30% distinct fragments, but long
     // Rust names can be mostly unique, and starting those tables at 30%
     // forces hashbrown to re-read the name bytes while growing. Average

@@ -13,7 +13,7 @@ use rayon::prelude::*;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
-use bald_layout_bin_merge_core::{LARGE_MERGE_SHARDS, shard_of};
+use bald_layout_bin_merge_core::{LARGE_MERGE_SHARDS, countable, shard_of};
 use bald_layout_bin_merge_scan::for_each_fragment;
 use bald_layout_merge_types::{MergeFrag, MergeWrite};
 use bald_parallel_write::SharedMut;
@@ -459,6 +459,11 @@ pub fn dedup_in_batches<'link>(
     capacity: &[usize],
     keep_writes: bool,
 ) -> Result<Option<Deduplicated<'link>>> {
+    // Each fragment has a byte.
+    let bytes: usize = inputs.data.iter().map(|data| data.len()).sum();
+    if !countable(bytes, bytes as u64, inputs.align.iter().copied().max().unwrap_or(1)) {
+        anyhow::bail!("the merged sections are too large for their alignment");
+    }
     let mut shards: Vec<_> = par.into_iter(0..SHARDS).map(|_| Shard::new(capacity, keep_writes)).collect();
     let mut tables = Vec::with_capacity(merge_inputs.len());
     let mut spare = Vec::new();

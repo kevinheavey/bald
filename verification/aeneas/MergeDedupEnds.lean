@@ -99,22 +99,25 @@ structure Open (t : Table) (n : Nat) : Prop where
 
 theorem hashed_runs {S : Type} (sinks : Sink S) {open_ : S → Nat → Prop} (takes : Accepts sinks open_) (hashable : Hashable (σ := σ))
     (check scanned : Bool) (own : Slice FragScan) (long : Slice LongFrag) (data : Slice Std.U8) (align : Std.U64)
-    (size : FragScan → Nat) (cuts : Cuts data long size own.val) (pow : ∃ k, align.val = 2^k) (many : own.val.length + 8 ≤ Std.Usize.max) :
-    ∀ (n k : Nat) (t : Table) (top : Std.U64) (sink : S), k + n = own.val.length → Open t n →
-      top.val + left_over size align.val own.val k < 2^63 → open_ sink n →
+    (size : FragScan → Nat) (cuts : Cuts data long size own.val) (pow : ∃ k, align.val = 2^k) (many : own.val.length + 8 ≤ Std.Usize.max)
+    (later B : Nat) (big : B ≤ 2^63) :
+    ∀ (n k : Nat) (t : Table) (top : Std.U64) (sink : S), k + n = own.val.length → Open t (n + later) →
+      top.val + left_over size align.val own.val k < B → open_ sink (n + later) →
       ∃ ws : List Cell, ws.length = n ∧ ∀ output : Slice Cell, output.val.length = own.val.length → output.val.drop k = ws →
         ∀ it, it.iter = ⟨⟨own,k⟩,⟨output,k⟩⟩ → it.count.val = k →
-          Ends (dedup_hashed_loop check scanned sinks it data t top sink own long align) fun r => Open r.1 0 ∧ open_ r.2.2 0
-  | 0, k, t, top, sink, all, tab, _, more => by
+          Ends (dedup_hashed_loop check scanned sinks it data t top sink own long align) fun r => Open r.1 later ∧ r.2.1.val < B ∧ open_ r.2.2 later
+  | 0, k, t, top, sink, all, tab, budget, more => by
+    rw [Nat.zero_add] at tab more
     refine ⟨[],rfl,fun output same _ it place number => ?_⟩
     unfold dedup_hashed_loop
-    refine Ends.last (y := (t,top,sink)) ?_ ⟨tab,more⟩
+    refine Ends.last (y := (t,top,sink)) ?_ ⟨tab,by dsimp only; omega,more⟩
     dsimp only [uncurry]
     unfold dedup_hashed_loop.body core.iter.adapters.enumerate.IteratorEnumerate.next
     rw [place]
     have stop := pair_end own output k (by omega)
     simp only [stop,bind_ok,uncurry]
   | n+1, k, t, top, sink, all, tab, budget, more => by
+    rw [Nat.add_right_comm] at more
     have lt : k < own.val.length := by omega
     have at_ : own.val[k]? = some own.val[k] := List.getElem?_eq_getElem lt
     generalize own.val[k] = scan at at_
@@ -138,7 +141,7 @@ theorem hashed_runs {S : Type} (sinks : Sink S) {open_ : S → Nat → Prop} (ta
       have : (Slice.len frag).val = l.val := by simpa using length
       rw [UScalar.cast_val_eq,this]
       exact Nat.mod_eq_of_lt (by scalar_tac)
-    have budget1 : top1.val + left_over size align.val own.val (k+1) < 2^63 := by
+    have budget1 : top1.val + left_over size align.val own.val (k+1) < B := by
       rcases get_or_insert_sound check t scan.h id frag align top some_ (fun _ => True) (fun _ _ _ => trivial) _ insert with ⟨_,end_,_⟩ | ⟨_,upped,sum,_⟩
       · dsimp only at end_
         subst end_
@@ -149,13 +152,13 @@ theorem hashed_runs {S : Type} (sinks : Sink S) {open_ : S → Nat → Prop} (ta
         rw [l64] at sum
         omega
     obtain ⟨sink1,sent,more1⟩ : Ends (if owned = true then sinks.push sink scan.in_off l (UScalar.cast .U32 out) else ok sink) fun s =>
-        open_ s n := by
+        open_ s (n + later) := by
       split
       · exact takes.2 _ _ _ _ _ more
       · exact Ends.ret (takes.1 _ _ more)
     obtain ⟨word,tag⟩ := tag_returns out owned
-    have tab1 : Open table1 n := ⟨sound1,least1,few1,room1,by have := tab.limit; omega⟩
-    obtain ⟨ws,size_,rest⟩ := hashed_runs sinks takes hashable check scanned own long data align size cuts pow many n (k+1) table1 top1 sink1
+    have tab1 : Open table1 (n + later) := ⟨sound1,least1,few1,room1,by have := tab.limit; omega⟩
+    obtain ⟨ws,size_,rest⟩ := hashed_runs sinks takes hashable check scanned own long data align size cuts pow many later B big n (k+1) table1 top1 sink1
       (by omega) tab1 budget1 more1
     refine ⟨(word,fun _ => word) :: ws,by rw [List.length_cons,size_],fun output same is it place number => ?_⟩
     have lt' : k < output.val.length := by omega
@@ -200,16 +203,18 @@ theorem pair_starts {A B : Type} (a : Slice A) (b : Slice B) : core.iter.traits.
   obtain ⟨w,run,_⟩ := Straight.result made
   rw [run,start_pair _ _ w run]
 
-/-- The merge of a section's fragments in one shard returns, for the result words that it writes. -/
+/-- The merge of a section's fragments in one shard returns, for the result words that it writes. The table and the sink
+can then take `later` fragments of other sections. -/
 theorem dedup_hashed_ends {S : Type} (sinks : Sink S) {open_ : S → Nat → Prop} (takes : Accepts sinks open_) (hashable : Hashable (σ := σ))
     (check scanned : Bool) (own : Slice FragScan) (long : Slice LongFrag) (data : Slice Std.U8) (t : Table) (align start : Std.U64) (sink : S)
     (size : FragScan → Nat) (cuts : Cuts data long size own.val) (pow : ∃ k, align.val = 2^k) (one : check = false → align.val = 1)
-    (some_ : check = true → 1 < align.val) (many : own.val.length + 8 ≤ Std.Usize.max) (tab : Open t own.val.length)
-    (budget : start.val + left_over size align.val own.val 0 < 2^63) (more : open_ sink own.val.length) :
+    (some_ : check = true → 1 < align.val) (many : own.val.length + 8 ≤ Std.Usize.max) (later : Nat)
+    (tab : Open t (own.val.length + later)) (budget : start.val + left_over size align.val own.val 0 < 2^63) (more : open_ sink (own.val.length + later)) :
     ∃ output : Slice Cell, output.val.length = own.val.length ∧
-      Ends (dedup_hashed check scanned sinks (own,long) data t output align start sink) fun r => Open r.1 0 ∧ open_ r.2.2 0 := by
-  obtain ⟨ws,size_,runs⟩ := hashed_runs sinks takes hashable check scanned own long data align size cuts pow many own.val.length 0 t start sink
-    (Nat.zero_add _) tab budget more
+      Ends (dedup_hashed check scanned sinks (own,long) data t output align start sink) fun r =>
+        Open r.1 later ∧ r.2.1.val ≤ start.val + left_over size align.val own.val 0 ∧ open_ r.2.2 later := by
+  obtain ⟨ws,size_,runs⟩ := hashed_runs sinks takes hashable check scanned own long data align size cuts pow many later
+    (start.val + left_over size align.val own.val 0 + 1) (by omega) own.val.length 0 t start sink (Nat.zero_add _) tab (by omega) more
   obtain ⟨output,is⟩ : ∃ output : Slice Cell, output.val = ws := ⟨Slice.from ws (by rw [size_]; exact own.property),by simp⟩
   have same : output.val.length = own.val.length := by rw [is]; exact size_
   refine ⟨output,same,?_⟩
@@ -220,7 +225,7 @@ theorem dedup_hashed_ends {S : Type} (sinks : Sink S) {open_ : S → Nat → Pro
   unfold dedup_hashed
   dsimp only [uncurry]
   simp only [align_fixed one some_,lengths_same own output same,first,pair_starts,begun,bind_ok]
-  exact runs output same is e place (by rw [zero]; rfl)
+  exact (runs output same is e place (by rw [zero]; rfl)).imp fun r ⟨tab,top,more⟩ => ⟨tab,by omega,more⟩
 
 #print axioms dedup_hashed_ends
 #print axioms hashed_runs

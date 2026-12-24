@@ -2381,6 +2381,8 @@ functions of nine crates together, since one table passes through all of them.
   [MergeLengthEnds](../verification/aeneas/MergeLengthEnds.lean), [MergeShelfEnds](../verification/aeneas/MergeShelfEnds.lean),
   [MergeStartsEnds](../verification/aeneas/MergeStartsEnds.lean) and [MergeShardEnds](../verification/aeneas/MergeShardEnds.lean) cover the
   two loops, the lengths, the grouped route, the tables for lookups and a whole shard. The model of a result word says what it ends up as, so the loops return for some words, not for all.
+  They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
+  shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 
@@ -2397,7 +2399,7 @@ runs 2 to 4% more instructions:
   inlined the probe, and the loop took 65% longer.
 - `bucket` gave each worker a vector of `&mut` slices, which Aeneas rejects. The loop of one worker now writes through a private
   trait, and only `fill_all`, which cuts the slices and starts the workers, has a [model](../scripts/crates-aeneas-elf.toml) instead of a translation.
-  The sort runs 12% more instructions, in the same time.
+  The runs are in an array, not a vector, so the loop checks one bound less. The sort runs 4% fewer instructions than before the change.
 - The closure of `scan_group` is a method of a small struct (`Recorder`). The scan runs 3% fewer instructions.
 - The table for giant links has no lifetime any more. It never held a borrow, and Aeneas rejects a slice of tables that have one.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.

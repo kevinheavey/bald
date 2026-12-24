@@ -231,4 +231,10 @@ def GroupRecorded : Option (List (Nat × Nat × Nat)) := got (do
   let s ← s.note one 3#u64 9#u32
   ok (s.records.val.map fun r => (r.input.val,r.fragment.val,r.in_off.val)))
 
+/-- Whether padding of 2^61 and of 2^62 bytes is accepted. -/
+def ShardsCounted : Option (Bool × Bool) := got (do
+  let a ← bald_layout_bin_merge_core.countable 524288#usize 1#u64 4398046511104#u64
+  let b ← bald_layout_bin_merge_core.countable 1048576#usize 1#u64 4398046511104#u64
+  ok (a,b))
+
 end MergeTableCases

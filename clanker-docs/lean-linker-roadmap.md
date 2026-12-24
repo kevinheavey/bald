@@ -400,8 +400,6 @@ are about single functions. Stream 84 should remove the last of these:
 - A new allocation is a list of zeros, a `Vec` that moves into the arena keeps its elements, and a prefetch does nothing.
 - Each result is stored once, by one worker, and read after the shards have joined. On the grouped route the rows go through
   `SharedMut`, and [places_apart](../verification/aeneas/MergeGroups.lean) proves that no two fragments share a slot.
-- A shard has fewer than 2^29 fragments, so the merge functions return ([MergeLimits](../verification/aeneas/MergeLimits.lean)). Bald does not check this.
-  Its records alone would take 12 GiB.
 - `fill_all` in `bald-layout-bin-merge-parts` cuts the records with `split_at_mut` by shard and then by part, as its model does.
 - `dedup_frags` and `finish_merge_dedup` meet `Computed` in [MergeStage](../verification/aeneas/MergeStage.lean): a table comes from
   a scan of its own section, and each row is the result of its fragment, moved by the base of its shard. On the
@@ -984,8 +982,10 @@ These are proved about the functions. Bald never removes single fragments.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. Both are proved, but `Computed` still
   has to be derived from them. For the grouped route `grouped_pool` does most of this. What is left is that `scan_reusing`, `dedup` and
   `finish_merge_dedup` pass the results on as that theorem expects.
-- [These functions return](aeneas.md#merged-strings-and-constants). Derive the `Steps` of `merge_shard_ends` from the theorems about the
-  two loops (84a). In the model a slot already holds the word that will be stored in it, and `dedup_hashed_ends` and `dedup_exact_ends` say that
+- For the blocks of a linker script, `dedup_in_batches` runs the grouped route in batches of about 128 MiB, and its tables and ends carry
+  over from one batch to the next. `place_groups_sound` and `place_groups_ends` start with empty ones, so extend them to later batches (84b).
+- [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks. Derive the `Steps` of `merge_shard_ends` from the theorems about the
+  two loops (84a). In the model a slot already holds the word that will be stored in it, and `hashed_ends_counted` and `exact_ends_counted` say that
   fitting words exist for one call. So first show that one list of words fits the calls of all sections and shards.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the

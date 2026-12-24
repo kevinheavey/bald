@@ -26,20 +26,24 @@ theorem word_set (out : Std.U32) (owned : Bool) : ∃ v : Std.U64, ExactResult.s
 
 theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : S → Nat → Prop} (takes : Accepts sinks open_)
     (own : Slice FragScan) (long : Slice LongFrag) (data : Slice Std.U8) {able : T → Nat → Prop} (finds : Finds inst data able) (align : Std.U64)
-    (size : FragScan → Nat) (cuts : Cuts data long size own.val) (pow : ∃ k, align.val = 2^k) :
-    ∀ (n k : Nat) (t : T) (top : Std.U64) (sink : S) (last : Option (Std.U8 × Std.U32)), k + n = own.val.length → able t n →
-      top.val + left_over size align.val own.val k < 2^63 → open_ sink n →
+    (size : FragScan → Nat) (cuts : Cuts data long size own.val) (pow : ∃ k, align.val = 2^k)
+    (later B : Nat) (big : B ≤ 2^63) :
+    ∀ (n k : Nat) (t : T) (top : Std.U64) (sink : S) (last : Option (Std.U8 × Std.U32)), k + n = own.val.length → able t (n + later) →
+      top.val + left_over size align.val own.val k < B → open_ sink (n + later) →
       ∃ ws : List ExactResult, ws.length = n ∧ ∀ output : Slice ExactResult, output.val.length = own.val.length → output.val.drop k = ws →
-        Ends (dedup_exact_loop inst sinks ⟨⟨own,k⟩,⟨output,k⟩⟩ data t top sink long align last) fun r => able r.1 0 ∧ open_ r.2.2 0
-  | 0, k, t, top, sink, last, all, tab, _, more => by
+        Ends (dedup_exact_loop inst sinks ⟨⟨own,k⟩,⟨output,k⟩⟩ data t top sink long align last) fun r =>
+          able r.1 later ∧ r.2.1.val < B ∧ open_ r.2.2 later
+  | 0, k, t, top, sink, last, all, tab, budget, more => by
+    rw [Nat.zero_add] at tab more
     refine ⟨[],rfl,fun output same _ => ?_⟩
     unfold dedup_exact_loop
-    refine Ends.last (y := (t,top,sink)) ?_ ⟨tab,more⟩
+    refine Ends.last (y := (t,top,sink)) ?_ ⟨tab,by dsimp only; omega,more⟩
     dsimp only [uncurry]
     unfold dedup_exact_loop.body
     have stop := pair_end own output k (by omega)
     simp only [stop,bind_ok,uncurry]
   | n+1, k, t, top, sink, last, all, tab, budget, more => by
+    rw [Nat.add_right_comm] at tab more
     have lt : k < own.val.length := by omega
     have at_ : own.val[k]? = some own.val[k] := List.getElem?_eq_getElem lt
     generalize own.val[k] = scan at at_
@@ -58,13 +62,13 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
     obtain ⟨fresh,up⟩ := align_returns top align pow
     obtain ⟨above,near,_⟩ := align_up_exact top align pow (by omega) fresh up
     obtain ⟨mask,run,wraps,_⟩ := Straight.minus64 align 1#u64 (by scalar_tac)
-    obtain ⟨⟨⟨out,owned⟩,table1⟩,placed,tab1⟩ := finds.2 t n scan.h scan.in_off frag mask (UScalar.cast .U32 fresh) tab starts
+    obtain ⟨⟨⟨out,owned⟩,table1⟩,placed,tab1⟩ := finds.2 t (n + later) scan.h scan.in_off frag mask (UScalar.cast .U32 fresh) tab starts
     have l64 : (UScalar.cast .U64 l).val = l.val := by
       rw [UScalar.cast_val_eq]
       exact Nat.mod_eq_of_lt (by scalar_tac)
     obtain ⟨sum,add_,wraps_,added⟩ := Straight.plus64 fresh (UScalar.cast .U64 l) (by rw [l64]; scalar_tac)
     rw [l64] at added
-    have pushed : ∃ top1 sink1, open_ sink1 n ∧ top1.val + left_over size align.val own.val (k+1) < 2^63 ∧
+    have pushed : ∃ top1 sink1, open_ sink1 (n + later) ∧ top1.val + left_over size align.val own.val (k+1) < B ∧
         (if owned = true then do
             let i4 ← lift (UScalar.cast .U64 l)
             let local2 ← fresh + i4
@@ -79,14 +83,14 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
           else ok (top,sink)) = ok (top1,sink1) := by
       cases owned
       · exact ⟨top,sink,takes.1 _ _ more,by omega,rfl,rfl⟩
-      · obtain ⟨sink1,sent,more1⟩ := takes.2 sink n scan.in_off l out more
+      · obtain ⟨sink1,sent,more1⟩ := takes.2 sink (n + later) scan.in_off l out more
         refine ⟨sum,sink1,more1,by omega,?_,?_⟩ <;> simp only [ite_true,lift,bind_ok,add_,wraps_,sent]
     obtain ⟨top1,sink1,more1,budget1,pushed,pushed'⟩ := pushed
     simp only [lift,bind_ok] at pushed pushed'
     obtain ⟨v,set_⟩ := word_set out owned
     -- One round, for the word that it writes.
-    have round : ∃ (t' : T) (top' : Std.U64) (sink' : S) (last' : Option (Std.U8 × Std.U32)) (v : Std.U64), able t' n ∧ open_ sink' n ∧
-        top'.val + left_over size align.val own.val (k+1) < 2^63 ∧ ∀ output : Slice ExactResult, output.val[k]? = some (v,fun _ => v) →
+    have round : ∃ (t' : T) (top' : Std.U64) (sink' : S) (last' : Option (Std.U8 × Std.U32)) (v : Std.U64), able t' (n + later) ∧ open_ sink' (n + later) ∧
+        top'.val + left_over size align.val own.val (k+1) < B ∧ ∀ output : Slice ExactResult, output.val[k]? = some (v,fun _ => v) →
           dedup_exact_loop.body inst sinks data long align ⟨⟨own,k⟩,⟨output,k⟩⟩ t top sink last =
             ok (cont (⟨⟨own,k+1⟩,⟨output,k+1⟩⟩,t',top',sink',last')) := by
       unfold dedup_exact_loop.body
@@ -111,7 +115,7 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
         have here := pair_at own output k at_ at'
         simp only [here,len,one_,two_,lift,bind_ok,uncurry,ite_eq_right single,up,run,wraps,placed,pushed,pushed',set_]
     obtain ⟨t',top',sink',last',v,tab',more',budget',round⟩ := round
-    obtain ⟨ws,size_,rest⟩ := exact_runs inst sinks takes own long data finds align size cuts pow n (k+1) t' top' sink' last' (by omega) tab' budget' more'
+    obtain ⟨ws,size_,rest⟩ := exact_runs inst sinks takes own long data finds align size cuts pow later B big n (k+1) t' top' sink' last' (by omega) tab' budget' more'
     refine ⟨(v,fun _ => v) :: ws,by rw [List.length_cons,size_],fun output same is => ?_⟩
     have lt' : k < output.val.length := by omega
     rw [List.drop_eq_getElem_cons lt'] at is
@@ -123,16 +127,18 @@ theorem exact_runs {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : 
     dsimp only [uncurry]
     exact round output at'
 
-/-- The merge of a section's fragments in one shard returns, for the result words that it writes. -/
+/-- The merge of a section's fragments in one shard returns, for the result words that it writes. The table and the sink
+can then take `later` fragments of other sections. -/
 theorem dedup_exact_ends {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : S → Nat → Prop} (takes : Accepts sinks open_) (check : Bool)
     (own : Slice FragScan) (long : Slice LongFrag) (data : Slice Std.U8) {able : T → Nat → Prop} (finds : Finds inst data able) (t : T)
     (align start : Std.U64) (sink : S) (size : FragScan → Nat) (cuts : Cuts data long size own.val) (pow : ∃ k, align.val = 2^k)
-    (one : check = false → align.val = 1) (some_ : check = true → 1 < align.val) (tab : able t own.val.length)
-    (budget : start.val + left_over size align.val own.val 0 < 2^63) (more : open_ sink own.val.length) :
+    (one : check = false → align.val = 1) (some_ : check = true → 1 < align.val) (later : Nat) (tab : able t (own.val.length + later))
+    (budget : start.val + left_over size align.val own.val 0 < 2^63) (more : open_ sink (own.val.length + later)) :
     ∃ output : Slice ExactResult, output.val.length = own.val.length ∧
-      Ends (dedup_exact check inst sinks (own,long) data t output align start sink) fun r => able r.1 0 ∧ open_ r.2.2 0 := by
-  obtain ⟨ws,size_,runs⟩ := exact_runs inst sinks takes own long data finds align size cuts pow own.val.length 0 t start sink none
-    (Nat.zero_add _) tab budget more
+      Ends (dedup_exact check inst sinks (own,long) data t output align start sink) fun r =>
+        able r.1 later ∧ r.2.1.val ≤ start.val + left_over size align.val own.val 0 ∧ open_ r.2.2 later := by
+  obtain ⟨ws,size_,runs⟩ := exact_runs inst sinks takes own long data finds align size cuts pow later
+    (start.val + left_over size align.val own.val 0 + 1) (by omega) own.val.length 0 t start sink none (Nat.zero_add _) tab (by omega) more
   obtain ⟨output,is⟩ : ∃ output : Slice ExactResult, output.val = ws := ⟨Slice.from ws (by rw [size_]; exact own.property),by simp⟩
   have same : output.val.length = own.val.length := by rw [is]; exact size_
   refine ⟨output,same,?_⟩
@@ -140,7 +146,7 @@ theorem dedup_exact_ends {T S : Type} (inst : ExactTable T) (sinks : Sink S) {op
   unfold dedup_exact
   dsimp only [uncurry]
   simp only [align_fixed one some_,lengths_same own output same,first,pair_starts,bind_ok]
-  exact runs output same is
+  exact (runs output same is).imp fun r ⟨tab,top,more⟩ => ⟨tab,by omega,more⟩
 
 #print axioms dedup_exact_ends
 end bald_layout_bin_merge_dedup
