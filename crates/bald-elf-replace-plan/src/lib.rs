@@ -784,6 +784,7 @@ fn lay_out(
         kinds.iter().flat_map(|&kind| slots(image, object, old, kind, (&|i| live[i], options.several))).collect();
     let mut address = vec![None; sections];
     let owns = bald_elf_replace_spans::holding(old.ranges.iter().map(|&(at, size, _)| (at, size)));
+    let load_align = image.elf.load_align();
     let mut verify = Vec::new();
     let mut moved = vec![false; sections];
     let mut left: FxHashSet<(usize, u64)> = FxHashSet::default();
@@ -824,7 +825,7 @@ fn lay_out(
             address[i] = Some(placed.unwrap_or(0));
             continue;
         }
-        if image.pie && section.align > image.elf.load_align() {
+        if image.pie && section.align > load_align {
             return Err("more alignment than the image is loaded at needs a full link".into());
         }
         let name = object.section_name(i);
