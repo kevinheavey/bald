@@ -337,13 +337,50 @@ theorem joined_eq (a : Str) : joined a = ok (parted a) := by
 /-- No option in the tables has its value in the same word. -/
 def whole (a : Str) : Bool := reaches a && (parted a).isNone
 
-set_option maxHeartbeats 1000000 in
+theorem text_lit {w : String} (small : w.toByteArray.size ≤ 64) : Text (lit w) w := by
+  rw [← str_lit small]
+  exact text_str (small.trans (by rw [U32.max_eq]; omega))
+
+theorem lit_eq {w n : String} (small : w.toByteArray.size ≤ 64) (small' : n.toByteArray.size ≤ 64) : lit w = lit n ↔ w = n := by
+  refine ⟨fun e => ?_,congrArg lit⟩
+  have b := (text_lit small).bytes
+  rw [e,← (text_lit small').bytes] at b
+  exact String.toByteArray_inj.mp (ByteArray.ext (Array.toList_inj.mp b))
+
+/-- `whole` of a word in the tables. Lean compares two texts much faster than their bytes. -/
+def alone (w : String) : Bool := w.toByteArray.size ≤ 64 && early (lit w) && (once (lit w)).isNone && (parted (lit w)).isNone &&
+  !(separate ++ bases ++ askers ++ requests.map (·.1)).contains w
+
+theorem whole_of {w : String} (h : alone w = true) : whole (lit w) = true := by
+  simp only [alone,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,Bool.not_eq_true',List.contains_eq_mem,
+    decide_eq_false_iff_not,List.mem_append,not_or] at h
+  obtain ⟨⟨⟨⟨small,first⟩,uncut⟩,none_⟩,⟨⟨n1,n2⟩,n3⟩,n4⟩ := h
+  have short : ∀ n ∈ separate ++ bases ++ askers ++ requests.map (·.1), n.toByteArray.size ≤ 64 := by decide +kernel
+  have no {l : List String} (far : w ∉ l) (part : ∀ n ∈ l, n.toByteArray.size ≤ 64) : l.any (lit w = lit ·) = false := by
+    simp only [List.any_eq_false,decide_eq_true_eq]
+    intro n m e
+    exact far ((lit_eq small (part n m)).mp e ▸ m)
+  simp only [List.forall_mem_append] at short
+  obtain ⟨⟨⟨s1,s2⟩,s3⟩,s4⟩ := short
+  have r := no n4 s4
+  rw [List.any_map] at r
+  simp only [whole,reaches,quiet,calm,first,uncut,none_,no n1 s1,no n2 s2,no n3 s3]
+  simpa [Function.comp_def] using r
+
 theorem whole_words : (∀ r ∈ scopes, whole (lit r.1) = true) ∧ (∀ r ∈ sections, whole (lit r.1) = true) ∧
     (∀ r ∈ removals, whole (lit r.1) = true) ∧ (∀ r ∈ kinds, whole (lit r.1) = true) ∧
     (∀ r ∈ operands, whole (lit r.1) = true) ∧ (∀ r ∈ settings, whole (lit r.1) = true) ∧
     ∀ r ∈ names, whole (lit r.1) = true := by
-  refine ⟨?_,?_,?_,?_,?_,?_,?_⟩ <;>
-    simp only [scopes,sections,removals,kinds,operands,settings,names,List.forall_mem_cons] <;> decide +kernel
+  have all {α : Type} {rows : List (String × α)} (h : rows.all (alone ·.1) = true) : ∀ r ∈ rows, whole (lit r.1) = true :=
+    fun r m => whole_of (List.all_eq_true.mp h r m)
+  refine ⟨all ?_,all ?_,all ?_,all ?_,all ?_,all ?_,all ?_⟩ <;> decide +kernel
+
+theorem loud_of {w : String} (h : (w.toByteArray.size ≤ 64 && !sonames.contains w) = true) :
+    sonames.all (fun n => lit w ≠ lit n) = true := by
+  simp only [Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',List.contains_eq_mem,decide_eq_false_iff_not] at h
+  have short : ∀ n ∈ sonames, n.toByteArray.size ≤ 64 := by decide +kernel
+  simp only [List.all_eq_true,decide_eq_true_eq]
+  exact fun n m e => h.2 ((lit_eq h.1 (short n m)).mp e ▸ m)
 
 theorem loud_words : (∀ r ∈ scopes, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
     (∀ r ∈ sections, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
@@ -352,19 +389,18 @@ theorem loud_words : (∀ r ∈ scopes, sonames.all (fun n => lit r.1 ≠ lit n)
     (∀ r ∈ operands, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
     (∀ r ∈ settings, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
     ∀ r ∈ names, r.2 ≠ .SharedName → sonames.all (fun n => lit r.1 ≠ lit n) = true := by
-  have named_ : ∀ r ∈ names, (r.2 matches .SharedName) || sonames.all (fun n => lit r.1 ≠ lit n) = true := by
-    simp only [names,List.forall_mem_cons]
+  have named_ : names.all (fun r => (r.2 matches .SharedName) || (r.1.toByteArray.size ≤ 64 && !sonames.contains r.1)) = true := by
     decide +kernel
-  refine ⟨?_,?_,?_,?_,?_,?_,fun r m ne => ?_⟩
+  have all {α : Type} {rows : List (String × α)} (h : rows.all (fun r => r.1.toByteArray.size ≤ 64 && !sonames.contains r.1) = true) :
+      ∀ r ∈ rows, sonames.all (fun n => lit r.1 ≠ lit n) = true := fun r m => loud_of (List.all_eq_true.mp h r m)
+  refine ⟨all ?_,all ?_,all ?_,all ?_,all ?_,all ?_,fun r m ne => ?_⟩
   rotate_right
-  · rcases Bool.or_eq_true _ _ ▸ named_ r m with e | e
+  · rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.mp named_ r m with e | e
     · refine (ne ?_).elim
       revert e
       cases r.2 <;> simp
-    · exact e
-  all_goals
-    simp only [scopes,sections,removals,kinds,operands,settings,List.forall_mem_cons]
-    decide +kernel
+    · exact loud_of e
+  all_goals decide +kernel
 
 theorem of_whole {a : Str} (h : whole a = true) : reaches a = true ∧ joined a = ok none := by
   unfold whole at h
@@ -462,10 +498,6 @@ theorem word_file {a : Str} {next : Option Str} {b : Bald σ} {i}
     rfl
 
 /-! The text of a word and of its parts. -/
-
-theorem text_lit {w : String} (small : w.toByteArray.size ≤ 64) : Text (lit w) w := by
-  rw [← str_lit small]
-  exact text_str (small.trans (by rw [U32.max_eq]; omega))
 
 theorem known {a : Str} {w : String} (small : w.toByteArray.size ≤ 64) (t : Text a w) : a = lit w :=
   t.unique (text_lit small)
