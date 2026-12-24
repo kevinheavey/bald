@@ -93,7 +93,12 @@ impl<'a> Tables<'a> {
         } else {
             // A longer name cannot match; the terminator lets the longest query's.
             let limit = names.iter().map(Vec::len).max().unwrap_or(0).saturating_add(1);
-            for table in self.tables.iter().filter(|t| t.member.selected_and_unchanged(|id| skip.contains(&id))) {
+            // On every core: one took 190 ms over Zed's 15,000 members.
+            let of = |table: &Table<'_>| -> Option<Vec<Vec<u8>>> {
+                let mut used = Vec::new();
+                if !table.member.selected_and_unchanged(|id| skip.contains(&id)) {
+                    return Some(used);
+                }
                 let count = table.symtab.len() / SYMBOL_SIZE;
                 for i in table.first_global.min(count)..count {
                     let symbol = Symbol::read(table.symtab, i * SYMBOL_SIZE)?;
@@ -105,10 +110,13 @@ impl<'a> Tables<'a> {
                     }
                     let end = (symbol.name as usize).saturating_add(limit).min(table.strtab.len());
                     if let Some(name) = string(&table.strtab[..end], symbol.name).filter(|n| names.contains(*n)) {
-                        used.insert(name.to_vec());
+                        used.push(name.to_vec());
                     }
                 }
-            }
+                Some(used)
+            };
+            let found: Option<Vec<_>> = par.iter(&self.tables).map(of).collect();
+            used.extend(found?.into_iter().flatten());
         }
         Some(used)
     }

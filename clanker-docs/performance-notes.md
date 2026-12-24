@@ -7101,6 +7101,19 @@ nothing on LLVM. A pointer into an object the patch replaces still links in
 full. A commit that rebuilds three files re-places in 91 ms against 330 in
 full.
 
+### Serial searches in `replace-scan` (2026-12-24)
+
+One object of Zed (15,000 archive members in 1,095 inputs) spent 690-710 ms
+in `replace-scan`, about 400 of them on one thread: 190 ms in the scan of
+every object's undefined names (`Tables::references`), 127 ms decoding the
+records of the objects that define a name (`winners::definers`) and 90 ms
+in the archives' symbol tables (`first_unselected`). Each now runs on every
+core, with the same answers: 404 ms.
+
+Paired series, median time of a re-placed link, old and new:
+rust-analyzer 100 and 70 ms, typst 161 and 132, ruff 38 and 29, LLVM `opt`
+94 and 95. Links in full are level.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
