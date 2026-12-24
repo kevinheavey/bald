@@ -569,6 +569,13 @@ cases = "ImageNamesCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-symbol-range"]
 modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["tight", "memory", "text", "data", "bss", "edges", "code_taken", "data_taken"] }
 
+[layout-assign-finish]
+roots = ["crate::entry::defined", "crate::entry::address"]
+include = ["bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::DynamicSource", "bald_resolve_types::StrongReference", "bald_resolve_types::_::value", "bald_resolve_types::_::strong_ref", "bald_resolve_types::_::dso", "bald_input_types::_", "bald_id::_"]
+arbitrary = true
+cases = "FinishEntryCases"
+modules = { Straight = [], FinishEntry = ["own", "missing", "library", "started"] }
+
 # The functions that build symbol table rows, and lookups in tables of names, stay arbitrary.
 [layout-assign-values]
 roots = ["crate::_::resolve_general"]

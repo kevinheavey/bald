@@ -422,7 +422,8 @@ given. Stream 85 should prove the first three:
 - `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
   that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
 - For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged, and `finish` in
-  `bald-layout-assign-finish` looks up the global of that name and stores its value (`taken`). Stream 85.
+  `bald-layout-assign-finish` looks up the global of that name with its final value (`taken`). [FinishEntry](../verification/aeneas/FinishEntry.lean)
+  proves, for every kind of output, that a defined entry then has this value. Stream 85.
 
 [EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
 
