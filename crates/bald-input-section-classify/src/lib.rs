@@ -62,10 +62,10 @@ impl<'a> NameScan<'a> {
     /// Measure alongside the parser's existing validation and feature scan.
     #[inline(always)]
     pub fn measure_next(&mut self) -> Result<()> {
-        let Some(shdr) = self.sections.get(self.next) else {
+        let (Some(shdr), Some(slot)) = (self.sections.get(self.next), self.lengths.get_mut(self.next)) else {
             anyhow::bail!("too many section name measurements");
         };
-        self.lengths[self.next] = if section_name_is_lazy(shdr.sh_type) {
+        *slot = if section_name_is_lazy(shdr.sh_type) {
             SectionNameLength::LAZY
         } else {
             let length = c_str(self.shstrtab, shdr.sh_name).len();

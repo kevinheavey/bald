@@ -9,12 +9,96 @@ open bald_input_parse_tables
 open bald_input_section_classify (NameScan)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- Measuring the names returns no error. It can only fail if it is called
-for another number of sections, or for a name of 4 GiB. -/
-structure Measures (σ : Type) [Foreign σ] [Calls σ] : Prop where
-  new : ∀ {l names lengths r b}, NameScan.new (σ := σ) l names lengths = ok (r,b) → ∃ s, r = .Ok s
-  next : ∀ {s r t b}, NameScan.measure_next (σ := σ) s = ok (r,t,b) → ∃ u, r = .Ok u
-  finish : ∀ {s r b}, NameScan.finish (σ := σ) s = ok (r,b) → ∃ m, r = .Ok m
+/-- `c_str` returns the name up to its zero byte. -/
+structure Texts (σ : Type) [Foreign σ] [Calls σ] : Prop where
+  c_str : ∀ {names : Slice Std.U8} {off n}, bald_input_name.c_str (σ := σ) names off = ok n →
+    n.val.map (·.val) = BaldStage.text names off.val
+
+/-- The scan of the names has measured the first `k` sections. -/
+def Measured (l : Slice Shdr) (names : Slice Std.U8) (k : Nat) (s : NameScan) : Prop :=
+  s.sections = l ∧ s.shstrtab = names ∧ s.next.val = k ∧ k ≤ l.val.length ∧ s.lengths.val.length = l.val.length
+
+theorem short_text (names : Slice Std.U8) (off : Nat) : (BaldStage.text names off).length ≤ names.val.length := by
+  unfold BaldStage.text
+  refine (List.takeWhile_prefix _).length_le.trans ?_
+  simp
+
+theorem measured_new {l : Slice Shdr} {names lengths r b} (same_ : l.val.length = lengths.val.length)
+    (h : NameScan.new l names lengths = ok (r,b)) : ∃ s, r = .Ok s ∧ Measured l names 0 s := by
+  unfold NameScan.new at h
+  dsimp only at h
+  peel h with c test
+  obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
+  · exfalso
+    have eq : l.len = lengths.len := UScalar.eq_of_val_eq same_
+    rw [eq] at test
+    simp only [anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool.not] at test
+    cases same test
+    simp at yes
+  · cases same h
+    exact ⟨_,rfl,rfl,rfl,rfl,Nat.zero_le _,same_.symm⟩
+
+theorem measured_next (texts : Texts σ) {l : Slice Shdr} {names : Slice Std.U8} {k} {s : NameScan} {r t b}
+    (at_ : Measured l names k s) (lt : k < l.val.length) (small : names.val.length < 4294967295)
+    (h : NameScan.measure_next (σ := σ) s = ok (r,t,b)) : ∃ u, r = .Ok u ∧ Measured l names (k+1) t := by
+  obtain ⟨rfl,rfl,rfl,_,wide⟩ := at_
+  have room := s.sections.property
+  unfold NameScan.measure_next at h
+  have slot : core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice _) s.lengths s.next =
+      ok (s.lengths.val[s.next.val]?,s.lengths.set_opt s.next) := by simp [core.slice.Slice.get_mut]
+  have keeps (o) : (s.lengths.set_opt s.next o).val.length = s.sections.val.length := by
+    rw [← wide]
+    cases o <;> simp [Slice.set_opt]
+  peel h with o get
+  cases got get
+  peel h with r write
+  cases same (slot.symm.trans write)
+  rw [List.getElem?_eq_getElem (by omega : s.next.val < s.sections.val.length),
+    List.getElem?_eq_getElem (by omega : s.next.val < s.lengths.val.length)] at h
+  dsimp only at h
+  peel h with lazy_ _z
+  obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+  · peel h with v _v
+    peel h with n total
+    cases same h
+    have : n.val = s.next.val + 1 := by sum total under s.sections.len
+    exact ⟨_,rfl,rfl,rfl,by dsimp only; omega,lt,keeps _⟩
+  · peel h with v name_
+    peel h with top max
+    peel h with c test
+    obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
+    · exfalso
+      have length := congrArg List.length (texts.c_str name_)
+      rw [List.length_map] at length
+      have := short_text s.shstrtab (s.sections.val[s.next.val]).sh_name.val
+      have lt : v.len < top := by
+        show v.val.length < top.val
+        rw [← same max,widened,show (core.num.U32.MAX).val = 4294967295 by decide]
+        omega
+      simp only [anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool.not] at test
+      cases same test
+      simp [lt] at yes
+    · peel h with v' _v
+      peel h with n total
+      cases same h
+      have : n.val = s.next.val + 1 := by sum total under s.sections.len
+      exact ⟨_,rfl,rfl,rfl,by dsimp only; omega,lt,keeps _⟩
+
+theorem measured_finish {l : Slice Shdr} {names : Slice Std.U8} {k} {s : NameScan} {r b}
+    (at_ : Measured l names k s) (done_ : l.val.length ≤ k) (h : NameScan.finish s = ok (r,b)) : ∃ m, r = .Ok m := by
+  obtain ⟨rfl,_,at_,le,_⟩ := at_
+  unfold NameScan.finish at h
+  dsimp only at h
+  peel h with c test
+  obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
+  · exfalso
+    have eq : s.next = s.sections.len := UScalar.eq_of_val_eq (by show s.next.val = s.sections.val.length; omega)
+    rw [eq] at test
+    simp only [anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool.not] at test
+    cases same test
+    simp at yes
+  · cases same h
+    exact ⟨_,rfl⟩
 
 /-- The upper half of a 64-bit number that a lowest set bit in the lower half leaves. -/
 private theorem upper (x y : Nat) (h : (x &&& y) / 2^32 = 0) : x / 2^32 &&& y / 2^32 = 0 := by
@@ -47,19 +131,19 @@ def Refused (d names : Slice Std.U8) (x : Shdr) : Prop :=
     stored_inside d x = ok false
 
 /-- One step moves on, or it returns an error only for such a header. -/
-theorem step_refuses (quiet : Measures σ) {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y} {k}
-    (gnu : policy.lld = false) (at_ : Before l k it)
+theorem step_refuses (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y} {k}
+    (gnu : policy.lld = false) (small : names.val.length < 4294967295) (at_ : Before l k it) (measured_ : Measured l names k ns)
     (h : walk_sections_loop.body (σ := σ) nm d e l names policy it back s ns = ok y) :
-    (∃ it' rest, y = .cont (it',rest) ∧ k < l.val.length ∧ Before l (k+1) it') ∨
+    (∃ it' back' s' ns', y = .cont (it',back',s',ns') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Measured l names (k+1) ns') ∨
       ∃ z, y = .done z ∧ ∀ err, z = .Err err → ∃ x ∈ l.val, Refused d names x := by
   unfold walk_sections_loop.body at h
   peel h with r step
   obtain ⟨o,it'⟩ := r
-  obtain ⟨rfl,_⟩ | ⟨i,x,rfl,_,here,at'⟩ := next_ok at_ step
+  obtain ⟨rfl,over⟩ | ⟨i,x,rfl,_,here,at'⟩ := next_ok at_ step
   · peel h with f _f
     peel h with g fin
     obtain ⟨r,_⟩ := g
-    obtain ⟨m,rfl⟩ := quiet.finish fin
+    obtain ⟨m,rfl⟩ := measured_finish measured_ over fin
     peel h with c go
     cases same go
     cases same h
@@ -103,7 +187,7 @@ theorem step_refuses (quiet : Measures σ) {nm : Str} {d : Slice Std.U8} {e l na
     peel h with nm' _n
     peel h with r measured
     obtain ⟨r,ns',back'⟩ := r
-    obtain ⟨u,rfl⟩ := quiet.next measured
+    obtain ⟨u,rfl,measured'⟩ := measured_next texts measured_ (List.getElem?_eq_some_iff.mp here).1 small measured
     peel h with c go
     cases same go
     peel h with r _r
@@ -114,45 +198,49 @@ theorem step_refuses (quiet : Measures σ) {nm : Str} {d : Slice Std.U8} {e l na
     peel h with inside in_
     obtain ⟨_,h⟩ | ⟨no,h⟩ := tested h
     · cases same h
-      exact .inl ⟨_,_,rfl,(List.getElem?_eq_some_iff.mp here).1,at'⟩
+      exact .inl ⟨_,_,_,_,rfl,(List.getElem?_eq_some_iff.mp here).1,at',measured'⟩
     · peel h with err' _e
       cases same h
       refine .inr ⟨_,rfl,fun _ _ => ⟨x,mem,.inr (.inr ?_)⟩⟩
       rw [in_]
       simpa using no
 
-theorem loop_refuses (quiet : Measures σ) {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns err}
-    (gnu : policy.lld = false) (at_ : Before l 0 it)
+theorem loop_refuses (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns err}
+    (gnu : policy.lld = false) (small : names.val.length < 4294967295) (at_ : Before l 0 it) (measured_ : Measured l names 0 ns)
     (h : walk_sections_loop (σ := σ) it back nm d e l names policy s ns = ok (.Err err)) : ∃ x ∈ l.val, Refused d names x := by
   unfold walk_sections_loop at h
-  refine loop_ok (fun a => ∃ k, Before l k a.1) (fun a => l.val.length - a.1.iter.i)
-    (fun r => ∀ err, r = .Err err → ∃ x ∈ l.val, Refused d names x) ?_ ?_ _ _ ⟨0,at_⟩ h err rfl
-  · rintro ⟨it,back,s,ns⟩ y ⟨k,at_⟩ run
-    obtain ⟨it',rest,e,lt,at'⟩ | ⟨_,e,_⟩ := step_refuses quiet gnu at_ run
+  refine loop_ok (fun a => ∃ k, Before l k a.1 ∧ Measured l names k a.2.2.2) (fun a => l.val.length - a.1.iter.i)
+    (fun r => ∀ err, r = .Err err → ∃ x ∈ l.val, Refused d names x) ?_ ?_ _ _ ⟨0,at_,measured_⟩ h err rfl
+  · rintro ⟨it,back,s,ns⟩ y ⟨k,at_,measured_⟩ run
+    obtain ⟨it',_,_,_,e,lt,at',measured'⟩ | ⟨_,e,_⟩ := step_refuses texts gnu small at_ measured_ run
     · cases e
-      refine ⟨⟨k+1,at'⟩,?_⟩
+      refine ⟨⟨k+1,at',measured'⟩,?_⟩
       dsimp only at at_ ⊢
       rw [at_.1,at'.1]
       dsimp only
       omega
     · cases e
-  · rintro ⟨it,back,s,ns⟩ z ⟨k,at_⟩ run
-    obtain ⟨_,_,e,_⟩ | ⟨_,e,bad⟩ := step_refuses quiet gnu at_ run
+  · rintro ⟨it,back,s,ns⟩ z ⟨k,at_,measured_⟩ run
+    obtain ⟨_,_,_,_,e,_⟩ | ⟨_,e,bad⟩ := step_refuses texts gnu small at_ measured_ run
     · cases e
     · cases e
       exact bad
 
-theorem walk_refuses (quiet : Measures σ) {storage} {nm : Str} {headers policy err} (gnu : policy.lld = false)
+theorem walk_refuses (texts : Texts σ) {storage} {nm : Str} {headers policy err} (gnu : policy.lld = false)
+    (small : headers.shstrtab.val.length < 4294967295)
     (h : walk_sections (σ := σ) storage nm headers policy = ok (.Err err)) :
     ∃ x ∈ headers.sections.val, Refused headers.data headers.shstrtab x := by
   unfold walk_sections at h
   peel h with a _a
   peel h with b _b
   peel h with c _c
-  peel h with d _d
+  peel h with d blank_
   peel h with r new_
   obtain ⟨r,_⟩ := r
-  obtain ⟨m,rfl⟩ := quiet.new new_
+  obtain ⟨m,rfl,measured_⟩ := measured_new (by
+    simp only [bald_input_storage.LinkStorage.slice_zeroed] at blank_
+    rw [← same blank_]
+    simp) new_
   peel h with cf go
   obtain ⟨cf,_⟩ := cf
   simp only [core.result.Result.Insts.CoreOpsTry.branch_mut] at go
@@ -161,6 +249,6 @@ theorem walk_refuses (quiet : Measures σ) {storage} {nm : Str} {headers policy 
   cases same first
   peel h with it start
   cases same start
-  exact loop_refuses quiet gnu ⟨rfl,rfl⟩ h
+  exact loop_refuses texts gnu small ⟨rfl,rfl⟩ measured_ h
 
 end bald_input_parse

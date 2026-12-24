@@ -1,7 +1,7 @@
-import GroupErrors
+import ParseSlim
 
 /-! `object_file` returns an error only for a malformed object, apart from
-four functions that it calls. `Rest` names what is assumed about these. -/
+three functions that it calls. `Rest` names what is assumed about these. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
 namespace bald_input_parse
 open Relr.Elf (number)
@@ -10,7 +10,7 @@ open LinkReference.Equivalence (Malformed)
 open bald_input_parse_tables
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- What the parser knows about the object when it calls one of the four. -/
+/-- What the parser knows about the object when it calls one of the three. -/
 structure Reached (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) (hs : Headers)
     (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ)) : Prop where
   read : readInfoAs 8 1 (bytes d.val) = .ok f
@@ -22,10 +22,8 @@ structure Reached (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : St
   symbols : SymbolsOf d hs.sections.val scan t
   walked : ∃ before policy, scan_sections (σ := σ) storage nm before policy = ok (.Ok (.Object scan),hs)
 
-/-- Each of the four returns an error only for a malformed object. This is assumed. -/
+/-- Each of the three returns an error only for a malformed object. This is assumed. -/
 structure Rest (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) : Prop where
-  slim : ∀ {hs scan t allow e}, Reached storage nm d f hs scan t →
-    reject_slim_lto (σ := σ) storage nm t scan.has_lto allow = ok (.Err e) → Malformed (bytes d.val) f
   relocations : ∀ {par hs scan t e}, Reached storage nm d f hs scan t →
     bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
       scan.relocation_tables false = ok (.Err e) → Malformed (bytes d.val) f
@@ -43,7 +41,7 @@ structure Rest (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) 
 set_option maxHeartbeats 1000000 in
 /-- An error of the parser in GNU mode means that the object is in the list of malformed ones. It says nothing about a run that
 panics or does not end. -/
-theorem object_refuses (layouts : Layouts σ) (quiet : Measures σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
+theorem object_refuses (layouts : Layouts σ) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (present : bald_input_storage.is_missing_thin_member (σ := σ) d = ok false)
     (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (rest : Rest storage nm d f)
@@ -85,13 +83,23 @@ theorem object_refuses (layouts : Layouts σ) (quiet : Measures σ) {par storage
       | some t => rw [(extra_of more).1]; simp
     · have := List.all_eq_true.mp free s (List.mem_of_getElem? (in_ gs))
       simp [Relr.Elf.Objects.symbolIndependent,← rs.kind,kx] at this
+  have short : hs.shstrtab.val.length < 4294967295 := by
+    have names := headers.names
+    unfold NamesAt at names
+    split at names
+    · rw [names]
+      simp
+    · obtain ⟨_,_,_,whole,_⟩ := names
+      rw [whole]
+      simp only [Stub.field,List.length_take,List.length_drop]
+      omega
   peel h with probe _p
   peel h with r scan_
   obtain ⟨r,hs'⟩ := r
   peel h with cf go
   obtain ⟨walk,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
   case inr =>
-    obtain ⟨x,mem,bad⟩ := scan_refuses quiet (by exact gnu) scan_
+    obtain ⟨x,mem,bad⟩ := scan_refuses texts (by exact gnu) short scan_
     rw [headers.data] at bad
     exact broken_malformed headers ok_ mem bad
   cases walk with
@@ -134,7 +142,9 @@ theorem object_refuses (layouts : Layouts σ) (quiet : Measures σ) {par storage
     peel h with r slim_
     peel h with cf go
     obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
-    case inr => exact rest.slim reached slim_
+    case inr =>
+      exact slim_refuses (hs := {hs with sections := l}) texts ok_ headers.names (labels_of headers tables repaired) agree seen syms
+        (scan_lto (by exact gnu) scan_) slim_
     peel h with r relocs
     rw [gnu] at relocs
     peel h with cf go

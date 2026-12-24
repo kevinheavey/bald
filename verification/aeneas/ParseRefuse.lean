@@ -103,7 +103,8 @@ theorem Repaired.broken {d names : Slice Std.U8} {x y : Shdr} (r : Repaired x y)
   · exact .inr (.inr h)
 
 /-- Scanning the sections returns an error only for such a header. -/
-theorem scan_refuses (quiet : Measures σ) {storage} {nm : Str} {headers headers' policy err} (gnu : policy.lld = false)
+theorem scan_refuses (texts : Texts σ) {storage} {nm : Str} {headers headers' policy err} (gnu : policy.lld = false)
+    (small : headers.shstrtab.val.length < 4294967295)
     (h : scan_sections (σ := σ) storage nm headers policy = ok (.Err err,headers')) :
     ∃ x ∈ headers.sections.val, Broken headers.data headers.shstrtab x := by
   unfold scan_sections at h
@@ -121,12 +122,12 @@ theorem scan_refuses (quiet : Measures σ) {storage} {nm : Str} {headers headers
       peel h with l norm
       peel h with r walk
       cases same h
-      obtain ⟨y,mem,bad⟩ := walk_refuses quiet gnu walk
+      obtain ⟨y,mem,bad⟩ := walk_refuses (headers := {headers with sections := l}) texts gnu small walk
       obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
       have all := repaired_ok norm
       have lt' : i < headers.sections.val.length := by rw [all.length_eq]; exact lt
       exact ⟨_,List.getElem_mem lt',Repaired.broken ((List.forall₂_iff_get.mp all).2 i lt' lt) bad⟩
-  · obtain ⟨x,mem,bad⟩ := walk_refuses quiet gnu walk
+  · obtain ⟨x,mem,bad⟩ := walk_refuses texts gnu small walk
     exact ⟨x,mem,bad.broken⟩
 
 omit [Foreign σ] [Calls σ] in

@@ -423,9 +423,9 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
 * `complete` allows a file to be malformed. [object_refuses](../verification/aeneas/ObjectErrors.lean): in GNU mode, an
-  error of `object_file` means that the object is in the list. This covers the header, the walk over the sections, the symbols
-  and the groups. `Rest` assumes the same of slim LTO objects, relocations, compressed sections and `classify_object`, and
-  `Measures` that measuring the names of sections returns no error. That the parser never panics and always ends is not proved.
+  error of `object_file` means that the object is in the list. This covers the header, the walk over the sections, the symbols,
+  the groups and slim LTO objects. `Rest` assumes the same of relocations, compressed sections and `classify_object`, and
+  `Texts` that `c_str` returns the name up to its zero byte. That the parser never panics and always ends is not proved.
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
   Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it
   needs a file of 4 GiB. On 2026-12-23, 24,467 such files were also given to GNU ld and LLD. Both accept some that Bald refuses,

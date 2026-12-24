@@ -443,10 +443,11 @@ The suite replaced 379 Kani harnesses:
   the slot with that index. A new slot of the arena is an empty `Option`, and reading one that was not written fails.
   [GroupTables](../verification/aeneas/GroupTables.lean) states the result for `comdat_tables` and for `object_file`.
 - [ObjectErrors](../verification/aeneas/ObjectErrors.lean): each error of `object_file` has a reason in the
-  [list of malformed objects](../verification/LinkReferenceMalformed.lean), if the four functions in `Rest` keep to the list.
+  [list of malformed objects](../verification/LinkReferenceMalformed.lean), if the three functions in `Rest` keep to the list.
   The parts are the header ([ParseHeadErrors](../verification/aeneas/ParseHeadErrors.lean)), the walk over the sections
   ([ParseWalkErrors](../verification/aeneas/ParseWalkErrors.lean), [ParseRefuse](../verification/aeneas/ParseRefuse.lean)),
-  the symbols ([ParseSymbolErrors](../verification/aeneas/ParseSymbolErrors.lean)) and the groups
+  the symbols ([ParseSymbolErrors](../verification/aeneas/ParseSymbolErrors.lean)), objects with only GCC's intermediate code
+  ([ParseLto](../verification/aeneas/ParseLto.lean), [ParseSlim](../verification/aeneas/ParseSlim.lean)) and the groups
   ([GroupErrors](../verification/aeneas/GroupErrors.lean)). These proofs start from a run that returned an error, so they need
   no bound on the length of a loop.
 - [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the

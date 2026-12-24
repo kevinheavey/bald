@@ -96,4 +96,12 @@ def CachedRow : Option (Option Nat) :=
       cached := some (Array.make 2#usize [row 1#u32,row 2#u32]).to_slice }
   (value (known_signature object 1#usize 0#usize 0#usize)).map fun r => r.map (·.len.val)
 
+/-- An object with one symbol and no section of GCC's intermediate code is not refused. -/
+def SlimMarker : Option Bool :=
+  let tables : bald_input_parse_tables.SymbolTables (σ := Unit) :=
+    { symbols := (Array.make 1#usize [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩]).to_slice, strtab := (Std.Array.empty Std.U8).to_slice,
+      shndx_ext := (Std.Array.empty Std.U32).to_slice, first_global := 1#usize, symbol_features := (), has_merge_symbol := false,
+      has_large_common := false, renamed_references := false, versioned_globals := false }
+  (value (reject_slim_lto () (toStr "a.o") tables false false)).map fun | .Ok _ => true | .Err _ => false
+
 end ObjectTableCases

@@ -64,10 +64,11 @@ theorem missing_yes {l : Slice Std.U32} {n : Std.Usize} (some_ : 1 ≤ n.val) (f
 #print axioms missing_yes
 
 omit [Calls σ] in
-/-- The name of each symbol lies in the string table. -/
+/-- The name of each symbol lies in the string table and is the one that the reference reads. -/
 theorem names_inside {d : Slice Std.U8} {f : FileInfo} {l : List Shdr} {scan : SectionScan (σ := σ)} {t : SymbolTables (σ := σ)}
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (agree : Agree l f) (seen : Seen l l.length scan) (syms : SymbolsOf d l scan t) :
-    t.symbols.val.length = f.symbols.size ∧ ∀ (k : Nat) x, t.symbols.val[k]? = some x → x.st_name.val < t.strtab.val.length := by
+    t.symbols.val.length = f.symbols.size ∧ ∀ (k : Nat) x, t.symbols.val[k]? = some x → x.st_name.val < t.strtab.val.length ∧
+      ∃ s ∈ f.symbols, BaldStage.text t.strtab x.st_name.val = s.name := by
   obtain ⟨_,chosen,_⟩ := header_of ok_
   have tables := LinkObjects.tables ok_
   cases table : scan.symtab with
@@ -130,7 +131,8 @@ theorem names_inside {d : Slice Std.U8} {f : FileInfo} {l : List Shdr} {scan : S
       have : (common r).st_name = r.st_name := by unfold common; split <;> rfl
       rw [this,label,from_]
       obtain ⟨whole,_⟩ | ⟨zero,_⟩ := which
-      · rw [whole]
+      · refine ⟨?_,_,Array.getElem_mem _,text_of whole spelled⟩
+        rw [whole]
         simp only [field,List.length_take,List.length_drop]
         simp only [Nat.add_zero] at *
         omega
@@ -329,7 +331,7 @@ theorem comdats_refuse (layouts : Layouts σ) {o : Object (σ := σ)} {d : Slice
     have chosen : p.section ∈ wanted o.headers.sections.val false ids.val := by
       rw [← placed.sections]; exact List.mem_map_of_mem mem
     obtain ⟨from_,some_⟩ := List.mem_filter.mp chosen
-    refine read_refuses layouts ok_ data agree few gnu many names (fun x here => ⟨groups _ from_ x here,?_⟩) (fun x w here read => ?_) h
+    refine read_refuses layouts ok_ data agree few gnu many (fun k x here => (names k x here).1) (fun x here => ⟨groups _ from_ x here,?_⟩) (fun x w here read => ?_) h
     · simpa [wordsIn,here] using some_
     · have := words_of (ps := alloc.vec.Vec.deref ps) layouts fits groups (by rw [plain]; exact placed) copied (by rw [plain]; exact mem) here read
       rwa [data] at this
