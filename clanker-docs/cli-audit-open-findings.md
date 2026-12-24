@@ -135,6 +135,12 @@ leave it.
   other pairs (a map and `--dependency-file`) the result depends on the order
   in which LLD writes them. Either way, whoever reads one report meets the
   other's text, so an error is more help.
+- An input whose bytes change during the link, at the same or a greater
+  length, can end the link with a panic (exit status 101) instead of an error.
+  No output is published and no cache is written. To give an error, each
+  reader would have to check or copy what it reads from a mapping, which
+  every link would pay for. A shortened input is an error, as that needs only
+  the fault handler.
 
 ## Policy questions
 

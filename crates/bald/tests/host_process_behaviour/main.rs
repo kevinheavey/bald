@@ -20,6 +20,7 @@ mod quick_exit_mapped_inputs;
 mod refused_threads;
 mod replaced_outputs;
 mod reproducer_replays_the_same_image;
+mod shortened_inputs;
 mod symlinked_input_named_as_output;
 mod unseekable_inputs;
 mod verbose_open_order_is_stable;
