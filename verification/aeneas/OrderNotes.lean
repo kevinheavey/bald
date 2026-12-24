@@ -105,7 +105,7 @@ theorem arranged (total : SectionKeys.Total σ)
   · have side : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → WritableLast.Sides s := fun i _ s hs => by
       obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
       exact WritableLast.sides (all i.val t hs)
-    have before : Behind secs mid.val := WritableLast.sorted total secs order mid ready (fun i _ s hs w => by
+    have before : Behind secs mid.val := WritableLast.written_last total secs order mid ready (fun i _ s hs w => by
       obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
       exact (RankFits.fits on tests t (all i.val t hs)).2 w) side run
     refine (behind_iff same _).mpr (behind ((behind_iff same _).mp before) fun i m s' hs' why mem => ?_)
@@ -122,7 +122,7 @@ theorem arranged (total : SectionKeys.Total σ)
   · have known_ : ∀ i ∈ mid.val, ∀ s, secs.val[i.val]? = some s → SectionKeys.Sound s := fun i m s hs => by
       obtain ⟨t,ht,-,o,-⟩ := ready i (perm.subset m)
       rw [hs] at ht; cases ht; exact o
-    have levels := SortLevels.sorted total secs order mid ready (fun i _ s hs w => by
+    have levels := SortLevels.by_level total secs order mid ready (fun i _ s hs w => by
       obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
       exact (RankFits.fits on tests t (all i.val t hs)).2 w) (fun i m s hs => by
       obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
