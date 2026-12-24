@@ -257,8 +257,22 @@ def bound (site : Nat) (k : Key) : Bool :=
       | some (.found row 0) => c.finds k row
       | _ => false
 
-/-- The address of a PLT entry for the function. -/
-def calls (a : Nat) (k : Key) (seen : Bool) : Bool := (c.entry a seen).any (c.bound · k)
+/-- The sections of the program that the file has, with their addresses. -/
+def present : List (Nat × Nat) := (List.range c.program.atoms.size).filterMap fun i =>
+  let a := c.program.atoms[i]!
+  (c.places.base[(a.file,a.data.index)]?).map (i,·)
+
+/-- No variable of the program is this word, so nothing changes it later. -/
+def foreign (site : Nat) : Bool := c.present.all fun (i,base) =>
+  let d := c.data i
+  !d.writes || d.zero && d.tls || d.size == 0 || site+8 ≤ base || base+d.size ≤ site
+
+/-- The loader fills this word for the linker's own use. `slots` keeps such words apart from the variables. -/
+def slotted (e : SystemLink.Entry) : Bool := [some .jump,some .slot].contains (c.view.machine.request e.code)
+
+/-- The address of a PLT entry for the function. Resolvers and the loader also fill pointers of the program, which are not for the PLT. -/
+def calls (a : Nat) (k : Key) (seen : Bool) : Bool := (c.entry a seen).any fun site =>
+  c.bound site k && if c.indirect k then c.foreign site else (c.view.sites[site]?).any c.slotted
 
 /-! ## What a reference finds -/
 
@@ -609,11 +623,6 @@ def holds (i base : Nat) : Bool :=
           d.relocs.any fun r => base+r.offset == w.1 && changes.any fun s => s.1 ≤ r.offset && r.offset+w.2 ≤ s.1+s.2
       | _, _ => false)
 
-/-- The sections of the program that the file has, with their addresses. -/
-def present : List (Nat × Nat) := (List.range c.program.atoms.size).filterMap fun i =>
-  let a := c.program.atoms[i]!
-  (c.places.base[(a.file,a.data.index)]?).map (i,·)
-
 /-- Merged constants are found by their contents instead, and unwind records by the table. -/
 def whole (d : Contribution) : Bool := !mergeable d && !Frames.named d
 
@@ -784,7 +793,7 @@ def applied : Bool := (c.places.startup.all fun (a,b) =>
 def fillable : Bool := (c.view.tags.lookup 22).isSome || (c.view.tags.lookup 30).getD 0 &&& 4 != 0 ||
   c.view.entries.all fun e => c.view.allows 2 e.site (c.view.written c.bytes e)
 
-/-- No word of the GOT that code uses is also a variable of the program, which could change it. -/
+/-- No word of the GOT that code or the PLT uses is also a variable of the program, which could change it. -/
 def slots : Bool :=
   let used := c.present.flatMap fun (i,base) =>
     let d := c.data i
@@ -802,8 +811,9 @@ def slots : Bool :=
       return ((((from_ : Nat)+(← c.displacement (base+r.offset) rule.width)-r.addend) % 2^64).toNat,8,false)
   let own := c.present.filterMap fun (i,base) => let d := c.data i
     if d.writes && !(d.zero && d.tls) && d.size != 0 then some (base,d.size,true) else none
+  let filled := c.view.entries.filterMap fun e => if c.slotted e then some (e.site,8,false) else none
   -- By address, with the ends of the variables and of the words so far.
-  (((used ++ own).mergeSort fun x y => x.1 ≤ y.1).foldl (init := some (0,0)) fun ends (a,n,mine) => do
+  (((used ++ filled ++ own).mergeSort fun x y => x.1 ≤ y.1).foldl (init := some (0,0)) fun ends (a,n,mine) => do
     let (variables,words) ← ends
     guard ((if mine then words else variables) ≤ a)
     return if mine then (max variables (a+n),words) else (variables,max words (a+n))).isSome

@@ -41,7 +41,8 @@ __attribute__((noinline)) int (*look(void))(void) { return chosen; }
 __attribute__((noinline, naked)) int missing(void) { __asm__("cmpq $0, target@GOTPCREL(%rip)\\nsete %al\\nmovzbl %al, %eax\\nret"); }
 __attribute__((noinline, naked)) int remote(void) { __asm__("leaq _GLOBAL_OFFSET_TABLE_(%rip), %rcx\\nmovabsq $target@GOT, %rax\\ncmpq $0, (%rcx,%rax)\\nsete %al\\nmovzbl %al, %eax\\nret"); }
 extern const char zeros[]; __asm__(".pushsection .rozero,\\"a\\",@nobits\\n.globl zeros\\nzeros: .zero 64\\n.popsection");
-int main(void) { cell = 0; if (zeros[5] || mine() != 3) return 2; return first() == second() && known == look() && known() == 1 && !missing() && !remote() && strlen(other) == 13 ? 0 : 1; }
+int (*held)(const char *) = puts;
+int main(void) { if (held("held") < 0) return 4; held = 0; if (puts("again") < 0) return 5; cell = 0; if (zeros[5] || mine() != 3) return 2; if (known != look() || known() != 1) return 3; known = 0; return first() == second() && chosen() == 1 && !missing() && !remote() && strlen(other) == 13 ? 0 : 1; }
 """
 
 # Two names for one indirect function, and startup code like that of the C library, which calls the resolvers and can look for the program
@@ -218,6 +219,26 @@ def aimed(data):
             stop += 4+u("<I", data, stop)[0]
         if text and stop+4 <= text[4]+text[5]:
             out["no end of the unwind records"] = data[:stop]+b"\xf0\xff\xff\x0f"+data[stop+4:]
+
+    # A resolver can also fill a pointer of the program. No other code should jump through it.
+    pointer = at["known"][0]
+    fills = [(row, *u("<QQQ", data, row)) for s in table if s[1] == 4 for row in range(s[4], s[4]+s[5], 24)]
+    function = next((f for _, site, info, f in fills if site == pointer and info == 37), None)
+    slot = next((site for _, site, info, f in fills if f == function and info == 37 and site != pointer), None)
+    if function and slot:
+        for p in range(code[2], code[2]+code[5]-6):
+            if data[p:p+2] == b"\xff\x25" and p-code[2]+code[3]+6+u("<i", data, p+2)[0] == slot:
+                out["a jump through a variable"] = data[:p+2]+struct.pack("<i", pointer-(p-code[2]+code[3]+6))+data[p+6:]
+
+    # The loader fills a pointer to a function of a library, too.
+    pointer = at["held"][0]
+    fills = [(site, info >> 32, info % 2**32) for s in table if s[1] == 4 for site, info, _ in struct.iter_unpack("<QQQ", data[s[4]:s[4]+s[5]])]
+    symbol = next((n for site, n, kind in fills if site == pointer and kind == 1), None)
+    slot = next((site for site, n, kind in fills if n == symbol and kind in (6, 7)), None)
+    if symbol and slot:
+        for p in range(code[2], code[2]+code[5]-6):
+            if data[p:p+2] == b"\xff\x25" and p-code[2]+code[3]+6+u("<i", data, p+2)[0] == slot:
+                out["a call of a library through a variable"] = data[:p+2]+struct.pack("<i", pointer-(p-code[2]+code[3]+6))+data[p+6:]
 
     def turn(what, function, opcode, length, to):
         """The instruction with this start in a function gets another address."""
