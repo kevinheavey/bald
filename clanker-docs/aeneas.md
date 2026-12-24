@@ -436,7 +436,7 @@ The suite replaced 379 Kani harnesses:
   ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). COMDAT groups, section
   classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ReaderFile](../verification/aeneas/ReaderFile.lean): `relas_for` returns the relocations that the reference reads for each
-  loaded section, if [the CREL decoders](link-reference.md#reading-objects) do what `Decoders` says. To go over a function with many early
+  loaded section, unless Bald [marked the file](link-reference.md#reading-objects) as an image that it converted. To go over a function with many early
   returns, state what holds of every result (`Every` in [ReaderSlots](../verification/aeneas/ReaderSlots.lean)) and let `paths` split it.
 - [GroupHashes](../verification/aeneas/GroupHashes.lean): the row of each global in `hash_globals` holds the length of its name
   and the two hashes that `c_str_hash2` gives, also when threads share the work.
@@ -472,11 +472,12 @@ The suite replaced 379 Kani harnesses:
   that the lemma does not fit, which took 40 of 56 seconds. [ReturnsOutside](../verification/aeneas/ReturnsOutside.lean) lists what
   is assumed. [ReturnsReader](../verification/aeneas/ReturnsReader.lean) shows that a call returns and what it returns at the
   same time (`Yields`), for counters that must not overflow. [ObjectParses](../verification/aeneas/ObjectParses.lean) concludes that `object_file` accepts every object that is not malformed.
-- [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
-  reference decodes it to the same rows, for any table, and no symbol is above the maximum that
-  it returns. The model of `MaybeUninit` fails on a slot that was not written.
-  [CrelCompact](../verification/aeneas/CrelCompact.lean): the same for `try_decode_compact_into`,
-  whose twelve-byte rows expand to the reference's rows.
+- [CrelRows](../verification/aeneas/CrelRows.lean): if the parser decodes a CREL table, the reference decodes it to the same rows,
+  for any table, and the largest symbol is the one that Bald returns. The model of `MaybeUninit` fails on a slot that was not
+  written. [CrelCompact](../verification/aeneas/CrelCompact.lean): the same for twelve-byte rows, which expand to the
+  reference's rows. [CrelReturns](../verification/aeneas/CrelReturns.lean): the decoder returns for any bytes, and refuses only a
+  table that the reference refuses. [CrelWords](../verification/aeneas/CrelWords.lean) says the same about addends that lie in the
+  contents of the section.
 - [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
   member that defines a symbol, in archive order, for any members and symbols. The index with
   one provider per symbol accepts exactly distinct IDs inside its domain.
