@@ -805,6 +805,7 @@ fn place(
         bald_elf_ctf::relink::replace(par, context, &parsed.elf, &ctf_inputs, &mut patched)
             .map_err(|error| error.to_string())?;
     }
+    bald_elf_replace_pointers_debug::follow(par, &parsed.elf, parsed.machine, &shelf, &mut patched);
     gc.record(&mut patched.state, changed.len())?;
     timer.phase("replace-plan");
     drop(checked);

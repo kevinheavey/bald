@@ -5,6 +5,7 @@ mod replace_imports;
 mod replace_initializers;
 mod replace_leftovers;
 mod replace_pointers;
+mod replace_pointers_debug;
 mod replace_tls;
 mod replace_tools;
 

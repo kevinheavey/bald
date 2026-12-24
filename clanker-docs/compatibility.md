@@ -1025,9 +1025,7 @@ is laid out again, or the link runs in full if that is more than a patch
 lays out. So pointers to a function are always equal.
 
 What stays the jump's: the personality routine that unwind records name,
-`DT_INIT`, `DT_FINI` and the entry point, which are called, and an address
-in the debug information of an object left alone that names a function by a
-template argument. A program that finds code by the displacement of a call
+`DT_INIT`, `DT_FINI` and the entry point, which are called. A program that finds code by the displacement of a call
 instruction still meets a jump: link it with `--no-incremental`.
 
 Data right before a function's entry (GHC's info tables, the type hashes of
@@ -1035,6 +1033,22 @@ Data right before a function's entry (GHC's info tables, the type hashes of
 address and moves with it. PE and Mach-O patches, which leave pointers at
 the jump, lay out the users of such a function again. Their symbols have no
 sizes, so only bytes that no code could end in are known as data.
+
+Debug information of an object left alone holds a moved function's address
+too, by its symbol: Clang gives that of a function of any object that is a
+template's argument, in `.debug_info` or, for DWARF 5 and split DWARF,
+`.debug_addr`; GCC only that of a function of the same object, which may be a
+COMDAT copy of the edited one's. A patch writes the body's address there
+(`bald-elf-replace-pointers-debug`), as a full link does. (Ranges, line tables
+and `.debug_aranges` tell of the object's own code, by its sections.) The
+cache keeps no relocations of these sections, so it searches the image's parts
+of the objects that name the function for the old address, and reads only the
+objects that have it there. An object's `.debug_info` is skipped if its unit
+indexes `.debug_addr`, or if GCC wrote it and the function is not the
+object's own. Nothing refuses the patch for a field it cannot tell: these keep
+the address of the full link, where the jump is. They are those of sections
+the link compressed (`--compress-debug-sections`), and `function+offset` in an
+object that nowhere has the address itself.
 
 Unchanged callers still call the jump, and a debugger's `step` goes over a
 call to code without lines. So `.symtab` names the jump to `f` as a compiler

@@ -22,7 +22,7 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_arch::Machine;
 use bald_elf_replace_elf::{Rela, u64_at};
 use bald_elf_replace_image::Image;
-use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs::{Moved, MovedFunction, Namer, Shelf};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_plan::Plan;
@@ -71,6 +71,7 @@ struct Found {
     words: Vec<Word>,
     /// Code and distances: places in the file.
     fields: Vec<(u64, Vec<u8>)>,
+    namers: Vec<Namer>,
 }
 
 /// One placed section of an object the patch leaves alone.
@@ -330,7 +331,8 @@ impl Search<'_, '_, '_> {
         let gone: FxHashSet<&str> =
             shelf.others.changes.churn.iter().flat_map(|churn| churn.removed.iter().map(String::as_str)).collect();
         let entries: Vec<_> = shelf.loaded.index.iter().collect();
-        let said: Vec<(String, &EntryView<'_>, Result<Found, Miss>)> = (par.into_iter(entries))
+        type Said<'e, 'l> = Option<(String, &'e EntryView<'l>, Result<Found, Miss>)>;
+        let (namers, said): (Vec<_>, Vec<Said<'_, '_>>) = (par.into_iter(entries))
             .filter_map(|(&key, entry)| {
                 let wanted: Vec<(u32, usize)> = (entry.meta().iter().zip(0..))
                     .filter_map(|(meta, at)| Some((at, *self.named.get(&(meta.len, meta.h, meta.c))?)))
@@ -340,21 +342,26 @@ impl Search<'_, '_, '_> {
                 if wanted.is_empty() && whole {
                     return None;
                 }
+                // (Bit 20 of a record: the object defines the name.)
+                let own = |&(at, index): &(u32, usize)| (index, entry.meta()[at as usize].flags & 1 << 20 != 0);
+                let namer = Namer { key: key.to_vec(), functions: wanted.iter().map(own).collect() };
                 let key = std::str::from_utf8(key).ok()?;
                 let stable = stable(key);
                 if keys.contains(stable.as_str()) || state.contains_key(stable.as_str()) || gone.contains(key) {
-                    return None;
+                    return Some((namer, None));
                 }
                 let mut found = Found::default();
                 let said = if whole { self.recorded(entry, &wanted, &mut found) } else { Err(Miss::Unreadable) };
-                match said.map(|()| found) {
+                let said = match said.map(|()| found) {
                     Ok(found) if found.words.is_empty() && found.fields.is_empty() => None,
                     said => Some((stable, entry, said)),
-                }
+                };
+                Some((namer, said))
             })
-            .collect();
+            .unzip();
+        found.namers = namers;
         let mut read: FxHashMap<String, Option<&EntryView<'_>>> = FxHashMap::default();
-        for (key, entry, said) in said {
+        for (key, entry, said) in said.into_iter().flatten() {
             match said {
                 Ok(mut more) => {
                     found.words.append(&mut more.words);
@@ -516,6 +523,7 @@ pub fn pointers(
     plan: &Plan,
     (movable, aliased): (&FxHashSet<Vec<u8>>, &FxHashSet<Vec<u8>>),
 ) -> Result<Pointers, Refused> {
+    shelf.moved.take();
     if plan.thunks.is_empty() && image.pinned.is_empty() {
         return Ok(Pointers::default());
     }
@@ -563,8 +571,16 @@ pub fn pointers(
         replaced: bald_elf_replace_plan::replaced::<false>(&objects),
     };
     let found = search.everywhere(par, shelf, changed);
-    match found.and_then(|found| search.settle(par, found, &mut pointers)) {
-        Ok(()) => Ok(pointers),
+    let settled = found.and_then(|mut found| {
+        let namers = std::mem::take(&mut found.namers);
+        search.settle(par, found, &mut pointers).map(|()| namers)
+    });
+    match settled {
+        Ok(namers) => {
+            let function = |m: &Move<'_>| MovedFunction { name: m.name.to_vec(), was: m.was, now: m.now };
+            shelf.moved.replace(Moved { functions: moves.iter().map(function).collect(), namers });
+            Ok(pointers)
+        }
         Err(Miss::Unproven(index)) => Err(refused(Some(index))),
         Err(Miss::Unreadable | Miss::Unrecorded) => Err(refused(None)),
     }
