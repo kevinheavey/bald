@@ -141,6 +141,9 @@ structure Loaded (rules : plain.Rules) (T : Section → plain.Traits) (order : S
     g'.vaddr.val + g'.memsz.val = if (rules.relro && (T s).relro) = true then Mir.up (fin s') rules.pages.relro.val else fin s'
   /-- Only the LOAD of the headers starts before the cursors. -/
   fresh : lead = false → Mir.up c.address.val rules.pages.load.val ≤ g'.vaddr.val ∧ c.offset.val ≤ g'.offset.val
+  /-- The LOAD goes no further than the cost of its sections and a page at each end. -/
+  reach : c'.address.val + spent rules T order ss g.first.val g.first.val ≤
+    c.address.val + (rules.pages.load.val + rules.pages.relro.val) + spent rules T order ss g.first.val (g.last.val + 1)
 
 /-- Where the headers end, in memory and in the file. -/
 structure Headers (rules : plain.Rules) (base : Std.U64) (c : plain.Cursor) : Prop where
@@ -222,7 +225,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   have co₃ : c₃.offset.val = c₂.offset.val := congrArg _ file.1
   have onPage : p.val % rules.pages.load.val = v.val % rules.pages.load.val := mod_.symm
   have back {i t} (h : Within g i) (k : ss'[i]? = some t) := state.spread.back h k
-  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.symm.trans k),?_,?_,?_⟩
+  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.symm.trans k),?_,?_,?_,?_⟩
   · intro _ i a b h q r z
     cases on : w₂.relro with
     | false => exact le_trans (state.shield.shut on i a b h q r z) grown
@@ -275,6 +278,19 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
     have far := start.fresh (by rintro ⟨rfl,b⟩; simp [b] at no)
     rw [va,fa]
     exact ⟨far.2.2.1,far.2.2.2.1⟩
+  · have shut_ : c₃.address.val ≤ c₂.address.val + rules.pages.relro.val := by
+      rw [x.memory.2]
+      split
+      · exact (skew_min _ 0 _ (valid_pos fit.relro)).2.2.1.le
+      · omega
+    obtain ⟨z,le,near⟩ : ∃ z ≤ c.address.val + rules.pages.load.val, c₁.address.val ≤ Mir.up z s.align.val := by
+      by_cases lead : previous = none ∧ rules.apart = false
+      · obtain ⟨-,-,rfl⟩ := start.headers lead.1 lead.2
+        exact ⟨_,Nat.le_add_right ..,(aligned _ _ (valid_pos (aligns s (List.mem_of_getElem? at_)))).1⟩
+      · obtain ⟨z,le,is⟩ := start.near lead
+        exact ⟨z,le,by rw [← (start.fresh lead).1,is]⟩
+    have := state.reach rfl (by omega) z s at_ near
+    omega
 
 /-! ## All LOADs -/
 
@@ -293,6 +309,9 @@ structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Sli
   rest : ∀ k, n ≤ k → gs'[k]? = gs[k]?
   mapped : ∀ k g g', k < n → gs[k]? = some g → gs'[k]? = some g' → Mapped rules ss' g g' ∧
     g'.vaddr.val + g'.memsz.val ≤ c'.address.val ∧ g'.offset.val + g'.filesz.val ≤ c'.offset.val
+  /-- What `Loaded.reach` says about all of them. -/
+  reach : ∀ m, (∀ k g, k < n → gs[k]? = some g → g.last.val < m) →
+    c'.address.val ≤ c.address.val + n * (rules.pages.load.val + rules.pages.relro.val) + spent rules T order ss 0 m
   /-- LOADs share neither pages nor bytes of the file. -/
   order : ∀ j k g h, j < k → k < n → gs'[j]? = some g → gs'[k]? = some h →
     Mir.up (g.vaddr.val + g.memsz.val) rules.pages.load.val ≤ h.vaddr.val ∧ g.offset.val + g.filesz.val ≤ h.offset.val
@@ -315,6 +334,7 @@ theorem Mapped.keep {rules ss ss' g g'} (m : Mapped rules ss g g') (h : ∀ i, W
 theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g g' : Segment} (fit : Fit rules)
     (x : Laid rules T order n gs gs' c c₁ ss ss₁) (at_ : gs[n]? = some g)
     (before : ∀ k h i j, k < n → gs[k]? = some h → Within h i → Within g j → i < j)
+    (below : ∀ k h, k < n → gs[k]? = some h → h.last.val < g.first.val) (some_ : g.first.val ≤ g.last.val)
     (y : Loaded rules T order (n == 0 && !rules.apart) g g' c₁ c₂ ss₁ ss₂) :
     Laid rules T order (n + 1) gs (gs'.set n g') c c₂ ss ss₂ := by
   have early i j (h : Covered gs n i) (k : Within g j) : i < j := by
@@ -337,7 +357,7 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
   have a₁ := x.later
   have a₂ := y.later
   refine ⟨(x.spread.join y.spread early ⟨a₁.1,le_rfl,a₂.1⟩ ⟨a₁.2,le_rfl,a₂.2⟩).cast split,⟨?_,?_⟩,
-    ⟨by omega,by omega⟩,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_⟩
+    ⟨by omega,by omega⟩,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_,?_⟩
   · intro _ i s s' h f f' z
     rcases (split i).mp h with h|h
     · rw [kept i h] at f'
@@ -373,6 +393,15 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
     · rw [old k e] at f'
       obtain ⟨m,p,q⟩ := x.mapped k h h' (by omega) f f'
       exact ⟨m.keep fun i w => kept i ⟨k,h,by omega,f,w⟩,by omega,by omega⟩
+  · intro m high
+    have a := x.reach g.first.val below
+    have b := y.reach
+    have d := spent_between (rules := rules) (T := T) (order := order) (ss := ss) (ss₁ := ss₁) (low := 0) (low₁ := g.first.val)
+      (show g.first.val ≤ g.last.val + 1 by omega) fun i p q =>
+        cost_le (Nat.zero_le _) (fun j u v => fresh j ⟨u,by omega⟩) p
+    have e := spent_mono rules T order ss 0 (show g.last.val + 1 ≤ m from high n g (by omega) at_)
+    rw [Nat.add_mul,Nat.one_mul]
+    omega
   · intro j k h h' lt most f f'
     rw [old j (by omega)] at f
     by_cases e : k = n
@@ -429,7 +458,7 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
       ⟨le_rfl,le_rfl⟩,⟨⟨0#u64,0#u64,false,false,none⟩,fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),by simp⟩,
-      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ k _ _ _ lt => absurd lt (by omega),
+      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ k _ _ _ lt => absurd lt (by omega),
         fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩
@@ -472,7 +501,10 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
     have := state.next fit at_ (fun j h a b lt f p q => by
       have := List.pairwise_iff_getElem.mp sorted j k.val (List.getElem?_eq_some_iff.mp f).1 more lt
       rw [(List.getElem?_eq_some_iff.mp f).2,(List.getElem?_eq_some_iff.mp at_).2] at this
-      have := p.2; have := q.1; omega) y
+      have := p.2; have := q.1; omega) (fun j h lt f => by
+      have := List.pairwise_iff_getElem.mp sorted j k.val (List.getElem?_eq_some_iff.mp f).1 more lt
+      rw [(List.getElem?_eq_some_iff.mp f).2,(List.getElem?_eq_some_iff.mp at_).2] at this
+      exact this) low y
     simpa using this
 
 #print axioms laid

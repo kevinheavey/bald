@@ -46,7 +46,7 @@ theorem placed (total : SectionKeys.Total σ)
         A.memory.val < 2^47 →
         ∃ (loaded_ final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss ss' : List Step.Section),
           outs₂ = over DefaultCalls.given final_ ∧ LoadBody.Ordered outs' order.slice ss ∧
-          DefaultStage.Loads outs' loaded_ order.slice o bss ss ss' ∧
+          DefaultStage.Loads outs' loaded_ order.slice o bss T v.val.length A.memory.val ss ss' ∧
           FilePlaces.Placed (over DefaultCalls.filed loaded_) (over DefaultCalls.filed final_) order.slice finish.val A.file.val ∧
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →

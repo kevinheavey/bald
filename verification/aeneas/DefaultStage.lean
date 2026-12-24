@@ -97,13 +97,15 @@ theorem moved {outs' : Slice Step.Section} {outs₃ : Slice FilePlaces.Section} 
 
 /-- The loaded part of the link: `ss` and `ss'` are its sections in their order in the file, before and after they have places. -/
 structure Loads (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (o : Options) (bss : Option Std.Usize)
-    (ss ss' : List Step.Section) : Prop where
+    (T : Step.Section → bald_layout_builtin_step.plain.Traits) (n top : Nat) (ss ss' : List Step.Section) : Prop where
   row : LoadBody.Ordered outs' order ss'
   others : LoadBody.Others order outs outs'
   chosen : bald_layout_builtin_step.plain.padded_bss outs o.word = ok bss
   padded : Padded (ruled o bss) order ss ss'
   keeps : ss'.length = ss.length ∧ ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' →
     s'.flags = s.flags ∧ s'.sh_type = s.sh_type ∧ s.size.val ≤ s'.size.val
+  /-- The addresses go from the end of the headers to `top`, which the sizes and the number of LOADs `n` limit. -/
+  near : Near (ruled o bss) T order ss ss' n (UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers) top
 
 /-- `assign` gives the output sections, the LOADs and the RELRO range of stage 85. The end of the loaded part of the file
 is `finish`. The sections that the link does not load follow it. -/
@@ -115,7 +117,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     {g : alloc.vec.Vec Given.Segment} (is : g.val = v.val.map back) {A : Addresses} {outs₂ : Slice Given.Section}
     (run : assign (σ := Unit) (over given outs) order g o = ok (.Ok A,outs₂)) (low : A.memory.val < 2^47) :
     ∃ (outs' final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss' : List Step.Section), outs₂ = over given final_ ∧
-      Loads outs outs' order o bss ss ss' ∧
+      Loads outs outs' order o bss T v.val.length A.memory.val ss ss' ∧
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
@@ -183,7 +185,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   | Ok u₂ =>
   simp only [uncurry_apply_pair,Result.ok.injEq,Prod.mk.injEq,core.result.Result.Ok.injEq] at run
   obtain ⟨rfl,rfl⟩ := run
-  obtain ⟨v₂,finish,ss',runO',row',others,starts,padded,laid⟩ := spec rfl low (vec closed segs') (vec_val _ _)
+  obtain ⟨v₂,finish,ss',runO',row',others,starts,padded,near,laid⟩ := spec rfl low (vec closed segs') (vec_val _ _)
   have joined : (w,file') = (v₂,finish) := by
     refine inj (runO.symm.trans (Eq.trans ?_ runO'))
     have a : vec mapped (vec (fun g => back (closed g)) segs') = vec closed segs' := vec_ext (by simp only [vec_val,List.map_map]; rfl)
@@ -231,7 +233,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     simpa using this
   have placed := placed rfl
   have there : over filed (over unfiled outs₅) = outs₅ := over_over (fun _ => rfl) outs₅
-  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps⟩,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,isA ▸ near⟩,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
   have segments : a.segments = w.val.map final := by
     rw [segments,vec_val,List.map_map]; rfl
   let a₀ : BaldStage.Addresses := { a with outputs := outs'.val.map staged }

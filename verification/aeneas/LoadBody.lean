@@ -226,6 +226,131 @@ theorem At.right {rules T ss ss₂ s} {P Q R : Nat → Prop} (y : At rules T ss 
   · exact none_ j t r h
   · exact all_ j t r lt h
 
+/-! ## How far the sections can go -/
+
+/-- RELRO protects the section, which can be empty. -/
+def covered (rules : plain.Rules) (T : Section → plain.Traits) (s : Section) : Prop :=
+  overlay s = false ∧ (rules.relro && (T s).relro) = true
+
+/-- RELRO ends before the section at position `i`: it protects one from `low` on, and all between the two. -/
+def Edge (rules : plain.Rules) (T : Section → plain.Traits) (ss : List Section) (low i : Nat) : Prop :=
+  ∃ j s, low ≤ j ∧ j < i ∧ ss[j]? = some s ∧ covered rules T s ∧ ∀ m t, j < m → m < i → ss[m]? = some t → ¬exposed rules T t
+
+open Classical in
+/-- The most that the section at position `i` adds to the address: its size, its alignment, the padding of `.bss`, and a page
+where RELRO ends. The header of a lazy GOT can need a page too. -/
+noncomputable def cost (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (low i : Nat) : Nat :=
+  match ss[i]? with
+  | none => 0
+  | some s => if overlay s = true then s.align.val else s.size.val + s.align.val + (if grows rules order i then rules.word.val else 0) +
+      (if (T s).lazy = true then rules.pages.relro.val + s.align.val
+        else if exposed rules T s ∧ Edge rules T ss low i then rules.pages.relro.val else 0)
+
+/-- The cost of the first `n` positions. -/
+noncomputable def spent (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (low : Nat) : Nat → Nat
+  | 0 => 0
+  | n + 1 => spent rules T order ss low n + cost rules T order ss low n
+
+theorem spent_mono (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (low : Nat) {m n : Nat} (le : m ≤ n) :
+    spent rules T order ss low m ≤ spent rules T order ss low n := by
+  induction n with
+  | zero => obtain rfl : m = 0 := by omega
+            exact le_rfl
+  | succ n ih =>
+    rcases Nat.lt_or_ge n m with h|h
+    · obtain rfl : m = n + 1 := by omega
+      exact le_rfl
+    · exact le_trans (ih h) (Nat.le_add_right ..)
+
+theorem spent_between {rules : plain.Rules} {T : Section → plain.Traits} {order : Slice Id} {ss ss₁ : List Section} {low low₁ a b : Nat} (le : a ≤ b)
+    (each : ∀ i, a ≤ i → i < b → cost rules T order ss₁ low₁ i ≤ cost rules T order ss low i) :
+    spent rules T order ss₁ low₁ b + spent rules T order ss low a ≤ spent rules T order ss low b + spent rules T order ss₁ low₁ a := by
+  induction b with
+  | zero => obtain rfl : a = 0 := by omega
+            exact le_rfl
+  | succ b ih =>
+    rcases Nat.lt_or_ge b a with h|h
+    · obtain rfl : a = b + 1 := by omega
+      omega
+    · have := ih h fun i x y => each i x (by omega)
+      have := each b h (by omega)
+      simp only [spent]; omega
+
+/-- The cost depends only on the sections of the LOAD, and counts more from an earlier position on. -/
+theorem cost_le {rules : plain.Rules} {T : Section → plain.Traits} {order : Slice Id} {ss ss₁ : List Section} {low low₁ i : Nat} (le : low ≤ low₁)
+    (same : ∀ j, low₁ ≤ j → j ≤ i → ss₁[j]? = ss[j]?) (from_ : low₁ ≤ i) : cost rules T order ss₁ low₁ i ≤ cost rules T order ss low i := by
+  classical
+  unfold cost
+  rw [same i from_ le_rfl]
+  split
+  · exact le_rfl
+  split
+  · exact le_rfl
+  refine Nat.add_le_add_left ?_ _
+  split
+  · exact le_rfl
+  split
+  · rename_i h
+    obtain ⟨x,j,s,a,b,f,c,all_⟩ := h
+    rw [ite_eq_left ⟨x,j,s,by omega,b,(same j a (by omega)).symm.trans f,c,fun m t p q g => all_ m t p q ((same m (by omega) (by omega)).trans g)⟩]
+  · exact Nat.zero_le _
+
+/-- One section stays within its cost. An address that is already aligned for it does not pay for the alignment again. -/
+theorem step_cost {rules : plain.Rules} {T : Section → plain.Traits} {order : Slice Id} {ss : List Section} {low k : Nat} {s s' : Section}
+    {bss : Bool} {w w' : plain.Within} {c c' : plain.Cursor} (at_ : ss[k]? = some s) (flag : bss = true → grows rules order k)
+    (y : Put rules bss (T s) s s' w w' c c') (align : valid s.align.val) (edge : w.relro = true → Edge rules T ss low k) :
+    c'.address.val ≤ c.address.val + cost rules T order ss low k ∧
+      (w.relro = false → ∀ x, c.address.val ≤ Mir.up x s.align.val → c'.address.val ≤ x + cost rules T order ss low k) := by
+  classical
+  have pos := valid_pos align
+  have top (x : Nat) : Mir.up x s.align.val < x + s.align.val := (skew_min x 0 _ pos).2.2.1
+  have reach := y.reach
+  have wide := y.wide
+  have pad : (if bss = true then rules.word.val else 0) ≤ (if grows rules order k then rules.word.val else 0) := by
+    cases bss
+    · simp
+    · rw [ite_eq_left rfl,ite_eq_left (flag rfl)]
+  unfold cost
+  rw [at_]
+  simp only
+  cases own : overlay s with
+  | true =>
+    simp only [own,ite_true,Nat.add_zero] at reach ⊢
+    refine ⟨by have := top c.address.val; omega,fun _ x near => ?_⟩
+    have again : Mir.up c.address.val s.align.val ≤ Mir.up x s.align.val :=
+      (aligned c.address.val _ pos).2.2 _ near (aligned x _ pos).2.1
+    have := top x; omega
+  | false =>
+    simp only [own,Bool.false_eq_true,ite_false] at reach ⊢
+    by_cases eager : (T s).lazy = true
+    · have t : toll rules (T s) w.relro = rules.pages.relro.val := ite_eq_left (.inl eager)
+      rw [t] at reach
+      rw [ite_eq_left eager]
+      have := top (c.address.val + rules.pages.relro.val)
+      exact ⟨by omega,fun _ x near => by have := top x; omega⟩
+    · rw [ite_eq_right eager]
+      cases run : w.relro with
+      | false =>
+        have t : toll rules (T s) w.relro = 0 := ite_eq_right (by simp [eager,run])
+        rw [t,Nat.add_zero] at reach
+        refine ⟨by have := top c.address.val; omega,fun _ x near => ?_⟩
+        have again : Mir.up c.address.val s.align.val ≤ Mir.up x s.align.val :=
+          (aligned c.address.val _ pos).2.2 _ near (aligned x _ pos).2.1
+        have := top x; omega
+      | true =>
+        refine ⟨?_,fun h => by cases h⟩
+        cases kept : (rules.relro && (T s).relro) with
+        | true =>
+          have t : toll rules (T s) w.relro = 0 := ite_eq_right (by simp [eager,kept])
+          rw [t,Nat.add_zero] at reach
+          have := top c.address.val; omega
+        | false =>
+          have t : toll rules (T s) w.relro = rules.pages.relro.val := ite_eq_left (.inr ⟨run,kept⟩)
+          rw [t] at reach
+          have leaves : exposed rules T s ∧ Edge rules T ss low k := ⟨⟨own,kept⟩,edge run⟩
+          rw [ite_eq_left leaves]
+          have := top (c.address.val + rules.pages.relro.val); omega
+
 /-- The positions `first` to `n`, without the last one, have places. -/
 structure Filled (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (first n : Nat)
     (w w' : plain.Within) (c c' : plain.Cursor) (ss' : List Section) : Prop where
@@ -238,10 +363,16 @@ structure Filled (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   quiet : (w.relro = true → c.relro_start ≠ none) → Quiet rules T ss (fun i => first ≤ i ∧ i < n) c c'
   ends : ∀ k s s', first ≤ k → k + 1 = n → ss[k]? = some s → ss'[k]? = some s' → overlay s' = false →
     c'.address.val = fin s' ∧ (0 < s'.size.val → w'.relro = (rules.relro && (T s).relro))
+  idle : n = first → w' = w ∧ c' = c
+  /-- RELRO goes on only after a section that it protects. -/
+  edge : w.relro = false → w'.relro = true → Edge rules T ss first n
+  /-- The addresses go no further than the cost of the sections. The LOAD can start aligned for the first one. -/
+  reach : w.relro = false → first < n → ∀ x s, ss[first]? = some s → c.address.val ≤ Mir.up x s.align.val →
+    c'.address.val + spent rules T order ss first first ≤ x + spent rules T order ss first n
 
 theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s s' : Section} {id : Id} {bss : Bool} (fit : Fit rules)
     (x : Filled rules T order ss first k w w' c c' ss') (low : first ≤ k) (at_ : ss[k]? = some s) (is : order.val[k]? = some id)
-    (flag : bss = true → grows rules order k) (y : Put rules bss (T s) s s' w' w'' c' c'') :
+    (flag : bss = true → grows rules order k) (align : valid s.align.val) (y : Put rules bss (T s) s s' w' w'' c' c'') :
     Filled rules T order ss first (k + 1) w w'' c c'' (ss'.set k s') := by
   have page := valid_pos fit.relro
   have here : ss'[k]? = some s := (x.spread.rest k (by omega)).trans at_
@@ -254,7 +385,7 @@ theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s 
   have new : (ss'.set k s')[k]? = some s' := List.getElem?_set_self len
   have old i (h : i < k) : (ss'.set k s')[i]? = ss'[i]? := List.getElem?_set_ne (by omega)
   refine ⟨whole,⟨y.line.1.trans x.line.1,y.line.2.1.trans x.line.2.1,y.line.2.2⟩,
-    ⟨by have := x.later; have := y.later; omega,by have := x.later; have := y.later; omega⟩,⟨?_,?_⟩,⟨?_,?_⟩,?_,?_,?_⟩
+    ⟨by have := x.later; have := y.later; omega,by have := x.later; have := y.later; omega⟩,⟨?_,?_⟩,⟨?_,?_⟩,?_,?_,?_,fun h => absurd h (by omega),?_,?_⟩
   · intro i r ⟨a,b⟩ f z
     by_cases e : i = k
     · subst e
@@ -325,6 +456,31 @@ theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s 
     obtain rfl := Option.some.inj (at_.symm.trans f)
     obtain rfl := Option.some.inj (new.symm.trans f')
     exact y.ends (by rw [← m.kinds.1]; exact own)
+  · intro off on
+    rcases y.goes_on on with ⟨kept,live⟩|⟨run,none_⟩
+    · exact ⟨k,s,low,by omega,at_,⟨by rw [← m.kinds.1]; exact live.1,kept⟩,fun _ _ a b => absurd a (by omega)⟩
+    · obtain ⟨j,t,ge,lt,f,c_,all_⟩ := x.edge off run
+      refine ⟨j,t,ge,by omega,f,c_,fun i u a b g => ?_⟩
+      by_cases h : i = k
+      · subst h
+        obtain rfl := Option.some.inj (at_.symm.trans g)
+        rcases none_ with z|z
+        · exact fun h => by rw [h.1] at z; cases z
+        · exact fun h => by rw [h.2] at z; cases z
+      · exact all_ i u a (by omega) g
+  · intro off _ z t f near
+    have pay := step_cost at_ flag y align fun run => x.edge off run
+    have next_ : spent rules T order ss first (k + 1) = spent rules T order ss first k + cost rules T order ss first k := rfl
+    rw [next_]
+    rcases Nat.eq_or_lt_of_le low with e|lt
+    · subst e
+      obtain ⟨rfl,rfl⟩ := x.idle rfl
+      obtain rfl := Option.some.inj (at_.symm.trans f)
+      have := pay.2 off z near
+      omega
+    · have := x.reach off lt z t f near
+      have := pay.1
+      omega
 
 theorem Filled.start (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (n : Nat)
     (w : plain.Within) (c : plain.Cursor) (line : Line w c) : Filled rules T order ss n n w w c c ss :=
@@ -332,7 +488,7 @@ theorem Filled.start (rules : plain.Rules) (T : Section → plain.Traits) (order
     ⟨fun i _ h => absurd h (by omega),fun i _ h => absurd h (by omega)⟩,
     ⟨fun _ i _ _ h => absurd h (by omega),fun i _ _ _ _ _ h => absurd h (by omega)⟩,
     fun before => ⟨fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),before⟩,fun _ _ _ j _ h => absurd h (by omega),
-    fun k _ _ a b => absurd a (by omega)⟩
+    fun k _ _ a b => absurd a (by omega),fun _ => ⟨rfl,rfl⟩,fun off on => absurd (off.symm.trans on) (by simp),fun _ h => absurd h (lt_irrefl _)⟩
 
 /-- The tests on sections that the caller supplies: any that always return. -/
 def Tests {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f : F) (T : Section → plain.Traits) : Prop :=
@@ -396,7 +552,7 @@ theorem section_run {F : Type} (inst : core.ops.function.Fn F Section plain.Trai
     obtain ⟨k',u1,u2,u3⟩ := LoopRun.up k (by omega)
     obtain ⟨o₂,others₂⟩ := o'.write s' is jv
     refine ⟨(outs.set j s',w₂,c₂,k'),?_,by omega,u3,by omega,by omega,_,o₂,others.trans others₂,
-      state.next fit le at_ is flag (spec rfl)⟩
+      state.next fit le at_ is flag (aligns _ (List.mem_of_getElem? at_)) (spec rfl)⟩
     simp [core.option.Option.is_none,u1,u2,lift]
 
 #print axioms section_run
