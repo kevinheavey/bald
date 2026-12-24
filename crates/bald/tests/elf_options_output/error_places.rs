@@ -179,6 +179,36 @@ fn undefined_references_name_the_labels_that_gnu_ld_names() {
     }
 }
 
+/// Nor does it name a compiler's label in a function whose lines or bytes
+/// hold the reference.
+#[test]
+fn undefined_references_name_the_function_around_a_label() {
+    // Without lines, bytes of the function found last still belong to it.
+    let bytes = "__asm__(\".text\\n.globl f\\n.type f,%function\\nf: .long missing\\n.Lkept: .long missing\\n\"\n\
+                 \".size f,.-f\\n\");\n";
+    let source = "extern int m(int); extern int v;\n\
+                  static int __attribute__((noinline)) st(int x) { return m(x) + v; }\n\
+                  int __attribute__((noinline)) f(int x) { for (int i = 0; i < x; i++) x += m(i); return st(x) * 2; }\n\
+                  int _start(int x) { return f(x); }\n";
+    for triple in ["x86_64-linux-gnu", "aarch64-linux-gnu", "loongarch64-linux-gnu", "riscv64-linux-gnu"] {
+        let compiler = format!("{triple}-gcc");
+        if !bald_test_support_base::elf_tools::available(&compiler) {
+            eprintln!("skipping: no {triple} compiler");
+            continue;
+        }
+        for (source, flags, named) in
+            [(source, &["-O2", "-g", "-Wa,-L"][..], &["st", "f"][..]), (bytes, &["-Wa,-L"], &["f"])]
+        {
+            let t = TestDir::new();
+            compile(&t, &compiler, "labels", source, flags);
+            let stderr = refused(&t, "ld.bfd", &["labels.o"]);
+            let functions: Vec<_> =
+                stderr.split("in function `").skip(1).map(|rest| rest.split_once('\'').unwrap().0).collect();
+            assert_eq!(functions, named, "{triple} {flags:?}: {stderr}");
+        }
+    }
+}
+
 /// Each relocation that cannot be applied is an error, up to `--error-limit`.
 /// The parts of a relaxed TLS sequence, which only fail alone, are not.
 #[test]
