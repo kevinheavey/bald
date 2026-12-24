@@ -90,10 +90,11 @@ impl Waiting {
             self.priority = priority;
             self.current.arrived.push(Reverse(tie));
         } else {
-            let bucket = *self.later.entry(priority).or_insert_with(|| {
+            let fresh = self.buckets.len();
+            let bucket = *self.later.entry(priority).or_insert(fresh);
+            if bucket == fresh {
                 self.buckets.push(Vec::new());
-                self.buckets.len() - 1
-            });
+            }
             self.buckets[bucket].push(tie);
             self.last = Some((priority, bucket));
         }

@@ -344,7 +344,9 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     `BALD_INTERNAL_VERIFY_UNORDERED`). No stage statement mentions them.
   - [All 66 links with a C library](link-resolve.md#which-code-chooses-the-archive-members) of the survey end in
     `settle_in_scan_order` in GNU mode, and in `onepass::decide` in LLD mode. `speculate` decided none.
-- `settle_in_scan_order` takes the steps of `Replay`, compared by reading. In particular, `GroupPasses::allows` skips no pass
+- `settle_in_scan_order` takes the steps of `Replay`, compared by reading. The queue does give each reference its turn when the scan
+  comes to its member ([ScanTurn](../verification/aeneas/ScanTurn.lean), with a model of `BinaryHeap`), if the table orders the
+  archives as the command does (`Placed`). The loop has no proof yet. In particular, `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
 - The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).
@@ -1407,7 +1409,7 @@ any ELF output where the code is shared, not only for freestanding static progra
 
 | Stream | Claim | Start with |
 | --- | --- | --- |
-| 91 | A patch is only tried when the old file, cache, command and inputs allow it | `RelinkAllowed` [states it](link-cache.md#when-a-patch-may-be-tried). **Finished.** Proved about the shipped Rust: if `prove_inputs` succeeds, `Allowed` holds, for an unchanged command, for new names of inputs and for codegen units that come and go. An object is only laid out again if the options and the names allow it (`prepare`). [What this assumes and what is left out](link-cache.md#when-a-patch-may-be-tried) is that independent `.rlib`s can swap places, the reading of files and the parallel loops |
+| 91 | A patch is only tried when the old file, cache, command and inputs allow it | `RelinkAllowed` [states it](link-cache.md#when-a-patch-may-be-tried). **Finished.** Proved about the shipped Rust: if `prove_inputs` succeeds, `Allowed` holds, for an unchanged command, for new names of inputs and for codegen units that come and go. An object is only laid out again if the options and the names allow it (`prepare`). [What this assumes and what is left out](link-cache.md#when-a-patch-may-be-tried) is that independent `.rlib`s can swap places, the reading of files, the parallel loops, and one call that Aeneas doesn't translate yet (`cached_replace_relink`) |
 | 92 | The cache reads back as it was written, and a damaged or stale one is refused | **Finished.** [What a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache): the store makes an `Image` (`store_fills`, `sealed_image`), which opens whole (`written_opens`). Any other bytes are refused or give the same values, unless a checksum of 32 bits fits by chance (`opened`, `damaged`). Assumed are the parallel copy, the memory map and `bytemuck` |
 | 93 | Edits that keep the layout give the bytes of a full link at that layout | [Stated for every kind of output, and proved for the operations that a patch runs](link-cache.md#what-a-patch-in-place-leaves). `patched`, `operations_exact` and `inspect_sound` hold for every kind of output, both modes and all targets, if `Fills` holds for the filler. That is proved for x86-64 in GNU mode only. Next: `Serves`, that `validate_patch_plan` and `build_patch_file` only accept plans with the right operation for each piece. Aeneas rejects both functions as they are |
 | 94 | Moved and added sections get free room, and every table that names them follows | [Stated for every kind of output and tested](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections) (`replaced`). Proved: no two claims share a byte (`claimed_free`), and what the ways to place a section promise. In the symbol table, the kept rows stay in order and each row names its section. In a new `.dynsym`, relocations keep their symbols, and `.gnu.hash` finds every export. The patch's segments are above the image. Next: which rows go, the versions, the headers, and `Did` as a whole. Aeneas rejects the loop of `lay_out` |
@@ -2054,6 +2056,38 @@ use these proofs.
 
 **Done when** no proof depends on block numbers or digests of compiled code, apart from those that Kevin Heavey decided to keep,
 and the scripts that renumber proofs are gone.
+
+## Stream 127: unwinding and startup
+
+Prove about Bald that its unwind records are correct: those in `.eh_frame`, their search table and the records of the PLT, for every
+kind of x86-64 output. Then the table of resolvers that a static program runs. Stream 88 has static programs at a fixed address, `write_eh_frame` and links with
+65,536 or more records. Its theorems are reused and made more general.
+
+**Proved:** [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
+functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). The statement for the stage, `UnwindClaim`, and the proofs
+that use it come with stream 120.
+
+**What Aeneas says** about the functions behind the claim, on 2026-12-24:
+
+| Functions | State |
+| --- | --- |
+| `walk::records`, `collect_serial`, `retain_live_cies`, `fill`, `in_order`, `relocate`, `EhReloc::store`, `bald_eh_frame_hdr::write` and their helpers | Translated, with theorems of 88 |
+| `IpltTable::try_add` | Translated, with a theorem (`IpltSlots`) |
+| `Plan::hints` and the bytes of the PLT record (`describe`, `relocate`) | Translated, with theorems (`PltRecord`) |
+| `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
+| `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |
+| `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
+| `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88 |
+| `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
+| `clear_header_tail`, `write` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut` |
+| `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
+
+**Next**
+1. Records whose header names a personality routine or an exception table. The proofs of 88 about the reader take the 24-byte header of GNU as for `zR` and one relocation for each record.
+2. The addresses that relocations give, when a personality routine is reached through a word of the GOT (123) or by distance.
+3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
+4. The functions in the table above, first with rewrites that cost nothing.
+5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
 
 ## Not planned
 

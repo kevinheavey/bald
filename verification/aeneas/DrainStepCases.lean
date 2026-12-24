@@ -186,6 +186,77 @@ def SegmentWants : Option (List (Nat × Nat) × List Nat × List Nat) :=
 
 end References
 
+/-! The queue of references in the order of GNU ld's scan. -/
+namespace Queue
+open bald_resolve_extract_waiting.scan bald_resolve_extract_pipeline.bald_resolve_scan_order
+
+/-- Archive `a` in the group of rank `r`. -/
+def at_ (r a : Std.U32) : Visit := ⟨r,0#u32,a⟩
+
+def all : Nat → Waiting → Result (List Nat)
+  | 0, _ => ok []
+  | n + 1, w => do
+    let (o, w) ← w.pop
+    match o with
+    | none => ok []
+    | some (_, _, i) => do
+      let rest ← all n w
+      ok (i.val :: rest)
+
+def shown (r : Result (List Nat)) : Option (List Nat) := match r.match with | .ok l => some l | _ => none
+
+/-- Positions 0 to 6 with a visit that comes back after others: the references in the order in which they have their turn. -/
+def Turns : Option (List Nat) := shown do
+  let w ← Waiting.Insts.CoreDefaultDefault.default
+  let w ← w.push (at_ 10#u32 1#u32,0#u32) 1#usize 0#usize
+  let w ← w.push (at_ 20#u32 2#u32,0#u32) 3#usize 1#usize
+  let w ← w.push (at_ 20#u32 2#u32,0#u32) 2#usize 2#usize
+  let (_, w) ← w.pop
+  let (_, w) ← w.pop
+  let w ← w.push (at_ 5#u32 0#u32,1#u32) 1#usize 3#usize
+  let w ← w.push (at_ 20#u32 2#u32,0#u32) 4#usize 4#usize
+  let (_, w) ← w.pop
+  let w ← w.push (at_ 20#u32 2#u32,0#u32) 2#usize 5#usize
+  all 5 w
+
+/-- References that come while their visit is served, to members before and after one that waited. -/
+def Least : Option (List Nat) := shown do
+  let w ← Waiting.Insts.CoreDefaultDefault.default
+  let w ← w.push (at_ 10#u32 1#u32,0#u32) 1#usize 0#usize
+  let w ← w.push (at_ 20#u32 2#u32,0#u32) 3#usize 1#usize
+  let w ← w.push (at_ 20#u32 2#u32,0#u32) 5#usize 2#usize
+  let (_, w) ← w.pop
+  let (_, w) ← w.pop
+  let w ← w.push (at_ 20#u32 2#u32,0#u32) 4#usize 3#usize
+  let w ← w.push (at_ 20#u32 2#u32,0#u32) 6#usize 4#usize
+  all 5 w
+
+/-- Three references of one visit, two of them to member 1, which is dropped. -/
+def Drops : Option (List Nat) := shown do
+  let w ← Waiting.Insts.CoreDefaultDefault.default
+  let w ← w.push (at_ 10#u32 1#u32,0#u32) 1#usize 0#usize
+  let w ← w.push (at_ 10#u32 1#u32,0#u32) 2#usize 1#usize
+  let w ← w.push (at_ 10#u32 1#u32,0#u32) 1#usize 2#usize
+  let w ← w.discard_current 1#usize
+  all 3 w
+
+/-- The next visits and sweeps after input 2 of `Providers.order`, for references to inputs 1 to 3. -/
+def Next : Option (List (Nat × Nat × Nat)) :=
+  let next (i : Std.Usize) := match (Providers.order.next_sweep i (⟨4#u32,0#u32,2#u32⟩,0#u32) 2#usize).match with
+    | .ok (v,s) => some (v.rank.val,v.pass.val,s.val)
+    | _ => none
+  [1#usize,2#usize,3#usize].mapM next
+
+/-- Input 1 is before input 2 in one archive, and input 3 after it. -/
+def Sweeps : Option (List Nat) :=
+  let order := { Providers.order with rank := Providers.words [2#u32,4#u32,4#u32,4#u32], start := Providers.words [0#u32,1#u32,1#u32,1#u32] }
+  let next (i : Std.Usize) := match (order.next_sweep i (⟨4#u32,0#u32,1#u32⟩,0#u32) 2#usize).match with
+    | .ok (_,s) => some s.val
+    | _ => none
+  [1#usize,3#usize].mapM next
+
+end Queue
+
 abbrev PickFirst := Providers.PickFirst
 abbrev PickOnly := Providers.PickOnly
 abbrev PickUpgrade := Providers.PickUpgrade
@@ -204,5 +275,11 @@ abbrev DrainWanted := References.DrainWanted
 abbrev DrainUnmet := References.DrainUnmet
 abbrev WriteKinds := References.WriteKinds
 abbrev WriteRaise := References.WriteRaise
+
+abbrev ScanTurns := Queue.Turns
+abbrev ScanLeast := Queue.Least
+abbrev ScanDrops := Queue.Drops
+abbrev ScanPass := Queue.Next
+abbrev ScanSweep := Queue.Sweeps
 
 end DrainStepCases

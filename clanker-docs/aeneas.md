@@ -560,6 +560,9 @@ The suite replaced 379 Kani harnesses:
   definition. It includes `speculate`, which takes a segment of the queue at once ([SpeculateRun](../verification/aeneas/SpeculateRun.lean),
   [SegmentServe](../verification/aeneas/SegmentServe.lean)). DrainRun leaves out tentative definitions, and archives
   with a name in two members.
+  [ScanTurn](../verification/aeneas/ScanTurn.lean) is about the replay in GNU ld's scan order: its queue
+  (`bald-resolve-extract-waiting`) gives the next turn to the reference whose member the scan looks at first, and
+  [ScanVisits](../verification/aeneas/ScanVisits.lean) proves that `next_sweep` finds the time of that look.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
@@ -911,6 +914,10 @@ The suite replaced 379 Kani harnesses:
   [JobSlots](../verification/aeneas/JobSlots.lean) cover the counts and the slots.
 - [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean): `par_copy` leaves the source's
   bytes in the destination, however the [chunks](#parallel-code) are scheduled.
+- [SymbolPlaces](../verification/aeneas/SymbolPlaces.lean): the rows of `.dynsym`. If `fill_rows` succeeds, an alias of a copied
+  variable has the row that layout gave it, and the ordinary symbols take the other rows in their order, each asked for with
+  its position and row. This holds for every start, so it does not matter how threads share the table. Layout must give the
+  aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`
@@ -1389,6 +1396,22 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
   that updates a structure with shared borrows behind `&mut`; and `&mut [T]` for a `T` with borrows as an argument.
 - **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
   iterator's final value. Lean rejected the result as ill-typed.
+- **Methods that return `impl Fn`**, such as those of `bald_par::ParIteratorExt`, on a type that is known at the call (fork commit b28a7185).
+- **Many conditions with `continue` or `?` in one loop**, with `labels`, and **a type that holds a `&'static [u8]`**, read through a
+  shared borrow in a nested loop (fork commit 66213d81).
+- **On the fork's branch `lean-fixes`, for a pin after 66213d81:**
+  - Vectors of mutable borrows in one function: `Vec<&mut [T]>` or a vector of structs with such a field, with `push`, `pop`,
+    `mem::take` and a `for` loop that takes the vector. A tuple with a `&mut` field is still ill-typed, so use a struct.
+  - `vec![..]` of shared borrows, `Option::as_deref_mut`, and `LazyCell` with a closure that changes no captured variable.
+  - Loops and branches that replace shared borrows inside a slice, a vector or a struct behind `&mut`, such as `data[k] = f`.
+  - Loops that keep shared borrows from inside other shared borrows: references to elements that hold borrows, or what a method
+    such as `fn at(&self, i: usize) -> &'l [u8]` returns.
+  - A `return` from a loop over a vector whose elements hold shared borrows.
+  - A local closure that changes captured variables, called in a loop, also with `?` or an early `return` in the loop.
+  - A `flat_map` closure that returns an iterator with another closure in it.
+  - A field called `rec` or `mk`.
+
+[Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
 
 **Closures** can keep, receive and return borrows, including the tasks of a `bald-par` scope and
 allocations in an arena. The fork's
@@ -1456,8 +1479,10 @@ and leave Bald's faster code as it is.
 | A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
 | An associated type with a lifetime, if it has a trait bound (`type Routes<'a>: Lookup`) or its value holds a mutable borrow. Others translate, such as `RelocScan::Section` | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes: Lookup; }` |
 | Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
-| Recursion through a trait: a method that returns `impl Fn` | `write_content`, through `ParIteratorExt` of `bald-par` | A free function |
 | `&mut dyn FnMut`, or a closure with a mutable capture passed to a generic function | `bald-code-addresses`, `riscv_captures`; `bin_core`, `fold_chunks` | A struct that owns the state, with a trait method that takes `&mut self` |
+| One lifetime for a `&mut` and for the borrows behind it, as in `rows: &'l mut [MaybeUninit<Row<'l>>]` ("Unreachable") | Tables that a function fills | Two lifetimes: `rows: &'t mut [MaybeUninit<Row<'l>>]` |
+| A foreign type with a lifetime, such as `ImageMut<'_>`, whose method returns `&mut` ("Unreachable" in every caller). Aeneas has to assume that a type without a definition stores `&'a mut` | `clear_header_tail` | Nothing: put the type, and the types of its fields, in `include`. Its methods can stay opaque |
+| Reading `self.b` while a value from a `match` still borrows `self.a` mutably ("Can not apply a projection to the ⊥ value") | `GotTable::add` | Read it before the `match`: `let b = self.b;` |
 | A borrowed closure that itself borrows mutably, passed on to a function that takes `&mut impl FnMut`. The caller expects a function that the callee does not return | `split` in `bald-layout-bin-merge-scan` | Pass the outer callback on, and share a helper that does the closure's work |
 | A closure that returns a borrow from an arena | `LinkStorage::with_arena` | A method of the storage |
 | `iter_mut().zip(other)` | `expand_table`, `FragStarts::build` | A loop over `iter_mut()` that calls `other.next()` |
@@ -1473,6 +1498,8 @@ and leave Bald's faster code as it is.
 | A tuple parameter with both `&mut` and `&` borrows of one lifetime | `serial_step` | Separate parameters |
 | A loop that passes on `&mut` to a struct of borrows and also changes what its fields borrow | `drain_with_threshold` | Pass the struct by value and build it from the same borrows each time. Give a shared borrow in it a lifetime of its own |
 
+Small programs with the shapes of these rows translate with the fork's branch `lean-fixes`: `zip` with `enumerate` over borrows, a carried
+slice, pushed elements, `InOrder::next`, `walk_shard`, `file_mask`, `resolve_symbol` and `Cache::resolve`. Try the original code before you rewrite it.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
 result, for example for a generic function that receives a closure with a mutable capture.
@@ -1482,6 +1509,48 @@ If a loop uses types that hold several borrows, atomics or `unsafe` code, make i
 small trait instead of naming the types in `opaque`. Aeneas passes the trait as a record of
 functions, so a theorem can state the laws that it needs and hold for every implementation
 (`walk_shard` in `bald-resolve-walk`). The error for such types was "Could not match the contexts".
+
+### Why changes to the fork keep the meaning
+
+Our proofs trust the fork. Each change is listed with its argument and its tests in the fork's `tests/src`.
+A test marked `known-failure` must still be rejected.
+
+- **Hidden associated types** (`hidden_assoc_types.rs`). Rust gives a method that returns `impl Fn` an associated type. Charon
+  replaces it by its value where the implementation is known. If no declaration of the crate mentions the type any more, it is an
+  unused field of the trait, and the fork removes it. One use, for example in a function that is generic over the trait
+  (`hidden_assoc_types_generic.rs`), keeps it and so the error.
+- **Labels in loops** (`loop_label_arms.rs`, `loop_short_circuit.rs`). A flag says whether a path left the label. If all arms of a
+  `match` but one leave, the code after it runs exactly when that arm was taken, so it moves into the arm. No code is copied or
+  reordered. A flag gets a value on paths that never read it, and a value of a `Copy` type is remembered longer, which only
+  matters for joining paths. The Lean code gave the results of the Rust code on 900 random inputs.
+- **Values that borrow from `'static`** (`loop_static_borrows.rs`). A join copies the value inside a shared loan. That is safe if
+  all of its borrows are shared and `'static`, since these never end and give nothing back. Other lifetimes and `&'static mut` are
+  still rejected.
+- **Vectors of mutable borrows** (`borrowed_elements.rs`). When the borrows end, the final elements go back to where they were
+  borrowed. Aeneas composes this from one function for each library call, and the type of the call does not say what it does. So
+  `push`, `pop`, `into_iter`, `next` and `mem::take` have a second model for such elements, in `BorrowedElements.lean`, with
+  theorems about what goes where. The fork uses it only if the element type holds a mutable borrow. For every other library
+  function the model lacks the second function, and Lean rejects the call. Cutting a buffer into pieces and writing through them
+  gave the results of the Rust code on 300 random inputs.
+- **Temporaries** (`branch_temporaries.rs`). A nameless reference that a block assigns before any other use is dead after its last
+  use there. The fork ends it at that point, and gives it one name for each such block.
+- **`vec![..]` of borrows** (`vec_of_borrows.rs`). The conversion from an array to a slice keeps the borrows. The fork records that
+  as it does for a copy. That is only right for shared borrows, so mutable ones are rejected (`vec_of_mut_borrows.rs`).
+- **Forgotten shared borrows** (`replaced_elements.rs`, `join_replaced_borrows.rs`, `borrows_inside_borrows.rs`,
+  `early_return_borrows.rs`). Where paths join, Aeneas sometimes can't express from where a shared borrow comes, and the fork forgets
+  it. What a shared borrow points to can't change, and ending it gives nothing back, so the Lean code has no trace of it. Only
+  Aeneas's own check that the borrow is still valid is lost, and rustc has made that check. With mutable borrows inside, the same
+  programs are still rejected (`replaced_mut_elements.rs`, `borrows_inside_mut_borrows.rs`, `early_return_mut_borrows.rs`).
+  The Lean code gave the results of the Rust code on 132 random inputs.
+- **Local closures** (`loop_local_closures.rs`). If a closure captures variables mutably and is only called directly, its body
+  replaces the calls, and uses the captured variables themselves. Nothing else can use them as long as the closure is alive, so
+  this gives the same values in the same order. If a captured variable is reached through a reference that is assigned while the
+  closure is alive, the closure would change the old target: such a closure stays as it is. Lean evaluates the test and gets the results of the Rust code.
+- **Lifetimes of nested closures** (`closure_iterators.rs`). Charon leaves lifetimes of a closure type unnamed. The fork names one
+  only if it occurs in no captured variable and no constraint, where any lifetime means the same.
+- **`LazyCell`** (`lazy_cell.rs`). The translation of a closure is a function of its captures, so it gives the same value or fails
+  in the same way whenever it runs. The model runs it at each read, and not at all if nothing reads the cell. For a closure that
+  changes a captured variable, Lean rejects the result.
 
 ### Crates against the reference linkers
 
@@ -1669,6 +1738,22 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `bald-output-eh-record` gives for its relocations. By `relocate_exact`, it is the input record with those values
   stored in order. By `fde_exact`, an FDE whose only relocation is that of its code address gets the bytes that
   `FrameImage.Wrote` asks for. Rewritten records (`bald-eh-frame-rewrite`) and basic-block relaxation change more bytes.
+- [FrameRelocated](../verification/aeneas/FrameRelocated.lean) says the same for a record with any number of relocations, such as one with a
+  personality routine or an exception table. By `fields`, each field has the bytes of its relocation, and by `others`, every other byte
+  stays. No two relocations may write the same byte.
+- [FrameRoom](../verification/aeneas/FrameRoom.lean) is about the room that the layout leaves for the search table in `.eh_frame_hdr`
+  (`bald-layout-unwind`). By `table_size_exact`, a table for fewer than 2^32 functions gets exactly the bytes of its header and rows. By
+  `settle_exact`, the number of functions that the layout settled on replaces that of the collector, and the table stays. Not proved: that `attach_eh_frame`,
+  which translates, stores this size.
+- [PltRecord](../verification/aeneas/PltRecord.lean) is about the record that Bald adds for its own x86-64 PLT (`bald-plt-unwind`). By `described`, its bytes are the
+  header of GNU as, unless an input has that one, the distance to the header and the instructions for this kind of PLT. By `decoded`, these are the instructions of
+  [SystemLinkPltFrames](../verification/SystemLinkPltFrames.lean), which find the caller from everywhere in the PLT. By `relocated`, the record gets the distance
+  to the PLT and its size, if both fit in 32 bits. By `settled`, they fit once `Plan::hints` asks for no other layout. Left out: a PLT that is not aligned
+  to 16 bytes, and the PLT with IBT that follows LLD. That Bald stores what these functions return is not proved (`write_plan`).
+- [IpltSlots](../verification/aeneas/IpltSlots.lean) is about the table of indirect functions (`bald-iplt-table`), whose resolvers a static program runs
+  before `main`. By `try_add_exact`, each target has one slot and each slot one target, in the order in which they were added.
+  By `byte_offset_exact`, the offset of a slot does not overflow. Still to show: that the relocation scan adds every function that needs a
+  resolver, and that the writer fills the slots in this order.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in

@@ -34,6 +34,7 @@ EachLibrary	resolve-demand-state	src/lib.rs	par.iter(slots).map(|slots| (never	p
 OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, work),	Some(_pool) => unreachable!(),	some 7	none	DrainPool	same_result
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
 CopyPieces	output-dyn-symbols	src/lib.rs	.zip(par.chunks(source, CHUNK))	.zip(par.chunks(source, CHUNK / (1 << 19)))	some [1, 2, 3]	none	DynSymbolsCopy	copied
+AliasRow	output-dyn-symbols	src/lib.rs	aliases[alias].index.index() == index {	aliases[alias].index.index() == index + 1 {	some [0, 100, 1, 2]	some [100, 0, 1, 2]	SymbolPlaces	placed
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
 INIT9	input-cache-io	src/read_candidate.rs	Ok(0) => return None	Ok(0) => return Some(data)	some none	some (some [7])	ExactRead	read_exact
@@ -604,12 +605,21 @@ FrameFieldBack	output-eh-reloc	src/lib.rs	fde.checked_add(4)?	fde.checked_add(0)
 FrameFieldPlace	output-eh-reloc	src/lib.rs	offset.checked_sub(record)?	record.checked_sub(offset)?	some 8	none	FrameFieldStore	position_exact
 FrameFieldEnd	output-eh-reloc	src/lib.rs	at + width as u64 <= len as u64	at + (width as u64 & 1) <= len as u64	none	some 10	FrameFieldStore	position_exact
 FrameFieldAt	output-eh-reloc	src/lib.rs	Store::Word(at, EhReloc::Pc32	Store::Word(at & 4, EhReloc::Pc32	some (8, 2044)	some (0, 2044)	FrameFieldStore	store_exact
+PltRecordBack	plt-unwind	src/x86.rs	offset.checked_add(fde as u64 + 4)?	offset.checked_add(fde as u64)?	[52, 0, 0, 0, 200, 239, 255, 255]	[48, 0, 0, 0, 200, 239, 255, 255]	PltRecord	described
+PltRecordPush	plt-unwind	src/x86.rs	{ 31 } else { 15 }	{ 31 } else { 31 }	[15, 11, 119, 8, 128, 0, 63, 26, 59]	[15, 11, 119, 8, 128, 0, 79, 26, 59]	PltRecord	described
+FrameRoomRows	layout-unwind	src/lib.rs	{ 4 + width } else { 8 + width	{ 4 + width } else { 4 + width	[36, 64, 8]	[32, 60, 8]	FrameRoom	table_size_exact
+IpltSlotsNumber	iplt-table	src/lib.rs	self.keys.len()) else	self.keys.len() + 1) else	[0, 1, 0]	[1, 2, 1]	IpltSlots	try_add_exact
 WriteKinds	resolve-extract-pipeline	resolve-extract-queue:src/lib.rs	LazySym::Common(_) => Some(Definition::Common)	LazySym::Common(_) => Some(Definition::Weak)	[some none, some none, some (some 1), some (some 2), some (some 3)]	[some none, some none, some (some 1), some (some 1), some (some 3)]	TableWrites	defines_exact
 WriteRaise	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	(incoming > current).then_some	(incoming != current).then_some	[[some (some 1), some none, some none], [some (some 2), some none, some none], [some (some 3), some (some 3), some none]]	[[some (some 1), some (some 1), some (some 1)], [some (some 2), some none, some (some 2)], [some (some 3), some (some 3), some none]]	TableWrites	promotion_exact
 SeedFrom	resolve-extract-pipeline	resolve-extract-queue:src/lib.rs	blocked: lazy.order().blocks(member.index(), file)	blocked: !lazy.order().blocks(member.index(), file)	[some (some 1, false), some (some 3, false)]	[some (some 1, true), some (some 3, true)]	SeedRun	reference_exact
 LateSplit	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	queue.truncate(kept);	queue.truncate(kept + 1);	some (2, 1)	some (2, 2)	LateRefs	split_exact
 SegmentWants	resolve-extract-pipeline	resolve-extract-speculate:src/lib.rs	!live[member]	live[member]	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 0], [1, 3])	some ([(1, 2)], [0], [2])	SegmentWants	wants_exact
 SegmentPlaces	resolve-extract-pipeline	resolve-extract-speculate:src/lib.rs	slots.push(slot);	slots.push(wanted.len() - 1);	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 0], [1, 3])	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 1], [1, 3])	SegmentWants	wants_exact
+ScanTurns	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	last != priority	last == priority	some [5, 1, 4]	some [1]	ScanQueue	pop_exact
+ScanLeast	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	arrived.min(waited)	arrived.max(waited)	some [3, 2, 4]	some [2, 3, 4]	ScanTies	peek_exact
+ScanDrops	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	(tie >> 32) as usize == target	(tie >> 32) as usize != target	some [1]	some [0, 2, 1]	ScanQueue	discard_exact
+ScanPass	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	archive < from.archive	archive <= from.archive	some [(4, 1, 0), (4, 0, 0), (10, 0, 0)]	some [(4, 1, 0), (4, 1, 0), (10, 0, 0)]	ScanVisits	visit_exact
+ScanSweep	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	input < extracted	input > extracted	some [1, 0]	some [0, 1]	ScanVisits	sweep_exact
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact

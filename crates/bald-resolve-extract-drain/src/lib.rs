@@ -300,7 +300,8 @@ fn wait_for_first_visits(
     scan: &mut Scan,
     head: usize,
 ) {
-    for (position, entry) in queue.iter().enumerate().skip(head) {
+    for (offset, entry) in queue[head..].iter().enumerate() {
+        let position = head + offset;
         let from = causes.get(position).and_then(|cause| chosen.map_walk.script_source(lazy, cause.0)).unwrap_or_else(
             || match (causes.get(position), chosen.visits()) {
                 (Some(&(_, WhyReferrer::File(file))), Some(visits)) => visits[file.index()],
@@ -439,7 +440,8 @@ fn wait_for_next_visits<'a, 'link, 'table, M>(
     M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>>,
 {
     let order = lazy.order();
-    for (position, entry) in queue.iter_mut().enumerate().skip(head) {
+    for (offset, entry) in queue[head..].iter_mut().enumerate() {
+        let position = head + offset;
         let target = entry.target();
         let (next, mut next_sweep) = order.next_sweep(target, (visit, sweep), extracted);
         if next == visit

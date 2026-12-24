@@ -1,8 +1,8 @@
-use bald_binary_read::endian::{ByteOrder, Le};
 use bald_parallel_write::image::ImageMut;
 mod ppc32;
 mod ppc64;
 pub mod ppc64_stubs;
+pub mod x86;
 use anyhow::Result;
 use bald_elf_types::Arch;
 use bald_error::implementation::{integer_context as integer, missing};
@@ -10,9 +10,8 @@ use bald_input_types::FileRef;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::{EhFrames, FragKind};
 use bald_layout_types::{DynInfo, PltSections};
-use bald_plt_unwind_types::{Bias, Hints, Plan};
-
-const CIE_SIZE: usize = 24;
+use bald_plt_unwind_types::{Hints, Plan};
+use x86::Entries;
 
 /// Reserve a record before the terminator. By default it owns its CIE.
 fn empty_plan(eh: &EhFrames, section: OutputSectionId, span: u64) -> Plan {
@@ -97,44 +96,9 @@ fn attach_one(
     if span == 0 {
         return Ok(());
     }
-    let x64 = arch.is_x86_64();
-    let wide = hints.wide;
-    let word = if x64 { 8 } else { 4 };
-    let (sp, ip) = if x64 { (7, 16) } else { (4, 8) };
-    let mut plan = Box::new(Plan {
-        wide,
-        x64,
-        fde: CIE_SIZE as u8,
-        phase: plt.header_size as u8,
-        ..empty_plan(eh, plt.code, span)
-    });
-    plan.bytes[..CIE_SIZE].copy_from_slice(&[
-        20,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        b'z',
-        b'R',
-        0,
-        1,
-        0x80 - word,
-        ip,
-        1,
-        if wide { 0x1c } else { 0x1b },
-        0x0c,
-        sp,
-        word,
-        0x80 + ip,
-        1,
-        0,
-        0,
-    ]);
-    let standard: [u8; CIE_SIZE] = plan.bytes[..CIE_SIZE].try_into().unwrap();
+    let (x64, wide) = (arch.is_x86_64(), hints.wide);
+    let mut plan = Box::new(Plan { wide, x64, phase: plt.header_size as u8, ..empty_plan(eh, plt.code, span) });
+    let standard = x86::standard(x64, wide);
     let mut reusable = None;
     for frag in eh.frags.iter() {
         if !matches!(frag.kind, FragKind::Cie { relative_at: 0 })
@@ -158,74 +122,11 @@ fn attach_one(
             break;
         }
     }
-    plan.cie = reusable.unwrap_or(plan.offset);
-    if reusable.is_some() {
-        plan.fde = 0;
-        plan.bytes.fill(0);
-    }
-    let fde = usize::from(plan.fde);
-    let cie_pointer = plan
-        .offset
-        .checked_add(fde as u64 + 4)
-        .and_then(|end| end.checked_sub(plan.cie))
-        .ok_or_else(|| missing("generated PLT unwind size overflows"))?;
-    Le::put_at(&mut plan.bytes, fde + 4, cie_pointer as u32);
-    let width = if wide { 8 } else { 4 };
-    let mut at = plan.pc_offset() + 2 * width + 1; // zero-length augmentation
-    let mut emit = |bytes: &[u8]| {
-        let start = at;
-        plan.bytes[at..at + bytes.len()].copy_from_slice(bytes);
-        at += bytes.len();
-        start
-    };
-    if plt.lazy.is_some() && plt.header_size == 0 {
-        // Bound .plt.sec stubs never change the stack: the CIE is sufficient.
-    } else if x64 && plt.ibt && plt.lazy.is_none() {
-        // ENDBR; push r11; push link-map; jmp resolver. Bound entries push nothing.
-        emit(&[0x46, 0x0e, 16, 0x46, 0x0e, 24, 0x54, 0x0e, 8]);
-    } else {
-        // PLT0 receives the lazy index; its push adds one further machine word.
-        emit(&[0x0e, 2 * word, 0x46, 0x0e, 3 * word, 0x4a]);
-        let mask = if plt.ibt && plt.lazy.is_none() { 31 } else { 15 };
-        let pushed = if plt.lazy.is_some() {
-            9
-        } else if plt.ibt {
-            19
-        } else {
-            11
-        };
-        let expression = [
-            0x70 + sp,
-            word,
-            0x70 + ip,
-            0,
-            0x30,
-            0x22,
-            0x30 + mask,
-            0x1a,
-            0x30 + pushed,
-            0x2a,
-            if x64 { 0x33 } else { 0x32 },
-            0x24,
-            0x22,
-        ];
-        if hints.bias {
-            emit(&[0x0f, expression.len() as u8]);
-            let bias = emit(&expression) + 4;
-            plan.bias = Some(Bias { index: bias as u8 });
-        } else {
-            emit(&[0x0f, expression.len() as u8 - 2]);
-            emit(&expression[..4]);
-            emit(&expression[6..]);
-        }
-        plan.mask = mask;
-    }
-    let len = at.next_multiple_of(if x64 && wide { 8 } else { 4 });
-    Le::put_at(&mut plan.bytes, fde, (len - fde - 4) as u32);
-    plan.len = len as u8;
+    let entries = Entries { split: plt.lazy.is_some(), header: plt.header_size != 0, ibt: plt.ibt, bias: hints.bias };
+    x86::describe(&mut plan, reusable, entries)?;
     eh.size = plan
         .offset
-        .checked_add(len as u64)
+        .checked_add(u64::from(plan.len))
         .and_then(|n| n.checked_add(4))
         .ok_or_else(|| missing("generated PLT unwind size overflows"))?;
     eh.fde_count = eh.fde_count.checked_add(1).ok_or_else(|| missing("generated PLT FDE count overflows"))?;
@@ -267,28 +168,7 @@ fn write_plan(
     bytes.copy_from_slice(&plan.bytes[..usize::from(plan.len)]);
     let pc = sections[plan.section].addr.wrapping_add(plan.code_offset);
     let record = section.addr.checked_add(offset).ok_or_else(|| missing("PLT unwind address overflows"))?;
-    let fde_pc = plan.pc_offset();
-    let delta = pc.wrapping_sub(record.wrapping_add(fde_pc as u64));
-    if plan.wide {
-        let pointer = if plan.big { delta.to_be_bytes() } else { delta.to_le_bytes() };
-        let span = if plan.big { plan.span.to_be_bytes() } else { plan.span.to_le_bytes() };
-        bytes[fde_pc..fde_pc + 8].copy_from_slice(&pointer);
-        bytes[fde_pc + 8..fde_pc + 16].copy_from_slice(&span);
-    } else {
-        if plan.x64 {
-            i32::try_from(delta as i64).map_err(|error| integer(error, "PLT unwind pointer exceeds sdata4"))?;
-            i32::try_from(plan.span).map_err(|error| integer(error, "PLT unwind span exceeds sdata4"))?;
-        }
-        let span = u32::try_from(plan.span).map_err(|error| integer(error, "PLT span exceeds u32"))?;
-        let pointer = if plan.big { (delta as u32).to_be_bytes() } else { (delta as u32).to_le_bytes() };
-        let span = if plan.big { span.to_be_bytes() } else { span.to_le_bytes() };
-        bytes[fde_pc..fde_pc + 4].copy_from_slice(&pointer);
-        bytes[fde_pc + 4..fde_pc + 8].copy_from_slice(&span);
-    }
-    if let Some(bias) = plan.bias {
-        bytes[usize::from(bias.index)] =
-            0x30 + (pc.wrapping_add(u64::from(plan.phase)).wrapping_neg() as u8 & plan.mask);
-    }
+    x86::relocate(bytes, plan, record, pc)?;
     fdes.push((pc, section.addr + eh.base + plan.fde_offset()));
     Ok(())
 }
