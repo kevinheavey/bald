@@ -1,20 +1,12 @@
-import LinkObjects
+import LinkFollowed
 
 /-! The reference edits most objects before it links them. The editor writes the tables of
 relocations behind all other sections and the markers for debug information between the local
 and the global symbols. So sections and symbols get new numbers. `Moved` says which, and what
 stays the same. Every edit runs `moved`, which checks this. -/
 
-/-- Profile hints refer to symbols by table position. They cannot change
-the meaning of a link, so the model leaves them out. -/
-def LinkEdit.hint (kind : Nat) := [0x6fff4c02,0x6fff4c03,0x6fff4c09].contains kind
-
 namespace LinkReference.Edited
 open Relr.Elf Relr.Elf.Objects
-
-/-- A section that is not a table of relocations, symbols or names, nor a hint for profiles. -/
-def lasting (s : Section) : Bool :=
-  s.index != 0 && !s.relocations && ![2,3,18].contains s.kind && !LinkEdit.hint s.kind
 
 /-- The section has the name .eh_frame. -/
 def unwinds (b : ByteArray) (f : FileInfo) (s : Section) : Bool :=
@@ -91,6 +83,7 @@ structure Moved (wrap : List ByteArray) (b new : ByteArray) (f g : FileInfo) (pl
   rises : wrap = [] → ∀ i j s t, Global f i s → Global f j t → i < j → symbol i < symbol j
   /-- The edits add no global symbol. -/
   onto_symbols : wrap = [] → ∀ k t, Global g k t → ∃ i s, Global f i s ∧ symbol i = k
+  follows : wrap = [] → Followed b new f g place symbol
 
 /-! ## The numbers of the editor -/
 
@@ -148,13 +141,14 @@ def globalsBy (symbol : Nat → Nat) (f g : FileInfo) : Bool :=
 
 /-- `a` is the table of new numbers of the sections, and `symbol` gives those of the symbols. -/
 def movedBy (wrap : List ByteArray) (a : Array Nat) (symbol : Nat → Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
-  sectionsBy a b new f g && groupsBy wrap (placeIn a) b new f g && symbolsBy wrap a symbol f g && (!wrap.isEmpty || globalsBy symbol f g)
+  sectionsBy a b new f g && groupsBy wrap (placeIn a) b new f g && symbolsBy wrap a symbol f g && (!wrap.isEmpty || (globalsBy symbol f g && followsBy (placeIn a) symbol b new f g))
 
 /-- The files in question have 64-bit little-endian words. Bald's claims are about no others. -/
 def moved (b new : ByteArray) : Bool :=
   match readInfoAs 8 1 b, readInfoAs 8 1 new with
   | .ok f, .ok g => movedBy [] (numbers f g) (symbolIn f g) b new f g
-  | _, _ => true
+  | .error _, .ok _ => false
+  | _, .error _ => true
 
 /-- The same without the symbols, to say which part of an edit is wrong. -/
 def movedSections (b new : ByteArray) : Bool :=
@@ -231,9 +225,15 @@ theorem movedBy_sound {wrap : List ByteArray} {a : Array Nat} {symbol : Nat → 
   obtain ⟨⟨⟨ok,groups⟩,symbols⟩,globals_⟩ := ok
   unfold symbolsBy at symbols
   simp only [Bool.and_eq_true,List.all_eq_true,Option.any_eq_true,Option.all_eq_true,Bool.or_eq_true,beq_iff_eq,List.mem_range] at symbols
+  have follows (none_ : wrap = []) : Followed b new f g (placeIn a) symbol := by
+    subst none_
+    simp only [List.isEmpty_nil,Bool.not_true,Bool.false_or,Bool.and_eq_true] at globals_
+    exact followsBy_sound globals_.2
   have globals_ (none_ : wrap = []) : (globals f).map symbol = globals g ∧ ∀ i ∈ globals f, ∀ s, f.symbols[i]? = some s →
       ∀ t, g.symbols[symbol i]? = some t → base t.name = base s.name := by
     subst none_
+    rw [List.isEmpty_nil,Bool.not_true,Bool.false_or,Bool.and_eq_true] at globals_
+    have globals_ := globals_.1
     unfold globalsBy at globals_
     simpa only [List.isEmpty_nil,Bool.not_true,Bool.false_or,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,Option.all_eq_true] using globals_
   unfold sectionsBy at ok
@@ -266,7 +266,7 @@ theorem movedBy_sound {wrap : List ByteArray} {a : Array Nat} {symbol : Nat → 
     · exact small
   refine ⟨⟨zero,fun n big => ite_eq_left big⟩,small,fun s ms ls n same => ?_,fun s ms t mt ls lt => order s ms ls t mt lt,fun t mt lt => ?_,
     fun s ms ls => ?_,groupsBy_sound groups,fun r mr rel => ?_,fun i s here => ?_,fun none_ i s t here there => ?_,
-      fun none_ i j s t gi gj lt => ?_,fun none_ k t here => ?_⟩
+      fun none_ i j s t gi gj lt => ?_,fun none_ k t here => ?_,follows⟩
   · have most := (kept s ms ls).1
     rcases Nat.lt_or_ge n (2^32) with lt | big
     · rcases found n lt with none_ | ⟨_,t,mt,rfl,lt'⟩
@@ -325,6 +325,18 @@ theorem moved_sound {b new : ByteArray} {f g : FileInfo} (ok : moved b new = tru
   rw [old,read] at ok
   exact movedBy_sound ok
 
+/-- An edit does not make a file readable. -/
+theorem moved_reads {b new : ByteArray} {g : FileInfo} (ok : moved b new = true) (read : readInfoAs 8 1 new = .ok g) :
+    ∃ f, readInfoAs 8 1 b = .ok f := by
+  unfold moved at ok
+  rw [read] at ok
+  split at ok
+  · rename_i old _
+    exact ⟨_,old⟩
+  · cases ok
+  · rename_i bad
+    cases bad
+
 /-! ## Several edits -/
 
 /-- Sections with contents stay such, and so do reserved numbers. -/
@@ -357,6 +369,42 @@ theorem Moved.global {b new : ByteArray} {f g : FileInfo} {place symbol : Nat �
   · rw [Symbol.binding,info]; exact h.2
   · rw [untouched] at no; cases no
 
+private theorem followed_trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Nat} (one : Moved [] b c f g p u) (two : Moved [] c d g h q v) :
+    Followed b d f h (fun n => q (p n)) (fun n => v (u n)) := by
+  have first := one.follows rfl
+  have second := two.follows rfl
+  have next (s : Section) (ms : s ∈ f.sections.toList) (ls : lasting s = true) : ∃ t ∈ g.sections.toList, lasting t = true ∧
+      g.sections[p s.index]? = some t ∧ t.index = p s.index ∧ t.kind = s.kind ∧ t.flags = s.flags := by
+    obtain ⟨t,at_,eq,keep⟩ := one.kept s ms ls
+    refine ⟨t,?_,keeps_lasting keep,at_,eq,?_⟩
+    · rw [← Array.getElem?_toList] at at_; exact List.mem_of_getElem? at_
+    · unfold keeps at keep
+      simp only [Bool.and_eq_true,beq_iff_eq] at keep
+      exact ⟨keep.1.1.1.1.2,keep.1.1.1.2⟩
+  refine ⟨by rw [first.null,second.null],fun x => first.sorted (second.sorted x),fun i s t here there => ?_,fun t mt at_ n mn some_ few => ?_,
+    fun w mw aw m mm some_ s here => ?_,fun s ms ls w at_ => ?_,fun s ms ls kind w at_ j lt x => ?_⟩
+  · obtain ⟨m,at_,_⟩ := one.symbols i s here
+    have a := first.symbols i s m here at_
+    have c := second.symbols _ m t at_ there
+    exact ⟨c.1.trans a.1,fun x => a.2 (c.2 x)⟩
+  · obtain ⟨r,mr,ar,eq,k,mk,left,few',eq'⟩ := second.uses t mt at_ n mn some_ few
+    obtain ⟨w,mw,aw,eq2,m,mm,left',few2,eq3⟩ := first.uses r mr ar k mk left few'
+    exact ⟨w,mw,aw,by rw [eq,eq2],m,mm,left',few2,by rw [eq',eq3]⟩
+  · obtain ⟨t,at_,_⟩ := one.symbols m s here
+    rcases first.used w mw aw m mm some_ s here with call | ⟨r,mr,ar,eq,mk,left⟩
+    · exact .inl call
+    rcases second.used r mr ar _ mk left t at_ with call | ⟨t',mt,at',eq',mn,left'⟩
+    · exact .inl ((first.symbols m s t here at_).1.symm.trans call)
+    · exact .inr ⟨t',mt,at',by rw [eq',eq],mn,left'⟩
+  · obtain ⟨t,mt,lt,at1,is,_,flags⟩ := next s ms ls
+    have a := first.sections s ms ls t at1
+    have c := second.sections t mt lt w (by rw [is]; exact at_)
+    exact ⟨c.1.trans a.1,fun some_ => by rw [c.2 (by rw [flags]; exact some_),a.2 some_]⟩
+  · obtain ⟨t,mt,lt',at1,is,kinds,_⟩ := next s ms ls
+    have size := (one.groups s ms ls kind t at1).size
+    exact first.members s ms ls kind t at1 j lt
+      (second.members t mt lt' (kinds.trans kind) w (by rw [is]; exact at_) j (by rw [size]; exact lt) x)
+
 theorem Moved.trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Nat} {wrap : List ByteArray} (one : Moved wrap b c f g p u) (two : Moved [] c d g h q v) :
     Moved wrap b d f h (fun n => q (p n)) (fun n => v (u n)) := by
   have next : ∀ s ∈ f.sections.toList, lasting s = true → ∃ t ∈ g.sections.toList, lasting t = true ∧ g.sections[p s.index]? = some t ∧ t.index = p s.index ∧
@@ -367,7 +415,7 @@ theorem Moved.trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Na
     simp
   refine ⟨⟨by rw [one.fixed.1,two.fixed.1],fun n big => by rw [one.fixed.2 n big,two.fixed.2 n big]⟩,
     fun n lt => two.small _ (one.small n lt),fun s ms ls n same => ?_,fun s ms t mt ls lt less => ?_,fun t mt lt => ?_,fun s ms ls => ?_,fun s ms ls group w at_ => ?_,fun r mr rel => ?_,
-    fun i s here => ?_,fun none_ i s t gi there => ?_,fun none_ i j s t gi gj lt => ?_,fun none_ k t gk => ?_⟩
+    fun i s here => ?_,fun none_ i s t gi there => ?_,fun none_ i j s t gi gj lt => ?_,fun none_ k t gk => ?_,fun none_ => ?_⟩
   · obtain ⟨t,mt,lt,_,eq,_⟩ := next s ms ls
     rw [← eq] at same
     exact one.own s ms ls n ((two.own t mt lt _ same).trans eq)
@@ -457,6 +505,8 @@ theorem Moved.trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Na
     obtain ⟨m,s',gm,eq⟩ := two.onto_symbols rfl k t gk
     obtain ⟨i,s,gi,eq'⟩ := one.onto_symbols rfl m s' gm
     exact ⟨i,s,gi,by rw [eq',eq]⟩
+  · subst none_
+    exact followed_trans one two
 
 #print axioms moved_sound
 #print axioms Moved.trans

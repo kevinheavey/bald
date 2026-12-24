@@ -329,6 +329,14 @@ versions were wrong, and the same cases can come up in the proofs:
   With `--wrap` a reference gets another name, and if the file has an entry with that name already, one entry stands for both. `Moved.symbols` has a case for these names
   only, and [LinkMovedNames](../verification/LinkMovedNames.lean) finds the new numbers by name. For all other links `Moved` says that the global symbols
   stay the same ones, in the same order and with their names, apart from symbol versions. COMDAT groups keep their signatures and members too.
+  [Followed](../verification/LinkFollowed.lean) adds, for links without `--wrap`, what section GC follows: loaded sections use the same symbols as before,
+  apart from those that a shorter TLS access does not need, and `SHF_LINK_ORDER` leads to the same section.
+* `Live.kept` asked Bald to keep a section with `SHF_LINK_ORDER` that the reference keeps although it dropped the section that this one describes. No linker does.
+  It now holds for sections whose owner is in the output (`Owned`), which the layout of the reference demands anyway:
+  [owned_of_select](../verification/aeneas/LiveTables.lean).
+* `Live.extra` allowed Bald to keep more than the reference only for unwind records, markers and debug information. A shorter TLS access no longer calls `__tls_get_addr`,
+  and the reference, which edits the accesses first, then drops this function if nothing else calls it. Bald and GNU ld decide on the
+  relocations as written and keep it. `Spared.Next` allows this now.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
   refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
@@ -414,7 +422,10 @@ functions of Bald have a theorem, for any input:
   [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
   that the later steps change neither. The driver does not mark early where it knows that they would: see
   `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
-* The step from these tables to `Tables` in [LiveTables](../verification/aeneas/LiveTables.lean). It needs `Bound` from
+* The step from these tables to `Tables` in [LiveTables](../verification/aeneas/LiveTables.lean). For the edges of sections other than `.eh_frame`,
+  [Linking.followed](../verification/aeneas/LiveGraph.lean) proves it in one direction: every edge of the reference is a path in Bald's
+  tables, if these hold an edge for each relocation, a ring for each group and an edge for each `SHF_LINK_ORDER` (`Follows`). Still missing are
+  `Follows` itself, the roots, the edges of unwind records, and that Bald's further roots and edges are allowed ones. It needs `Bound` from
   [the binding of names](link-resolve.md#connection-to-bald-and-limits) and the facts about parsed files that ScanRows
   (`Sound`) and SelectedSections (`Tables`) assume.
 

@@ -43,6 +43,11 @@ inductive Next (i : Input) (ps : List Part) : Nat → Nat → Prop
   | group {p g id} : p ∈ ps → g ∈ p.block.object.sectionGroups → p.block.id ∈ g.sections → id ∈ g.sections →
       Next i ps p.block.id id
   | ordered {p id} : p ∈ ps → p.block.linkOrder = some id → Next i ps id p.block.id
+  /-- GNU ld follows the original relocations. The reference first gives TLS accesses their short form, which names fewer symbols
+  (`LinkReference.Edited.threaded`). -/
+  | called {p n d} : p ∈ ps → p.flags &&& 4 ≠ 0 → (LinkReserved.ascii "__tls_get_addr").isPrefixOf n = true → oracle i (key n) = some d →
+      Next i ps p.block.id d.sectionId
+  | variable {p q} : p ∈ ps → p.flags &&& 4 ≠ 0 → q ∈ ps → q.flags &&& 0x400 ≠ 0 → Next i ps p.block.id q.block.id
 
 /-- What GNU ld keeps when the reference keeps the sections `live`. -/
 inductive Keeps (files : List ByteArray) (i : Input) (ps : List Part) (live : List Part) : Nat → Prop
