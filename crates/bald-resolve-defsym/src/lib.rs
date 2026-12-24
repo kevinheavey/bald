@@ -111,6 +111,27 @@ fn alias_order(aliases: &[(String, String)]) -> (Vec<usize>, Vec<bool>) {
     (order, gnu_zeroable)
 }
 
+/// The names whose reads make the linker create them: every alias's target,
+/// and the table bases an expression reads (`--defsym x=_GLOBAL_OFFSET_TABLE_+8`).
+/// GNU ld has its GOT base only where the output has dynamic sections.
+pub fn demanded<'a>(
+    aliases: &'a [(String, String)],
+    script: Option<&'a bald_script_sections::Sections>,
+    files: &[bald_input_types::FileRef<'_>],
+    (lld, dynamic): (bool, bool),
+) -> impl Iterator<Item = &'a [u8]> {
+    let machine = files.first().map_or(0, |file| file.e_machine);
+    let ppc64 = machine == bald_elf_types::EM_PPC64;
+    let x86 = matches!(machine, bald_elf_types::EM_X86_64 | bald_elf_types::EM_386);
+    let base = move |name: &&[u8]| match *name {
+        b"_GLOBAL_OFFSET_TABLE_" => !ppc64 && (lld || dynamic && !x86),
+        b".TOC." => ppc64,
+        _ => false,
+    };
+    let bases = script.map(|script| script.value_refs()).unwrap_or_default().into_iter().filter(base);
+    aliases.iter().map(|(_, target)| target.as_bytes()).chain(bases)
+}
+
 /// Resolve --defsym alias chains to a fixed point after all direct values are
 /// installed. Unresolved and cyclic chains become stable diagnostics.
 /// Returns the aliases of names the linker makes (see

@@ -40,6 +40,7 @@ bald-layout-script-state.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-script-imports.workspace = true
 bald-layout-unloaded.workspace = true
+bald-layout-user-placement.workspace = true
 bald-layout-bin-names.workspace = true
 bald-resolve-types.workspace = true
 bald-script-expr.workspace = true

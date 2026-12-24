@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-exports"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-error-core",
  "bald-version-script",
@@ -4508,7 +4508,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-giant"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-codeview-types",
@@ -4535,7 +4535,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-parallel"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5381,7 +5381,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-script-sections"
-version = "17.0.0"
+version = "17.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-id",
@@ -5969,7 +5969,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-args"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -6834,6 +6834,7 @@ dependencies = [
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",
  "bald-wasm-replace-state",
+ "bald-wasm-room",
  "bald-wasm-segments",
  "tempfile",
 ]
@@ -7246,7 +7247,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-room"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "bald-wasm-runtime"

@@ -295,6 +295,38 @@ theorem bytes_none {d : Slice Std.U8} {off : Std.U64} {n : Std.Usize} (h : group
       · obtain ⟨_,eq,_⟩ := spec.1 le; cases eq
       · omega
 
+/-- The words that the loop has copied. -/
+def Copied (bytes : List Std.U8) (w : Slice (Std.Array Std.U8 4#usize)) (n : Nat)
+    (x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter (Std.Array Std.U8 4#usize)) × Slice Std.U32) : Prop :=
+  ∃ k ≤ n, Before w k x.1 ∧ x.2.val.length = n ∧ ∀ i < k, ∃ v, x.2.val[i]? = some v ∧ v.val = unsigned (field bytes (i*4) 4)
+
+theorem word_step {bytes : List Std.U8} {w : Slice (Std.Array Std.U8 4#usize)} {n : Nat} (len : w.val.length = n)
+    (each_ : ∀ (i : Nat) x, w.val[i]? = some x → x.val = field bytes (i*4) 4) : ∀ x y, Copied bytes w n x →
+    (match x with | (it,out) => copy_words_loop.body it out) = ok (.cont y) → Copied bytes w n y ∧ n - y.1.count.val < n - x.1.count.val := by
+  rintro ⟨it,o⟩ y ⟨k,le,here,size,inv⟩ step
+  simp only [copy_words_loop.body] at step
+  peel step with r next
+  obtain ⟨e,it'⟩ := r
+  obtain ⟨rfl,_⟩ | ⟨i,x,rfl,pos,this,there⟩ := next_ok here next
+  · simp at step
+  peel step with v conv
+  peel step with o' wrote
+  cases same step
+  have lt := (List.getElem?_eq_some_iff.mp this).1
+  have new := slot_ok wrote
+  refine ⟨⟨k+1,by omega,there,by dsimp only at *; rw [new.2,List.length_set,size],fun j small => ?_⟩,?_⟩
+  · dsimp only at *
+    rw [new.2,put new.1]
+    by_cases e : i.val = j
+    · refine ⟨v,by simp [e],?_⟩
+      rw [← same conv,Stub.word32,each_ _ _ this,← pos,e]
+    · obtain ⟨v',get,is⟩ := inv j (by omega)
+      exact ⟨v',by simp [e,get],is⟩
+  · have a := here.2
+    have b := there.2
+    dsimp only at *
+    omega
+
 theorem copy_words_ok {bytes : Slice Std.U8} {out r : Slice Std.U32} {n : Nat} (whole : bytes.val.length = n*4) (fits : n ≤ out.val.length)
     (h : copy_words bytes out = ok r) : r.val.length = out.val.length ∧
       (∀ i < n, ∃ v, r.val[i]? = some v ∧ v.val = unsigned (field bytes.val (i*4) 4)) ∧ ∀ i, n ≤ i → r.val[i]? = out.val[i]? := by
@@ -333,34 +365,10 @@ theorem copy_words_ok {bytes : Slice Std.U8} {out r : Slice Std.U32} {n : Nat} (
     exact ⟨rfl,rfl⟩
   have whole_ : done.val.length = n ∧ ∀ i < n, ∃ v, done.val[i]? = some v ∧ v.val = unsigned (field bytes.val (i*4) 4) := by
     unfold copy_words_loop at loop
-    refine loop_ok (Inv := fun x => ∃ k ≤ n, Before w k x.1 ∧ x.2.val.length = n ∧
-        ∀ i < k, ∃ v, x.2.val[i]? = some v ∧ v.val = unsigned (field bytes.val (i*4) 4))
+    refine loop_ok (Inv := Copied bytes.val w n)
       (left := fun x => n - x.1.count.val)
       (Post := fun o => o.val.length = n ∧ ∀ i < n, ∃ v, o.val[i]? = some v ∧ v.val = unsigned (field bytes.val (i*4) 4))
-      ?_ ?_ _ _ ⟨0,Nat.zero_le _,at_,by simp [List.slice,len]; omega,fun i lt => absurd lt (Nat.not_lt_zero i)⟩ loop
-    · rintro ⟨it,o⟩ y ⟨k,le,here,size,inv⟩ step
-      simp only [copy_words_loop.body] at step
-      peel step with r next
-      obtain ⟨e,it'⟩ := r
-      obtain ⟨rfl,_⟩ | ⟨i,x,rfl,pos,this,there⟩ := next_ok here next
-      · simp at step
-      peel step with v conv
-      peel step with o' wrote
-      cases same step
-      have lt := (List.getElem?_eq_some_iff.mp this).1
-      have new := slot_ok wrote
-      refine ⟨⟨k+1,by omega,there,by dsimp only at *; rw [new.2,List.length_set,size],fun j small => ?_⟩,?_⟩
-      · dsimp only at *
-        rw [new.2,put new.1]
-        by_cases e : i.val = j
-        · refine ⟨v,by simp [e],?_⟩
-          rw [← same conv,Stub.word32,each_ _ _ this,← pos,e]
-        · obtain ⟨v',get,is⟩ := inv j (by omega)
-          exact ⟨v',by simp [e,get],is⟩
-      · have a := here.2
-        have b := there.2
-        dsimp only at *
-        omega
+      (word_step len each_) ?_ _ _ ⟨0,Nat.zero_le _,at_,by simp [List.slice,len]; omega,fun i lt => absurd lt (Nat.not_lt_zero i)⟩ loop
     · rintro ⟨it,o⟩ z ⟨k,le,here,size,inv⟩ step
       simp only [copy_words_loop.body] at step
       peel step with r next

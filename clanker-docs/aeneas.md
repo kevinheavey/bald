@@ -443,12 +443,19 @@ The suite replaced 379 Kani harnesses:
   the slot with that index. A new slot of the arena is an empty `Option`, and reading one that was not written fails.
   [GroupTables](../verification/aeneas/GroupTables.lean) states the result for `comdat_tables` and for `object_file`.
 - [ObjectErrors](../verification/aeneas/ObjectErrors.lean): each error of `object_file` has a reason in the
-  [list of malformed objects](../verification/LinkReferenceMalformed.lean), if the four functions in `Rest` keep to the list.
+  [list of malformed objects](../verification/LinkReferenceMalformed.lean), if the three functions in `Rest` keep to the list.
   The parts are the header ([ParseHeadErrors](../verification/aeneas/ParseHeadErrors.lean)), the walk over the sections
   ([ParseWalkErrors](../verification/aeneas/ParseWalkErrors.lean), [ParseRefuse](../verification/aeneas/ParseRefuse.lean)),
-  the symbols ([ParseSymbolErrors](../verification/aeneas/ParseSymbolErrors.lean)) and the groups
+  the symbols ([ParseSymbolErrors](../verification/aeneas/ParseSymbolErrors.lean)), objects with only GCC's intermediate code
+  ([ParseLto](../verification/aeneas/ParseLto.lean), [ParseSlim](../verification/aeneas/ParseSlim.lean)) and the groups
   ([GroupErrors](../verification/aeneas/GroupErrors.lean)). These proofs start from a run that returned an error, so they need
   no bound on the length of a loop.
+- [ReturnsObject](../verification/aeneas/ReturnsObject.lean): `object_file` does not panic and its loops end, for a file that the
+  reference reads. [ParseReturns](../verification/aeneas/ParseReturns.lean) has the tactics: `through` goes over code whose calls
+  all return, `called` closes a call with the lemmas marked `returns`, and `looped` needs a number that each step lowers.
+  Write a lemma with a side condition as `refine lemma ?_; simp`. With `exact lemma (by simp)`, `simp` also runs for each call
+  that the lemma does not fit, which took 40 of 56 seconds. [ReturnsOutside](../verification/aeneas/ReturnsOutside.lean) lists what
+  is assumed. [ObjectParses](../verification/aeneas/ObjectParses.lean) concludes that `object_file` accepts every object that is not malformed.
 - [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
   reference decodes it to the same rows, for any table, and no symbol is above the maximum that
   it returns. The model of `MaybeUninit` fails on a slot that was not written.
@@ -911,6 +918,8 @@ The suite replaced 379 Kani harnesses:
 - [EhFrameRecords](../verification/aeneas/EhFrameRecords.lean): every item of an
   unwind section, in both DWARF formats and byte orders, for sections of any
   length (Kani checked 36 bytes).
+- [EhFrameWalk](../verification/aeneas/EhFrameWalk.lean): in a section that the reference linker accepts, these items
+  are its records: one CIE, then an FDE for each relocation, without gaps up to the end.
 - [IndexRows](../verification/aeneas/IndexRows.lean) and
   [LinkClosureRefines](../verification/aeneas/LinkClosureRefines.lean): which rows
   of a symbol table the relinker indexes, that its keys sort by hash, table and
@@ -1188,6 +1197,9 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
   needs a hypothesis for any fact about it, such as two addresses being different.
 - **`bald-output-header-layout::of`, `bald-gc-closure::expand_pre` and `Chunks::push`** translate
   as they are, and Lean accepts the result.
+- **Mutable borrows and early exits.** These work since the pin 3f1ae8db: `&mut []`; a `?` that leaves a loop
+  over `&mut rows` and drops `rows`; a `?` in a function whose result holds a mutable borrow; a loop that keeps a
+  structure with a shared and a mutable borrow; and a generic function that returns `&mut [T]` for a `T` with borrows.
 - **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
   iterator's final value. Lean rejected the result as ill-typed.
 
@@ -1210,8 +1222,8 @@ cover the supported shapes. Four limits remain:
   type-check (mostly "expected a product type"). Write a `match`, or return the values and
   let the caller store them.
 
-`group` still fails ("Could not match the contexts"): a `?` leaves a loop while a mutable borrow
-is open.
+`group` translates since the pin 3f1ae8db, but Lean rejects the result: the generated closure
+over `impl Fn(&T) -> usize` has the parameters of its type in the wrong places.
 
 **Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
 the same shape. The first two were also tried on a copy of the function itself.
@@ -1225,7 +1237,6 @@ and leave Bald's faster code as it is.
 | A loop that carries a slice or element taken from inside another shared slice | `resolve_phase1`, `record_and_dedup`, `dedup_comdats` and its `Lookahead` | Carry an index and read the element where it is used |
 | A loop that pushes elements with borrows from a slice into a vector | `drain`, `dedup_comdats` | Push positions, or take the vector by value and move its elements |
 | A mutable loop over structs that have `&mut` fields | `bin_core` over `file_bins` | Own the data in the struct |
-| `unwrap_or(&mut [])`; a field `classes: &mut []` | `classify`; `allocate_bin` | Keep the `Option`; `Default::default()` |
 | A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
 | An associated type with a lifetime (`type Routes<'a>`) | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes; }` |
 | Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
@@ -1244,6 +1255,7 @@ and leave Bald's faster code as it is.
 | `let Some(x) = rows[i] else`: the value is read by one index and its content by another ("Not allowed to expand enumerations") | `multi_names_at` in `bald-resolve-extract-chosen` | `let Some(&Some(x)) = rows.get(i) else` |
 | A trait implementor that holds `&mut` borrows (ill-typed) | The recorder in `bald-resolve-extract-drain` | Pass what it changes as arguments of the method |
 | A tuple parameter with both `&mut` and `&` borrows of one lifetime | `serial_step` | Separate parameters |
+| A loop that passes on `&mut` to a struct of borrows and also changes what its fields borrow | `drain_with_threshold` | Pass the struct by value and build it from the same borrows each time. Give a shared borrow in it a lifetime of its own |
 
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
@@ -1273,8 +1285,8 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
 `--shard` weighs the edits and proofs of each crate, and the modules of
 `verification/` that these proofs import. Lean compiles about 480 of them for some
 ELF crates, which takes 8 processor-minutes, so those crates share a shard.
-A crate whose edits would take more than 1000 seconds, now only `args`, is proved in two shards, each of
-which makes half of its edits.
+A crate whose edits would take more than 1000 seconds, now only `args`, is proved in several shards, which
+share its edits.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
@@ -1425,6 +1437,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
   for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE
   still names its CIE after `retain_live_cies` drops unused ones, if `Vec::retain` keeps the order (`survivors`).
+- [FrameLive](../verification/aeneas/FrameLive.lean): an FDE stays exactly if the section of its code's symbol is not
+  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `CodeTargets`.
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
@@ -2453,6 +2467,8 @@ functions of nine crates together, since one table passes through all of them.
   output section, or before those if it would pass 4 GiB, and `rebase` adds the base of a row's shard.
   [MergeRegions](../verification/aeneas/MergeRegions.lean) and [ShardBases](../verification/aeneas/ShardBases.lean): the lengths come from the shards, and a
   table gets the bases of its own name, if no two names share an output section.
+  [NamesApart](../verification/aeneas/NamesApart.lean) proves that they don't, as long as no section is SHF_GNU_MBIND.
+- [SectionKept](../verification/aeneas/SectionKept.lean): Bald reads a loaded section without SHF_COMPRESSED as the file has it, never from `decompressed`.
   [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) makes the `Pool` of a name from the shards of the grouped route.
 - [MergeSections](../verification/aeneas/MergeSections.lean) goes back from the shards to one section on the ordinary route: each
   row of its table has the place that `merge_shard` gave the fragment, for tables that compare bytes or hashes, and for those

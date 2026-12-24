@@ -230,6 +230,7 @@ pub fn tls_only_empty_got(
     if !matches!(target, (Arch::X86_64 | Arch::X32 | Arch::X86, true))
         || !got.entries.is_empty()
         || resolution.lookup(b"_GLOBAL_OFFSET_TABLE_").is_none()
+        || resolution.linker_aliases.iter().any(|(_, target)| *target == b"_GLOBAL_OFFSET_TABLE_")
     {
         return Ok(false);
     }

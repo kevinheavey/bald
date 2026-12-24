@@ -27,6 +27,7 @@ pub struct PendingBlock<'link> {
     /// Each member and its fragments, at offsets relative to the block.
     members: Vec<(InputSectionId, &'link mut [MergeFrag])>,
     writes: Vec<MergeWrite<'link>>,
+    size: u64,
 }
 
 /// Script items worth sharing between workers.
@@ -68,7 +69,24 @@ pub struct Policy<'a> {
     /// Whether [`finish`] adds the blocks' writes to a plan; otherwise the
     /// fragments' owners write them.
     pub writes: bool,
+    /// Output sections whose inputs stay apart, as [`TooFar`] asked.
+    pub apart: &'a [OutputSectionId],
 }
+
+/// A merged block of this output section ends more than 4 GiB into it, and a
+/// fragment's offset has 32 bits. Only the final addresses show it. Merging
+/// is optional: another layout keeps the section's inputs apart, as at -O0.
+#[derive(Clone, Copy, Debug)]
+pub struct TooFar(pub OutputSectionId);
+
+impl std::fmt::Display for TooFar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("internal error: a merged block lies past 4 GiB of its section")
+    }
+}
+
+impl std::error::Error for TooFar {}
+
 #[expect(clippy::too_many_arguments, reason = "the merge inputs and the Par its merges run on")]
 pub fn plan<'link>(
     par: &bald_par::Par,
@@ -97,7 +115,7 @@ fn plan_in<'link>(
     first_map: usize,
     policy: Policy<'_>,
 ) -> Result<Vec<PendingBlock<'link>>> {
-    let Policy { script, ordered_orphans, tails, writes } = policy;
+    let Policy { script, ordered_orphans, tails, writes, apart } = policy;
     let mut blocks = Vec::new();
     let Some(script) = script else {
         return Ok(blocks);
@@ -109,7 +127,7 @@ fn plan_in<'link>(
     }
     let mut next_map = first_map;
     for plan in plans.iter_mut() {
-        if outsecs[plan.out_sec].is_nobits() {
+        if outsecs[plan.out_sec].is_nobits() || apart.contains(&plan.out_sec) {
             continue;
         }
         let mut classes: FxHashMap<ClassKey, usize> = FxHashMap::default();
@@ -133,7 +151,6 @@ fn plan_in<'link>(
         if inputs.is_empty() {
             continue;
         }
-        let far = ends_past_4_gib(plan, script);
         for (index, section, key, data) in inputs {
             let class = *classes.entry(key).or_insert_with(|| {
                 let ClassKey { entsize, align, strings, scripted } = key;
@@ -149,19 +166,11 @@ fn plan_in<'link>(
             // ld.lld places the merged section at its first statement.
             let first = class.members.iter().map(|&(item, ..)| item).min().filter(|_| script.lld);
             let item = first.unwrap_or(class.members[0].0);
-            // A fragment's offset has 32 bits. Merging is optional: a block
-            // that could end past them keeps its inputs apart, as at -O0.
-            if let Some(ends) = &far {
-                let bytes = class.members.iter().map(|(.., data)| data.len() as u64).sum();
-                if ends[item].saturating_add(bytes) > u64::from(u32::MAX) {
-                    continue;
-                }
-            }
             for &(other, _, _) in class.members.iter().filter(|&&(other, ..)| other != item) {
                 gone[other] = true;
                 compact = true;
             }
-            let (block, size) = merge(par, storage, files, plan.out_sec, &class, (tails, writes))?;
+            let block = merge(par, storage, files, plan.out_sec, &class, (tails, writes))?;
             for &(_, section, _) in &class.members {
                 let placement = placements
                     .get_mut(section.file().index())
@@ -176,7 +185,7 @@ fn plan_in<'link>(
                 block: u32::try_from(blocks.len()).internal_context("internal error: too many merged blocks")?,
                 align: class.align,
                 scripted: class.scripted,
-                size,
+                size: block.size,
             };
             blocks.push(block);
         }
@@ -208,38 +217,6 @@ fn plan_in<'link>(
         });
     }
     Ok(blocks)
-}
-
-/// Where each item of a body of over 4 GiB ends before anything merges.
-#[expect(clippy::wildcard_enum_match_arm)]
-fn ends_past_4_gib(plan: &ScriptSecPlan, script: &bald_script_sections::Sections) -> Option<Vec<u64>> {
-    let place = |at: u64, item: &ScriptItem| {
-        let (align, size) = match *item {
-            ScriptItem::Input { align, advance, .. } => (plan.subalign.unwrap_or(align), advance),
-            ScriptItem::DynamicRelocations { align, size, .. } | ScriptItem::Commons { align, size } => {
-                (plan.subalign.unwrap_or(align), size)
-            }
-            ScriptItem::Align(align) => return at.checked_next_multiple_of(align.max(1)).unwrap_or(u64::MAX),
-            ScriptItem::Advance(size) => (1, size),
-            // Only the layout knows any other value.
-            ScriptItem::SetDot { id } => {
-                let mut assignments = script.commands().iter().flat_map(bald_script_sections::Command::assignments);
-                let expr = assignments.find(|assignment| assignment.id == id).map(|assignment| &assignment.expr);
-                return if let Some(&bald_script_expr::Expr::Num(offset)) = expr { at.max(offset) } else { at };
-            }
-            _ => return at,
-        };
-        at.checked_next_multiple_of(align.max(1)).and_then(|start| start.checked_add(size)).unwrap_or(u64::MAX)
-    };
-    if plan.items.iter().fold(0, place) <= u64::from(u32::MAX) {
-        return None;
-    }
-    let mut at = 0;
-    let ends = plan.items.iter().map(|item| {
-        at = place(at, item);
-        at
-    });
-    Some(ends.collect())
 }
 
 /// The class `section` merges in and its contents, if ld merges it.
@@ -359,7 +336,7 @@ fn merge<'link>(
     out_sec: OutputSectionId,
     class: &Class<'link>,
     (tails, keep_writes): (bool, bool),
-) -> Result<(PendingBlock<'link>, u64)> {
+) -> Result<PendingBlock<'link>> {
     let Class { ref members, entsize, align, strings, .. } = *class;
     if strings
         && !tails
@@ -430,7 +407,7 @@ fn merge<'link>(
     let members = members.iter().zip(frags).map(|(&(_, section, _), frags)| (section, frags)).collect();
     let kept = entries.iter().filter(|entry| keep_writes && entry.tail_of.is_none());
     let writes = kept.map(|entry| MergeWrite::new(entry.bytes, entry.offset as u32)).collect();
-    Ok((PendingBlock { out_sec, members, writes }, size))
+    Ok(PendingBlock { out_sec, members, writes, size })
 }
 
 /// Merge a debug link's strings as a link without a script does: shard by
@@ -443,7 +420,7 @@ fn merge_grouped<'link>(
     out_sec: OutputSectionId,
     members: &[(usize, InputSectionId, &'link [u8])],
     keep_writes: bool,
-) -> Result<Option<(PendingBlock<'link>, u64)>> {
+) -> Result<Option<PendingBlock<'link>>> {
     let sections: Vec<InputSectionId> = members.iter().map(|&(_, section, _)| section).collect();
     let data: Vec<&'link [u8]> = members.iter().map(|&(_, _, data)| data).collect();
     let inputs = bald_layout_bin_merge_grouped::Inputs {
@@ -488,7 +465,7 @@ fn merge_grouped<'link>(
         }
     }
     let members = sections.into_iter().zip(tables).collect();
-    Ok(Some((PendingBlock { out_sec, members, writes }, size)))
+    Ok(Some(PendingBlock { out_sec, members, writes, size }))
 }
 
 /// ld's `merge_strings`: sort the strings by their reversed text, and a
@@ -544,7 +521,7 @@ pub fn finish<'link>(
             .map(|&(.., base)| base)
             .internal_context("internal error: a merged block was not replayed")?;
         let start = merge.len();
-        let shift = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
+        let shift = offset(base, block.size).ok_or(TooFar(block.out_sec))?;
         for (section, frags) in block.members {
             if shift != 0 {
                 for f in frags.iter_mut() {
@@ -565,12 +542,17 @@ pub fn finish<'link>(
             }
             _ => None,
         };
-        done.push(ScriptMergeBlock { out_sec: block.out_sec, base, maps: start..merge.len(), group });
+        done.push(ScriptMergeBlock { out_sec: block.out_sec, base, size: block.size, maps: start..merge.len(), group });
     }
     if done.iter().any(|block| block.group.is_some()) {
         merge_writes.check_overlaps()?;
     }
     Ok(done)
+}
+
+/// A block's offset, where all of its `size` bytes have one of 32 bits.
+fn offset(base: u64, size: u64) -> Option<u32> {
+    base.checked_add(size).filter(|&end| end <= u64::from(u32::MAX)).map(|_| base as u32)
 }
 
 /// Move the blocks a later replay put somewhere else than binning's: at
@@ -590,15 +572,14 @@ pub fn rebase<'link>(
         if base == block.base && output == block.out_sec {
             continue;
         }
-        let new = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
+        let new = offset(base, block.size).ok_or(TooFar(block.out_sec))?;
         for index in block.maps.clone() {
             merge
                 .rebase(storage, index, output, (block.base as u32, new))
                 .internal_context("internal error: merged fragment offset overflows")?;
         }
         if let Some((group, first)) = block.group {
-            let first = u32::try_from(base + u64::from(first))
-                .internal_context("internal error: merged block offset overflows")?;
+            let first = new.checked_add(first).internal_context("internal error: merged block offset overflows")?;
             merge_writes.move_group(group, output, first, outsecs[output].size)?;
             moved = true;
         }

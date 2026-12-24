@@ -21,7 +21,7 @@ enum Binding {
 #[inline(never)]
 pub(crate) fn settle<'a, 'link, 'table, M, R, E>(
     par: &bald_par::Par,
-    state: &mut DrainState<'_, 'link, 'table>,
+    mut state: DrainState<'_, '_, 'link, 'table>,
     members: &M,
     rename: &R,
     head: &mut usize,
@@ -35,7 +35,7 @@ where
     E: FnMut(usize, Option<Cause<'link>>),
 {
     let (lazy, read_definitions) = (state.lazy, state.read_definitions);
-    let DrainState { chosen, queue, causes, live, .. } = state;
+    let DrainState { chosen, queue, causes, live, .. } = &mut state;
     // When lld takes up a reference made when it read input `at`: then, if
     // it has read the member the reference extracts, or when it reads it.
     let when = |entry: &QueueEntry<'_>, at: usize| entry.target().max(at);

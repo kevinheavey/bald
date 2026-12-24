@@ -168,4 +168,19 @@ def FrameSpanApart := results do
   let b ← spans.apart l
   ok [b.toNat]
 
+/-- Local symbol 1 is in a dropped section and 2 in one that stays, as is each global one. -/
+def symbols : live.Targets Unit where
+  own _ s := ok (if s.val = 1 then some true else if s.val = 2 then some false else none)
+  global _ _ := ok (some false)
+  absolute _ s := ok (s.val = 3)
+
+def stay (last : live.Last) (s : Std.U32) (first : Std.Usize) (lld : Bool) : Option Bool :=
+  match (live.Last.keeps symbols last () s first lld).match with
+  | .ok (b,_) => some b
+  | _ => none
+
+def FrameLiveDropped := stay none 1#u32 9#usize false
+def FrameLiveLast := stay (some (2#u32,true)) 1#u32 9#usize false
+def FrameLiveZero := stay none 0#u32 9#usize false
+
 end FrameRunsCases

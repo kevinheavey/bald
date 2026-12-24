@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use bald_elf_types::Arch;
 use bald_layout_assign_state::{PreparedLayout, PreparedSymbols};
 use bald_layout_assign_symbols::prep::GlobalPrep;
+use bald_layout_script_imports::{PltEnd, plt_base};
 use bald_resolve_types::start_stop_section_name;
 
 /// The parts of a finished layout that decide the values.
@@ -139,7 +140,17 @@ impl<'a> LinkerNames<'a, '_> {
         }
         match name {
             b"_DYNAMIC" => Some(self.bounds::<false>(b".dynamic").0),
-            b"_PROCEDURE_LINKAGE_TABLE_" => Some(self.bounds::<false>(b".plt").0),
+            b"_PROCEDURE_LINKAGE_TABLE_" => {
+                match plt_base(self.prep.arch, |name| self.symbols.by_name.get(name).copied()) {
+                    Ok(section) => Some(self.layout.sections.outsecs[section].addr),
+                    Err(PltEnd::Code) => Some(self.prep.exec_end),
+                    Err(PltEnd::Data) => Some(self.prep.file_backed_end),
+                }
+            }
+            // ld.lld keeps an empty `.ARM.exidx`.
+            b"__exidx_start" | b"__exidx_end" if self.lld && !self.symbols.by_name.contains_key(&b".ARM.exidx"[..]) => {
+                Some(self.array_bounds(b".ARM.exidx").0)
+            }
             b"__exidx_start" => Some(self.bounds::<false>(b".ARM.exidx").0),
             b"__exidx_end" => Some(self.bounds::<false>(b".ARM.exidx").1),
             _ => None,

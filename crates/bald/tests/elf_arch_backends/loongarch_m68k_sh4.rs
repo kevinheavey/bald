@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_tools::available;
+use bald_test_support_base::elf_tools::{available, read_at_va, sym_addr};
 
 use crate::support::Case;
 
@@ -160,6 +160,24 @@ fn a34_minorarch_02_loongarch_extreme_tls_gd_ld_halves_allocate_no_address_slot(
         assert!(!relocs.iter().any(|r| r == "R_LARCH_RELATIVE"), "{flavor}: {relocs:?}");
         assert_eq!(relocs.len(), 3, "{flavor}: {relocs:?}");
         assert_eq!(case.section(&out, ".got").map(|s| s.0), Some(got_size), "{flavor}: .got size");
+    }
+}
+
+/// Code may reach a GOT slot from the page of another symbol. LLD gives a
+/// `GOT_PC_LO12` its slot also without a `GOT_PC_HI20`; Bald refused it as "a
+/// GOT relocation in a non-allocated section".
+#[test]
+fn loongarch_got_low_half_alone_gets_a_slot() {
+    let Some(case) = setup() else { return };
+    let source = ".text\n.globl _start\n_start: ld.d $a1, $a0, %got_pc_lo12(v)\n.data\n.globl v\nv: .dword 42\n";
+    let obj = case.asm("loongarch64-linux-gnu", "low", source);
+    for flavor in ["ld", "ld.lld"] {
+        let out = format!("low-{flavor}");
+        case.link(flavor, &["--section-start=.got=0x20100", &obj, "-o", &out]);
+        let out = case.path(&out);
+        let load = u32::from_le_bytes(read_at_va(&out, sym_addr(&out, "_start"), 4).try_into().unwrap());
+        let slot = read_at_va(&out, 0x20000 + u64::from(load >> 10 & 0xfff), 8);
+        assert_eq!(slot, sym_addr(&out, "v").to_le_bytes(), "{flavor}: {load:#x}");
     }
 }
 

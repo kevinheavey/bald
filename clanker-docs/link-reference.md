@@ -175,8 +175,8 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * A strong definition of `f` in an archive can come behind a weak one and before a COMMON one, in members that other
   names load. GNU ld skips the strong one, because `f` was defined when it passed, and so does Bald. The reference
   keeps no such record and loads it. It also searches an archive again where GNU ld does not
-  ([stream 115](lean-linker-roadmap.md)). `Asks` leaves out links that select all three kinds (`Overtaken`) until the
-  reference follows GNU ld. On 2026-12-24, 30 of about 8,700 random links with many such names
+  ([stream 115](lean-linker-roadmap.md)). `Asks` leaves out links that select all three kinds (`Overtaken`). Whether to
+  follow GNU ld in both is deferred until after the main proof. On 2026-12-24, 30 of about 8,700 random links with many such names
   loaded different members in the reference, Bald and GNU ld, and all 30 were of this kind.
 * Nested groups are left out (`Flat`). Bald joins a group to the one around it, both
   on the command line and in a library script.
@@ -422,10 +422,16 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   takes apart a `SectionHeader` whose value is unknown, and uses the constant `MemberSymbols::EMPTY`, which holds borrows.
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
-* `complete` allows a file to be malformed. [object_refuses](../verification/aeneas/ObjectErrors.lean): in GNU mode, an
-  error of `object_file` means that the object is in the list. This covers the header, the walk over the sections, the symbols
-  and the groups. `Rest` assumes the same of slim LTO objects, relocations, compressed sections and `classify_object`, and
-  `Measures` that measuring the names of sections returns no error. That the parser never panics and always ends is not proved.
+* `complete` allows a file to be malformed. [object_accepts](../verification/aeneas/ObjectParses.lean): in GNU mode, `object_file`
+  returns a result, not an error, for every file that the reference reads and that is not in the list. It joins two theorems.
+  [object_refuses](../verification/aeneas/ObjectErrors.lean): an error means that the object is in the list. This covers the
+  header, the walk over the sections, the symbols, the groups and slim LTO objects. `Rest` assumes the same of relocations,
+  compressed sections and `classify_object`, and `Texts` that `c_str` returns the name up to its zero byte.
+  [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
+  Functions that are not translated are assumed to return too. `Quiet` lists those that do for all arguments, or for a name inside
+  the table; this was checked by reading them. `Others` has the five that index with what the parser found: the relocation reader,
+  `parse_for_link`, `classify_object`, `standalone` and `comdat_group_bytes`. It speaks only of the arguments that they get here.
+  The last assumption is that a relink cache has a row for each global.
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
   Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it
   needs a file of 4 GiB. On 2026-12-23, 24,467 such files were also given to GNU ld and LLD. Both accept some that Bald refuses,

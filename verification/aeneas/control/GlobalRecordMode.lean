@@ -27,40 +27,40 @@ def request (caller prepare : Table) : Bool :=
   Observe.writes caller [
     (0,"_8",.use (.copy "_2.options" .other)),
     (0,"_11",.use (.copy "_2.incremental_recording" .bool)),
-    (160,"_301",.use (.copy "_8.strip_all" .bool)),
-    (160,"_302",.use (.copy "_8.sections.emit_relocs" .bool)),
-    (165,"_325",.use (.copy "_11" .bool)),
-    (192,"_265",.call "bald_layout_assign_symbols::prep::prepare_globals" [.move "_266" .other])] &&
-  fields layout_request 192 "_266" caller [
-    (10,"strip_all",.move "_301" .bool),(11,"emit_relocs",.move "_302" .bool),
-    (21,"incremental_recording",.move "_325" .bool)] &&
+    (161,"_305",.use (.copy "_8.strip_all" .bool)),
+    (161,"_306",.use (.copy "_8.sections.emit_relocs" .bool)),
+    (166,"_329",.use (.copy "_11" .bool)),
+    (193,"_269",.call "bald_layout_assign_symbols::prep::prepare_globals" [.move "_270" .other])] &&
+  fields layout_request 193 "_270" caller [
+    (10,"strip_all",.move "_305" .bool),(11,"emit_relocs",.move "_306" .bool),
+    (21,"incremental_recording",.move "_329" .bool)] &&
   Observe.writes prepare [
     (0,"_12",.use (.copy "_1.strip_all" .bool)),
     (0,"_13",.use (.copy "_1.emit_relocs" .bool)),
     (0,"_23",.use (.copy "_1.incremental_recording" .bool)),
-    (307,"_642",.use (.copy "_549" .bool)),
-    (307,"_643",.use (.copy "_551" .bool))] &&
-  fields layout_prep 368 "_0" prepare [
-    (12,"emit_symtab",.move "_642" .bool),(13,"record_origins",.move "_643" .bool)]
+    (306,"_652",.use (.copy "_559" .bool)),
+    (306,"_653",.use (.copy "_561" .bool))] &&
+  fields layout_prep 367 "_0" prepare [
+    (12,"emit_symtab",.move "_652" .bool),(13,"record_origins",.move "_653" .bool)]
 
 private def stop (pc : Nat) (name : String) (atPC : Nat) : Option Output :=
   if atPC == pc then some (.place name) else none
 
 def prep (g : Graph) (place : String) :=
   project g {
-    entry := 265, stop := stop 271 place
+    entry := 264, stop := stop 270 place
     inputs := [("_12",.input "strip"),("_13",.input "relocs"),("_23",.input "incremental")] }
 
 private def external (pc : Nat) (w : Write) : Option Expr :=
   match pc,w.place with
-  | 281,"_541" => some (.input "riscv")
-  | 284,"_540" => some (.input "loongarch")
-  | 288,"_547" => some (.input "noScript")
-  | 290,"_549" => some (.input "noVersionScript")
-  | 292,"_544" => some (.input "noDynamic")
-  | 303,"_557" => some (.input "large")
-  | 306,"_560" => some (.input "moving")
-  | 315,"_564" => some (.input "enough")
+  | 282,"_545" => some (.input "riscv")
+  | 285,"_544" => some (.input "loongarch")
+  | 289,"_551" => some (.input "noScript")
+  | 291,"_553" => some (.input "noVersionScript")
+  | 293,"_548" => some (.input "noDynamic")
+  | 304,"_561" => some (.input "large")
+  | 307,"_564" => some (.input "moving")
+  | 316,"_568" => some (.input "enough")
   | _,_ => none
 
 private def absent (name : String) :=
@@ -75,41 +75,41 @@ def tests (t : Table) :=
     (0,"_13",.use (.copy "_8.sections.image" .other)),
     (0,"_14",.use (.copy "_8.sections.target" .other)),
     (8,"_23",.use (.move "_26.layout" .other)),
-    (281,"_542",.use (.copy "(*_14).arch" .other)),
-    (281,"_541",.call "bald_elf_types::{bald_elf_types::Arch}::is_riscv" [.move "_542" .other]),
-    (284,"_543",.use (.copy "(*_14).arch" .other)),
-    (284,"_540",.call "bald_elf_types::{bald_elf_types::Arch}::is_loongarch" [.move "_543" .other]),
-    (288,"_548",.other "&_8.sections.script"),(288,"_547",absent "_548"),
-    (290,"_550",.other "&_8.version_script"),(290,"_549",absent "_550"),
-    (292,"_551",.other "&_23.dyn_info"),(292,"_544",absent "_551"),
-    (302,"_559",.other "&(*_3).globals"),(302,"_558",vectorLength "_559"),
-    (303,"_557",.call "bald_performance_policy::symbols::{bald_performance_policy::symbols::SymbolPolicy}::fast_global_records"
-      [.read "bald_performance_policy::symbols::PRODUCTION" .other,.move "_558" .usize]),
-    (306,"_561",.other "&_9"),
-    (306,"_560",.call "bald_layout_placement::{bald_layout_placement::Deletions}::moves_symbols"
-      [.move "_561" .other])]
+    (282,"_546",.use (.copy "(*_14).arch" .other)),
+    (282,"_545",.call "bald_elf_types::{bald_elf_types::Arch}::is_riscv" [.move "_546" .other]),
+    (285,"_547",.use (.copy "(*_14).arch" .other)),
+    (285,"_544",.call "bald_elf_types::{bald_elf_types::Arch}::is_loongarch" [.move "_547" .other]),
+    (289,"_552",.other "&_8.sections.script"),(289,"_551",absent "_552"),
+    (291,"_554",.other "&_8.version_script"),(291,"_553",absent "_554"),
+    (293,"_555",.other "&_23.dyn_info"),(293,"_548",absent "_555"),
+    (303,"_563",.other "&(*_3).globals"),(303,"_562",vectorLength "_563"),
+    (304,"_561",.call "bald_performance_policy::symbols::{bald_performance_policy::symbols::SymbolPolicy}::fast_global_records"
+      [.read "bald_performance_policy::symbols::PRODUCTION" .other,.move "_562" .usize]),
+    (307,"_565",.other "&_9"),
+    (307,"_564",.call "bald_layout_placement::{bald_layout_placement::Deletions}::moves_symbols"
+      [.move "_565" .other])]
 
-def relaxing (g : Graph) := project g { entry := 281, stop := stop 286 "_540", external }
+def relaxing (g : Graph) := project g { entry := 282, stop := stop 287 "_544", external }
 
 def plain (g : Graph) := project g {
-    entry := 286, stop := stop 297 "_544", external
+    entry := 287, stop := stop 298 "_548", external
     inputs := [("(*_13).shared",.input "shared"),("(*_13).pie",.input "pie")] }
 
 def fast (g : Graph) := project g {
-    entry := 297, stop := stop 312 "_552", external
-    inputs := [("_265.12",.input "emit"),("_265.13",.input "origins"),
-      ("_540",.input "relax"),("_544",.input "plain")] }
+    entry := 298, stop := stop 313 "_556", external
+    inputs := [("_269.12",.input "emit"),("_269.13",.input "origins"),
+      ("_544",.input "relax"),("_548",.input "plain")] }
 
 private def choose (emit fast quiet : Bool) (pc : Nat) : Option Output :=
   match pc with
-  | 342 => some (.value fast)
-  | 364 => some (.value emit)
-  | 388 => some (.value quiet)
+  | 343 => some (.value fast)
+  | 365 => some (.value emit)
+  | 389 => some (.value quiet)
   | _ => none
 
 def dispatch (g : Graph) (general direct quiet : Bool) := project g {
-  entry := 340, stop := choose general direct quiet
-  inputs := [("_265.12",.input "emit"),("_552",.input "fast")] }
+  entry := 341, stop := choose general direct quiet
+  inputs := [("_269.12",.input "emit"),("_556",.input "fast")] }
 
 def originFlag : Expr :=
   .branch (.neg (.input "strip")) (.branch (.input "incremental") (.const true) (.input "relocs")) (.const false)
@@ -136,8 +136,8 @@ def routed (general direct quiet : Bool) : Expr :=
 
 theorem prepared : request data_fn_assign data_fn_prepare = true := by decide +kernel
 theorem identified : tests data_fn_assign = true := by decide +kernel
-theorem emit_eq : prep bool_fn_prepare "_549" = some emitFlag := by decide +kernel
-theorem origins_eq : prep bool_fn_prepare "_551" = some originFlag := by decide +kernel
+theorem emit_eq : prep bool_fn_prepare "_559" = some emitFlag := by decide +kernel
+theorem origins_eq : prep bool_fn_prepare "_561" = some originFlag := by decide +kernel
 theorem relax_eq : relaxing bool_fn_assign = some relaxed := by decide +kernel
 theorem static_eq : plain bool_fn_assign = some staticRecords := by decide +kernel
 theorem direct_eq : fast bool_fn_assign = some directRecords := by decide +kernel

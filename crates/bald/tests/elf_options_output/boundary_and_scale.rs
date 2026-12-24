@@ -460,13 +460,23 @@ fn strings_follow_4_gib_in_a_script_section() {
     // The assertion ends the link once every address is known, before 4 GiB
     // of output would be stored.
     let last = "*(.rodata.str*) *(.rodata.cst8)";
-    for body in
-        ["*(.rodata.big) *(.rodata.*)", &format!(". += 0x100000100; {last}"), &format!(". = 0x140000000; {last}")]
-    {
+    let forms = [
+        "*(.rodata.big) *(.rodata.*)",
+        ". += 0x100000100;",
+        ". = 0x140000000;",
+        // Only the layout knows these.
+        ". = . + far;",
+        ". = . + SIZEOF(.gap) * 5;",
+        ". = ALIGN(0x200000000);",
+        ". = 0xfffffffc;",
+    ];
+    for body in forms {
+        let rest = if body.starts_with('*') { "" } else { last };
         let script = format!(
-            "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .rodata 0x500000 : {{ {body} }}\n\
+            "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .gap 0x1000000000 (NOLOAD) : {{ . += 0x40000000; }}\n\
+             far = 0x140000000; .rodata 0x500000 : {{ {body} {rest} }}\n\
              .data : {{ *(.data.x) }} /DISCARD/ : {{ *(.rodata.big) }}\n\
-             ASSERT(after < 0x100500100, \"laid out\") }}\n"
+             ASSERT(after < 0x100000000, \"laid out\") }}\n"
         );
         std::fs::write(dir.join("t.ld"), script).unwrap();
         for personality in ["ld.bfd", "ld.lld"] {

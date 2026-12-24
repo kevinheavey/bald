@@ -440,24 +440,13 @@ pub fn prepare<'link>(
         .as_ref()
         .and_then(|info| with_dso_definitions(opts.early_defined, &info.metadata.script_dso_definitions));
     let early_defined = completed.as_ref().or(opts.early_defined);
-    if opts.script.is_some() && (got_sec.is_some() || dyn_info.is_some()) {
-        let got_base = if arch.is_x86_family() {
-            dyn_info
-                .as_ref()
-                .and_then(|dynamic| dynamic.layout.plt.entries().map(|plt| plt.got).or(dynamic.layout.plt.reserved()))
-                .or_else(|| by_name.get(b".got.plt".as_slice()).copied())
-                .or(got_sec)
-        } else {
-            got_sec
-        };
+    if opts.script.is_some() {
         bald_layout_script_imports::add_backend_symbols(
             resolution,
-            (got_base, got.ppc32_base),
-            dyn_info.as_ref().map(|dynamic| dynamic.layout.dynamic_sec),
-            got_sec.filter(|_| arch.is_ppc64()).and_then(|got| {
-                let toc_output = by_name.contains_key(b".toc".as_slice());
-                bald_layout_script_imports::toc_symbol(resolution, got, (opts.lld, toc_output))
-            }),
+            |name| by_name.get(name).copied(),
+            dyn_info.as_ref(),
+            got_sec,
+            (arch, opts.lld, got.ppc32_base),
             &mut script_objsyms,
         );
     }
@@ -651,6 +640,7 @@ pub fn prepare<'link>(
                 script_objsyms: &script_objsyms,
                 base,
                 page,
+                common_page: opts.target.common_page_size,
                 headers_size,
                 headerless: opts.image.headerless,
                 arch,
@@ -785,11 +775,7 @@ pub fn prepare<'link>(
     let igot_addr = ifunc_sections.map(|sections| outsecs[sections.igot].addr).unwrap_or(0);
     let rela_iplt_bounds = ifunc_sections
         .and_then(|sections| sections.rela_iplt)
-        .map(|section| {
-            let s = &outsecs[section];
-            (s.addr, s.addr + s.size)
-        })
-        .unwrap_or((0, 0));
+        .map_or((0, 0), |section| (outsecs[section].addr, outsecs[section].addr + outsecs[section].size));
     let mut tls_members = Vec::new();
     if let Some(sc) = opts.script.filter(|sc| opts.lld && sc.phdrs().iter().any(|p| p.p_type == PT_TLS)) {
         let members =

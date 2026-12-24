@@ -41,6 +41,7 @@ mod gnu_cmse_entry_with_own_sg;
 mod gnu_pie_initial_exec_static_tls_flag;
 mod gnu_ppc32_stub_symbols;
 mod gnu_ppc64le_emit_relocs_toc_setup;
+mod gnu_procedure_linkage_table_without_plt;
 mod gnu_riscv_gp_from_bss_end;
 mod gnu_riscv_priv_spec_1p9p1_warning;
 mod gnu_riscv_procedure_linkage_table_symbol;

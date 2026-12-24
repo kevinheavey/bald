@@ -814,11 +814,7 @@ impl Sections {
 
     pub fn refs<'a>(&'a self, f: impl Fn(&'a Expr, &mut Vec<&'a [u8]>) + Copy) -> Vec<&'a [u8]> {
         let mut out = Vec::new();
-        for phdr in &self.phdrs {
-            for expression in phdr.at.iter().chain(&phdr.flags) {
-                f(expression, &mut out);
-            }
-        }
+        self.phdrs.iter().flat_map(|phdr| phdr.at.iter().chain(&phdr.flags)).for_each(|e| f(e, &mut out));
         for region in &self.regions {
             f(&region.origin, &mut out);
             f(&region.length, &mut out);
@@ -862,6 +858,13 @@ impl Sections {
         self.inserts.last().map_or(self.commands.len(), |insert| insert.commands.end)..self.commands.len()
     }
 
+    /// GNU ld's default script runs unchanged, ahead of these assignments (`--defsym x=_end+4`).
+    pub fn only_assigns_after_default(&self) -> bool {
+        !self.lld
+            && !self.owns_addresses()
+            && self.inserts.iter().all(|insert| insert.anchor().is_none())
+            && self.commands.iter().all(|command| matches!(command, Command::Assign(_) | Command::Assert(..)))
+    }
     pub fn regions(&self) -> &[MemoryRegion] {
         &self.regions
     }

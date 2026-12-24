@@ -154,7 +154,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             shared: policy.shared,
             lld: policy.lld,
             gc_sections: policy.gc_sections,
-            gnu_arrays: !policy.lld && policy.script.is_none(),
+            gnu_arrays: !policy.lld && policy.script.is_none_or(|script| script.only_assigns_after_default()),
             relocation_needed: policy.relocation_needed,
             linker_aliases: policy.linker_aliases,
             start_stop_renamed: policy.start_stop_renamed,
@@ -648,6 +648,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 .filter(|&index| index != 0)
                 .or_else(|| self.prep.empty_bound_section(global.name(), value))
                 .map_or((SHN_ABS, 0), symbol_section)
+        } else if global.name() == b"_PROCEDURE_LINKAGE_TABLE_"
+            && !explicit
+            && !self.symbols.by_name.contains_key(b".plt".as_slice())
+        {
+            // As in GNU ld. An object's name in `.text` would make the code look like data.
+            (SHN_ABS, 0)
         } else if toc && !explicit {
             outsecs
                 .iter()
@@ -779,7 +785,6 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             && self.layout.synthetic.got_sec.is_none()
             && self.layout.dyn_info.is_none()
             && !self.symbols.by_name.contains_key(b".got.plt".as_slice())
-            || name == b"_PROCEDURE_LINKAGE_TABLE_" && !self.symbols.by_name.contains_key(b".plt".as_slice())
             || self.headers.missing(name)
     }
     /// The file that needs the start or end of a section without a place.

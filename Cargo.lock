@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-exports"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-error-core",
  "bald-version-script",
@@ -7848,6 +7848,7 @@ dependencies = [
  "bald-layout-segments",
  "bald-layout-shared-pages",
  "bald-layout-unloaded",
+ "bald-layout-user-placement",
  "bald-output-program-headers",
  "bald-output-section-bits",
  "bald-resolve-types",
@@ -8952,6 +8953,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-defaults",
  "bald-layout-script-types",
+ "bald-layout-user-placement",
  "bald-output-section-bits",
  "bald-script-expr",
  "bald-script-parse",
@@ -9779,6 +9781,7 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-assign-state",
  "bald-layout-assign-symbols",
+ "bald-layout-script-imports",
  "bald-layout-symbol-range",
  "bald-resolve-types",
 ]
@@ -10165,7 +10168,9 @@ dependencies = [
 name = "bald-layout-script-imports"
 version = "11.0.0"
 dependencies = [
+ "bald-elf-types",
  "bald-layout-merge-types",
+ "bald-layout-script-bounds",
  "bald-layout-script-state",
  "bald-layout-types",
  "bald-resolve-types",
@@ -10232,7 +10237,6 @@ dependencies = [
  "bald-merge-eligibility",
  "bald-par",
  "bald-rayon",
- "bald-script-expr",
  "bald-script-parse",
  "bald-script-sections",
  "bald-test-support-par",
@@ -10344,6 +10348,7 @@ dependencies = [
  "bald-layout-script-bounds",
  "bald-layout-script-defaults",
  "bald-layout-script-empty",
+ "bald-layout-script-imports",
  "bald-layout-script-order",
  "bald-layout-script-phdr",
  "bald-layout-script-phdr-members",
@@ -10552,6 +10557,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
+ "bald-elf-ppc64",
  "bald-elf-types",
  "bald-error",
  "bald-input-types",
@@ -13165,7 +13171,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-record"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-incremental-slots",
  "bald-macho-core",
@@ -15963,7 +15969,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-eh-reloc"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "bald-binary-write",
  "bald-eh-frame-runs",
@@ -17482,7 +17488,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-giant"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-codeview-types",
@@ -17526,7 +17532,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-parallel"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -21803,6 +21809,7 @@ version = "2.1.0"
 dependencies = [
  "bald-par",
  "nix",
+ "tempfile",
 ]
 
 [[package]]
@@ -24393,7 +24400,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-script-sections"
-version = "17.0.0"
+version = "17.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-id",
@@ -25819,7 +25826,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-args"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -26732,6 +26739,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-output-kind",
  "bald-wasm-replace-state",
+ "bald-wasm-room",
  "bald-wasm-segments",
  "tempfile",
 ]
@@ -27153,7 +27161,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-room"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "bald-wasm-runtime"

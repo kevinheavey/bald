@@ -33,6 +33,7 @@ mod gdb_index_rust_units;
 mod gdb_objdump_consumers;
 mod gnu_compress_debug_modes;
 mod gold_gdb_index_and_split_stack;
+mod loaded_stab_sections;
 mod parallel_debug_twins;
 mod partial_cfi_ranges;
 mod pic_cfi_words;

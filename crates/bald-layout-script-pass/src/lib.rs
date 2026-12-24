@@ -5,6 +5,7 @@ use bald_layout_bin_script::apply_backend_inputs;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Placement, ehdr_size, phdr_size};
 use bald_layout_script_empty::EmptySections;
+use bald_layout_script_imports::linker_bounds;
 use bald_layout_script_order::Plan;
 use bald_layout_script_phdr::{DeclaredPhdrInputs, apply_at_padding, declared_phdrs, phdr_count};
 use bald_layout_script_phdr_members::reserve::Reserve;
@@ -130,26 +131,6 @@ pub fn assign_refined(
     }
     inputs.object_symbols = assigned.object_symbols;
     assign(inputs, outsecs, plans, anchors, placements, extras, arch)
-}
-fn linker_bounds(
-    sc: &Sections,
-    outsecs: &[OutputSection],
-    base: u64,
-    objsyms: &FxHashMap<Vec<u8>, ObjSym>,
-    arch: bald_elf_types::Arch,
-    order: &[OutputSectionId],
-) -> Vec<(Vec<u8>, ObjSym)> {
-    let assigned: FxHashSet<&[u8]> = sc.symbols().into_iter().map(|(name, ..)| name).collect();
-    let values: FxHashSet<&[u8]> = sc.value_refs().into_iter().collect();
-    sc.symbol_refs()
-        .into_iter()
-        .filter(|name| !objsyms.contains_key(*name) && !assigned.contains(name))
-        .filter_map(|name| {
-            let bound = bald_layout_script_bounds::for_script(name, outsecs, base, sc, arch, order)?;
-            let read = values.contains(name) && (name.starts_with(b"__start_") || name.starts_with(b"__stop_"));
-            Some((name.to_vec(), ObjSym::Bound(bound, read)))
-        })
-        .collect()
 }
 fn check_assertions(failures: &[Vec<u8>]) -> Result<()> {
     match failures.first() {
@@ -617,6 +598,8 @@ pub fn prepare_replay(
 pub struct SymbolReplay<'a> {
     pub defer_assertions: bool,
     pub geometry: Option<&'a ReplayGeometry>,
+    /// `bald_layout_default_queries::data_ends`.
+    pub data_ends: Option<(u64, u64)>,
 }
 /// Evaluate INSERT symbols against builtin geometry, replaying addressed bodies.
 pub fn symbols(
@@ -628,7 +611,7 @@ pub fn symbols(
     plans: &[ScriptSecPlan],
     replay: SymbolReplay<'_>,
 ) -> Result<InsertSymbols> {
-    let SymbolReplay { defer_assertions, geometry } = replay;
+    let SymbolReplay { defer_assertions, geometry, data_ends } = replay;
     let dots = dot_offsets(inputs.script_dots);
     let relayout = geometry.is_some() || bald_script_inserts::needs_address_reflow(inputs.sections);
     // Address-sensitive INSERT bodies also replay during geometry convergence.
@@ -646,6 +629,12 @@ pub fn symbols(
     let mut objects = std::borrow::Cow::Borrowed(inputs.object_symbols);
     if moved_inputs || !bounds.is_empty() {
         objects.to_mut().extend(bounds);
+    }
+    if let Some((data, image)) = data_ends {
+        let ends = (data, image, inputs.base + if inputs.headerless { 0 } else { headers_size });
+        for symbol in objects.to_mut().values_mut() {
+            symbol.settle(outsecs, ends);
+        }
     }
     let bss = geometry
         .filter(|_| !inputs.sections.lld)

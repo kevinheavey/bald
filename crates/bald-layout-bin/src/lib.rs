@@ -44,6 +44,8 @@ pub struct BinFinishOptions<'a> {
     pub orphan_handling: bald_args_elf::OrphanHandling,
     /// Script-placed strings that end others are stored as their tails.
     pub script_tails: bool,
+    /// Output sections whose mergeable inputs a script layout keeps apart.
+    pub script_apart: &'a [bald_layout_merge_types::OutputSectionId],
     pub sort_common: bald_args_elf::SortCommon,
     pub package_metadata: Option<&'a str>,
     pub memtag: bald_args_elf_formats::Memtag,
@@ -711,6 +713,7 @@ pub fn bin_finish<'link>(
             ordered_orphans,
             tails: opts.script_tails,
             writes: !merge_writes.is_empty(),
+            apart: opts.script_apart,
         },
     )?;
     let own = hosted::own_contents(&outsecs, &script_plans);

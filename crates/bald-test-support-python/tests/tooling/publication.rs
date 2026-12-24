@@ -510,7 +510,9 @@ fn retry_delays_follow_crates_io_and_only_rate_limited_uploads_retry() {
     now = datetime.datetime(2026, 11, 29, 10, 0, tzinfo=datetime.timezone.utc)
     limited = "status 429 Too Many Requests: You have published too many new crates in a short period of time."
     notice = limited + " Please try again after Sun, 29 Nov 2026 10:10:00 GMT or email help@crates.io"
-    delays = [release.retry_delay(message, now) for message in [notice, limited, "error: failed to verify package tarball"]]
+    # A build that failed at line 429 is no rate limit.
+    broken = "error[E0308]: mismatched types\n429 |     source: &Source<'_>,\nerror: failed to verify package tarball"
+    delays = [release.retry_delay(message, now) for message in [notice, limited, broken]]
     def upload(*results):
         sleeps = []
         error = None
@@ -521,7 +523,7 @@ fn retry_delays_follow_crates_io_and_only_rate_limited_uploads_retry() {
             except subprocess.CalledProcessError as e:
                 error = e.returncode
         return [run.call_count, sleeps, error]
-    result = [delays, upload((101, limited), (0, "")), upload((101, "error: invalid manifest"))]
+    result = [delays, upload((101, limited), (0, "")), upload((101, broken))]
 "#,
         json!(temp.path()),
     );

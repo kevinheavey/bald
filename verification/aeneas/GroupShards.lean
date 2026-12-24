@@ -72,46 +72,53 @@ theorem shard_ok {g : ComdatGroup} {i} (h : ComdatGroup.shard_index g = ok i) : 
   rw [← same h,UScalar.cast_val_eq]
   exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le g.shard.hBounds (by simp only [UScalarTy.numBits]; rcases System.Platform.numBits_eq with h | h <;> simp [h]))
 
+/-- What the first loop has counted. -/
+def Counts (groups : Slice ComdatGroup) (x : core.slice.iter.Iter ComdatGroup × Std.Array Std.U32 16#usize) : Prop :=
+  x.1.slice = groups ∧ x.1.i ≤ groups.val.length ∧
+    ∀ s < 16, ∃ n, x.2.val[s]? = some n ∧ n.val = (mine (shards groups) s x.1.i).length
+
+theorem count_step {groups : Slice ComdatGroup} (few : groups.val.length < 2^32) : ∀ x y, Counts groups x →
+    (match x with | (it,counts) => by_shard_loop0.body it counts) = ok (.cont y) →
+    Counts groups y ∧ groups.val.length - y.1.i < groups.val.length - x.1.i := by
+  rintro ⟨it,c⟩ y ⟨whole,le,inv⟩ step
+  simp only [by_shard_loop0.body] at step
+  peel step with r next
+  obtain ⟨o,it'⟩ := r
+  obtain ⟨rfl,_⟩ | ⟨g,rfl,here,rfl⟩ := take_ok next
+  · simp at step
+  rw [whole] at here
+  have lt := (List.getElem?_eq_some_iff.mp here).1
+  peel step with i shard
+  peel step with a got
+  peel step with b sum
+  peel step with d wrote
+  cases same step
+  have place := shard_ok shard
+  have old := index_ok got
+  have new := update_ok wrote
+  refine ⟨⟨whole,lt,fun s small => ?_⟩,by dsimp only at *; omega⟩
+  obtain ⟨n,get,count⟩ := inv s small
+  have now : (shards groups)[it.i]? = some g.shard.val := by simp [shards,here]
+  dsimp only at *
+  rw [new.2,put new.1,mine_next,now]
+  by_cases e : i.val = s
+  · subst e
+    rw [old] at get
+    cases get
+    have room := mine_few (shards groups) i.val it.i
+    have fits : a.val + 1 < 2^32 := by have := few; omega
+    have total : b.val = a.val + 1 := by sum32 sum using fits
+    exact ⟨b,by simp,by rw [total,count]; simp [place]⟩
+  · exact ⟨n,by simp [e,get],by rw [count]; simp [show ¬g.shard.val = s by omega]⟩
+
 theorem counted {groups : Slice ComdatGroup} {it counts out} (few : groups.val.length < 2^32) (at_ : it = ⟨groups,0⟩)
     (zero : ∀ s < 16, counts.val[s]? = some 0#u32) (h : by_shard_loop0 it counts = ok out) :
     ∀ s < 16, ∃ n, out.val[s]? = some n ∧ n.val = (mine (shards groups) s groups.val.length).length := by
   subst at_
-  refine loop_ok (Inv := fun (x : core.slice.iter.Iter ComdatGroup × Std.Array Std.U32 16#usize) =>
-      x.1.slice = groups ∧ x.1.i ≤ groups.val.length ∧
-        ∀ s < 16, ∃ n, x.2.val[s]? = some n ∧ n.val = (mine (shards groups) s x.1.i).length)
+  refine loop_ok (Inv := Counts groups)
     (left := fun x => groups.val.length - x.1.i)
     (Post := fun out => ∀ s < 16, ∃ n, out.val[s]? = some n ∧ n.val = (mine (shards groups) s groups.val.length).length)
-    ?_ ?_ _ _ ⟨rfl,Nat.zero_le _,fun s lt => ⟨_,zero s lt,by simp [mine]⟩⟩ h
-  · rintro ⟨it,c⟩ y ⟨whole,le,inv⟩ step
-    simp only [by_shard_loop0.body] at step
-    peel step with r next
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨g,rfl,here,rfl⟩ := take_ok next
-    · simp at step
-    rw [whole] at here
-    have lt := (List.getElem?_eq_some_iff.mp here).1
-    peel step with i shard
-    peel step with a got
-    peel step with b sum
-    peel step with d wrote
-    cases same step
-    have place := shard_ok shard
-    have old := index_ok got
-    have new := update_ok wrote
-    refine ⟨⟨whole,lt,fun s small => ?_⟩,by dsimp only at *; omega⟩
-    obtain ⟨n,get,count⟩ := inv s small
-    have now : (shards groups)[it.i]? = some g.shard.val := by simp [shards,here]
-    dsimp only at *
-    rw [new.2,put new.1,mine_next,now]
-    by_cases e : i.val = s
-    · subst e
-      rw [old] at get
-      cases get
-      have room := mine_few (shards groups) i.val it.i
-      have fits : a.val + 1 < 2^32 := by have := few; omega
-      have total : b.val = a.val + 1 := by sum32 sum using fits
-      exact ⟨b,by simp,by rw [total,count]; simp [place]⟩
-    · exact ⟨n,by simp [e,get],by rw [count]; simp [show ¬g.shard.val = s by omega]⟩
+    (count_step few) ?_ _ _ ⟨rfl,Nat.zero_le _,fun s lt => ⟨_,zero s lt,by simp [mine]⟩⟩ h
   · rintro ⟨it,c⟩ z ⟨whole,le,inv⟩ step
     simp only [by_shard_loop0.body] at step
     peel step with r next
@@ -127,48 +134,57 @@ theorem counted {groups : Slice ComdatGroup} {it counts out} (few : groups.val.l
       peel step with d wrote
       simp at step
 
+/-- Where the shards start, up to the position of the second loop. -/
+def Starts (groups : Slice ComdatGroup) (x : core.ops.range.Range Std.Usize × Std.Array Std.U32 17#usize) : Prop :=
+  x.1.end.val = 16 ∧ x.1.start.val ≤ 16 ∧ ∀ s ≤ x.1.start.val, ∃ n, x.2.val[s]? = some n ∧ n.val = base (shards groups) s
+
+theorem start_step {groups : Slice ComdatGroup} {counts : Std.Array Std.U32 16#usize} (few : base (shards groups) 16 < 2^32)
+    (many : ∀ s < 16, ∃ n, counts.val[s]? = some n ∧ n.val = (mine (shards groups) s groups.val.length).length) : ∀ x y, Starts groups x →
+    (match x with | (it,offsets) => by_shard_loop1.body counts it offsets) = ok (.cont y) →
+    Starts groups y ∧ 16 - y.1.start.val < 16 - x.1.start.val := by
+  have length : (shards groups).length = groups.val.length := by simp [shards]
+  unfold Starts
+  rintro ⟨it,c⟩ y ⟨stop,le,inv⟩ step
+  simp only [by_shard_loop1.body] at step
+  peel step with r next
+  obtain ⟨o,it'⟩ := r
+  obtain ⟨rfl,_⟩ | ⟨rfl,lt,same_,one⟩ := ParseRun.range_ok next
+  · simp at step
+  peel step with a got
+  peel step with b more
+  peel step with sum total
+  peel step with j above
+  peel step with d wrote
+  cases same step
+  dsimp only at *
+  have new := update_ok wrote
+  have next_ : j.val = it.start.val + 1 := by sum above under 16#usize
+  refine ⟨⟨same_ ▸ stop,by omega,fun s small => ?_⟩,by omega⟩
+  rw [new.2,put new.1]
+  by_cases e : j.val = s
+  · obtain ⟨n,get,is⟩ := inv it.start.val (Nat.le_refl _)
+    obtain ⟨m,get',is'⟩ := many it.start.val (by omega)
+    cases (index_ok got).symm.trans get
+    cases (index_ok more).symm.trans get'
+    have below := base_mono (shards groups) (show it.start.val + 1 ≤ 16 by omega)
+    rw [base_next,length] at below
+    have fits : a.val + b.val < 2^32 := by have := few; omega
+    have total_ : sum.val = a.val + b.val := by sum32 total using fits
+    exact ⟨sum,by simp [e],by rw [total_,is,is',← e,next_,base_next,length]⟩
+  · obtain ⟨n,get,is⟩ := inv s (by omega)
+    exact ⟨n,by simp [e,get],is⟩
+
 /-- Where each shard starts: behind the groups of the shards before it. -/
 theorem started {groups : Slice ComdatGroup} {counts offsets out} (few : base (shards groups) 16 < 2^32)
     (many : ∀ s < 16, ∃ n, counts.val[s]? = some n ∧ n.val = (mine (shards groups) s groups.val.length).length)
     (zero : offsets.val[0]? = some 0#u32)
     (h : by_shard_loop1 { start := 0#usize, «end» := bald_input_types.NAME_SHARDS } counts offsets = ok out) :
     ∀ s ≤ 16, ∃ n, out.val[s]? = some n ∧ n.val = base (shards groups) s := by
-  have length : (shards groups).length = groups.val.length := by simp [shards]
   have sixteen : (bald_input_types.NAME_SHARDS).val = 16 := by simp [bald_input_types.NAME_SHARDS]
-  refine loop_ok (Inv := fun (x : core.ops.range.Range Std.Usize × Std.Array Std.U32 17#usize) =>
-      x.1.end.val = 16 ∧ x.1.start.val ≤ 16 ∧ ∀ s ≤ x.1.start.val, ∃ n, x.2.val[s]? = some n ∧ n.val = base (shards groups) s)
+  refine loop_ok (Inv := Starts groups)
     (left := fun x => 16 - x.1.start.val)
     (Post := fun out => ∀ s ≤ 16, ∃ n, out.val[s]? = some n ∧ n.val = base (shards groups) s)
-    ?_ ?_ _ _ ⟨sixteen,by simp,fun s le => ⟨_,by simpa [show s = 0 by simpa using le] using zero,by simp [show s = 0 by simpa using le,base]⟩⟩ h
-  · rintro ⟨it,c⟩ y ⟨stop,le,inv⟩ step
-    simp only [by_shard_loop1.body] at step
-    peel step with r next
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨rfl,lt,same_,one⟩ := ParseRun.range_ok next
-    · simp at step
-    peel step with a got
-    peel step with b more
-    peel step with sum total
-    peel step with j above
-    peel step with d wrote
-    cases same step
-    dsimp only at *
-    have new := update_ok wrote
-    have next_ : j.val = it.start.val + 1 := by sum above under 16#usize
-    refine ⟨⟨same_ ▸ stop,by omega,fun s small => ?_⟩,by omega⟩
-    rw [new.2,put new.1]
-    by_cases e : j.val = s
-    · obtain ⟨n,get,is⟩ := inv it.start.val (Nat.le_refl _)
-      obtain ⟨m,get',is'⟩ := many it.start.val (by omega)
-      cases (index_ok got).symm.trans get
-      cases (index_ok more).symm.trans get'
-      have below := base_mono (shards groups) (show it.start.val + 1 ≤ 16 by omega)
-      rw [base_next,length] at below
-      have fits : a.val + b.val < 2^32 := by have := few; omega
-      have total_ : sum.val = a.val + b.val := by sum32 total using fits
-      exact ⟨sum,by simp [e],by rw [total_,is,is',← e,next_,base_next,length]⟩
-    · obtain ⟨n,get,is⟩ := inv s (by omega)
-      exact ⟨n,by simp [e,get],is⟩
+    (start_step few many) ?_ _ _ ⟨sixteen,by simp,fun s le => ⟨_,by simpa [show s = 0 by simpa using le] using zero,by simp [show s = 0 by simpa using le,base]⟩⟩ h
   · rintro ⟨it,c⟩ z ⟨stop,le,inv⟩ step
     simp only [by_shard_loop1.body] at step
     peel step with r next
@@ -250,46 +266,54 @@ theorem Placed.step {l : List Nat} (small : ∀ s ∈ l, s < 16) {k s : Nat} {or
       rw [ite_eq_right this]
       exact p.held t small_ j q get
 
+/-- The state of the third loop. -/
+def Places (groups : Slice ComdatGroup)
+    (x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter ComdatGroup) × Slice ComdatGroupId × Std.Array Std.U32 17#usize) : Prop :=
+  ∃ k ≤ groups.val.length, Before groups k x.1 ∧ Placed (shards groups) k x.2.1 x.2.2
+
+theorem order_step {groups : Slice ComdatGroup} (small : ∀ g ∈ groups.val, g.shard.val < 16) (few : groups.val.length < 2^32) :
+    ∀ x y, Places groups x → (match x with | (it,order,cursor) => by_shard_loop2.body it order cursor) = ok (.cont y) →
+    Places groups y ∧ groups.val.length - y.1.count.val < groups.val.length - x.1.count.val := by
+  have length : (shards groups).length = groups.val.length := by simp [shards]
+  have small_ : ∀ s ∈ shards groups, s < 16 := by simpa [shards] using small
+  rintro ⟨it,ids,c⟩ y ⟨k,le,here,inv⟩ step
+  simp only [by_shard_loop2.body] at step
+  peel step with r next
+  obtain ⟨o,it'⟩ := r
+  obtain ⟨rfl,_⟩ | ⟨i,g,rfl,pos,this,there⟩ := next_ok here next
+  · simp at step
+  peel step with s shard
+  peel step with id number
+  peel step with n got
+  peel step with w wide
+  peel step with d wrote
+  peel step with n' more
+  peel step with c' moved
+  cases same step
+  have lt := (List.getElem?_eq_some_iff.mp this).1
+  have now : (shards groups)[k]? = some s.val := by simp [shards,this,shard_ok shard]
+  have wide_ : w.val = n.val := by rw [← same wide]; exact widened n
+  have store := slot_ok wrote
+  have fits : n.val + 1 < 2^32 := by
+    have a := store.1
+    have b := inv.size
+    dsimp only at a b
+    omega
+  have more_ : n'.val = n.val + 1 := by sum32 more using fits
+  refine ⟨⟨k+1,lt,there,inv.step small_ now (index_ok got) more_ ((numbered (by omega) number).trans pos)
+    (wide_ ▸ store) (update_ok moved)⟩,?_⟩
+  have a := here.2
+  have b := there.2
+  dsimp only at *
+  omega
+
 theorem placed {groups : Slice ComdatGroup} (small : ∀ g ∈ groups.val, g.shard.val < 16) (few : groups.val.length < 2^32)
     {it order cursor out} (at_ : Before groups 0 it) (start : Placed (shards groups) 0 order cursor)
     (h : by_shard_loop2 it order cursor = ok out) : ∃ c, Placed (shards groups) groups.val.length out c := by
-  have length : (shards groups).length = groups.val.length := by simp [shards]
-  have small_ : ∀ s ∈ shards groups, s < 16 := by simpa [shards] using small
-  refine loop_ok (Inv := fun (x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter ComdatGroup) × Slice ComdatGroupId × Std.Array Std.U32 17#usize) =>
-      ∃ k ≤ groups.val.length, Before groups k x.1 ∧ Placed (shards groups) k x.2.1 x.2.2)
+  refine loop_ok (Inv := Places groups)
     (left := fun x => groups.val.length - x.1.count.val)
     (Post := fun out => ∃ c, Placed (shards groups) groups.val.length out c)
-    ?_ ?_ _ _ ⟨0,Nat.zero_le _,at_,start⟩ h
-  · rintro ⟨it,ids,c⟩ y ⟨k,le,here,inv⟩ step
-    simp only [by_shard_loop2.body] at step
-    peel step with r next
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨i,g,rfl,pos,this,there⟩ := next_ok here next
-    · simp at step
-    peel step with s shard
-    peel step with id number
-    peel step with n got
-    peel step with w wide
-    peel step with d wrote
-    peel step with n' more
-    peel step with c' moved
-    cases same step
-    have lt := (List.getElem?_eq_some_iff.mp this).1
-    have now : (shards groups)[k]? = some s.val := by simp [shards,this,shard_ok shard]
-    have wide_ : w.val = n.val := by rw [← same wide]; exact widened n
-    have store := slot_ok wrote
-    have fits : n.val + 1 < 2^32 := by
-      have a := store.1
-      have b := inv.size
-      dsimp only at a b
-      omega
-    have more_ : n'.val = n.val + 1 := by sum32 more using fits
-    refine ⟨⟨k+1,lt,there,inv.step small_ now (index_ok got) more_ ((numbered (by omega) number).trans pos)
-      (wide_ ▸ store) (update_ok moved)⟩,?_⟩
-    have a := here.2
-    have b := there.2
-    dsimp only at *
-    omega
+    (order_step small few) ?_ _ _ ⟨0,Nat.zero_le _,at_,start⟩ h
   · rintro ⟨it,ids,c⟩ z ⟨k,le,here,inv⟩ step
     simp only [by_shard_loop2.body] at step
     peel step with r next

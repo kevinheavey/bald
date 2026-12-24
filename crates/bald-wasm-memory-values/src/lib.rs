@@ -36,11 +36,14 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
     let ctors_id = if reserved_ctors { resolved.imports.len() as u32 } else { tls_start + u32::from(init_tls) };
     use bald_wasm_options::LinkerSymbol as L;
     let linker_value = |name: &str| match L::of(name)? {
-        L::HeapBase => Some(heap_base),
+        L::HeapBase => Some(heap_base & resolved.address_limit),
         L::HeapEnd => {
             Some(memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()) & resolved.address_limit)
         }
-        L::DataEnd => Some(bald_wasm_room::published_data_end(memory.data_end, heap_base, opts.reserves_memory_room())),
+        L::DataEnd => {
+            let end = bald_wasm_room::published_data_end(memory.data_end, heap_base, opts.reserves_memory_room());
+            Some(end & resolved.address_limit)
+        }
         L::GlobalBase | L::DsoHandle => Some(data_start),
         L::StackLow => Some(stack_bottom),
         L::StackHigh => Some(memory.stack_top),

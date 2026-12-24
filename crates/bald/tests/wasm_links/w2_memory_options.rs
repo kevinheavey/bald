@@ -230,6 +230,24 @@ fn zero_global_base_is_the_default() {
     }
 }
 
+/// Data or a stack may end where a wasm32 memory's 4 GiB do: the address of
+/// that end, such as the initial stack pointer, wraps to 0.
+#[test]
+fn a_memory_may_end_at_four_gib() {
+    let Some(w) = W::new() else { return };
+    let source = "int data[4] = {77};
+        int sum(int n) { volatile int kept[64]; kept[n] = n; return n ? sum(n - 1) + kept[n] : 5; }";
+    let obj = w.cc("four_gib", source);
+    let exports = ["--export=sum", "--export=data", "--export=__heap_base", "--export=__data_end"];
+    let expression = "[e.sum(10), e.data.value, e.__heap_base.value, e.__data_end.value, e.memory.buffer.byteLength]";
+    for (flags, data, end) in [
+        (&["--no-stack-first", "--global-base=4294901744"][..], -65552, -65536),
+        (&["--stack-first", "--global-base=4294967280"], -16, 0),
+    ] {
+        w.compare(&[&obj], &[&exports, flags].concat(), expression, json!([60, data, 0, end, 1u64 << 32]));
+    }
+}
+
 /// wasm-ld treats a zero initial or maximum memory as unset.
 #[test]
 fn zero_memory_sizes_are_unset() {

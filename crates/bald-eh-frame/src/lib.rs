@@ -3,7 +3,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_binary_read::endian::Endian;
 use bald_eh_frame_pc_begin::{empty_range, range_extent};
 use bald_eh_frame_read::augmentation::{AugmentationScan, fde_encoding};
-use bald_eh_frame_runs::{cies, relocs};
+use bald_eh_frame_runs::{cies, live, relocs};
 use bald_error::implementation::anyhow_context_message as context_error;
 use bald_error::implementation::{integer_context as integer, literal, message, missing, missing_message};
 use bald_got_key::GotTarget;
@@ -519,6 +519,32 @@ impl relocs::Offsets for RelocOffsets<'_> {
     }
 }
 
+struct CodeTargets<'a, 'link> {
+    files: &'a [FileRef<'link>],
+    resolution: &'a Resolution<'link>,
+    placements: &'a [&'link mut [Placement]],
+    file: FileId,
+    obj: &'a ObjectFile<'link>,
+    file_placements: &'a [Placement],
+}
+impl live::Targets for CodeTargets<'_, '_> {
+    // Part of the loop in `parse_records`, its only caller.
+    #[inline(always)]
+    fn own(&self, symbol: u32) -> Option<bool> {
+        let target = self.obj.sym_real_section(symbol as usize)?;
+        Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec == DROPPED))
+    }
+    #[inline]
+    fn global(&self, symbol: u32) -> Option<bool> {
+        let (target, _) = bald_eh_frame_policy::section_target(self.files, self.resolution, self.file, symbol)?;
+        Some(self.placements[target.file().index()][target.section().index()].out_sec == DROPPED)
+    }
+    #[inline]
+    fn absolute(&self, symbol: u32) -> bool {
+        self.obj.symbols.get(symbol as usize).is_some_and(|s| s.is_abs())
+    }
+}
+
 /// `parse_section` over relocations in offset order, which the record walk
 /// relies on: `None` if they turn out not to be.
 fn parse_records<'link, const HEADER: bool>(
@@ -552,9 +578,10 @@ fn parse_records<'link, const HEADER: bool>(
     // stream once instead of binary-searching the whole table for every CIE
     // and FDE; a large Rust object can have thousands of each.
     let mut next_rela = 0;
-    let mut live_target = None;
+    let mut live_target = live::Last::default();
     let mut dropped_fde = false;
     let file_placements: &[Placement] = &placements[section.file().index()][..];
+    let targets = CodeTargets { files, resolution, placements, file: section.file(), obj, file_placements };
     for entry in bald_eh_frame_read::records(data, if obj.big_endian { Endian::Big } else { Endian::Little }) {
         let record = match entry? {
             // crtend-style terminator; we emit our own at the end. ld
@@ -676,43 +703,7 @@ fn parse_records<'link, const HEADER: bool>(
                     dropped_fde = true;
                     continue;
                 }
-                let keep = if let Some((symbol, keep)) = live_target
-                    && symbol == r.sym()
-                {
-                    keep
-                } else {
-                    let keep = (|| {
-                        // Partial links neutralize discarded copies with symbol zero,
-                        // including real PC-relative relocation types on RISC-V/LoongArch.
-                        let symbol = r.sym() as usize;
-                        if symbol < obj.first_global {
-                            if let Some(target) = obj.sym_real_section(symbol) {
-                                if file_placements.get(target.index()).is_some_and(|p| p.out_sec == DROPPED) {
-                                    return false;
-                                }
-                            } else if policy.lld || symbol == 0 {
-                                return false;
-                            }
-                        } else {
-                            if symbol == 0 || policy.lld && obj.symbols.get(symbol).is_some_and(|s| s.is_abs()) {
-                                return false;
-                            }
-                            if let Some((target, _)) =
-                                bald_eh_frame_policy::section_target(files, resolution, section.file(), r.sym())
-                            {
-                                if placements[target.file().index()][target.section().index()].out_sec == DROPPED {
-                                    return false;
-                                }
-                            } else if policy.lld {
-                                return false;
-                            }
-                        }
-                        true
-                    })();
-                    live_target = Some((r.sym(), keep));
-                    keep
-                };
-                if !keep {
+                if !live_target.keeps(&targets, r.sym(), obj.first_global, policy.lld) {
                     dropped_fde = true;
                     continue;
                 }

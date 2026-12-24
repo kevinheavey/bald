@@ -240,7 +240,7 @@ def exits : List String := [
   "edited inputs","a second layout without room for patches","compressed sections","--oformat","split debug information",
   "an import library","an image without a header, or a script","a script whose symbols change type",
   "-z pack-relative-relocs","another architecture, or --optimize-bb-jumps","several TOCs","--branch-to-branch",
-  "--noinhibit-exec","sections without classes"]
+  "--noinhibit-exec","script strings past 4 GiB","sections without classes"]
 
 /-- Every run of Bald's driver gives what the stages give in their order. -/
 theorem driver {T : Types} {c : Calls T} {files : T.Files} {args : T.Args} {mix : Nat → List Stores → ByteArray}

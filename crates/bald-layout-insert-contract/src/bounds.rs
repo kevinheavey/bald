@@ -85,6 +85,7 @@ pub fn evaluate(
         let key = output_key(output, arch, script, |name| ordinary_order(outputs, name, arch, script));
         for i in 0..cutoffs.len() {
             if key < cutoffs[i]
+                && !(i == 4 && behind_bss_end(output, key))
                 && previous[i].is_none_or(|(last, owner)| {
                     key >= last && (!removed || key != last || !earlier_in_group(script, output, &outputs[owner]))
                 })
@@ -136,21 +137,12 @@ pub fn replay_assignments(
     if script.lld {
         return;
     }
-    let Some((_, range)) = script.insert_groups().find(|(_, range)| range.contains(&command)) else {
-        return;
-    };
+    let Some((_, range)) = script.insert_groups().find(|(_, range)| range.contains(&command)) else { return };
     if script.commands()[command + 1..range.end].iter().any(|c| matches!(c, bald_script_sections::Command::Output(_))) {
         return;
     }
-    let existing = |name: &[u8]| {
-        if name != b".sbss" {
-            return None;
-        }
-        ordinary_order(outputs, name, arch, script)
-    };
-    let Some(start) = inserted_position(script, arch, command, existing).map(insert_key) else {
-        return;
-    };
+    let existing = |name: &[u8]| if name == b".sbss" { ordinary_order(outputs, name, arch, script) } else { None };
+    let Some(start) = inserted_position(script, arch, command, existing).map(insert_key) else { return };
     // Replay each default assignment only when it follows the splice. A
     // surviving output resets the cursor to its end, including its alignment.
     let r = |name: &[u8]| u32::from(default_order(name, 0, 0)) * 4;
@@ -178,8 +170,9 @@ pub fn replay_assignments(
             continue;
         }
         let key = output_key(output, arch, script, existing);
-        for (cursor, (_, cutoff, _)) in cursors.iter_mut().zip(queries) {
-            if key > start && key < cutoff && key >= cursor.0 {
+        for (cursor, (names, cutoff, _)) in cursors.iter_mut().zip(queries) {
+            let orphan = names[0] == b"__bss_end__" && behind_bss_end(output, key);
+            if key > start && key < cutoff && key >= cursor.0 && !orphan {
                 *cursor = (key, output.addr + output.size);
             }
         }
@@ -213,6 +206,11 @@ fn bss_statement(arch: Arch) -> &'static [u8] {
 
 fn file_statement(arch: Arch) -> &'static [u8] {
     if arch.is_x86_family() { b".data1" } else { b".sdata" }
+}
+
+/// `__bss_end__` directly follows `.bss`, ahead of the orphans GNU ld places there.
+fn behind_bss_end(output: &OutputSection, key: u32) -> bool {
+    output.script_index().is_none() && key / 4 == default_order(b".bss", 0, 0).into() && output.name.as_ref() != b".bss"
 }
 
 /// Default descriptions hosting the small sections that are orphans on x86.

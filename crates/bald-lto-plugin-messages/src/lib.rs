@@ -38,10 +38,12 @@ impl WorkerWarnings {
 
 /// An error can end the worker before it returns its diagnostics.
 pub fn flush_warnings() {
-    if let Some(pending) = WARNINGS.with(Option::take) {
-        for text in pending {
-            eprintln!("bald: warning: {text}");
-        }
+    print_warnings(WARNINGS.with(Option::take));
+}
+
+fn print_warnings(pending: Option<Vec<String>>) {
+    for text in pending.into_iter().flatten() {
+        eprintln!("bald: warning: {text}");
     }
 }
 
@@ -53,13 +55,20 @@ impl Drop for WorkerWarnings {
 
 /// Report an error the plugin does not expect to continue after.
 pub fn fatal(text: &str) -> ! {
-    flush_warnings();
-    eprintln!("bald: error: {text}");
-    // The message may come from one of several plugin threads.
+    // The message may come from one of several plugin threads. Holding the
+    // lock keeps another's from ending the process before these are printed.
     #[cfg(unix)]
-    bald_process_lifetime::unix::abandon(1);
+    WARNINGS.with(|slot| -> ! {
+        print_warnings(slot.take());
+        eprintln!("bald: error: {text}");
+        bald_process_lifetime::unix::abandon(1)
+    });
     #[cfg(not(unix))]
-    std::process::exit(1);
+    {
+        flush_warnings();
+        eprintln!("bald: error: {text}");
+        std::process::exit(1);
+    }
 }
 
 /// `text` as Bald reports it, or `None` for a message that is not worth

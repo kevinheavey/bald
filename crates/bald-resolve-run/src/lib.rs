@@ -527,9 +527,9 @@ pub fn resolve_finish<'link>(
     );
     // Aliases demand their targets, including linker-created bounds.
     storage.with_arena(|arena| {
-        for (_, target) in defsym_aliases {
-            let target = arena.aligned_copy(target.as_bytes());
-            intern_extra(&mut shards, &mut globals, name_hash_keys, target);
+        let script = script_layout.filter(|_| !relocatable);
+        for target in bald_resolve_defsym::demanded(defsym_aliases, script, files, (symbols.ld_lld, dynamic)) {
+            intern_extra(&mut shards, &mut globals, name_hash_keys, arena.aligned_copy(target));
         }
     });
     // GNU's default script PROVIDEs this even when only a DSO references it.

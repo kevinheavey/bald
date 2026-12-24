@@ -133,7 +133,7 @@ with Path("callers.rs").open("w") as f:
     f.write(dispatch(function(merge, "load_merge_hash_scan_16(")))
     f.write(dispatch(function(merge, "wide_zeros_16(")))
     f.write(dispatch(function(archive, "end<")))
-    f.write(between(nuls, "#[derive(Clone, Copy)]", "impl<'a> NulStrings"))
+    f.write(between(nuls, "#[derive(Clone, Copy)]", ";\n\n") + ";\n")
     f.write("use NulStrings as MergeStringData;\nimpl<'a> NulStrings<'a> {\n")
     for method in ("bytes", "first_nul_from"):
         f.write(between(nuls, f"pub fn {method}(", "\n    }") + "\n    }\n")

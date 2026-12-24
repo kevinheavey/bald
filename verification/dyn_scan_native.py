@@ -171,7 +171,7 @@ def deferred(linker, tmp):
                 "-o", tmp / "deferred", *(tmp / (name + ".o") for name in inputs)]
         result = subprocess.run(args, check=True, stderr=subprocess.PIPE, text=True)
         expected = ["bald: warning: undefined symbol: __tls_get_addr"] if sites else []
-        expected.extend(f">>> referenced by {site}" for site in sites[:3])
+        expected.extend(f">>> referenced by {tmp}/{site}" for site in sites[:3])
         if len(sites) > 3:
             expected.append(f">>> referenced {len(sites)-3} more times")
         if result.stderr.splitlines() != expected:

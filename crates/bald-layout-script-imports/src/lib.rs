@@ -8,7 +8,9 @@
 //! guessing it from a numeric address. Only dynamic links whose script
 //! names an import reach this module.
 
+use bald_elf_types::Arch;
 use bald_layout_merge_types::OutputSectionId;
+use bald_layout_script_bounds::Bound;
 use bald_layout_script_state::ObjSym;
 use bald_layout_types::DynInfo;
 use bald_resolve_types::{Definition, Resolution};
@@ -252,20 +254,58 @@ pub fn reads_headers(
     sc.default_precedes || sc.lld && sc.reads_headers_size()
 }
 
+/// The section at `_PROCEDURE_LINKAGE_TABLE_`. GNU ld drops a `.plt` without
+/// entries, whose address was that of what its script puts behind it: the
+/// code, or on SPARC the data. Without that either, it is where that would be.
+pub fn plt_base(arch: Arch, section: impl Fn(&[u8]) -> Option<OutputSectionId>) -> Result<OutputSectionId, PltEnd> {
+    let (behind, end) =
+        if arch == Arch::Sparc64 { (b".data".as_slice(), PltEnd::Data) } else { (b".text".as_slice(), PltEnd::Code) };
+    [b".plt", b".iplt".as_slice(), behind].into_iter().find_map(section).ok_or(end)
+}
+
+/// The end of the sections ahead of a missing `.plt`.
+pub enum PltEnd {
+    Code,
+    Data,
+}
+
 /// Backend symbols follow their storage while a script's addresses converge.
 /// `ppc32_base` is where `_GLOBAL_OFFSET_TABLE_` points into a PowerPC32 GOT.
 #[cold]
 pub fn add_backend_symbols(
     resolution: &Resolution<'_>,
-    (got_base, ppc32_base): (Option<OutputSectionId>, u64),
-    dynamic: Option<OutputSectionId>,
-    toc: Option<ObjSym>,
+    section: impl Fn(&[u8]) -> Option<OutputSectionId>,
+    dynamic: Option<&DynInfo>,
+    got: Option<OutputSectionId>,
+    (arch, lld, ppc32_base): (Arch, bool, u64),
     symbols: &mut FxHashMap<Vec<u8>, ObjSym>,
 ) {
+    let mut got_base = got;
+    // LLD keeps the reserved `.got.plt` words without a `.got`.
+    if arch.is_x86_family() && (lld || got.is_some() || dynamic.is_some()) {
+        let plt = dynamic.map(|dynamic| &dynamic.layout.plt);
+        let table = plt.and_then(|plt| plt.entries().map(|plt| plt.got).or(plt.reserved()));
+        got_base = table.or_else(|| section(b".got.plt")).or(got);
+    }
+    // LLD always defines `.TOC.`, at the GOT; GNU ld only for a reference,
+    // where a `.toc` output can start it too.
+    let toc = got.filter(|_| arch.is_ppc64()).and_then(|got| {
+        if lld {
+            return Some(ObjSym::Output(got, 0x8000));
+        }
+        resolution.lookup(b".TOC.").map(|_| ObjSym::Toc(got, section(b".toc")))
+    });
+    let plt = (dynamic.is_some() && !lld && arch.gnu_plt_symbol()).then(|| match plt_base(arch, section) {
+        Ok(section) => ObjSym::Output(section, 0),
+        Err(PltEnd::Code) => ObjSym::Bound(Bound::ExecEnd, false),
+        Err(PltEnd::Data) => ObjSym::Bound(Bound::FileBackedEnd, false),
+    });
+    let dynamic = dynamic.map(|dynamic| dynamic.layout.dynamic_sec);
     for (name, symbol) in [
         (b"_GLOBAL_OFFSET_TABLE_".as_slice(), got_base.map(|section| ObjSym::Output(section, ppc32_base))),
         (b"_DYNAMIC".as_slice(), dynamic.map(|section| ObjSym::Output(section, 0))),
         (b".TOC.".as_slice(), toc),
+        (b"_PROCEDURE_LINKAGE_TABLE_".as_slice(), plt),
     ] {
         if let Some(symbol) = symbol
             && resolution.lookup(name).is_none_or(|global| matches!(global.def, Definition::LinkerDefined))
@@ -275,16 +315,24 @@ pub fn add_backend_symbols(
     }
 }
 
-/// PowerPC64's `.TOC.` for a script's expressions. LLD always defines it, at
-/// the GOT; GNU ld only for a reference. A `.toc` output can start GNU's TOC
-/// too, which a script expression does not see yet.
-pub fn toc_symbol(
-    resolution: &Resolution<'_>,
-    got: OutputSectionId,
-    (lld, toc_output): (bool, bool),
-) -> Option<ObjSym> {
-    if lld {
-        return Some(ObjSym::Output(got, 0x8000));
-    }
-    (resolution.lookup(b".TOC.").is_some() && !toc_output).then_some(ObjSym::Toc(got))
+/// The bounds a script's expressions read that neither it nor an object defines.
+pub fn linker_bounds(
+    sc: &Sections,
+    outsecs: &[bald_layout_merge_types::OutputSection],
+    base: u64,
+    objsyms: &FxHashMap<Vec<u8>, ObjSym>,
+    arch: Arch,
+    order: &[OutputSectionId],
+) -> Vec<(Vec<u8>, ObjSym)> {
+    let assigned: FxHashSet<&[u8]> = sc.symbols().into_iter().map(|(name, ..)| name).collect();
+    let values: FxHashSet<&[u8]> = sc.value_refs().into_iter().collect();
+    sc.symbol_refs()
+        .into_iter()
+        .filter(|name| !objsyms.contains_key(*name) && !assigned.contains(name))
+        .filter_map(|name| {
+            let bound = bald_layout_script_bounds::for_script(name, outsecs, base, sc, arch, order)?;
+            let read = values.contains(name) && (name.starts_with(b"__start_") || name.starts_with(b"__stop_"));
+            Some((name.to_vec(), ObjSym::Bound(bound, read)))
+        })
+        .collect()
 }

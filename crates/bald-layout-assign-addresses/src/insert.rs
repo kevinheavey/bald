@@ -8,7 +8,7 @@ use bald_layout_builtin_segments::{BuiltinLayout, has_insert_relro, has_relro};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{LldSegments, Paging, Placement, Segment, SegmentRules, ehdr_size, phdr_size};
 use bald_layout_script_output::data_writes;
-use bald_layout_script_pass::InsertSymbols;
+use bald_layout_script_pass::{InsertSymbols, SymbolReplay};
 use bald_layout_script_state::{ScriptLayoutInputs, ScriptSymbols};
 use bald_layout_script_types::{ScriptDataSite, ScriptWrite};
 use bald_script_symbol_types::snapshots::Region;
@@ -211,7 +211,7 @@ pub(super) fn assign(
             placements,
             headers,
             input.script_plans,
-            bald_layout_script_pass::SymbolReplay { defer_assertions: true, geometry: Some(&geometry) },
+            SymbolReplay { defer_assertions: true, geometry: Some(&geometry), data_ends: None },
         )?;
         let regions: Vec<_> = settled
             .regions
