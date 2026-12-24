@@ -54,6 +54,8 @@ path=:$PATH:
 path=${path//":$lean_bin:"/:}
 path=${path#:}
 export PATH="$out/commands:${path%:}"
+# Not every test uses these helpers, which stop if ld.bfd or ld.lld is another linker.
+python3 verification/link_reference_tools.py
 
 dynamic_replays=()
 if [[ $mode == --images || $mode == --dynamic ]]; then
