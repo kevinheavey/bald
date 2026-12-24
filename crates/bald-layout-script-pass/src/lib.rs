@@ -25,12 +25,14 @@ use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Sections;
 use bald_script_symbol_types::snapshots::SectionSnapshot;
 use rustc_hash::{FxHashMap, FxHashSet};
+/// What a round leaves for the next one to repeat.
 struct SettledState {
     segment_count: usize,
     sections: Vec<(u64, u64)>,
     symbols: FxHashMap<Vec<u8>, u64>,
     symbol_sections: FxHashMap<Vec<u8>, SymbolSection>,
     common_block: Option<(bald_layout_merge_types::OutputSectionId, u64)>,
+    relro: Option<bald_script_relro_types::RelroAdjustment>,
     counters: Vec<u64>,
 }
 pub struct AssignInputs<'a> {
@@ -277,7 +279,6 @@ fn assign(
     let mut prev: FxHashMap<Vec<u8>, SectionSnapshot> = FxHashMap::default();
     let mut last: Option<SettledState> = None;
     let unclosed = sc.leaves_data_segment_open().then_some(bald_script_relro_types::RelroAdjustment::Unclosed);
-    let mut prev_relro_len = unclosed;
     let mut relro_adjuster = relro::Adjuster::default();
     let mut common_block = None;
     let mut merge_bases = Vec::new();
@@ -337,7 +338,7 @@ fn assign(
                 anchors,
                 dots: &dots,
                 previous_sections: &prev,
-                previous_relro_len: prev_relro_len,
+                previous_relro_len: last.as_ref().map_or(unclosed, |last| last.relro),
                 previous_symbols: last
                     .as_ref()
                     .map(|last| ScriptSymbols { values: &last.symbols, sections: &last.symbol_sections }),
@@ -394,16 +395,26 @@ fn assign(
         let sections: Vec<(u64, u64)> = outsecs.iter().map(|section| (section.addr, section.lma.get())).collect();
         let next_relro =
             if lld || unclosed.is_some() { unclosed } else { relro_adjuster.next(pass.relro, outsecs, order) };
-        let settled = room.settled(header_count, &made)
-            && next_relro == prev_relro_len
-            && last.as_ref().is_some_and(|previous| {
-                previous.segment_count == segment_count
-                    && previous.sections == sections
-                    && previous.symbols == pass.symbols
-                    && previous.symbol_sections == pass.symbol_sections
-                    && previous.common_block == common_block
-                    && (previous.counters == pass.replayed.counters || round == 31)
-            });
+        let repeats = |previous: &SettledState| {
+            // A field that has no part in the comparison is an unused variable, and Bald does not build.
+            let SettledState {
+                segment_count: loads,
+                sections: places,
+                symbols,
+                symbol_sections,
+                common_block: commons,
+                relro,
+                counters,
+            } = previous;
+            *loads == segment_count
+                && *places == sections
+                && *symbols == pass.symbols
+                && *symbol_sections == pass.symbol_sections
+                && *commons == common_block
+                && *relro == next_relro
+                && (*counters == pass.replayed.counters || round == 31)
+        };
+        let settled = room.settled(header_count, &made) && last.as_ref().is_some_and(repeats);
         if settled {
             bald_layout_script_replay::refuse_moved_back(pass.replayed.moved_back, outsecs)?;
             let mut overlap = None;
@@ -503,7 +514,6 @@ fn assign(
             });
         }
         room.advance(header_count, &made);
-        prev_relro_len = next_relro;
         let grown = std::mem::replace(&mut prev, bald_layout_script_empty::snapshots(outsecs));
         if !lld && !sc.regions().is_empty() {
             bald_layout_script_empty::keep_allocated(&mut prev, &grown);
@@ -522,6 +532,7 @@ fn assign(
             symbols: pass.symbols,
             symbol_sections: pass.symbol_sections,
             common_block,
+            relro: next_relro,
             counters: pass.replayed.counters,
         });
     }
