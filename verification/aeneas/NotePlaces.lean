@@ -778,7 +778,10 @@ theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.ve
     (known : Known secs order.val) (final : Final secs order.val) :
     ∃ out, place inst secs order shared inputs = ok out ∧ out.val.Perm order.val ∧
       out.val.filter (fun i => !moves secs i) = order.val.filter (fun i => !moves secs i) ∧ Final secs out.val ∧
-      (Behind secs order.val → Calm secs order.val → Behind secs out.val) := by
+      (Behind secs order.val → Calm secs order.val → Behind secs out.val) ∧
+      -- The notes go to two places.
+      ∃ a b c n m : List OutputSectionId, out.val = a ++ n ++ b ++ m ++ c ∧ a ++ b ++ c = order.val.filter (fun i => !moves secs i) ∧
+        ∀ i ∈ n ++ m, moves secs i = true ∧ i ∈ order.val := by
   have dv : ∀ {α : Type} (v : alloc.vec.Vec α), (alloc.vec.Vec.deref v).val = v.val := fun v => by simp [alloc.vec.Vec.deref]
   obtain ⟨rest,notes,one,isRest,isNotes⟩ := split_exact secs order known
   obtain ⟨run,at_,script,two,perm,lead⟩ := plan_exact (alloc.vec.Vec.deref notes) shared
@@ -818,7 +821,11 @@ theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.ve
     (by rw [dv]; exact inside) (by rw [dv,dv,dv]; scalar_tac)
   rw [dv,dv,dv] at is
   have whole := cut rest.val le_
-  refine ⟨out,?_,?_,?_,?_,fun behind calm => ?_⟩
+  refine ⟨out,?_,?_,?_,?_,fun behind calm => ?_,_,_,_,_,_,is,by rw [← isRest]; exact whole,fun i m => ?_⟩
+  rotate_right
+  · rw [← List.map_append] at m
+    obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
+    exact ⟨noted x mx,same.subset (List.mem_append_right _ (List.mem_map_of_mem mx))⟩
   · have empty : alloc.vec.Vec.is_empty script = ok (decide (script.val = [])) := by simp [alloc.vec.Vec.is_empty]
     unfold place
     simp only [one,two,isPlace,bind_ok,uncurry]

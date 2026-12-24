@@ -68,9 +68,9 @@ structure Loads (r : Grouping) (ss : List Section) (n : Nat) (v : List Segment) 
   order : v.Pairwise (fun a b => a.last.val < b.first.val)
   /-- Every allocated section is in one. -/
   every : ∀ j x, j < n → ss[j]? = some x → allocated x = true → ∃ s ∈ v, s.first.val ≤ j ∧ j ≤ s.last.val
-  /-- Neighbors that need the same permissions share a LOAD, unless zero-filled memory comes first. -/
+  /-- Neighbors that need the same permissions share a LOAD, unless zero-filled memory comes first and something else follows. -/
   together : ∀ j x y, j + 1 < n → ss[j]? = some x → ss[j+1]? = some y → allocated x = true → allocated y = true → perm x = perm y →
-    zeroTail x = false → ∀ s ∈ v, s.first.val ≤ j → j ≤ s.last.val → j + 1 ≤ s.last.val
+    (zeroTail x = true → zeroTail y = true) → ∀ s ∈ v, s.first.val ≤ j → j ≤ s.last.val → j + 1 ≤ s.last.val
 
 theorem single (r : Grouping) {ss : List Section} {k : Std.Usize} {x : Section} (h : ss[k.val]? = some x) (a : allocated x = true)
     (s : Segment) (hf : s.first = k) (hl : s.last = k) (hp : s.flags = perm x) : Load r ss s := by
@@ -178,11 +178,11 @@ structure Known (r : Grouping) (ss : List Section) (n : Nat) (v : List Segment) 
   loads : Loads r ss n v
   few : v.length ≤ n
   tail : ∀ init s, v = init ++ [s] → ∃ x, ss[s.last.val]? = some x ∧ last = perm x ∧ zero = zeroTail x ∧
-    (zeroTail x = false → ∀ y, perm y = perm x → shares r s.flags last y (perm y) (perm y) = true)
+    (∀ y, (zeroTail x = true → zeroTail y = true) → perm y = perm x → shares r s.flags last y (perm y) (perm y) = true)
 
 /-- A section that joined lets another one with its permissions join. -/
 theorem again {r : Grouping} {flags last : Std.U32} {x y : Section} (h : shares r flags last x (perm x) (perm x) = true)
-    (z : zeroTail x = false) (e : perm y = perm x) : shares r (flags ||| perm x) (perm x) y (perm y) (perm y) = true := by
+    (z : zeroTail x = true → zeroTail y = true) (e : perm y = perm x) : shares r (flags ||| perm x) (perm x) y (perm y) (perm y) = true := by
   rw [e]
   by_cases eq : flags = perm x
   · simp [shares,eq,same_or]
@@ -190,10 +190,10 @@ theorem again {r : Grouping} {flags last : Std.U32} {x y : Section} (h : shares 
     rw [writes_mask,writes_or] at h; rw [writes_mask]; exact fun w => h (.inr w)
   have high : flags &&& 2#u32 ≠ 0#u32 → (flags ||| perm x) &&& 2#u32 ≠ 0#u32 := fun h => by
     rw [Ne,writes_mask,not_not] at h ⊢; rw [writes_or]; exact .inl h
-  simp only [shares,z,same_or,eq,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq,bne_iff_ne,Bool.not_eq_true',decide_false,
+  simp only [shares,same_or,eq,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq,bne_iff_ne,Bool.not_eq_true',decide_false,
     Bool.false_eq_true,false_or,or_false] at h ⊢
   rcases h with (⟨⟨a,b⟩,c⟩ | ⟨a,_⟩) | ⟨⟨a,b⟩,c⟩
-  · exact .inl (.inl (.inr ⟨⟨a,high b⟩,.inl c⟩))
+  · exact .inl (.inl (.inr ⟨⟨a,high b⟩,c.imp id z⟩))
   · exact .inl (.inr ⟨a,trivial⟩)
   · exact .inr ⟨⟨a,b.imp id fun b => ⟨b.2,b.2⟩⟩,low c⟩
 
@@ -252,7 +252,7 @@ theorem Known.push {r ss v last zero x} {k : Std.Usize} (h : Known r ss k.val v 
       obtain ⟨y',ys,_,z',go⟩ := h.tail init u e'
       rw [l,is] at ys; obtain rfl := Option.some.inj ys
       rw [at_] at js; obtain rfl := Option.some.inj js
-      exact why init u e' ⟨by rw [z',f]; exact fun h => absurd h (by simp),go f _ e.symm⟩
+      exact why init u e' ⟨by rw [z']; exact fun h => ((Bool.and_eq_true _ _).mp (f h)).1,go _ f e.symm⟩
     · rcases List.mem_append.mp m with m | m
       · exact h.loads.together j y z (by omega) is js b c e f t m lo hi
       · obtain rfl := List.mem_singleton.mp m
@@ -260,7 +260,7 @@ theorem Known.push {r ss v last zero x} {k : Std.Usize} (h : Known r ss k.val v 
   · intro init t e
     obtain ⟨_,e⟩ := List.append_inj' e rfl
     obtain rfl := List.cons.inj e |>.1
-    exact ⟨x,by rw [hl]; exact at_,rfl,rfl,fun _ y e => by simp [shares,hp,e]⟩
+    exact ⟨x,by rw [hl]; exact at_,rfl,rfl,fun y _ e => by simp [shares,hp,e]⟩
 
 theorem Known.join {r ss init last zero x} {s t : Segment} {k : Std.Usize} (ins : r.inserted = false)
     (h : Known r ss k.val (init ++ [s]) last zero) (at_ : ss[k.val]? = some x) (a : allocated x = true)
@@ -312,7 +312,7 @@ theorem Known.join {r ss init last zero x} {s t : Segment} {k : Std.Usize} (ins 
   · intro init' u e
     obtain ⟨_,e⟩ := List.append_inj' e rfl
     obtain rfl := List.cons.inj e |>.1
-    exact ⟨x,by rw [hl]; exact at_,rfl,rfl,fun z y e => by rw [hp]; exact again sh z e⟩
+    exact ⟨x,by rw [hl]; exact at_,rfl,rfl,fun y z e => by rw [hp]; exact again sh z e⟩
 
 theorem empty (p : Std.U32) (k : Std.Usize) : ∃ s, empty_segment p k = ok s ∧ s.first = k ∧ s.last = k ∧ s.flags = p :=
   ⟨_,rfl,rfl,rfl,rfl⟩
@@ -424,11 +424,52 @@ theorem Loads.run {r ss n v} (l : Loads r ss n v) {p : Std.U32} {a b : Nat} (le 
       intro h
       obtain ⟨y,h1,h2,h3,h4⟩ := each (a+d) (by omega) (by omega)
       obtain ⟨z,k1,k2,k3,_⟩ := each (a+d+1) (by omega) (by omega)
-      exact l.together (a+d) y z (by omega) h1 k1 h2 k2 (h3.trans k3.symm) h4 s m (by omega) (ih (by omega))
+      exact l.together (a+d) y z (by omega) h1 k1 h2 k2 (h3.trans k3.symm) (fun z => by rw [h4] at z; cases z) s m (by omega) (ih (by omega))
   have := go (b-a) (by omega)
   omega
 
+/-- A bound on the number of LOADs. `phase` numbers the positions, and grows wherever a LOAD ends. -/
+theorem Loads.few {r ss n v} (l : Loads r ss n v) (phase : Nat → Nat) (m : Nat)
+    (front : ∀ (i j : Nat) x y, i < j → ss[i]? = some x → ss[j]? = some y → allocated y = true → allocated x = true)
+    (small : ∀ (i : Nat) x, ss[i]? = some x → allocated x = true → phase i < m)
+    (grows : ∀ (i j : Nat) x y, i < j → ss[i]? = some x → ss[j]? = some y → allocated x = true → allocated y = true → phase i ≤ phase j)
+    (same : ∀ (i j : Nat) x y, i < j → ss[i]? = some x → ss[j]? = some y → allocated x = true → allocated y = true → phase i = phase j →
+      perm x = perm y ∧ (zeroTail x = true → zeroTail y = true)) : v.length ≤ m := by
+  have up_ : (v.map fun s => phase s.first.val).Pairwise (· < ·) := by
+    refine List.pairwise_map.mpr (l.order.imp_of_mem fun {s t} hs ht lt => ?_)
+    obtain ⟨x,hx⟩ := (l.each s hs).1.starts
+    obtain ⟨y,hy⟩ := (l.each t ht).1.starts
+    obtain ⟨z,hz⟩ := (l.each s hs).1.ends
+    obtain ⟨w,fw⟩ : ∃ w, ss[s.last.val + 1]? = some w :=
+      ⟨_,List.getElem?_eq_getElem (by have := (List.getElem?_eq_some_iff.mp hy.2.2.1).1; omega)⟩
+    have aw : allocated w = true := by
+      rcases Nat.eq_or_lt_of_le (Nat.succ_le_of_lt lt) with e|h
+      · have fy := hy.2.2.1
+        rw [← e] at fy
+        rw [Option.some.inj (fw.symm.trans fy)]; exact hy.2.2.2
+      · exact front _ _ w y h fw hy.2.2.1 hy.2.2.2
+    have a : phase s.first.val ≤ phase s.last.val := by
+      rcases Nat.eq_or_lt_of_le hz.1 with e|h
+      · rw [e]
+      · exact grows _ _ x z h hx.2.2.1 hz.2.2.1 hx.2.2.2 hz.2.2.2
+    have b : phase (s.last.val + 1) ≤ phase t.first.val := by
+      rcases Nat.eq_or_lt_of_le (Nat.succ_le_of_lt lt) with e|h
+      · exact Nat.le_of_eq (congrArg phase e)
+      · exact grows _ _ w y h fw hy.2.2.1 aw hy.2.2.2
+    have c : phase s.last.val ≤ phase (s.last.val + 1) := grows _ _ z w (Nat.lt_succ_self _) hz.2.2.1 fw hz.2.2.2 aw
+    have d : phase s.last.val ≠ phase (s.last.val + 1) := fun e => by
+      obtain ⟨p,q⟩ := same _ _ z w (Nat.lt_succ_self _) hz.2.2.1 fw hz.2.2.2 aw e
+      have := l.together s.last.val z w (by have := (l.each t ht).2; have := hy.2.1; omega) hz.2.2.1 fw hz.2.2.2 aw p q s hs hz.1 (Nat.le_refl _)
+      omega
+    omega
+  have once : (v.map fun s => phase s.first.val).Nodup := up_.imp fun h => Nat.ne_of_lt h
+  simpa using (List.Nodup.subperm once (l₂ := List.range m) (fun k h => by
+    obtain ⟨s,hs,rfl⟩ := List.mem_map.mp h
+    obtain ⟨x,hx⟩ := (l.each s hs).1.starts
+    exact List.mem_range.mpr (small _ x hx.2.2.1 hx.2.2.2))).length_le
+
 #print axioms grouped
+#print axioms Loads.few
 #print axioms Loads.run
 
 end LoadGroups

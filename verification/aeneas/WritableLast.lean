@@ -20,9 +20,9 @@ structure Sides (s : OutputSection) : Prop where
 /-- The number of the first key of a writable section: `(29 * 4,false,8)`. -/
 def border : Nat := (116 * 2) * 256 + 8
 
-private def Early (r : Result (Option (Std.U32 × Std.U8))) : Prop := ∃ o, r = ok o ∧ ∀ r t, o = some (r,t) → r = 29#u32 ∧ t.val ≤ 5
+def Early (r : Result (Option (Std.U32 × Std.U8))) : Prop := ∃ o, r = ok o ∧ ∀ r t, o = some (r,t) → r = 29#u32 ∧ t.val ≤ 5
 
-private theorem early (n : Slice Std.U8) (lld : Bool) : Early (unwind_place lld n) := by
+theorem early (n : Slice Std.U8) (lld : Bool) : Early (unwind_place lld n) := by
   have no : Early (ok none) := ⟨_,rfl,fun _ _ h => by cases h⟩
   have yes (t : Std.U8) (h : t.val ≤ 5) : Early (ok (some (UNWIND,t))) :=
     ⟨_,rfl,fun _ _ e => by simp only [Option.some.injEq,Prod.mk.injEq] at e; rw [← e.1,← e.2]; exact ⟨by simp only [global_simps],h⟩⟩
