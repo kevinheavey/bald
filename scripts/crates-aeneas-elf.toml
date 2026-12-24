@@ -1049,7 +1049,7 @@ include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", 
 opaque = ["bald_resolve_types::NameIndex"]
 arbitrary = true
 cases = "AssignedNamesCases"
-modules = { Straight = [], LoopRounds = [], NameBytes = [], AssignedNames = ["interned", "changed", "bound_exact", "forced_exact", "bounds_exact", "numbers_exact", "names_exact"], OrderedNames = ["settled"] }
+modules = { Straight = [], LoopRounds = [], NameBytes = [], AssignedNames = ["interned", "changed", "bound_exact", "forced_exact", "bounds_exact", "numbers_exact", "names_exact"], OrderedNames = ["settled", "Settled.linker", "Settled.reserved"] }
 
 [resolve-bind-undefined]
 seconds = 180

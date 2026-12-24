@@ -356,6 +356,53 @@ theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others 
     · exact .inr (.inr (.inl ⟨d,by rw [← named]; exact may_⟩))
     · exact .inr (.inr (.inr d))
 
+omit [Calls σ] in
+/-- **Which names the linker defines itself.** They are GNU ld's bounds and the names that `may` lists. The inputs
+define no other. -/
+theorem Settled.linker {may bounds xs} {shards shards' : NameIndex (σ := σ)} {gs gs' : List (Global (σ := σ))}
+    (s : Settled look spell may bounds xs shards gs shards' gs') (inputs : ∀ g ∈ gs, g.def ≠ .LinkerDefined)
+    {i : Nat} {g : Global (σ := σ)} (at_ : gs'[i]? = some g) (made : g.def = .LinkerDefined) :
+    bounds = true ∧ Three (spell g.name) ∨ may (spell g.name) := by
+  have here : At look shards' gs' (spell g.name) = some g := at_join ((s.tabled _ _).mpr ⟨g,at_,rfl⟩) at_
+  have before {x} (h : At look shards gs (spell g.name) = some x) : x.def ≠ .LinkerDefined := by
+    obtain ⟨_,_,f⟩ := at_split h
+    exact inputs x (List.mem_of_getElem? f)
+  by_cases three : bounds = true ∧ Three (spell g.name)
+  · exact .inl three
+  have free : bounds = true → ¬ Three (spell g.name) := fun a b => three ⟨a,b⟩
+  cases last : latest xs (spell g.name) with
+  | some v =>
+    obtain ⟨x,f,valued⟩ := s.defsym _ v free last
+    obtain rfl := Option.some.inj (here.symm.trans f)
+    unfold Valued at valued
+    simp_all
+  | none =>
+    by_cases strong : ∃ x, At look shards gs (spell g.name) = some x ∧ x.rank ≠ 0#u8
+    · obtain ⟨x,f,ranked⟩ := strong
+      obtain ⟨y,f',same,-⟩ := s.object _ x free last f ranked
+      obtain rfl := Option.some.inj (here.symm.trans f')
+      exact absurd (same.symm.trans made) (before f)
+    · rcases (s.rest _ g free last (fun x f => by_contra fun no => strong ⟨x,f,no⟩) here).2 with ⟨x,f,same⟩ | w | ⟨-,m⟩ | d
+      · exact absurd (same.symm.trans made) (before f)
+      · rw [made] at w; cases w
+      · exact .inr m
+      · rw [made] at d; cases d
+
+omit [Calls σ] in
+/-- So the reference refuses to take such a name as zero, if it refuses that for the names in `may`. -/
+theorem Settled.reserved {may bounds xs} {shards shards' : NameIndex (σ := σ)} {gs gs' : List (Global (σ := σ))}
+    (s : Settled look spell may bounds xs shards gs shards' gs') (inputs : ∀ g ∈ gs, g.def ≠ .LinkerDefined)
+    (own : ∀ n, may n → LinkReserved.ordinary n = false) {i : Nat} {g : Global (σ := σ)} (at_ : gs'[i]? = some g)
+    (made : g.def = .LinkerDefined) : LinkReserved.ordinary (spell g.name) = false := by
+  rcases s.linker inputs at_ made with ⟨-,three⟩ | m
+  · unfold Three at three
+    generalize spell g.name = n at three
+    revert n
+    decide
+  · exact own _ m
+
 #print axioms settled
+#print axioms Settled.linker
+#print axioms Settled.reserved
 
 end bald_resolve_assign

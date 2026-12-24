@@ -434,8 +434,10 @@ given. Stream 85 should prove the first three:
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
   reference defines no name of `commons` in an input section. Stream 83.
 - `own`: each name that Bald defines itself is one that the reference refuses to take as zero (`LinkReserved.ordinary`).
-  [LinkTargetReserved](../verification/aeneas/LinkTargetReserved.lean) proves this for the names in Rust's
-  `is_linker_defined` and `is_gnu_bound`. Stream 81 should prove that binding gives `LinkerDefined` to no other name.
+  [OrderedNames](../verification/aeneas/OrderedNames.lean) proves it (`Settled.reserved`) for the globals that `resolve_finish` leaves, if
+  no input gives `LinkerDefined` and `bind_all` gives it only to such names (`all_exact` in
+  [UndefinedNames](../verification/aeneas/UndefinedNames.lean)). [LinkTargetReserved](../verification/aeneas/LinkTargetReserved.lean)
+  is about the lists of names in Rust. Left is to join these in one statement about the finished globals. Streams 81 and 85.
 - `Located.sections`: a definition in a section has the address of its place. [SymbolStage](../verification/aeneas/SymbolStage.lean) proves
   this for `section_sym_value` from the tables of stages 83 and 84 (`whole_of_spots`, `entry_of_tables`).
   Left is that `resolve_general` gets these tables, with the fields that the theorems compare. Stream 85.
