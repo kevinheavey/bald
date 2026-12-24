@@ -2,12 +2,10 @@
 use super::{AddressInputs, AssignedAddresses};
 use anyhow::Result;
 use bald_args_elf::Magic;
-use bald_arithmetic::Pow2Alignment;
-use bald_elf_types::{PF_W, SHF_ALLOC};
+use bald_elf_types::PF_W;
 use bald_layout_assign_state::PreparedScript;
-use bald_layout_builtin_step::Pages;
 use bald_layout_control::SeparateCode;
-use bald_layout_default_addresses::{Options, Overflow, assign};
+use bald_layout_default_addresses::{Link, Options, Overflow, assign};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::Segment;
 use bald_layout_script_types::ScriptWrite;
@@ -24,23 +22,23 @@ pub fn options(inputs: &AddressInputs<'_, '_, '_>, segments: &[Segment], outsecs
         && !inputs.ld_relro
         && inputs.magic == Magic::Normal
         && inputs.separate != SeparateCode::Off
-        && segments.first().is_some_and(|first| first.flags & PF_W == 0)
-        // `bald_layout_builtin_reuse::gaps` may split LOADs around these.
-        && !outsecs.iter().any(|s| s.align > page && s.size != 0 && s.flags & SHF_ALLOC != 0);
+        && segments.first().is_some_and(|first| first.flags & PF_W == 0);
     if !ordinary {
         return None;
     }
-    Some(Options {
+    let link = Link {
         base: inputs.base,
         headers: inputs.headers_size,
-        pages: Pages { load: Pow2Alignment::new(page)?, relro: Pow2Alignment::new(control.relro_page(arch, page))? },
+        page,
+        relro_page: control.relro_page(arch, page),
         separate: inputs.separate,
         relro: relro_enabled,
-        lazy: if now || !relro_enabled { 0 } else { arch.got_plt_reserved() * arch.got_entry_size() },
+        now,
+        reserved: arch.got_plt_reserved() * arch.got_entry_size(),
         word: arch.word_size(),
         apart: inputs.headers_apart,
-        now,
-    })
+    };
+    bald_layout_default_addresses::options(&link, outsecs)
 }
 
 pub fn addresses(
