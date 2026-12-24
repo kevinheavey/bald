@@ -47,7 +47,7 @@ lines. On 2026-12-24:
 | The reference linker, which both include | 26,308 |
 | The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,370 |
 | The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,911 |
-| `Means` alone | 2,349 |
+| `Means` alone | 2,354 |
 | `Meets` alone | 6,761 |
 
 So the general half says more and takes less than half as much reading. Almost all of the rest of the reference counts for
@@ -78,10 +78,11 @@ Code that nothing reaches is not checked.
   command knows. glibc 2.39 crashes or stops at files that break one of these rules, except perhaps for a number without a record.
 - **Unwinding.** A search of `.eh_frame_hdr` finds for each function its own record from the input, with its personality routine and
   exception table. The list of records that the startup code of a static program registers is right too, since the unwinder looks there first.
+  Every other row of the table leads to a record for the code that it names.
 
 ## What it does not say
 
-- Unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
+- The rules in unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
 - What stands in `System.beyond`, three kinds of links that real commands hardly have. [The roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
@@ -133,11 +134,13 @@ Results on 2026-12-24:
   record in `.eh_frame_hdr`, relocation, RELRO segment, another copy of a string, or a variable in place of a GOT word. The statement refuses all of them at
   the places of the good file, so not only the search does. For these, no other condition refuses the file: writable constants, a relocation that writes to
   read-only memory, a relocation that the startup code doesn't know, a PLT entry that ends in data or jumps through a variable of the program, program headers
-  that aren't where startup code looks for them, and no end of the registered unwind records. All but the first crash when they run. The same holds for these, which were not all run: a variable that the program can write under RELRO,
-  a copied variable with less alignment than in its library, a LOAD segment whose stated alignment glibc refuses, a library with fixed thread offsets that doesn't say so, and an addend for a jump slot,
+  that aren't where startup code looks for them, no end of the registered unwind records or one outside of memory, and a row of `.eh_frame_hdr` that leads from
+  PLT code to a wrong place. All but the first and the last crash when they run, and the last only matters to code that unwinds from a PLT entry. The same
+  holds for these, which were not all run: a variable that the program can write under RELRO, a copied variable with less alignment than in its library,
+  a LOAD segment whose stated alignment glibc refuses, a library with fixed thread offsets that doesn't say so, and an addend for a jump slot,
   which musl adds and glibc ignores.
 - **Random flips**: 200 single bits in each of 15 files, compared with the older [comparison](system-link.md#comparing-other-linkers). Where they
-  differ, the statement refuses a relocation without a symbol that names one, and accepts damage to unwind records of PLT code and to section headers.
+  differ, the statement refuses a relocation without a symbol that names one, and accepts damage to the rules in unwind records of PLT code and to section headers.
 - **Random links** of objects, archives and libraries with a few names, in all kinds, half of them with less common options such as `--wrap`, `--defsym`,
   `--dynamic-list`, `--gc-keep-exported` and linker scripts like that of glibc. Each file of the reference and of Bald is right. A tenth of the
   links that the reference accepts are outside. The others were refused by all or by the reference, almost always for an undefined or repeated name.
