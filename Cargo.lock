@@ -26084,6 +26084,7 @@ dependencies = [
  "bald-args-elf",
  "bald-byte-search",
  "bald-dso-selection-policy",
+ "bald-elf-types",
  "bald-error",
  "bald-input-types",
  "bald-layout-bin-names",
