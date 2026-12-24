@@ -4,7 +4,7 @@ import SeedNeeds
 reference that comes after its provider's archive, or from a linker script,
 needs nothing more once any loaded file defines the name. Other references
 were queued because nothing defined the name, so they stay. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open LinkResolve (Object Demand Served)
 namespace LateSettled
 set_option linter.unusedTactic false

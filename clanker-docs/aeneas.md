@@ -518,9 +518,10 @@ The suite replaced 379 Kani harnesses:
   `Definition::promotion` returns.
   [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions and
   reports no contested name loads the members that the reference loads as it goes through the
-  archives and groups, in any queue order. Its steps are written by hand after `serial_step`,
-  `append_rows` and the claims of `Chosen`, which the pinned Aeneas does not translate, and it takes the contents of
-  the table and of the live flags as given. It leaves out tentative definitions, and archives
+  archives and groups, in any queue order. Its steps are written by hand, and it takes the contents of
+  the table and of the live flags as given. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves
+  that `drain_with_threshold` takes these steps, if `speculate` does what the serial steps do and no COMMON
+  symbol waits for a definition. DrainRun leaves out tentative definitions, and archives
   with a name in two members.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.

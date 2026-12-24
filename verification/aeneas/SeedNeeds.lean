@@ -1,4 +1,4 @@
-import ResolveExtractWorklist
+import ResolveExtractPipeline
 import LinkResolveArchive
 import Straight
 
@@ -6,7 +6,8 @@ import Straight
 table has one byte for each name, which records the strongest definition so
 far. Bald keeps a reference exactly when the reference linker finds no
 definition for it among the loaded files. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
+open bald_resolve_extract_pipeline.bald_resolve_extract_worklist
 open LinkResolve (Object Defn Demand Served Answers)
 namespace SeedNeeds
 set_option linter.unusedTactic false

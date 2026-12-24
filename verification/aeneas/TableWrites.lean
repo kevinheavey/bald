@@ -5,7 +5,7 @@ member's definitions raises the byte of its name. After them the byte again
 records the strongest loaded definition. The write itself goes through an
 atomic, which the translation does not show, so `Writes` takes the bytes
 that `promotion` returns to be the ones stored. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open LinkResolve (Object Defn)
 namespace TableWrites
 set_option linter.unusedTactic false

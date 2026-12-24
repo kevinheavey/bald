@@ -3,7 +3,7 @@ import MemberReference
 
 /-! Whether the drain loads a member for an ordinary reference: it does so
 unless the reference is settled or its provider is loaded. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open LinkResolve (Object Demand Served)
 namespace DrainChoice
 

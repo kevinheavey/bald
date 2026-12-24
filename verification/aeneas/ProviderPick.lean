@@ -1,13 +1,13 @@
-import ResolveExtractWorklist
+import ResolveExtractPipeline
 import LeastKey
 import ScanReach
 
 /-! The archive member that a reference loads. If several archives provide
 the name, it is the one that GNU ld's scan reaches first from the file
 with the reference. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
-open bald_resolve_extract_worklist.bald_resolve_lazy_table
-open bald_resolve_extract_worklist.bald_resolve_lazy_providers
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
+open bald_resolve_extract_pipeline.bald_resolve_lazy_table
+open bald_resolve_extract_pipeline.bald_resolve_lazy_providers
 namespace ProviderPick
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
@@ -42,10 +42,10 @@ theorem index_exact (m : MemberIndex) : ∃ u, m.index = ok u ∧ u.val = number
     omega
 
 /-- The same order as in the translation of its own crate. -/
-def scan (o : bald_resolve_extract_worklist.bald_resolve_scan_order.ScanOrder) : _root_.bald_resolve_scan_order.ScanOrder :=
+def scan (o : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder) : _root_.bald_resolve_scan_order.ScanOrder :=
   ⟨o.rank,o.read_until,o.explicit_groups,o.start,o.lld,o.keeps_commons,o.skip_backward,o.skip_backward_from_dsos⟩
 
-theorem key_same (o : bald_resolve_extract_worklist.bald_resolve_scan_order.ScanOrder) (i r : Std.Usize) :
+theorem key_same (o : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder) (i r : Std.Usize) :
     o.key i r = (scan o).key i r := rfl
 
 /-- `m` comes before `n` on the way from input `r`. -/

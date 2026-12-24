@@ -11,7 +11,7 @@ contested name. They assume that the table was built from the archives
 step (`At`). The drain then loads the members that the reference linker loads
 as it goes through the archives (`Links`), whatever the order of the queue.
 Tentative definitions, and archives with a name in two members, are left out. -/
-open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open LinkResolve (Object Demand Served Offers Lazy Links Owners Claims Provides Shelf Place demands demands_of)
 namespace DrainRun
 
@@ -248,7 +248,7 @@ variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {sta
 noncomputable def table (a : Archives) (start reg : List Object) (us : List (List Shelf)) (place : Object → Place) : LinkResolve.Table :=
   ⟨start,reg,us,place,Several a,chosen a⟩
 
-private theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place) (base : Built a a.base)
+theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place) (base : Built a a.base)
     (at_ : At a t live flags) {i : Std.Usize} {o : Object} (here : a.member i.val = some o) {d : Demand} (plain : d.upgrade = false) {qs : List Slot}
     (run : Appends a t flags own i o d qs) :
     LinkResolve.Asks (table a start reg us place) live own o d (qs.map (Slot.wait a)) ∧ ∀ q ∈ qs, Stands a start place q := by
@@ -301,7 +301,7 @@ private theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bo
         · rw [chose]; exact place_
         · rw [new.waits.2.1] at h; cases h
 
-private theorem appended_exact {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place) (base : Built a a.base)
+theorem appended_exact {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place) (base : Built a a.base)
     (at_ : At a t live flags) {i : Std.Usize} {o : Object} (here : a.member i.val = some o) {ds : List Demand} {qs : List Slot}
     (run : Appended a t flags own i o ds qs) (plain : ∀ d ∈ ds, d.upgrade = false) :
     LinkResolve.AsksAll (table a start reg us place) live own o ds (qs.map (Slot.wait a)) ∧ ∀ q ∈ qs, Stands a start place q := by
