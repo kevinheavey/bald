@@ -235,19 +235,25 @@ pub fn commit(
         } else {
             Update::Image
         };
+        let digests = bald_input_cache_state::output_digests(c.cache.read());
+        if let Some(digests) = digests {
+            digests.settle_written(request.output_transaction.resolve(request.output()));
+        }
         let mut published = staged.publish(par)?;
         let mut valid = true;
         for (path, _) in &c.side_writes {
             valid &= published.rewrote(c.cache.read(), path);
         }
-        if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
+        if let Some(digests) = digests {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
             digests.note_patched(par, request.output(), &dirty);
         }
         // No fsync, as full links write without one: the next link proves the
         // outputs by identity and hash. Syncing flushed every page a recent
         // full link left dirty, over a second for a 1 GiB PDB.
-        bald_input_cache_io::touch_modified(request.output())?;
+        if !digests.is_some_and(|digests| digests.is_settled()) {
+            bald_input_cache_io::touch_modified(request.output())?;
+        }
         timer.phase("pe-patch-write");
         // Commit the new patch state before restoring the reusable cache header.
         valid &= c.saves.iter().all(|(path, bytes)| save_bytes(path, bytes).is_some());

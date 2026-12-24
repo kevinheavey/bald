@@ -28,6 +28,14 @@ mod parallel;
 mod refresh;
 use parallel::parallel_map;
 
+/// Settle the output about to be published, at its working name: see
+/// `OutputDigests::settle_written`.
+pub fn settle_written(cache: CacheCommit<'_>, working: std::borrow::Cow<'_, Path>) {
+    if let Some(digests) = output_digests(cache.read()) {
+        digests.settle_written(working);
+    }
+}
+
 /// Settle a full link's output and note its identity while the build system
 /// still waits on the link. Once released, the build may rewrite the output
 /// in place (patchelf, strip): teardown must then record the output this
@@ -46,12 +54,15 @@ pub fn settle_output_before_release(par: &bald_par::Par, cache: CacheCommit<'_>,
         if releasing && let Some(digests) = output_digests(cache.read()) {
             digests.release(take(par, out, build_id_at(cache), Some(digests)));
         }
-    } else if touch_modified(out).is_ok()
+    } else if (output_digests(cache.read()).is_some_and(|digests| digests.is_settled()) || touch_modified(out).is_ok())
         && let Some(stat) = bald_output_stat::stat_output(out)
         && stat.metadata.is_file()
     {
         let Some(source) = OutputSource::for_path(cache, out) else { return };
-        let identity = sealed(par, cache, source, stat.cache_identity());
+        let ours = output_digests(cache.read()).is_none_or(|digests| digests.is_written(stat.identity));
+        let identity = stat.cache_identity();
+        // Another link's output since is not what these inputs make.
+        let identity = if ours { sealed(par, cache, source, identity) } else { identity.disowned() };
         record_settled_output(cache, identity);
     } else if releasing && let Some(digests) = output_digests(cache.read()) {
         // There is no identity for teardown to confirm. Once the build is
@@ -145,7 +156,7 @@ fn build_id_at(cache: CacheCommit<'_>) -> Option<u64> {
 /// tick. Errors are ignored: a moved mtime just means the fast path re-arms
 /// on the next link.
 pub fn settle_output_best_effort(cache: CacheCommit<'_>) {
-    if settled_output(cache.read()).is_some() {
+    if settled_output(cache.read()).is_some() || output_digests(cache.read()).is_some_and(|d| d.is_settled()) {
         return;
     }
     if let Some(out) = cache.output_path()

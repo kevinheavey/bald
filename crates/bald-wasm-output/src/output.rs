@@ -36,15 +36,6 @@ impl<'a> StageTarget<'a> {
     }
 }
 impl Staged {
-    pub fn finish(mut self, tail: &[u8], path: &Path) -> Result<()> {
-        self.0.write_all(tail)?;
-        if bald_special_output::is_special(path) {
-            self.0.flush()?;
-            return bald_special_output::copy_into(self.0.path(), path);
-        }
-        publish(self.0, path)
-    }
-
     pub fn complete(mut self, tail: &[u8]) -> Result<tempfile::NamedTempFile> {
         self.0.write_all(tail)?;
         self.0.flush()?;

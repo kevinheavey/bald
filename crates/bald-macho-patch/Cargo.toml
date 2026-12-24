@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-output-deleted.workspace = true
+bald-input-cache-store.workspace = true
 bald-par.workspace = true
 bald-input-generation-note.workspace = true
 bald-binary-read.workspace = true

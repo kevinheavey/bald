@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-cache-store.workspace = true
 bald-macho-incr-roots.workspace = true
 bald-timing.workspace = true
 bald-elf-replace-churn.workspace = true

@@ -335,6 +335,21 @@ pub fn touch_modified(path: &std::path::Path) -> std::io::Result<()> {
     file.set_times(times)
 }
 
+/// Give a finished output still at its working name (an owned
+/// `transaction.resolve(output)`) its final mtime, and read the identity it
+/// keeps when it is published: what is there later under another one, another
+/// program wrote. `None` for an output written in place, and where the mtime
+/// moves at writeback.
+pub fn settle_staged(working: std::borrow::Cow<'_, std::path::Path>) -> Option<MetadataIdentity> {
+    let std::borrow::Cow::Owned(working) = working else { return None };
+    let final_mtime =
+        cfg!(target_os = "linux") && !mtime_moves_at_writeback_at(&working) && touch_modified(&working).is_ok();
+    if !final_mtime {
+        return None;
+    }
+    stat_path(&working).map(|(_, identity)| identity)
+}
+
 /// Read one large-batch patch candidate while proving that the opened file did
 /// not change under us. The verified times can then be committed directly;
 /// re-statting every patched path after the parallel proof would serialize the

@@ -204,7 +204,7 @@ fn relink(
     // this state to describe the image it is about to write.
     let _ = std::fs::remove_file(State::path(cache_path));
     // Staged and stamped as an in-place patch is.
-    bald_wasm_incr::write_staged(par, &opts.module.output, file, &writes, planned.size)?;
+    bald_wasm_incr::write_staged(par, cache, &opts.module.output, file, &writes, planned.size)?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     match &changes.churn {
         Some(churn) => bald_elf_replace_churn::commit(par, cache, changes, churn, &dirty),
