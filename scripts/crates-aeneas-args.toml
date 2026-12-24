@@ -241,7 +241,7 @@ cases = "DiagnosticsCases"
 modules = { Straight = [], TermNames = ["colors"], ColorChoice = ["color_word", "color_choice", "color_shown"], InputErrors = ["finish_exact", "finish_early", "rejected"] }
 
 [args-macho]
-seconds = 630
+seconds = 220
 roots = ["crate::option_policy::ignored", "crate::obsolete::ignored", "crate::PlatformOptions::set", "crate::PlatformOptions::set_legacy"]
 cases = "ArgsMachoCases"
 modules = { PlatformVersions = ["history"], IgnoredOperands = ["operands"] }
@@ -261,7 +261,7 @@ cases = "Ld64ChecksCases"
 modules = { Straight = [], Ld64Checks = ["namespace_exact", "rpaths_exact"] }
 
 [args-parse-a]
-seconds = 350
+seconds = 230
 roots = ["bald_args_plain::link_mode::route", "bald_args_plain::link_mode::settle", "crate::unresolved_action::settle", "bald_args_output_mode::OutputMode::new", "bald_args_output_mode::OutputMode::resolve", "bald_args_output_mode::OutputMode::saw_shared", "bald_args_output_mode::OutputMode::clear_pie", "bald_args_output_mode::OutputMode::suppress_dynamic", "bald_args_output_mode::OutputMode::set_macho_output", "bald_args_state::InputState::push_state", "bald_args_state::InputState::pop_state", "bald_args_state::InputState::push", "bald_args_common::finish_library_search", "bald_args_unresolved::UnresolvedPolicy::set_mode", "bald_args_unresolved::UnresolvedPolicy::set_defs", "bald_args_unresolved::UnresolvedPolicy::set_undefs", "bald_args_unresolved::UnresolvedPolicy::set_allow_shlib_undefined", "bald_args_unresolved::UnresolvedPolicy::resolve", "bald_args_unresolved::ResolvedPolicy::mode", "bald_args_unresolved::ResolvedPolicy::libraries", "bald_args_unresolved::ResolvedPolicy::no_undefined", "bald_args_unresolved::DiagnosticPolicy::action", "bald_args_elf::UndefAction::diagnostic", "bald_args_elf::Unresolved::checks_object_undefined", "bald_args_elf::Unresolved::checks_shlib_undefined", "bald_args_diagnostics::warnings_block_output"]
 include = ["bald_args_plain::link_mode::_", "bald_args_output_mode::_", "bald_args_elf::_", "bald_args_spelling::link_mode::_", "bald_args_state::operand::_", "bald_args_state::_::push", "bald_args_state::_::push_state", "bald_args_state::_::pop_state", "bald_args_state::_::input", "bald_args_state::SavedInputState", "bald_args_unresolved::_", "bald_args_common::finish_library_search", "bald_args_diagnostics::warnings_block_output", "bald_args_brackets::_"]
 opaque = ["bald_args_common::InputKind"]
@@ -277,7 +277,7 @@ cases = "LoaderFlagsCases"
 modules = { CliByteBoundary = [], LoaderFlags = ["size_exact", "history", "ignored", "stack_choice"] }
 
 [args-parse-macho]
-seconds = 340
+seconds = 170
 roots = ["crate::dylib_versions::_::take_option", "crate::dylib_versions::_::settle", "crate::dylib_versions::_::missing_operand", "crate::dylib_versions::_::for_driver", "crate::dylib_versions::_::unless_known", "bald_args_macho_switches::take"]
 include = ["bald_args_macho_switches::_", "bald_args_macho::_", "bald_args_output_mode::_", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable", "bald_args_elf::_::resolve", "bald_driver_options::Driver", "bald_driver_options::{impl core::cmp::PartialEq<bald_driver_options::Driver> for bald_driver_options::Driver}::eq", "bald_input_format::{impl core::cmp::PartialEq<bald_input_format::InputFormat> for bald_input_format::InputFormat}::eq", "bald_args_values::required_value"]
 opaque = ["crate::dylib_versions::Detector", "crate::dylib_versions::_::read", "bald_args_state::InputState", "bald_args_state::ElfLayoutState", "bald_args_state::ElfLinkState", "bald_args_state::ElfDynamicState", "bald_args_state::DiagnosticsState", "bald_args_state::ScriptState", "bald_args_state::OptimizationState", "bald_args_pe::PeArgs", "bald_args_common::CommonArgs"]
