@@ -191,6 +191,7 @@ fn load_boundary(
                 || last_lma.wrapping_sub(last_vma) != o.lma.get().wrapping_sub(o.addr)
                 || o.lma.get() < end
                 || end < last_lma
+                || o.addr < last_vma
             {
                 true
             } else {
@@ -202,8 +203,7 @@ fn load_boundary(
                     on_shared_page = true;
                     relro_end || rules.lld.is_some_and(|l| l.breaks(lead_perm, o.perm_for(true)))
                 } else {
-                    // A whole page skipped (not by lld, whose LOAD
-                    // spans the gap).
+                    // A whole page skipped (LLD's LOAD spans the gap).
                     let skips = ((next_page > last_lma && next_page <= o.lma.get()) && rules.lld.is_none())
                         || (!last_loaded && loaded && rules.lld.is_none());
                     let page_rules = paged
@@ -570,15 +570,15 @@ fn layout_retained(
         let natural_alignment = group.iter().map(|&(_, s)| outsecs[s].align).max().unwrap_or(1);
         let alignment = natural_alignment.max(page);
         let (vaddr, segment_offset) = if headers_in_first && segments.is_empty() {
-            // The section goes at the first offset past the headers that
-            // its address allows, and the segment starts that far below
-            // it: ld refuses a segment that would start below address 0.
+            // The segment starts below the section by the first offset past the
+            // headers that its address allows. ld refuses a start below 0.
             let first = if policy.rules.lld.is_some() {
                 o.addr - (header_address - headers_size) / page * page
             } else {
                 congruent(headers_size, o.addr, alignment)
             };
-            if o.addr < first || o.lma.get() < first {
+            // LLD lets the headers' own load address wrap below AT(0).
+            if o.addr < first || !policy.script.lld && o.lma.get() < first {
                 return Err(bald_error::invalid_invocation("not enough room for program headers, try linking with -N"));
             }
             (o.addr - first, 0)
@@ -590,7 +590,7 @@ fn layout_retained(
             first: lead_position,
             last: lead_position,
             vaddr,
-            paddr: o.lma.get() - (o.addr - vaddr),
+            paddr: o.lma.get().wrapping_sub(o.addr - vaddr),
             offset: segment_offset,
             // A NOBITS-only first LOAD still carries the file-backed headers.
             filesz: if headers_in_first && segments.is_empty() { headers_size } else { 0 },
