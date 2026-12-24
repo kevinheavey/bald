@@ -58,13 +58,6 @@ private def declared (draft : ScriptPhdr.Draft) (input : Input) (b : ByteArray) 
     | .inr p => Prod.fst <$> Arch.audit p b stripped
   ScriptPhdr.audit (← ScriptPhdr.describe draft j.options) j b
 
-/-- A segment with only zero-filled data takes no bytes from the file, so its offset can lie behind the end. The audits
-want every offset inside the file. Zeros behind the end change nothing that the loader maps. -/
-private def reached (b : ByteArray) : ByteArray :=
-  let offsets := (LinkFinish.programs b).filterMap fun h => if h.kind == 1 && h.filesz == 0 then some h.offset else none
-  let stop := offsets.foldl max b.size
-  if stop ≤ b.size+2^26 then b ++ ⟨Array.replicate (stop-b.size) 0⟩ else b
-
 /-- A script can depend on sizes another linker chose, so placement
 starts from the image under audit. -/
 private def imageView (b : ByteArray) (stripped : Bool) : View where
@@ -89,7 +82,7 @@ private def recognize (job : Command.Job) (b : ByteArray) (stripped : Bool) (fir
 def audit (job : Command.Job) (name : String) (stripped : Bool) : IO Unit := do
   if job.finish.relocatable then throw (IO.userError "--audit is unsupported with -r")
   if job.finish.icf.isSome then throw (IO.userError "--audit is unsupported with --icf")
-  let b := reached (← IO.FS.readBinFile name)
+  let b ← IO.FS.readBinFile name
   let p ← plan job (imageView b stripped)
   p.notes.print
   if p.overlays.isEmpty && p.draft.isNone then

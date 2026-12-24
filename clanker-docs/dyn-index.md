@@ -27,12 +27,9 @@ They also prove the table dimensions
 for a positive word width and the table size for words of at most eight
 bytes. The proof discharges the overflow bound for `next_power_of_two`.
 
-The [writer check](../verification/aeneas/control/Hash.lean) evaluates
-the Aeneas operands for a single export with arbitrary inputs. The bucket,
-symbol number, bloom word and bits, and chain fingerprint agree with
-[the standalone contract](../verification/DynIndexMir.lean). Separate
-checks cover the header, hash source, ordered-bucket test, end markers
-and store paths. The writer's mutable loop remains modeled.
+[GnuTable](../verification/aeneas/GnuTable.lean) proves the shipped loop with its stores (`write_gnu_table`), for 64-bit files: if it
+succeeds, the section holds a right table for the hashes that it asked for, whatever was there before. For 32-bit files, and for where each hash comes
+from (a list, or the name), [a Rust test](../crates/bald-output-dyn-meta/tests/hashes.rs) compares whole tables with an independent construction.
 
 `verification/DynIndex.lean` proves the following steps.
 
@@ -58,10 +55,8 @@ and store paths. The writer's mutable loop remains modeled.
 
 The proofs trust rustc, Charon, Aeneas and the standard library models. The model starts with an ordered suffix. Upstream selection,
 sorting and assignment of aliases to dynamic symbol indices remain
-separate obligations. The writer uses word-valued functions for its
-mutable arrays, assuming successful section bounds, representable offsets
-and symbol indices, correct precomputed hashes or valid string offsets,
-and little-endian field stores. The candidate theorem concerns the formed
+separate obligations. The model of the writer uses word-valued functions for
+its mutable arrays. `GnuTable` proves the shipped one directly, but does not mention this model yet. The candidate theorem concerns the formed
 table. Byte correspondence to production writes is tested on real files.
 The table writer permits 32-bit words in the model. The composed
 candidate proof uses the ELF64 reader.

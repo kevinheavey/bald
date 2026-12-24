@@ -1,0 +1,138 @@
+name: vcpkg corpus
+
+# Build vcpkg ports with link.exe and with Bald and compare them, or link the
+# inputs of an earlier run again: see scripts/vcpkg-corpus/README.md. Ports are
+# untrusted code: their jobs get no token, and write to no cache.
+on:
+  workflow_dispatch:
+    inputs:
+      ports:
+        description: 'JSON list: each entry is one job, with ports or batches of ports.toml between spaces'
+        default: '["pilot"]'
+      triplets:
+        description: 'JSON list of x64-dynamic, x64-static, x64-ltcg, x86-dynamic and arm64-dynamic'
+        default: '["x64-dynamic"]'
+      capture:
+        description: Keep the inputs of every link for 14 days
+        type: boolean
+        default: true
+      previous:
+        description: 'A run whose finished ports to skip, or whose links to repeat'
+        default: ''
+      replay:
+        description: Only repeat the links of the previous run
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_CI_TEST_DEBUG: '0'
+  CARGO_PROFILE_CI_TEST_INCREMENTAL: 'false'
+
+jobs:
+  bald:
+    name: Bald for ${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - {arch: x64, runner: windows-2025, triplets: x}
+          - {arch: arm64, runner: windows-11-arm, triplets: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: ${{ matrix.arch }}
+      - if: contains(inputs.triplets, matrix.triplets) && matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          rustup set default-host aarch64-pc-windows-msvc
+          rustup toolchain install
+      - if: contains(inputs.triplets, matrix.triplets)
+        run: cargo build --locked --profile ci-test --no-default-features -p bald-pe
+      - if: contains(inputs.triplets, matrix.triplets)
+        uses: actions/upload-artifact@v7
+        with:
+          name: vcpkg-corpus-bald-${{ matrix.arch }}
+          path: target/ci-test/bald-pe.exe
+          retention-days: 14
+
+  ports:
+    name: ${{ matrix.triplet }} ${{ matrix.ports }}
+    needs: bald
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        triplet: ${{ fromJSON(inputs.triplets) }}
+        ports: ${{ fromJSON(inputs.ports) }}
+    runs-on: ${{ startsWith(matrix.triplet, 'arm64') && 'windows-11-arm' || 'windows-2025' }}
+    timeout-minutes: 350
+    env:
+      ARCH: ${{ startsWith(matrix.triplet, 'arm64') && 'arm64' || 'x64' }}
+      TRIPLET: ${{ matrix.triplet }}
+      PORTS: ${{ matrix.ports }}
+      REPLAY: ${{ inputs.replay }}
+      CAPTURE: ${{ inputs.capture }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: ${{ startsWith(matrix.triplet, 'x86') && 'amd64_x86' || env.ARCH }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: vcpkg-corpus-bald-${{ env.ARCH }}
+          path: bald
+      - name: Name this job's results
+        id: name
+        shell: bash
+        run: echo "name=${TRIPLET}-$(tr -cs 'a-z0-9\n' - <<< "$PORTS" | cut -c1-60)" >> "$GITHUB_OUTPUT"
+      - name: Get the previous results
+        if: inputs.previous != ''
+        uses: actions/download-artifact@v8
+        with:
+          pattern: vcpkg-corpus-*-${{ steps.name.outputs.name }}
+          run-id: ${{ inputs.previous }}
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Build, compare and run
+        shell: bash
+        run: |
+          if [ "$ARCH" = arm64 ]; then rustup set default-host aarch64-pc-windows-msvc; fi
+          rustup toolchain install
+          lld=$(python scripts/reference_lld.py lld-link)
+          options=(--bald bald/bald-pe.exe --lld "$lld" --commit "$GITHUB_SHA" --triplet "$TRIPLET" --results results --suites)
+          if [ "$CAPTURE" = true ]; then options+=(--capture capture); fi
+          if [ -d previous ]; then options+=(--previous previous); fi
+          if [ "$REPLAY" = true ]; then options+=(--replay); fi
+          read -ra ports <<< "$PORTS"
+          python -u scripts/vcpkg-corpus/run.py "${options[@]}" "${ports[@]}"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: vcpkg-corpus-results-${{ steps.name.outputs.name }}
+          path: results
+          retention-days: 14
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && inputs.capture && !inputs.replay }}
+        with:
+          name: vcpkg-corpus-links-${{ steps.name.outputs.name }}
+          path: capture
+          retention-days: 14
+          if-no-files-found: ignore

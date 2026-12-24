@@ -367,7 +367,8 @@ def judge(unit, linker, against, pool, work, keep):
         lines, right = row.get("lines", {}), other.get("lines", {})
         # Functions that were folded into one have one address, for which addr2line chooses any of them.
         folded = any(arg.startswith("--icf") for arg in against.extra)
-        some = [name for name in lines.keys() & right.keys() if lines[name] != right[name] and not folded]
+        # The first name is of a symbol, and addr2line also chooses among those that the compiler gave one function.
+        some = [name for name in lines.keys() & right.keys() if lines[name].partition(" at ")[2] != right[name].partition(" at ")[2] and not folded]
         if some:
             problems.append((out, "source lines", f"{len(some)} of {len(lines)}: "+"; ".join(f"{name}: {lines[name]!r}, not {right[name]!r}" for name in sorted(some)[:4])))
         before = len(problems)-bool(some)

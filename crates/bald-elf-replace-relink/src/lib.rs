@@ -406,6 +406,10 @@ fn place(
     let loaded = read.loaded().ok_or("the cache is unreadable")?;
     let size = std::fs::metadata(output).map_or(0, |meta| meta.len() as usize);
     let loose = bald_elf_replace_budget::loose(&attempt.changes);
+    // Unlike an object's, no change of a library's interface is re-placed: that is why, not its size.
+    if loose.clone().any(bald_elf_replace_budget::library) {
+        return Err("a shared library now exports or needs other symbols".into());
+    }
     bald_elf_replace_budget::sooner(loose.clone(), size, || bald_elf_replace_budget::rustc(loaded))?;
     bald_elf_replace_budget::fewer(loose.count(), size, loaded)?;
     let renames = Renames::of(attempt.changes.cache.rename.as_ref());

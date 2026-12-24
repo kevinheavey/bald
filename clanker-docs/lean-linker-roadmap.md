@@ -25,7 +25,7 @@ This is the only roadmap for the Lean linker. To start a session, say
 
 ## Working on a stream
 
-1. Read your stream, the documents it links and recent commits on `main`.
+1. Read your stream, the documents it links and recent commits on `proofs`.
    Rerun the failing examples, since they may have been fixed. They were
    checked at `162398c65a` (2026-12-22).
 2. Take the first unfinished item under **Next**. Reproduce the failure
@@ -40,31 +40,41 @@ This is the only roadmap for the Lean linker. To start a session, say
    **Done when** programs pass locally, the work is pushed and a CI job
    will run their tests.
 
-Push small, tested commits directly to `main` unless your session was told
-to use a branch. Never force-push `main`. Streams 12 and up [have more rules](#rules-for-these-streams).
+**Push to `proofs`, not to `main`.** Most changes on `main` come from work outside this roadmap. The branch `proofs`
+collects the commits of all streams, and stream 107 [merges the two](#stream-107-merging-and-ci) many times a day.
+Push small, tested commits there, unless your session was told to use a branch of its own, and start new work from it.
 
-**When `main` moves before you can push.** Don't start all the checks again each time. Once they
-have all passed on a recent `main`, fetch and see what changed since:
+- Never force-push `proofs` or `main`, and don't merge `main` into `proofs` yourself. If you need something from `main`
+  now, ask stream 107.
+- Rebase only your own unpushed commits, onto `proofs`. Tell stream 107 of any test that already fails there without them.
+- Push to `main` only to fix a fault that gives users a wrong or broken output now. Tell stream 107, which brings the fix
+  into `proofs`.
+- Where this file tells a stream to push its work to `main`, read `proofs`. An item has landed once it is on `proofs`.
+
+Streams 12 and up [have more rules](#rules-for-these-streams).
+
+**When `proofs` moves before you can push.** Don't start all the checks again each time. Once they
+have all passed on a recent `proofs`, fetch and see what changed since:
 
 - If nothing that your checks read changed (your crates and their dependencies, the Lean modules
   and scripts that you use), rebase, run `scripts/check-before-commit.sh --quick` and push at once.
 - If something did, rerun the checks that read it, then look again.
 - For proofs, `scripts/changed-proofs.py REV` tells you which these are. REV is the commit of your
-  last proof run, so that it covers both your commits and what `main` brought. Prove its first
+  last proof run, so that it covers both your commits and what `proofs` brought. Prove its first
   list again and compare the translations of the second, both with the commands that it prints.
 - If that list is long because of other streams' commits, commit your work, rebase and use
-  `scripts/changed-proofs.py origin/main` instead. It lists only what your own commits can break. Every other
-  proof reads what it reads on `main`, so your push can't break it. Do both lists on the rebased tree. If `main` moves
+  `scripts/changed-proofs.py origin/proofs` instead. It lists only what your own commits can break. Every other
+  proof reads what it reads on `proofs`, so your push can't break it. Do both lists on the rebased tree. If `proofs` moves
   again before you push, run the script with the commit of that proof run, and rerun only those of your list that
   it names again. If a proof fails without your commits too, tell stream 107 and push.
-- If `main` keeps moving under slow suites, don't run them in circles. Once your whole list has passed on a recent
+- If `proofs` keeps moving under slow suites, don't run them in circles. Once your whole list has passed on a recent
   base, push after a rebase if all of this holds, although the script names suites again:
-  - Since that base, `main` has edited nothing that you changed, and no code or proof that your change relies on.
+  - Since that base, `proofs` has edited nothing that you changed, and no code or proof that your change relies on.
     New version numbers don't count.
   - `scripts/check-before-commit.sh --quick` passes on the rebased tree, and so do the tests of the crates that you changed.
   - If `check-aeneas.sh --control` is on your list, the control programs of the rebased tree match `control.sha256`.
 
-  Right after the push, run the suites that the script named once more, on `main` with your commits. If one fails, fix it at once,
+  Right after the push, run the suites that the script named once more, on `proofs` with your commits. If one fails, fix it at once,
   or revert your commits if that takes more than about an hour. Tell stream 107 either way.
 
 Push finished work to your session's own branch before you start, so that it is not lost
@@ -126,7 +136,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
-| [121](#proposed-streams) | Prove that Bald reads shared libraries as the claim says | Now |
+| [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
 | [123](#proposed-streams), [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's GOT, PLT and copies, its dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
 
 Streams 10 and 11 join
@@ -461,7 +471,8 @@ given. Stream 85 should prove the first three:
 
 - `Closing`: after `.tbss`, or an empty section, come stored data with the same permissions. RELRO protects no code, and
   other memory follows what it protects. `EdgeStage.tight` then proves that no LOAD ends later than its sections (`Tight`), as
-  `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. Stream 85.
+  `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. A program whose only
+  writable memory is `.tbss` does not meet them. The first stream 85 session derives them from the order of the sections.
 - `Usual`, `Stocked` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
   one run, and there is no large data. Streams 83 and 85.
 - `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
@@ -469,6 +480,9 @@ given. Stream 85 should prove the first three:
   no option gives a section an address.
 - `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
+
+[A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual`, `Stocked`, `Closing`, `Ends` and `Split` for static,
+position-independent and shared links. Open: `Edges` in LLD mode, which the claim leaves out.
 
 [LocalStage](../verification/aeneas/LocalStage.lean) does the same for local symbols of files without IFUNCs, whose values
 `visit` in `bald-layout-local-value` stores. It takes as given that the driver calls it with the finished tables for each
@@ -606,7 +620,13 @@ are about single functions. Stream 84 should remove the last of these:
 - Each result is stored once, by one worker, and read after the shards have joined. On the grouped route the rows go through
   `SharedMut`, and [places_apart](../verification/aeneas/MergeGroups.lean) proves that no two fragments share a slot.
 - `fill_all` in `bald-layout-bin-merge-parts` cuts the records with `split_at_mut` by shard and then by part, as its model does.
-- `dedup_frags` gives the shards good scans of its own sections, and each table is made or rebased for its own section.
+- In `dedup_named`, a result word is what its writer stores (`hashed_words`, `exact_words`), an estimate of a table's size only sizes it, and the model
+  leaves out the writes that are recorded for the output (`merge_hashed`, `merge_exact`).
+- `read_header` gives an alignment that is a power of two, and bytes that are not longer than the size beside them (`headers` in `fit_of_named`).
+- `NameInputs::read_all` runs `read_chunk` once for each chunk of `NAME_CHUNK` inputs, with that chunk's part of the three slices, and collects the
+  results in order. The model in `[layout-bin-merge-names.models]` does this one chunk after the other. It stands for the zipped `chunks_mut`,
+  `enumerate`, `map` and `collect` in Rust, which Aeneas rejects because the slices hold borrows.
+- `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both.
 - `finish_merge_dedup` calls `names_of_outputs`, `place_names`, `bases_in` and `rebase` in this order, with these shards and its output
   sections, and later steps only make the sections larger. [names_of_placed and rests_of_names](../verification/aeneas/MergeStageNames.lean) prove the rest.
 - On the grouped route, `room` returns as many records as it is asked for, `scan_reusing` gives each range of
@@ -708,7 +728,7 @@ output types (`*View.lean`) have only been compiled. Expect to correct them.
 - **Mark your commits.** End each commit message with a line `Stream: N`. Push to `main`
   if your session was told to, otherwise to its own branch or `lean/stream-N`, which
   stream 13 merges. Your work must pass `scripts/check-lean-formats.py --format F`
-  on a recent `main`. [If `main` moves](#working-on-a-stream), rerun it only if its inputs changed.
+  on a recent `main`. [If `proofs` moves](#working-on-a-stream), rerun it only if its inputs changed.
 - **Use the check's linkers.** It gives each test `LLD_DIR` and `BALD_DIR`,
   with both linkers under the same names. Its opening comment explains how. The `formats`
   job in `.github/workflows/kani.yml` lists the packages and Rust targets that CI has.
@@ -735,8 +755,8 @@ LLD does. Reopen this stream when stream 13 finds the same code in two formats.
 Own the merges, `scripts/check-lean-formats.py` and the `formats` jobs in
 `.github/workflows/kani.yml`. Write no linker features.
 
-- Run the full check on what streams push to `main`. For commits on branches, fetch all
-  of them, then `git log --remotes --not origin/main --grep='^Stream: '`. Merge each
+- Run the full check on what streams push to `proofs`. For commits on branches, fetch all
+  of them, then `git log --remotes --not origin/main origin/proofs --grep='^Stream: '`. Merge each
   after the full check passes on the result. Return a broken one to its
   stream with the error, and fix only small conflicts.
 - Run the check with CI's version of Node and all of its packages, since some tests do less without them.
@@ -1139,7 +1159,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | Stream | Stage | Start with |
 | --- | --- | --- |
 | 79 | Read objects: sections, symbols, relocations and names | `ReadsTables` [is proved](link-reference.md#the-stages-of-bald) for `object_file`: sections, symbols and names. [CREL decoding, the hashes of global names and the order of section groups](aeneas.md#small-crates-from-one-catalog) are proved too, and so are the section groups. [What is left](link-reference.md#reading-objects): that a relink cache and an archive scan supply the right rows, two facts about CREL decoders (`Decoders`; the relocations are proved otherwise), and `complete`: the parser [accepts every object](../verification/aeneas/ObjectParses.lean) that is not `Malformed`, but what `Rest` and `Others` say of decompression and `classify_object` is assumed |
-| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick`, `keeps_seed`, `QueueEntry::settled`, `QueueEntry::reference_from`, `QueueEntry::from_member`, `QueueEntry::wanted`, `Definition::promotion` and the load ranks (`ranks`) are proved. [DrainRun](../verification/aeneas/DrainRun.lean) proves that a drain built from these decisions loads the reference's members, with several archives and groups, [if Bald reports no contested name](link-resolve.md#proof-structure). It leaves out COMMON symbols and archives with a name in two members. Its steps are written by hand, and proofs connect them to `serial_step`, `append_rows` and the claims of `Chosen`. The drain translates as it ships, except its two ordered forms (`settle_in_scan_order` and `lld_order::settle`). [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves that a run of `drain_with_threshold` is a run of `DrainRun`, and so that the members it marks are those that the reference loads, under the assumptions about the archive drain above. **`ExtractClaim` is open** for these reasons and for those below. `SameFiles.identity`, on which `HeaderClaim` depends, concerns only the reference's note for a build ID: [Asks.note](../verification/LinkReferenceNoted.lean) proves it for the last file of the request, which `Match.note` has to name. `insert` in `bald-resolve-lazy-providers` waited for the current pin, whose model of `Vec::insert` can append, and is to be tried again. The drain writes the table through atomics, which the translation does not show, so `DrainRun` assumes the table's contents after each load (`At`), and that it was built from the archives (`Built`). [SeedRun](../verification/aeneas/SeedRun.lean) adds the seeds that start the queue, if the list of the named files' references is complete. [command_links](../verification/LinkReferenceStages.lean) says that these are the files which the reference selects for the command. If a name is contested, Bald takes the references again in GNU ld's scan order, and [Replay.exact](../verification/LinkResolveReplay.lean) proves that this loads the same members in the same order, for steps also written by hand. It includes COMMON symbols and archives with a name in two members. `DrainRun` leaves both out, and they are next there, then its assumptions, and `needed` in `bald-resolve-load-order`. Aeneas rejects `settle_in_scan_order` at the end of its main loop. The index reader and the symbol walk, which loops over borrows stopped, are to be tried again with the pin 6cd9c977 |
+| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick`, `keeps_seed`, `QueueEntry::settled`, `QueueEntry::reference_from`, `QueueEntry::from_member`, `QueueEntry::wanted`, `Definition::promotion` and the load ranks (`ranks`) are proved. [DrainRun](../verification/aeneas/DrainRun.lean) proves that a drain built from these decisions loads the reference's members, with several archives and groups, [if Bald reports no contested name](link-resolve.md#proof-structure). It leaves out COMMON symbols and archives with a name in two members. Its steps are written by hand, and proofs connect them to `serial_step`, `append_rows` and the claims of `Chosen`. The drain translates as it ships, except LLD's ordered form (`lld_order::settle`). [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves that a run of `drain_with_threshold` is a run of `DrainRun`, and so that the members it marks are those that the reference loads, under the assumptions about the archive drain above. **`ExtractClaim` is open** for these reasons and for those below. `SameFiles.identity`, on which `HeaderClaim` depends, concerns only the reference's note for a build ID: [Asks.note](../verification/LinkReferenceNoted.lean) proves it for the last file of the request, which `Match.note` has to name. `insert` in `bald-resolve-lazy-providers` waited for the current pin, whose model of `Vec::insert` can append, and is to be tried again. The drain writes the table through atomics, which the translation does not show, so `DrainRun` assumes the table's contents after each load (`At`), and that it was built from the archives (`Built`). [SeedRun](../verification/aeneas/SeedRun.lean) adds the seeds that start the queue, if the list of the named files' references is complete. [command_links](../verification/LinkReferenceStages.lean) says that these are the files which the reference selects for the command. If a name is contested, Bald takes the references again in GNU ld's scan order, and [Replay.exact](../verification/LinkResolveReplay.lean) proves that this loads the same members in the same order, for steps also written by hand. It includes COMMON symbols and archives with a name in two members. `DrainRun` leaves both out, and they are next there, then its assumptions, and `needed` in `bald-resolve-load-order`. `settle_in_scan_order` translates since its loop was split into steps, and is next: its queue (`Waiting`), its visits (`next_visit`, `next_sweep`) and `serial_step` with recorded definitions have to meet `Replay`. The index reader and the symbol walk, which loops over borrows stopped, are to be tried again with the pin 6cd9c977 |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | Proved in GNU and LLD mode: [after the loop over a shard, every global has the definition that the reference picks from the same objects](aeneas.md#small-crates-from-one-catalog), or [from any objects with the same definitions](link-resolve.md#connection-to-bald-and-limits), and [the sections of groups that lose](link-comdat.md). `BindClaim` is open. Missing: GNU unique symbols in LLD mode. That `dedup_comdats` and the numbering of names give the lists and laws that these theorems assume, for the objects of stage 79. `resolve_finish`, which is next. [Some of its steps](aeneas.md#small-crates-from-one-catalog) are proved: joining the lists of the shards, `--defsym`, `-u`, the default bounds and the binding of undefined names. So is [the final definition of each name after all steps](aeneas.md#small-crates-from-one-catalog), if the untranslated steps change nothing. [A shard's numbers](aeneas.md#small-crates-from-one-catalog) agree exactly for symbols whose names have the same hash and length, so far only for names without a key. Joining both is next. Then make the reference follow GNU ld and LLD for inputs that define `_end`, `_edata` or `__bss_start` and for repeated `--defsym`, and remove `Unassigned` from `Asks` ([why](link-reference.md#the-stages-of-bald)) |
 | 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | Prove the step from the tables to the claim (`Tables` in [LiveTables](../verification/aeneas/LiveTables.lean)), then that `Writers` and `replay` keep the tables of a file, which needs [changes to the Aeneas fork](link-reference.md#live-sections) |
 | 83 | Output sections and the order of inputs in them | Proved ([list](aeneas.md#small-crates-from-one-catalog)): the name of an input's output section (`output_name`), one input at the end of its section, how a file's sections find their runs and fill them (`ChunkLookup::place`), the class table, GNU mode's sort of constructors, the offsets after any sort, COMMON symbols in one block, which output section an input joins and the order in which the inputs bring them (`OutputLookup`), and the final order of the sections (`SectionOrder`). For all inputs together, the serial binning of both modes gives each section exactly its inputs, in order and without overlap (`StoreLink`), and parallel binning gives the same result (`RunMembers`, `FileRuns`). Moving the notes of GNU mode loses no section and keeps the final order usable (`NotePlaces`). [arranged_of_binned](../verification/aeneas/ArrangeStage.lean) derives all of `Arranged` from sections whose slots don't overlap (`Binned`), whatever stage 84 does with the merged ones. [binned_of_rows](../verification/aeneas/ArrangeRows.lean) gets the places and permissions from the packed list of each section's inputs (`Rows`). [BinRows](../verification/aeneas/BinRows.lean) proves for GNU mode that two inputs share a section of the binners exactly if GNU ld puts them together, and that the type and permissions of a section are those that `Rows` asks for. [rows_of_delivered](../verification/aeneas/BinDelivers.lean) derives `Rows` from the binners' sections and from what later steps keep (`Delivered`): they may renumber sections, sort inputs and append COMMON symbols and merged entries. [ArrangeClaims](../verification/aeneas/ArrangeClaims.lean) proves `ArrangeClaim.whole` for GNU mode from [what is still assumed](#stream-10-rust-equivalence). [follows_row](../verification/aeneas/RowFollows.lean) gives stage 85 `NamedBounds.Follows` for a section that its inputs fill. [numbered](../verification/aeneas/ArrangeClaims.lean) gives it `Numbered`. Next show that these inputs are the ones that `Named.Spans` counts. Then remove assumptions. |
@@ -1199,9 +1219,10 @@ These are proved about the functions. Bald never removes single fragments.
 **Next**
 - Prove the fields of `Computed`. `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
-  `merge_shard_sound`. What is left is that `dedup_frags` and `finish_merge_dedup` call the
-  proved functions as these theorems expect. Aeneas still rejects `dedup_frags`
-  ("Cannot join a value borrowed from inside another shared borrow").
+  `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows
+  of every table that `dedup_named` makes. `fit_of_named` in [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives what it needs of the names from the result of `merge_names`.
+  What is left is `read_header`, which reads one section's name, alignment and bytes, and `finish_merge_dedup`. Aeneas rejects the second, which
+  uses `ParIteratorExt`, whose methods return `impl Fn`.
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
   `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
   the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.
@@ -1220,9 +1241,10 @@ These are proved about the functions. Bald never removes single fragments.
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
   `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
-  of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). What is left is that `dedup_frags` gives the shards what
-  this asks for (`Within`): the good scans of its sections, and `countable` for all of them. For tables that hash, `new_open` shows
-  that a new one takes all fragments. For `hashbrown` tables this is assumed.
+  of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). `named_sound` proves that `dedup_named` gives the shards
+  what this asks for (`Within`), and `hashed_shards_end` and `exact_shards_end` are about the merges that it runs. What is left is
+  that `dedup_named` itself returns: the words that these find have to be the ones that the model of a result gives. For tables that hash, `new_open` shows
+  that a new one takes all fragments. The model of `hashbrown` takes them for any capacity.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same
@@ -1424,9 +1446,23 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
 `aeneas.yml` and `kani.yml`. Write no proofs beyond repairs.
 
 - Those streams push to their own branches, with `Stream: N` at the end of each commit
-  message, unless their session was told to push to `main`. Find them as
-  [stream 13](#stream-13-integration) does. Merge several finished branches at a time, run the
-  affected proof suites on the result, then push it to `main`.
+  message, or to `proofs`. Find the branches as
+  [stream 13](#stream-13-integration) does. Merge several finished ones at a time, run the
+  affected proof suites on the result, then push it to `proofs`.
+- **Roll `proofs` up into `main`** whenever it has something new and the last roll-up is done, several times an hour if it can be.
+  This comes before your other work:
+  1. Merge `origin/main` into `proofs`. Resolve conflicts, asking the stream if the right result isn't clear.
+  2. On the merged tree, run `scripts/check-before-commit.sh --quick`, build Bald, and run the tests of the crates that
+     either side changed. The slow proof suites don't hold up a roll-up: each stream has run its own, and a change from
+     `main` that breaks a proof has already broken it there.
+  3. Push the merge to `proofs`, then the same commit to `main`. Both are fast-forwards. If either has moved, merge what is new and
+     repeat step 2 for what it touches.
+  4. Keep the suites that `scripts/changed-proofs.py` names running beside this, on the newest merge, for everything merged since they
+     last passed. Repair what an outside change broke on `proofs`. Send a stream's own fault back to it, and revert its commits if it
+     can't fix them within about an hour.
+
+  `scripts/roll-up.py` does steps 1 to 3. Name a test that already fails on `main` with `--allow`.
+  If a stream's commit fails step 2, revert it on `proofs`, tell the stream, and roll up the rest.
 - Merge on local results, and never hold up a merge for CI.
 - Get every proof job passing on `main` and keep it so. Pushes to `main` don't start the
   workflows. They run nightly. In between, keep at most one run of each going on `main`, covering
@@ -1895,6 +1931,36 @@ not run. Bald and the reference are right.
 In Bald, nothing that breaks the claim. With 1,500 random links it linked everything that the reference linked, and each file was right,
 apart from the differences in `System.beyond`. One of these can make Bald refuse a link that GNU ld accepts: because it goes back to an
 archive, it can load a member with a second strong definition of a name (seed 10145 of `system_link_meaning_random.py`).
+
+## Stream 121: shared libraries as inputs
+
+Prove `LibraryClaim` of stream 120 about `SharedObject::parse_with_policy` in `bald-dynamic`. All of the parser translates with the present pin,
+with `definition`, `copy_alignment`, `enlarges_common` and `displaces_common`. `Definitions::keys` does not yet.
+
+**Proved** for `bald-dso-tables`, with both settings of overflow checks. Each theorem is about what a reader returns without an error:
+
+| Reader | Theorem | What it says |
+| --- | --- | --- |
+| `cast_slice` | [cast_ok](../verification/aeneas/DsoStrings.lean) | The records at this place of the file, as many as asked for |
+| `linked_strtab` | [linked_ok](../verification/aeneas/DsoStrings.lean) | The bytes of the string table that the section links to |
+| `c_str` | [name_ok](../verification/aeneas/DsoStrings.lean) | The name at the offset, up to its zero byte |
+| `parse_verdef` | [parse_verdef_ok](../verification/aeneas/DsoVerdef.lean) | It follows the chain of records to its end. An index has the name of the last record with it |
+| `parse_versym` | [parse_versym_ok](../verification/aeneas/DsoVersym.lean) | An entry for each two bytes of the section, which is the number there |
+
+[HashedNames](../verification/aeneas/HashedNames.lean) already proves that a lookup by `.gnu.hash` finds what a scan of all symbols finds, if the table covers them.
+
+**Assumed**
+- `Host`: Bald runs on a 64-bit computer, and `nul_len` finds the first zero byte.
+- `Casts` and `DefinedLayouts`: rustc gives the version records the layout of the C structures, and `bytemuck` casts bytes to them only
+  if they hold whole records. The host is little-endian.
+
+**Next**
+1. `parse_verneed`. It stops at damage without an error, so its theorem has to start from what the reference reads.
+2. The headers, the symbol table, `Dynsyms::symbol` and `DynamicEntries::read`, then the joins `read_symbols`, `read_tables` and `parse_with_policy`.
+3. `build_map` and `KeyListBuilder::finish` in `bald-dso-definitions`. The model is for two private modules only: `records.rs` returns the record that its
+   closure makes for an index, and `cell.rs` holds the map that was stored first. A theorem about `finish` also needs a model of `bald_fill_regions::append_pair`.
+4. The comparison with `SharedFile.read`. `LibraryClaim` is false for files with one odd field, such as an empty DT_SONAME, two DT_RUNPATH, or an
+   `e_phentsize` that is not 56. Stream 120 has the list of 14 and decides how the statement changes. Bald is not clearly wrong in any of them.
 
 ## Stream 119: a short description of a correct program
 

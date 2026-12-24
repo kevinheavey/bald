@@ -12,17 +12,19 @@
 //! through the map, even once an edit has built one: every walk of it sees one
 //! order, so passes that pair positions across walks stay aligned. Other
 //! libraries walk the map.
+mod cell;
+mod records;
 use bald_dso_gnu_hash::Lookup;
 use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{STB_WEAK, STT_COMMON, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, VER_NDX_GLOBAL, VERSYM_HIDDEN};
+use bald_fill_regions::{Filled, Region};
 use bald_input_storage::LinkStorage;
 use bald_par::{Once, Par};
+use cell::MapCell;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+use records::Records;
 use rustc_hash::FxHashMap;
-use std::mem::MaybeUninit;
-use std::ptr::NonNull;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
 
 /// DSO parsing indexes a versioned definition twice: once by its base name
 /// (when it is the default version) and once by a synthetic `base@version`
@@ -58,6 +60,7 @@ const _: [(); std::mem::size_of::<(u64, u64, u64, Option<&[u8]>)>()] = [(); std:
 
 impl<'link> DsoSym<'link> {
     /// The record of definition `sym`, whose versym index is `vndx`.
+    #[inline(always)]
     fn new(sym: &Sym, vndx: u16, readonly: bool, version: Option<&'link [u8]>) -> Self {
         DsoSym {
             other: sym.st_other,
@@ -108,34 +111,23 @@ pub fn name_hash(name: &[u8]) -> u32 {
 pub type Map<'link> = FxHashMap<&'link [u8], &'link DsoSym<'link>>;
 
 /// Whether `sym` is read-only in its library: in a read-only section or RELRO.
+#[inline(always)]
 fn readonly(sections: &[Shdr], relro: &[(u64, u64)], sym: &Sym) -> bool {
     sections.get(sym.st_shndx as usize).is_some_and(|s| s.sh_flags & bald_elf_types::SHF_WRITE == 0)
         || relro.iter().any(|&(start, size)| sym.st_value >= start && sym.st_value - start < size)
 }
-
-/// Record addresses, with their type erased so `Definitions` stays covariant
-/// in 'link. They stay pointers: a reference read back from an integer would
-/// have no provenance. Each is written once, before its state becomes 2.
-struct Addresses(Box<[std::cell::UnsafeCell<MaybeUninit<AtomicPtr<()>>>]>);
-// SAFETY: an address is written by the one thread that moved its state from
-// 0 to 1, and read only after the state is 2 (release/acquire).
-unsafe impl Sync for Addresses {}
-
-struct Records<'link>(NonNull<DsoSym<'link>>);
-// SAFETY: each record is written once under its slot's state protocol.
-unsafe impl Send for Records<'_> {}
-unsafe impl Sync for Records<'_> {}
 
 /// An exact library's keys in symbol order: each visible definition's name
 /// (non-hidden ones), then its `name@version`, with the symbol that owns it.
 struct KeyList<'link> {
     keys: Vec<&'link [u8]>,
     symbols: Vec<u32>,
+    /// How many keys have no version.
+    plain: usize,
 }
 
-/// A finished run's base keys and symbols, versioned keys, and the bytes
-/// those keys are spelled in.
-type Run<'link> = (Vec<&'link [u8]>, Vec<u32>, Vec<(usize, usize, u32)>, &'link [u8]);
+/// A finished run's base keys and symbols, and its versioned keys.
+type Run<K> = (Vec<K>, Vec<u32>, Vec<(usize, usize, u32)>);
 
 /// The key list, collected as the parse reads each definition.
 pub struct KeyListBuilder<'link> {
@@ -190,45 +182,66 @@ impl<'link> KeyListBuilder<'link> {
     fn finish(mut self, par: &Par, storage: &'link LinkStorage) -> KeyList<'link> {
         let later = std::mem::take(&mut self.later);
         let runs: Vec<KeyListBuilder<'link>> = std::iter::once(self).chain(later).collect();
-        let runs: Vec<Run<'link>> = runs
-            .into_iter()
-            .map(|run| (run.keys, run.symbols, run.versioned, &storage.retain(run.bytes)[..]))
-            .collect();
-        {
-            let (mut keys, mut symbols) = (std::vec::Vec::new(), std::vec::Vec::new());
-            // One region for each run's base keys, then one for each run's versioned keys.
-            let base = runs.iter().map(|run| (run.0.len(), run.0.len()));
-            let versioned = runs.iter().map(|run| (run.2.len(), run.2.len()));
-            bald_fill_regions::append_pair(
-                par,
-                (&mut keys, &mut symbols),
-                base.chain(versioned),
-                |index, mut keys, mut symbols| {
-                    if let Some(run) = runs.get(index) {
-                        keys.extend_from_slice(&run.0);
-                        symbols.extend_from_slice(&run.1);
-                    } else {
-                        let run = &runs[index - runs.len()];
-                        keys.extend(run.2.iter().map(|&(start, len, _)| &run.3[start..start + len]));
-                        symbols.extend(run.2.iter().map(|&(_, _, index)| index));
-                    }
-                    (keys.finish(), symbols.finish())
-                },
-            );
-            KeyList { keys, symbols }
+        let plain = runs.iter().map(|run| run.keys.len()).sum();
+        let mut lists = Vec::with_capacity(runs.len());
+        let mut bytes: Vec<&'link [u8]> = Vec::with_capacity(runs.len());
+        for run in runs {
+            lists.push((run.keys, run.symbols, run.versioned));
+            bytes.push(storage.retain(run.bytes));
         }
+        let (keys, symbols) = join_runs(par, &lists, |run, start, len| &bytes[run][start..start + len]);
+        KeyList { keys, symbols, plain }
     }
+}
+
+/// The base keys of all runs, and behind these the versioned keys of all runs, with their symbols.
+/// `spell` gives the versioned key of a run that has this start and length.
+fn join_runs<K: Copy + Send + Sync>(
+    par: &Par,
+    runs: &[Run<K>],
+    spell: impl Fn(usize, usize, usize) -> K + Sync,
+) -> (Vec<K>, Vec<u32>) {
+    let (mut keys, mut symbols) = (Vec::new(), Vec::new());
+    // One region for each run's base keys, then one for each run's versioned keys.
+    let base = runs.iter().map(|run| (run.0.len(), run.0.len()));
+    let versioned = runs.iter().map(|run| (run.2.len(), run.2.len()));
+    bald_fill_regions::append_pair(par, (&mut keys, &mut symbols), base.chain(versioned), |index, keys, symbols| {
+        (copy_keys(runs, &spell, index, keys), copy_symbols(runs, index, symbols))
+    });
+    (keys, symbols)
+}
+
+/// Region `index` of the keys in [`join_runs`].
+fn copy_keys<'a, K: Copy>(
+    runs: &[Run<K>],
+    spell: &impl Fn(usize, usize, usize) -> K,
+    index: usize,
+    mut keys: Region<'a, K>,
+) -> Filled<'a, K> {
+    if index < runs.len() {
+        keys.extend_from_slice(&runs[index].0);
+        return keys.finish();
+    }
+    let run = index - runs.len();
+    keys.extend(runs[run].2.iter().map(|&(start, len, _)| spell(run, start, len)));
+    keys.finish()
+}
+
+/// The symbols that own the keys of [`copy_keys`].
+fn copy_symbols<'a, K>(runs: &[Run<K>], index: usize, mut symbols: Region<'a, u32>) -> Filled<'a, u32> {
+    if index < runs.len() {
+        symbols.extend_from_slice(&runs[index].1);
+        return symbols.finish();
+    }
+    symbols.extend(runs[index - runs.len()].2.iter().map(|&(_, _, owner)| owner));
+    symbols.finish()
 }
 
 struct Source<'link> {
     lookup: Lookup<'link>,
-    records: Records<'link>,
-    /// Fill state per record: 0 empty, 1 being written, 2 ready.
-    states: Box<[AtomicU8]>,
-    addresses: Addresses,
+    records: Records<'link, DsoSym<'link>>,
     sections: &'link [Shdr],
     relro: &'link [(u64, u64)],
-    storage: &'link LinkStorage,
     /// Whether any record would enter the map.
     any: bool,
     /// Whether the library is exact (see the crate docs).
@@ -236,6 +249,26 @@ struct Source<'link> {
     /// Set once every record a walk can yield has been filled.
     filled: bald_par::RaceOnce<()>,
     list: KeyList<'link>,
+}
+
+/// A name gets its first strong definition, or else the first weak one. The first definition with a
+/// name and version gets both together (`versioned`).
+#[inline(always)]
+fn bind<'link>(map: &mut Map<'link>, key: &'link [u8], versioned: bool, entry: &'link DsoSym<'link>) {
+    let current = map.entry(key).or_insert(entry);
+    if !versioned && current.weak && !entry.weak {
+        *current = entry;
+    }
+}
+
+/// Every key of a library with `count` symbols, and the definition that it names.
+fn build_map<'link>(list: &KeyList<'link>, count: usize, record: impl Fn(usize) -> &'link DsoSym<'link>) -> Map<'link> {
+    let mut map = Map::default();
+    map.reserve(2 * count);
+    for at in 0..list.keys.len() {
+        bind(&mut map, list.keys[at], at >= list.plain, record(list.symbols[at] as usize));
+    }
+    map
 }
 
 impl<'link> Source<'link> {
@@ -264,81 +297,28 @@ impl<'link> Source<'link> {
         });
     }
 
+    #[inline(always)]
     fn record(&self, index: usize) -> &&'link DsoSym<'link> {
-        let state = &self.states[index];
-        let address = self.addresses.0[index].get();
-        if state.load(Ordering::Acquire) != 2 {
-            if state.compare_exchange(0, 1, Ordering::Acquire, Ordering::Acquire).is_ok() {
-                let sym = &self.lookup.symbols()[index];
-                let vndx = self.lookup.versym(index) & !VERSYM_HIDDEN;
-                let version = (vndx > VER_NDX_GLOBAL).then(|| self.lookup.version_name(vndx)).flatten();
-                let record = DsoSym::new(sym, vndx, readonly(self.sections, self.relro, sym), version);
-                // SAFETY: index < count; this thread alone writes this record
-                // and its address.
-                unsafe {
-                    let place = self.records.0.add(index);
-                    place.write(record);
-                    (*address).write(AtomicPtr::new(place.as_ptr().cast()));
-                }
-                state.store(2, Ordering::Release);
-            } else {
-                while state.load(Ordering::Acquire) != 2 {
-                    std::hint::spin_loop();
-                }
-            }
-        }
-        // SAFETY: state 2 means the record and its address are written, and
-        // neither changes again; an `AtomicPtr` has the layout of a reference.
-        unsafe { &*address.cast::<&'link DsoSym<'link>>() }
+        self.records.get(index, || self.make(index))
+    }
+
+    #[inline(always)]
+    fn make(&self, index: usize) -> DsoSym<'link> {
+        let lookup = self.lookup;
+        let sym = &lookup.symbols()[index];
+        let vndx = lookup.versym(index) & !VERSYM_HIDDEN;
+        let version = (vndx > VER_NDX_GLOBAL).then(|| lookup.version_name(vndx)).flatten();
+        DsoSym::new(sym, vndx, readonly(self.sections, self.relro, sym), version)
     }
 
     fn build_map(&self) -> Map<'link> {
-        let lookup = &self.lookup;
-        let count = lookup.symbols().len();
-        let mut map = Map::default();
-        map.reserve(2 * count);
-        let mut versioned: Vec<(&'link [u8], &'link [u8], &'link DsoSym<'link>)> = Vec::new();
-        for index in 0..count {
-            let Some((name, raw)) = lookup.visible(index) else { continue };
-            let entry = *self.record(index);
-            if raw & VERSYM_HIDDEN == 0 {
-                map.entry(name)
-                    .and_modify(|current| {
-                        if current.weak && !entry.weak {
-                            *current = entry;
-                        }
-                    })
-                    .or_insert(entry);
-            }
-            if let Some(version) = entry.version {
-                versioned.push((name, version, entry));
-            }
-        }
-        // Explicit-version keys, packed into one buffer, first key winning.
-        let total: usize = versioned.iter().map(|(name, version, _)| name.len() + 1 + version.len()).sum();
-        let mut buffer: Vec<u8> = Vec::with_capacity(total);
-        for (name, version, _) in &versioned {
-            buffer.extend_from_slice(name);
-            buffer.push(b'@');
-            buffer.extend_from_slice(version);
-        }
-        let buffer: &'link [u8] = self.storage.retain(buffer);
-        let mut offset = 0;
-        for (name, version, entry) in &versioned {
-            let end = offset + name.len() + 1 + version.len();
-            map.entry(&buffer[offset..end]).or_insert(*entry);
-            offset = end;
-        }
-        map
+        build_map(&self.list, self.lookup.symbols().len(), |index| *self.record(index))
     }
 }
 
 #[derive(Clone)]
 pub struct Definitions<'link> {
-    /// The eager map, its lifetime erased: `Once` is invariant, and a
-    /// `SharedObject` must stay covariant in 'link. [`Definitions::cell`] and
-    /// [`Definitions::cell_mut`] restore it.
-    map: Once<Map<'static>>,
+    map: MapCell<'link>,
     source: Option<Arc<Source<'link>>>,
     /// An edit changed the map: an exact library's walks filter through it.
     edited: bool,
@@ -426,63 +406,43 @@ impl Version<'_> {
 }
 impl<'link> Definitions<'link> {
     pub fn eager(map: Map<'link>) -> Self {
-        // SAFETY: only the lifetime changes; see `cell`.
-        let map = unsafe { std::mem::transmute::<Map<'link>, Map<'static>>(map) };
-        Definitions { map: Once::from(map), source: None, edited: false, confirms: bald_par::RaceOnce::new() }
+        Definitions { map: MapCell::full(map), source: None, edited: false, confirms: bald_par::RaceOnce::new() }
     }
 
-    /// Definitions answered from `lookup`, with `records` (one per dynsym entry,
-    /// uninitialised) holding the records a lookup or walk fills in. `any` says
+    /// Definitions answered from `lookup`, whose records a lookup or walk fills in. `any` says
     /// whether the library has a definition the map would hold.
-    #[expect(clippy::too_many_arguments, reason = "a parsed library's tables, and the `Par` that joins its key runs")]
     pub fn lazy(
         par: &Par,
         storage: &'link LinkStorage,
         lookup: Lookup<'link>,
-        records: &'link mut [MaybeUninit<DsoSym<'link>>],
         sections: &'link [Shdr],
         relro: &'link [(u64, u64)],
         any: bool,
         keys: KeyListBuilder<'link>,
     ) -> Self {
-        let count = records.len();
         let list = keys.finish(par, storage);
-        let states = (0..count).map(|_| AtomicU8::new(0)).collect();
-        let addresses = Addresses((0..count).map(|_| std::cell::UnsafeCell::new(MaybeUninit::uninit())).collect());
-        let records = Records(NonNull::from(records).cast());
+        let records = Records::new(storage, lookup.symbols().len());
         let source = Source {
             lookup,
             records,
-            states,
-            addresses,
             sections,
             relro,
-            storage,
             any,
             exact: Once::new(),
             filled: bald_par::RaceOnce::new(),
             list,
         };
         Definitions {
-            map: Once::new(),
+            map: MapCell::new(),
             source: Some(Arc::new(source)),
             edited: false,
             confirms: bald_par::RaceOnce::new(),
         }
     }
 
-    /// The map cell at this value's lifetime. Sound because 'link can only
-    /// shrink through a shared reference or by moving the value: what a
-    /// shorter-lived view reads, it reads at its own lifetime, and only an
-    /// owned or `&mut` value (whose 'link cannot shrink) inserts.
-    fn cell(&self) -> &Once<Map<'link>> {
-        // SAFETY: identical layout; lifetimes are erased at run time.
-        unsafe { &*std::ptr::from_ref(&self.map).cast::<Once<Map<'link>>>() }
-    }
-
-    fn cell_mut(&mut self) -> &mut Once<Map<'link>> {
-        // SAFETY: as for `cell`; `&mut self` pins 'link.
-        unsafe { &mut *std::ptr::from_mut(&mut self.map).cast::<Once<Map<'link>>>() }
+    /// The address of the first record. The others follow in the order of the symbols.
+    pub fn records_base(&self) -> usize {
+        self.source.as_ref().map_or(0, |source| source.records.base())
     }
 
     /// Each key's `bald_input_name::name_confirm` under `keys`, in
@@ -525,10 +485,10 @@ impl<'link> Definitions<'link> {
     /// and friends, which an exact library answers without it.
     #[track_caller]
     pub fn map(&self) -> &Map<'link> {
-        if bald_env::defs_trace() && self.source.is_some() && self.cell().get().is_none() {
+        if bald_env::defs_trace() && self.source.is_some() && self.map.get().is_none() {
             eprintln!("bald: definitions built at {}", std::panic::Location::caller());
         }
-        self.cell().get_or_init(|| self.source.as_deref().map(Source::build_map).unwrap_or_default())
+        self.map.get_or_init(|| self.source.as_deref().map(Source::build_map).unwrap_or_default())
     }
 
     /// The eager map, for an edit; later lookups read it instead of the table.
@@ -537,7 +497,7 @@ impl<'link> Definitions<'link> {
         self.map();
         self.edited = true;
         self.confirms = bald_par::RaceOnce::new();
-        self.cell_mut().get_mut().expect("built above")
+        self.map.get_mut().expect("built above")
     }
 
     pub fn get(&self, name: &[u8]) -> Option<&&'link DsoSym<'link>> {
@@ -548,7 +508,7 @@ impl<'link> Definitions<'link> {
     /// it: a caller that asks many libraries computes it once.
     #[inline]
     pub fn get_with(&self, name: &[u8], hash: impl FnOnce() -> u32) -> Option<&&'link DsoSym<'link>> {
-        if let Some(map) = self.cell().get() {
+        if let Some(map) = self.map.get() {
             return map.get(name);
         }
         let source = self.source.as_deref()?;
@@ -561,7 +521,7 @@ impl<'link> Definitions<'link> {
     /// Resolve without materializing a record when GNU hash lookup is available.
     pub fn version_of(&self, name: &[u8]) -> Version<'link> {
         let version = match self.source.as_deref() {
-            Some(source) if self.cell().get().is_none() && source.lookup.hashed() => {
+            Some(source) if self.map.get().is_none() && source.lookup.hashed() => {
                 let Some(index) = source.lookup.find(name) else { return Version::Missing };
                 let vndx = source.lookup.versym(index) & !VERSYM_HIDDEN;
                 (vndx > VER_NDX_GLOBAL).then(|| source.lookup.version_name(vndx)).flatten()
@@ -600,7 +560,7 @@ impl<'link> Definitions<'link> {
 
     #[inline]
     fn contains_with(&self, name: &[u8], find: impl FnOnce(&Lookup<'link>) -> Option<usize>) -> bool {
-        if let Some(map) = self.cell().get() {
+        if let Some(map) = self.map.get() {
             return map.contains_key(name);
         }
         match self.source.as_deref() {
@@ -611,7 +571,7 @@ impl<'link> Definitions<'link> {
     }
 
     pub fn is_empty(&self) -> bool {
-        match (self.cell().get(), self.source.as_deref()) {
+        match (self.map.get(), self.source.as_deref()) {
             (Some(map), _) => map.is_empty(),
             (None, Some(source)) => !source.any,
             (None, None) => true,

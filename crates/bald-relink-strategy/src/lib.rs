@@ -74,6 +74,8 @@ pub struct Strategy<'link> {
     opened: OpenedInputs<'link>,
     /// A first link's cold route (see [`speculative_cold`]).
     first: bool,
+    /// Whether the link found no place for a cache, and nothing asked for one (see [`unasked`]).
+    uncached: bool,
     /// Whether this link can leave a compact proof for the next link.
     first_records: bool,
 }
@@ -105,6 +107,7 @@ impl<'link> Strategy<'link> {
             previous_fast: false,
             opened: Default::default(),
             first: false,
+            uncached: unasked(args, format) && cache.read().cache_path().is_none(),
             first_records: false,
         };
         note_deletion(cache, args);
@@ -275,9 +278,11 @@ impl<'link> Strategy<'link> {
 
     /// Whether this link took the cold route a first link takes (see
     /// [`speculative_cold`]): its output's next link is a full one that
-    /// prepares the cache, so nothing will patch this output.
+    /// prepares the cache, so nothing will patch this output. Nor will
+    /// anything where there is no place for a cache: a build sandbox that has
+    /// no home directory, as Bazel's and Nix's.
     pub fn defers_first(&self) -> bool {
-        self.first
+        self.first || self.uncached
     }
     pub fn handles(&self, original: CacheHandles<'link>) -> CacheHandles<'link> {
         if self.first {
@@ -460,6 +465,17 @@ impl<'link> Strategy<'link> {
     }
 }
 
+/// Whether an ELF link takes Bald's defaults for the cache and its place, and does not ask for `--incremental`.
+fn unasked(args: &Args<'_>, format: InputFormat) -> bool {
+    cfg!(unix)
+        && format == InputFormat::Elf
+        && !(args.elf.linking.incremental && args.elf.linking.incremental_requested)
+        && (args.elf.linking.incremental_requested || bald_env::default_incremental())
+        && !args.common.relocatable
+        && args.common.chroot.is_none()
+        && matches!(bald_env::cache(args.common.cache.as_deref(), false), bald_env::CacheMode::Default)
+}
+
 /// Why a link that keeps a relink cache unasked (the cache its default, and
 /// the incremental layout not asked for: on by default, off by default as
 /// for a release build or objects without debug information, or turned off.
@@ -489,14 +505,7 @@ impl<'link> Strategy<'link> {
 ///   output before each link, and the copy kept beside the cache stands
 ///   for it: its links prepare.
 fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat) -> Option<&'static str> {
-    let unasked = cfg!(unix)
-        && format == InputFormat::Elf
-        && !(args.elf.linking.incremental && args.elf.linking.incremental_requested)
-        && (args.elf.linking.incremental_requested || bald_env::default_incremental())
-        && !args.common.relocatable
-        && args.common.chroot.is_none()
-        && matches!(bald_env::cache(args.common.cache.as_deref(), false), bald_env::CacheMode::Default);
-    if !unasked {
+    if !unasked(args, format) {
         return None;
     }
     match previous_output(cache)? {

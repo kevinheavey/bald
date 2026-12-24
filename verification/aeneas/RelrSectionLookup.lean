@@ -48,40 +48,141 @@ theorem fetchEq (s : Bytes) (r : Option Row) : fetch s r = ok (r.bind (contents 
     simp [fetch,decode.Section.bytes,decode.SHT_NOBITS,contents,span,eq,empty,ez]
     split <;> rfl
 
-def gnuHash : List Std.U8 :=
-  [46#u8,103#u8,110#u8,117#u8,46#u8,104#u8,97#u8,115#u8,104#u8]
+/-- A name that `Elf::find` looks for. It has no zero byte, so the early return for one never applies. -/
+structure Key where
+  text : Bytes
+  clean : ∀ x ∈ text.val, x ≠ 0#u8
 
-def relaPlt : List Std.U8 :=
-  [46#u8,114#u8,101#u8,108#u8,97#u8,46#u8,112#u8,108#u8,116#u8]
+def gnuHash : Key where
+  text := .from [46#u8,103#u8,110#u8,117#u8,46#u8,104#u8,97#u8,115#u8,104#u8] (by scalar_tac)
+  clean := by simp
 
-def named (key : List Std.U8) (names : Bytes) (r : Row) :=
-  (Names.read names r.name).map Slice.val == some key
+def relaPlt : Key where
+  text := .from [46#u8,114#u8,101#u8,108#u8,97#u8,46#u8,112#u8,108#u8,116#u8] (by scalar_tac)
+  clean := by simp
 
-noncomputable def findNamed (key : List Std.U8) (names : Bytes) : List Row → Result (Option Row)
+def named (key : Key) (names : Bytes) (r : Row) :=
+  (Names.read names r.name).map Slice.val == some key.text.val
+
+/-- A string ends where its zero byte is, so it is `key` when `key` and a zero byte are what is there. -/
+private theorem ends (xs key : List Std.U8) (clean : ∀ x ∈ key, x ≠ 0#u8) :
+    (xs.findIdx Names.nul < xs.length ∧ xs.take (xs.findIdx Names.nul) = key) ↔
+      (xs[key.length]? = some 0#u8 ∧ xs.take key.length = key) := by
+  constructor
+  · rintro ⟨lt, eq⟩
+    have len : key.length = xs.findIdx Names.nul := by
+      rw [← eq, List.length_take, Nat.min_eq_left lt.le]
+    have zero := List.findIdx_getElem (w := lt)
+    rw [len, List.getElem?_eq_getElem lt]
+    exact ⟨by simpa [Names.nul] using zero, eq⟩
+  · rintro ⟨zero, eq⟩
+    obtain ⟨lt, is⟩ := List.getElem?_eq_some_iff.mp zero
+    have at_ : xs.findIdx Names.nul = key.length := by
+      rw [List.findIdx_eq lt]
+      refine ⟨by simp [Names.nul, is], fun j hj => ?_⟩
+      have mem : xs[j] ∈ key := by
+        have : xs[j] ∈ xs.take key.length := List.mem_take_iff_getElem.mpr ⟨j, by omega, rfl⟩
+        rwa [eq] at this
+      simp [Names.nul, clean _ mem]
+    rw [at_]
+    exact ⟨lt, eq⟩
+
+private theorem namedIff (key : Key) (names : Bytes) (r : Row) : named key names r = true ↔
+    names.val[r.name.val + key.text.val.length]? = some 0#u8 ∧
+      (names.val.drop r.name.val).take key.text.val.length = key.text.val := by
+  have tail := ends (names.val.drop r.name.val) key.text.val key.clean
+  rw [List.getElem?_drop] at tail
+  rw [← tail]
+  simp only [named, Names.read, beq_iff_eq]
+  split <;> rename_i found
+  · simp only [Option.map_some, Option.some.injEq, Slice.from_val]
+    exact ⟨fun h => ⟨found, h⟩, fun h => h.2⟩
+  · exact ⟨fun h => by simp at h, fun h => absurd h.1 found⟩
+
+private theorem sameBytes (a b : Bytes) :
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a b = ok (decide (a.val = b.val)) := by
+  rw [core.slice.cmp.PartialEqSlice.eq_u8]
+  congr 1
+  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
+  exact (List.map_injective_iff.mpr fun _ _ h => UScalar.eq_of_val_eq h).eq_iff
+
+/-- The comparison of `Elf::find` reads the name that `string` gives and compares it. -/
+theorem isNamedEq (key : Key) (names : Bytes) (r : Row) :
+    decode.is_named names r key.text = ok (named key names r) := by
+  have spec := namedIff key names r
+  have max := names.property
+  simp only [decode.is_named, core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from, bind_ok,
+    core.result.Result.ok, core.option.Option.and_then,
+    decode.is_named.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionPairUsizeUsize.call_once,
+    decode.is_named.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionPairUsizeUsize.call_mut,
+    decode.is_named.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionPairUsizeUsize.call, lift]
+  generalize place : Std.Usize.ofNatCore r.name.val _ = pos
+  have posVal : pos.val = r.name.val := by rw [← place]; simp
+  have len : (Slice.len key.text).val = key.text.val.length := by simp
+  have check := Std.Usize.checked_add_bv_spec pos (Slice.len key.text)
+  cases sum : Std.Usize.checked_add pos (Slice.len key.text) with
+  | none =>
+    rw [sum] at check
+    change Std.Usize.max < pos.val + (Slice.len key.text).val at check
+    have no : named key names r = false := by
+      rw [Bool.eq_false_iff, Ne, spec, List.getElem?_eq_none (by omega)]
+      simp
+    simp [core.option.Try.branch, core.option.FromResidual.from_residual, core.option.Option.is_some_and, no]
+  | some stop =>
+    rw [sum] at check
+    have stopVal : stop.val = r.name.val + key.text.val.length := by rw [← posVal, ← len]; exact check.2.1
+    simp only [core.option.Try.branch, bind_ok, core.option.Option.is_some_and,
+      decode.is_named.closure_1.Insts.CoreOpsFunctionFnOnceTuplePairUsizeUsizeBool.call_once, core.slice.Slice.get]
+    have at_ : names[stop]? = names.val[r.name.val + key.text.val.length]? := by rw [← stopVal]; rfl
+    simp only [uncurry, bind_ok]
+    rw [at_]
+    cases zero : names.val[r.name.val + key.text.val.length]? with
+    | none =>
+      have no : named key names r = false := by rw [Bool.eq_false_iff, Ne, spec, zero]; simp
+      simp [core.option.PartialEqOption.eq, no]
+    | some b =>
+      have inside := (List.getElem?_eq_some_iff.mp zero).1
+      have fits : pos ≤ stop ∧ stop.val ≤ names.length := by
+        refine ⟨?_, ?_⟩
+        · change pos.val ≤ stop.val; omega
+        · change stop.val ≤ names.val.length; omega
+      have cut : names.val.slice pos.val stop.val = (names.val.drop r.name.val).take key.text.val.length := by
+        rw [List.slice, posVal, stopVal, Nat.add_sub_cancel_left]
+      simp only [core.slice.index.SliceIndexRangeUsizeSlice.get, core.option.PartialEqOption.eq, core.cmp.impls.PartialEqShared.eq, fits, and_self, ite_true, bind_ok,
+        sameBytes, Slice.from_val, cut, core.cmp.PartialEqU8, core.cmp.impls.PartialEqU8.eq]
+      rw [zero] at spec
+      have value : named key names r = (decide (b = 0#u8) &&
+          decide ((names.val.drop r.name.val).take key.text.val.length = key.text.val)) := by
+        rw [Bool.eq_iff_iff, spec]
+        simp
+      rw [value]
+      by_cases b0 : b = 0#u8 <;> simp [b0]
+
+noncomputable def findNamed (key : Key) (names : Bytes) : List Row → Result (Option Row)
   | [] => ok none
   | r :: rs => do
-    let label ← decode.string names r.name
-    if label.map Slice.val == some key then ok (some r) else findNamed key names rs
+    let same ← decode.is_named names r key.text
+    if same then ok (some r) else findNamed key names rs
 
-theorem findNamedEq (key : List Std.U8) (names : Bytes) (rs : List Row) :
+theorem findNamedEq (key : Key) (names : Bytes) (rs : List Row) :
     findNamed key names rs = ok (rs.find? (named key names)) := by
   induction rs with
   | nil => rfl
   | cons r rs ih =>
-    simp only [findNamed,Names.readEq,bind_ok,List.find?_cons,named,ih]
-    cases ((Names.read names r.name).map Slice.val == some key) <;> rfl
+    simp only [findNamed,isNamedEq,bind_ok,List.find?_cons,ih]
+    cases named key names r <;> rfl
 
 #print axioms findNamedEq
 
-noncomputable def search (t : Table) (names : Option Bytes) (key : List Std.U8) :=
+noncomputable def search (t : Table) (names : Option Bytes) (key : Key) :=
   match names with
   | none => ok none
   | some ns => findNamed key ns t.rows.val
 
-def byName (t : Table) (names : Option Bytes) (key : List Std.U8) :=
+def byName (t : Table) (names : Option Bytes) (key : Key) :=
   names.bind fun ns => t.rows.val.find? (named key ns)
 
-theorem searchEq (t : Table) (names : Option Bytes) (key : List Std.U8) :
+theorem searchEq (t : Table) (names : Option Bytes) (key : Key) :
     search t names key = ok (byName t names key) := by
   cases names <;> simp [search,byName,findNamedEq]
 

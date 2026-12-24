@@ -99,7 +99,7 @@ CASES = (
     )),
     Case("bald-dynamic", "dynsym::lookup::shared_object_finds_the_original_definition", "src/dynsym/lookup.rs", (
         Fault("hdr.sh_offset, count, \"versym\"", "hdr.sh_offset.saturating_sub(2), count, \"versym\"",
-              "assert_eq!(found.unwrap().version, NAMES[i].get(2..));"),
+              "assert_eq!(found.unwrap().version, NAMES[i].get(2..));", producer="bald-dso-tables"),
     ), consumer="bald-layout-dyn-info"),
     Case("bald-veneer-islands", "tests::binned_calls_crossing_a_new_group", "src/tests.rs", (
         Fault("if after { crossing } else { 0 }", "if after { 0 } else { crossing }", "assert!(needed[1] == reroute);"),

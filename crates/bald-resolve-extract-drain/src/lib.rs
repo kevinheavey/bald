@@ -235,76 +235,20 @@ where
 {
     let (lazy, read_definitions, listed) = (state.lazy, state.read_definitions, state.definitions);
     let DrainState { chosen, queue, causes, live, .. } = &mut state;
-    let order = lazy.order();
-    let mut pending = Waiting::default();
-    // The visits of references whose member is already live: popping one
-    // only advances the script walk and group passes, so only its visit is
-    // kept, and it is passed over in order before the next popped reference.
-    let mut passed = BTreeSet::new();
-    // The last input at each group rank, for members a later visit loads.
-    let mut last_at: Option<FxHashMap<u32, usize>> = None;
-    for (position, entry) in queue.iter().enumerate().skip(*head) {
-        let from = causes.get(position).and_then(|cause| chosen.map_walk.script_source(lazy, cause.0)).unwrap_or_else(
-            || match (causes.get(position), chosen.visits()) {
-                (Some(&(_, WhyReferrer::File(file))), Some(visits)) => visits[file.index()],
-                _ => Visit::default(),
-            },
-        );
-        let target = entry.target();
-        wait(&mut pending, &mut passed, live, (order.next_visit(target, from), 0), target, position);
-    }
+    let mut scan = Scan {
+        pending: Waiting::default(),
+        passed: BTreeSet::new(),
+        last_at: None,
+        visited: Visit::default(),
+        defined: DefinitionSet::new(lazy.name_key_bound(), lazy.is_partitioned()),
+    };
+    wait_for_first_visits(lazy, chosen, queue, causes, live, &mut scan, *head);
     *head = queue.len();
-    // The names the members extracted in the current visit define, as
-    // commons too (that another member provides too: a reference to any
-    // other is to them).
-    let mut defined = (Visit::default(), DefinitionSet::new(lazy.name_key_bound(), lazy.is_partitioned()));
-    while let Some((visit, sweep, position)) = pending.pop() {
-        pass_over(lazy, chosen, &mut passed, visit.sweep_key(sweep));
-        let script_growth = chosen.map_walk.script_visit(lazy, visit);
-        if !chosen.group_passes.allows(visit) && !script_growth {
+    while let Some(turn) = scan.pending.pop() {
+        let (visit, _, position) = turn;
+        if !has_turn(lazy, chosen, members, (queue, causes, live), read_definitions, &mut scan, turn) {
             continue;
         }
-        if live[queue[position].target()] {
-            pending.discard_current(queue[position].target());
-            continue;
-        }
-        chosen.map_walk.advance(lazy, members, (visit, sweep, queue[position].target()), read_definitions);
-        if !chosen.map_walk.script_allows(lazy, &queue[position], causes.get(position).map(|cause| cause.0)) {
-            continue;
-        }
-        if defined.0 != visit {
-            defined.0 = visit;
-            defined.1.clear();
-        }
-        let entry = queue[position];
-        let (key, archive) = (entry.entry.key(), order.archive_start(entry.target()));
-        if entry.upgrade_common && chosen.map_walk.skipped(key, entry.target()) {
-            if entry.definition_state(lazy) == Definition::Common {
-                // Another archive's definition may still come: a later one's,
-                // or on the group's next pass that of any in the group.
-                let again = order.grouped(entry.target()) && chosen.group_passes.active();
-                let same = again.then(|| (visit.next_group_pass(), entry.member));
-                let next = lazy.strong_providers(entry.entry).filter_map(|member| {
-                    let next = order.next_visit(member.index(), visit);
-                    let ahead = next > visit && (again || next.group_pass().1 <= visit.group_pass().1);
-                    ahead.then_some((next, Some(member)))
-                });
-                if let Some((next, member)) = next.chain(same).min_by_key(|&(next, _)| next) {
-                    queue[position].member = member;
-                    pending.push((next, 0), queue[position].target(), position);
-                }
-            }
-            continue;
-        }
-        if entry.upgrade_common && chosen.strong_before(order, entry.entry, visit) {
-            continue;
-        }
-        if !entry.upgrade_common
-            && (defined.1.contains(key) || (entry.entry.dup() && chosen.walked.contains(&(key, archive))))
-        {
-            continue;
-        }
-        chosen.visit = visit;
         let extracted = serial_step::<false, _, _, _>(
             lazy,
             chosen,
@@ -316,44 +260,199 @@ where
             live,
             position,
             on_extract,
-            Some(&mut defined.1),
+            Some(&mut scan.defined),
             (listed, None),
         )?;
         let Some(extracted) = extracted else {
             continue;
         };
-        if let Some(visits) = chosen.visits_mut() {
-            visits[extracted] = visit;
-        }
-        if visit > order.read(extracted) {
-            let last = last_at.get_or_insert_with(|| {
-                (0..order.inputs()).map(|input| (order.read(input).group_pass().0, input)).collect()
-            });
-            let at = last.get(&visit.group_pass().0).copied().unwrap_or(extracted);
-            chosen.load_at.push((extracted, at));
-        }
-        if let Some((symbols, metadata, entries)) = members(extracted) {
-            chosen.map_walk.extracted(extracted, visit, symbols, metadata, entries);
-            chosen.group_passes.extracted(lazy, (extracted, visit), symbols, metadata, entries, rename);
-        }
-        for (position, entry) in queue.iter_mut().enumerate().skip(*head) {
-            let target = entry.target();
-            let (next, mut next_sweep) = order.next_sweep(target, (visit, sweep), extracted);
-            if next == visit
-                && target < extracted
-                && entry.entry.dup()
-                && let Some(later) = later_provider(members, order, entry, extracted)
-            {
-                entry.member = MemberIndex::new(later);
-                entry.blocked = order.blocks(later, extracted);
-                next_sweep = sweep;
-            }
-            wait(&mut pending, &mut passed, live, (next, next_sweep), entry.target(), position);
-        }
+        note_extracted(lazy, chosen, members, rename, &mut scan, visit, extracted);
+        wait_for_next_visits(lazy, members, (queue, live), &mut scan, turn, (extracted, *head));
         *head = queue.len();
     }
-    pass_over(lazy, chosen, &mut passed, u128::MAX);
+    pass_over(lazy, chosen, &mut scan.passed, u128::MAX);
     Ok(())
+}
+/// GNU ld's scan, with the references that wait for a visit.
+struct Scan {
+    pending: Waiting,
+    /// The visits of references whose member is already live: popping one
+    /// only advances the script walk and group passes, so only its visit is
+    /// kept, and it is passed over in order before the next popped reference.
+    passed: BTreeSet<u128>,
+    /// The last input at each group rank, for members a later visit loads.
+    last_at: Option<FxHashMap<u32, usize>>,
+    /// The visit that `defined` is about.
+    visited: Visit,
+    /// The names the members extracted in the current visit define, as
+    /// commons too (that another member provides too: a reference to any
+    /// other is to them).
+    defined: DefinitionSet,
+}
+/// Queue the references from `head` on for the first visit after each was read.
+#[inline]
+fn wait_for_first_visits(
+    lazy: &LazyTable,
+    chosen: &Chosen<'_>,
+    queue: &[QueueEntry<'_>],
+    causes: &[Cause<'_>],
+    live: &[bool],
+    scan: &mut Scan,
+    head: usize,
+) {
+    for (position, entry) in queue.iter().enumerate().skip(head) {
+        let from = causes.get(position).and_then(|cause| chosen.map_walk.script_source(lazy, cause.0)).unwrap_or_else(
+            || match (causes.get(position), chosen.visits()) {
+                (Some(&(_, WhyReferrer::File(file))), Some(visits)) => visits[file.index()],
+                _ => Visit::default(),
+            },
+        );
+        let target = entry.target();
+        let next = lazy.order().next_visit(target, from);
+        wait(&mut scan.pending, &mut scan.passed, live, (next, 0), target, position);
+    }
+}
+/// Whether GNU ld's scan takes up the reference at `position` in this visit.
+#[inline]
+fn has_turn<'a, 'link, 'table, M>(
+    lazy: &'table LazyTable,
+    chosen: &mut Chosen<'link>,
+    members: &M,
+    (queue, causes, live): (&mut [QueueEntry<'table>], &[Cause<'link>], &[bool]),
+    read_definitions: &[ReadDefinition<'table>],
+    scan: &mut Scan,
+    (visit, sweep, position): (Visit, u32, usize),
+) -> bool
+where
+    'link: 'a,
+    'table: 'a,
+    M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>>,
+{
+    pass_over(lazy, chosen, &mut scan.passed, visit.sweep_key(sweep));
+    let script_growth = chosen.map_walk.script_visit(lazy, visit);
+    if !chosen.group_passes.allows(visit) && !script_growth {
+        return false;
+    }
+    let entry = queue[position];
+    let target = entry.target();
+    if live[target] {
+        scan.pending.discard_current(target);
+        return false;
+    }
+    chosen.map_walk.advance(lazy, members, (visit, sweep, target), read_definitions);
+    if !chosen.map_walk.script_allows(lazy, &entry, causes.get(position).map(|cause| cause.0)) {
+        return false;
+    }
+    if scan.visited != visit {
+        scan.visited = visit;
+        scan.defined.clear();
+    }
+    let order = lazy.order();
+    let key = entry.entry.key();
+    let taken = if entry.upgrade_common {
+        if chosen.map_walk.skipped(key, target) {
+            if entry.definition_state(lazy) == Definition::Common {
+                wait_for_strong(lazy, chosen, queue, scan, visit, position);
+            }
+            return false;
+        }
+        !chosen.strong_before(order, entry.entry, visit)
+    } else {
+        !scan.defined.contains(key)
+            && !(entry.entry.dup() && chosen.walked.contains(&(key, order.archive_start(target))))
+    };
+    if taken {
+        chosen.visit = visit;
+    }
+    taken
+}
+/// Another archive's definition of a COMMON symbol may still come: a later
+/// one's, or on the group's next pass that of any in the group.
+#[inline]
+fn wait_for_strong(
+    lazy: &LazyTable,
+    chosen: &Chosen<'_>,
+    queue: &mut [QueueEntry<'_>],
+    scan: &mut Scan,
+    visit: Visit,
+    position: usize,
+) {
+    let order = lazy.order();
+    let entry = queue[position];
+    let again = order.grouped(entry.target()) && chosen.group_passes.active();
+    let same = again.then(|| (visit.next_group_pass(), entry.member));
+    let next = lazy.strong_providers(entry.entry).filter_map(|member| {
+        let next = order.next_visit(member.index(), visit);
+        let ahead = next > visit && (again || next.group_pass().1 <= visit.group_pass().1);
+        ahead.then_some((next, Some(member)))
+    });
+    if let Some((next, member)) = next.chain(same).min_by_key(|&(next, _)| next) {
+        queue[position].member = member;
+        scan.pending.push((next, 0), queue[position].target(), position);
+    }
+}
+/// Record when the scan extracted this member, and what it defines.
+#[inline]
+fn note_extracted<'a, 'link, 'table, M, R>(
+    lazy: &'table LazyTable,
+    chosen: &mut Chosen<'link>,
+    members: &M,
+    rename: &R,
+    scan: &mut Scan,
+    visit: Visit,
+    extracted: usize,
+) where
+    'link: 'a,
+    'table: 'a,
+    M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>>,
+    R: Fn(&[u8]) -> Option<&'link [u8]>,
+{
+    let order = lazy.order();
+    if let Some(visits) = chosen.visits_mut() {
+        visits[extracted] = visit;
+    }
+    if visit > order.read(extracted) {
+        let last = scan.last_at.get_or_insert_with(|| {
+            (0..order.inputs()).map(|input| (order.read(input).group_pass().0, input)).collect()
+        });
+        let at = last.get(&visit.group_pass().0).copied().unwrap_or(extracted);
+        chosen.load_at.push((extracted, at));
+    }
+    if let Some((symbols, metadata, entries)) = members(extracted) {
+        chosen.map_walk.extracted(extracted, visit, symbols, metadata, entries);
+        chosen.group_passes.extracted(lazy, (extracted, visit), symbols, metadata, entries, rename);
+    }
+}
+/// Queue the references that `extracted` adds, from `head` on, for the first
+/// visit after it, which can be a later sweep of the current one.
+#[inline]
+fn wait_for_next_visits<'a, 'link, 'table, M>(
+    lazy: &LazyTable,
+    members: &M,
+    (queue, live): (&mut [QueueEntry<'table>], &[bool]),
+    scan: &mut Scan,
+    (visit, sweep, _): (Visit, u32, usize),
+    (extracted, head): (usize, usize),
+) where
+    'link: 'a,
+    'table: 'a,
+    M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>>,
+{
+    let order = lazy.order();
+    for (position, entry) in queue.iter_mut().enumerate().skip(head) {
+        let target = entry.target();
+        let (next, mut next_sweep) = order.next_sweep(target, (visit, sweep), extracted);
+        if next == visit
+            && target < extracted
+            && entry.entry.dup()
+            && let Some(later) = later_provider(members, order, entry, extracted)
+        {
+            entry.member = MemberIndex::new(later);
+            entry.blocked = order.blocks(later, extracted);
+            next_sweep = sweep;
+        }
+        wait(&mut scan.pending, &mut scan.passed, live, (next, next_sweep), entry.target(), position);
+    }
 }
 /// Queue a reference, or only its visit when its member is already live:
 /// such a reference is passed over whenever it is popped.

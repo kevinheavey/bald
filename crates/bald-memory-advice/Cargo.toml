@@ -16,11 +16,11 @@ bald-par.workspace = true
 nix = { workspace = true, features = ["feature"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nix = { workspace = true, features = ["fs", "process", "time"] }
+nix = { workspace = true, features = ["fs", "process", "resource", "time"] }
 
 [lints]
 workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 memmap2.workspace = true
-nix = { workspace = true, features = ["mman"] }
+nix = { workspace = true, features = ["mman", "resource"] }

@@ -1120,6 +1120,10 @@ The suite replaced 379 Kani harnesses:
 - [ExportOrder](../verification/aeneas/ExportOrder.lean): the parallel sort of exported symbols by
   hash bucket gives the stable order, for any symbols, runs and buckets (Kani checked four in two runs).
   The closure that stores a position is a parameter, and `par` itself is not translated.
+- [GnuTable](../verification/aeneas/GnuTable.lean): the `.gnu.hash` table of a full link (`write_gnu_table`). If the function
+  succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
+  symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
+  `GnuHashShape` gives, and is for 64-bit files. That `hash_of` gives the hash of the symbol's name is not proved.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
@@ -2601,7 +2605,7 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-equal` and `layout-bin-merge-finish`. The second translates
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-names`, `layout-bin-merge-dedup`, `layout-bin-merge-equal` and `layout-bin-merge-finish`. The third translates
 functions of nine crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
@@ -2655,8 +2659,19 @@ functions of nine crates together, since one table passes through all of them.
   scan of Bald's file cuts the part in the reference's edited copy.
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
-  `Honest`. The two that Bald uses hold `hashbrown`'s table and lists of borrowed bytes, so they are modeled in Lean
-  (`exactMerge`, `hashedMerge`).
+  `Honest`. [MergeReal](../verification/aeneas/MergeReal.lean): the two that Bald uses, `ExactMerge` and `HashedMerge`, are. The model of
+  `hashbrown`'s table is a list of entries, and a lookup may give any of them that fits.
+- [MergeDeduped](../verification/aeneas/MergeDeduped.lean): `dedup_named`, which is `dedup_frags` after the names are known. If it returns a result, all
+  its shards have merged all tables, each from empty tables and with the limits that `countable` checks (`named_sound`).
+  [MergeNamed](../verification/aeneas/MergeNamed.lean) has one shard and [MergeJoined](../verification/aeneas/MergeJoined.lean) the parallel maps around it.
+  [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean): each row of a table has the place where its shard keeps the same bytes. This
+  holds for tables that compare bytes (`exact_named`) and for those that hash, whether they are expanded here or by `finish_merge_dedup` (`hashed_named`).
+  `NamesFit` says what this needs from `merge_names`. It is not proved that `dedup_named` returns.
+- [MergeNamesJoin](../verification/aeneas/MergeNamesJoin.lean): `merge_names` gives every merge input the number of its output name, whose alignment
+  is at least as large, and no two numbers have the same name (`names_read`). It counts the fragments and bytes of all inputs that represent others.
+  [MergeNameIndex](../verification/aeneas/MergeNameIndex.lean) has the lookup, which compares the first 16 names one by one and keeps the others in a map.
+  [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives `NamesFit` from this. The headers are arbitrary: what `read_header` returns is not
+  proved, and `read_all`, which cuts the chunks and starts the workers, has a model.
 - These functions also return, on what the stage gives them. For the scan, the sort and the class tables the theorems above say so.
   [MergeProbe](../verification/aeneas/MergeProbe.lean) proves that a probe of the hash table ends, since a free slot is always left,
   and [MergeDedupEnds](../verification/aeneas/MergeDedupEnds.lean), [MergeExactEnds](../verification/aeneas/MergeExactEnds.lean),
@@ -2668,6 +2683,9 @@ functions of nine crates together, since one table passes through all of them.
   [MergeResultStarts](../verification/aeneas/MergeResultStarts.lean) covers `result_starts`, which lays them out, and
   [MergeReady](../verification/aeneas/MergeReady.lean) puts this together: all shards return if each table has a good scan and
   each new table takes all fragments (`every_shard_ends`).
+  [MergeRealEnds](../verification/aeneas/MergeRealEnds.lean) proves this for the merges that `dedup_named` runs, which also keep a list of
+  writes (`hashed_shards_end` and `exact_shards_end`). The table of `merge_exact` needs that no two fragments of a shard start at the same place
+  (`share_distinct`).
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
 - [MergeStageNames](../verification/aeneas/MergeStageNames.lean) puts the output names of a link together. `rests_of_names` gives the field `rests` of `Computed`
@@ -2694,6 +2712,11 @@ The Rust was changed for this. Whole links run about as many instructions as bef
   The runs are in an array, not a vector, so the loop checks one bound less. The sort runs 4% fewer instructions than before the change.
 - The closure of `scan_group` is a method of a small struct (`Recorder`). The scan runs 3% fewer instructions.
 - The table for giant links has no lifetime any more. It never held a borrow, and Aeneas rejects a slice of tables that have one.
+- `dedup_frags` calls `dedup_named` after `merge_names`. The closure of a shard owns its tables and gets the writes back, because Aeneas rejects a
+  struct that borrows them. `ExactMerge` and `HashedMerge` choose the loop with an `if` instead of a function pointer. This costs nothing: six links ran 0.002% to 0.018% fewer instructions.
+- `merge_names` is split into the header of one input (`read_header`), a chunk and the join of the chunks. Aeneas rejects `slots[k] = value` in a
+  loop if the values are borrows and the loop can return early, but takes it in a function of its own (`store`). The split
+  costs no instructions: between none and −0.017% on six links.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
 
 `seconds` in a catalog entry is the time that a crate added to its CI job in a measured run. Only crates with much slower
@@ -2952,8 +2975,7 @@ exactly the listed calls, in this order and with these arguments. `scripts/check
   proves byte equality for all five record constructors given their
   field values and checks the branches and strides in the Rust loops.
 * Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
-  dimensions and the total table size have functional proofs. The writer
-  checks use the actual Aeneas operands for every per-export calculation.
+  dimensions, the total table size and the writer of the table have functional proofs.
 * The [x86-64 relocation](dyn-emit.md) checks prove field equations
   for 20 successful constructor paths. The [PLT checks](dyn-plt-x86.md)
   read the classic stores and split IBT patches, including displacements,

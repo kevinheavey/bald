@@ -80,6 +80,10 @@ pub struct ScanPrepare {
     ifunc_exports: Vec<InputSymbolId>,
 }
 mod collected;
+/// Bind every export locally in a program that turned out to be static.
+pub fn localize_static(globals: usize, bindings: (&mut GlobalSet, &mut [u8], &mut Vec<GlobalId>)) {
+    bald_layout_gnu_got_exports::localize_static(globals, bindings);
+}
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn drop_unneeded_exports(
     par: &bald_par::Par,

@@ -190,7 +190,8 @@ structure Numbered (reps : List MergeInputId) (k : Nat) (tables : List FragTable
   few : owners.length ≤ k
   each : ∀ (i : Nat) (r : MergeInputId) (x : FragTableId), reps[i]? = some r → tables[i]? = some x → ∃ o, owners[x.val]? = some o ∧ place o = place r
   apart : ∀ (x y : Nat) (o p : MergeInputId), owners[x]? = some o → owners[y]? = some p → place o = place p → x = y
-  below : ∀ o ∈ owners, place o < k
+  /-- An owner represents itself. -/
+  below : ∀ o ∈ owners, place o < k ∧ reps[place o]? = some o
 
 theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length < 2^32)
     (fixed : ∀ (i : Nat) (r r' : MergeInputId), reps.val[i]? = some r → reps.val[place r]? = some r' → place r' = place r)
@@ -230,7 +231,7 @@ theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length
         let t ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FragTableId) tables i
         ok (owners,t)) fun y => y.1.val.length ≤ k + 1 ∧ owners.val <+: y.1.val ∧ (∃ o, y.1.val[y.2.val]? = some o ∧ place o = place r) ∧
           (∀ (x z : Nat) (o p : MergeInputId), y.1.val[x]? = some o → y.1.val[z]? = some p → place o = place p → x = z) ∧
-          ∀ o ∈ y.1.val, place o < k + 1 := by
+          ∀ o ∈ y.1.val, place o < k + 1 ∧ reps.val[place o]? = some o := by
       split
       · rename_i mine
         have mine : place r = k := by rw [← i_,mine,at_]
@@ -247,11 +248,11 @@ theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length
         · rw [List.getElem?_append] at a b
           split at a <;> split at b
           · exact h.apart x z o p a b eq
-          · have := h.below o (List.mem_of_getElem? a)
+          · have := (h.below o (List.mem_of_getElem? a)).1
             have : p = r := by have := List.mem_of_getElem? b; simpa using this
             subst this
             omega
-          · have := h.below p (List.mem_of_getElem? b)
+          · have := (h.below p (List.mem_of_getElem? b)).1
             have : o = r := by have := List.mem_of_getElem? a; simpa using this
             subst this
             omega
@@ -260,8 +261,8 @@ theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length
             simp only [List.length_cons,List.length_nil] at *
             omega
         · rcases List.mem_append.mp mo with mo | mo
-          · have := h.below o mo; omega
-          · rw [List.mem_singleton.mp mo]; omega
+          · have := h.below o mo; exact ⟨by omega,this.2⟩
+          · rw [List.mem_singleton.mp mo,mine]; exact ⟨by omega,r_⟩
       · rename_i other
         have other : i.val ≠ range.start.val := fun h => other (UScalar.eq_of_val_eq h)
         refine (got_returns (by rw [h.size]; omega)).step fun t t_ => Ends.ret ?_
@@ -271,10 +272,10 @@ theorem number_tables_sound (reps : Slice MergeInputId) (small : reps.val.length
         have there : reps.val[place r]? = some (reps.val[place r]'(by omega)) := List.getElem?_eq_getElem (by omega)
         obtain ⟨o,own,eq⟩ := h.each _ _ t there t_
         exact ⟨by have := h.few; dsimp only; omega,List.prefix_refl _,⟨o,own,eq.trans (fixed k r _ r_ there)⟩,h.apart,
-          fun o mo => by have := h.below o mo; omega⟩
+          fun o mo => by have := h.below o mo; exact ⟨by omega,this.2⟩⟩
     refine Ends.step (mid := fun y => y.1.val.length ≤ k + 1 ∧ owners.val <+: y.1.val ∧ (∃ o, y.1.val[y.2.val]? = some o ∧ place o = place r) ∧
           (∀ (x z : Nat) (o p : MergeInputId), y.1.val[x]? = some o → y.1.val[z]? = some p → place o = place p → x = z) ∧
-          ∀ o ∈ y.1.val, place o < k + 1) (by simpa [lift] using pick) fun y ⟨few,grows,⟨o,own,eq⟩,apart,below⟩ => ?_
+          ∀ o ∈ y.1.val, place o < k + 1 ∧ reps.val[place o]? = some o) (by simpa [lift] using pick) fun y ⟨few,grows,⟨o,own,eq⟩,apart,below⟩ => ?_
     obtain ⟨owners1,t⟩ := y
     dsimp only at few grows own apart below ⊢
     refine (push_returns (by rw [h.size]; omega)).step fun tables1 put_ =>

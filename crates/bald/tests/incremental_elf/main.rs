@@ -6,6 +6,7 @@ mod archive_merging;
 mod argument_roles;
 mod binding_changes;
 mod branch_addends;
+mod compiler_defaults;
 mod compression;
 mod debug_index_and_dependency_reuse;
 mod default_first_link;

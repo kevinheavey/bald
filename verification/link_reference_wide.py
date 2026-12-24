@@ -222,7 +222,8 @@ def check_wide(ref, linkers, loads):
         (4, "I", 4, "load permissions"),
         (40, "Q", d+3-a, "unmapped zero-fill contribution"),
         (32, "Q", 1, "unmapped zero-fill contribution"),
-        (8, "Q", (len(raw) + 4095) // 4096 * 4096, "load map"),
+        # The first page behind the file is where a linker can put it, but not a later one.
+        (8, "Q", (len(raw) + 4095) // 4096 * 4096 + 4096, "load map"),
     ]:
         damaged = bytearray(raw)
         struct.pack_into("<"+fmt, damaged, wide[1]+off, value)

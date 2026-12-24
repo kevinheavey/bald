@@ -24,7 +24,7 @@ fn original_ir_definitions_only_answer_unversioned_shared_uses() {
     let mut count = 0;
     for versioned in [false, true] {
         dsos[0].strong_undefs[0].1 =
-            versioned.then_some(bald_dynamic::NeededVersion { name: b"V1", file: b"provider.so" });
+            versioned.then_some(bald_dso_tables::NeededVersion { name: b"V1", file: b"provider.so" });
         for present in [false, true] {
             r.shards = bald_resolve_types::NameIndex::new(
                 (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),

@@ -135,6 +135,10 @@ impl Iterator for Candidates<'_> {
 /// after the retry began.
 static TABLES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
+fn tables_trusted() -> bool {
+    TABLES.load(std::sync::atomic::Ordering::Relaxed) == 0
+}
+
 /// A library's table missed a name its `.dynsym` defines (a name edited after
 /// linking leaves a stale hash): later lookups in this process scan instead.
 pub fn distrust_tables() {
@@ -180,7 +184,7 @@ impl<'a> Lookup<'a> {
     ) -> Self {
         let mut lookup = Lookup { syms, strtab, versym, versions, first_global, sparc: machine == EM_SPARCV9, hash };
         lookup.hash = hash.filter(|hash| {
-            TABLES.load(std::sync::atomic::Ordering::Relaxed) == 0
+            tables_trusted()
                 && !(0..hash.symoffset().min(syms.len())).any(|index| lookup.visible(index).is_some())
                 && memchr::memchr(b'@', strtab).is_none()
         });

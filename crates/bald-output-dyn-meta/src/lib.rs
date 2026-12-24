@@ -96,23 +96,9 @@ pub fn write_hash_tables(out: &mut ImageMut<'_>, layout: HashLayout<'_>, dynsyms
         }
         let bits = u32::try_from(word * 8).map_err(|e| int_context(e, "ELF bloom width exceeds u32"))?;
         let shape = GnuHashShape::new(nexp, bits);
-        let mask_words = shape.mask_words as usize;
-        let nbucket = shape.nbucket as usize;
         let required = usize::try_from(shape.table_size(nexp, word as u64))
             .map_err(|e| int_context(e, "GNU hash-table size overflows usize"))?;
         let g0 = section_start(out.len(), layout.outsecs, gh_sec, required, ".gnu.hash")?;
-        Le::put_at::<u32>(out, g0, shape.nbucket);
-        Le::put_at::<u32>(out, g0 + 4, symoffset);
-        Le::put_at::<u32>(out, g0 + 8, shape.mask_words);
-        Le::put_at::<u32>(out, g0 + 12, GNU_HASH_SHIFT2);
-        let bloom_off = g0 + 16;
-        // Bloom WORDs: eight bytes at 64 bits, four at 32, which is the
-        // width the loader reads.
-        let bucket_off = bloom_off + word * mask_words;
-        let chain_off = bucket_off + 4 * nbucket;
-        let mut bloom = vec![0u64; mask_words];
-        // Empty buckets hold 0; the output may be a reused file.
-        out[bucket_off..chain_off].fill(0);
         let hash_of = |k: usize| -> Result<u32> {
             if layout.dynsym_hashes.is_empty() {
                 let name = usize::try_from(dynsyms[symoffset_usize + k].st_name)
@@ -130,36 +116,63 @@ pub fn write_hash_tables(out: &mut ImageMut<'_>, layout: HashLayout<'_>, dynsyms
                     .gnu)
             }
         };
-        let mut previous_bucket = None;
-        for k in 0..nexp_usize {
-            let h = hash_of(k)?;
-            let bucket = h % shape.nbucket;
-            if previous_bucket.is_some_and(|previous| previous > bucket) {
-                bail!("GNU hash exports are not ordered by bucket");
+        write_gnu_table(&mut out[g0..g0 + required], shape, bits, symoffset, nexp_usize, hash_of)?;
+    }
+    Ok(())
+}
+
+/// Fill the `.gnu.hash` section `table` for `count` symbols from `first` on, in bucket order. `hash_of` gives
+/// the hash of each. `table` has exactly the size of its shape, and may hold anything.
+#[inline(always)]
+fn write_gnu_table(
+    table: &mut [u8],
+    shape: GnuHashShape,
+    bits: u32,
+    first: u32,
+    count: usize,
+    hash_of: impl Fn(usize) -> Result<u32>,
+) -> Result<()> {
+    // Bloom WORDs: eight bytes at 64 bits, four at 32, which is the
+    // width the loader reads.
+    let word = (bits / 8) as usize;
+    let mask_words = shape.mask_words as usize;
+    let bloom_off = 16;
+    let bucket_off = bloom_off + word * mask_words;
+    let chain_off = bucket_off + 4 * shape.nbucket as usize;
+    Le::put_at::<u32>(table, 0, shape.nbucket);
+    Le::put_at::<u32>(table, 4, first);
+    Le::put_at::<u32>(table, 8, shape.mask_words);
+    Le::put_at::<u32>(table, 12, GNU_HASH_SHIFT2);
+    // Empty buckets hold 0; the output may be a reused file.
+    table[bucket_off..chain_off].fill(0);
+    let mut bloom = vec![0u64; mask_words];
+    let mut previous_bucket = None;
+    for k in 0..count {
+        let h = hash_of(k)?;
+        let bucket = h % shape.nbucket;
+        if previous_bucket.is_some_and(|previous| previous > bucket) {
+            bail!("GNU hash exports are not ordered by bucket");
+        }
+        if previous_bucket != Some(bucket) {
+            // A new bucket ends the preceding chain. Mark it here so
+            // each symbol's bucket is computed only once.
+            if k != 0 {
+                table[chain_off + (k - 1) * 4] |= 1;
             }
-            if previous_bucket != Some(bucket) {
-                // A new bucket ends the preceding chain. Mark it here so
-                // each symbol's bucket is computed only once.
-                if k != 0 {
-                    out[chain_off + (k - 1) * 4] |= 1;
-                }
-                let symbol = u32::try_from(symoffset_usize + k)
-                    .map_err(|e| int_context(e, "ELF dynamic-symbol index exceeds u32"))?;
-                Le::put_at::<u32>(out, bucket_off + 4 * bucket as usize, symbol);
-            }
-            previous_bucket = Some(bucket);
-            let word_index = (h / bits) as usize & (mask_words - 1);
-            bloom[word_index] |= 1u64 << (h % bits);
-            bloom[word_index] |= 1u64 << ((h >> GNU_HASH_SHIFT2) % bits);
-            Le::put_at::<u32>(out, chain_off + k * 4, h & !1);
+            Le::put_at::<u32>(table, bucket_off + 4 * bucket as usize, first + k as u32);
         }
-        if nexp_usize != 0 {
-            out[chain_off + (nexp_usize - 1) * 4] |= 1;
-        }
-        for (index, value) in bloom.iter().enumerate() {
-            let at = bloom_off + index * word;
-            out[at..at + word].copy_from_slice(&value.to_le_bytes()[..word]);
-        }
+        previous_bucket = Some(bucket);
+        let word_index = (h / bits) as usize & (mask_words - 1);
+        bloom[word_index] |= 1u64 << (h % bits);
+        bloom[word_index] |= 1u64 << ((h >> GNU_HASH_SHIFT2) % bits);
+        Le::put_at::<u32>(table, chain_off + k * 4, h & !1);
+    }
+    if count != 0 {
+        table[chain_off + (count - 1) * 4] |= 1;
+    }
+    for (index, value) in bloom.iter().enumerate() {
+        let at = bloom_off + index * word;
+        table[at..at + word].copy_from_slice(&value.to_le_bytes()[..word]);
     }
     Ok(())
 }
@@ -367,6 +380,31 @@ mod tests {
         let sections = [section(0, 24)];
         let layout = HashLayout { outsecs: &sections, ..layout };
         assert!(write_hash_tables(&mut ImageMut::new(&mut [0; 24]), layout, &symbols).is_err());
+    }
+
+    #[test]
+    fn rejects_a_hash_list_of_another_length() {
+        let symbols = [symbol(0), symbol(1), symbol(1)];
+        let sections = [section(0, 36), section(36, 36)];
+        for hashes in [1, 3] {
+            let hashes = vec![DynamicSymbolHash::from((1, 1)); hashes];
+            for (hash_sec, gnu_hash_sec) in [(Some(0), None), (None, Some(1))] {
+                let mut out = vec![7; 72];
+                let layout = HashLayout {
+                    arch: Arch::X86_64,
+                    outsecs: &sections,
+                    dynstr: b"\0x\0",
+                    dynsym_hashes: &hashes,
+                    hash_sec: hash_sec.map(OutputSectionId::from_u32),
+                    gnu_hash_sec: gnu_hash_sec.map(OutputSectionId::from_u32),
+                    gnu_hash_symoffset: DynamicSymbolId::from_u32(1),
+                    gnu_hash_nexports: 2,
+                };
+                let error = write_hash_tables(&mut ImageMut::new(&mut out), layout, &symbols).unwrap_err();
+                assert!(error.to_string().contains("hash count does not match"));
+                assert_eq!(out, [7; 72]);
+            }
+        }
     }
 
     #[test]

@@ -503,6 +503,7 @@ MergeKept	layout-bin-merge-dedup	src/lib.rs	first[class] = Some(id);	first[class
 ShardsCounted	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	gaps < 1 << 62	gaps < 1 << 63	some (true, false)	some (true, true)	MergeLimits	countable_sound
 MergeNumbered	layout-bin-merge-dedup	src/lib.rs	table_of[representative.index()]	FragTableId(representative.index() as u32)	some ([0, 0, 1, 1], 2)	some ([0, 0, 1, 2], 2)	MergeClasses	number_tables_sound
 MergeShards	layout-bin-merge-dedup	layout-bin-merge-shard:src/lib.rs	let start = inputs.starts[table] + offset;	let start = offset;	some ([(0, 1), (0, 4)], [4], [4])	some ([(0, 1), (0, 1)], [4], [4])	MergeShard	merge_shard_sound
+MergeNamed	layout-bin-merge-dedup	src/lib.rs	let entries = &exact[result_start[table]..result_start[table + 1]];	let entries = &exact[..result_start[table + 1] - result_start[table]];	some ([[(0, 0, 2, true)], [(0, 2, 2, true), (2, 0, 2, false)]], [[0], [4]])	some ([[(0, 0, 2, true)], [(0, 0, 2, true), (2, 2, 2, true)]], [[0], [4]])	MergeDeduped	named_sound
 MergeRebased	layout-bin-merge-dedup	src/lib.rs	(result & !DEDUP_OWNED) + bases[fragment.shard],	(result & !DEDUP_OWNED) + bases[0],	some (7, 25, 3, true)	some (7, 15, 3, true)	MergeExpand	rebased_sound
 MergeExactWord	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	owned: word >> 32 != 0	owned: word != 0	some (7, 5, 3, false)	some (7, 5, 3, true)	MergeExpand	exact_sound
 MergeProbed	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	&& slot.hash2 == hash2	&& (slot.hash2 == hash2 || align == 1)	some (2, true)	some (0, false)	MergeLongTable	get_or_insert_sound
@@ -661,3 +662,12 @@ ScanLeaves	reloc-scan-x86-64	reloc-scan:src/lib.rs	(GF_RELAXABLE | GF_BASE_REL |
 ImportZero	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	out.import(global, ImportKind::WeakCodeZero);	out.import(global, ImportKind::Direct);	some [0]	some [1]	ImportWeak	zero_need
 ImportBarred	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	} else if s.flags & GF_DYNAMIC != 0 && nocopy_object_word(s.cx.common, global) {	} else if s.flags & GF_DYNAMIC == 0 && nocopy_object_word(s.cx.common, global) {	some [5, 7]	some [5, 1]	ImportNeeds	library_need
 ImportFar	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	&& (s.rtype == R_X86_64_PC64 || section.writable && s.rtype == R_X86_64_PC32)	&& (section.writable && s.rtype == R_X86_64_PC32)	some [5]	none	ImportWeak	far_need
+NamesAligned	layout-bin-merge-names	src/lib.rs	name.align = name.align.max(header.align);	name.align = header.align;	some ([4], [0, 0], [3], 6)	some ([1], [0, 0], [3], 6)	MergeNameRows	chunk_add
+GnuHeads	output-dyn-meta	src/lib.rs	first + k as u32	first + k as u32 + 1	some [5, 7]	some [6, 8]	GnuTable	filled
+GnuChains	output-dyn-meta	src/lib.rs	table[chain_off + (k - 1) * 4] |= 1;	table[chain_off + (k - 1) * 4] |= 0;	some [2, 5, 3]	some [2, 4, 3]	GnuTable	filled
+GnuFilter	output-dyn-meta	src/lib.rs	((h >> GNU_HASH_SHIFT2) % bits)	((h >> 1) % bits)	some [29, 0]	some [30, 0]	GnuTable	filled
+Stored	dso-tables	src/lib.rs	versions[index] = Some(value);	versions[index] = versions[index].or(Some(value));	some [none, some 9, none, some 8]	some [none, some 7, none, some 8]	DsoVersions	put_exact
+Linked	dso-tables	src/lib.rs	if header.sh_type != SHT_STRTAB {	if header.sh_type == 0 {	[some (some 3), some none]	[some (some 3), some (some 0)]	DsoStrings	linked_ok
+Bytes	dso-tables	src/lib.rs	let start = off as usize;	let start = off as usize + 1;	[some (some 0), some none]	[some none, some none]	DsoStrings	cast_ok
+Defined	dso-tables	src/lib.rs	.get(vd_hdr.sh_link as usize)	.get(vd_hdr.sh_info as usize)	[some (some 0), some none]	[some none, some (some 0)]	DsoVerdef	parse_verdef_ok
+Entries	dso-tables	src/lib.rs	hdr.sh_size.is_multiple_of(2)	hdr.sh_size.is_multiple_of(1)	[some (some 1), some none]	[some (some 1), some (some 1)]	DsoVersym	parse_versym_ok

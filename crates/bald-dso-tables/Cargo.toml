@@ -1,0 +1,21 @@
+[package]
+name = "bald-dso-tables"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-dso-gnu-hash.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-string-table.workspace = true
+bald-elf-types.workspace = true
+bald-error.workspace = true
+bytemuck.workspace = true
+
+[lints]
+workspace = true

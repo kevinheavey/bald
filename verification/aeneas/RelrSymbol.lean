@@ -57,17 +57,42 @@ def entry (t : Table) (i : Nat) : Option decode.Symbol := do
     some { sym with shndx := sh }
   else some sym
 
+private theorem fieldRow (s t : Text) (p a n : Nat) (row : t.val = (s.val.drop p).take 24) (fits : a + n ≤ 24) :
+    field t a n = field s (p + a) n := by
+  simp only [field]
+  rw [row, List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
+
+/-- A complete record of the table reads as the same symbol by itself. -/
+theorem rawRow (s t : Text) (p : Nat) (row : t.val = (s.val.drop p).take 24) : raw t 0 = raw s p := by
+  have byte (k : Nat) (h : k < 24) : t.val[0 + k]? = s.val[p + k]? := by
+    rw [row, List.getElem?_take_of_lt (by omega), List.getElem?_drop, Nat.zero_add]
+  simp only [raw, Nat.zero_add] at *
+  rw [byte 4 (by decide), byte 5 (by decide)]
+  have f0 := fieldRow s t p 0 4 row (by decide)
+  rw [Nat.add_zero] at f0
+  rw [f0, fieldRow s t p 6 2 row (by decide), fieldRow s t p 8 8 row (by decide),
+    fieldRow s t p 16 8 row (by decide)]
+
+theorem rowsEq (s : Text) (i : Std.Usize) (h : i.val < s.val.length / 24) :
+    ∃ (rows : Slice (Std.Array Std.U8 24#usize)) (rest : Text) (r : Std.Array Std.U8 24#usize), core.slice.Slice.as_chunks 24#usize s = ok (rows, rest) ∧
+      rows.val[i.val]? = some r ∧ r.val = (s.val.drop (i.val * 24)).take 24 := by
+  have len : ((s.val.drop (i.val * 24)).take 24).length = 24 := by simp; omega
+  refine ⟨_, _, .from _ len, rfl, ?_, Array.from_val _ _⟩
+  rw [Slice.from_val, List.getElem?_eq_getElem (by simpa using h), List.getElem_ofFn]
+  rfl
+
 set_option linter.unusedSimpArgs false in
 theorem atEq (t : Table) (i : Std.Usize) (h : i.val < count t) :
     symbol_at t.data t.extended i = ok (entry t i.val) := by
   unfold count at h
   have bound := t.data.property
-  obtain ⟨a, b⟩ := timesSize i 24#usize (by simp; omega)
   obtain ⟨c, d⟩ := timesSize i 4#usize (by simp; omega)
-  have row := readEq t.data (i.wrapping_mul 24#usize) (by simp [b]; omega)
+  obtain ⟨rows, rest, r, split, get, bytes⟩ := rowsEq t.data i h
+  have row : decode.Symbol.read r.to_slice 0#usize = ok (some (raw r.to_slice 0)) := readEq r.to_slice 0#usize (by simp)
+  rw [rawRow t.data r.to_slice (i.val * 24) (by simpa using bytes)] at row
   have sentinel : core.convert.num.FromU32U16.from SHN_XINDEX = 65535#u32 := by
     rw [SHN_XINDEX]; rfl
-  simp [symbol_at,entry,SYMBOL_SIZE,lift,a,row,b,core.option.Try.branch,sentinel]
+  simp [symbol_at,entry,lift,split,core.slice.Slice.get,get,row,core.option.Try.branch,sentinel]
   split
   · cases t.extended with
     | none => simp [core.option.FromResidual.from_residual]

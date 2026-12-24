@@ -408,6 +408,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   not, so `dlsym` finds no `_end` there. Neither exports it with `-E` alone.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
+- Deliberate difference: after `--defsym g=v+8`, or `g = v + 8` in a script, `g` moves with a PIE
+  or shared object, as in LLD. GNU ld 2.42 exports it as SHN_ABS, to which glibc doesn't add the load
+  address, and writes a data word that names `g` without a relocation, so programs that use `g` crash.
+  `.symtab` says SHN_ABS, as GNU ld's does. A number (`--defsym g=0x1000`) and `ABSOLUTE(v)` stay absolute.
 - Deliberate difference: copy relocations give each library address one slot
   in both drivers, and every name the library defines there binds to it (and
   is exported). GNU ld gives two strong names at one address separate copies
@@ -924,7 +928,10 @@ turned off by `--no-incremental` or `BALD_INCREMENTAL=0`,
 prepares no cache on its output's first link: a build
 from scratch links most outputs once, and preparing a cache costs CPU. Nor
 does that first link leave room for patches, as nothing will patch its
-output, so it writes what `--no-incremental` writes. The
+output, so it writes what `--no-incremental` writes. A link that has no
+place for a cache (no home directory, as in Bazel's and Nix's sandboxes)
+leaves none either. [What ordinary builds get](default-incremental-builds.md)
+from these defaults was measured for the usual build systems. The
 output's next link prepares the cache (and leaves the room), so the first
 relink after a clean build links in full and later ones patch. Nor does such a link prepare one when the
 output's last link left it moved or changed (a build that moves it elsewhere,

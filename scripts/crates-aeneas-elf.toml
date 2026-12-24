@@ -291,6 +291,17 @@ parallel = true
 cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
+[output-dyn-meta]
+roots = ["crate::write_gnu_table"]
+include = ["bald_binary_read::_", "bald_elf_hash::_"]
+labels = true
+cases = "GnuTableCases"
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"] }
+
+[output-dyn-meta.models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+
 [gc-closure]
 seconds = 990
 roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved", "crate::targets::file_targets", "crate::targets::record_target", "bald_gc_pre::rank_and_renumber_inner", "bald_gc_pre::dense_idx", "bald_gc_unwind::chase::settle", "bald_gc_unwind::conditional::fixpoint", "bald_gc_unwind::chase::chase_waiting", "bald_gc_unwind::chase::follow_group", "bald_gc_unwind::chase::follow_shared", "bald_gc_unwind::chase::waiting_records", "bald_gc_unwind::arm_records", "bald_gc_unwind::late::finish_marks", "bald_gc_unwind::roots::mark_roots", "bald_gc_unwind::roots::named_roots", "bald_gc_unwind::roots::undefined_functions", "bald_gc_unwind::marker_group", "bald_gc_pre::record_groups", "bald_gc_pre::markers::marked_ranks", "bald_gc_pre::markers::referring_sections", "bald_gc_state::sweep_file", "bald_gc_state::definition_section", "bald_gc_state::exported_section", "bald_gc_section_scan::symbol_edge", "bald_gc_section_scan::EdgeFilter::new", "bald_gc_section_scan::EdgeFilter::insert", "bald_gc_section_scan::scan_rows", "bald_gc_section_scan::start_section", "bald_gc_section_scan::scan_sections", "bald_gc_section_scan::scan_chunk", "bald_gc_section_scan::scan_records"]
@@ -753,6 +764,19 @@ models = { "core.sync.atomic.AtomicBoolAlign1U8.get_mut" = "fun a => ok (a.1, fu
 seconds = 2500
 modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pick_first", "pick_upgrade"], SeedNeeds = ["keeps_exact"], LateSettled = ["settled_exact"], MemberReference = ["queued_only", "queued_first"], DrainChoice = ["unmet_exact", "wanted_exact", "choice_exact"], DrainRun = ["run_exact", "drain_exact"], TableWrites = ["defines_exact", "promotion_exact", "loaded_exact"], SeedRun = ["reference_exact", "link_exact"], AppendRows = ["rows_exact"], ServeStep = ["step_exact"], ClaimStep = ["claim_exact", "admits_exact"], ClaimRows = ["claims_exact"], DrainStep = ["admit_exact", "owns_exact", "load_exact"], PartialLoop = [], SegmentClaims = [], LateRefs = ["split_exact"], SegmentWants = ["wants_exact"], SegmentLoop = ["segment_exact"], SpeculateRun = ["speculate_exact"], SettleRun = ["pass_exact", "loop_exact"], SegmentServe = ["serve_exact", "batch_exact"], DrainLoop = ["steps_exact"], LateLoop = ["settle_exact", "late_exact", "whole_exact"], LoadedMembers = ["members_exact"] }
 
+[dso-tables]
+roots = ["crate::cast_slice", "crate::linked_strtab", "crate::parse_versym", "crate::parse_verdef", "crate::parse_verneed"]
+include = ["bald_elf_abi::_", "bald_elf_types::_", "bald_elf_string_table::_", "bald_binary_read::nul_strings::_", "bald_input_name::c_str", "bald_error::implementation::message"]
+arbitrary = true
+cases = "DsoTablesCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], ParseRun = [], DsoStrings = ["cast_ok", "record_ok", "linked_ok", "name_ok"], ParseLoops = [], IteratorStream = [], DsoVersions = ["put_exact"], DsoVerdef = ["verdef_at_ok", "verdef_loop_ok", "parse_verdef_ok"], DsoVersym = ["parse_versym_ok"] }
+
+[dso-tables.models]
+"core.mem.size_of" = "arbitrary"
+"anyhow.Error" = "Unit"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+
 [dso-gnu-hash]
 roots = ["crate::_::find_hashed"]
 include = ["bald_elf_abi::_", "bald_elf_types::_"]
@@ -1128,16 +1152,17 @@ roots = [
     "bald_layout_bin_merge_grouped::place_records", "bald_layout_bin_merge_grouped::place_groups", "bald_layout_bin_merge_grouped::frag_starts", "bald_layout_bin_merge_grouped::_::start", "bald_layout_bin_merge_grouped::_::note",
     "bald_layout_bin_merge_grouped::group_bounds", "bald_layout_bin_merge_grouped::batch_end", "bald_layout_bin_merge_grouped::scan_group",
     "bald_layout_bin_merge_shard::merge_shard", "bald_layout_bin_merge_shard::result_starts",
+    "crate::dedup_named",
 ]
-include = ["bald_layout_bin_merge_names::MergeNameId", "bald_layout_bin_merge_names::_::index", "bald_layout_bin_merge_shard::ShardInputs", "bald_layout_bin_merge_shard::result_starts", "bald_layout_bin_merge_shard::SectionMerge", "bald_layout_bin_merge_shard::merge_shard", "bald_layout_bin_merge_shard::shard_part", "bald_layout_bin_merge_names::kept::_", "bald_layout_bin_merge_parts::_", "bald_layout_bin_merge_grouped::place_records", "bald_layout_bin_merge_grouped::place_groups", "bald_layout_bin_merge_grouped::place_run", "bald_layout_bin_merge_grouped::place_record", "bald_layout_bin_merge_grouped::frag_starts", "bald_layout_bin_merge_grouped::section_size", "bald_layout_bin_merge_grouped::group_bounds", "bald_layout_bin_merge_grouped::GROUP_BYTES", "bald_layout_bin_merge_grouped::batch_end", "bald_layout_bin_merge_grouped::BATCH_BYTES", "bald_layout_bin_merge_grouped::record_section", "bald_layout_bin_merge_grouped::scan_group", "bald_layout_bin_merge_grouped::take_scratch", "bald_layout_bin_merge_grouped::put_scratch", "bald_layout_bin_merge_grouped::room", "bald_layout_bin_merge_grouped::_::sorted", "bald_layout_bin_merge_scan::emit_fragments", "bald_elf_types::SHF_STRINGS", "bald_layout_bin_merge_grouped::_::shard", "bald_layout_bin_merge_grouped::SHARDS", "bald_layout_bin_merge_grouped::SHARD_BITS", "bald_layout_bin_merge_grouped::MAX_LEN", "bald_layout_bin_merge_grouped::Recorder", "bald_layout_bin_merge_grouped::_::start", "bald_layout_bin_merge_grouped::_::note", "bald_layout_bin_merge_grouped::Rec", "bald_layout_bin_merge_grouped::Group", "bald_layout_bin_merge_grouped::Inputs", "bald_layout_bin_merge_grouped::Current", "bald_layout_bin_merge_grouped::Sink", "bald_layout_bin_merge_grouped::Rows", "bald_layout_bin_merge_scan::scan_part", "bald_input_types::_", "bald_layout_bin_merge_core::_", "bald_layout_bin_merge_scan::split", "bald_layout_bin_merge_scan::emit_hashed", "bald_layout_bin_merge_scan::bucket_by_shard", "bald_layout_bin_merge_scan::scan_strings", "bald_layout_bin_merge_scan::first_string", "bald_layout_bin_merge_scan::wide_strings", "bald_layout_bin_merge_scan::wide_blocks", "bald_layout_bin_merge_scan::wide_scalar", "bald_merge_starts::_", "bald_merge_radix::_", "bald_arithmetic::_", "bald_binary_read::nul_strings::_"]
+include = ["bald_layout_bin_merge_names::MergeNameId", "bald_layout_bin_merge_names::_::index", "bald_layout_bin_merge_names::kept::_", "bald_layout_bin_merge_parts::_", "bald_layout_bin_merge_grouped::place_records", "bald_layout_bin_merge_grouped::place_groups", "bald_layout_bin_merge_grouped::place_run", "bald_layout_bin_merge_grouped::place_record", "bald_layout_bin_merge_grouped::frag_starts", "bald_layout_bin_merge_grouped::section_size", "bald_layout_bin_merge_grouped::group_bounds", "bald_layout_bin_merge_grouped::GROUP_BYTES", "bald_layout_bin_merge_grouped::batch_end", "bald_layout_bin_merge_grouped::BATCH_BYTES", "bald_layout_bin_merge_grouped::record_section", "bald_layout_bin_merge_grouped::scan_group", "bald_layout_bin_merge_grouped::take_scratch", "bald_layout_bin_merge_grouped::put_scratch", "bald_layout_bin_merge_grouped::room", "bald_layout_bin_merge_grouped::_::sorted", "bald_layout_bin_merge_scan::emit_fragments", "bald_elf_types::SHF_STRINGS", "bald_layout_bin_merge_grouped::_::shard", "bald_layout_bin_merge_grouped::SHARDS", "bald_layout_bin_merge_grouped::SHARD_BITS", "bald_layout_bin_merge_grouped::MAX_LEN", "bald_layout_bin_merge_grouped::Recorder", "bald_layout_bin_merge_grouped::_::start", "bald_layout_bin_merge_grouped::_::note", "bald_layout_bin_merge_grouped::Rec", "bald_layout_bin_merge_grouped::Group", "bald_layout_bin_merge_grouped::Inputs", "bald_layout_bin_merge_grouped::Current", "bald_layout_bin_merge_grouped::Sink", "bald_layout_bin_merge_grouped::Rows", "bald_layout_bin_merge_scan::scan_part", "bald_input_types::_", "bald_layout_bin_merge_core::_", "bald_layout_bin_merge_scan::split", "bald_layout_bin_merge_scan::emit_hashed", "bald_layout_bin_merge_scan::bucket_by_shard", "bald_layout_bin_merge_scan::scan_strings", "bald_layout_bin_merge_scan::first_string", "bald_layout_bin_merge_scan::wide_strings", "bald_layout_bin_merge_scan::wide_blocks", "bald_layout_bin_merge_scan::wide_scalar", "bald_merge_starts::_", "bald_merge_radix::_", "bald_arithmetic::_", "bald_binary_read::nul_strings::_", "bald_layout_bin_merge_shard::_", "bald_layout_bin_merge_names::MergeNames", "bald_performance_policy::merge::_"]
 exclude = ["bald_merge_radix::_::slots", "bald_merge_radix::_::block_bases", "bald_merge_radix::_::coarse"]
-opaque = ["bald_layout_bin_merge_core::merge_hash", "bald_layout_bin_merge_core::merge_hash2", "bald_merge_radix::_::retain", "bald_layout_bin_merge_scan::scan_merge_string_hash", "bald_layout_bin_merge_core::prefetch_fragment", "bald_layout_bin_merge_core::publish", "bald_layout_bin_merge_scan::wide_zeros_16", "bald_layout_bin_merge_parts::fill_all", "bald_layout_bin_merge_grouped::prefetch_record", "bald_layout_bin_merge_grouped::take_scratch", "bald_layout_bin_merge_grouped::put_scratch", "bald_layout_bin_merge_grouped::room", "bald_input_types::_::section_name"]
+opaque = ["bald_layout_bin_merge_core::merge_hash", "bald_layout_bin_merge_core::merge_hash2", "bald_merge_radix::_::retain", "bald_layout_bin_merge_scan::scan_merge_string_hash", "bald_layout_bin_merge_core::prefetch_fragment", "bald_layout_bin_merge_core::publish", "bald_layout_bin_merge_scan::wide_zeros_16", "bald_layout_bin_merge_parts::fill_all", "bald_layout_bin_merge_grouped::prefetch_record", "bald_layout_bin_merge_grouped::take_scratch", "bald_layout_bin_merge_grouped::put_scratch", "bald_layout_bin_merge_grouped::room", "bald_input_types::_::section_name", "crate::hashed_words", "crate::exact_words", "bald_layout_bin_merge_shard::merge_exact", "bald_layout_bin_merge_shard::merge_hashed"]
 parallel = true
 types = ["bald_global_name.ShortBytes", "bald_input_storage.LinkStorage"]
 functions = ["bald_global_name.ShortBytes.len", "bald_global_name.ShortBytes.get", "bald_layout_bin_merge_core.merge_hash", "bald_layout_bin_merge_core.merge_hash2"]
 zeroed = ["bald_layout_bin_merge_core.FragScan", "bald_layout_bin_merge_grouped.Rec", "bald_layout_merge_types.MergeFrag", "bald_merge_starts.FragStart"]
 cases = "MergeTableCases"
-modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], LoopEnds = [], MergeEnds = [], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MergeStarts = ["map_offset_sound", "build_sound", "ordered_starts_sound"], MergeSplit = [], MergeProbe = ["capacity_ends", "get_or_insert_ends"], MergeClasses = ["first_kept_sound", "firsts_fixed", "number_tables_sound", "numbered_shared"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeWide = ["split_sound"], MergeParts = ["cut_sound", "whole", "part_ends"], MergeJoin = [], MergeFill = ["part_filled"], MergeDeal = ["parts_sound"], MergeParallel = ["scan_part_sound", "parts_scanned", "scan_part_scans", "parallel_sound", "cut_unique"], LoopRounds = [], MergeKept = ["kept_positions_exact", "pick_sound"], MergeLength = ["length_exact"], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeShard = ["merge_shard_sound", "exact_honest", "hashed_honest"], MergeSections = ["shares_rest", "section_rests", "exact_rule", "hashed_rule", "hashed_row", "exact_row"], MergeShardEnds = ["merge_shard_ends"], MergeGroups = ["place_records_sound", "shard_run", "places_apart", "frag_starts_sound"], MergeShelf = ["place_record_sound", "place_run_sound", "place_groups_sound"], MergeShelfEnds = ["place_run_ends", "place_groups_ends"], MergeGrouped = ["grouped_rests", "Stocked.next"], MergeBounds = ["group_bounds_sound", "batch_end_sound"], MergeRecorded = ["section_recorded", "scan_group_sound", "recorded_of_groups"], MergeDedupEnds = ["dedup_hashed_ends"], MergeExactEnds = ["dedup_exact_ends"], MergeLimits = ["countable_sound", "ends_counted", "new_open", "hashed_ends_counted", "exact_ends_counted", "grouped_counted", "batches_counted"], MergeShardRuns = ["shards_end", "exact_fills", "hashed_fills"], MergeLengthEnds = ["length_ends", "scan_cuts"], MergeShardWindows = ["tabled_shares"], MergeResultStarts = ["result_starts_sound", "tabled_of_starts"], MergeReady = ["run_records", "shares_fit", "unspent_first", "every_shard_ends"], MergeRadix = ["push_ends", "finish_ends", "start_returns"], MergeStartsEnds = ["expand_ends", "ordered_starts_ends", "map_offset_ends"], MergeStage = ["merged_of_computed"] }
+modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], LoopEnds = [], MergeEnds = [], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MergeStarts = ["map_offset_sound", "build_sound", "ordered_starts_sound"], MergeSplit = [], MergeProbe = ["capacity_ends", "get_or_insert_ends"], MergeClasses = ["first_kept_sound", "firsts_fixed", "number_tables_sound", "numbered_shared"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeWide = ["split_sound"], MergeParts = ["cut_sound", "whole", "part_ends"], MergeJoin = [], MergeFill = ["part_filled"], MergeDeal = ["parts_sound"], MergeParallel = ["scan_part_sound", "parts_scanned", "scan_part_scans", "parallel_sound", "cut_unique"], LoopRounds = [], MergeKept = ["kept_positions_exact", "pick_sound"], MergeLength = ["length_exact"], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeShard = ["merge_shard_sound", "exact_honest", "hashed_honest"], MergeSections = ["shares_rest", "section_rests", "exact_rule", "hashed_rule", "hashed_row", "exact_row"], MergeShardEnds = ["merge_shard_ends"], MergeGroups = ["place_records_sound", "shard_run", "places_apart", "frag_starts_sound"], MergeShelf = ["place_record_sound", "place_run_sound", "place_groups_sound"], MergeShelfEnds = ["place_run_ends", "place_groups_ends"], MergeGrouped = ["grouped_rests", "Stocked.next"], MergeBounds = ["group_bounds_sound", "batch_end_sound"], MergeRecorded = ["section_recorded", "scan_group_sound", "recorded_of_groups"], MergeDedupEnds = ["dedup_hashed_ends"], MergeExactEnds = ["dedup_exact_ends"], MergeLimits = ["countable_sound", "ends_counted", "new_open", "hashed_ends_counted", "exact_ends_counted", "grouped_counted", "batches_counted"], MergeShardRuns = ["shards_end", "exact_fills", "hashed_fills"], MergeLengthEnds = ["length_ends", "scan_cuts"], MergeShardWindows = ["tabled_shares"], MergeResultStarts = ["result_starts_sound", "tabled_of_starts"], MergeReady = ["run_records", "shares_fit", "unspent_first", "every_shard_ends"], MergeRadix = ["push_ends", "finish_ends", "start_returns"], MergeStartsEnds = ["expand_ends", "ordered_starts_ends", "map_offset_ends"], MergeReal = ["hashed_real", "found_honest", "exact_real"], MergeNamed = ["shard_sound", "merge_shard_names"], MergeJoined = ["range_collected", "enumerated", "slice_sum", "slice_max"], ParseRun = [], MapRun = [], MergeDeduped = ["exact_table", "hashed_table", "sizes_checked", "named_sound"], MergeNamedRows = ["left_rests", "exact_named", "hashed_named"], MergeFollows = ["merge_shard_follows", "hashed_follows"], MergeFollowsExact = ["exact_same", "exact_follows"], MergeRealEnds = ["share_distinct", "hashed_shards_end", "exact_shards_end"], MergeStage = ["merged_of_computed"] }
 
 [layout-bin-merge-dedup.models]
 # `section_bytes` may find any bytes or an error for a section in this table.
@@ -1174,7 +1199,28 @@ modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["
 # The scratch vector of a worker has records of an earlier group.
 "bald_layout_bin_merge_grouped.take_scratch" = "ok (.from [⟨0#u64,0#u64,7#u32,0#u32,0#u32,0#u32⟩] (by simp; scalar_tac))"
 "bald_layout_bin_merge_grouped.put_scratch" = "fun _ => ok ()"
+# An estimate decides only how large a new table is.
 "bald_cardinality.Cardinality" = "Unit"
+"bald_cardinality.Cardinality.Insts.CoreCloneClone.clone" = "ok"
+"bald_cardinality.Cardinality.Insts.CoreDefaultDefault.default" = "ok ()"
+"bald_cardinality.Cardinality.insert" = "fun _ _ => ok ()"
+"bald_cardinality.Cardinality.capacity" = "fun _ => ok 0#usize"
+"bald_layout_bin_merge_names.same_name" = "fun a b => ok (decide (a.val = b.val))"
+"core.iter.traits.iterator.Iterator.max.default" = """
+fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
+    ({ FnOnceInst := { call_once := fun _ p => step p.1 p.2 }, call_mut := fun s p => do let a ← step p.1 p.2; ok (a, s) } :
+      core.ops.function.FnMut Unit (Option Clause0_Item × Clause0_Item) (Option Clause0_Item)) it none ()
+where
+  step (best : Option Clause0_Item) (x : Clause0_Item) : Result (Option Clause0_Item) := match best with
+  | none => ok (some x)
+  | some b => do
+    let o ← cmpOrdInst.cmp b x
+    ok (some (if o = .gt then b else x))"""
+"Mut0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.from [] (by simp))"
+"core.sync.atomic.AtomicU32Align4U32.into_inner" = "fun word => ok word.1"
+"P.Insts.CoreOpsFunctionFnOnceTupleAtomicU32Align4U32U32.call_once" = "fun f word => f word"
+"P.Insts.CoreOpsFunctionFnMutTupleAtomicU32Align4U32U32.call_mut" = "fun f word => do let v ← f word; ok (v, f)"
+"anyhow.__private.format_err" = "fun _ => ok ()"
 # A run of a part is a range of the records that no other run overlaps, so the parts may fill theirs in turn.
 "bald_layout_bin_merge_parts.fill_all" = """
 fun _ parts frags order => do
@@ -1211,6 +1257,32 @@ fun s => do
 "bald_layout_bin_merge_scan.wide_zeros_16" = "fun a unit => ok (UScalar.mk (BitVec.ofNat 64 (((List.range 16).filter fun i => i % unit.val = 0 ∧ ∀ j < unit.val, (a.val[i + j]?).map (·.val) = some 0).map (2 ^ ·)).sum))"
 "core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
 "core.mem.maybe_uninit.MaybeUninit.assume_init_ref" = "fun x => match x with | some x => ok x | none => fail .undef"
+# A schedule stands for any words. Each is what the readers see after the join.
+"hashed_words" = "fun par count => bald_par.vec ((List.range count.val).map fun k => (Std.U32.ofNatCore (par.pick k % 2^32) (by scalar_tac), id))"
+"exact_words" = "fun par count => bald_par.vec ((List.range count.val).map fun k => (Std.U64.ofNatCore (par.pick k % 2^64) (by scalar_tac), id))"
+# These choose a copy of the loop by its constants and wrap the writes as a sink, which the results do not depend on.
+"bald_layout_bin_merge_shard.merge_hashed" = """
+fun own data table results how start writes => do
+    let (table, start, _) ← bald_layout_bin_merge_core.dedup_hashed (decide (how.1.val ≠ 1)) how.2 ⟨fun s _ _ _ => ok s⟩ own data table results how.1 start ()
+    ok (writes, table, start)"""
+# hashbrown gives an entry that fits, if there is one, and no rule says which. So the result word of the fragment, which
+# its start in the section identifies, says which one it was.
+"hashbrown_1.table.HashTable" = "List (List Std.U8 × Std.U32)"
+"hashbrown_1.table.HashTableTGlobal.with_capacity" = "fun _ => ok []"
+"bald_layout_bin_merge_shard.merge_exact" = """
+fun own data table results align start writes => do
+    let (table, start, _) ← bald_layout_bin_merge_core.dedup_exact (decide (align.val ≠ 1)) (found own.1 results) ⟨fun s _ _ _ => ok s⟩ own data table results align start ()
+    ok (table, writes, start)
+where
+  found (own : Slice bald_layout_bin_merge_core.FragScan) (results : Slice bald_layout_bin_merge_core.ExactResult) :
+      bald_layout_bin_merge_core.ExactTable (List (List Std.U8 × Std.U32)) := ⟨fun table _ first frag align top =>
+    let fits := fun (e : List Std.U8 × Std.U32) => decide (e.1 = frag.val ∧ e.2.val &&& (align.val - 1) = 0)
+    let word := (own.val.zip results.val).find? fun p => p.1.in_off = first
+    match table.find? fun e => fits e && word.any fun p => decide (p.2.1.val % 2^32 = e.2.val) with
+    | some e => ok ((UScalar.cast .U64 e.2, false), table)
+    | none => if table.any fits then fail .undef else do
+      let fresh ← bald_arithmetic.align_up_pow2 top align
+      ok ((fresh, true), (frag.val, UScalar.cast .U32 fresh) :: table)⟩"""
 
 [elf-code-fill]
 roots = ["crate::code_fill_for"]
@@ -1229,6 +1301,53 @@ cases = "ContentRangesCases"
 modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"], ContentPlaced = ["placed", "placed_apart"] }
 
 # Two names are equal if their bytes are. Bald compares the pointers first.
+[layout-bin-merge-names]
+uses = ["layout-bin-merge-dedup"]
+roots = ["crate::merge_names", "crate::_::read_chunk"]
+include = ["bald_elf_types::SHF_ALLOC", "bald_layout_bin_names::OrphanNaming", "bald_layout_bin_merge_core::MergeInputId", "bald_layout_bin_merge_core::_::index"]
+opaque = ["crate::same_name", "crate::read_header", "crate::_::read_all", "bald_input_types::ObjectFile", "bald_input_types::InputSectionId"]
+parallel = true
+types = ["bald_input_types.ObjectFile", "bald_input_types.InputSectionId", "bald_input_storage.LinkStorage"]
+functions = ["read_header"]
+cases = "MergeNamesCases"
+modules = { Straight = [], PartialLoop = [], MergeNameIndex = ["find_sound"], MergeNameRows = ["chunk_add", "group_add"], MergeNamesRead = ["read_chunk_sound", "read_all_go"], MergeNamesJoin = ["join_chunks_sound", "names_read"], MergeNamesFit = ["fit_of_named"] }
+
+[layout-bin-merge-names.models]
+"anyhow.Error" = "Unit"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"same_name" = "fun a b => ok (decide (a.val = b.val))"
+# Nothing calls it. The translation declares it next to `find` for ranges.
+"core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.max" = "fun _ => fail .undef"
+# The chunks of the three slices do not overlap, so the workers may read theirs in turn.
+"NameInputs.read_all" = """
+fun self _ aligns data locals => go self aligns.val.length 0 aligns.val data.val locals.val
+where
+  part {T : Type} (l : List T) : Result (Slice T × List T) :=
+    if h : l.length ≤ Usize.max then ok (Slice.from (l.take NAME_CHUNK.val) (by simp only [List.length_take]; omega), l.drop NAME_CHUNK.val) else fail .panic
+  whole {T : Type} (l : List T) : Result (Slice T) := if h : l.length ≤ Usize.max then ok (Slice.from l h) else fail .panic
+  go (self : NameInputs) : Nat → Nat → List Std.U64 → List (Slice Std.U8) → List Std.U32 →
+      Result ((core.result.Result (alloc.vec.Vec (alloc.vec.Vec NameStats)) anyhow.Error) × (Slice (Slice Std.U8)) × (Slice Std.U64) × (Slice Std.U32))
+  | 0, _, aligns, data, locals => do
+    let data ← whole data; let aligns ← whole aligns; let locals ← whole locals
+    ok (.Ok (alloc.vec.Vec.new _),data,aligns,locals)
+  | n+1, first, aligns, data, locals =>
+    if aligns.isEmpty then do
+      let data ← whole data; let aligns ← whole aligns; let locals ← whole locals
+      ok (.Ok (alloc.vec.Vec.new _),data,aligns,locals)
+    else do
+      let (a,aligns) ← part aligns; let (d,data) ← part data; let (l,locals) ← part locals
+      let i ← bald_par.index first
+      let (r,d,found,a,l) ← self.read_chunk i a d l ⟨alloc.vec.Vec.new _,⟨[]⟩⟩
+      let (rest,data,aligns,locals) ← go self n (first + a.val.length) aligns data locals
+      let data ← whole (d.val ++ data.val); let aligns ← whole (a.val ++ aligns.val); let locals ← whole (l.val ++ locals.val)
+      match r, rest with
+      | .Ok _, .Ok more => do
+        let all ← bald_par.vec (found.stats :: more.val)
+        ok (.Ok all,data,aligns,locals)
+      | .Err e, _ => ok (.Err e,data,aligns,locals)
+      | _, .Err e => ok (.Err e,data,aligns,locals)"""
+
 [layout-bin-merge-equal]
 uses = ["layout-bin-merge-dedup"]
 roots = ["crate::group_equal", "crate::_::same"]
