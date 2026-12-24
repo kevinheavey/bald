@@ -93,3 +93,14 @@ fn lld_asserts_before_the_first_section_see_a_zero_dot() {
         assert_eq!(linked, accepted, "{condition}: {stderr}");
     }
 }
+
+#[test]
+fn lld_evaluates_a_partial_links_load_addresses() {
+    let case = BinCase::assembled("a.o", SOURCE);
+    for (at, message) in [("nosuch", "nosuch"), ("1 / 0", "division by zero"), ("0x5000", "")] {
+        case.write("s.ld", &format!("SECTIONS {{ .text : AT({at}) {{ *(.text) }} }}\n"));
+        let (linked, stderr) = link(&case, "ld.lld", &["-r", "-T", "s.ld"]);
+        assert_eq!(linked, message.is_empty(), "{at}: {stderr}");
+        assert!(stderr.contains(message), "{at}: {stderr}");
+    }
+}

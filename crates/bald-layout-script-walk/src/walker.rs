@@ -770,22 +770,21 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         (before, padding): (u64, u64),
     ) -> Result<()> {
         let inputs = self.inputs;
+        let script = inputs.layout.sections;
+        let output = command.and_then(|index| script.commands().get(index)).and_then(Command::output);
+        let (address, size) = (self.outsecs[section].addr, self.outsecs[section].size);
+        let at_dot = if inputs.lld { address } else { 0 };
+        let at_value = output.and_then(|o| o.at.as_ref()).map(|e| self.eval(e, at_dot)).transpose()?;
+        // LLD evaluates a partial link's load address, but does not use it.
         if inputs.lld && inputs.relocatable {
             pass::partial_lma(&mut self.outsecs[section], (command, inputs), (&mut self.overlay, &mut self.dot));
             return Ok(());
         }
-        let script = inputs.layout.sections;
         let plan = self.plan(section);
-        let output = command.and_then(|index| script.commands().get(index)).and_then(Command::output);
-        let (address, size) = (self.outsecs[section].addr, self.outsecs[section].size);
         bald_layout_script_regions::validate_extent(&self.outsecs[section], inputs.lld)?;
         let allocated = self.outsecs[section].flags & SHF_ALLOC != 0;
-        let overlay_group = output.and_then(|output| output.overlay);
+        let overlay_group = output.and_then(|o| o.overlay);
         let in_overlay = overlay_group.is_some() && overlay_group == self.overlay.group;
-        let at_value = output
-            .and_then(|o| o.at.as_ref())
-            .map(|e| self.eval(e, if inputs.lld { address } else { 0 }))
-            .transpose()?;
         let declared = region_in(inputs, (&self.regions, self.outsecs, self.current_region), section, output)?;
         let stated = inputs.lld || output.is_some() || inputs.anchors.get(section.index()).is_some();
         let (tracking_region, lma_region) = bald_layout_script_regions::load_region(
