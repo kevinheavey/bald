@@ -155,6 +155,30 @@ fn undefined_references_of_risc_code_name_their_line_and_function() {
     }
 }
 
+/// GNU ld takes a kept local label for the function, except on RISC-V, but
+/// never a hidden local symbol without a type and size.
+#[test]
+fn undefined_references_name_the_labels_that_gnu_ld_names() {
+    let source = "__asm__(\".text\\n.globl _start\\n_start: .long 0\\n.Lkept: .long 0\\n\"\n\
+                  \".hidden unnamed\\nunnamed: .long 0\\n.long missing\\n\");\n";
+    for (triple, function) in [
+        ("x86_64-linux-gnu", ".Lkept"),
+        ("aarch64-linux-gnu", ".Lkept"),
+        ("loongarch64-linux-gnu", ".Lkept"),
+        ("riscv64-linux-gnu", "_start"),
+    ] {
+        let compiler = format!("{triple}-gcc");
+        if !bald_test_support_base::elf_tools::available(&compiler) {
+            eprintln!("skipping: no {triple} compiler");
+            continue;
+        }
+        let t = TestDir::new();
+        compile(&t, &compiler, "labels", source, &["-Wa,-L"]);
+        let stderr = refused(&t, "ld.bfd", &["labels.o"]);
+        assert!(stderr.contains(&format!("labels.o: in function `{function}':\n")), "{triple}: {stderr}");
+    }
+}
+
 /// Each relocation that cannot be applied is an error, up to `--error-limit`.
 /// The parts of a relaxed TLS sequence, which only fail alone, are not.
 #[test]

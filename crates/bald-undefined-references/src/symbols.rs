@@ -1,19 +1,21 @@
 //! The symbols around a reference: an object's symbols sorted by address
 //! once, for reports that look up thousands of places in it.
-use bald_elf_types::{EM_AARCH64, EM_ARM, EM_RISCV, STT_FILE, STT_FUNC, STT_NOTYPE, STT_SECTION};
+use bald_elf_types::{EM_AARCH64, EM_ARM, EM_RISCV, STB_LOCAL, STT_FILE, STT_FUNC, STT_NOTYPE, STT_SECTION};
 use bald_input_types::ObjectFile;
 
 /// A symbol's section, first byte and index, in that order.
 type Start = (usize, u64, usize);
 
+const STV_HIDDEN: u8 = 2;
+
 /// Whether an untyped symbol only marks where code (`$x.0`) or data (`$d`)
-/// starts, or is a local label, which RISC-V objects keep (`.Lpcrel_hi0`).
-/// Clang lists these after the function at the same address.
+/// starts, or is a local label of RISC-V (`.Lpcrel_hi0`). Clang lists these
+/// after the function at the same address. GNU ld names the local labels
+/// that other machines' objects keep.
 fn mapping(machine: u16, name: &[u8]) -> bool {
-    name.starts_with(b".L")
-        || matches!(machine, EM_AARCH64 | EM_ARM | EM_RISCV)
-            && matches!(name, [b'$', b'x' | b'd' | b'a' | b't'] | [b'$', b'x' | b'd' | b'a' | b't', b'.', ..])
-        || machine == EM_RISCV && name.starts_with(b"$x")
+    matches!(machine, EM_AARCH64 | EM_ARM | EM_RISCV)
+        && matches!(name, [b'$', b'x' | b'd' | b'a' | b't'] | [b'$', b'x' | b'd' | b'a' | b't', b'.', ..])
+        || machine == EM_RISCV && (name.starts_with(b"$x") || name.starts_with(b".L"))
 }
 
 pub(crate) struct Symbols {
@@ -40,7 +42,11 @@ impl Symbols {
                 found.sized.push((start, sym.st_value.saturating_add(sym.st_size), 0));
             }
             let name = object.sym_name(sym);
-            if !name.is_empty() && (kind == STT_FUNC || kind == STT_NOTYPE && !mapping(object.e_machine, name)) {
+            // GNU ld passes over these: LoongArch's assembler makes one
+            // (`L0^A`) for each place its relaxation refers to.
+            let unnamed = sym.st_size == 0 && sym.binding() == STB_LOCAL && sym.st_other & 3 == STV_HIDDEN;
+            let place = kind == STT_NOTYPE && !unnamed && !mapping(object.e_machine, name);
+            if !name.is_empty() && (kind == STT_FUNC || place) {
                 found.functions.push(start);
             }
         }
