@@ -192,7 +192,7 @@ def inputs(ref):
     machine = ["-m", "elf_x86_64"]
     run(ref, *machine, "-static", "start.o", "answer.o", "-o", "machine")
     finish("machine")
-    refuse("disagrees", ref, "-m", "aarch64linux", "-static", "start.o", "answer.o", "-o", "bad")
+    refuse("expected a file for AArch64", ref, "-m", "aarch64linux", "-static", "start.o", "answer.o", "-o", "bad")
     refuse("unknown option --surprise", ref, "--surprise", "start.o", "-o", "bad")
     refuse("unknown keyword -z surprise", ref, "-z", "surprise", "start.o", "-o", "bad")
     refuse("-z execstack is not supported for a static executable", ref, "-z", "execstack", "--relax-gp", "start.o", "-o", "bad")
@@ -203,7 +203,7 @@ def inputs(ref):
         run(ref, *flavor, "-pie", "start.o", "answer.o", "-o", "unnamed")
         text = run("readelf", "-lW", "unnamed")
         require(("/lib/ld64.so.1" in text) == loader == ("INTERP" in text), (flavor, text))
-    refuse("is a shared library", ref, "start.o", "search/libanswer.so", "-o", "bad")
+    refuse("shared library", ref, "start.o", "search/libanswer.so", "-o", "bad")
     run("gcc", "-flto", "-fno-fat-lto-objects", "-c", "answer.c", "-o", "slim.o")
     refuse("needs link-time compilation", ref, "-static", "start.o", "slim.o", "-o", "bad")
     run("gcc", "-flto", "-ffat-lto-objects", "-c", "answer.c", "-o", "fat.o")

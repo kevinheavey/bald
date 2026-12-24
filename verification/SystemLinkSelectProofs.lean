@@ -41,7 +41,7 @@ def signatures : Entered → List String
 end Entered
 
 /-- The candidates of a command line know what they offer. -/
-def Candidate.Honest (supplied : HashSet String) : Candidate → Prop
+def Candidate.Honest (supplied : Outlook) : Candidate → Prop
   | .object f _ s => s = f.summary {}
   | .shared l _ s => s = l.summary supplied
 
@@ -115,7 +115,8 @@ structure History (base : Summary Claim) (needs : List Demand) (c : Choosing) (e
     ∀ d, d ∈ ds ↔ d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands
   files : c.files.toList = (es.filterMap Entered.object?).map (·.2.1)
   dropped : c.dropped.toList = (es.filterMap Entered.object?).map (·.2.2)
-  libraries : c.libraries.toList = es.filterMap Entered.library?
+  /-- In the order of the command at last, which can differ from that of loading in a group. -/
+  libraries : c.libraries.toList.Perm (es.filterMap Entered.library?)
   start : c.order[0]? = some .script
   length : c.order.size = es.length+1
   order : ∀ (i : Nat) (e : Entered), es[i]? = some e → match e with
@@ -134,7 +135,7 @@ def Enters : Candidate → Entered → Prop
   | .shared l _ s, .shared k t => l = k ∧ s = t
   | _, _ => False
 
-variable {base : Summary Claim} {needs : List Demand} {c c' : Choosing} {es : List Entered} {supplied : HashSet String}
+variable {base : Summary Claim} {needs : List Demand} {c c' : Choosing} {es : List Entered} {supplied : Outlook}
 
 theorem load_history {x : Candidate} (h : History base needs c es) (honest : x.Honest supplied) (ok : c.load x = .ok c') :
     ∃ e, Enters x e ∧ History base needs c' (es++[e]) ∧ c'.multiple = c.multiple ∧ c'.machine = c.machine := by
@@ -167,7 +168,8 @@ theorem load_history {x : Candidate} (h : History base needs c es) (honest : x.H
       rfl
     · simp [h.files,Entered.object?]
     · simp [h.dropped,Entered.object?]
-    · simp [h.libraries,Entered.library?]
+    · rw [List.filterMap_append,List.filterMap_cons_none rfl,List.filterMap_nil,List.append_nil]
+      exact h.libraries
     · have := h.start; grind
     · simp [h.length]
     · intro i e hi
@@ -204,7 +206,7 @@ theorem load_history {x : Candidate} (h : History base needs c es) (honest : x.H
       rfl
     · simp [h.files,Entered.object?]
     · simp [h.dropped,Entered.object?]
-    · simp [h.libraries,Entered.library?]
+    · simpa [Entered.library?] using h.libraries.append_right [lib]
     · have := h.start; grind
     · simp [h.length]
     · intro i e hi
@@ -250,11 +252,12 @@ def Leads (multiple : Bool) (base : Summary Claim) (es : List Entered) (name : S
 
 /-- In GNU ld's order, an archive member also comes in if it initializes a name
 that only has tentative definitions so far. Its definition is strong, and not a
-function. -/
+function. The same is true of a library, if none of the definitions is hidden. -/
 def Initializes (multiple : Bool) (base : Summary Claim) (es : List Entered) : Candidate → Prop
   | .object f _ s => ∃ o ∈ s.offers, o.claim = .regular false ∧ f.symbols[o.symbol]!.kind ≠ 2 ∧
-      ∃ n a, Leads multiple base es o.name (.common n a)
-  | .shared .. => False
+      ∃ n a h, Leads multiple base es o.name (.common n a h)
+  | .shared lib _ s => (∀ l ∈ es.filterMap Entered.library?, l.soname ≠ lib.soname) ∧ ∃ o ∈ s.offers, o.claim = .shared .replaces ∧
+      ∃ n a, Leads multiple base es o.name (.common n a false)
 
 theorem History.open_iff (h : History base needs c es) (n : String) :
     (c.table.find? n).any CoreLink.Global.missing = true ↔ Open base needs es n := by
@@ -269,7 +272,8 @@ theorem History.wants_iff (h : History base needs c es) (x : Candidate) : c.want
   | shared lib always s =>
     obtain ⟨ds,table,asked⟩ := h.table
     have libs : ∀ p : SharedFile → Bool, c.libraries.any p = true ↔ ∃ l ∈ es.filterMap Entered.library?, p l = true := fun p => by
-      rw [← h.libraries,← Array.any_toList,List.any_eq_true]
+      rw [← Array.any_toList,List.any_eq_true]
+      exact exists_congr fun l => and_congr_left fun _ => h.libraries.mem_iff
     have strict : ∀ n, (c.table.find? n).any (·.strict) = true ↔
         ∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = n ∧ d.strict = true :=
       fun n => by simp only [table.strict n,asked]
@@ -283,11 +287,26 @@ theorem History.wants_iff (h : History base needs c es) (x : Candidate) : c.want
 
 theorem History.initializes_iff (h : History base needs c es) (x : Candidate) :
     c.initializes x = true ↔ Initializes c.multiple base es x := by
+  obtain ⟨ds,table,_⟩ := h.table
   cases x with
-  | shared => simp [initializes,Initializes]
+  | shared lib always s =>
+    have wins : ∀ n, ((c.table.find? n).bind (·.chosen)).any (·.claim matches .common _ _ false) = true ↔
+        ∃ m a, Leads c.multiple base es n (.common m a false) := by
+      intro n
+      unfold Leads
+      rw [table.chosen n]
+      cases (c.table.find? n).bind (·.chosen) with
+      | none => simp
+      | some d => cases e : d.claim with
+        | common m a h => cases h <;> simp [e]
+        | _ => simp [e]
+    have fresh : (!c.libraries.any (·.soname == lib.soname)) = true ↔ ∀ l ∈ es.filterMap Entered.library?, l.soname ≠ lib.soname := by
+      rw [Bool.not_eq_true',← Bool.not_eq_true,← Array.any_toList,List.any_eq_true]
+      simp only [beq_iff_eq,not_exists,not_and,h.libraries.mem_iff,ne_eq]
+    simp only [initializes,Initializes,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq,fresh]
+    exact and_congr_right fun _ => exists_congr fun o => and_congr_right fun _ => and_congr_right fun _ => wins o.name
   | object f always s =>
-    obtain ⟨ds,table,_⟩ := h.table
-    have wins : ∀ n, ((c.table.find? n).bind (·.chosen)).any (·.claim matches .common ..) = true ↔ ∃ m a, Leads c.multiple base es n (.common m a) := by
+    have wins : ∀ n, ((c.table.find? n).bind (·.chosen)).any (·.claim matches .common ..) = true ↔ ∃ m a h, Leads c.multiple base es n (.common m a h) := by
       intro n
       unfold Leads
       rw [table.chosen n]
@@ -328,12 +347,66 @@ theorem loads_history {ms : List Candidate} (h : History base needs c es) (hones
       obtain ⟨n,hn,a,b⟩ := why before f after tail
       exact ⟨n,List.mem_cons_of_mem _ hn,a,by rw [m1] at b; simpa using b⟩
 
+/-! ## The order of the libraries -/
+
+theorem places_perm (c : Choosing) : c.places.Perm (List.range c.libraries.size) := List.mergeSort_perm _ _
+
+/-- To number the libraries in another order changes nothing else. -/
+theorem arrange_history (h : History base needs c es) : History base needs c.arrange es := by
+  unfold arrange
+  split
+  · exact h
+  have whole : (List.range c.libraries.size).map (c.libraries[·]!) = c.libraries.toList := by
+    apply List.ext_getElem?
+    intro i
+    by_cases lt : i < c.libraries.size <;> simp [lt]
+  refine ⟨h.table,h.files,h.dropped,?_,?_,by simpa using h.length,fun i e hi => ?_,h.comdats,h.groups,h.machine⟩
+  · refine List.Perm.trans ?_ h.libraries
+    have := c.places_perm.map (c.libraries[·]!)
+    rwa [whole] at this
+  · simp [h.start]
+  · have old := h.order i e hi
+    cases e with
+    | object a b d =>
+      obtain ⟨f,at_,rest⟩ := old
+      exact ⟨f,by simp [at_],rest⟩
+    | shared l s =>
+      obtain ⟨k,at_,lib⟩ := old
+      have lt : k < c.libraries.size := (Array.getElem?_eq_some_iff.mp lib).1
+      have mem : k ∈ c.places := c.places_perm.mem_iff.mpr (List.mem_range.mpr lt)
+      have place := List.idxOf_lt_length_of_mem mem
+      refine ⟨c.places.idxOf k,by simp [at_],?_⟩
+      simp only [List.getElem?_toArray,List.getElem?_map,List.getElem?_eq_getElem place,List.getElem_idxOf place,Option.map_some]
+      simp [getElem!_def,lib]
+
+/-- They are in the order of the command. -/
+theorem arrange_sorted (c : Choosing) : c.arrange.libraries.toList.Pairwise fun a b => a.place ≤ b.place := by
+  have sorted : c.places.Pairwise fun i j => c.libraries[i]!.place ≤ c.libraries[j]!.place := by
+    have := List.pairwise_mergeSort (le := fun i j => decide (c.libraries[i]!.place ≤ c.libraries[j]!.place))
+      (fun a b c x y => by simp at x y ⊢; omega) (fun a b => by simp; omega) (List.range c.libraries.size)
+    exact this.imp fun h => by simpa using h
+  unfold arrange
+  split
+  · rename_i same
+    rw [show c.places = _ from by simpa using same] at sorted
+    have whole : (List.range c.libraries.size).map (c.libraries[·]!) = c.libraries.toList := by
+      apply List.ext_getElem?
+      intro i
+      by_cases lt : i < c.libraries.size <;> simp [lt]
+    rw [← whole]
+    exact List.pairwise_map.mpr sorted
+  · exact List.pairwise_map.mpr sorted
+
+theorem arrange_same (c : Choosing) : c.arrange.table = c.table ∧ c.arrange.files = c.files ∧ c.arrange.dropped = c.dropped ∧
+    c.arrange.multiple = c.multiple ∧ c.arrange.machine = c.machine ∧ c.arrange.flags = c.flags := by
+  unfold arrange; split <;> simp
+
 end Choosing
 
 /-! ## The inputs of a command -/
 
 /-- The candidates of an input. -/
-inductive Input.Has (supplied : HashSet String) : Input → Candidate → Prop
+inductive Input.Has (supplied : Outlook) : Input → Candidate → Prop
   | object (f : ObjectFile) : Has supplied (.object f) (.object f true (f.summary {}))
   | shared (l : SharedFile) (asNeeded : Bool) : Has supplied (.shared l asNeeded) (.shared l (!asNeeded) (l.summary supplied))
   | member {ms : Array ObjectFile} {f : ObjectFile} (whole : Bool) (mem : f ∈ ms) :
@@ -341,13 +414,13 @@ inductive Input.Has (supplied : HashSet String) : Input → Candidate → Prop
   | group {items : List Input} {i : Input} {x : Candidate} (mem : i ∈ items) (has : Has supplied i x) :
       Has supplied (.group items) x
 
-theorem Input.Has.honest {supplied : HashSet String} {i : Input} {x : Candidate} (h : i.Has supplied x) : x.Honest supplied := by
+theorem Input.Has.honest {supplied : Outlook} {i : Input} {x : Candidate} (h : i.Has supplied x) : x.Honest supplied := by
   induction h with
   | object | shared | member => rfl
   | group _ _ ih => exact ih
 
 mutual
-private theorem pools_has (supplied : HashSet String) : ∀ (i : Input) (x : Candidate), x ∈ (i.pools supplied).flatten ↔ i.Has supplied x
+private theorem pools_has (supplied : Outlook) : ∀ (i : Input) (x : Candidate), x ∈ (i.pools supplied).flatten ↔ i.Has supplied x
   | .object f, x => by
     simp only [Input.pools,List.flatten_cons,List.flatten_nil,List.append_nil,List.mem_singleton]
     exact ⟨fun h => h ▸ .object f,fun h => by cases h; rfl⟩
@@ -361,7 +434,7 @@ private theorem pools_has (supplied : HashSet String) : ∀ (i : Input) (x : Can
     rw [Input.pools,go_has supplied items x]
     exact ⟨fun ⟨i,m,h⟩ => .group m h,fun h => by cases h with | group m h => exact ⟨_,m,h⟩⟩
   | .behind _, x => ⟨fun h => by simp [Input.pools] at h,fun h => by cases h⟩
-private theorem go_has (supplied : HashSet String) : ∀ (is : List Input) (x : Candidate),
+private theorem go_has (supplied : Outlook) : ∀ (is : List Input) (x : Candidate),
     x ∈ (Input.pools.go supplied is).flatten ↔ ∃ i ∈ is, i.Has supplied x
   | [], x => by simp [Input.pools.go]
   | i::is, x => by
@@ -369,7 +442,7 @@ private theorem go_has (supplied : HashSet String) : ∀ (is : List Input) (x : 
     simp
 end
 
-theorem Input.mem_pools {supplied : HashSet String} {i : Input} {x : Candidate} :
+theorem Input.mem_pools {supplied : Outlook} {i : Input} {x : Candidate} :
     x ∈ (i.pools supplied).flatten ↔ i.Has supplied x := pools_has supplied i x
 
 /-- The names that a script always assigns come first. -/
@@ -383,7 +456,7 @@ theorem Request.begin_history {q : Request} {c : Choosing} (ok : q.begin_ = .ok 
   simp only [begin_,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
   obtain ⟨t,add,rfl⟩ := ok
   have := CoreLink.Table.add_settled CoreLink.Table.empty_settled add
-  exact ⟨⟨⟨_,this,by simp⟩,rfl,rfl,rfl,rfl,rfl,by simp,by simp,by simp,by simp⟩,rfl,rfl⟩
+  exact ⟨⟨⟨_,this,by simp⟩,rfl,rfl,.refl _,rfl,rfl,by simp,by simp,by simp,by simp⟩,rfl,rfl⟩
 
 theorem Choosing.History.need {base : Summary Claim} {needs more : List Demand} {c : Choosing} {es : List Entered}
     {t : Table Claim} (h : c.History base needs es) (ok : c.table.need more = .ok t) :
@@ -403,10 +476,11 @@ structure Request.Chooses (q : Request) (inputs : List Input) (c : Choosing) (es
 
 theorem Request.choose_chooses {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c) :
     ∃ es, q.Chooses inputs c es ∧
-      ∃ s parts, s.History q.base q.needs [] ∧ Visits Choosing.search s parts.flatten c ∧
+      ∃ s d parts, s.History q.base q.needs [] ∧ Visits Choosing.search s parts.flatten d ∧ c = d.arrange ∧
         CoreLink.Search.Parts parts (inputs.map (Input.pools q.supplied)) ∧ Choosing.Pairs Choosing.Enters (taken parts.flatten) es := by
   simp only [Request.choose,bind_ok] at ok
-  obtain ⟨b,start,t,asked,ran⟩ := ok
+  obtain ⟨b,start,t,asked,d,ran,eq⟩ := ok
+  cases eq
   obtain ⟨h,m1,m2⟩ := Request.begin_history start
   have h : Choosing.History q.base q.needs _ [] := h.need asked
   obtain ⟨parts,visits,all⟩ := CoreLink.Search.run_visits ran
@@ -417,7 +491,8 @@ theorem Request.choose_chooses {q : Request} {inputs : List Input} {c : Choosing
     exact ⟨i,hi,Input.mem_pools.mp mem⟩
   obtain ⟨es,done,pairs,m3,m4,why⟩ := Choosing.loads_history h (fun m hm => by
     obtain ⟨i,_,has⟩ := from_ m hm; exact has.honest) visits.loads
-  refine ⟨es,⟨by simpa using done,⟨m3.trans m1,m4.trans m2⟩,fun before e after eq => ?_⟩,_,parts,h,visits,all,pairs⟩
+  refine ⟨es,⟨Choosing.arrange_history (by simpa using done),⟨d.arrange_same.2.2.2.1.trans (m3.trans m1),d.arrange_same.2.2.2.2.1.trans (m4.trans m2)⟩,
+    fun before e after eq => ?_⟩,_,_,parts,h,visits,rfl,all,pairs⟩
   obtain ⟨m,hm,enters,reason⟩ := why before e after eq
   obtain ⟨i,hi,has⟩ := from_ m hm
   exact ⟨i,hi,m,has,enters,by rw [m1] at reason; simpa using reason⟩
@@ -425,7 +500,7 @@ theorem Request.choose_chooses {q : Request} {inputs : List Input} {c : Choosing
 theorem Resolved.run_chooses {q : Request} {inputs : List Input} {out : Resolved × Option Scripted.Source}
     (ok : Resolved.run q inputs = .ok out) :
     ∃ c es, q.Chooses inputs c es ∧ out = q.finish (q.collect c) ∧
-      ∃ s parts, s.History q.base q.needs [] ∧ Visits Choosing.search s parts.flatten c ∧
+      ∃ s d parts, s.History q.base q.needs [] ∧ Visits Choosing.search s parts.flatten d ∧ c = d.arrange ∧
         CoreLink.Search.Parts parts (inputs.map (Input.pools q.supplied)) ∧ Choosing.Pairs Choosing.Enters (taken parts.flatten) es := by
   simp only [Resolved.run,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
   obtain ⟨c,ran,rfl⟩ := ok

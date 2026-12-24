@@ -69,7 +69,7 @@ structure Tables where
   defCount : Nat
   deriving Inhabited
 
-private def strong (p : Plan) (k : Key) := p.link.source.globals[k]!.strong
+private def strong (p : Plan) (k : Key) := p.link.source.globals[k]!.firm
 
 private def importRow (p : Plan) (k : Key) : Row :=
   let base := (splitVersion (p.label k)).1

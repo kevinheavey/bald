@@ -9,17 +9,18 @@ def numbered (r : Resolved) (name : String) : Resolved × Nat :=
   | some k => (r,k)
   | none => ({r with globals := r.globals.push {name}, index := r.index.insert name r.globals.size},r.globals.size)
 
-/-- The symbol for a definition, and the object that gets it. A new file holds the constants. -/
+/-- The symbol for a definition, and the object that gets it. A new file holds the constants. Another name for a symbol
+is as visible as the symbol and has its type, but no size. -/
 def meaning (r : Resolved) (d : Definition) : Result (Nat × InputSymbol) :=
   match d.target with
   | none => .ok (r.files.size,⟨d.name,1,0,0,.absolute,(d.value%2^64).toNat,0,0⟩)
   | some t =>
     let owner := (r.index[t]?).bind fun i => match r.globals[i]!.owner with
-      | .regular f s => some (f,r.files[f]!.symbols[s]!)
+      | .regular f s => some (f,{r.files[f]!.symbols[s]! with visibility := r.globals[i]!.visibility, size := 0})
       | _ => none
     match owner with
     | none => .error s!"--defsym {d.name}: no object defines {t}"
-    | some (file,s) => .ok (file,{s with name := d.name, binding := 1, visibility := 0, value := ((s.value+d.value)%2^64).toNat})
+    | some (file,s) => .ok (file,{s with name := d.name, binding := 1, value := ((s.value+d.value)%2^64).toNat})
 
 /-- With a place for the symbol of a constant, which belongs to no object. -/
 def housed (r : Resolved) (file : Nat) : Resolved :=
@@ -33,7 +34,7 @@ def define (r : Resolved) (k file : Nat) (row : InputSymbol) : Resolved :=
   {r with
     files := r.files.modify file fun f => {f with symbols := f.symbols.push row}
     names := r.names.modify file (·.push (some k))
-    globals := r.globals.modify k fun g => {g with owner := .regular file n, weak := false, regular := true}}
+    globals := r.globals.modify k fun g => {g with owner := .regular file n, weak := false, regular := true, visibility := strict g.visibility row.visibility}}
 
 /-- `--defsym` replaces any other definition. An alias becomes one more symbol
 of the object that defines its target, so it moves with it. -/
@@ -42,6 +43,13 @@ def assign (r : Resolved) (d : Definition) : Result Resolved := do
   let (file,row) ← r.meaning d
   return (r.housed file).define k file row
 
+/-- GNU ld's default script assigns these names, even if a file or --defsym defines them. It only provides the others. -/
+def assignedNames : List String := ["_edata","__bss_start","_end"]
+
+/-- Give the layout a name that files define but an assignment changes. -/
+def overwrite (o : Options) (g : Global) : Global :=
+  if !o.lazy && o.script.isNone && assignedNames.contains g.name && g.own then {g with owner := .layout true} else g
+
 /-- Resolution with every option that concerns names. -/
 def adjust (o : Options) (r : Resolved) : Result Resolved := do
   let r ← o.definitions.foldlM assign r
@@ -49,7 +57,7 @@ def adjust (o : Options) (r : Resolved) : Result Resolved := do
     let found := (r.index[name]?).any fun k => r.globals[k]!.owner != .undefined
     require found s!"undefined reference to `{name}' named by --require-defined"
   let globals := r.globals.map fun g =>
-    if g.owner == .undefined && (o.tolerant || o.ignored.contains g.name) then {g with strong := false} else g
+    if g.owner == .undefined && (o.tolerant || o.ignored.contains g.name) then {g with strong := false, excused := g.strong && g.regular} else overwrite o g
   return {r with globals}
 
 /-- The names without a definition, for a message about each. -/

@@ -114,8 +114,7 @@ file can still be right.
   files in the same order, for all archives, groups, weak and COMMON definitions and COMDAT groups. How the words of a command become these archives and groups is only tested.
 
 Both leave out symbol versions in objects, as in `name@VERSION`, placement scripts, and symbol tables whose first row isn't empty. They also leave out definitions in
-sections that aren't loaded. There the stages of the reference for hosted programs differ from the short rules: they act as if such a name had no definition
-and load an archive member for it. GNU ld 2.42, LLD 18 and Bald take the definition, and so do the short rules.
+sections with SHF_EXCLUDE, which linkers drop. The reference acts as if such a name had no definition there, and the short rules don't.
 
 These theorems say that the reference and the description agree. A mistake that both make would stay unnoticed, so the tests against GNU ld still matter.
 No theorem is about an output file yet.

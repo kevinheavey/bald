@@ -291,9 +291,10 @@ versions were wrong, and the same cases can come up in the proofs:
   of two with its lowest set bit, and turns large COMMON symbols into ordinary ones. It also reads CREL
   tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.
 * GNU ld's default script assigns `_end`, `_edata` and `__bss_start` even if an input defines them, and so does Bald
-  in GNU mode. LLD keeps the input's definition, and so far the reference does too. Both linkers and Bald use the last
-  of several `--defsym` for one name, which the reference refuses. These are gaps in the reference, and `Asks` leaves
-  such links out (`Unassigned`) until it follows the linkers.
+  in GNU mode. LLD keeps the input's definition. The system stages follow the linkers, and take the freestanding
+  links in which an input defines one of them. Both linkers and Bald use the last
+  of several `--defsym` for one name, which the reference refuses. `Asks` leaves
+  such links out (`Unassigned`).
 * Bald defines `.startof.X` and `.sizeof.X` itself, as GNU ld does. `Broken.Reserved` did not allow these names.
 * Equal weak definitions and COMDAT groups go to the file that was loaded first. The set of
   loaded files does not decide that, so extraction also has to give their order.

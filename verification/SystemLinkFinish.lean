@@ -62,7 +62,7 @@ def imports (x : Image) : List Symbol :=
     let undefined := match x.plan.place k with | .shared .. | .missing => true | _ => false
     if undefined && g.regular && !copied.contains g.name then
       let name := (splitVersion g.name).1 ++ version
-      some {name := raw name, info := (if g.strong then 16 else 32)+x.plan.kind k, sect := 0}
+      some {name := raw name, info := (if g.firm then 16 else 32)+x.plan.kind k, sect := 0}
     else none
 
 /-- Relocations of a reversed constructor table no longer match the input. -/
@@ -116,6 +116,16 @@ def slim (f : LinkFinish.Options) (o : ObjectFile) : ObjectFile :=
 def edit (f : LinkFinish.Options) (o : Options) (name : String) (hide : Bool) (b : ByteArray) : Result ObjectFile := do
   let changed ← if f.wrap.isEmpty && !hide then pure none else LinkFinish.Options.plain {f with wrapOwn := o.lazy} name hide b
   slim f <$> Resolved.plain o <$> ObjectFile.read name (changed.getD b)
+
+/-- The name that GNU ld looks for in place of this one with `--wrap`, for a library or for the target of `--defsym`.
+LLD changes only the references of objects. -/
+def wrapped (f : LinkFinish.Options) (lld : Bool) (name : String) : String :=
+  if lld || f.wrap.isEmpty then name else spell (LinkEdit.wrapped f.wrap (raw name))
+
+/-- Apply them to a library. -/
+def library (f : LinkFinish.Options) (lld : Bool) (l : SharedFile) : SharedFile :=
+  if f.wrap.isEmpty then l else
+    {l with symbols := l.symbols.map fun s => if s.defined then s else {s with name := wrapped f lld s.name}}
 
 /-- Put the selected files in place of the inputs, in their folded form. The
 libraries that the first pass kept come after them, because definitions in

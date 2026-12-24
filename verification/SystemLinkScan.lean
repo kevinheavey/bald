@@ -63,6 +63,9 @@ def listed (o : Options) (name : String) : Bool :=
     let name := letters (splitVersion name).1
     o.patterns.any (·.test name)
 
+/-- What options for data name. GNU ld looks for a type of data, and LLD for one that is not a function. -/
+def isData (o : Options) (kind : Nat) : Bool := if o.lazy then kind != 2 && kind != 10 else kind == 1 || kind == 5
+
 /-- The names that a library symbol has for a program. A program publishes its definition of such a name, whether to
 satisfy a reference or to take the place of the library's definition. A version
 kept for old programs only stands for the same version here. LLD also looks for the default version by both names. -/
@@ -85,7 +88,9 @@ def exported (o : Options) (l : Linkage) : List Key :=
     let g := l.source.globals[k]!
     (g.visibility == 0 || g.visibility == 3) &&
       (match l.place k with
-        | .inside .. | .absolute _ | .layout _ => true
+        -- GNU ld also exports symbols of sections that are not in memory. Nothing can use them.
+        | .inside f n _ => l.source.files[f]!.sections[n]!.alloc
+        | .absolute _ | .layout _ => true
         | _ => false) &&
       -- `x@@V` has one row, under its plain name.
       (!CoreLink.Split.has g.name '@' || match l.definition k with
@@ -94,7 +99,7 @@ def exported (o : Options) (l : Linkage) : List Key :=
       (o.kind == .shared || o.exportDynamic || used.contains g.name ||
         -- For GNU ld, `x@@V` also answers to `x@V`.
         !o.lazy && ((l.definition k).any fun (_,s) => (definedNames s.name).any used.contains) ||
-        o.exportData && !((l.definition k).any fun (_,s) => s.kind == 2 || s.kind == 10) || listed o g.name)
+        o.exportData && (l.definition k).any (fun (_,s) => isData o s.kind) || listed o g.name)
 
 structure Plan where
   options : Options
@@ -142,9 +147,10 @@ def kind (k : Key) : Nat :=
 def function (k : Key) : Bool := p.kind k == 2 || p.kind k == 10
 def weak (k : Key) : Bool := p.link.source.globals[k]!.weak
 
-/-- Named by an option as open to interposition. -/
+/-- Named by an option as open to interposition. GNU ld also leaves thread-local names open if a list names others. -/
 def open' (k : Key) : Bool :=
-  p.options.exportData && !p.function k || listed p.options (p.label k)
+  p.options.exportData && isData p.options (p.kind k) || listed p.options (p.label k) ||
+    !p.options.lazy && p.kind k == 6 && (p.options.exportData || !p.options.patterns.isEmpty)
 
 /-- Whether the loader chooses the definition. This includes weak
 names which no input defines, unless there is no loader. -/
@@ -157,9 +163,9 @@ def dynamic (k : Key) : Bool :=
       match p.options.symbolic with
       | .none => true
       | .all => p.open' k
-      | .functions => p.open' k || !p.function k
+      | .functions => p.open' k || p.kind k == 6 || isData p.options (p.kind k)
       | .nonWeak => p.open' k || p.weak k
-      | .nonWeakFunctions => p.open' k || p.weak k || !p.function k
+      | .nonWeakFunctions => p.open' k || p.weak k || p.kind k == 6 || isData p.options (p.kind k)
 
 def indirect (k : Key) : Bool := !p.dynamic k && p.kind k == 10
 

@@ -33,7 +33,7 @@ inductive Hands (files : Files) (args : List String) : Job → Prop
 inductive AsksSystem (files : Files) (args : List String) : Selection → Prop
   | intro {j src o inputs p} : Hands files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
       (System.program j : Snapshot Selection).run files = .ok p → Covers p.options = true →
-      System.beyond src inputs p = none →
+      System.beyond inputs p = none →
       AsksSystem files args p
 
 /-- Inputs that contradict each other: two strong definitions of a name, or a use of a name that nothing defines. -/
@@ -263,6 +263,7 @@ theorem reference_clashes {files : Files} {args : List String} (clash : Clashes 
       simp only [Covers,Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at covers
       have same : c = d.allowing := by
         have := Request.choose_allowing once
+        simp only [SystemLink.request,eager] at chosen this
         exact Except.ok.inj (chosen.symm.trans this)
       subst same
       exact Request.choose_single once strict (Request.assigned_none _ covers.2) covers.1 twice

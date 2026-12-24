@@ -74,9 +74,8 @@ one word, "succeeds". The first half needs more because `Asks` names the finishe
 - Unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
-- Static links that need a GOT but no C library. Neither half covers them.
-- What stands in `System.beyond`. Each entry is a place where GNU ld and Bald follow a rule that the reference
-  lacks, or where Bald differs on purpose.
+- What stands in `System.beyond`, three kinds of links that real commands hardly have. [The roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
+  explains each of them.
 
 ## What is assumed
 
@@ -122,11 +121,15 @@ Results on 2026-12-24:
   record in `.eh_frame_hdr`, relocation or RELRO segment: all refused.
 - **Random flips**: 200 single bits in each of 15 files, compared with the older [comparison](system-link.md#comparing-other-linkers). Where they
   differ, the statement refuses a relocation without a symbol that names one, and accepts damage to unwind records of PLT code and to section headers.
-- **Random links** of objects, archives and libraries with a few names, in all kinds. In the last run (1,500 links from seed 60000), all three linkers
-  made 620 of them, and each file was right, apart from four of GNU ld (below). 42 were outside. The others were refused by all or by the reference,
-  almost always for an undefined or repeated name. About 8,000 earlier ones led to the entries of `System.beyond`.
-- **GNU ld 2.42 is wrong twice.** With `--gc-sections` it can drop an exported tentative definition that a library also defines. And with `-static-pie --export-dynamic` it leaves thread offsets for a loader that does not run. The statement refuses these
-  files, and a small C program linked that way crashes. Bald and the reference are right.
+- **Random links** of objects, archives and libraries with a few names, in all kinds, half of them with less common options such as `--wrap`, `--defsym`,
+  `--dynamic-list`, `--gc-keep-exported` and linker scripts like that of glibc. Each file of the reference and of Bald is right. A tenth of the
+  links that the reference accepts are outside. The others were refused by all or by the reference, almost always for an undefined or repeated name.
+- **GNU ld 2.42 is wrong in four cases**, which the test knows. In each one the files of Bald and the reference are right:
+  - With `-static-pie --export-dynamic`, it leaves thread offsets for a loader that does not run. A small C program linked that way crashes.
+  - `--defsym g=v+8` in a shared object exports `g` with SHN_ABS, so the loader doesn't add the load address, and a data word
+    that names `g` has no relocation. Programs that use `g` crash.
+  - With `--gc-sections`, it doesn't export a tentative definition if a library before it has the name too.
+  - It can keep a PLT entry for `__tls_get_addr` that nothing uses, and the program then needs a definition.
 
 Checking its own file takes a third of the reference's time for a static C program, and about a sixth for a static C++ program or a Rust `dylib` with the
 whole standard library. Compiled as in CI (`--opt 1`), and with this check, the reference needs 0.1 seconds of processor time for a small dynamic C

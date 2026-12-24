@@ -135,6 +135,9 @@ private theorem load_more {c d : Choosing} {x : Candidate} (ok : c.load x = .ok 
     obtain ⟨a,one,t,two,rfl⟩ := ok
     exact ⟨a,one,t,add_more two,rfl⟩
 
+private theorem arrange_allowing (c : Choosing) : c.arrange.allowing = c.allowing.arrange := by
+  unfold Choosing.arrange Choosing.places Choosing.allowing; dsimp only; split <;> rfl
+
 /-- If the link has a selection without the option, it has the same one with it. -/
 theorem Request.choose_allowing {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c) :
     ({q with multiple := true} : Request).choose inputs = .ok c.allowing := by
@@ -145,7 +148,10 @@ theorem Request.choose_allowing {q : Request} {inputs : List Input} {c : Choosin
   obtain ⟨u,added,start⟩ := bind_ok.mp start
   cases start
   refine bind_ok.mpr ⟨_,bind_ok.mpr ⟨u,add_more added,rfl⟩,bind_ok.mpr ⟨t,asked,?_⟩⟩
-  exact search_map (φ := Choosing.allowing) (fun s m => by cases m <;> rfl) (fun _ _ _ => load_more) ok
+  obtain ⟨d,ran,eq⟩ := bind_ok.mp ok
+  cases eq
+  refine bind_ok.mpr ⟨_,search_map (φ := Choosing.allowing) (fun s m => by cases m <;> rfl) (fun _ _ _ => load_more) ran,?_⟩
+  rw [arrange_allowing]; rfl
 
 /-! ## Without it there are none -/
 

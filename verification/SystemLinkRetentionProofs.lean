@@ -19,6 +19,8 @@ structure Look where
 
 /-- Whether the link uses the library, wherever else its SONAME occurs. -/
 def Look.used (x : Look) : Bool :=
+  (x.summary.offers.any fun o => o.claim == .shared .replaces &&
+    ((x.state.table.find? o.name).bind (·.chosen)).any (·.claim matches .common _ _ false)) ||
   x.always || x.summary.offers.any fun o => (x.state.table.find? o.name).any fun g =>
     g.missing && (g.strict || !x.state.libraries.any (·.needed.contains x.lib.soname))
 
@@ -34,7 +36,9 @@ private theorem rows_numbers (i : Nat) (xs : List Look) : (rows i xs).map Select
   | cons x xs ih => simp [rows,ih,Look.row,List.range'_succ]
 
 private theorem wants_shared (x : Look) :
-    x.state.wants (.shared x.lib x.always x.summary) = (!x.state.libraries.any (·.soname == x.lib.soname) && x.used) := rfl
+    search.wants x.state (.shared x.lib x.always x.summary) = (!x.state.libraries.any (·.soname == x.lib.soname) && x.used) := by
+  change (_ && _ || _ && _) = _
+  rw [← Bool.and_or_distrib_left,← Bool.or_assoc]; rfl
 
 /-- The libraries that a search looked at, each with the state at that moment. -/
 theorem visits_retained {c d : Choosing} {vs : List (Candidate × Bool)} (h : Visits search c vs d) {kept : List Select.Library}
@@ -44,7 +48,7 @@ theorem visits_retained {c d : Choosing} {vs : List (Candidate × Bool)} (h : Vi
       ((rows i looks).foldl Select.keep kept).map Select.Library.soname = d.sonames.map letters := by
   have step : ∀ (c : Choosing) (kept : List Select.Library), kept.map Select.Library.soname = c.sonames.map letters → ∀ (l : SharedFile) (always : Bool) s i,
       (Select.keep kept (Look.row ⟨c,l,always,s⟩ i)).map Select.Library.soname =
-        if c.wants (.shared l always s) = true then (c.sonames ++ [l.soname]).map letters else c.sonames.map letters := by
+        if search.wants c (.shared l always s) = true then (c.sonames ++ [l.soname]).map letters else c.sonames.map letters := by
     intro c kept same l always s i
     have seen : kept.any (fun x => x.soname == letters l.soname) = c.libraries.any (·.soname == l.soname) := by
       have := congrArg (List.any · (· == letters l.soname)) same
@@ -70,7 +74,7 @@ theorem visits_retained {c d : Choosing} {vs : List (Candidate × Bool)} (h : Vi
     | shared l always sum =>
       have names : t.sonames = s.sonames ++ [l.soname] := by unfold sonames; rw [grow]; simp [Candidate.library?]
       have one := step s kept same l always sum i
-      have wanted' : s.wants (.shared l always sum) = true := wanted
+      have wanted' : search.wants s (.shared l always sum) = true := wanted
       rw [ite_eq_left wanted',← names] at one
       obtain ⟨looks,libs,states,last⟩ := ih one (i+1)
       refine ⟨⟨s,l,always,sum⟩::looks,by rw [List.map_cons,libs]; rfl,fun x hx => ?_,last⟩
@@ -85,8 +89,8 @@ theorem visits_retained {c d : Choosing} {vs : List (Candidate × Bool)} (h : Vi
         obtain ⟨before,v⟩ := states x hx; exact ⟨_,.skip unwanted v⟩,last⟩
     | shared l always sum =>
       have one := step s kept same l always sum i
-      have no : ¬s.wants (.shared l always sum) = true := by
-        rw [show s.wants (.shared l always sum) = false from unwanted]; simp
+      have no : ¬search.wants s (.shared l always sum) = true := by
+        rw [unwanted]; simp
       rw [ite_eq_right no] at one
       obtain ⟨looks,libs,states,last⟩ := ih one (i+1)
       refine ⟨⟨s,l,always,sum⟩::looks,by rw [List.map_cons,libs]; rfl,fun x hx => ?_,last⟩
