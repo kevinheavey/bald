@@ -10,6 +10,9 @@ use rustc_hash::FxHashSet;
 /// Where the command line first asks for each library by name (`-l`), told
 /// by the relink (`note`): `Shelf::order` has only the inputs given by path.
 static LIBRARIES: bald_par::Mutex<Vec<(String, usize)>> = bald_par::Mutex::new(Vec::new());
+/// The inputs that a link takes whether anything asks for them or not, not
+/// being given under `--as-needed`: by name, and by path.
+static TAKEN: bald_par::Mutex<(Vec<String>, Vec<String>)> = bald_par::Mutex::new((Vec::new(), Vec::new()));
 
 pub fn note(inputs: &[Input<'_>]) {
     let named = inputs.iter().enumerate().filter_map(|(at, input)| match &input.kind {
@@ -18,6 +21,15 @@ pub fn note(inputs: &[Input<'_>]) {
     });
     let named: Vec<_> = named.collect();
     LIBRARIES.with(move |libraries| *libraries = named);
+    let (mut names, mut paths) = (Vec::new(), Vec::new());
+    for input in inputs.iter().filter(|input| !input.as_needed) {
+        match &input.kind {
+            InputKind::Lib(name) => names.push(name.clone()),
+            InputKind::File(path) => paths.push(path.to_string()),
+            InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Framework(_) => {}
+        }
+    }
+    TAKEN.with(move |taken| *taken = (names, paths));
 }
 
 /// Whether a search for the library `name` may find the file called `file`:
@@ -38,6 +50,13 @@ impl Shelf<'_, '_, '_> {
         let by_name = LIBRARIES
             .with(|libraries| libraries.iter().find(|(name, _)| found_as(name, file)).map(|&(_, place)| place));
         by_path.into_iter().chain(by_name).min()
+    }
+    /// Whether the link takes the library at `path` only if something asks for it, as far as is told.
+    pub fn as_needed(&self, path: &str) -> bool {
+        let file = path.rsplit('/').next().unwrap_or(path);
+        !TAKEN.with(|(names, paths)| {
+            names.iter().any(|name| found_as(name, file)) || paths.iter().any(|given| given == path)
+        })
     }
     /// The names (by the index's hash) the shared libraries define that may
     /// come before the last of `archives`. A library or an archive the
