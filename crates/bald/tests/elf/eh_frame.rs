@@ -412,6 +412,22 @@ fn a_kept_frame_does_not_keep_the_merged_strings_of_dead_functions() {
     }
 }
 
+/// LLD keeps both tables. See compatibility.md.
+#[test]
+fn lld_mode_drops_the_tables_of_dead_functions() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "dead.s",
+        ".section .text._start,\"ax\"\n.globl _start\n_start:\n.cfi_startproc\n.cfi_lsda 0x1b, .Llive\nret\n.cfi_endproc\n\
+         .section .text.dead,\"ax\"\n.globl dead\ndead:\n.cfi_startproc\n.cfi_lsda 0x1b, .Ldead\nret\n.cfi_endproc\n\
+         .section .live,\"a\"\n.Llive: .long 1\n.section .dead,\"a\"\n.Ldead: .long 2\n",
+    );
+    let (exe, out) = t.link(&["-flavor", "ld.lld", "--gc-sections", "--entry=_start"]);
+    assert_success(&out);
+    let sections = readelf_stdout(&["-SW"], &exe);
+    assert!(sections.contains(" .live ") && !sections.contains(" .dead "), "{sections}");
+}
+
 /// GNU ld's own default script with its `.eh_frame` description replaced.
 fn default_script_with_eh_frame(t: &TestDir, eh_frame: &str) -> Option<std::path::PathBuf> {
     let Some(ld) = system_ld() else {
