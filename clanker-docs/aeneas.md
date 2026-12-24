@@ -501,7 +501,7 @@ The suite replaced 379 Kani harnesses:
   [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions and
   reports no contested name loads the members that the reference loads as it goes through the
   archives and groups, in any queue order. Its steps are written by hand after `serial_step`,
-  `append_rows` and the claims of `Chosen`, which do not translate, and it takes the contents of
+  `append_rows` and the claims of `Chosen`, which the pinned Aeneas does not translate, and it takes the contents of
   the table and of the live flags as given. It leaves out tentative definitions, and archives
   with a name in two members.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
@@ -1241,6 +1241,9 @@ and leave Bald's faster code as it is.
 | An `Option<&[T]>` matched in a loop | `file_mask` | A helper function that gets the slice and the index |
 | A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
 | An `if` that stores a borrowed value in a struct behind `&mut`, with code after it ("Nested borrows") | `Cache::resolve` in `bald-output-apply-merge` | Return from each branch |
+| `let Some(x) = rows[i] else`: the value is read by one index and its content by another ("Not allowed to expand enumerations") | `multi_names_at` in `bald-resolve-extract-chosen` | `let Some(&Some(x)) = rows.get(i) else` |
+| A trait implementor that holds `&mut` borrows (ill-typed) | The recorder in `bald-resolve-extract-drain` | Pass what it changes as arguments of the method |
+| A tuple parameter with both `&mut` and `&` borrows of one lifetime | `serial_step` | Separate parameters |
 
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
