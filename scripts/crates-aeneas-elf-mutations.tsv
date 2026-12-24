@@ -648,9 +648,9 @@ ImportPointer	reloc-scan-x86-64-imports	src/lib.rs	RK_ABSREF => out.import(globa
 ImportRefuse	reloc-scan-x86-64-imports	src/lib.rs	&& (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx))	&& (s.cx.common.lld || !s.cx.ignored_undefined(s.gidx))	none	some [1]	ImportShared	exported_distance
 ScatteredNames	resolve-names	src/scatter.rs	cursor[shard] = at + 1;	cursor[shard] = at;	some [1, 0, 2]	some [1, 0, 1]	ScatteredNames	scattered
 NumberedNames	resolve-names	src/number.rs	symbols.number(at, local);	symbols.number(at, if local < keyed { local } else { keyed });	some (2, [7, 8, 7])	some (2, [7, 7, 7])	NumberedNames	numbered
-GotRepeats	got-types	src/lib.rs	self.size += entry.size(self.word);	self.size += self.word;	some ([0, 8, 24], 32)	some ([0, 8, 16], 24)	GotAdds	add_exact
-GotThreads	got-types	src/local.rs	Self::ThreadOffsets(values) => values.get(global.index()),	Self::ThreadOffsets(values) => values.get(global.index() / 2),	some (some 8)	some (some 0)	GotLookup	get_exact
-GotStreamed	got-types	src/lib.rs	self.entries.push((entry, self.size));	self.entries.push((entry, self.size + 1));	some (true, [0, 8, 16], 24)	some (true, [0, 9, 17], 24)	GotStream	Holds.stream
+GotRepeats	layout-ifunc-aliases	got-types:src/lib.rs	self.size += entry.size(self.word);	self.size += self.word;	some ([0, 8, 24], 32)	some ([0, 8, 16], 24)	GotAdds	add_exact
+GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(values) => values.get(global.index()),	Self::ThreadOffsets(values) => values.get(global.index() / 2),	some (some 8)	some (some 0)	GotLookup	get_exact
+GotStreamed	layout-ifunc-aliases	got-types:src/lib.rs	self.entries.push((entry, self.size));	self.entries.push((entry, self.size + 1));	some (true, [0, 8, 16], 24)	some (true, [0, 9, 17], 24)	GotStream	Holds.stream
 ImportsTwice	layout-import-flags	src/lib.rs	if flags.0 == 0 {	if flags.0 != 1 {	some ([5, 3], [10])	some ([5, 3, 5], [10])	ImportLists	listed
 SlotKinds	layout-dyn-imports	src/lib.rs	Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })	Ok(Slot::Plt { canonical: candidate.flags.abs_ref() })	[some 2, some 3, some 4, some 5]	[some 2, some 2, some 4, some 5]	ImportKinds	classified
 SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportSlots	enter

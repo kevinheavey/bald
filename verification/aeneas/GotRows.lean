@@ -1,6 +1,6 @@
 import GotAdds
 /-! The table of the GOT after any number of demands: one slot for each key, in the order of first use, without gaps. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_got_types FirstUses SlotPlaces
+open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases bald_layout_ifunc_aliases.bald_got_types FirstUses SlotPlaces
 namespace GotTables
 open bald_got_key (GotEntry)
 

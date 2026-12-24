@@ -1,6 +1,6 @@
 import GotLookup
 /-! What `GotTable::add` does with a key: nothing if it has a slot, and otherwise it gets the next one. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_got_types
+open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases bald_layout_ifunc_aliases.bald_got_types
 set_option linter.unusedSimpArgs false
 namespace GotTables
 open bald_got_key (GotEntry GotTarget)

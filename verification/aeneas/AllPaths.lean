@@ -19,6 +19,11 @@ theorem Every.step {P : α → Prop} {m : Result β} {k : β → Result α} (res
   obtain ⟨x,first,run⟩ := this
   exact rest x first r run
 
+/-- The same if it is known what the first step returns. -/
+theorem Every.known {P : α → Prop} {m : Result β} {k : β → Result α} {x : β} (run : m = ok x) (rest : Every (k x) P) : Every (Bind.bind m k) P := by
+  rw [run]
+  exact fun r go => rest r ((bind_tc_ok x k).symm.trans go)
+
 theorem Every.either {P : α → Prop} {c : Prop} [Decidable c] {a b : Result α} (x : c → Every a P) (y : ¬c → Every b P) : Every (if c then a else b) P := by
   by_cases h : c
   · rw [ite_eq_left h]; exact x h

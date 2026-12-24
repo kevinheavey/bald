@@ -1,8 +1,8 @@
-import GotTypes
+import LayoutIfuncAliases
 import Straight
 import SlotPlaces
 /-! The two indexes of the GOT's table: words in a row for the keys that most files use, and a hash map for the others. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_got_types
+open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases bald_layout_ifunc_aliases.bald_got_types
 set_option linter.unusedSimpArgs false
 namespace GotTables
 open bald_got_key (GotEntry GotTarget)

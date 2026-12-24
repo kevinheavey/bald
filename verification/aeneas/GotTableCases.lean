@@ -1,7 +1,7 @@
-import GotTypes
+import LayoutIfuncAliases
 
 /-! Tables of the GOT with one key of each index, a key of two words and a repeat. -/
-open Aeneas Aeneas.Std Result bald_got_types
+open Aeneas Aeneas.Std Result bald_layout_ifunc_aliases bald_layout_ifunc_aliases.bald_got_types
 namespace GotTableCases
 
 private def global (n : Nat) : bald_input_types.GlobalId := ⟨BitVec.ofNat 32 n⟩
