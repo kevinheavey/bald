@@ -150,6 +150,22 @@ modules = { Straight = [], PartialLoop = [], DefinitionRows = ["located", "rows_
 "P.Insts.CoreOpsFunctionFnMutTupleShared0VecUsize.call_mut" = "fun f v => do let n ← f v; ok (n, f)"
 "bald_parallel_write.append_runs" = "fun _ _ out runs => loop (fun ((runs, out) : T2 × alloc.vec.Vec T) => do let (run, runs) ← coreitertraitsiteratorIteratorT2SharedRSliceInst.next runs; match run with | none => ok (.done out) | some run => do let out ← alloc.vec.Vec.extend_from_slice coremarkerCopyInst.cloneInst out run; ok (.cont (runs, out))) (runs, out)"
 
+# The section that a row of the symbol table names.
+[elf-replace-headers]
+roots = ["crate::holder"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_spans::cursor::_"]
+labels = true
+cases = "HolderCases"
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Holder = ["holder_exact"] }
+
+# Where a relocation finds its symbol after the dynamic symbol table was made again.
+[elf-replace-dynsym]
+roots = ["crate::symbol_indices"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_unbind::GONE"]
+labels = true
+cases = "RenumberedCases"
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Renumbered = ["numbers_exact"] }
+
 [elf-replace-arch]
 roots = ["crate::Machine::stub", "crate::Machine::thunk", "crate::Machine::entry_slot", "crate::Machine::thunk_size", "crate::Machine::stub_size"]
 cases = "PatchJumpsCases"

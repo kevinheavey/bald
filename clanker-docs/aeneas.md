@@ -987,6 +987,13 @@ The suite replaced 379 Kani harnesses:
 - [DefinitionRows](../verification/aeneas/DefinitionRows.lean): exactly a live definition with a name
   and an address gets rows in a relinked symbol table. The ordinary row describes the body, and the
   exported one keeps the address other objects use, with the size of the jump there if a function moved.
+- [KeptRows](../verification/aeneas/KeptRows.lean): a patch filters the old `.symtab` on every thread. For any number of threads and any
+  division, the result is the rows that `keep` keeps, in table order, or its first refusal. `keep` is a parameter.
+- [Holder](../verification/aeneas/Holder.lean): the section that a row of `.symtab` names has its address, or ends there if none has it.
+  If none ends there either, the symbol is absolute. The ranges of the patch's own sections and arrays are parameters.
+- [Renumbered](../verification/aeneas/Renumbered.lean): after a patch makes `.dynsym` again, each number that relocations use for a symbol
+  leads to the row that now comes from it, or says that the symbol went. New imports and new exports have the numbers that relocations
+  already gave them. It assumes fewer than 2³² symbols.
 - [ReservedRoom](../verification/aeneas/ReservedRoom.lean): the first patch keeps a table and the room
   after it exactly if one LOAD maps all of it from the file and no other section has a byte there, for
   any segments and sections (Kani checked one segment and two sections).
