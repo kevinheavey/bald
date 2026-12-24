@@ -106,18 +106,18 @@ structure Located (us : List (Parsed σ)) (b : Binding σ) (a : Addresses) (c : 
 
 /-- A COMMON symbol that the program uses lies in the row that Bald has for its name. -/
 theorem common_row {d : Demand} {sizes i ps} {q : Sections} {g : Plan} {us : List (Parsed σ)} (input : t.job.source.input = i)
-    (sited : Sited t) (scanned : Scanned t) (arranged : Arranged d sizes q m b t g) (merged : Merged q m b t g)
+    (arranged : Arranged d sizes q m b t g) (merged : Merged q m b t g)
     (numbered : Numbered q m b i) (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b)
-    (known : Commons i ps t) {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0) (uses : t.Uses s.name)
+    (known : Commons i ps t) {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0)
     {n : Nat} {u} (found : b.of us file sym = some u) (here : b.globals[n]? = some u) {def_} (win : oracle i (key s.name) = some def_)
-    (own : def_.sectionId = LinkIndex.inputCommon + LinkIndex.stride * key s.name) :
+    (has_ : t.Has def_) (own : def_.sectionId = LinkIndex.inputCommon + LinkIndex.stride * key s.name) :
     ∃ p ∈ g.parts t, p.block.id = def_.sectionId ∧ Entities.divided g.entries def_.sectionId = false ∧
       ∃ id, id.val = n ∧ (id,(g.place def_.sectionId).1,(g.place def_.sectionId).2) ∈ q.commons := by
   subst input
   have common : def_.sectionId % LinkIndex.stride = LinkIndex.inputCommon := by
     rw [own]
     exact (LinkIndex.split (by decide)).2
-  obtain ⟨p,mp,id⟩ := (scanned.placed sited uses win).resolve_right fun out => known.constants _ out common
+  obtain ⟨p,mp,id⟩ := has_.resolve_right fun out => known.constants _ out common
   have whole : ∀ e ∈ g.entries, e.owner ≠ p.block.id := merged.whole fun x mx eq => by
     rw [known.writable x (inside x (List.mem_append_left _ mx)) (by rw [eq,id,common])]
     decide
@@ -140,25 +140,23 @@ theorem common_row {d : Demand} {sizes i ps} {q : Sections} {g : Plan} {us : Lis
   · unfold LinkIndex.stride at number
     omega
 
-/-- The field `values` of `Addressed` for names. -/
-theorem values {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i)
+/-- A symbol whose definition has a place gets the address of the definition. -/
+theorem value {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i)
     (selects : BaldStage.Selects d t) (decoded : BaldStage.Decoded d opt i ps) (scanned : Scanned t)
     (arranged : Arranged d sizes q m b t g) (merged : Merged q m b t g) (numbered : Numbered q m b i)
     (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) (assigned : Assigned us b q a c)
-    (located : Located us b a c d raw m t g i) :
-    ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 → t.Uses s.name → ∀ def_,
-      oracle t.job.source.input (key s.name) = some def_ → ∀ x, g.address (g.layout a t) def_ = some x →
-        a.values file sym = x := by
+    (located : Located us b a c d raw m t g i) {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0) {def_}
+    (win : oracle t.job.source.input (key s.name) = some def_) (has_ : t.Has def_) {x}
+    (gives : g.address (g.layout a t) def_ = some x) : a.values file sym = x := by
   subst input
   have sited := BaldStage.sited selects
   have known := commons_of decoded selects
-  intro file sym s use global uses def_ win x gives
   obtain ⟨u,found,same⟩ := bound.names file sym s use global
   rcases same with same | ⟨_,some_,lost⟩
-  case inr => exact absurd (Option.some.inj (some_.symm.trans win) ▸ lost) (BaldStage.usable selects scanned decoded rfl inside _ _ uses win)
+  case inr => exact absurd (Option.some.inj (some_.symm.trans win) ▸ lost) (BaldStage.has_place selects decoded rfl inside has_ win)
   -- A definition outside of all parts is a constant.
   have constant (none_ : ∀ p ∈ ps, p.block.id ≠ def_.sectionId) : x = def_.value := by
-    rcases scanned.placed sited uses win with ⟨p,mp,own⟩ | outside
+    rcases has_ with ⟨p,mp,own⟩ | outside
     · exact absurd own (none_ p (inside p mp))
     · exact BaldStage.address_constant sited scanned merged outside gives
   obtain ⟨n,h,old,v,here,kinds,runs,value,row⟩ := assigned.value file sym u found
@@ -172,8 +170,8 @@ theorem values {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw u
     rw [value,GlobalValues.common hd runs]
     obtain ⟨_,some_,zero,_,number,_⟩ := same
     obtain rfl := Option.some.inj (some_.symm.trans win)
-    obtain ⟨p,mp,own,whole,id,eq,mem⟩ := common_row (us := us) rfl sited scanned arranged merged numbered inside names known use global
-      uses found here win number
+    obtain ⟨p,mp,own,whole,id,eq,mem⟩ := common_row (us := us) rfl arranged merged numbered inside names known use global
+      found here win has_ number
     obtain ⟨o,here,is⟩ := row id _ _ eq mem
     unfold Plan.address at gives
     rw [whole] at gives
@@ -202,8 +200,49 @@ theorem values {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw u
     rw [value,constant none_,zero]
     exact GlobalValues.gone (.inr ⟨_,hd⟩) runs
 
+/-- The field `values` of `Addressed` for names. -/
+theorem values {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i)
+    (selects : BaldStage.Selects d t) (decoded : BaldStage.Decoded d opt i ps) (scanned : Scanned t)
+    (arranged : Arranged d sizes q m b t g) (merged : Merged q m b t g) (numbered : Numbered q m b i)
+    (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) (assigned : Assigned us b q a c)
+    (located : Located us b a c d raw m t g i) :
+    ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 → t.Uses s.name → ∀ def_,
+      oracle t.job.source.input (key s.name) = some def_ → ∀ x, g.address (g.layout a t) def_ = some x →
+        a.values file sym = x := fun _ _ _ use global uses _ win _ gives =>
+  value bound input selects decoded scanned arranged merged numbered inside names assigned located use global win
+    (scanned.placed (BaldStage.sited selects) uses win) gives
+
+/-- **The field `entry` of `Addressed`.** `finish` takes the value of the global that `resolution` has for the name of the
+entry, which some input file defines. The definition lies in code that is not merged. -/
+theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i)
+    (selects : BaldStage.Selects d t) (decoded : BaldStage.Decoded d opt i ps) (scanned : Scanned t)
+    (arranged : Arranged d sizes q m b t g) (merged : Merged q m b t g) (numbered : Numbered q m b i)
+    (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) (assigned : Assigned us b q a c)
+    (located : Located us b a c d raw m t g i) (start : (LinkResolve.winners i).find (key opt.start.bytes) = some t.job.start)
+    {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0) (named : s.name = opt.start.bytes)
+    (taken : a.entry = a.values file sym) {p : Part} (mp : p ∈ t.job.parts) (own : p.block.id = t.job.start.sectionId)
+    (whole : ∀ e ∈ g.entries, e.owner ≠ p.block.id) : a.entry = target (g.layout a t) (g.cut t).start := by
+  subst input
+  have win : oracle t.job.source.input (key s.name) = some t.job.start := by
+    rw [named,← start]
+    exact (congrFun (lookup_oracle _) _).symm
+  have all := List.mem_append_left t.tls mp
+  obtain ⟨x,mx,id⟩ := BaldStage.whole_part all whole
+  rw [taken,(BaldStage.cut_options g t).2]
+  refine value bound rfl selects decoded scanned arranged merged numbered inside names assigned located use global win
+    (.inl ⟨p,all,own⟩) ?_
+  unfold Plan.address
+  rw [show Entities.divided g.entries t.job.start.sectionId = false from
+    List.any_eq_false.mpr fun e me => by simpa [← own] using whole e me]
+  rw [ite_eq_right (by simp),ite_eq_left]
+  refine List.any_eq_true.mpr ⟨g.base a x,List.mem_append_left _ (List.mem_map_of_mem mx),?_⟩
+  rw [BaldStage.base_id,id,own]
+  exact beq_self_eq_true _
+
 #print axioms commons_of
 #print axioms common_row
 #print axioms missing
+#print axioms value
 #print axioms values
+#print axioms entry
 end GlobalStage
