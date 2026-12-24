@@ -100,7 +100,7 @@ def MergeExactWord : Option (Nat × Nat × Nat × Bool) := got (do
 
 def table : Result Table := do
   let slots ← empty_slots 16#usize
-  ok ⟨slots,alloc.vec.Vec.from [0#u64] (by first | (simp; done) | (simp; scalar_tac)),0#usize,()⟩
+  ok ⟨slots,alloc.vec.Vec.from [0#u64] (by first | (simp; done) | (simp; scalar_tac)),0#usize⟩
 
 /-- Two fragments whose first hashes are equal. -/
 def MergeProbed : Option (Nat × Bool) := got (do
@@ -139,5 +139,96 @@ def units : Slice Std.U8 := slice ((List.range 36).map fun i => if i / 2 ∈ [1,
 
 def MergeUnits : Option (Bool × List Nat) := got (bald_layout_bin_merge_scan.split lengths units true 2#usize false [])
 def MergeConstants : Option (Bool × List Nat) := got (bald_layout_bin_merge_scan.split lengths data false 2#usize false [])
+
+/-- Three strings cut into parts of at least two bytes. -/
+def PartsCut : Option (List (Nat × Nat)) := got (do
+  let ps ← bald_layout_bin_merge_parts.cut (slice [97#u8,0#u8,98#u8,99#u8,0#u8,100#u8,0#u8]) 2#usize
+  ok (ps.val.map fun r => (r.start.val,r.end.val)))
+
+/-- Four fragments in two parts. The first part has two of the second shard. -/
+def filled : Result (ScanSec 3#usize) := do
+  let one_ : bald_layout_bin_merge_parts.Part 2#usize := ⟨⟨0#usize,7#usize⟩,alloc.vec.Vec.from [⟨one,0#u64,5#u32⟩,⟨one,0#u64,2#u32⟩] (by simp; scalar_tac),Array.make 2#usize [0#u32,2#u32]⟩
+  let two : bald_layout_bin_merge_parts.Part 2#usize := ⟨⟨7#usize,14#usize⟩,alloc.vec.Vec.from [⟨0#u64,0#u64,3#u32⟩,⟨one,0#u64,4#u32⟩] (by simp; scalar_tac),Array.make 2#usize [1#u32,1#u32]⟩
+  bald_layout_bin_merge_parts.bucket 3#usize .alone () (slice [one_,two])
+def PartsFilled : Option (List Nat) := got (do let s ← filled; ok (s.frags.val.map (·.in_off.val)))
+def PartsOffsets : Option (List Nat) := got (do let s ← filled; ok (s.offsets.val.map (·.val)))
+
+def nothing : core.ops.function.Fn Unit Std.U64 Unit := ⟨⟨⟨fun _ _ => ok ()⟩,fun f _ => ok ((),f)⟩,fun _ _ => ok ()⟩
+
+/-- The hashes and lengths of two strings. -/
+def PartsScanned : Option (List (Nat × Nat)) := got (do
+  let p ← bald_layout_bin_merge_scan.scan_part nothing (slice [97#u8,0#u8,98#u8,99#u8,0#u8])
+    (⟨⟨0#usize,5#usize⟩,alloc.vec.Vec.new _,Array.make 2#usize [0#u32,0#u32]⟩ : bald_layout_bin_merge_parts.Part 2#usize) false ()
+  ok (p.fragments.val.map fun f => (f.h.val,f.len.val)))
+
+def MergeStays : Option (List Nat) := got (do
+  let r ← bald_layout_bin_merge_names.kept.kept_positions (slice [⟨0#u32,1#u32⟩,⟨0#u32,2#u32⟩,⟨1#u32,5#u32⟩]) (slice [⟨0#u32,2#u32⟩,⟨1#u32,5#u32⟩])
+  ok ((r.map fun v => v.val.map (·.val)).getD []))
+
+def MergePicked : Option (List Nat) := got (do
+  let r ← bald_layout_bin_merge_names.kept.pick core.marker.CopyU8 (slice [5#u8,6#u8,7#u8]) (slice [1#usize,2#usize])
+  ok (r.val.map (·.val)))
+
+open bald_layout_bin_merge_grouped in
+/-- A record of a hash, a place, its section and its number there. -/
+def rec_ (h : Std.U64) (at_ input fragment : Std.U32) : Rec := ⟨h,0#u64,2#u32,at_,input,fragment⟩
+
+/-- Where three records start after the sort. The second shard has two of them. -/
+def GroupSorted : Option (List Nat) := got (do
+  let blank := rec_ 0#u64 9#u32 0#u32 0#u32
+  let (_,placed) ← bald_layout_bin_merge_grouped.place_records
+    (slice [rec_ one 0#u32 0#u32 0#u32,rec_ one 5#u32 0#u32 1#u32,rec_ 0#u64 7#u32 0#u32 2#u32]) (slice [blank,blank,blank])
+  ok (placed.val.map (·.in_off.val)))
+
+/-- The starts of two sections with two and three fragments. -/
+def GroupNumbered : Option (List Nat) := got (do
+  let starts ← bald_layout_bin_merge_grouped.frag_starts
+    (slice [⟨alloc.vec.Vec.new _,Array.repeat 33#usize 0#u32,alloc.vec.Vec.from [2#u32,3#u32] (by simp; scalar_tac)⟩]) 2#usize
+  ok (starts.val.map (·.val)))
+
+/-- Rows that must be the ones given here. -/
+def expected : bald_layout_bin_merge_grouped.Rows (List (Nat × Nat × Nat × Bool)) :=
+  ⟨fun all slot row => if all[slot.val]? = some (rows row) then ok () else fail .undef⟩
+
+def silent : bald_layout_bin_merge_grouped.Sink Unit := ⟨fun s _ _ => ok s,fun s _ _ _ _ => ok s⟩
+
+/-- The bytes that one shard keeps of two equal strings. -/
+def GroupPlaced : Option (List Nat) := got (do
+  let t ← table
+  let (_,_,sizes,_) ← bald_layout_bin_merge_grouped.place_run expected silent (slice [rec_ one 0#u32 0#u32 0#u32,rec_ one 2#u32 0#u32 1#u32]) 1#usize
+    (slice [0#usize]) ⟨slice [0#u32],slice [1#u64],slice [slice [97#u8,0#u8,97#u8,0#u8]]⟩ (slice [t]) (slice [0#u64]) (slice [1#u64])
+    ⟨core.num.U32.MAX,0#usize,1#u64⟩ [(0,0,2,true),(2,0,2,false)] ()
+  ok (sizes.val.map (·.val)))
+
+/-- The slots and the words of marks of a new table. -/
+def MergeRoomy : Option (Nat × Nat) := got (do
+  let t ← Table.with_capacity 100#usize
+  ok (t.slots.val.length,t.occupied.val.length))
+
+/-- The entries and the bases of an index over three fragments. The first one is longer than a block. -/
+def MergeIndexed : Option (Nat × Nat) := got (do
+  let r ← bald_merge_radix.OrderedRadix.new true 3#usize
+  let r ← r.push 0#u32 0#u32
+  let r ← r.push 1#u32 20000#u32
+  let r ← r.push 2#u32 20001#u32
+  let map ← r.finish ()
+  match (map : bald_merge_radix.Slots) with
+  | .Compact fine coarse => ok (fine.val.length,coarse.val.length)
+  | .Wide _ => fail .panic)
+
+/-- The length of the second long fragment. -/
+def MergeListed : Option Nat := got (do
+  let l ← LongFrag.at (slice [⟨0#u32,3000#u32⟩,⟨3000#u32,4000#u32⟩]) 3000#u32
+  ok l.val)
+
+/-- The number and the start of each record of two sections, with two and one fragments. -/
+def GroupRecorded : Option (List (Nat × Nat × Nat)) := got (do
+  let s : bald_layout_bin_merge_grouped.Recorder := ⟨alloc.vec.Vec.new _,0#u32,0#u32,0#u32,false⟩
+  let s ← s.start 4#u32
+  let s ← s.note one 1#u64 5#u32
+  let s ← s.note one 2#u64 2#u32
+  let s ← s.start 5#u32
+  let s ← s.note one 3#u64 9#u32
+  ok (s.records.val.map fun r => (r.input.val,r.fragment.val,r.in_off.val)))
 
 end MergeTableCases

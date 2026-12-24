@@ -61,3 +61,7 @@ skipping: cannot link bald beside no helper: Invalid cross-device link .*
 # References the job does not build.
 skipping: no reference mold \(set BALD_MOLD\)
 skipping: .*/reloc-grid/binutils-.* missing \(scripts/reloc-grid/fetch-binutils\.sh\)
+
+# The deep validation image has no CMake; the test checks the README before it
+# skips.
+skipping: needs cmake and clang

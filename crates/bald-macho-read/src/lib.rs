@@ -38,6 +38,42 @@ pub fn supports_platform(data: &[u8], expected: u32) -> Result<bool> {
     Ok(false)
 }
 
+/// `error` from reading `name`, which it names once.
+#[cold]
+pub fn error_in(name: &str, error: anyhow::Error) -> anyhow::Error {
+    if error.to_string().starts_with(name) { error } else { error.context(name.to_owned()) }
+}
+
+/// The SDK version of an image's version command, if it has one.
+pub fn sdk_version(data: &[u8]) -> Option<u32> {
+    let header = read_header(data).ok()?;
+    (command_iter(data, &header).ok()?).find_map(|(_, command, bytes)| match command.cmd {
+        bald_macho_types::LC_BUILD_VERSION => read_at::<u32>(bytes, 16, "SDK version").ok(),
+        0x24 | 0x25 | 0x2f | 0x30 => read_at::<u32>(bytes, 12, "SDK version").ok(),
+        _ => None,
+    })
+}
+
+/// A platform's name in a diagnostic.
+pub fn platform_name(platform: u32) -> String {
+    let name = match platform {
+        1 => "macOS",
+        2 => "iOS",
+        3 => "tvOS",
+        4 => "watchOS",
+        5 => "bridgeOS",
+        6 => "Mac Catalyst",
+        7 => "iOS Simulator",
+        8 => "tvOS Simulator",
+        9 => "watchOS Simulator",
+        10 => "DriverKit",
+        11 => "xrOS",
+        12 => "xrOS Simulator",
+        _ => return format!("platform {platform}"),
+    };
+    name.to_owned()
+}
+
 /// Validate the complete declared command table before reading any command
 /// payload. The returned prefix includes the header and ends at sizeofcmds.
 fn load_commands<'a>(data: &'a [u8], header: &MachHeader64) -> Result<&'a [u8]> {

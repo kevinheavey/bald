@@ -27,8 +27,14 @@ pub fn user_cache_root() -> Option<PathBuf> {
     let root = get(Var::XdgCacheHome)
         .filter(|root| !root.is_empty())
         .map(PathBuf::from)
-        .or_else(|| get(Var::Home).filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join(".cache")));
+        .or_else(|| get(Var::Home).and_then(|home| home_cache(Path::new(&home))));
     root.filter(|root| root.is_absolute())
+}
+
+/// `home`'s `.cache`. A home that does not exist has none: package builds
+/// name one so (`/nonexistent`, `/homeless-shelter`) that nothing may make.
+pub fn home_cache(home: &Path) -> Option<PathBuf> {
+    home.is_dir().then(|| home.join(".cache"))
 }
 
 /// What the directory of an output's default relink cache adds to the

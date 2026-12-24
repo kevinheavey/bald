@@ -98,7 +98,7 @@ fn load_plugin<'link>(
         (Some(path.to_owned()), true)
     } else if llvm {
         let bitcode = raw.iter().filter_map(|unit| match unit {
-            RawInput::Lto(unit) => Some(unit.data),
+            RawInput::Lto(unit) => Some((unit.name, unit.data)),
             RawInput::Object(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
         });
         let minimum = config.arguments.iter().any(|option| Control::is(option, &[Kind::UnifiedLto])).then_some(20);

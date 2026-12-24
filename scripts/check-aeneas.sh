@@ -362,9 +362,9 @@ target_relocations() {
 }
 
 target_lookup() {
-    frontend --no-code-duplication --start-from crate::Bindings::target \
+    frontend --start-from crate::Bindings::target \
         --include bald_elf_replace_elf --include bald_elf_replace_reloc --include bald_elf_replace_copies \
-        --include bald_elf_types --include bald_elf_reserved_symbols::is_linker_defined \
+        --include bald_elf_types --include bald_elf_reserved_symbols \
         --include bald_elf_replace_plan::DATA_BOUNDS --dest-file "$out/resolve_target.llbc" \
         -- --locked -p bald-elf-replace-resolve --lib --no-default-features
     mkdir ResolveTarget

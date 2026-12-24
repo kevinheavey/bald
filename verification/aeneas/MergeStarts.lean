@@ -281,16 +281,13 @@ def Moved {n shards : Std.Usize} (sec : ScanSec n) (st : List FragStage) (g : Fr
   ∃ (off word base : Std.U32), sec.offsets.val[g f]? = some off ∧ results[off.val + before g st (g f) k]? = some word ∧
     bases.val[g f]? = some base ∧ (word.val % 2^31 + base.val < 2^32 → o.val = word.val % 2^31 + base.val)
 
-/-- The table for lookups has the results that the full table has (`expand_sound`). -/
-theorem ordered_starts_sound {shards n : Std.Usize} (storage : bald_input_storage.LinkStorage) (sec : ScanSec n) (st : List FragStage)
-    (g : FragStage → Nat) (good : GoodScan sec st g) (small : st.length + 1 < 2^32) (results : Slice Std.U32) (all : results.val.length = st.length)
-    (bases : Array Std.U32 shards) (compact : Bool) :
-    Gives (ordered_starts storage sec results bases compact) fun t => StartRows t.starts.val st (Moved sec st g results.val bases) := by
-  unfold ordered_starts
-  refine Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun walker started => ?_
-  have started := walk_start sec st g walker started
-  simp only [core.iter.traits.iterator.Iterator.map.default,bind_ok]
-  refine build_sound (walks := fun k x => Walk sec st g k x.iter ∧ x.f = (results,bases)) ?_ storage compact _ (by simpa using all) small good.total _ ⟨started,rfl⟩
+/-- The fragments in input order with the results that belong to them. -/
+abbrev Results (shards n : Std.Usize) := core.iter.traits.iterator.IteratorMap (InOrder.Insts.CoreIterTraitsIteratorIteratorOrderedFrag n)
+  (ordered_starts.closure.Insts.CoreOpsFunctionFnMutTupleOrderedFragPairU32U32 shards n)
+
+theorem moved_feeds {shards n : Std.Usize} (sec : ScanSec n) (st : List FragStage) (g : FragStage → Nat) (good : GoodScan sec st g)
+    (results : Slice Std.U32) (bases : Array Std.U32 shards) :
+    Feeds (Results shards n) st (Moved sec st g results.val bases) fun k x => Walk sec st g k x.iter ∧ x.f = (results,bases) := by
   rintro k ⟨walker,captured⟩ ⟨walk,eq⟩
   dsimp only at walk eq
   subst eq
@@ -336,6 +333,17 @@ theorem ordered_starts_sound {shards n : Std.Usize} (storage : bald_input_storag
     · exact absurd (stop over) (by simp)
     · obtain ⟨w,eq,moved⟩ := made f at_
       exact ⟨⟨(go f at_).1,kept⟩,w,by rw [eq],moved⟩
+
+/-- The table for lookups has the results that the full table has (`expand_sound`). -/
+theorem ordered_starts_sound {shards n : Std.Usize} (storage : bald_input_storage.LinkStorage) (sec : ScanSec n) (st : List FragStage)
+    (g : FragStage → Nat) (good : GoodScan sec st g) (small : st.length + 1 < 2^32) (results : Slice Std.U32) (all : results.val.length = st.length)
+    (bases : Array Std.U32 shards) (compact : Bool) :
+    Gives (ordered_starts storage sec results bases compact) fun t => StartRows t.starts.val st (Moved sec st g results.val bases) := by
+  unfold ordered_starts
+  refine Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun walker started => ?_
+  have started := walk_start sec st g walker started
+  simp only [core.iter.traits.iterator.Iterator.map.default,bind_ok]
+  exact build_sound (moved_feeds sec st g good results bases) storage compact _ (by simpa using all) small good.total _ ⟨started,rfl⟩
 
 #print axioms map_offset_sound
 #print axioms build_sound

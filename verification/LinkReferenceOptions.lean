@@ -262,6 +262,9 @@ def nullary (name : String) : Option (State → ResultOf State) :=
 def optionalValue := ["build-id","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
 
+/-- GNU ld and LLD read the addresses after -T and --section-start as hexadecimal. -/
+def hexadecimal (x : String) : ResultOf Nat := number (if x.toLower.startsWith "0x" then x else "0x"++x)
+
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
   if inertValue.contains name || optionalValue.contains name && name != "build-id" then some fun s _ => pure s else
@@ -295,12 +298,17 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let base ← number x
     return s.loading ({· with base})
   | "Ttext-segment" => some fun s x => do
-    -- GNU ld reads the number after -T as hexadecimal.
-    let base ← number (if x.toLower.startsWith "0x" then x else "0x"++x)
+    let base ← hexadecimal x
     return s.loading ({· with base})
+  | "Tbss" | "Tdata" | "Ttext" => some fun s x => do
+    let start ← hexadecimal x
+    return s.loading fun l => {l with starts := ("." ++ (name.drop 1).toString,start)::l.starts}
+  | "section-start" => some fun s x => do
+    let [section_,start] := x.splitOn "=" | invalid "expected --section-start=NAME=ADDRESS"
+    let start ← hexadecimal start
+    return s.loading fun l => {l with starts := (section_,start)::l.starts}
   -- The scripts after -T would otherwise take these.
-  | "Tbss" | "Tdata" | "Ttext" | "Tldata-segment" | "Trodata-segment" => some fun _ _ =>
-    invalid s!"-{name} is not supported"
+  | "Tldata-segment" | "Trodata-segment" => some fun _ _ => invalid s!"-{name} is not supported"
   | "architecture" | "format" | "oformat" => some fun s x => do
     unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --{name}={x}"
     return s
@@ -364,6 +372,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let id ← LinkFinish.readBuildId x
     return s.finishing ({· with buildId := id})
   | "compress-debug-sections" => some fun s x => do
+    if x == "zstd" then return s.link fun j => {j with given := j.given ++ ["--compress-debug-sections=zstd"]}
     let compress ← LinkFinish.compression x
     return s.finishing ({· with compress})
   | "wrap" => some fun s x => do

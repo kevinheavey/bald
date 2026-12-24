@@ -253,9 +253,11 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         par.into_iter(paths)
             .filter_map(|(path, nameless)| {
                 let now = renamed.get(path.as_str()).copied().unwrap_or(&path);
-                // A thin archive's members are inputs of their own (thousands, in a large link).
-                if nameless && bald_elf_replace_others::thin(std::path::Path::new(now)) {
-                    return None;
+                // A thin archive's members are inputs of their own (thousands,
+                // in a large link), but those of an archive it nests are
+                // recorded as its own, which nothing here reads.
+                if nameless && let Some(nests) = bald_elf_replace_others::thin(std::path::Path::new(now)) {
+                    return nests.then_some((path, None));
                 }
                 let map = bald_input_load::shared::read_raw(self.context, std::path::Path::new(now)).ok();
                 Some((path, map))

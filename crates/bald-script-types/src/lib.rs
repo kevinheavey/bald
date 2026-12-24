@@ -140,3 +140,21 @@ impl Script {
         }
     }
 }
+
+/// A script's `VERSION` bodies as one text, each still on its own line: a
+/// body starts with as many line breaks as precede it in the script.
+pub fn join_versions(bodies: &[Vec<u8>]) -> Vec<u8> {
+    let mut text = Vec::new();
+    let mut lines = 0;
+    for (index, body) in bodies.iter().enumerate() {
+        if index != 0 {
+            text.push(b'\n');
+            lines += 1;
+        }
+        let padding = body.iter().take_while(|&&byte| byte == b'\n').count();
+        let body = &body[padding.min(lines)..];
+        lines += body.iter().filter(|&&byte| byte == b'\n').count();
+        text.extend_from_slice(body);
+    }
+    text
+}

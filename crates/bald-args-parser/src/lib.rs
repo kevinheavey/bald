@@ -9,7 +9,7 @@ use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_compat::MingwAction;
 use bald_args_pe_gnu::{
     ScriptSearch,
-    switch::{Action, PrefixSearch, Spellings},
+    switch::{Action, PrefixSearch, Spellings, inspect, note_resolution_files},
 };
 use bald_args_pe_options::slash;
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
@@ -100,6 +100,7 @@ pub fn parse_options<'arg>(
     state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
     // A compiler's line for GNU ld needs no other handler.
     let read = if driver == Driver::Gnu { bald_args_plain::words::front(words, &mut state) } else { 0 };
+    note_resolution_files(&words[..read], &state.elf_link.args, &mut state.relink_ignored_args);
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
@@ -120,6 +121,7 @@ pub fn parse_options<'arg>(
     let mut dylib_versions = Default::default();
     let mut empty_input = false;
     let mut empty_soname = false;
+    let mut foreign = None;
     let mut mingw_build_id = bald_args_pe_lld::BuildId::default();
     let mut mingw_rpath = None;
     let mut short_options = Vec::new();
@@ -168,56 +170,52 @@ pub fn parse_options<'arg>(
         }
         let normalized = if second == Some(&b'?') { bald_driver_options::normalize_coff(driver, arg) } else { None };
         let arg = normalized.as_deref().unwrap_or(arg);
-        let (option, probe_gnu) =
-            match bald_args_pe_gnu::switch::inspect(driver, arg, state.common.gold_or_mold, syntax) {
-                Action::LateFlavor => bail!("{arg} must be the first option and may only be specified once"),
-                Action::RemovedPersonality => {
-                    bail!("--personality was removed; start with --flavor ld.bfd or --flavor ld.lld");
-                }
-                Action::JoinNext => {
-                    let value = bald_args_values::required_value(argv, arg)?;
-                    retry = Some((Some(format!("{arg}={value}")), source));
-                    continue;
-                }
-                Action::Unknown => {
-                    let native_name =
-                        state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
-                    if driver == Driver::Coff {
-                        if bald_args_pe_lld::unmatched_coff_input(
-                            native_name.as_deref().unwrap_or(source),
-                            diagnostics,
-                        )? {
-                            state.input.push_file(source);
-                        }
-                        continue;
+        let (option, probe_gnu) = match inspect(driver, arg, state.common.gold_or_mold, syntax) {
+            Action::LateFlavor => bail!("{arg} must be the first option and may only be specified once"),
+            Action::RemovedPersonality => {
+                bail!("--personality was removed; start with --flavor ld.bfd or --flavor ld.lld");
+            }
+            Action::JoinNext => {
+                let value = bald_args_values::required_value(argv, arg)?;
+                retry = Some((Some(format!("{arg}={value}")), source));
+                continue;
+            }
+            Action::Unknown => {
+                let native_name = state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
+                if driver == Driver::Coff {
+                    if bald_args_pe_lld::unmatched_coff_input(native_name.as_deref().unwrap_or(source), diagnostics)? {
+                        state.input.push_file(source);
                     }
-                    let arg = native_name.as_deref().unwrap_or(arg);
-                    bail!("unknown argument: {arg}");
-                }
-                Action::ObsoleteY => {
-                    diagnostics.warn(format_args!("option -y is obsolete; ignored"));
                     continue;
                 }
-                Action::UndocumentedI => {
-                    diagnostics.warn(format_args!("-i is undocumented and ignored"));
-                    continue;
+                let arg = native_name.as_deref().unwrap_or(arg);
+                bail!("unknown argument: {arg}");
+            }
+            Action::ObsoleteY => {
+                diagnostics.warn(format_args!("option -y is obsolete; ignored"));
+                continue;
+            }
+            Action::UndocumentedI => {
+                diagnostics.warn(format_args!("-i is undocumented and ignored"));
+                continue;
+            }
+            Action::IgnoreO => continue,
+            Action::Summary => {
+                state.common.args.stats = true;
+                continue;
+            }
+            Action::Accepted { option, ignore_in_relink, probe_gnu } => {
+                // Use token identity here. The same text can be an operand or a file.
+                if ignore_in_relink {
+                    state.relink_ignored_args.push(source);
                 }
-                Action::IgnoreO => continue,
-                Action::Summary => {
-                    state.common.args.stats = true;
-                    continue;
-                }
-                Action::Accepted { option, ignore_in_relink, probe_gnu } => {
-                    // Use token identity here. The same text can be an operand or a file.
-                    if ignore_in_relink {
-                        state.relink_ignored_args.push(source);
-                    }
-                    (option, probe_gnu)
-                }
-            };
+                (option, probe_gnu)
+            }
+        };
         if probe_gnu && let Some(short) = bald_args_gnu_clusters::misread_long_option(arg) {
             bail!("{arg}: GNU ld reads this as -{short} {}; spell the long option with two dashes (-{arg})", &arg[2..]);
         }
+        foreign = foreign.or_else(|| bald_driver_options::foreign_to_elf(driver, arg).then_some(source));
         if let Some(name) = option.pe_library(driver, arg) {
             state.input.push(InputKind::Lib(name.to_owned()));
             continue;
@@ -542,6 +540,9 @@ pub fn parse_options<'arg>(
     result?;
     if state.pe.msvc_c2 && state.pe.msvc_ltcg.is_none() && state.pe.lld_link && !state.pe.lld_mingw {
         bald_env::set_cache_option(&mut state.common.args.cache, "0").map_err(anyhow::Error::msg)?;
+    }
+    if let Some(option) = foreign.filter(|_| state.optimization.args.emulation.is_some()) {
+        bail!("unknown argument: {option} (not an option of ELF links, which -m selects)");
     }
     if state.pe.msvc_ltcg.is_some() && state.pe.msvc_ltcg_off {
         bail!("/LTCG:OFF requires the automatic MSVC per-object compiler");

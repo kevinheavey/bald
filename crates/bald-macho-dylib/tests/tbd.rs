@@ -268,3 +268,29 @@ fn flow_style_entries_are_read() {
         assert_eq!(names(&flow), expected, "{flow}");
     }
 }
+
+/// A list or string nothing closes used to swallow the records after it, so
+/// the stub was accepted without their exports. Errors name their line.
+#[test]
+fn malformed_stubs_are_refused_at_their_line() {
+    let stub = |install: &str, targets: &str, version: &str| {
+        format!(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: {install}\n\
+             current-version: {version}\nexports:\n  - targets: {targets}\n    symbols: [ _a ]\n...\n"
+        )
+    };
+    let parse = |text: &str| {
+        bald_macho_dylib::parse_tbd_text::<true>(text, Some("arm64-macos"), &|_| true)
+            .map_err(|error| format!("{:#}", error.into_anyhow()))
+    };
+    assert_eq!(parse(&stub("'/a.dylib'", "[ arm64-macos ]", "1")).ok().unwrap().exports, [b"_a".to_vec()]);
+    for (text, message) in [
+        (stub("'/a.dylib", "[ arm64-macos ]", "1"), "line 4: unterminated quoted string"),
+        (stub("'/a.dylib'", "[ arm64-macos", "1"), "line 7: unterminated list"),
+        (stub("'/a.dylib'", "[ arm64-macos ]", "a.b"), "line 5: invalid current-version"),
+    ] {
+        let error = parse(&text).err().expect("the stub parsed");
+        assert!(error.starts_with(message), "{error}");
+    }
+    assert!(bald_macho_dylib::is_tbd(b"{ \"main_library\": { \"flags\": ["));
+}

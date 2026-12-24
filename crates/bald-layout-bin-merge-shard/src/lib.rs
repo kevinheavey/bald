@@ -65,7 +65,7 @@ impl<'link> SectionMerge for ExactMerge<'_, 'link> {
 }
 
 pub struct HashedMerge<'a, 'link> {
-    pub tables: &'a mut [LongTable<'link>],
+    pub tables: &'a mut [LongTable],
     pub data: &'a [&'link [u8]],
     pub results: &'a [AtomicU32],
     pub writes: Option<&'a mut Vec<Vec<MergeWrite<'link>>>>,

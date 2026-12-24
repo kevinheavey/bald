@@ -61,6 +61,7 @@ fn seen(state: &ParseState<'_>) -> String {
     );
     let targets = (format!("{:?}", link.args.target_options), &link.ignored_z, link.args.relocatable_constructors);
     let plugins = (&link.args.plugin, &link.args.plugins, &link.args.plugin_opts, &link.args.lld_driver_plugin);
+    let ignored: Vec<_> = state.relink_ignored_args.iter().collect();
     let undefined: Vec<_> = dynamic.args.undefined.iter().map(|name| name.to_vec()).collect();
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
@@ -75,7 +76,7 @@ fn seen(state: &ParseState<'_>) -> String {
     );
     format!(
         "{inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} {plugins:?} \
-         {undefined:?}\n{macho:?}\n{emulation:?}",
+         {ignored:?} {undefined:?}\n{macho:?}\n{emulation:?}",
         layout.build_id, common.args.entry
     )
 }
@@ -105,8 +106,25 @@ fn both_routes_read_every_word_alike() {
     let mut words = spellings::gnu();
     words.extend(
         [
-            "", "-", "--", "a=b.o", "-L", "-L=x", "-Lx=y", "-l:a.o", "-l=x", "-ox=y", "-o=x", "-O", "-O0", "-O1",
-            "-O2", "-O3", "-O4",
+            "",
+            "-",
+            "--",
+            "a=b.o",
+            "-L",
+            "-L=x",
+            "-Lx=y",
+            "-l:a.o",
+            "-l=x",
+            "-ox=y",
+            "-o=x",
+            "-O",
+            "-O0",
+            "-O1",
+            "-O2",
+            "-O3",
+            "-O4",
+            "-plugin-opt=-fresolution=",
+            "-plugin-opt=-fresolution=/tmp/ccA.res",
         ]
         .map(str::to_owned),
     );
@@ -143,4 +161,21 @@ fn a_compiler_needs_no_other_handler() {
     .concat();
     assert_eq!(front(&words, &mut ParseState::default()), words.len());
     assert_eq!(front(&["-g", "main.o"], &mut ParseState::default()), 0);
+}
+
+/// GCC names a new resolution file in every link, which is no reason to link
+/// again. The same word as another option's value is.
+#[test]
+fn only_the_option_for_a_resolution_file_is_ignored_in_a_relink() {
+    const FILE: &str = "-plugin-opt=-fresolution=/tmp/ccA.res";
+    let ignored = |words: &[&str]| {
+        let mut state = ParseState::default();
+        assert_eq!(front(words, &mut state), words.len());
+        bald_args_pe_gnu::switch::note_resolution_files(words, &state.elf_link.args, &mut state.relink_ignored_args);
+        state.relink_ignored_args.iter().count()
+    };
+    assert_eq!(ignored(&["-plugin", "p.so", FILE, "main.o"]), 1);
+    assert_eq!(ignored(&["-plugin", "p.so", FILE, "-plugin", "q.so", FILE]), 2);
+    assert_eq!(ignored(&["-o", FILE, "main.o"]), 0);
+    assert_eq!(ignored(&["-plugin", "p.so", FILE, "-o", FILE]), 0);
 }

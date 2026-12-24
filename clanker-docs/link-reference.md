@@ -300,6 +300,9 @@ versions were wrong, and the same cases can come up in the proofs:
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.
+* An input can have a loaded section `.note.bald.build-id`, the name under which the reference links its own note.
+  The ID went over the input's note. The reference's note now has a longer name than any of these, and in Bald's
+  file only `.note.gnu.build-id` counts. If a script joins notes, the last one with an ID of zeros is the linker's.
 
 [merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
 from one assumption. `MergeTables` says what Bald's tables contain: rows that cut each merged section
@@ -309,6 +312,8 @@ Strings that share an output section with writable data become writable, as with
 and a list of what the callers of that code have to do, which is still assumed.
 [sited](../verification/aeneas/BaldStageSited.lean) proves that the parts of a target keep the form in which the
 reference reads them, for ordinary links and for those with a runtime.
+[part_bytes](../verification/aeneas/BaldStageBytes.lean) proves that a part without relocations has the bytes, flags
+and entry size of the section that Bald reads, if both read the same file and the section is not compressed.
 
 ### Live sections
 
@@ -359,15 +364,22 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   RELA rows are a cast, like the symbol table. A CREL table without addends still needs `decoded::addends`
   against `implicitWord`.
 * `indexed`: the rows of the global names [are proved](../verification/aeneas/ParseIndexed.lean) for a file without a relink cache or an
-  archive scan before it. The [order of the groups in each shard](../verification/aeneas/GroupShards.lean) is proved too.
-  `read_group` in `bald-input-parse-groups` is next: it translates with the pin. Branch `lean/stream-79-groups` has a module
-  about its words and members (`GroupWords`). Still missing are `signature` against `groupName`, and that `places` and
-  `copies` hold the words of unaligned groups. `comdat_tables` calls `read_group` from a closure and waits for the newer Aeneas. The rows of a cache or an archive scan come from `hash_globals` as well, but
-  that they belong to the same names is not proved.
+  archive scan before it. The [order of the groups in each shard](../verification/aeneas/GroupShards.lean) is proved too, and
+  [groups_same](../verification/aeneas/GroupList.lean): Bald keeps the section groups that the reference reads, with their members,
+  flag and signature hash. It assumes that `comdat_tables` calls `read_group` for each place of the sections that the walk
+  found. That function waits for the newer Aeneas. The rows of a cache or an
+  archive scan come from `hash_globals` as well, but that they belong to the same names is not proved.
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
 * `complete` allows a file to be malformed. That `object_file` succeeds on every other object is not proved.
-  The theorems so far start from a run that succeeded.
+  The theorems so far start from a run that succeeded. [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
+  Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it
+  needs a file of 4 GiB. On 2026-12-23, 24,467 such files were also given to GNU ld and LLD. Both accept some that Bald refuses,
+  such as a RELA table that is not a whole number of records, a group member that is no section, or section names that do not start with a zero byte.
+* The first list missed a table of section names with another type than `SHT_STRTAB`, native files with Bald's marks, compressed
+  sections in objects that `LinkEdit.decode` refuses, and implicit CREL addends behind the expanded contents of a compressed section.
+  The reference reads those addends from the compressed bytes, which is wrong for such debug sections. It also accepted zlib
+  streams with incomplete Huffman codes or a window above 32 KiB, which no other decoder takes, and now refuses them.
 * `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
   `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them
   to be zero. `Stages.Clear` excludes such files.

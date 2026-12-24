@@ -24,7 +24,7 @@ pub fn name_key(name: &[u8]) -> u128 {
     bald_pe_incr_ordered_state::symbol_key(name)
 }
 
-/// An archive member that exports names (`State::exporters`).
+/// An object loaded on demand that exports names (`State::exporters`).
 pub type Exporter = bald_pe_incr_state_codec::Exporter;
 
 /// What a patch worked out about an object (`Memo`).
@@ -169,7 +169,7 @@ pub struct State<'a> {
     /// and a `u32::MAX` entry for each name. A patch that changes these
     /// links in full.
     pub chain_names: Vec<(u128, u32, u8)>,
-    /// For each archive member that exports names: (object, the names it
+    /// For each object loaded on demand that exports names: (object, the names it
     /// defines, the other objects that refer to any but weakly). A patch
     /// after which none refers to them links in full, as a full link would
     /// no longer pull the member in, nor export what it exports. Exports

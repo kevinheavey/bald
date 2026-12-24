@@ -1,3 +1,4 @@
+pub mod dynamic_relocs;
 mod map;
 pub mod weak_objects;
 use anyhow::{Context as _, Result};
@@ -241,7 +242,13 @@ pub fn check<'link>(
             post_layout.shared_objects.gc_sections.then_some(layout.map.placements),
             diagnostics,
         )?;
-        bald_gnu_link_warnings::report_dso(dsos, resolution, diagnostics);
+        bald_gnu_link_warnings::report_dso(
+            par,
+            (files, dsos),
+            resolution,
+            post_layout.shared_objects.gc_sections.then_some(layout.map.placements),
+            diagnostics,
+        );
     }
     check_shared_objects(
         par,

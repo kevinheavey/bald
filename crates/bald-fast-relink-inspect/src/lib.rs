@@ -293,6 +293,26 @@ pub fn inspect<P: Send>(
     }
 }
 
+/// What the bytes read for an input say of the ones the cached link read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Contents {
+    /// As many, with the same hash.
+    Recorded,
+    Changed,
+    /// Another number than the sweep saw a moment ago.
+    Moving,
+}
+
+#[inline(always)]
+fn contents(kind: CandidateKind, check: &FileCheck<'_>, len: u64, hash: u64) -> Contents {
+    match kind {
+        CandidateKind::SizeChanged => Contents::Changed,
+        CandidateKind::SameSize if len != check.size => Contents::Moving,
+        CandidateKind::SameSize if hash == check.chash => Contents::Recorded,
+        CandidateKind::SameSize => Contents::Changed,
+    }
+}
+
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn inspect_candidate<P>(
     par: &bald_par::Par,
@@ -331,13 +351,10 @@ fn inspect_candidate<P>(
     }
     let new_content_hash = hashed.unwrap_or_else(|| candidate_hash(par, limit, check, &data));
     record_digest(limit, check, &data, new_content_hash);
-    if candidate.kind == CandidateKind::SameSize {
-        if data.len() as u64 != check.size {
-            return Err(FastRelinkMiss::InputProofFailed);
-        }
-        if new_content_hash == check.chash {
-            return Ok(Inspected::Repair(cache_repair(loaded, check, verified_time)));
-        }
+    match contents(candidate.kind, check, data.len() as u64, new_content_hash) {
+        Contents::Recorded => return Ok(Inspected::Repair(cache_repair(loaded, check, verified_time))),
+        Contents::Moving => return Err(FastRelinkMiss::InputProofFailed),
+        Contents::Changed => {}
     }
     if !can_patch {
         return Err(FastRelinkMiss::InspectionFilePolicy { candidates: candidate_count, limit: limit.max_files });
@@ -532,7 +549,7 @@ fn inspect_bulk_rename<P: Send>(
         }
         let content_hash = candidate_hash(par, limit, check, &data);
         record_digest(limit, check, &data, content_hash);
-        if candidate.kind == CandidateKind::SameSize && data.len() as u64 == check.size && content_hash == check.chash {
+        if contents(candidate.kind, check, data.len() as u64, content_hash) == Contents::Recorded {
             Some(RenameProbe::Repair(cache_repair(loaded, check, verified_time)))
         } else {
             Some(RenameProbe::Changed(index, data, content_hash, verified_time))

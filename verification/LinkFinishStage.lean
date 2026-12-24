@@ -22,6 +22,8 @@ structure Inputs where
   failure : Option String := none
   /-- Names of inputs that have no markers. -/
   names : Std.HashMap ByteArray String := {}
+  /-- The length of the longest section name that looks like the one for the linker's own note. -/
+  carriers : Nat := 0
 
 abbrev Edit := StateT Inputs (Except String)
 
@@ -72,6 +74,8 @@ def Options.object (o : Options) (name : String) (hide : Bool) (b : ByteArray) :
     modify fun s => {s with failure := s.failure <|> some s!"{name}: {e}"}
     return none
   | .ok x =>
+    let longest := x.sections.foldl (fun n c => if hasPrefix c.name idCarrier then max n c.name.size else n) 0
+    modify fun s => {s with carriers := max s.carriers longest}
     let y ← o.change hide x
     let all := o.map.isSome || o.emitRelocs
     if !all && !x.sections.any (carried false) then
@@ -93,7 +97,7 @@ def Inputs.note (s : Inputs) (o : Options) : ResultOf (Option ByteArray) := do
   let some id := o.buildId | return none
   let some (machine,flags) := s.target | return none
   need (id.size % 4 == 0) "--build-id needs a multiple of four bytes for this output"
-  let b ← LinkEdit.encode (idObject machine flags id.size)
+  let b ← LinkEdit.encode (idObject (carrierName s.carriers) machine flags id.size)
   need (machine != 62 || noteReads b id.size) "cannot read the build ID note back"
   return some b
 

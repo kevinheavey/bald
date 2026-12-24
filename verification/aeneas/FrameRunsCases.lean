@@ -1,6 +1,7 @@
 import EhFrameRuns
 
-/-! Observations of the order check, of one run and of the loop that writes it. -/
+/-! Observations of the order check, of one run, of the loop that writes it of the relocations in a record
+and of the CIEs of FDEs. -/
 open Aeneas Aeneas.Std Result bald_eh_frame_runs
 namespace FrameRunsCases
 
@@ -42,5 +43,61 @@ def wrote (clear : Bool) : List Nat :=
 def FrameFillKeeps := wrote true
 def FrameFillPlace := wrote false
 def FrameFillTail := wrote true
+
+/-- Offsets of relocations from a list. -/
+def rows : relocs.Offsets (List Std.U64) where
+  count xs := ok (if xs.length = 3 then 3#usize else 2#usize)
+  offset xs i := match xs[i.val]? with
+    | some x => ok x
+    | none => fail .panic
+
+def taken (xs : List Std.U64) : Option Nat :=
+  match (relocs.inside rows xs 0#usize 8#usize 24#usize).match with
+  | .ok n => some n.val
+  | _ => none
+
+def remain (xs : List Std.U64) : Option Bool :=
+  match (relocs.ordered_after rows xs 0#usize 8#usize).match with
+  | .ok b => some b
+  | _ => none
+
+def FrameRelocStart := taken [8#u64,16#u64,24#u64]
+def FrameRelocEnd := taken [8#u64,16#u64,24#u64]
+def FrameRelocLeft := remain [4#u64,16#u64]
+def FrameRelocOrder := remain [16#u64,8#u64]
+
+/-- A table of CIEs from a list. -/
+def cies_ : cies.Table (List (Std.U32 × Nat)) Nat where
+  find t o := ok ((t.find? (·.1 = o)).map (·.2))
+
+def copy : core.marker.Copy Nat where
+  cloneInst := { clone := fun n => ok n }
+
+def look (at_ : Std.U32) : Option Nat :=
+  match (do
+    let a ← cies.Near.add copy ⟨none,none⟩ 0#u32 1
+    let b ← cies.Near.add copy a 24#u32 2
+    cies.Near.find copy cies_ b [(72#u32,3)] at_).match with
+  | .ok r => r
+  | _ => none
+
+/-- FDEs of the CIEs 3 and 1 out of four. -/
+def owners : cies.Owned Unit where
+  count _ := ok 3#usize
+  cie _ i := ok (if i.val = 0 then some 3#u32 else if i.val = 1 then none else some 1#u32)
+
+def renumbered : List Nat :=
+  match (cies.renumber owners () (.from (List.replicate 4 cies.DEAD) (by have := Std.Usize.max_def; simp; scalar_tac))).match with
+  | .ok out => out.val.map (·.val)
+  | _ => []
+
+def FrameCieOwner : Option Nat :=
+  match (cies.owner 24#u32 4#u32).match with
+  | .ok (some x) => some x.val
+  | _ => none
+def FrameCieLast := look 24#u32
+def FrameCieTable := look 72#u32
+def FrameCieNext := renumbered
+def FrameCieMark := renumbered
 
 end FrameRunsCases

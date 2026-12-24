@@ -51,7 +51,6 @@ pub fn lld_references(
         let object = &files[file];
         let (archive, member) = object.source().encoded_parts();
         let name = member.unwrap_or(archive);
-        let name = name.rsplit('/').next().unwrap_or(name);
         let symbols = lines.symbols(files, file);
         let place = match symbols.enclosing(section, offset) {
             Some(index) => symbol(object.sym_name(&object.symbols[index])),

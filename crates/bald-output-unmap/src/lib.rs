@@ -6,7 +6,7 @@
 //! that serial teardown can run beside it instead of before it.
 
 pub mod pages;
-use memmap2::MmapMut;
+use memmap2::{Mmap, MmapMut};
 use pages::FilePages;
 use rayon::prelude::*;
 use std::ops::Range;
@@ -108,10 +108,19 @@ impl Drop for PendingUnmap {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg_attr(not(target_os = "linux"), expect(unused_variables, reason = "only Linux discards ahead of the unmap"))]
 fn discard_owned(map: &MmapMut, start: usize, len: usize) {
     // SAFETY: both teardown paths own the whole mapping exclusively, with
     // no live byte views. The disjoint chunks are within its length.
+    #[cfg(target_os = "linux")]
+    let _ = unsafe { map.unchecked_advise_range(memmap2::UncheckedAdvice::DontNeed, start, len) };
+}
+
+#[cfg_attr(not(target_os = "linux"), expect(unused_variables, reason = "only Linux discards ahead of the unmap"))]
+fn discard_read_only(map: &Mmap, start: usize, len: usize) {
+    // SAFETY: the background teardown owns the whole mapping, of a shared
+    // file, with no live byte views; the chunks are within its length.
+    #[cfg(target_os = "linux")]
     let _ = unsafe { map.unchecked_advise_range(memmap2::UncheckedAdvice::DontNeed, start, len) };
 }
 
@@ -119,21 +128,26 @@ fn discard_owned(map: &MmapMut, start: usize, len: usize) {
 /// chunks first: each chunk holds the process's mmap lock only for reading,
 /// so another thread can map the finished file between chunks.
 pub fn discard_in_background(map: MmapMut) -> PendingUnmap {
+    unmap_in_background(map, |map| map.len(), discard_owned)
+}
+
+/// As [`discard_in_background`], for a mapping the finished output was read
+/// through. Left to exit, it would hold the output open: a relink right after
+/// could not take its lease, and would link in full instead of patching.
+pub fn unmap_read_only_in_background(map: Mmap) -> PendingUnmap {
+    unmap_in_background(map, |map| map.len(), discard_read_only)
+}
+
+fn unmap_in_background<T: Send + 'static>(map: T, len: fn(&T) -> usize, discard: fn(&T, usize, usize)) -> PendingUnmap {
     if bald_execution::embedded() {
         drop(map);
         return PendingUnmap(None);
     }
     let unmap = bald_execution::threads::spawn(move || {
-        #[cfg(target_os = "linux")]
-        {
-            const CHUNK: usize = 64 << 20;
-            let len = map.len();
-            let mut offset = 0;
-            while offset < len {
-                let bytes = CHUNK.min(len - offset);
-                discard_owned(&map, offset, bytes);
-                offset += bytes;
-            }
+        const CHUNK: usize = 64 << 20;
+        let len = len(&map);
+        for offset in (0..len).step_by(CHUNK) {
+            discard(&map, offset, CHUNK.min(len - offset));
         }
         drop(map);
     });

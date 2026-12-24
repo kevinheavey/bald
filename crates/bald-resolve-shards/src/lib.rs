@@ -522,7 +522,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             shard: s,
             real_bindings: &real_bindings,
             demangle,
-            warnings: duplicate_warnings,
             unique_sources: None,
             errors: Vec::new(),
         };
@@ -557,11 +556,19 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
     };
     let work: Vec<_> = numbered.into_iter().zip(regions).zip(section_regions).enumerate().collect();
-    let shard_out: Vec<ShardOut<'link>> = if serial {
+    let mut shard_out: Vec<ShardOut<'link>> = if serial {
         work.into_iter().map(resolve_shard).collect()
     } else {
         par.into_iter(work).map(resolve_shard).collect()
     };
+    // Reported here, sorted like errors, since shards finish in any order.
+    if let Some(diagnostics) = duplicate_warnings {
+        let mut duplicates: Vec<_> = shard_out.iter_mut().flat_map(|out| std::mem::take(&mut out.errors)).collect();
+        duplicates.sort_unstable();
+        for error in duplicates {
+            let _ = bald_elf_error_policy::report(Some(diagnostics), lld_duplicates, anyhow::Error::msg(error.message));
+        }
+    }
     // SAFETY: the shard regions partition [0, total) and each shard
     // initialized its whole region before its walk.
     unsafe { globals.set_len(total) };

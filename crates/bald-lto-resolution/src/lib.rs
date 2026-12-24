@@ -720,7 +720,8 @@ fn resolve_one(
         LDPK_UNDEF | LDPK_WEAKUNDEF => match winner {
             Some(Winner::Native) => LDPR_RESOLVED_EXEC,
             Some(Winner::Dynamic) => LDPR_RESOLVED_DYN,
-            None if native.redefined.contains(lookup) => LDPR_RESOLVED_EXEC,
+            // A weak `__real_` may stay undefined; codegen must not reach it PC-relatively.
+            None if symbol.kind == LDPK_UNDEF && native.redefined.contains(lookup) => LDPR_RESOLVED_EXEC,
             Some(Winner::Ir(owner, _)) if claimed[owner].id.owner != claimed[claim].id.owner => LDPR_RESOLVED_EXEC,
             Some(Winner::Ir(..)) => LDPR_RESOLVED_IR,
             None if native.definitions.contains_key(lookup) => LDPR_RESOLVED_EXEC,

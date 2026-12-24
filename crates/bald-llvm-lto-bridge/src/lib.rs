@@ -5,7 +5,7 @@ mod comdat;
 mod inputs;
 use bald_llvm_lto_policy::{native, resolution};
 mod orchestration;
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use bald_dynamic_library::exports::{RuntimeString, callback_parts};
 use bald_dynamic_library::library::DynamicLibrary;
 use bald_llvm_lto_output as outputs;
@@ -90,6 +90,7 @@ pub struct Compiler {
     path: PathBuf,
     runtime_image: PathBuf,
     fingerprints: std::cell::OnceCell<[[u8; 32]; 2]>,
+    warnings: std::cell::RefCell<Vec<String>>,
     create: abi::Create,
     destroy: abi::Destroy,
     inspect: abi::Inspect,
@@ -127,6 +128,7 @@ impl Compiler {
         Ok(Self {
             runtime_image: runtime.image().to_owned(),
             fingerprints: Default::default(),
+            warnings: Default::default(),
             create: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_create", abi::Create),
             destroy: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_destroy", abi::Destroy),
             inspect: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_inspect", abi::Inspect),
@@ -152,6 +154,11 @@ impl Compiler {
     pub fn path(&self) -> &Path {
         &self.path
     }
+    /// LLVM's warnings from the compilations so far, for the link to report
+    /// under its own warning options.
+    pub fn take_warnings(&self) -> Vec<String> {
+        self.warnings.take()
+    }
     /// LLVM must already be configured through the same Session/libLTO runtime.
     pub fn run(&self, request: EncodedRequest<'_>) -> Result<Vec<Vec<u8>>> {
         Ok(self.run_tasks(request, None)?.into_values().collect())
@@ -164,11 +171,10 @@ impl Compiler {
 }
 #[derive(Default)]
 struct Output {
-    suppress_pgo_mismatch: bool,
+    messages: outputs::messages::Messages,
     objects: Vec<Vec<u8>>,
     tasks: Tasks,
     files: Vec<native::File<'static>>,
-    error: Vec<u8>,
     indexed: BTreeSet<Vec<u8>>,
     linked: Option<std::fs::File>,
     /// Emitted tasks' original module names.
@@ -180,31 +186,9 @@ unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, 
     let (output, bytes) = unsafe { callback_parts::<Output>(context, data, len) };
     match kind {
         0 => output.objects.push(bytes.to_vec()),
-        1 => output.error.extend_from_slice(bytes),
-        2 => {
-            output.indexed.insert(bytes.to_vec());
-        }
-        3..=6 => {
-            // ABI-compatible helpers built before the per-link setting can
-            // still emit the profile hash-mismatch diagnostic.
-            if kind == 4
-                && output.suppress_pgo_mismatch
-                && bytes
-                    .windows(b"function control flow change detected (hash mismatch)".len())
-                    .any(|message| message == b"function control flow change detected (hash mismatch)")
-            {
-                return;
-            }
-            let mut stderr = std::io::stderr().lock();
-            if kind == 4 {
-                let _ = stderr.write_all(b"warning: ");
-            }
-            let _ = stderr.write_all(bytes);
-            let _ = stderr.write_all(b"\n");
-            if kind == 3 {
-                output.error.extend_from_slice(bytes);
-            }
-        }
+        1 => output.messages.failure.extend_from_slice(bytes),
+        2 => output.indexed.extend([bytes.to_vec()]),
+        3..=6 => output.messages.add(kind, bytes),
         7 => {
             let result = output
                 .linked
@@ -212,19 +196,17 @@ unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, 
                 .ok_or_else(|| std::io::Error::other("missing linked-object file"))
                 .and_then(|file| file.write_all(bytes));
             if let Err(error) = result {
-                output.error.extend_from_slice(error.to_string().as_bytes());
+                output.messages.failure.extend_from_slice(error.to_string().as_bytes());
             }
         }
         8 => match bytes.iter().position(|&byte| byte == 0).and_then(|at| {
             let task = std::str::from_utf8(&bytes[..at]).ok()?.parse().ok()?;
-            Some((task, bytes[at + 1..].to_vec()))
+            Some((bald_llvm_lto_types::TaskId(task), bytes[at + 1..].to_vec()))
         }) {
-            Some((task, name)) => {
-                output.names.insert(bald_llvm_lto_types::TaskId(task), name);
-            }
-            None => output.error.extend_from_slice(b"invalid emitted task name"),
+            Some(name) => output.names.extend([name]),
+            None => output.messages.failure.extend_from_slice(b"invalid emitted task name"),
         },
-        _ => output.error.extend_from_slice(b"invalid LLVM callback kind"),
+        _ => output.messages.failure.extend_from_slice(b"invalid LLVM callback kind"),
     }
 }
 unsafe extern "C" fn emit_object(context: *mut c_void, task: u32, data: *const c_char, len: usize) {
@@ -242,9 +224,8 @@ impl Output {
     fn context(&mut self) -> *mut c_void {
         (self as *mut Self).cast()
     }
-    fn check(&self, status: u32) -> Result<()> {
-        ensure!(status == 0 && self.error.is_empty(), "LLVM helper failed: {}", String::from_utf8_lossy(&self.error));
-        Ok(())
+    fn check(&mut self, status: u32) -> Result<()> {
+        self.messages.check(status)
     }
 }
 

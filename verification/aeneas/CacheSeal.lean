@@ -71,7 +71,7 @@ private theorem product {n w : Std.Usize} {k : Nat} (fits : n.val * w.val ≤ k)
   · omega
 
 /-- **What `seal_at` stores**: the checksums of an entry, in which all of its regions are bound. -/
-theorem seal_exact {hash : Hash} (is : Checks σ hash) {symbol : Std.Usize} (size : core.mem.size_of (σ := σ) bald_input_facts.member.GsymMeta = ok symbol)
+theorem seal_exact {hash : Checksum} (is : Checks σ hash) {symbol : Std.Usize} (size : core.mem.size_of (σ := σ) bald_input_facts.member.GsymMeta = ok symbol)
     (d : Slice Std.U8) (i : Std.Usize) (seed : Option Std.U32) (seeded : ∀ s, seed = some s → s = ⟨hash (keys d.val)⟩) (room : entryAt i.val + 152 ≤ d.val.length)
     (fits : Fits (slot d.val i.val)) (r : Entry) (row : Row (slot d.val i.val) r) (regions : Regions symbol.val d.val i.val r) :
     ∃ e, CacheEntryRecord.seal_at (σ := σ) d i seed = ok (some (),e) ∧ e.val.length = d.val.length ∧

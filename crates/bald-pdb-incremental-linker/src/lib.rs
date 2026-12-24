@@ -22,6 +22,8 @@ pub struct LinkerEdits {
     /// Linker contributions the image no longer has, and new ones (their
     /// module is set where they are written).
     pub removed: Vec<Contribution>,
+    /// Those of jumps (`bald_pdb_incremental_jumps::update` lists them), inside a section's code.
+    pub jumps_removed: Vec<Contribution>,
     pub added: Vec<Contribution>,
     /// Spans the groups now cover too, or new groups.
     pub groups: Vec<CoffGroup>,
@@ -29,8 +31,13 @@ pub struct LinkerEdits {
 }
 
 impl LinkerEdits {
+    /// Whether the linker module's contributions change.
+    pub fn relists(&self) -> bool {
+        !(self.removed.is_empty() && self.jumps_removed.is_empty() && self.added.is_empty())
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.removed.is_empty() && self.added.is_empty() && self.groups.is_empty() && self.thunks.is_empty()
+        !self.relists() && self.groups.is_empty() && self.thunks.is_empty()
     }
 }
 
@@ -38,7 +45,7 @@ const S_SECTION: u16 = 0x1136;
 const S_COFFGROUP: u16 = 0x1137;
 
 /// A module stream's symbol records, after its signature.
-fn records(stream: &[u8], symbols_size: usize) -> Result<Vec<&[u8]>> {
+pub fn records(stream: &[u8], symbols_size: usize) -> Result<Vec<&[u8]>> {
     let symbols = stream.get(4..symbols_size).context("truncated linker module")?;
     let mut out = Vec::new();
     let mut at = 0;
@@ -51,7 +58,8 @@ fn records(stream: &[u8], symbols_size: usize) -> Result<Vec<&[u8]>> {
     Ok(out)
 }
 
-fn kind(record: &[u8]) -> u16 {
+/// A symbol record's kind.
+pub fn kind(record: &[u8]) -> u16 {
     u16::from_le_bytes([record[2], record[3]])
 }
 

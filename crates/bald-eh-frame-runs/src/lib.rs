@@ -1,4 +1,7 @@
-//! How threads share `.eh_frame`: runs of records whose bytes do not overlap.
+//! The records of `.eh_frame`: how threads share them, and their relocations.
+
+pub mod cies;
+pub mod relocs;
 
 /// The records of an output `.eh_frame`.
 pub trait Records {

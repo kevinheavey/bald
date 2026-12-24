@@ -14,6 +14,7 @@ mod driver_file_remapping;
 mod driver_option_decisions;
 mod driver_scripts_probes_and_emulations;
 mod emulation_version_probes;
+mod error_places;
 mod fatal_warnings_per_reference;
 mod flavor_selection;
 mod gc_icf_ordering;

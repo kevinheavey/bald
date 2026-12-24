@@ -88,7 +88,7 @@ pub fn exe_identity() -> Option<[u64; 3]> {
     if let Some(built) = bald_running_build_id::hash() {
         return Some([built, 0, 0]);
     }
-    let metadata = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+    let metadata = std::fs::metadata(bald_running_build_id::file().ok()?).ok()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

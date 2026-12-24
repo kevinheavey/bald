@@ -43,6 +43,19 @@ fn memory_limits(s: &mut Reader<'_>, unsupported: &str) -> Result<bool> {
     );
     Ok(memory64)
 }
+const FINAL_MODULE: &str = "missing linking metadata: final modules are not object files";
+/// Whether a `linking` section follows.
+#[cold]
+fn has_linking(mut rest: Reader<'_>) -> Result<bool> {
+    while !rest.done() {
+        let custom = rest.byte()? == 0;
+        let section = rest.blob()?;
+        if custom && Reader::new(section).name_ref()? == "linking" {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 // Keep optional export checks out of the main parser's hot loops.
 #[inline(never)]
 fn validate_exports(exports: &[(String, u32)], function_count: usize) -> Result<()> {
@@ -81,7 +94,8 @@ fn parse_checked<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result
 
 fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<Object<'a>> {
     let mut r = Reader::new(bytes);
-    ensure!(r.take(8)? == b"\0asm\x01\0\0\0", "expected a WebAssembly relocatable object");
+    ensure!(bytes.starts_with(b"\0asm\x01\0\0\0"), "expected a WebAssembly relocatable object");
+    r.pos = 8;
     let mut debug_names = None;
     let mut table_symbols = 0;
     let mut o = Object { name, file: bytes, ..Default::default() };
@@ -281,7 +295,11 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
             7 => {
                 for _ in 0..s.u32()? {
                     let name = s.name()?;
-                    ensure!(s.byte()? == 0, "only function exports in objects are supported");
+                    if s.byte()? != 0 {
+                        // A linked module exports its memory: say what the file is.
+                        ensure!(linking.is_some() || has_linking(Reader { bytes: r.bytes, pos: r.pos })?, FINAL_MODULE);
+                        bail!("only function exports in objects are supported");
+                    }
                     o.exports.push((name, s.u32()?));
                 }
                 s.finish()?;
@@ -426,7 +444,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     if let Some(debug_names) = debug_names {
         o.debug_names = debug_names.finish(&o)?;
     }
-    let mut s = Reader::new(linking.context("missing linking metadata: final modules are not object files")?);
+    let mut s = Reader::new(linking.context(FINAL_MODULE)?);
     ensure!(s.u32()? == 2, "unsupported linking metadata version");
     let mut seen = [false; 256];
     while !s.done() {

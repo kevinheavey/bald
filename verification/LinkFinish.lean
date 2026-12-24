@@ -11,9 +11,13 @@ open LinkObjects Relr.Elf LinkEdit
 
 /-! ## Build ID -/
 
-/-- A static link carries the note in under this name, because its readers
-drop the build IDs of inputs. -/
+/-- A static link carries the note in under a name that starts like this, because
+its readers drop the build IDs of inputs. -/
 def idCarrier := ".note.bald.build-id"
+
+/-- An input can use such a name as well, so the note gets a longer one. -/
+def carrierName (longest : Nat) : Name := ascii (idCarrier.pushn '.' (longest+1-idCarrier.length))
+
 def idName := ".note.gnu.build-id"
 
 /-- Like GNU ld and LLD, without padding behind an ID of another size than a multiple of four. -/
@@ -27,10 +31,10 @@ def BuildId.size : BuildId → Nat
   | .bytes b => b.size
 
 /-- An input object that holds only the note. -/
-def idObject (machine flags n : Nat) : Object :=
+def idObject (name : Name) (machine flags n : Nat) : Object :=
   let b := idNote n
   {machine, flags, ident := 0,
-   sections := #[{name := ascii idCarrier, kind := 7, flags := 2, align := 4, stride := 0, size := b.size, data := b}],
+   sections := #[{name, kind := 7, flags := 2, align := 4, stride := 0, size := b.size, data := b}],
    symbols := #[default]}
 
 /-- The linker reads the note from this object. No relocation table is for it, and it has no names. -/
@@ -60,27 +64,38 @@ theorem stamp_bytes {b new : ByteArray} {p i : Nat} (fits : p+new.size ≤ b.siz
     | (rw [Array.getElem?_eq_none]; omega)
     | (symm; rw [Array.getElem?_eq_none]; omega)
 
-/-- The position of the build ID among the notes from `p` to `stop`. -/
+/-- The position of the last note between `p` and `stop` for a build ID that is
+still zero. The linker's own one comes after those of the inputs. -/
 def noteIn (f : Format) (b : ByteArray) (stop : Nat) : Nat → Nat → Option Nat
   | 0, _ => none
   | fuel+1, p =>
     if p+16 > stop then none else
-    let name := (f.number b p 4+3)/4*4
-    let size := (f.number b (p+4) 4+3)/4*4
+    let owner := f.number b p 4
+    let n := f.number b (p+4) 4
+    -- Zeros can align the note of the next input.
+    let later := noteIn f b stop fuel (if owner = 0 then p+4 else p+12+(owner+3)/4*4+(n+3)/4*4)
     -- The name is text, whatever the order of numbers.
-    if f.number b p 4 == 4 && f.number b (p+8) 4 == 3 && number b (p+12) 4 == 0x554e47 then some p
-    else noteIn f b stop fuel (p+12+name+size)
+    later <|> if owner == 4 && f.number b (p+8) 4 == 3 && number b (p+12) 4 == 0x554e47 && p+16+n ≤ stop &&
+      (List.range n).all (fun i => bytes b (p+16+i) == 0) then some p else none
+
+def Image.blank (x : Image) (r : Row) : Option Nat := noteIn x.format x.file (r.start+r.size) r.size r.start
+
+/-- The section with the note under its official name. Neither linker copies the one of an input. -/
+def Image.official (x : Image) : Option Row := x.rows.find? fun r => r.allocated && r.name == ascii idName
+
+/-- The section that carries the note through a static link has the longest name of its kind. -/
+def Image.carrier (x : Image) : Option Row :=
+  x.rows.foldl (init := none) fun best r =>
+    if r.allocated && hasPrefix r.name idCarrier && best.all (·.name.size < r.name.size) && (x.blank r).isSome then some r else best
 
 /-- The descriptor of the build ID note. A script can put the note into a
 section with others. -/
 def Image.identity (x : Image) : Option (Nat × Nat) := do
-  let named := x.rows.find? fun r => r.allocated && (r.name == ascii idCarrier || r.name == ascii idName)
-  let joined := x.rows.findSome? fun r => if !r.allocated || r.kind != 7 then none else
-    (noteIn x.format x.file (r.start+r.size) r.size r.start).map fun p => {r with start := p, size := r.start+r.size-p}
-  let r ← named <|> joined
-  let n := x.format.number x.file (r.start+4) 4
-  guard (r.kind == 7 && 16+n ≤ r.size)
-  return (r.start+16,n)
+  let r ← x.official <|> x.carrier <|> x.rows.find? fun r => r.allocated && r.kind == 7 && (x.blank r).isSome
+  let p := (x.blank r).getD r.start
+  let n := x.format.number x.file (p+4) 4
+  guard (r.kind == 7 && p+16+n ≤ r.start+r.size)
+  return (p+16,n)
 
 /-- Other styles name the contents. A UUID has to come from the caller. -/
 def BuildId.value (id : BuildId) (random b : ByteArray) : ByteArray :=
@@ -118,7 +133,11 @@ def keepSymbol (d : Discard) (s : Symbol) : Bool :=
 def localized (s : Symbol) : Symbol :=
   if !s.isLocal && s.sect != 0 && s.hidden then {s with info := s.info%16} else s
 
-def Row.official (r : Row) : Row := if r.name == ascii idCarrier then {r with name := ascii idName} else r
+/-- The name that has to become the official one. -/
+def Image.renamed (x : Image) (o : Options) : Option Name :=
+  if o.buildId.isNone || x.official.isSome then none else x.carrier.map (·.name)
+
+def Row.rename (old : Option Name) (r : Row) : Row := if r.allocated && old.any (· == r.name) then {r with name := ascii idName} else r
 
 structure Result where
   file : ByteArray
@@ -155,17 +174,17 @@ def Image.sealWith (x : Image) (id : Option BuildId) (random b : ByteArray) : Re
     return ⟨stamp b p value,x.cut,some (p,n)⟩
 
 /-- With nothing to add, remove or name, the linker's own file stays as it is. -/
-def Image.renew (x : Image) (extras : List Extra) : ResultOf ByteArray :=
-  if extras.isEmpty && !x.rows.any (·.kind == 2) && !x.rows.any (·.name == ascii idCarrier) then .ok x.file
-  else ({x with rows := x.rows.map Row.official} : Image).rebuild extras
+def Image.renew (x : Image) (old : Option Name) (extras : List Extra) : ResultOf ByteArray :=
+  if extras.isEmpty && !x.rows.any (·.kind == 2) && old.isNone then .ok x.file
+  else ({x with rows := x.rows.map (Row.rename old)} : Image).rebuild extras
 
-theorem renew_loaded {x : Image} {es : List Extra} {b : ByteArray} (ok : x.renew es = .ok b) :
+theorem renew_loaded {x : Image} {old : Option Name} {es : List Extra} {b : ByteArray} (ok : x.renew old es = .ok b) :
     SameLoaded x.file b x.cut := by
   unfold Image.renew at ok
   split at ok
   · cases ok
     exact fun _ _ _ => rfl
-  · exact rebuild_loaded (x := {x with rows := x.rows.map Row.official}) ok
+  · exact rebuild_loaded (x := {x with rows := x.rows.map (Row.rename old)}) ok
 
 /-- `linked` describes the placement of the inputs, as found by `recover`
 or `recorded`, together with the symbols to publish. -/
@@ -173,7 +192,7 @@ def Image.finish (x : Image) (o : Options) (random : ByteArray)
     (linked : Linked × Array Symbol) : ResultOf Result := do
   let kept ← x.kept
   let extras ← sections x o linked.1 linked.2 kept.size
-  let b ← x.renew extras
+  let b ← x.renew (x.renamed o) extras
   x.sealWith o.buildId random b
 
 /-- Everything the linker laid out is still in place. Only the location of

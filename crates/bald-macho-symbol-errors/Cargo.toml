@@ -1,0 +1,26 @@
+[package]
+name = "bald-macho-symbol-errors"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-error.workspace = true
+bald-macho-ids.workspace = true
+bald-macho-input.workspace = true
+bald-macho-live-state.workspace = true
+bald-macho-names.workspace = true
+bald-macho-sans-debug.workspace = true
+bald-macho-types.workspace = true
+bald-par.workspace = true
+gimli.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

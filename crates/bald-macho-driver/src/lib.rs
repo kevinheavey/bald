@@ -131,11 +131,11 @@ fn link_inner<'scope, 'link: 'scope>(
     let discard_locals = common.discard_locals || common.strip_all;
     bald_macho_driver_ld64::validate_namespace(macho_args)?;
     bald_macho_driver_ld64::validate_renames(macho_args, diagnostics)?;
-    let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, &common.rpath)[..];
+    let (rpaths, repeated_rpaths) = &bald_macho_driver_ld64::rpaths(&common.rpath);
     let executable = kind == OutputKind::Executable;
     let static_output = static_executable && executable;
     // LLD's LTO options are checked whether or not an input is bitcode.
-    let lto = bald_macho_driver_lto::settings::settings(macho_args)?.adapter;
+    let lto = bald_macho_lto_settings::settings(macho_args)?.adapter;
     let (index_only, emit_llvm) = (lto.index_only.enabled(), lto.emit_llvm);
     // A final image reads of an object's debug sections only its source
     // path; `-r` copies them. Before any input is hashed.
@@ -428,7 +428,7 @@ fn link_inner<'scope, 'link: 'scope>(
         bald_macho_incr_read_ahead::cancel();
         settle(false);
     }
-    bald_macho_driver_ld64::warn_ignored_options(diagnostics, macho_args, shared);
+    bald_macho_driver_ld64::warn_ignored_options(diagnostics, macho_args, shared, repeated_rpaths);
     // Full links record fresh input notes; old notes cannot certify a replacement.
     bald_relink_artifact::forget(input_context);
     bald_input_cache_state::mark_cache_stale(input_context.cache_recorder());
@@ -713,6 +713,7 @@ fn link_inner<'scope, 'link: 'scope>(
         bald_relink_reuse::Session::open_derived(input_context.cache_read(), bald_relink_reuse::ReuseStore::Macho);
     let mut options = MachoOpts {
         args: macho_args,
+        error_limit: diagnostics.error_limit(),
         lto_hidden_definitions: &lto_hidden_definitions,
         lto_strong_references: &lto_strong_references,
         lto_facts: &lto_facts,
@@ -854,9 +855,7 @@ fn link_inner<'scope, 'link: 'scope>(
                 .flatten()
         });
     let map_libraries = map_file.map(|_| {
-        dylibs
-            .iter()
-            .zip(&dylib_paths)
+        (dylibs.iter().zip(&dylib_paths))
             .map(|(library, (path, ..))| {
                 (library.install_name.clone(), bald_input_file_name::of_path(path).into_owned())
             })
@@ -871,7 +870,8 @@ fn link_inner<'scope, 'link: 'scope>(
     let mut linked = match &wide_pool {
         Some(pool) => bald_par::Par::install(pool, run),
         None => run(par),
-    }?;
+    }
+    .inspect_err(|error| bald_macho_driver_ld64::warn_left_out(diagnostics, macho_args, &missing_autolinks, error))?;
     if let (Some(map), Some(libraries)) = (&mut linked.map, &map_libraries) {
         bald_macho_map::input_library_names(map, libraries);
     }

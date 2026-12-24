@@ -421,7 +421,9 @@ fn rejects_unknown_truncated_and_cross_namespace_records() {
     id.extend_from_slice(b"name\0");
     let records = section(&[record(0x1605, &id), pointer(FIRST)]);
     assert!(format!("{:#}", merge(&[module(&records)], None).err().unwrap()).contains("namespace"));
-    for kind in [0xffff, 0x1515, 0x1509, 0x1001, 0x1505, 0x1203] {
+    // A leaf that is not known at all is copied, as lld-link does.
+    assert!(merge(&[module(&section(&[record(0xffff, &[0xff, 0xff])]))], None).is_ok());
+    for kind in [0x1515, 0x1509, 0x1001, 0x1505, 0x1203] {
         let bad = section(&[record(kind, &[0xff, 0xff])]);
         assert!(merge(&[module(&bad)], None).is_err(), "kind {kind:x}");
     }

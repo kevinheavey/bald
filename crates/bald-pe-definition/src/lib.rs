@@ -654,9 +654,14 @@ pub fn parse_module_definition(source: &str, data: &[u8], gnu: bool) -> Result<M
             }
             if at < tokens.len() {
                 if !is_keyword(&tokens[at], "BASE") {
-                    return Err(bald_error::unsupported(format!(
-                        "{source}:{line_number}: unsupported module-name attribute"
-                    )));
+                    // The statement goes on over line ends.
+                    let line = block[at].0;
+                    if line != line_number
+                        && let Some((name, _)) = tokens[at].word()
+                    {
+                        bail!("{source}:{line}: unknown directive: {name}");
+                    }
+                    return Err(bald_error::unsupported(format!("{source}:{line}: unsupported module-name attribute")));
                 }
                 at += 1;
                 if !matches!(tokens.get(at), Some(Token::Equal)) {

@@ -110,22 +110,41 @@ theorem Looked.done {data : List Std.U8} {hash2 : Bool} {u start : Nat} {st : Li
     omega
   exact this ▸ h.cut
 
+theorem Cut.short {data : List Std.U8} {strings hash2 : Bool} {u upto : Nat} {st : List FragStage} (h : Cut data strings u hash2 st upto) :
+    st.length ≤ upto := by
+  have go : ∀ k, k ≤ st.length → k ≤ startOf st k := by
+    intro k
+    induction k with
+    | zero => intro _; exact Nat.zero_le _
+    | succ k ih =>
+      intro le
+      have at_ : st[k]? = some st[k] := List.getElem?_eq_getElem le
+      have := (h.pieces k _ at_).1.some_
+      rw [start_step at_]
+      have := ih (by omega)
+      omega
+  exact h.total ▸ go _ (le_refl _)
+
 /-! ## The callback -/
 
-/-- The callback appends each fragment to its log. -/
-def Logs {T : Type} (inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit) (log : T → List FragStage) : Prop :=
-  ∀ t h h2 len, Gives (inst.call_mut t (h,h2,len)) fun r => log r.2 = log t ++ [⟨h,h2,len⟩]
+/-- The callback appends each fragment to its log, as long as the log is below its limit.
+`log t st` says that the state `t` has these fragments. -/
+def Logs {T : Type} (inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit) (log : T → List FragStage → Prop) (cap : Nat) : Prop :=
+  ∀ t st h h2 len, log t st → st.length < cap → Ends (inst.call_mut t (h,h2,len)) fun r => log r.2 (st ++ [⟨h,h2,len⟩])
 
-theorem emit_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit} {log : T → List FragStage}
-    (logs : Logs inst log) (s : Slice Std.U8) (small : s.val.length < 2^32) (hash2 : Bool) (t : T) :
-    Gives (emit_hashed inst s hash2 t) fun t' => ∃ f, log t' = log t ++ [f] ∧ f.len.val = s.val.length ∧ Hashed hash2 s.val f := by
+theorem emit_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit} {log : T → List FragStage → Prop} {cap : Nat}
+    (logs : Logs inst log cap) (hashable : Hashable (σ := σ)) (s : Slice Std.U8) (small : s.val.length < 2^32) (hash2 : Bool) (t : T) {base : List FragStage} (begins : log t base)
+    (room : base.length < cap) :
+    Ends (emit_hashed inst s hash2 t) fun t' => ∃ f, log t' (base ++ [f]) ∧ f.len.val = s.val.length ∧ Hashed hash2 s.val f := by
   unfold emit_hashed
-  refine Gives.step fun second two => Gives.step fun h one => ?_
+  refine Returns.step ?_ fun second two => (hashable.1 s).step fun h one => ?_
+  · split
+    · exact hashable.2 s
+    · exact ⟨_,rfl⟩
   simp only [lift,bind_ok]
-  refine Gives.step fun r sent => ?_
-  have sent := logs t h second _ r sent
+  refine Ends.step (logs t base h second _ begins room) fun r sent => ?_
   obtain ⟨_,t'⟩ := r
-  refine Gives.ret ⟨_,sent,?_,s,rfl,one,?_⟩
+  refine Ends.ret ⟨_,sent,?_,s,rfl,one,?_⟩
   · dsimp only
     rw [UScalar.cast_val_eq]
     have : (Slice.len s).val = s.val.length := by simp
@@ -147,22 +166,47 @@ theorem range_cut {data : Slice Std.U8} {a b : Std.Usize} :
     exact ⟨h.1,by simpa using h.2,by simp [List.slice,List.take_drop]⟩
   · simp at ran
 
+theorem cut_returns {data : Slice Std.U8} {a b : Std.Usize} (le : a.val ≤ b.val) (top : b.val ≤ data.val.length) :
+    Returns (core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) data { start := a, «end» := b }) := by
+  unfold Returns
+  simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeUsizeSlice.index]
+  split
+  · exact ⟨_,rfl⟩
+  · rename_i no
+    exact absurd ⟨le,by simpa using top⟩ no
+
+theorem suffix_returns {data : Slice Std.U8} {a : Std.Usize} (lt : a.val < data.val.length) :
+    Returns (bald_binary_read.nul_strings.NulStrings.suffix data a) := by
+  unfold bald_binary_read.nul_strings.NulStrings.suffix
+  refine Returns.of (p := fun _ => True) ?_
+  dsimp only
+  refine Ends.step (mid := fun _ => True) ⟨(),Straight.holds _ (by simpa [UScalar.lt_equiv] using lt),trivial⟩ fun _ _ => ?_
+  refine Ends.step (mid := fun _ => True) ?_ fun s _ => Ends.ret trivial
+  unfold Ends
+  simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeFromUsizeSlice.index]
+  split
+  · exact ⟨_,rfl,trivial⟩
+  · rename_i no
+    exact absurd (by simpa [UScalar.le_equiv] using Nat.le_of_lt lt) no
+
 /-! ## Constants -/
 
-theorem constants_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit} {log : T → List FragStage}
-    (logs : Logs inst log) (data : Slice Std.U8) (hash2 : Bool) (u : Std.Usize) (some_ : 0 < u.val) (small : data.val.length < 2^32)
-    (count : Std.Usize) (whole : data.val.length = u.val * count.val) (t : T) :
-    Gives (split_loop1 inst ⟨0#usize,count⟩ data hash2 t u) fun t' =>
-      ∃ st, log t' = log t ++ st ∧ Cut data.val false u.val hash2 st data.val.length := by
+theorem constants_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit} {log : T → List FragStage → Prop} {cap : Nat}
+    (logs : Logs inst log cap) (hashable : Hashable (σ := σ)) (data : Slice Std.U8) (hash2 : Bool) (u : Std.Usize) (some_ : 0 < u.val) (small : data.val.length < 2^32)
+    (count : Std.Usize) (whole : data.val.length = u.val * count.val) (t : T) {base : List FragStage} (begins : log t base)
+    (room : base.length + data.val.length ≤ cap) :
+    Ends (split_loop1 inst ⟨0#usize,count⟩ data hash2 t u) fun t' =>
+      ∃ st, log t' (base ++ st) ∧ Cut data.val false u.val hash2 st data.val.length := by
   unfold split_loop1
-  refine Gives.loops (fun x : core.ops.range.Range Std.Usize × T => x.1.end = count ∧ x.1.start.val ≤ count.val ∧
-    ∃ st, log x.2 = log t ++ st ∧ Cut data.val false u.val hash2 st (u.val * x.1.start.val)) ?_
-    ⟨rfl,Nat.zero_le _,[],by simp,⟨rfl,fun k f at_ => by simp at at_⟩⟩
+  refine Ends.loops (fun x : core.ops.range.Range Std.Usize × T => x.1.end = count ∧ x.1.start.val ≤ count.val ∧
+    ∃ st, log x.2 (base ++ st) ∧ Cut data.val false u.val hash2 st (u.val * x.1.start.val))
+    (fun x => count.val - x.1.start.val) ?_
+    ⟨rfl,Nat.zero_le _,[],by rw [List.append_nil]; exact begins,⟨rfl,fun k f at_ => by simp at at_⟩⟩
   rintro ⟨iter,t1⟩ ⟨ends,within,st,logged,cut⟩
   dsimp only at ends within logged cut
   dsimp only [uncurry]
   unfold split_loop1.body
-  refine Gives.step fun x next => ?_
+  refine (range_returns iter).step fun x next => ?_
   obtain ⟨stop,go⟩ := next_range x next
   obtain ⟨o,iter1⟩ := x
   cases o with
@@ -170,7 +214,7 @@ theorem constants_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 ×
     have : count.val ≤ iter.start.val := by rw [← ends]; exact stop rfl
     have : iter.start.val = count.val := by omega
     rw [this,← whole] at cut
-    exact Gives.ret ⟨st,logged,cut⟩
+    exact Ends.ret ⟨st,logged,cut⟩
   | some i =>
     obtain ⟨rfl,lt,fwd,ends'⟩ := go _ rfl
     dsimp only at fwd ends' ⊢
@@ -183,12 +227,12 @@ theorem constants_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 ×
     obtain ⟨e,run1,wraps1,sum⟩ := Straight.plusSize pos u (by omega)
     dsimp only [uncurry]
     simp only [run,wraps,run1,wraps1,lift,bind_ok]
-    refine Gives.step fun s ranged => ?_
+    refine (cut_returns (by omega) (by omega)).step fun s ranged => ?_
     obtain ⟨_,_,bytes⟩ := range_cut s ranged
     have len : s.val.length = u.val := by rw [bytes]; simp; omega
-    refine Gives.step fun t2 sent => ?_
-    obtain ⟨f,sent,size,hashed⟩ := emit_sound logs s (by omega) hash2 t1 t2 sent
-    refine Gives.ret ⟨ends'.trans ends,by dsimp only; omega,st ++ [f],by dsimp only; rw [sent,logged,List.append_assoc],?_⟩
+    have few := cut.short
+    refine Ends.step (emit_sound logs hashable s (by omega) hash2 t1 logged (by rw [List.length_append]; omega)) fun t2 ⟨f,sent,size,hashed⟩ => ?_
+    refine Ends.ret ⟨⟨ends'.trans ends,by dsimp only; omega,st ++ [f],by dsimp only; rw [← List.append_assoc]; exact sent,?_⟩,by dsimp only; omega⟩
     dsimp only
     rw [fwd,Nat.mul_add,Nat.mul_one]
     have := cut.push f ⟨by omega,by omega,by simp,by rw [size,len]; exact Nat.mod_self _,by
@@ -211,20 +255,23 @@ theorem zero_one {data : List Std.U8} {i : Nat} : zeroAt data 1 i ↔ data[i]? =
 /-- The next byte with its position. -/
 theorem next_byte {T : Type} {data : Slice T} {k : Nat} {it : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter T)}
     (place : it.iter = ⟨data,k⟩) (number : it.count.val = k) :
-    Gives (core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter T) it) fun r =>
+    Ends (core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter T) it) fun r =>
       (r.1 = none → data.val.length ≤ k) ∧ ∀ p, r.1 = some p → p.1.val = k ∧ data.val[k]? = some p.2 ∧
         r.2.iter = ⟨data,k+1⟩ ∧ r.2.count.val = k+1 := by
   unfold core.iter.adapters.enumerate.IteratorEnumerate.next
   rw [place]
-  refine Gives.step fun x ran => ?_
+  refine (element_returns _).step fun x ran => ?_
   obtain ⟨keep,stop,go⟩ := next_element x ran
   obtain ⟨o,rest⟩ := x
   cases o with
-  | none => exact Gives.ret ⟨fun _ => (stop rfl).1,fun p eq => (by cases eq)⟩
+  | none => exact Ends.ret ⟨fun _ => (stop rfl).1,fun p eq => (by cases eq)⟩
   | some y =>
-    refine Gives.step fun c added => Gives.ret ⟨fun eq => (by cases eq),fun p eq => ?_⟩
-    cases eq
     obtain ⟨at_,fwd⟩ := go y rfl
+    have lt := (List.getElem?_eq_some_iff.mp at_).1
+    have most := data.property
+    obtain ⟨c0,added0,_⟩ := Straight.plusSize it.count 1#usize (by have : (1#usize : Std.Usize).val = 1 := rfl; dsimp only at lt; omega)
+    refine Returns.step ⟨c0,added0⟩ fun c added => Ends.ret ⟨fun eq => (by cases eq),fun p eq => ?_⟩
+    cases eq
     have sum := UScalar.add_equiv it.count 1#usize
     rw [added] at sum
     have eq : c.val = it.count.val + 1 := by simpa using sum.2.1
@@ -233,26 +280,27 @@ theorem next_byte {T : Type} {data : Slice T} {k : Nat} {it : core.iter.adapters
     cases rest
     simp_all
 
-theorem short_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit} {log : T → List FragStage}
-    (logs : Logs inst log) (data : Slice Std.U8) (hash2 : Bool) (small : data.val.length < 2^32)
-    (it : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.U8)) (first : it.iter = ⟨data,0⟩) (zero : it.count = 0#usize) (t : T) :
-    Gives (split_loop0 inst it data hash2 t 0#usize) fun t' =>
-      ∃ st, log t' = log t ++ st ∧ ∃ start, Looked data.val 1 hash2 st start data.val.length := by
+theorem short_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit} {log : T → List FragStage → Prop} {cap : Nat}
+    (logs : Logs inst log cap) (hashable : Hashable (σ := σ)) (data : Slice Std.U8) (hash2 : Bool) (small : data.val.length < 2^32)
+    (it : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.U8)) (first : it.iter = ⟨data,0⟩) (zero : it.count = 0#usize) (t : T) {base : List FragStage} (begins : log t base)
+    (room : base.length + data.val.length ≤ cap) :
+    Ends (split_loop0 inst it data hash2 t 0#usize) fun t' =>
+      ∃ st, log t' (base ++ st) ∧ ∃ start, Looked data.val 1 hash2 st start data.val.length := by
   unfold split_loop0
-  refine Gives.loops (fun x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.U8) × T × Std.Usize => ∃ k, k ≤ data.val.length ∧
-    x.1.iter = ⟨data,k⟩ ∧ x.1.count.val = k ∧ ∃ st, log x.2.1 = log t ++ st ∧ Looked data.val 1 hash2 st x.2.2.val k) ?_
-    ⟨0,Nat.zero_le _,first,by rw [zero]; rfl,[],by simp,⟨rfl,fun k f at_ => by simp at at_⟩,le_refl _,⟨rfl,rfl⟩,fun i _ lt => absurd lt (Nat.not_lt_zero _)⟩
+  refine Ends.loops (fun x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.U8) × T × Std.Usize => ∃ k, k ≤ data.val.length ∧
+    x.1.iter = ⟨data,k⟩ ∧ x.1.count.val = k ∧ ∃ st, log x.2.1 (base ++ st) ∧ Looked data.val 1 hash2 st x.2.2.val k)
+    (fun x => data.val.length - x.1.count.val) ?_
+    ⟨0,Nat.zero_le _,first,by rw [zero]; rfl,[],by rw [List.append_nil]; exact begins,⟨rfl,fun k f at_ => by simp at at_⟩,le_refl _,⟨rfl,rfl⟩,fun i _ lt => absurd lt (Nat.not_lt_zero _)⟩
   rintro ⟨iter,t1,start⟩ ⟨k,within,place,number,st,logged,looked⟩
   dsimp only at place number logged looked
   dsimp only [uncurry]
   unfold split_loop0.body
-  refine Gives.step fun x next => ?_
-  obtain ⟨stop,go⟩ := next_byte place number x next
+  refine Ends.step (next_byte place number) fun x ⟨stop,go⟩ => ?_
   obtain ⟨o,iter1⟩ := x
   cases o with
   | none =>
     obtain rfl : k = data.val.length := le_antisymm within (stop rfl)
-    exact Gives.ret ⟨st,logged,_,looked⟩
+    exact Ends.ret ⟨st,logged,_,looked⟩
   | some p =>
     obtain ⟨pos,b⟩ := p
     obtain ⟨pos_,here,place',number'⟩ := go _ rfl
@@ -266,13 +314,13 @@ theorem short_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std
       obtain ⟨e,run,wraps,sum⟩ := Straight.plusSize pos 1#usize (by scalar_tac)
       have sum : e.val = k + 1 := by rw [sum,pos_]; rfl
       simp only [run,wraps,lift,bind_ok]
-      refine Gives.step fun s ranged => ?_
-      obtain ⟨le,_,bytes⟩ := range_cut s ranged
       have back := looked.le
+      refine (cut_returns (by omega) (by omega)).step fun s ranged => ?_
+      obtain ⟨le,_,bytes⟩ := range_cut s ranged
       have len : s.val.length = k + 1 - start.val := by rw [bytes]; simp; omega
-      refine Gives.step fun t2 sent => ?_
-      obtain ⟨f,sent,size,hashed⟩ := emit_sound logs s (by omega) hash2 t1 t2 sent
-      refine Gives.ret ⟨k+1,lt,place',number',st ++ [f],by dsimp only; rw [sent,logged,List.append_assoc],?_⟩
+      have few := looked.cut.short
+      refine Ends.step (emit_sound logs hashable s (by omega) hash2 t1 logged (by rw [List.length_append]; omega)) fun t2 ⟨f,sent,size,hashed⟩ => ?_
+      refine Ends.ret ⟨⟨k+1,lt,place',number',st ++ [f],by dsimp only; rw [← List.append_assoc]; exact sent,?_⟩,by dsimp only; omega⟩
       dsimp only
       rw [sum]
       refine looked.close (by decide) (zero.mpr is) f (by rw [size,len]) ?_
@@ -280,7 +328,7 @@ theorem short_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std
       rw [bytes,sum] at hashed
       exact hashed
     · rename_i no
-      exact Gives.ret ⟨k+1,lt,place',number',st,logged,looked.skip (by decide) (fun h => no (zero.mp h))⟩
+      exact Ends.ret ⟨⟨k+1,lt,place',number',st,logged,looked.skip (by decide) (fun h => no (zero.mp h))⟩,by dsimp only; omega⟩
 
 theorem suffix_cut {data : Slice Std.U8} {a : Std.Usize} :
     Gives (bald_binary_read.nul_strings.NulStrings.suffix data a) fun s => a.val < data.val.length ∧ s.val = data.val.drop a.val := by
@@ -323,15 +371,34 @@ theorem first_sound {s : Slice Std.U8} {hash2 : Bool} :
     · simpa using two.symm
     · simpa using two
 
-theorem strings_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit} {log : T → List FragStage}
-    (logs : Logs inst log) (data : Slice Std.U8) (hash2 : Bool) (small : data.val.length < 2^32) (stop : Std.Usize)
-    (all : stop.val = data.val.length) (t : T) :
-    Gives (scan_strings inst data ⟨0#usize,stop⟩ hash2 t) fun t' =>
-      ∃ st, log t' = log t ++ st ∧ Cut data.val true 1 hash2 st data.val.length := by
+theorem first_returns (hashable : Hashable (σ := σ)) {s : Slice Std.U8} {hash2 : Bool} {n : Nat} (zero : s.val[n]? = some 0#u8) :
+    Returns (first_string s hash2) := by
+  have both : first_string s hash2 = scan_merge_string_hash hash2 s := by
+    unfold first_string; cases hash2 <;> simp
+  rw [both]
+  unfold scan_merge_string_hash
+  dsimp only
+  have found : s.val.findIdx (·.val = 0) < s.val.length := List.findIdx_lt_length_of_exists ⟨0#u8,List.mem_of_getElem? zero,by decide⟩
+  rw [dite_eq_left found]
+  refine Returns.of (p := fun _ => True) ?_
+  refine (hashable.1 _).step fun a _ => ?_
+  cases hash2
+  · simp only [Bool.false_eq_true,ite_false,bind_ok]
+    exact Ends.ret trivial
+  · simp only [ite_true]
+    exact (hashable.2 _).step fun b _ => Ends.ret trivial
+
+theorem strings_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × Std.U64 × Std.U32) Unit} {log : T → List FragStage → Prop} {cap : Nat}
+    (logs : Logs inst log cap) (hashable : Hashable (σ := σ)) (data : Slice Std.U8) (hash2 : Bool) (small : data.val.length < 2^32) (stop : Std.Usize)
+    (all : stop.val = data.val.length) (t : T) {base : List FragStage} (begins : log t base)
+    (closed : data.val ≠ [] → data.val[data.val.length - 1]? = some 0#u8) (room : base.length + data.val.length ≤ cap) :
+    Ends (scan_strings inst data ⟨0#usize,stop⟩ hash2 t) fun t' =>
+      ∃ st, log t' (base ++ st) ∧ Cut data.val true 1 hash2 st data.val.length := by
   unfold scan_strings scan_strings_loop
   dsimp only
-  refine Gives.loops (fun x : T × Std.Usize => x.2.val ≤ data.val.length ∧ ∃ st, log x.1 = log t ++ st ∧ Cut data.val true 1 hash2 st x.2.val) ?_
-    ⟨Nat.zero_le _,[],by simp,⟨rfl,fun k f at_ => by simp at at_⟩⟩
+  refine Ends.loops (fun x : T × Std.Usize => x.2.val ≤ data.val.length ∧ ∃ st, log x.1 (base ++ st) ∧ Cut data.val true 1 hash2 st x.2.val)
+    (fun x => data.val.length - x.2.val) ?_
+    ⟨Nat.zero_le _,[],by rw [List.append_nil]; exact begins,⟨rfl,fun k f at_ => by simp at at_⟩⟩
   rintro ⟨t1,start⟩ ⟨within,st,logged,cut⟩
   dsimp only at within logged cut
   dsimp only [uncurry]
@@ -343,16 +410,22 @@ theorem strings_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × S
       have : ¬start.val < stop.val := by simpa [UScalar.lt_equiv] using no
       omega
     rw [this] at cut
-    exact Gives.ret ⟨st,logged,cut⟩
-  refine Gives.step fun s from_ => ?_
+    exact Ends.ret ⟨st,logged,cut⟩
+  rename_i more
+  have more : start.val < data.val.length := by
+    have : start.val < stop.val := by simpa [UScalar.lt_equiv] using more
+    omega
+  refine (suffix_returns more).step fun s from_ => ?_
   obtain ⟨inside,bytes⟩ := suffix_cut s from_
-  refine Gives.step fun r first => ?_
+  refine (first_returns hashable (n := data.val.length - 1 - start.val) (by
+    rw [bytes,List.getElem?_drop,show start.val + (data.val.length - 1 - start.val) = data.val.length - 1 by omega]
+    exact closed (fun h => by rw [h] at more; exact absurd more (Nat.not_lt_zero _)))).step fun r first => ?_
   obtain ⟨n,len,zero,open_,hashed⟩ := first_sound r first
   obtain ⟨l,h,h2⟩ := r
   dsimp only at len hashed ⊢
   simp only [lift,bind_ok]
-  refine Gives.step fun r sent => ?_
-  have sent := logs t1 h h2 _ r sent
+  have few := cut.short
+  refine Ends.step (logs t1 _ h h2 _ logged (by rw [List.length_append]; omega)) fun r sent => ?_
   obtain ⟨_,t2⟩ := r
   dsimp only at sent ⊢
   rw [bytes,List.getElem?_drop] at zero
@@ -363,7 +436,7 @@ theorem strings_sound {T : Type} {inst : core.ops.function.FnMut T (Std.U64 × S
   have cast : (UScalar.cast .U32 l).val = n + 1 := by
     rw [UScalar.cast_val_eq,len]
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by omega) small)
-  refine Gives.ret ⟨by dsimp only; omega,st ++ [_],by dsimp only; rw [sent,logged,List.append_assoc],?_⟩
+  refine Ends.ret ⟨⟨by dsimp only; omega,st ++ [_],by dsimp only; rw [← List.append_assoc]; exact sent,?_⟩,by dsimp only; omega⟩
   dsimp only
   have := cut.push ⟨h,h2,UScalar.cast .U32 l⟩ ⟨by dsimp only; omega,by dsimp only; omega,Nat.mod_one _,Nat.mod_one _,by
     rw [ite_eq_left rfl]

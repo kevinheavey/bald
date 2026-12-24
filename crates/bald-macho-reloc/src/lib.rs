@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
-use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_input::MachoObject;
 use bald_macho_loh::{relocation_field, relocation_field32};
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_read::pairs::{Pairing, paired_relocations};
@@ -14,6 +14,7 @@ use bald_macho_reloc_field::{Failure, Fixup, Names, arm64, difference, x86_64};
 use bald_macho_reloc_target::{
     RelocTargetContext, check_literal_target, difference_ends, got_extern, reloc_target, section_in_addr,
 };
+use bald_macho_symbol_errors::places::out_of_range;
 use bald_macho_types::{
     ARM64_RELOC_BRANCH26, ARM64_RELOC_POINTER_TO_GOT, ARM64_RELOC_SUBTRACTOR, CPU_TYPE_ARM64, CPU_TYPE_X86_64,
     RelocationInfo, X86_64_RELOC_BRANCH, X86_64_RELOC_SUBTRACTOR, X86_64_RELOC_TLV, X86_64_RELOC_UNSIGNED,
@@ -260,12 +261,13 @@ impl Names for Site<'_, '_> {
 fn apply_difference(
     out: &mut [u8],
     context: &RelocContext<'_>,
-    (oi, sec): (ObjectId, &MachoSection),
+    (oi, si): (ObjectId, InputSectionId),
     from: RelocationInfo,
     to: RelocationInfo,
     explicit: i64,
 ) -> Result<()> {
     let obj = &context.objects[oi.index()];
+    let sec = &obj.sections[si.index()];
     let ends = difference_ends(&context.target_context(), oi, sec, from, to)?;
     let place = i128::from(sec.addr.wrapping_add(from.r_address as u64));
     let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
@@ -273,7 +275,7 @@ fn apply_difference(
     let behind = if (0..i128::from(sec.size)).contains(&behind) { behind } else { 0 };
     let (len, names) = (out.len(), Site::new(context, oi, to));
     difference::store(out, from.r_address as usize, from.field_width(), ends, explicit, behind, &names)
-        .map_err(|failure| refusal(failure, obj, from, 0, len))
+        .map_err(|failure| refusal(failure, (obj, si), from, 0, len, context.demangle))
 }
 
 /// Say why the relocation `r` of a `len`-byte section was refused. Its field
@@ -282,13 +284,15 @@ fn apply_difference(
 #[inline(never)]
 fn refusal(
     failure: Failure<anyhow::Error>,
-    object: &MachoObject<'_>,
+    (object, section): (&MachoObject<'_>, InputSectionId),
     r: RelocationInfo,
     place: u64,
     len: usize,
+    demangle: bool,
 ) -> anyhow::Error {
     let (name, kind) = (&object.name, r.r_type());
     let arm64 = object.cputype == CPU_TYPE_ARM64;
+    let overflow = |what: &str| out_of_range((object, section), r, demangle, what);
     match failure {
         Failure::Name(error) => error,
         Failure::Outside(width) => anyhow!(
@@ -300,18 +304,16 @@ fn refusal(
             r.r_address
         ),
         Failure::Overflow(_) if kind == if arm64 { ARM64_RELOC_SUBTRACTOR } else { X86_64_RELOC_SUBTRACTOR } => {
-            anyhow!("{name}: SUBTRACTOR difference out of range")
+            overflow("SUBTRACTOR difference")
         }
         // Both architectures give UNSIGNED the same number.
         Failure::Overflow(value) if kind == X86_64_RELOC_UNSIGNED => {
-            anyhow!("{name}: relocation UNSIGNED at {place:#x} is out of range: {value:#x} does not fit a 32-bit field")
+            overflow(&format!("relocation UNSIGNED to {value:#x} is"))
         }
-        Failure::Overflow(_) if !arm64 => anyhow!("{name}: x86-64 pc-relative relocation out of range"),
-        Failure::Overflow(_) | Failure::Misaligned(_) if kind == ARM64_RELOC_BRANCH26 => {
-            anyhow!("{name}: BRANCH26 out of range")
-        }
-        Failure::Overflow(_) if kind == ARM64_RELOC_POINTER_TO_GOT => anyhow!("{name}: POINTER_TO_GOT out of range"),
-        Failure::Overflow(_) => anyhow!("{name}: ADRP target out of range"),
+        Failure::Overflow(_) if !arm64 => overflow("x86-64 pc-relative relocation"),
+        Failure::Overflow(_) | Failure::Misaligned(_) if kind == ARM64_RELOC_BRANCH26 => overflow("BRANCH26"),
+        Failure::Overflow(_) if kind == ARM64_RELOC_POINTER_TO_GOT => overflow("POINTER_TO_GOT"),
+        Failure::Overflow(_) => overflow("ADRP target"),
         Failure::Misaligned(unit) => {
             anyhow!("{name}: {}-bit LDR/STR at {place:#x} is not {unit}-byte aligned", 8 * unit)
         }
@@ -362,7 +364,7 @@ pub fn apply_relocs_arm64(
         // ARM64_RELOC_SUBTRACTOR is a pair: (SUBTRACTOR from, UNSIGNED to).
         if let Some(minuend) = minuend {
             let r2 = minuend.context("ARM64_RELOC_SUBTRACTOR without its paired relocation")?;
-            apply_difference(out, context, (oi, sec), r, r2, pending_addend)?;
+            apply_difference(out, context, (oi, si), r, r2, pending_addend)?;
             continue;
         }
 
@@ -372,7 +374,8 @@ pub fn apply_relocs_arm64(
         let atom = bald_macho_ids::AtomId::new(oi, si);
         let route =
             |target| bald_macho_thunks::route(image, out_secs, context.thunks, (atom, idx), fixup.place, target);
-        arm64::apply(out, fixup, &names, route).map_err(|failure| refusal(failure, obj, r, fixup.place, out_len))?;
+        arm64::apply(out, fixup, &names, route)
+            .map_err(|failure| refusal(failure, (obj, si), r, fixup.place, out_len, context.demangle))?;
     }
     Ok(())
 }
@@ -408,14 +411,15 @@ pub fn apply_relocs_x86_64(
         // SUBTRACTOR pair (SUBTRACTOR from, then UNSIGNED to): to - from.
         if let Some(minuend) = minuend {
             let r2 = minuend.context("X86_64_RELOC_SUBTRACTOR without its paired relocation")?;
-            apply_difference(out, context, (oi, sec), r, r2, 0)?;
+            apply_difference(out, context, (oi, si), r, r2, 0)?;
             continue;
         }
 
         got_extern(Arch::X86_64, obj, sec, r)?;
         let names = Site::new(context, oi, r);
         let fixup = names.fixup(out_addr, sec.addr, 0);
-        x86_64::apply(out, fixup, &names).map_err(|failure| refusal(failure, obj, r, fixup.place, out_len))?;
+        x86_64::apply(out, fixup, &names)
+            .map_err(|failure| refusal(failure, (obj, si), r, fixup.place, out_len, context.demangle))?;
     }
     Ok(())
 }

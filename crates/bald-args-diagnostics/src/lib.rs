@@ -514,6 +514,14 @@ pub fn symbol_name(name: &[u8], demangle: bool, lld: bool) -> std::borrow::Cow<'
     if demangle && let Some(text) = if lld { bald_demangle::llvm(name) } else { bald_demangle::gnu(name) } {
         return std::borrow::Cow::Owned(text);
     }
+    // lld demangles the name before a version and prints the version after.
+    if demangle
+        && lld
+        && let Some(at) = name.iter().position(|&byte| byte == b'@')
+        && let Some(text) = bald_demangle::llvm(&name[..at])
+    {
+        return std::borrow::Cow::Owned(text + &String::from_utf8_lossy(&name[at..]));
+    }
     String::from_utf8_lossy(name)
 }
 

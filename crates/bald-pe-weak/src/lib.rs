@@ -57,7 +57,8 @@ pub struct Selection<'a> {
     msvc: bool,
     gnu_ld: bool,
     auto_imports_loaded: bool,
-    imports: std::cell::OnceCell<FxHashSet<Vec<u8>>>,
+    /// Loaded code imports, and whether each comes from a direct DLL.
+    imports: std::cell::OnceCell<FxHashMap<Vec<u8>, bool>>,
 }
 impl<'a> Selection<'a> {
     /// Strict lld-link weak aliases replace an earlier conflicting fallback,
@@ -185,6 +186,8 @@ impl<'a> Selection<'a> {
     }
     /// A loaded code import defines its thunk; a weak external is only an
     /// alias and cannot replace that definition, regardless of input order.
+    /// GNU ld gives a direct DLL's function a thunk only for a strong
+    /// reference to its plain name: `__imp_` ones leave the weak default.
     /// Build this small index only when an alias occurs.
     pub fn insert_imported<const ORDERED: bool>(
         &mut self,
@@ -223,16 +226,16 @@ impl<'a> Selection<'a> {
             let code = self.imports.get_or_init(|| {
                 imports
                     .iter()
-                    .filter(|import| {
-                        import.import_type == bald_coff_archive::IMPORT_TYPE_CODE && (!self.gnu_ld || import.direct_dll)
-                    })
-                    .map(|import| import.name.to_vec())
+                    .filter(|import| import.import_type == bald_coff_archive::IMPORT_TYPE_CODE)
+                    .map(|import| (import.name.to_vec(), import.direct_dll))
                     .collect()
             });
-            if code.contains(alias.name)
+            if code
+                .get(alias.name)
+                .is_some_and(|&direct| !(self.gnu_ld && direct) || strongly_referenced(objects, alias.name))
                 || (self.msvc
                     && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
-                    && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains(base)))
+                    && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains_key(base)))
             {
                 return;
             }
@@ -383,6 +386,19 @@ fn import_precedence<'a>(imports: impl Iterator<Item = (&'a [u8], usize)> + Clon
             .get(name)
             .is_some_and(|&first| first < rank as usize)
     }
+}
+
+/// Whether an object or an `/INCLUDE` directive needs `name` itself.
+fn strongly_referenced(objects: &[CoffObject<'_>], name: &[u8]) -> bool {
+    objects.iter().any(|object| {
+        object.symbols.iter().any(|symbol| {
+            symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                && symbol.section_number == 0
+                && object.symbol_name(symbol) == name
+        }) || object
+            .directive_values(bald_coff_directive_option::DirectiveOption::Include)
+            .any(|included| included == name)
+    })
 }
 
 #[cfg(test)]

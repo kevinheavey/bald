@@ -36,9 +36,10 @@ theorem atHead (d : Driver) (skipEmpty coffOnly : Bool) :
   rw [CliPath.classify]
   have first : (CliText.bytes (toStr "--")).head? = some 45#u8 := by decide +kernel
   have full : (CliText.bytes (toStr "--")).isEmpty = false := by decide +kernel
+  have two : CliText.bytes (toStr "--") ≠ [45#u8] := by decide +kernel
   have help : CliPath.help (toStr "--") = false := by decide +kernel
   have version : CliPath.version (toStr "--") = false := by decide +kernel
-  simp [CliPath.role, full, help, version, CliPath.ordinary, first]
+  simp [CliPath.role, full, two, help, version, CliPath.ordinary, first]
 
 theorem handoff (llvm lld : Bool) (hist : List CliMode.Kind) (i : I) :
     let mode := CliMode.Extracted.encode (CliMode.describe lld hist)

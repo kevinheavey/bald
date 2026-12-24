@@ -13,6 +13,7 @@ Common options:
     -L <dir>        Add a directory to the library search path
     -l <name>       Search for and link a library by name
     -e <symbol>     Set the entry point
+    --whole-archive, --no-whole-archive  Link every member of later archives
     -h <name>       Set the ELF shared library name (same as --soname)
     -Map <file>     Write a link map (ELF, WebAssembly)
     --stats         Print link timings

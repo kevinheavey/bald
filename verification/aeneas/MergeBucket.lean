@@ -1,4 +1,4 @@
-import MergeOrder
+import MergeEnds
 
 /-! The counting sort of one section's fragments gives a good scan. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop
@@ -41,6 +41,16 @@ theorem below_mono (g : FragStage → Nat) (st : List FragStage) (k : Nat) {s t 
     rcases Nat.le_succ_iff_eq_or_le.mp le with rfl | le
     · exact le_refl _
     · exact (ih le).trans (Nat.le_add_right _ _)
+
+theorem longs_few (st : List FragStage) : ∀ k, (longs st k).length ≤ k
+  | 0 => le_refl _
+  | k+1 => by
+    simp only [longs]
+    have := longs_few st k
+    rw [List.length_append]
+    cases st[k]? with
+    | none => simp only [List.length_nil]; omega
+    | some f => dsimp only; split <;> simp only [List.length_cons,List.length_nil] <;> omega
 
 /-- Where the record of fragment k goes. -/
 def spot (g : FragStage → Nat) (st : List FragStage) (k : Nat) (f : FragStage) : Nat := below g st st.length (g f) + before g st (g f) k
@@ -93,11 +103,12 @@ theorem next_range {r : core.ops.range.Range Std.Usize} :
 theorem offsets_sound {shards n : Std.Usize} (counts : Array Std.U32 shards) (g : FragStage → Nat) (st : List FragStage)
     (counted_ : ∀ s : Nat, s < shards.val → ∃ c, counts.val[s]? = some c ∧ c.val = before g st s st.length)
     (small : st.length < 2^32) (wide : n.val = shards.val + 1) :
-    Gives (bucket_by_shard_loop0 ⟨0#usize,shards⟩ counts (Array.repeat n 0#u32)) fun off =>
+    Ends (bucket_by_shard_loop0 ⟨0#usize,shards⟩ counts (Array.repeat n 0#u32)) fun off =>
       ∀ s : Nat, s ≤ shards.val → ∃ o, off.val[s]? = some o ∧ o.val = below g st st.length s := by
   unfold bucket_by_shard_loop0
-  refine Gives.loops (fun x : core.ops.range.Range Std.Usize × Array Std.U32 n => x.1.end = shards ∧ x.1.start.val ≤ shards.val ∧
-    ∀ s : Nat, s ≤ x.1.start.val → ∃ o, x.2.val[s]? = some o ∧ o.val = below g st st.length s) ?_
+  refine Ends.loops (fun x : core.ops.range.Range Std.Usize × Array Std.U32 n => x.1.end = shards ∧ x.1.start.val ≤ shards.val ∧
+    ∀ s : Nat, s ≤ x.1.start.val → ∃ o, x.2.val[s]? = some o ∧ o.val = below g st st.length s)
+    (fun x => shards.val - x.1.start.val) ?_
     ⟨rfl,Nat.zero_le _,fun s le => ⟨0#u32,by
       have : s = 0 := Nat.le_zero.mp le
       subst this
@@ -108,32 +119,35 @@ theorem offsets_sound {shards n : Std.Usize} (counts : Array Std.U32 shards) (g 
   dsimp only at ends within sums
   dsimp only [uncurry]
   unfold bucket_by_shard_loop0.body
-  refine Gives.step fun x next => ?_
+  refine (range_returns iter).step fun x next => ?_
   obtain ⟨stop,go⟩ := next_range x next
   obtain ⟨o,iter1⟩ := x
   cases o with
   | none =>
     have : shards.val ≤ iter.start.val := by rw [← ends]; exact stop rfl
-    exact Gives.ret fun s le => sums s (by omega)
+    refine Ends.ret ?_
+    exact fun s le => sums s (by omega)
   | some sh =>
     obtain ⟨rfl,lt,fwd,ends'⟩ := go _ rfl
     dsimp only at fwd ends' ⊢
     rw [ends] at lt
-    refine Gives.step fun i one => Gives.step fun i1 two => ?_
     obtain ⟨o,ho,vo⟩ := sums _ (le_refl _)
     obtain ⟨c,hc,vc⟩ := counted_ _ lt
+    refine (read_array (List.getElem?_eq_some_iff.mp ho).1).step fun i one => (read_array (List.getElem?_eq_some_iff.mp hc).1).step fun i1 two => ?_
     have one := at_array i one
     have two := at_array i1 two
     rw [ho] at one; cases one
     rw [hc] at two; cases two
     have most := below_all g st (iter.start.val+1) st.length (le_refl _)
-    have added : below g st st.length (iter.start.val+1) = i.val + i1.val := by rw [vo,vc]; rfl
-    obtain ⟨z,run,wraps,sum⟩ := Straight.plus32 i i1 (by scalar_tac)
+    have added : below g st st.length (iter.start.val+1) = o.val + c.val := by rw [vo,vc]; rfl
+    obtain ⟨z,run,wraps,sum⟩ := Straight.plus32 o c (by scalar_tac)
     obtain ⟨z',run',wraps',sum'⟩ := Straight.plusSize iter.start 1#usize (by scalar_tac)
     simp only [run,wraps,run',wraps',lift,bind_ok]
-    refine Gives.step fun a set_ => Gives.ret ?_
+    have sum_ : z'.val = iter.start.val + 1 := sum'
+    have wide_ : off.val.length = n.val := off.property
+    refine (write_array (by omega)).step fun a set_ => Ends.ret ?_
     obtain ⟨room,seta⟩ := set_array a set_
-    refine ⟨ends'.trans ends,by dsimp only; omega,fun s le => ?_⟩
+    refine ⟨⟨ends'.trans ends,by dsimp only; omega,fun s le => ?_⟩,by dsimp only; omega⟩
     dsimp only at le ⊢
     have sum' : z'.val = iter.start.val + 1 := sum'
     rw [seta,List.getElem?_set,sum']
@@ -191,16 +205,17 @@ theorem fill_sound {n : Std.Usize} (shards : Std.Usize) (v : Slice FragStage) (o
     (small : v.val.length < 2^32) (total : startOf v.val v.val.length < 2^32)
     (sums : ∀ s : Nat, s ≤ shards.val → ∃ o, off.val[s]? = some o ∧ o.val = below (shardOf shards.val) v.val v.val.length s)
     (len1 : order.val.length = v.val.length) (len2 : frags.val.length = v.val.length) :
-    Gives (bucket_by_shard_loop1 shards ⟨order,0⟩ (fun im => im) frags (alloc.vec.Vec.new LongFrag) off 0#u32 ⟨v,0⟩) fun r =>
+    Ends (bucket_by_shard_loop1 shards ⟨order,0⟩ (fun im => im) frags (alloc.vec.Vec.new LongFrag) off 0#u32 ⟨v,0⟩) fun r =>
       (∃ cursor in_off, Filled off v.val (shardOf shards.val) v.val.length r.1 r.2.1.val cursor in_off) ∧
       r.2.2.slice.val.length = v.val.length ∧
       ∀ (j : Nat) (f : FragStage), v.val[j]? = some f → ∃ e : Std.U16, r.2.2.slice.val[j]? = some e ∧
         e.val = min f.len.val 2047 * 32 + shardOf shards.val f := by
   unfold bucket_by_shard_loop1
-  refine Gives.loops (fun x : core.slice.iter.IterMut Std.U16 × Back × Slice FragScan × alloc.vec.Vec LongFrag × Array Std.U32 n ×
+  refine Ends.loops (fun x : core.slice.iter.IterMut Std.U16 × Back × Slice FragScan × alloc.vec.Vec LongFrag × Array Std.U32 n ×
       Std.U32 × core.slice.iter.Iter FragStage => ∃ k, k ≤ v.val.length ∧ x.1.slice.val.length = v.val.length ∧ x.1.i = k ∧
         x.2.2.2.2.2.2 = ⟨v,k⟩ ∧ Waiting v.val (shardOf shards.val) k x.2.1 ∧
-        Filled off v.val (shardOf shards.val) k x.2.2.1 x.2.2.2.1.val x.2.2.2.2.1 x.2.2.2.2.2.1) ?_
+        Filled off v.val (shardOf shards.val) k x.2.2.1 x.2.2.2.1.val x.2.2.2.2.1 x.2.2.2.2.2.1)
+    (fun x => v.val.length - x.2.2.2.2.2.2.i) ?_
     ⟨0,Nat.zero_le _,len1,rfl,rfl,fun im len => ⟨len,fun j f lt => absurd lt (Nat.not_lt_zero _),fun _ _ => rfl⟩,
       ⟨len2,fun j f lt => absurd lt (Nat.not_lt_zero _),rfl,fun s o at_ => ⟨o,at_,rfl⟩,rfl⟩⟩
   rintro ⟨iter,back,now,long,cursor,in_off,staged⟩ ⟨k,within,len,pos,stands,waits,filled⟩
@@ -208,7 +223,7 @@ theorem fill_sound {n : Std.Usize} (shards : Std.Usize) (v : Slice FragStage) (o
   subst stands
   dsimp only [uncurry]
   unfold bucket_by_shard_loop1.body
-  refine Gives.step fun x next => ?_
+  refine (element_mut_returns iter).step fun x next => ?_
   obtain ⟨y,run,same,nothing,cases_⟩ := Straight.result (core.slice.iter.IteratorIterMut.next.spec iter)
   rw [next] at run
   have : x = y := by simpa using run
@@ -221,7 +236,7 @@ theorem fill_sound {n : Std.Usize} (shards : Std.Usize) (v : Slice FragStage) (o
     have over : v.val.length ≤ k := by rw [← len,← pos]; exact cases_.1
     obtain rfl := ended over
     dsimp only
-    refine Gives.ret ?_
+    refine Ends.ret ?_
     dsimp only
     rw [nothing]
     obtain ⟨len_,done_,_⟩ := waits iter1 (by rw [same]; exact len)
@@ -229,7 +244,7 @@ theorem fill_sound {n : Std.Usize} (shards : Std.Usize) (v : Slice FragStage) (o
   | some old =>
     obtain ⟨lt,_,fwd,write⟩ := cases_
     have lt : k < v.val.length := by rw [← len,← pos]; exact lt
-    refine Gives.step fun x stage => ?_
+    refine (element_returns _).step fun x stage => ?_
     obtain ⟨keep,stop,go⟩ := next_element x stage
     obtain ⟨o1,staged1⟩ := x
     cases o1 with
@@ -240,27 +255,42 @@ theorem fill_sound {n : Std.Usize} (shards : Std.Usize) (v : Slice FragStage) (o
     | some fs =>
       obtain ⟨at_,fwd'⟩ := go fs rfl
       dsimp only at at_ fwd' keep ⊢
-      refine Gives.step fun sh shard => Gives.step fun entry entered => Gives.step fun fs1 made => Gives.step fun i idx => ?_
+      refine (shard_returns shards fs.h some_).step fun sh shard => (entry_returns sh fs.len).step fun entry entered =>
+        (new_returns fs.h fs.h2 in_off fs.len).step fun fs1 made => ?_
       have shard := shard_value shards fs some_ sh shard
       have low := shard_small shards.val fs some_
       have entered := entry_value sh fs.len (by omega) entry entered
       obtain ⟨o,ho,vo⟩ := sums _ (Nat.le_of_lt low)
       obtain ⟨c,hc,vc⟩ := filled.cursor _ o ho
+      refine (read_array (by rw [shard]; exact (List.getElem?_eq_some_iff.mp hc).1)).step fun i idx => ?_
       have idx := at_array i idx
       rw [shard,hc] at idx
       cases idx
       simp only [lift,bind_ok]
-      refine Gives.step fun now1 put => ?_
+      have ending := spot_end (g := shardOf shards.val) at_
+      have all := below_all (shardOf shards.val) v.val (shardOf shards.val fs + 1) v.val.length (le_refl _)
+      have where0 : c.val = spot (shardOf shards.val) v.val k fs := by rw [vc,vo]; rfl
+      refine (write_slice (by rw [small_size,filled.size]; omega)).step fun now1 put => ?_
       obtain ⟨room,put⟩ := set_slice now1 put
       rw [small_size] at room put
-      have where_ : i.val = spot (shardOf shards.val) v.val k fs := by rw [vc,vo]; rfl
+      have where_ : c.val = spot (shardOf shards.val) v.val k fs := by rw [vc,vo]; rfl
       have sized := filled.size
-      obtain ⟨z,run,wraps,sum⟩ := Straight.plus32 i 1#u32 (by scalar_tac)
+      obtain ⟨z,run,wraps,sum⟩ := Straight.plus32 c 1#u32 (by scalar_tac)
       simp only [run,wraps,bind_ok]
-      refine Gives.step fun cursor1 set_ => ?_
+      refine (write_array (by rw [shard]; exact (List.getElem?_eq_some_iff.mp hc).1)).step fun cursor1 set_ => ?_
       obtain ⟨room',seta⟩ := set_array cursor1 set_
       simp only [order_long,bind_ok]
-      refine Gives.step fun pair pushed => ?_
+      have few : long.val.length < Std.Usize.max := by
+        have := congrArg List.length filled.long
+        rw [List.length_map] at this
+        have := longs_few v.val k
+        have := v.property
+        omega
+      refine Returns.step ?_ fun pair pushed => ?_
+      · split
+        · obtain ⟨w,push⟩ := push_returns (x := (⟨in_off,fs.len⟩ : LongFrag)) few
+          unfold Returns; simp only [push,bind_ok]; exact ⟨_,rfl⟩
+        · exact ⟨_,rfl⟩
       obtain ⟨long1,back1⟩ := pair
       have both : back1 = (fun i5 im => next_back im (some i5)) ∧ long1.val.map (fun l => (l.in_off.val,l.len.val)) = longs v.val (k+1) := by
         rw [longs_step at_]
@@ -292,7 +322,7 @@ theorem fill_sound {n : Std.Usize} (shards : Std.Usize) (v : Slice FragStage) (o
       rw [start_step at_] at upto
       obtain ⟨t,run2,wraps2,sum2⟩ := Straight.plus32 in_off fs.len (by rw [filled.in_off]; scalar_tac)
       simp only [run2,wraps2,bind_ok]
-      refine Gives.ret ⟨k+1,lt,by dsimp only; rw [same]; exact len,by dsimp only; omega,?_,?_,?_⟩
+      refine Ends.ret ⟨⟨k+1,lt,by dsimp only; rw [same]; exact len,by dsimp only; omega,?_,?_,?_⟩,by dsimp only; omega⟩
       · dsimp only
         cases staged1
         simp_all
@@ -337,30 +367,23 @@ theorem fill_sound {n : Std.Usize} (shards : Std.Usize) (v : Slice FragStage) (o
 /-- The sort of a section's fragments describes them in input order. -/
 theorem bucket_sound {shards : Std.Usize} (n : Std.Usize) (storage : bald_input_storage.LinkStorage) (v : Slice FragStage)
     (counts : Array Std.U32 shards) (some_ : 0 < shards.val) (most : shards.val ≤ 32) (small : v.val.length < 2^32)
-    (total : startOf v.val v.val.length < 2^32)
+    (total : startOf v.val v.val.length < 2^32) (wide : n.val = shards.val + 1)
     (counted_ : ∀ s : Nat, s < shards.val → ∃ c, counts.val[s]? = some c ∧ c.val = before (shardOf shards.val) v.val s v.val.length) :
-    Gives (bucket_by_shard n storage v counts) fun sec => GoodScan sec v.val (shardOf shards.val) := by
+    Ends (bucket_by_shard n storage v counts) fun sec => GoodScan sec v.val (shardOf shards.val) := by
   unfold bucket_by_shard
   obtain ⟨m,run,wraps,sum⟩ := Straight.plusSize shards 1#usize (by scalar_tac)
   simp only [run,wraps,lift,bind_ok]
-  refine Gives.step fun _ wide => ?_
-  have wide : n.val = shards.val + 1 := by
-    unfold massert at wide
-    split at wide
-    · rename_i eq; rw [eq]; exact sum
-    · simp at wide
-  refine Gives.step fun off summed => ?_
-  have sums := offsets_sound counts (shardOf shards.val) v.val counted_ small wide off summed
+  refine Returns.step ⟨(),Straight.holds _ (UScalar.eq_of_val_eq (by rw [wide]; exact sum.symm))⟩ fun _ _ => ?_
+  refine Ends.step (offsets_sound counts (shardOf shards.val) v.val counted_ small wide) fun off sums => ?_
   simp only [bald_input_storage.LinkStorage.slice_sparse_prefault,bald_input_storage.LinkStorage.slice_zeroed,
     bald_input_storage.LinkStorage.boxed,bald_input_storage.LinkStorage.copy_slice,bind_ok]
   dsimp only [uncurry]
-  refine Gives.step fun staged first => ?_
+  refine Returns.step ⟨_,rfl⟩ fun staged first => ?_
   have first := start_slice v staged first
   simp only [core.slice.Slice.iter_mut,bind_ok]
-  refine Gives.step fun r ran => Gives.ret ?_
-  rw [first] at ran
-  obtain ⟨⟨cursor,in_off,filled⟩,len,entries⟩ := fill_sound shards v _ _ off some_ most wide small total sums
-    (by simp) (by simp) r ran
+  subst first
+  refine Ends.step (fill_sound shards v _ _ off some_ most wide small total sums
+    (by simp) (by simp)) fun r ⟨⟨cursor,in_off,filled⟩,len,entries⟩ => Ends.ret ?_
   obtain ⟨frags1,long,back⟩ := r
   dsimp only at filled len entries ⊢
   refine ⟨len,filled.size,small,total,fun f _ => (shard_small shards.val f some_).trans_le most,entries,?_,fun k f at_ => ?_,fun f _ => ?_⟩

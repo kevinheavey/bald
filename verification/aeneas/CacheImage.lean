@@ -7,7 +7,7 @@ establish them and the reader may answer only with values for which they hold. S
 written, and the reader's answer for any other bytes is about those bytes.
 
 A checksum has 32 bits. Different bytes can have the same one, so no theorem can say that every damage is found.
-`Alike` in `CacheClaims` names what is assumed instead. -/
+`Unforged` in `CacheClaims` names what is assumed instead. -/
 open Aeneas Aeneas.Std
 namespace CacheImage
 
@@ -170,13 +170,13 @@ theorem row_unique {b : Bytes} {r s : Entry} (x : Row b r) (y : Row b s) : r = s
 
 /-! ### Checksums -/
 
-/-- Checksums of regions. `Hash` gives 32 bits for any bytes; nothing is assumed about it. -/
-abbrev Hash := Bytes → BitVec 32
+/-- Checksums of regions. `Checksum` gives 32 bits for any bytes; nothing is assumed about it. -/
+abbrev Checksum := Bytes → BitVec 32
 
 /-- The fields of the header that no link rewrites, and the keys of the name hash. The hashes of the command, the
 output, the generation, the repair state and the hint about recent relinks are left out: a relink changes them in place. -/
 def fixed (d : Bytes) : List Bytes := [part d 0 32,part d 64 38,part d 103 9,part d headerLength keysLength]
-def headerCheck (hash : Hash) (d : Bytes) : BitVec 32 :=
+def headerCheck (hash : Checksum) (d : Bytes) : BitVec 32 :=
   (fixed d).foldl (fun c p => c.rotateLeft 7 ^^^ hash p) 0x91e10da5#32
 
 /-- The bytes with zeros in `n` places from `a` on. -/
@@ -215,14 +215,14 @@ theorem part_masked (b : Bytes) (k m : Nat) (h : b.length = 152) (apart : (k + m
   rw [part_blank _ _ _ _ _ (by omega) (by omega),part_blank _ _ _ _ _ (by omega) (by omega),part_blank _ _ _ _ _ (by omega) (by omega),
     part_blank _ _ _ _ _ (by omega) (by omega)]
 
-def keyCheck (hash : Hash) (b path : Bytes) : BitVec 32 := hash path ^^^ hash (masked b)
+def keyCheck (hash : Checksum) (b path : Bytes) : BitVec 32 := hash path ^^^ hash (masked b)
 
-def chain (hash : Hash) (seed : BitVec 32) (tables : List Bytes) : BitVec 32 :=
+def chain (hash : Checksum) (seed : BitVec 32) (tables : List Bytes) : BitVec 32 :=
   tables.foldl (fun c t => c.rotateLeft 5 ^^^ hash t) seed
 /-- The tables of symbols and section lengths, which a re-placing patch reads. -/
-def namesCheck (hash : Hash) (names : List Bytes) : BitVec 32 := chain hash 0#32 names
+def namesCheck (hash : Checksum) (names : List Bytes) : BitVec 32 := chain hash 0#32 names
 /-- All tables that were computed from an input, and the keys that they were computed with. -/
-def tableCheck (hash : Hash) (keys : Bytes) (names rest : List Bytes) : BitVec 32 :=
+def tableCheck (hash : Checksum) (keys : Bytes) (names rest : List Bytes) : BitVec 32 :=
   chain hash (namesCheck hash names ^^^ hash keys) rest
 
 end CacheImage

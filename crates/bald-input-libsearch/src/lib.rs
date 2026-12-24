@@ -372,11 +372,7 @@ impl<'a> LibrarySearch<'a> {
         absent: &mut Vec<PathBuf>,
     ) -> Result<PathBuf, PathBuf> {
         let dir = &self.dirs[index];
-        // BFD ignores an empty -L argument; LLD treats it as the current
-        // directory. Check before joining, which would erase the distinction.
-        if dir.as_os_str().is_empty() && !input_context.lld() {
-            return Err(dir.clone());
-        }
+        // An empty -L argument is the root directory for BFD and the current directory for LLD.
         let path = if input_context.lld() {
             bald_input_selection::elf_candidate_path(dir, file)
         } else {

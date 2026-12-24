@@ -275,7 +275,8 @@ pub fn replace(
 
 /// The import library a full link writes for a patch's new exports, if it
 /// differs from the one on disk. The patch knows the DLL's name only as the
-/// output's: a `.def` file or `/OUTPUTDEF` links in full.
+/// output's: a `.def` file or `/OUTPUTDEF` links in full. So does an EXE that
+/// loses its last export, for which a full link writes no library.
 fn import_library(
     request: &bald_pe_driver_types::LinkRequest<'_, '_>,
     rebuilt: &bald_pe_incr_export_patch::Rebuilt,
@@ -287,6 +288,9 @@ fn import_library(
     let Some(path) = options.out_implib.clone().or_else(|| request.default_implib()) else {
         return Ok(None);
     };
+    if rebuilt.exports.is_empty() && !request.common.shared {
+        return Err("re-placing: the program loses its last export, and its import library with it".into());
+    }
     let mingw = rebuilt.mingw || request.ld_lld;
     let bytes = bald_pe_implib::lld_link_import_library(rebuilt.machine, &rebuilt.dll_name, &rebuilt.exports, mingw)
         .map_err(|error| format!("re-placing: the import library: {error}"))?;

@@ -1,6 +1,6 @@
 //! Stage large literal data in the destination filesystem before atomic publication.
 use anyhow::Result;
-use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
+use bald_error::implementation::io_context_message as io_msg;
 use std::io::Write;
 use std::path::Path;
 
@@ -54,15 +54,23 @@ impl Staged {
 /// place, or for a device such as `/dev/null`, whose directory need not be
 /// writable, in the system's temporary directory.
 pub fn temporary_for(output: &Path) -> Result<tempfile::NamedTempFile> {
-    if bald_special_output::is_special(output) {
-        return temporary(&std::env::temp_dir());
-    }
-    temporary(output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
+    let special = bald_special_output::is_special(output).then(std::env::temp_dir);
+    let beside = || output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    temporary(special.as_deref().unwrap_or_else(beside)).map_err(|error| {
+        // tempfile appends the random name it tried, which means nothing to
+        // the user and changes between links.
+        let text = error.to_string();
+        let text = text.rsplit_once(" at path ").map_or(text.as_str(), |(cause, _)| cause);
+        io_msg(
+            std::io::Error::new(error.kind(), text.to_owned()),
+            format!("cannot create output file {}", output.display()),
+        )
+    })
 }
 
 /// A temporary output in `parent`, created like the ELF outputs and
 /// wasm-ld's: mode 0777 less the umask, rather than tempfile's 0600.
-fn temporary(parent: &Path) -> Result<tempfile::NamedTempFile> {
+fn temporary(parent: &Path) -> std::io::Result<tempfile::NamedTempFile> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     let builder = {
@@ -71,7 +79,7 @@ fn temporary(parent: &Path) -> Result<tempfile::NamedTempFile> {
     };
     #[cfg(not(unix))]
     let builder = &mut builder;
-    builder.tempfile_in(parent).map_err(|error| io_lit(error, "creating WebAssembly output"))
+    builder.tempfile_in(parent)
 }
 
 /// Rename a finished temporary output to `path` without renaming over the

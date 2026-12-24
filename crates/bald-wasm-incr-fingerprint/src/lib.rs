@@ -176,7 +176,7 @@ pub fn structure_for(object: &Object<'_>, opts: &bald_wasm_options::Options) -> 
 
 /// The output span a body of `len` bytes gets under `--incremental`: half
 /// as much again plus 24 bytes, rounded up a 1-1.5-2 ladder from 32, so that
-/// it can grow in place. The padding is `nop`s before its `end`. A body
+/// it can grow in place. [`fill_slot`] writes the padding. A body
 /// keeps its place while its new length rounds to the same rung.
 pub fn slot(len: u64) -> u64 {
     let need = len + len / 2 + 24;
@@ -225,6 +225,41 @@ fn only_a_whole_functions_debug_range_covers_its_slot() {
     assert_eq!(debug_length(&info, 1, 9, 48), Some([48, 0, 0, 0]));
     assert_eq!(debug_length(&info, 1, 8, 48), None);
     assert_eq!(debug_length(&info, 3, 9, 48), None);
+}
+
+/// Fill the rest of `slot`, whose first `len` bytes hold a function body: its
+/// `end` moves to the last byte, and code that does nothing takes its place.
+///
+/// The line table still puts the function's end just after `len`. An
+/// instruction there must not be one a tool drops: wasm-bindgen (walrus)
+/// drops `nop`s, finds no new address for the end of the line sequence and
+/// fails. So the first instruction, `i32.const 0`, reaches past that byte;
+/// a `drop` takes its value, and `nop`s follow.
+pub fn fill_slot(slot: &mut [u8], len: usize) {
+    const END: u8 = 0x0b;
+    const NOP: u8 = 0x01;
+    let Some((last, room)) = slot.get_mut(len.wrapping_sub(1)..).and_then(<[u8]>::split_last_mut) else {
+        return;
+    };
+    room.fill(NOP);
+    if let Some(first) = room.first_chunk_mut() {
+        *first = [0x41, 0x80, 0x00, 0x1a];
+    }
+    *last = END;
+}
+
+#[test]
+fn a_filled_slot_ends_past_code_that_does_nothing() {
+    let filled = |span: usize| {
+        let mut slot = vec![0xff; span];
+        slot[..3].copy_from_slice(&[0, 0x20, 0x0b]);
+        fill_slot(&mut slot, 3);
+        slot
+    };
+    assert_eq!(filled(3), [0, 0x20, 0x0b]);
+    assert_eq!(filled(6), [0, 0x20, 1, 1, 1, 0x0b]);
+    assert_eq!(filled(7), [0, 0x20, 0x41, 0x80, 0, 0x1a, 0x0b]);
+    assert_eq!(filled(9), [0, 0x20, 0x41, 0x80, 0, 0x1a, 1, 1, 0x0b]);
 }
 
 #[test]

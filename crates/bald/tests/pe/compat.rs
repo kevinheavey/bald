@@ -974,7 +974,7 @@ fn aligncomm_directives_raise_common_symbol_alignment() {
     assert_eq!(rva % 64, 0, "{dump}");
     let (output, _) = link("-aligncomm:buf");
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("invalid /ALIGNCOMM"), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("/aligncomm: invalid argument: buf"), "{output:?}");
 }
 
 #[test]

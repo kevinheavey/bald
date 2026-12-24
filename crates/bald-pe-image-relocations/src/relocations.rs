@@ -72,11 +72,13 @@ struct RelocationInputs<'a> {
 fn script_discards<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'_>) -> FxHashSet<&'a [u8]> {
     let named = objects.iter().zip(&prepared.placements).flat_map(|(object, placements)| {
         let dead = move |symbol: &&bald_coff_types::Symbol| {
-            symbol.section_number > 0 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && {
-                let section = symbol.section_number as usize - 1;
-                placements.get(section).is_some_and(|placement| placement.discarded())
-                    && (!object.is_droppable_section(section) || object.is_kept_dwarf(section))
-            }
+            // Every common a script keeps is defined.
+            symbol.common_size().is_some()
+                || symbol.section_number > 0 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && {
+                    let section = symbol.section_number as usize - 1;
+                    placements.get(section).is_some_and(|placement| placement.discarded())
+                        && (!object.is_droppable_section(section) || object.is_kept_dwarf(section))
+                }
         };
         object.symbols.iter().filter(dead).map(|symbol| object.symbol_name(symbol))
     });
@@ -277,6 +279,15 @@ fn apply_section(
             {
                 return Ok(Step::Skip);
             }
+            // `ld -r` leaves a section symbol without a section for each COMDAT
+            // copy it drops, which GNU ld binds to zero.
+            Err(_) if opts.mingw && bald_pe_resolve_target::dropped_by_partial_link(symbol) => {
+                return Ok(if dwarf || object.section_name_at(si) == b".eh_frame" {
+                    Step::Discarded { unloaded: true }
+                } else {
+                    Step::Skip
+                });
+            }
             // Debug information about code COMDAT selection or GC dropped
             // names address zero, as in GNU ld.
             Err(_) if dwarf && symbol.section_number > 0 => {
@@ -298,14 +309,6 @@ fn apply_section(
                         .contains(object.symbol_name(symbol)) =>
             {
                 return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
-            }
-            Err(error) if opts.gnu && prepared.demangle && error.to_string().starts_with("undefined symbol `") => {
-                return Err(bald_error::resolution(bald_pe_names::undefined_symbol(
-                    object.symbol_name(symbol),
-                    None,
-                    prepared.i386,
-                    true,
-                )));
             }
             target => target?,
         };
@@ -555,7 +558,9 @@ fn apply_section(
             if opts.gnu && writer_checks_range {
                 check_range(file)?;
             }
-            return Err(error);
+            let site = bald_pe_locations::Site { section: si, offset: reloc.virtual_address };
+            let locations = bald_pe_locations::Locations::new(objects, prepared.spelling);
+            return Err(error.context(locations.relocation(oi, site, object.symbol_name(symbol))));
         }
     }
     if deferred {

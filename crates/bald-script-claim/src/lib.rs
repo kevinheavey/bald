@@ -80,8 +80,8 @@ impl Claim for Sections {
         if !self.claim_state().has_common || self.default_precedes && !self.common_before_default {
             return None;
         }
-        // GNU ld puts commons that no pattern takes with the first `COMMON`
-        // pattern, whatever flags that one asks for.
+        // GNU ld puts commons that no pattern takes with the first pattern
+        // spelled `COMMON`, whatever flags that one asks for.
         let leftover = || {
             file.is_none()
                 && !self.lld
@@ -103,7 +103,8 @@ impl Claim for Sections {
                 let place = match command {
                     Command::Discard(_) => Place::Discard,
                     Command::Output(output)
-                        if !self.dropped(ci) && (spec.matches_flags(self.common_flags()) || leftover()) =>
+                        if !self.dropped(ci)
+                            && (spec.matches_flags(self.common_flags()) || spec.common_default && leftover()) =>
                     {
                         Place::Into {
                             name: output.name.as_bytes(),

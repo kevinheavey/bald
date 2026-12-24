@@ -371,10 +371,11 @@ pub fn run<'a, const STRICT: bool>(
                                         let _ = off;
                                     }
                                 }
-                                if spec.common && p.common_out == Some(id) {
+                                if spec.common {
                                     for (common, place) in p.script_commons.iter().zip(&mut program.commons) {
                                         let object = &objects[common.object];
                                         if place.is_none()
+                                            && common.section(p.common_out) == Some(id)
                                             && spec.matches_common_file(object.origin.source(&object.name))
                                         {
                                             let align = subalign.unwrap_or(common.align);
@@ -438,9 +439,9 @@ pub fn run<'a, const STRICT: bool>(
                             size += bald_pe_range_thunks::THUNK_SIZE;
                         }
                     }
-                    if p.common_out == Some(id) && last {
+                    if last {
                         for (common, place) in p.script_commons.iter().zip(&mut program.commons) {
-                            if place.is_none() {
+                            if place.is_none() && common.section(p.common_out) == Some(id) {
                                 let next = bald_pe_script_plan::environment::align(start + size, common.align)? - start;
                                 *place = Some(next);
                                 size = next + common.size;

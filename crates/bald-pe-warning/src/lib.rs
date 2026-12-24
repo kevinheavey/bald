@@ -10,6 +10,16 @@ pub enum Warning {
         file: String,
         symbol: String,
         definer: String,
+        /// `symbol` as the link's messages spell it.
+        shown: String,
+    },
+    /// `/FORCE`'s report of an undefined `symbol`. `text` lists only the
+    /// first references; `users` names every object that has one, each
+    /// followed by a line break.
+    Undefined {
+        symbol: String,
+        users: String,
+        text: String,
     },
     /// A weak definition of `symbol` in `file` duplicates an earlier one.
     DuplicateWeak {
@@ -78,8 +88,9 @@ impl fmt::Display for LoadConfig {
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LocalImport { file, symbol, definer } => {
-                write!(f, "{file}: locally defined symbol imported: {symbol} (defined in {definer}) [LNK4217]")
+            Self::Undefined { text, .. } => f.write_str(text),
+            Self::LocalImport { file, definer, shown, .. } => {
+                write!(f, "{file}: locally defined symbol imported: {shown} (defined in {definer}) [LNK4217]")
             }
             Self::DuplicateWeak { symbol, file } => write!(f, "duplicate symbol: {symbol}\n>>> defined at {file}"),
             Self::MissingDebug { module, why } => write!(f, "cannot use debug info for `{module}` [LNK4099]: {why}"),
@@ -111,7 +122,8 @@ impl Warning {
     /// Whether the warning's text names `name`.
     pub fn mentions(&self, name: &str) -> bool {
         match self {
-            Self::LocalImport { file, symbol, definer } => [file, symbol, definer].iter().any(|s| s.contains(name)),
+            Self::LocalImport { file, symbol, definer, .. } => [file, symbol, definer].iter().any(|s| s.contains(name)),
+            Self::Undefined { users, .. } => users.contains(name),
             Self::DuplicateWeak { symbol, file } => symbol.contains(name) || file.contains(name),
             Self::MissingDebug { module, why } => module.contains(name) || why.contains(name),
             Self::LoadConfig(_) => false,
@@ -122,7 +134,8 @@ impl Warning {
     /// Append the warning to a cache record.
     pub fn encode(&self, out: &mut Vec<u8>) {
         let parts: (u8, &[&str]) = match self {
-            Self::LocalImport { file, symbol, definer } => (1, &[file, symbol, definer]),
+            Self::LocalImport { file, symbol, definer, shown } => (1, &[file, symbol, definer, shown]),
+            Self::Undefined { symbol, users, text } => (5, &[symbol, users, text]),
             Self::DuplicateWeak { symbol, file } => (2, &[symbol, file]),
             Self::MissingDebug { module, why } => (3, &[module, why]),
             Self::LoadConfig(missing) => {
@@ -148,7 +161,13 @@ impl Warning {
         let [tag] = cursor.array::<1>()?;
         Some(match tag {
             0 => Self::Other(text_of(cursor)?),
-            1 => Self::LocalImport { file: text_of(cursor)?, symbol: text_of(cursor)?, definer: text_of(cursor)? },
+            1 => Self::LocalImport {
+                file: text_of(cursor)?,
+                symbol: text_of(cursor)?,
+                definer: text_of(cursor)?,
+                shown: text_of(cursor)?,
+            },
+            5 => Self::Undefined { symbol: text_of(cursor)?, users: text_of(cursor)?, text: text_of(cursor)? },
             2 => Self::DuplicateWeak { symbol: text_of(cursor)?, file: text_of(cursor)? },
             3 => Self::MissingDebug { module: text_of(cursor)?, why: text_of(cursor)? },
             4 => Self::LoadConfig(match cursor.array::<1>()? {
@@ -174,12 +193,18 @@ mod tests {
     #[test]
     fn warnings_round_trip_and_print_as_before() {
         let warnings = [
-            Warning::LocalImport { file: "a.obj".into(), symbol: "f".into(), definer: "b.obj".into() },
+            Warning::LocalImport {
+                file: "a.obj".into(),
+                symbol: "f".into(),
+                definer: "b.obj".into(),
+                shown: "f".into(),
+            },
             Warning::DuplicateWeak { symbol: "hook".into(), file: "b.obj".into() },
             Warning::MissingDebug { module: "m.obj".into(), why: "no PDB".into() },
             LoadConfig::NoGuardField(GuardField::EhContinuationCount).into(),
             LoadConfig::MissingLoadConfig.into(),
             Warning::Other("plain".into()),
+            Warning::Undefined { symbol: "u".into(), users: "a.obj\n".into(), text: "undefined symbol `u`".into() },
         ];
         let mut bytes = Vec::new();
         warnings.iter().for_each(|w| w.encode(&mut bytes));

@@ -2818,6 +2818,77 @@ fn reserve_helper(t: &P, statements: usize) -> PathBuf {
     t.cc_flags(X64, "helper.c", &body, &["-O0"])
 }
 
+/// The jump a patch leaves where a function was has the record link.exe
+/// writes for its incremental links' jumps, by which a debugger steps
+/// through it: one for each jump the image has, however often it is patched.
+#[test]
+fn a_jump_to_a_moved_function_has_a_trampoline_record() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    for (target, len) in [(X64, 5u8), (ARM64, 4)] {
+        let compile = |name: &str, source: &str| t.cc_flags(target, name, source, CODEVIEW_O0);
+        let entry =
+            |value: u32| compile("entry.c", &format!("int helper(int);int entry(void){{return helper({value});}}"));
+        let helper = |n: usize| {
+            compile("helper.c", &format!("int helper(int x){{volatile int v=x;{}return v;}}", "v+=1;v-=1;".repeat(n)))
+        };
+        let (entry_o, helper_o) = (entry(42), helper(0));
+        let extra = [helper_o.to_str().unwrap()];
+        assert!(!stderr(&link_replacing(&t, &entry_o, &extra)).contains(" pe-replace:"));
+        // Each one's kind, size, places and sections, from its bytes:
+        // llvm-pdbutil prints the source's offset for the target's too.
+        let trampolines = || -> Vec<Vec<u8>> {
+            let dump = pdbutil(&["dump", "-symbols", "-sym-data"], &t.path("app.pdb"));
+            let lines: Vec<&str> = dump.lines().map(str::trim).collect();
+            let records = lines.windows(4).filter(|lines| lines[0].contains("S_TRAMPOLINE"));
+            let digits = |line: &str| -> String {
+                let bytes = line.strip_prefix("0000: ").unwrap().split('|').next().unwrap();
+                bytes.split_whitespace().collect()
+            };
+            records
+                .map(|lines| {
+                    let digits = digits(lines[3]);
+                    (0..digits.len() / 2).map(|at| u8::from_str_radix(&digits[at * 2..][..2], 16).unwrap()).collect()
+                })
+                .collect()
+        };
+        assert!(trampolines().is_empty(), "{target}");
+        let mut seen = std::collections::BTreeSet::new();
+        for (edit, moved) in [(100, true), (1000, true), (1001, true), (0, false)] {
+            if moved {
+                helper(edit)
+            } else {
+                entry(41)
+            };
+            let out = link_replacing(&t, &entry_o, &extra);
+            assert!(stderr(&out).contains("patch-link"), "{target} {edit}: {}", stderr(&out));
+            let records = trampolines();
+            let [record] = &records[..] else { panic!("{target} {edit}: {records:?}") };
+            assert_eq!((&record[..4], &record[12..]), (&[0, 0, len, 0][..], &[1, 0, 1, 0][..]), "{target} {edit}");
+            let place = |at: usize| u64::from(u32::from_le_bytes(record[at..at + 4].try_into().unwrap()));
+            let (from, to) = (place(4), place(8));
+            // The image jumps from the one to the other.
+            let image = read(&t, "app.exe");
+            let raw = readobj(&["--sections"], &t.path("app.exe"));
+            let raw = raw.lines().find_map(|line| line.trim().strip_prefix("PointerToRawData: 0x")).unwrap();
+            let at = (u64::from_str_radix(raw, 16).unwrap() + from) as usize;
+            let word = |at: usize| i32::from_le_bytes(image[at..at + 4].try_into().unwrap());
+            let goes = if target == X64 {
+                assert_eq!(image[at], 0xe9, "{target} {edit}");
+                i64::from(word(at + 1)) + 5
+            } else {
+                assert_eq!(word(at) as u32 >> 26, 5, "{target} {edit}");
+                i64::from(word(at) << 6 >> 4)
+            };
+            assert_eq!(from as i64 + goes, to as i64, "{target} {edit}");
+            let contributions = pdbutil(&["dump", "-section-contribs"], &t.path("app.pdb"));
+            let linker = format!("0001:{from:04}, size = {len},");
+            assert_eq!(contributions.matches(&linker).count(), 1, "{linker} in\n{contributions}");
+            seen.insert(to);
+        }
+        assert!(seen.len() > 1, "{target}: the function moved once only");
+    }
+}
+
 /// A moved function stays in its new slot while it fits: its jump follows
 /// it, and later edits do not use up the reserve.
 #[test]
@@ -3754,6 +3825,34 @@ fn shared_file_inspection_limit_still_tries_the_pe_backend() {
         scratch_nopdb(&t, &inputs, "0");
         assert_eq!(read(&t, "app.exe"), read(&t, "scratch.exe"));
     }
+}
+
+/// lld-link writes `app.lib` beside a program only while the program exports
+/// something. A patch that dropped the last export wrote an empty library,
+/// and a relink restored a deleted one that the last link had not written.
+#[test]
+fn a_program_without_exports_gets_no_import_library_back() {
+    let Some(t) = P::with_tools() else { return };
+    let source = |exported: &str, value: i32| {
+        format!(
+            "{exported} __attribute__((noinline)) int helper(void){{return {value};}}\n\
+             int entry(void){{return helper();}}"
+        )
+    };
+    let object = cv(&t, "entry.c", &source("__declspec(dllexport)", 42));
+    assert_full(&link_replacing(&t, &object, &[]), "cold");
+    let library = read(&t, "app.lib");
+    cv(&t, "entry.c", &source("", 42));
+    assert_full(&link_replacing(&t, &object, &[]), "the last export goes");
+    assert_eq!(read(&t, "app.lib"), library, "lld-link leaves the old library alone");
+    assert!(null(&link_replacing(&t, &object, &[])));
+    fs::remove_file(t.path("app.lib")).unwrap();
+    assert_ok(&link_replacing(&t, &object, &[]));
+    assert!(!t.path("app.lib").exists());
+    assert!(null(&link_replacing(&t, &object, &[])));
+    cv(&t, "entry.c", &source("", 43));
+    assert_ok(&link_replacing(&t, &object, &[]));
+    assert!(!t.path("app.lib").exists());
 }
 
 #[test]

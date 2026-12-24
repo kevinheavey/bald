@@ -238,20 +238,20 @@ def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
 
 /-- Code or read-only data holds the address of a name bound by the
 loader. Give it a fixed address inside the executable. -/
-def fix (what : String) (k : Key) : Result (List Need) := do
-  require (!p.shared) s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
+def fix (what : Unit → String) (k : Key) : Result (List Need) := do
+  require (!p.shared) s!"{what ()} cannot refer to {p.label k}, recompile with -fPIC"
   match p.place k with
   | .shared l i =>
     let kind := p.link.source.libraries[l]!.symbols[i]!.kind
-    require (kind != 10 || !p.machine.distant) s!"{what} cannot hold the address of the indirect function {p.label k}, recompile with -fPIC"
+    require (kind != 10 || !p.machine.distant) s!"{what ()} cannot hold the address of the indirect function {p.label k}, recompile with -fPIC"
     if kind == 2 || kind == 10 then return [.call k,.canonical k]
     p.needCopy l i k
   | _ =>
-    require (!p.options.kind.pic) s!"{what} cannot refer to undefined {p.label k}, recompile with -fPIC"
+    require (!p.options.kind.pic) s!"{what ()} cannot refer to undefined {p.label k}, recompile with -fPIC"
     return []
 
 /-- The symbol of a relocation is one that the output has. -/
-def checkTarget (file : ObjectFile) (what : String) (k : Key) : Result Unit := do
+def checkTarget (file : ObjectFile) (what : Unit → String) (k : Key) : Result Unit := do
   let place := p.place k
   if p.link.isGlobal k then
     let g := p.link.source.globals[k]!
@@ -263,33 +263,33 @@ def checkTarget (file : ObjectFile) (what : String) (k : Key) : Result Unit := d
       require (g.visibility == 0) s!"{file.path}: hidden symbol {g.name} is defined in {p.link.source.libraries[l]!.path}"
   if let .inside f n _ := place then
     require (!p.link.source.dropped[f]!.contains n && p.link.source.files[f]!.sections[n]!.alloc)
-      s!"{what} refers to {p.label k} in a discarded section"
+      s!"{what ()} refers to {p.label k} in a discarded section"
 
 /-- What a relocation needs that has no GOT entry. -/
-def direct (atom : Nat) (a : Atom) (r : Reloc) (rule : Rule) (what : String) (k : Key) : Result (List Need) := do
+def direct (atom : Nat) (a : Atom) (r : Reloc) (rule : Rule) (what : Unit → String) (k : Key) : Result (List Need) := do
   let dynamic := p.dynamic k
   let own := Need.resolver k
   match rule.value with
   | .difference =>
     -- Both labels must move together or not at all. The second is local.
     require (!dynamic && p.moves k == p.moves (p.link.key a.file (r.less.getD 0)))
-      s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
-    let some j := r.less | throw s!"{what} lacks its second label"
+      s!"{what ()} cannot refer to {p.label k}, recompile with -fPIC"
+    let some j := r.less | throw s!"{what ()} lacks its second label"
     if let .inside f n _ := p.place (p.link.key a.file j) then
-      require (!p.link.source.dropped[f]!.contains n) s!"{what} refers to a discarded section"
+      require (!p.link.source.dropped[f]!.contains n) s!"{what ()} refers to a discarded section"
     return []
   | .branch | .branchFromTable => return if dynamic then [own,.call k] else [own]
   | .tableRelative => return [own]
   | .size =>
-    require (!(dynamic && p.shared)) s!"{what} needs the size of {p.label k} at run time"
+    require (!(dynamic && p.shared)) s!"{what ()} needs the size of {p.label k} at run time"
     return [own]
   | .templateOffset | .threadOffset =>
-    require (!dynamic) s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
-    require (rule.value == .templateOffset || !p.shared) s!"{what} is not allowed in a shared object"
+    require (!dynamic) s!"{what ()} cannot refer to {p.label k}, recompile with -fPIC"
+    require (rule.value == .templateOffset || !p.shared) s!"{what ()} is not allowed in a shared object"
     return [own]
   | .relative | .fromTable | .pageRelative _ | .pageOffset | .pageRest _ =>
     if dynamic then return own :: (← p.fix what k)
-    require (!p.options.kind.pic || p.moves k) s!"{what} cannot refer to the fixed address of {p.label k}"
+    require (!p.options.kind.pic || p.moves k) s!"{what ()} cannot refer to the fixed address of {p.label k}"
     return [own]
   | .address =>
     let field := fun (request : LoaderRequest) (symbol : Option Key) (addend : Amount) =>
@@ -297,28 +297,28 @@ def direct (atom : Nat) (a : Atom) (r : Reloc) (rule : Rule) (what : String) (k 
     if dynamic then
       if rule.pointer p.machine.word && a.data.writes then return field .pointer (some k) (.constant r.addend)
       -- The address of a PLT entry or copy still moves with the image.
-      require (!p.options.kind.pic) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
+      require (!p.options.kind.pic) s!"{what ()} cannot hold the address of {p.label k}, recompile with -fPIC"
       return own :: (← p.fix what k)
     if !p.moves k then return [own]
-    require (rule.pointer p.machine.word) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
-    require a.data.writes s!"{what} needs a run-time relocation in read-only storage"
+    require (rule.pointer p.machine.word) s!"{what ()} cannot hold the address of {p.label k}, recompile with -fPIC"
+    require a.data.writes s!"{what ()} needs a run-time relocation in read-only storage"
     return field .relative none (.address k r.addend)
-  | _ => throw s!"{what} is not supported here"
+  | _ => throw s!"{what ()} is not supported here"
 
 def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) := do
   if p.machine.marker r.code then return []
   let file := p.link.source.files[a.file]!
   let some rule := p.machine.rule r.code | throw s!"{file.path}: unsupported relocation type {r.code} in {a.data.name}"
   let k := p.link.key a.file r.symbol
-  let what := s!"{file.path}: relocation type {r.code} in {a.data.name}"
-  require (r.offset+rule.width ≤ a.data.size) s!"{what} is outside the section"
+  let what := fun (_ : Unit) => s!"{file.path}: relocation type {r.code} in {a.data.name}"
+  require (r.offset+rule.width ≤ a.data.size) s!"{what ()} is outside the section"
   p.checkTarget file what k
   require (p.place k == .missing || rule.value == .size || rule.value.slot == some .module || rule.value.tls == p.threadLocal k)
-    s!"{what} disagrees about whether {p.label k} is thread-local"
+    s!"{what ()} disagrees about whether {p.label k} is thread-local"
   match rule.value.slot with
   | some s =>
     if let .slotAddress _ := rule.value then
-      require (!p.options.kind.pic) s!"{what} is not position-independent, recompile with -fPIC"
+      require (!p.options.kind.pic) s!"{what ()} is not position-independent, recompile with -fPIC"
     return [.resolver k,.slot s k]
   | none => p.direct atom a r rule what k
 

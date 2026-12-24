@@ -210,6 +210,18 @@ impl Staging {
         (ours.is_some() && named == ours).then_some(file)
     }
 
+    /// Whether `path` must be written itself, not staged at `working`: nothing
+    /// can be renamed over a file that is mounted there (a container given one
+    /// file of its host's).
+    pub fn mounted(&self, path: &Path, working: &Path) -> bool {
+        if !crate::is_mount_point(path) {
+            return false;
+        }
+        drop(self.take_reserved(working));
+        self.clear_leftovers(path, working);
+        true
+    }
+
     /// Whether the opened existing output `file` may be overwritten in place.
     /// A write lease is refused while any other process has the file open,
     /// and a mapping (a loaded library, its descriptor long closed) keeps it
@@ -225,6 +237,10 @@ impl Staging {
             Ok(()) => true,
             #[cfg(target_os = "linux")]
             Err(ReuseRefusal::OverlayFs) => bald_output_rename::text_output(file),
+            // The kernel leases a file to its owner alone. GNU ld writes
+            // another user's writable file here without asking.
+            #[cfg(target_os = "linux")]
+            Err(ReuseRefusal::ExclusiveLease(error)) => error.kind() == std::io::ErrorKind::PermissionDenied,
             Err(_) => false,
         }
     }

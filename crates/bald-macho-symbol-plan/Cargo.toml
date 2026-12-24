@@ -17,6 +17,7 @@ rayon.workspace = true
 rustc-hash.workspace = true
 bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
+bald-macho-symbol-errors.workspace = true
 bald-macho-input.workspace = true
 bald-macho-link-synthetics.workspace = true
 bald-macho-names.workspace = true

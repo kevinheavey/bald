@@ -108,6 +108,19 @@ fn resolve(
                 return Ok(Target::image(rva, Some(OutputSectionId::from_u32(out))));
             }
             Some(Resolved::Absolute(value)) => {
+                // GNU ld gives a missing name's null to weak references only
+                // (`weak_defaults` is empty for lld-link).
+                if value == 0
+                    && symbol.section_number == 0
+                    && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                    && state.weak_default(bald_pe_incr_state::state::name_key(name))
+                {
+                    return Err(format!(
+                        "{} refers to `{}`, which only a weak reference's default defines",
+                        object.name,
+                        String::from_utf8_lossy(name)
+                    ));
+                }
                 return Ok(Target::absolute_value(value));
             }
             Some(Resolved::Address(rva)) => {

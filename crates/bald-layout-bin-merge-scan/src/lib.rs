@@ -375,12 +375,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
         }
     };
     if let Some(strings) = split_strings(obj, section)? {
-        let parts = parts::scan::<SHARDS>(par, strings.bytes(), |part| {
-            scan_strings(strings, part.range(), hash2, &mut |h, h2, len| {
-                part.push(FragStage { h, h2, len });
-                estimate(h);
-            });
-        });
+        let parts = parts::scan::<SHARDS>(par, strings.bytes(), |part| scan_part(strings, part, hash2, &estimate));
         return Ok((parts::bucket::<SHARDS, OFFSETS>(par, storage, &parts), false, hash2));
     }
     // Sized generously at one slot per 32 bytes: this staging buffer dies
@@ -393,6 +388,25 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
         estimate(h);
     })?;
     Ok((bucket_by_shard::<SHARDS, OFFSETS>(storage, &v, counts), false, hash2))
+}
+
+/// The strings that start in `part`'s range, which holds whole ones.
+#[inline(always)]
+fn scan_part<const SHARDS: usize>(
+    strings: MergeStringData<'_>,
+    mut part: parts::Part<SHARDS>,
+    hash2: bool,
+    estimate: &impl Fn(u64),
+) -> parts::Part<SHARDS> {
+    // `scan_strings`, whose callback Aeneas cannot give the part back.
+    let std::ops::Range { mut start, end } = part.range();
+    while start < end {
+        let (len, h, h2) = first_string(strings.suffix(start), hash2);
+        part.push(FragStage { h, h2, len: len as u32 });
+        estimate(h);
+        start += len;
+    }
+    part
 }
 
 /// The byte strings of a section large enough for several workers to scan.

@@ -277,6 +277,9 @@ def alloc.vec.Vec.Insts.RayonIterIntoParallelIterator (T : Type) :
   ParallelIteratorInst := rayon.vec.IntoIter.Insts.RayonIterParallelIterator T
   into_par_iter par v := ok ⟨par,v⟩
 
+/-- Aeneas uses this name where it also translates another instance for vectors. -/
+abbrev alloc.vec.Vec.Insts.RayonIterIntoParallelIteratorIntoIterT := alloc.vec.Vec.Insts.RayonIterIntoParallelIterator
+
 namespace bald_par
 
 def Par.iter {T Iter Item : Type} (inst : rayon.iter.IntoParallelRefIterator T Iter Item) (par : Par) (x : T) :

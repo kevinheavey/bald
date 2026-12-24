@@ -61,7 +61,7 @@ structure Known where
   patch : Bool
 
 /-- Entry `i` as a link reads it: skipped if its checksum does not fit. -/
-def RowRead (hash : Hash) (symbol align : Nat) (d : Bytes) (i : Nat) (o : Option Known) : Prop :=
+def RowRead (hash : Checksum) (symbol align : Nat) (d : Bytes) (i : Nat) (o : Option Known) : Prop :=
   ∃ r, Row (slot d i) r ∧ r.path.at_ + r.path.count ≤ d.length ∧
     if (keyCheck hash (slot d i) (Table.bytes d 1 r.path)).toNat = num (slot d i) 44 4 then
       Bounded symbol align d r ∧ ∃ k, o = some k ∧ k.input = input symbol d r ∧
@@ -80,7 +80,7 @@ structure Loaded where
 def notesOf (d : Bytes) (h : Header) : Bytes := part d h.notesAt h.notesLength
 
 /-- The link opens the bytes `d` and gets `l`. -/
-structure Read (hash : Hash) (exe symbol align : Nat) (d : Bytes) (l : Loaded) : Prop where
+structure Read (hash : Checksum) (exe symbol align : Nat) (d : Bytes) (l : Loaded) : Prop where
   ours : Ours exe symbol d d.length
   sealed_ : (headerCheck hash d).toNat = num d 60 4
   holds : Holds d l.header
@@ -101,7 +101,7 @@ structure Contents where
   inputs : List Input
 
 /-- `d` is the file for the contents `c`: every value is in its place, and every checksum fits. -/
-structure Image (hash : Hash) (exe symbol align : Nat) (c : Contents) (d : Bytes) : Prop where
+structure Image (hash : Checksum) (exe symbol align : Nat) (c : Contents) (d : Bytes) : Prop where
   ours : Ours exe symbol d d.length
   sealed_ : (headerCheck hash d).toNat = num d 60 4
   holds : Holds d c.header
@@ -117,7 +117,7 @@ structure Image (hash : Hash) (exe symbol align : Nat) (c : Contents) (d : Bytes
 /-- Everything is there and fits. -/
 def whole (c : Contents) : Loaded := ⟨c.header,c.keys,c.notes,c.inputs.map fun x => some ⟨x,true,true,true⟩⟩
 
-variable {hash : Hash} {exe symbol align : Nat}
+variable {hash : Checksum} {exe symbol align : Nat}
 
 /-- **What was written reads back.** -/
 theorem reads_back {c : Contents} {d : Bytes} (w : Image hash exe symbol align c d) : Read hash exe symbol align d (whole c) := by
@@ -154,7 +154,7 @@ def Header.with (h : Header) (l : Loose) : Header :=
 def Entry.timed (r : Entry) (stamp mtime : Nat) : Entry := { r with stamp := stamp, mtime := mtime }
 
 /-- No checksum in `d` fits bytes that differ from the ones that it was computed for. `c` is what was written. -/
-structure Unforged (hash : Hash) (symbol : Nat) (c : Contents) (w d : Bytes) : Prop where
+structure Unforged (hash : Checksum) (symbol : Nat) (c : Contents) (w d : Bytes) : Prop where
   header : (headerCheck hash d).toNat = num d 60 4 → fixed d = fixed w
   notes : ∀ a n, part w a n = c.notes → (hash (part d a n)).toNat = num d 40 4 → part d a n = c.notes
   key : ∀ i x r, c.inputs[i]? = some x → Row (slot d i) r →

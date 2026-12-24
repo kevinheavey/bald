@@ -137,6 +137,7 @@ LoadHeader	layout-builtin-step	src/plain.rs	filesz: size,	filesz: 0,	some [4, 1,
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
 ValueInside	layout-assign-symbols	src/lib.rs	value - start));	value));	some (7, 1)	some (7, 6)	SymbolValues	last_exact
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact
+StoredBytes	output-apply-types	input-types:src/lib.rs	let start = shdr.sh_offset as usize;	let start = shdr.sh_size as usize;	some [11, 12, 13]	some [13, 14, 15]	BaldStageBytes	stored_exact
 PlacedMerge	output-apply-types	layout-placement:src/lib.rs	MERGE.0 && self.offset <= u32::MAX as u64 {	MERGE.0 && self.offset < u32::MAX as u64 {	[some (some 7), some (some 4294967295), some none, some none]	[some (some 7), some none, some none, some none]	BaldStageTables	merge_exact
 NamesIndex	input-parse	elf64-view:src/lib.rs	first.u32_le::<40>() as usize)	first.u32_le::<44>() as usize)	[some 5, some 7]	[some 9, some 7]	ParseHeader	names_index
 Companion	input-parse	elf64-view:src/lib.rs	Some(index) => candidate == index && current	Some(index) => candidate != index && current	[some true, some false]	[some false, some true]	ParseSections	scan_ok
@@ -144,6 +145,8 @@ Repaired	input-parse	input-scan:src/lib.rs	header.sh_addralign &= header.sh_addr
 LargeCommon	input-parse	input-parse-tables:src/lib.rs	symbol.st_shndx == 0xff02 && self	symbol.st_shndx == 0xfff2 && self	[some true, some false]	[some false, some true]	ParseSymbols	tables_ok
 GroupOrder	input-parse	input-parse-groups:src/lib.rs	let end = offsets[shard] + counts[shard];	let end = offsets[shard] + 1;	some ([1, 3, 0, 2], [0, 1, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4])	none	GroupShards	sharded
 GlobalRow	input-parse	input-parse-groups:src/lib.rs	        len: name.len() as u32,	        len: name.len() as u32 + 1,	some 2	some 3	GroupHashes	hashed_rows
+MissingMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as usize > sections - 1	[some false, some true]	[some false, some false]	GroupWords	missing_ok
+CopiedWords	input-parse	input-parse-groups:src/lib.rs	out[i] = u32::from_le_bytes(*word);	out[i] = u32::from_be_bytes(*word);	some [1, 258, 9]	some [16777216, 33619968, 9]	GroupCopies	copies_ok
 Rows	elf-crel	src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
 Longest	elf-crel	src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
 Far	elf-crel	src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	decode_into_ok
@@ -366,9 +369,22 @@ ScanLoad	reloc-scan-x86-64	reloc-scan:src/lib.rs	off + 4 > sec.len() || sec[off 
 ScanPrefix	reloc-scan-x86-64	reloc-scan:src/lib.rs	(x32 || off >= 4 && sec[off - 4] == 0x66)	(x32 || off >= 4 && sec[off - 4] != 0)	[some true, some false]	[some true, some true]	ScanForms	tlsgd_exact
 ScanCut	reloc-scan-x86-64	reloc-scan:src/lib.rs	if sec[off + 4] == 0xe8 && off + 9 <= sec.len()	if sec[off + 4] == 0xe8 && off + 8 <= sec.len()	some false	some true	ScanLocal	tlsld_exact
 ScanAdd	reloc-scan-x86-64	x86-got-relax:src/lib.rs	p2 & 0xf3 != 0x10	p2 & 0xe3 != 0x00	[some true, some false]	[some true, some true]	ScanEvex	evex_exact
+RowRebased	layout-bin-merge-finish	src/lib.rs	row.out_off += bases[usize::from(row.shard)];	row.out_off += bases[0];	some 207	some 107	ShardRegions	rebase_ends
 RegionsLaid	layout-bin-merge-finish	src/lib.rs	size = bases[shard] + length;	size += length;	some ([10, 0, 16, 19], 26)	some ([10, 0, 16, 18], 25)	ShardRegions	lay_shards_sound
 EqualGroups	layout-bin-merge-equal	src/lib.rs	if representative.index() == index {	if representative.index() != index {	some ([0, 1, 0, 1], [0, 1, 0, 1], [0, 1])	some ([0, 1, 0, 1], [0, 0, 0, 0], [2, 3])	MergeEqual	group_equal_sound
-PartsCut	layout-bin-merge-parts	src/lib.rs	|nul| start + part + nul + 1);	|nul| start + part + nul);	some [(0, 5), (5, 7)]	some [(0, 4), (4, 6), (6, 7)]	MergeParts	cut_sound
+PartsCut	layout-bin-merge-dedup	layout-bin-merge-parts:src/lib.rs	|nul| start + part + nul + 1);	|nul| start + part + nul);	some [(0, 5), (5, 7)]	some [(0, 4), (4, 6), (6, 7)]	MergeParts	cut_sound
+PartsFilled	layout-bin-merge-dedup	layout-bin-merge-parts:src/lib.rs	filled[shard] += 1;	filled[shard] += 0;	some [7, 0, 5, 10]	some [7, 5, 0, 10]	MergeFill	part_filled
+PartsOffsets	layout-bin-merge-dedup	layout-bin-merge-parts:src/lib.rs	offsets[shard + 1] = offsets[shard] + in_shard(parts, shard);	offsets[shard + 1] = in_shard(parts, shard);	some [0, 1, 4]	none	MergeDeal	parts_sound
+PartsScanned	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	part.push(FragStage { h, h2, len: len as u32 });	part.push(FragStage { h: h2, h2, len: len as u32 });	some [(97 * 2^32, 2), (197 * 2^32, 3)]	some [(0, 2), (0, 3)]	MergeParallel	scan_part_sound
+MergeStays	layout-bin-merge-dedup	layout-bin-merge-names:src/kept.rs	keep.push(at);	keep.push(0);	some [1, 2]	some [0, 0]	MergeKept	kept_positions_exact
+MergePicked	layout-bin-merge-dedup	layout-bin-merge-names:src/kept.rs	picked.push(items[at]);	picked.push(items[at - at]);	some [6, 7]	some [5, 5]	MergeKept	pick_sound
+GroupSorted	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	next[shard] += 1;	next[shard] += 0;	some [7, 0, 5]	some [7, 5, 9]	MergeGroups	place_records_sound
+GroupNumbered	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	at += count as usize;	at = count as usize;	some [0, 2, 5]	some [0, 2, 3]	MergeGroups	frag_starts_sound
+GroupPlaced	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	let slot = frag_start[record.input as usize] + record.fragment as usize;	let slot = frag_start[record.input as usize] + record.fragment as usize / 2;	some [2]	none	MergeShelf	place_run_sound
+GroupRecorded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	self.fragment += 1;	self.fragment += 0;	some [(4, 0, 0), (4, 1, 5), (5, 0, 0)]	some [(4, 0, 0), (4, 0, 5), (5, 0, 0)]	MergeRecorded	section_recorded
+MergeRoomy	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	occupied: vec![0; buckets.div_ceil(64)], used: 0	occupied: vec![0; 1], used: 0	some (256, 4)	some (256, 1)	MergeProbe	capacity_ends
+MergeIndexed	layout-bin-merge-dedup	merge-radix:src/lib.rs	if bucket.is_multiple_of(BLOCK_BUCKETS) {	if bucket == 0 {	some (313, 2)	some (313, 1)	MergeRadix	push_ends
+MergeListed	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	long.binary_search_by_key(&in_off, |long| long.in_off)	long.binary_search_by_key(&in_off, |long| long.len)	some 4000	some 3000	MergeLength	length_exact
 MergeSorted	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	cursor[sh] += 1;	cursor[sh] += 0;	some [5, 0, 3005]	some [5, 3005, 0]	MergeBucket	bucket_sound
 MergeWalked	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	self.in_off += len;	self.in_off += 1;	some [(1, 1, 0, 5), (0, 0, 5, 3000), (1, 2, 3005, 2)]	some [(1, 1, 0, 5), (0, 0, 1, 3000), (1, 2, 2, 2)]	MergeOrder	walk_next
 MergeExpanded	layout-bin-merge-dedup	src/lib.rs	*slot = expand(fragment, &results[fragment.record]);	*slot = expand(fragment, &results[fragment.shard]);	some [(0, 202, 5, false), (5, 101, 3000, false), (3005, 203, 2, true)]	some [(0, 202, 5, false), (5, 101, 3000, false), (3005, 202, 2, false)]	MergeExpand	expand_sound
@@ -419,6 +435,15 @@ FrameRunStart	eh-frame-runs	src/lib.rs	let (start, _) = records.span(first);	let
 FrameFillKeeps	eh-frame-runs	src/lib.rs	previous = end;	previous = at;	[0, 1, 1, 0, 0, 2, 2, 0]	[0, 0, 0, 0, 0, 0, 0, 0]	FrameFill	fill_exact
 FrameFillPlace	eh-frame-runs	src/lib.rs	out.get_mut(at..end)	out.get_mut(at - 1..end - 1)	[9, 1, 1, 9, 9, 2, 2, 9]	[1, 1, 9, 9, 2, 2, 9, 9]	FrameFill	fill_exact
 FrameFillTail	eh-frame-runs	src/lib.rs	W::clear(&mut out[previous..]);	W::clear(&mut out[previous + 1..]);	[0, 1, 1, 0, 0, 2, 2, 0]	[0, 1, 1, 0, 0, 2, 2, 9]	FrameFill	fill_exact
+FrameRelocStart	eh-frame-runs	src/relocs.rs	.wrapping_sub(start) < size	.wrapping_sub(start + 1) < size	some 2	some 0	FrameRelocs	shares_exact
+FrameRelocEnd	eh-frame-runs	src/relocs.rs	.wrapping_sub(start) < size	.wrapping_sub(start) <= size	some 2	some 3	FrameRelocs	shares_exact
+FrameRelocLeft	eh-frame-runs	src/relocs.rs	let mut low = end as u64;	let mut low = end as u64 / 4;	some false	some true	FrameRelocs	shares_exact
+FrameRelocOrder	eh-frame-runs	src/relocs.rs	low = offset;	low = end as u64;	some false	some true	FrameRelocs	in_order_passes
+FrameCieOwner	eh-frame-runs	src/cies.rs	pos as u64 + 4;	pos as u64 + 8;	some 24	some 28	FrameCies	owner_exact
+FrameCieLast	eh-frame-runs	src/cies.rs	self.last = Some((offset, cie));	self.last = self.first;	some 2	none	FrameCies	add_knows
+FrameCieTable	eh-frame-runs	src/cies.rs	table.find(offset)	table.find(offset / 2)	some 3	none	FrameCies	find_exact
+FrameCieNext	eh-frame-runs	src/cies.rs	next += 1;	next += 2;	[4294967295, 0, 4294967295, 1]	[4294967295, 0, 4294967295, 2]	FrameCies	keeps_owner
+FrameCieMark	eh-frame-runs	src/cies.rs	numbers[cie as usize] = 0;	numbers[cie as usize] = 1;	[4294967295, 0, 4294967295, 1]	[4294967295, 1, 4294967295, 1]	FrameCies	keeps_owner
 FrameCollectOffset	eh-frame	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
 FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
 FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept

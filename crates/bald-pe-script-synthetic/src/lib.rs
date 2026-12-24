@@ -218,6 +218,12 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
                 *off = shift(*off)?;
             }
         }
+        for (out, off) in p.script_commons.iter_mut().filter_map(|common| common.elsewhere.as_mut()) {
+            if *out == id {
+                p.outsecs[id.index()].chars |= 0x80000000;
+                *off = shift(*off)?;
+            }
+        }
         cursor = shift(old_size)?;
         p.outsecs[id.index()].size = cursor;
         if output.readonly {

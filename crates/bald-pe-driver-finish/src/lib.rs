@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use bald_coff as coff;
 use bald_input_file_name::of_path as native_name;
 use bald_input_load::{InputContext, mmap_input};
@@ -125,6 +125,9 @@ pub fn finish<'link>(
         None if ld_lld && dll => bald_pe_write_plan::SUBSYSTEM_GUI,
         None => SUBSYSTEM_CONSOLE,
     };
+    if !lld {
+        bald_pe_gnu_defaults::expand_dwarf(&mut objects, input_context.storage())?;
+    }
     // GNU ld keeps DWARF unless stripping; lld-link with /DEBUG.
     let keep_dwarf = if pe_args.lld_link { pe_args.debug_dwarf } else { !common.strip_debug && !common.strip_all };
     // A patch refuses a changed object whose DWARF the image keeps. `strip`
@@ -218,8 +221,12 @@ pub fn finish<'link>(
             if i386 { "with" } else { "without" },
         )));
     }
-    if let Some(expected) = pe_args.machine {
-        ensure!(machine == expected, "input machine {machine:#x} does not match /MACHINE {expected:#x}");
+    if let Some(expected) = pe_args.machine
+        && machine != expected
+    {
+        let first = objects.iter().find(|object| object.header.machine == machine);
+        let name = first.map_or(String::new(), |object| format!("{}: ", object.name));
+        bail!("{name}input machine {machine:#x} does not match /MACHINE {expected:#x}");
     }
     let mut warnings = load_warnings;
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
@@ -475,7 +482,7 @@ pub fn finish<'link>(
         short_section_names: pe_args.short_section_names,
         dos_stub: pe_args.stub.as_deref().map(bald_pe_option_files::dos_stub).transpose()?,
         print_symbol_order: pe_args.print_symbol_order.clone(),
-        error_limit: (diagnostics.error_limit(), pe_args.lld_mingw),
+        error_limit: (diagnostics.error_limit(), !lld || ld_lld || pe_args.lld_mingw),
         pdb_streams: pe_args
             .pdb_streams
             .iter()
@@ -531,7 +538,7 @@ pub fn finish<'link>(
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
             bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
         }),
-        no_map_demangle: pe_args.no_demangle,
+        no_map_demangle: pe_args.no_demangle || !diagnostics.demangles(),
         lld_map: request.print_map || !lld_map_files.is_empty(),
         msvc_map: !msvc_map_files.is_empty(),
         map_exports: pe_args.map_exports,
@@ -605,6 +612,7 @@ pub fn finish<'link>(
                         return Ok(Vec::new());
                     }
                     bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
+                        .with_context(|| format!("{}: reading its .debug$T", object.name))
                 })
                 .collect()
         };
@@ -814,7 +822,10 @@ pub fn finish<'link>(
             };
             bald_pe_implib::gnu_import_library(opts.image.machine, &opts.image.dll_name, &linked.exports, extras)?
         };
-        if !(incremental || pe_args.debug) || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
+        // LLD's MinGW driver always links with -incremental, which leaves an
+        // import library of the same contents alone, and its users up to date.
+        let keep = incremental || pe_args.debug || ld_lld;
+        if !keep || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
             bald_output_io::write_artifact(par, path, &bytes, output_transaction)
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }

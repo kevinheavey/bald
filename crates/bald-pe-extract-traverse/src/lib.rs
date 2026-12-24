@@ -419,8 +419,10 @@ pub fn extract<'a>(
                     parsed
                 })
                 .collect();
-            // LTO output stands in for bitcode read in place, so it defines
-            // nothing ahead; weak names apply only where they are read.
+            // LTO output defines what bitcode defined before its members were
+            // chosen: one output's reference to a name another defines (a
+            // regular LTO module's, to an inline function a ThinLTO module
+            // keeps) fetches nothing. Weak names apply only where they are read.
             let lto_output: Vec<bool> = (0..eager_count).map(|i| lto.is_generated(datas[slots[i]])).collect();
             let weak: rustc_hash::FxHashSet<usize> = (0..eager_count)
                 .filter(|&i| lto_output[i])
@@ -435,6 +437,7 @@ pub fn extract<'a>(
             let ahead = |id: &usize| !archive_claims.contains(id) && !weak.contains(id) && !loaded.contains(id);
             let defined: Vec<usize> = (eager.defined.iter().copied())
                 .filter(ahead)
+                .chain((0..eager_count).filter(|&i| lto_output[i]).flat_map(|i| summaries[i].defined.iter().copied()))
                 .chain(retained.iter().flat_map(|(_, parsed)| {
                     let symbols = &parsed.symbols;
                     symbols.defined.iter().chain(symbols.additional_defined()).copied()

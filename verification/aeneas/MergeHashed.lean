@@ -51,24 +51,24 @@ theorem dedup_hashed_sound {S : Type} (sinks : Sink S) (check scanned : Bool) (o
   have first := start_slice own a first
   have second := start_pair a output z second
   have third := start_count _ z it third
-  refine Gives.step fun r ran => Gives.ret ?_
+  intro r ran
   let words := output.val.map fun w => w.1.val
   let budget := start.val + left_over size align.val own.val 0
   let Inv (x : core.iter.adapters.enumerate.Enumerate (core.iter.adapters.zip.Zip (core.slice.iter.Iter FragScan)
-      (core.slice.iter.Iter Cell)) × Slots × alloc.vec.Vec Std.U64 × Std.Usize × Std.U64 × S) : Prop :=
-    ∃ k, x.1.iter = ⟨⟨own,k⟩,⟨output,k⟩⟩ ∧ k ≤ own.val.length ∧ start.val ≤ x.2.2.2.2.1.val ∧
-      x.2.2.2.2.1.val + left_over size align.val own.val k ≤ budget ∧ (x.2.2.2.2.1.val ≤ 2^31 → ∃ after,
-        Merged (Placed scanned data long align.val) own.val words kept after k ∧ Book after x.2.2.2.2.1.val ∧
-        Among (Known after) x.2.1)
-  let Post (r : Slots × alloc.vec.Vec Std.U64 × Std.Usize × Std.U64 × S) : Prop :=
-    start.val ≤ r.2.2.2.1.val ∧ r.2.2.2.1.val ≤ budget ∧ (r.2.2.2.1.val ≤ 2^31 →
+      (core.slice.iter.Iter Cell)) × Table × Std.U64 × S) : Prop :=
+    ∃ k, x.1.iter = ⟨⟨own,k⟩,⟨output,k⟩⟩ ∧ k ≤ own.val.length ∧ start.val ≤ x.2.2.1.val ∧
+      x.2.2.1.val + left_over size align.val own.val k ≤ budget ∧ (x.2.2.1.val ≤ 2^31 → ∃ after,
+        Merged (Placed scanned data long align.val) own.val words kept after k ∧ Book after x.2.2.1.val ∧
+        Among (Known after) x.2.1.slots)
+  let Post (r : Table × Std.U64 × S) : Prop :=
+    start.val ≤ r.2.1.val ∧ r.2.1.val ≤ budget ∧ (r.2.1.val ≤ 2^31 →
       ∃ after, Merged (Placed scanned data long align.val) own.val words kept after own.val.length ∧
-        Book after r.2.2.2.1.val ∧ Among (Known after) r.1)
-  have begins : Inv (it,t.slots,t.occupied,t.used,start,sink) :=
+        Book after r.2.1.val ∧ Among (Known after) r.1.slots)
+  have begins : Inv (it,t,start,sink) :=
     ⟨0,by rw [third,second,first],Nat.zero_le _,le_refl _,le_refl _,fun fits => ⟨kept,⟨List.suffix_refl _,
       fun _ lt => absurd lt (Nat.not_lt_zero _),fun e me => .inl me⟩,(before_ fits).1,(before_ fits).2⟩⟩
   refine Gives.loops (post := Post) Inv ?_ begins r ran
-  rintro ⟨iter,now,bits,used,top,out_⟩ ⟨k,place,within,later,spent,good⟩
+  rintro ⟨iter,now,top,out_⟩ ⟨k,place,within,later,spent,good⟩
   dsimp only at place later spent good
   dsimp only [uncurry]
   unfold dedup_hashed_loop.body
@@ -116,8 +116,8 @@ theorem dedup_hashed_sound {S : Type} (sinks : Sink S) (check scanned : Bool) (o
     have left := left_step (size := size) (align := align.val) at_
     refine Gives.step fun got_ insert => ?_
     have some_ : 0 < align.val := by obtain ⟨n,eq⟩ := pow; rw [eq]; positivity
-    have sound (entries : Slot → Prop) (h : Among entries now) :=
-      get_or_insert_sound check ⟨now,bits,used,()⟩ scan.h id frag align top some_ entries h got_ insert
+    have sound (entries : Slot → Prop) (h : Among entries now.slots) :=
+      get_or_insert_sound check now scan.h id frag align top some_ entries h got_ insert
     obtain ⟨⟨out,owned⟩,table,local1⟩ := got_
     dsimp only at sound ⊢
     refine Gives.step fun sink1 _ => Gives.step fun i4 tag => Gives.step fun _ put => ?_

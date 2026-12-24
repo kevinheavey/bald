@@ -28,6 +28,17 @@ impl ParseError {
         }
     }
 }
+impl ParseError {
+    /// Say which line of the script the error is on.
+    #[cold]
+    #[must_use]
+    pub fn at_line(self, line: usize) -> Self {
+        match self {
+            Self::Malformed(detail) => Self::Malformed(format!("{detail} at line {line}")),
+            Self::Unsupported(detail) => Self::Unsupported(format!("{detail} at line {line}")),
+        }
+    }
+}
 impl From<String> for ParseError {
     fn from(message: String) -> Self {
         Self::Malformed(message)
@@ -54,13 +65,17 @@ impl<'a> Parser<'a> {
     pub fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
     }
-    fn next(&mut self) -> Option<&Tok> {
-        let t = self.toks.get(self.pos);
-        self.pos += 1;
-        t
+    /// The token the parse reached: after an error, the offending one.
+    pub fn position(&self) -> usize {
+        self.pos
+    }
+    fn eat(&mut self, token: &Tok) -> bool {
+        let found = self.peek() == Some(token);
+        self.pos += usize::from(found);
+        found
     }
     fn semicolon(&mut self) -> Result<(), ParseError> {
-        if self.next() == Some(&Tok::Semi) { Ok(()) } else { Err("expected ';' in version script".into()) }
+        if self.eat(&Tok::Semi) { Ok(()) } else { Err("expected ';' in version script".into()) }
     }
     /// A long run of exact `name;` pairs at `pos`, taken at once.
     fn exact_run(&mut self) -> Option<Vec<Pattern>> {
@@ -97,7 +112,7 @@ impl<'a> Parser<'a> {
     fn extern_block(&mut self, node: &mut ParsedNode, current_global: bool) -> Result<(), ParseError> {
         self.pos += 1;
         let lld = self.lld;
-        let cpp = match self.next() {
+        let cpp = match self.peek() {
             Some(Tok::Literal(language)) if language == "C++" || !lld && language.eq_ignore_ascii_case(b"C++") => true,
             Some(Tok::Literal(language)) if language == "C" || !lld && language.eq_ignore_ascii_case(b"C") => false,
             Some(Tok::Literal(language)) => {
@@ -105,7 +120,8 @@ impl<'a> Parser<'a> {
             }
             _ => return Err("expected quoted language after extern".into()),
         };
-        if self.next() != Some(&Tok::LBrace) {
+        self.pos += 1;
+        if !self.eat(&Tok::LBrace) {
             return Err("expected '{' after extern language".into());
         }
         let start = self.pos;
@@ -148,9 +164,8 @@ impl<'a> Parser<'a> {
                 _ => {}
             }
         }
-        match self.next() {
-            Some(Tok::LBrace) => {}
-            _ => return Err("expected '{' in version script".into()),
+        if !self.eat(&Tok::LBrace) {
+            return Err("expected '{' in version script".into());
         }
         let body_start = self.pos;
         let mut scope = bald_version_script_scope::Scope::new(self.pos);

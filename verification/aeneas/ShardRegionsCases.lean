@@ -9,4 +9,10 @@ def RegionsLaid : Option (List Nat × Nat) :=
   | .ok (bases,stop) => some (bases.val.map fun x : Std.U64 => x.val,stop.val)
   | _ => none
 
+/-- A row of the second shard. -/
+def RowRebased : Option Nat :=
+  match (rebase ⟨0#u32,7#u32,3#u32,true,1#u8⟩ (Array.make 2#usize [100#u32,200#u32])).match with
+  | .ok row => some row.out_off.val
+  | _ => none
+
 end ShardRegionsCases

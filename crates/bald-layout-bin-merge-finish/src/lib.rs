@@ -22,7 +22,7 @@ pub struct MergeDedupContext<'a, 'opts, 'link> {
     pub merge_inputs: Vec<InputSectionId>,
 }
 
-/// `gc_done` carries `gc_prescanned`'s result when it already ran.
+/// A fragment table whose offsets include their shard's base, or will.
 #[derive(Clone, Copy)]
 enum FinishedTable<'link> {
     Eager(&'link [MergeFrag]),
@@ -43,6 +43,12 @@ fn lay_shards<const SHARDS: usize>(mut size: u64, regions: [(u64, u64); SHARDS])
     (bases, size)
 }
 
+/// Move a shard's fragment to the place of the shard.
+#[inline(always)]
+fn rebase<const SHARDS: usize>(row: &mut MergeFrag, bases: &[u32; SHARDS]) {
+    row.out_off += bases[usize::from(row.shard)];
+}
+
 pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     par: &bald_par::Par,
     pd: PreDedupN<'link, OFFSETS>,
@@ -52,7 +58,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
 ) -> Result<(MergeRows<'link>, bool, MergeWritePlan<'link>)> {
     let MergeDedupContext { storage, naming, files, gc_sections, script, merge_inputs } = context;
     const { assert!(OFFSETS == SHARDS + 1) }
-    // Prove the u32 fragment-offset bound before GC compacts the shards.
+    // The fragment offsets are u32, and so bound each shard.
     if gc_sections {
         for shard in &pd.shards {
             for (ni, &size) in shard.sizes.iter().enumerate() {
@@ -205,15 +211,14 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     // Rebase each ordinary table's shard-local offsets in place. A giant
     // link's deferred (debug-string) tables are instead expanded from their
     // scan-order results on first use: relocation apply, in the parallel
-    // write, rather than this barrier. Deferred names are unallocated, so
-    // fragment GC never compacts them.
+    // write, rather than this barrier.
     par.iter_mut(&mut frag_tables).zip(&frag_table_sections).enumerate().for_each_par(|par, (table, (frags, &si))| {
         if deferred[table] {
             return;
         }
         let bases = shard_base(sec_out[si.index()]).map(|base| base as u32);
         // One giant table (a link's .rodata.str) would otherwise run alone.
-        par.iter_mut(&mut **frags).with_min_len(1 << 14).for_each(|f| f.out_off += bases[usize::from(f.shard)]);
+        par.iter_mut(&mut **frags).with_min_len(1 << 14).for_each(|row| rebase(row, &bases));
     });
     let results: Option<&'link [u32]> = (deferred.iter().any(|&d| d)).then(|| &storage.retain(results)[..]);
     let finish_table = |(table, (frags, &si)): (usize, (&'link mut [MergeFrag], &MergeInputId))| {

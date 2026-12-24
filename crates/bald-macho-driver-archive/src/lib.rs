@@ -395,7 +395,11 @@ pub fn load_archive<'link>(
             par.into_iter(macho).map(|member| match macho_input::parse_bytes(member.name.to_string(), member.data) {
                 Ok(object) => Ok(ArchiveMember::Parsed(object)),
                 Err(error) => {
-                    if whole_archive || (objc_load && has_objc_sections(member.data)?) {
+                    if whole_archive
+                        || (objc_load
+                            && has_objc_sections(member.data)
+                                .map_err(|error| bald_macho_read::error_in(member.name, error))?)
+                    {
                         return Err(error.into_anyhow());
                     }
                     ArchiveMember::scan(member.name.to_string(), member.data)
@@ -442,7 +446,7 @@ fn has_objc_class(object: &macho_input::MachoObject<'_>) -> bool {
         .iter()
         .any(|symbol| symbol.is_defined_sect() && object.sym_name(symbol).starts_with(b"_OBJC_CLASS_$_"))
 }
-fn has_objc_definitions(object: &macho_input::MachoObject<'_>) -> bool {
+pub fn has_objc_definitions(object: &macho_input::MachoObject<'_>) -> bool {
     has_objc_class(object)
         || object.sections.iter().any(|section| {
             matches!(section.sectname.as_str(), "__objc_classlist" | "__objc_catlist")

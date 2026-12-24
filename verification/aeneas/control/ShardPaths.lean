@@ -15,9 +15,9 @@ private def lookup (p : Program) (entry : Nat) (store publish read : Site String
     [(6,"::grow","grow"), store, publish, read]
     {entry := 2, iteration := true, stop := [entry]} [3,5]
 
-private def grow (p : Program) (next empty : Nat) (read : Site String)
+private def grow (p : Program) (size next empty : Nat) (read : Site String)
     (start : Nat) (step store publish : Site String) : IO Unit := do
-  require p [(1,"checked_mul"),(1,"const 2usize"),(5,"const 64usize"),
+  require p [(size,"checked_mul"),(size,"const 2usize"),(size+4,"const 64usize"),
     (empty,"== const 0u64"),(start+1,"!= const 0u64")]
   sequences "old slots" p 2
     (fun b => [(next+1,arm (b 0) "Some" "None"),(empty,bit (b 1))])
@@ -35,17 +35,17 @@ def main : IO Unit := do
   lookup Control_bald_layout_bin_merge_core.fn_lookup 18
     (13,"::write<","write") (15,"(*_64) = copy (*_64) | move _61","publish")
     (17,"::assume_init_ref<","read")
-  lookup Control_bald_shard_exact.fn_lookup 15
-    (12,"(*_54) = move _48","write") (13,"(*_60) = copy (*_60) | move _57","publish")
-    (14,"::index<","read")
-  grow Control_bald_layout_bin_merge_core.fn_grow 12 26
+  lookup Control_bald_shard_exact.fn_lookup 22
+    (15,"(*_54) = move _48","write") (17,"(*_60) = copy (*_60) | move _57","publish")
+    (21,"::index<","read")
+  grow Control_bald_layout_bin_merge_core.fn_grow 1 12 26
     (28,"::assume_init_ref<","read") 31 (33,"panic.+ const 1usize","step")
     (36,"::write<","write") (38,"(*_70) = copy (*_70) | move _67","publish")
-  grow Control_bald_shard_exact.fn_grow 13 29
-    (31,"copy (*_41).hash","read") 33 (35,"panic.+ const 1usize","step")
-    (38,"(*_80) = move _79","write") (39,"(*_86) = copy (*_86) | move _83","publish")
+  grow Control_bald_shard_exact.fn_grow 2 14 29
+    (32,"core::mem::take<","read") 35 (37,"panic.+ const 1usize","step")
+    (41,"(*_83) = move _82","write") (43,"(*_89) = copy (*_89) | move _86","publish")
   reverseBranches fast fastRegion [18,19,21,22,23]
-  reverseBranches exactTable exactRegion [15,16,17,21]
+  reverseBranches exactTable exactRegion [22,23,24,28]
   mutations fast.writes fastInputs
   mutations exactTable.writes exactInputs
   IO.println s!"Shard lookup and growth checked 19 reversed switches and {fastInputs.length + exactInputs.length} operand changes"

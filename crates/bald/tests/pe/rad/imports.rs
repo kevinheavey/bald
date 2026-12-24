@@ -27,7 +27,10 @@ fn missing_import_names_the_required_library_kind() {
     for (name, import) in [("__imp_missing_dependency", true), ("missing_ordinary", false)] {
         let root = reference(&t, name);
         let error = run_err(console(&t, "unresolved.exe").arg(root));
-        assert!(error.contains(&format!("undefined symbol `{name}` referenced by ")), "{error}");
+        assert!(
+            error.contains(&format!("undefined symbol `{name}`")) && error.contains(">>> referenced by "),
+            "{error}"
+        );
         assert_eq!(error.contains("link the import library"), import, "{error}");
     }
 }
@@ -620,20 +623,22 @@ fn infer_asan_command_line_no() {
     let root = reference(&t, "asan_runtime");
 
     // RAD expects a duplicate-symbol error by default. Bald resolves the reference to the inferred thunk.
-    for request in ["/INFERASANLIBS", "/INFERASANLIBS:YES"] {
-        let input = directive(&t, "infer.obj", request);
-        for (section, other, marker, flags) in [
-            (b".thunk".as_slice(), b".explic".as_slice(), 0x22, &["/libpath:."][..]),
-            (b".explic".as_slice(), b".thunk".as_slice(), 0x11, &["/libpath:.", "/INFERASANLIBS:NO"][..]),
-        ] {
-            let image = link_image(&t, "override.exe", flags, &[&root, &input, &explicit, &crt]);
-            let (rva, bytes) = pe_section(&image, section);
-            assert_eq!(bytes, [marker], "{request} {flags:?}");
-            assert!(!pe_has_section(&image, other), "{request} {flags:?}");
-            let target = Le::get_at::<u32>(&pe_section_bytes(&image, b".text"), 3);
-            assert_eq!(u64::from(target), rva, "{request} {flags:?}");
-        }
+    let input = directive(&t, "infer.obj", "/INFERASANLIBS");
+    for (section, other, marker, flags) in [
+        (b".thunk".as_slice(), b".explic".as_slice(), 0x22, &["/libpath:."][..]),
+        (b".explic".as_slice(), b".thunk".as_slice(), 0x11, &["/libpath:.", "/INFERASANLIBS:NO"][..]),
+    ] {
+        let image = link_image(&t, "override.exe", flags, &[&root, &input, &explicit, &crt]);
+        let (rva, bytes) = pe_section(&image, section);
+        assert_eq!(bytes, [marker], "{flags:?}");
+        assert!(!pe_has_section(&image, other), "{flags:?}");
+        let target = Le::get_at::<u32>(&pe_section_bytes(&image, b".text"), 3);
+        assert_eq!(u64::from(target), rva, "{flags:?}");
     }
+    // RAD takes this for the bare option; lld-link, which `-flavor link` runs as, has no such option.
+    let input = directive(&t, "infer.obj", "/INFERASANLIBS:YES");
+    let error = run_err(console(&t, "override.exe").arg("/libpath:.").args([&root, &input, &explicit, &crt]));
+    assert!(error.contains("/INFERASANLIBS:YES is not allowed in .drectve"), "{error}");
 }
 
 #[test]

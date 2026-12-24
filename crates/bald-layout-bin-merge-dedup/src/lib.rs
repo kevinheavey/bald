@@ -19,6 +19,7 @@ use bald_layout_bin_merge_core::{
     DEDUP_OWNED, DedupEntry, DedupScans, ExactResult, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, MergeInputId,
     OrderedFrag, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanSec, ScannedSections, ScannedSectionsAny,
 };
+use bald_layout_bin_merge_names::kept::{kept_positions, pick};
 use bald_layout_bin_merge_names::{MergeMetadata, MergeNameId, MergeNames, merge_names, same_name};
 use bald_layout_bin_merge_scan::{MergePipeline, scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
 use bald_layout_bin_names::OrphanNaming;
@@ -83,11 +84,7 @@ fn subset_scans<'link, const OFFSETS: usize>(
     keep: &[usize],
 ) -> ScannedSections<'link, OFFSETS> {
     let representatives = first_kept(&scanned.representatives, keep);
-    ScannedSections {
-        sections: keep.iter().map(|&old| scanned.sections[old]).collect(),
-        representatives,
-        estimates: None,
-    }
+    ScannedSections { sections: pick(&scanned.sections, keep), representatives, estimates: None }
 }
 
 #[test]
@@ -120,19 +117,7 @@ impl<'link> Prescanned<'link> {
         drop(dedup);
         if let Some(scans) = scans {
             // Removal only (ICF folds): reuse the scans in input order.
-            let mut keep = Vec::with_capacity(inputs.len());
-            let mut at = 0;
-            for input in inputs {
-                while at < merge_inputs.len() && merge_inputs[at] != *input {
-                    at += 1;
-                }
-                if at == merge_inputs.len() {
-                    break;
-                }
-                keep.push(at);
-                at += 1;
-            }
-            if keep.len() == inputs.len() {
+            if let Some(keep) = kept_positions(&merge_inputs, inputs) {
                 let scanned = match scans {
                     RetainedScans::Small(scans) => ScannedSectionsAny::Small(subset_scans(scans, &keep)),
                     RetainedScans::Large(scans) => ScannedSectionsAny::Large(subset_scans(scans, &keep)),
@@ -586,7 +571,7 @@ pub enum PreDedup<'link> {
 }
 
 impl PreDedup<'_> {
-    /// Deduplicated bytes over every output name, before fragment GC.
+    /// Deduplicated bytes over every output name.
     pub fn merged_bytes(&self) -> u64 {
         let shards = match self {
             Self::Small(pd) => &pd.shards,

@@ -761,6 +761,14 @@ fn finish(
     bald_pe_incr_directories::pdata::rewrite(&mut state, headers, &mut image, &removed, &pdata)?;
     bald_pe_incr_directories::relocs::rewrite(par, headers, &mut image, &removed, &bases)?;
     let mut debug_bindings = tables.absolute.debug_bindings(&imported);
+    // Names added below are the PDB's alone.
+    use bald_pe_incr_symtab::Plan;
+    match &overlay {
+        Plan::Fixed { .. } if debug_bindings.is_empty() => phase("pe-symbols-fixed"),
+        Plan::Absent => (),
+        Plan::Fixed { .. } | Plan::Rebuild(_) => phase("pe-symbols-refresh"),
+    }
+    bald_pe_incr_symtab::apply(overlay, &state, headers, &objects, &layouts, &debug_bindings, &mut image)?;
     if pdb.is_some() && state.pseudo.is_some() {
         let publics = bald_pe_incr_pseudo_live::definitions::publics(&state, &objects);
         debug_bindings.to_mut().extend(publics.values);
@@ -779,13 +787,6 @@ fn finish(
             tables.retired.extend(moved.map(|i| name_key(object.symbol_name(&object.symbols[i]))));
         }
     }
-    use bald_pe_incr_symtab::Plan;
-    match &overlay {
-        Plan::Fixed { .. } if debug_bindings.is_empty() => phase("pe-symbols-fixed"),
-        Plan::Absent => (),
-        Plan::Fixed { .. } | Plan::Rebuild(_) => phase("pe-symbols-refresh"),
-    }
-    bald_pe_incr_symtab::apply(overlay, &state, headers, &objects, &layouts, &debug_bindings, &mut image)?;
     phase("pe-replace-tables");
     let (policy, shapes) = (&mut state.symtab_policy, &mut state.symbol_shapes);
     bald_pe_incr_symbol_policy::refresh(policy, shapes, state.objects.len(), &objects, name_key)?;

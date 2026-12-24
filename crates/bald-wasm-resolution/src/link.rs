@@ -82,7 +82,13 @@ pub fn same_function_type(objects: &[Object<'_>], a: Ref, b: Ref) -> Result<bool
 /// parameters and only the first result.
 pub fn signature_text(objects: &[Object<'_>], r: Ref) -> Result<String> {
     let ty = objects[r.0].type_info.function(function_type_index(objects, r)?)?;
-    let name = |&value: &u32| match value as u8 {
+    let name = |&value: &u32| value_name(value);
+    let params: Vec<_> = ty.params().iter().map(name).collect();
+    let result = ty.results().first().map_or("void", name);
+    Ok(format!("({}) -> {result}", params.join(", ")))
+}
+fn value_name(value: u32) -> &'static str {
+    match value as u8 {
         0x7f => "i32",
         0x7e => "i64",
         0x7d => "f32",
@@ -92,10 +98,7 @@ pub fn signature_text(objects: &[Object<'_>], r: Ref) -> Result<String> {
         0x6f => "externref",
         0x69 => "exnref",
         _ => "otherref",
-    };
-    let params: Vec<_> = ty.params().iter().map(name).collect();
-    let result = ty.results().first().map_or("void", name);
-    Ok(format!("({}) -> {result}", params.join(", ")))
+    }
 }
 
 /// wasm-ld's "function signature mismatch" report for two symbols of
@@ -104,10 +107,76 @@ pub fn signature_mismatch(objects: &[Object<'_>], name: &str, a: Ref, b: Ref) ->
     Ok(format!(
         "function signature mismatch: {name}\n>>> defined as {} in {}\n>>> defined as {} in {}",
         signature_text(objects, a)?,
-        member(&objects[a.0].name),
+        file(objects, a),
         signature_text(objects, b)?,
-        member(&objects[b.0].name)
+        file(objects, b)
     ))
+}
+
+/// The input file to name in a diagnostic about symbol `r`.
+fn file<'a>(objects: &'a [Object<'_>], r: Ref) -> std::borrow::Cow<'a, str> {
+    let object = &objects[r.0];
+    member(object.origin(object.symbols[r.1].name))
+}
+
+/// Two inputs give one name symbols of different kinds or types: say which
+/// inputs, the one wasm-ld meets first before the other.
+#[cold]
+fn mismatch(objects: &[Object<'_>], what: &str, a: Ref, b: Ref, text: impl Fn(Ref) -> String) -> anyhow::Error {
+    let (a, b) = if encounter(objects, b) < encounter(objects, a) { (b, a) } else { (a, b) };
+    anyhow::anyhow!(
+        "{what} mismatch for {}\n>>> defined{} in {}\n>>> defined{} in {}",
+        objects[a.0].symbols[a.1].name,
+        text(a),
+        file(objects, a),
+        text(b),
+        file(objects, b)
+    )
+}
+
+#[cold]
+pub fn kind_mismatch(objects: &[Object<'_>], a: Ref, b: Ref) -> anyhow::Error {
+    mismatch(objects, "symbol kind", a, b, |r| {
+        let kind = match objects[r.0].symbols[r.1].kind {
+            0 => "a function",
+            1 => "data",
+            2 => "a global",
+            4 => "a tag",
+            5 => "a table",
+            _ => "a section",
+        };
+        format!(" as {kind}")
+    })
+}
+
+/// `what` (a global, say) has one type in `a` and another in `b`.
+#[cold]
+pub fn type_mismatch(objects: &[Object<'_>], what: &str, a: Ref, b: Ref) -> anyhow::Error {
+    mismatch(objects, what, a, b, |r| {
+        let object = &objects[r.0];
+        let symbol = &object.symbols[r.1];
+        if symbol.kind != 2 {
+            return String::new();
+        }
+        let index = symbol.index as usize;
+        let ty = match index.checked_sub(object.globals.len()) {
+            None => object.globals[index].ty,
+            Some(defined) => object.global_types[defined],
+        };
+        format!(" as {} {}", if ty & 0x100 == 0 { "const" } else { "var" }, value_name(ty))
+    })
+}
+
+/// The undefined symbol `r` of `refs` has another type than the first
+/// reference to its name, which chose the import.
+#[cold]
+pub fn import_mismatch(objects: &[Object<'_>], what: &str, refs: &[Ref], r: Ref) -> anyhow::Error {
+    let symbol = |r: Ref| &objects[r.0].symbols[r.1];
+    let same = |&other: &Ref| {
+        let other = symbol(other);
+        other.undefined() && other.kind == symbol(r).kind && other.name == symbol(r).name
+    };
+    type_mismatch(objects, what, refs.iter().copied().find(same).unwrap_or(r), r)
 }
 
 /// Where wasm-ld meets symbol `r`, as a key that orders symbols across

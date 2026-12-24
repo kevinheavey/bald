@@ -40,11 +40,11 @@ theorem same_sound {a b : WholeKey} (h : WholeKey.same a b = ok true) :
 abbrev Id := bald_layout_bin_merge_core.MergeInputId
 
 theorem index_ (id : Id) : Gives (bald_layout_bin_merge_core.MergeInputId.index id) fun i => i.val = place id :=
-  bald_layout_bin_merge_dedup.index_place id
+  (bald_layout_bin_merge_dedup.index_place id).gives'
 
 theorem made_ (i : Std.Usize) : Gives (bald_layout_bin_merge_core.MergeInputId.from_usize_unchecked i) fun id => place id = i.val ∧ i.val < 2^32 - 1 := by
   intro id ran
-  refine ⟨bald_layout_bin_merge_dedup.made_place i id ran,?_⟩
+  suffices small : i.val < 2^32 - 1 from ⟨(bald_layout_bin_merge_dedup.made_place i small).gives' id ran,small⟩
   unfold bald_layout_bin_merge_core.MergeInputId.from_usize_unchecked at ran
   simp only [lift,bind_ok] at ran
   obtain ⟨_,small,_⟩ := bound ran

@@ -68,6 +68,7 @@ fn drectve_options_with_a_missing_or_superfluous_value_are_errors() {
         "/editandcontinue:x",
         "/throwingnew:",
         "/inferasanlibs:x",
+        "/inferasanlibs:yes",
     ];
     for (index, option) in refused.into_iter().enumerate() {
         let object = format!("{index}.obj");

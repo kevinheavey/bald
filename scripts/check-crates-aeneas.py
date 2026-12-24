@@ -73,9 +73,15 @@ def catalog(form):
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
+        there = {module for other in crate["uses"] for module in crates[other]["modules"]} | {
+            generated_name(other) for other in [name, *crate["uses"]]} | {*PARALLEL}
         for j, (module, theorems) in enumerate(crate["modules"].items()):
             if late := set(list(crate["modules"])[j:]) & set(imports(SRC / f"{module}.lean")):
                 raise ValueError(f"{name} lists {module} before {sorted(late)}, which it imports")
+            # Another crate's entry would compile it only if both are in the same shard.
+            if absent := {other for other in imports(SRC / f"{module}.lean")
+                          if (SRC / f"{other}.lean").exists()} - {*crate["modules"], *there}:
+                raise ValueError(f"{name} does not list {sorted(absent)}, which {module} imports")
             lines = (SRC / f"{module}.lean").read_text().splitlines()
             for theorem in theorems:
                 if f"#print axioms {theorem}" not in lines or not any(
@@ -827,7 +833,7 @@ def main():
     parser.add_argument("--shard", type=shard_number, metavar="I/N", help="check part I of N of the catalog")
     parser.add_argument("--references", action="store_true",
                         help="only compile the modules of verification/ that the proofs of all catalogs import")
-    parser.add_argument("--check", action="store_true", help="validate the catalogs without running the tools")
+    parser.add_argument("--check", action="store_true", help="validate the catalogs (all without --format) and run no tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
     parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
@@ -859,7 +865,7 @@ def main():
         with tempfile.TemporaryDirectory() as temp:
             compile_references(crates, Path(temp))
         return
-    formats = list(dict.fromkeys(args.format or ["shared"]))
+    formats = list(dict.fromkeys(args.format or (["shared", *FORMATS] if args.check else ["shared"])))
     catalogs = [catalog(None if name == "shared" else name) for name in formats]
     if args.check:
         return

@@ -51,9 +51,20 @@ impl Drop for WorkerWarnings {
     }
 }
 
+/// Report an error the plugin does not expect to continue after.
+pub fn fatal(text: &str) -> ! {
+    flush_warnings();
+    eprintln!("bald: error: {text}");
+    // The message may come from one of several plugin threads.
+    #[cfg(unix)]
+    bald_process_lifetime::unix::abandon(1);
+    #[cfg(not(unix))]
+    std::process::exit(1);
+}
+
 /// `text` as Bald reports it, or `None` for a message that is not worth
-/// reporting.
-pub fn explain(text: String) -> Option<String> {
+/// reporting. `input` is the file the plugin is reading, if it is.
+pub fn explain(text: String, input: Option<String>) -> Option<String> {
     if text.contains("Linking two modules of different target triples") && arm_variants(&text) {
         // Arm and Thumb code of different architecture versions links fine;
         // LLVM's IR mover warns because the triples' subarchitectures differ
@@ -67,7 +78,10 @@ pub fn explain(text: String) -> Option<String> {
              rebuild them with the same profile"
         ));
     }
-    Some(text)
+    Some(match input {
+        Some(input) if !text.contains(&input) => format!("{input}: {text}"),
+        Some(_) | None => text,
+    })
 }
 
 /// Whether the two triples the IR mover quotes (`'a.o' is 'T1' whereas
@@ -112,7 +126,7 @@ mod tests {
     fn arm_and_thumb_versions_of_one_target_are_not_reported() {
         let text = "LLVM gold plugin: Linking two modules of different target triples: 'test.o' is \
                     'thumbv7-unknown-linux-android26' whereas 'ld-temp.o' is 'armv8.2a-unknown-linux-android26'\n";
-        assert_eq!(explain(text.to_owned()), None);
+        assert_eq!(explain(text.to_owned(), None), None);
     }
 
     #[test]
@@ -125,15 +139,22 @@ mod tests {
             let text = format!(
                 "Linking two modules of different target triples: 'a.o' is '{first}' whereas 'b.o' is '{second}'"
             );
-            assert_eq!(explain(text.clone()), Some(text));
+            assert_eq!(explain(text.clone(), None), Some(text));
         }
+    }
+
+    #[test]
+    fn messages_about_an_input_name_it_once() {
+        let explained = |text: &str| explain(text.to_owned(), Some("bad.o".to_owned())).unwrap();
+        assert_eq!(explained("Invalid record"), "bad.o: Invalid record");
+        assert_eq!(explained("cannot read bad.o"), "cannot read bad.o");
     }
 
     #[test]
     fn profile_summary_conflicts_name_the_profile_data() {
         let text = "LLVM gold plugin: Function Import: link error: linking module flags 'ProfileSummary': IDs have \
                     conflicting values in 'b.o' and 'a.o'";
-        let explained = explain(text.to_owned()).unwrap();
+        let explained = explain(text.to_owned(), None).unwrap();
         assert!(explained.starts_with(text) && explained.contains("different profile data"), "{explained}");
     }
 }

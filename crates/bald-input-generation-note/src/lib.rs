@@ -54,8 +54,8 @@ fn generation_note(md: &Metadata, generation: u32) -> NoteTime {
     use std::os::unix::fs::MetadataExt;
     // The high bit keeps a generation stamp from equalling a ctime stamp of
     // the same file by construction.
-    let mixed = (md.ino() ^ ((1 << 63) | u64::from(generation)).rotate_left(29)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    NoteTime { mtime_ns: bald_input_name::metadata_identity(md).mtime_ns, stamp: (mixed >> 32) as u32 }
+    let stamp = bald_input_name::fold_stamp(md.ino(), (1 << 63) | u64::from(generation));
+    NoteTime { mtime_ns: bald_input_name::metadata_identity(md).mtime_ns, stamp }
 }
 
 #[cfg(target_os = "macos")]

@@ -130,6 +130,22 @@ pub fn publish(working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> 
     Ok(Some(aside))
 }
 
+/// Whether a file system or a single file is mounted at `path` itself: no
+/// rename can move or replace it (`EBUSY`).
+pub fn is_mount_point(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{AtFlags, CWD, StatxAttributes, StatxFlags, statx};
+        statx(CWD, path, AtFlags::SYMLINK_NOFOLLOW, StatxFlags::empty())
+            .is_ok_and(|found| found.stx_attributes.contains(StatxAttributes::MOUNT_ROOT))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FileIdentity(u64, u64);
 
@@ -157,6 +173,17 @@ pub fn umask() -> u32 {
         // A u16 on macOS.
         mask.bits() as u32 & 0o777
     })
+}
+
+/// Give a finished image its mode. Another user's file, written where it is,
+/// keeps the mode it has, as with GNU ld.
+#[cfg(unix)]
+pub fn make_executable(file: &std::fs::File) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    match file.set_permissions(std::fs::Permissions::from_mode(output_mode(true))) {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Ok(()),
+        result => result,
+    }
 }
 
 /// The mode a full link creates an output with: 0777, or 0666 for one that

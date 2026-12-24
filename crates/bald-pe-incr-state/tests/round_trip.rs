@@ -559,5 +559,5 @@ fn an_ambiguous_legacy_origin_requires_a_fresh_record() {
     assert_eq!(ObjectOrigin::decode(0, "plain.obj"), Some(ObjectOrigin::Loose));
     assert_eq!(ObjectOrigin::decode(ObjectOrigin::Loose as usize, name), Some(ObjectOrigin::Loose));
     assert_eq!(ObjectOrigin::decode(ObjectOrigin::ArchiveMember as usize, name), Some(ObjectOrigin::ArchiveMember));
-    assert_eq!(ObjectOrigin::decode(3, name), None);
+    assert_eq!(ObjectOrigin::decode(ObjectOrigin::LazyObject as usize, name), Some(ObjectOrigin::LazyObject));
 }

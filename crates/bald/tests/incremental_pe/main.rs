@@ -19,6 +19,7 @@ mod fixed_section_members;
 mod gained_dwarf;
 mod guard_publics;
 mod guard_stride;
+mod image_symbols;
 mod import_guid;
 mod index_moves;
 mod interior_addresses;

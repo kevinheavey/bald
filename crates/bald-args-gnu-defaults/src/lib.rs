@@ -127,10 +127,6 @@ pub fn search_paths(arch: Arch, sysroot: &str) -> Vec<String> {
     dirs.into_iter().map(|dir| format!("{sysroot}{dir}")).collect()
 }
 
-pub fn search_dirs(arch: Arch) -> Vec<PathBuf> {
-    search_paths(arch, "=").into_iter().map(PathBuf::from).collect()
-}
-
 pub fn version(lld: bool) -> String {
     if lld {
         lld_version::<true>()
@@ -178,13 +174,28 @@ pub fn map_path(path: &Path, output: &Path) -> PathBuf {
     name.into()
 }
 
-/// `--verbose`'s default script for `arch`, whose output format is `format`.
-pub fn verbose_with_bind_now(format: &str, arch: Arch, base: u64, dirs: &[PathBuf], bind_now: bool) -> String {
+const END_OF_SCRIPT: &str = "\n==================================================\n";
+
+fn verbose_start(format: &str) -> String {
     let mut text = version(false);
     text.push_str("using internal linker script:\n==================================================\n");
-    text.push_str(&format!("OUTPUT_FORMAT(\"{format}\")\nENTRY(_start)\n"));
+    text.push_str(&format!("OUTPUT_FORMAT(\"{format}\")\n"));
+    text
+}
+
+/// `-r --verbose`'s default script: a build that edits it and passes it back
+/// with `-r -T` must get an object, not the layout of a final link.
+pub fn verbose_relocatable(format: &str) -> String {
+    verbose_start(format) + include_str!("relocatable.ld") + END_OF_SCRIPT
+}
+
+/// `--verbose`'s default script for `arch`, whose output format is `format`.
+pub fn verbose_with_bind_now(format: &str, arch: Arch, base: u64, information: &Information, bind_now: bool) -> String {
+    let mut text = verbose_start(format);
+    text.push_str("ENTRY(_start)\n");
+    let dirs = if information.no_standard_libraries { Vec::new() } else { search_paths(arch, "=") };
     for dir in dirs {
-        text.push_str(&format!("SEARCH_DIR(\"{}\");\n", dir.display()));
+        text.push_str(&format!("SEARCH_DIR(\"{dir}\");\n"));
     }
     let mut script = include_str!("default.ld").replace("@BASE@", &format!("{base:#x}"));
     let ppc64 = arch.is_ppc64();
@@ -225,7 +236,7 @@ pub fn verbose_with_bind_now(format: &str, arch: Arch, base: u64, dirs: &[PathBu
         }
     }
     text.push_str(&script);
-    text.push_str("\n==================================================\n");
+    text.push_str(END_OF_SCRIPT);
     text
 }
 

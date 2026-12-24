@@ -1,0 +1,48 @@
+import FastRelinkCache
+
+/-! A command, an input and an output that changed in one respect. -/
+open Aeneas Aeneas.Std Result bald_fast_relink_cache
+namespace RelinkRecordCases
+
+instance : Foreign Unit := by constructor <;> intros <;> exact Unit
+instance : Calls Unit := by constructor <;> intros <;> exact fail .undef
+
+def value {α : Type} (r : Result α) : Option α := match r.match with | .ok a => some a | _ => none
+
+/-- The exact hash is another one. -/
+def RelinkCommandAny : Option Bool :=
+  (value (manifest.CommandMatch.check (.Strict ⟨⟨7#u64,by decide⟩⟩) 9#u64 0#u64)).map fun
+    | .Ok .Strict => true
+    | _ => false
+
+def input : bald_fast_relink_plan.input.FileCheck :=
+  { cache_path := toStr "a.o", path := toStr "a.o", disk_path := .Borrowed (toStr "a.o"), renamed := false,
+    size := 8#u64, mtime_ns := 5#u64, stamp := 3#u32, chash := 6#u64, fields := (), path_field_off := 0#usize }
+
+/-- A read that ended early, with the recorded hash. -/
+def RelinkShortRead : Option Bool :=
+  (value (bald_fast_relink_inspect.contents .SameSize input 4#u64 6#u64)).map fun
+    | .Recorded => true
+    | _ => false
+
+/-- The file was replaced, and its modification time put back. -/
+def RelinkStamp : Option Bool :=
+  (value (stat_sweep.judge input 8#u64 ⟨5#u64,4#u32⟩)).map fun
+    | .Unchanged => true
+    | _ => false
+
+def bytes : Slice Std.U8 := (Std.Array.empty Std.U8).to_slice
+
+def cached : bald_input_cache_format.Loaded :=
+  { entries := bytes, generation := Std.Array.repeat 16#usize 0#u8,
+    code_root := Std.Array.repeat 16#usize 0#u8, elf_state := none, index := (), key_check := 0#u32, args_hash := 7#u64,
+    rename_args_hash := 0#u64, strict_churn := (), out_size := 8#u64, out_mtime_ns := 5#u64, out_ino := 1#u64,
+    out_dev := 1#u64, out_ctime_ns := 6#u64, out_digest := none, note_region := ⟨bytes,0#usize⟩, base := 0#usize,
+    file := ⟨0#u64,0#u64,0#u64,0#u64⟩, bid_off := 0#u64, bid_len := 0#u32, bid_kind := 0#u8, incremental := true,
+    recent_relink := false, size_relocations := false }
+
+/-- The output is the same file, but shorter. -/
+def RelinkOutputSize : Option Bool :=
+  value (bald_input_cache_io.is_loaded_output cached ⟨(),⟨4#u64,5#u64,1#u64,1#u64⟩,6#u64⟩ false none)
+
+end RelinkRecordCases

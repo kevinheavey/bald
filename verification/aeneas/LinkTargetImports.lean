@@ -11,7 +11,7 @@ set_option maxHeartbeats 4000000
 
 def imported (i : slots.LinkedImport) (own : Option Pinned) (canonical : Option Std.U64) : Target :=
   ⟨(own.map (·.address)).getD i.address,0#u64,false,i.got.or i.plt_got,some i.index,canonical,
-    false,false,false,false,false,none⟩
+    false,false,false,false,false,none,none⟩
 
 private theorem slotsFor (i : slots.LinkedImport) :
     slots.LinkedImport.impl.address_slot i = ok (i.got.or i.plt_got) := by

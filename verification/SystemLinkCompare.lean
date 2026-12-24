@@ -2,6 +2,8 @@ import SystemLinkCompareMoved
 import SystemLinkCompareStatic
 import SystemLinkCompareNear
 import SystemLinkCompareFold
+import SystemLinkCompareStarts
+import SystemLinkCompareOrder
 import LinkReferenceCfa
 import LinkTlsForms
 import CoreLinkTasks
@@ -247,6 +249,8 @@ structure Context where
   records : Option (HashSet Nat)
   /-- The processor features that all inputs share, found once. -/
   features : {n : Nat // n = SystemLink.features x.plan}
+  /-- How Bald sorts the files, to try that order instead of our own. -/
+  ranks : Array Nat
 
 /-- Look only at the writes nearby. -/
 def Context.still (c : Context) (a n flags : Nat) : Option (PLift (Fixed c.v (SystemLink.Compare.writes c.v c.b) a n flags)) :=
@@ -384,10 +388,10 @@ inductive Step (c : Context) where
 def noRule := "unsupported "
 
 /-- Name the place of an error, and keep `noRule` in front. -/
-private def within (place : String) (r : Result α) : Result α :=
+private def within (place : Unit → String) (r : Result α) : Result α :=
   r.mapError fun e => match e.dropPrefix? noRule with
-    | some what => s!"{noRule}{what} in {place}"
-    | none => s!"{place}: {e}"
+    | some what => s!"{noRule}{what} in {place ()}"
+    | none => s!"{place ()}: {e}"
 
 private def describe (c : Context) (k : Key) : String := s!"`{c.x.plan.label k}'"
 
@@ -436,7 +440,7 @@ private def Context.finds (c : Context) (k : Key) (site : Nat) : Bool :=
 only for a call, the program does not see the address. -/
 def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Bool := true) : Result (Step c) := do
   let p := c.x.plan
-  let differs := s!"reference to {describe c k} differs"
+  let differs := fun (_ : Unit) => s!"reference to {describe c k} differs"
   let published := fun (_ : Unit) => (c.rows.getD (c.x.wantedSymbol k).name []).any fun i =>
     (c.v.symbol c.b i).any fun s => s.value == a && a != 0 && s.version == (c.x.wantedSymbol k).version
   match p.place k with
@@ -450,29 +454,29 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
       -- the end of its instruction.
       let addend := if p.kind k == 3 then max 0 addend else 0
       let at_ := (off+addend).toNat
-      require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) differs
+      require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) (differs ())
       return .settled
     if c.indirect k then
       let site ← c.entry a taken
       if let some start := c.resolver site then return c.enter i off start false
       if h : c.finds k site ∧ Bound c.x c.v c.b .address k 0 site then return .bound ⟨a,.address,k,0,site,h.2⟩
-      throw differs
+      throw (differs ())
     let (to,place) := (((a : Int)+addend) % 2^64,(off : Int)+addend)
     if (origin c.x i).code && 0 ≤ place && place < d.size then return c.enter i place.toNat to.toNat taken
-    require (off ≤ a) differs
+    require (off ≤ a) (differs ())
     return .section_ i (a-off)
   | .shared l i =>
-    require (published ()) differs
+    require (published ()) (differs ())
     let lib := p.link.source.libraries[l]!
     let s := lib.symbols[i]!
     if p.function k then
       -- The PLT entry stands for the function in every module.
       let site ← c.entry a taken
       if h : Bound c.x c.v c.b .address k 0 site then return .bound ⟨a,.address,k,0,site,h⟩
-      throw differs
+      throw (differs ())
     -- The loader copies the variable here, perhaps by another of its names.
     let some e := c.v.sites[a]? | throw s!"missing copy of {describe c k}"
-    let some copied := c.v.symbol c.b e.row | throw differs
+    let some copied := c.v.symbol c.b e.row | throw (differs ())
     -- LLD can ask by a short name of a longer variable, which loses the rest.
     let rest := c.x.tables.rows.any fun r => match r.source with
       | .copy n => p.copies[n]!.library == l && p.copies[n]!.value == s.value && r.size > c.v.written c.b e
@@ -486,9 +490,9 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
     require (if constant then !hardened c.x c.v || shields c.v a (c.v.written c.b e) else open_ c.v a (c.v.written c.b e))
       s!"different protection of the copy of {describe c k}"
     return .settled
-  | .absolute n => require (a == n) differs; return .settled
+  | .absolute n => require (a == n) (differs ()); return .settled
   -- A missing optional symbol is a null pointer, unless the loader may find it.
-  | .missing => require (a == 0 || p.dynamic k && !p.options.static) differs; return .settled
+  | .missing => require (a == 0 || p.dynamic k && !p.options.static) (differs ()); return .settled
   | .layout _ => return .edge (p.label k) a
 
 /-- The word at `site` holds the address of the symbol after loading. -/
@@ -695,7 +699,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
   let before := fun n => if n ≤ r.offset then old (r.offset-n) n else []
   let field := base+r.offset
   let far := fun q => ((base+q+4 : Nat)+displacement c.b (p+q) 4) % 2^64 |>.toNat
-  let differs := s!"thread-local reference to {describe c k} differs"
+  let differs := fun (_ : Unit) => s!"thread-local reference to {describe c k} differs"
   -- The value in the immediate of a replacement, if the rest is there.
   let value := fun (f : Form) =>
     let at_ := r.offset-f.back
@@ -709,7 +713,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
     y.offset == r.offset+delta && codes.contains y.code && c.x.plan.label (c.x.plan.link.key file y.symbol) == "__tls_get_addr"
   let single := fun (form : Option Form) => do
     let some f := form | throw "unsupported thread-local instruction"
-    let some t := value f | throw differs
+    let some t := value f | throw (differs ())
     return (r.offset-f.back,f.code.length,(tp : Int)+t)
   let rest := r.addend+4
   match r.code with
@@ -722,13 +726,13 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
     if let some t := value f then return {out with steps := #[← c.own k ((tp : Int)+t) 0]}
     -- Add the word in the GOT to the thread pointer.
     let add := {f with code := loadTP ++ [0x48,0x03,0x05,0,0,0,0] ++ f.code.drop 16}
-    let some _ := value add | throw differs
+    let some _ := value add | throw (differs ())
     return {out with steps := #[← c.thread field (far (r.offset-f.back+12)) k 0]}
   | 20 =>
     if kept 3 then
       let site := far r.offset
-      let some m := c.v.word c.b site | throw differs
-      require ((m == .module 0 || !c.shared && m == .fixed 1) && c.v.word c.b (site+8) == some (.fixed 0)) differs
+      let some m := c.v.word c.b site | throw (differs ())
+      require ((m == .module 0 || !c.shared && m == .fixed 1) && c.v.word c.b (site+8) == some (.fixed 0)) (differs ())
       return {first := r.offset, count := 4, module := some start}
     let after := old (r.offset+4) (min 15 (d.size-(r.offset+4)))
     for (form,at_) in [(ldForm (before 3) after,tp),(subForm 0 (before 3) after,tp),(subForm (tp-start) (before 3) after,start)] do
@@ -736,7 +740,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
       if (value f).isNone then continue
       require (called callee.delta callee.codes && !c.shared) "unsupported thread-local call"
       return {first := r.offset-f.back, count := f.code.length, module := some at_, pair := true}
-    throw differs
+    throw (differs ())
   | 22 | 44 | 50 =>
     let (n,form) := match r.code with
       | 22 => (3,ieForm (before 3))
@@ -753,8 +757,8 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
       let out : Access c := {first := r.offset, count := 4, descriptor := some true}
       if h : c.finds k site ∧ Bound c.x c.v c.b .descriptor k rest site then
         return {out with steps := #[.bound ⟨field,.descriptor,k,rest,site,h.2⟩]}
-      let some e := c.v.sites[site]? | throw differs
-      require (c.v.machine.request e.code == some .descriptor && e.row == 0) differs
+      let some e := c.v.sites[site]? | throw (differs ())
+      require (c.v.machine.request e.code == some .descriptor && e.row == 0) (differs ())
       if base_ then return {out with module := some (start+e.addend)}
       return {out with steps := #[← c.own k (start+e.addend) rest]}
     -- A load of the offset has the same operands.
@@ -790,7 +794,7 @@ private def threadCode (n : Nat) : Bool := [17,18,19,20,21,22,23,34,35,44,45,47,
 def Context.atom (c : Context) (i base : Nat) : Result (Array (Step c) × Contents c.x c.v c.b) := do
   let a := c.x.plan.atoms[i]!
   let d := origin c.x i
-  let named := s!"{(c.x.plan.link.source.files[a.file]!).path}:({a.data.name})"
+  let named := fun (_ : Unit) => s!"{(c.x.plan.link.source.files[a.file]!).path}:({a.data.name})"
   within named do
     let mut steps := #[]
     let mut loose : Array (Loose (origin c.x i)) := #[]
@@ -896,7 +900,7 @@ def Context.unwind (c : Context) (i base : Nat) : Result (Array (Step c) × Arra
     let first ← Frames.instructions a.data.data cie encoding record.start
     if size == 0 then continue
     let code := (((base+off : Nat) : Int)+subject.addend).toNat
-    let (more,frame) ← within s!"unwind information at offset {code-base} of {(c.x.plan.link.source.files[a.file]!).path}:({c.x.plan.atoms[i]!.data.name})" do
+    let (more,frame) ← within (fun _ => s!"unwind information at offset {code-base} of {(c.x.plan.link.source.files[a.file]!).path}:({c.x.plan.atoms[i]!.data.name})") do
       let hit : PLift (c.table.size ≠ 0 ∧ Unwind.lookup c.table code = (code,(Unwind.lookup c.table code).2)) ← need _ "missing frame"
       let next : PLift (alone c.table code size = true) ← need _ "another frame starts in the function"
       have alone := alone_spec c.sorted (by rw [hit.down.2]) next.down
@@ -932,9 +936,9 @@ private def Context.framed (c : Context) (i off : Nat) : Bool :=
 /-- Where the section starts that a reference leads to, and whether the
 reference goes through a relay. A function can also start with a jump of its own. -/
 private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (SystemLink.Compare.writes c.v c.b)) : Result (Nat × Bool) := do
-  let differs := s!"reference to a place outside ({c.x.plan.atoms[e.atom]!.data.name})"
+  let differs := fun (_ : Unit) => s!"reference to a place outside ({c.x.plan.atoms[e.atom]!.data.name})"
   let some ⟨r,_⟩ := e.relay | do
-    require (!e.forced && e.off ≤ e.at_) differs
+    require (!e.forced && e.off ≤ e.at_) (differs ())
     return (e.at_-e.off,false)
   let d := origin c.x e.atom
   let here := if e.off ≤ e.at_ then some (e.at_-e.off) else none
@@ -947,7 +951,7 @@ private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (
     else if c.framed e.atom e.off && row e.at_ != row r.body then row r.body
     else !here.any (c.resembles e.atom · e.off)
   if !relayed then return (here.getD 0,false)
-  let some base := there | throw differs
+  let some base := there | throw (differs ())
   if e.taken && c.features.val &&& 1 == 1 then require r.guarded "missing ENDBR64 at the old address of a function"
   let _ ← c.covered r.start false
   return (base,true)
@@ -974,6 +978,21 @@ private def Context.pieces (c : Context) (symbol : String) (s : OutputSection) (
     require (idle (next.2-from_) ((List.range (next.2-from_)).map fun n => bytes c.b (p+n))) s!"different code in {symbol}"
   return s.pieces.toList.map fun (i,off) => (i,at_+off)
 
+/-- The pieces of a section that starts at `at_`. -/
+private def Context.arranged (c : Context) (s : OutputSection) (at_ : Nat) : Array (Nat × Nat) :=
+  (if c.ranks.isEmpty then s.pieces else rearranged c.x.plan c.ranks s).map fun (i,off) => (i,at_+off)
+
+/-- The same for pieces that a name leads to. -/
+private def Context.resorted (c : Context) (found : List (Nat × Nat)) : List (Nat × Nat) :=
+  match found with
+  | [] | [_] => found
+  | (i,base)::_ => ((do
+    guard !c.ranks.isEmpty
+    let s ← c.x.layout.sections.find? (·.pieces.any (·.1 == i))
+    let (_,off) ← s.pieces.find? (·.1 == i)
+    guard (off ≤ base && s.pieces.size == found.length)
+    return (c.arranged s (base-off)).toList) : Option _).getD found
+
 /-- In a static program, no tag leads to all of a function with several pieces. -/
 private def Context.joined (c : Context) (i base : Nat) : Result (List (Nat × Nat)) := do
   if c.startup.isNone || ![".init",".fini"].contains (origin c.x i).name then return [(i,base)]
@@ -995,7 +1014,7 @@ private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Ste
     if let some known := r.edges[name]? then
       require (known == a) s!"two addresses for `{name}'"
       return (r,[])
-    let sections ← edge c.x c.v name a c.startup.isSome
+    let sections := c.resorted (← edge c.x c.v name a c.startup.isSome)
     -- `arrange` finds the order of a table later.
     let later := c.freedom.shuffles && (tableStart name).isSome && sections.length > 1
     return ({r with edges := r.edges.insert name a},if later then [] else sections)
@@ -1186,8 +1205,12 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     out := out ++ if plain then (start k s.value true relay).toArray else #[]
     if x.plan.place k matches .layout _ || !plain then out := out.push (← c.direct k s.value 0)
   if x.plan.options.kind != .shared then
-    if let some k := x.plan.link.source.index[x.plan.options.entry.getD "_start"]? then
-      out := out ++ (start k c.v.start false false).toArray
+    let entry := x.plan.link.source.index[x.plan.options.entry.getD "_start"]?
+    if let some k := entry then out := out ++ (start k c.v.start false false).toArray
+    -- Without a definition of that name, GNU ld starts the program at the first code.
+    if !x.plan.options.lazy && entry.all (x.plan.place · matches .missing) then
+      if let some s := x.layout.sections.find? (·.name == ".text") then
+        if let some piece := s.pieces.find? fun (i,_) => (origin x i).size != 0 then out := out.push (section_ c.v.start piece)
   -- The code of a static program leads to these.
   if c.startup.isSome then return out
   for (name,tag,size) in [(".preinit_array",32,33),(".init_array",25,27),(".fini_array",26,28)] do
@@ -1195,7 +1218,7 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     let some at_ := c.v.tags.lookup tag | throw s!"missing {name}"
     require (c.v.tags.lookup size == some (x.layout.size name)) s!"{name} has a different size"
     let s := x.layout.sections[x.layout.at_[name]!]!
-    out := out ++ s.pieces.map (section_ at_)
+    out := out ++ (c.arranged s at_).map (section_ 0)
   for (name,tag,symbol) in [(".init",12,x.plan.options.init),(".fini",13,x.plan.options.fini)] do
     require ((x.dynamic.lookup tag).isSome == (c.v.tags.lookup tag).isSome) s!"missing or unexpected {symbol}"
     let some i := x.layout.at_[name]? | continue
@@ -1425,7 +1448,7 @@ private def Context.find (c : Context) (fuel : Nat) (r : Report c.x c.v c.b c.ta
         if let .ok r := follow c fuel [(i,at_)] r then return r
   throw s!"{c.x.plan.link.source.files[a.file]!.path}:({d.name}) has to be kept, but is not in the file"
 
-def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreement x b freedom.folds) := do
+private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Array Nat) : Result (Agreement x b freedom.folds) := do
   require (x.machine == .x86) "comparisons need an x86-64 file"
   let startup ← startup b
   match seen : View.read b x.machine startup with
@@ -1458,7 +1481,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let sorted ← need _ "unsorted search table"
     let spans := ((writes v b).mergeSort fun s t => s.1 ≤ t.1).toArray
     let ordered ← need _ "overlapping relocations"
-    let c : Context := ⟨freedom,x,v,b,atoms,rows,spans,ordered.down,fun w hw => by simpa [spans] using hw,table,sorted.down,frames,startup,records,⟨_,rfl⟩⟩
+    let c : Context := ⟨freedom,x,v,b,atoms,rows,spans,ordered.down,fun w hw => by simpa [spans] using hw,table,sorted.down,frames,startup,records,⟨_,rfl⟩,ranks⟩
     c.whole
     let seeds ← c.seeds
     -- Each frame record can name its header once more, and two symbols each output section.
@@ -1479,6 +1502,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
     let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"
     c.headers r
+    started x b r.sections
     for (i,base) in r.sections.toList do
       if !Frames.named (origin x i) then continue
       -- The startup files have a symbol here. Records of files before them do not count.
@@ -1518,6 +1542,17 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
 def Agree (w v : View) (own b : ByteArray) (c d : View.Choice) : Prop :=
   ∀ i j s t, w.symbol own i = some s → v.symbol b j = some t → s.name = t.name → s.version = t.version →
     c.find i = d.find j ∧ c.module i = d.module j ∧ c.block i = d.block j ∧ c.thread i = d.thread j
+
+/-- Compare a file with the plan. In LLD's mode, sections of archive members may also have Bald's order. -/
+def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreement x b freedom.folds) :=
+  match compared x b freedom #[] with
+  | .ok a => .ok a
+  | .error e =>
+    let ranks := Bald.ranks x.plan
+    if ranks.isEmpty || e.startsWith "unsupported" then .error e else
+      match compared x b freedom ranks with
+      | .ok a => .ok a
+      | .error other => .error (if other.startsWith "unsupported" || other == e then other else s!"{e}, or with Bald's order of archive members: {other}")
 
 /-- Whatever the loader chooses, a reference followed in the other file has
 the same value as a word of ours that stands for the same symbol. -/
