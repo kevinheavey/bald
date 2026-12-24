@@ -79,6 +79,7 @@ dependencies = [
  "bald-pe-lib",
  "bald-performance-policy",
  "bald-relink-cost",
+ "bald-teardown-marker",
  "bald-test-support-base",
  "bald-test-support-coarse-mount",
  "bald-test-support-cross-tools",
