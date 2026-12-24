@@ -228,7 +228,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 | Stream | Claim | What it says |
 | --- | --- | --- |
 | 79 | `ParseClaim` | `Reads`: both parsers see the same sections, symbols, names and relocations. The origin of the file is kept |
-| 80 | `ExtractClaim` | `SameFiles`: both load the same objects. `Ranked`: the load ranks are right where they can decide a winner |
+| 80 | `ExtractClaim` | `SameFiles`: both load the same objects. `Moved`: the numbers of sections and symbols in the reference's copy, and what stays the same. `Ranked`: the load ranks are right where they can decide a winner |
 | 81 | `BindClaim` | `Bound`: each name has the same definition and the same COMDAT groups lose, except for definitions that the program cannot contain. Two definitions of a name are refused |
 | 82 | `LiveClaim` | `Live`: Bald keeps what the reference keeps, and otherwise only what GNU ld keeps too |
 | 83 | `ArrangeClaim.whole` | `Arranged`: each part has room of its own in an output section, in the right order |
@@ -306,6 +306,15 @@ versions were wrong, and the same cases can come up in the proofs:
   [Asks.note](../verification/LinkReferenceNoted.lean) proves that the note is the last file of the request and
   that the reference selects it. For that the reference checks its request again after the planning stages
   (`Target.noted`), and it refuses `--build-id` if the command has no object.
+* The claims gave a section the same number in Bald's file and in the reference's. The reference first edits objects with
+  `.comment` or debug information, and writes their relocation tables last. In a small GCC object `.rodata.str1.1`
+  moves from 6 to 5. `Match.place` is the new number now. `Bound.groups` speaks only about sections with a part, since
+  relocation tables have no number of their own.
+* A symbol had the same number or one more. But each part with debug information gets a marker behind the local symbols, so the global ones move
+  further. `Match.symbol` is the new number.
+* [Moved](../verification/LinkReferenceMoved.lean) says what an edit keeps. It leaves out the contents of groups, which list section numbers,
+  of `.eh_frame`, whose repeated CIEs are merged, and of code with relocations, where TLS accesses get shorter. The module checks
+  it on a GCC object. It also held for 2,240 objects of glibc and of C++ programs. That it holds for every edit is not proved.
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.

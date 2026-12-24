@@ -113,7 +113,8 @@ structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m :
   undefined : Supplied d b.Own opt → ∀ g ∈ b.globals, (g.def = .WeakUndef ∨ g.def = .DeferredUndef) →
     ∀ s, bald_resolve_types.Global.impl.name g = .ok s →
       ∀ t, oracle i (key (s.val.map (·.val))) = some t → Unplaced i ps t
-  groups : ∀ file sec, file < us.length →
+  /-- Tables of relocations have no part and no number of their own in the reference. -/
+  groups : ∀ file sec, file < us.length → (∃ p ∈ ps, p.block.id = m.section file sec) →
     (m.section file sec ∈ discarded i → b.dropped file sec = true) ∧
     (b.dropped file sec = true → Lost i ps (m.section file sec))
 

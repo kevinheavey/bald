@@ -33,7 +33,7 @@ structure Assigned (us : List (Parsed σ)) (b : Binding σ) (a : Addresses) (c :
     GlobalValues.Gives c n h old v ∧ a.values file sym = v.val
 
 theorem small {file sym s} (use : SameUse d raw m file sym s) : ∀ x ∈ s.name, x < 256 := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,read,row⟩ := use.intro
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,read,_,row⟩ := use.intro
   obtain ⟨_,_,_,_,_,_,_,_,small⟩ := (tables read).symbol row
   exact small
 

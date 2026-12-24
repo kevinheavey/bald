@@ -350,6 +350,7 @@ theorem noted {s : Stages σ} {files args d xs raw m p sizes o a t g} (h : Place
       have := known.small _ _ _ pl
       exfalso
       obtain ⟨_,_,_,_,_,_,same_,_⟩ := h.planned.knows.world
+      have := same_.small file sec this
       have in_ : n ∈ m.slots := by
         unfold noteId Match.section LinkIndex.stride at named
         have : m.slots.getD file 0 = n := by omega

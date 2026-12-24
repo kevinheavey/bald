@@ -1007,9 +1007,10 @@ These are proved about the functions. Bald never removes single fragments.
   `merge_shard_sound` to what `rests` asks of a row (84a). What is left is that `dedup_frags` and `finish_merge_dedup` call the
   proved functions as these theorems expect. Aeneas still rejects `dedup_frags`
   ("Cannot join a value borrowed from inside another shared borrow").
-- What is left of `cut`: `part_bytes` in [BaldStageBytes](../verification/aeneas/BaldStageBytes.lean) covers a section that
-  `stored` in `bald-input-types` reads. Missing are that no merged section of an x86-64 link has an entry in `decompressed`, or
-  what its bytes are then, and that the reference's changes to a file (`Prepared`) keep the bytes, flags and entry size.
+- What is left of `cut`: `moved_bytes` in [BaldStageBytes](../verification/aeneas/BaldStageBytes.lean) covers a section that
+  `stored` in `bald-input-types` reads, if the reference's edit of a file keeps its sections
+  ([Moved](../verification/LinkReferenceMoved.lean)). It is not proved that every step of `Prepared` does. Also missing is that no
+  merged section of an x86-64 link has an entry in `decompressed`, or what its bytes are then.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `grouped_computed` says what `Computed` asks
   of a row, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
 

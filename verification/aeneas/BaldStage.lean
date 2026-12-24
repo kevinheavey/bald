@@ -1,5 +1,6 @@
 import OutputApplyTypes
 import LinkReferenceEquivalence
+import LinkReferenceMoved
 
 /-! The data that passes between the stages of a static x86-64 link by
 Bald, and what the reference has in the same place. The elements are the
@@ -201,9 +202,13 @@ structure Match where
   slots : List Nat
   /-- The object with the note for a build ID, which Bald does not need. -/
   note : Option Nat
+  /-- The reference edits its files first, so sections and symbols get new numbers. These are the
+  new numbers for each file and number of Bald. -/
+  place : Nat → Nat → Nat
+  symbol : Nat → Nat → Nat
 
-/-- The number of a section in the reference, also the ID of its part. -/
-def Match.section (m : Match) (file sec : Nat) : Nat := sec + LinkIndex.stride * m.slots.getD file 0
+/-- The number of a section in the reference, also the ID of its part. `sec` is Bald's number. -/
+def Match.section (m : Match) (file sec : Nat) : Nat := m.place file sec + LinkIndex.stride * m.slots.getD file 0
 
 /-- Bald and the reference link the same objects. -/
 structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Match)
@@ -211,7 +216,9 @@ structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Matc
   length : m.slots.length = raw.length
   distinct : (m.slots ++ m.note.toList).Nodup
   same : ∀ files : List ByteArray, Contents d files → ∀ (k : Nat) b n, raw[k]? = some b → m.slots[k]? = some n →
-    ∃ new, files[n]? = some new ∧ Prepared x.finish b new
+    ∃ new, files[n]? = some new ∧ Prepared x.finish b new ∧
+      ∀ f g, Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Relr.Elf.Objects.readInfoAs 8 1 new = .ok g → Edited.Moved b new f g (m.place k) (m.symbol k)
+  small : ∀ file sec, sec < 2^32 → m.place file sec < 2^32
   selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔
     n ∈ m.slots ∨ m.note = some n
   /-- The files that the command names itself keep their order. -/
@@ -256,13 +263,11 @@ structure InOrder (m : Match) (i : LinkResolve.Input) (origins : List bald_input
       bald_input_origin.Origin.impl.extraction_order x = .ok n → bald_input_origin.Origin.impl.extraction_order y = .ok k →
       n.val ≠ 0 → k.val ≠ 0
 
-/-- One symbol in both numberings. A marked file has one more local
-symbol at the front. -/
+/-- Symbol `sym` of a file of Bald is `s` in the file of the request. -/
 structure SameUse (d : Demand) (raw : List ByteArray) (m : Match) (file sym : Nat)
     (s : Relr.Elf.Objects.Symbol) : Prop where
   intro : ∃ (files : List ByteArray) (old new : ByteArray) (f g : Relr.Elf.Objects.FileInfo) (n : Nat), Contents d files ∧ raw[file]? = some old ∧ m.slots[file]? = some n ∧
     files[n]? = some new ∧ Relr.Elf.Objects.readInfoAs 8 1 old = .ok f ∧
-    Relr.Elf.Objects.readInfoAs 8 1 new = .ok g ∧
-    g.symbols[if g.symbols.size = f.symbols.size then sym else sym + 1]? = some s
+    Relr.Elf.Objects.readInfoAs 8 1 new = .ok g ∧ sym < f.symbols.size ∧ g.symbols[m.symbol file sym]? = some s
 
 end BaldStage

@@ -190,7 +190,7 @@ theorem row_output (p : Placement) : (row p).out_sec.output_section = p.out_sec.
 /-- `whole` with the place from the tables of stage 83, for a symbol of any binding. -/
 theorem whole_of_spots {τ : Type} [bald_output_apply_types.Foreign τ] {d : BaldStage.Demand} {sizes : List Nat}
     {s : BaldStage.Sections} {m : BaldStage.Match} {b : BaldStage.Binding τ} {a : Addresses} {g : Plan} {t : Target}
-    (arranged : BaldStage.Arranged d sizes s m b t g) (numbered : BaldStage.Numbered s b t.job.source.input)
+    (arranged : BaldStage.Arranged d sizes s m b t g) (numbered : BaldStage.Numbered s m b t.job.source.input)
     (files : (m.slots ++ m.note.toList).Nodup) (distinct : ((g.layout a t).map Base.id).Nodup)
     (obj : ObjectFile) (id : InputSymbolId) (sec : SectionId) (p : Placement) (outs : Slice OutputSection)
     (merge : Slice FragMap) (del : Deletions) {sym : SymbolValues.Sym} (here : obj.symbols.val[id.sym.val]? = some sym)

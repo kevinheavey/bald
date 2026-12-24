@@ -282,7 +282,7 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
   linked : Order.Linked (g.cut t) (g.layout a t)
   /-- Locals stand for places in their own file. -/
   values : ∀ file sym v, SameUse d raw m file sym v → ∀ c,
-    (if v.binding = 0 then c.sectionId = m.section file v.sect ∧ c.value = v.value
+    (if v.binding = 0 then c.sectionId = v.sect + LinkIndex.stride * m.slots.getD file 0 ∧ c.value = v.value
       else t.Uses v.name ∧ oracle t.job.source.input (key v.name) = some c) →
     ∀ n, g.address (g.layout a t) c = some n → a.values file sym = n
   /-- Live fields can use a weak name without a definition. -/

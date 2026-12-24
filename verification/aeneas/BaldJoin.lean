@@ -53,7 +53,7 @@ theorem damaged {files args d x xs raw m} {b : ByteArray} (plain : Readable d) (
   obtain ⟨s,_,_,ran,_,options,_⟩ := named
   obtain ⟨k,lt,rfl⟩ := List.mem_iff_getElem.mp mem
   have slot : k < m.slots.length := shared.length ▸ lt
-  obtain ⟨new,there,made⟩ := shared.same _ ⟨ms,group,rfl⟩ k _ _ (List.getElem?_eq_getElem lt) (List.getElem?_eq_getElem slot)
+  obtain ⟨new,there,made,_⟩ := shared.same _ ⟨ms,group,rfl⟩ k _ _ (List.getElem?_eq_getElem lt) (List.getElem?_eq_getElem slot)
   exact ⟨_,s,held,unfit,ran,_,_,new,i,ps,⟨ms,group,rfl⟩,there,options.finish ▸ made,⟨ms,a,group,decoded⟩,
     (shared.selected _).mpr (.inl (List.getElem_mem slot))⟩
 
