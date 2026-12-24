@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use crate::support::bald_bin;
+use bald_test_support_base::bald_as;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
@@ -23,8 +24,12 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 }
 
 fn link(dir: &Path, flags: &[&str], objects: &[&Path], out: &Path, cache: bool) -> String {
+    let bin = bald_bin(dir);
+    if flags.contains(&"-fuse-ld=lld") {
+        bald_as(&bin, "ld.lld");
+    }
     let mut cmd = Command::new("gcc");
-    cmd.current_dir(dir).arg("-B").arg(bald_bin(dir)).args(flags).args(objects).arg("-o").arg(out);
+    cmd.current_dir(dir).arg("-B").arg(bin).args(flags).args(objects).arg("-o").arg(out);
     cmd.args(["-Wl,--incremental", "-Wl,--no-fork", "-Wl,--stats"]);
     if !cache {
         cmd.env("BALD_CACHE", "0");
@@ -455,5 +460,120 @@ fn a_weak_pointer_copy_to_a_flag_of_the_edited_object_stays_right() {
             relink_and_compare("weakown", flags, &[("main", CHECKED_MAIN), ("lib", lib)], ("lib", edited));
         assert_eq!(cold, ("exit 0".to_string(), "get=7 check=3\n".to_string()), "cold link");
         assert_eq!(relinked, cold, "the relinked program differs from the cold link; relink log:\n{log}");
+    }
+}
+
+/// The loader fills the image's pointer, and the file may hold zero there.
+/// A null pointer is still another definition, and input order decides.
+#[test]
+fn a_null_weak_pointer_is_not_a_pointer_the_loader_fills() {
+    let main = |target: &str| {
+        format!(
+            "#include <stdio.h>\nextern char **environ;\nint enabled = 1;\n\
+             __attribute__((weak, visibility(\"hidden\"), section(\".data\"))) void *check = &{target};\nint get(void);\n\
+             int main(void) {{ printf(\"get=%d check=%d\\n\", get(), check != 0); return 0; }}\n"
+        )
+    };
+    // Alone in its section, and beside another pointer.
+    for beside in ["", "extern int enabled;\n__attribute__((section(\".data\"))) int *before = &enabled;\n"] {
+        let lib = format!("{beside}int get(void) {{ return 1; }}\n");
+        let edited = format!(
+            "__attribute__((weak, visibility(\"hidden\"), section(\".data\"))) void *check = 0;\n{}",
+            lib.replace("return 1", "return 2")
+        );
+        for (flags, target) in [
+            // A symbolic relocation, and a relative one.
+            (&["-pie"][..], "environ"),
+            (&["-pie", "-fuse-ld=lld", "-Wl,--no-apply-dynamic-relocs"], "enabled"),
+        ] {
+            let sources = [("lib", lib.as_str()), ("main", &main(target))];
+            let (log, relinked, cold) = relink_and_compare("weaknull", (flags, "-fPIE"), &sources, ("lib", &edited));
+            assert_eq!(cold, ("exit 0".to_string(), "get=2 check=0\n".to_string()), "cold link");
+            assert_eq!(relinked, cold, "the relinked program differs from the cold link; relink log:\n{log}");
+        }
+    }
+}
+
+/// A static PIE relocates itself before it has thread-locals, so a GNU link
+/// reads those it exports by constants. A patch asked the loader for them, in
+/// records that crashed the program's startup.
+#[test]
+fn a_static_pie_that_exports_thread_locals_reads_them_by_constants() {
+    let sources = [
+        ("main", "#include <stdio.h>\nint get(void);\nint main(void) { printf(\"get=%d\\n\", get()); return 0; }\n"),
+        ("lib", "extern __thread int w;\nint get(void) { return w + 1; }\n"),
+        ("var", "__thread int w = 5;\n"),
+    ];
+    for access in ["initial-exec", "global-dynamic"] {
+        let edited = format!(
+            "extern __thread int w __attribute__((tls_model(\"{access}\")));\n\
+             int get(void) {{ return w > 90 ? w / 3 : w * 7 + 3; }}\n"
+        );
+        let flags = &["-static-pie", "-Wl,--export-dynamic"];
+        let (log, relinked, cold) = relink_and_compare("staticpietls", (flags, "-fPIC"), &sources, ("lib", &edited));
+        assert_eq!(cold, ("exit 0".to_string(), "get=38\n".to_string()), "cold link");
+        assert_eq!(relinked, cold, "the relinked program differs from the cold link; relink log:\n{log}");
+        assert!(log.contains("replace-link"), "expected a patch:\n{log}");
+    }
+}
+
+/// A link that collects unused sections leaves out every copy of a weak
+/// function that nothing calls. An edit that calls it then gets the first one
+/// loaded, also where that is an inline function's and the edited object's is
+/// not. The patch took the inline copy for one that had lost to another's.
+#[test]
+fn a_first_call_binds_to_an_earlier_collected_inline_copy() {
+    let main =
+        "#include <stdio.h>\nint a(void); int z(void);\nint main(void) { printf(\"%d %d\\n\", a(), z()); return 0; }\n";
+    // As a C++ compiler emits an inline function: in a COMDAT group.
+    let first = "__attribute__((weak, section(\".text.n,\\\"axG\\\",@progbits,n,comdat#\"))) int n(void) { return 1; }\nint a(void) { return 5; }\n";
+    let last = |z: &str| format!("__attribute__((weak)) int n(void) {{ return 2; }}\nint z(void) {{ return {z}; }}\n");
+    let (before, edited) = (last("6"), last("7 + n() * 10"));
+    for mode in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        for (sources, output) in [
+            ([("main", main), ("a", first), ("z", before.as_str())], "5 17\n"),
+            ([("main", main), ("z", before.as_str()), ("a", first)], "5 27\n"),
+        ] {
+            let flags = &["-pie", "-Wl,--gc-sections", mode];
+            let (log, relinked, cold) = relink_and_compare("collectedcopy", (flags, "-fPIE"), &sources, ("z", &edited));
+            assert_eq!(cold, ("exit 0".to_string(), output.to_string()), "cold link");
+            assert_eq!(relinked, cold, "the relinked program differs from the cold link; relink log:\n{log}");
+            assert!(log.contains("replace-link"), "expected a patch:\n{log}");
+        }
+    }
+}
+
+/// An unused weak definition keeps out an archive member that defines the name
+/// too, although the link collects it. Once an edit takes it away, an unused
+/// function's reference to the name loads that member, with its constructor.
+#[test]
+fn a_collected_definition_that_goes_lets_an_archive_member_in() {
+    let cflags = ["-O1", "-fPIE", "-ffunction-sections", "-fdata-sections"];
+    for mode in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        let dir = scratch("collectedgoes");
+        let object = |name: &str, source: &str| compile(&dir, name, source, &cflags);
+        let main = object(
+            "main",
+            "#include <stdio.h>\nint z(void); int m(void);\nint main(void) { printf(\"%d %d\\n\", z(), m()); return 0; }\n",
+        );
+        let edited = object("z", "__attribute__((weak)) int n = 4;\nint z(void) { return 1; }\n");
+        let user = object("m", "extern int n;\nint m(void) { return 3; }\nint unused(void) { return n; }\n");
+        let member = object(
+            "n",
+            "#include <stdio.h>\nint n = 9;\n__attribute__((constructor)) static void loaded(void) { puts(\"loaded\"); }\n",
+        );
+        let archive = dir.join("libm.a");
+        Command::new("ar").arg("rcsD").arg(&archive).args([&user, &member]).checked_output();
+        let inputs = [main.as_path(), &edited, &archive];
+        let (exe, fresh) = (dir.join("out"), dir.join("cold"));
+        let flags = ["-pie", "-Wl,--gc-sections", mode];
+        link(&dir, &flags, &inputs, &exe, true);
+        assert_eq!(run(&exe), ("exit 0".to_string(), "1 3\n".to_string()));
+        object("z", "int z(void) { return 2; }\n");
+        let log = link(&dir, &flags, &inputs, &exe, true);
+        link(&dir, &flags, &inputs, &fresh, false);
+        assert_eq!(run(&fresh), ("exit 0".to_string(), "loaded\n2 3\n".to_string()), "cold link");
+        assert_eq!(run(&exe), run(&fresh), "the relinked program differs from the cold link; relink log:\n{log}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

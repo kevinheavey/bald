@@ -302,7 +302,6 @@ pub fn plan(
     // Adopt competing owners and users together. Identical leaf copies
     // keep using the old address without opening the other inputs.
     let mut competing = Vec::new();
-    let absolute = image.machine.map_or(0, |machine| machine.kinds().symbolic);
     let address = |name: &[u8]| {
         let symbol = image.globals(par, &std::iter::once(name).collect()).remove(name).flatten()?;
         (symbol.in_section() && symbol.kind() != STT_GNU_IFUNC).then_some(symbol.value)
@@ -330,8 +329,7 @@ pub fn plan(
                         *section,
                         symbol,
                         other,
-                        &image.elf,
-                        (absolute, &address),
+                        (image, &address),
                     )
                 {
                     competing.push(name.to_vec());
@@ -528,8 +526,8 @@ pub fn plan(
             &pinned,
             &elsewhere,
             &mut claimed,
-            (&image_globals, &imports, &image.elf),
-            (&in_old, (absolute, &address)),
+            (&image_globals, &imports),
+            (&in_old, (image, &address)),
         )?);
     }
     let lives = liveness(par, objects, discarded_sections, &definitions, options, image)?;

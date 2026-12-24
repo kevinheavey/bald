@@ -350,6 +350,7 @@ bald-elf-replace-routes = { path = "crates/bald-elf-replace-routes", version = "
 bald-elf-replace-pointers = { path = "crates/bald-elf-replace-pointers", version = "1.0.0" }
 bald-elf-replace-pointers-debug = { path = "crates/bald-elf-replace-pointers-debug", version = "1.0.0" }
 bald-elf-replace-records = { path = "crates/bald-elf-replace-records", version = "1.0.0" }
+bald-elf-replace-input-order = { path = "crates/bald-elf-replace-input-order", version = "1.0.0" }
 bald-elf-replace-pads = { path = "crates/bald-elf-replace-pads", version = "13.0.0" }
 bald-elf-replace-capacity = { path = "crates/bald-elf-replace-capacity", version = "2.0.0" }
 bald-elf-replace-kept-loaded = { path = "crates/bald-elf-replace-kept-loaded", version = "25.0.0" }

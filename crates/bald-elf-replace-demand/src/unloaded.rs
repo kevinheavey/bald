@@ -104,7 +104,7 @@ pub fn contended(
     if wanted.is_empty() {
         return Ok(false);
     }
-    let ahead = loose_definitions(shelf);
+    let ahead = loose_definitions(shelf, &FxHashSet::default());
     wanted.retain(|hash| !ahead.contains(hash));
     if !shelf.context.lld() {
         let edited: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();

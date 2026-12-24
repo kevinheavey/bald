@@ -15,11 +15,8 @@ pub struct Definitions {
     pub pinned_in: Vec<Vec<(u64, Pinned)>>,
     pub defined: FxHashMap<Vec<u8>, Provided>,
 }
-pub type ImageNames<'m> = (
-    &'m FxHashMap<Vec<u8>, bald_elf_replace_elf::Symbol>,
-    &'m FxHashMap<Vec<u8>, bald_elf_replace_image::Import>,
-    &'m bald_elf_replace_elf::Elf<'m>,
-);
+pub type ImageNames<'m> =
+    (&'m FxHashMap<Vec<u8>, bald_elf_replace_elf::Symbol>, &'m FxHashMap<Vec<u8>, bald_elf_replace_image::Import>);
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn definitions_of<'o>(
     par: &bald_par::Par,
@@ -28,8 +25,8 @@ pub fn definitions_of<'o>(
     pinned: &FxHashMap<Vec<u8>, Pinned>,
     elsewhere: &dyn Fn(&[u8]) -> Incumbent,
     claimed: &mut FxHashSet<&'o [u8]>,
-    (image_globals, imports, output): ImageNames<'_>,
-    (in_old, (absolute, address)): (&dyn Fn(u64) -> bool, Resolution<'_>),
+    (image_globals, imports): ImageNames<'_>,
+    (in_old, (image, address)): (&dyn Fn(u64) -> bool, Resolution<'_, '_>),
 ) -> Result<Definitions, Refused> {
     let mut pinned_in: Vec<Vec<(u64, Pinned)>> = vec![Vec::new(); object.elf.sections.len()];
     let mut defined = FxHashMap::default();
@@ -110,8 +107,8 @@ pub fn definitions_of<'o>(
                 // by address alone, and an edit can part two names of one address.
                 let settled = |name: &[u8]| address(name).filter(|&at| !in_old(at));
                 let identical = || {
-                    let resolution: Resolution<'_> = (absolute, &settled);
-                    bald_elf_replace_copies::identical_resolved(par, object, section, symbol, other, output, resolution)
+                    let resolution: Resolution<'_, '_> = (image, &settled);
+                    bald_elf_replace_copies::identical_resolved(par, object, section, symbol, other, resolution)
                 };
                 // A definition the image holds as a local does not show its strength.
                 if matches!(other.binding(), STB_WEAK | bald_elf_types::STB_LOCAL) && !grouped && !identical() {
