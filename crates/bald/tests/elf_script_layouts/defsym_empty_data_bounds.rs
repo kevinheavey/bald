@@ -117,3 +117,37 @@ fn an_expression_sees_bss_start_behind_the_data_with_tbss() {
         assert_eq!(expression, symbol(&dir.join("exe"), name), "{name}");
     }
 }
+
+/// GNU ld's `_edata` and `__bss_start` where `.sbss` holds the only zeros:
+/// behind it on ppc64, whose script has `.sbss` ahead of `.data`, and at it
+/// elsewhere. A writable note ahead of the code is not the data's start.
+#[test]
+fn bounds_meet_small_zeros_without_data() {
+    let dir = &scratch_dir();
+    let exe = dir.join("exe");
+    for (assembler, emulation) in [
+        ("aarch64-linux-gnu-as", "aarch64linux"),
+        ("riscv64-linux-gnu-as", "elf64lriscv"),
+        ("s390x-linux-gnu-as", "elf64_s390"),
+        ("powerpc64le-linux-gnu-as", "elf64lppc"),
+    ] {
+        if Command::new(assembler).arg("--version").output().is_err() {
+            eprintln!("skipping: no {assembler}");
+            continue;
+        }
+        for note in ["", ".section .n,\"aw\",@note\n.long 0, 0, 0\n"] {
+            let source = format!(
+                ".globl _start\n_start: .long 0\n{note}.section .sbss,\"aw\",@nobits\n.globl zeros\nzeros: .space 8\n"
+            );
+            std::fs::write(dir.join("a.s"), source).unwrap();
+            Command::new(assembler).current_dir(dir).args(["a.s", "-o", "a.o"]).checked_output();
+            for name in ["_edata", "__bss_start"] {
+                let expression = value(dir, &["-m", emulation], &format!("--defsym=x={name}+0"));
+                let start = symbol(&exe, "zeros") + if emulation == "elf64lppc" { 8 } else { 0 };
+                assert_eq!(symbol(&exe, name), start, "{emulation} {name} {note}");
+                assert_eq!(expression, start, "{emulation} {name}+0 {note}");
+                assert!(start <= symbol(&exe, "_end"), "{emulation} {note}");
+            }
+        }
+    }
+}

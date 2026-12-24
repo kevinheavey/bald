@@ -9150,6 +9150,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-defaults",
  "bald-layout-script-types",
+ "bald-layout-symbol-range",
  "bald-layout-user-placement",
  "bald-output-section-bits",
  "bald-script-expr",

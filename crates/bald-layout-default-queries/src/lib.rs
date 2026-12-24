@@ -116,6 +116,7 @@ pub fn data_ends(
     let end = last.addr + last.size;
     let bss = image().filter(|s| s.is_nobits() && s.flags & SHF_WRITE != 0).map(|s| s.addr).min();
     let edata = match bss {
+        _ if let Some(end) = bald_layout_symbol_range::small_zeros_end(cursor.arch, image()) => end,
         _ if last.flags & SHF_WRITE != 0 => end,
         // RELRO sections already begin the data segment.
         None if relro.end > end => relro.end,
