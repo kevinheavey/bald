@@ -75,6 +75,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkSight`, `SystemLinkUnwindInput`, `SystemLinkUnwindFile`, `SystemLinkClasses`, `SystemLinkUnwindBoth` | Find the [unwind information](#in-memory) of the inputs in both files |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
 | `SystemLinkCompareOrder` | Bald's order of archive members in LLD's mode |
+| `SystemLinkComparePart` | Which part of a file the command reads |
 | `SystemLinkCompareStarts` | The addresses that `-Ttext` and `--section-start` give to sections |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
@@ -544,7 +545,9 @@ plan of the link. On four cores of a cloud machine, one comparison took:
 | Ninja 1.12.1, C++ release | 9 thousand | 1 s | 80 MB |
 | ripgrep 14.1.1, release | 99 thousand | 3 s | 270 MB |
 | ripgrep 14.1.1, debug | 209 thousand | 7 s | 400 MB |
-| Bald, development build | 5.1 million | 270 s | 10 GB |
+| Bald, development build | 4.4 million | 117 s | 7.0 GB |
+
+Larger ones are among [the seven Mold workloads](translation-validation.md#the-seven-mold-workloads).
 
 ### Static files
 
