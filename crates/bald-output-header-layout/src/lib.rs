@@ -78,6 +78,7 @@ fn gnu_property(merged: bool, order: &[OutputSectionId], outsecs: &[OutputSectio
     None
 }
 
+#[expect(clippy::manual_map, reason = "a closure would need a proof of its own")]
 fn sframe(layout: &Layout<'_>) -> Option<OutputSectionId> {
     match &layout.metadata.sframe {
         Some(sframe) => Some(sframe.section),
