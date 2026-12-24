@@ -221,6 +221,7 @@ check_dynamic_programs() {
     python3 verification/link_reference_driver.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/link_libc_rust_archives.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_options.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/system_link_placed.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/link_libc_virtual.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_properties.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_guard.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"

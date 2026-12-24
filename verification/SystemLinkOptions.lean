@@ -95,8 +95,8 @@ structure Options where
   forced : Nat := 0
   /-- The address of an executable that cannot move. -/
   base : Option Nat := none
-  /-- Addresses that the command gives to output sections, the last one first. Layouts do not follow
-  them, so only a comparison with another file can have any, and checks them there. -/
+  /-- Addresses that the command gives to output sections, the last one first. Only layouts by a script follow
+  them. A comparison without a script checks them in the other file. -/
   starts : List (String × Nat) := []
   copies : Bool := true
   /-- A weak name that nothing defines is null, instead of left to the loader. -/

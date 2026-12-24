@@ -1252,9 +1252,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 ### Options that the reference refuses
 
-Bald accepts 141 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 137 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
-adds the first four rows, and has added `--package-metadata`. The others are not decided or started. A search for the
+adds the first three rows, and has added `--package-metadata`, `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`. The others are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
 `debug`, `dll`, `export`, `fuse-ld`, `help`, `help-all`, `help-hidden`, `out-implib`, `pic-veneer`, `print-sysroot`,
 `reproduce`, `target-help` and `trace`, some of them certainly for other programs. The order and the users below are
@@ -1262,7 +1262,6 @@ therefore a judgement about projects' own flags and distributions, not a count.
 
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
-| `-Ttext`, `-Tdata`, `-Tbss`, `--section-start` | Kernels, boot code, firmware | 85. The comparison with other linkers' files already reads them |
 | `-n`, `-N`, `--nmagic`, `--omagic` | Boot loaders, vDSOs and firmware | 85, with the exact permissions of a LOAD |
 | `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `-y`, `--trace`, `--trace-symbol` | Firmware projects, and people looking for a problem | Reports only, like `-Map` |
 | `--error-rwx-segments`, `--error-execstack` | Hardened builds | 85, a check of the finished layout |
@@ -1778,7 +1777,7 @@ Most options that Lean had stopped supporting work again, and [the document](tra
 
 ## Stream 117: common options that the reference refuses
 
-Add the first four rows of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
+Add the first three rows of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
 takes the default flags of distributions and the usual flags of kernels, boot code and firmware. Own these options
 in the parser and the code for them in the stages of the reference.
 
@@ -1787,8 +1786,6 @@ the text that programs may read. Follow the linker that `--flavor` names. If Bal
 fix Bald in a separate commit, or record why the difference is right.
 
 **Next**
-- `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`: the addresses, the segments they give and where the headers go. Include
-  sections that no input has, addresses that are not aligned to a page, and overlaps.
 - `-n`, `-N`, `--nmagic` and `--omagic`: alignment and permissions of the segments, whether headers are loaded, and what
   they change about the search for shared libraries.
 - `--error-rwx-segments` and `--error-execstack`, with the order of the positive and negative forms.

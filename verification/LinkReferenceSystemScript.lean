@@ -5,7 +5,7 @@ import SystemLink
 namespace LinkReference.System
 open Relr.Dynamic LinkObjects
 
-/-- What INSERT adds to when no script has a SECTIONS command of its own.
+/-- What INSERT adds to when no script has a SECTIONS command of its own, and what -Ttext and its relatives change.
 Sections that it does not name find a place beside similar ones. -/
 def standard (base : Nat) : String := s!"
   SECTIONS \{
@@ -63,10 +63,10 @@ def standard (base : Nat) : String := s!"
     . = DATA_SEGMENT_END(.);
   }"
 
-/-- Read the scripts of a job. -/
-def readScript (text : String) (movable : Bool) : ResultOf (ScriptRoots.Roots × SystemLink.Scripted.Source) := do
+/-- Read the scripts of a job. `base` is where the image starts if they do not say it. -/
+def readScript (text : String) (base : Nat) : ResultOf (ScriptRoots.Roots × SystemLink.Scripted.Source) := do
   let (roots,src) ← ScriptRoots.parse Command.symbol (some text)
-  let (src,_) ← ScriptSource.combine src (standard (if movable then 0 else 0x400000)) true
+  let (src,_) ← ScriptSource.combine src (standard base) true
   let some src := src | throw "linker script: no SECTIONS"
   return (roots,← SystemLink.Scripted.read src)
 

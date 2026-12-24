@@ -822,12 +822,8 @@ def starts(bench, check, where):
     run("as", "-o", str(obj), source=STARTS)
     named = ["-Ttext=0x500000", "-Tdata", "600000", "-Tbss=0x610000", "--section-start=.fixed=0x620000"]
     for who, linker in bench.linkers.items():
-        # Placement scripts do this in our own linker.
-        if who == "reference":
-            run(linker, *named, str(obj), "-o", str(where/who), failure="--Ttext")
-            continue
         out = where/who
-        flavor = [] if who == "gnu" else ["--flavor=ld.lld"]
+        flavor = [] if who in ("reference", "gnu") else ["--flavor=ld.lld"]
         run(linker, *named, str(obj), "-o", str(out))
         places = [address(out.read_bytes(), n)[0] for n in (".text", ".data", ".bss", ".fixed")]
         require(places == [0x500000, 0x600000, 0x610000, 0x620000], (who, places))
@@ -850,6 +846,8 @@ def starts(bench, check, where):
                       ["is not at the address", "does not hold its contents"])
         (where/"bare").write_bytes(bare)
         run(check.tool, where/"bare", *flavor, *named, str(obj), failure="unsupported address")
+        if who == "reference":
+            continue  # It has no zstd compressor.
         # Debug information is not loaded, so how it is packed does not matter here.
         packed = where/(who+"-zstd")
         zstd = ["--compress-debug-sections=zstd", str(obj)]

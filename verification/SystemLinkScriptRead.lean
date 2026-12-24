@@ -341,6 +341,9 @@ def Source.expressions (s : Source) : List Tree :=
       | _ => none
     | _ => []
 
+/-- Whether the script leaves room for the headers. GNU ld loads them then. -/
+def Source.countsHeaders (s : Source) : Bool := s.expressions.any (·.render.contains "SIZEOF_HEADERS")
+
 /-- The symbols that an expression reads. DEFINED only looks. -/
 def references : Tree → List String
   | .atom s =>

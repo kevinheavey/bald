@@ -422,7 +422,7 @@ LLD and Bald join sections of one name even if only some are writable, and so do
 A file must have one of the two orders throughout. The pieces of a table with `SHF_LINK_ORDER` instead have the order in which
 the file has the sections that they belong to. The command compares with Bald's only after LLD's has failed, and then reports both errors.
 
-Our linker does not support `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`, but [the comparison](../verification/SystemLinkCompareStarts.lean) does.
+Without a script our layout does not follow `-Ttext`, `-Tdata`, `-Tbss` and `--section-start` [here](../verification/SystemLinkCompareStarts.lean).
 The section headers must give the section that address, and it must hold the input sections that were compared.
 Without section headers the answer is `unsupported`. If nothing defines the entry symbol, a file from GNU ld must start at its first code.
 
@@ -799,6 +799,30 @@ takes a section is an input to the theorems. Tests compare it.
   linkers find the symbols by section header.
 - `OVERLAY` is an error. Members share addresses, and a loader would map
   them over each other.
+
+### Addresses on the command line
+
+`-Ttext`, `-Tdata`, `-Tbss` and `--section-start` set the address of an output section. They replace the address in the
+script. A link without a script uses [our own default script](../verification/LinkReferenceSystemScript.lean) then, in the
+order of GNU ld's. So the sections behind the chosen one follow it, up to the next chosen one, and the names in the script get
+values that fit. As in GNU ld:
+
+- A section that the script does not name goes behind all others if it has an address of its own. No other section follows it, so
+  a reset vector at the top of memory does not take the data with it.
+- A name that no section has is ignored, and the last address for a name counts. In LLD's mode `-Ttext` wins over
+  `--section-start=.text`, whichever comes last, as in LLD.
+- Overlapping sections are an error. Sections with different permissions on one page share a segment, which has all of them.
+- If the script reads `SIZEOF_HEADERS`, as the default one does, the headers are loaded. If no section is left on their page, they get
+  the page in front of the first section. Below address zero there is none, so `-Ttext=0` leaves them out.
+- Segments are in the order of their addresses, also for scripts that go down.
+
+Other differences only move things. We start a section at the first address that suits its contents, as LLD does, and GNU ld
+at the given address, with padding. LLD places the sections without an address behind those with one, and its headers stay at the image
+base. We use the order of GNU ld in both modes. LLD 22 refuses an address below the image base, which is 0x200000 by default. LLD 18, Bald and we
+take it. GNU ld refuses to move `.tdata` away from `.tbss`, and we don't.
+
+[The test](../verification/system_link_placed.py) compares all four linkers. The theorems about a script (`asserted`, `assigned`) speak of the
+script with these addresses in it. `Asks` leaves out links with these options.
 
 ### Linux
 
