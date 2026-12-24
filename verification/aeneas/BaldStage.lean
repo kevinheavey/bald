@@ -256,12 +256,18 @@ structure InOrder (m : Match) (i : LinkResolve.Input) (origins : List bald_input
   pairs : ∀ a b x y, a < b → origins[a]? = some x → origins[b]? = some y → Rival m i a b →
     ∃ late, bald_input_origin.Origin.loaded_before y x = .ok late ∧ (late = true ↔ m.turn i b < m.turn i a)
   /-- Ranks on extracted members alone say nothing about a file that the
-  command names, so no such file with groups can follow a member with groups. -/
+  command names, so no such file with groups can follow a member. This is
+  for any member, because one with an ordinary group also gives its place
+  to another. -/
   eager : (∀ x ∈ origins, ∀ n, bald_input_origin.Origin.impl.extraction_order x = .ok n → n.val = 0 →
       ∀ k, bald_input_origin.Origin.load_order x = .ok k → k.val = 0) →
-    ∀ a b x y n k, a < b → Grouped m i a → Grouped m i b → origins[a]? = some x → origins[b]? = some y →
+    ∀ a b x y n k, a < b → Grouped m i b → origins[a]? = some x → origins[b]? = some y →
       bald_input_origin.Origin.impl.extraction_order x = .ok n → bald_input_origin.Origin.impl.extraction_order y = .ok k →
       n.val ≠ 0 → k.val ≠ 0
+  /-- If a file that the command names has a rank, so have all. -/
+  whole : ∀ x ∈ origins, ∀ n k, bald_input_origin.Origin.impl.extraction_order x = .ok n → n.val = 0 →
+    bald_input_origin.Origin.load_order x = .ok k → k.val ≠ 0 →
+    ∀ y ∈ origins, ∀ l, bald_input_origin.Origin.load_order y = .ok l → l.val ≠ 0
 
 /-- Symbol `sym` of a file of Bald is `s` in the file of the request. -/
 structure SameUse (d : Demand) (raw : List ByteArray) (m : Match) (file sym : Nat)

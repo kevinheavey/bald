@@ -8,7 +8,7 @@ use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileRef, GlobalId, GsymMeta};
 use bald_parallel_write::{atomic_u32s, prefetch_ahead};
 use bald_resolve_names::number::{Numbers, Symbols, number_names};
-use bald_resolve_names::scatter::{Rows, count_shards, scatter};
+use bald_resolve_names::scatter::{Row, Rows, count_shards, scatter};
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory, undefined_globals};
 use bald_resolve_types::{
@@ -138,11 +138,10 @@ pub fn resolve_phase1<'link>(
             // look like a record for symbol zero, so every cursor still
             // needs to reach the next shard's offset.
             if wrap_rename.is_empty() {
-                let mut rows = FileRows { metas, sketches, first: fg, slots, key_of, sorted: &mut [], unkeyed: 0 };
+                let mut rows = FileRows { metas, sketches, first: fg, key_of };
                 let offsets = shard_offsets(&count_shards(&mut rows, metas.len()));
-                rows.sorted = arena.slice_sparse_prefault(n);
-                scatter(&mut rows, metas.len(), &offsets);
-                let FileRows { slots, sorted, unkeyed, .. } = rows;
+                let sorted = arena.slice_sparse_prefault(n);
+                let unkeyed = scatter(&mut rows, metas.len(), &offsets, sorted, slots);
                 return ((&*sorted, &*arena.boxed(offsets)), (Vec::new(), unkeyed, slots));
             }
             // --wrap is the only case whose final route differs from the
@@ -160,17 +159,16 @@ pub fn resolve_phase1<'link>(
                 wrap_rename.get(&obj.strtab[start..start + m.len as usize]).copied()
             };
             let mut rows = WrappedRows {
-                file: FileRows { metas, sketches, first: fg, slots, key_of, sorted: &mut [], unkeyed: 0 },
+                file: FileRows { metas, sketches, first: fg, key_of },
                 rename,
                 keys: name_hash_keys,
                 wrapped: Vec::new(),
                 next: 0,
             };
             let offsets = shard_offsets(&count_shards(&mut rows, metas.len()));
-            rows.file.sorted = arena.slice_sparse_prefault(n);
-            scatter(&mut rows, metas.len(), &offsets);
-            let WrappedRows { file: FileRows { slots, sorted, unkeyed, .. }, wrapped, .. } = rows;
-            ((&*sorted, &*arena.boxed(offsets)), (wrapped, unkeyed, slots))
+            let sorted = arena.slice_sparse_prefault(n);
+            let unkeyed = scatter(&mut rows, metas.len(), &offsets, sorted, slots);
+            ((&*sorted, &*arena.boxed(offsets)), (rows.wrapped, unkeyed, slots))
         })
     };
     let per_file: Vec<_> = if rayon::current_num_threads() == 1 {
@@ -541,12 +539,8 @@ struct FileRows<'a, 'link, K> {
     sketches: Option<&'a AtomicSketches>,
     /// The index of the first global symbol.
     first: usize,
-    slots: &'link mut [u32],
     /// The key of a name, in the row of a symbol or in none.
     key_of: K,
-    sorted: &'link mut [Occ],
-    /// The shards with a name that has no key.
-    unkeyed: u16,
 }
 
 impl<K: Fn(Option<usize>, (u64, u64, usize)) -> u32> FileRows<'_, '_, K> {
@@ -558,18 +552,21 @@ impl<K: Fn(Option<usize>, (u64, u64, usize)) -> u32> FileRows<'_, '_, K> {
         }
         shard
     }
+}
 
-    #[inline(always)]
-    fn put(&mut self, row: usize, at: usize, hash: u64, key: u32, occ: Occ) {
-        self.unkeyed |= u16::from(key == 0) << shard_of_hash(hash);
-        if key != 0 {
-            self.slots[row] = encode_key(key);
-        }
-        self.sorted[at] = occ;
+/// A name with this hash. It has a key unless `key` is zero.
+#[inline(always)]
+fn keyed_row(hash: u64, key: u32, entry: impl Fn(bool) -> Occ) -> Row<Occ> {
+    let shard = shard_of_hash(hash);
+    // Each branch makes its own entry, which saves a conditional move.
+    if key == 0 {
+        Row { shard, slot: 0, entry: entry(false) }
+    } else {
+        Row { shard, slot: encode_key(key), entry: entry(true) }
     }
 }
 
-impl<K: Fn(Option<usize>, (u64, u64, usize)) -> u32> Rows for FileRows<'_, '_, K> {
+impl<K: Fn(Option<usize>, (u64, u64, usize)) -> u32> Rows<Occ> for FileRows<'_, '_, K> {
     #[inline(always)]
     fn counted(&mut self, row: usize) -> usize {
         let m = &self.metas[row];
@@ -577,15 +574,10 @@ impl<K: Fn(Option<usize>, (u64, u64, usize)) -> u32> Rows for FileRows<'_, '_, K
     }
 
     #[inline(always)]
-    fn shard(&self, row: usize) -> usize {
-        shard_of_hash(self.metas[row].h)
-    }
-
-    #[inline(always)]
-    fn place(&mut self, row: usize, at: usize) {
+    fn next(&mut self, row: usize) -> Row<Occ> {
         let m = &self.metas[row];
         let key = (self.key_of)(Some(row), (m.h, m.c, m.len as usize));
-        self.put(row, at, m.h, key, Occ::original((self.first + row) as u32, m.len, m.c, key != 0));
+        keyed_row(m.h, key, |keyed| Occ::original((self.first + row) as u32, m.len, m.c, keyed))
     }
 }
 
@@ -600,14 +592,7 @@ struct WrappedRows<'a, 'link, K, F> {
     next: usize,
 }
 
-impl<'link, K, F> WrappedRows<'_, 'link, K, F> {
-    #[inline(always)]
-    fn renamed(&self, row: usize) -> Option<&WrappedOccurrence<'link>> {
-        self.wrapped.get(self.next).filter(|wrapped| wrapped.sym as usize == self.file.first + row)
-    }
-}
-
-impl<'link, K, F> Rows for WrappedRows<'_, 'link, K, F>
+impl<'link, K, F> Rows<Occ> for WrappedRows<'_, 'link, K, F>
 where
     K: Fn(Option<usize>, (u64, u64, usize)) -> u32,
     F: Fn(usize, &GsymMeta) -> Option<&'link [u8]>,
@@ -626,18 +611,15 @@ where
     }
 
     #[inline(always)]
-    fn shard(&self, row: usize) -> usize {
-        self.renamed(row).map_or_else(|| self.file.shard(row), |wrapped| shard_of_hash(wrapped.hash))
-    }
-
-    #[inline(always)]
-    fn place(&mut self, row: usize, at: usize) {
-        let Some(&WrappedOccurrence { sym, name, hash, confirm }) = self.renamed(row) else {
-            return self.file.place(row, at);
+    fn next(&mut self, row: usize) -> Row<Occ> {
+        let renamed = self.wrapped.get(self.next).filter(|wrapped| wrapped.sym as usize == self.file.first + row);
+        let Some(&WrappedOccurrence { sym, name, hash, confirm }) = renamed else {
+            return self.file.next(row);
         };
         let key = (self.file.key_of)(None, (hash, confirm, name.len()));
-        self.file.put(row, at, hash, key, Occ::wrapped(sym, self.next as u32, key != 0));
+        let index = self.next as u32;
         self.next += 1;
+        keyed_row(hash, key, |keyed| Occ::wrapped(sym, index, keyed))
     }
 }
 
@@ -653,20 +635,27 @@ struct ShardSymbols<'a, 'link> {
     ahead: bool,
 }
 
+impl ShardSymbols<'_, '_> {
+    /// Each file's offsets row and first occurrence are scattered.
+    #[inline(always)]
+    fn prefetch(&self, file: usize) {
+        if let Some((_, far)) = self.per_file.get(file + 16) {
+            bald_parallel_write::prefetch_read(&far[self.shard]);
+        }
+        if let Some((occs, near)) = self.per_file.get(file + 8)
+            && let Some(first) = occs.get(near[self.shard] as usize)
+        {
+            bald_parallel_write::prefetch_read(first);
+        }
+    }
+}
+
 impl Symbols for ShardSymbols<'_, '_> {
     #[inline(always)]
     fn enter(&mut self, file: usize) -> (usize, usize) {
         let shard = self.shard;
-        // Each file's offsets row and first occurrence are scattered.
         if self.ahead {
-            if let Some((_, far)) = self.per_file.get(file + 16) {
-                bald_parallel_write::prefetch_read(&far[shard]);
-            }
-            if let Some((occs, near)) = self.per_file.get(file + 8)
-                && let Some(first) = occs.get(near[shard] as usize)
-            {
-                bald_parallel_write::prefetch_read(first);
-            }
+            self.prefetch(file);
         }
         if self.unkeyed[file] & (1 << shard) == 0 {
             return (0, 0);

@@ -512,14 +512,16 @@ the first two, since Aeneas does not translate this Rust yet:
   with SHF_EXCLUDE or in a table, and no long section number is zero.
 - `Occurs` in [BindVisits](../verification/aeneas/BindVisits.lean) assumes that the occurrences of a shard list the global
   symbols of each file with a name of the shard, in the order of the file, and that numbers agree exactly for equal names. The
-  loops are proved ([ScatteredNames](../verification/aeneas/ScatteredNames.lean),
-  [NumberedNames](../verification/aeneas/NumberedNames.lean)). That `FileRows` and `ShardSymbols` in
-  [bald-resolve-shards](../crates/bald-resolve-shards/src/lib.rs) read and store the rows that they are asked for is assumed.
-- `masks_exact` in [BindGroups](../verification/aeneas/BindGroups.lean) proves that both linkers drop the same sections with
-  COMDAT groups. It assumes that Bald takes the groups of the files in the order of loading, that the edits of the reference keep
-  the groups with the new numbers of their sections (`KeepsGroups`, to be derived from `groups` in
-  [Moved](../verification/LinkMoved.lean)), and that no two signatures share a hash and length. The
-  passes behind it, for `.gnu.linkonce` sections and followers of lost sections (SHF_LINK_ORDER), are not translated.
+  first pass (`shard_lists` in [FirstPass](../verification/aeneas/FirstPass.lean)) and the numbering
+  ([NumberedNames](../verification/aeneas/NumberedNames.lean)) are proved for links without `--wrap`. Still assumed: the
+  occurrences keep the numbers, which are atomics, and `Region` in [region.rs](../crates/bald-resolve-walk/src/region.rs)
+  reads them again. `resolve_phase1` itself, which calls the loops for each file, is not translated.
+- `discards_exact` in [BindDiscards](../verification/aeneas/BindDiscards.lean) proves that both linkers drop the same sections with
+  COMDAT groups. `GroupFiles` there lists what it assumes about the objects: no two signatures share a hash and length, no signature
+  has a symbol version, and a group lists only sections with contents and their relocation tables. The load ranks must be right
+  where they can decide a winner (`InOrder` in [BaldStage](../verification/aeneas/BaldStage.lean), for stage 80), and links with
+  `.gnu.linkonce` sections are left out. `dedup_linkonce`, for these, and `drop_link_order_dependents`, for followers of lost
+  sections (SHF_LINK_ORDER), are not translated. Nor is the part of `dedup_comdats` that starts the shards and fills the masks.
 - The hash table of a shard finds a name by its hash and length exactly if it was added, and storing a symbol's number
   changes no other symbol (`Finds` and `Listed` in [NumberedNames](../verification/aeneas/NumberedNames.lean)). The numbers
   are atomics in the occurrences.
