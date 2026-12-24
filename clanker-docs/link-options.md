@@ -37,6 +37,8 @@ Dynamic section: `h` `soname` `rpath` `R` `just-symbols` `enable-new-dtags` `dis
 
 Checks of GNU ld: `error-execstack` `error-rwx-segments`
 
+[Reports](link-output.md#reports): `t` `trace` `y` `trace-symbol` `cref` `print-gc-sections` `print-memory-usage`
+
 As in GNU ld, `-R` and `--just-symbols` with a directory, or with a name that does not exist, are like `-rpath`. With a file
 they are an error here, because reading only the symbols of a file is not supported.
 
@@ -154,8 +156,7 @@ Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
 `no-discard-section` `shuffle-sections` `reverse-sections` `randomize-section-padding` `mri-script`
 `compress-sections` `zero-to-bss` `no-ctors-in-init-array`
 
-Reports about the link: `t` `trace` `y` `trace-symbol` `cref` `print-gc-sections` `print-map-discarded`
-`print-map-locals` `print-memory-usage` `print-output-format` `print-sysroot` `print-symbol-order`
+Reports about the link: `print-map-discarded` `print-map-locals` `print-output-format` `print-sysroot` `print-symbol-order`
 `print-symbol-counts` `print-archive-stats` `print-dependencies` `why-extract` `why-live` `time-trace`
 `time-trace-file` `time-trace-granularity` `help` `help-all` `help-hidden` `target-help`
 

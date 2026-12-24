@@ -216,6 +216,8 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "static" | "Bstatic" | "dn" | "non_shared" =>
     flag fun s => {s with flags.static := true, leading := s.leading || s.fresh}
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
+  -- LinkReferenceReport finds these among the given options, and the layout stage the next.
+  | "trace" | "cref" | "print-gc-sections" | "print-memory-usage" => flag id
   -- Only GNU ld has these. The layout stage reads them from the list of given options.
   | "error-execstack" | "error-rwx-segments" => some fun s =>
     if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}" else pure s
@@ -467,18 +469,19 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     | "all" => return s.finishing ({· with icf := some true})
     | _ => invalid "expected none, safe or all for --icf"
   | "keep-unique" => some fun s x => pure (s.finishing fun o => {o with keepUnique := o.keepUnique ++ [LinkEdit.ascii x]})
+  | "trace-symbol" => some fun s x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
   | "dependency-file" => some fun s x => pure (s.link ({· with dependencies := some x}))
   | _ => none
 
 def short : List (Char × String) :=
   [('o',"output"),('e',"entry"),('u',"undefined"),('T',"script"),('L',"library-path"),
    ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"dynamic-linker"),('R',"just-symbols"),
-   ('f',"auxiliary"),('F',"filter"),('P',"depaudit"),('A',"architecture"),('b',"format"),('G',"gpsize")]
+   ('f',"auxiliary"),('F',"filter"),('P',"depaudit"),('A',"architecture"),('b',"format"),('G',"gpsize"),('y',"trace-symbol")]
 
 def shortNullary : List (String × String) :=
   [("-E","export-dynamic"),("-(","start-group"),("-)","end-group"),("-s","strip-all"),
    ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals"),
-   ("-r","relocatable"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
+   ("-r","relocatable"),("-t","trace"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-w","w"),("-V","V"),("-g","g")]
 
 /-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/

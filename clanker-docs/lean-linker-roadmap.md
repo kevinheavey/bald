@@ -122,7 +122,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Finished |
 | [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
-| [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference still refuses | Now |
+| [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference refused | Finished |
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. It proposes streams 120 to 129 |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
@@ -1226,7 +1226,7 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   `INCLUDE`.
 - Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 124 the
   reference gives an error, so the claim says nothing, and 62 are outside the claim: `-T`, and those in `unshared`, which
-  GNU ld for x86-64 refuses or whose values the reference ignores. The other 46 are not proved. (Counted on 2026-12-24
+  GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 46 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
   - names that Bald and the reference both take: `-R`, `--just-symbols`, `-b`, `-G`, `-v`, `--version`, `--no-fork`,
@@ -1252,10 +1252,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 ### Options that the reference refuses
 
-Bald accepts 131 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 124 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
-adds the first row, and has added `--package-metadata`, `-Ttext`, `-Tdata`, `-Tbss`, `--section-start`, `-n`, `-N`, `--error-rwx-segments` and
-`--error-execstack`. The others are not decided or started. A search for the
+has added the most common ones. These are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
 `debug`, `dll`, `export`, `fuse-ld`, `help`, `help-all`, `help-hidden`, `out-implib`, `pic-veneer`, `print-sysroot`,
 `reproduce`, `target-help` and `trace`, some of them certainly for other programs. The order and the users below are
@@ -1263,7 +1262,6 @@ therefore a judgement about projects' own flags and distributions, not a count.
 
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
-| `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `-y`, `--trace`, `--trace-symbol` | Firmware projects, and people looking for a problem | Reports only, like `-Map` |
 | `-d`, `--dc`, `--dp`, `--define-common`, `--force-group-allocation`, `--unique`, `-Ur` | `-r` links of kernel modules and old build systems | 84 and 85, for object files |
 | `--copy-dt-needed-entries`, `--add-needed` | Old packages that rely on libraries of libraries | 90, the search for libraries, and symbol resolution |
 | `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` | Few libraries | 90 and the tables of symbols |
@@ -1776,24 +1774,25 @@ Most options that Lean had stopped supporting work again, and [the document](tra
 
 ## Stream 117: common options that the reference refuses
 
-Add the first row of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
-takes the default flags of distributions and the usual flags of kernels, boot code and firmware. Own these options
-in the parser and the code for them in the stages of the reference.
+**Finished.** In GNU ld's and in LLD's mode, the reference takes
 
-For each option, compare with GNU ld and LLD first: real links that check the file, the exit status and, for reports,
-the text that programs may read. Follow the linker that `--flavor` names. If Bald differs from it, add a test and
-fix Bald in a separate commit, or record why the difference is right.
+- [`--package-metadata`](link-output.md#package-metadata), with the escapes of each linker,
+- [`-Ttext`, `-Tdata`, `-Tbss` and `--section-start`](system-link.md#addresses-on-the-command-line), with and without a script,
+- [`-n` and `-N`](system-link.md#without-pages),
+- [`--error-rwx-segments` and `--error-execstack`](link-options.md#supported), which only GNU ld has, and
+- [the reports](link-output.md#reports) `-t`, `-y`, `--cref`, `--print-gc-sections` and `--print-memory-usage`.
 
-**Next**
-- The reports: `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `--trace`, `-y` and `--trace-symbol`.
+`unshared` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) leaves all of them out of the claims. The tests are
+`system_link_options.py`, `system_link_placed.py` and `system_link_reports.py`. They compare the files and texts with those of GNU ld, LLD and Bald.
 
-**Limits.** The [claims about an ordinary link](#streams-75-to-95-prove-an-elf-link) must stay true. The refusal of an option
-keeps it out of the claims, so when the reference starts to take it, exclude it in `unshared` in the same commit, unless the
-claim is proved with it. Streams 85, 89 and 90 own the proofs and `unshared`: tell them what you add. Don't make the stages
-harder to prove for ordinary links. Where an option changes the layout, prefer a separate case to a condition in the common one.
+Bald lost the `.note.package` sections of the inputs with `-r --package-metadata`, and warned about an empty text. Both are fixed. No other
+difference was found.
 
-**Done when** the reference takes all these options in both modes, tests in CI compare it with GNU ld and LLD, a small
-freestanding program with each layout option starts, and [the list of options](link-options.md) is up to date.
+**Left open**
+- We print no warning about a writable and executable segment or an executable stack, so `--fatal-warnings` does not refuse them, unlike in GNU ld.
+- A freestanding static program whose object asks for an executable stack is an error, unless the command has an option such as `-z execstack`. GNU ld links it.
+- LLD 22 refuses an object that asks for an executable stack without `-z execstack`. In its mode we give the program an ordinary stack.
+- With `OVERLAY` in a script, or with options such as `--relax-gp`, these options are errors, except `-t`, `-y` and `--cref`.
 
 ## Stream 118: the claim for every ELF output
 
