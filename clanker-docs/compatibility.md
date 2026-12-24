@@ -750,6 +750,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   R, R E and RW LOADs share pages, so the code loses execute permission).
   A `-n`/`-N` segment placed by address keeps its file offset congruent to
   its address modulo 4 KiB so the kernel can map it.
+- With `-n` or `-N`, LLD leaves out PT_INTERP and PT_PHDR, so a program that needs a shared library crashes at its start. In LLD
+  mode Bald keeps both for such a program, and it runs. Without a shared library, `-n` leaves them out as LLD does. GNU mode refuses
+  these programs, as GNU ld does.
 - GNU mode links `-pie` with `-n` or `-N` unpaged, as GNU ld does: the
   non-PIE `-n`/`-N` layout (from 0x400000 without a script), an ET_EXEC
   when the lowest LOAD is not at 0, still with DF_1_PIE and relative
