@@ -125,6 +125,36 @@ fn a_second_definition_that_the_link_collects_is_refused() {
     }
 }
 
+/// Nothing defines a name, and only code that the link collects refers to it strongly. That is no error until an edit
+/// adds a weak reference in code that the link keeps.
+#[test]
+fn a_weak_reference_beside_a_collected_strong_one_is_refused() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.lld");
+    let compile = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        assert!(gcc(dir, &["-O1", "-fPIE", "-ffunction-sections", "-c", name]).status.success());
+    };
+    let bin = format!("-B{}", dir.display());
+    let link = || {
+        let inputs = ["-pie", &bin, "-fuse-ld=lld", "-Wl,--gc-sections,--incremental,--no-fork,--stats"];
+        gcc(dir, &[&inputs[..], &["main.o", "other.o", "value.o", "-o", "out"]].concat())
+    };
+    compile("main.c", MAIN);
+    compile("other.c", "int absent(void);\nint unused(void) { return absent(); }\nint other(void) { return 3; }\n");
+    for body in ["1", "2"] {
+        compile("value.c", &format!("int value(void) {{ volatile int x = {body}; return x; }}\n"));
+        let output = link();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+    compile("value.c", "__attribute__((weak)) int absent(void);\nint value(void) { return absent ? absent() : 3; }\n");
+    let output = link();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("undefined symbol: absent"), "{stderr}");
+}
+
 /// A plain weak definition wins over a COMDAT copy that a later object has,
 /// whose group the image holds all the same. Without the weak one, that copy
 /// is the definition: nothing may be left at the address of the old one.

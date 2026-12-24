@@ -57,7 +57,7 @@ pub struct Completed<'a> {
 pub struct Wanted {
     /// Those that one has to define.
     pub strong: FxHashSet<Vec<u8>>,
-    /// Those with weak references only, which are zero otherwise.
+    /// Those with weak references only in sections that stay, which are zero otherwise.
     pub weak: FxHashSet<Vec<u8>>,
 }
 /// Add unchanged objects needed by new references: with `live_only`, those
@@ -237,9 +237,10 @@ pub fn complete<'a>(
             }
             // No object defines it: a shared library must, which
             // `transitions` finds out with the other binding changes.
-            if seen.defined.get(name).is_none_or(|&i| *weak && !held[i].selected) {
-                let of = if *weak { &mut wanted.weak } else { &mut wanted.strong };
-                of.insert(name.clone());
+            if !weak && !seen.defined.contains_key(name) {
+                wanted.strong.insert(name.clone());
+            } else if *weak && *live && seen.defined.get(name).is_none_or(|&i| !held[i].selected) {
+                wanted.weak.insert(name.clone());
             }
             // A weak reference does not select an archive member.
             if let Some(&index) = seen.defined.get(name)
@@ -577,6 +578,16 @@ pub fn transitions<'s>(
         !(resolved.contains(*name) || imports.contains_key(*name) || new.contains(*name) || name.contains(&b'@'))
     };
     let mut unbound: FxHashSet<&[u8]> = queried.iter().filter(nowhere).map(Vec::as_slice).collect();
+    // A strong reference to it in a section that the link collects is no error by itself, but it makes one of a weak
+    // reference in a section that the link keeps.
+    let hopes: FxHashSet<&[u8]> = unbound.iter().copied().filter(|name| hoped.contains(*name)).collect();
+    let keys = changed.iter().map(|c| c.key.as_str()).collect();
+    if !hopes.is_empty()
+        && let Some(name) =
+            hopes.iter().copied().find(|name| strong(name)).or_else(|| shelf.demanded_strongly(par, &hopes, &keys))
+    {
+        return Err(format!("nothing defines {}, to which another section refers strongly", lossy(name)));
+    }
     unbound.retain(|name| !strong(name));
     for c in changed {
         for (i, symbol) in c.object.symbols.iter().enumerate() {
