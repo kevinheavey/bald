@@ -321,6 +321,24 @@ pub fn record(
     let (from, to) = (k.checked_sub(1).map_or((0, 0), |before| plan.owned[before]), plan.owned[k]);
     ranges.extend(plan.stubs[from.0..to.0].iter().map(|&(at, _)| (at, stub_size, true)));
     ranges.extend(plan.slots[from.1..to.1].iter().map(|&(at, _)| (at, 8, false)));
+    // An unchanged object's symbols stay when a patch replaces it.
+    let mut held = bald_elf_replace_spans::Taken::default();
+    ranges.iter().filter(|range| range.1 != 0).for_each(|&(start, size, _)| held.push((start, size)));
+    let outside = (object.symbols.iter().enumerate())
+        .filter(|(_, symbol)| {
+            present.is_none()
+                && symbol.in_section()
+                && symbol.binding() == bald_elf_types::STB_LOCAL
+                && !matches!(
+                    symbol.kind(),
+                    bald_elf_types::STT_SECTION | bald_elf_types::STT_FILE | bald_elf_types::STT_TLS
+                )
+        })
+        .filter_map(|(i, symbol)| {
+            let address = laid.address.get(symbol.shndx as usize).copied().flatten()? + symbol.value;
+            (!held.meets(address, 1)).then(|| (object.symbol_name(i).to_vec(), address))
+        })
+        .collect();
     let names = plan.defined[k]
         .iter()
         .map(|(name, pinned)| Name {
@@ -377,6 +395,7 @@ pub fn record(
                 .then(|| name.to_vec())
             })
             .collect(),
+        outside,
         names,
         undefined,
         weak_undefined,

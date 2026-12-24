@@ -63,6 +63,9 @@ pub struct Object {
     pub ranges: Vec<(u64, u64, bool)>,
     pub tls: Vec<(u64, u64)>,
     pub locals: Vec<Vec<u8>>,
+    /// Those of its local symbols that none of its ranges hold, by name and
+    /// address: what an empty section names, or the end of one.
+    pub outside: Vec<(Vec<u8>, u64)>,
     pub names: Vec<Name>,
     /// Undefined names in this placed revision, for archive selection checks.
     pub undefined: Vec<Vec<u8>>,
@@ -270,7 +273,7 @@ impl State {
     }
 }
 
-const MAGIC: &[u8; 8] = b"BALDERPW";
+const MAGIC: &[u8; 8] = b"BALDERPX";
 /// The encoding ends with a checksum of all that precedes it: a patch
 /// calls and loads through the addresses the state names, so one damaged
 /// on disk (a zeroed byte moved a function 256 KiB) takes a full link.
@@ -547,6 +550,11 @@ impl State {
             for name in &object.locals {
                 w.bytes(name);
             }
+            w.u64(object.outside.len() as u64);
+            for (name, address) in &object.outside {
+                w.bytes(name);
+                w.u64(*address);
+            }
             w.u64(object.names.len() as u64);
             for name in &object.names {
                 w.bytes(&name.name);
@@ -672,6 +680,9 @@ impl State {
             }
             for _ in 0..r.count()? {
                 object.locals.push(r.bytes()?.to_vec());
+            }
+            for _ in 0..r.count()? {
+                object.outside.push((r.bytes()?.to_vec(), r.u64()?));
             }
             for _ in 0..r.count()? {
                 let (name, address, room, kind) = (r.bytes()?.to_vec(), r.u64()?, r.u64()?, r.u64()?);

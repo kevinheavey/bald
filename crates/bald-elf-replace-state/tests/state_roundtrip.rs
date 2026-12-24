@@ -56,6 +56,7 @@ fn states_round_trip() {
             ranges: vec![(0x1000, 16, true)],
             tls: vec![(0x8000, 4)],
             locals: vec![b"old_helper".to_vec()],
+            outside: vec![(b"nothing".to_vec(), 0x9200)],
             names: vec![Name {
                 name: b"f".to_vec(),
                 address: bald_elf_replace_state::EntryAddress(0x1000),
@@ -107,7 +108,7 @@ fn states_round_trip() {
     assert_eq!(State::decode(&empty.encode()), Some(empty.clone()));
     empty.objects[0].gnu_calls = None;
     assert_eq!(State::decode(&empty.encode()), Some(empty));
-    assert_eq!(State::decode(b"BALDERPW"), None);
+    assert_eq!(State::decode(b"BALDERPX"), None);
 }
 
 #[test]

@@ -126,6 +126,7 @@ pub fn from_state(state: &State, key: &str) -> Option<Old> {
         ranges: record.ranges.clone(),
         tls: record.tls.clone(),
         locals: record.locals.clone(),
+        outside: record.outside.clone(),
         debug: record.debug.clone(),
         present: (record.present.as_ref()).map(|present| present.iter().map(|&(i, a)| (i as usize, a)).collect()),
         tls_shape: Some(record.tls_shape),
@@ -423,7 +424,7 @@ pub fn from_cache(
             if !matches!(symbol.kind(), STT_SECTION | bald_elf_types::STT_FILE) {
                 old.locals.push(name.to_vec());
                 if unchanged.is_none() && tls.is_none() && own.is_none() {
-                    old.merged.push((name.to_vec(), symbol.value));
+                    old.outside.push((name.to_vec(), symbol.value));
                 }
             }
             continue;
