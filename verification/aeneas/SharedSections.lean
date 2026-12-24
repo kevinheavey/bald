@@ -13,7 +13,7 @@ variable {σ : Type} [bald_output_apply_types.Foreign σ] {x : Settings} {d : De
   {opt : LinkOptions} {i j : Input} {ps : List Part}
 
 /-- The part is this section of an input. -/
-structure Describes (x : Contribution) (p : Part) : Prop where
+structure SectionOf (x : Contribution) (p : Part) : Prop where
   called : x.name = p.name
   flags : x.header.flags = p.flags
   size : x.header.size = p.size
@@ -103,7 +103,7 @@ private theorem part_named {idx b mode f md s p} (known : Targets.Static mode) (
 /-- **A selected part is a section of a selected file, or a COMMON symbol.** -/
 theorem Decoded.known (decoded : Decoded d opt i ps) {gc : Bool} {start : Defn} {p : Part} (mp : p ∈ alive gc opt i ps start) :
     (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1 ∧ p.name ∈ [".bss",".lbss"].map LinkReserved.ascii) ∨
-      ((p.note = true → LinkNote.family p.name = true) ∧ p.flags &&& 0x80000000 = 0) ∧ ∀ files, Contents d files → ∃ x, Contributes files i x ∧ Describes x p := by
+      ((p.note = true → LinkNote.family p.name = true) ∧ p.flags &&& 0x80000000 = 0) ∧ ∀ files, Contents d files → ∃ x, Contributes files i x ∧ SectionOf x p := by
   obtain ⟨ms,a,members,read⟩ := decoded.read
   obtain ⟨units,loaded,more⟩ := bind_read read
   obtain ⟨live,mapped,_⟩ := loaded_units loaded
@@ -206,7 +206,7 @@ theorem masked (n k : Nat) : n &&& 2^k ≠ 0 ↔ n.testBit k = true := by
   cases n.testBit k <;> simp
 
 theorem fair_of_separate {gc : Bool} {files : List ByteArray} {i : LinkResolve.Input} (h : Separate gc files i) {x : Contribution} {p : Part}
-    (hx : Contributes files i x) (like : Describes x p) : Fair p := by
+    (hx : Contributes files i x) (like : SectionOf x p) : Fair p := by
   intro ⟨w,e⟩
   have := h.access x x hx hx rfl
   unfold Contribution.access at this
@@ -227,7 +227,7 @@ variable {σ : Type} [bald_output_apply_types.Foreign σ] {d : BaldStage.Demand}
 /-- What is known of an input that the reference selects. -/
 def Known (files : List ByteArray) (i : LinkResolve.Input) (p : Part) : Prop :=
   (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1 ∧ p.name ∈ [".bss",".lbss"].map LinkReserved.ascii) ∨
-    ((p.note = true → LinkNote.family p.name = true) ∧ p.flags &&& 0x80000000 = 0) ∧ ∃ x, Contributes files i x ∧ Describes x p
+    ((p.note = true → LinkNote.family p.name = true) ∧ p.flags &&& 0x80000000 = 0) ∧ ∃ x, Contributes files i x ∧ SectionOf x p
 
 theorem Known.fair (sep : Separate gc files i) {p : Part} : Known files i p → Fair p
   | .inl h => fair_common ⟨h.1,h.2.1⟩
@@ -246,7 +246,7 @@ theorem Kept.named (D : Kept d sizes s m b t out last all meant mine tail) {a : 
 
 /-- **An input that the reference leaves out adds no permission.** -/
 theorem Kept.spare (D : Kept d sizes s m b t out last all meant mine tail) (sep : Separate gc files i)
-    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ Describes x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
+    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ SectionOf x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
     {a : Place} (ma : a ∈ all) (la : Loaded a) (left : (meant a).size = 0 ∨ (meant a).flags &&& 5 = 0 ∨ gc = true)
     {p : Part} (mp : p ∈ t.job.parts) (near : out p.block.id = out (meant a).block.id) (live : 0 < p.size) :
     ∀ i, i = 0 ∨ i = 2 → (meant a).flags.testBit i = true →
@@ -278,7 +278,7 @@ theorem Kept.spare (D : Kept d sizes s m b t out last all meant mine tail) (sep 
 
 /-- **A section has its usual permissions, or its inputs have no others than it.** -/
 theorem Kept.usual (D : Kept d sizes s m b t out last all meant mine tail) (sep : Separate gc files i)
-    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ Describes x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
+    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ SectionOf x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
     {a : Place} (ma : a ∈ all) (la : Loaded a) {o : Out} (at_ : s.outputs[out (meant a).block.id]? = some o) :
     (∀ q ∈ t.job.parts, out q.block.id = out (meant a).block.id → 0 < q.size →
       ∀ i, i = 0 ∨ i = 2 → (Named.usual q.name).testBit i = true → o.flags.val.testBit i = true) ∨
@@ -340,7 +340,7 @@ theorem Kept.usual (D : Kept d sizes s m b t out last all meant mine tail) (sep 
 
 /-- **Thread-local data has output sections of its own.** -/
 theorem Kept.alone (D : Kept d sizes s m b t out last all meant mine tail) (sep : Separate gc files i)
-    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ Describes x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
+    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ SectionOf x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
     (kinds : (∀ p ∈ t.tls, isTls p.flags = true) ∧ (t.tls ≠ [] → ∀ p ∈ t.job.parts, isTls p.flags = false))
     {a : Place} (ma : a ∈ all) (la : Loaded a) (mt : meant a ∈ t.tls) : ∀ p ∈ t.job.parts, out p.block.id ≠ out (meant a).block.id := by
   intro p mp near
@@ -376,7 +376,7 @@ theorem routine_name {n l : List Nat} (h : Named.outputName l = n) (mn : n ∈ [
 
 /-- **The pieces of `.init` meet, and nothing else there has bytes.** The same holds for `.fini`. -/
 theorem Kept.routine (D : Kept d sizes s m b t out last all meant mine tail) (sep : Separate gc files i)
-    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ Describes x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
+    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ SectionOf x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
     (left : ∀ a ∈ all, Loaded a → meant a ∉ t.job.parts ++ t.tls →
       (meant a).size = 0 ∨ (meant a).flags &&& 5 = 0 ∨ gc = true ∧ startup (meant a).name (meant a).flags = false)
     (threads : ∀ p ∈ t.tls, isTls p.flags = true)
