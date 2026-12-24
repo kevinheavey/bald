@@ -20800,6 +20800,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-pe-warning",
+ "bald-test-support-pe",
 ]
 
 [[package]]
