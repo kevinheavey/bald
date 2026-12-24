@@ -144,7 +144,7 @@ structure Shelf (inputs : Inputs) (starts : List Std.Usize) (final : List bald_l
     inputs.align.val[current.input.val]? = some current.align ∧ ∀ a, aligns[current.name.val]? = some a → current.align.val ≤ a.val)
 
 /-- Bald's result writer stores each row in the slot that readers use after the join. -/
-def Stores {R : Type} (rows : Rows R) (frags : R) (final : List bald_layout_merge_types.MergeFrag) : Prop :=
+def Stores {R : Type} (rows : bald_layout_bin_merge_grouped.Rows R) (frags : R) (final : List bald_layout_merge_types.MergeFrag) : Prop :=
   ∀ slot row, Gives (rows.put frags slot row) fun _ => final[slot.val]? = some row
 
 /-- Records of sections that can be merged. -/
@@ -181,7 +181,7 @@ theorem held_new {tables : List Table} {sizes aligns : List Std.U64} (names : ta
     (ones : ∀ a ∈ aligns, a.val = 1) (empty : ∀ t ∈ tables, Among (fun _ => False) t.slots) : Held (fun _ => []) tables sizes aligns :=
   ⟨names,fun _ _ t _ ht _ => ⟨trivial,(empty t (List.mem_of_getElem? ht)).imp fun s no => no.elim⟩,fun a m => ⟨0,by rw [ones a m]; rfl⟩⟩
 
-theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (run : Slice Rec) (sh : Std.Usize) (small_ : sh.val < 256)
+theorem place_run_sound {R S : Type} (rows : bald_layout_bin_merge_grouped.Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (run : Slice Rec) (sh : Std.Usize) (small_ : sh.val < 256)
     (starts : Slice Std.Usize) (inputs : Inputs) (frags : R) (final : List bald_layout_merge_types.MergeFrag) (stores : Stores rows frags final)
     (B : Nat) (bounded : B < 2^63) (later : Nat) (done_ : Rec → Prop) (good : ∀ r ∈ run.val, Placeable inputs starts.val r) (tables : Slice Table)
     (sizes aligns : Slice Std.U64) (current : Current) (sink : S) (old_ : Nat → List (Owned Hashes))
@@ -411,7 +411,7 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
 
 /-- One shard's part of the grouped route: after all groups, each of its records has its row, and an entry with its
 hashes and length at that place. The entries that the shard had before are still there. -/
-theorem place_groups_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (groups : Slice Group) (records : List (List Rec))
+theorem place_groups_sound {R S : Type} (rows : bald_layout_bin_merge_grouped.Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (groups : Slice Group) (records : List (List Rec))
     (sorted : List.Forall₂ Sorted records groups.val) (sh : Std.Usize) (small_ : sh.val < 32) (starts : Slice Std.Usize) (inputs : Inputs) (frags : R)
     (final : List bald_layout_merge_types.MergeFrag) (stores : Stores rows frags final) (good : ∀ r ∈ records.flatten, Placeable inputs starts.val r)
     (tables : Slice Table) (sizes aligns : Slice Std.U64) (sink : S) (old_ : Nat → List (Owned Hashes))

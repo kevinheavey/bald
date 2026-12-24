@@ -93,7 +93,7 @@ theorem place_record_ends {S : Type} (sinks : bald_layout_bin_merge_grouped.Sink
     exact ⟨x,run,trivial⟩
   · exact Ends.ret trivial
 
-theorem place_run_ends {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (quiet : Quiet sinks) (run : Slice Rec)
+theorem place_run_ends {R S : Type} (rows : bald_layout_bin_merge_grouped.Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (quiet : Quiet sinks) (run : Slice Rec)
     (sh : Std.Usize) (starts : Slice Std.Usize) (inputs : Inputs) (frags : R) (writes : ∀ slot row, Returns (rows.put frags slot row))
     (used B later : Nat) (bounded : B < 2^63) (limit : 6 * (used + run.val.length) + 8 < Std.Usize.max) (long : run.val.length + 8 ≤ Std.Usize.max)
     (tables : Slice Table) (sizes aligns : Slice Std.U64) (good : ∀ r ∈ run.val, InBounds inputs starts.val tables.val.length r)
@@ -218,7 +218,7 @@ theorem place_run_ends {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_mer
       · omega
 
 /-- One shard's part of a batch returns, and leaves its tables ready for the next one. `used` counts the records placed before it. -/
-theorem place_groups_ends {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (quiet : Quiet sinks) (groups : Slice Group)
+theorem place_groups_ends {R S : Type} (rows : bald_layout_bin_merge_grouped.Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (quiet : Quiet sinks) (groups : Slice Group)
     (records : List (List Rec)) (sorted : List.Forall₂ Sorted records groups.val) (sh : Std.Usize) (small_ : sh.val < 32) (starts : Slice Std.Usize)
     (inputs : Inputs) (frags : R) (writes : ∀ slot row, Returns (rows.put frags slot row)) (tables : Slice Table) (sizes aligns : Slice Std.U64) (sink : S)
     (good : ∀ r ∈ records.flatten, InBounds inputs starts.val tables.val.length r) (same : sizes.val.length = tables.val.length)

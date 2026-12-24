@@ -12,12 +12,12 @@ open bald_layout_bin_merge_core bald_layout_bin_merge_parts
 variable {σ : Type} [Foreign σ]
 
 /-- A part has `room s` records of shard s, which start at `base s`. -/
-def Window (inst : Runs (Slice FragScan)) (base room : Nat → Nat) : Prop := ∀ (t : Slice FragScan) (s at_ : Std.Usize) (r : FragScan),
+def Window (inst : bald_layout_bin_merge_parts.Runs (Slice FragScan)) (base room : Nat → Nat) : Prop := ∀ (t : Slice FragScan) (s at_ : Std.Usize) (r : FragScan),
   Gives (inst.put t s at_ r) fun t' => at_.val < room s.val ∧ base s.val + at_.val < t.val.length ∧
     t'.val = t.val.set (base s.val + at_.val) r
 
 /-- The runs of a part have room for its fragments. -/
-def Roomy (inst : Runs (Slice FragScan)) (base room : Nat → Nat) : Prop := ∀ (t : Slice FragScan) (s at_ : Std.Usize) (r : FragScan),
+def Roomy (inst : bald_layout_bin_merge_parts.Runs (Slice FragScan)) (base room : Nat → Nat) : Prop := ∀ (t : Slice FragScan) (s at_ : Std.Usize) (r : FragScan),
   at_.val < room s.val → base s.val + at_.val < t.val.length → Returns (inst.put t s at_ r)
 
 /-- Where fragment k of a part goes. -/
@@ -45,7 +45,7 @@ theorem slot_apart {g : FragStage → Nat} {st : List FragStage} {base room : Na
   · have := apart _ _ less
     omega
 
-theorem fill_loop_sound {shards : Std.Usize} {inst : Runs (Slice FragScan)} {base room : Nat → Nat} (window : Window inst base room)
+theorem fill_loop_sound {shards : Std.Usize} {inst : bald_layout_bin_merge_parts.Runs (Slice FragScan)} {base room : Nat → Nat} (window : Window inst base room)
     (apart : ∀ s t, s < t → base s + room s ≤ base t) (v : Slice FragStage) (order : Slice Std.U16) (frags : Slice FragScan)
     (first : Std.U32) (some_ : 0 < shards.val) (most : shards.val ≤ 32) (total : first.val + startOf v.val v.val.length < 2^32)
     (len1 : order.val.length = v.val.length) (roomy : Roomy inst base room)
@@ -193,7 +193,7 @@ theorem all_index {T : Type} (v : alloc.vec.Vec T) (n : Std.Usize) (all : n.val 
     have same : v.slice.val.length = v.val.length := rfl
     exact absurd (show n.val ≤ v.slice.val.length by omega) (by simpa [Slice.length] using no)
 
-theorem part_filled {shards : Std.Usize} {inst : Runs (Slice FragScan)} {base room : Nat → Nat} (window : Window inst base room)
+theorem part_filled {shards : Std.Usize} {inst : bald_layout_bin_merge_parts.Runs (Slice FragScan)} {base room : Nat → Nat} (window : Window inst base room)
     (apart : ∀ s t, s < t → base s + room s ≤ base t) (part : Part shards) (order : Slice Std.U16) (frags : Slice FragScan)
     (some_ : 0 < shards.val) (most : shards.val ≤ 32)
     (total : part.range.start.val + startOf part.fragments.val part.fragments.val.length < 2^32)

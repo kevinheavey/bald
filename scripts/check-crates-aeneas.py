@@ -660,6 +660,8 @@ class Mode:
                     os.link(path, cwd / path.name)
         apart = f", one process for each file: {self.alone[name]}" if self.alone[name] else ""
         print(f"Proved {name} {self.summary(start, ran)}{apart}", flush=True)
+        if apart and "GITHUB_ACTIONS" in os.environ:
+            print(f"::warning title=Slow proofs of {name}::Its files clash in one Lean process: {self.alone[name]}", flush=True)
         return code
 
     def accept(self, name, crate, rows, edited, cwd):
