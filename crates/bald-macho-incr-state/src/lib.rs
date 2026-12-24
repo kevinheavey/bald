@@ -552,17 +552,6 @@ pub struct Global<'a> {
     pub flags: u16,
 }
 
-/// An unchanged common has image storage but no defining object.
-pub enum Recorded<'a> {
-    Common(u64),
-    Definition(Global<'a>),
-}
-impl<'a> Global<'a> {
-    #[inline]
-    pub fn recorded(self) -> Recorded<'a> {
-        if self.flags & GlobalState::COMMON != 0 { Recorded::Common(self.addr) } else { Recorded::Definition(self) }
-    }
-}
 impl<'a> StateView<'a> {
     /// `None` unless `bytes` is a complete, intact state of this version
     /// whose every run and index lies within its tables.

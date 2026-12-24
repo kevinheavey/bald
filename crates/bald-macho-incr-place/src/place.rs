@@ -7,8 +7,8 @@ use bald_macho_incr_live::match_atoms::{
 };
 use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alignment};
 use bald_macho_incr_live::{atom_keys, atom_symbols, live_atoms};
-use bald_macho_incr_refs::implicit_addresses;
-use bald_macho_incr_state::{AtomState, GlobalState, Recorded, StateView};
+use bald_macho_incr_refs::{implicit_addresses, recorded::Recorded, recorded::recorded};
+use bald_macho_incr_state::{AtomState, GlobalState, StateView};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder};
 use bald_symbol_pattern::bytes::BytePattern;
@@ -375,7 +375,7 @@ pub fn prepare(
             if globals.contains_key(&name) || imports.names.contains(&name) {
                 continue;
             }
-            if let Some(recorded) = global_of(name).map(bald_macho_incr_state::Global::recorded) {
+            if let Some(recorded) = global_of(name).map(recorded) {
                 let global = match recorded {
                     Recorded::Common(addr) => {
                         globals.insert(name, Def::Common { addr });
