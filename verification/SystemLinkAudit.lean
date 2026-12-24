@@ -62,7 +62,7 @@ private def rela (m : Machine) (b : ByteArray) (ss : List Mapping.Segment) (t : 
     -- Every machine has zero for a relocation that does nothing. GNU ld can leave some.
     if code == 0 then none else some ⟨site,code,row,if m.inPlace then held m b ss site code else m.format.address b (p+2*m.word)⟩
 
-private def needs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) :
+def needs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) :
     Result (List (Nat × List Nat × List Nat) × List Nat) := do
   let at_ := fun (p : Nat) => match mapRange ss b.size p 16 with
     | some n => (.ok n : Result Nat)
@@ -87,7 +87,7 @@ private def needs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (
   return (out,weak)
 
 /-- The defined versions. The first record names the file. -/
-private def defs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) :
+def defs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) :
     Result (List (Nat × List Nat)) := do
   let mut out := []
   let mut p := first
@@ -100,8 +100,25 @@ private def defs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (s
     p := p+number b (n+16) 4
   return out
 
+/-- The library and version names by version index, those that the loader only warns about, and the versions that the file defines. -/
+def names (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (ss : List Mapping.Segment) (ts : Tags) :
+    Result (List (Nat × List Nat × List Nat) × List Nat × List (Nat × List Nat)) := do
+  let (versions,optional) ← match ts.lookup 0x6ffffffe, ts.lookup 0x6fffffff, ts.lookup 5 with
+    | none, none, _ => pure ([],[])
+    | some p, some n, some s =>
+      let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
+      needs number b ss strings p n
+    | _, _, _ => throw "incomplete version tags"
+  let own ← match ts.lookup 0x6ffffffc, ts.lookup 0x6ffffffd, ts.lookup 5 with
+    | none, none, _ => pure []
+    | some p, some n, some s =>
+      let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
+      defs number b ss strings p n
+    | _, _, _ => throw "incomplete version tags"
+  return (versions,optional,own)
+
 /-- The dynamic tags up to DT_NULL. DT_NEEDED and DT_AUXILIARY can repeat. -/
-private def directory (m : Machine) (b : ByteArray) (s : Mapping.Segment) : Result Tags := do
+def directory (m : Machine) (b : ByteArray) (s : Mapping.Segment) : Result Tags := do
   let w := m.word
   let all := (List.range (s.filesz/(2*w))).map fun i => (m.read b (s.offset+2*w*i) w,m.read b (s.offset+2*w*i+w) w)
   let ts := all.takeWhile (·.1 != 0)
@@ -153,18 +170,7 @@ private def parse (b : ByteArray) (machine : Machine) (startup : Option (Nat × 
       pure (some ⟨p,off,n⟩)
     | _, _, _ => throw "incomplete PLT tags"
   let entries := packedEntries ++ rela machine b ss main ++ rela machine b ss jumps
-  let (versions,optional) ← match ts.lookup 0x6ffffffe, ts.lookup 0x6fffffff, ts.lookup 5 with
-    | none, none, _ => pure ([],[])
-    | some p, some n, some s =>
-      let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
-      needs number b ss strings p n
-    | _, _, _ => throw "incomplete version tags"
-  let own ← match ts.lookup 0x6ffffffc, ts.lookup 0x6ffffffd, ts.lookup 5 with
-    | none, none, _ => pure []
-    | some p, some n, some s =>
-      let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
-      defs number b ss strings p n
-    | _, _, _ => throw "incomplete version tags"
+  let (versions,optional,own) ← names number b ss ts
   -- The loader does not need them. Without a table, no first header holds a large count.
   require (f.sections b == 0 || f.sections b+f.section_*f.sectionCount b ≤ b.size) "truncated section headers"
   -- No name is longer than the file, whatever the header says.

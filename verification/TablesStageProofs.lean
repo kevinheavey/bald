@@ -1,0 +1,607 @@
+import TablesStageJoin
+import ClaimStages
+
+/-! What `Wanted.Says` gives to the claim about a whole link: the conditions of `Meaning.Means` that are about the dynamic tables. -/
+namespace SystemLink.Meaning.Case
+open Std SystemLink.Stages
+variable {c : Case} {w : Wanted} {r : Rows}
+
+/-- The tables of a file, as the claim reads them. -/
+def tables (c : Case) : LoadedTables := ⟨c.bytes,c.view⟩
+
+private theorem part (says : w.Says r c.tables) (i : Nat) {name : String} {b : Bool} (at_ : (w.parts r c.tables)[i]? = some (name,b)) : b = true :=
+  says _ (List.mem_of_getElem? at_)
+
+/-- The condition `hash tables`. -/
+theorem hashed_of (says : w.Says r c.tables) (count : r.count = c.places.count) : c.hashed = true := by
+  have h := part says 5 rfl
+  simp only [LoadedTables.finds,Bool.and_eq_true,count] at h
+  obtain ⟨size,h⟩ := h
+  unfold hashed
+  simp only [Bool.or_eq_true,Bool.and_eq_true]
+  exact .inr ⟨size,.inr h⟩
+
+/-- The condition `dynamic names`. -/
+theorem spelled_of (says : w.Says r c.tables) : c.spelled = true := by
+  have h := part says 8 rfl
+  unfold spelled
+  rw [Bool.or_eq_true]
+  exact .inr h
+
+/-- The part of `dynamic section` that the dynamic section itself decides. The type of the file and its interpreter are no part of these tables. -/
+def named (c : Case) : Bool :=
+  let o := c.options
+  let paths := fun new => if o.runpaths.isEmpty || o.newTags != new then [] else [some (letters (":".intercalate o.runpaths))]
+  c.link.source.loads (c.strings 1) && c.strings 14 == o.soname.toList.map (fun s => some (letters s)) &&
+    c.strings 15 == paths false && c.strings 29 == paths true && o.tags.all fun (tag,s) => (c.strings tag).contains (some (letters s))
+
+/-- What the options say about the names in the dynamic section. -/
+structure Names (c : Case) (w : Wanted) : Prop where
+  needed : c.link.source.loads (w.needed.map some) = true
+  soname : w.soname = c.options.soname.map letters
+  paths : w.paths = if c.options.runpaths.isEmpty then none else some (letters (":".intercalate c.options.runpaths),c.options.newTags)
+  texts : w.texts = c.options.tags.map fun (n,s) => (n,letters s)
+
+theorem named_of (says : w.Says r c.tables) (asked : Names c w) : c.named = true := by
+  have needed := part says 9 rfl
+  have soname := part says 10 rfl
+  have paths := part says 11 rfl
+  have texts := part says 12 rfl
+  have same (n : Nat) : c.tables.strings n = c.strings n := rfl
+  rw [same,beq_iff_eq] at needed soname
+  simp only [same,Bool.and_eq_true,beq_iff_eq] at paths
+  simp only [named,Bool.and_eq_true,needed,soname,paths,asked.needed,asked.soname,asked.paths,beq_iff_eq]
+  refine ⟨⟨⟨⟨trivial,by cases c.options.soname <;> rfl⟩,?_⟩,?_⟩,?_⟩
+  · cases c.options.runpaths.isEmpty <;> cases c.options.newTags <;> rfl
+  · cases c.options.runpaths.isEmpty <;> cases c.options.newTags <;> rfl
+  · rw [asked.texts,List.all_map] at texts
+    exact texts
+
+/-- What the options say about flags. -/
+structure Flagged (c : Case) (w : Wanted) : Prop where
+  now : w.now = c.options.now
+  origin : w.origin = c.options.origin
+  shared : w.shared = c.shared
+  pie : w.pie = (c.options.kind == .pie)
+  symbolic : w.symbolic = (c.options.symbolic == .all && c.shared && !c.options.exportData && c.options.patterns.isEmpty)
+  flags1 : w.flags1 = c.options.flags1
+
+/-- The condition `loader flags`. -/
+theorem manners_of (says : w.Says r c.tables) (asked : Flagged c w) : c.manners = true := by
+  have now := part says 13 rfl
+  have order := part says 14 rfl
+  have flags := part says 15 rfl
+  simp only [asked.now,asked.origin,asked.shared,asked.pie,asked.symbolic,asked.flags1,Bool.and_eq_true] at now order flags
+  unfold manners
+  rw [Bool.or_eq_true]
+  right
+  simp only [Bool.and_eq_true]
+  exact ⟨⟨⟨⟨by rw [beq_iff_eq] at now ⊢; exact now.symm,flags.1.1⟩,flags.1.2⟩,flags.2⟩,order⟩
+
+private theorem paired {α : Type} {p : α → Nat → Bool} {xs : List α} {rows : List Nat} (h : Paired p xs rows = true) {i : Nat} {x : α} {row : Nat}
+    (hx : xs[i]? = some x) (hr : rows[i]? = some row) : p x row = true := by
+  simp only [Paired,Bool.and_eq_true,List.all_eq_true] at h
+  exact h.2 (x,row) (List.mem_of_getElem? (i := i) (by simp [List.getElem?_zip_eq_some,hx,hr]))
+
+private theorem letters_empty (s : String) : (letters s).isEmpty = s.isEmpty := by
+  rw [Bool.eq_iff_iff]
+  simp only [letters,List.isEmpty_iff,List.map_eq_nil_iff,String.isEmpty_iff,String.toList_eq_nil_iff]
+
+private theorem step {b : Bool} {f : Unit → Option Bool} (h : b = true) (rest : (f ()).getD false = true) : ((guard (b = true) >>= f).getD false) = true := by
+  subst h; exact rest
+
+private theorem known {α : Type} {o : Option α} {x : α} {f : α → Option Bool} (h : o = some x) (rest : (f x).getD false = true) :
+    (o >>= f).getD false = true := by subst h; exact rest
+
+private theorem section_exact {row : Nat} : c.tables.section_ row = (c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) := by
+  simp only [LoadedTables.section_,LoadedTables.tag,number,near]
+  show (List.lookup 6 c.file.view.tags).bind _ = (List.lookup 6 c.file.view.tags).bind _
+  cases List.lookup 6 c.file.view.tags with
+  | none => rfl
+  | some t =>
+    show Option.bind (c.file.view.offset c.file.bytes (t+24*row+6) 2) _ = Option.map _ (c.file.view.offset c.file.bytes (t+24*row+6) 2)
+    cases c.file.view.offset c.file.bytes (t+24*row+6) 2 <;> rfl
+
+/-- The symbol is in a section of strings or constants that the linker can divide. -/
+def merged (c : Case) (k : Key) : Bool := match c.place k with
+  | .inside g n _ => !c.link.source.files[g]!.sections[n]!.tls && mergeable c.link.source.files[g]!.sections[n]!
+  | _ => false
+
+/-- An indirect function is code of this file. -/
+def Code (c : Case) (k : Key) : Prop := ∃ g n off, c.place k = .inside g n off ∧ c.link.source.files[g]!.sections[n]!.tls = false ∧
+  mergeable c.link.source.files[g]!.sections[n]! = false
+
+/-- What the claim says about one exported name, from what the symbol says. The PLT entry of an indirect function and the
+address of a merged constant are for other stages. -/
+theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : c.offer k entered = some o) (says : c.tables.offers o row = true)
+    (code : c.indirect k = true → c.Code k) (own : entered = true → c.indirect k = true)
+    (threads : ∀ k g n off, c.place k = .inside g n off → c.link.source.files[g]!.sections[n]!.tls = true →
+      mergeable c.link.source.files[g]!.sections[n]! = false)
+    (stands : entered = true ∨ c.merged k = true → c.stands k o.value 0 true = true) : c.exportsName k row = true := by
+  unfold LoadedTables.offers at says
+  simp only [Bool.and_eq_true,bne_iff_ne,ne_eq] at says
+  obtain ⟨nonzero,says⟩ := says
+  split at says
+  case h_2 => cases says
+  rename_i s info other size place index hs ha hp hi
+  simp only [Bool.and_eq_true,beq_iff_eq] at says
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨name,defined⟩,tag⟩,-⟩,one⟩,binding⟩,kind⟩,look⟩,size_⟩,value⟩,moves⟩ := says
+  unfold offer at is
+  unfold exportsName
+  have hs' : c.view.symbol c.bytes row = some s := hs
+  have ha' : c.view.attributes c.bytes row = some (info,other,size) := ha
+  have hp' : (c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) = some place := section_exact.symm.trans hp
+  have hi' : (∀ i, index = some i → ∃ t, c.view.tags.lookup 0x6ffffff0 = some t ∧ c.number (t+2*row) 2 = some i) ∧
+      (index = none → c.view.tags.lookup 0x6ffffff0 = none) := by
+    simp only [LoadedTables.index,LoadedTables.tag] at hi
+    split at hi
+    · rename_i none_
+      cases hi
+      exact ⟨by simp,fun _ => none_⟩
+    · rename_i t some_
+      obtain ⟨p,hp,rfl⟩ := Option.map_eq_some_iff.mp hi
+      refine ⟨fun i e => ⟨t,some_,?_⟩,by simp⟩
+      cases e
+      simp only [number,near]
+      exact Option.map_eq_some_iff.mpr ⟨p,hp,rfl⟩
+  have unversioned : index.isNone = (c.view.tags.lookup 0x6ffffff0 == none) := by
+    cases index with
+    | none => rw [hi'.2 rfl]; rfl
+    | some i => obtain ⟨t,e,-⟩ := hi'.1 i rfl; rw [e]; rfl
+  obtain ⟨v,worth_,rfl⟩ := Option.map_eq_some_iff.mp is
+  have wanted : (Option.filter (fun v : List Nat × Bool => !(v.1.isEmpty && index.isNone)) ((ownVersion c.plan k).map fun t => (letters t.1,t.2))) =
+      ((ownVersion c.plan k).filter fun t => !(t.1.isEmpty && c.view.tags.lookup 0x6ffffff0 == none)).map fun t => (letters t.1,t.2) := by
+    rw [unversioned]
+    cases ownVersion c.plan k with
+    | none => rfl
+    | some t => simp only [Option.map_some,Option.filter,letters_empty]; split <;> rfl
+  replace tag := tag.trans wanted
+  rw [wanted,Option.isSome_map] at one
+  have versioned : (((ownVersion c.plan k).filter fun t => !(t.1.isEmpty && c.view.tags.lookup 0x6ffffff0 == none)).isSome ||
+      (c.view.tags.lookup 0x6ffffff0).all fun t => c.number (t+2*row) 2 == some 1) = true := by
+    rw [Bool.or_eq_true] at one ⊢
+    refine one.imp id fun one => ?_
+    cases index with
+    | none => rw [hi'.2 rfl]; rfl
+    | some i =>
+      obtain ⟨t,e,number_⟩ := hi'.1 i rfl
+      rw [e]
+      simp only [Option.all_some,beq_iff_eq] at one ⊢
+      rw [number_,one]
+  refine known hs' (known ha' ?_)
+  cases hdef : c.link.definition k
+  all_goals
+    simp only [shown,hdef] at name binding kind size_ moves value stands ⊢
+    refine step ?_ (step versioned (step ?_ ?_))
+    · rw [defined,name,tag]; simp
+    · rw [binding,look]; simp
+    have kinds : c.indirect k = true → entered = false → info % 16 = 10 := by
+      intro indirect no
+      obtain ⟨g,n,off,at_,-,-⟩ := code indirect
+      simp only [Case.indirect,Bool.and_eq_true,beq_iff_eq] at indirect
+      have := indirect.1
+      simp only [Plan.kind,Plan.libraryRow,show c.plan.place k = .inside g n off from at_,show c.plan.link.definition k = _ from hdef] at this
+      simp only [kind,no,Bool.false_eq_true,ite_false]
+      first | exact this | cases this
+    split
+    · rename_i resolver
+      simp only [Bool.and_eq_true,beq_iff_eq] at resolver
+      obtain ⟨g,n,off,at_,thread,whole⟩ := code resolver.1
+      have no : entered = false := by
+        cases entered with
+        | false => rfl
+        | true => rw [resolver.2] at kind; cases kind
+      subst no
+      simp only [worth,threadLocal,at_,thread,home?,whole,Bool.false_eq_true,ite_false] at worth_
+      simp only [at_,worth_,value,pure,Option.getD_some,beq_self_eq_true]
+    rename_i plain
+    refine step size_ (step ?_ (known hp' (step ?_ ?_)))
+    · cases entered with
+      | true => simp [kind,own rfl]
+      | false => simp [kind]
+    · rw [← kind] at moves
+      revert moves
+      rw [show (c.view.kind != 2) = !(c.view.kind == 2) from rfl]
+      generalize (c.view.kind == 2) = x
+      generalize (info % 16 == 6) = y
+      generalize (place != 65521) = z
+      cases c.place k <;> dsimp only <;> revert x y z <;> decide
+    · have plain' : entered = true ∨ c.indirect k = false := by
+        cases e : entered with
+        | true => exact .inl rfl
+        | false =>
+          right
+          cases indirect : c.indirect k with
+          | false => rfl
+          | true => simp [indirect,kinds indirect e] at plain
+      cases at_ : c.place k with
+      | missing => simp [worth,threadLocal,home?,at_] at worth_
+      | shared l i => simp [worth,threadLocal,home?,at_] at worth_
+      | absolute a =>
+        have no : entered = false := by
+          cases e : entered with
+          | false => rfl
+          | true => obtain ⟨g,n,off,no,-⟩ := code (own e); rw [no] at at_; cases at_
+        simp only [worth,threadLocal,home?,at_,no,Bool.false_eq_true,ite_false,Option.some.injEq] at worth_
+        simp [value,worth_]
+      | layout m =>
+        have no : entered = false := by
+          cases e : entered with
+          | false => rfl
+          | true => obtain ⟨g,n,off,no,-⟩ := code (own e); rw [no] at at_; cases at_
+        simp only [worth,threadLocal,home?,at_,no,Bool.false_eq_true,ite_false] at worth_
+        simp [value,worth_]
+      | inside g n off =>
+        dsimp only
+        cases thread : c.link.source.files[g]!.sections[n]!.tls with
+        | true =>
+          have no : entered = false := by
+            cases e : entered with
+            | false => rfl
+            | true => obtain ⟨g',n',off',at',no,-⟩ := code (own e); rw [at_] at at'; cases at'; rw [thread] at no; cases no
+          simp only [worth,threadLocal,at_,thread,no,Bool.false_eq_true,ite_false,ite_true] at worth_
+          obtain ⟨a,there,inside_⟩ := Option.bind_eq_some_iff.mp worth_
+          obtain ⟨t,block,inside_⟩ := Option.bind_eq_some_iff.mp inside_
+          split at inside_
+          case isFalse => cases inside_
+          rename_i after
+          cases inside_
+          have whole : mergeable c.link.source.files[g]!.sections[n]! = false := threads k g n off at_ thread
+          simp only [home?,at_,whole,Bool.false_eq_true,ite_false] at there
+          simp only [ite_true,pure,Option.getD_some,block,Option.any_some,there,value,beq_iff_eq,Option.some.injEq]
+          omega
+        | false =>
+          simp only [Bool.false_eq_true,ite_false]
+          by_cases either : entered = true ∨ c.merged k = true
+          · have : (mergeable c.link.source.files[g]!.sections[n]! || c.indirect k) = true := by
+              rcases either with e | e
+              · rw [own e,Bool.or_true]
+              · simp only [merged,at_,thread,Bool.not_false,Bool.true_and] at e
+                rw [e,Bool.true_or]
+            rw [this]
+            simp only [ite_true,pure,Option.getD_some]
+            rw [value]
+            exact stands either
+          · have no : entered = false := by simpa using fun e => either (.inl e)
+            have whole : mergeable c.link.source.files[g]!.sections[n]! = false := by
+              have := fun e => either (.inr e)
+              simpa [merged,at_,thread] using this
+            have direct : c.indirect k = false := plain'.resolve_left (by simp [no])
+            simp only [worth,threadLocal,home?,at_,thread,no,whole,Bool.false_eq_true,ite_false] at worth_
+            simp [whole,direct,worth_,value]
+
+/-- The stage gets each exported name from the selection, with a value from the layout. -/
+structure Exported (c : Case) (w : Wanted) (r : Rows) : Prop where
+  each : ∀ k ∈ exported c.options c.link, ∃ (i : Nat) (o : Offer) (row : Nat) (entered : Bool), w.offers[i]? = some o ∧ r.offers[i]? = some row ∧ c.places.row[k]? = some row ∧
+    c.offer k entered = some o ∧ (entered = true → c.indirect k = true) ∧ (c.indirect k = true → c.Code k) ∧
+    -- The PLT entry runs the function, and all references to a constant lead to one copy.
+    (entered = true ∨ c.merged k = true → c.stands k o.value 0 true = true)
+  threads : ∀ k g n off, c.place k = .inside g n off → c.link.source.files[g]!.sections[n]!.tls = true →
+    mergeable c.link.source.files[g]!.sections[n]! = false
+
+/-- The condition `exports`. -/
+theorem exports_of (says : w.Says r c.tables) (asked : Exported c w r) : c.exports = true := by
+  unfold exports
+  rw [Bool.or_eq_true,List.all_eq_true]
+  right
+  intro k mem
+  obtain ⟨i,o,row,entered,ho,hr,at_,is,own,code,stands⟩ := asked.each k mem
+  rw [at_]
+  exact exportsName_of is (paired (part says 0 rfl) ho hr) code own asked.threads stands
+
+private theorem rowed {α : Type} {p : α → Nat → Bool} {xs : List α} {rows : List Nat} (h : Paired p xs rows = true) {row : Nat} (mem : row ∈ rows) :
+    ∃ x : α, ∃ i : Nat, xs[i]? = some x ∧ rows[i]? = some row ∧ p x row = true := by
+  obtain ⟨i,lt,at_⟩ := List.mem_iff_getElem.mp mem
+  have same : xs.length = rows.length := by
+    simp only [Paired,Bool.and_eq_true,beq_iff_eq] at h; exact h.1
+  have here : xs[i]? = some (xs[i]'(same ▸ lt)) := List.getElem?_eq_getElem _
+  have there : rows[i]? = some row := by rw [List.getElem?_eq_getElem lt,at_]
+  exact ⟨_,i,here,there,paired h here there⟩
+
+/-- The slots decide which variables are copied. Each has its other names in the list too. -/
+structure Moved (c : Case) (w : Wanted) (r : Rows) : Prop where
+  each : ∀ e ∈ c.view.entries, c.view.machine.request e.code = some .copy → ∃ (i : Nat) (o : Copied), w.copies[i]? = some o ∧ r.copies[i]? = some e.row ∧
+    ∀ i < c.link.source.libraries.size, let l := c.link.source.libraries[i]!
+      ∀ t ∈ l.symbols, t.defined = true → letters t.name = o.name → o.version = (t.version.map fun v => (letters l.soname,letters v)) →
+        ∀ u ∈ l.symbols, u.defined = true → u.value = t.value → u.kind ≤ 1 → u.binding = 1 →
+          c.renamed u.name = true ∨ c.link.source.shadowed i u = true ∨ ∃ p ∈ w.copies, p.name = letters u.name ∧ p.value = o.value
+
+private theorem copied_symbol {o : Copied} {row : Nat} (says : c.tables.copies o row = true) :
+    ∃ s, c.view.symbol c.bytes row = some s ∧ s.name = o.name ∧ s.defined = true ∧ s.version = o.version ∧ s.value = o.value := by
+  unfold LoadedTables.copies at says
+  rw [Bool.and_eq_true] at says
+  obtain ⟨-,says⟩ := says
+  split at says
+  case h_2 => cases says
+  rename_i s info other size index hs ha hi
+  simp only [Bool.and_eq_true,beq_iff_eq] at says
+  exact ⟨s,hs,says.1.1.1.1.1.1.1,says.1.1.1.1.1.1.2,says.1.1.1.1.1.2,says.2⟩
+
+/-- The condition `copied variables`. -/
+theorem aliases_of (says : w.Says r c.tables) (count : r.count = c.places.count) (asked : Moved c w r) : c.aliases = true := by
+  have copies := part says 1 rfl
+  have rows := part says 4 rfl
+  unfold aliases
+  rw [List.all_eq_true]
+  intro e mem
+  rw [Bool.or_eq_true]
+  by_cases copy : c.view.machine.request e.code = some .copy
+  case neg => exact .inl (by simpa using copy)
+  right
+  obtain ⟨i,o,ho,hr,others⟩ := asked.each e mem copy
+  obtain ⟨s,hs,name,-,version,value⟩ := copied_symbol (paired copies ho hr)
+  rw [hs]
+  simp only [Option.any_some,List.all_eq_true,List.mem_range]
+  intro i lt
+  rw [← Array.all_toList,List.all_eq_true]
+  intro t ht
+  rw [Bool.or_eq_true]
+  by_cases same : (t.defined && letters t.name == s.name && s.version == t.version.map fun v => (letters c.link.source.libraries[i]!.soname,letters v)) = true
+  case neg => exact .inl (by simpa only [Bool.not_eq_true',Bool.not_eq_true] using same)
+  right
+  simp only [Bool.and_eq_true,beq_iff_eq] at same
+  rw [← Array.all_toList,List.all_eq_true]
+  intro u hu
+  by_cases want : (u.defined && u.value == t.value && decide (u.kind ≤ 1) && u.binding == 1) = true
+  case neg =>
+    have : (!(u.defined && u.value == t.value && decide (u.kind ≤ 1) && u.binding == 1)) = true := by
+      simpa only [Bool.not_eq_true',Bool.not_eq_true] using want
+    simp only [this,Bool.true_or]
+  simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at want
+  have := others i lt t (by simpa using ht) same.1.1 (same.1.2.trans name) (version.symm.trans same.2) u (by simpa using hu)
+    want.1.1.1 want.1.1.2 want.1.2 want.2
+  simp only [Bool.or_eq_true]
+  rcases this with h | h | ⟨p,mem,called,placed⟩
+  · exact .inl (.inl (.inr h))
+  · exact .inl (.inr h)
+  · right
+    obtain ⟨j,lt,at_⟩ := List.mem_iff_getElem.mp mem
+    have long : r.copies.length = w.copies.length := by
+      simp only [Paired,Bool.and_eq_true,beq_iff_eq] at copies; exact copies.1.symm
+    have hp : w.copies[j]? = some p := by rw [List.getElem?_eq_getElem lt,at_]
+    have hr : r.copies[j]? = some (r.copies[j]'(long ▸ lt)) := List.getElem?_eq_getElem _
+    obtain ⟨q,hq,called',defined,-,placed'⟩ := copied_symbol (paired copies hp hr)
+    unfold shows
+    rw [List.any_eq_true]
+    refine ⟨r.copies[j]'(long ▸ lt),?_,?_⟩
+    · rw [List.mem_range,← count]
+      have := List.all_eq_true.mp rows (r.copies[j]'(long ▸ lt)) (by simp)
+      simpa using this
+    · rw [hq]
+      simp [defined,called',called,placed',placed,value]
+
+/-- The condition `dynamic symbols`: what a relocation can ask for. -/
+def Need (c : Case) (o : Asked) : Prop :=
+  let name := ofLetters o.name
+  let index := c.link.source.index
+  let strong := (name :: o.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n => (index[n]?).any fun k => c.link.source.globals[k]!.firm
+  let common := o.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.wanted || c.link.source.globals[k]!.excused
+  (o.optional != strong && (o.optional || c.shared || common || c.provided.contains (o.name,o.version))) = true
+
+/-- The relocations use only the symbols that they were given, and everything asked for has a reason. The rows of `Places` are those of the exports. -/
+structure Requested (c : Case) (w : Wanted) (r : Rows) : Prop where
+  /-- In a program without a loader, the startup code can't look for names of this file. -/
+  alone : c.loaded = false → ∀ e ∈ c.view.entries, [some LoaderRequest.relative,some .indirect].contains (c.view.machine.request e.code) = false →
+    e.row ∈ r.requests
+  entries : ∀ e ∈ c.view.entries, ([some LoaderRequest.relative,some .indirect].contains (c.view.machine.request e.code) = true → e.row = 0) ∧
+    (e.row = 0 ∨ e.row ∈ r.offers ∨ e.row ∈ r.copies ∨ e.row ∈ r.requests)
+  offers : ∀ row ∈ r.offers, ∃ k ∈ exported c.options c.link, c.places.row[k]? = some row
+  copies : ∀ row ∈ r.copies, ∀ s, c.view.symbol c.bytes row = some s → c.alias row s = true
+  requests : ∀ o ∈ w.requests, c.Need o
+  others : ∀ n ∈ w.others, ∃ f ∈ c.link.source.files, ∃ y ∈ f.symbols, letters y.name = n ∧ y.binding ≠ 0 ∧
+    ∃ j, y.location = .inside j ∧ f.sections[j]!.flags &&& 2 = 0
+
+private theorem folded {α : Type} {f : α → Option Nat} {xs : List α} {x : α} {n : Nat} (mem : x ∈ xs) (is : f x = some n) {s : HashSet Nat} :
+    (xs.foldl (fun s x => (f x).elim s s.insert) s).contains n = true := by
+  have kept : ∀ (xs : List α) (s : HashSet Nat), s.contains n = true → (xs.foldl (fun s x => (f x).elim s s.insert) s).contains n = true := by
+    intro xs
+    induction xs with
+    | nil => exact fun _ h => h
+    | cons y ys ih =>
+      intro s h
+      refine ih _ ?_
+      show ((f y).elim s s.insert).contains n = true
+      cases f y with
+      | none => exact h
+      | some m =>
+        show (s.insert m).contains n = true
+        rw [HashSet.contains_insert,h,Bool.or_true]
+  induction xs generalizing s with
+  | nil => cases mem
+  | cons y ys ih =>
+    rcases List.mem_cons.mp mem with rfl | mem
+    · refine kept ys _ ?_
+      show ((f x).elim s s.insert).contains n = true
+      rw [is]
+      show (s.insert n).contains n = true
+      simp
+    · exact ih mem
+
+private theorem unfolded {xs : List SystemLink.Entry} {n : Nat} : ∀ {s : HashSet Nat}, (xs.foldl (fun s e => s.insert e.row) s).contains n = true →
+    s.contains n = true ∨ ∃ e ∈ xs, e.row = n := by
+  induction xs with
+  | nil => exact fun h => .inl h
+  | cons y ys ih =>
+    intro s h
+    rcases ih h with h | ⟨e,mem,is⟩
+    · rw [HashSet.contains_insert,Bool.or_eq_true,beq_iff_eq] at h
+      exact h.elim (fun h => .inr ⟨y,by simp,h⟩) .inl
+    · exact .inr ⟨e,by simp [mem],is⟩
+
+private theorem asked_symbol {o : Asked} {row : Nat} (says : c.tables.asks o row = true) :
+    ∃ s info other size, c.view.symbol c.bytes row = some s ∧ c.view.attributes c.bytes row = some (info,other,size) ∧ s.name = o.name ∧ s.defined = false ∧
+      s.version = o.version ∧ (info/16 == 2) = o.optional := by
+  unfold LoadedTables.asks at says
+  rw [Bool.and_eq_true] at says
+  obtain ⟨-,says⟩ := says
+  split at says
+  case h_2 => cases says
+  rename_i s info other size hs ha
+  simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at says
+  exact ⟨s,info,_,_,hs,ha,says.1.1.1.1,says.1.1.1.2,says.1.1.2,by rw [says.1.2]⟩
+
+/-- A symbol that can be read has a type and a size. -/
+private theorem has_attributes {row : Nat} {s : View.Symbol} (hs : c.view.symbol c.bytes row = some s) : ∃ q, c.view.attributes c.bytes row = some q := by
+  unfold View.symbol at hs
+  unfold View.attributes
+  simp only [Option.bind_eq_bind] at hs ⊢
+  obtain ⟨t,ht,hs⟩ := Option.bind_eq_some_iff.mp hs
+  obtain ⟨p,hp,-⟩ := Option.bind_eq_some_iff.mp hs
+  rw [ht,Option.bind_some,hp]
+  exact ⟨_,rfl⟩
+
+private theorem named_letters (s : String) : ofLetters (letters s) = s := by
+  simp only [ofLetters,letters,List.map_map]
+  have : (Char.ofNat ∘ Char.toNat) = id := by funext a; simp
+  rw [this,List.map_id,String.ofList_toList]
+
+private theorem harmless_incidental {row : Nat} {s : View.Symbol} (own : ∀ v ∈ w.versions, ∃ x ∈ c.view.own, x.2 = v)
+    (others : ∀ n ∈ w.others, ∃ f ∈ c.link.source.files, ∃ y ∈ f.symbols, letters y.name = n ∧ y.binding ≠ 0 ∧
+      ∃ j, y.location = .inside j ∧ f.sections[j]!.flags &&& 2 = 0)
+    (is : c.tables.harmless w.versions (HashSet.ofList w.others) row s = true) : c.incidental row s = true := by
+  unfold LoadedTables.harmless at is
+  unfold incidental
+  simp only [Bool.or_eq_true,Bool.and_eq_true] at is ⊢
+  rcases is with (⟨named_,kind⟩ | ⟨version,place⟩) | other
+  · refine .inl (.inl ⟨named_,?_⟩)
+    cases ha : c.view.attributes c.bytes row with
+    | none => simp [show c.tables.attributes row = none from ha] at kind
+    | some q => simpa [show c.tables.attributes row = some q from ha] using kind
+  · refine .inl (.inr ⟨?_,?_⟩)
+    · obtain ⟨x,mem,is⟩ := own s.name (by simpa using version)
+      exact List.any_eq_true.mpr ⟨x,mem,by simp [is]⟩
+    · rw [beq_iff_eq,section_exact] at place
+      rw [show ((c.view.tags.lookup 6).bind fun t => c.number (t+24*row+6) 2) = some 0xfff1 from place]
+      rfl
+  · right
+    obtain ⟨f,hf,y,hy,called,global,j,at_,free⟩ := others s.name (by simpa using other)
+    rw [← Array.any_toList,List.any_eq_true]
+    refine ⟨f,by simpa using hf,?_⟩
+    rw [← Array.any_toList,List.any_eq_true]
+    refine ⟨y,by simpa using hy,?_⟩
+    simp only [← called,Bool.and_eq_true,beq_iff_eq,bne_iff_ne,ne_eq,at_,free]
+    exact ⟨⟨(named_letters y.name).symm,global⟩,trivial⟩
+
+/-- The condition `dynamic symbols`. -/
+theorem requests_of (says : w.Says r c.tables) (count : r.count = c.places.count) (asked : Requested c w r) : c.requests = true := by
+  have offers := part says 0 rfl
+  have copies := part says 1 rfl
+  have asks := part says 2 rfl
+  have rest := part says 3 rfl
+  have own := part says 7 rfl
+  unfold requests
+  cases loaded : c.loaded with
+  | false =>
+    simp only [Bool.not_false,ite_true,List.all_eq_true]
+    intro e mem
+    split
+    · rename_i h
+      simp only [beq_iff_eq]
+      exact (asked.entries e mem).1 h
+    · rename_i h
+      obtain ⟨o,_,_,_,says⟩ := rowed asks (asked.alone loaded e mem (by simpa only [Bool.not_eq_true] using h))
+      obtain ⟨q,_,_,_,hq,_,_,no,_⟩ := asked_symbol says
+      rw [hq]
+      simp [no]
+  | true =>
+  simp only [Bool.not_true,Bool.false_eq_true,ite_false,Bool.and_eq_true,List.all_eq_true]
+  refine ⟨fun e mem => ?_,fun i lt => ?_⟩
+  · cases h : [some LoaderRequest.relative,some .indirect].contains (c.view.machine.request e.code) with
+    | false => rfl
+    | true => simp only [(asked.entries e mem).1 h,beq_self_eq_true,Bool.or_true]
+  rw [List.mem_range] at lt
+  have here := List.all_eq_true.mp rest (i+1) (by
+    rw [count,List.range_eq_range',List.tail_range',List.mem_range'_1]
+    omega)
+  split at here
+  case h_2 => cases here
+  rename_i s hs
+  have hs : c.view.symbol c.bytes (i+1) = some s := hs
+  obtain ⟨⟨info,other,size⟩,ha⟩ := has_attributes hs
+  rw [hs,ha]
+  dsimp only
+  cases defined : s.defined with
+  | true =>
+    simp only [defined,ite_true,Bool.or_eq_true] at here ⊢
+    rcases here with listed | free
+    · rw [HashSet.contains_ofList,List.contains_iff_mem,List.mem_append] at listed
+      rcases listed with mem | mem
+      · obtain ⟨k,hk,at_⟩ := asked.offers _ mem
+        exact .inl (.inl (folded hk at_))
+      · exact .inl (.inr (asked.copies _ mem s hs))
+    · refine .inr (harmless_incidental (fun v mem => ?_) asked.others free)
+      obtain ⟨x,mem,is⟩ := List.any_eq_true.mp (List.all_eq_true.mp ((Bool.and_eq_true _ _).mp own).1 v mem)
+      exact ⟨x,mem,by simpa using is⟩
+  | false =>
+    simp only [Bool.false_eq_true,ite_false]
+    split
+    · rfl
+    rename_i used
+    simp only [Bool.not_eq_true',Bool.not_eq_false] at used
+    have : i+1 ∈ r.requests := by
+      rcases unfolded used with h | ⟨e,mem,is⟩
+      · simp at h
+      rcases (asked.entries e mem).2 with h | h | h | h
+      · omega
+      · obtain ⟨o,_,_,_,says⟩ := rowed offers h
+        unfold LoadedTables.offers at says
+        rw [Bool.and_eq_true,show c.tables.symbol e.row = some s from is ▸ hs] at says
+        have yes := says.2
+        split at yes
+        · rename_i eq _ _ _
+          cases eq
+          simp [defined] at yes
+        · cases yes
+      · obtain ⟨o,_,_,_,says⟩ := rowed copies h
+        obtain ⟨q,hq,-,yes,-⟩ := copied_symbol says
+        rw [is,hs] at hq
+        cases hq
+        rw [defined] at yes; cases yes
+      · exact is ▸ h
+    obtain ⟨o,j,ho,-,says⟩ := rowed asks this
+    obtain ⟨q,info',_,_,hq,ha',name,-,version,optional⟩ := asked_symbol says
+    rw [hs] at hq; cases hq
+    rw [ha] at ha'; cases ha'
+    have need := asked.requests o (List.mem_of_getElem? ho)
+    simp only [Need,← name,← version,← optional] at need
+    exact need
+
+/-- The tags for the work of other stages are those that they gave. -/
+theorem settings_of (says : w.Says r c.tables) : ∀ n ∈ foreign, c.view.tags.lookup n = w.settings.lookup n := by
+  have h := part says 16 rfl
+  simp only [Bool.and_eq_true,List.all_eq_true,beq_iff_eq] at h
+  exact h.1
+
+/-- What stream 124 needs from the others to deliver its conditions. -/
+structure Given (c : Case) (w : Wanted) (r : Rows) : Prop where
+  count : r.count = c.places.count
+  names : Names c w
+  flags : Flagged c w
+  /-- 125 and 89 write the type of the file, and `.interp` with its header. -/
+  loader : c.directory = c.named
+  exports : Exported c w r
+  moved : Moved c w r
+  requests : Requested c w r
+  /-- 125 puts constructors and destructors in order, and gives the places and sizes of their lists. -/
+  constructors : (∀ n ∈ foreign, c.view.tags.lookup n = w.settings.lookup n) → c.startsAndStops = true
+
+open LinkReference.Equivalence (Stage Delivers) in
+/-- The tables deliver what the join asks of them. -/
+theorem delivers (says : w.Says r c.tables) (given : Given c w r) : Delivers Stage.tables c := by
+  intro x mem own
+  simp only [conditions,List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl
+  all_goals first
+    | (exfalso; dsimp only at own; revert own; decide)
+    | exact given.constructors (settings_of says)
+    | exact given.loader.trans (named_of says given.names)
+    | exact spelled_of says
+    | exact manners_of says given.flags
+    | exact exports_of says given.exports
+    | exact requests_of says given.count given.requests
+    | exact aliases_of says given.count given.moved
+    | exact hashed_of says given.count
+
+#print axioms delivers
+end SystemLink.Meaning.Case
