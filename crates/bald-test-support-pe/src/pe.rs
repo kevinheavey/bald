@@ -730,7 +730,10 @@ pub fn gcc_bald_command(gcc: &str, dir: &Path, args: &[&str]) -> Command {
 /// output is worth, under 0.1 s for a test's, and links in full past that:
 /// under a loaded test run, a test that relinks at once must wait itself.
 pub fn wait_for_teardown(output: &std::path::Path) {
-    if let Some(cache) = bald_default_cache::default_cache_path(output) {
-        let _ = bald_teardown_marker::wait_up_to(&cache, std::time::Duration::from_secs(60));
-    }
+    bald_default_cache::default_cache_path(output).iter().for_each(|cache| wait_for_cache(cache));
+}
+
+/// The same for a link that was told where its `cache` is.
+pub fn wait_for_cache(cache: &std::path::Path) {
+    let _ = bald_teardown_marker::wait_up_to(cache, std::time::Duration::from_secs(60));
 }

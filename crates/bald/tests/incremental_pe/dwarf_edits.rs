@@ -3,7 +3,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::command_in;
-use bald_test_support_pe::pe::{P, hex, readobj, run, stderr};
+use bald_test_support_pe::pe::{P, hex, readobj, run, stderr, wait_for_cache};
 use std::collections::BTreeMap;
 use std::process::Command;
 
@@ -30,11 +30,12 @@ impl Program<'_> {
     /// Link through the cache, or afresh without one: what the link said.
     fn link(&self, output: &str, flags: &[&str]) -> String {
         let cache = if output == "warm.exe" { self.t.path("cache") } else { "0".into() };
+        wait_for_cache(&cache);
         let output = command_in(bald_executable(), self.t.path(""))
             .args(["--flavor", self.driver, "-m", self.emulation, "--stats", "-e"])
             .args([&format!("{}start", self.prefix), "-o", output, "start.obj", "edited.obj"])
             .args(flags)
-            .env("BALD_CACHE", cache)
+            .env("BALD_CACHE", &cache)
             .output()
             .unwrap();
         assert!(output.status.success(), "{}", stderr(&output));
