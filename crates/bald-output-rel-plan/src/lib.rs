@@ -276,7 +276,10 @@ fn plan_for<'link, const LLD: bool, const MARKERS: bool>(
                 .get(gsec.index())
                 .with_context(|| format!("{}: missing COMDAT group section {}", obj.name, gsec.index()))?;
             let si = group_header.sh_info as usize;
-            let sig_sym = if obj.symbols.get(si).is_some_and(|s| s.sym_type() == STT_SECTION) {
+            // A symbol of the group section itself was copied with the locals.
+            let names_group = si < obj.symbols.len()
+                && obj.sym_real_section(si).is_some_and(|s| obj.sections[s.index()].sh_type == SHT_GROUP);
+            let sig_sym = if !names_group && obj.symbols.get(si).is_some_and(|s| s.sym_type() == STT_SECTION) {
                 let section = obj.sym_real_section(si).context("group signature has no input section")?;
                 let placement = placements[fi]
                     .get(section.index())
@@ -302,7 +305,7 @@ fn plan_for<'link, const LLD: bool, const MARKERS: bool>(
                 if signature == 0 && si != 0 {
                     bail!("{}: COMDAT group signature symbol {si} was discarded", obj.name);
                 }
-                if obj.sym_real_section(si).is_some_and(|s| obj.sections[s.index()].sh_type == SHT_GROUP) {
+                if names_group {
                     sym_sec[signature as usize] = SecIdx::Real(symbol_index(groups.len() + 1)?);
                 }
                 signature

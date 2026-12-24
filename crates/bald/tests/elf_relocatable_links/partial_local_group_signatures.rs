@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::wait_child;
 use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_host_tools::elf_image::Image;
 use std::fmt::Write;
 use std::time::Duration;
 
@@ -54,4 +55,34 @@ fn partial_link_filters_only_discarded_local_group_signatures() {
             assert!(symbols.lines().any(|line| line.ends_with(name)), "{flags:?}: {symbols}");
         }
     }
+}
+
+/// `ld.gold -r -X` drops the local signature of a `.debug_macro` group and
+/// names the group section after it, with that section's symbol as the
+/// signature. Another partial link keeps the name, so that a final link still
+/// joins equal groups.
+#[test]
+fn partial_link_keeps_groups_named_by_their_section() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // The assembler's local signature is a NOTYPE symbol of the group section.
+    // Make it an unnamed section symbol, and `.group` the signature.
+    let object = t.add_source("a.s", ".section .debug_macro,\"G\",@progbits,wm4,comdat\n.long 1\n");
+    let mut bytes = std::fs::read(&object).unwrap();
+    let image = Image::read(&object);
+    let symtab = image.sections.iter().find(|section| section.kind == 2).unwrap();
+    let signature = symtab.offset as usize + 24;
+    assert_ne!(bytes[signature], 0, "the signature is the first symbol");
+    assert_eq!(bytes[signature + 4], 0, "and a local NOTYPE one");
+    bytes[signature..signature + 5].copy_from_slice(&[0, 0, 0, 0, 3]);
+    std::fs::write(&object, bytes).unwrap();
+    let partial = t.link_ok(&["-r"]);
+    let groups = readelf_stdout(&["-gW"], &partial);
+    assert!(groups.contains("[.group] contains 1 sections") && groups.contains(".debug_macro"), "{groups}");
+    let output = t.path("final");
+    uncached(bald_bfd_executable())
+        .arg("-shared")
+        .args([&partial, &object])
+        .output_file(&output)
+        .checked_as("final link");
+    assert_eq!(Image::read(&output).expect(".debug_macro").size, 4);
 }

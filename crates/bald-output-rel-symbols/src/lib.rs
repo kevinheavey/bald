@@ -265,6 +265,22 @@ fn file_locals<'link, const LLD: bool>(
         && !options.discard_locals
         && !obj.symbols.iter().take(obj.first_global).any(|sym| sym.sym_type() == STT_FILE);
     let mut map = vec![0u32; obj.first_global];
+    // gold's `-r -X` names a group whose signature it dropped by the name of
+    // the group section, through its section symbol. Bald names no group
+    // section, so give the name to a symbol, as assemblers do.
+    for group in surviving {
+        let i = obj.sections[group.index()].sh_info as usize;
+        let signature = obj.symbols.get(i).filter(|sym| i < obj.first_global && sym.sym_type() == STT_SECTION);
+        if let Some(sym) = signature
+            && map[i] == 0
+            && let Some(section) = obj.sym_real_section(i).map(|section| &obj.sections[section.index()])
+            && section.sh_type == SHT_GROUP
+        {
+            let name = Some(obj.sym_name(sym)).filter(|name| !name.is_empty());
+            let name = name.unwrap_or_else(|| obj.section_name(section));
+            map[i] = symbols.push(name, (0, 0, SecIdx::Reserved(SHN_ABS), 0, 0))? + 1;
+        }
+    }
     for (i, sym) in obj.symbols.iter().take(obj.first_global).enumerate() {
         let ty = sym.sym_type();
         if dead_signatures.contains(&i) {
