@@ -53,7 +53,7 @@ instance : Calls Unit where
   function19 := fun _ _ _ _ _ _ => fail .panic
   function20 := fun _ _ => fail .panic
   function21 := fun _ _ _ _ _ _ _ => fail .panic
-  function22 := fun _ _ _ _ _ => fail .panic
+  function22 := fun _ _ _ out _ => ok (.Ok 0#usize,out)
   function23 := fun _ => ok (.Ok ())
 
 /-- An empty value of a field that no case reads. -/
@@ -169,6 +169,12 @@ def ScanCut := found (do
 /-- The slot of a general-dynamic access in a shared library: 1 holds an offset from the thread pointer, 2 a module and an offset. -/
 def ScanSlot := match (X86.site linker 9#u8 ⟨{ file with shared := true },1#usize,.Full (Slice.from [row 3#u64 19 (-4)#i64] (by simp; scalar_tac)),0#usize,
     row 3#u64 19 (-4)#i64,true⟩ ⟨Slice.new _,true,false⟩ demands).match with
+  | .ok (.Ok _,d) => some (d.got.val.map fun e : bald_got_key.GotEntry => match e with | .TpOff _ => 1 | .TlsIndex _ => 2 | _ => 0)
+  | _ => none
+/-- The same access in an executable, to a symbol that the loader binds, before its call -/
+def ScanLibrary := match (scan_tls_call { file with globals := Slice.from [0#u32] (by simp; scalar_tac), global_flags := Slice.from [1#u8] (by simp; scalar_tac) }
+    (row 4#u64 19 (-4)#i64) ⟨bytes [0x66#u8,0x48#u8,0x8d#u8,0x3d#u8,0#u8,0#u8,0#u8,0#u8,0x66#u8,0x66#u8,0x48#u8,0xe8#u8,0#u8,0#u8,0#u8,0#u8],true,false⟩
+    (some (row 12#u64 4 (-4)#i64)) demands ⟨0#u32,0#u32⟩).match with
   | .ok (.Ok _,d) => some (d.got.val.map fun e : bald_got_key.GotEntry => match e with | .TpOff _ => 1 | .TlsIndex _ => 2 | _ => 0)
   | _ => none
 /-- Whether code may do without the slot of a symbol that the loader binds -/
