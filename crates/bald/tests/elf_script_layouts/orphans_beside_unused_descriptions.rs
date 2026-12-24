@@ -376,3 +376,17 @@ fn an_unused_lld_bss_description_does_not_unload_the_orphans_after_it() {
         assert_eq!((found.0, found.1), (kept, true), "{objects:?}");
     }
 }
+
+/// A `.bss` LLD makes and drops leaves the section that took it writable.
+#[test]
+fn an_unused_lld_bss_leaves_its_host_writable() {
+    let script = "SECTIONS { . = 0x10000; .text : { *(.text) } .host : { *(.none) *(.bss) *(.extra) } }";
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .extra,\"a\"\n.quad 2\n");
+    let script = t.write("s.ld", script);
+    let (image, output) = t.link(&["-flavor", "ld.lld", "-T", script.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let sections = readelf_stdout(&["-SW"], &image);
+    let host = sections.lines().find(|line| line.contains(" .host ")).unwrap();
+    assert!(host.contains(" WA "), "{host}");
+}
