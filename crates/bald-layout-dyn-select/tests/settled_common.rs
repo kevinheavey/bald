@@ -161,6 +161,7 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
                     ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[1, 2]) },
                     discarded: &[],
                     needed: None,
+                    version_script: None,
                 },
                 false,
             )
@@ -240,6 +241,7 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
                         ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[provider_at]) },
                         discarded: &[],
                         needed: None,
+                        version_script: None,
                     },
                     false,
                 )

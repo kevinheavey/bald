@@ -23477,6 +23477,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-version-script",
  "rustc-hash",
 ]
 
