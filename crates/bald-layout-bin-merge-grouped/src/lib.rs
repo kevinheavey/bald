@@ -467,6 +467,7 @@ pub fn dedup<'link>(
 }
 
 /// The end of the batch that starts at `start`.
+#[expect(clippy::needless_range_loop, reason = "Aeneas translates ranges")]
 fn batch_end(data: &[&[u8]], start: usize) -> usize {
     let mut bytes = 0usize;
     for index in start..data.len() {
