@@ -197,15 +197,16 @@ theorem found_settled (h : Fixed c first last) {from_ : Option Nat} {n : Nat} {t
     (anchors : anchor c file d.relocs[n]! = true → ∃ acc, c.access base file d d.relocs[n]! d.relocs[n+1]? none = some acc ∧ acc.start = from_)
     (start : ((if d.code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (image c).headers)
     (ok : Found c base file d from_ n takes ch) : ∃ p, Settled x l c base d d.relocs[n]! t kind size gap takes p ch ∧
-      (takes = true → ∃ y, d.relocs[n+1]? = some y ∧ d.relocs[n]!.offset < y.offset ∧ y.offset < ch.1+ch.2) := by
+      (takes = true → (d.relocs[n]!.code = 19 ∨ d.relocs[n]!.code = 20) ∧ ∃ y, d.relocs[n+1]? = some y ∧ d.relocs[n]!.offset < y.offset ∧ y.offset < ch.1+ch.2) ∧
+      (d.relocs[n]!.code ∈ [34,35,45] → p.isSome = true) := by
   unfold Found at ok
   dsimp only at ok
   generalize d.relocs[n]! = r at k anchors ok ⊢
   -- The names of the earlier results.
   have swap : ∀ {s : ThreadAgrees x l c base file d r t kind} {call : Bool} {ch : Case.Change}, Swapped x l c base d r t kind size gap call ch →
-      ∃ p, Settled x l c base d r t kind size gap call p ch := by
+      ∃ p : Nat, Settled x l c base d r t kind size gap call (some p) ch := by
     rintro s call ch ⟨q,e,a1,a2,a3,a4,a5,a6⟩
-    refine ⟨some q,e,a1,a2,a3,a4,a5,fun f hf => ?_⟩
+    refine ⟨q,e,a1,a2,a3,a4,a5,fun f hf => ?_⟩
     simp only [s.spot]
     exact a6 f hf
   have keep : ∀ {s : ThreadAgrees x l c base file d r t kind} {n : Nat} {f : Formula} {range : Range}, formula r.code = some (f,n,range) →
@@ -235,13 +236,13 @@ theorem found_settled (h : Fixed c first last) {from_ : Option Nat} {n : Nat} {t
         cases hm
     rcases cases_ with e | e | e | e | e | e | e | e | e | e | e | e
     · obtain ⟨a,b,z⟩ := block_access (gap := gap) (size := size) h s (.inl ⟨e,rfl,rfl⟩) start found good
-      exact ⟨none,by rw [a,b]; exact keep (s := s) (by rw [e]; rfl) z,fun y => by rw [b] at y; cases y⟩
+      exact ⟨none,by rw [a,b]; exact keep (s := s) (by rw [e]; rfl) z,(fun y => by rw [b] at y; cases y),fun w => by simp [e] at w⟩
     · obtain ⟨a,b,z⟩ := pointer_access (gap := gap) (size := size) h s e found good
-      exact ⟨none,by rw [a,b]; exact keep (s := s) (by rw [e]; rfl) z,fun y => by rw [b] at y; cases y⟩
+      exact ⟨none,by rw [a,b]; exact keep (s := s) (by rw [e]; rfl) z,(fun y => by rw [b] at y; cases y),fun w => by simp [e] at w⟩
     · obtain ⟨b,z,y⟩ := general_access (gap := gap) (size := size) h s e (k.general e) found good
       rw [b]
       obtain ⟨p,z⟩ := swap (s := s) z
-      exact ⟨p,z,fun _ => y⟩
+      exact ⟨some p,z,fun _ => ⟨.inl e,y⟩,fun _ => rfl⟩
     · obtain ⟨low,code⟩ := k.module e
       obtain ⟨acc',again,from'⟩ := anchors (by simp [anchor,e])
       rw [access_anywhere (.inl e) (to := from_),found] at again
@@ -252,46 +253,50 @@ theorem found_settled (h : Fixed c first last) {from_ : Option Nat} {n : Nat} {t
         omega) found
       rw [b]
       obtain ⟨p,z⟩ := swap (s := s) z
-      exact ⟨p,z,fun _ => y⟩
+      exact ⟨some p,z,fun _ => ⟨.inr e,y⟩,fun _ => rfl⟩
     · obtain ⟨a,b,z⟩ := block_access (gap := gap) (size := size) h s (.inr ⟨e,rfl,rfl⟩) start found good
-      exact ⟨none,by rw [a,b]; exact keep (s := s) (by rw [e]; rfl) z,fun y => by rw [b] at y; cases y⟩
+      exact ⟨none,by rw [a,b]; exact keep (s := s) (by rw [e]; rfl) z,(fun y => by rw [b] at y; cases y),fun w => by simp [e] at w⟩
     · obtain ⟨b,z⟩ := load_access (gap := gap) (size := size) h s (by simp [e]) found good
       rw [b]
       rcases z with ⟨a,z⟩ | z
-      · exact ⟨none,by rw [a]; exact keep (s := s) (by rw [e]; rfl) z,fun y => by cases y⟩
+      · exact ⟨none,by rw [a]; exact keep (s := s) (by rw [e]; rfl) z,(fun y => by cases y),fun w => by simp [e] at w⟩
       · obtain ⟨p,z⟩ := swap (s := s) z
-        exact ⟨p,z,fun y => by cases y⟩
+        exact ⟨some p,z,(fun y => by cases y),fun _ => rfl⟩
     · obtain ⟨a,b,z⟩ := direct_access (gap := gap) (size := size) h s e found good
-      exact ⟨none,by rw [a,b]; exact keep (s := s) (by rw [e]; rfl) z,fun y => by rw [b] at y; cases y⟩
+      exact ⟨none,by rw [a,b]; exact keep (s := s) (by rw [e]; rfl) z,(fun y => by rw [b] at y; cases y),fun w => by simp [e] at w⟩
     · obtain ⟨b,z⟩ := descriptor (by simp [e])
       rw [b]
       obtain ⟨p,z⟩ := swap (s := s) z
-      exact ⟨p,z,fun y => by cases y⟩
+      exact ⟨some p,z,(fun y => by cases y),fun _ => rfl⟩
     · obtain ⟨b,z⟩ := marker_access (x := x) (l := l) (t := t) (kind := kind) (gap := gap) (size := size) h e (k.marker e) (k.still (by simp [e])) found
       rw [b]
       obtain ⟨p,z⟩ := swap (s := s) z
-      exact ⟨p,z,fun y => by cases y⟩
+      exact ⟨some p,z,(fun y => by cases y),fun _ => rfl⟩
     · obtain ⟨b,z⟩ := load_access (gap := gap) (size := size) h s (by simp [e]) found good
       rw [b]
       rcases z with ⟨a,z⟩ | z
-      · exact ⟨none,by rw [a]; exact keep (s := s) (by rw [e]; rfl) z,fun y => by cases y⟩
+      · exact ⟨none,by rw [a]; exact keep (s := s) (by rw [e]; rfl) z,(fun y => by cases y),fun w => by simp [e] at w⟩
       · obtain ⟨p,z⟩ := swap (s := s) z
-        exact ⟨p,z,fun y => by cases y⟩
+        exact ⟨some p,z,(fun y => by cases y),fun _ => rfl⟩
     · obtain ⟨b,z⟩ := descriptor (by simp [e])
       rw [b]
       obtain ⟨p,z⟩ := swap (s := s) z
-      exact ⟨p,z,fun y => by cases y⟩
+      exact ⟨some p,z,(fun y => by cases y),fun _ => rfl⟩
     · obtain ⟨b,z⟩ := load_access (gap := gap) (size := size) h s (by simp [e]) found good
       rw [b]
       rcases z with ⟨a,z⟩ | z
-      · exact ⟨none,by rw [a]; exact keep (s := s) (by rw [e]; rfl) z,fun y => by cases y⟩
+      · exact ⟨none,by rw [a]; exact keep (s := s) (by rw [e]; rfl) z,(fun y => by cases y),fun w => by simp [e] at w⟩
       · obtain ⟨p,z⟩ := swap (s := s) z
-        exact ⟨p,z,fun y => by cases y⟩
+        exact ⟨some p,z,(fun y => by cases y),fun _ => rfl⟩
   · rename_i thread
     have thread := Bool.eq_false_iff.mpr thread
     obtain ⟨rfl,rule,known,field⟩ := ok
     have s := k.ordinary thread rule known
-    refine (?_ : ∃ p, _).imp fun p hp => ⟨hp,fun y => by cases y⟩
+    have other : r.code ∉ [34,35,45] := by
+      intro w
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at w
+      rcases w with w | w | w <;> rw [w] at thread <;> cases thread
+    refine (?_ : ∃ p, _).imp fun p hp => ⟨hp,(fun y => by cases y),fun w => absurd w other⟩
     rcases field_right (gap := gap) h known s (fun which => ⟨k.inside.resolve_right (fun no => no which),k.still (by
         simp only [List.mem_cons,List.not_mem_nil,or_false] at which ⊢; omega)⟩) thread field with ⟨f,range,e,rfl,right⟩ | ⟨q,e,a1,a2,a3,a4,a5,a6⟩
     · exact ⟨none,rfl,⟨f,_,range,e,rfl⟩,right⟩

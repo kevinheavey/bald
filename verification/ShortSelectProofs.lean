@@ -2,13 +2,13 @@ import ShortSelect
 import ShortObjectProofs
 import SystemLinkWinnerProofs
 
-/-! The reference selects the files that the short rules select, in the same order. -/
+/-! The Lean linker selects the files that the short rules select, in the same order. -/
 namespace Short
 open SystemLink (ObjectFile InputSymbol Location Claim Entered Choosing)
 open CoreLink (letters bind_ok Offer Demand Summary)
 open Std
 
-/-- An object of the short description and one of the reference are the same in all that decides about the selection.
+/-- An object of the short description and one of the Lean linker are the same in all that decides about the selection.
 The last two conditions leave out what the short rules don't describe: symbol versions, and definitions in sections that
 no linker puts in its output (SHF_EXCLUDE). -/
 structure SameObject (o : Object) (f : ObjectFile) : Prop where
@@ -132,7 +132,7 @@ theorem SameObject.asks (h : SameObject o f) (lost : HashSet Nat) (n : String) :
 
 /-! ## The files so far -/
 
-/-- The files that the short rules have loaded are those that entered the reference's link, in the same order. -/
+/-- The files that the short rules have loaded are those that entered the Lean linker's link, in the same order. -/
 structure Like (x : Inputs) (es : List Entered) : Prop where
   size : x.size = es.length
   each : ∀ i < x.size, ∃ f lost, es[i]? = some (.object f f lost) ∧ SameObject x[i]! f ∧ ∀ n, lost.contains n = dropped x i n
@@ -309,7 +309,7 @@ theorem tentative_iff (h : Like x es) (q : Asked asked base needs) {m : Bool} {n
 
 /-! ## When a file is loaded -/
 
-/-- A candidate of the reference for the same file. -/
+/-- A candidate of the Lean linker for the same file. -/
 structure Fits (m : Candidate) (c : SystemLink.Candidate) : Prop where
   shape : ∃ f, c = .object f m.2 (f.summary {}) ∧ SameObject m.1 f
 
@@ -657,7 +657,7 @@ theorem settle_stands (q : Asked asked base needs) {c c' : Choosing} {ds rest : 
 /-- The groups of a command, for both. -/
 abbrev Commands := Choosing.Pairs Groups
 
-/-- **The selection.** If the reference's search succeeds, the short rules load the same files in the same order. -/
+/-- **The selection.** If the Lean linker's search succeeds, the short rules load the same files in the same order. -/
 theorem select_stands (q : Asked asked base needs) {gs : List Group} {ds : List (List (List SystemLink.Candidate))}
     (all : Commands gs ds) : ∀ {x : Inputs} {c c' : Choosing}, Stands base needs x c → Choosing.search.run c ds = .ok c' →
       Stands base needs (select x asked gs) c' := by
@@ -673,7 +673,7 @@ theorem select_stands (q : Asked asked base needs) {gs : List Group} {ds : List 
     exact ih (settle_stands q (CoreLink.Search.settles_iff.mp settled) (Nat.le_of_eq (Groups.left one).symm) h one) run
 
 mutual
-/-- An input of the reference and the group that stands for it. -/
+/-- An input of the Lean linker and the group that stands for it. -/
 inductive SameInput : Group → SystemLink.Input → Prop
   | object {o : Object} {f : ObjectFile} : SameObject o f → SameInput [[(o,true)]] (.object f)
   | archive {p : Pool} {ms : Array ObjectFile} {whole : Bool} :
@@ -691,7 +691,7 @@ theorem pairs_append {r : α → β → Prop} {as cs : List α} {bs ds : List β
   | nil => exact k
   | cons a _ ih => exact .cons a ih
 
-/-- The reference looks at the same files in the same pools. -/
+/-- The Lean linker looks at the same files in the same pools. -/
 theorem SameInput.pools {supplied : SystemLink.Outlook} {g : Group} {i : SystemLink.Input} (h : SameInput g i) : Groups g (i.pools supplied) := by
   induction h using SameInput.rec (motive_2 := fun g items _ => Groups g (SystemLink.Input.pools.go supplied items)) with
   | object same => simp only [SystemLink.Input.pools]; exact .cons (.cons ⟨_,rfl,same⟩ .nil) .nil
@@ -706,7 +706,7 @@ theorem SameInput.pools {supplied : SystemLink.Outlook} {g : Group} {i : SystemL
   | nil => simp only [SystemLink.Input.pools.go]; exact .nil
   | cons _ _ a c => simp only [SystemLink.Input.pools.go]; exact pairs_append a c
 
-/-- **The files of a command.** For inputs that say the same, without a placement script, a successful search of the reference in
+/-- **The files of a command.** For inputs that say the same, without a placement script, a successful search of the Lean linker in
 GNU ld's order gives the files of `select`, in the same order. -/
 theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {asked : List Name} (names : ∀ n : String, letters n ∈ asked ↔ n ∈ r.wanted)
     {gs : List Group} {inputs : List SystemLink.Input} (same : Choosing.Pairs SameInput gs inputs)

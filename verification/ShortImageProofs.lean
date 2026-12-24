@@ -2,7 +2,7 @@ import ShortObjectProofs
 import ShortProgram
 import SystemLinkLoadedProofs
 
-/-! The short description and the reference read a finished program in the same way. `SystemLink.View` is the
+/-! The short description and the Lean linker read a finished program in the same way. `SystemLink.View` is the
 reference's reader. Its headers are those of `Short.headers`, and the bytes that it finds at an address are those that
 the kernel maps there. -/
 namespace Short
@@ -13,7 +13,7 @@ open Relr.Elf (Format)
 
 def Header.segment (h : Header) : Mapping.Segment := ⟨h.kind,h.offset,h.address,h.stored,h.size⟩
 
-/-- What the reader of the reference takes from the headers of a file. -/
+/-- What the reader of the Lean linker takes from the headers of a file. -/
 structure Reads (b : ByteArray) (v : View) : Prop where
   machine : v.machine = .x86
   access : v.access = (headers b).map fun h => (h.segment,h.flags,h.align)
@@ -27,6 +27,7 @@ structure Reads (b : ByteArray) (v : View) : Prop where
 /-- The entries that the startup code of a program without a dynamic section applies: records of 24 bytes from `first` to `last`. -/
 structure Started (b : ByteArray) (first last : Nat) (v : View) : Prop where
   tags : v.tags = []
+  static : v.segments.filter (·.kind == 2) = []
   whole : first ≤ last ∧ (last-first) % 24 = 0
   entries : first = last ∧ v.entries = [] ∨ first ≠ last ∧ ∃ off, Mapping.mapRange v.segments b.size first (last-first) = some off ∧
     v.entries = (List.range ((last-first)/24)).filterMap fun i => let p := off+24*i
@@ -39,7 +40,7 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
   obtain ⟨w,parsed,last_⟩ := bind_ok.mp ok
   clear ok
   split at last_ <;> cases last_
-  suffices Reads b w ∧ Started b first last w from ⟨⟨this.1.1,this.1.2,this.1.3,this.1.4,this.1.5,this.1.6,this.1.7,this.1.8⟩,⟨this.2.1,this.2.2,this.2.3⟩⟩
+  suffices Reads b w ∧ Started b first last w from ⟨⟨this.1.1,this.1.2,this.1.3,this.1.4,this.1.5,this.1.6,this.1.7,this.1.8⟩,⟨this.2.1,this.2.2,this.2.3,this.2.4⟩⟩
   obtain ⟨_,head,parsed⟩ := bind_ok.mp parsed
   dsimp only at parsed
   obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
@@ -48,7 +49,7 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
   generalize segs : List.map _ (List.map _ rs) = ss at parsed
   split at parsed
   · rename_i no; cases no
-  · rename_i none_ same
+  · rename_i no_dynamic same
     cases same
     have read : ∀ {w : View}, (w.machine,w.access,w.segments,w.kind,w.start) =
         (.x86,rs.map (fun h => ((⟨h.kind,h.offset,h.addr,h.filesz,h.memsz⟩ : Mapping.Segment),h.flags,h.align)),ss,
@@ -98,7 +99,7 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
       cases none_
       obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
       cases parsed
-      refine ⟨read rfl ⟨_,rfl⟩,rfl,by simpa [SystemLink.Machine.relocation,SystemLink.Machine.inPlace,x86_format,Format.relocation] using checked shape,.inl ⟨by simpa using empty,rfl⟩⟩
+      refine ⟨read rfl ⟨_,rfl⟩,rfl,no_dynamic,by simpa [SystemLink.Machine.relocation,SystemLink.Machine.inPlace,x86_format,Format.relocation] using checked shape,.inl ⟨by simpa using empty,rfl⟩⟩
     · rw [ite_eq_right empty] at parsed
       split at parsed
       · rename_i off mapped
@@ -121,7 +122,7 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
         cases none_
         obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
         cases parsed
-        refine ⟨read rfl ⟨_,rfl⟩,rfl,by simpa [SystemLink.Machine.relocation,SystemLink.Machine.inPlace,x86_format,Format.relocation] using checked shape,.inr ⟨by simpa using empty,off,mapped,?_⟩⟩
+        refine ⟨read rfl ⟨_,rfl⟩,rfl,no_dynamic,by simpa [SystemLink.Machine.relocation,SystemLink.Machine.inPlace,x86_format,Format.relocation] using checked shape,.inr ⟨by simpa using empty,off,mapped,?_⟩⟩
         refine Eq.trans (b := (List.range ((last-first)/24)).filterMap fun i => let p := off+24*i
           if (Format.info {} (Format.address {} b (p+8))).2 == 0 then none else
             some ⟨Format.address {} b p,(Format.info {} (Format.address {} b (p+8))).2,(Format.info {} (Format.address {} b (p+8))).1,
@@ -179,7 +180,7 @@ theorem offset_header (r : Reads b v) {a n p : Nat} (at_ : v.offset b a n = some
   simp only [Header.segment] at hit well fits
   exact ⟨h,mem_loads.mpr ⟨mem,hit.1⟩,hit.2.1,by omega,fits,well.1,rfl⟩
 
-/-- The bytes that the reference finds at an address are there after `execve`. -/
+/-- The bytes that the Lean linker finds at an address are there after `execve`. -/
 theorem offset_mapped (r : Reads b v) (k : Loads moves b) {a n p : Nat} (at_ : v.offset b a n = some p) {i : Nat} (lt : i < n) :
     mapped b (a+i) = some (byte b (p+i)) := by
   obtain ⟨h,mem,low,some_,high,le,rfl⟩ := offset_header r at_

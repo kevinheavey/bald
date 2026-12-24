@@ -10,7 +10,7 @@ open LinkReference.TlsLower (Form gdForm)
 
 variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
 
-/-- The definition that the reference chose for a name is the target of the short description. This is about the inputs only. -/
+/-- The definition that the Lean linker chose for a name is the target of the short description. This is about the inputs only. -/
 inductive Meets (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (k : Key) : Place → Target → Prop where
   | inside {g n off : Nat} : common (g,n) = none → Meets x c common k (.inside g n off) (.inside g n off)
   | common {g n : Nat} {name : Name} : common (g,n) = some name → Meets x c common k (.inside g n 0) (.common name)
@@ -43,7 +43,7 @@ structure Addressed (x : Inputs) (l : Layout) (c : Case) (common : Nat × Nat �
   names : ∀ n, l.names (ascii n) = (c.places.edge[n]?).filter fun a => !(n == "_DYNAMIC" && a == 0)
   merges : ∀ q, common q = none → (x.at_ q).merges = Case.mergeable (origin_ c q)
   /-- The address of an indirect function is that of a PLT entry, if the detailed description has one. -/
-  stub : ∀ k g n off f, c.plan.kind k = 10 → c.place k = .inside g n off → c.home (g,n) off = some f → StubAt l c f c.places.spot[((g,n),off)]?
+  stub : ∀ k g n off f, c.plan.kind k = 10 → c.place k = .inside g n off → c.home (g,n) off = some f → StubAt x l c f c.places.spot[((g,n),off)]?
 
 theorem Addressed.address {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {n : String} {a : Nat} (at_ : c.places.edge[n]? = some a) :
     (l.names (ascii n)).getD 0 = a := by
@@ -340,7 +340,7 @@ theorem slots_quiet (ok : c.slots = true) {i a : Nat} (mi : (i,a) ∈ c.present)
     fun h ne => (h ne.symm).symm
   have all := (List.Perm.pairwise_iff sym (List.mergeSort_perm _ _)).mp (pairs.imp fun h ne => Or.inl (h ne))
   refine (List.pairwise_append.mp all).2.2 (s,8,false) ?_ (b,(c.data j).size,true) ?_ (by simp)
-  · refine List.mem_flatMap.mpr ⟨(i,a),mi,List.mem_filterMap.mpr ⟨r,by simpa using mr,?_⟩⟩
+  · refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨(i,a),mi,List.mem_filterMap.mpr ⟨r,by simpa using mr,?_⟩⟩)
     have : ∀ o : Option Nat, o = some s → o.map (fun s => (s,8,false)) = some (s,8,false) := by rintro _ rfl; rfl
     refine Eq.trans ?_ (this _ at_)
     unfold slotAt
@@ -409,7 +409,7 @@ theorem table_edge (h : Fixed c first last) {a : Nat} (at_ : c.table = some a) :
 
 theorem agrees (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {base file : Nat} {d : SystemLink.Contribution} {r : SystemLink.Reloc}
     {width : Nat} {t : Target} {kind size : Nat} (f : Refer x c common file d r width t kind size)
-    (quiet : ∀ s, slotAt c base file d r = some s → l.Quiet x s) : Agrees x l c base file d r width t kind size where
+    (quiet : ∀ s, slotAt c base file d r = some s → l.Quiet x s) (alone : ∀ s, c.foreign s = true → l.Quiet x s) : Agrees x l c base file d r width t kind size where
   sort_ := f.sort_
   missing := fun gone => ⟨by
     have := f.meets
@@ -436,6 +436,7 @@ theorem agrees (h : Fixed c first last) {common : Nat × Nat → Option Name} (a
     | inside own => exact ad.whole (g,n) own flat _ at_ off
     | common own => exact ((ad.storage _ _ own).2 _ at_).trans (Nat.add_zero _).symm
   quiet := quiet
+  foreign := alone
   table := fun a at_ => ad.address at_
   same := fun a at_ => ad.address (table_edge h at_)
   extent := f.extent
@@ -519,6 +520,35 @@ theorem Placed.quiet {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l c 
     have := slots_quiet slots mi mr at_ mj s.writes (by rw [s.tls,Bool.and_false]) (by rw [s.size]; exact sn)
     rwa [s.size] at this
 
+/-- A word that belongs to no variable is not written. -/
+theorem Placed.foreign {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l c origin)
+    (plain : ∀ q ∈ l.kept, (x.at_ q).writes = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false) (s : Nat) (ok : c.foreign s = true) : l.Quiet x s := by
+  have all := List.all_eq_true.mp ok
+  have use : ∀ {i base}, (i,base) ∈ c.present → (c.data i).writes = true → ((c.data i).zero && (c.data i).tls) = false → (c.data i).size ≠ 0 →
+      s+8 ≤ base ∨ base+(c.data i).size ≤ s := by
+    intro i base mem writes solid some_
+    have := all _ mem
+    simpa [writes,solid,some_] using this
+  intro d mem writes
+  unfold Layout.data at mem
+  rcases List.mem_append.mp mem with mem | mem
+  · obtain ⟨q,mq,e⟩ := List.mem_filterMap.mp mem
+    dsimp only at e
+    split at e
+    · cases e
+    · rename_i no
+      cases e
+      simp only [Bool.not_eq_true,Bool.or_eq_false_iff,beq_eq_false_iff_ne] at no
+      obtain ⟨j,mj,_,w,_⟩ := p.section_ q mq (plain q mq writes).1 (plain q mq writes).2
+      have := use mj (w.writes.trans writes) (by rw [w.zero,w.tls,Bool.and_comm]; exact no.2) (by rw [w.size]; exact no.1.1.1)
+      rwa [w.size] at this
+  · obtain ⟨n,mn,rfl⟩ := List.mem_map.mp mem
+    obtain ⟨mn,sn⟩ := List.mem_filter.mp mn
+    simp only [bne_iff_ne] at sn
+    obtain ⟨j,mj,_,s⟩ := p.common n mn
+    have := use mj s.writes (by rw [s.tls,Bool.and_false]) (by rw [s.size]; exact sn)
+    rwa [s.size] at this
+
 /-- No resolver fills a word in a section that nothing can write. -/
 theorem Fixed.closed (h : Fixed c first last) {a n : Nat} (ok : c.writable a n = false) : Still c.view a n := by
   intro e mem
@@ -567,7 +597,7 @@ theorem known_all (h : Fixed c first last) {common : Nat × Nat → Option Name}
   refine ⟨t,kind,size,w.refers,w.sized,?_,?_,?_,?_,low.general,?_,low.descriptor,low.marker⟩
   · intro _ rule known
     rw [widths rule known]
-    exact agrees h ad refer quiet
+    exact agrees h ad refer quiet (p.foreign plain)
   · by_cases which : (c.data i).relocs[n]!.code ∈ [9,41,42,43]
     · refine .inl ((w.code ?_).2 ?_) <;> simp only [List.mem_cons,List.not_mem_nil,or_false] at which ⊢ <;> omega
     · exact .inr which
