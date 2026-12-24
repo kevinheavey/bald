@@ -9877,7 +9877,6 @@ dependencies = [
 name = "bald-layout-local-value"
 version = "4.0.0"
 dependencies = [
- "bald-elf-abi",
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-assign-symbols",

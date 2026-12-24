@@ -25,7 +25,7 @@ theorem no_target (row : obj.symbols.val[index.val]? = some sym)
     (read : ObjectFile.impl.sym_real_section obj index = ok none) :
     evaluate l file obj index = ok (0#u64,none,false) := by
   by_cases nz : sym.st_shndx.val = 0 <;>
-    simp [evaluate,Locals.placed,frame_label,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
+    simp [evaluate,Locals.placed,without_place,ordinary_address,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
       core.option.Option.is_none,core.option.Option.is_some_and,Sym.impl.is_abs,SHN_ABS,abs]
 
 theorem no_cell {s : SectionId} (row : obj.symbols.val[index.val]? = some sym)
@@ -33,7 +33,7 @@ theorem no_cell {s : SectionId} (row : obj.symbols.val[index.val]? = some sym)
     (read : ObjectFile.impl.sym_real_section obj index = ok (some s))
     (table : l.placements.val[file.val]? = some r) (missing : r.val[s.val]? = none) :
     evaluate l file obj index = ok (0#u64,none,false) := by
-  simp [evaluate,Locals.placed,frame_label,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
+  simp [evaluate,Locals.placed,without_place,ordinary_address,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
     SectionId.impl.index,table,core.slice.Slice.get,missing,core.option.Option.is_none,
     core.option.Option.is_some_and,Sym.impl.is_abs,SHN_ABS,abs]
 

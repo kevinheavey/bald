@@ -22,7 +22,7 @@ theorem realSection (row : obj.symbols.val[index.val]? = some sym)
 theorem undefined_eval (l : LocalLayout) (file : Std.Usize)
     (row : obj.symbols.val[index.val]? = some sym) (undef : sym.st_shndx = 0#u16) :
     evaluate l file obj index = ok (0#u64,none,false) := by
-  simp [evaluate, Locals.placed, frame_label, section_address, Slice.index_usize, row, undef, Sym.impl.is_undef, SHN_UNDEF,
+  simp [evaluate, Locals.placed, without_place, Slice.index_usize, row, undef, Sym.impl.is_undef, SHN_UNDEF,
     ObjectFile.impl.sym_real_section, bald_elf_types.SHN_UNDEF, bald_elf_types.SHN_XINDEX,
     core.option.Option.is_some_and]
 
@@ -70,15 +70,9 @@ theorem evaluatedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some 
     (placed : l.outsecs.val[(~~~ p.out_sec).val]? = some out) :
     evaluate l file obj index = ok (core.num.U64.wrapping_add
         (core.num.U64.wrapping_add out.addr p.offset) sym.st_value,some (sec,p),false) := by
-  have drop : p.out_sec.val ≠ 0 := by omega
-  have eh : p.out_sec.val ≠ 1 := by omega
-  simp [evaluate, Locals.placed, frame_label, section_address, read, Slice.index_usize, row, table,
+  simp [evaluate, Locals.placed, wrapped, read, Slice.index_usize, row, table,
     Sym.impl.is_undef, SHN_UNDEF, nonzero, Sym.impl.is_abs, SHN_ABS, notAbs,
-    SectionId.impl.index, core.slice.Slice.get, cell, core.option.Option.is_none, core.option.Option.is_some_and,
-    core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
-    evaluate.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared3PlacementBool.call_once,
-    PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq, DROPPED, PlacementTarget.impl.DROPPED,
-    EH_FRAME_SEC, PlacementTarget.impl.EH_FRAME, eh, drop, liveAddress _ _ live placed, wide]
+    SectionId.impl.index, core.slice.Slice.get, cell, liveAddress _ _ live placed, wide]
 
 theorem assignedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (notAbs : sym.st_shndx.val ≠ 65521)
@@ -115,10 +109,15 @@ theorem droppedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some sy
     (table : l.placements.val[file.val]? = some r)
     (cell : r.val[sec.val]? = some p) (dropped : p.out_sec = DROPPED) :
     evaluate l file obj index = ok (0#u64,some (sec,p),true) := by
-  simp [evaluate, Locals.placed, frame_label, section_address, read, Slice.index_usize, row, table,
-    Sym.impl.is_undef, SHN_UNDEF, SectionId.impl.index, core.slice.Slice.get,
-    cell, core.option.Option.is_some_and, core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
-    evaluate.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared3PlacementBool.call_once,
+  have none_ (b : Bool) : ordinary_address l.outsecs (some (sec,p)) b sym.st_value = ok none := by
+    cases b
+    · exact specialAddress _ _ _ (by rw [dropped,DROPPED,PlacementTarget.impl.DROPPED]; decide)
+    · rfl
+  simp [evaluate, Locals.placed, none_, frame_label, without_place, read, Slice.index_usize, row, table,
+    Sym.impl.is_undef, SHN_UNDEF, Sym.impl.is_abs, SectionId.impl.index, core.slice.Slice.get,
+    cell, core.option.Option.is_some_and, core.option.Option.is_none, core.option.Option.unwrap_or, lift,
+    core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
+    without_place.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared1PlacementBool.call_once,
     PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq, dropped, DROPPED,
     PlacementTarget.impl.DROPPED, EH_FRAME_SEC, PlacementTarget.impl.EH_FRAME]
 
