@@ -15,7 +15,7 @@
 //! up front and `.note.ABI-tag` in the read-only data; without one the
 //! property note joins the ABI tag there.
 
-use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOTE};
+use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_NOTE};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 
 /// The script's read-only-data note block, in its order (`.note.GNU-stack`
@@ -226,7 +226,8 @@ fn is_rodata(s: &OutputSection) -> bool {
 /// link has a `.rodata`, and `earlier` whether an input of this section comes
 /// before those of the notes.
 fn follows(s: &OutputSection, place: Place, rodata: bool, earlier: bool) -> bool {
-    let read_only = s.flags & SHF_ALLOC != 0 && s.flags & SHF_WRITE == 0;
+    // Zero-filled orphans lie behind `.bss`, writable or not.
+    let read_only = s.flags & SHF_ALLOC != 0 && s.flags & SHF_WRITE == 0 && s.sh_type != SHT_NOBITS;
     match place {
         Place::Front => false,
         Place::AfterInterp => s.flags & SHF_ALLOC != 0 && s.rank <= 3,
