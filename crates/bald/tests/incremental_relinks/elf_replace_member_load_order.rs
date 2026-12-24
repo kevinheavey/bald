@@ -415,3 +415,46 @@ fn a_member_that_gets_a_wanted_function_loads_sooner() {
         assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
     }
 }
+
+/// Rust's `core` asks for `__udivti3`, which `compiler_builtins` defines, and so does `libgcc.a`, which only the script
+/// `libgcc_s.so` names. The link comes to `libgcc.a` last, whichever members of `core` load. So an edit that uses
+/// another function of `core` has to be a patch.
+#[test]
+fn a_second_definition_that_only_a_script_names_does_not_hinder_a_patch() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let temp = scratch(&["ld", "ld.bfd"]);
+        let dir = temp.path();
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+        };
+        compile("core.c", "int divide(int);\nint shown(int x) { return divide(x); }\n");
+        compile("more.c", "int divide(int);\nint more(int x) { return divide(x) + 1; }\n");
+        compile("builtins.c", "int divide(int x) { return x / 2; }\n");
+        compile("gcc.c", "int divide(int x) { return x / 2 + 100; }\n");
+        for (archive, members) in
+            [("libcore.a", &["core.o", "more.o"][..]), ("libbuiltins.a", &["builtins.o"]), ("libgccs.a", &["gcc.o"])]
+        {
+            checked(dir, "ar", "0", &[&["rcs", archive], members].concat());
+        }
+        std::fs::write(dir.join("libscript.so"), "GROUP ( -lgccs )\n").unwrap();
+        let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+        let link = |out: &str, cache: &str, extra: &str| {
+            let inputs = ["main.o", "libcore.a", "libbuiltins.a", "-L.", "-lscript", "-o", out, extra];
+            checked(dir, "gcc", cache, &[&[&path, linker, "-pie", "-Wl,--gc-sections"][..], &inputs].concat())
+        };
+        let mut stats = String::new();
+        for (value, expected) in [("shown(4)", "2\n"), ("shown(6)", "3\n"), ("shown(6) + more(8)", "8\n")] {
+            let main = format!(
+                "int printf(const char *, ...), shown(int), more(int);\nint main(void) {{ printf(\"%d\\n\", {value}); return 0; }}\n"
+            );
+            compile("main.c", &main);
+            stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+            link("fresh", "0", "-Wl,--no-fork");
+            assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link");
+            assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
+        }
+        assert!(stats.contains("replace-link"), "{linker}: the relink did not patch\n{stats}");
+    }
+}

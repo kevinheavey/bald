@@ -4213,6 +4213,7 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "memchr",
  "rustc-hash",
 ]
 
