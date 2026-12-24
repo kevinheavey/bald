@@ -42,6 +42,7 @@ local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_swi
 local macro "short " w:term : tactic => `(tactic| exact ⟨_,fun _ _ => read_short_switch (w := $w) _
   (by decide +kernel) (by decide +kernel) rfl rfl⟩)
 
+set_option maxHeartbeats 1000000 in
 theorem read_setting {w : String} {o} (h : (w,o) ∈ settings) :
     ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (applied o (noted s n)) rest := by
   simp only [settings,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h

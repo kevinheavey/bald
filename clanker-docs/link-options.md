@@ -24,7 +24,7 @@ Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-e
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
 `error-unresolved-symbols` `ignore-unresolved-symbol` `allow-shlib-undefined` `no-allow-shlib-undefined`
-`fatal-warnings` `no-fatal-warnings` `w` `no-warnings` `gnu-unique` `no-gnu-unique` `version-script` `undefined-version`
+`fatal-warnings` `no-fatal-warnings` `w` `no-warnings` `gnu-unique` `no-gnu-unique` `version-script` `default-symver` `undefined-version`
 `no-undefined-version`
 
 Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-symbol`
@@ -77,6 +77,8 @@ Details that differ from GNU ld or LLD:
 - `--retain-symbols-file` names the only symbols that `.symtab` keeps, and `-r` also keeps those that a relocation needs. Of it, `-s` and `-S`,
   the last one counts. A second one is an error, as in GNU ld. It is also an error with `--emit-relocs`, and in LLD's mode, where it hides
   names from the loader. Unlike GNU ld, neither Bald nor the reference keeps the names of source files with it.
+- `--default-symver` gives every exported name without a version the `-soname` or file name as its version. LLD lacks it. Unlike GNU ld
+  and Bald, the reference writes no symbol for a version itself, with this option or a version script.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
@@ -181,7 +183,7 @@ Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap
 
 Rare changes to symbols and libraries:
 `strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
-`no-define-common` `default-symver` `default-imported-symver`
+`no-define-common` `default-imported-symver`
 `version-exports-section` `weak-unresolved-symbols` `dependent-libraries`
 `relocatable-merge-sections` `incremental-` `start-stop`
 

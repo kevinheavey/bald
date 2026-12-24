@@ -219,7 +219,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   -- LinkReferenceReport finds these among the given options, and the layout stage the next.
   | "trace" | "cref" | "print-gc-sections" | "print-memory-usage" => flag id
   -- Only GNU ld has these. The layout stage reads them from the list of given options.
-  | "error-execstack" | "error-rwx-segments" => some fun s =>
+  | "error-execstack" | "error-rwx-segments" | "default-symver" => some fun s =>
     if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}" else pure s
   -- Both also search only for archives. In LLD, -N wins over -n in any order.
   | "nmagic" => flag fun s => {s.packed (if s.job.loading.magic == .omagic && s.job.options.flavor == some .lld then .omagic else .nmagic) with

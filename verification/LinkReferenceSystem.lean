@@ -37,6 +37,15 @@ private def scripts [Disk m] (l : Command.Loading) (lld : Bool) :
     patterns := patterns ++ s.rules.map (·.pattern)
   return (versions,patterns)
 
+/-- For --default-symver: the script gives this version to every name that has none and is not local. -/
+def defaulted (s : SystemLink.VersionScript) (version : String) : SystemLink.VersionScript :=
+  let v := SystemLink.letters version
+  let rules := s.rules.map fun r => if r.version.isEmpty && !r.hidden then {r with version := v} else r
+  {s with
+    active := true
+    nodes := ⟨v,[],false⟩ :: s.nodes
+    rules := if rules.any (·.star) then rules else rules ++ [⟨v,false,.glob [.star]⟩]}
+
 /-- GNU ld joins the lists of several options, but leaves out one that stands in the earlier ones as a whole. -/
 def together (lists : List String) : String :=
   let add := fun (all next : List String) =>
@@ -77,6 +86,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   if l.base.isSome && text.isSome then Disk.fail "--image-base is not supported with a script, which sets the addresses"
   let bit := fun (b : Bool) (n : Nat) => if b then n else 0
   let (versions,patterns) ← scripts l (j.options.flavor == some .lld)
+  let versions := if j.given.contains "--default-symver" then
+      defaulted versions (SystemLink.named (l.soname.getD (((j.output.splitOn "/").getLast?).getD "")))
+    else versions
   let listed := l.listed || l.lists.any (·.2)
   let out := l.output
   let name := fun (s : LinkObjects.SymbolName) => SystemLink.ofLetters s.bytes

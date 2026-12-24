@@ -476,6 +476,38 @@ def undefined(bench):
             require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
 
 
+# A version script with --default-symver, and the exported names with their versions, where FILE is the name of the library.
+VERSIONED = [
+    ("", "one@@FILE two@@FILE three@@FILE"), ("V1 { global: one; local: two; };", "one@@V1 three@@FILE"),
+    ("V1 { one; }; V2 { global: two; local: *; } V1;", "one@@V1 two@@V2"), ("{ global: t*; local: *; };", "two@@FILE three@@FILE"),
+    ("{ local: one; };", "two@@FILE three@@FILE"),
+]
+
+
+def versioned(bench):
+    """--default-symver gives the name of the library as a version to the names that have none."""
+    where = Path("versioned")
+    where.mkdir()
+    (where/"in.s").write_text("".join(f".globl {n}\n.type {n},@function\n{n}: ret\n.size {n},1\n" for n in ("one", "two", "three")) +
+                              '.section .note.GNU-stack,"",@progbits\n')
+    run("as", where/"in.s", "-o", where/"in.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for script, expect in VERSIONED:
+        (where/"map").write_text(script)
+        for soname in ("", "liba.so.1"):
+            for who, linker in (("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)):
+                run(linker, "-shared", where/"in.o", "--default-symver", *([f"--version-script={where/'map'}"] if script else []),
+                    *(["-soname", soname] if soname else []), "-o", where/"out.so")
+                name = soname or "out.so"
+                got = set(re.findall(r" FUNC .* (\S+)$", run("readelf", "-W", "--dyn-syms", where/"out.so"), re.M))
+                require(got == set(expect.replace("FILE", name).split()), (who, script, soname, got))
+                nodes = re.findall(r"Flags: (\w+) +Index: (\d+) .*Name: (\S+)", run("readelf", "-VW", where/"out.so"))
+                require(nodes[:2] == [("BASE", "1", name), ("none", "2", name)], (who, script, nodes))
+    run(bench.linkers["reference"], "--flavor", "ld.lld", "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="LLD has no")
+    run(bench.linkers["lld"], "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="default-symver")
+
+
 # Options before and after --retain-symbols-file, the names that .symtab keeps, and whether debug information stays.
 RETAINED = [("", "", "keep data local", True), ("-s", "", "keep data local", True), ("-S", "", "keep data local", True),
             ("-x", "", "keep data", True), ("", "-s", "", False)]
@@ -634,7 +666,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
