@@ -9,7 +9,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
 use bald_input_name::NameHashKeys;
-use bald_input_types::{FileRef, GlobalId, SymbolValue};
+use bald_input_types::{ExcludedLibraries, FileRef, GlobalId, SymbolValue};
 use bald_resolve_types::{
     Definition, Global, GlobalValues, NameIndex, PositionalHistory, RANK_STRONG, RANK_UNDEF, StrongReference,
     TLS_PLAIN_REFERENCE, TLS_REFERENCE, intern_alias, lookup_gidx, merge_visibility,
@@ -33,8 +33,7 @@ const STV_HIDDEN: u8 = 2;
 
 pub struct SymverInputs<'a, 'link> {
     pub storage: &'link bald_input_storage::LinkStorage,
-    pub excluded_libraries: &'a [String],
-    pub excluded_lto: Option<&'a FxHashSet<Vec<u8>>>,
+    pub excluded: ExcludedLibraries<'a>,
     pub lazy_definitions: &'a [&'a [u8]],
     pub files: &'a [FileRef<'link>],
     pub dsos: &'a [bald_dynamic::SharedObject<'link>],
@@ -42,6 +41,8 @@ pub struct SymverInputs<'a, 'link> {
     pub shards: &'a mut NameIndex<'link>,
     pub name_hash_keys: &'a NameHashKeys,
     pub version_script: Option<&'a VersionScript>,
+    /// The output is a shared library.
+    pub shared: bool,
     /// `-z muldefs`: two strong `foo`s keep the first instead of erroring.
     pub allow_multiple_definitions: bool,
     pub duplicate_warnings: Option<&'a bald_args_diagnostics::Diagnostics>,
@@ -68,14 +69,14 @@ pub fn fold_versions<'link>(
     let SymverInputs {
         storage,
         lazy_definitions,
-        excluded_libraries,
-        excluded_lto,
+        excluded,
         files,
         dsos,
         needed,
         shards,
         name_hash_keys,
         version_script,
+        shared,
         allow_multiple_definitions,
         duplicate_warnings,
         lld_duplicates,
@@ -529,25 +530,7 @@ pub fn fold_versions<'link>(
             let defined =
                 matches!(global.def, Definition::Section(_) | Definition::Absolute { .. } | Definition::LinkerDefined)
                     && matches!(def, Definition::Section(_) | Definition::Absolute { .. } | Definition::LinkerDefined);
-            let excluded = excluded_lto.is_some_and(|names| names.contains(base))
-                || match global.def {
-                    Definition::Section(symbol) => {
-                        let file = files[symbol.file.index()];
-                        bald_input_origin::archive_member_is_excluded(
-                            file.name,
-                            file.origin.archive_name_len(),
-                            excluded_libraries,
-                            true,
-                        )
-                    }
-                    Definition::Common { .. }
-                    | Definition::LinkerDefined
-                    | Definition::Absolute { .. }
-                    | Definition::WeakUndef
-                    | Definition::DeferredUndef
-                    | Definition::Dynamic { .. }
-                    | Definition::DiscardedCommon { .. } => false,
-                };
+            let excluded = excluded.hide(base, global.def.section(), files);
             defined
                 && match version_script.filter(|_| !excluded).and_then(|script| match script.classify(base) {
                     Some(bald_version_script::ExportVersion::Node(node)) => script.nodes()[node].name(),
@@ -589,6 +572,8 @@ pub fn fold_versions<'link>(
                 shards,
                 name_hash_keys,
                 version_script,
+                shared,
+                excluded,
                 lld_duplicates,
                 explicit_names: &explicit_names,
                 positional_history,
@@ -607,6 +592,8 @@ struct UndefinedVersionInputs<'a, 'link> {
     shards: &'a mut NameIndex<'link>,
     name_hash_keys: &'a NameHashKeys,
     version_script: Option<&'a VersionScript>,
+    shared: bool,
+    excluded: ExcludedLibraries<'a>,
     lld_duplicates: bool,
     explicit_names: &'a FxHashSet<&'a [u8]>,
     positional_history: &'a mut Vec<PositionalHistory>,
@@ -626,6 +613,8 @@ fn fold_undefined_versions<'link>(
         shards,
         name_hash_keys,
         version_script,
+        shared,
+        excluded,
         lld_duplicates,
         explicit_names,
         positional_history,
@@ -670,7 +659,19 @@ fn fold_undefined_versions<'link>(
             }
             continue;
         }
-        if !assigned && (lld_duplicates || matches!(globals[target.index()].visibility, 1 | 2)) {
+        // As in GNU ld, only a plain definition that other modules see stands
+        // in for a library's default version. A wrapper that keeps its own
+        // `foo` to itself reaches the library's with `.symver real, foo@V`,
+        // and would call itself forever. Where a shared library exports `foo`
+        // without a version, GNU ld refuses the link, and LLD binds the
+        // library's.
+        if !assigned
+            && (lld_duplicates
+                || shared
+                || globals[target.index()].visibility != 0
+                || version_script.is_some_and(|script| script.classify(base).is_none())
+                || excluded.hide(base, globals[target.index()].def.section(), files))
+        {
             continue;
         }
         // Only the first provider matters, and only its default version

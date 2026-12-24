@@ -15,6 +15,7 @@ pub struct CommonInputs<'a> {
     pub discarded: &'a [Option<Vec<bool>>],
     /// GNU's DT_NEEDED search, whose libraries are read after the line.
     pub needed: Option<&'a bald_layout_dyn_common::needed::NeededLibraries<'a>>,
+    pub version_script: Option<&'a bald_version_script::VersionScript>,
 }
 
 pub fn bind(
@@ -26,7 +27,7 @@ pub fn bind(
     lld: bool,
 ) -> anyhow::Result<()> {
     if lld {
-        lld::grow(par, resolution, dsos, files, input.ranks);
+        lld::grow(par, resolution, dsos, files, input.ranks, input.version_script);
         return Ok(());
     }
     if !(input.common_bindings.is_empty() && simple::bind(resolution, dsos, files)) {

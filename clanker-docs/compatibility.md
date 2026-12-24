@@ -347,9 +347,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   reference to `foo@V'", as it does when another object also references
   or defines plain `foo`. Or it may write a program that crashes at
   startup (an executable that also defines `foo`). Bald takes the
-  executable's own `foo` when there is one. Otherwise it usually binds the
-  library's `foo@V`, and only sometimes folds into an earlier library's
-  `foo`. The
+  executable's own `foo` when other modules can see it, as GNU ld does.
+  Hidden, internal and protected definitions, and those that a version
+  script or `--exclude-libs` makes local, do not answer it, and in a shared
+  library no unversioned `foo` does (GNU ld refuses that link when `foo` is
+  exported; LLD binds the library's). A wrapper library that keeps its own
+  `foo` private and calls the real one through `.symver real, foo@V` would
+  otherwise call itself. LLD mode always binds the library's. Otherwise
+  Bald usually binds the library's `foo@V`, and only sometimes folds into
+  an earlier library's `foo`. The
   rest of version binding agrees with GNU ld and LLD across 600 random
   programs that link against old libraries and run against new ones.
 - In GNU mode a non-default `foo@V` folds its plain definition at the
@@ -606,6 +612,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   LOAD, unless the next LOAD starts on the page where that one ends. LLD (23)
   pads there too; the page is then mapped from later in the file, and what
   came before on it reads as zeros.
+- In LLD mode a COMMON variable gives way to a shared library's initialized
+  one of the same name that is at least as large, as in GNU ld (LLD #73693).
+  LLD allocates its own. A variable that is hidden, or that the version
+  script makes local, always stays the output's.
 - `-r` with `/DISCARD/ : { *(COMMON) }` keeps the COMMON symbols in LLD mode.
   LLD (23) drops them, and leaves relocations against them without a symbol.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23

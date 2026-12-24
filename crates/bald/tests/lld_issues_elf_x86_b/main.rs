@@ -343,6 +343,29 @@ fn lld_73693_common_symbol_defers_to_shared_library_definition() {
     assert_eq!(obj.ndx, "UND", "obj was allocated locally: {obj:?}");
 }
 
+/// The library's variable took the place of a COMMON one that the version script keeps private to the output too: the two
+/// then shared storage, and a script that names the variable was refused as naming an undefined symbol.
+#[test]
+fn a_common_symbol_the_version_script_makes_local_is_not_a_librarys() {
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
+    asm(&t, "lib1", ".data\n.globl obj\n.type obj,@object\n.size obj,8\nobj: .quad 5\n");
+    asm(&t, "c2", ".comm obj,8,8\n.text\n.globl get\nget: movq obj@GOTPCREL(%rip),%rax\n ret\n");
+    lld_ok(&t, &["-shared", "lib1.o", "-o", "libone.so"]);
+    for (script, private) in
+        [("{ global: get; local: *; };", true), ("{ local: obj; };", true), ("{ global: *; local: other*; };", false)]
+    {
+        std::fs::write(t.path("map"), script).unwrap();
+        for kind in ["-shared", "-pie"] {
+            lld_ok(&t, &[kind, "-e", "get", "c2.o", "libone.so", "--version-script=map", "-o", "two.so"]);
+            assert_eq!(symbol(&t.path("two.so"), "obj", true).is_none(), private, "{kind} {script}");
+            if private {
+                let obj = symbol(&t.path("two.so"), "obj", false).expect("obj in .symtab");
+                assert_ne!(obj.ndx, "UND", "{kind} {script}");
+            }
+        }
+    }
+}
+
 /// LLD #85616: `-fsplit-stack -fpatchable-function-entry=1` code calling a
 /// function without split-stack (`puts`) failed with "couldn't adjust its
 /// prologue" because of the leading NOP; GNU ld links it.

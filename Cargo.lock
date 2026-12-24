@@ -23495,6 +23495,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-version-script",
  "rustc-hash",
 ]
 
@@ -24376,7 +24377,6 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-input-name",
- "bald-input-origin",
  "bald-input-storage",
  "bald-input-types",
  "bald-par",
@@ -26102,6 +26102,7 @@ dependencies = [
  "bald-args-elf",
  "bald-byte-search",
  "bald-dso-selection-policy",
+ "bald-elf-types",
  "bald-error",
  "bald-input-types",
  "bald-layout-bin-names",

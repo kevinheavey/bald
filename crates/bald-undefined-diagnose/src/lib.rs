@@ -121,6 +121,10 @@ fn diagnose_undefined<'link>(
             // lld: "undefined hidden symbol: p" and who refers to it; GNU ld:
             // "hidden symbol `p' isn't defined".
             let (kind, name) = (visibility_name(visibility), diagnostics.symbol(global.name()));
+            // GNU ld says nothing of a name defined in a section it leaves out, if nothing uses it.
+            if !inputs.ld_lld && live_file.is_none() && defined_in_excluded(inputs.files, global.name()) {
+                continue;
+            }
             let text = if !inputs.ld_lld {
                 // After the references, as GNU ld has it.
                 gnu_pending.extend(
@@ -227,6 +231,19 @@ fn diagnose_undefined<'link>(
         // GNU ld reports it as it would an error, and writes the output.
         diagnostics.recovered_error(format_args!("{text}"));
     }
+}
+
+/// Whether an object defines `name` in a section that no output gets.
+#[cold]
+fn defined_in_excluded(files: &[FileRef<'_>], name: &[u8]) -> bool {
+    files.iter().filter(|object| object.section_features.has_excluded(false)).any(|object| {
+        (object.first_global..object.symbols.len()).any(|index| {
+            object.sym_real_section(index).is_some_and(|section| {
+                object.sections[section.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
+                    && object.sym_name(&object.symbols[index]) == name
+            })
+        })
+    })
 }
 
 /// Diagnose references only after COMDAT selection and section garbage collection.
