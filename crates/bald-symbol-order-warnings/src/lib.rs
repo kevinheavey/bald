@@ -3,9 +3,49 @@ use bald_dynamic::SharedObject;
 use bald_input_types::FileRef;
 use bald_layout_placement::Placement;
 use bald_resolve_types::{Definition, Resolution};
-pub fn warn(
+use rustc_hash::FxHashMap;
+
+/// The first file whose globals refer to each name warned about.
+#[derive(Default)]
+pub struct Referrers<'link> {
+    asked: usize,
+    /// How many files `first` covers.
+    read: usize,
+    first: FxHashMap<&'link [u8], usize>,
+}
+impl<'link> Referrers<'link> {
+    /// Names before remembering what is read beats reading it again.
+    const SCANNED: usize = 8;
+
+    fn find<'a>(&mut self, files: &'a [FileRef<'link>], name: &[u8]) -> Option<&'a FileRef<'link>> {
+        fn undefined<'link>(file: &FileRef<'link>) -> impl Iterator<Item = &'link [u8]> {
+            let file = *file;
+            file.symbols
+                .iter()
+                .skip(file.first_global)
+                .filter(|symbol| symbol.is_undef())
+                .map(move |symbol| file.sym_name(symbol))
+        }
+        self.asked += 1;
+        if self.asked <= Self::SCANNED {
+            return files.iter().find(|file| undefined(file).any(|own| own == name));
+        }
+        while !self.first.contains_key(name)
+            && let Some(file) = files.get(self.read)
+        {
+            for own in undefined(file) {
+                self.first.entry(own).or_insert(self.read);
+            }
+            self.read += 1;
+        }
+        self.first.get(name).map(|&file| &files[file])
+    }
+}
+
+pub fn warn<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
-    (files, dsos, placements): (&[FileRef<'_>], &[SharedObject<'_>], &[&mut [Placement]]),
+    (files, dsos, placements): (&[FileRef<'link>], &[SharedObject<'_>], &[&mut [Placement]]),
+    referrers: &mut Referrers<'link>,
     resolution: &Resolution<'_>,
     (name, found, lld): (&[u8], bool, bool),
     list: &str,
@@ -37,13 +77,7 @@ pub fn warn(
         }
         Some(Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }) => {
             // lld names the file that first referred to the symbol.
-            let referrer = files.iter().find(|file| {
-                file.symbols
-                    .iter()
-                    .skip(file.first_global)
-                    .any(|symbol| symbol.is_undef() && file.sym_name(symbol) == name)
-            });
-            match referrer {
+            match referrers.find(files, name) {
                 Some(file) => diagnostics.warn(format_args!("{}: unable to order undefined symbol: {text}", file.name)),
                 None => diagnostics.warn(format_args!("unable to order undefined symbol: {text}")),
             }

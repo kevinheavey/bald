@@ -25000,6 +25000,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-resolve-types",
+ "rustc-hash",
 ]
 
 [[package]]
