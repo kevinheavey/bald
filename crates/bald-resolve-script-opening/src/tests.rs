@@ -221,3 +221,24 @@ fn retained_definition_after_script_settles_only_a_later_archive_fallback() {
         state.providers[0].expression = true;
     }
 }
+
+#[test]
+fn a_library_is_asked_for_few_or_many_names_alike() {
+    use bald_dynamic::{DsoRef, DsoRefKind, SharedObject};
+    let storage = bald_input_storage::LinkStorage::new();
+    let image = bald_test_support_elf_images::shared_image(0x12);
+    let parse = |par: &_| SharedObject::parse(par, &storage, "l.so".into(), "l.so", &image, false).unwrap();
+    let mut dso = bald_test_support_par::par(parse);
+    dso.refs = [(&b"r"[..], DsoRefKind::Strong), (b"n", DsoRefKind::Needed)]
+        .map(|(name, kind)| DsoRef { variant_cc: false, symbol_index: 0, versioned: false, name, kind, sym_type: 0 })
+        .into();
+    for others in [0, 31, 32, 33, 1000] {
+        let mut names: FxHashMap<_, _> =
+            (0..others).map(|at| (format!("p{at}").into_bytes(), Key::Missing(at))).collect();
+        for (name, known) in [(&b"q"[..], false), (b"f1", true), (b"r", true), (b"n", true)] {
+            names.insert(name.to_vec(), Key::Missing(others));
+            assert_eq!(names_any(&dso, &names), known, "{others} names and {name:?}");
+            names.remove(name);
+        }
+    }
+}

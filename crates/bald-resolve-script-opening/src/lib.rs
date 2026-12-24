@@ -231,9 +231,8 @@ impl State {
         for (index, file) in files.iter().enumerate() {
             let index = if let ExtractionView::Dso(dso) = file.extraction_view()
                 && dso.as_needed
-                && state.names.keys().any(|name| {
-                    dso.definition(name).is_some() || dso.refs.iter().any(|reference| reference.name == name.as_slice())
-                }) {
+                && names_any(dso, &state.names)
+            {
                 let retained = keep(index);
                 state.libraries.push((index, retained));
                 let Some(visible) = retained else {
@@ -574,6 +573,18 @@ impl State {
         }
         Some(provided)
     }
+}
+/// Whether a library defines or refers to one of the script's names.
+fn names_any(dso: &bald_dynamic::SharedObject<'_>, names: &FxHashMap<Vec<u8>, Key>) -> bool {
+    names.keys().any(|name| dso.definition(name).is_some())
+        || dso.refs.iter().any(|reference| {
+            // Comparing a few names is faster than hashing each reference.
+            if names.len() > 32 {
+                names.contains_key(reference.name)
+            } else {
+                names.keys().any(|name| name.as_slice() == reference.name)
+            }
+        })
 }
 fn weak_reads<'link, T: ExtractionInput<'link>>(files: &[T], reads: &[Read]) -> Vec<Read> {
     if reads.is_empty() {

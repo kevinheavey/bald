@@ -23024,6 +23024,7 @@ version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-dso-first-definition",
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
@@ -23886,6 +23887,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-name",
  "bald-input-script",
+ "bald-input-storage",
  "bald-input-types",
  "bald-resolve-extract-queue",
  "bald-resolve-extract-types",
@@ -23893,6 +23895,7 @@ dependencies = [
  "bald-resolve-scan-order",
  "bald-script-expr",
  "bald-script-name",
+ "bald-test-support-elf-images",
  "bald-test-support-par",
  "rustc-hash",
 ]

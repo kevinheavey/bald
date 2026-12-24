@@ -1,5 +1,5 @@
 use bald_dso_definitions::Map;
-use bald_dso_first_definition::{FirstDefinitions, mention::FirstMentions};
+use bald_dso_first_definition::{FirstDefinitions, mention::FirstMentions, request::Requests};
 use bald_dynamic::{DsoRef, DsoRefKind, SharedObject, first_definition};
 use bald_input_storage::LinkStorage;
 
@@ -65,5 +65,30 @@ fn an_index_answers_as_the_walk_does() {
                 assert_eq!((walk.has_key(name), index.has_key(name)), (has, has));
             }
         }
+    });
+}
+
+#[test]
+fn gathered_requests_answer_as_the_walk_does() {
+    let storage = LinkStorage::new();
+    let image = bald_test_support_elf_images::shared_image(0x12);
+    bald_test_support_par::par(|par| {
+        let one = SharedObject::parse(par, &storage, "l.so".into(), "l.so", &image, false).unwrap();
+        let mut dsos = [one.with_defs(Map::default()), one.with_defs(Map::default())];
+        let kinds = [DsoRefKind::Strong, DsoRefKind::Weak, DsoRefKind::Needed];
+        for (at, name) in NAMES.into_iter().enumerate().skip(1).cycle().take(1 << 17) {
+            let (kind, versioned) = (kinds[at % 3], at % 4 == 0);
+            let symbol = DsoRef { variant_cc: false, symbol_index: 0, versioned, name, kind, sym_type: 0 };
+            dsos[at / 5].refs.push(symbol);
+        }
+        // The number of questions is an estimate: it chooses only the method.
+        let (walk, index) = (Requests::new(dsos.iter(), 1), Requests::new(dsos.iter(), 1 << 20));
+        for name in NAMES {
+            let expected = (dsos.iter().flat_map(|dso| &dso.refs))
+                .any(|r| r.kind != DsoRefKind::Needed && !r.versioned && r.name == name);
+            assert_eq!((walk.contains(name), index.contains(name)), (expected, expected), "{name:?}");
+        }
+        let many: Vec<_> = (0..1 << 17).map(|at| format!("p{at}").into_bytes()).collect();
+        assert!(!many.iter().any(|name| index.contains(name)));
     });
 }
