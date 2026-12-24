@@ -473,6 +473,9 @@ shows. It has a copy of the conditions, so change both together:
 
 - It runs the proved loops: `StoreGnu.gnu_laid` for the binners, `ConstructorSort.sort_exact` for arrays, `OffsetAssign` and
   `CommonPack` for offsets. It stores their results in the tables that `Spot` reads, and gives no output section a new number.
+  For the parallel binner, [PlacedRows](../verification/aeneas/PlacedRows.lean) proves that the row `placed` makes for an input holds the
+  place of its run, and that later stages read this place. That the loop makes a row for each input, and that
+  the memory of the class table holds these rows, is assumed. So are the rows of the serial binner and of the sorts.
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. Names in `OutputNames.Odd` and
   SHF_GNU_MBIND are left out.
 - Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `added`).
