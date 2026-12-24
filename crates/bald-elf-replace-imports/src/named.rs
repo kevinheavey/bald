@@ -92,3 +92,26 @@ pub(crate) fn defined_before<'k>(
     }
     move |name| defined.contains(&bald_input_name::name_confirm(shelf.keys, name))
 }
+
+/// Whether an object defines one of `names` as the edit leaves it, in the image or not. A yes can be a collision.
+pub(crate) fn defined_still(
+    names: &rustc_hash::FxHashSet<(u64, u64, u32)>,
+    hashes: impl Fn(&[u8]) -> (u64, u64, u32),
+    changed: &[bald_elf_replace::Changed<'_>],
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+) -> bool {
+    let mut known: rustc_hash::FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
+    let now = changed.iter().flat_map(|c| (c.object.symbols.iter().enumerate()).map(move |(i, s)| (c, i, s)));
+    let mut now = now.filter(|(.., s)| s.binding() != bald_elf_types::STB_LOCAL && s.in_section());
+    let placed = shelf.state.iter().flat_map(|state| &state.objects).filter(|object| known.insert(&object.key));
+    let mut placed = placed.flat_map(|object| object.names.iter().map(|name| &name.name).chain(&object.spare));
+    if now.any(|(c, i, _)| names.contains(&hashes(c.object.symbol_name(i))))
+        || placed.any(|name| names.contains(&hashes(name)))
+    {
+        return true;
+    }
+    shelf.loaded.index.iter().any(|(key, entry)| {
+        entry.meta().iter().any(|m| m.flags & 1 << 20 != 0 && names.contains(&(m.h, m.c, m.len)))
+            && std::str::from_utf8(key).is_ok_and(|key| !known.contains(bald_elf_replace_old::stable(key).as_str()))
+    })
+}

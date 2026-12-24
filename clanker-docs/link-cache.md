@@ -210,6 +210,13 @@ On 2026-12-24 it found these faults, now fixed:
 - An edit made the link load an archive member sooner, by a new reference or because the member got a function that something already asked for.
   All that the unchanged member asks for was then asked for sooner too, and a member that the link had not loaded came first. The patch now links in
   full if a member asks for a name that such a member defines. glibc defines no name that its members ask for twice, libstdc++ 13.
+- ld.lld takes a name from a library behind the archive if nothing ahead of the library asked for it. The patch kept a member for such a name,
+  although a full link no longer loads it.
+- A hidden definition that the link had collected went. It had hidden another object's copy, which a full link then exports to a library.
+- A member got a function that was asked for before the one that had loaded it. Its constructor ran at the old place.
+- Two members define a name that is asked for. Whether the patch thought both needed depended on the order in which it looked at the names.
+  A name with two members to choose from now keeps neither.
+- A definition moved to a loaded member. An earlier member that was not loaded defines the name too, and ld.lld takes that one.
 
 ## What a patch leaves that moves or adds sections
 

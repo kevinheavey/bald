@@ -85,6 +85,8 @@ pub fn transitions<'s>(
     tables: &std::cell::OnceCell<Tables<'s>>,
 ) -> Result<(), String> {
     let mut risky = FxHashSet::default();
+    // The names that members define newly.
+    let mut gained: FxHashSet<&[u8]> = FxHashSet::default();
     // Only the changed objects' records are looked up: naming every
     // record of a large link on one thread took 60 ms.
     let wanted: FxHashSet<&str> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
@@ -130,6 +132,9 @@ pub fn transitions<'s>(
                 let hash = bald_input_name::name_confirm(shelf.keys, name);
                 if !had.contains(&hash) && !loose.get_or_init(|| loose_definitions(shelf)).contains(&hash) {
                     risky.insert(hash);
+                    if c.key.ends_with(')') {
+                        gained.insert(name);
+                    }
                 }
             }
         }
@@ -228,6 +233,8 @@ pub fn transitions<'s>(
             }
         }
     }
+    // Where the image had such a name from another object, what asks for it now takes the first member that defines it, too.
+    wanted.extend(image.globals(par, &gained).into_keys());
     if wanted.is_empty() {
         return Ok(());
     }

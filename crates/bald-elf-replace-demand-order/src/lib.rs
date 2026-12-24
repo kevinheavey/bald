@@ -223,26 +223,25 @@ pub fn unchanged(
     let placed_now = |object: &bald_elf_replace_state::Object| {
         !named(object.key.as_bytes()) && object.names.iter().any(|name| differing.contains(&key(&name.name)))
     };
-    let shifts = !differing.is_empty()
-        && (state.iter().flat_map(|state| &state.objects).any(placed_now)
-            || par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path)))
-        || !redefined.is_empty()
-            && (current.values().any(|c| c.asks.iter().any(asked))
-                || state
-                    .iter()
-                    .flat_map(|state| &state.objects)
-                    .any(|object| bald_elf_replace_demand::strong_requests(object).any(|name| asked(&key(name))))
-                || par.iter(&recorded).any(|&(_, entry)| {
-                    let strong = |m: &&GsymMeta| m.flags & (1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK) == 0;
-                    entry.meta().iter().filter(strong).any(|m| asked(&(m.len, m.h, m.c)))
-                }));
+    let strong = |m: &&GsymMeta| m.flags & (1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK) == 0;
+    // An input can load sooner or later because of what it defines now, with all that it asks for.
+    let moves = !redefined.is_empty()
+        && (current.values().any(|c| c.asks.iter().any(asked))
+            || (state.iter().flat_map(|state| &state.objects))
+                .any(|object| bald_elf_replace_demand::strong_requests(object).any(|name| asked(&key(name))))
+            || (par.iter(&recorded))
+                .any(|&(_, entry)| entry.meta().iter().filter(strong).any(|m| asked(&(m.len, m.h, m.c)))));
+    let shifts = moves
+        || !differing.is_empty()
+            && (state.iter().flat_map(|state| &state.objects).any(placed_now)
+                || par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path)));
     if shifts && copies::contested(par, &recorded, named) {
         return Err("the edit may change which of several weak definitions the link loads first".into());
     }
     if shifts && bald_elf_replace_demand::unloaded::contended(par, shelf, changed, &named)? {
         return Err("the edit may change when the link asks for what a member defines that it did not load".into());
     }
-    if differing.is_empty() || ordered.is_empty() {
+    if ordered.is_empty() || differing.is_empty() && !moves {
         return Ok(());
     }
     // An input whose record does not say where it is may be anywhere.
@@ -255,6 +254,12 @@ pub fn unchanged(
         })
     };
     const ORDERED: &str = "the edit changes what it asks of an input whose place in the link orders its initializers";
+    if moves && par.iter(&recorded).any(|&(path, entry)| !named(path) && placed_in_order(entry)) {
+        return Err(ORDERED.into());
+    }
+    if differing.is_empty() {
+        return Ok(());
+    }
     // An edited input that a patch gave its first initializer: its record,
     // the full link's, has none.
     let gained = |object: &&bald_elf_replace_state::Object| {

@@ -41,7 +41,9 @@ impl Shelf<'_, '_, '_> {
     }
     /// The names (by the index's hash) the shared libraries define that may
     /// come before the last of `archives`. A library or an archive the
-    /// command line does not say the place of may.
+    /// command line does not say the place of may. To LLD every library
+    /// counts: one behind the archive takes the name from it if no object
+    /// ahead of the library asked, which the caller does not follow.
     pub(crate) fn settled_ahead<'p>(
         &self,
         par: &bald_par::Par,
@@ -52,7 +54,9 @@ impl Shelf<'_, '_, '_> {
         let mut settled = FxHashSet::default();
         for (path, data) in self.others.all(par)? {
             let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
-            if data.get(16..18) != Some(&ET_DYN.to_le_bytes()[..]) || self.place(path).is_some_and(|at| at > last) {
+            if data.get(16..18) != Some(&ET_DYN.to_le_bytes()[..])
+                || !self.context.lld() && self.place(path).is_some_and(|at| at > last)
+            {
                 continue;
             }
             let unreadable = || format!("{path} has dynamic symbols a patch cannot read");
