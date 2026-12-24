@@ -246,6 +246,7 @@ structure Kept (now : Bool) (s s' : Step.Section) : Prop where
   same : s' = { s with rank := s'.rank, align := s'.align }
   rank : s'.rank.val = RankFits.ranking now s
   align : s'.align = s.align ∨ s.flags &&& 1024#u64 ≠ 0#u64
+  divides : max 1 s.align.val ∣ max 1 s'.align.val
 
 private theorem bit {f : Std.U64} {n : Nat} (m : Std.U64) (is : m.val = 2^n) : f &&& m ≠ 0#u64 ↔ f.val.testBit n = true := by
   rw [ne_eq,UScalar.eq_equiv,UScalar.val_and,is]
@@ -401,7 +402,7 @@ theorem arranged (total : SectionKeys.Total σ)
     exact this.trans (.of_eq p.ids)
   · obtain ⟨t,g,r⟩ := p.done k (given s) (by exact (List.getElem?_eq_some_iff.mp f).1) (by rw [val]; simp [f])
     obtain ⟨u,h,e,c⟩ := q.same k t g
-    refine ⟨taken u,by rw [val]; simp [h],?_,?_,?_⟩
+    refine ⟨taken u,by rw [val]; simp [h],?_,?_,?_,?_⟩
     · rw [e,r.1]; rfl
     · show u.rank.val = _
       rw [e]; exact r.2
@@ -409,6 +410,20 @@ theorem arranged (total : SectionKeys.Total σ)
       · left; show u.align = s.align; rw [c,r.1]; rfl
       · right; have tls : t.flags &&& 1024#u64 ≠ 0#u64 := tls
         rw [r.1] at tls; exact tls
+    · show max 1 s.align.val ∣ max 1 u.align.val
+      rcases c with c|⟨tls,c⟩
+      · rw [c,r.1]; exact Nat.dvd_refl _
+      · have tls : t.flags &&& 1024#u64 ≠ 0#u64 := tls
+        rw [r.1] at tls
+        have le : s.align.val ≤ align.val := p.most k (given s) (List.getElem?_eq_some_iff.mp f).1 (by rw [val]; simp [f]) tls
+        obtain ⟨a,isA⟩ := two (I.aligns s (List.mem_of_getElem? f))
+        obtain ⟨b,isB⟩ : ∃ b, align.val = 2^b := by
+          rcases valid_ with z|v
+          · rw [z] at le; exact absurd le (by rw [isA]; simp)
+          · exact two v
+        rw [isA,isB] at le
+        rw [c,isA,isB,Nat.max_eq_right (Nat.one_le_two_pow),Nat.max_eq_right (Nat.one_le_two_pow)]
+        exact Nat.pow_dvd_pow 2 ((Nat.pow_le_pow_iff_right (by decide)).mp le)
   · rw [val] at m
     obtain ⟨u,mu,rfl⟩ := List.mem_map.mp m
     obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mu
