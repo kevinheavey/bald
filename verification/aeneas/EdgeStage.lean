@@ -327,8 +327,8 @@ theorem edges (laid : LoadStage.Laid before after a start) (is : Image after ima
       unfold fin at *; omega
     · obtain rfl : n = image.length - 1 := by omega
       rw [x] at at_; cases at_; exact le_rfl
-  have page (n : Nat) (h : n ≤ fin last) : n ≤ up (Boundaries.value a.loads .memoryEnd) := by
-    rw [top_]; exact le_trans h (up_spec _).1
+  have page (n : Nat) (h : n ≤ fin last) : n ≤ up (Boundaries.value a.loads .memoryEnd) + Named.spare j := by
+    rw [top_]; exact le_trans (le_trans h (up_spec _).1) (Nat.le_add_right ..)
   obtain ⟨k,o,ends,x,eq⟩ := t.code
   obtain ⟨k',d,ends',y,eq'⟩ := t.data
   have whole := data laid is u sits ends' y
