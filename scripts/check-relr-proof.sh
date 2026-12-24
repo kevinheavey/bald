@@ -603,7 +603,8 @@ check_static_images() (
     export out linker reference_lld
     reference_lld=$(cd scripts && python3 -c 'from reference_lld import reference_lld_dir; print(reference_lld_dir() / "ld.lld")')
     export clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
-    run_pool 3 <<'CHECKS'
+    # The histories run one after another and finish last, so they go first.
+    (renice -n 10 $BASHPID > /dev/null; run_pool 3) <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
     python3 verification/link_reference_malformed.py "$out/LinkReferenceMalformedMain" --bald "$linker"
