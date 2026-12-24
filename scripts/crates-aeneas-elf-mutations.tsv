@@ -794,3 +794,4 @@ RepeatsMixed	reloc-scan-loop	reloc-scan:src/lib.rs	    if items.len() > 8 {	    
 RepeatsDense	reloc-scan-loop	reloc-scan:src/got_demands.rs	*word |= mask;	*word = mask;	some (true, [5, 3, 4, 6])	some (true, [5, 3, 4, 3, 5, 6, 4, 3, 6])	DenseRepeats	classified_same
 RepeatsRelaxed	reloc-scan-loop	reloc-scan:src/lib.rs	dedup(&mut self.relaxed_imports);	self.relaxed_imports.clear();	some [7]	some []	ScanLists	deduped_same
 NumberedLibraries	dso-first-definition	src/lib.rs	_ => first_definition(self.dsos.iter().copied().enumerate(), name)	_ => first_definition(self.dsos.iter().copied().enumerate().map(|(at, dso)| (at + 1, dso)), name)	some 0	some 1	FirstLibrary	asks
+WeakFlags	reloc	src/lib.rs	&& global.visibility() == 0	&& global.visibility() != 0	[some 1, some 32]	[some 32, some 1]	GlobalFlags	global_flags

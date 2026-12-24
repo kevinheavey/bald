@@ -1360,6 +1360,39 @@ modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["class
 "bald_error.resolution" = "fun _ => ok ()"
 "bald_error.unsupported" = "fun _ => ok ()"
 
+# What the flags of a global say, and which words of the inputs the loader fills. The predicates about types of other architectures stay arbitrary.
+[reloc]
+labels = true
+roots = ["crate::global_flags_of", "crate::base_relative_site", "crate::irelative_site", "crate::symbolic_word_gidx"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_iplt_table::_", "bald_reloc_scan::GF_IFUNC", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_DYNAMIC", "bald_reloc_scan::GF_INTERPOSABLE", "bald_reloc_scan::GF_RELAXABLE", "bald_reloc_scan::GF_NOTEXT_WORD", "bald_reloc_scan::GF_UNDEFINED_WEAK", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type", "bald_elf_abi::SHN_UNDEF", "bald_elf_abi::SHN_ABS", "bald_elf_abi::_::is_undef", "bald_elf_abi::_::is_abs"]
+opaque = ["bald_got_key::_::hash"]
+types = [
+    "bald_gc_edges.parent.ParentWord",
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_name.NameHashKeys",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_input_storage.ArenaAlloc",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+]
+functions = ["bald_reloc_scan.loader_type_word", "bald_reloc_scan.tp_word"]
+cases = "LoaderWordsCases"
+modules = { Straight = [], AllPaths = [], GlobalFlags = ["global_flags"], LoaderWords = ["filled", "relative", "symbolic", "irelative"] }
+
+[reloc.models]
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+"hashbrown_1.table.HashTable" = "List T"
+"bald_global_name.ShortBytes" = "Slice Std.U8"
+
 # What the scan of a file returns: its lists without repeats. The hash of a key only decides where a set stores it.
 [reloc-scan-loop]
 labels = true
