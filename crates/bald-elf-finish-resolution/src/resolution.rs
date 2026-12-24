@@ -276,6 +276,7 @@ pub fn run<'link>(
                     if overlap_gc
                         && versions_bind_no_sections(&mid, files)
                         && assigned.iter().all(|name| !defined_in_section(&mid, name))
+                        && (resolve.symbols.ld_lld || defines_no_bounds(&mid, files))
                         && (resolve.symbols.ld_lld
                             || dsos.is_empty()
                             || !mid.shard_out.iter().any(|shard| shard.saw_common)) =>
@@ -649,6 +650,13 @@ fn gc_looks_up_many(pre: &bald_gc_pre::GcPre<'_>, files: &[FileRef<'_>]) -> bool
 /// section.
 fn defined_in_section(mid: &bald_resolve_shards::ResolveMid<'_>, name: &[u8]) -> bool {
     matches!(mid.lookup_def(name), Some(resolve_types::Definition::Section(_)))
+}
+
+/// Whether no input section defines `_end` or another name that GNU ld's
+/// default script takes from the inputs.
+fn defines_no_bounds(mid: &bald_resolve_shards::ResolveMid<'_>, files: &[FileRef<'_>]) -> bool {
+    bald_resolve_assign::bound_names(files.first().map_or(0, |file| file.e_machine))
+        .all(|name| !defined_in_section(mid, name))
 }
 
 /// Version folding in the resolution tail can bind a versioned name to a

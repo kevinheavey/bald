@@ -3022,6 +3022,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-par",
  "bald-rayon",
+ "bald-resolve-assign",
  "bald-resolve-dso-types",
  "bald-resolve-run",
  "bald-resolve-shards",

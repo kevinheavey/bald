@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-assign.workspace = true
 bald-memory-advice.workspace = true
 bald-layout-dyn-demand.workspace = true
 bald-dso-selection-policy.workspace = true

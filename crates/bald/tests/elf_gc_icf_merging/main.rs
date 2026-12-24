@@ -1,6 +1,7 @@
 //! Section garbage collection, ICF, SHF_MERGE, COMDAT groups, link-order metadata and start/stop markers.
 
 mod deep_script_alias_chains;
+mod default_script_bounds;
 mod elf32_unallocated_gc_sources;
 mod gc_frontier_reuse;
 mod gc_pipeline_small_members;

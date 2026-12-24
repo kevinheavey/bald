@@ -16,21 +16,28 @@ pub fn default_bounds<'link>(
     keys: &NameHashKeys,
     machine: u16,
 ) -> DefaultBounds {
-    let mut ids = Vec::new();
-    assign_bounds(shards, globals, keys, &[b"_edata", b"__bss_start", b"_end"], &mut ids);
-    match machine {
-        40 | 183 => {
-            let names: [&[u8]; 4] = [b"__bss_start__", b"__bss_end__", b"_bss_end__", b"__end__"];
-            assign_bounds(shards, globals, keys, &names, &mut ids);
-        }
-        243 => {
-            let names: [&[u8]; 4] = [b"__DATA_BEGIN__", b"__SDATA_BEGIN__", b"__BSS_END__", b"__global_pointer$"];
-            assign_bounds(shards, globals, keys, &names, &mut ids);
-        }
-        _ => {}
-    }
+    let mut ids = Vec::with_capacity(8);
+    assign_bounds(shards, globals, keys, &IMAGE_BOUNDS, &mut ids);
+    assign_bounds(shards, globals, keys, target_bounds(machine), &mut ids);
     DefaultBounds(ids)
 }
+
+/// The names that `default_bounds` takes from the inputs.
+pub fn bound_names(machine: u16) -> impl Iterator<Item = &'static [u8]> {
+    IMAGE_BOUNDS.iter().chain(target_bounds(machine)).copied()
+}
+
+fn target_bounds(machine: u16) -> &'static [&'static [u8]] {
+    match machine {
+        40 | 183 => &ARM_BOUNDS,
+        243 => &RISCV_BOUNDS,
+        _ => &[],
+    }
+}
+
+const IMAGE_BOUNDS: [&[u8]; 3] = [b"_edata", b"__bss_start", b"_end"];
+const ARM_BOUNDS: [&[u8]; 4] = [b"__bss_start__", b"__bss_end__", b"_bss_end__", b"__end__"];
+const RISCV_BOUNDS: [&[u8]; 4] = [b"__DATA_BEGIN__", b"__SDATA_BEGIN__", b"__BSS_END__", b"__global_pointer$"];
 
 fn assign_bounds<'link>(
     shards: &mut NameIndex<'_>,
