@@ -18,6 +18,7 @@ bald-input-types.workspace = true
 bald-layout-placement.workspace = true
 bald-reloc-records.workspace = true
 bald-reloc-scan.workspace = true
+bald-reloc-scan-eh.workspace = true
 bald-reloc-scan-loop.workspace = true
 
 [lints]

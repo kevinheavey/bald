@@ -1349,6 +1349,7 @@ bald-reloc-scan = { path = "crates/bald-reloc-scan", version = "17.0.0" }
 bald-reloc-scan-aarch64 = { path = "crates/bald-reloc-scan-aarch64", version = "14.0.0" }
 bald-reloc-scan-arm = { path = "crates/bald-reloc-scan-arm", version = "14.0.0" }
 bald-reloc-scan-dispatch = { path = "crates/bald-reloc-scan-dispatch", version = "7.0.0" }
+bald-reloc-scan-eh = { path = "crates/bald-reloc-scan-eh", version = "1.0.0" }
 bald-reloc-scan-eh-x86-64 = { path = "crates/bald-reloc-scan-eh-x86-64", version = "14.0.0" }
 bald-reloc-scan-i386 = { path = "crates/bald-reloc-scan-i386", version = "14.0.0" }
 bald-reloc-scan-loongarch64 = { path = "crates/bald-reloc-scan-loongarch64", version = "13.0.0" }

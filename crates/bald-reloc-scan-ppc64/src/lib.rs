@@ -42,8 +42,9 @@ use bald_reloc_records::Relocations;
 use bald_reloc_scan::{
     GF_DYNAMIC, GF_RELAXABLE, GF_UNDEFINED_WEAK, NarrowField, ScanInputs, ScanResult, check_narrow_field, pic_error,
 };
+use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{FileCx, RelocScan, Site, note_consumed, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, note_consumed, scan_file};
 use bald_resolve_types::{Definition, Resolution};
 use std::marker::PhantomData;
 

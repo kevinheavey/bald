@@ -15,6 +15,7 @@ bald-dso-aliases.workspace = true
 bald-got-key.workspace = true
 bald-reloc-records.workspace = true
 bald-elf-ppc64-abi.workspace = true
+bald-reloc-scan-eh.workspace = true
 bald-reloc-scan-loop.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true

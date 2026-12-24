@@ -17,6 +17,7 @@ bald-layout-placement.workspace = true
 anyhow.workspace = true
 bald-elf-types.workspace = true
 bald-elf-x86-64.workspace = true
+bald-reloc-scan-eh.workspace = true
 bald-reloc-scan-loop.workspace = true
 
 [lints]
