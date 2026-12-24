@@ -322,13 +322,13 @@ versions were wrong, and the same cases can come up in the proofs:
   relocation tables have no number of their own.
 * A symbol had the same number or one more. But each part with debug information gets a marker behind the local symbols, so the global ones move
   further. `Match.symbol` is the new number.
-* [Moved](../verification/LinkMoved.lean) says what an edit keeps. It leaves out the contents of groups, which list section numbers,
+* [Moved](../verification/LinkMoved.lean) says what an edit keeps. Its `kept` leaves out the contents of groups, which list section numbers (see `Regrouped`),
   of `.eh_frame`, whose repeated CIEs are merged, and of code with relocations, where TLS accesses get shorter. Each edit of the
   reference checks this on its own result, so [prepared_moved](../verification/LinkReferenceMoved.lean) proves it for all of them. A test there runs the check on a
   GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer.
   With `--wrap` a reference gets another name, and if the file has an entry with that name already, one entry stands for both. `Moved.symbols` has a case for these names
   only, and [LinkMovedNames](../verification/LinkMovedNames.lean) finds the new numbers by name. For all other links `Moved` says that the global symbols
-  stay the same ones, in the same order and with their names, apart from symbol versions.
+  stay the same ones, in the same order and with their names, apart from symbol versions. COMDAT groups keep their signatures and members too.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
   refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).

@@ -43,6 +43,24 @@ def touches (names : List ByteArray) (n : List Nat) : Bool :=
 /-- A name without its symbol version, which starts with `@`. -/
 def base (n : List Nat) : List Nat := n.takeWhile (· != 64)
 
+/-- The name of a group, without a version. -/
+def signature (b : ByteArray) (f : FileInfo) (s : Section) : Option (List Nat) :=
+  (f.symbols[s.info]?).bind fun x => match LinkObjects.groupName b f x with
+    | .ok n => some (base n)
+    | .error _ => none
+
+/-- A section of a group has its new number. The editor writes the tables of relocations again, so `place` says nothing about their numbers. -/
+def Member (f g : FileInfo) (place : Nat → Nat) (m n : Nat) : Prop :=
+  (∀ s, f.sections[m]? = some s → s.index = m → lasting s = true → n = place m) ∧
+    ∀ s, f.sections[m]? = some s → s.relocations = true → ∃ t, g.sections[n]? = some t ∧ t.relocations = true ∧ t.info = place s.info
+
+/-- `t` is the group `s` with the new numbers of its sections. -/
+structure Regrouped (wrap : List ByteArray) (b new : ByteArray) (f g : FileInfo) (place : Nat → Nat) (s t : Section) : Prop where
+  size : t.size = s.size
+  flags : number new t.start 4 = number b s.start 4
+  members : ∀ j < s.size/4 - 1, Member f g place (number b (s.start+4+j*4) 4) (number new (t.start+4+j*4) 4)
+  signature : wrap = [] → signature new g t = signature b f s
+
 /-- A global symbol. -/
 def Global (f : FileInfo) (i : Nat) (s : Relr.Elf.Objects.Symbol) : Prop := f.symbols[i]? = some s ∧ s.binding ≠ 0
 
@@ -58,6 +76,7 @@ structure Moved (wrap : List ByteArray) (b new : ByteArray) (f g : FileInfo) (pl
   onto : ∀ t ∈ g.sections.toList, lasting t = true → ∃ s ∈ f.sections.toList, lasting s = true ∧ t.index = place s.index
   kept : ∀ s ∈ f.sections.toList, lasting s = true → ∃ t, g.sections[place s.index]? = some t ∧ t.index = place s.index ∧
     keeps b new f g s t = true
+  groups : ∀ s ∈ f.sections.toList, lasting s = true → s.kind = 17 → ∀ t, g.sections[place s.index]? = some t → Regrouped wrap b new f g place s t
   /-- No section without relocations gets some. -/
   aimed : ∀ r ∈ g.sections.toList, r.relocations = true → ∃ q ∈ f.sections.toList, q.relocations = true ∧ r.info = place q.info
   symbols : ∀ (i : Nat) (s : Relr.Elf.Objects.Symbol), f.symbols[i]? = some s → ∃ t, g.symbols[symbol i]? = some t ∧
@@ -112,6 +131,16 @@ def symbolsBy (wrap : List ByteArray) (a : Array Nat) (symbol : Nat → Nat) (f 
     (t.info == s.info && t.value == s.value && t.size == s.size && (t.sect == placeIn a s.sect || !(s.sect == 0 || lasts f s.sect))) ||
       (touches wrap s.name && !lasts f s.sect && s.binding != 0 && t.binding != 0 && (lasts g t.sect || s.binding != 1 || t.binding == 1))
 
+def memberBy (f g : FileInfo) (place : Nat → Nat) (m n : Nat) : Bool :=
+  (f.sections[m]?).all fun s => (s.index != m || !lasting s || n == place m) &&
+    (!s.relocations || (g.sections[n]?).any fun t => t.relocations && t.info == place s.info)
+
+def groupsBy (wrap : List ByteArray) (place : Nat → Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
+  f.sections.toList.all fun s => !lasting s || s.kind != 17 || (g.sections[place s.index]?).all fun t =>
+    t.size == s.size && number new t.start 4 == number b s.start 4 &&
+      (List.range (s.size/4 - 1)).all (fun j => memberBy f g place (number b (s.start+4+j*4) 4) (number new (t.start+4+j*4) 4)) &&
+      (!wrap.isEmpty || signature new g t == signature b f s)
+
 /-- The global symbols are the same ones in the same order. -/
 def globalsBy (symbol : Nat → Nat) (f g : FileInfo) : Bool :=
   (globals f).map symbol == globals g &&
@@ -119,7 +148,7 @@ def globalsBy (symbol : Nat → Nat) (f g : FileInfo) : Bool :=
 
 /-- `a` is the table of new numbers of the sections, and `symbol` gives those of the symbols. -/
 def movedBy (wrap : List ByteArray) (a : Array Nat) (symbol : Nat → Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
-  sectionsBy a b new f g && symbolsBy wrap a symbol f g && (!wrap.isEmpty || globalsBy symbol f g)
+  sectionsBy a b new f g && groupsBy wrap (placeIn a) b new f g && symbolsBy wrap a symbol f g && (!wrap.isEmpty || globalsBy symbol f g)
 
 /-- The files in question have 64-bit little-endian words. Bald's claims are about no others. -/
 def moved (b new : ByteArray) : Bool :=
@@ -177,11 +206,29 @@ theorem globals_iff {f : FileInfo} {i : Nat} : i ∈ globals f ↔ ∃ s, Global
 
 theorem globals_rise (f : FileInfo) : (globals f).Pairwise (· < ·) := List.Pairwise.filter _ List.pairwise_lt_range
 
+theorem memberBy_sound {f g : FileInfo} {place : Nat → Nat} {m n : Nat} (ok : memberBy f g place m n = true) : Member f g place m n := by
+  unfold memberBy at ok
+  refine ⟨fun s at_ is ls => ?_,fun s at_ rel => ?_⟩ <;> rw [at_] at ok
+  · rw [Option.all_some,Bool.and_eq_true] at ok
+    simpa [is,ls] using ok.1
+  · rw [Option.all_some,Bool.and_eq_true] at ok
+    simpa [rel,Option.any_eq_true] using ok.2
+
+theorem groupsBy_sound {wrap : List ByteArray} {place : Nat → Nat} {b new : ByteArray} {f g : FileInfo} (ok : groupsBy wrap place b new f g = true) :
+    ∀ s ∈ f.sections.toList, lasting s = true → s.kind = 17 → ∀ t, g.sections[place s.index]? = some t → Regrouped wrap b new f g place s t := by
+  intro s ms ls group t at_
+  have := List.all_eq_true.mp ok s ms
+  rw [ls,at_,group] at this
+  simp only [Bool.not_true,Bool.false_or,bne_self_eq_false,Option.all_some,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,List.mem_range,
+    Bool.or_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff] at this
+  obtain ⟨⟨⟨one,two⟩,three⟩,four⟩ := this
+  exact ⟨one,two,fun j lt => memberBy_sound (three j lt),fun none_ => four.resolve_left fun h => h none_⟩
+
 theorem movedBy_sound {wrap : List ByteArray} {a : Array Nat} {symbol : Nat → Nat} {b new : ByteArray} {f g : FileInfo}
     (ok : movedBy wrap a symbol b new f g = true) : Moved wrap b new f g (placeIn a) symbol := by
   unfold movedBy at ok
-  rw [Bool.and_eq_true,Bool.and_eq_true] at ok
-  obtain ⟨⟨ok,symbols⟩,globals_⟩ := ok
+  rw [Bool.and_eq_true,Bool.and_eq_true,Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨ok,groups⟩,symbols⟩,globals_⟩ := ok
   unfold symbolsBy at symbols
   simp only [Bool.and_eq_true,List.all_eq_true,Option.any_eq_true,Option.all_eq_true,Bool.or_eq_true,beq_iff_eq,List.mem_range] at symbols
   have globals_ (none_ : wrap = []) : (globals f).map symbol = globals g ∧ ∀ i ∈ globals f, ∀ s, f.symbols[i]? = some s →
@@ -218,7 +265,7 @@ theorem movedBy_sound {wrap : List ByteArray} {a : Array Nat} {symbol : Nat → 
     · omega
     · exact small
   refine ⟨⟨zero,fun n big => ite_eq_left big⟩,small,fun s ms ls n same => ?_,fun s ms t mt ls lt => order s ms ls t mt lt,fun t mt lt => ?_,
-    fun s ms ls => ?_,fun r mr rel => ?_,fun i s here => ?_,fun none_ i s t here there => ?_,
+    fun s ms ls => ?_,groupsBy_sound groups,fun r mr rel => ?_,fun i s here => ?_,fun none_ i s t here there => ?_,
       fun none_ i j s t gi gj lt => ?_,fun none_ k t here => ?_⟩
   · have most := (kept s ms ls).1
     rcases Nat.lt_or_ge n (2^32) with lt | big
@@ -319,7 +366,7 @@ theorem Moved.trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Na
     obtain ⟨_,rfl⟩ := Array.getElem?_eq_some_iff.mp at_
     simp
   refine ⟨⟨by rw [one.fixed.1,two.fixed.1],fun n big => by rw [one.fixed.2 n big,two.fixed.2 n big]⟩,
-    fun n lt => two.small _ (one.small n lt),fun s ms ls n same => ?_,fun s ms t mt ls lt less => ?_,fun t mt lt => ?_,fun s ms ls => ?_,fun r mr rel => ?_,
+    fun n lt => two.small _ (one.small n lt),fun s ms ls n same => ?_,fun s ms t mt ls lt less => ?_,fun t mt lt => ?_,fun s ms ls => ?_,fun s ms ls group w at_ => ?_,fun r mr rel => ?_,
     fun i s here => ?_,fun none_ i s t gi there => ?_,fun none_ i j s t gi gj lt => ?_,fun none_ k t gk => ?_⟩
   · obtain ⟨t,mt,lt,_,eq,_⟩ := next s ms ls
     rw [← eq] at same
@@ -359,6 +406,26 @@ theorem Moved.trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Na
       · exact .inl (.inr (n6.trans k6))
       · exact .inr ⟨k2 ▸ n6.1,aim n6.2⟩
     · exact .inr k6
+  · obtain ⟨t,mt,lt,at1,is,keep⟩ := next s ms ls
+    have first := one.groups s ms ls group t at1
+    have kind : t.kind = 17 := by
+      unfold keeps at keep
+      simp only [Bool.and_eq_true,beq_iff_eq] at keep
+      omega
+    have second := two.groups t mt lt kind w (by rw [is]; exact at_)
+    refine ⟨second.size.trans first.size,second.flags.trans first.flags,fun j small => ?_,fun none_ => (second.signature rfl).trans (first.signature none_)⟩
+    have b1 := first.members j small
+    have b2 := second.members j (by rw [first.size]; exact small)
+    refine ⟨fun x at_ is lx => ?_,fun x at_ rel => ?_⟩
+    · have mx : x ∈ f.sections.toList := by rw [← Array.getElem?_toList] at at_; exact List.mem_of_getElem? at_
+      obtain ⟨y,_,ly,at1,iy,_⟩ := next x mx lx
+      rw [is] at at1 iy
+      have eq1 := b1.1 x at_ is lx
+      rw [eq1] at b2
+      exact b2.1 y at1 iy ly
+    · obtain ⟨y,at1,rel1,eq1⟩ := b1.2 x at_ rel
+      obtain ⟨z,at2,rel2,eq2⟩ := b2.2 y at1 rel1
+      exact ⟨z,at2,rel2,by rw [eq2,eq1]⟩
   · obtain ⟨r',mr',rel',eq⟩ := two.aimed r mr rel
     obtain ⟨o,mo,ro,eq'⟩ := one.aimed r' mr' rel'
     exact ⟨o,mo,ro,by rw [eq,eq']⟩
