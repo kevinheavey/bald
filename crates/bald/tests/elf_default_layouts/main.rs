@@ -8,6 +8,7 @@ mod default_script_insert;
 mod default_scripts_via_t;
 mod default_statement_bounds;
 mod early_header_provide_readiness;
+mod edges_like_the_proof_assumes;
 mod empty_insert_markers;
 mod empty_label_sections;
 mod empty_load_alignment;

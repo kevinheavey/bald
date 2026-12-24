@@ -461,7 +461,8 @@ given. Stream 85 should prove the first three:
 
 - `Closing`: after `.tbss`, or an empty section, come stored data with the same permissions. RELRO protects no code, and
   other memory follows what it protects. `EdgeStage.tight` then proves that no LOAD ends later than its sections (`Tight`), as
-  `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. Stream 85.
+  `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. A program whose only
+  writable memory is `.tbss` does not meet them. The first stream 85 session derives them from the order of the sections.
 - `Usual`, `Stocked` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
   one run, and there is no large data. Streams 83 and 85.
 - `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
@@ -469,6 +470,9 @@ given. Stream 85 should prove the first three:
   no option gives a section an address.
 - `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
+
+[A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual`, `Stocked`, `Closing`, `Ends` and `Split` for static,
+position-independent and shared links. Open: `Edges` in LLD mode, which the claim leaves out.
 
 [LocalStage](../verification/aeneas/LocalStage.lean) does the same for local symbols of files without IFUNCs, whose values
 `visit` in `bald-layout-local-value` stores. It takes as given that the driver calls it with the finished tables for each
