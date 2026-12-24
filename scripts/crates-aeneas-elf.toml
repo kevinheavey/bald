@@ -1389,8 +1389,8 @@ modules = { Straight = [], AllPaths = [], GlobalFlags = ["global_flags"], Loader
 # Which copies share their room, and how large it is. What a name stands for in its library is an input of the theorem.
 [layout-dyn-copies]
 labels = true
-roots = ["crate::assign", "crate::share_with_aliases"]
-include = ["bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_dynamic::SharedObject", "bald_dso_definitions::DsoSym"]
+roots = ["crate::assign", "crate::share_with_aliases", "crate::finish", "crate::_::place_after"]
+include = ["bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_dynamic::SharedObject", "bald_dso_definitions::DsoSym", "bald_arithmetic::align_up_pow2"]
 opaque = ["crate::copied_object"]
 types = [
     "bald_dso_definitions.Definitions",
@@ -1402,7 +1402,7 @@ types = [
 ]
 functions = ["copied_object"]
 cases = "CopyRoomsCases"
-modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], MapLooks = [], CopyRooms = ["assigned", "aliased"] }
+modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"] }
 
 [layout-dyn-copies.models]
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
