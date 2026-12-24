@@ -3,20 +3,14 @@ import GotLookup
 import LoopRounds
 import LoopRun
 import Straight
+import MapLooks
 /-! The table of the IFUNCs: each has a slot, and names of one IFUNC can share it. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases
 set_option linter.unusedSimpArgs false
 namespace IfuncSlots
+open MapLooks
 open bald_got_key (GotTarget)
 open bald_iplt_table (IpltTable IpltSlotId)
-
-/-- What a map says of a key. -/
-def look {K V : Type} [DecidableEq K] (m : std.collections.hash.map.HashMap K V) (k : K) : Option V := (m.entries.find? fun e => decide (k = e.1)).map (·.2)
-
-theorem look_push {K V : Type} [DecidableEq K] (m : std.collections.hash.map.HashMap K V) (k j : K) (v : V) :
-    look ⟨(k,v) :: m.entries⟩ j = if j = k then some v else look m j := by
-  unfold look
-  by_cases h : j = k <;> simp [h]
 
 theorem target_eq (a b : GotTarget) : bald_got_key.GotTarget.Insts.CoreCmpEq.partialEqInst.eq a b = ok (decide (a = b)) := by
   have := GotTables.key_eq (.Addr a) (.Addr b)
@@ -90,38 +84,7 @@ theorem added {Same : GotTarget → GotTarget → Prop} (refl : ∀ k, Same k k)
 /-- Finding a key in a map, with the equality of the names. -/
 theorem searched {V : Type} (m : std.collections.hash.map.HashMap GotTarget V) (k : GotTarget) :
     std.collections.hash.map.search (core.borrow.Borrow.Blanket GotTarget) bald_got_key.GotTarget.Insts.CoreCmpEq k m.entries = ok (look m k) :=
-  std.collections.hash.map.HashMap.get.spec _ _ m k id (fun _ _ => rfl) (target_eq k)
-
-/-- Taking the entries of a key out of a map. -/
-theorem look_without {K V : Type} [DecidableEq K] (m : std.collections.hash.map.HashMap K V) (k j : K) :
-    look ⟨m.entries.filter fun e => decide (k ≠ e.1)⟩ j = if j = k then none else look m j := by
-  unfold look
-  rw [List.find?_filter]
-  by_cases x : j = k
-  · subst x
-    simp only [ite_true,Option.map_eq_none_iff,List.find?_eq_none]
-    intro e _
-    by_cases y : j = e.1 <;> simp [y]
-  · simp only [x,ite_false]
-    congr 2
-    funext e
-    by_cases y : j = e.1
-    · subst y; simp [Ne.symm x]
-    · simp [y]
-
-private theorem filtered {K V : Type} [DecidableEq K] (eq : K → K → Result Bool) (k : K) (same : ∀ x, eq k x = ok (decide (k = x))) (l : List (K × V)) :
-    l.foldrM (fun e es => do let b ← eq k e.1; ok (if b then es else e :: es)) [] = ok (l.filter fun e => decide (k ≠ e.1)) := by
-  induction l with
-  | nil => rfl
-  | cons e l ih =>
-    rw [List.foldrM_cons,ih]
-    by_cases x : k = e.1
-    · rw [List.filter_cons_of_neg (by simp [x])]
-      simp only [bind_ok,same]
-      simp [x]
-    · rw [List.filter_cons_of_pos (by simp [x])]
-      simp only [bind_ok,same]
-      simp [x]
+  found _ m k (target_eq k)
 
 theorem inserted {K V : Type} [DecidableEq K] (eq : core.cmp.Eq K) (m : std.collections.hash.map.HashMap K V) (k : K) (v : V)
     (same : ∀ x, eq.partialEqInst.eq k x = ok (decide (k = x))) {S H : Type} {b c} :
@@ -129,7 +92,7 @@ theorem inserted {K V : Type} [DecidableEq K] (eq : core.cmp.Eq K) (m : std.coll
       ∀ j, look m' j = if j = k then some v else look m j := by
   refine ⟨⟨(k,v) :: m.entries.filter fun e => decide (k ≠ e.1)⟩,?_,fun j => ?_⟩
   · have old : std.collections.hash.map.search (core.borrow.Borrow.Blanket K) eq k m.entries = ok (look m k) :=
-      std.collections.hash.map.HashMap.get.spec _ _ m k id (fun _ _ => rfl) same
+      found _ m k same
     simp only [std.collections.hash.map.HashMap.insert,old,bind_ok]
     erw [filtered _ k same m.entries]
     simp only [bind_ok]
