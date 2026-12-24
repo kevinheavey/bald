@@ -19,6 +19,7 @@ import sys
 import tarfile
 import time
 import tomllib
+import traceback
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
@@ -527,7 +528,11 @@ def keep(place, record, capture, work, seen):
             store.parent.mkdir(parents=True, exist_ok=True)
             part = store.with_name(f"{name}-{os.getpid()}")
             part.write_bytes(data)
-            part.replace(store)
+            try:
+                part.replace(store)
+            except PermissionError:
+                # Another worker is storing the same bytes.
+                part.unlink()
     archive = place / "inputs.tar"
     if archive.exists() and not record["lld_status"]:
         with tarfile.open(archive) as tar:
@@ -645,7 +650,11 @@ def main():
             print(f"## {port}: finished before", flush=True)
             continue
         path = build.results / f"{re.sub(r'\W+', '-', port).strip('-')}.json"
-        result = build.port(port)
+        try:
+            result = build.port(port)
+        except Exception:
+            # A fault of this script's: say so, and go on with the other ports.
+            result = {"port": port, "status": "script failed", "problems": [], "notes": traceback.format_exc().splitlines()}
         save(path, result)
         report(result)
         failed += result["status"] != "ok"
