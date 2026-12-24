@@ -3,7 +3,7 @@ import ParLaws
 import StoredOffsets
 
 /-! The order of SHF_LINK_ORDER inputs in their output section: by the output section that they describe, then by the offset
-there, then as in the input. Inputs that describe nothing come first with GNU ld and last with LLD. -/
+there, then as in the input. If they describe several output sections, GNU ld goes by address, and so does the key (`key_address`). Inputs that describe nothing come first with GNU ld and last with LLD. -/
 open Aeneas Aeneas.Std Result
 open bald_layout_bin_order
 namespace LinkedSort
@@ -102,6 +102,15 @@ theorem less {x y : Linked} (le : key x ≤ key y) (same : x.last = y.last) :
   rw [same] at le
   omega
 
+/-- The key that `apply_link_order` gives an input when the records describe several output sections: with GNU ld, the address. -/
+theorem key_address (x : Place) (offset : Std.U64) (fits : x.address.val + offset.val < 2^64) :
+    ∃ k, Place.key x false offset = ok k ∧ k.1.val = x.address.val + offset.val ∧ k.2 = x.rank := by
+  refine ⟨(core.num.U64.wrapping_add x.address offset,x.rank),by simp [Place.key,lift],?_,rfl⟩
+  show (core.num.U64.wrapping_add x.address offset).val = _
+  rw [core.num.U64.wrapping_add_val_eq,UScalar.size_def]
+  exact Nat.mod_eq_of_lt fits
+
+#print axioms key_address
 #print axioms sort_exact
 #print axioms less
 

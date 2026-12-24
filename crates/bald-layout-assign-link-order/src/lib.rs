@@ -5,6 +5,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_layout_assign_sections::{SectionOptions, prepare as prepare_once};
 use bald_layout_assign_state::Prepared;
+use bald_layout_bin_order::Place;
 use bald_layout_bin_types::Bin;
 use bald_layout_dyn::DynShape;
 use bald_layout_placement::Deletions;
@@ -43,9 +44,10 @@ pub fn prepare<'link>(
         let mut prepared =
             prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded, folds))?;
         let sections = &mut prepared.layout.sections;
-        let mut ranks: Vec<_> = sections.outsecs.iter().map(|section| section.addr).collect();
+        let mut places: Vec<_> =
+            sections.outsecs.iter().map(|section| Place { address: section.addr, rank: section.addr }).collect();
         for (rank, section) in sections.order.iter().enumerate() {
-            ranks[section.index()] = rank as u64;
+            places[section.index()].rank = rank as u64;
         }
         let targets = bald_layout_bin_ordering::apply_link_order(
             par,
@@ -55,7 +57,7 @@ pub fn prepare<'link>(
             &mut sections.outsecs,
             &mut sections.placements,
             (options.image.incremental.uses_slots(), true, false),
-            Some(&ranks),
+            Some(&places),
         )?;
         sections.link_order_targets.extend(targets);
         return Ok(prepared);
@@ -73,8 +75,8 @@ pub fn prepare<'link>(
             options,
             (deletions, folded, folds),
         )?;
-        // GNU ld sorts by the linked section's load address, ld.lld by its
-        // run-time address; both break ties by output order.
+        // GNU ld sorts by the load address of what is described, ld.lld by the
+        // run-time address of its output section. Ties go by output order.
         let sections = &candidate.layout.sections;
         let mut ranks = vec![u64::MAX; sections.outsecs.len()];
         for (rank, section) in sections.order.iter().enumerate() {
@@ -84,9 +86,9 @@ pub fn prepare<'link>(
             .map(|(i, s)| (if options.lld { s.addr } else { s.lma.get() }, ranks[i], i))
             .collect();
         keyed.sort_unstable();
-        let mut addresses = vec![0; keyed.len()];
-        for (position, &(_, _, section)) in keyed.iter().enumerate() {
-            addresses[section] = position as u64;
+        let mut places = vec![Place { address: 0, rank: 0 }; keyed.len()];
+        for (position, &(address, _, section)) in keyed.iter().enumerate() {
+            places[section] = Place { address, rank: position as u64 };
         }
         let before: Vec<_> = bin.placements.iter().map(|p| p.to_vec()).collect();
         let targets = bald_layout_bin_ordering::apply_link_order(
@@ -97,7 +99,7 @@ pub fn prepare<'link>(
             &mut bin.outsecs.secs,
             &mut bin.placements,
             (options.image.incremental.uses_slots(), options.lld, false),
-            Some(&addresses),
+            Some(&places),
         )?;
         if before
             .iter()

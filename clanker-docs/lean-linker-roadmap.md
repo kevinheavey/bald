@@ -1363,9 +1363,10 @@ These parts have no proof about Rust yet:
 - **Records in the order of what they describe.** `LinkedOrder` derives `linked` from `Packed`, and [LinkedRows](../verification/aeneas/LinkedRows.lean)
   derives `Packed` from the three functions that `apply_link_order` in `bald-layout-bin-ordering` calls for each output section: `sort_linked`
   ([LinkedSort](../verification/aeneas/LinkedSort.lean)), `offsets::assign` and `store`. Open: that `apply_link_order` gives them the right rows
-  (`Rows`, `rooms`) and stores what they return, and `Climbs` for records that describe several output sections. For those,
-  `bald-layout-assign-link-order` repeats the layout and sorts by the addresses of the last one until no record moves, so `Climbs` should
-  follow from where that loop stops.
+  (`Rows`, `rooms`) and stores what they return. Records that describe several output sections go by address, as with GNU ld
+  (`Place::key`, `climbs_addressed`). Bald went by output section first, which is wrong where sections share addresses: `.tbss` and sections
+  that are not loaded. For such records `bald-layout-assign-link-order` repeats the layout until no record moves. Open: that the addresses it
+  sorted by are those of the layout it returns. All others describe one output section (`climbs_alone`).
 - **How far the addresses go.** `OrdinaryStage.placed` puts the sections and LOADs between the base and the end of all memory (`Held`), and bounds
   that end by the base, the headers, 20 page pairs, the sizes and alignments of the output sections and what a lazy GOT needs.
   `LoadBody.spent` counts what each section can add, [LoadCosts](../verification/aeneas/LoadCosts.lean) adds it up (RELRO ends once, one

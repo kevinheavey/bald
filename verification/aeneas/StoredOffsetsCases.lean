@@ -25,4 +25,10 @@ def LinkedOrder : Option (List Nat) :=
   | .ok rows => some (rows.val.map fun r => let sec : Std.U32 := r.input.section; sec.val)
   | _ => none
 
+/-- Offset 8 in a section at 100 with rank 3: the key with GNU ld and with LLD. -/
+def LinkedKey : List (Option (Nat × Nat)) := [false,true].map fun lld =>
+  match (Place.key ⟨100#u64,3#u64⟩ lld 8#u64).match with
+  | .ok k => some (k.1.val,k.2.val)
+  | _ => none
+
 end StoredOffsetsCases

@@ -205,12 +205,29 @@ pub fn assign(geometry: &mut [(u64, u64)], output: &[u8]) -> Result<u64> {
 pub struct Linked {
     /// GNU ld puts inputs that describe nothing first, and LLD puts them last.
     pub last: bool,
-    /// The place of the output section it describes among the others.
+    /// The place of the output section it describes among the others, or see `Place::key`.
     pub rank: u64,
-    /// The offset in that output section.
+    /// The offset in that output section, or see `Place::key`.
     pub offset: u64,
     pub input: InputSectionId,
     pub target: OutputSectionId,
+}
+
+/// Where a finished layout put an output section.
+#[derive(Clone, Copy)]
+pub struct Place {
+    pub address: u64,
+    /// Its place among all output sections by address.
+    pub rank: u64,
+}
+
+impl Place {
+    /// The rank and the offset for `Linked` of an input that describes `offset` in this section.
+    /// GNU ld goes by the address of what is described, also where output sections share addresses
+    /// (.tbss and sections that are not loaded). LLD goes by output section first.
+    pub fn key(self, lld: bool, offset: u64) -> (u64, u64) {
+        if lld { (self.rank, offset) } else { (self.address.wrapping_add(offset), self.rank) }
+    }
 }
 
 /// Put inputs in the order of what they describe.

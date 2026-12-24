@@ -6,7 +6,8 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_constructors::sort_gnu_inits;
 use bald_layout_bin_names::{InitPriority, init_priority};
 use bald_layout_bin_order::{
-    Linked, collect_call_graph, lay_out, lay_out_reordered, place_first, slot_advance, sort_linked, write_symbol_order,
+    Linked, Place, collect_call_graph, lay_out, lay_out_reordered, place_first, slot_advance, sort_linked,
+    write_symbol_order,
 };
 use bald_layout_bin_script::splitmix64;
 use bald_layout_bin_section_order as section_order;
@@ -485,7 +486,7 @@ pub fn apply_link_order(
     outsecs: &mut [OutputSection],
     placements: &mut [&mut [Placement]],
     (incremental, lld, defer_mixed): (bool, bool, bool),
-    addresses: Option<&[u64]>,
+    addresses: Option<&[Place]>,
 ) -> Result<Vec<LinkOrderTarget>> {
     let mut link_order_targets: Vec<LinkOrderTarget> = Vec::new();
     if !link_order_inputs.is_empty() {
@@ -633,15 +634,18 @@ pub fn apply_link_order(
             }
             let by_rank = mixed && !lld && plans.is_empty();
             par.iter_mut(&mut linked).for_each(|row| {
-                row.rank = match addresses {
-                    Some(addresses) => addresses[row.target.index()],
-                    None if by_rank => {
-                        let s = &outsecs[row.target];
-                        let rank = bald_layout_script_order::rank::section_rank(&s.name, s.flags, s.sh_type);
-                        (u64::from(rank) << 32) | u64::from(row.target.get())
+                if let Some(places) = addresses {
+                    // An input that describes nothing has no address either.
+                    if row.last != lld {
+                        (row.rank, row.offset) = places[row.target.index()].key(lld, row.offset);
                     }
-                    None => u64::from(row.target.get()),
-                };
+                } else if by_rank {
+                    let s = &outsecs[row.target];
+                    let rank = bald_layout_script_order::rank::section_rank(&s.name, s.flags, s.sh_type);
+                    row.rank = (u64::from(rank) << 32) | u64::from(row.target.get());
+                } else {
+                    row.rank = u64::from(row.target.get());
+                }
             });
             sort_linked(par, &mut linked);
             if let Some(target) = if lld { linked.iter().find(describes).map(|row| row.target) } else { target_sec } {
