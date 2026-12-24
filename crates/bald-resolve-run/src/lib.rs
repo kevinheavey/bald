@@ -1,17 +1,17 @@
 //! Parallel final ELF symbol resolution.
 use anyhow::Result;
-use bald_args_diagnostics::{ResolveError, ResolveErrorKind};
+use bald_args_diagnostics::ResolveErrorKind;
 use bald_args_elf::{UndefAction, Unresolved};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileId, FileRef, GlobalId};
-use bald_resolve_section_names as section_names;
+use bald_input_types::FileRef;
+use bald_resolve_assign::order::{Plan, settle};
+use bald_resolve_defsym::explicit::{self, Installer};
 use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardLists, UndefinedClassification};
 use bald_resolve_shards::ResolveMid;
-use bald_resolve_types::{
-    Definition, Global, RANK_UNDEF, Resolution, StrongReference, intern_extra, lookup_gidx, visibility_name,
-};
+use bald_resolve_types::Resolution;
 use bald_script_gc_roots::ScriptReads;
-use bald_undefined_collect::candidates::{Candidate, CandidateRules, undefined_candidates};
+mod steps;
+
 /// Link options shared by ELF resolution and its merge and classification step.
 #[derive(Clone, Copy)]
 pub struct ResolveOptions<'a> {
@@ -64,29 +64,6 @@ pub struct ResolveInputs<'a, 'link> {
     pub phys_start_stop: bool,
 }
 
-/// Script expression reads are references that take up `PROVIDE` definitions.
-#[derive(Clone, Copy)]
-pub struct UndefinedDiagnosticInputs<'a, 'link> {
-    pub gc_sections: bool,
-    pub pic: bool,
-    pub relocatable: bool,
-    pub script: Option<&'a bald_script_sections::Sections>,
-    pub discarded: &'a [Option<Vec<bool>>],
-    pub files: &'a [FileRef<'link>],
-    pub unresolved: Unresolved,
-    pub undef_action: UndefAction,
-    pub ignore_unresolved: &'a [String],
-    /// `--require-defined` names; a forced reference outside this list is a
-    /// plain `-u`, which may stay undefined.
-    pub require_defined: &'a [String],
-    /// A shared library (not `-r`) cannot import an unprovided
-    /// `name@VERSION`, so no unresolved-symbols policy waives it.
-    pub shared: bool,
-    pub no_undefined: bool,
-    /// ld.lld's driver: a symbol named only by R_*_NONE is no reference.
-    pub ld_lld: bool,
-    pub debug: bald_layout_bin_names::DebugOutput,
-}
 /// Globals few enough that `merge_mid` copies them.
 const SMALL_GLOBALS: usize = 1 << 16;
 /// Concatenate the shard-local tables and rebase every encoded global index.
@@ -122,194 +99,6 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> MergedResolution<'l
         tls_candidates,
     }
 }
-/// A forced root affects extraction but is not itself a diagnostic site.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DiagnosticOrigin {
-    File(FileId),
-    Expression,
-}
-impl DiagnosticOrigin {
-    fn from_reference(reference: StrongReference, live_file: Option<usize>) -> Option<Self> {
-        match reference {
-            StrongReference::Forced => live_file.map(|i| Self::File(FileId::from_usize_unchecked(i))),
-            StrongReference::File(file) => Some(Self::File(file)),
-            StrongReference::Expression => Some(Self::Expression),
-        }
-    }
-}
-
-/// Confirm unresolved candidates are actually relocation-referenced, then
-/// apply the requested ignore/warn/report/fail policy.
-#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
-fn diagnose_undefined<'link>(
-    par: &bald_par::Par,
-    diagnostics: &bald_args_diagnostics::Diagnostics,
-    candidates: Vec<Candidate>,
-    globals: &[Global<'link>],
-    file_globals: &[&'link mut [GlobalId]],
-    inputs: UndefinedDiagnosticInputs<'_, 'link>,
-    strong_dynamic_references: &mut Vec<GlobalId>,
-    errors: &mut Vec<bald_args_diagnostics::ResolveError>,
-) {
-    if candidates.is_empty() {
-        return;
-    }
-    // Only candidate globals matter. Mark them, then find their live and discarded
-    // references with one parallel pass over each file's relocations.
-    let mut candidate = vec![false; globals.len()];
-    for (index, ..) in &candidates {
-        candidate[index.index()] = true;
-    }
-    let (referenced, discarded_references, locations) = bald_undefined_collect::collect(
-        par,
-        bald_undefined_collect::Inputs {
-            files: inputs.files,
-            file_globals,
-            globals,
-            discarded: inputs.discarded,
-            candidate: &candidate,
-            script: inputs.script,
-            ld_lld: inputs.ld_lld,
-            need_dead: candidates.iter().any(|&(_, _, visibility)| visibility != 0),
-            debug: inputs.debug,
-        },
-    );
-    let mut warnings = Vec::new();
-    let mut reports = Vec::new();
-    let (mut gnu_pending, mut gnu_hidden) = (Vec::new(), Vec::new());
-    let lines = bald_undefined_references::lines::LineCache::new(inputs.ld_lld);
-    let references = |sites| {
-        let symbol = |name: &[u8]| diagnostics.symbol(name).into();
-        bald_undefined_references::lld_references(inputs.files, (sites, &lines), symbol)
-    };
-    for (index, reference, visibility) in candidates {
-        let global = &globals[index.index()];
-        // A --defsym alias may have defined this name after classification.
-        if global.rank != RANK_UNDEF {
-            continue;
-        }
-        let Some(reference) = reference else {
-            if let Some(&file) = referenced.get(&index) {
-                errors.push(ResolveError::other(format!(
-                    "undefined symbol: {}\n>>> referenced by {}",
-                    diagnostics.symbol(global.name()),
-                    inputs.files[file].name
-                )));
-            }
-            continue;
-        };
-        // A plain -u only roots extraction and collection; ld and mold leave
-        // an unsatisfied one undefined without complaint. A live reference
-        // from an object is still one, as in ld and lld.
-        let live_file = referenced.get(&index).copied();
-        let Some(reference) = DiagnosticOrigin::from_reference(reference, live_file) else { continue };
-        if matches!(reference, DiagnosticOrigin::File(_))
-            && live_file.is_none()
-            && (visibility == 0 || inputs.ld_lld || inputs.gc_sections || discarded_references.contains(&index))
-        {
-            strong_dynamic_references.extend(matches!(global.def, Definition::WeakUndef).then_some(index));
-            continue;
-        }
-        if visibility != 0 {
-            // lld: "undefined hidden symbol: p" and who refers to it; GNU ld:
-            // "hidden symbol `p' isn't defined".
-            let (kind, name) = (visibility_name(visibility), diagnostics.symbol(global.name()));
-            let sites = locations.get(&index);
-            let text = if !inputs.ld_lld {
-                // After the references, as GNU ld has it.
-                gnu_pending.extend(
-                    sites.into_iter().flat_map(|s| s.sites.iter().enumerate()).map(|(n, &site)| (site, n, index, 0)),
-                );
-                gnu_hidden.push(format!("{kind} symbol `{name}' isn't defined"));
-                continue;
-            } else if let Some(sites) = sites {
-                format!("undefined {kind} symbol: {name}{}", references(sites))
-            } else if let DiagnosticOrigin::File(file) = reference {
-                format!("undefined {kind} symbol: {name}\n>>> referenced by {}", inputs.files[file.index()].name)
-            } else {
-                format!("undefined {kind} symbol: {name}")
-            };
-            if inputs.ld_lld && inputs.undef_action == UndefAction::ReportOnly {
-                warnings.push(text);
-            } else {
-                errors.push(ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text));
-            }
-            continue;
-        }
-        let referenced_by = match reference {
-            DiagnosticOrigin::Expression => "linker script expression",
-            DiagnosticOrigin::File(file) => inputs.files[file.index()].name,
-        };
-        // A shared library cannot record an unprovided version requirement.
-        let unwaivable = inputs.shared && bald_byte_search::find(b'@', global.name()).is_some();
-        let ignored = match inputs.unresolved {
-            Unresolved::IgnoreAll => true,
-            Unresolved::IgnoreInObjectFiles => {
-                matches!(reference, DiagnosticOrigin::File(_))
-            }
-            Unresolved::Default | Unresolved::ReportAll | Unresolved::IgnoreInSharedLibs => false,
-        } || inputs.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name());
-        if ignored && !unwaivable {
-            continue;
-        }
-        let text = match (inputs.ld_lld, reference, locations.get(&index)) {
-            (true, DiagnosticOrigin::File(_), Some(sites)) => {
-                format!("undefined symbol: {}{}", diagnostics.symbol(global.name()), references(sites))
-            }
-            (false, DiagnosticOrigin::File(_), Some(sites)) => {
-                let bucket = match inputs.undef_action {
-                    _ if unwaivable => 0,
-                    UndefAction::Fail => 0,
-                    UndefAction::Warn => 1,
-                    UndefAction::ReportOnly => 2,
-                };
-                // Every reference GNU ld prints, the sixth saying more follow.
-                gnu_pending.extend(sites.sites.iter().enumerate().map(|(n, &site)| (site, n, index, bucket)));
-                continue;
-            }
-            _ => {
-                format!("undefined symbol: {}\n>>> referenced by {}", diagnostics.symbol(global.name()), referenced_by)
-            }
-        };
-        match inputs.undef_action.diagnostic(inputs.ld_lld) {
-            _ if unwaivable => errors.push(ResolveError::other(text)),
-            UndefAction::Fail => errors.push(ResolveError::other(text)),
-            UndefAction::Warn => warnings.push(text),
-            UndefAction::ReportOnly => reports.push(text),
-        }
-    }
-    warnings.sort();
-    reports.sort();
-    // GNU ld reports in reference order, with an `in function` line only
-    // when the function changes from the last reference it reported.
-    gnu_pending.sort_unstable_by_key(|&(site, ordinal, ..)| (site, ordinal));
-    let mut last = None;
-    for (site, ordinal, index, bucket) in gnu_pending {
-        let symbol = |name: &[u8]| diagnostics.symbol(name).into_owned();
-        let name = symbol(globals[index.index()].name());
-        let line = (site, ordinal);
-        let text = bald_undefined_references::gnu_reference(
-            (inputs.files, &lines),
-            line,
-            (&name, bucket == 1),
-            symbol,
-            &mut last,
-        );
-        match bucket {
-            0 => errors.push(ResolveError::other(text)),
-            1 => warnings.push(text),
-            _ => reports.push(text),
-        }
-    }
-    errors.extend(gnu_hidden.into_iter().map(|text| ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text)));
-    for text in warnings {
-        diagnostics.warn(format_args!("{text}"));
-    }
-    for text in reports {
-        // GNU ld reports it as it would an error, and writes the output.
-        diagnostics.recovered_error(format_args!("{text}"));
-    }
-}
 /// Merge shards, rebase file indices, install explicit definitions and classify imports.
 pub fn resolve_finish<'link>(
     par: &bald_par::Par,
@@ -320,10 +109,7 @@ pub fn resolve_finish<'link>(
     let ResolveInputs {
         options,
         storage,
-        excluded_libraries,
-        excluded_lto,
         files,
-        discarded,
         dsos,
         needed,
         dynamic,
@@ -333,9 +119,9 @@ pub fn resolve_finish<'link>(
         script_reads,
         phys_start_stop,
         version_script,
+        ..
     } = inputs;
     let ResolveOptions {
-        explicit_undefined,
         lto_ir,
         has_lto,
         lazy_definitions,
@@ -344,18 +130,15 @@ pub fn resolve_finish<'link>(
         magic,
         pic,
         relocatable,
-        allocate_common,
         allow_multiple_definitions,
         noinhibit_exec,
         lld_duplicates,
         defsyms,
         defsym_aliases,
-        no_undefined,
-        unresolved,
         symbols,
-        undef_action,
         wrap,
         script: script_layout,
+        ..
     } = *options;
     if !relocatable {
         bald_elf_reserved_symbols::check_table_bases(&mid, files, symbols.ld_lld, pic && !allow_multiple_definitions)?;
@@ -399,28 +182,19 @@ pub fn resolve_finish<'link>(
     let MergedResolution {
         name_hash_keys,
         mut globals,
-        mut file_globals,
+        file_globals,
         mut shards,
-        mut errors,
-        mut positional_history,
+        errors,
+        positional_history,
         has_common,
-        mut undefined,
-        mut tls_candidates,
+        undefined,
+        tls_candidates,
     } = merge_mid(mid, spare);
     let mut values = bald_resolve_types::GlobalValues::default();
-    let merged_len = globals.len();
+    let first = globals.len();
     if lld_duplicates && !wrap.is_empty() {
         bald_resolve_wrap_metadata::apply(par, files, wrap, &file_globals, &mut shards, name_hash_keys, &mut globals);
     }
-    let default_bounds = gnu_bounds.then(|| {
-        bald_resolve_assign::default_bounds(
-            &mut shards,
-            &mut globals,
-            name_hash_keys,
-            files.first().map_or(0, |file| file.e_machine),
-        )
-    });
-    let merged_len = if symbols.ld_lld { merged_len } else { globals.len() };
     if symbols.ld_lld {
         bald_resolve_wrappers::intern(
             storage,
@@ -431,7 +205,6 @@ pub fn resolve_finish<'link>(
             lto_ir.map_or(&[], |ir| ir.strong_wrapped_definitions.as_slice()),
         );
     }
-    let literal_roots = undefined_names;
     let real_roots = symbols
         .ld_lld
         .then(|| {
@@ -501,183 +274,67 @@ pub fn resolve_finish<'link>(
             })
         });
     let script_reads = refined_reads.as_ref().unwrap_or(script_reads);
-    let injected = bald_resolve_defsym::explicit::inject(
-        &mut shards,
-        (&mut globals, &mut values),
-        name_hash_keys,
-        bald_resolve_defsym::explicit::Inputs {
-            duplicate_warnings: noinhibit_exec.then_some(diagnostics),
-            lld: symbols.ld_lld,
-            aliases: defsym_aliases,
-            dsos,
-            needed,
-            storage,
-            defsyms,
-            just_symbols,
-            files,
-            script_symbols,
-            script: (!symbols.ld_lld).then_some(script_layout).flatten(),
-            script_reads,
-            lazy_definitions,
-            undefined: undefined_names,
-            version_nodes,
-        },
-        &mut errors,
-        &mut tls_candidates,
-    );
-    // Aliases demand their targets, including linker-created bounds.
-    storage.with_arena(|arena| {
-        for (_, target) in defsym_aliases {
-            let target = arena.aligned_copy(target.as_bytes());
-            intern_extra(&mut shards, &mut globals, name_hash_keys, target);
-        }
+    let installer = Installer::new(explicit::Inputs {
+        duplicate_warnings: noinhibit_exec.then_some(diagnostics),
+        lld: symbols.ld_lld,
+        aliases: defsym_aliases,
+        dsos,
+        needed,
+        storage,
+        defsyms,
+        just_symbols,
+        files,
+        script_symbols,
+        script: (!symbols.ld_lld).then_some(script_layout).flatten(),
+        script_reads,
+        lazy_definitions,
+        undefined: undefined_names,
+        version_nodes,
     });
-    // GNU's default script PROVIDEs this even when only a DSO references it.
-    if executable_start {
-        intern_extra(&mut shards, &mut globals, name_hash_keys, b"__executable_start");
-    }
-    // Define DSO-provided standard bounds and DSO-referenced section markers.
-    if !relocatable {
-        let standard = (bald_resolve_types::STANDARD_LINKER_SYMBOLS.iter()).filter(|&&name| {
-            standard_symbols
-                && lookup_gidx(&shards, name_hash_keys, name).is_none()
-                && dsos.iter().any(|dso| dso.defs.contains_key(name))
-        });
-        // An executable defines the standard bounds a shared library merely
-        // references, as GNU ld's default script PROVIDEs them (gold PR
-        // 20963).
-        let referenced = standard_symbols && !shared;
-        let is_standard = |name: &[u8]| referenced && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name);
-        let dso_names: Vec<&[u8]> = bald_dynamic::export_candidates_where(par, (dsos, needed), |name| {
-            bald_resolve_types::start_stop_target(name).is_some() || is_standard(name)
-        });
-        let mut referenced_standard: Vec<&[u8]> = Vec::new();
-        for &name in dso_names.iter().filter(|name| is_standard(name)) {
-            if !referenced_standard.contains(&name) {
-                referenced_standard.push(name);
-            }
-        }
-        let markers = section_names::dso_markers(par, files, &dso_names);
-        for name in standard.copied().chain(referenced_standard).chain(markers).collect::<Vec<_>>() {
-            storage.with_arena(|arena| {
-                intern_extra(&mut shards, &mut globals, name_hash_keys, arena.aligned_copy(name));
-            });
-        }
-    }
-    for dso in dsos.iter().filter(|dso| dso.has_variant_cc) {
-        let definitions = dso.defs.iter(par).filter_map(|(&name, symbol)| symbol.variant_cc().then_some(name));
-        let references = dso.refs.iter().filter_map(|symbol| symbol.variant_cc.then_some(symbol.name));
-        for name in definitions.chain(references) {
-            if let Some(global) = lookup_gidx(&shards, name_hash_keys, name) {
-                globals[global.index()].variant_cc = true;
-            }
-        }
-    }
-
-    undefined.extend((merged_len..globals.len()).map(GlobalId::from_usize_unchecked));
-    // `-r` preserves spellings for the final link, as GNU ld does.
-    let dynamic_defaults = if may_version && !relocatable {
-        bald_resolve_symver::fold_versions(
-            par,
-            (&mut globals, &mut values),
-            &mut file_globals,
-            bald_resolve_symver::SymverInputs {
-                storage,
-                lazy_definitions: lazy_default_versions,
-                excluded_libraries,
-                excluded_lto,
-                dsos,
-                needed,
-                duplicate_warnings: noinhibit_exec.then_some(diagnostics),
-                files,
-                shards: &mut shards,
-                name_hash_keys,
-                version_script,
-                allow_multiple_definitions,
-                lld_duplicates,
-                defsym_aliases,
-                defsyms,
-                tls_candidates: &mut tls_candidates,
-                positional_history: &mut positional_history,
-            },
-            &mut errors,
-        )
-    } else {
-        bald_resolve_symver::dynamic_defaults::Pending::default()
+    let mut rest = steps::Rest {
+        par,
+        diagnostics,
+        inputs,
+        script_layout,
+        facts: steps::Facts { may_version, executable_start, standard_symbols },
+        keys: name_hash_keys,
+        installer,
+        first,
+        undefined,
+        file_globals,
+        errors,
+        positional_history,
+        tls_candidates,
+        injected: Default::default(),
+        dynamic_defaults: Default::default(),
+        classified: Default::default(),
+        linker_aliases: Vec::new(),
+        alias_globals: Vec::new(),
     };
-    // Elect definitions and diagnose versioned duplicates with their input
-    // binding before transferring __real_ reference binding to the result.
-    if symbols.ld_lld && !wrap.is_empty() {
-        bald_resolve_wrap_metadata::transfer(
-            par,
-            files,
-            dsos.iter().flat_map(|dso| &dso.refs).map(|r| (r.name, r.kind == bald_dynamic::DsoRefKind::Strong)),
-            wrap,
-            literal_roots.iter().map(|name| name.as_bytes()),
-            &shards,
-            name_hash_keys,
-            &mut globals,
-        );
-    }
-    // Explicit LLD aliases retain input visibility, not the automatic anchor's
-    // provisional hidden visibility assigned during undefined classification.
-    let header_alias_visibility = (symbols.ld_lld
-        && defsym_aliases.iter().any(|(name, _)| name.as_bytes() == b"__ehdr_start"))
-    .then(|| lookup_gidx(&shards, name_hash_keys, b"__ehdr_start"))
-    .flatten()
-    .map(|index| (index, globals[index.index()].visibility));
+    let plan = Plan { bounds: gnu_bounds, numbers: defsyms, forced: undefined_names };
+    storage.with_arena(|arena| {
+        settle(arena, &mut shards, &mut globals, &mut values, name_hash_keys, &plan, &mut rest);
+    });
+    let steps::Rest {
+        undefined,
+        mut file_globals,
+        mut errors,
+        positional_history,
+        mut tls_candidates,
+        injected,
+        dynamic_defaults,
+        classified,
+        linker_aliases,
+        alias_globals,
+        ..
+    } = rest;
     let UndefinedClassification {
-        mut start_stop_defined,
+        start_stop_defined,
         mut strong_dynamic_references,
         start_stop_renamed,
         tls_candidates: dynamic_tls_candidates,
         mut absolute_defined,
-    } = {
-        bald_resolve_bind_undefined::classify::<true>(
-            par,
-            &mut globals,
-            &undefined,
-            bald_resolve_bind_undefined::Inputs {
-                script_layout,
-                script_symbols,
-                explicit_undefined: &|name| explicit_undefined.iter().any(|root| root.as_bytes() == name),
-                files,
-                discarded,
-                dsos,
-                shared,
-                magic,
-                dynamic,
-                pic,
-                relocatable,
-                no_undefined,
-                unresolved,
-                undef_action,
-                symbols,
-                phys_start_stop,
-                standard_symbols,
-            },
-        )
-    };
-    if let Some((index, visibility)) = header_alias_visibility {
-        globals[index.index()].visibility = visibility;
-    }
-    let (mut linker_aliases, alias_globals) = bald_resolve_defsym::resolve_defsym_aliases(
-        storage,
-        name_hash_keys,
-        bald_resolve_defsym::DefsymAliases {
-            aliases: defsym_aliases,
-            relocatable,
-            allocate_common,
-            inherit_visibility: !symbols.ld_lld,
-        },
-        &mut shards,
-        (&mut globals, &mut values),
-        &mut start_stop_defined,
-        &mut errors,
-    );
-    if let Some(bounds) = default_bounds {
-        bounds.restore(&mut globals, &mut linker_aliases);
-    }
+    } = classified;
     tls_candidates.extend(dynamic_tls_candidates);
     dynamic_defaults.apply(
         par,
@@ -770,49 +427,6 @@ pub fn resolve_finish<'link>(
         globals,
         values,
     })
-}
-
-/// Diagnose references only after COMDAT selection and section garbage collection.
-pub fn diagnose_live_undefined<'link>(
-    par: &bald_par::Par,
-    diagnostics: &bald_args_diagnostics::Diagnostics,
-    resolution: &mut Resolution<'link>,
-    inputs: UndefinedDiagnosticInputs<'_, 'link>,
-) -> Result<()> {
-    let refused = [Unresolved::ReportAll, Unresolved::IgnoreInSharedLibs].contains(&inputs.unresolved);
-    let rules = CandidateRules {
-        relocatable: inputs.relocatable,
-        ld_lld: inputs.ld_lld,
-        versions_bind: inputs.ld_lld || inputs.pic || inputs.shared,
-        reports_imports: inputs.shared && inputs.undef_action != UndefAction::Fail && (inputs.no_undefined || refused),
-    };
-    let candidates = undefined_candidates(
-        &resolution.globals,
-        (&resolution.undefined, resolution.undefined_tail),
-        &resolution.start_stop_defined,
-        &rules,
-    );
-    let mut errors = Vec::new();
-    if let Err(error) =
-        bald_dso_selection_policy::required::check(inputs.require_defined, resolution, false, |_| false, diagnostics)
-    {
-        errors.push(ResolveError::other(error));
-    }
-    let inputs_ld_lld = inputs.ld_lld;
-    diagnose_undefined(
-        par,
-        diagnostics,
-        candidates,
-        &resolution.globals,
-        &resolution.file_globals,
-        inputs,
-        &mut resolution.strong_dynamic_references,
-        &mut errors,
-    );
-    if !errors.is_empty() {
-        return Err(bald_error::resolution(diagnostics.undefined_errors(errors, inputs_ld_lld)));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -552,7 +552,7 @@ pub fn run<'link>(
         ignored: ignore_unresolved,
     };
     check(diag, &resolution, files, lto_undefined, gc.enabled.then_some(discarded.as_slice()), policy)?;
-    let diagnostic_inputs = bald_resolve_run::UndefinedDiagnosticInputs {
+    let diagnostic_inputs = bald_undefined_diagnose::UndefinedDiagnosticInputs {
         gc_sections: gc.enabled,
         pic: resolve.pic,
         relocatable: resolve.relocatable,
@@ -568,7 +568,8 @@ pub fn run<'link>(
         ld_lld: resolve.symbols.ld_lld,
         debug: pre_layout.strip_debug,
     };
-    if let Err(error) = bald_resolve_run::diagnose_live_undefined(par, diag, &mut resolution, diagnostic_inputs) {
+    if let Err(error) = bald_undefined_diagnose::diagnose_live_undefined(par, diag, &mut resolution, diagnostic_inputs)
+    {
         // A library edited after linking can keep a stale `.gnu.hash`; GNU ld
         // and LLD read `.dynsym` and bind the name, so the link runs again
         // without the tables (`bald_dso_gnu_hash::retrying_without_tables`).

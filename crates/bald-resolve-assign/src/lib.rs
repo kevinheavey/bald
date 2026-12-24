@@ -1,4 +1,5 @@
 //! Names that the command line or GNU ld's default script assigns.
+pub mod order;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkArena;
 use bald_input_types::{GlobalId, SymbolValue};
@@ -6,24 +7,19 @@ use bald_resolve_types::{
     Definition, Global, GlobalValues, NameIndex, RANK_STRONG, RANK_UNDEF, StrongReference, intern_extra,
 };
 
-/// The GNU default script's unconditional assignments follow command-line
-/// definitions. Keep their IDs so the final restore needs no name lookups.
-pub struct DefaultBounds(Vec<GlobalId>);
-
-pub fn default_bounds<'link>(
+/// The bounds that GNU ld's default script takes on this machine only. The
+/// others are in `order::settle`.
+pub fn assign_target_bounds<'link>(
     shards: &mut NameIndex<'_>,
     globals: &mut Vec<Global<'link>>,
     keys: &NameHashKeys,
     machine: u16,
-) -> DefaultBounds {
-    let mut ids = Vec::with_capacity(8);
-    let [data_end, bss_start, image_end] = IMAGE_BOUNDS;
-    assign_image_bounds(shards, globals, keys, (data_end, bss_start, image_end), &mut ids);
-    assign_bounds(shards, globals, keys, target_bounds(machine), &mut ids);
-    DefaultBounds(ids)
+    ids: &mut Vec<GlobalId>,
+) {
+    assign_bounds(shards, globals, keys, target_bounds(machine), ids);
 }
 
-/// The names that `default_bounds` takes from the inputs.
+/// The names that GNU ld's default script takes from the inputs.
 pub fn bound_names(machine: u16) -> impl Iterator<Item = &'static [u8]> {
     IMAGE_BOUNDS.iter().chain(target_bounds(machine)).copied()
 }
@@ -36,7 +32,10 @@ fn target_bounds(machine: u16) -> &'static [&'static [u8]] {
     }
 }
 
-const IMAGE_BOUNDS: [&[u8]; 3] = [b"_edata", b"__bss_start", b"_end"];
+const DATA_END: &[u8] = b"_edata";
+const BSS_START: &[u8] = b"__bss_start";
+const IMAGE_END: &[u8] = b"_end";
+const IMAGE_BOUNDS: [&[u8]; 3] = [DATA_END, BSS_START, IMAGE_END];
 const ARM_BOUNDS: [&[u8]; 4] = [b"__bss_start__", b"__bss_end__", b"_bss_end__", b"__end__"];
 const RISCV_BOUNDS: [&[u8]; 4] = [b"__DATA_BEGIN__", b"__SDATA_BEGIN__", b"__BSS_END__", b"__global_pointer$"];
 
@@ -80,17 +79,6 @@ fn assign_bound<'link>(
 fn define_by_linker(global: &mut Global<'_>) {
     global.def = Definition::LinkerDefined;
     global.rank = RANK_STRONG;
-}
-
-impl DefaultBounds {
-    /// Evaluate earlier aliases first, preserving their observations of an
-    /// explicit definition, then install the default's final bound value.
-    pub fn restore<'link>(self, globals: &mut [Global<'link>], aliases: &mut Vec<(&'link [u8], &'link [u8])>) {
-        if !aliases.is_empty() {
-            aliases.retain(|(name, _)| !self.0.iter().any(|id| globals[id.index()].name() == *name));
-        }
-        define_all(globals, &self.0);
-    }
 }
 
 fn define_all(globals: &mut [Global<'_>], ids: &[GlobalId]) {

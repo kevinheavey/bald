@@ -620,6 +620,11 @@ The suite replaced 379 Kani harnesses:
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
   and `_end`. The step that chooses more bounds for ARM and RISC-V is not translated.
+- [OrderedNames](../verification/aeneas/OrderedNames.lean): `settled` gives the final definition of every name once the objects are
+  read, for the order of steps in `bald_resolve_assign::order::settle`. GNU ld's default bounds win over everything, then the
+  last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
+  one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
+  assumed to change nothing.
 - [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.

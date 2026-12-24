@@ -1529,6 +1529,7 @@ bald-tlsdesc = { path = "crates/bald-tlsdesc", version = "19.0.0" }
 bald-tlsdesc-types = { path = "crates/bald-tlsdesc-types", version = "15.0.0" }
 bald-toolchain-proof = { path = "crates/bald-toolchain-proof", version = "12.0.0" }
 bald-undefined-collect = { path = "crates/bald-undefined-collect", version = "1.0.0" }
+bald-undefined-diagnose = { path = "crates/bald-undefined-diagnose", version = "1.0.0" }
 bald-undefined-references = { path = "crates/bald-undefined-references", version = "5.0.0" }
 bald-veneer-bins = { path = "crates/bald-veneer-bins", version = "19.0.0" }
 bald-veneer-boundaries = { path = "crates/bald-veneer-boundaries", version = "3.0.0" }
