@@ -86,3 +86,67 @@ fn a_patched_object_keeps_the_locals_a_full_link_lists() {
         }
     }
 }
+
+/// LLD lists an object's absolute locals and leaves out the compiler's
+/// `@feat.00` mark. A patched table must gain and lose them as a new one does.
+#[test]
+fn a_patch_lists_the_absolute_symbols_a_full_link_does() {
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-nm"));
+    const LOCALS: [&str; 5] = ["", ".set level, 5\n", ".set level, 7\n", ".set level, 5\n.set other, 9\n", ""];
+    const MARK: &str = ".globl \"@feat.00\"\n.set \"@feat.00\", 0\n";
+    const LOCAL_MARK: &str = ".set \"@feat.00\", 0\n";
+    for target in &TARGETS {
+        let inputs = FixtureInputs::new(target);
+        for mark in [LOCAL_MARK, MARK] {
+            let fixture = inputs.fixture();
+            let compile = |name: &str, tail: &str| {
+                fixture.compile(name, format!("{mark}.text\n.globl {name}\n{name}: ret\n{tail}"));
+            };
+            let link = |prefix: &str| {
+                let output = Command::new(bald_executable())
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .args(["/debug:symtab", "/subsystem:console", "/safeseh:no", "/entry:entry"])
+                    .args(crate::support::RETAIN_INPUTS)
+                    .arg(format!("/machine:{}", target.machine))
+                    .arg(format!("/out:{}", fixture.exe(prefix).display()))
+                    .args(["start.obj", "edited.obj", "kept.obj"].map(|name| fixture.path(name)))
+                    .env("BALD_CACHE", fixture.path(&format!("{prefix}.cache")))
+                    .output()
+                    .unwrap();
+                let log = String::from_utf8_lossy(&output.stderr).into_owned();
+                assert!(output.status.success(), "{}: {log}", target.target);
+                log
+            };
+            // Addresses can differ, but not an absolute symbol's value.
+            let symbols = |prefix: &str| {
+                let output = output_ok(
+                    command_in("llvm-nm", fixture.path("")).args(["--format=posix", &format!("{prefix}.exe")]),
+                    "llvm-nm",
+                );
+                let mut symbols: Vec<_> = std::str::from_utf8(&output.stdout)
+                    .unwrap()
+                    .lines()
+                    .map(|line| {
+                        let fields: Vec<_> = line.split_whitespace().collect();
+                        let absolute = fields[1].eq_ignore_ascii_case("a");
+                        fields[..if absolute { 3 } else { 2 }].join(" ")
+                    })
+                    .collect();
+                symbols.sort_unstable();
+                symbols
+            };
+            let reference = if target.machine == "x86" { "_entry" } else { "entry" };
+            fixture
+                .compile("start", format!(".text\n.globl {reference}\n{reference}: ret\n.data\n.rva edited, kept\n"));
+            compile("kept", ".set level, 5\n");
+            for (step, tail) in LOCALS.iter().enumerate() {
+                compile("edited", &format!("{tail}.long {step}\n"));
+                let log = link("warm");
+                assert_eq!(log.contains("patch-link:"), step != 0, "{} {step}: {log}", target.target);
+                let _ = std::fs::remove_file(fixture.path("fresh.cache"));
+                link("fresh");
+                assert_eq!(symbols("warm"), symbols("fresh"), "{} {mark:?} {step}", target.target);
+            }
+        }
+    }
+}

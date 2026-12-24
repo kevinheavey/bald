@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
-//! Which object a local of the COFF symbol table belongs to.
+//! Which object a local of the COFF symbol table belongs to, which section an
+//! address is in, and which names the inputs refer to.
 
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_LABEL, IMAGE_SYM_CLASS_STATIC};
-use bald_pe_incr_state::state::State;
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_LABEL, IMAGE_SYM_CLASS_STATIC};
+use bald_pe_incr_state::state::{State, name_key};
+use bald_pe_incr_tables::headers::Headers;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// The contributions of the image before the patch: (start, end, object).
@@ -73,6 +75,12 @@ impl<'a> Labels<'a> {
         let at = owners.iter().position(|&owner| self.state.objects.get(owner).is_some_and(|o| o.detail.is_none()))?;
         Some(owners.swap_remove(at))
     }
+
+    /// An object that defines the absolute local `key` (see
+    /// `bald_pe_incr_symbol_policy::absolute_local`), once for each.
+    pub fn take_absolute(&mut self, key: u128) -> Option<usize> {
+        self.owners.get_mut(&key)?.pop()
+    }
 }
 
 /// The names of the locals `object` defines at the starts of sections with
@@ -107,4 +115,41 @@ fn touches(state: &State, owner: usize, rva: u64) -> bool {
         Some(detail) => detail.sections.iter().any(|s| covers(s.out, s.off, s.capacity)),
         None => object.ranges.iter().any(|&(out, off, len)| covers(out, off, len)),
     }
+}
+
+/// Whether an input refers to `name`.
+pub fn referred(state: &State, objects: &[(usize, CoffObject<'_>)], name: &[u8]) -> bool {
+    // An import's slot is listed if only its jump is used, by the plain name.
+    name.strip_prefix(b"__imp_").is_some_and(|plain| referred(state, objects, plain))
+        || !state.movable(name_key(name))
+        || objects.iter().any(|(_, object)| {
+            object.symbols.iter().any(|s| {
+                s.section_number <= 0
+                    && matches!(
+                        s.storage_class,
+                        IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
+                    )
+                    && object.symbol_name(s) == name
+            })
+        })
+}
+
+/// The place of `rva` in the image's sections: its offset and section number.
+pub fn locate(headers: &Headers, state: &State, rva: u64) -> Option<(u32, i16)> {
+    headers.sections.iter().enumerate().find_map(|(i, s)| {
+        let size =
+            state.outputs.iter().find(|o| o.rva == u64::from(s.rva)).map_or(u64::from(s.virtual_size), |o| o.size);
+        if u64::from(s.rva) <= rva && rva < u64::from(s.rva) + size.max(1) {
+            Some((u32::try_from(rva - u64::from(s.rva)).ok()?, i16::try_from(i + 1).ok()?))
+        } else {
+            None
+        }
+    })
+}
+
+/// [`locate`] for a definition in the output section `out`.
+pub fn locate_definition(headers: &Headers, state: &State, rva: u64, out: u32) -> Option<(u32, i16)> {
+    let output = state.outputs.get(out as usize)?;
+    let (number, _) = headers.section_at(output.rva)?;
+    Some((u32::try_from(rva.checked_sub(output.rva)?).ok()?, i16::try_from(number + 1).ok()?))
 }

@@ -20747,6 +20747,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
+ "bald-pe-incr-tables",
  "rustc-hash",
 ]
 
