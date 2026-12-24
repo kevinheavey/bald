@@ -470,7 +470,10 @@ def check (l : Layout) (entry : List Nat) : Except String Unit := do
         | some c => (r.offset-c.back,c.code.length)
         | none => (r.offset,(formula r.kind).elim 0 fun f => f.2.1)
       for i in [first:first+size] do relocated := relocated.set! i true
-      if gone then gone := false; continue
+      if gone then
+        gone := false
+        test (l.gone x o s n) s!"{where_}: not in the replaced code"
+        continue
       if r.kind == 0 then continue
       gone := c.any (·.call)
       let some (t,kind) := g.refers o r.symbol | throw s!"{where_}: no symbol"

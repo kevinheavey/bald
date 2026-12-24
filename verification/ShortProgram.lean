@@ -193,8 +193,11 @@ def Layout.address (l : Layout) (x : Inputs) : Target → Nat
   | .common n => l.common n
   | .open_ n weak => if (purpose x n).isNone && weak then 0 else l.names n
 
-/-- The thread-local template. -/
-def template (b : ByteArray) : Option Header := (headers b).find? (·.kind == 7)
+/-- The thread-local template. There can only be one. -/
+def template (b : ByteArray) : Option Header :=
+  match (headers b).filter (·.kind == 7) with
+  | [h] => some h
+  | _ => none
 
 /-- The thread pointer, as if the template itself were the block of the thread. The block ends there. -/
 def threadPointer (b : ByteArray) : Nat := (template b).elim 0 fun h => up (max 1 h.align) (h.address+h.size)
@@ -438,8 +441,10 @@ def Layout.change (o s n : Nat) : Option Change := do
   let r ← x[o]!.relocs[s]![n]?
   (changes l.gap r.kind (fun i => byte x[o]!.bytes ((x.at_ (o,s)).offset+i)) r.offset)[c]?
 
-/-- The relocation before this one had a call behind it, and the linker replaced both together. -/
-def Layout.gone (o s n : Nat) : Bool := n != 0 && (l.change x o s (n-1)).any (·.call)
+/-- Relocation `n` belongs to a call that the linker replaced together with the relocation before it. -/
+def Layout.gone (o s n : Nat) : Bool :=
+  let at_ := fun i => (x[o]!.relocs[s]![i]?.map (·.offset)).getD 0
+  n != 0 && (l.change x o s (n-1)).any fun c => c.call && at_ (n-1) < at_ n && at_ n+c.back < at_ (n-1)+c.code.length
 
 /-- Relocation `n` of a kept section: its field, or the code that replaces it, leads to the definition of its symbol. -/
 def Linked (o s n : Nat) (r : Reloc) : Prop :=
