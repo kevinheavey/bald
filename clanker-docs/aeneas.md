@@ -450,6 +450,12 @@ The suite replaced 379 Kani harnesses:
   ([ParseLto](../verification/aeneas/ParseLto.lean), [ParseSlim](../verification/aeneas/ParseSlim.lean)) and the groups
   ([GroupErrors](../verification/aeneas/GroupErrors.lean)). These proofs start from a run that returned an error, so they need
   no bound on the length of a loop.
+- [ReturnsObject](../verification/aeneas/ReturnsObject.lean): `object_file` does not panic and its loops end, for a file that the
+  reference reads. [ParseReturns](../verification/aeneas/ParseReturns.lean) has the tactics: `through` goes over code whose calls
+  all return, `called` closes a call with the lemmas marked `returns`, and `looped` needs a number that each step lowers.
+  Write a lemma with a side condition as `refine lemma ?_; simp`. With `exact lemma (by simp)`, `simp` also runs for each call
+  that the lemma does not fit, which took 40 of 56 seconds. [ReturnsOutside](../verification/aeneas/ReturnsOutside.lean) lists what
+  is assumed. [ObjectParses](../verification/aeneas/ObjectParses.lean) concludes that `object_file` accepts every object that is not malformed.
 - [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
   reference decodes it to the same rows, for any table, and no symbol is above the maximum that
   it returns. The model of `MaybeUninit` fails on a slot that was not written.

@@ -13,7 +13,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 /-- Large COMMON symbols become ordinary ones. -/
 def common (s : Sym) : Sym := if s.st_shndx.val = 0xff02 then {s with st_shndx := 0xfff2#u16} else s
 
-private theorem mapped_all {T U F : Type} {fn : core.ops.function.FnMut F T U} {f : F} {g : T → U}
+theorem mapped_all {T U F : Type} {fn : core.ops.function.FnMut F T U} {f : F} {g : T → U}
     (call : ∀ x, fn.call_mut f x = ok (g x,f)) {I} {it : core.iter.traits.iterator.Iterator I T} {i xs}
     (h : it.Yields i xs) : (core.iter.traits.iterator.IteratorMap it fn).Yields ⟨i,f⟩ (xs.map g) := by
   induction h with
@@ -302,6 +302,7 @@ structure SymbolsOf (d : Slice Std.U8) (sections : List Shdr) (scan : SectionSca
     (scan.shndx_ext = none → t.shndx_ext.val = []) ∧
     ∀ p, scan.shndx_ext = some p → ∃ y, sections[p.1.val]? = some y ∧
       IndicesAt d.val y t.symbols.val.length t.shndx_ext.val
+  first : t.first_global.val ≤ t.symbols.val.length
 
 private theorem plain {l : List Sym} (h : ∀ (j : Nat) x, j < l.length → l[j]? = some x → x.st_shndx.val ≠ 0xff02) :
     l = l.map common := by
@@ -370,7 +371,7 @@ theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows 
     obtain ⟨_,h⟩ := h
     cases same h
     exact ⟨fun _ => ⟨by simpa [Std.Array.to_slice,Std.Array.empty] using all,by simp [Std.Array.to_slice,Std.Array.empty]⟩,
-      by simp [table]⟩
+      by simp [table],by simp⟩
   | some i =>
     rw [table] at h
     dsimp only at h
@@ -417,7 +418,11 @@ theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows 
     rw [narrowed (by omega)] at len
     peel h with fg cast
     cases same cast
-    skip h with _fg
+    skip h with few
+    have few : x.sh_info.val ≤ raw.val.length := by
+      have few : ¬(UScalar.cast .Usize q : Std.Usize).val < (UScalar.cast .Usize x.sh_info : Std.Usize).val := few
+      rw [widened,narrowed (by omega)] at few
+      omega
     have finish {names m ext : _} {t : SymbolTables (σ := σ)} (moved : m = raw.val.map common)
         (a : t.symbols.val = m) (b : t.first_global.val = x.sh_info.val) (c : t.strtab = names)
         (strings : StringsAt hs.data hs.sections.val x.sh_link.val names)
@@ -425,7 +430,7 @@ theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows 
         (none_ : scan.shndx_ext = none → ext = [])
         (some_ : ∀ p, scan.shndx_ext = some p → ∃ y, hs.sections.val[p.1.val]? = some y ∧
           IndicesAt hs.data.val y raw.val.length ext) : SymbolsOf hs.data hs.sections.val scan t := by
-      refine ⟨fun e => (by rw [table] at e; cases e),?_⟩
+      refine ⟨fun e => (by rw [table] at e; cases e),?_,by rw [b,a,moved,List.length_map]; exact few⟩
       intro j e
       cases table.symm.trans e
       refine ⟨x,here,stride,⟨raw.val,by omega,tab,a.trans moved⟩,b,c ▸ strings,fun e => d.trans (none_ e),?_⟩

@@ -56,6 +56,46 @@ theorem read_slots {s : Slice (Option T)} {out : Slice T} {xs : List T} (full : 
     simp [full]
   · simp at h
 
+/-- A step that goes on keeps the state of the loop. -/
+theorem fill_step {inst : core.ops.function.FnMut F Std.Usize (core.result.Result T E)} {n : Nat} {f : F} {begin_ start_}
+    (keeps : ∀ i r g, inst.call_mut f i = ok (r,g) → g = f) :
+    ∀ x y : Enumerate (IterMut (Option T)) × (Enumerate (IterMut (Option T)) → Enumerate (IterMut (Option T))) × F, (∃ xs, Filled inst f n x.1 x.2.1 x.2.2 xs) →
+    (match x with | (it,back,g) => bald_input_storage.LinkStorage.try_fill_loop.body inst begin_ start_ it back g) = ok (.cont y) →
+    (∃ xs, Filled inst f n y.1 y.2.1 y.2.2 xs) ∧ n - y.1.iter.i < n - x.1.iter.i := by
+  rintro ⟨it,back,g⟩ y ⟨xs,inv⟩ run
+  simp only [bald_input_storage.LinkStorage.try_fill_loop.body] at run
+  peel run with r step
+  obtain ⟨o,it',restore⟩ := r
+  obtain ⟨rfl,_⟩ | ⟨x,rfl,lt,still,next_,count,set_⟩ := slot_step step
+  · peel run with s' got_
+    simp at run
+  peel run with r call
+  obtain ⟨r,g'⟩ := r
+  cases inv.same
+  cases keeps _ _ _ call
+  peel run with cf go
+  obtain ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
+  case inr => peel run with r1 left; simp at run
+  peel run with w wrote
+  cases same wrote
+  cases same run
+  have place : it.iter.i = xs.length := inv.at_
+  have slots_ : it.iter.slice.val.length = n := inv.slots
+  refine ⟨⟨xs ++ [v],⟨rfl,fun i x get => ?_,by rw [still]; exact slots_,by simp [next_,place],by simp [count,inv.count],by simp; omega,fun e len => ?_⟩⟩,by dsimp only; omega⟩
+  · rw [List.getElem?_append] at get
+    split at get
+    · exact inv.made i x get
+    · obtain ⟨rfl⟩ : i = xs.length := by
+        have := (List.getElem?_eq_some_iff.mp get).1
+        simp at this; omega
+      simp at get
+      exact ⟨it.count,inv.count,get ▸ call⟩
+  · dsimp only
+    rw [inv.writes _ (by rw [set_]; simp [len]),set_,place]
+    have : xs.length < e.iter.slice.val.length := by omega
+    rw [List.drop_eq_getElem_cons (by simpa using this),List.drop_set_of_lt (by omega)]
+    simp
+
 /-- Every element is what the closure returned for its index, if the closure leaves what it captured as it was. -/
 theorem filled {copy_ : core.marker.Copy T} {inst : core.ops.function.FnMut F Std.Usize (core.result.Result T E)}
     {storage : bald_input_storage.LinkStorage (σ := σ)} {n : Std.Usize} {f : F} {s : Slice T}
@@ -81,40 +121,7 @@ theorem filled {copy_ : core.marker.Copy T} {inst : core.ops.function.FnMut F St
   cases same begun
   unfold bald_input_storage.LinkStorage.try_fill_loop at h
   refine loop_ok (fun a => ∃ xs, Filled inst f n.val a.1 a.2.1 a.2.2 xs) (fun a => n.val - a.1.iter.i)
-    (fun r => ∀ s, r = .Ok s → s.val.length = n.val ∧ Made inst f s.val) ?_ ?_ _ _ ⟨[],⟨rfl,fun i x get => by simp at get,size,rfl,rfl,Nat.zero_le _,fun e _ => by simp⟩⟩ h s rfl
-  · rintro ⟨it,back,g⟩ y ⟨xs,inv⟩ run
-    simp only [bald_input_storage.LinkStorage.try_fill_loop.body] at run
-    peel run with r step
-    obtain ⟨o,it',restore⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨x,rfl,lt,still,next_,count,set_⟩ := slot_step step
-    · peel run with s' got_
-      simp at run
-    peel run with r call
-    obtain ⟨r,g'⟩ := r
-    cases inv.same
-    cases keeps _ _ _ call
-    peel run with cf go
-    obtain ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
-    case inr => peel run with r1 left; simp at run
-    peel run with w wrote
-    cases same wrote
-    cases same run
-    have place : it.iter.i = xs.length := inv.at_
-    have slots_ : it.iter.slice.val.length = n.val := inv.slots
-    refine ⟨⟨xs ++ [v],⟨rfl,fun i x get => ?_,by rw [still]; exact slots_,by simp [next_,place],by simp [count,inv.count],by simp; omega,fun e len => ?_⟩⟩,by dsimp only; omega⟩
-    · rw [List.getElem?_append] at get
-      split at get
-      · exact inv.made i x get
-      · obtain ⟨rfl⟩ : i = xs.length := by
-          have := (List.getElem?_eq_some_iff.mp get).1
-          simp at this; omega
-        simp at get
-        exact ⟨it.count,inv.count,get ▸ call⟩
-    · dsimp only
-      rw [inv.writes _ (by rw [set_]; simp [len]),set_,place]
-      have : xs.length < e.iter.slice.val.length := by omega
-      rw [List.drop_eq_getElem_cons (by simpa using this),List.drop_set_of_lt (by omega)]
-      simp
+    (fun r => ∀ s, r = .Ok s → s.val.length = n.val ∧ Made inst f s.val) (fill_step keeps) ?_ _ _ ⟨[],⟨rfl,fun i x get => by simp at get,size,rfl,rfl,Nat.zero_le _,fun e _ => by simp⟩⟩ h s rfl
   · rintro ⟨it,back,g⟩ z ⟨xs,inv⟩ run s rfl
     simp only [bald_input_storage.LinkStorage.try_fill_loop.body] at run
     peel run with r step
