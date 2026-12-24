@@ -139,6 +139,41 @@ struct Run {
     exact: bool,
 }
 
+impl Run {
+    /// Count an FDE of the same target. The answer is whether the run ends because it can't be sure of the rest.
+    #[inline(always)]
+    fn follow(
+        &mut self,
+        context: &Context<'_, '_>,
+        at: u64,
+        relocation: bald_elf_abi::Rela,
+        table: &Relocations<'_>,
+        rows: std::ops::Range<usize>,
+        extent: Option<u64>,
+    ) -> bool {
+        if !self.starts.follow(relocation.r_addend) {
+            self.unordered = true;
+            return true;
+        }
+        let width = self.coordinate.width;
+        let range = at + width as u64;
+        let extent = if context.policy.lld {
+            match width {
+                4 => bald_binary_read::read_u32_le(context.data, range as usize)
+                    .map(|v| u64::from(if context.big_endian { v.swap_bytes() } else { v })),
+                8 => bald_binary_read::read_u64_le(context.data, range as usize)
+                    .map(|v| if context.big_endian { v.swap_bytes() } else { v }),
+                _ => None,
+            }
+        } else {
+            extent
+        };
+        self.exact = !self.starts.extent(extent)
+            || (rows.len() > 1 && crowded(&table.slice(rows), at, range + width as u64, relocation.r_offset));
+        self.exact
+    }
+}
+
 /// Whether relocations other than the one at `own` apply to the addresses from `at` to `end`, or two apply at `at`.
 /// Most FDEs have one relocation, so this stays out of the loop over them.
 #[inline(never)]
@@ -176,63 +211,50 @@ impl Tracker {
             return;
         };
         let key = (relocation.r_info, pc_enc, converted);
-        if self.key != Some(key) {
-            self.flush();
-            self.key = Some(key);
-            match classify(context, relocation, pc_enc, converted) {
-                Target::Omit => {
-                    self.decision = Decision::Omit;
-                    self.builder.push_omit();
-                    return;
-                }
-                Target::Unknown => {
-                    self.decision = Decision::NeedsReplay;
-                    self.builder.push_unknown();
-                    return;
-                }
-                Target::Known(coordinate) => {
-                    if coordinate.exact || context.unsorted {
-                        self.decision = Decision::NeedsReplay;
-                        self.builder.push_unknown();
-                        return;
-                    }
-                    if self.decision == Decision::Proven {
-                        self.run = Some(Run {
-                            coordinate,
-                            starts: Starts::new(relocation.r_addend, !context.policy.lld),
-                            unordered: false,
-                            exact: false,
-                        });
-                    }
-                }
-            }
+        if self.key != Some(key) && !self.enter(context, key, relocation) {
+            return;
         }
         let Some(run) = &mut self.run else {
             return;
         };
-        if !run.starts.follow(relocation.r_addend) {
-            run.unordered = true;
+        if run.follow(context, at, relocation, table, rows, extent) {
             self.flush();
-            return;
         }
-        let width = run.coordinate.width;
-        let range = at + width as u64;
-        let extent = if context.policy.lld {
-            match width {
-                4 => bald_binary_read::read_u32_le(context.data, range as usize)
-                    .map(|v| u64::from(if context.big_endian { v.swap_bytes() } else { v })),
-                8 => bald_binary_read::read_u64_le(context.data, range as usize)
-                    .map(|v| if context.big_endian { v.swap_bytes() } else { v }),
-                _ => None,
+    }
+
+    /// Start the run of a new target. Without one, nothing more is known about this FDE.
+    #[inline(always)]
+    fn enter(&mut self, context: &Context<'_, '_>, key: (u64, u8, bool), relocation: bald_elf_abi::Rela) -> bool {
+        self.flush();
+        self.key = Some(key);
+        match classify(context, relocation, key.1, key.2) {
+            Target::Omit => {
+                self.decision = Decision::Omit;
+                self.builder.push_omit();
+                return false;
             }
-        } else {
-            extent
-        };
-        run.exact = !run.starts.extent(extent)
-            || (rows.len() > 1 && crowded(&table.slice(rows), at, range + width as u64, relocation.r_offset));
-        if run.exact {
-            self.flush();
+            Target::Unknown => {
+                self.decision = Decision::NeedsReplay;
+                self.builder.push_unknown();
+                return false;
+            }
+            Target::Known(coordinate) => {
+                if coordinate.exact || context.unsorted {
+                    self.decision = Decision::NeedsReplay;
+                    self.builder.push_unknown();
+                    return false;
+                }
+                if self.decision == Decision::Proven {
+                    self.run = Some(Run {
+                        coordinate,
+                        starts: Starts::new(relocation.r_addend, !context.policy.lld),
+                        unordered: false,
+                        exact: false,
+                    });
+                }
+            }
         }
+        true
     }
 
     /// End the current run, if any, recording its span.

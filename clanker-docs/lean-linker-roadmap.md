@@ -2048,8 +2048,9 @@ the search table that Bald writes (`FrameTable`), and what a record with any num
 | `IpltTable::try_add` | Translated, with a theorem (`IpltSlots`) |
 | `Plan::hints` and the bytes of the PLT record (`describe`, `relocate`) | Translated, with theorems (`PltRecord`) |
 | `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
-| `collect_with_policy`, `attach_eh_frame` | "Cannot destructure a projected shared borrow" |
-| `Tracker::observe` and `classify` in `bald-eh-frame-plan` | "Could not match the contexts" |
+| `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |
+| `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
+| `collect_with_policy` | "Cannot destructure a projected shared borrow". Stream 88 has since rewritten it on `proofs` |
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
 | `clear_header_tail`, `write` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut` |
 | `parse_records`, `bald-reloc-scan-eh` | Aeneas stops with an error of its own; "Nested borrows are not supported yet" |
