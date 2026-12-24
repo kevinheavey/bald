@@ -228,7 +228,17 @@ fn default_global_registry() -> Result<Arc<Registry>, ThreadPoolBuildError> {
     // the work. The calling thread cannot stand in for it, because other
     // threads would wait for this one to come back to the pool.
     if matches!(&result, Err(ThreadPoolBuildError { kind: ErrorKind::IOError(_) })) && !unsupported {
-        let narrow = Registry::new(ThreadPoolBuilder::new().num_threads(1));
+        let one_worker = || Registry::new(ThreadPoolBuilder::new().num_threads(1));
+        let mut narrow = one_worker();
+        // The workers that did start count toward the limit until they have
+        // exited, which they were only now told to.
+        for _ in 0..20 {
+            if narrow.is_ok() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(5));
+            narrow = one_worker();
+        }
         if let Err(error @ ThreadPoolBuildError { kind: ErrorKind::IOError(cause) }) = &narrow {
             use std::io::Write as _;
             let _ = writeln!(std::io::stderr(), "bald: error[environment]: {error}: {cause}");

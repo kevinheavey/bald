@@ -132,8 +132,9 @@ The same reading is public as `rayon_core::others_busy` (re-exported by
 `rayon`): Bald keeps helper threads at normal priority while it is true.
 
 Where the system refuses a thread, the implicit global pool is built again
-with one worker. If that is refused too, one `error[environment]` line says
-so and the caller unwinds without a panic message, as does any later caller:
+with one worker, for up to 100 ms: the workers that did start count toward the
+limit until they have exited. If that is refused too, one `error[environment]`
+line says so and the caller unwinds without a panic message, as does any later caller:
 upstream panics that the pool "has not been initialized", which reads as a
 bug in the linker.
 The error of a refused thread names what failed; the system's message is its
