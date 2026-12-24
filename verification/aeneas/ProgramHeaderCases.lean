@@ -39,6 +39,13 @@ def HeaderRelro : Option (Nat × Nat × Nat) :=
   | .ok (some r) => some (r.p_offset.val,r.p_filesz.val,r.p_memsz.val)
   | _ => none
 
+/-- A protected page without bytes in the file. -/
+def HeaderRelroZero : Option (Nat × Nat × Nat) :=
+  let segments : List bald_layout_placement.Segment := [segment 6#u32 0x412000#u64 0#u64 0#u64 0x2000#u64]
+  match (relro_row { static segments 5#u64 (by simp [segments]; scalar_tac) with relro := some ⟨0x3000#u64,0x412000#u64,0x1000#u64⟩ }).match with
+  | .ok (some r) => some (r.p_offset.val,r.p_filesz.val,r.p_memsz.val)
+  | _ => none
+
 /-- One row more than layout left room for. -/
 def HeaderCount := table [] 2#u64 (by simp)
 

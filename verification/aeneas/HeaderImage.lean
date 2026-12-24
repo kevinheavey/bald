@@ -288,8 +288,8 @@ structure Rowed (l : Layout) (a : Addresses) (n : Nat) : Prop where
   tls : ∀ t, l.tls = some t → t.offset.val + t.filesz.val ≤ n
   relro : ∀ r, l.relro = some r → Alone l r ∧
     (∃ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val ∧ r.addr.val < s.vaddr.val + s.memsz.val) ∧
-    ∀ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val → r.addr.val < s.vaddr.val + s.memsz.val →
-      s.filesz.val ≠ 0 ∧ r.offset.val + s.vaddr.val = s.offset.val + r.addr.val ∧ r.addr.val ≤ s.vaddr.val + s.filesz.val
+    ∀ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val → r.addr.val < s.vaddr.val + s.filesz.val →
+      r.offset.val + s.vaddr.val = s.offset.val + r.addr.val
 
 /-- The last byte of a loaded section lies before the end of the loaded part. -/
 theorem Rowed.ends {l : Layout} {a n} (r : Rowed l a n) (files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ m, m ≠ k → ¬Zone a m i)
@@ -317,12 +317,13 @@ theorem fits {w : Work} {s a n} (set : Settled w s a n) (r : Rowed w.layout a n)
   relro := fun q some_ => by
     obtain ⟨alone,held,all⟩ := r.relro q some_
     refine ⟨alone,held,fun s mem low high => ?_⟩
-    obtain ⟨bytes,place,stored⟩ := all s mem low high
+    have place := all s mem low high
+    have bytes : s.filesz.val ≠ 0 := by omega
     have := extent (a.program (segment s)) (List.mem_map_of_mem (by rw [set.described.segments]; exact List.mem_map_of_mem mem))
     have start : a.start (segment s) = s.offset.val := by rw [same_start set.described,ite_eq_left bytes]
     change a.start (segment s) + s.filesz.val ≤ a.finish at this
     rw [start] at this
-    exact ⟨place,stored,Nat.le_trans this (Nat.le_trans set.sorted.2.1 set.sorted.2.2)⟩
+    exact ⟨place,Nat.le_trans this (Nat.le_trans set.sorted.2.1 set.sorted.2.2)⟩
 
 theorem within {w : Work} {s a n} (set : Settled w s a n) (fits : Fits w.layout n) (extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) :
     Within w n := by

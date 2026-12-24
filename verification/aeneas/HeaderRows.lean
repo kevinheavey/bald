@@ -118,11 +118,11 @@ structure Fits (l : ElfHeaderLayout) (n : Nat) : Prop where
   notes : ∀ x ∈ l.note_segments.val, x.offset.val + x.size.val ≤ n
   tls : ∀ t, l.tls = some t → t.offset.val + t.filesz.val ≤ n
   /-- The loader protects whole pages. No bytes that a program writes or runs share the first one, and the range starts
-  at bytes that a segment has in the file. -/
+  in a segment. If it starts at bytes in the file, it says where they are. -/
   relro : ∀ r, l.relro = some r → Alone l r ∧
     (∃ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val ∧ r.addr.val < s.vaddr.val + s.memsz.val) ∧
-    ∀ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val → r.addr.val < s.vaddr.val + s.memsz.val →
-      r.offset.val + s.vaddr.val = s.offset.val + r.addr.val ∧ r.addr.val ≤ s.vaddr.val + s.filesz.val ∧ s.offset.val + s.filesz.val ≤ n
+    ∀ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val → r.addr.val < s.vaddr.val + s.filesz.val →
+      r.offset.val + s.vaddr.val = s.offset.val + r.addr.val ∧ s.offset.val + s.filesz.val ≤ n
 
 /-- A quiet row that stays inside the file. -/
 def Held (l : ElfHeaderLayout) (r : Phdr) : Prop := Quiet r ∧ ∀ n, Fits l n → r.p_offset.val + r.p_filesz.val ≤ n
@@ -555,7 +555,7 @@ theorem relro (st : Static l) : ∃ o, relro_row l = ok o ∧ one o = one l.relr
     obtain ⟨q,run⟩ := protect st r h
     have done : ∃ c, relro_row_loop ⟨l.segments,0⟩ q.addr q.size
         ⟨bald_elf_types.PT_GNU_RELRO,4#u32,q.offset,q.addr,q.addr,q.size,q.size,1#u64⟩ = ok c ∧
-        c.p_type = bald_elf_types.PT_GNU_RELRO ∧ ∀ n, Fits l n → c.p_offset.val + c.p_filesz.val ≤ n := by
+        c.p_type = bald_elf_types.PT_GNU_RELRO ∧ ∀ n, Fits l n → c.p_filesz.val = 0 ∨ c.p_offset.val + c.p_filesz.val ≤ n := by
       unfold relro_row_loop
       refine sweep l.segments _ (fun i (_ : Unit) => i)
         (fun k _ => ∀ s ∈ l.segments.val.take k, ¬(s.vaddr.val ≤ q.addr.val ∧ q.addr.val < s.vaddr.val + s.memsz.val)) _ ?_ ?_ () (by simp)
@@ -581,15 +581,18 @@ theorem relro (st : Static l) : ∃ o, relro_row l = ok o ∧ one o = one l.relr
         refine .inr ⟨_,by simp only [show s.vaddr ≤ q.addr from low,show q.addr < a from high,ite_true]; rfl,rfl,fun n fits => ?_⟩
         obtain ⟨alone,-,all⟩ := fits.relro r h
         obtain rfl : r = q := by simpa using (protect_whole st r alone).symm.trans run
-        obtain ⟨place,stored,inside⟩ := all s mem low (by omega)
         have cut : (core.num.U64.saturating_sub b r.addr).val = b.val - r.addr.val := by
           change (BitVec.ofNat 64 (b.val - r.addr.val)).toNat = _
           rw [BitVec.toNat_ofNat]
           exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le ..) b.bv.isLt)
         have least : (core.cmp.impls.OrdU64.min r.size (core.num.U64.saturating_sub b r.addr)).val ≤ b.val - r.addr.val := by
           rw [← cut]; simp
-        change r.offset.val + (core.cmp.impls.OrdU64.min r.size (core.num.U64.saturating_sub b r.addr)).val ≤ n
-        omega
+        change (core.cmp.impls.OrdU64.min r.size (core.num.U64.saturating_sub b r.addr)).val = 0 ∨
+          r.offset.val + (core.cmp.impls.OrdU64.min r.size (core.num.U64.saturating_sub b r.addr)).val ≤ n
+        by_cases bytes : r.addr.val < s.vaddr.val + s.filesz.val
+        · obtain ⟨place,inside⟩ := all s mem low bytes
+          omega
+        · omega
       · intro _ none_
         unfold relro_row_loop.body
         simp only [next_none,bind_ok]
@@ -599,12 +602,20 @@ theorem relro (st : Static l) : ∃ o, relro_row l = ok o ∧ one o = one l.relr
         rw [List.take_length] at none_
         exact absurd held (none_ s mem)
     obtain ⟨c,sweep_,kind,held⟩ := done
-    refine ⟨some c,?_,rfl,?_⟩
+    refine ⟨some (if c.p_filesz = 0#u64 then {c with p_offset := 0#u64} else c),?_,rfl,?_⟩
     · simp only [core.option.Try.branch,bind_ok,run,readonly,iter]
       erw [sweep_]
       simp only [bind_ok]
+      split <;> rfl
     · rintro r ⟨⟩ p
-      exact ⟨by simp [Quiet,kind,bald_elf_types.PT_GNU_RELRO],held⟩
+      split
+      · rename_i none_
+        refine ⟨by simp [Quiet,kind,bald_elf_types.PT_GNU_RELRO],fun n _ => ?_⟩
+        change 0 + c.p_filesz.val ≤ n
+        rw [none_]; exact Nat.zero_le _
+      · rename_i some_
+        exact ⟨by simp [Quiet,kind,bald_elf_types.PT_GNU_RELRO],fun n fits =>
+          (held n fits).resolve_left fun z => some_ (UScalar.eq_of_val_eq z)⟩
 
 /-! ## PT_LOAD -/
 
