@@ -5,6 +5,7 @@ import Straight
 and a reader gets back exactly the keys that were written. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace bald_elf_replace_state
+open bald_elf_replace_state_words (Reader)
 set_option linter.unusedSimpArgs false
 
 /-- A length in eight little-endian bytes. -/

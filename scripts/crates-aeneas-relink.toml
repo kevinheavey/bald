@@ -44,6 +44,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], MessageText = [], EhHe
 
 [elf-replace-state]
 roots = ["crate::write_members", "crate::read_members"]
+include = ["bald_elf_replace_state_words::_"]
 cases = "MemberTrailerCases"
 modules = { Straight = [], MemberTrailer = ["write_exact", "read_exact", "read_sound"] }
 
