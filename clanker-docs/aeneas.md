@@ -878,6 +878,9 @@ The suite replaced 379 Kani harnesses:
   `assign` then succeeds with memory that ends below 2^47, the result satisfies `LayoutStage.Sited` for the sections as they were
   before both, and with `-z relro` also `Fenced`. `Ready` lists the assumptions, all about those sections and the options: `DefaultOrder.Inputs`, at most
   one section with the rank of `.got.plt`, and no `.bss` with the flag SHF_TLS.
+  It also gives `LoadStage.Ends`, where each LOAD ends, and the loaded sections in their order in the file.
+- [ClosingStage](../verification/aeneas/ClosingStage.lean): `closing` derives `EdgeStage.Closing` from the ranks of the sections (`Sections`): data that the
+  file stores follows `.tbss`, only `.tbss` has no memory of its own, and something that RELRO does not protect is writable.
 - [FilePlaces](../verification/aeneas/FilePlaces.lean): `placed` proves where `bald_layout_unloaded::place` puts the sections
   that a link does not load: after the loaded part of the file, aligned, in their order, and apart. Loaded sections keep
   their places, except those without bytes that lie past the loaded part. These go back to its end, aligned.

@@ -1322,6 +1322,8 @@ These parts have no proof about Rust yet:
   `bald-layout-assign-section-order`) and the drivers around them, `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
   From there `HeaderHandover` covers the way to the header writer.
+- **Where LOADs end.** `ClosingStage.closing` derives `Closing` from `Sections`. Open: `Sections` from `OrdinaryStage`. `arranged` gives its sorted places
+  (`RankFits.Placed`), but no theorem says that the sort puts writable sections after the other loaded ones (`last`).
 - **Order.** `DefaultOrder` covers the whole order of an ordinary link, and its `usable` gives what `DefaultStage.Ready` asks of
   it. Open are its assumptions about the sections (`Inputs`), which stages 83 and 84 make, and that at most one section has the
   rank of `.got.plt`. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
