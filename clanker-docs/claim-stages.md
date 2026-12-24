@@ -46,7 +46,8 @@ Left are its assumptions:
   the planner finds the size that `next` would give, is from reading the code. It belongs to the layout (125).
 - The Lean linker numbers the sections of an object after it has edited it, for example for `--wrap`, and Bald numbers those of the file. `Meanings` has to translate.
   The n-th allocated section stays the n-th: [LinkMoved](../verification/LinkMoved.lean) states that (`Moved.order`, `Moved.onto`) for each edit that passes its check, and 43 random links with `--wrap` or `--exclude-libs`
-  agree with Bald. Whether each edit passes the check is not proved.
+  agree with Bald. The Lean linker runs the check on each edit
+  (`Options.edited`) and refuses the link if it fails. The claims are about links that it accepts, so none of them assumes that an edit passes. That no right edit is refused is only tested (129).
 - Whoever numbers the slots shows that each lies in its table: the sizes in `LayoutInput.extras` and the addresses in `Spots` come from the same numbering.
 
 ### Who owes which condition
