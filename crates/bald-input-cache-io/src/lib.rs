@@ -324,9 +324,13 @@ fn set_time(path: &std::path::Path, modified: &nix::sys::time::TimeSpec) -> std:
         .map_err(std::io::Error::from)
 }
 
+/// Opened for its attributes alone: Windows refuses to open a program that is
+/// running for writing, but lets its times be set.
 #[cfg(windows)]
 pub fn touch_modified(path: &std::path::Path) -> std::io::Result<()> {
-    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let write_attributes = windows_sys::Win32::Storage::FileSystem::FILE_WRITE_ATTRIBUTES;
+    let file = std::fs::OpenOptions::new().access_mode(write_attributes).open(path)?;
     let times = std::fs::FileTimes::new().set_modified(std::time::SystemTime::now());
     file.set_times(times)
 }

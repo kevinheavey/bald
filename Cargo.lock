@@ -6569,6 +6569,7 @@ dependencies = [
  "nix",
  "rustix",
  "tempfile",
+ "windows-sys",
 ]
 
 [[package]]

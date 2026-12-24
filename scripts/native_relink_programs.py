@@ -214,8 +214,8 @@ static int inner(int x) {{
     return v;
 }}
 int thrower(int x) {{
-    Guard guard;
     int before = x + shared_count() * 0;
+    Guard guard;
     try {{
         return inner(before);
     }} catch (const Problem &p) {{

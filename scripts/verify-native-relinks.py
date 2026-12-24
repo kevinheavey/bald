@@ -20,6 +20,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from native_relink_programs import PROGRAMS
 
@@ -48,6 +50,41 @@ def run(args, cwd, env=None, check=True, timeout=600, stdin=""):
     if check and result.returncode:
         raise Failure(f"{subprocess.list2cmdline(args)}\nexited with {result.returncode}\n{result.stdout[-4000:]}")
     return result
+
+
+def holders(path):
+    """On Windows, the processes that hold `path` open, for messages."""
+    if not WINDOWS:
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    class Process(ctypes.Structure):
+        _fields_ = [("id", wintypes.DWORD), ("started", wintypes.FILETIME), ("name", ctypes.c_wchar * 256),
+                    ("service", ctypes.c_wchar * 64), ("kind", ctypes.c_int), ("status", wintypes.ULONG),
+                    ("session", wintypes.DWORD), ("restartable", wintypes.BOOL)]
+
+    manager, session = ctypes.WinDLL("rstrtmgr"), wintypes.DWORD()
+    if manager.RmStartSession(ctypes.byref(session), 0, ctypes.create_unicode_buffer(33)):
+        return "unknown"
+    try:
+        manager.RmRegisterResources(session, 1, (ctypes.c_wchar_p * 1)(str(path)), 0, None, 0, None)
+        needed, count, reasons = wintypes.UINT(), wintypes.UINT(16), wintypes.DWORD()
+        found = (Process * 16)()
+        status = manager.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), found, ctypes.byref(reasons))
+        return f"status {status}: " + ", ".join(f"{p.name} {p.id}" for p in found[:count.value])
+    finally:
+        manager.RmEndSession(session)
+
+
+def identity(path):
+    """What a relink checks before it trusts the last output."""
+    try:
+        stat = path.stat()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        return {"size": stat.st_size, "file": stat.st_ino, "device": stat.st_dev, "modified": stat.st_mtime_ns, "bytes": digest}
+    except OSError as error:
+        return {"error": str(error), "holders": holders(path)}
 
 
 @dataclass
@@ -97,7 +134,7 @@ class Toolchain:
         flags = [f"-Clink-arg={a}" for a in self.driver(arm)]
         target = [f"--target={self.rust_target}"] if self.rust_target else []
         return [*self.rustc, "--edition=2024", *target, "-Cdebuginfo=2" if self.debug else "-Cdebuginfo=0", "-Ccodegen-units=16",
-                f"-Cincremental={where / 'rustc'}", *self.rust_linker(arm), *flags, sources / "main.rs", "-o",
+                "-Wlinker-messages", f"-Cincremental={where / 'rustc'}", *self.rust_linker(arm), *flags, sources / "main.rs", "-o",
                 where / self.exe]
 
 
@@ -345,6 +382,7 @@ class Session:
         self.knobs = {name: 0 for name in program.knobs}
         self.kinds, self.refused = Counter(), Counter()
         self.problems = []
+        self.left = {}
 
     def values(self):
         return {name: values[self.knobs[name]] for name, values in self.program.knobs.items()}
@@ -365,7 +403,18 @@ class Session:
         everything = any(path.suffix == ".h" for path in changed)
         for path in sorted(self.sources.iterdir()):
             if path.suffix in (".c", ".cc", ".m") and (everything or path in changed):
-                self.toolchain.compile(path, self.objects / f"{path.name}.o", self.program)
+                self.compile(path, self.objects / f"{path.name}.o")
+
+    def compile(self, source, output):
+        """Compile, again if something still held the object, and say what did."""
+        for attempt in range(20):
+            try:
+                return self.toolchain.compile(source, output, self.program)
+            except Failure as failure:
+                if "Permission denied" not in str(failure) or attempt == 19:
+                    raise
+                print(f"{self.program.name}: {output} was held by {holders(output)}", flush=True)
+                time.sleep(0.5)
 
     def link(self, arm):
         where = self.root / arm.name
@@ -406,8 +455,15 @@ class Session:
         self.problems.append(f"{self.program.name} {step}: {text}")
         print(f"FAILED {self.problems[-1]}\n", flush=True)
 
+    def outputs(self):
+        names = [self.toolchain.exe] + ([self.toolchain.dll] if self.program.library else [])
+        return {name: identity(self.root / "cached" / name) for name in names}
+
     def step(self, step, number=0):
         self.build()
+        now = self.outputs() if self.left else {}
+        if now != self.left:
+            self.note(step, f"an output changed after its link: {self.left} then {now}")
         # Windows cannot patch a program that runs: also relink ones that ended.
         old = self.running() if number % 3 == 2 and self.args.running else None
         cached = self.arms[0]
@@ -439,6 +495,7 @@ class Session:
             self.kinds[kind_of(text)] += 1
             if kind_of(text) == "full":
                 self.refused[next((line for line in text.splitlines() if "declined" in line), "no reason given")] += 1
+        self.left = self.outputs()
         for arm in self.arms[1:]:
             self.link(arm)
         results = {arm.name: self.result(arm) for arm in self.arms}
@@ -471,7 +528,7 @@ class Session:
             missed = [s for s in steps if not s["frames"] or s["at"].split()[1] not in s["frames"][0]]
             if len(steps) != len(stops) or missed:
                 self.note(step, f"{name}: a step did not enter its function: {json.dumps(missed or seen[name], indent=1)}\n"
-                                f"{texts[name][-6000:]}")
+                                f"{texts[name][:6000]}")
         if seen["cached"] != seen["clean"]:
             different = [(a, b) for a, b in zip(seen["cached"], seen["clean"]) if a != b]
             self.note(step, f"the debugger saw other things: {json.dumps(different, indent=1)}")
