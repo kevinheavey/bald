@@ -2,7 +2,7 @@
 use bald_elf_types::Arch;
 use bald_got_key::{GotEntry, GotTarget};
 use bald_got_types::GotTable;
-use bald_input_types::{FileRef, GlobalId};
+use bald_input_types::{FileId, FileRef, GlobalId, SectionRelocationId};
 use bald_iplt_table::IpltTable;
 use bald_resolve_types::Resolution;
 
@@ -31,36 +31,52 @@ pub fn merge(
     if got.extend_global_addresses(entries, |id| flags[id.index()] & bald_reloc_scan::GF_IFUNC == 0) {
         return Ok(());
     }
+    add_each(got, entries, (files, resolution), retain)
+}
+
+/// Enter each demand in turn, apart from those whose address is in an IFUNC's own slot.
+fn add_each(
+    got: &mut GotTable,
+    entries: &[GotEntry],
+    (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    retain: impl Fn(GotTarget) -> bool,
+) -> anyhow::Result<()> {
     for &key in entries {
-        if let bald_got_key::GotEntry::Addr(target) = key
-            && !retain(target)
-        {
+        let dropped = matches!(key, GotEntry::Addr(target) if !retain(target));
+        if dropped {
             continue;
         }
-        if let bald_got_key::GotEntry::AddrAt(file, site)
-        | bald_got_key::GotEntry::DtpOffAt(file, site)
-        | bald_got_key::GotEntry::TpOffAt(file, site) = key
-        {
-            let object = &files[file.index()];
-            let relocation = object.relas_for(site.section().index())?.at(site.relocation().index());
-            let symbol = bald_input_types::SymbolId::from_u32(relocation.sym());
-            let target = if symbol.index() < object.first_global {
-                bald_got_key::GotTarget::Local(file, symbol)
-            } else {
-                bald_got_key::GotTarget::Global(
-                    resolution.file_globals[file.index()][symbol.index() - object.first_global],
-                )
-            };
-            if matches!(key, bald_got_key::GotEntry::DtpOffAt(..)) {
-                got.add_dtpoff_at(key, target, relocation.r_addend);
-            } else if matches!(key, bald_got_key::GotEntry::TpOffAt(..)) {
-                got.add_tpoff_at(key, target, relocation.r_addend);
-            } else {
-                got.add_address_at(key, target, relocation.r_addend);
-            }
+        if let GotEntry::AddrAt(file, site) | GotEntry::DtpOffAt(file, site) | GotEntry::TpOffAt(file, site) = key {
+            add_site(got, (files, resolution), key, file, site)?;
         } else {
             got.add(key);
         }
+    }
+    Ok(())
+}
+
+/// Enter a slot whose value has the addend of one relocation.
+fn add_site(
+    got: &mut GotTable,
+    (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    key: GotEntry,
+    file: FileId,
+    site: SectionRelocationId,
+) -> anyhow::Result<()> {
+    let object = &files[file.index()];
+    let relocation = object.relas_for(site.section().index())?.at(site.relocation().index());
+    let symbol = bald_input_types::SymbolId::from_u32(relocation.sym());
+    let target = if symbol.index() < object.first_global {
+        GotTarget::Local(file, symbol)
+    } else {
+        GotTarget::Global(resolution.file_globals[file.index()][symbol.index() - object.first_global])
+    };
+    if matches!(key, GotEntry::DtpOffAt(..)) {
+        got.add_dtpoff_at(key, target, relocation.r_addend);
+    } else if matches!(key, GotEntry::TpOffAt(..)) {
+        got.add_tpoff_at(key, target, relocation.r_addend);
+    } else {
+        got.add_address_at(key, target, relocation.r_addend);
     }
     Ok(())
 }
