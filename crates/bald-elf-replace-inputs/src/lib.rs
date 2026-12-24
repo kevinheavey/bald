@@ -378,11 +378,11 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     /// of `names` (`Tables::users`): an archive is read for a member it
     /// selected that does, not for one it could.
     pub fn holding(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> Tables<'_> {
-        let wanted = Wanted::new(names.iter().map(|n| (bald_input_name::name_key(self.keys, n), ())));
+        let wanted: FxHashSet<_> = names.iter().map(|n| bald_input_name::name_key(self.keys, n)).collect();
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
         let named = |key: &str, entry: &bald_input_cache_format::EntryView<'_>| {
             entry.meta().is_empty()
-                || entry.meta().iter().any(|m| wanted.get(m).is_some())
+                || entry.meta().iter().any(|m| wanted.contains(&(m.len, m.h, m.c)))
                 || placed.contains(bald_elf_replace_old::stable(key).as_str())
         };
         let mut archives: FxHashMap<&str, bool> = FxHashMap::default();
