@@ -201,6 +201,16 @@ fn every_missing_input_is_reported_up_to_the_limit() {
     assert!(!stderr.contains("b.o"), "{stderr}");
     let stderr = refused(dir, &["-lone", "-ltwo"], &[&start]);
     assert_mentions(&stderr, &["cannot find library one", "cannot find library two"]);
+    // Libraries and files together, in command-line order.
+    let (one, two) = (PathBuf::from("-lone"), PathBuf::from("-ltwo"));
+    let mixed = [&a, &start, &one, &b, &two];
+    let stderr = refused(dir, &[], &mixed);
+    let places = ["cannot open a.o: No such file", "find library one", "cannot open b.o: No such file", "library two"]
+        .map(|text| stderr.find(text).unwrap_or_else(|| panic!("no {text:?} in:\n{stderr}")));
+    assert!(places.is_sorted(), "{stderr}");
+    let stderr = refused(dir, &["--error-limit=2"], &mixed);
+    assert_mentions(&stderr, &["cannot open a.o", "find library one", "too many errors emitted"]);
+    assert!(!stderr.contains("b.o"), "{stderr}");
 }
 
 /// Stub-library dependencies come out of a hash table: every run must still

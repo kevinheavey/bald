@@ -626,15 +626,26 @@ fn parse_with(
         "ThinLTO native prefix requires --thinlto-index-only=FILE"
     );
     opts.allow_multiple_definition |= allow_muldefs;
-    let mut missing_libraries = Vec::new();
+    // Once a library is missing, every input that cannot be opened is reported
+    // with it, in command-line order; otherwise opening the inputs tells.
+    let mut missing = Vec::new();
+    let unopened = |path: &PathBuf| Some(format!("cannot open {}: {}", path.display(), path.metadata().err()?));
     for (index, (input, mode)) in inputs.into_iter().enumerate() {
         let static_only = mode.search.static_only(output.prefer_shared_libraries());
         let path = match input {
-            Named::Path(path) => path,
+            Named::Path(path) => {
+                if !missing.is_empty() {
+                    missing.extend(unopened(&path));
+                }
+                path
+            }
             Named::Library(name) => match library(&name, &search, static_only, &mut opts.library_misses) {
                 Ok(path) => path,
                 Err(error) => {
-                    missing_libraries.push(error.to_string());
+                    if missing.is_empty() {
+                        missing.extend(opts.inputs.iter().filter_map(|(path, _)| unopened(path)));
+                    }
+                    missing.push(error.to_string());
                     continue;
                 }
             },
@@ -647,8 +658,8 @@ fn parse_with(
         }
         opts.inputs.push((path, mode.whole));
     }
-    if !missing_libraries.is_empty() {
-        let errors = output::limit_errors(missing_libraries.into_iter(), opts.diagnostics.error_limit);
+    if !missing.is_empty() {
+        let errors = output::limit_errors(missing.into_iter(), opts.diagnostics.error_limit);
         return Err(message(errors.collect::<Vec<_>>().join("\n")));
     }
     ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
