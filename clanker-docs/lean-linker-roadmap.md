@@ -322,6 +322,15 @@ It also assumes these, which no stream proves yet:
   a `ResolveMid`, for example. Where two functions test one condition, it takes them to see the same value.
 - Panics are left out, as in the other [control checks](aeneas.md#what-connects-the-proofs-to-rust).
 
+**Assumptions about section GC.** Stage 82's claim, `Live`, will rest on these. No theorem says them about the Rust, since Aeneas does
+not show threads:
+
+- The threads of `Threads::follow_groups` take the steps of `Step` in [GroupThreads](../verification/aeneas/GroupThreads.lean), each
+  from the start of its own group, and those of `drain_pre` the steps of `Drain.Step`. Both return when no thread and no
+  list of sections is left. `groups_went` and `drain_went` then give what the proof of the fixpoint assumes.
+- An atomic mark stays once it is set, and a later load on the same thread sees it.
+- `Par::sort_unstable` sorts the waiting records, and `in_offset_order` the relocations of an `.eh_frame` section.
+
 **Assumptions about the relocation scan.** `section_slots` in [ScanLoop](../verification/aeneas/ScanLoop.lean) is
 about the relocations of one section. Stream 86 should remove the first four:
 

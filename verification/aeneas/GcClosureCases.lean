@@ -112,8 +112,26 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
 
 instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
-/-- The cache of targets is always empty. -/
-instance : Calls Unit := ⟨fun s _ => ok s,fun _ _ => ok none,fun _ _ _ => ok ()⟩
+/-- A CIE at 0, an FDE at 12 and a terminator. -/
+private def frameBytes : Slice Std.U8 :=
+  let bytes := [8,0,0,0, 0,0,0,0, 0,0,0,0, 12,0,0,0, 16,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0].map fun n : Nat => UScalar.ofNatCore (ty := .U8) (n % 2^8) (Nat.mod_lt _ (by decide))
+  .from bytes (by simp [bytes]; scalar_tac)
+
+/-- Section 0 refers to symbols 1 and 3. Section 1 holds `frameBytes`, whose CIE refers to symbol 2 and whose FDE to symbol 3, but
+its table is in the wrong order: the sort turns a table around. The cache of targets is always empty. -/
+instance : Calls Unit where
+  function0 _ _ _ _ := ok (.Ok ())
+  function1 _ t _ := ok (t,(0#u32,0#u64))
+  function2 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
+    else .from [⟨20#u64,12884901889#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac))))
+  function3 _ := ok true
+  function4 t v := match t with
+    | .Full rows => ok (.Full (.from rows.val.reverse (by simp)),v)
+    | t => ok (t,v)
+  function5 _ _ := ok (.Ok frameBytes)
+  function6 s _ := ok s
+  function7 _ _ := ok none
+  function8 _ _ _ := ok ()
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
@@ -194,12 +212,27 @@ def TargetRows : Option (List Nat) :=
 def FrameRecords : Option (List Nat) :=
   let words : bald_gc_section_scan.Sink (List Nat) := {list with
     edge := fun s _ => ok s, fde := fun s w => ok (s ++ [w.val]), fdes := fun s ws => ok (s ++ ws.val.map (·.val))}
-  let bytes := [8,0,0,0, 0,0,0,0, 0,0,0,0, 12,0,0,0, 16,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0].map fun n : Nat => UScalar.ofNatCore (ty := .U8) (n % 2^8) (Nat.mod_lt _ (by decide))
   let rows : List bald_elf_abi.Rela := [⟨8#u64,8589934593#u64,0#i64⟩,⟨20#u64,12884901889#u64,0#i64⟩]
-  match (bald_gc_section_scan.scan_records plain words file 5#usize ⟨.from bytes (by simp [bytes]; scalar_tac),0#usize,false,false⟩
+  match (bald_gc_section_scan.scan_records plain words file 5#usize ⟨frameBytes,0#usize,false,false⟩
       (.from rows (by simp [rows]; scalar_tac)) []).match with
   | .ok out => some out
   | _ => none
+
+/-- A whole section, with a mark in the log for each call: 1000 for a global, 2000 for a section that GC can collect, 3000 for a pin and
+4000 for a personality. The classes are those of an allocated section that GC keeps and of .eh_frame. -/
+private def whole (section_ : Std.Usize) : Option (List Nat) :=
+  let log : bald_gc_section_scan.Sink (List Nat) := ⟨fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s n => ok (s ++ [1000 + n.val]),
+    fun s n => ok (s ++ [2000 + n.val]),fun s n => ok (s ++ [3000 + n.val]),fun s w => ok (s ++ [w.val]),
+    fun s ws => ok (s ++ ws.val.map (·.val)),fun s n => ok (s ++ [4000 + n.val])⟩
+  let header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
+  let obj : bald_input_types.ObjectFile := {file with
+    sections := .from [header,header] (by simp; scalar_tac), sec_class := .from [(49#u8 : Std.U8),81#u8] (by simp; scalar_tac)}
+  match (bald_gc_section_scan.scan_section log obj section_ []).match with
+  | .ok (.Ok (),out) => some out
+  | _ => none
+
+def PinnedSection := whole 0#usize
+def FrameSection := whole 1#usize
 
 /-- Symbols 1 and 67, of which 67 is global 40, the marker of name 7. Its bit is the first of the second word. -/
 def MarkedRows : Option (List Nat) :=

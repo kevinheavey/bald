@@ -3,7 +3,11 @@ import Mathlib.Logic.Relation
 
 /-! Stage 82, from what Bald's tables hold to its claim. The drain marks what the roots
 reach (Drain, UnwindPass). This part says which roots and edges make that the right set, so
-it names what is left to prove about each function that fills a table. -/
+it names what is left to prove about each function that fills a table.
+
+That the drain marks what the roots reach also assumes that the shipped threads take the steps of the
+models in GroupThreads and Drain. No theorem says so. Stream 10 in clanker-docs/lean-linker-roadmap.md
+lists this under section GC. -/
 namespace BaldStage
 open bald_output_apply_types LinkObjects LinkPlan LinkReference
 open LinkResolve hiding Demand

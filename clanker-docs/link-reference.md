@@ -352,6 +352,7 @@ functions of Bald have a theorem, for any input:
 | `start_section` | [start_exact](../verification/aeneas/ScanRows.lean) | The scan notes a pin and whether GC can collect the section, from what `section_facts` says about its name |
 | `scan_records` | [records_exact](../verification/aeneas/FrameRecord.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of the CIE that it names. This assumes that the reader goes forward |
 | `terminator_edges` | [terminator_exact](../verification/aeneas/FrameEdges.lean) | A zero terminator pins its section if a relocation in it has an edge, and gives those edges |
+| `scan_section` | [section_exact](../verification/aeneas/ScanSection.lean) | The whole scan of a section adds what the parts above say, from the section's own table and data, and nothing else. `.eh_frame` gets its relocations in the order of their offsets. Each global that an edge names is noted as referenced, so it has a slot. The lookups of table and data and the sort are assumptions, in `Under`. Which personalities LLD mode keeps is left open |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -371,10 +372,11 @@ functions of Bald have a theorem, for any input:
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That `scan_section` runs `start_section`, `scan_rows` and `scan_records` on the data of the section, sorted by offset.
-* That `prepare_gc` calls `file_targets` for each file.
+* That `file_pre` calls `scan_section` for each section of a file, in order or in parallel chunks, and `assemble` and `prepare_gc`
+  hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
 * That `follow_groups` and `drain_pre` start threads that take the steps of these models, that an atomic operation keeps the
-  mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them.
+  mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them, so they are
+  [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
 * That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
 * Which globals are markers: `defined_markers` in `StartStop`.
 * That `gc_early`, `gc_drain` and `gc_finish` do what `marking` says, and with the groups that arming makes (`arm_fdes`). [A harness](dyn-gc.md) compares

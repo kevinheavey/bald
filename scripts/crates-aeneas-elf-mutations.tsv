@@ -539,6 +539,8 @@ Selected.order	gc-start-stop	src/selection.rs	if !link_order &&	if link_order &&
 Selected.start	gc-start-stop	src/selection.rs	while section < AHEAD {	while section + 1 < AHEAD {	some [1,7,10]	some [1,10]	SelectedSections	start_exact
 Selected.length	gc-start-stop	src/selection.rs	&& lengths & length_bit(length) == 0	&& lengths & length_bit(length) != 0	some [1,7,10]	some []	SelectedSections	candidate_exact
 TerminatorEdges	gc-closure	gc-section-scan:src/lib.rs	rows[index].rela().r_offset < (offset + 4) as u64	rows[index].rela().r_offset <= (offset + 4) as u64	some [3,5]	some [3,5,2147483651]	FrameEdges	terminator_exact
+PinnedSection	gc-closure	gc-section-scan:src/lib.rs	(Walk::Rows, Relocations::Full(rows)) => scan_rows(obj, rows, sink),	(Walk::Rows, Relocations::Full(_)) => return Ok(None),	some [3000,2000,3,1003,2147483651]	some [3000,2000]	ScanSection	section_exact
+FrameSection	gc-closure	gc-section-scan:src/lib.rs	let relas = relas.in_offset_order(&mut reordered);	relas.in_offset_order(&mut reordered);	some [4002,3,1,2,1003]	some [3,1,2,1003]	ScanSection	section_exact
 Chased	gc-closure	gc-unwind:src/chase.rs	waiting[middle].0 < section	waiting[middle].0 <= section	some [1,2,3]	some [1]	ChaseWaiting	first_waiting_exact
 Chased.claim	gc-closure	gc-unwind:src/chase.rs	if record.lsda_len == 0 {	if record.lsda_len != 0 {	some [1,2,3]	some [1]	ChaseWaiting	follow_exact
 Chased.list	gc-closure	gc-unwind:src/chase.rs	if marks.mark(section, target) {	if !marks.mark(section, target) {	some [1,2,3]	some [1,2]	ChaseWaiting	mark_all_exact

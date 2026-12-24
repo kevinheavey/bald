@@ -144,7 +144,7 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
     }
     let table = obj.relas_for(si)?;
     let maxima = match (walk, table) {
-        (Walk::Frames, _) => scan_frames(obj, si, table, sink)?,
+        (Walk::Frames, _) => scan_frames(obj, si, *table, sink)?,
         (_, Relocations::Full([]) | Relocations::Compact([])) => return Ok(None),
         (Walk::Rows, Relocations::Full(rows)) => scan_rows(obj, rows, sink),
         (Walk::Rows, Relocations::Compact(rows)) => scan_rows(obj, rows, sink),
@@ -218,28 +218,30 @@ fn is_frame_name(name: &[u8]) -> bool {
 }
 
 /// One `.eh_frame` section: its records, and the edges that do not depend on
-/// a function.
-fn scan_frames<S: Sink>(obj: &ObjectFile<'_>, si: usize, relas: &Relocations<'_>, sink: &mut S) -> Result<(u32, u64)> {
+/// a function. A file has few of these: the scan of the others stays small.
+#[inline(never)]
+fn scan_frames<S: Sink>(obj: &ObjectFile<'_>, si: usize, relas: Relocations<'_>, sink: &mut S) -> Result<(u32, u64)> {
     // The fixpoint applies FDE edges conditionally. Only a relocation in a
     // zero terminator adds an ordinary edge: a script can keep `.eh_frame`
     // itself, which must not keep what the records of dead functions name.
     let data = obj.section_bytes(si)?;
-    let maxima = match *relas {
-        Relocations::Full(rows) => table_maxima(rows),
-        Relocations::Compact(rows) => table_maxima(rows),
-    };
+    let maxima = maxima(relas);
     // A tool may reorder relocations. Sort that rare
     // stream once: partitioning an unsorted view can
     // attach another FDE's edges and retain dead code.
     let mut reordered = Vec::new();
     let relas = relas.in_offset_order(&mut reordered);
-    let endian = if obj.big_endian { Endian::Big } else { Endian::Little };
-    let records = bald_eh_frame_read::records(data, endian);
+    let records = bald_eh_frame_read::records(data, byte_order(obj));
     match relas {
         Relocations::Full(rows) => scan_records(obj, si, records, rows, sink),
         Relocations::Compact(rows) => scan_records(obj, si, records, rows, sink),
     }
     Ok(maxima)
+}
+
+#[inline]
+fn byte_order(obj: &ObjectFile<'_>) -> Endian {
+    if obj.big_endian { Endian::Big } else { Endian::Little }
 }
 
 /// Notes what each record refers to, with `rows` in the order of offsets.
@@ -416,6 +418,13 @@ impl Row for CompactRela {
 }
 
 /// The largest symbol index and offset in the table.
+fn maxima(relas: Relocations<'_>) -> (u32, u64) {
+    match relas {
+        Relocations::Full(rows) => table_maxima(rows),
+        Relocations::Compact(rows) => table_maxima(rows),
+    }
+}
+
 fn table_maxima<R: Row>(rows: &[R]) -> (u32, u64) {
     let mut maxima = (0, 0);
     for row in rows {
