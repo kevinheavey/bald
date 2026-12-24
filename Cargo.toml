@@ -632,6 +632,7 @@ bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version =
 bald-layout-common-storage = { path = "crates/bald-layout-common-storage", version = "28.0.0" }
 bald-layout-control = { path = "crates/bald-layout-control", version = "7.0.0" }
 bald-layout-debug-unwrap = { path = "crates/bald-layout-debug-unwrap", version = "5.0.0" }
+bald-layout-default-addresses = { path = "crates/bald-layout-default-addresses", version = "1.0.0" }
 bald-layout-default-names = { path = "crates/bald-layout-default-names", version = "3.0.0" }
 bald-layout-default-queries = { path = "crates/bald-layout-default-queries", version = "9.0.0" }
 bald-layout-dyn = { path = "crates/bald-layout-dyn", version = "2.0.0" }
@@ -723,6 +724,7 @@ bald-layout-settle = { path = "crates/bald-layout-settle", version = "2.0.0" }
 bald-layout-shape = { path = "crates/bald-layout-shape", version = "1.0.0" }
 bald-layout-symbol-range = { path = "crates/bald-layout-symbol-range", version = "5.0.0" }
 bald-layout-address-dependence = { path = "crates/bald-layout-address-dependence", version = "1.0.0" }
+bald-layout-reserved-headers = { path = "crates/bald-layout-reserved-headers", version = "1.0.0" }
 bald-layout-shared-pages = { path = "crates/bald-layout-shared-pages", version = "6.0.0" }
 bald-layout-types = { path = "crates/bald-layout-types", version = "23.0.0" }
 bald-layout-unloaded = { path = "crates/bald-layout-unloaded", version = "15.0.0" }

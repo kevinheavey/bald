@@ -1,0 +1,286 @@
+import DefaultCalls
+import PaddedBss
+import RelroPlace
+
+/-! The address stage of an ordinary link: what `bald_layout_default_addresses::assign` gives in the terms of stage 85. It
+joins the proofs of the functions that `assign` calls. -/
+open Aeneas Aeneas.Std Result bald_layout_default_addresses
+open Relr.Dynamic Relr.Dynamic.Place
+namespace DefaultStage
+open LoadStage LayoutStage DefaultCalls
+-- The two builds of the crate subtract in different ways, so each needs other steps.
+set_option linter.unusedSimpArgs false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+
+/-- An ordinary link before its layout. -/
+structure Ready (outs : Slice Step.Section) (order : Slice LoadBody.Id) (ss : List Step.Section) (o : Options)
+    (r : bald_layout_segments.Grouping) : Prop where
+  row : LoadBody.Ordered outs order ss
+  usual : Usual ss
+  /-- The order leaves out only sections without memory. -/
+  whole : ∀ (k : Nat) s, outs.val[k]? = some s → s.flags.val.testBit 1 → k ∈ order.val.map LoadBody.number
+  some_ : ss ≠ []
+  room : ss.length < Std.Usize.max
+  grouping : r.inserted = false ∧ r.rosegment = true
+  pages : valid (UScalar.val (ty := .U64) o.pages.load) ∧ valid (UScalar.val (ty := .U64) o.pages.relro) ∧ valid o.word.val
+  small : 4096 ∣ UScalar.val (ty := .U64) o.pages.load
+
+/-- The rules that `assign` gives the layout. -/
+def ruled (o : Options) (bss : Option Std.Usize) : DefaultCalls.Rules :=
+  rules { pages := o.pages, separate := o.separate, relro := o.relro, lazy := o.lazy, bss, word := o.word, apart := o.apart }
+
+/-- The range that RELRO protects starts in a LOAD, at the right place of the file, and nothing else that this LOAD
+holds shares its first page. -/
+def Fenced (r : Relro) (a : BaldStage.Addresses) : Prop := r.size.val ≠ 0 →
+  (∀ o ∈ a.outputs, Lives o → o.addr.val < r.address.val → o.addr.val + o.size.val ≤ r.address.val / a.page * a.page) ∧
+  (∃ h ∈ a.loads, h.segment.vaddr ≤ r.address.val ∧ r.address.val < h.segment.vaddr + h.segment.memsz) ∧
+  ∀ h ∈ a.loads, h.segment.vaddr ≤ r.address.val → r.address.val < h.segment.vaddr + h.segment.filesz →
+    r.offset.val + h.segment.vaddr = h.segment.offset + r.address.val
+
+theorem bound {α β : Type} {x : Result α} {f : α → Result β} {y : β} (run : (x >>= f) = ok y) : ∃ a, x = ok a ∧ f a = ok y := by
+  cases x <;> simp_all
+
+/-- These LOADs in a file of `finish` bytes. -/
+def alone (segments : List Out.Segment) (page finish : Nat) : BaldStage.Addresses where
+  outputs := []
+  segments := segments
+  page := page
+  tls := none
+  index := none
+  headers := 0
+  finish := finish
+  values _ _ := 0
+  entry := 0
+
+theorem inj {α : Type} {x y : α} (h : ok x = ok y) : x = y := by simpa using h
+
+theorem over_comp {α β γ : Type} (f : α → β) (g : β → γ) (s : Slice α) : over g (over f s) = over (fun x => g (f x)) s := by
+  apply Slice.ext; simp [over]
+
+theorem vec_val {α β : Type} (f : α → β) (v : alloc.vec.Vec α) : (vec f v).val = v.val.map f := by
+  change (over f v.slice).val = v.slice.val.map f; simp [over]
+
+theorem vec_ext {α : Type} {v w : alloc.vec.Vec α} (h : v.val = w.val) : v = w := by
+  cases v; cases w; congr 1; exact Slice.ext _ _ h
+
+theorem taken_given (outs : Slice Step.Section) : over taken (over given outs) = outs := over_over (fun _ => rfl) outs
+
+/-- Only offsets of sections without memory change after the layout. -/
+theorem moved {outs' : Slice Step.Section} {outs₃ : Slice FilePlaces.Section} {order : Slice LoadBody.Id} {z off : Nat}
+    (p : FilePlaces.Placed (over filed outs') outs₃ order z off) :
+    Refiled (outs'.val.map staged) ((over unfiled outs₃).val.map staged) := by
+  have val (s : Slice Step.Section) : (over filed s).val = s.val.map filed := by simp [over]
+  have val' : (over unfiled outs₃).val = outs₃.val.map unfiled := by simp [over]
+  refine ⟨by rw [val',List.length_map,List.length_map,p.others.1,val]; simp,fun k x y f f' => ?_⟩
+  obtain ⟨s,g,rfl⟩ : ∃ s, outs'.val[k]? = some s ∧ staged s = x := by simpa using f
+  obtain ⟨t,g',rfl⟩ : ∃ t, outs₃.val[k]? = some t ∧ staged (unfiled t) = y := by simpa [val'] using f'
+  have here : (over filed outs').val[k]? = some (filed s) := by rw [val]; simp [g]
+  by_cases mem : k ∈ order.val.map FilePlaces.number
+  swap
+  · have := (p.others.2 k mem).symm.trans g'
+    obtain rfl := Option.some.inj (here.symm.trans this)
+    exact ⟨rfl,fun _ => rfl⟩
+  obtain ⟨id,there,rfl⟩ := List.mem_map.mp mem
+  obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp there
+  obtain ⟨t',⟨id',at',f₂⟩,load,unload⟩ := p.each i (filed s) ⟨id,at_,here⟩
+  obtain rfl := Option.some.inj (at_.symm.trans at')
+  obtain rfl := Option.some.inj (g'.symm.trans f₂)
+  by_cases l : FilePlaces.Loaded (filed s)
+  swap
+  · have e := (unload l).same
+    exact ⟨by rw [e]; rfl,fun live => absurd live.1 l⟩
+  by_cases past : FilePlaces.Past z (filed s)
+  · have e := ((load l).2 past).1
+    refine ⟨by rw [e]; rfl,fun live => ?_⟩
+    rcases past.2.2 with n|n
+    · have : 0 < s.size.val := live.2.2
+      have n : s.size.val = 0 := n
+      omega
+    · exact absurd ⟨n.2,n.1⟩ live.2.1
+  · rw [(load l).1 past]; exact ⟨rfl,fun _ => rfl⟩
+
+/-- `assign` gives the output sections, the LOADs and the RELRO range of stage 85. The end of the loaded part of the file
+is `finish`. The sections that the link does not load follow it. -/
+theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : List Step.Section} {o : Options}
+    {r : bald_layout_segments.Grouping} (R : Ready outs order ss o r) (T : Step.Section → bald_layout_builtin_step.plain.Traits)
+    (is_T : ∀ s, bald_layout_builtin_step.relro.in_relro_for s o.now false = ok (T s).relro ∧
+      bald_layout_builtin_step.relro.has_lazy_header s = ok (T s).lazy)
+    {v : alloc.vec.Vec Seg.Segment} (grouped_ : bald_layout_segments.default_segments (over grouped outs) order r = ok v)
+    {g : alloc.vec.Vec Given.Segment} (is : g.val = v.val.map back) {A : Addresses} {outs₂ : Slice Given.Section}
+    (run : assign (σ := Unit) (over given outs) order g o = ok (.Ok A,outs₂)) (low : A.memory.val < 2^47) :
+    ∃ (outs' final_ : Slice Step.Section) (finish : Std.U64), outs₂ = over given final_ ∧
+      FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
+      ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
+        a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
+        Sited (outs.val.map staged) a ∧
+          ((∀ bss ss', bald_layout_builtin_step.plain.padded_bss outs o.word = ok bss → Padded (ruled o bss) order ss ss' →
+            RelroPlace.Ahead (ruled o bss) T ss ss') → Fenced A.relro a) := by
+  unfold assign at run
+  simp only [lift,bind_ok] at run
+  have add := U64.checked_add_bv_spec o.base o.headers
+  cases sum : U64.checked_add o.base o.headers with
+  | none => rw [sum] at run; simp at run
+  | some address =>
+  rw [sum] at run add
+  obtain ⟨-,isA,-⟩ := add
+  simp only at run
+  obtain ⟨bss,runB,run⟩ := bound run
+  have runB : bald_layout_builtin_step.plain.padded_bss outs o.word = ok bss := by
+    rw [← taken_given outs]; exact runB
+  -- The layout of the loaded sections.
+  have fit : LoadPlace.Fit (ruled o bss) := ⟨R.pages.1,R.pages.2.1,R.pages.2.2⟩
+  obtain ⟨v',runV,all_⟩ := HeadStage.headed o.now outs order ss R.row R.usual r R.grouping.1 R.grouping.2 (ruled o bss) fit R.small o.base
+    o.headers ⟨address,o.headers,none,0#u64⟩ (by simp only; omega) R.some_ R.room T is_T
+  obtain rfl : v = v' := by simpa using grouped_.symm.trans runV
+  obtain ⟨res,outs',segs',base',c',size,lay,down,sizes,spec⟩ := all_ (vec (fun g => opened (mapped g)) g) (by
+    rw [vec_val,is,List.map_map]; rfl)
+  obtain ⟨p,runL,run⟩ := bound run
+  have runL : ok (result res,over given outs',vec (fun g => back (closed g)) segs',base',uncursor c') = ok p := by
+    rw [← runL]
+    change _ = (do
+      let (res,outs',g',base',c') ← bald_layout_builtin_step.plain.layout_with_headers (over taken (over given outs)) order
+        (vec (fun g => opened (mapped g)) g) o.base ⟨address,o.headers,none,0#u64⟩ (ruled o bss) o.now
+      ok (result res,over given outs',vec (fun g => back (closed g)) g',base',uncursor c'))
+    rw [taken_given]
+    exact (Straight.pass lay (fun p => ok (result p.1,over given p.2.1,vec (fun g => back (closed g)) p.2.2.1,p.2.2.2.1,uncursor p.2.2.2.2))).symm
+  obtain rfl := inj runL
+  cases res with
+  | Err e => simp [result] at run
+  | Ok u =>
+  simp only [uncurry_apply_pair,result] at run
+  -- Empty LOADs.
+  obtain ⟨⟨segs₂,file⟩,runG,run⟩ := bound run
+  obtain ⟨⟨w,file'⟩,runO,same⟩ := bound (show (bald_layout_segments.omit_empty_loads (vec mapped (vec (fun g => back (closed g)) segs'))
+    (over (fun s => grouped (taken s)) (over given outs')) order c'.offset o.headers >>= fun p => ok (vec back p.1,p.2)) = _ from runG)
+  simp only [Result.ok.injEq,Prod.mk.injEq] at same
+  obtain ⟨rfl,rfl⟩ := same
+  simp only [uncurry_apply_pair] at run
+  -- The RELRO range.
+  obtain ⟨range,runP,run⟩ := bound run
+  cases range with
+  | none => simp at run
+  | some range =>
+  obtain ⟨start,length⟩ := range
+  simp only [uncurry_apply_pair] at run
+  obtain ⟨spot,runS,run⟩ := bound run
+  have runS : bald_layout_builtin_step.relro.file_offset outs' start base' = ok spot := by
+    rw [← taken_given outs']; exact runS
+  simp only [bald_address_domains.FileOffset.get,bind_ok] at run
+  -- The sections that the link does not load.
+  obtain ⟨⟨r₁,outs₃,file₁⟩,runW,run⟩ := bound run
+  obtain ⟨⟨r₂,outs₄,file₂⟩,runU,same⟩ := bound (show (bald_layout_unloaded.place (over (fun s => filed (taken s)) (over given outs')) order file' >>=
+    fun p => ok (p.1,over (fun s => given (unfiled s)) p.2.1,p.2.2)) = _ from runW)
+  simp only [Result.ok.injEq,Prod.mk.injEq] at same
+  obtain ⟨rfl,rfl,rfl⟩ := same
+  cases r₂ with
+  | Err e => simp at run
+  | Ok u₂ =>
+  simp only [uncurry_apply_pair,Result.ok.injEq,Prod.mk.injEq,core.result.Result.Ok.injEq] at run
+  obtain ⟨rfl,rfl⟩ := run
+  obtain ⟨v₂,finish,ss',runO',row',others,starts,padded,laid⟩ := spec rfl low (vec closed segs') (vec_val _ _)
+  have joined : (w,file') = (v₂,finish) := by
+    refine inj (runO.symm.trans (Eq.trans ?_ runO'))
+    have a : vec mapped (vec (fun g => back (closed g)) segs') = vec closed segs' := vec_ext (by simp only [vec_val,List.map_map]; rfl)
+    have b : over (fun s => grouped (taken s)) (over given outs') = over grouped outs' := by rw [over_comp]; rfl
+    rw [a,b]
+  obtain ⟨rfl,rfl⟩ := Prod.mk.inj joined
+  have filedAt : over (fun s => filed (taken s)) (over given outs') = over filed outs' := by rw [over_comp]; rfl
+  rw [filedAt] at runU
+  have N : Numbered outs outs' order ss ss' := ⟨R.row,row',others,R.whole⟩
+  have valOut : (over filed outs').val = outs'.val.map filed := by simp [over]
+  have ord : FilePlaces.Order (over filed outs') order := by
+    refine ⟨R.row.once,fun id mem => ?_⟩
+    have m : (outs'.val[LoadBody.number id]?) ∈ order.val.map fun id => outs'.val[LoadBody.number id]? := List.mem_map_of_mem mem
+    rw [row'.row] at m
+    obtain ⟨x,-,e⟩ := List.mem_map.mp m
+    rw [valOut,List.length_map]
+    exact (List.getElem?_eq_some_iff.mp e.symm).1
+  -- Every loaded section keeps an alignment that is a power of two.
+  have power : ∀ k s, FilePlaces.At (over filed outs') order k s → FilePlaces.Past file'.val s → ∃ e, s.align.val = 2^e := by
+    rintro k s ⟨id,at_,f⟩ -
+    rw [valOut,List.getElem?_map,Option.map_eq_some_iff] at f
+    obtain ⟨t,(f : outs'.val[LoadBody.number id]? = some t),rfl⟩ := f
+    have mem : LoadBody.number id ∈ order.val.map LoadBody.number := List.mem_map_of_mem (List.mem_of_getElem? at_)
+    obtain ⟨i,-,p,q⟩ := N.at mem
+    obtain ⟨x,h⟩ : ∃ x, ss[i]? = some x := by
+      have h : ss'[i]? = some t := q.trans f
+      have lt := (List.getElem?_eq_some_iff.mp h).1
+      rw [← row'.length,R.row.length] at lt
+      exact ⟨_,List.getElem?_eq_getElem lt⟩
+    -- The layout keeps the alignments. This asks it about any addresses that fit.
+    have kept := (laid (alone (w.val.map final) (UScalar.val (ty := .U64) o.pages.load) file'.val) rfl rfl
+      ⟨R.small,Nat.dvd_refl _,R.pages.1⟩).1.same.2 i (staged x) (staged t) (by simp [h]) (by simp [q.trans f])
+    have e : t.align = x.align := kept.2.2.2
+    obtain ⟨n,isN⟩ := two (R.usual.aligns x (List.mem_of_getElem? h))
+    exact ⟨n,by rw [show (filed t).align = t.align from rfl,e]; exact isN⟩
+  obtain ⟨r₃,outs₅,file₃,runU',placed⟩ := FilePlaces.placed ord file' power
+  obtain ⟨rfl,rfl,rfl⟩ : r₃ = .Ok u₂ ∧ outs₅ = outs₄ ∧ file₃ = file₂ := by
+    have := runU'.symm.trans runU
+    simpa using this
+  have placed := placed rfl
+  have there : over filed (over unfiled outs₅) = outs₅ := over_over (fun _ => rfl) outs₅
+  refine ⟨outs',over unfiled outs₅,file',by rw [over_comp],by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  have segments : a.segments = w.val.map final := by
+    rw [segments,vec_val,List.map_map]; rfl
+  let a₀ : BaldStage.Addresses := { a with outputs := outs'.val.map staged }
+  have same : Refiled (outs'.val.map staged) a.outputs := by rw [outputs]; exact moved placed
+  have L := (laid a segments ends paged).1
+  have L₀ := (laid a₀ segments ends ⟨paged.small,paged.divides,paged.valid⟩).1
+  have down : base'.val ≤ o.base.val := down.1
+  have sizes : size.val + base'.val = o.headers.val + o.base.val := sizes
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,fun ahead some_ => ?_⟩
+  have some_ : length.val ≠ 0 := some_
+  -- A range with bytes starts where the layout said.
+  have from_ : c'.relro_start = some start := by
+    unfold «protected» at runP
+    cases h : c'.relro_start with
+    | none =>
+      simp only [uncursor,h] at runP
+      obtain ⟨rfl,rfl⟩ : 0#u64 = start ∧ 0#u64 = length := by simpa using runP
+      exact absurd rfl some_
+    | some x =>
+      simp only [uncursor,h] at runP
+      by_cases asked : o.relro = true
+      swap
+      · rw [ite_eq_right asked] at runP
+        obtain ⟨rfl,rfl⟩ : 0#u64 = start ∧ 0#u64 = length := by simpa using runP
+        exact absurd rfl some_
+      rw [ite_eq_left asked] at runP
+      obtain ⟨up,-,runP⟩ := bound runP
+      cases up with
+      | none => simp [core.option.FromResidual.from_residual] at runP
+      | some up =>
+        simp only [core.option.Try.branch,bind_ok] at runP
+        first
+        | obtain ⟨d,-,runP⟩ := bound runP
+          obtain ⟨rfl,-⟩ : x = start ∧ d = length := by simpa using runP
+          rfl
+        | simp only [lift,bind_ok] at runP
+          obtain ⟨rfl,-⟩ : x = start ∧ _ = length := by simpa using runP
+          rfl
+  have ahead := ahead bss ss' runB padded
+  have listed : RelroPlace.Listed outs' ss' := fun s mem lives => by
+    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+    by_cases here : k ∈ order.val.map LoadBody.number
+    · obtain ⟨i,-,-,q⟩ := N.at here
+      exact List.mem_of_getElem? (q.trans f)
+    · exact absurd (N.whole k s (by rw [← N.others.2 k here]; exact f) lives.1) here
+  have among : ∀ s ∈ ss', s ∈ outs'.val := fun s mem => by
+    have m : some s ∈ order.val.map fun id => outs'.val[LoadBody.number id]? := by rw [N.after.row]; exact List.mem_map_of_mem mem
+    obtain ⟨id,-,e⟩ := List.mem_map.mp m
+    exact List.mem_of_getElem? e
+  obtain ⟨k,s,s',-,at',live,e,-⟩ := starts rfl _ from_
+  obtain ⟨p,runS',held,all_⟩ := RelroPlace.placed outs' ss' listed among L (by rw [ends]; scalar_tac) start base' (staged s')
+    (List.mem_map_of_mem (List.mem_of_getElem? at')) live e
+  obtain rfl : p = spot := by simpa using runS'.symm.trans runS
+  have page : 0 < a.page := valid_pos paged.valid
+  refine ⟨fun x mem lives below => ?_,held,all_⟩
+  obtain ⟨n,f⟩ := List.mem_iff_getElem?.mp mem
+  obtain ⟨y,f₀,-,keep⟩ := same.back f
+  obtain rfl := keep lives
+  obtain ⟨t,mt,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f₀)
+  exact RelroPlace.alone ahead starts rfl from_ L page (staged t) (List.mem_map_of_mem (listed t mt lives)) lives below
+
+#print axioms assigned
+end DefaultStage
