@@ -57,18 +57,7 @@ inductive Offers (d : Demand) (own : List Nat → Prop) : LinkOptions → Prop
   | chosen {c j} : d.mode = .ordinary → Named.Resolves d.request c j → Offers d own (c.request d.request).options
   | supplied {opt} : Supplied d own opt → Offers d own opt
 
-/-- The section with this ID belongs to a group that lost, or it is an
-associated section (SHF_LINK_ORDER) of one that Bald drops. The reference
-has no list of the second kind. It refuses the link if live code needs one. -/
-inductive Lost (i : Input) (ps : List Part) : Nat → Prop
-  | group {id} : id ∈ discarded i → Lost i ps id
-  | follower {p id} : p ∈ ps → p.block.linkOrder = some id → Lost i ps id → Lost i ps p.block.id
-
-/-- The reference counts this definition, although the program cannot
-contain it: its section is lost, or the linker leaves it out (SHF_EXCLUDE). -/
-def Unplaced (i : Input) (ps : List Part) (t : Defn) : Prop :=
-  Lost i ps t.sectionId ∨
-    (t.sectionId % LinkIndex.stride < 2^32 ∧ t.sectionId ≠ 0 ∧ ∀ p ∈ ps, p.block.id ≠ t.sectionId)
+export LinkReference.Spared (Lost Unplaced)
 
 /-- The symbol `s` of a file of Bald is the definition `t` of the reference: it has the same value, section and size. -/
 def StandsFor (us : List (Parsed σ)) (m : Match) (s : bald_input_types.InputSymbolId) (t : Defn) : Prop :=
@@ -165,7 +154,7 @@ structure Live (d : Demand) (us : List (Parsed σ)) (opt : LinkOptions) (m : Mat
     ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms →
       ∀ p ∈ ps, p.block.unwind = false → ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length →
         p.block.id = m.section file sec → live file sec = true →
-          Spared.Keeps (d.request.regular ++ ms) i (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id
+          Spared.Keeps (d.request.regular ++ ms) i ps (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id
 
 /-! ## The selected program -/
 

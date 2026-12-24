@@ -379,7 +379,7 @@ and entry size of the section that Bald reads, if both read the same file and th
 
 Claim 82 is not proved yet. [live_sound](../verification/aeneas/LiveJoin.lean) derives it from facts
 about the tables of section GC (`Marking`): which roots and edges they hold at least and at most, and what the sweep drops. It holds
-whatever names the reference defines itself, but leaves out some links and needs one more fact from stage 81 (`Aside`). The parts of the proof are:
+whatever names the reference defines itself, but leaves out some links (`Aside`). The parts of the proof are:
 
 * [Resolves.reasons](../verification/LinkReferenceNamedLive.lean): each section where the reference starts has a reason. For the sections that
   `__start_x` stands for, live code uses the name, or `-u` asks for it.
@@ -464,11 +464,11 @@ These functions of Bald have a theorem, for any input:
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). The reference refuses such an object, but no theorem says so yet.
-* What `Aside` lists. A global that Bald takes from a file has the same definition in the reference even if the program does not
-  contain it (`Firm`; stage 81 says this only for definitions in the program). This is false for a link with a strong definition in a section
-  with `SHF_EXCLUDE`, or in a section that follows one of a lost group, and a weak one in an ordinary section: the reference picks the
-  strong one, and Bald skips it. `-u` names no `__start_x`, since stage 81 says nothing about names of the
+* What `Aside` lists. `-u` names no `__start_x`, since stage 81 says nothing about names of the
   command. And there is no `--wrap`, for which `Moved` says less.
+
+If the program cannot contain the winner of a name, for example because its section has `SHF_EXCLUDE`, Bald takes another definition of
+the name. `Spared.Means` lets the name lead there, so Bald can keep that section although the reference does not.
 
 ### Reading objects
 

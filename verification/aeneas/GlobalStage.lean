@@ -6,8 +6,9 @@ translations have types of their own for the same Rust enum. -/
 open Aeneas Aeneas.Std Result
 namespace GlobalStage
 open LinkObjects LinkPlan LinkReference
-open BaldStage (Addresses Target Demand Match Binding Parsed Bound Sited Scanned SameUse Sections Merged Plan Unplaced
+open BaldStage (Addresses Target Demand Match Binding Parsed Bound Sited Scanned SameUse Sections Merged Plan
   Arranged Numbered)
+open LinkReference.Spared (Unplaced)
 
 abbrev Bound' := bald_output_apply_types.bald_resolve_types.Definition
 abbrev Given := bald_layout_assign_values.bald_resolve_types.Definition
