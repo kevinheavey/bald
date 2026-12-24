@@ -471,7 +471,11 @@ def main() -> int:
                 real = Path(linked['output'])
                 entry['checks'] = {}
                 for arm in [*arms, 'bald-full']:
+                    # A new file: a check may have left the last one running
+                    # (Wild's), and a running program cannot be written.
+                    real.unlink(missing_ok=True)
                     shutil.copyfile(entry['links'][arm]['path'], real)
+                    real.chmod(0o755)
                     entry['checks'][arm] = checked(real, series['check'], source)
                 entry['disagree'] = len({(str(c['exit_code']), c['digest']) for c in entry['checks'].values()}) > 1
         report['steps'].append(entry)
