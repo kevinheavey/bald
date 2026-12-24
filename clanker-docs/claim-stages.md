@@ -159,6 +159,9 @@ already open. That Bald opens the same files with the same options belongs to 12
 
 `Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
 
+Open: a section with `SHF_LINK_ORDER` whose owner lost its COMDAT group. Bald drops it with its owner, the Lean linker keeps it and its definitions, GNU ld refuses code that uses them, and LLD refuses the section.
+So the claim is false for such inputs until `compete` in [SystemLinkResolve](../verification/SystemLinkResolve.lean) drops them, too (129). Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
+
 The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections. Missing are definitions in libraries, tentative
 storage that meets one, versions, visibility and exports.
 
