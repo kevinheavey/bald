@@ -21,6 +21,23 @@ pub struct Held<'a> {
     pub key: String,
     pub selected: bool,
     pub data: &'a [u8],
+    /// The bytes of the archive that holds it.
+    pub archive: Option<&'a [u8]>,
+}
+impl Held<'_> {
+    /// Which of `names`, that this archive member defines, its archive's
+    /// index does not give to it, as a stale index may not (`ar rS`): GNU ld
+    /// selects by the index, whatever the members define.
+    pub fn unindexed<'n>(&self, mut names: FxHashSet<&'n [u8]>) -> Option<&'n [u8]> {
+        let archive = self.archive?;
+        let body = (self.data.as_ptr() as usize).wrapping_sub(archive.as_ptr() as usize);
+        for (name, header) in bald_ar::gnu_symbols(archive).into_iter().flatten() {
+            if header.checked_add(60) == Some(body) {
+                names.remove(name);
+            }
+        }
+        names.into_iter().min()
+    }
 }
 /// What the unchanged objects say about some names.
 #[derive(Default)]
@@ -311,6 +328,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                         path: path.to_owned(),
                         name: None,
                         data,
+                        archive: None,
                         recorded: Some(path.to_owned()),
                     });
                     return (objects.into_iter().collect(), None);
@@ -321,12 +339,12 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                 // A rebuilt archive's members are renamed: each is its unit.
                 let objects = members
                     .into_iter()
-                    .map(|(name, data)| {
+                    .map(|(name, member)| {
                         let key = format!("{path}({name})");
                         let recorded = keys
                             .get(&key)
                             .or_else(|| placed.contains(bald_elf_replace_old::stable(&key).as_str()).then_some(key));
-                        Member { path: path.to_owned(), name: Some(name), data, recorded }
+                        Member { path: path.to_owned(), name: Some(name), data: member, archive: Some(data), recorded }
                     })
                     .collect();
                 (objects, None)
@@ -499,7 +517,12 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                 continue;
             }
             let selected = key.is_some();
-            held.push(Held { key: key.unwrap_or_else(|| self.key(member)), selected, data: member.data });
+            held.push(Held {
+                key: key.unwrap_or_else(|| self.key(member)),
+                selected,
+                data: member.data,
+                archive: member.archive,
+            });
             let index = held.len() - 1;
             for (name, strong) in defined {
                 // Selected wins over unselected, strong over an earlier weak: a link's choice.

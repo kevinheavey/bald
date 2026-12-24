@@ -4420,6 +4420,7 @@ dependencies = [
 name = "bald-elf-replace-inputs"
 version = "2.0.0"
 dependencies = [
+ "bald-ar",
  "bald-args-common",
  "bald-elf-archive-patch",
  "bald-elf-archive-units",

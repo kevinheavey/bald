@@ -125,6 +125,8 @@ pub struct Member<'a> {
     pub path: String,
     pub name: Option<&'a str>,
     pub data: &'a [u8],
+    /// The bytes of the archive that holds it.
+    pub archive: Option<&'a [u8]>,
     /// The key the cache or the state records it under, if the link has it.
     pub recorded: Option<String>,
 }

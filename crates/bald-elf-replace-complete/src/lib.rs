@@ -128,6 +128,15 @@ pub fn complete<'a>(
         if candidates.iter().any(|name| seen.competing.contains(name)) {
             return Err("competing archive providers need command-line resolution".into());
         }
+        if !shelf.context.lld() {
+            let mut by_member: FxHashMap<usize, FxHashSet<&[u8]>> = FxHashMap::default();
+            for name in &candidates {
+                by_member.entry(seen.defined[name]).or_default().insert(name);
+            }
+            if let Some(name) = by_member.into_iter().filter_map(|(i, names)| held[i].unindexed(names)).min() {
+                return Err(format!("{} is not in its archive's index, by which GNU ld selects", lossy(name)));
+            }
+        }
         if !candidates.is_empty() && !shelf.others.dsos(par, &candidates)?.defined.is_empty() {
             return Err("archive and DSO providers need command-line resolution".into());
         }
