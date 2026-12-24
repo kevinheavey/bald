@@ -755,7 +755,7 @@ impl<'tracking> Chosen<'tracking> {
         if !weak && !matches!(symbol, LazySym::StrongDef(_) | LazySym::Common(_)) {
             return [None, None];
         }
-        let Some(entry) = resolved[index] else {
+        let Some(&Some(entry)) = resolved.get(index) else {
             return [None, None];
         };
         let name = |entry: EntryRef<'_>| {
