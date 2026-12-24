@@ -1695,13 +1695,13 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `FrameStores` says of the loop.
 - [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean) proves `write_run` in `bald-output-eh-record` as it ships, for a static
   x86-64 link that deletes no code. By `run_exact`, each record gets its bytes at its place, and the rows of the table come in the
-  order of the records. By `placed_exact`, a run over all of `.eh_frame` leaves `FrameImage.Placed` and the rows that the
-  reference expects, or an error. `Source` says what each record needs: `section_target` gives the relocation of its code
+  order of the records. By `placed_exact`, a run leaves the records of `FrameImage.Placed` and the rows that the
+  reference expects, or an error. By `runs_join`, the runs of several threads together leave what one run would. `Source` says what each record needs: `section_target` gives the relocation of its code
   address that address, and its other relocations have type 0. The parts are `Stores::store`
   ([FrameRender](../verification/aeneas/FrameRender.lean)), `Fde::finish` ([FrameFinish](../verification/aeneas/FrameFinish.lean)), the
   choice of relocations ([FrameTake](../verification/aeneas/FrameTake.lean)) and `render`
   ([FrameWriter](../verification/aeneas/FrameWriter.lean)). `Linked` says that the functions of other crates, which have
-  translations of their own, are the shipped ones. Not proved: that several runs together leave the same as one.
+  translations of their own, are the shipped ones.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

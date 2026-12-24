@@ -652,9 +652,9 @@ These say more about single steps:
   [FrameCollected](../verification/aeneas/FrameCollected.lean)). Then `collect_with_policy` is proved to return the reference's live
   records below 65,536 records, if the functions that plan the header return. `collect_parallel`, for larger
   links, gives the same result, which a test compares.
-- `write_eh_frame` passes the kept records to `write_run`, which [is proved](aeneas.md#small-crates-from-one-catalog) for one run
-  over all of `.eh_frame`. Several runs, for parallel links, leave the same bytes and rows. Then it sorts the rows and gives them to
-  `bald_eh_frame_hdr::write`. For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
+- `write_eh_frame` cuts the kept records into runs, gives each its bytes of `.eh_frame`, and passes it to `write_run`, which
+  [is proved](aeneas.md#small-crates-from-one-catalog), as is that the runs join. Then it sorts the rows of all runs and gives
+  them to `bald_eh_frame_hdr::write`. For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
   code, and `SymbolValue::get` knows that symbol (`Source` in [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean)).
 - The only relocation of an FDE is that of its code address, and each CIE in the output has the bytes of the reference's one.
   The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.

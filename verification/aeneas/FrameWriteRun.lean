@@ -212,16 +212,21 @@ theorem gathered_rows (frames : Nat) : ∀ (ps : List FrameImage.Piece) (at_ : N
         simp only [FrameImage.pieceRows,FrameImage.spots,List.filterMap_cons]; cases p.row frames at_ <;> rfl,List.map_append]
     exact congrArg _ rest
 
-/-- **`write_run` over all of `.eh_frame` leaves the records `ps`, and the rows of its table in their order.** -/
+theorem lower {size : Nat} : ∀ {a b : Nat} {ps : FrameRuns.Spans}, a ≤ b → FrameRuns.Fits size b ps → FrameRuns.Fits size a ps
+  | _, _, [], le, h => Nat.le_trans le h
+  | _, _, _ :: _, le, h => ⟨Nat.le_trans le h.1,h.2⟩
+
+/-- **`write_run` leaves the records `ps` in the bytes from `base` on, and returns the rows of the table in their order.** With `base` 0
+this can be all of `.eh_frame`. -/
 theorem placed_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} (fixed : FrameWriter.Static c)
-    (frags : Slice bald_layout_script_types.Frag) (ps : List FrameImage.Piece) (clear : Bool)
-    (places : frags.val.map (fun f => (f.out_off.val,f.len.val)) = (FrameImage.spots 0 ps).map (fun s => (s.1,s.2.size)))
-    (sources : ∀ (i off : Nat) f p, frags.val[i]? = some f → (FrameImage.spots 0 ps)[i]? = some (off,p) → Source c f p)
-    (out : Slice Std.U8) (len : out.val.length = (ps.map FrameImage.Piece.size).sum) :
-    ∃ r out', write_run (σ := σ) false clear false c frags 0#usize 0#usize out = ok (r,out') ∧ out'.val.length = out.val.length ∧
-      ∀ w, r = .Ok w → FrameImage.Placed (c.osec.addr.val+c.layout.eh.base.val) 0 ps out'.val ∧
+    (frags : Slice bald_layout_script_types.Frag) (ps : List FrameImage.Piece) (clear : Bool) (base : Std.Usize)
+    (places : frags.val.map (fun f => (f.out_off.val,f.len.val)) = (FrameImage.spots base.val ps).map (fun s => (s.1,s.2.size)))
+    (sources : ∀ (i off : Nat) f p, frags.val[i]? = some f → (FrameImage.spots base.val ps)[i]? = some (off,p) → Source c f p)
+    (out : Slice Std.U8) (len : out.val.length = (ps.map FrameImage.Piece.size).sum) (wide : base.val+out.val.length ≤ Std.Usize.max) :
+    ∃ r out', write_run (σ := σ) false clear false c frags 0#usize base out = ok (r,out') ∧ out'.val.length = out.val.length ∧
+      ∀ w, r = .Ok w → FrameImage.Placed (c.osec.addr.val+c.layout.eh.base.val) base.val ps out'.val ∧
         (collects c = true → w.fdes.val.map (fun t => (t.1.val,t.2.val)) =
-          (FrameImage.pieceRows (c.osec.addr.val+c.layout.eh.base.val) (FrameImage.spots 0 ps)).map fun r => (r.span.start,r.fde)) := by
+          (FrameImage.pieceRows (c.osec.addr.val+c.layout.eh.base.val) (FrameImage.spots base.val ps)).map fun r => (r.span.start,r.fde)) := by
   have count : ∀ (ps : List FrameImage.Piece) (at_ : Nat), (FrameImage.spots at_ ps).length = ps.length := by
     intro ps; induction ps with
     | nil => intro _; rfl
@@ -229,21 +234,21 @@ theorem placed_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ
   have many : frags.val.length = ps.length := by
     have := congrArg List.length places
     simpa [count] using this
-  have pair (i : Nat) (f) (h : frags.val[i]? = some f) : ∃ p, (FrameImage.spots 0 ps)[i]? = some (f.out_off.val,p) ∧ p.size = f.len.val := by
+  have pair (i : Nat) (f) (h : frags.val[i]? = some f) : ∃ p, (FrameImage.spots base.val ps)[i]? = some (f.out_off.val,p) ∧ p.size = f.len.val := by
     have := congrArg (·[i]?) places
     simp only [List.getElem?_map,h,Option.map_some] at this
     obtain ⟨⟨off,p⟩,got,is⟩ := Option.map_eq_some_iff.mp this.symm
     simp only [Prod.mk.injEq] at is
     obtain ⟨rfl,size⟩ := is
     exact ⟨p,got,size⟩
-  have back (i off : Nat) (p) (h : (FrameImage.spots 0 ps)[i]? = some (off,p)) : ∃ f, frags.val[i]? = some f ∧ f.out_off.val = off ∧ f.len.val = p.size := by
+  have back (i off : Nat) (p) (h : (FrameImage.spots base.val ps)[i]? = some (off,p)) : ∃ f, frags.val[i]? = some f ∧ f.out_off.val = off ∧ f.len.val = p.size := by
     have := congrArg (·[i]?) places
     simp only [List.getElem?_map,h,Option.map_some] at this
     obtain ⟨f,got,is⟩ := Option.map_eq_some_iff.mp this
     simp only [Prod.mk.injEq] at is
     exact ⟨f,got,is⟩
   let Good (i : Nat) (v : List Std.U8 × List (Std.U64 × Std.U64)) : Prop := ∀ f p, frags.val[i]? = some f →
-    (FrameImage.spots 0 ps)[i]? = some (f.out_off.val,p) → Renders c frags (collects c) i f.len.val v.1 v.2 ∧
+    (FrameImage.spots base.val ps)[i]? = some (f.out_off.val,p) → Renders c frags (collects c) i f.len.val v.1 v.2 ∧
       Holds (c.osec.addr.val+c.layout.eh.base.val) f.out_off.val p v.1 ∧
       (collects c = true → v.2.map (fun t => (t.1.val,t.2.val)) =
         (p.row (c.osec.addr.val+c.layout.eh.base.val) f.out_off.val).toList.map fun r => (r.span.start,r.fde))
@@ -261,39 +266,78 @@ theorem placed_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ
       subst this
       exact ⟨a,b,d⟩
   choose v good using all
-  have small : out.val.length < 2^64 := by
-    have := out.property
-    have wide : Std.Usize.max < 2^UScalarTy.Usize.numBits := by scalar_tac
+  have small : base.val+out.val.length < 2^64 := by
+    have : Std.Usize.max < 2^UScalarTy.Usize.numBits := by scalar_tac
     have : 2^UScalarTy.Usize.numBits ≤ 2^64 := Nat.pow_le_pow_right (by decide) (by
       change System.Platform.numBits ≤ 64
       rcases System.Platform.numBits_eq with h | h <;> omega)
     omega
-  have fits : FrameRuns.Fits out.val.length 0 (spans frags) := by
-    refine spots_fit _ ps 0 _ (by omega) small ?_
+  have fits : FrameRuns.Fits (base.val+out.val.length) base.val (spans frags) := by
+    refine spots_fit _ ps base.val _ (by omega) small ?_
     rw [← places,spans,List.map_map]
     refine List.map_congr_left fun f _ => ?_
     simp
+  have at_ (i : Nat) (f) (h : frags.val[i]? = some f) : base.val ≤ f.out_off.val ∧ f.out_off.val+f.len.val ≤ base.val+out.val.length := by
+    have := fits.member i (f.out_off,core.convert.num.FromU64U32.from f.len) (by simp [spans,h])
+    simpa using ⟨this.1,this.2.1⟩
   obtain ⟨r,out',run,len',done_⟩ := run_exact linked c fixed.alone frags clear (fun i => (v i).1) (fun i => (v i).2)
-    (fun i f h => by obtain ⟨p,got,_⟩ := pair i f h; exact (good i f p h got).1) fits 0#usize out (fun f _ => by simp) (by simp)
-    (fun i f h => by
-      have := fits.member i (f.out_off,core.convert.num.FromU64U32.from f.len) (by simp [spans,h])
-      simpa using this.2.1)
+    (fun i f h => by obtain ⟨p,got,_⟩ := pair i f h; exact (good i f p h got).1) (lower (Nat.zero_le _) fits) base out
+    (fun f h => (at_ 0 f h).1) wide (fun i f h => (at_ i f h).2)
   refine ⟨r,out',run,len',fun w ok_ => ?_⟩
   obtain ⟨rows,left⟩ := done_ w ok_
   constructor
-  · refine gathered _ out'.val ps 0 (by omega) fun j off p h => ?_
+  · have all := gathered (c.osec.addr.val+c.layout.eh.base.val) (List.replicate base.val 0#u8 ++ out'.val) ps base.val (by simp; omega) fun j off p h => ?_
+    · rwa [List.drop_left' (by simp)] at all
     obtain ⟨f,got,rfl,size⟩ := back j off p h
     obtain ⟨a,b,_⟩ := good j f p got h
     refine ⟨_,a.size.trans size,b,fun t lt => ?_⟩
     have := left.record j (f.out_off,core.convert.num.FromU64U32.from f.len) t (Nat.zero_le _) (List.getElem?_eq_some_iff.mp got).1
       (by simp [spans,got]) (by simpa using size ▸ lt)
-    simpa using this
+    have low := (at_ j f got).1
+    rw [List.getElem?_append_right (by simp; omega),List.length_replicate]
+    exact this
   · intro wants
     rw [rows,many]
-    refine gathered_rows _ ps 0 _ fun j off p h => ?_
+    refine gathered_rows _ ps base.val _ fun j off p h => ?_
     obtain ⟨f,got,rfl,_⟩ := back j off p h
     exact (good j f p got h).2.2 wants
 
+theorem size_append (ps qs : List FrameImage.Piece) : ((ps ++ qs).map FrameImage.Piece.size).sum =
+    (ps.map FrameImage.Piece.size).sum+(qs.map FrameImage.Piece.size).sum := by simp
+
+theorem spots_append : ∀ (ps qs : List FrameImage.Piece) (at_ : Nat), FrameImage.spots at_ (ps ++ qs) =
+    FrameImage.spots at_ ps ++ FrameImage.spots (at_+(ps.map FrameImage.Piece.size).sum) qs
+  | [], _, _ => by simp [FrameImage.spots]
+  | p :: ps, qs, at_ => by simp [FrameImage.spots,spots_append ps qs,Nat.add_assoc]
+
+theorem placed_append (frames : Nat) : ∀ (ps qs : List FrameImage.Piece) (at_ : Nat) (a b : List Std.U8), FrameImage.Placed frames at_ ps a →
+    FrameImage.Placed frames (at_+(ps.map FrameImage.Piece.size).sum) qs b → FrameImage.Placed frames at_ (ps ++ qs) (a ++ b)
+  | [], _, _, _, _, one, two => by
+    have one : _ = [] := one
+    subst one; simpa using two
+  | p :: ps, qs, at_, _, b, ⟨x,y,is,rest,mine⟩, two => by
+    refine ⟨x,y ++ b,by rw [is,List.append_assoc],placed_append frames ps qs _ y b rest ?_,mine⟩
+    simpa [Nat.add_assoc] using two
+
+/-- **The runs of several threads leave what one run over all records leaves.** Each has consecutive records, their bytes, and their
+rows of the table. -/
+theorem runs_join (frames : Nat) : ∀ (runs : List (List FrameImage.Piece × List Std.U8 × List (Std.U64 × Std.U64))) (at_ : Nat),
+    (∀ k r, runs[k]? = some r → let start := at_+((runs.take k).map fun r => (r.1.map FrameImage.Piece.size).sum).sum
+      FrameImage.Placed frames start r.1 r.2.1 ∧ r.2.2.map (fun t => (t.1.val,t.2.val)) =
+        (FrameImage.pieceRows frames (FrameImage.spots start r.1)).map fun r => (r.span.start,r.fde)) →
+    FrameImage.Placed frames at_ (runs.flatMap (·.1)) (runs.flatMap (·.2.1)) ∧ (runs.flatMap (·.2.2)).map (fun t => (t.1.val,t.2.val)) =
+      (FrameImage.pieceRows frames (FrameImage.spots at_ (runs.flatMap (·.1)))).map fun r => (r.span.start,r.fde)
+  | [], _, _ => ⟨rfl,rfl⟩
+  | r :: runs, at_, each => by
+    obtain ⟨one,rows⟩ := each 0 r rfl
+    obtain ⟨rest,more⟩ := runs_join frames runs (at_+(r.1.map FrameImage.Piece.size).sum) fun k q h => by
+      simpa [Nat.add_assoc] using each (k+1) q (by simpa using h)
+    simp only [List.take_zero,List.map_nil,List.sum_nil,Nat.add_zero] at one rows
+    simp only [List.flatMap_cons]
+    refine ⟨placed_append frames _ _ _ _ _ one rest,?_⟩
+    rw [List.map_append,rows,more,spots_append,FrameImage.pieceRows,FrameImage.pieceRows,FrameImage.pieceRows,List.filterMap_append,List.map_append]
+
 #print axioms run_exact
+#print axioms runs_join
 #print axioms placed_exact
 end FrameWriteRun
