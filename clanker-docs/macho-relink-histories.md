@@ -32,9 +32,11 @@ every link full.
 
 A program holds nothing of a dylib's code or data. When a dylib named on the
 command line changes, the relink compares what a link reads of it: its exports
-and their kinds, its header flags, and every load command that does not just say
-where its own contents lie (`bald-macho-dylib-interface`). If those are equal, the
-dylib is no change to the program. If not, the program links in full.
+and their kinds, its header flags, every load command that does not just say
+where its own contents lie, and the imports of a dylib without `MH_TWOLEVEL`, for
+which a `-flat_namespace` program loads archive members
+(`bald-macho-dylib-interface`). If those are equal, the dylib is no change to the
+program. If not, the program links in full.
 
 Text stubs and universal files are not compared: a change of one links in full.
 

@@ -12454,6 +12454,7 @@ dependencies = [
  "bald-binary-read",
  "bald-input-fingerprint",
  "bald-macho-dylib",
+ "bald-macho-flat-imports",
  "bald-macho-read",
  "bald-macho-types",
 ]

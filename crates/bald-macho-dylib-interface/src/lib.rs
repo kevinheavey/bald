@@ -15,7 +15,8 @@ pub fn is_dylib(data: &[u8]) -> bool {
     data.starts_with(&macho::MH_MAGIC_64.to_le_bytes()) && bald_macho_read::filetype(data) == macho::MH_DYLIB
 }
 
-/// A hash of all that a link reads of a dylib: its header, its exports, and
+/// A hash of all that a link reads of a dylib: its header, its exports, what
+/// a flat one imports (a flat program loads archive members for it), and
 /// each load command but those that only say where its own contents lie or
 /// identify its build. A command this does not know counts.
 pub fn hash(data: &[u8]) -> Option<u64> {
@@ -52,6 +53,7 @@ pub fn hash(data: &[u8]) -> Option<u64> {
         add(&(names.len() as u64).to_le_bytes());
         names.iter().for_each(|name| add(name));
     }
+    bald_macho_flat_imports::undefined_names("", data, header.cputype).into_iter().for_each(&mut add);
     Some(probe_hash(&read))
 }
 
