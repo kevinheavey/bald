@@ -3,7 +3,7 @@ import CrelLeb
 /-! The records of a compact relocation table. If Bald decodes the table, the
 reference decodes it to the same rows. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
-namespace bald_elf_crel
+namespace bald_input_parse.bald_elf_crel
 open LinkCrel (Cursor Record)
 
 /-- Pass a question mark in a function that also returns its position. -/
@@ -133,7 +133,7 @@ theorem bit (b m : Std.U8) (n : Nat) (h : m.val = n) : ((b &&& m) != 0#u8) = (b.
 
 theorem symbol_ok {s : Slice Std.U8} {pos first sy mx w q top} (h : next_symbol s pos first sy mx = ok (.Ok w,q,top)) :
     pos.val ≤ q.val ∧ LinkCrel.delta (bytes s.val) pos.val sy.val 32 (first.val &&& 1 != 0) = .ok (w.val,q.val) ∧
-      mx.val ≤ top.val ∧ (sy.val ≤ mx.val → w.val ≤ top.val) := by
+      mx.val ≤ top.val ∧ (sy.val ≤ mx.val → w.val ≤ top.val) ∧ (top = mx ∨ top = w) := by
   unfold next_symbol at h
   unfold LinkCrel.delta
   peel h with i low
@@ -143,7 +143,7 @@ theorem symbol_ok {s : Slice Std.U8} {pos first sy mx w q top} (h : next_symbol 
   · cases same h
     have : (i != 0#u8) = false := by simpa using yes
     rw [this]
-    exact ⟨le_refl _,rfl,le_refl _,id⟩
+    exact ⟨le_refl _,rfl,le_refl _,id,.inl rfl⟩
   · peel h with r read
     obtain ⟨r,q1⟩ := r
     onward h with d
@@ -162,7 +162,9 @@ theorem symbol_ok {s : Slice Std.U8} {pos first sy mx w q top} (h : next_symbol 
     · have := same most
       subst this
       simp only [core.cmp.impls.OrdU32.max]
-      split <;> scalar_tac
+      split
+      · exact ⟨by scalar_tac,by scalar_tac,.inl rfl⟩
+      · exact ⟨by scalar_tac,by scalar_tac,.inr rfl⟩
 
 /-- What the header says about each record. -/
 structure Form (h : Nat) (addends : Bool) (flags scale : Std.U32) : Prop where
@@ -197,7 +199,7 @@ theorem record_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.
     {l : Slice (MaybeUninit T)} {k : Nat} {back pos c off sy ki ad mx y}
     (run : decode_records_loop.body conv into_back s addends flags scale ⟨l,k⟩ back pos c off sy ki ad mx = ok y) :
     (∃ back' pos' c' off' sy' ki' ad' mx', y = .cont (⟨l,k+1⟩,back',pos',c',off',sy',ki',ad',mx') ∧ k < l.val.length ∧
-      pos.val < pos'.val ∧ (sy.val ≤ mx.val → sy'.val ≤ mx'.val) ∧ mx.val ≤ mx'.val ∧
+      pos.val < pos'.val ∧ (sy.val ≤ mx.val → sy'.val ≤ mx'.val) ∧ mx.val ≤ mx'.val ∧ (mx' = mx ∨ mx' = sy') ∧
       ∃ r x t, LinkCrel.read (bytes s.val) h ⟨pos.val,off.val,sy.val,ki.val,ad.val⟩ =
           .ok (r,⟨pos'.val,off'.val,sy'.val,ki'.val,ad'.val⟩) ∧ Same x r ∧ r.symbol = sy'.val ∧
         conv.call_mut c x = ok (.Ok t,c') ∧ back' = fun im => back ⟨im.slice.setAtNat k (some t),im.i⟩) ∨
@@ -279,7 +281,7 @@ theorem record_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.
       obtain ⟨b_,rfl⟩ := pack_
       rw [b2_,w2_,← ki_] at read3
       rw [b_,Nat.mod_eq_of_lt (show v4.val < 2^64 from v4.hBounds)] at read4
-      refine .inl ⟨_,p5,c',off',sy',ki',v4,mx',rfl,lt,by omega,most_.2,most_.1,
+      refine .inl ⟨_,p5,c',off',sy',ki',v4,mx',rfl,lt,by omega,most_.2.1,most_.1,most_.2.2,
         ⟨(off'.val <<< (h%4)) % 2^64,sy'.val,ki'.val,v4.val⟩,_,t,?_,⟨?_,?_,?_⟩,rfl,call,rfl⟩
       · unfold LinkCrel.read
         rw [byte_there,there]
@@ -341,6 +343,7 @@ theorem rows_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Re
       (∀ acc, LinkCrel.many (bytes s.val) h n ⟨pos.val,off.val,sy.val,ki.val,ad.val⟩ acc =
         .ok (acc.reverse ++ rs,s.val.length)) ∧
       (∀ r ∈ rs, r.symbol ≤ ir.maximum.val) ∧ mx.val ≤ ir.maximum.val ∧
+      (ir.maximum = mx ∨ ∃ r ∈ rs, r.symbol = ir.maximum.val) ∧
       List.Forall₂ (fun t r => ∃ x, Y t x ∧ Same x r) ts rs ∧
       out = into_back (back ⟨l1,j⟩) ∧ l1.val = l.val.take k ++ ts.map some ∧
       SliceMaybeUninit.assume_init_ref out = ok ir.rows := by
@@ -355,7 +358,7 @@ theorem rows_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Re
     · omega
     cases same run
     obtain ⟨_,stop,out_,init,most⟩ := ends ir rfl
-    refine ⟨[],[],l,k,rfl,by omega,?_,by simp,by rw [most],.nil,out_,?_,init⟩
+    refine ⟨[],[],l,k,rfl,by omega,?_,by simp,by rw [most],.inl most,.nil,out_,?_,init⟩
     · intro acc
       rw [LinkCrel.many,← stop,List.append_nil]; rfl
     · rw [List.take_of_length_le (by omega)]; simp
@@ -364,14 +367,14 @@ theorem rows_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Re
     unfold decode_records_loop at run
     rw [loop] at run
     peel run with y step
-    obtain ⟨back',pos',c',off',sy',ki',ad',mx',rfl,lt,grows,top,more,r,x,t,read,same_,sym,call,back_⟩ |
+    obtain ⟨back',pos',c',off',sy',ki',ad',mx',rfl,lt,grows,top,more,either_,r,x,t,read,same_,sym,call,back_⟩ |
       ⟨res,o,rfl,ends⟩ := record_ok form step
     case inr => cases same run; have := (ends ir rfl).1; omega
     obtain ⟨pc',yt⟩ := keeps _ _ _ _ pc call
-    obtain ⟨rs,ts,l1,j,count,room,all,bound,most,made,out_,slots,init⟩ :=
+    obtain ⟨rs,ts,l1,j,count,room,all,bound,most,hit,made,out_,slots,init⟩ :=
       ih (k+1) back' pos' c' off' sy' ki' ad' mx' (by omega) pc' (top below) run
     have at_ : k < (l1.val).length := by rw [slots]; simp; omega
-    refine ⟨r::rs,t::ts,l1.setAtNat k (some t),j,by simp [count],by omega,?_,?_,by omega,
+    refine ⟨r::rs,t::ts,l1.setAtNat k (some t),j,by simp [count],by omega,?_,?_,by omega,?_,
       .cons ⟨x,yt,same_⟩ made,?_,?_,init⟩
     · intro acc
       rw [LinkCrel.many,read]
@@ -382,6 +385,11 @@ theorem rows_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Re
       rcases List.mem_cons.mp mem with rfl | mem
       · have := top below; omega
       · exact bound r' mem
+    · rcases hit with hit | ⟨r',mem,hit⟩
+      · rcases either_ with e | e
+        · exact .inl (hit.trans e)
+        · exact .inr ⟨r,.head _,by rw [hit,e]; exact sym⟩
+      · exact .inr ⟨r',.tail _ mem,hit⟩
     · rw [out_,back_]
     · simp only [Slice.setAtNat,Slice.from_val]
       rw [slots]
@@ -418,6 +426,28 @@ theorem table_ok {bytes_ : Slice Std.U8} {table} (h : CrelTable.impl.header byte
   rw [← eighths (by either eighth),← usize_ok fits]
   scalar_tac
 
+theorem header_form {header i4 i3 : Std.U64} {flags scale : Std.U32} (four : lift (header &&& 4#u64) = ok i4)
+    (pick : (if i4 != 0#u64 then ok 3#u32 else ok 2#u32) = ok flags) (three : lift (header &&& 3#u64) = ok i3)
+    (cast : lift (UScalar.cast .U32 i3) = ok scale) : Form header.val (i4 != 0#u64) flags scale := by
+  have explicit_ : (i4 != 0#u64) = LinkCrel.explicit header.val := by
+    unfold LinkCrel.explicit
+    rw [Bool.eq_iff_iff,bne_iff_ne,bne_iff_ne,ne_eq,ne_eq,not_iff_not,← same four]
+    show _ ↔ (header &&& 4#u64).val = 0
+    exact ⟨fun e => by rw [e]; rfl,fun e => UScalar.eq_of_val_eq (e.trans rfl)⟩
+  refine ⟨explicit_,?_,?_⟩
+  · rw [← explicit_]
+    rcases tested pick with ⟨yes,pick⟩ | ⟨no,pick⟩
+    · rw [ite_eq_left yes,← same pick]; rfl
+    · rw [ite_eq_right no,← same pick]; rfl
+  · rw [← same cast,UScalar.cast_val_eq,← same three]
+    have : (header &&& 3#u64).val = header.val % 4 := by
+      rw [UScalar.val_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 2
+    rw [this]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide))
+
+/-- The largest symbol of the rows. -/
+def Highest (rows : List Record) (m : Nat) : Prop := (∀ r ∈ rows, r.symbol ≤ m) ∧ (rows ≠ [] → ∃ r ∈ rows, r.symbol = m)
+
 open core.mem.maybe_uninit in
 /-- The records after a header, for any form of the rows. -/
 theorem records_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Rela (core.result.Result T Malformed)}
@@ -425,7 +455,7 @@ theorem records_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi
     (count : buffer.val.length = header.val / 8)
     (head : LinkCrel.leb (bytes b.val) 0 false = .ok (header.val,pos.val))
     (run : decode_records conv b pos header buffer c = ok (.Ok ir,o)) :
-    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ (∀ r ∈ t.rows, r.symbol ≤ ir.maximum.val) ∧
+    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ t.hasAddends = LinkCrel.explicit header.val ∧ Highest t.rows ir.maximum.val ∧
       ∃ ts : List T, o.val = ts.map some ∧ List.Forall₂ (fun t r => ∃ x, Y t x ∧ Same x r) ts t.rows ∧
         SliceMaybeUninit.assume_init_ref o = ok ir.rows := by
   unfold decode_records at run
@@ -435,25 +465,16 @@ theorem records_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi
   peel run with scale cast
   peel run with it start
   cases same start
-  have explicit_ : (i4 != 0#u64) = LinkCrel.explicit header.val := by
-    unfold LinkCrel.explicit
-    rw [Bool.eq_iff_iff,bne_iff_ne,bne_iff_ne,ne_eq,ne_eq,not_iff_not,← same four]
-    show _ ↔ (header &&& 4#u64).val = 0
-    exact ⟨fun e => by rw [e]; rfl,fun e => UScalar.eq_of_val_eq (e.trans rfl)⟩
-  have form : Form header.val (i4 != 0#u64) flags scale := by
-    refine ⟨explicit_,?_,?_⟩
-    · rw [← explicit_]
-      rcases tested pick with ⟨yes,pick⟩ | ⟨no,pick⟩
-      · rw [ite_eq_left yes,← same pick]; rfl
-      · rw [ite_eq_right no,← same pick]; rfl
-    · rw [← same cast,UScalar.cast_val_eq,← same three]
-      have : (header &&& 3#u64).val = header.val % 4 := by
-        rw [UScalar.val_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 2
-      rw [this]
-      exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide))
-  obtain ⟨rs,ts,l1,j,len,room,all,bound,_,made,out_,slots,init⟩ :=
+  have form := header_form four pick three cast
+  obtain ⟨rs,ts,l1,j,len,room,all,bound,_,hit,made,out_,slots,init⟩ :=
     rows_ok keeps form (into_back := fun it => it.slice) buffer.val.length 0 _ _ _ _ _ _ _ _ (by simp) pc (le_refl _) run
-  refine ⟨⟨LinkCrel.explicit header.val,rs⟩,?_,bound,ts,by rw [out_]; simpa using slots,made,init⟩
+  have top : Highest rs ir.maximum.val := by
+    refine ⟨bound,fun some_ => hit.elim (fun zero => ?_) id⟩
+    obtain ⟨r,mem⟩ := List.exists_mem_of_ne_nil rs some_
+    have := bound r mem
+    rw [zero] at this ⊢
+    exact ⟨r,mem,Nat.le_antisymm this (Nat.zero_le _)⟩
+  refine ⟨⟨LinkCrel.explicit header.val,rs⟩,?_,rfl,top,ts,by rw [out_]; simpa using slots,made,init⟩
   unfold LinkCrel.decode
   rw [head]
   show (do
@@ -483,27 +504,29 @@ theorem sized {table : CrelTable} {i n : Std.Usize} (small : table.header.val / 
   omega
 
 open core.mem.maybe_uninit in
-/-- If Bald decodes a table into the buffer, the reference decodes it, and every
-slot holds the reference's row. No symbol is above the maximum that Bald returns. -/
-theorem decode_into_ok {b : Slice Std.U8} {buffer out m} (h : decode_into b buffer = ok (.Ok m,out)) :
-    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ (∀ r ∈ t.rows, r.symbol ≤ m.val) ∧
-      ∃ xs : List bald_elf_abi.Rela, out.val = xs.map some ∧ List.Forall₂ Same xs t.rows := by
-  unfold decode_into at h
-  peel h with r head
-  onward h with table
+/-- Reading slots that were all written gives what was written. -/
+theorem all_read {T : Type} {o : Slice (MaybeUninit T)} {ts : List T} {s : Slice T} (made : o.val = ts.map some)
+    (read : SliceMaybeUninit.assume_init_ref o = ok s) : s.val = ts := by
+  unfold SliceMaybeUninit.assume_init_ref at read
+  obtain ⟨_,read⟩ | ⟨_,read⟩ := tested read
+  · rw [← same read]
+    simp [made]
+  · exact (failed read).elim
+
+/-- If Bald decodes a table, the reference decodes it to the same rows, and Bald returns their largest symbol. -/
+theorem full_ok {b : Slice Std.U8} {c : CrelTable} {buffer ir out} (head : CrelTable.impl.header b = ok (.Ok c))
+    (h : CrelTable.full c buffer = ok (.Ok ir,out)) :
+    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ t.hasAddends = LinkCrel.explicit c.header.val ∧ Highest t.rows ir.maximum.val ∧
+      out.val = ir.rows.val.map some ∧ List.Forall₂ Same ir.rows.val t.rows := by
   obtain ⟨own,small,head⟩ := table_ok head
-  peel h with r full
-  obtain ⟨r,out1⟩ := r
-  onward h with ir
-  cases same h
-  unfold CrelTable.full at full
-  peel full with count counted
-  rcases tested full with ⟨_,full⟩ | ⟨many_,full⟩
-  · peel full with e _e; cases same full
-  peel full with r run
+  unfold CrelTable.full at h
+  peel h with count counted
+  rcases tested h with ⟨_,h⟩ | ⟨many_,h⟩
+  · peel h with e _e; cases same h
+  peel h with r run
   obtain ⟨r,o⟩ := r
-  onward full with rows
-  cases same full
+  onward h with rows
+  cases same h
   have keeps : Keeps (P.Insts.CoreOpsFunctionFnMutTupleTResult bald_elf_abi.Rela Malformed)
       (· = core.result.Result.Ok.constructor Malformed) (fun t x => t = x) := by
     rintro c x t c' rfl call
@@ -513,9 +536,10 @@ theorem decode_into_ok {b : Slice Std.U8} {buffer out m} (h : decode_into b buff
     exact ⟨rfl,rfl⟩
   have count_ := sized (n := buffer.len) small counted (by simpa only [bne_iff_ne,ne_eq,not_not] using many_)
   rw [own] at run
-  obtain ⟨t,ref,bound,ts,slots,made,_⟩ := records_ok keeps rfl count_ head run
-  exact ⟨t,ref,bound,ts,slots,made.imp fun t r ⟨x,e,s⟩ => e ▸ s⟩
+  obtain ⟨t,ref,explicit_,bound,ts,slots,made,read⟩ := records_ok keeps rfl count_ head run
+  have is := all_read slots read
+  exact ⟨t,ref,explicit_,bound,by rw [is]; exact slots,by rw [is]; exact made.imp fun t r ⟨x,e,s⟩ => e ▸ s⟩
 
-#print axioms decode_into_ok
+#print axioms full_ok
 
-end bald_elf_crel
+end bald_input_parse.bald_elf_crel

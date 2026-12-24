@@ -129,11 +129,26 @@ private theorem passed {b : Bool} {reason : String} {u : Unit} (ok : Relr.Elf.ne
 private theorem little (b : ByteArray) (p n : Nat) : ({} : Relr.Elf.Format).number b p n = number b p n :=
   Relr.Elf.Format.number_little _ b p n rfl
 
+theorem flagged_holds {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} (flag : s.flags &&& 0x800 ≠ 0)
+    (good : Restored (LinkReference.Equivalence.filled b s nm')) : s.kind ≠ 8 := by
+  intro e
+  obtain ⟨_,t,run,_⟩ := good
+  unfold LinkFinish.expand at run
+  have same_flags : (LinkReference.Equivalence.filled b s nm').flags = s.flags := rfl
+  have none_ : (LinkReference.Equivalence.filled b s nm').data = .empty := by simp [LinkReference.Equivalence.filled,e]
+  generalize LinkReference.Equivalence.filled b s nm' = D at *
+  rw [ite_eq_left (by simpa [same_flags] using flag)] at run
+  obtain ⟨_,long,_⟩ := bind_read run
+  have long := passed long
+  have header : ({} : Relr.Elf.Format).compression = 24 := rfl
+  rw [none_] at long
+  simp [header] at long
+
 /-- The reference can restore this section, which has the flag. -/
-theorem flagged_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw : Slice Std.U8} {x : Shdr} {legacy lld}
+theorem flagged_streamed {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw : Slice Std.U8} {x : Shdr} {legacy lld}
     (gnu : lld = false) (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 ≠ 0)
     (data : bytes raw.val = (LinkReference.Equivalence.filled b s nm').data) (good : Restored (LinkReference.Equivalence.filled b s nm')) :
-    Every (compressed_stream raw x legacy false lld) fun o => ∃ s a, o = .Ok (s,a) ∧ Sound s := by
+    Every (compressed_stream raw x legacy false lld) fun o => ∃ s a, o = .Ok (s,a) ∧ Sound s ∧ s.size.val = number (bytes raw.val) 8 8 := by
   subst gnu
   obtain ⟨_,t,run,small,n,few,align⟩ := good
   unfold LinkFinish.expand at run
@@ -165,7 +180,13 @@ theorem flagged_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw 
     · exact .inr ⟨n,few,by omega⟩
   refine fun r run => ?_
   obtain ⟨w,a,is,mode,zlib,size,rest⟩ := flagged_ok kind' (by rw [flags]; exact flag) long one round run
-  exact ⟨w,a,is,mode,zlib,by rw [size]; exact small,out,by rw [size,rest]; exact expands⟩
+  exact ⟨w,a,is,⟨mode,zlib,by rw [size]; exact small,out,by rw [size,rest]; exact expands⟩,size⟩
+
+theorem flagged_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw : Slice Std.U8} {x : Shdr} {legacy lld}
+    (gnu : lld = false) (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 ≠ 0)
+    (data : bytes raw.val = (LinkReference.Equivalence.filled b s nm').data) (good : Restored (LinkReference.Equivalence.filled b s nm')) :
+    Every (compressed_stream raw x legacy false lld) fun o => ∃ s a, o = .Ok (s,a) ∧ Sound s :=
+  fun r run => by obtain ⟨s,a,is,sound,_⟩ := flagged_streamed gnu kind flags flag data good r run; exact ⟨s,a,is,sound⟩
 
 /-- The same for the older form. -/
 theorem legacy_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw : Slice Std.U8} {x : Shdr} {lld}

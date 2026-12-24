@@ -128,12 +128,11 @@ def Beside (a : bald_input_types.ObjectFile (σ := σ)) (rows : Nat → List bal
   ∀ (i : Std.Usize) x, a.sections.val[i.val]? = some x → Loaded x →
     ∃ r, bald_input_types.ObjectFile.relas_for (σ := σ) a i = ok (.Ok r) ∧ ∀ l, Listed r l → rows i.val = l.map rela
 
-/-- **Bald reads the relocations of an x86-64 object as the reference does.** Of the decoders of CREL tables this
-assumes what `Decoders` says. -/
+/-- **Bald reads the relocations of an x86-64 object as the reference does.** -/
 theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf)
     {par storage options} {nm : Str} {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false)
     (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) (decoders : Decoders σ d)
+    (unmarked : Relr.Elf.bytes (bytes d.val) 14 ≠ 2 ∧ Relr.Elf.bytes (bytes d.val) 15 ≠ 1)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file) (beside : Beside a u.rows)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : BaldStage.Reads u (bytes d.val) f := by
   obtain ⟨hs,scan,t,o,⟨p,relocs,isRelas,isLazy⟩,_⟩ := object_run layouts gnu run ok_
@@ -165,7 +164,10 @@ theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_e
   obtain ⟨_,_,_,_,_,_,_,_,_,_⟩ := q
   dsimp only at data sections_ machine
   subst data sections_
-  obtain ⟨l,is_,each⟩ := relocations_match relas_ decoders (fun x at_ one => unmarked (by
+  obtain ⟨l,is_,each⟩ := relocations_match relas_ (fun x at_ two => unmarked.1 (by
+      obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp at_
+      rw [byte_at lt,e,two]
+      rfl)) (fun x at_ one => unmarked.2 (by
       obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp at_
       rw [byte_at lt,e,one]
       rfl)) (machine_ok machine (by have := head.size; rw [bytes_size] at this; omega) head.machine) all heads len ok_ expanded mem loaded plain is found_
