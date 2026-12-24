@@ -166,7 +166,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
     (heads : previous = none → rules.apart = false → Headers rules base c) :
     ∃ r outsecs' g' c', plain.load inst outsecs order g (base,previous) c rules f = ok (r,outsecs',g',c') ∧
       (r = .Ok () → ∃ ss', Ordered outsecs' order ss' ∧ Others order outsecs outsecs' ∧
-        Loaded rules T order (previous.isNone && !rules.apart) g g' c c' ss ss') := by
+        Loaded rules T order (previous.isNone && !rules.apart) g g' c c' ss ss' ∧ (previous = none → rules.apart = false → g'.vaddr = base)) := by
   have page := valid_pos fit.load
   obtain ⟨s,at_⟩ : ∃ s, ss[g.first.val]? = some s := ⟨_,List.getElem?_eq_getElem (by omega)⟩
   obtain ⟨id,j,get,-,index,-,there⟩ := o.fetch g.first at_
@@ -205,7 +205,9 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   cases r with
   | none => exact ⟨.Err .Load,outs,g',c₃,by simp only [lost,bind_ok],by simp⟩
   | some u =>
-  refine ⟨.Ok (),outs,g',c₃,by simp only [found,bind_ok],fun _ => ⟨ss',o',others,?_⟩⟩
+  refine ⟨.Ok (),outs,g',c₃,by simp only [found,bind_ok],fun _ => ⟨ss',o',others,?_,fun a b => ?_⟩⟩
+  rotate_left
+  · rw [(spec₃ rfl).same]; exact l₂.1.trans (start.headers a b).1
   have x := spec₃ rfl
   have va : g'.vaddr = v := by rw [x.same,← l₂.1]
   have fa : g'.offset = p := by rw [x.same,← l₂.2.1]
@@ -443,7 +445,8 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
     (heads : rules.apart = false → Headers rules base c) :
     ∃ r outsecs' segments' c', plain.layout inst outsecs order segments base c rules f = ok (r,outsecs',segments',c') ∧
       (r = .Ok () → ∃ ss', Ordered outsecs' order ss' ∧ Others order outsecs outsecs' ∧
-        Laid rules T order segments.val.length segments.val segments'.val c c' ss ss') := by
+        Laid rules T order segments.val.length segments.val segments'.val c c' ss ss' ∧
+        (rules.apart = false → ∀ g, segments'.val[0]? = some g → 0 < segments.val.length → g.vaddr = base)) := by
   have fits := segments.property
   simp only [plain.layout,plain.layout_loop]
   have goal := LoopRun.run
@@ -451,24 +454,26 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
       plain.layout_loop.body inst order base rules f a.1 a.2.1 a.2.2.1 a.2.2.2.1 a.2.2.2.2) segments.val.length
     (fun n a => a.2.2.2.2.val = n ∧ n ≤ segments.val.length ∧ a.2.2.2.1.isNone = (n == 0) ∧ (n = 0 → a.2.2.1 = c) ∧
       ∃ ss', Ordered a.1 order ss' ∧ Others order outsecs a.1 ∧
-        Laid rules T order n segments.val a.2.1.val c a.2.2.1 ss ss')
+        Laid rules T order n segments.val a.2.1.val c a.2.2.1 ss ss' ∧
+        (rules.apart = false → ∀ g, a.2.1.val[0]? = some g → 0 < n → g.vaddr = base))
     (fun b => b.1 = .Ok () → ∃ ss', Ordered b.2.1 order ss' ∧ Others order outsecs b.2.1 ∧
-      Laid rules T order segments.val.length segments.val b.2.2.1.val c b.2.2.2 ss ss') ?_ 0 (outsecs,segments,c,none,0#usize)
-    ⟨rfl,Nat.zero_le _,rfl,fun _ => rfl,ss,o,⟨rfl,fun _ _ => rfl⟩,
+      Laid rules T order segments.val.length segments.val b.2.2.1.val c b.2.2.2 ss ss' ∧
+        (rules.apart = false → ∀ g, b.2.2.1.val[0]? = some g → 0 < segments.val.length → g.vaddr = base)) ?_ 0 (outsecs,segments,c,none,0#usize)
+    ⟨rfl,Nat.zero_le _,rfl,fun _ => rfl,ss,o,⟨rfl,fun _ _ => rfl⟩,⟨
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
       ⟨le_rfl,le_rfl⟩,⟨⟨0#u64,0#u64,false,false,none⟩,fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),by simp⟩,
       fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ k _ _ _ lt => absurd lt (by omega),
-        fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega)⟩
+        fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega)⟩,fun _ _ _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩
-  rintro n ⟨outs,segs,c₁,previous,k⟩ ⟨rfl,le,first_,same,ss',o',others,state⟩
-  simp only at le first_ same o' others state ⊢
+  rintro n ⟨outs,segs,c₁,previous,k⟩ ⟨rfl,le,first_,same,ss',o',others,state,first_at⟩
+  simp only at le first_ same o' others state first_at ⊢
   have len : (Slice.len segs).val = segments.val.length := by simpa using state.length
   unfold plain.layout_loop.body
   by_cases more : k.val < segments.val.length
   swap
-  · refine .inr ⟨(.Ok (),outs,segs,c₁),?_,fun _ => ⟨ss',o',others,?_⟩⟩
+  · refine .inr ⟨(.Ok (),outs,segs,c₁),?_,fun _ => ⟨ss',o',others,?_,fun a g f lt => first_at a g f (by omega)⟩⟩
     · simp only []
       rw [ite_eq_right (by rw [UScalar.lt_equiv,len]; exact more)]
     · have : k.val = segments.val.length := by omega
@@ -493,11 +498,18 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
   | Err e => exact .inr ⟨(.Err e,outs',segs.set k g',c₂),by simp only [broken,bind_ok,carry],by simp⟩
   | Ok u =>
     left
-    obtain ⟨ss₂,o₂,others₂,y⟩ := spec rfl
+    obtain ⟨ss₂,o₂,others₂,y,based⟩ := spec rfl
     rw [first_] at y
     obtain ⟨k',u1,u2,u3⟩ := LoopRun.up k (by omega)
     refine ⟨(outs',segs.set k g',c₂,some g'.flags,k'),by simp only [fine,bind_ok,u1,u2,lift],more,u3,by omega,by simp,
-      by omega,ss₂,o₂,others.trans others₂,?_⟩
+      by omega,ss₂,o₂,others.trans others₂,?_,fun a h f _ => ?_⟩
+    rotate_left
+    · have f : (segs.val.set k.val g')[0]? = some h := by simpa using f
+      by_cases z : k.val = 0
+      · rw [z,List.getElem?_set_self (by have := state.length; omega)] at f
+        rw [← Option.some.inj f]; exact based (by simpa [z] using first_) a
+      · rw [List.getElem?_set_ne z] at f
+        exact first_at a h f (by omega)
     have := state.next fit at_ (fun j h a b lt f p q => by
       have := List.pairwise_iff_getElem.mp sorted j k.val (List.getElem?_eq_some_iff.mp f).1 more lt
       rw [(List.getElem?_eq_some_iff.mp f).2,(List.getElem?_eq_some_iff.mp at_).2] at this
