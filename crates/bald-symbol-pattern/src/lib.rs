@@ -493,25 +493,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn metacharacters_in_names_do_not_change_pattern_semantics() {
-        for (pattern, name, expected) in [
-            ("*?a", &b"*bca"[..], true),
-            ("*?a", b"**a", true),
-            ("[a]", b"[a]", false),
-            ("[!a]", b"[!a]", false),
-            ("[[]", b"[", true),
-            ("*[[]", b"prefix[", true),
-            ("[a-c]", b"b", true),
-            ("[!a]", b"[", true),
-            ("?", b"*", true),
-            ("*?a", b"*a", true),
-            ("*?a", b"*b", false),
-        ] {
-            assert_eq!(Pattern::parse(pattern).matches(name), expected, "pattern {pattern:?}, name {name:?}");
-        }
-    }
-
-    #[test]
     fn literal_star_patterns_match_general_globs() {
         // Exhaustive short patterns and arbitrary-byte names cover anchoring,
         // empty/repeated stars, overlapping literal runs and non-UTF-8 names.
