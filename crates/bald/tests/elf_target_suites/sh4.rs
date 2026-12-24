@@ -284,10 +284,9 @@ fn pc_relative_references_to_absolute_symbols_are_refused_in_pic_output() {
     t.bald_ok(&["-pie", "-e", "f", "--defsym=dabs=0x5000", "defsym.o", "-o", "defsym"]);
 }
 
-/// In a shared library a PC-relative word or an offset from the GOT cannot
-/// reach a symbol the loader may bind elsewhere: refused, as mold refuses
-/// REL32 against data and lld refuses both on the targets it has. Calls
-/// through the PLT, -Bsymbolic, protected and hidden symbols, and
+/// In a shared library an offset from the GOT cannot reach a symbol the
+/// loader may bind elsewhere: refused, as lld refuses it on the targets it
+/// has. Calls through the PLT, -Bsymbolic, protected and hidden symbols, and
 /// executables keep linking.
 #[test]
 fn pc_relative_references_to_preemptible_symbols_are_refused_in_shared_libraries() {
@@ -299,9 +298,102 @@ fn pc_relative_references_to_preemptible_symbols_are_refused_in_shared_libraries
     check_preemptible_references(
         t.dir.path(),
         &target,
-        &[
-            Reference { name: "rel32", body: ".align 2\n.long SYM - .", rtype: "R_SH_REL32" },
-            Reference { name: "gotoff", body: ".align 2\n.long SYM@GOTOFF", rtype: "R_SH_GOTOFF" },
-        ],
+        &[Reference { name: "gotoff", body: ".align 2\n.long SYM@GOTOFF", rtype: "R_SH_GOTOFF" }],
     );
+}
+
+/// A shared library's PC-relative word that names a symbol the loader may bind
+/// elsewhere is the loader's to fill, as in GNU ld. uClibc-ng's libc has such
+/// words in its text, for `__errno_location`.
+#[test]
+fn preemptible_pc_relative_words_of_a_library_are_left_to_the_loader() {
+    let Some(t) = setup() else {
+        return;
+    };
+    t.write(
+        "words.s",
+        "\t.section .text.own,\"ax\"\n\t.globl own\n\t.type own,@function\nown:\n\trts\n\tmov #5,r0\n\t.text\n\
+         \t.globl words\n\t.hidden words\nwords:\n\t.long own - .\n\t.long values + 4 - .\n",
+    );
+    t.write(
+        "lib.c",
+        "extern const int words[];\n\
+         int read_words(void) { return ((int (*)(void))((char *)words + words[0]))() * 100\n\
+           + *(int *)((char *)(words + 1) + words[1]); }\n",
+    );
+    t.write(
+        "main.c",
+        "#include <stdio.h>\nint read_words(void); int values[2] = {1, 7};\n\
+         int own(void) { return 6; }\nint main(void) { printf(\"%d\\n\", read_words()); return 0; }\n",
+    );
+    for (personality, exe) in [("ld.bfd", "gnu"), ("ld.lld", "lld")] {
+        let library = format!("lib{exe}.so");
+        t.tool("gcc", &["-O2", "-fPIC", "-c", "words.s", "lib.c"]);
+        t.bald_ok(&["--flavor", personality, "-shared", "words.o", "lib.o", "-o", &library]);
+        let relocations = t.readelf(&["-r"], &library);
+        assert_eq!(relocations.matches("R_SH_REL32").count(), 2, "{relocations}");
+        t.cc(&["-O2", "-no-pie", "main.c", &library, "-o", exe]);
+        t.expect(exe, "607\n");
+        let refused = t.bald(&["--flavor", personality, "-shared", "-z", "text", "words.o", "-o", "refused.so"]);
+        assert!(!refused.status.success(), "{personality}");
+    }
+}
+
+/// `-z notext` is only SH-4's default, so LLD mode too gives a fixed program
+/// canonical PLT entries and copies, and writes DT_TEXTREL only where there is
+/// a text relocation. musl's loader does not relocate a program's text.
+#[test]
+fn fixed_programs_need_no_text_relocations_in_either_mode() {
+    let Some(t) = setup() else {
+        return;
+    };
+    t.write("lib.c", "int v = 3; int f(int a) { return a + v; }\n");
+    t.write(
+        "main.c",
+        "extern int v; int f(int); int (*volatile p)(int);\nvoid _start(void) { p = f; f(v); for (;;); }\n",
+    );
+    t.tool("gcc", &["-O2", "-fPIC", "-c", "lib.c"]);
+    t.tool("gcc", &["-O2", "-fno-pic", "-fno-pie", "-c", "main.c"]);
+    for personality in ["ld.bfd", "ld.lld"] {
+        t.bald_ok(&["--flavor", personality, "-shared", "lib.o", "-o", "lib.so"]);
+        t.bald_ok(&["--flavor", personality, "main.o", "lib.so", "-o", "main"]);
+        let relocations = t.readelf(&["-r"], "main");
+        assert!(relocations.contains("R_SH_COPY") && !relocations.contains("R_SH_DIR32"), "{relocations}");
+        for image in ["lib.so", "main"] {
+            let dynamic = t.readelf(&["-d"], image);
+            assert!(!dynamic.contains("TEXTREL"), "{personality} {image}: {dynamic}");
+        }
+    }
+}
+
+/// `_GLOBAL_OFFSET_TABLE_[0]` holds `_DYNAMIC` in a library without a PLT
+/// too: uClibc-ng's own loader is one, and finds itself through that word.
+/// `--verbose` names the target as the toolchain's ld does, which uClibc-ng
+/// copies into its libc.so script.
+#[test]
+fn the_got_starts_with_the_dynamic_section_without_a_plt() {
+    let Some(t) = setup() else {
+        return;
+    };
+    t.write(
+        "got0.s",
+        "\t.text\n\t.globl got0\n\t.type got0,@function\ngot0:\n\tmov.l r12,@-r15\n\tmova 1f,r0\n\tmov.l 1f,r12\n\
+         \tadd r0,r12\n\tmov.l @r12,r0\n\trts\n\tmov.l @r15+,r12\n\t.align 2\n1:\t.long _GLOBAL_OFFSET_TABLE_\n\
+         \t.long v@GOT\n\t.data\n\t.globl v\n\t.hidden v\nv:\t.long 1\n",
+    );
+    t.write(
+        "main.c",
+        "#include <stdio.h>\nunsigned got0(void);\nint main(void) { printf(\"%x\\n\", got0()); return 0; }\n",
+    );
+    t.tool("as", &["got0.s", "-o", "got0.o"]);
+    for (personality, exe) in [("ld.bfd", "gnu"), ("ld.lld", "lld")] {
+        let library = format!("lib{exe}.so");
+        t.bald_ok(&["--flavor", personality, "-shared", "got0.o", "-o", &library]);
+        let (dynamic, _) = t.section(&library, ".dynamic").unwrap();
+        t.cc(&["-O2", "main.c", &library, "-o", exe]);
+        t.expect(exe, &format!("{dynamic:x}\n"));
+    }
+    let script = t.bald(&["-m", "shlelf_linux", "--verbose"]);
+    let script = String::from_utf8_lossy(&script.stdout).into_owned();
+    assert!(script.contains("OUTPUT_FORMAT(\"elf32-sh-linux\""), "{script}");
 }

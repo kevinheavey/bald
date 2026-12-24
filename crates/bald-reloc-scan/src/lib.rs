@@ -302,10 +302,11 @@ pub struct ScanCommonInputs<'a> {
 /// data does, rather than an import's copy or canonical PLT entry (and, in a
 /// PIC image, a loader-bound weak reference's link-time zero, which
 /// [`GF_NOTEXT_WORD`] marks): lld's choice everywhere, GNU ld's in a PIC image
-/// on targets other than x86-64, and in any LoongArch executable.
+/// on targets other than x86-64, and in any LoongArch executable. SH-4 (`-z
+/// notext` by default) follows GNU ld: musl never relocates a program's text.
 #[inline]
 pub fn notext_words(arch: Arch, notext: bool, lld: bool, pic: bool) -> bool {
-    notext && (lld || (pic || arch.is_loongarch()) && !arch.is_x86_64())
+    notext && (lld && !arch.is_sh4() || (pic || arch.is_loongarch()) && !arch.is_x86_64())
 }
 
 /// GNU ld's position-dependent RISC-V or ARM executable under `-z notext`:

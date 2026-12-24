@@ -44,7 +44,7 @@ pub fn canonical_format(arch: Arch) -> &'static str {
         Arch::Sparc64 => "elf64-sparc",
         Arch::M68k => "elf32-m68k",
         Arch::Amdgpu => "elf64-amdgpu",
-        Arch::Sh4 => "elf32-shl",
+        Arch::Sh4 => "elf32-sh-linux",
         Arch::Sh4Be => "elf32-shbig-linux",
     }
 }

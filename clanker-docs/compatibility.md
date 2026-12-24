@@ -2270,9 +2270,14 @@ word width, as in mold; `R_LARCH_64` in allocated sections is refused and
   Others are refused, as is `TLS_LE_32` in shared libraries. Nothing is
   relaxed.
 - **Import addresses.** Non-PIE executables use canonical PLT entries and
-  copies. In a PIE, import addresses are symbolic text relocations, which
-  the toolchain's own `Scrt1.o` needs, so SH-4 defaults to `-z notext` in
-  both ELF drivers; an explicit `-z text` refuses them.
+  copies in both modes (musl's loader does not relocate a program's text). A
+  shared library's `REL32` word naming a symbol that the loader may bind
+  elsewhere is a dynamic `R_SH_REL32`, as in GNU ld. In a PIE, import
+  addresses are symbolic text relocations, which the toolchain's own
+  `Scrt1.o` needs, so SH-4 defaults to `-z notext` in both ELF drivers; an
+  explicit `-z text` refuses them.
+- `_GLOBAL_OFFSET_TABLE_[0]` holds `_DYNAMIC` without a PLT too, on SH-4 and
+  m68k: uClibc-ng's own loader reads it.
 - **TLS**: No descriptors; executables keep GD/LD sequences (GNU ld relaxes
   them).
 - **Not supported**: IFUNC, FDPIC objects.

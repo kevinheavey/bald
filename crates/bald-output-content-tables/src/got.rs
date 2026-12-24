@@ -125,13 +125,14 @@ pub fn write(
     // The s390x psABI reserves GOT[0..3] and has GOT[0] hold the link-time
     // address of `_DYNAMIC` (see `GotTable::new`). GNU ld does the same on
     // SPARC, where glibc's static PIE start-up reads it, and ppc32 reserves
-    // GOT[0] for it for the same reason.
+    // GOT[0] for it for the same reason, as m68k does for uClibc-ng's loader.
     if (matches!(layout.arch, Arch::Aarch64 | Arch::Aarch64Be) && !layout.lld
         || matches!(
             layout.arch,
             Arch::S390x
                 | Arch::Sparc64
                 | Arch::Ppc32
+                | Arch::M68k
                 | Arch::Riscv64
                 | Arch::Riscv64Be
                 | Arch::Riscv32

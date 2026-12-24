@@ -71,6 +71,8 @@ pub fn collect(
         _ if !lld && arch.is_arm() => 3,
         _ if !lld && arch.is_loongarch() => 1,
         _ if lld && arch.is_aarch64() => 0,
+        // `_DYNAMIC`, which uClibc-ng's loader reads to find itself.
+        _ if arch == bald_elf_types::Arch::M68k => 1,
         _ => arch.got_reserved(),
     };
     got.size = reserved * got.word;
