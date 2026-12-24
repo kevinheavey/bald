@@ -12,13 +12,16 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 /// offset `off` on, advancing it. A size a script's location counter wrapped
 /// (moved backwards) leaves no file offset to place the section at.
 pub fn lay_out(outsecs: &mut [OutputSection], order: &[OutputSectionId], off: &mut u64) -> anyhow::Result<()> {
-    place(outsecs, order, off).map_err(|id| {
-        bald_error::invalid_invocation(format!(
-            "unable to place section {} at file offset {:#x}; check your linker script for overflows",
-            outsecs[id].name.escape_ascii(),
-            *off
-        ))
-    })
+    place(outsecs, order, off).map_err(|id| overflow(&outsecs[id], *off))
+}
+
+/// The error for a section without a place in a file that ends at `off`.
+#[cold]
+pub fn overflow(section: &OutputSection, off: u64) -> anyhow::Error {
+    bald_error::invalid_invocation(format!(
+        "unable to place section {} at file offset {off:#x}; check your linker script for overflows",
+        section.name.escape_ascii()
+    ))
 }
 
 /// [`lay_out`], or the index of a section without a place.
