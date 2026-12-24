@@ -20,6 +20,18 @@ pub fn definition_section(files: &[FileRef], def: Definition) -> Option<InputSec
     }
 }
 
+/// The section of a definition that other modules can use, as its visibility
+/// is default or protected.
+pub fn exported_section(files: &[FileRef<'_>], global: &bald_resolve_types::Global<'_>) -> Option<InputSectionId> {
+    // The row's own facts first: hidden definitions (most of a
+    // -fvisibility=hidden program) never touch their object.
+    if !matches!(global.visibility(), 0 | 3) {
+        return None;
+    }
+    let section = definition_section(files, global.def)?;
+    (section.section().index() < files[section.file().index()].sections.len()).then_some(section)
+}
+
 /// A COMDAT group lives or dies as a unit, as in GNU ld and lld: each
 /// member's slot names the next member, round the group, so marking one
 /// marks them all. A file without any groups uses an empty vector.
@@ -517,36 +529,6 @@ enum LinkOrder {
     OnPath,
     Live,
     Dead,
-}
-
-/// BFD cannot attach an undefined input PC symbol to a conditional FDE edge.
-/// Its ordinary reference keeps the resolved function alive instead. Local or
-/// input-defined symbols retain the usual function -> FDE direction.
-pub fn gnu_frame_roots(
-    par: &bald_par::Par,
-    pre: &GcPre<'_>,
-    files: &[FileRef<'_>],
-    live: &Live,
-    work: &mut Vec<InputSectionId>,
-    target: impl Fn(usize, usize) -> Option<InputSectionId> + Sync,
-) {
-    use rayon::prelude::*;
-    if pre.fde_groups.is_empty() {
-        return;
-    }
-    // Such symbols are rare, so only finding them takes the pool.
-    let found: Vec<InputSectionId> = (par.iter(&pre.fdes).enumerate())
-        .flat_map_iter(|(file, &frames)| {
-            let (object, target) = (files[file], &target);
-            bald_gc_pre::FdeRecords::new(frames).filter_map(move |(symbol, _)| {
-                if symbol.index() < object.first_global || !object.symbols[symbol.index()].is_undef() {
-                    return None;
-                }
-                target(file, bald_gc_pre::dense_idx(pre.referenced[file], pre.rank[file], symbol.index()) as usize)
-            })
-        })
-        .collect();
-    work.extend(found.into_iter().filter(|&section| live.mark(section)));
 }
 
 #[test]

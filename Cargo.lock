@@ -5879,6 +5879,7 @@ dependencies = [
  "bald-elf-types",
  "bald-gc-edges",
  "bald-gc-pre",
+ "bald-gc-state",
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-par",

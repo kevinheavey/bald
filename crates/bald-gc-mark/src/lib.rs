@@ -9,7 +9,7 @@ use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring
 use bald_gc_unwind::chase::Waiting;
 use bald_gc_unwind::conditional::Passes;
 use bald_gc_unwind::late::{Late, finish_marks};
-use bald_gc_unwind::roots::{Named, Roots, mark_roots, named_roots};
+use bald_gc_unwind::roots::{Named, Roots, gnu_frame_roots, mark_roots, named_roots};
 use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Marks, append_link_order_edges, arm_fdes, marker_group};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, ObjectFile, SectionId, SymbolId};
@@ -110,9 +110,8 @@ fn prepare_gc<'link, D: Definitions>(
     // A CIE's personality lives only through a live FDE, as in GNU ld;
     // LLD rooted every CIE's personality (LLD #165097).
     if !lld {
-        bald_gc_state::gnu_frame_roots(par, &pre, files, &live, &mut worklist, |file, index| {
-            targets[file].get(index).and_then(|target| target.section())
-        });
+        let found = gnu_frame_roots(par, &pre, files, record_targets(files, &pre, &targets));
+        mark_roots(&found, &mut worklist, &mut FrameRoots(&live));
     }
     let rings = par.iter(files).map(|obj| group_ring(obj)).collect();
     let pins = &mut Pins { files, discarded, live: &live, lld, replacing, relocatable };
@@ -127,6 +126,18 @@ fn prepare_gc<'link, D: Definitions>(
         fdes: ArmedFdes::default(),
         cache,
         def_sections: Vec::new(),
+    }
+}
+
+/// The functions from `gnu_frame_roots` are kept whatever they are.
+struct FrameRoots<'a>(&'a Live);
+
+impl Roots for FrameRoots<'_> {
+    fn is_root(&self, _: InputSectionId) -> bool {
+        true
+    }
+    fn mark(&mut self, section: InputSectionId) -> bool {
+        self.0.mark(section)
     }
 }
 
@@ -216,13 +227,21 @@ pub fn gc_drain(par: &bald_par::Par, early: &mut GcEarly<'_>, files: &[FileRef<'
 }
 
 fn arm(par: &bald_par::Par, pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> ArmedFdes {
-    let tof = |file: FileId, symbol: SymbolId| -> Option<InputSectionId> {
-        let f = file.index();
-        record_target(files[f], file, (pre.referenced[f], pre.rank[f]), targets[f], symbol)
-    };
-    let mut armed = arm_fdes(par, pre, files, &tof);
+    let mut armed = arm_fdes(par, pre, files, &record_targets(files, pre, targets));
     append_link_order_edges(par, files, &mut armed.groups);
     armed
+}
+
+/// Where the symbols of the unwind records lead.
+fn record_targets(
+    files: &[FileRef<'_>],
+    pre: &GcPre<'_>,
+    targets: &[&[GcTarget]],
+) -> impl Fn(FileId, SymbolId) -> Option<InputSectionId> {
+    |file, symbol| {
+        let f = file.index();
+        record_target(files[f], file, (pre.referenced[f], pre.rank[f]), targets[f], symbol)
+    }
 }
 /// Inputs used to apply final-resolution roots and sweep the compact mark.
 pub struct GcInputs<'a, 'link> {
