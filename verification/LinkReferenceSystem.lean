@@ -119,10 +119,13 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     erratum := l.erratum843419
     exportDynamic := l.exportDynamic
     keepExported := l.keepExported
-    -- A dynamic list binds all names that it leaves out, with any of the -Bsymbolic options.
+    -- A dynamic list binds all names that it leaves out, with any of the -Bsymbolic options. In GNU ld, the names of
+    -- --export-dynamic-symbol are such a list if one of these options is given.
     symbolic := if listed then .all else match l.binding with
       | .ordinary => .none
-      | .functions => if l.strongOnly then .nonWeakFunctions else .functions
+      | .functions =>
+        if j.options.flavor != some .lld && !(l.exports.isEmpty && l.lists.isEmpty) then (if l.strongOnly then .nonWeak else .all)
+        else if l.strongOnly then .nonWeakFunctions else .functions
       | .all => if l.strongOnly then .nonWeak else .all
     -- A shared library can leave names to other modules, without making them weak.
     defs := l.noUndefined && !(l.missing.ignore || l.missing.report)

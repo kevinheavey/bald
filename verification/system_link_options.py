@@ -241,6 +241,8 @@ def binding(bench):
         "--dynamic-list-data": (1238, ("lld",)),
         # The last -Bsymbolic option counts, but a dynamic list alone says what stays open.
         "-Bsymbolic,-Bsymbolic-functions": (1238, ()),
+        "-Bsymbolic-functions,--export-dynamic-symbol=on*": (5234, ("lld", "bald")),
+        "--export-dynamic-symbol=nothing,-Bsymbolic-functions": (1234, ("lld", "bald")),
         "-Bsymbolic-functions,-Bsymbolic": (1234, ()),
         "-Bsymbolic,-Bno-symbolic": (5678, ()),
         "-Bsymbolic,-Bsymbolic-non-weak": (1274, ("gnu",)),
