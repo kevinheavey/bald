@@ -40,28 +40,56 @@ theorem Exported.away (l : Exported s) (t : s.rtype.val ∈ distances) : moves_a
   · rw [show s.rtype = 24#u32 from UScalar.eq_of_val_eq t]; rfl
   · rw [show s.rtype = 25#u32 from UScalar.eq_of_val_eq t]; rfl
 
-/-- GNU ld leaves such a field to the loader if the loader knows its type and may write it. A 64-bit one may be in code. -/
-def waits (s : Full) (writes : Bool) : Bool := !s.cx.common.lld && (s.rtype.val == 24 || writes && s.rtype.val == 2)
+/-- GNU mode leaves such a field to the loader if the loader knows its type and may write it. -/
+def waits (s : Full) (writes : Bool) : Bool := !s.cx.common.lld && writes && s.rtype.val == 2
 
-theorem Exported.kept (l : Exported s) (sec : X86Section) (a : Demands) (h : Honest a) (site : bald_input_types.SectionRelocationId)
+/-- The loader's part of a distance: the field waits for it, or it is refused. -/
+theorem loader_need (l : Exported s) (sec : X86Section) (a : Demands) (h : Honest a) (site : bald_input_types.SectionRelocationId)
     (room : a.imports.val.length + 1 < Std.Usize.max) (space : a.absolute.val.length < Std.Usize.max) :
-    if waits s sec.writable then ∃ b, kept_pc_word s g sec a site = ok (true,b) ∧ ∃ sites, sites.val = a.absolute.val ++ [site] ∧
-        Adds g [.AbsRef] {a with has_pc_relative_imports := true, absolute := sites} b
-    else kept_pc_word s g sec a site = ok (false,a) := by
-  have text : stays_text_word s g = ok false := by
-    simp only [stays_text_word,l.shared,l.moves,bind_ok,bind_tc_ok,ite_true]
+    if waits s sec.writable then ∃ b, loader_distance s g sec a site = ok (.Ok (),b) ∧ ∃ sites, sites.val = a.absolute.val ++ [site] ∧
+        Adds g [.AbsRef] {a with absolute := sites} b
+    else ∀ r, refuse_direct s.cx s.rela = ok r → match r with
+      | .Err e => loader_distance s g sec a site = ok (.Err e,a)
+      | .Ok _ => ∃ b, loader_distance s g sec a site = ok (.Ok (),b) ∧ Adds g [.AbsRef] a b := by
   have two : (s.rtype = 2#u32) ↔ s.rtype.val = 2 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-  have wide : (s.rtype = 24#u32) ↔ s.rtype.val = 24 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-  have stays : stays_pc_word s g sec = ok (waits s sec.writable) := by
-    simp only [stays_pc_word,l.shared,bind_ok,bind_tc_ok,ite_true,waits,R_X86_64_PC64,R_X86_64_PC32,two,wide]
-    cases s.cx.common.lld <;> cases sec.writable <;> by_cases x : s.rtype.val = 24 <;> by_cases y : s.rtype.val = 2 <;> simp [x,y]
-  simp only [kept_pc_word,text,stays,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
   split
-  · obtain ⟨sites,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec a.absolute site (by scalar_tac))
-    obtain ⟨b,run,adds⟩ := import_adds {a with has_pc_relative_imports := true, absolute := sites} h (by simpa using (by omega : a.imports.val.length < Std.Usize.max)) g .AbsRef
+  · rename_i w
+    simp only [waits,Bool.and_eq_true,Bool.not_eq_true',beq_iff_eq] at w
+    obtain ⟨⟨lld,wr⟩,t⟩ := w
+    obtain ⟨sites,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec a.absolute site (by scalar_tac))
+    obtain ⟨b,run,adds⟩ := import_adds {a with absolute := sites} h (by simpa using (by omega : a.imports.val.length < Std.Usize.max)) g .AbsRef
     refine ⟨b,?_,sites,by simpa using is,adds⟩
-    simp only [loader_site,push,run,bind_ok,bind_tc_ok]
-  · rfl
+    simp only [loader_distance,l.shared,lld,wr,R_X86_64_PC32,two.mpr t,loader_site,push,run,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true]
+  · rename_i w
+    intro r run
+    have other : loader_distance s g sec a site = (do
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | .Continue _ => do
+          let out1 ← Demands.import a g .AbsRef
+          ok (.Ok (),out1)
+        | .Break residual => do
+          let r1 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Unit (core.convert.FromSame anyhow.Error) residual
+          ok (r1,a)) := by
+      unfold loader_distance
+      simp only [l.shared,run,bind_ok,bind_tc_ok,ite_true]
+      split
+      · rfl
+      · rename_i lld
+        split
+        · rename_i wr
+          split
+          · rename_i t
+            exact absurd (by simp only [waits,wr,two.mp (by simpa only [R_X86_64_PC32] using t)]; simp [lld]) w
+          · rfl
+        · rfl
+    rw [other]
+    cases r with
+    | Err e => simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame]
+    | Ok u =>
+      obtain ⟨d,q,x⟩ := import_adds a h (by omega) g .AbsRef
+      exact ⟨d,by simp only [q,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok],x⟩
 
 /-- How the scan sorts the types without a GOT slot in a shared library (`build_rclass`). -/
 def sharedSort (t : Nat) : Nat := if t = 1 then 2 else if t = 4 ∨ t = 31 then 3 else 1
@@ -95,7 +123,7 @@ theorem exported_distance (options : bald_reloc_scan.X86ScanOptions) (plain : op
     (sec : X86Section) (site : bald_input_types.SectionRelocationId) (a : Demands) (h : Honest a)
     (room : a.imports.val.length + 1 < Std.Usize.max) (space : a.absolute.val.length < Std.Usize.max) :
     if waits s sec.writable then ∃ b, import_need options c s g sec a site = ok (.Ok 0#usize,b) ∧ ∃ sites, sites.val = a.absolute.val ++ [site] ∧
-        Adds g [.AbsRef] {a with has_pc_relative_imports := true, absolute := sites} b
+        Adds g [.AbsRef] {a with absolute := sites} b
     else ∀ r, refuse_direct s.cx s.rela = ok r → match r with
       | .Err e => import_need options c s g sec a site = ok (.Err e,a)
       | .Ok _ => ∃ b, import_need options c s g sec a site = ok (.Ok 0#usize,b) ∧ Adds g [.AbsRef] a b := by
@@ -110,7 +138,7 @@ theorem exported_distance (options : bald_reloc_scan.X86ScanOptions) (plain : op
     unfold ifunc_through_plt
     split <;> simp only [plain,core.option.Option.is_some_and,bald_reloc_scan_loop.FileCx.x86_pc64_uses_plt,bind_ok,bind_tc_ok,
       Bool.false_eq_true,ite_false]
-  have kept := l.kept (g := g) sec a h site room space
+  have need := loader_need (g := g) l sec a h site room space
   have start : import_need options c s g sec a site = (do
       let (r,out1) ← direct_need options s g sec a site
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -124,21 +152,23 @@ theorem exported_distance (options : bald_reloc_scan.X86ScanOptions) (plain : op
     rfl
   rw [start]
   simp only [direct_need,through,l.local,l.away type_,l.shared,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true]
-  split at kept
+  split at need
   · rename_i yes
-    obtain ⟨d,r,x⟩ := kept
+    obtain ⟨d,r,x⟩ := need
     simp only [yes,ite_true]
-    exact ⟨d,by simp only [r,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,ite_true],x⟩
+    exact ⟨d,by simp only [r,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok],x⟩
   · rename_i no
     simp only [no,Bool.false_eq_true,ite_false]
     intro r run
+    have need := need r run
     cases r with
     | Err e =>
-      simp only [kept,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,
+      simp only at need
+      simp only [need,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame]
     | Ok u =>
-      obtain ⟨d,q,x⟩ := import_adds a h (by omega) g .AbsRef
-      exact ⟨d,by simp only [kept,run,q,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false],x⟩
+      obtain ⟨d,q,x⟩ := need
+      exact ⟨d,by simp only [q,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok],x⟩
 
 /-- What the types on the full path note, apart from the slot itself. -/
 def exports (t : Nat) : List ImportKind := if t ∈ slots then [.Got] else if t ∈ threads then [.Tls] else if t = 1 then [.AbsRef] else [.PltCall]
@@ -216,6 +246,7 @@ theorem no_distance (p : Plan) (atom : Nat) (a : Atom) (r : Reloc) (what : Unit 
     simp only [X86.rule,Rule.whole,Option.some.injEq] at is <;> subst is <;>
     simp [direct,bound,Plan.fix,shared,CoreLink.bind_ok,CoreLink.require_ok] at plan
 
+#print axioms loader_need
 #print axioms exported_need
 #print axioms exported_distance
 #print axioms exported_full

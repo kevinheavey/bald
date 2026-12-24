@@ -66,7 +66,7 @@ inductive Exports (cx : FileCx) (text : X86Section) (r : bald_elf_abi.Rela) : Li
   /-- A word that the loader fills, or a call through a PLT entry. -/
   | address {g} : Names cx r g → Shared cx g → (row r).code ∈ [1,4,31] → Exports cx text r [(g,if (row r).code = 1 then .AbsRef else .PltCall)] [] false
   /-- A distance that only GNU mode leaves to the loader. -/
-  | distance {g} : Names cx r g → Shared cx g → (row r).code ∈ distances → cx.common.lld = false → (row r).code = 24 ∨ text.writable = true ∧ (row r).code = 2 →
+  | distance {g} : Names cx r g → Shared cx g → cx.common.lld = false → text.writable = true → (row r).code = 2 →
       Exports cx text r [(g,.AbsRef)] [] true
   /-- A use through the GOT. -/
   | slot {g} : Names cx r g → Shared cx g → (row r).code ∈ slots ++ offsets ++ 19 :: descriptors → (row r).symbol < cx.obj.symbols.val.length →
@@ -107,7 +107,7 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     cases asked with
     | own _ h => exact .inl h
     | address _ _ h => exact .inl (by revert h; generalize (row r).code = n; revert n; decide)
-    | distance _ _ h => exact .inr (.inl h)
+    | distance _ _ _ _ h => exact .inr (.inl (by rw [h]; decide))
     | load _ _ _ h _ => exact .inr (.inr (by revert h; generalize (row r).code = n; revert n; decide))
     | held _ _ h => exact .inr (.inr (by revert h; generalize (row r).code = n; revert n; decide))
     | slot _ _ h => exact .inr (.inr (by revert h; generalize (row r).code = n; revert n; decide))
@@ -128,7 +128,7 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     | load => exact gotSlots_few _ _ _ _ _ _
     | _ => simp
   · cases asked with
-    | distance _ _ h => intro one; rw [one] at h; exact absurd h (by decide)
+    | distance _ _ _ _ h => intro one; rw [one] at h; exact absurd h (by decide)
     | _ => exact fun _ => rfl
   have weak : weak_without_plt z text = ok false := by
     unfold weak_without_plt
@@ -185,7 +185,8 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     obtain ⟨b,run,adds⟩ := exported_need x.options l c (by rw [vt]; exact k1) (by rw [vt]; exact type_) text id a honest (by omega)
     refine ⟨b,?_,by rw [vt] at adds; exact adds_notes adds (by simp)⟩
     exact (need_site x z at_ weak j c k2 noted rid).trans run
-  | @distance g names bound type_ gnu stays =>
+  | @distance g names bound gnu stays two =>
+    have type_ : (row r).code ∈ distances := by rw [two]; decide
     obtain ⟨s,at_,l,vt,vs,gi,cxs,_,_,_,j⟩ := reads_shared dso bound z rfl names
     have m : (row r).code ≠ 0 := by revert type_; generalize (row r).code = n; revert n; decide
     obtain ⟨k1,k2⟩ := low (List.mem_append_right _ type_)
@@ -194,9 +195,7 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     have w : waits s text.writable = true := by
       unfold waits
       rw [cxs,gnu,vt]
-      rcases stays with h | ⟨p,h⟩
-      · rw [show (row z.rela).code = 24 from h]; rfl
-      · rw [show (row z.rela).code = 2 from h,p]; rfl
+      rw [show (row z.rela).code = 2 from two,stays]; rfl
     have need := exported_distance x.options ifuncs l c (by rw [vt]; exact k1) (by rw [vt]; exact type_) text (ident shndx.val i.val) a honest (g := g) r2 r3
     rw [ite_eq_left w] at need
     obtain ⟨b,run,sites,is,adds⟩ := need

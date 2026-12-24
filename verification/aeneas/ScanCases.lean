@@ -249,9 +249,9 @@ def ImportZero := kinds (import_need options 16#u8 { reference 2#u32 with flags 
 /-- What a word in read-only data notes about a library's data under `-z nocopyreloc` -/
 def ImportBarred := kinds (import_need options 96#u8 { reference 1#u32 with cx := { imported with common := { imported.common with no_copy_reloc := true } } }
   0#u32 (text false) demands ⟨0#u32,0#u32⟩)
-/-- What a 64-bit distance from data notes about a weak name without a definition in a position-independent executable -/
-def ImportFar := kinds (import_need options 16#u8 { reference 24#u32 with flags := 33#u8, cx := { imported with common := { imported.common with pic := true } } }
-  0#u32 ⟨Slice.new _,false,false⟩ demands ⟨0#u32,0#u32⟩)
+/-- What a 32-bit distance to a library's data notes: a copy in the data of an executable, and an error in the code of a shared library -/
+def ImportFar := [kinds (import_need options 16#u8 { reference 2#u32 with cx := imported } 0#u32 (text true) demands ⟨0#u32,0#u32⟩),
+  kinds (import_need options 16#u8 { library with rtype := 2#u32 } 0#u32 (text false) demands ⟨0#u32,0#u32⟩)]
 /-- A file whose only symbol is an IFUNC of its own -/
 def resolver : bald_reloc_scan_loop.FileCx := { loaded with
   obj := { loaded.obj with e_machine := 62#u16, first_global := 1#usize, symbols := Slice.from [⟨0#u32,10#u8,0#u8,1#u16,0#u64,0#u64⟩] (by scalar_tac) } }
