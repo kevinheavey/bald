@@ -43,6 +43,25 @@ gain is in one of them, static LevelDB, whose objects call indirect functions
 and have initializers. Configurations that the size budget below stops are not
 counted. Every image behaved as the clean link's did.
 
+## Where a patched image may differ from a full link
+
+A patched image runs as the full link's would, but is not the same file.
+These differences were looked at in December 2026 and left:
+
+- `.comment` keeps the strings of the last full link. If an edited object
+  names another compiler or `#ident`, only the next full link shows it. No
+  program reads the section, and rewriting it means collecting the strings of
+  every input, which a patch does not read.
+- Incremental sections and segments with nothing left in them
+  (`.bald.text`, `.bald.rodata`, `.bald.data`) stay as spare room for the next
+  patch. Taking them out would move the section table and the program headers,
+  which is a full link.
+- Dynamic tags are not rewritten. An edit that would change one (a library no
+  longer needed, a first text relocation, a new `DT_FLAGS` bit) links in full;
+  see the next section. An audit reported stale tags, but histories written to
+  provoke one (imports, constructors, indirect functions, text relocations and
+  thread-local access models coming and going) found none.
+
 ## What still links in full, and why
 
 | Reason in `--stats` | Why it stays |
