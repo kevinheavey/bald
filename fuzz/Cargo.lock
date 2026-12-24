@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-lld"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-coff-error-limit",
@@ -3483,7 +3483,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-types"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-errata-types",

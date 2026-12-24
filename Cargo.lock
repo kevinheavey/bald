@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-lld"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-coff-error-limit",
@@ -3892,7 +3892,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-arrays"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-headers",
@@ -4127,7 +4127,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-dynsym"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-elf-hash",
  "bald-elf-replace-elf",
@@ -4579,7 +4579,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-pads"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-code-rewrite",
  "bald-elf-replace-arch",
@@ -4617,7 +4617,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-plan-definitions"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-elf-replace-copies",
  "bald-elf-replace-elf",
@@ -4897,7 +4897,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-relr"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-elf-relr",
  "bald-elf-replace-elf",
@@ -5012,7 +5012,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-stage"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-elf",
@@ -5112,7 +5112,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-tls"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-elf",
@@ -5138,7 +5138,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-unbind"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
@@ -7937,7 +7937,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-reloc-globals"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -8077,7 +8077,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-state"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-input-types",
@@ -10802,7 +10802,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-types"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-errata-types",
@@ -22624,7 +22624,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-assign"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-input-name",
  "bald-input-storage",
@@ -22743,7 +22743,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-dso-commons"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
