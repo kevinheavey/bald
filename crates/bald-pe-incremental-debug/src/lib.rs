@@ -414,6 +414,7 @@ pub fn record(
     if has_pdb {
         bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs)?;
     }
+    let data_end = symbols.definitions.get(b"__data_end__");
     for (si, sh) in o.sections.iter().enumerate() {
         let name = o.section_name_at(si);
         let placement = p.placements[oi][si];
@@ -427,8 +428,7 @@ pub fn record(
             && sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
             && [b".text".as_slice(), b".data", b".rdata", b".xdata", b".pdata"].iter().any(|prefix| is(name, prefix))
             // Its size places the name that ends `.data` under ld.lld.
-            && (symbols.definitions.get(b"__data_end__".as_slice()))
-                .is_none_or(|end| end.rva != output.rva + placement.off + u64::from(sh.size_of_raw_data));
+            && data_end.is_none_or(|end| end.rva != output.rva + placement.off + u64::from(sh.size_of_raw_data));
         // `.debug$H` holds the compiler's type-record hashes, which no link
         // output reads; it changes whenever `.debug$T` does.
         let debug = has_pdb && !sensitive && matches!(name, b".debug$S" | b".debug$T" | b".debug$P" | b".debug$H");
