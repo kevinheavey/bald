@@ -76,6 +76,17 @@ links had taken 134 and 102 ms. In ripgrep and hexyl most edits over a limit
 took longer to patch than to link in full, up to 242 ms against 124 ms. So
 this limit stays too.
 
+Edits of Rust release builds all linked in full, for three reasons:
+
+- Without debug information and without `--incremental`, a changed object is
+  not placed again.
+- With `--incremental`, an edit of ripgrep's binary made rustc write 13 to
+  18 MB of other objects, over the limit.
+- With `lto = true` Cargo deletes the program before the link, and no input
+  has a name that tells Bald to keep a copy (`driven_by_rustc`). A copy would
+  not help: with hexyl's old program left in place, an edit of its one 5 MB
+  object still linked in full, in 20 ms, and a clean link took 13 ms.
+
 These reasons came up in the same histories and were not studied: a dropped
 undefined visibility, a full moved `.eh_frame`, code that runs on into the next
 section, no `.debug_rnglists` to add to, an unknown order of competing COMDAT
