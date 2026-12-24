@@ -30,13 +30,8 @@ structure Ready (outs : Slice Step.Section) (order : Slice LoadBody.Id) (ss : Li
 def ruled (o : Options) (bss : Option Std.Usize) : DefaultCalls.Rules :=
   rules { pages := o.pages, separate := o.separate, relro := o.relro, lazy := o.lazy, bss, word := o.word, apart := o.apart }
 
-/-- The range that RELRO protects starts in a LOAD, at the right place of the file, and nothing else that this LOAD
-holds shares its first page. -/
-def Fenced (r : Relro) (a : BaldStage.Addresses) : Prop := r.size.val ≠ 0 →
-  (∀ o ∈ a.outputs, Lives o → o.addr.val < r.address.val → o.addr.val + o.size.val ≤ r.address.val / a.page * a.page) ∧
-  (∃ h ∈ a.loads, h.segment.vaddr ≤ r.address.val ∧ r.address.val < h.segment.vaddr + h.segment.memsz) ∧
-  ∀ h ∈ a.loads, h.segment.vaddr ≤ r.address.val → r.address.val < h.segment.vaddr + h.segment.filesz →
-    r.offset.val + h.segment.vaddr = h.segment.offset + r.address.val
+/-- If RELRO protects anything, `Fence` holds for its start. -/
+def Fenced (r : Relro) (a : BaldStage.Addresses) : Prop := r.size.val ≠ 0 → Fence a r.address.val r.offset.val
 
 theorem bound {α β : Type} {x : Result α} {f : α → Result β} {y : β} (run : (x >>= f) = ok y) : ∃ a, x = ok a ∧ f a = ok y := by
   cases x <;> simp_all
