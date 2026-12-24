@@ -62,6 +62,30 @@ pub fn order_sections(
         ppc32: opts.arch == Arch::Ppc32,
         aarch64: opts.arch.is_aarch64(),
     };
+    // Notes of shared libraries go where their inputs put them.
+    let input_ranks = |count| {
+        let inputs = placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
+            p.out_sec.output_section().or_else(|| {
+                (p.out_sec == bald_layout_placement::MERGE_SEC).then(|| merge[p.merge_map().index()].outsec)
+            })
+        });
+        bald_layout_gnu_notes::input_ranks(count, inputs)
+    };
+    if !opts.lld
+        && script.is_none()
+        && section_start.is_empty()
+        && control.section_order.is_empty()
+        && control.ldata_segment.is_none()
+        && !(control.gnu_rosegment && control.script_separate_code(opts.arch))
+        && !opts.headerless
+        && !opts.arch.is_ppc64()
+    {
+        let count = outsecs.len();
+        let order = bald_layout_default_order::arrange(outsecs, rules, opts.arch.e_machine(), opts.shared, || {
+            input_ranks(count)
+        });
+        return Ok((order, Vec::new(), None));
+    }
     for osec in &mut *outsecs {
         large_code |= osec.flags & (0x1000_0000 | SHF_EXECINSTR) == 0x1000_0000 | SHF_EXECINSTR;
         osec.rank = user_placement::large_data_rank(control, &osec.name, move_large_data)
@@ -129,14 +153,7 @@ pub fn order_sections(
                 bald_layout_builtin_order::sort_large(outsecs, &mut order, control.lrodata_after_bss);
             }
             if !opts.lld {
-                order = bald_layout_gnu_notes::place(outsecs, &order, opts.shared, || {
-                    let inputs = placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
-                        p.out_sec.output_section().or_else(|| {
-                            (p.out_sec == bald_layout_placement::MERGE_SEC).then(|| merge[p.merge_map().index()].outsec)
-                        })
-                    });
-                    bald_layout_gnu_notes::input_ranks(outsecs.len(), inputs)
-                });
+                order = bald_layout_gnu_notes::place(outsecs, &order, opts.shared, || input_ranks(outsecs.len()));
                 if text_start
                     && opts.magic == Magic::Normal
                     && !opts.shared

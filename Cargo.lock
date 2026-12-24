@@ -8219,6 +8219,7 @@ dependencies = [
  "bald-layout-builtin-segments",
  "bald-layout-builtin-step",
  "bald-layout-control",
+ "bald-layout-default-order",
  "bald-layout-gnu-notes",
  "bald-layout-merge-types",
  "bald-layout-orphan-diagnostics",
@@ -9148,6 +9149,18 @@ name = "bald-layout-default-names"
 version = "3.0.0"
 dependencies = [
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-layout-default-order"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-layout-builtin-order",
+ "bald-layout-builtin-step",
+ "bald-layout-gnu-notes",
+ "bald-layout-merge-types",
+ "bald-layout-script-order",
 ]
 
 [[package]]
