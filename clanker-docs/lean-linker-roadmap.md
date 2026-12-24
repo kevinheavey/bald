@@ -2255,10 +2255,13 @@ which now use 25 more options, every file of the reference and of Bald is right.
 - **Weak, tentative and strong definitions of one name.** GNU ld searches a group again only if a new name is missing.
 - **A global definition in a `.debug_*.dwo` section** with SHF_EXCLUDE. Bald doesn't look for these, because every object of `-gsplit-dwarf=single`
   has such sections. No compiler defines a symbol there.
+- **Loaded `.sframe` sections**, until the reference joins these tables as GNU ld and Bald do. An assembler only writes them if asked (`--gsframe`).
+- **`-u NAME` if a library after `--as-needed` defines the name.** [Bald counts it as a reference on purpose](compatibility.md) and keeps the library,
+  unlike GNU ld up to 2.45. The reference does the same, but Bald has two open faults here: it drops the library if no object is before it, and
+  it can miss an archive member that the library needs. It then refuses a program that GNU ld links.
 
 **Next**
 - Take `--gc-keep-exported` out of `unshared`, once stream 90b's commit that adds it is on `main`.
-- Agree with 90b which `--plugin-opt` values `Asks` can allow.
 - `--defsym` for the name of a tentative definition, which the reference refuses.
 - More random links with options that change the layout, and more kinds of real programs.
 

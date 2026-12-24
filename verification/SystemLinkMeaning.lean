@@ -392,10 +392,11 @@ def points (site : Nat) (k : Key) (addend : Int) : Bool :=
 
 /-- Code that goes to `a` runs the function, itself or through the PLT. -/
 def reaches (k : Key) (a : Nat) (addend : Int := 0) : Bool :=
-  if c.dynamic k then c.calls a k false ||
-    -- Code can also go to a variable of a library, which is where the loader copies it.
-    addend == 0 && match c.place k with
-      | .shared l i => !c.plan.function k && c.copied l i a
+  if c.dynamic k then c.calls a k false || match c.place k with
+      -- Code can also go to a variable of a library, which is where the loader copies it.
+      | .shared l i => addend == 0 && !c.plan.function k && c.copied l i a
+      -- If the file never asks for an optional name, it is missing even if a library has it, and nothing calls it.
+      | .missing => a == 0 && !c.view.entries.any (c.asks ·.row k)
       | _ => false
   else match c.place k with
     -- The program has to test an optional function before it calls it.
