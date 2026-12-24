@@ -336,6 +336,62 @@ def sparse(ref, bald):
     require(Path("sparse").stat().st_size < 32768, "NOBITS alignment consumed file space")
 
 
+def larger_blocks(ref, bald):
+    """The audit wants the smallest block. These working links have a larger one, so the
+    statement about Bald's stages (`Tls.Audit.Serves`) asks for less."""
+    use = assemble("use", """
+        .globl _start
+        .text
+        _start:
+          mov %fs:a@tpoff,%edi
+          mov $60,%eax
+          syscall
+    """)
+    # Only a note refers to b. GNU ld keeps b's section and LLD does not.
+    keep = assemble("keep", """
+        .section .tdata.used,"awT",@progbits
+        .globl a
+        a: .long 1
+        .section .tdata.kept,"awT",@progbits
+        .balign 64
+        b: .long 2,3,4
+        .section .note.keep,"",@note
+        .quad b
+    """)
+    leave = assemble("leave", """
+        .globl _start
+        .text
+        _start:
+          mov $60,%eax
+          xor %edi,%edi
+          syscall
+    """)
+    # LLD writes a PT_TLS for a section without contents and GNU ld does not.
+    empty, full = [assemble(name, f"""
+        .section .tdata,"awT",@progbits
+        .globl e
+        e: {data}
+    """) for name, data in [("empty", ""), ("full", ".long 7")]]
+    linkers = [("bfd", "ld.bfd")]
+    if shutil.which("ld.lld"):
+        linkers.append(("lld", "ld.lld"))
+    if bald:
+        for flavor in ["bfd", "lld"]:
+            path = Path("tools", f"ld.{flavor}")
+            path.parent.mkdir(exist_ok=True)
+            path.symlink_to(bald)
+            linkers.append((flavor, path.absolute()))
+    for number, (flavor, linker) in enumerate(linkers):
+        for name, args, larger in [
+            ("note", ["--gc-sections", use, keep], flavor == "bfd"),
+            ("empty", [leave, empty], flavor == "lld"),
+            ("full", [leave, full], False),
+        ]:
+            out = Path(f"{name}{number}")
+            run(linker, "-static", "-o", out, *args)
+            run(ref, "--audit", out, *args, failure="TLS template" if larger else None)
+
+
 def fixtures(ref, bald):
     start = assemble("start", START)
     init = compile_c("init", "__thread int x = 42;")
@@ -366,6 +422,7 @@ def fixtures(ref, bald):
     check_script_tls(ref, bald, start)
     local_fields(ref, bald, start)
     pointer_initializer(ref, bald, start)
+    larger_blocks(ref, bald)
     reject(ref, start, first, init)
 
 

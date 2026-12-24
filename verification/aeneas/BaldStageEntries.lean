@@ -1,3 +1,4 @@
+import LinkReferencePartSites
 import BaldStages
 import LinkReferenceEntityCuts
 
@@ -66,6 +67,7 @@ structure Sited (t : Target) : Prop where
   gc : t.job.source.gc = false
   chosen : ∀ p ∈ t.job.parts ++ t.tls, belongs t.job.source p.block = true
   owners : ∀ p ∈ t.job.parts ++ t.tls, ∀ a ∈ p.block.sites, a.owner = p.block.id
+  weakly : ∀ p ∈ t.job.parts ++ t.tls, ∀ a ∈ p.block.sites, Weakly a
   bytes : ∀ p ∈ t.job.parts, Sharing.eligible p = true → p.block.sites.map Site.offset = List.range p.size
 
 theorem kept_all {s : Source} {r : Resolve} (gc : s.gc = false) (all : ∀ b ∈ s.blocks, belongs s b = true) :

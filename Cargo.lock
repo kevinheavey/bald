@@ -8064,8 +8064,10 @@ dependencies = [
  "bald-error",
  "bald-got-key",
  "bald-input-types",
+ "bald-iplt-table",
  "bald-layout-assign-state",
  "bald-layout-assign-symbols",
+ "bald-layout-linker-names",
  "bald-layout-placement",
  "bald-layout-symbol-range",
  "bald-layout-types",
@@ -9647,6 +9649,20 @@ dependencies = [
  "bald-script-inserts",
  "bald-script-parse",
  "bald-script-sections",
+]
+
+[[package]]
+name = "bald-layout-linker-names"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-ppc64",
+ "bald-elf-reserved-symbols",
+ "bald-elf-types",
+ "bald-layout-assign-state",
+ "bald-layout-assign-symbols",
+ "bald-layout-symbol-range",
+ "bald-resolve-types",
 ]
 
 [[package]]

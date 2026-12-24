@@ -10,13 +10,18 @@ private theorem invert (x : Std.U64) :
   rw [← BitVec.allOnes_xor, BitVec.toNat_xor, BitVec.toNat_allOnes]
   rfl
 
+-- A build without overflow checks wraps instead, and has no debug assertion.
+set_option linter.unusedSimpArgs false in
 theorem align (x a : Std.U64) (ha : a.val.isPowerOfTwo) :
     bald_arithmetic.align_up_pow2 x a ⦃ r => r.val = Mir.roundUp x.val a.val ⦄ := by
   have pos := Nat.pos_of_isPowerOfTwo ha
+  obtain ⟨m,sub,wrap,mv⟩ := Straight.minus64 a 1#u64 pos
+  have mv : m.val = a.val - 1 := mv
+  have top : (core.num.U64.wrapping_add x m).val = (x.val + m.val) % 2^64 := by
+    simp [core.num.U64.wrapping_add_val_eq,Std.U64.size,Std.U64.numBits]
   simp only [bald_arithmetic.align_up_pow2, core.num.U64.is_power_of_two, UScalar.is_power_of_two, ha,
-    Mir.roundUp, bind_ok, lift]
-  step*
-  simp [*, invert, Mir.limit, Std.U64.size, Std.U64.numBits]
+    decide_true, massert, ite_true, bind_ok, lift, sub, wrap, WP.spec_ok, UScalar.val_and, invert, top, mv, Mir.roundUp,
+    Mir.limit]
 
 theorem saturated (f v : Std.U64) :
     (core.num.U64.saturating_sub f v).val = f.val - v.val := by
@@ -60,6 +65,8 @@ def project (r : Option bald_layout_types.TlsInfo × Std.U64) : Option Mir.Heade
 def outcome (h : Option Mir.Header) : Option Mir.Header × Nat :=
   (h, (h.map Mir.threadPointer).getD 0)
 
+-- A build without overflow checks wraps instead.
+set_option linter.unusedSimpArgs false in
 theorem found (ss : Slice OutputSection) (lld : Bool) (members : Members) (page : Std.U64) (s : OutputSection)
     (xs : List OutputSection) (safe : ∀ x ∈ s::xs, valid x)
     {j} (first : selected.next ⟨⟨⟨ss,0⟩,0#usize⟩,(lld,members)⟩ = ok (some s,j)) (tail : Reads selected.next j xs) :
@@ -74,9 +81,9 @@ theorem found (ss : Slice OutputSection) (lld : Bool) (members : Members) (page 
   have mem : v.val ≤ m.val := good.1
   have power : a.val.isPowerOfTwo := good.2
   have pos : 1 ≤ a.val := Nat.pos_of_isPowerOfTwo power
-  obtain ⟨n,sub,subVal,_⟩ := result (Std.U64.sub_spec (x := m) (y := v) mem)
-  obtain ⟨_,subOne,_⟩ := result (Std.U64.sub_spec (x := a) (y := 1#u64) pos)
-  obtain ⟨e,add,endVal⟩ := result (Std.U64.add_spec (x := v) (y := n) (by scalar_tac))
+  obtain ⟨n,sub,sub',subVal⟩ := Straight.minus64 m v mem
+  obtain ⟨_,subOne,subOne',_⟩ := Straight.minus64 a 1#u64 pos
+  obtain ⟨e,add,add',endVal⟩ := Straight.plus64 v n (by scalar_tac)
   obtain ⟨tp,done,tpVal⟩ := result (align e a power)
   change core.iter.adapters.filter_map.FilterMap.next indexed chooseFn _ = _ at first
   simp only [run] at exec
@@ -84,14 +91,14 @@ theorem found (ss : Slice OutputSection) (lld : Bool) (members : Members) (page 
     Iterator.enumerate.default, Iterator.filter_map.default, first,
     bald_address_domains.Lma.get, bald_address_domains.FileOffset.get, core.iter.sources.once.make,
     Iterator.chain.default,
-    core.iter.traits.collect.IntoIterator.Blanket.into_iter, exec, sub, lift, subOne, add, done]
+    core.iter.traits.collect.IntoIterator.Blanket.into_iter, exec, sub, sub', lift, subOne, subOne', add, add', done]
   split <;> simp [project, outcome, Mir.finish, Mir.threadPointer, ← spec, acc,
     tpVal, endVal, subVal, saturated]
 
 /-- All x86-64 sections selected by the scan have a representable
 exclusive end and zero or power-of-two alignment. No assumption on
 ordering, NOBITS placement, or the existence of a TLS section. -/
-theorem layout (ss : Slice OutputSection) (lld : Bool) (members : Members) (page : Std.U64)
+theorem segment (ss : Slice OutputSection) (lld : Bool) (members : Members) (page : Std.U64)
     (safe : ∀ x ∈ selectedSections lld members ss.val, valid x) :
     tls_layout_in ss .X86_64 page (lld,members) ⦃ r =>
       project r = outcome (Mir.layoutIn lld (indices members) (ss.val.map view)) ⦄ := by
@@ -121,7 +128,7 @@ theorem layout (ss : Slice OutputSection) (lld : Bool) (members : Members) (page
     cases read with
     | cons first tail => exact found ss lld members page s xs safe first tail
 
-#print axioms layout
+#print axioms segment
 #print axioms reservation
 
 end Relr.Dynamic.TlsLayout.Extracted

@@ -108,6 +108,9 @@ structure Arranged (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b
   /-- Rewritten unwind records need this much room. -/
   rooms : List.Forall₂ (fun k n => ∃ o, s.outputs[k]? = some o ∧ o.size.val = n) s.frames sizes
   threads : ∀ p ∈ g.tls t, isTls p.flags = true
+  /-- Thread-local parts go to thread-local output sections, apart from each other. -/
+  lanes : (∀ p ∈ g.tls t, 0 < p.size → ∀ o, s.outputs[(g.place p.block.id).1]? = some o → isTls o.flags.val = true) ∧
+    (g.tls t).Pairwise fun p q => 0 < p.size → 0 < q.size → Clear (g.place p.block.id) p.size (g.place q.block.id) q.size
   /-- Constructors run in order of priority, then of the input. -/
   arrays : (∀ p ∈ (g.cut t).parts, Order.numbered p.name = true) → ∀ p ∈ (g.cut t).parts, (LinkArrays.family p.name).isSome →
     ∀ q ∈ (g.cut t).parts, LinkArrays.family q.name = LinkArrays.family p.name → Order.first d.named p q →
@@ -272,8 +275,9 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
   placed : t.placed (g.layout a t) a.loads
   /-- Ordinary links have no thread-local storage. -/
   ordinary : t.runtime = none → a.tls = none
-  template : ∀ x, t.runtime = some x → ∀ b, Table a b → a.finish ≤ b.size →
-    Tls.Audit.Valid b (Frames.Audit.initial x g.stored) (g.layout a t) a.block none 1
+  /-- Room for every thread-local part, which need not be the smallest. -/
+  template : ∀ x, t.runtime = some x → ∀ b, Table a b → a.finish ≤ b.size → b.size ≤ Relr.Mapping.limit →
+    Tls.Audit.Serves b (Frames.Audit.initial x g.stored) (g.layout a t) a.block
   /-- Records follow the order of the sections that they describe. -/
   linked : Order.Linked (g.cut t) (g.layout a t)
   /-- Locals stand for places in their own file. -/

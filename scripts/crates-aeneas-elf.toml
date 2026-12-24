@@ -428,7 +428,7 @@ opaque = ["bald_input_relocations::lazy::LazyRelocations"]
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_global_name.ShortBytes.get"]
 cases = "BaldStageCases"
-modules = { Straight = [], BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], FrameMap = ["read_only"], FrameStages = ["planned"], FrameTouches = ["records_within", "touches"], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldStageSited = ["sited", "sourced"], BaldStageBytes = ["stored_exact", "part_bytes"], BaldJoinInputs = [], BaldJoinLayout = [], SectionFields = [], BaldStageFields = ["places_apart", "fields_of_fillings", "applied"], BaldJoinImage = [], BaldJoin = ["join"], BaldDriver = ["drives", "driver_equivalent"] }
+modules = { Straight = [], BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], FrameMap = ["read_only"], FrameStages = ["planned"], FrameTouches = ["records_within", "touches"], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldStageSited = ["sited", "sourced"], BaldStageBytes = ["stored_exact", "part_bytes"], BaldJoinInputs = [], BaldJoinLayout = [], BaldStageUses = ["Scanned.ordinary", "Scanned.placed", "address_constant"], BaldStageSpots = ["Spot.of_section", "Spot.of_common", "Spot.of_entry"], SectionFields = [], BaldStageFields = ["places_apart", "fields_of_fillings", "applied"], BaldJoinImage = [], BaldJoin = ["join"], BaldDriver = ["drives", "driver_equivalent"] }
 
 [output-section-headers]
 roots = ["crate::write", "crate::section_names", "crate::_::headers", "crate::_::file_size", "crate::_::count"]
@@ -497,8 +497,8 @@ modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead =
 
 [layout-segments]
 seconds = 220
-roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
-include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
+roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only", "crate::tls_layout_in", "crate::has_tls_sections_in"]
+include = ["bald_elf_ppc64::TP_OFFSET", "bald_elf_m68k::TP_OFFSET", "bald_layout_placement::TCB_SIZE_AARCH64", "bald_layout_types::TlsInfo", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
 cases = "SectionLoadCases"
 modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
 
@@ -508,7 +508,7 @@ roots = ["crate::place_label", "crate::_::lazy_got", "crate::plain::layout", "cr
 include = ["bald_layout_user_placement::next_segment_start", "bald_layout_user_placement::pads_between", "bald_layout_control::SeparateCode", "bald_layout_placement::Segment", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
 cases = "SectionStepCases"
 uses = ["layout-segments", "output-apply-types"]
-modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"] }
+modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"], IteratorStream = [], IteratorIndex = [], DynTlsFilter = [], DynTlsLoop = [], DynTlsRefines = ["segment"], TlsStage = ["template"] }
 
 [layout-assign-symbols]
 roots = ["crate::section_sym_value", "crate::last_fragment", "crate::symbol_starts", "crate::_::count", "crate::_::take", "crate::_::of"]
@@ -518,7 +518,23 @@ types = ["anyhow.Error", "bald_input_decompress.sections.Overrides", "bald_input
 functions = ["bald_layout_merge_types.FragMap.fragment_count", "bald_layout_merge_types.FragMap.first_fragment", "bald_layout_merge_types.FragMap.fragments", "bald_layout_merge_types.FragMap.map_offset", "bald_layout_placement.Deletions.remap", "unsupported_section_index", "discarded_section"]
 cases = "SymbolRunsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], SymbolStage = ["whole", "entry"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"] }
+modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], SymbolStage = ["whole", "entry", "whole_of_spots"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"] }
+
+[layout-linker-names]
+roots = ["crate::ImageEdges::value"]
+cases = "ImageNamesCases"
+modules = { ImageNames = ["value_exact", "serves"] }
+
+# The functions that build symbol table rows, and lookups in tables of names, stay arbitrary.
+[layout-assign-values]
+roots = ["crate::_::resolve_general"]
+include = ["bald_layout_assign_state::PreparedLayout", "bald_layout_assign_state::PreparedSymbols", "bald_layout_assign_state::PreparedImage", "bald_layout_types::SectionLayout", "bald_layout_types::SyntheticLayout", "bald_layout_types::DynInfo", "bald_layout_types::DynMetadata", "bald_layout_assign_symbols::prep::GlobalPrep", "bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::DynamicSource", "bald_resolve_types::StrongReference", "bald_iplt_table::IpltTable", "bald_input_types::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_layout_placement::Placement", "bald_layout_placement::PlacementTarget", "bald_got_key::_", "bald_layout_placement::_::eq", "bald_layout_placement::_::DROPPED", "bald_layout_placement::_::EH_FRAME", "bald_layout_placement::DROPPED", "bald_layout_placement::EH_FRAME_SEC"]
+opaque = ["crate::_::section_record", "crate::_::common_record", "crate::_::absolute_record", "crate::_::weak_record", "crate::_::deferred_record", "crate::_::dynamic_record", "crate::_::linker_record", "crate::_::dynamic_value", "crate::_::linker_value", "crate::_::unused_anchor", "crate::_::unplaced_bound"]
+arbitrary = true
+cases = "GlobalValueCases"
+models = { "anyhow.Error" = "Unit", "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())" }
+uses = ["output-apply-types"]
+modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["missing", "values"] }
 
 [input-cache-index]
 roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::replace"]

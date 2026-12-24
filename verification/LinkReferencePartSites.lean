@@ -1,14 +1,39 @@
 import LinkReferenceOrigin
+import LinkReferenceTables
 
 /-! What the reference guarantees about the fields of the parts that it keeps,
 for ordinary links and for those with a runtime. -/
 namespace LinkObjects
 open LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
+/-- Only an ordinary name can go without a definition. The reference refuses
+an undefined name that a linker could define itself. -/
+def Weakly (a : Site) : Prop := a.weakUndef = true →
+  ∃ n, a.key = some (key n) ∧ LinkReserved.ordinary n = true ∧ ∀ c ∈ n, c < 256
+
+/-- The symbol table spells names with bytes. -/
+def Spelled (f : FileInfo) : Prop := ∀ (i : Nat) (sym : Symbol), f.symbols[i]? = some sym → ∀ c ∈ sym.name, c < 256
+
+private theorem spelled {b f} (ok : readInfoAs 8 1 b = .ok f) : Spelled f := by
+  intro i sym row
+  obtain ⟨_,_,_,_,_,_,_,_,small⟩ := (tables ok).symbol row
+  exact small
+
+private theorem weakly_key {mode idx f i k} {sym : Symbol} (small : ∀ c ∈ sym.name, c < 256) (ok : rowKey mode idx f i sym = .ok k)
+    (weak : weakZero sym = true) :
+    ∃ n, some k = some (key n) ∧ LinkReserved.ordinary n = true ∧ ∀ c ∈ n, c < 256 := by
+  simp only [weakZero,Bool.and_eq_true,beq_iff_eq] at weak
+  unfold rowKey at ok
+  simp only [weak.1.1,Nat.reduceBEq,Bool.false_and,Bool.false_eq_true,ite_false] at ok
+  obtain ⟨_,_,rest⟩ := bind_read ok
+  simp only [pure,Except.pure,Except.ok.injEq] at rest
+  exact ⟨sym.name,by rw [rest],weak.2,small⟩
+
 /-- The fields of a part belong to it. If it has no relocations, there is one
 for each of its bytes, in order. -/
 structure Shaped (p : Part) : Prop where
   owners : ∀ a ∈ p.block.sites, a.owner = p.block.id
+  weakly : ∀ a ∈ p.block.sites, Weakly a
   bytes : p.zeroFill = false → (∀ a ∈ p.block.sites, a.kind = .literal) → p.block.sites.map Site.offset = List.range p.size
 
 /-- The part is this section of this file. If it has no relocations, its fields hold the
@@ -23,44 +48,45 @@ private theorem kind_moves {code k} (ok : kindOf code = .ok k) : k ≠ .literal 
   unfold kindOf at ok
   split at ok <;> first | (cases ok; simp) | (simp [throw,throwThe,MonadExceptOf.throw] at ok)
 
-private theorem row_moves {idx b f s id p r} (ok : readRow .reference idx b f s id p = .ok r) {a : Site} (left : r = .inl a) :
-    a.owner = id ∧ a.kind ≠ .literal := by
+private theorem row_moves {idx b f s id p r} (small : Spelled f) (ok : readRow .reference idx b f s id p = .ok r) {a : Site} (left : r = .inl a) :
+    a.owner = id ∧ a.kind ≠ .literal ∧ Weakly a := by
   unfold readRow at ok
   dsimp only at ok
   split at ok
-  · obtain ⟨kind,known,rest⟩ := bind_read ok
+  · rename_i sym found
+    obtain ⟨kind,known,rest⟩ := bind_read ok
     obtain ⟨_,_,rest⟩ := bind_read rest
     split at rest
     · simp only [pure,Except.pure,Except.ok.injEq] at rest
       subst rest
       cases left
-      exact ⟨rfl,kind_moves known⟩
-    · obtain ⟨k,_,rest⟩ := bind_read rest
+      exact ⟨rfl,kind_moves known,fun no => nomatch no⟩
+    · obtain ⟨k,keyed,rest⟩ := bind_read rest
       simp only [pure,Except.pure,Except.ok.injEq] at rest
       subst rest
       unfold classify at left
       split at left
       · cases left
       · cases left
-        exact ⟨rfl,kind_moves known⟩
+        exact ⟨rfl,kind_moves known,weakly_key (small _ _ found) keyed⟩
   · contradiction
 
-private theorem runtime_moves {idx b f s id p r} (ok : runtimeRow idx b f s id p = .ok r) {a : Site} (left : r = .inl a) :
-    a.owner = id ∧ a.kind ≠ .literal := by
+private theorem runtime_moves {idx b f s id p r} (small : Spelled f) (ok : runtimeRow idx b f s id p = .ok r) {a : Site} (left : r = .inl a) :
+    a.owner = id ∧ a.kind ≠ .literal ∧ Weakly a := by
   unfold runtimeRow at ok
   dsimp only at ok
   split at ok
   · obtain ⟨_,_,rest⟩ := bind_read ok
     split at rest
     · obtain ⟨_,_,rest⟩ := bind_read rest
-      exact row_moves rest left
+      exact row_moves small rest left
     · obtain ⟨_,_,rest⟩ := bind_read rest
       obtain ⟨k,_,rest⟩ := bind_read rest
       obtain ⟨_,_,rest⟩ := bind_read rest
       simp only [pure,Except.pure,Except.ok.injEq] at rest
       subst rest
       cases left
-      refine ⟨rfl,?_⟩
+      refine ⟨rfl,?_,fun no => nomatch no⟩
       dsimp only
       split <;> simp
   · contradiction
@@ -112,9 +138,9 @@ theorem site_codes {mode idx b f s id r} (known : mode = .reference ∨ mode = .
     exact runtime_code row
 
 /-- How a section becomes a list of fields. -/
-theorem sites_shape {mode idx b f s id sites} (known : mode = .reference ∨ mode = .runtime)
+theorem sites_shape {mode idx b f s id sites} (small : Spelled f) (known : mode = .reference ∨ mode = .runtime)
     (ok : sitesOf mode idx b f s id = .ok (sites,[])) :
-    (∀ a ∈ sites, a.owner = id) ∧
+    (∀ a ∈ sites, a.owner = id ∧ Weakly a) ∧
       (s.kind ≠ 8 → (∀ a ∈ sites, a.kind = .literal) → sites.map Site.offset = List.range s.size ∧
         sites.map Site.addend = (List.range s.size).map fun i => (literal b s 0 i).addend) := by
   unfold sitesOf readSites at ok
@@ -128,28 +154,28 @@ theorem sites_shape {mode idx b f s id sites} (known : mode = .reference ∨ mod
   obtain ⟨rows,read,rest⟩ := bind_read rest
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at rest
   obtain ⟨rfl,none_⟩ := rest
-  have moves : ∀ a ∈ rows.filterMap Sum.getLeft?, a.owner = id ∧ a.kind ≠ .literal := by
+  have moves : ∀ a ∈ rows.filterMap Sum.getLeft?, a.owner = id ∧ a.kind ≠ .literal ∧ Weakly a := by
     intro a ma
     obtain ⟨r,mr,left⟩ := List.mem_filterMap.mp ma
     have left : r = .inl a := by cases r <;> simp_all
     obtain ⟨p,_,row⟩ := (read_map read r).mp mr
     rcases known with rfl | rfl
-    · exact row_moves row left
-    · exact runtime_moves row left
+    · exact row_moves small row left
+    · exact runtime_moves small row left
   rw [none_]
   generalize rows.filterMap Sum.getLeft? = rs at moves
   constructor
   · intro a ma
     unfold completeSites at ma
     rcases List.mem_append.mp ma with ma | ma
-    · exact (moves a ma).1
+    · exact ⟨(moves a ma).1,(moves a ma).2.2⟩
     · obtain ⟨i,_,rfl⟩ := List.mem_map.mp ma
-      rfl
+      exact ⟨rfl,fun no => nomatch no⟩
   · intro _ plain
     have : rs = [] := by
       cases rs with
       | nil => rfl
-      | cons a rs => exact absurd (plain a (by simp [completeSites])) (moves a (by simp)).2
+      | cons a rs => exact absurd (plain a (by simp [completeSites])) (moves a (by simp)).2.1
     subst this
     simp [completeSites,literal,Function.comp_def]
     rw [List.filter_eq_self.mpr (by simp)]
@@ -173,8 +199,8 @@ theorem part_shape {mode idx b f md s p} (known : mode = .reference ∨ mode = .
   obtain ⟨_,_,h⟩ := bind_read rest
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
-  obtain ⟨owners,bytes⟩ := sites_shape known read
-  exact ⟨⟨owners,fun full plain => (bytes (by simpa using full) plain).1⟩,
+  obtain ⟨owners,bytes⟩ := sites_shape (spelled whole) known read
+  exact ⟨⟨fun a ma => (owners a ma).1,fun a ma => (owners a ma).2,fun full plain => (bytes (by simpa using full) plain).1⟩,
     ⟨f,s,whole,here,rfl,rfl,rfl,rfl,rfl,known_,fun full plain => (bytes (by simpa using full) plain).2⟩⟩
 
 theorem unit_shape {mode idx b u} (known : mode = .reference ∨ mode = .runtime) (ok : unitFile idx b mode = .ok u) :
@@ -230,9 +256,9 @@ theorem parse_source {reg arc gc opt mode j} (known : mode = .reference ∨ mode
       | false => rw [empty h] at present; contradiction
       | true => rfl
     obtain ⟨shaped,sourced⟩ := unit_shape known (full take) q present
-    exact ⟨⟨shaped.owners,shaped.bytes⟩,.inr ⟨idx,b,file,⟨sourced.source⟩⟩⟩
+    exact ⟨⟨shaped.owners,shaped.weakly,shaped.bytes⟩,.inr ⟨idx,b,file,⟨sourced.source⟩⟩⟩
   · obtain ⟨c,_,rfl⟩ := List.mem_map.mp common
-    exact ⟨⟨by simp [commonPart],fun no => by simp [commonPart] at no⟩,.inl rfl⟩
+    exact ⟨⟨by simp [commonPart],by simp [commonPart],fun no => by simp [commonPart] at no⟩,.inl rfl⟩
 
 theorem parse_shape {reg arc gc opt mode j} (known : mode = .reference ∨ mode = .runtime)
     (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, belongs j.source p.block = true ∧ Shaped p := fun p m =>

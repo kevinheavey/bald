@@ -11,60 +11,30 @@ set_option maxHeartbeats 6000000
 namespace Linker
 
 def provided (q : Tests) : List Event :=
-  [.read .linker] ++ if q.variant "_630" then [.set .linker,.success] else [.error]
-
-def fileRef (q : Tests) : List Event :=
-  if q.variant "(_570.0 as variant core::option::Option::Some)._0" then
-    if q.bit "_575" then [.error] else provided q -- unplaced start/stop
-  else provided q
-
-def checked (q : Tests) : List Event :=
-  if q.bit "_559" then [.set .zero,.success] -- missing header
-  else if q.variant "_570.0" then
-    if q.answer (.value "copy _570.1") then provided q else fileRef q -- shared
-  else provided q
-
-def plt (q : Tests) : List Event :=
-  if q.bit "_547" then if q.bit "_552" then checked q else [.set .zero,.success]
-  else checked q
-
-def got (q : Tests) : List Event :=
-  if q.bit "_538" then if q.bit "_540" then plt q else [.set .zero,.success]
-  else plt q
+  [.read .linker] ++ if q.variant "_240" then [.set .linker,.success] else [.error]
 
 def expected (q : Tests) : List Event :=
-  if q.bit "_531" then if q.bit "_536" then got q else plt q
-  else plt q
+  if q.bit "_207" then [.set .zero,.success] -- a table or header that the image lacks
+  else if q.variant "_213" then [.error] -- unplaced start/stop
+  else provided q
 
-private theorem lookup : Delivers graph 220 checked := by
-  have store := emit 380 [Event.set .linker] success
-  have value : Delivers graph 267 provided :=
-    emit 267 [Event.read .linker] (choose 269 (.variant "_630") store error)
-  have unplaced := choose 230 (.value "move _575") error value
-  have file : Delivers graph 227 fileRef :=
-    choose 227 (.variant "(_570.0 as variant core::option::Option::Some)._0") unplaced value
-  have shared := choose 226 (.value "copy _570.1") value file
-  have strong := choose 225 (.variant "_570.0") shared value
-  exact choose 220 (.value "move _559") zero strong
-
-theorem route : Delivers graph 196 expected := by
-  have hasPlt := choose 214 (.value "move _552") lookup zero
-  have pltName : Delivers graph 211 plt := choose 211 (.value "move _547") hasPlt lookup
-  have hasGotPlt := choose 203 (.value "move _540") pltName zero
-  have dynamic : Delivers graph 200 got := choose 200 (.value "move _538") hasGotPlt pltName
-  have gotSection := choose 198 (.value "move _536") dynamic pltName
-  exact choose 196 (.value "move _531") gotSection pltName
+theorem route : Delivers graph 87 expected := by
+  have store := either 117 [Event.set .linker] (.value "move _259") success
+  have value : Delivers graph 110 provided :=
+    emit 110 [Event.read .linker] (choose 112 (.variant "_240") store error)
+  exact choose 87 (.value "move _207") zero (choose 90 (.variant "_213") error value)
 
 end Linker
 
 def entry : Kind → Nat
-  | .section => 9
-  | .common => 186
-  | .linker => 196
-  | .absolute => 412
-  | .weak => 425
-  | .deferred | .discarded => 618
-  | .dynamic => 526
+  | .section => 8
+  | .common => 80
+  | .linker => 87
+  | .absolute => 135
+  | .weak => 142
+  | .deferred => 172
+  | .discarded => 9
+  | .dynamic => 178
 
 def outcome : Kind → Tests → List Event
   | .section => Section.expected
@@ -78,16 +48,17 @@ def outcome : Kind → Tests → List Event
 theorem route (k : Kind) : Delivers graph (entry k) (outcome k) := by
   cases k with
   | «section» => exact Section.route
-  | common => exact emit 186 [Event.read .common] success
+  | common => exact emit 80 [Event.read .common] (either 81 [] (.value "move _104") success)
   | linker => exact Linker.route
-  | absolute => exact emit 412 [Event.set .absolute] success
+  | absolute => exact either 135 [Event.set .absolute] (.value "move _117") success
   | weak => exact Weak.route
-  | deferred | discarded => exact clear
+  | deferred => exact either 172 [Event.set .zero] (.value "move _169") success
+  | discarded => exact zero
   | dynamic => exact Dynamic.route
 
 theorem dispatches (q : Tests) : Trace compiled q.ask 0 (outcome q.kind q) := by
   have first : successor q.ask dispatch = some (entry q.kind) := by
-    obtain ⟨k,answers,endian⟩ := q
+    obtain ⟨k,answers⟩ := q
     cases k <;> rfl
   exact (equivalent q _).mpr (.step (events := []) (show graph 0 = some ([],dispatch) by rfl)
     first (route q.kind q))

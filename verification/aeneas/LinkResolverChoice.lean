@@ -29,15 +29,10 @@ def fast (v : View) : Aeneas.Control.Test → Bool
   | _ => false
 
 def general (v : View) : Aeneas.Control.Test → Bool
-  | .value "move _32" | .value "move _115" => v.target == some 0
-  | .variant "_18" => v.target.isSome
-  | .value "move _39" | .value "move _133" => v.target == some 1
-  | .variant "_53" => true
-  | .value "move _82" => v.type == 10
-  | .value "move _96" => v.emit
-  | .value "move _108" => v.number == shnAbs
-  | .value "move _120" => v.target == some 2
-  | .value "copy _173" => v.type == 6
+  | .value "move _29" => v.target == some 0
+  | .variant "_34" => v.target == some 1
+  | .variant "_48" | .variant "_86" => true
+  | .value "move _80" => v.emit
   | _ => false
 
 def tests (v : View) : Tests := { kind := .section, answer := v.general }
@@ -83,33 +78,15 @@ private theorem typed {v : View} (h : v.type ≤ 3) :
 
 private theorem selected {v : View} (h : v.ordinary ∨ v.absolute) :
     Section.effect v.tests = ⟨.ok,.section⟩ := by
-  have plain : v.type ≤ 3 := by rcases h with h|h; exact h.2.2.1; exact h.2.1
-  have tls : Section.tlsStatus v.tests = .ok := by
-    have n : v.tests.answer (.value "copy _173") = false := by
-      change (v.type == 6) = false
-      simp; omega
-    simp [Section.tlsStatus,n]
-  have result : Section.status v.tests = .ok := by
-    have canonical : v.tests.bit "_100" = false := rfl
-    unfold Section.status
-    rw [canonical]
-    rcases h with ⟨_,abs,_,p,hit,live⟩ | ⟨abs,_,miss⟩
-    · have frame : v.tests.bit "_133" = false := by
-        change (v.target == some 1) = false
-        simp [hit]; omega
-      have present : v.tests.variant "_18" = true := by change v.target.isSome = _; simp [hit]
-      simp [Section.outputStatus,tls,present,frame]
-    · have a : v.tests.bit "_108" = true := by change (v.number == shnAbs) = true; simp [abs]
-      simp [a,tls]
-  have dropped : v.tests.bit "_32" = false := by
+  have dropped : v.tests.bit "_29" = false := by
     change (v.target == some 0) = false
     rcases h with ⟨_,_,_,p,hit,live⟩ | ⟨_,_,hit⟩ <;> simp [hit]; omega
-  have frame : v.tests.bit "_39" = false := by
+  have frame : v.tests.variant "_34" = false := by
     change (v.target == some 1) = false
     rcases h with ⟨_,_,_,p,hit,live⟩ | ⟨_,_,hit⟩ <;> simp [hit]; omega
-  have notIfunc : v.tests.bit "_82" = false := by change (v.type == 10) = false; simp; omega
-  have computed : v.tests.variant "_53" = true := rfl
-  simp [Section.effect,dropped,frame,Section.via,computed,Section.result,result,notIfunc]
+  have computed : v.tests.variant "_48" = true := rfl
+  have built : v.tests.variant "_86" = true := rfl
+  simp [Section.effect,dropped,frame,Section.via,computed,Section.status,built]
 
 theorem resolves {v : View} (mode : GlobalValue.Mode) (h : v.ordinary ∨ v.absolute) :
     (v.call mode).resolve = ⟨.ok,.section⟩ := by

@@ -3406,10 +3406,15 @@ placements from the entry and relocation graph alone.
    check the inputs to both section calls, the IFUNC replacement,
    COMMON, absolute and zero values and the recursive weak redirect.
    [Override checks](../verification/aeneas/control/GlobalOverrides.lean)
-   include Thumb aliases, the IPLT, the raw X32 value, the PowerPC64
-   PLT adjustment and the matching copy address. The
+   follow a linker-defined name through `linker_value`, `anchor_value`
+   and `anchor_word`, and include the PowerPC64 PLT adjustment and the
+   matching copy address in `dynamic_value`. They do not look inside
+   the functions that apply the Thumb bit, the IPLT address and the
+   32-bit word of X32 (`callable_value`, `anchor_value`, `anchor_word`).
+   Aeneas translates those, and [GlobalValues](../verification/aeneas/GlobalValues.lean)
+   covers what x86-64 needs from the first. The
    [mutation tests](../verification/aeneas/control/GlobalSourceChecks.lean)
-   remove 225 individual typed definitions and substitute 27 incorrect
+   remove 161 individual typed definitions and substitute 26 incorrect
    operands.
 
    The [fast dispatch proof](../verification/aeneas/control/GlobalFallback.lean)

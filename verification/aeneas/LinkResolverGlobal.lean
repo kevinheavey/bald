@@ -12,7 +12,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 4000000
 
 def plain (mode : GlobalValue.Mode) (k : GlobalEffects.Kind) : Call :=
-  let q : Tests := { kind := k, answer := fun t => t == .variant "_630" }
+  let q : Tests := { kind := k, answer := fun t => t == .variant "_240" }
   { request := q, nested := q, fast := match mode with
     | .general => none
     | .fast _ => some (fun _ => false) }

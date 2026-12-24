@@ -60,6 +60,39 @@ instance (b ps l block physical scriptAlign) : Decidable (Valid b ps l block phy
   cases block <;> unfold Valid <;> simp only [Option.toList] <;>
     first | infer_instance | unfold Extent PartFits; infer_instance
 
+/-- What a program needs of the block. `Valid` describes the smallest one, as the reference
+makes it. A linker can also leave room in it for others: with --gc-sections GNU ld keeps a
+section that only a note refers to, and LLD writes a header for a section without contents.
+An empty part needs no place. -/
+structure Serves (b : ByteArray) (ps : List Part) (l : Layout) (block : Template) : Prop where
+  rows : headerRows b = block.toList.map (fun h => (4,h))
+  absent : block = none → ∀ p ∈ ps, p.size = 0
+  physical : ∀ h ∈ block, h.paddr = h.vaddr
+  power : ∀ h ∈ block, 0 < h.align ∧ h.align = 2^h.align.log2
+  /-- The thread pointer is the aligned end of the block. -/
+  room : ∀ h ∈ block, h.filesz ≤ h.memsz ∧ h.vaddr+h.memsz+(h.align-1) < Mir.limit ∧ Mir.threadPointer h < 2^47
+  mapped : ∀ h ∈ block, h.filesz = 0 ∨ mapRange (segments b) b.size h.vaddr h.filesz = some h.offset
+  fits : ∀ h ∈ block, ∀ p ∈ ps, 0 < p.size → PartFits h l p
+  apart : ps.Pairwise fun p q => 0 < p.size → 0 < q.size →
+    (atId l p.block.id).address+p.size ≤ (atId l q.block.id).address ∨
+    (atId l q.block.id).address+q.size ≤ (atId l p.block.id).address
+
+theorem Valid.serves {b ps l block} (ok : Valid b ps l block none 1) : Serves b ps l block := by
+  obtain ⟨rows,rest⟩ := ok
+  cases block with
+  | none =>
+    have none_ : ps = [] := List.isEmpty_iff.mp rest
+    subst none_
+    exact ⟨rows,by simp,by simp,by simp,by simp,by simp,by simp,.nil⟩
+  | some h =>
+    obtain ⟨same,pos,power,_,size,width,low,mapped,_,_,_,fits,apart⟩ := rest
+    refine ⟨rows,by simp,?_,?_,?_,?_,?_,apart.imp fun h _ _ => h⟩ <;> rintro _ ⟨⟩
+    · exact same.symm
+    · exact ⟨pos,power⟩
+    · exact ⟨size,width,low⟩
+    · exact mapped
+    · exact fun p mem _ => fits p mem
+
 def withParts (j : Job) (ps : List Part) (h : Template) : Job :=
   let blocks := ps.map (lowerBlock (lookup j.source.input) (pointer h) ∘ Part.block)
   {j with parts := ps, source := {j.source with blocks, gc := false}}

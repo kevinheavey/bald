@@ -1,5 +1,5 @@
 import SymbolValues
-import BaldJoinLayout
+import BaldStageSpots
 
 /-! The values of `SymbolValues` in the terms of stage 85: what a symbol of an
 input section gets is the address that `Plan.address` gives its definition. The
@@ -179,7 +179,43 @@ theorem entry (obj : ObjectFile) (id : InputSymbolId) (sec : SectionId) (p : Pla
   rw [is _ start low]
   exact Option.some.inj gives
 
+/-- The row of a section, as later stages read it. -/
+def row (p : Placement) : bald_output_apply_types.bald_layout_placement.Placement := ⟨p.out_sec,p.offset⟩
+
+theorem row_output (p : Placement) : (row p).out_sec.output_section = p.out_sec.output_section := by
+  unfold row bald_output_apply_types.bald_layout_placement.PlacementTarget.output_section PlacementTarget.output_section
+  rw [bald_output_apply_types.bald_layout_placement.PlacementTarget.MERGE,PlacementTarget.MERGE]
+  rfl
+
+/-- `whole` with the place from the tables of stage 83, for a symbol of any binding. -/
+theorem whole_of_spots {τ : Type} [bald_output_apply_types.Foreign τ] {d : BaldStage.Demand} {sizes : List Nat}
+    {s : BaldStage.Sections} {m : BaldStage.Match} {b : BaldStage.Binding τ} {a : Addresses} {g : Plan} {t : Target}
+    (arranged : BaldStage.Arranged d sizes s m b t g) (numbered : BaldStage.Numbered s b t.job.source.input)
+    (files : (m.slots ++ m.note.toList).Nodup) (distinct : ((g.layout a t).map Base.id).Nodup)
+    (obj : ObjectFile) (id : InputSymbolId) (sec : SectionId) (p : Placement) (outs : Slice OutputSection)
+    (merge : Slice FragMap) (del : Deletions) {sym : SymbolValues.Sym} (here : obj.symbols.val[id.sym.val]? = some sym)
+    (abs : sym.st_shndx.val ≠ 0xfff1) (elf64 : obj.elf32 = false) (still : del.moves_symbols = ok false)
+    (count : outs.val.length = s.outputs.length) (same : ∀ (k : Nat) x, outs.val[k]? = some x → At a k x.addr.val)
+    (file : id.file.val < m.slots.length) (placed : s.placements id.file.val sec.val = some (row p))
+    {c : LinkResolve.Defn} (value : c.value = sym.st_value.val) (own : c.sectionId = m.section id.file.val sec.val)
+    (alone : ∀ e ∈ g.entries, e.owner ≠ c.sectionId ∧ e.id ≠ c.sectionId)
+    {q : Part} (mem : q ∈ g.parts t) (part : q.block.id = c.sectionId)
+    (room : ∀ x ∈ outs.val, x.addr.val + p.offset.val + sym.st_value.val < 2^64) :
+    ∃ v, section_sym_value obj id (some (sec,p)) outs merge del = ok (.Ok v) ∧ g.address (g.layout a t) c = some v.val := by
+  have undivided : ¬g.divided q.block.id := fun ⟨e,me,eq⟩ => (alone e me).2 (eq.trans part)
+  obtain ⟨p',o,there,out,place⟩ := (arranged.spots q mem undivided).of_section numbered files
+    (fun e me eq => undivided ⟨e,me,eq⟩) file sec.hBounds (part.trans own)
+  obtain rfl : p' = row p := Option.some.inj (there.symm.trans placed)
+  obtain ⟨_,found,-⟩ := (arranged.fits q mem undivided).inside
+  rw [place] at found
+  have lt : o.val < outs.val.length := count ▸ (List.getElem?_eq_some_iff.mp found).1
+  have at_ : outs.val[o.val]? = some outs.val[o.val] := List.getElem?_eq_getElem lt
+  exact whole obj id sec p outs merge del here abs elf64 still (o := o) (row_output p ▸ out) at_ distinct value
+    (List.any_eq_false.mpr fun e me => by simpa using (alone e me).1) mem part (part ▸ place) (same _ _ at_)
+    (room _ (List.getElem_mem lt))
+
 #print axioms whole
 #print axioms entry
+#print axioms whole_of_spots
 
 end SymbolStage

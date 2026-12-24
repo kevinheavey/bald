@@ -54,7 +54,7 @@ structure Pooled (x : Input) (b : ByteArray) (index : Bool) (named : List Nat) w
   follows : entries = [] ∨ Follows x (Named.store x.job backed) entries
   fields : ValidAt (Tls.Audit.withParts (cut (Named.store x.job backed) entries)
     (moved x backed entries) block).source layout b
-  template : Tls.Audit.Valid b (initial x backed) layout block none 1
+  template : Tls.Audit.Serves b (initial x backed) layout block
   ordered : Order.Kept named (cut (Named.store x.job backed) entries) layout b
   indexed : index = true → Nonempty (Indexed x layout b)
 
@@ -82,7 +82,7 @@ def Certificate.pooled {x b named} (c : Certificate x b) (plain : x.reserved.opt
       unfold Script.tlsAlignment
       rw [plain]
       rfl
-    exact align ▸ load ▸ c.template
+    exact Tls.Audit.Valid.serves (align ▸ load ▸ c.template)
   indexed _ := ⟨c.tables,c.regions,c.decoded,c.correct⟩
 
 end LinkReference.Frames.Audit

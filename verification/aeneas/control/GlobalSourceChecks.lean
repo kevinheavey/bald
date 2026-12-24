@@ -19,32 +19,30 @@ def sensitive (t : Table) (last : Nat) (accept : Table → Bool) : IO Nat := do
 def changes : IO Unit := do
   rejectChanges data_fn_general lookup [
     (0,"_4",.use (.move "_3.1" .other)), (0,"_5",.use (.move "_3.0" .other)),
-    (2,"_12",.other "&(*(*_1).files)[copy _16]"), (3,"_22",.use (.copy "_11.file" .other)),
-    (5,"_25",.other "&_11.sym"), (12,"_38",.use (.copy "(_18 as variant core::option::Option::Some)._0.0" .other))]
-  rejectChanges data_fn_placed placed [
-    (0,"_9",.use (.copy "(*_1._0)" .other)),
-    (3,"_4",.call "core::slice::{[T]}::get" [.move "_5" .other,.move "_8" .usize])]
+    (2,"_11",.other "&(*(*_1).files)[copy _15]"), (3,"_19",.use (.copy "_10.file" .other)),
+    (5,"_17",.call (helper "placed_section") [.move "_18" .other,.move "_19" .other,.move "_22" .other]),
+    (12,"_36",.use (.copy "_17" .other))]
   rejectChanges data_fn_discard (constant "DROPPED") [
     (0,"_1",.use (.read "bald_layout_placement::EH_FRAME_SEC" .other))]
   rejectChanges data_fn_general sources [
-    (15,"_49",.use (.copy "(*_15).st_size" .u64)), (34,"_58",.use (.copy "_19" .other)),
-    (45,"_81",.use (.copy "_52" .u64)), (50,"_94",.use (.copy "(*(*_1).layout).synthetic.igot_addr" .u64)),
-    (51,"_90",resolved "_36"), (186,"_224",.use (.read (symbolValue ++ "ZERO") .other)),
-    (411,"_238",.use (.copy "_235" .u64)), (445,"_292",.construct "bald_resolve_types::Definition" (some 4) []),
-    (445,"_294",.use (.int .usize 0)), (445,"_297",.other "&mut (*_4)")]
+    (13,"_44",.use (.copy "(*_14).st_size" .u64)), (31,"_53",.use (.copy "_19" .other)),
+    (42,"_79",.use (.copy "_47" .u64)), (43,"(*_5)",.use (.read (symbolValue ++ "ZERO") .other)),
+    (80,"_103",.use (.read (symbolValue ++ "ZERO") .other)),
+    (134,"_116",.use (.copy "_113" .u64)), (162,"_157",.construct "bald_resolve_types::Definition" (some 4) []),
+    (162,"_159",.use (.int .usize 0)), (162,"_162",.other "&mut (*_4)")]
   rejectChanges data_fn_general overrides [
-    (259,"_617",.use (.int .usize 0)), (274,"_639",.binary .and (.move "_640" .u64) (.move "_641" .u64)),
-    (276,"_655",.use (.copy "_629" .u64)), (377,"_810",.use (.copy "_804" .u64)),
-    (378,"_810",.use (.copy "_803" .u64)), (582,"_475",.use (.copy "_455" .u64)),
-    (593,"_496",.use (.copy "(*_494).size" .u64))]
+    (114,"_254",.use (.int .usize 0)), (115,"_255",.use (.copy "_249" .u64)), (116,"_258",.use (.copy "_239" .u64)),
+    (185,"_194",.use (.bool true)), (186,"_188",.use (.copy "_190.1" .other))]
+  rejectChanges data_fn_dynamic shared [
+    (29,"_37",.use (.copy "_17" .u64)), (32,"_4",.use (.read (symbolValue ++ "ZERO") .other)),
+    (40,"_58",.use (.copy "(*_56).size" .u64)), (48,"_61",.use (.read (symbolValue ++ "ZERO") .other))]
   rejectChanges data_fn_isCopy isCopy [(0,"_4",.other "&(*(*_3)).address")]
 
 def counts : IO (List Nat) := do
-  return [← sensitive data_fn_general 12 lookup, ← sensitive data_fn_placed 4 placed,
-    ← sensitive data_fn_pair 0 pair, ← sensitive data_fn_dropped 0 dropped,
-    ← sensitive data_fn_discard 0 (constant "DROPPED"), ← sensitive data_fn_eh 0 (constant "EH_FRAME_SEC"),
-    ← sensitive data_fn_general 618 sources, ← sensitive data_fn_general 594 overrides,
-    ← sensitive data_fn_thumb 0 thumb, ← sensitive data_fn_stub 0 stub, ← sensitive data_fn_isCopy 0 isCopy]
+  return [← sensitive data_fn_general 12 lookup, ← sensitive data_fn_dropped 0 dropped,
+    ← sensitive data_fn_discard 0 (constant "DROPPED"), ← sensitive data_fn_general 193 sources,
+    ← sensitive data_fn_general 186 overrides, ← sensitive data_fn_dynamic 48 shared,
+    ← sensitive data_fn_isCopy 0 isCopy]
 
 end GlobalEffects.Inputs
 
@@ -99,9 +97,9 @@ end GlobalEffects.Fast
 def main : IO Unit := do
   GlobalEffects.Inputs.changes
   let ns ← GlobalEffects.Inputs.counts
-  unless ns == [30,12,4,6,2,2,71,82,5,7,4] do
+  unless ns == [27,6,2,57,27,38,4] do
     throw (IO.userError s!"changed operand coverage in resolve_general: {ns}")
-  IO.println s!"Rejected {ns.sum} typed deletions and 27 changed operands in resolve_general."
+  IO.println s!"Rejected {ns.sum} typed deletions and 26 changed operands in resolve_general."
   GlobalEffects.Fast.changes
   GlobalEffects.Fast.casesAll
   IO.println "Checked all 2048 combinations of fast dispatch and result flags."

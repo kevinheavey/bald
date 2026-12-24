@@ -1243,9 +1243,9 @@ tls_layout() {
         --include bald_elf_ppc64::TP_OFFSET --include bald_elf_m68k::TP_OFFSET \
         --include bald_layout_placement::TCB_SIZE_AARCH64 --include bald_output_section_bits \
         --include bald_layout_merge_types --include bald_layout_types::TlsInfo
-    cp "$v/DynTlsLayoutMir.lean" "$src"/{DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
-    local modules=(LayoutSegments DynTlsLayoutMir DynTlsFilter DynTlsLoop DynTlsRefines)
-    audit_modules Relr.Dynamic.TlsLayout.Extracted layout reservation
+    cp "$v/DynTlsLayoutMir.lean" "$src"/{Straight,DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
+    local modules=(LayoutSegments DynTlsLayoutMir Straight DynTlsFilter DynTlsLoop DynTlsRefines)
+    audit_modules Relr.Dynamic.TlsLayout.Extracted segment reservation
 }
 
 # Needs both the compiled target model from wire and the filter from prepare.

@@ -1,4 +1,5 @@
 import DynTlsFilter
+import Straight
 
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_segments
 open core.iter.traits.iterator core.iter.adapters IteratorStream
@@ -42,6 +43,8 @@ theorem updateAcc (s : OutputSection) (last : Std.U64) (endEq : last.val = s.add
 
 def fits (s : OutputSection) := s.addr.val + s.size.val ≤ Std.U64.max
 
+-- A build without overflow checks wraps instead.
+set_option linter.unusedSimpArgs false in
 theorem walk {it xs} (read : Reads next it xs) (bound : ∀ s ∈ xs, fits s) (a : Fields) :
     ∃ z, run it a = ok z ∧ acc z = (xs.map view).foldl Mir.advance (acc a) := by
   induction read generalizing a with
@@ -53,14 +56,14 @@ theorem walk {it xs} (read : Reads next it xs) (bound : ∀ s ∈ xs, fits s) (a
     rw [loop.eq_def]
     simp [tls_layout_in_loop.body, stop]
   | @cons i j s xs h _ ih =>
-    obtain ⟨last,add,endEq⟩ := result (Std.U64.add_spec (x := s.addr) (y := s.size) (bound s (by simp)))
+    obtain ⟨last,add,wrap,endEq⟩ := Straight.plus64 s.addr s.size (bound s (by simp))
     obtain ⟨z,hz,hacc⟩ := ih (fun x hx => bound x (by simp [hx])) (update s last a)
     refine ⟨z, ?_, ?_⟩
     · obtain ⟨v,p,o,a,f,m⟩ := a
       unfold next at h
       have one : tls_layout_in_loop.body i v p o a f m =
           ok (cont (j,update s last (v,p,o,a,f,m))) := by
-        simp [tls_layout_in_loop.body, h, lift, add, nobits,
+        simp [tls_layout_in_loop.body, h, lift, add, wrap, nobits,
           bald_address_domains.Lma.get, bald_address_domains.FileOffset.get, update]
         cases hn : (view s).nobits <;> by_cases hv : s.addr.val < v.val <;> simp [hv]
       simp only [run, tls_layout_in_loop]

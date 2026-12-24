@@ -642,6 +642,7 @@ bald-layout-import-flags = { path = "crates/bald-layout-import-flags", version =
 bald-layout-input-placement = { path = "crates/bald-layout-input-placement", version = "10.0.0" }
 bald-layout-insert-contract = { path = "crates/bald-layout-insert-contract", version = "22.0.0" }
 bald-layout-insert-projection = { path = "crates/bald-layout-insert-projection", version = "10.0.0" }
+bald-layout-linker-names = { path = "crates/bald-layout-linker-names", version = "1.0.0" }
 bald-layout-local-value = { path = "crates/bald-layout-local-value", version = "4.0.0" }
 bald-layout-mbind = { path = "crates/bald-layout-mbind", version = "17.0.0" }
 bald-large-folio-output = { path = "crates/bald-large-folio-output", version = "2.0.0" }

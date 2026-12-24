@@ -363,6 +363,33 @@ about the relocations of one section. Stream 86 should remove the first four:
 - No field is one of [those where Bald takes more than the reference](link-reference.md#relocated-contents) (`Strict`). For them
   `ApplyClaim` is false, so whoever joins the claims has to exclude them or change the reference.
 
+**Assumptions about the thread-local block.** `template` in [TlsStage](../verification/aeneas/TlsStage.lean) takes these as
+given. Stream 85 should prove the first three:
+
+- `Lanes`: thread-local output sections have addresses of their own below 2^47, equal to their load addresses, with
+  zero-filled ones last. One LOAD holds all of their file bytes. Each address is a multiple of the alignment.
+- The LOADs are `Sound`, in order, and end inside the file. `LoadStage` proves this for a default layout.
+- `Kept`: the driver passes its output sections to `tls_layout_in` and keeps the header that it returns.
+- `Plain`: in LLD mode, no thread-local output section has inputs but no contents. LLD then writes an
+  empty `PT_TLS`, and the reference writes none.
+
+**Assumptions about symbol values.** The theorems in [GlobalValues](../verification/aeneas/GlobalValues.lean) say what
+`resolve_general` gives if it returns. They are about x86-64, and not about IFUNCs, sections that Bald drops or labels in
+`.eh_frame`. They leave open the functions that build symbol table rows, and `linker_value`, which reads a table of names.
+[GlobalStage](../verification/aeneas/GlobalStage.lean) also takes these as given:
+
+- `Assigned`: the driver calls `resolve_general` once for each global and copies its value to the symbols of each file.
+- `own`: each name that Bald defines itself is one that the reference refuses to take as zero (`LinkReserved.ordinary`).
+  [LinkTargetReserved](../verification/aeneas/LinkTargetReserved.lean) proves this for the names in Rust's
+  `is_linker_defined` and `is_gnu_bound`. Stream 81 should prove that binding gives `LinkerDefined` to no other name.
+- `Located.sections` and `Located.commons`: a definition in a section, or a COMMON symbol, has the address of its
+  place. `SymbolStage` proves the first from the tables of sections, and for sections copied as a whole
+  from stage 83's `Spot` (`whole_of_spots`). Stream 85 should do the same for merged sections and COMMON.
+- `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
+  that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
+- `Located.usable`: no live field uses a definition in a section that the program cannot contain. This is
+  about the reference alone, which refuses such a program.
+
 **Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
 name itself. The keys of the hash are random for each link. So the theorem is about links in which no
 two names share both (`Clear` in [BaldStages](../verification/aeneas/BaldStages.lean)).
@@ -927,7 +954,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | Prove the steps of `Rounds` and `Late` in any order of the threads, then the roots that `gc_finish` adds |
 | 83 | Output sections and the order of inputs in them | Proved ([list](aeneas.md#small-crates-from-one-catalog)): the name of an input's output section (`output_name`), one input at the end of its section, how a file's sections find their runs and fill them (`ChunkLookup::place`), the class table, GNU mode's sort of constructors, the offsets after any sort, COMMON symbols in one block, which output section an input joins and the order in which the inputs bring them (`OutputLookup`), and the final order of the sections (`SectionOrder`). `ArrangeClaim.whole` is open. For all inputs together, the serial binning of both modes gives each section exactly its inputs, in order and without overlap (`StoreLink`), and the parallel binning that stores the runs of each file gives the same result (`RunMembers`). Next show from `ChunkPlaces` that the runs of a file keep to `Runs`. In LLD mode they do not yet: with 8,192 sections or more, Bald puts the notes of a file behind the other inputs of their output section. Moving the notes of GNU mode loses no section and keeps the final order usable (`NotePlaces`). Then join these theorems to the tables that `Arranged` reads. The header fields that `pack_section` in `bald-layout-bin-classify` reads wait for stream 75, because its closure returns a name |
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
-| 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`). Left: the [open parts](#open-parts-of-stream-85) |
+| 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
 | 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
@@ -1028,13 +1055,18 @@ These parts have no proof about Rust yet:
   x86-64 (`SectionOrder.Final`). The join to `LoadStage` is missing.
 - **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable
   first LOAD, and large-model data after `.bss`.
-- **Definitions.** `resolve_general` in `bald-layout-assign-values` chooses the values of COMMON,
-  linker-defined and weak undefined symbols. Aeneas runs out of memory on it, so it must be split first.
-  Only its control flow is checked. `SymbolStage` derives `Plan.address` for definitions in input
-  sections from the places of their sections and entries. The field `values` also needs that those
-  places are the ones in the tables (`Spot`), for each symbol of a file, and `missing` has no proof.
-- **The thread-local block.** `DynTlsRefines` proves `tls_layout_in`, which computes its header.
-  `template` still has to be derived from that and the places of the thread-local parts.
+- **Definitions.** `GlobalValues` proves which value `resolve_general` gives each kind of definition:
+  COMMON symbols keep the address of their block, a weak name without a definition is zero, and a
+  linker-defined name gets the result of `linker_value`. The functions that it calls stay arbitrary.
+  [GlobalStage](../verification/aeneas/GlobalStage.lean) derives `missing` from it, and the field `values` for
+  names, under [assumptions about symbol values](#stream-10-rust-equivalence). [ImageNames](../verification/aeneas/ImageNames.lean) proves which edge
+  of the image names such as `_end` stand for, and that the reference accepts these values if the edges are right (`Edges`).
+  Left: `values` for local symbols, those assumptions, `Edges` from `prepare_globals`, and the names of sections,
+  such as `__start_x` and `__init_array_start`.
+- **The thread-local block.** `TlsStage.template` derives `template` from `tls_layout_in` and the places
+  of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
+  GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.
+  `link_reference_tls.py` tests both cases with real links.
 - **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
   `placed` and `compact`.
 

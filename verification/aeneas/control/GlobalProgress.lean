@@ -25,44 +25,33 @@ def Kind.name : Kind → String
 
 inductive Prompt where
   | definition
-  | ppc64
   | branch (yes no : String)
 
 def question : Test → Prompt
-  | .value "copy _173" => .branch "6u8" "*"
   | .value _ => .branch "true" "false"
   | .variant "(*_4).2" => .definition
-  | .variant "(_570.0 as variant core::option::Option::Some)._0" =>
-    .branch "bald_resolve_types::StrongReference::File" "*"
-  | .variant "(*_425).metadata.arch" | .variant "(*(*_1).prep).1" => .ppc64
   | .variant name =>
-    if ["_42","_53","_101","_140","_176","_630","_93","_113"].contains name then
+    if ["_37","_48","_86","_240","_93","_113"].contains name then
       .branch "core::ops::control_flow::ControlFlow::Continue" "core::ops::control_flow::ControlFlow::Break"
     else .branch "core::option::Option::Some" "*"
 
 def Prompt.labels : Prompt → List String
   | .definition => [Kind.section,.common,.linker,.absolute,.weak,.deferred,.dynamic,.discarded].map Kind.name
-  | .ppc64 => ["bald_elf_types::Arch::Ppc64","bald_elf_types::Arch::Ppc64Be","*"]
   | .branch y n => [y,n]
 
 structure Tests where
   kind : Kind
   answer : Test → Bool
-  bigEndian : Bool := false
 
 def Tests.ask (q : Tests) (t : Test) : String :=
   match question t with
   | .definition => q.kind.name
-  | .ppc64 => if q.answer t then
-      if q.bigEndian then "bald_elf_types::Arch::Ppc64Be" else "bald_elf_types::Arch::Ppc64"
-    else "*"
   | .branch y n => if q.answer t then y else n
 
 theorem includes (q : Tests) (t : Test) : q.ask t ∈ (question t).labels := by
   unfold Tests.ask
   cases question t with
   | definition => simp only [Prompt.labels]; cases q.kind <;> decide
-  | ppc64 => cases q.answer t <;> cases q.bigEndian <;> simp [Prompt.labels]
   | branch => cases q.answer t <;> simp [Prompt.labels]
 
 def accepts : Exit → Bool
@@ -98,7 +87,7 @@ theorem admits (q : Tests) (exit : Exit) (ok : accepts exit) :
       exact ⟨j,by simp [successor,h]⟩
     | some d => simp only [successor]; cases arms.lookup (q.ask t) <;> exact ⟨_,rfl⟩
 
-theorem forward : (List.range 621).all (progress blocks data_fn_general accepts) = true := by
+theorem forward : (List.range 196).all (progress blocks data_fn_general accepts) = true := by
   decide +kernel
 
 theorem exists_trace (q : Tests) : ∃ xs, Trace compiled q.ask 0 xs := by

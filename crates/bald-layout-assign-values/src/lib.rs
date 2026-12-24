@@ -6,11 +6,13 @@ use bald_elf_types::{
     STT_GNU_IFUNC, STT_NOTYPE, STT_TLS, plain_binding,
 };
 use bald_got_key::GotTarget;
-use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolValue};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionId, SymbolValue};
+use bald_iplt_table::{IpltSlotId, IpltTable};
 use bald_layout_assign_state::{PreparedLayout, PreparedSymbols};
 use bald_layout_assign_symbols::prep::{GlobalPrep, missing_section};
 use bald_layout_assign_symbols::{PrefetchStage, section_sym_value};
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, symbol_section};
+use bald_layout_linker_names::LinkerNames;
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
 use bald_layout_symbol_range::{array_lookup_name, gnu_missing_array_tls_owner};
 use bald_layout_types::CopyRelocation;
 use bald_parallel_write::prefetch_read;
@@ -82,6 +84,31 @@ pub struct GlobalResolvePolicy<'a> {
     pub gnu_unique: bool,
     pub linker_aliases: &'a [(&'a [u8], &'a [u8])],
     pub start_stop_renamed: &'a [(&'a [u8], &'a [u8])],
+}
+/// The section of a definition and its place, if the file has a place for it.
+#[inline(always)]
+fn placed_section<'p>(
+    object: &FileRef<'_>,
+    reference: InputSymbolId,
+    placements: &'p [Placement],
+) -> Option<(SectionId, &'p Placement)> {
+    let index = object.sym_real_section(reference.sym.index())?;
+    let placement = placements.get(index.index())?;
+    Some((index, placement))
+}
+/// The section of a definition in `.eh_frame`, whose places can change.
+#[inline(always)]
+fn unwind_section(placed: Option<(SectionId, &Placement)>) -> Option<SectionId> {
+    let (section, placement) = placed?;
+    if placement.out_sec == EH_FRAME_SEC { Some(section) } else { None }
+}
+/// The slot of the stub that stands for an IFUNC.
+#[inline(always)]
+fn ifunc_slot(iplt: &IpltTable, symbol: &Sym, target: GotTarget) -> Option<IpltSlotId> {
+    if symbol.sym_type() != STT_GNU_IFUNC {
+        return None;
+    }
+    iplt.slots.get(&target).copied()
 }
 impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     pub fn new(
@@ -218,140 +245,17 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         if let Some(&(value, _)) = self.alias_targets.get(name) {
             return Ok(value);
         }
-        if let Some(value) = self.prep.insert_bounds.as_ref().and_then(|bounds| bounds.value(name)) {
-            return Ok(value);
+        LinkerNames {
+            layout: self.layout,
+            symbols: self.symbols,
+            prep: self.prep,
+            header: self.headers.address,
+            start_stop_renamed: self.start_stop_renamed,
+            shared: self.shared,
+            lld: self.lld,
+            gnu_arrays: self.gnu_arrays,
         }
-        if self.prep.gnu_end {
-            match name {
-                b"__bss_start__" => return Ok(self.prep.bss_start),
-                b"__bss_end__" | b"_bss_end__" => {
-                    let stop = self
-                        .symbols
-                        .by_name
-                        .get(b".bss".as_slice())
-                        .map(|id| &self.layout.sections.outsecs[*id])
-                        .filter(|section| section.size != 0)
-                        .map_or(self.prep.bss_start, |section| {
-                            (section.addr + section.size).next_multiple_of(self.prep.arch.word_size())
-                        });
-                    return Ok(stop);
-                }
-                _ => {}
-            }
-        }
-        if matches!(name, b"__end__" | b"__BSS_END__") {
-            return Ok(bald_layout_symbol_range::end_value(self.prep.image_end, self.prep.arch, self.prep.gnu_end));
-        }
-        if name == b"__SDATA_BEGIN__" && !self.symbols.by_name.contains_key(b".sdata".as_slice()) {
-            return Ok(self.prep.file_backed_end);
-        }
-        if let Some((section, end)) = bald_elf_reserved_symbols::gnu_bound(name) {
-            let (start, stop) = self.init_array_bounds(section);
-            let value = if end { stop } else { start };
-            return Ok(if end && section == b".bss" {
-                value.next_multiple_of(self.prep.arch.word_size())
-            } else {
-                value
-            });
-        }
-        Ok(match name {
-            b"__ehdr_start" => self.headers.address.unwrap_or(0),
-            b"__executable_start" | b"__dso_handle" if self.lld => self.headers.address.unwrap_or(0),
-            b"__executable_start" | b"__dso_handle" => self.layout.image.base,
-            b"__GNU_EH_FRAME_HDR" => {
-                self.layout.synthetic.eh_hdr_sec.map_or(0, |section| self.layout.sections.outsecs[section].addr)
-            }
-            b"_edata" | b"edata" => self.prep.file_backed_end,
-            b"etext" | b"_etext" | b"__etext" => self.prep.exec_end,
-            b"__bss_start" if self.lld => self.bounds::<false>(self.prep.bss_section(&self.symbols.by_name)).0,
-            b"__bss_start" => self.prep.bss_start,
-            b"_end" | b"end" => {
-                bald_layout_symbol_range::end_value(self.prep.image_end, self.prep.arch, self.prep.gnu_end)
-            }
-            b"_GLOBAL_OFFSET_TABLE_" => self.layout.synthetic.got_base,
-            b"_PROCEDURE_LINKAGE_TABLE_" => self.bounds::<false>(b".plt").0,
-            b"_TLS_MODULE_BASE_" => self.prep.module_base(self.shared, self.layout.synthetic.tls.as_ref()),
-            b"__global_pointer$" => self.prep.gp_anchor,
-            b".TOC." => {
-                // GNU's TOC starts at the output section named `.got`, whatever it holds.
-                let named = (!self.lld).then(|| self.bounds::<false>(b".got").0).filter(|&got| got != 0);
-                let got = named.unwrap_or(self.layout.synthetic.got_addr);
-                let toc = (!self.lld).then(|| self.bounds::<false>(b".toc").0).filter(|&toc| toc != 0);
-                bald_elf_ppc64::toc_pointer(got, toc, self.lld)
-            }
-            b"_SDA_BASE_" if self.lld => 0,
-            b"_SDA_BASE_" => match self.bounds::<false>(b".sdata").0 {
-                0 => 0,
-                sdata => sdata + 0x8000,
-            },
-            b"_SDA2_BASE_" => {
-                let base = [b".sdata2".as_slice(), b".sbss2", b".got"]
-                    .into_iter()
-                    .map(|name| self.bounds::<false>(name).0)
-                    .find(|&address| address != 0);
-                base.map_or(0, |address| address.wrapping_add(0x8000))
-            }
-            b"_DYNAMIC" => self.bounds::<false>(b".dynamic").0,
-            name if let Some((array, end)) = bald_elf_types::array_bound(name) => {
-                let (start, stop) = self.init_array_bounds(array);
-                if end { stop } else { start }
-            }
-            b"__exidx_start" => self.bounds::<false>(b".ARM.exidx").0,
-            b"__exidx_end" => self.bounds::<false>(b".ARM.exidx").1,
-            b"__rela_iplt_start" | b"__rel_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_end"
-                if self.lld && self.symbols.rela_iplt_bounds == (0, 0) =>
-            {
-                self.headers.address.unwrap_or(self.layout.image.base)
-            }
-            b"__rela_iplt_start" | b"__rel_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_end"
-                if self.gnu_arrays && self.symbols.rela_iplt_bounds == (0, 0) =>
-            {
-                // GNU x86-64 ld aligns even an empty Elf64_Rela range after notes.
-                let align = if self.prep.arch == Arch::X86_64 { 8 } else { 1 };
-                self.prep.empty_statement_dots[2].checked_next_multiple_of(align).context("IPLT range overflow")?
-            }
-            b"__rela_iplt_start" if !self.lld && self.prep.arch.is_arm() => self.symbols.rela_iplt_bounds.1,
-            b"__rela_iplt_start" | b"__rel_iplt_start" => self.symbols.rela_iplt_bounds.0,
-            b"__rela_iplt_end" | b"__rel_iplt_end" => self.symbols.rela_iplt_bounds.1,
-            name if name.starts_with(b"__start_") => {
-                self.bounds::<false>(start_stop_section_name(self.start_stop_renamed, &name[b"__start_".len()..])).0
-            }
-            name if name.starts_with(b"__stop_") => {
-                self.bounds::<false>(start_stop_section_name(self.start_stop_renamed, &name[b"__stop_".len()..])).1
-            }
-            name if let Some(section) = name.strip_prefix(b".startof.") => self.bounds::<false>(section).0,
-            name if let Some(section) = name.strip_prefix(b".sizeof.") => {
-                let (start, end) = self.bounds::<false>(section);
-                end - start
-            }
-            name if name.starts_with(b"__phys_start_") => self.bounds::<true>(&name[b"__phys_start_".len()..]).0,
-            name if name.starts_with(b"__phys_stop_") => self.bounds::<true>(&name[b"__phys_stop_".len()..]).1,
-            _ => anyhow::bail!("undefined or cyclic linker alias `{}`", String::from_utf8_lossy(name)),
-        })
-    }
-    fn bounds<const LOAD: bool>(&self, name: &[u8]) -> (u64, u64) {
-        bald_layout_symbol_range::section_bounds(
-            &self.layout.sections.outsecs,
-            &self.symbols.by_name,
-            name,
-            LOAD,
-            self.gnu_arrays.then_some(self.prep.empty_statement_dots[1]),
-        )
-    }
-    fn init_array_bounds(&self, name: &[u8]) -> (u64, u64) {
-        bald_layout_symbol_range::array_bounds(
-            &self.layout.sections.outsecs,
-            &self.symbols.by_name,
-            name,
-            // ld.lld puts a missing array's bounds at .text, in PC-relative reach, else at the headers.
-            match self.symbols.by_name.get(b".text".as_slice()) {
-                Some(text) if self.lld => self.layout.sections.outsecs[*text].addr,
-                _ if self.lld => self.headers.address.unwrap_or(self.layout.image.base),
-                _ if name == b".data" => self.prep.data_start,
-                _ => self.layout.image.base,
-            },
-            self.gnu_arrays.then_some((self.prep.image_end, self.prep.empty_statement_dots[0])),
-        )
+        .value(name)
     }
     pub fn script_ifunc_resolver(&self, name: &[u8]) -> Option<u64> {
         (!self.lld && (self.prep.arch.is_aarch64() || self.prep.arch.is_riscv() || self.prep.arch.is_x86_family()))
@@ -474,6 +378,436 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
         }
     }
+    /// The `.symtab` row of a definition in an input file. `stub` is the
+    /// address of an IFUNC's canonical stub.
+    #[inline(always)]
+    fn section_record(
+        &self,
+        global: &Global<'link>,
+        reference: InputSymbolId,
+        (object, symbol, placed): (&FileRef<'link>, &Sym, Option<(SectionId, &Placement)>),
+        value: u64,
+        stub: Option<SymbolValue>,
+    ) -> Result<Option<GlobalOut<'link>>> {
+        let (shndx, index) = if stub.is_some() {
+            self.prep.ifunc_section(self.layout.synthetic.ifunc_sections)?
+        } else if symbol.is_abs() {
+            (SHN_ABS, 0)
+        } else {
+            let Some((_, placement)) = placed else {
+                return Err(missing_section(global.name()));
+            };
+            if placement.out_sec == DROPPED {
+                return Ok(None);
+            }
+            symbol_section(if placement.out_sec == MERGE_SEC {
+                let fragment = &self.layout.sections.merge[placement.merge_map().index()];
+                self.prep.sec_shndx[fragment.outsec.index()]
+            } else if placement.out_sec == EH_FRAME_SEC {
+                self.prep.sec_shndx
+                    [self.layout.synthetic.eh_sec.context("unwind symbol has no output section")?.index()]
+            } else {
+                self.prep.sec_shndx[placement.out_sec.output_index()]
+            })
+        };
+        Ok(Some(GlobalOut {
+            symbol: Sym {
+                st_name: index,
+                st_info: global.defined_info(if stub.is_some() {
+                    (symbol.st_info & 0xf0) | STT_FUNC
+                } else {
+                    plain_binding(symbol.st_info, self.gnu_unique)
+                }),
+                st_other: global.visibility()
+                    | (u8::from(global.variant_cc) << 7)
+                    | (symbol.st_other & self.prep.other_mask),
+                st_shndx: shndx,
+                st_value: match symbol.sym_type() {
+                    STT_TLS => self.prep.tls_offset(symbol, value, object.name)?,
+                    _ => stub.map_or(value, SymbolValue::resolved_value),
+                },
+                st_size: placed.map_or(symbol.st_size, |(section, _)| {
+                    self.deletions.remap_size(
+                        InputSectionId::new(reference.file, section),
+                        symbol.st_value,
+                        symbol.st_size,
+                    )
+                }),
+            },
+            name: global.name(),
+            origin: Some(reference),
+        }))
+    }
+    /// The `.symtab` row of a COMMON symbol at `value`.
+    #[inline(always)]
+    fn common_record(&self, global: &Global<'link>, value: u64, size: u64) -> GlobalOut<'link> {
+        GlobalOut {
+            symbol: Sym {
+                st_name: if global.tls & TLS_COMMON != 0 {
+                    self.prep.tls_common_shndx.1
+                } else {
+                    self.prep.common_shndx.1
+                },
+                st_info: (STB_GLOBAL << 4) | global.common_type(self.lld),
+                st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
+                st_shndx: if global.tls & TLS_COMMON != 0 {
+                    self.prep.tls_common_shndx.0
+                } else {
+                    self.prep.common_shndx.0
+                },
+                st_value: value.wrapping_sub(if global.tls & TLS_COMMON != 0 { self.prep.tls_vaddr } else { 0 }),
+                st_size: size,
+            },
+            name: global.name(),
+            origin: None,
+        }
+    }
+    /// The `.symtab` row of an absolute symbol.
+    #[inline(always)]
+    fn absolute_record(&self, global: &Global<'link>, value: u64, size: u64, sym_type: u8) -> GlobalOut<'link> {
+        GlobalOut {
+            symbol: Sym {
+                st_name: 0,
+                st_info: (STB_GLOBAL << 4) | sym_type,
+                st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
+                st_shndx: SHN_ABS,
+                st_value: if self.prep.arch == Arch::X32 { u64::from(value as u32) } else { value },
+                st_size: size,
+            },
+            name: global.name(),
+            origin: None,
+        }
+    }
+    /// The `.symtab` row of a weak name without a definition, if it gets one.
+    fn weak_record(&self, global: &Global<'link>, global_index: usize) -> Option<GlobalOut<'link>> {
+        let id = GlobalId::from_usize_unchecked(global_index);
+        // GNU ld lists one only when an output .dynsym imports it.
+        let dynamic = self.layout.dyn_info.as_ref().filter(|info| self.has_dynsym(info));
+        let imported = dynamic.is_some_and(|info| info.metadata.dynsym_map.get(id).is_some());
+        // TLS-use bits record ordinary declarations too; a pure -u
+        // root has neither that input provenance nor a lost copy.
+        if (!self.lld && global.strong_ref().is_none() && !imported && !self.prep.emit_relocs)
+            || (!self.lld
+                && global.strong_ref().is_some()
+                && (global.strong_ref() != Some(StrongReference::Forced)
+                    || self.layout.dyn_info.is_none() && (global.tls != 0 || global.lost_copy != LostCopy::None))
+                && !self.prep.emit_relocs
+                && self.relocation_needed.get(global_index) != Some(&true))
+            || self.unused_discarded_copy(global_index, global)
+        {
+            return None;
+        }
+        let binding = if self.lld || self.prep.emit_relocs || global.strong_ref() == Some(StrongReference::Forced) {
+            global.unresolved_binding()
+        } else {
+            STB_WEAK
+        };
+        let symbol_type = if global.lost_copy == LostCopy::None { STT_NOTYPE } else { global.unresolved_type() };
+        Some(GlobalOut {
+            symbol: Sym {
+                st_name: 0,
+                st_info: plain_binding((binding << 4) | symbol_type, self.gnu_unique),
+                st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
+                st_shndx: SHN_UNDEF,
+                st_value: 0,
+                st_size: 0,
+            },
+            name: global.name(),
+            origin: None,
+        })
+    }
+    /// The `.symtab` row of a name whose references relaxation should have consumed.
+    fn deferred_record(&self, global: &Global<'link>, global_index: usize) -> Option<GlobalOut<'link>> {
+        // Relaxation consumed every reference (a survivor fails the
+        // link), so nothing names it (GNU ld PR 4317), unless kept
+        // relocations or `-u` do.
+        if self.unused_discarded_copy(global_index, global)
+            || !self.prep.emit_relocs && global.strong_ref() != Some(StrongReference::Forced)
+        {
+            return None;
+        }
+        Some(GlobalOut {
+            symbol: Sym {
+                st_name: 0,
+                st_info: (STB_GLOBAL << 4) | STT_NOTYPE,
+                st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
+                st_shndx: SHN_UNDEF,
+                st_value: 0,
+                st_size: 0,
+            },
+            name: global.name(),
+            origin: None,
+        })
+    }
+    /// The `.symtab` row of a symbol from a shared object, if it gets one.
+    fn dynamic_record(
+        &self,
+        global: &Global<'link>,
+        global_index: usize,
+        assigned: SymbolValue,
+        (mut sym_type, mut size): (u8, u64),
+        (copied, canonical, weak): (bool, bool, bool),
+    ) -> Option<GlobalOut<'link>> {
+        let mut st_other = 0;
+        if let Some(dynamic) = &self.layout.dyn_info {
+            let global_id = GlobalId::from_usize_unchecked(global_index);
+            let listed = (!self.lld && global.strong_ref() == Some(StrongReference::Forced))
+                || self.has_dynsym(dynamic)
+                    && (dynamic.metadata.dynsym_map.get(global_id).is_some()
+                        || self.relocation_needed.get(global_index).copied() == Some(true));
+            if !listed {
+                return None;
+            }
+            if !dynamic.metadata.dynsym_undef_overrides.is_empty()
+                && let Some(&(t, s)) = dynamic.metadata.dynsym_undef_overrides.get(&global_id)
+            {
+                (sym_type, size) = (t as u8, s);
+                if matches!(self.prep.arch, Arch::Ppc64 | Arch::Ppc64Be) {
+                    st_other = (t >> 8) as u8 & 0xe0;
+                }
+            }
+        }
+        let value = assigned.resolved_value();
+        let (st_shndx, st_name, st_value, st_size) = match copied.then(|| self.section_of_value(value)).flatten() {
+            Some(shndx) => {
+                let (shndx, index) = symbol_section(shndx);
+                (shndx, index, value, size)
+            }
+            None if canonical => (SHN_UNDEF, 0, value, 0),
+            None => (SHN_UNDEF, 0, 0, 0),
+        };
+        Some(GlobalOut {
+            symbol: Sym {
+                st_name,
+                st_info: (if global.lost_copy == LostCopy::Unique && self.gnu_unique {
+                    bald_elf_types::STB_GNU_UNIQUE
+                } else if weak {
+                    STB_WEAK
+                } else {
+                    STB_GLOBAL
+                } << 4)
+                    | if sym_type == STT_GNU_IFUNC && st_shndx == SHN_UNDEF { STT_FUNC } else { sym_type },
+                st_other,
+                st_shndx,
+                st_value,
+                st_size,
+            },
+            name: global.name(),
+            origin: None,
+        })
+    }
+    /// The `.symtab` row of a name that the linker defines as `value`, before a
+    /// 32-bit target cuts it short. `stub` says that an IFUNC stub gives it.
+    fn linker_record(
+        &self,
+        global: &Global<'link>,
+        global_index: usize,
+        value: u64,
+        stub: bool,
+    ) -> Option<GlobalOut<'link>> {
+        let outsecs = &self.layout.sections.outsecs;
+        let id = GlobalId::from_usize_unchecked(global_index);
+        let ehdr = self.headers.auto(global.name());
+        let toc = global.name() == b".TOC."
+            && self.files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_PPC64);
+        let explicit = self.symbols.script_syms.contains_key(global.name());
+        let script_hidden = explicit && self.script_locals.contains(&id);
+        let anchor = bald_layout_symbol_range::anchor_metadata(global.name(), self.lld, explicit);
+        let original = self.rejected.get(&id);
+        let header = ehdr
+            || !explicit
+                && (bald_layout_symbol_range::header_anchor(global.name(), self.lld, &self.symbols.by_name)
+                    || bald_layout_symbol_range::header_alias(self.linker_aliases, self.lld, global.name()))
+                && value == self.headers.address.unwrap_or(self.layout.image.base);
+        let (shndx, index) = if header || (!self.lld && global.name() == b"_TLS_MODULE_BASE_") {
+            self.layout
+                .sections
+                .order
+                .iter()
+                .find(|s| outsecs[**s].flags & if header { SHF_ALLOC } else { SHF_TLS } != 0)
+                .map(|s| symbol_section(self.prep.sec_shndx.get(s.index()).copied().unwrap_or(0)))
+                .unwrap_or((SHN_ABS, 0))
+        } else if global.name() == b"__GNU_EH_FRAME_HDR" && !explicit {
+            self.layout
+                .synthetic
+                .eh_hdr_sec
+                .and_then(|section| self.prep.sec_shndx.get(section.index()).copied())
+                .map_or((SHN_ABS, 0), symbol_section)
+        } else if self.lld && global.name() == b"__global_pointer$" && !explicit {
+            self.symbols
+                .by_name
+                .get(b".sdata".as_slice())
+                .and_then(|section| self.prep.sec_shndx.get(section.index()).copied())
+                .filter(|&index| index != 0)
+                .map_or((1, 0), symbol_section)
+        } else if self.lld && global.name() == b"__bss_start" && !explicit {
+            self.symbols
+                .by_name
+                .get(self.prep.bss_section(&self.symbols.by_name))
+                .and_then(|section| self.prep.sec_shndx.get(section.index()).copied())
+                .filter(|&index| index != 0)
+                .or_else(|| self.prep.empty_bound_section(global.name(), value))
+                .map_or((SHN_ABS, 0), symbol_section)
+        } else if toc && !explicit {
+            outsecs
+                .iter()
+                .position(|s| &*s.name == b".got")
+                .map(|i| symbol_section(self.prep.sec_shndx.get(i).copied().unwrap_or(0)))
+                .unwrap_or((SHN_ABS, 0))
+        } else if stub {
+            self.section_of_value(value).map_or((SHN_ABS, 0), symbol_section)
+        } else if let Some(suffix) = bald_layout_symbol_range::bound_suffix(global.name()).filter(|_| !explicit) {
+            self.symbols
+                .by_name
+                .get(start_stop_section_name(self.start_stop_renamed, suffix))
+                .and_then(|id| self.prep.sec_shndx.get(id.index()).copied())
+                .map_or((SHN_ABS, 0), symbol_section)
+        } else {
+            self.script_symbol_shndx(global.name(), value)
+        };
+        let value = if self.prep.arch.is_32bit() { u64::from(value as u32) } else { value };
+        let gnu_local =
+            !(self.lld || explicit || original.is_some()) && bald_elf_reserved_symbols::local_symbol(global.name());
+        let emit = shndx != SHN_UNDEF
+            || original.is_some_and(|o| {
+                (!o.hidden && o.original.is_some() && self.shared)
+                    || self.relocation_needed.get(global_index).copied().unwrap_or(false)
+            });
+        if !emit {
+            return None;
+        }
+        let metadata = self.script_metadata.as_deref().and_then(|values| values.get(&id));
+        Some(GlobalOut {
+            symbol: Sym {
+                st_name: index,
+                st_info: (original.map_or(
+                    if script_hidden
+                        || global.name() == b"_TLS_MODULE_BASE_"
+                        || toc
+                        || ehdr
+                        || gnu_local
+                        || anchor.is_some()
+                    {
+                        STB_LOCAL
+                    } else {
+                        STB_GLOBAL
+                    },
+                    |o| {
+                        bald_script_rejected::binding(
+                            o,
+                            self.files,
+                            global.strong_reference().is_some() || shndx != SHN_UNDEF,
+                        )
+                    },
+                ) << 4)
+                    | if let Some(&(kind, _)) = metadata {
+                        kind
+                    } else if let Some((kind, _)) = anchor {
+                        kind
+                    } else if global.name() == b"_TLS_MODULE_BASE_" {
+                        STT_TLS
+                    } else if self.alias_targets.is_empty() {
+                        STT_NOTYPE
+                    } else {
+                        self.alias_type(global.name())
+                    },
+                st_other: if let Some((_, visibility)) = anchor {
+                    visibility
+                } else if ehdr && self.lld {
+                    2
+                } else if original.is_some_and(|o| o.hidden) || script_hidden || gnu_local {
+                    0
+                } else {
+                    global.visibility()
+                },
+                st_shndx: shndx,
+                st_value: value.wrapping_sub(if global.name() == b"_TLS_MODULE_BASE_" {
+                    self.prep.tls_vaddr
+                } else {
+                    0
+                }),
+                st_size: metadata.map_or(0, |&(_, size)| size),
+            },
+            name: global.name(),
+            origin: None,
+        })
+    }
+    /// The address of an IFUNC is that of its stub, if it has one.
+    #[inline(always)]
+    fn callable_value(&self, symbol: &Sym, target: GotTarget, value: u64) -> SymbolValue {
+        let synthetic = &self.layout.synthetic;
+        SymbolValue::resolved(match ifunc_slot(&synthetic.iplt, symbol, target) {
+            Some(slot) => self.prep.ifunc_address(slot, synthetic.iplt_addr, synthetic.igot_addr),
+            None => value,
+        })
+    }
+    /// The address in this image that stands for a symbol of a shared object, whether it is that of a
+    /// copy or of a canonical PLT entry, and whether the symbol stays weak.
+    fn dynamic_value(&self, global_id: GlobalId, mut weak: bool) -> (SymbolValue, (bool, bool, bool)) {
+        let mut value = SymbolValue::ZERO;
+        let (mut copied, mut canonical) = (false, false);
+        if let Some(dynamic) = &self.layout.dyn_info {
+            if let Some(address) = dynamic.plt_addr(&self.layout.sections.outsecs, global_id) {
+                canonical = !dynamic.metadata.shared && dynamic.metadata.canonical_plts.contains(&global_id);
+                if canonical
+                    || (!self.lld
+                        && !dynamic.metadata.shared
+                        && (dynamic.metadata.arch == Arch::X86_64
+                            || (dynamic.metadata.arch == Arch::X86 || dynamic.metadata.arch.is_aarch64())
+                                && dynamic.layout.dt_flags_1 & bald_elf_types::DF_1_PIE == 0))
+                {
+                    let address = if canonical && matches!(dynamic.metadata.arch, Arch::Ppc64 | Arch::Ppc64Be) {
+                        address + plt_notoc_shift(dynamic.metadata.plt_syms.len() as u64)
+                    } else {
+                        address
+                    };
+                    value = SymbolValue::resolved(address);
+                }
+            } else if let Some(copy) = dynamic.metadata.copies.iter().find(|copy| copy.global == global_id) {
+                value = SymbolValue::resolved(copy.address);
+                copied = true;
+                if !self.lld {
+                    weak = copy.weak;
+                }
+            }
+        }
+        (value, (copied, canonical, weak))
+    }
+    /// A table or header that the image does not have. Its name gets no row.
+    fn unused_anchor(&self, name: &[u8]) -> bool {
+        name == b"_GLOBAL_OFFSET_TABLE_"
+            && self.layout.synthetic.got_sec.is_none()
+            && self.layout.dyn_info.is_none()
+            && !self.symbols.by_name.contains_key(b".got.plt".as_slice())
+            || name == b"_PROCEDURE_LINKAGE_TABLE_" && !self.symbols.by_name.contains_key(b".plt".as_slice())
+            || self.headers.missing(name)
+    }
+    /// The file that needs the start or end of a section without a place.
+    fn unplaced_bound(&self, global: &Global<'link>) -> Option<FileId> {
+        match global.strong_ref() {
+            Some(StrongReference::File(file)) if !self.shared && self.symbols.unplaced_start_stop(global.name()) => {
+                Some(file)
+            }
+            _ => None,
+        }
+    }
+    /// A Thumb alias has its low bit set. An IFUNC's stub replaces the
+    /// value, and the flag says so.
+    fn anchor_value(&self, id: GlobalId, value: u64) -> (u64, bool) {
+        let synthetic = &self.layout.synthetic;
+        if let Some(slot) = synthetic.iplt.slots.get(&GotTarget::global(id)).copied() {
+            return (self.prep.ifunc_address(slot, synthetic.iplt_addr, synthetic.igot_addr), true);
+        }
+        let thumb = self.script_thumb.as_ref().is_some_and(|aliases| aliases.contains(&id));
+        (value | u64::from(thumb), false)
+    }
+    /// Values wrap at the address size, but x32 keeps all bits.
+    fn anchor_word(&self, value: u64) -> SymbolValue {
+        if self.prep.arch == Arch::X32 || !self.prep.arch.is_32bit() {
+            return SymbolValue::resolved(value);
+        }
+        SymbolValue::resolved(u64::from(value as u32))
+    }
     #[inline(always)]
     pub fn resolve_general(
         &self,
@@ -484,21 +818,17 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         let placements = &self.layout.sections.placements;
         let merge = &self.layout.sections.merge;
         let iplt = &self.layout.synthetic.iplt;
-        let emitted = match global.def {
+        match global.def {
             Definition::Section(reference) => {
                 let object = &self.files[reference.file.index()];
                 let symbol = &object.symbols[reference.sym.index()];
-                let placed = object.sym_real_section(reference.sym.index()).and_then(|index| {
-                    placements[reference.file.index()].get(index.index()).map(|placement| (index, placement))
-                });
-                self.prep.note_merge_section(symbol, placed.map(|(_, p)| p));
+                let placed = placed_section(object, reference, placements[reference.file.index()]);
+                self.prep.note_merge_section(symbol, placed);
                 if placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED) {
                     *assigned = SymbolValue::ZERO;
                     return Ok(None);
                 }
-                let value = if let Some((section, placement)) = placed
-                    && placement.out_sec == EH_FRAME_SEC
-                {
+                let value = if let Some(section) = unwind_section(placed) {
                     self.layout
                         .eh_frame_label(InputSectionId::new(reference.file, section), symbol.st_value)
                         .context("unwind symbol has no output section")?
@@ -509,112 +839,31 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 };
                 let ifunc_target = GotTarget::global(GlobalId::from_usize_unchecked(global_index));
                 let canonical_ifunc = self.prep.canonical_ifunc(symbol, iplt, ifunc_target);
-                *assigned = SymbolValue::resolved(value);
-                if symbol.sym_type() == STT_GNU_IFUNC
-                    && let Some(&slot) = iplt.slots.get(&ifunc_target)
-                {
-                    *assigned = SymbolValue::resolved(self.prep.ifunc_address(
-                        slot,
-                        self.layout.synthetic.iplt_addr,
-                        self.layout.synthetic.igot_addr,
-                    ));
-                }
+                *assigned = self.callable_value(symbol, ifunc_target, value);
                 if !self.prep.emit_symtab {
-                    None
-                } else {
-                    let (shndx, index) = if canonical_ifunc {
-                        self.prep.ifunc_section(self.layout.synthetic.ifunc_sections)?
-                    } else if symbol.is_abs() {
-                        (SHN_ABS, 0)
-                    } else {
-                        let Some((_, placement)) = placed else {
-                            return Err(missing_section(global.name()));
-                        };
-                        if placement.out_sec == DROPPED {
-                            return Ok(None);
-                        }
-                        symbol_section(if placement.out_sec == MERGE_SEC {
-                            let fragment = &merge[placement.merge_map().index()];
-                            self.prep.sec_shndx[fragment.outsec.index()]
-                        } else if placement.out_sec == EH_FRAME_SEC {
-                            self.prep.sec_shndx
-                                [self.layout.synthetic.eh_sec.context("unwind symbol has no output section")?.index()]
-                        } else {
-                            self.prep.sec_shndx[placement.out_sec.output_index()]
-                        })
-                    };
-                    Some(GlobalOut {
-                        symbol: Sym {
-                            st_name: index,
-                            st_info: global.defined_info(if canonical_ifunc {
-                                (symbol.st_info & 0xf0) | STT_FUNC
-                            } else {
-                                plain_binding(symbol.st_info, self.gnu_unique)
-                            }),
-                            st_other: global.visibility()
-                                | (u8::from(global.variant_cc) << 7)
-                                | (symbol.st_other & self.prep.other_mask),
-                            st_shndx: shndx,
-                            st_value: match symbol.sym_type() {
-                                STT_TLS => self.prep.tls_offset(symbol, value, object.name)?,
-                                _ if canonical_ifunc => assigned.resolved_value(),
-                                _ => value,
-                            },
-                            st_size: placed.map_or(symbol.st_size, |(section, _)| {
-                                self.deletions.remap_size(
-                                    InputSectionId::new(reference.file, section),
-                                    symbol.st_value,
-                                    symbol.st_size,
-                                )
-                            }),
-                        },
-                        name: global.name(),
-                        origin: Some(reference),
-                    })
+                    return Ok(None);
                 }
+                let stub = canonical_ifunc.then_some(*assigned);
+                let row = self.section_record(global, reference, (object, symbol, placed), value, stub)?;
+                Ok(row)
             }
-            Definition::Common { size, .. } => self.prep.emit_symtab.then_some(GlobalOut {
-                symbol: Sym {
-                    st_name: if global.tls & TLS_COMMON != 0 {
-                        self.prep.tls_common_shndx.1
-                    } else {
-                        self.prep.common_shndx.1
-                    },
-                    st_info: (STB_GLOBAL << 4) | global.common_type(self.lld),
-                    st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
-                    st_shndx: if global.tls & TLS_COMMON != 0 {
-                        self.prep.tls_common_shndx.0
-                    } else {
-                        self.prep.common_shndx.0
-                    },
-                    st_value: assigned.resolved_value().wrapping_sub(if global.tls & TLS_COMMON != 0 {
-                        self.prep.tls_vaddr
-                    } else {
-                        0
-                    }),
-                    st_size: size,
-                },
-                name: global.name(),
-                origin: None,
-            }),
+            Definition::Common { size, .. } => {
+                let value = assigned.resolved_value();
+                if !self.prep.emit_symtab {
+                    return Ok(None);
+                }
+                Ok(Some(self.common_record(global, value, size)))
+            }
             Definition::Absolute { value, size, sym_type, .. } => {
                 *assigned = SymbolValue::resolved(value);
-                self.prep.emit_symtab.then_some(GlobalOut {
-                    symbol: Sym {
-                        st_name: 0,
-                        st_info: (STB_GLOBAL << 4) | sym_type,
-                        st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
-                        st_shndx: SHN_ABS,
-                        st_value: if self.prep.arch == Arch::X32 { u64::from(value as u32) } else { value },
-                        st_size: size,
-                    },
-                    name: global.name(),
-                    origin: None,
-                })
+                if !self.prep.emit_symtab {
+                    return Ok(None);
+                }
+                Ok(Some(self.absolute_record(global, value, size, sym_type)))
             }
             Definition::DiscardedCommon { .. } => {
                 *assigned = SymbolValue::ZERO;
-                None
+                Ok(None)
             }
             Definition::WeakUndef => {
                 let id = GlobalId::from_usize_unchecked(global_index);
@@ -634,310 +883,52 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     return self.resolve_general(global_index, (global, assigned));
                 }
                 *assigned = SymbolValue::ZERO;
-                // GNU ld lists one only when an output .dynsym imports it.
-                let dynamic = self.layout.dyn_info.as_ref().filter(|info| self.has_dynsym(info));
-                let imported = dynamic.is_some_and(|info| info.metadata.dynsym_map.get(id).is_some());
-                // TLS-use bits record ordinary declarations too; a pure -u
-                // root has neither that input provenance nor a lost copy.
-                if (!self.lld && global.strong_ref().is_none() && !imported && !self.prep.emit_relocs)
-                    || (!self.lld
-                        && global.strong_ref().is_some()
-                        && (global.strong_ref() != Some(StrongReference::Forced)
-                            || self.layout.dyn_info.is_none()
-                                && (global.tls != 0 || global.lost_copy != LostCopy::None))
-                        && !self.prep.emit_relocs
-                        && self.relocation_needed.get(global_index) != Some(&true))
-                    || self.unused_discarded_copy(global_index, global)
-                {
+                if !self.prep.emit_symtab {
                     return Ok(None);
                 }
-                let binding =
-                    if self.lld || self.prep.emit_relocs || global.strong_ref() == Some(StrongReference::Forced) {
-                        global.unresolved_binding()
-                    } else {
-                        STB_WEAK
-                    };
-                let symbol_type =
-                    if global.lost_copy == LostCopy::None { STT_NOTYPE } else { global.unresolved_type() };
-                self.prep.emit_symtab.then_some(GlobalOut {
-                    symbol: Sym {
-                        st_name: 0,
-                        st_info: plain_binding((binding << 4) | symbol_type, self.gnu_unique),
-                        st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
-                        st_shndx: SHN_UNDEF,
-                        st_value: 0,
-                        st_size: 0,
-                    },
-                    name: global.name(),
-                    origin: None,
-                })
+                Ok(self.weak_record(global, global_index))
             }
             Definition::DeferredUndef => {
                 *assigned = SymbolValue::ZERO;
-                // Relaxation consumed every reference (a survivor fails the
-                // link), so nothing names it (GNU ld PR 4317), unless kept
-                // relocations or `-u` do.
-                if self.unused_discarded_copy(global_index, global)
-                    || !self.prep.emit_relocs && global.strong_ref() != Some(StrongReference::Forced)
-                {
+                if !self.prep.emit_symtab {
                     return Ok(None);
                 }
-                self.prep.emit_symtab.then_some(GlobalOut {
-                    symbol: Sym {
-                        st_name: 0,
-                        st_info: (STB_GLOBAL << 4) | STT_NOTYPE,
-                        st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
-                        st_shndx: SHN_UNDEF,
-                        st_value: 0,
-                        st_size: 0,
-                    },
-                    name: global.name(),
-                    origin: None,
-                })
+                Ok(self.deferred_record(global, global_index))
             }
-            Definition::Dynamic { sym_type, size, mut weak, source } => {
+            Definition::Dynamic { sym_type, size, weak, source } => {
                 if source.dso().is_none() && self.unused_discarded_copy(global_index, global) {
                     *assigned = SymbolValue::ZERO;
                     return Ok(None);
                 }
                 *assigned = SymbolValue::ZERO;
-                let (mut copied, mut canonical, mut sym_type, mut size) = (false, false, sym_type, size);
-                let mut st_other = 0;
-                let mut listed = true;
-                if let Some(dynamic) = &self.layout.dyn_info {
-                    let global_id = GlobalId::from_usize_unchecked(global_index);
-                    listed = (!self.lld && global.strong_ref() == Some(StrongReference::Forced))
-                        || self.has_dynsym(dynamic)
-                            && (dynamic.metadata.dynsym_map.get(global_id).is_some()
-                                || self.relocation_needed.get(global_index).copied() == Some(true));
-                    if let Some(address) = dynamic.plt_addr(outsecs, global_id) {
-                        canonical = !dynamic.metadata.shared && dynamic.metadata.canonical_plts.contains(&global_id);
-                        if canonical
-                            || (!self.lld
-                                && !dynamic.metadata.shared
-                                && (dynamic.metadata.arch == Arch::X86_64
-                                    || (dynamic.metadata.arch == Arch::X86 || dynamic.metadata.arch.is_aarch64())
-                                        && dynamic.layout.dt_flags_1 & bald_elf_types::DF_1_PIE == 0))
-                        {
-                            let address = if canonical && matches!(dynamic.metadata.arch, Arch::Ppc64 | Arch::Ppc64Be) {
-                                address + plt_notoc_shift(dynamic.metadata.plt_syms.len() as u64)
-                            } else {
-                                address
-                            };
-                            *assigned = SymbolValue::resolved(address);
-                        }
-                    } else if let Some(copy) = dynamic.metadata.copies.iter().find(|copy| copy.global == global_id) {
-                        *assigned = SymbolValue::resolved(copy.address);
-                        copied = true;
-                        if !self.lld {
-                            weak = copy.weak;
-                        }
-                    }
-                    if !dynamic.metadata.dynsym_undef_overrides.is_empty()
-                        && let Some(&(t, s)) = dynamic.metadata.dynsym_undef_overrides.get(&global_id)
-                    {
-                        (sym_type, size) = (t as u8, s);
-                        if matches!(self.prep.arch, Arch::Ppc64 | Arch::Ppc64Be) {
-                            st_other = (t >> 8) as u8 & 0xe0;
-                        }
-                    }
+                let (value, found) = self.dynamic_value(GlobalId::from_usize_unchecked(global_index), weak);
+                *assigned = value;
+                if !self.prep.emit_symtab {
+                    return Ok(None);
                 }
-                (self.prep.emit_symtab && listed).then(|| {
-                    let value = assigned.resolved_value();
-                    let (st_shndx, st_name, st_value, st_size) =
-                        match copied.then(|| self.section_of_value(value)).flatten() {
-                            Some(shndx) => {
-                                let (shndx, index) = symbol_section(shndx);
-                                (shndx, index, value, size)
-                            }
-                            None if canonical => (SHN_UNDEF, 0, value, 0),
-                            None => (SHN_UNDEF, 0, 0, 0),
-                        };
-                    GlobalOut {
-                        symbol: Sym {
-                            st_name,
-                            st_info: (if global.lost_copy == LostCopy::Unique && self.gnu_unique {
-                                bald_elf_types::STB_GNU_UNIQUE
-                            } else if weak {
-                                STB_WEAK
-                            } else {
-                                STB_GLOBAL
-                            } << 4)
-                                | if sym_type == STT_GNU_IFUNC && st_shndx == SHN_UNDEF { STT_FUNC } else { sym_type },
-                            st_other,
-                            st_shndx,
-                            st_value,
-                            st_size,
-                        },
-                        name: global.name(),
-                        origin: None,
-                    }
-                })
+                Ok(self.dynamic_record(global, global_index, value, (sym_type, size), found))
             }
             Definition::LinkerDefined => {
-                if global.name() == b"_GLOBAL_OFFSET_TABLE_"
-                    && self.layout.synthetic.got_sec.is_none()
-                    && self.layout.dyn_info.is_none()
-                    && !self.symbols.by_name.contains_key(b".got.plt".as_slice())
-                {
+                if self.unused_anchor(global.name()) {
                     *assigned = SymbolValue::ZERO;
                     return Ok(None);
                 }
-                if global.name() == b"_PROCEDURE_LINKAGE_TABLE_"
-                    && !self.symbols.by_name.contains_key(b".plt".as_slice())
-                {
-                    *assigned = SymbolValue::ZERO;
-                    return Ok(None);
-                }
-                if self.headers.missing(global.name()) {
-                    *assigned = SymbolValue::ZERO;
-                    return Ok(None);
-                }
-                let ehdr = self.headers.auto(global.name());
-                if let (Some(StrongReference::File(file)), false) = (global.strong_ref(), self.shared)
-                    && self.symbols.unplaced_start_stop(global.name())
-                {
+                if let Some(file) = self.unplaced_bound(global) {
                     return Err(bald_error::resolution(format!(
                         "undefined symbol: {}\n>>> referenced by {}",
                         String::from_utf8_lossy(global.name()),
                         self.files[file.index()].name
                     )));
                 }
-                let toc = global.name() == b".TOC."
-                    && self.files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_PPC64);
-                let explicit = self.symbols.script_syms.contains_key(global.name());
-                let id = GlobalId::from_usize_unchecked(global_index);
-                let script_hidden = explicit && self.script_locals.contains(&id);
-                let anchor = bald_layout_symbol_range::anchor_metadata(global.name(), self.lld, explicit);
                 let value = self.linker_value(global.name())?;
-                let value = value | u64::from(self.script_thumb.as_ref().is_some_and(|aliases| aliases.contains(&id)));
-                let stub = iplt.slots.get(&GotTarget::global(id));
-                let value = stub.map_or(value, |&slot| {
-                    self.prep.ifunc_address(slot, self.layout.synthetic.iplt_addr, self.layout.synthetic.igot_addr)
-                });
-                let original = self.rejected.get(&id);
-                let header = ehdr
-                    || !explicit
-                        && (bald_layout_symbol_range::header_anchor(global.name(), self.lld, &self.symbols.by_name)
-                            || bald_layout_symbol_range::header_alias(self.linker_aliases, self.lld, global.name()))
-                        && value == self.headers.address.unwrap_or(self.layout.image.base);
-                let (shndx, index) = if header || (!self.lld && global.name() == b"_TLS_MODULE_BASE_") {
-                    self.layout
-                        .sections
-                        .order
-                        .iter()
-                        .find(|s| outsecs[**s].flags & if header { SHF_ALLOC } else { SHF_TLS } != 0)
-                        .map(|s| symbol_section(self.prep.sec_shndx.get(s.index()).copied().unwrap_or(0)))
-                        .unwrap_or((SHN_ABS, 0))
-                } else if global.name() == b"__GNU_EH_FRAME_HDR" && !explicit {
-                    self.layout
-                        .synthetic
-                        .eh_hdr_sec
-                        .and_then(|section| self.prep.sec_shndx.get(section.index()).copied())
-                        .map_or((SHN_ABS, 0), symbol_section)
-                } else if self.lld && global.name() == b"__global_pointer$" && !explicit {
-                    self.symbols
-                        .by_name
-                        .get(b".sdata".as_slice())
-                        .and_then(|section| self.prep.sec_shndx.get(section.index()).copied())
-                        .filter(|&index| index != 0)
-                        .map_or((1, 0), symbol_section)
-                } else if self.lld && global.name() == b"__bss_start" && !explicit {
-                    self.symbols
-                        .by_name
-                        .get(self.prep.bss_section(&self.symbols.by_name))
-                        .and_then(|section| self.prep.sec_shndx.get(section.index()).copied())
-                        .filter(|&index| index != 0)
-                        .or_else(|| self.prep.empty_bound_section(global.name(), value))
-                        .map_or((SHN_ABS, 0), symbol_section)
-                } else if toc && !explicit {
-                    outsecs
-                        .iter()
-                        .position(|s| &*s.name == b".got")
-                        .map(|i| symbol_section(self.prep.sec_shndx.get(i).copied().unwrap_or(0)))
-                        .unwrap_or((SHN_ABS, 0))
-                } else if stub.is_some() {
-                    self.section_of_value(value).map_or((SHN_ABS, 0), symbol_section)
-                } else if let Some(suffix) = bald_layout_symbol_range::bound_suffix(global.name()).filter(|_| !explicit)
-                {
-                    self.symbols
-                        .by_name
-                        .get(start_stop_section_name(self.start_stop_renamed, suffix))
-                        .and_then(|id| self.prep.sec_shndx.get(id.index()).copied())
-                        .map_or((SHN_ABS, 0), symbol_section)
-                } else {
-                    self.script_symbol_shndx(global.name(), value)
-                };
-                let raw = value;
-                let value = if self.prep.arch.is_32bit() { u64::from(value as u32) } else { value };
-                *assigned = SymbolValue::resolved(if self.prep.arch == Arch::X32 { raw } else { value });
-                let gnu_local = !(self.lld || explicit || original.is_some())
-                    && bald_elf_reserved_symbols::local_symbol(global.name());
-                let emit = shndx != SHN_UNDEF
-                    || original.is_some_and(|o| {
-                        (!o.hidden && o.original.is_some() && self.shared)
-                            || self.relocation_needed.get(global_index).copied().unwrap_or(false)
-                    });
-                (self.prep.emit_symtab && emit).then(|| {
-                    let metadata = self.script_metadata.as_deref().and_then(|values| values.get(&id));
-                    GlobalOut {
-                        symbol: Sym {
-                            st_name: index,
-                            st_info: (original.map_or(
-                                if script_hidden
-                                    || global.name() == b"_TLS_MODULE_BASE_"
-                                    || toc
-                                    || ehdr
-                                    || gnu_local
-                                    || anchor.is_some()
-                                {
-                                    STB_LOCAL
-                                } else {
-                                    STB_GLOBAL
-                                },
-                                |o| {
-                                    bald_script_rejected::binding(
-                                        o,
-                                        self.files,
-                                        global.strong_reference().is_some() || shndx != SHN_UNDEF,
-                                    )
-                                },
-                            ) << 4)
-                                | if let Some(&(kind, _)) = metadata {
-                                    kind
-                                } else if let Some((kind, _)) = anchor {
-                                    kind
-                                } else if global.name() == b"_TLS_MODULE_BASE_" {
-                                    STT_TLS
-                                } else if self.alias_targets.is_empty() {
-                                    STT_NOTYPE
-                                } else {
-                                    self.alias_type(global.name())
-                                },
-                            st_other: if let Some((_, visibility)) = anchor {
-                                visibility
-                            } else if ehdr && self.lld {
-                                2
-                            } else if original.is_some_and(|o| o.hidden) || script_hidden || gnu_local {
-                                0
-                            } else {
-                                global.visibility()
-                            },
-                            st_shndx: shndx,
-                            st_value: value.wrapping_sub(if global.name() == b"_TLS_MODULE_BASE_" {
-                                self.prep.tls_vaddr
-                            } else {
-                                0
-                            }),
-                            st_size: metadata.map_or(0, |&(_, size)| size),
-                        },
-                        name: global.name(),
-                        origin: None,
-                    }
-                })
+                let (raw, stub) = self.anchor_value(GlobalId::from_usize_unchecked(global_index), value);
+                *assigned = self.anchor_word(raw);
+                if !self.prep.emit_symtab {
+                    return Ok(None);
+                }
+                Ok(self.linker_record(global, global_index, raw, stub))
             }
-        };
-        Ok(emitted)
+        }
     }
     pub fn resolve_fast<const RELAXED: bool>(
         &self,

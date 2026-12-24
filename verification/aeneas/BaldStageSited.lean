@@ -29,11 +29,13 @@ theorem sited {d : Demand} {t : Target} (h : Selects d t) : Sited t := by
     subst rest
     have all := parse_shape (.inl rfl) parsed
     have kept (p : Part) (mp : p ∈ (Named.unframed j').parts) : p ∈ j'.parts := (List.mem_filter.mp mp).1
-    refine ⟨fun x no => (by cases no),rfl,rfl,fun p mp => ?_,fun p mp => ?_,fun p mp => owns (all p (kept p mp)).2⟩
+    refine ⟨fun x no => (by cases no),rfl,rfl,fun p mp => ?_,fun p mp => ?_,fun p mp => ?_,fun p mp => owns (all p (kept p mp)).2⟩
     · simp only [Target.tls,Option.map_none,Option.getD_none,List.append_nil] at mp
       exact (all p (kept p mp)).1
     · simp only [Target.tls,Option.map_none,Option.getD_none,List.append_nil] at mp
       exact (all p (kept p mp)).2.owners
+    · simp only [Target.tls,Option.map_none,Option.getD_none,List.append_nil] at mp
+      exact (all p (kept p mp)).2.weakly
   | runtime mode prepared =>
     rename_i x
     obtain ⟨⟨j,files⟩,read,rest⟩ := bind_read prepared
@@ -64,6 +66,7 @@ theorem sited {d : Demand} {t : Target} (h : Selects d t) : Sited t := by
         (j.parts.filter (!·.block.unwind)).filter (isTls ·.flags)) : p ∈ j.parts := by
       rcases List.mem_append.mp mp with mp | mp <;> exact (List.mem_filter.mp (List.mem_filter.mp mp).1).1
     refine ⟨fun x eq => (by cases eq; rfl),rfl,rfl,fun p mp => (all p (kept p mp)).1,fun p mp => (all p (kept p mp)).2.owners,
+      fun p mp => (all p (kept p mp)).2.weakly,
       fun p mp => owns (all p (kept p (List.mem_append_left _ mp))).2⟩
 
 /-- A part that Bald can merge is a section of a file that the reference read, with its bytes. -/

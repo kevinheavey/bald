@@ -24,21 +24,8 @@ theorem onlyWeak {q : Tests} {a : Assignment} (run : Reports q a) (retry : a.sta
     q.kind = .weak ∧ a.slot = .previous := by
   rw [(reports_iff q a).mp run] at retry ⊢
   cases hk : q.kind <;> rw [hk] at retry <;> simp only [assigned] at retry ⊢
-  · have tls : Section.tlsStatus q ≠ .retry := by
-      unfold Section.tlsStatus
-      (repeat' split) <;> decide
-    have output : Section.outputStatus q ≠ .retry := by
-      unfold Section.outputStatus
-      (repeat' split) <;> first | exact tls | decide
-    have record : Section.status q ≠ .retry := by
-      unfold Section.status
-      (repeat' split) <;> first | exact tls | exact output | decide
-    have entered (w : Word) (b : Bool) : (Section.via q w b).status ≠ .retry := by
-      cases b
-      · intro h; contradiction
-      · exact record
-    unfold Section.effect at retry
-    (repeat' split at retry) <;> first | contradiction | exact (entered _ _ retry).elim
+  · unfold Section.effect Section.via Section.status at retry
+    (repeat' split at retry) <;> contradiction
   · contradiction
   · exact (Linker.avoidsRetry _ retry).elim
   · contradiction
@@ -148,17 +135,15 @@ end Call
 
 open Control_bald_layout_assign_values
 
-/-- Identify the numeric constructor tags in the typed operands
-by the names printed in the corresponding control instructions. -/
+/-- Identify the numeric constructor tag in the typed operands
+by the name printed in the corresponding control instruction. -/
 def constructors : Bool :=
-  ((Observe.read blocks 445).join.bind fun b => b.ops.head?) ==
-    some (.assign "_292" "bald_resolve_types::Definition::LinkerDefined {  }") &&
-  (fn_x32[0]?.join.bind fun b => b.ops.head?) ==
-    some (.assign "_1" "bald_elf_types::Arch::X32 {  }")
+  ((Observe.read blocks 162).join.bind fun b => b.ops.head?) ==
+    some (.assign "_157" "bald_resolve_types::Definition::LinkerDefined {  }")
 
 theorem validated (c : Call) :
     Inputs.placement ∧ Inputs.sources data_fn_general ∧ Inputs.overrides data_fn_general ∧
-    Inputs.helpers ∧ Inputs.edges blocks ∧ Inputs.fast ∧ constructors ∧
+    Inputs.helpers ∧ Inputs.edges fn_dynamic ∧ Inputs.fast ∧ constructors ∧
     c.Routed c.resolve ∧ c.resolve.status ≠ .retry := by
   have checks := Inputs.computed
   simp only [Bool.and_eq_true] at checks

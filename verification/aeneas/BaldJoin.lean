@@ -173,7 +173,7 @@ theorem meets (ok : Correct s) {files args d xs raw m p sizes o a t g out}
       contained := scanned.contained x rfl a.block
       follows := merged.follows x rfl
       fields := done.fields.2 x rfl
-      template := h.addressed.template x rfl own headed.table headed.size.1
+      template := h.addressed.template x rfl own headed.table headed.size.1 headed.size.2
       ordered := order
       indexed := done.index x rfl }⟩⟩
 
