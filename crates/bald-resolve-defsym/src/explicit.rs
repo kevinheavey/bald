@@ -1,7 +1,7 @@
 //! Definitions supplied by scripts, --defsym and --just-symbols.
 use bald_elf_types::STT_TLS;
 use bald_input_name::NameHashKeys;
-use bald_input_storage::LinkStorage;
+use bald_input_storage::{LinkArena, LinkStorage};
 use bald_input_types::{FileRef, GlobalId, split_default_version};
 use bald_resolve_types::{
     Definition, Global, NameIndex, ProvideActivation, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, tls_mismatch,
@@ -11,6 +11,7 @@ use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Conditional-definition activation is separate from a name's final value.
+#[derive(Default)]
 pub struct Injected<'link> {
     pub originals: FxHashMap<GlobalId, Definition>,
     pub provides: ProvideActivation<'link>,
@@ -171,31 +172,42 @@ fn intern_default_provide_demand<'link>(
     });
 }
 
-/// Install non-object definitions before classifying undefined names.
-pub fn inject<'link>(
-    shards: &mut NameIndex<'_>,
-    (globals, values): (&mut Vec<Global<'link>>, &mut bald_resolve_types::GlobalValues),
-    name_hash_keys: &NameHashKeys,
-    inputs: Inputs<'_, 'link>,
-    errors: &mut Vec<bald_args_diagnostics::ResolveError>,
-    tls_candidates: &mut Vec<GlobalId>,
-) -> Injected<'link> {
-    let mut originals = FxHashMap::default();
-    let mut locals = FxHashSet::default();
-    if inputs.defsyms.is_empty()
-        && inputs.aliases.is_empty()
-        && inputs.script_reads.always().is_empty()
-        && inputs.just_symbols.0.is_empty()
-        && inputs.script_symbols.is_empty()
-        && inputs.script_reads.provides.is_empty()
-        && inputs.undefined.is_empty()
-        && inputs.version_nodes.is_empty()
-    {
-        return Injected { originals, provides: ProvideActivation::Resolved, locals };
+/// Installs the definitions that no object makes, around `define_numbers`
+/// and `force_names`, before undefined names are bound.
+pub struct Installer<'a, 'link> {
+    inputs: Inputs<'a, 'link>,
+    idle: bool,
+    originals: FxHashMap<GlobalId, Definition>,
+    locals: FxHashSet<GlobalId>,
+    provides: Option<FxHashSet<&'a [u8]>>,
+}
+
+impl<'a, 'link: 'a> Installer<'a, 'link> {
+    pub fn new(inputs: Inputs<'a, 'link>) -> Self {
+        let idle = inputs.defsyms.is_empty()
+            && inputs.aliases.is_empty()
+            && inputs.script_reads.always().is_empty()
+            && inputs.just_symbols.0.is_empty()
+            && inputs.script_symbols.is_empty()
+            && inputs.script_reads.provides.is_empty()
+            && inputs.undefined.is_empty()
+            && inputs.version_nodes.is_empty();
+        Self { inputs, idle, originals: FxHashMap::default(), locals: FxHashSet::default(), provides: None }
     }
-    intern_default_provide_demand(&inputs, shards, globals, name_hash_keys);
-    let provides = capture_provides(&inputs, globals, shards, name_hash_keys);
-    inputs.storage.with_arena(|arena| {
+
+    pub fn before_numbers(
+        &mut self,
+        arena: &mut LinkArena<'_, 'link>,
+        shards: &mut NameIndex<'_>,
+        globals: &mut Vec<Global<'link>>,
+        name_hash_keys: &NameHashKeys,
+    ) {
+        if self.idle {
+            return;
+        }
+        let Self { inputs, originals, .. } = self;
+        intern_default_provide_demand(inputs, shards, globals, name_hash_keys);
+        self.provides = capture_provides(inputs, globals, shards, name_hash_keys);
         // Capture displaced DSO metadata before installing assignments. Walk only
         // the sparse assignment names, never the full global table.
         for (name, conditional) in inputs
@@ -239,7 +251,21 @@ pub fn inject<'link>(
         for (name, _) in inputs.aliases {
             intern_extra(shards, globals, name_hash_keys, arena.aligned_copy(name.as_bytes()));
         }
-        bald_resolve_assign::define_numbers(arena, shards, globals, values, name_hash_keys, inputs.defsyms);
+    }
+
+    pub fn before_forced(
+        &mut self,
+        arena: &mut LinkArena<'_, 'link>,
+        shards: &mut NameIndex<'_>,
+        (globals, values): (&mut Vec<Global<'link>>, &mut bald_resolve_types::GlobalValues),
+        name_hash_keys: &NameHashKeys,
+        errors: &mut Vec<bald_args_diagnostics::ResolveError>,
+        tls_candidates: &mut Vec<GlobalId>,
+    ) {
+        if self.idle {
+            return;
+        }
+        let inputs = &self.inputs;
         let (just_symbols, gnu) = inputs.just_symbols;
         for symbol in just_symbols {
             let name = arena.aligned_copy(&symbol.name);
@@ -264,7 +290,25 @@ pub fn inject<'link>(
             (inputs.files, inputs.duplicate_warnings),
             errors,
         );
-        bald_resolve_assign::force_names(arena, shards, globals, name_hash_keys, inputs.undefined);
+    }
+
+    pub fn after_forced(
+        &mut self,
+        arena: &mut LinkArena<'_, 'link>,
+        shards: &mut NameIndex<'_>,
+        globals: &mut Vec<Global<'link>>,
+        name_hash_keys: &NameHashKeys,
+    ) -> Injected<'link> {
+        let originals = &mut self.originals;
+        let locals = &mut self.locals;
+        if self.idle {
+            return Injected {
+                originals: std::mem::take(originals),
+                provides: ProvideActivation::Resolved,
+                locals: std::mem::take(locals),
+            };
+        }
+        let (inputs, provides) = (&self.inputs, &self.provides);
 
         let mut taken = FxHashSet::default();
         for &(name, provide, _hidden) in inputs.script_symbols {
@@ -429,91 +473,95 @@ pub fn inject<'link>(
                 *visibility = if *visibility == 0 { 2 } else { (*visibility).min(2) };
             }
         }
-    });
-    let (mut decisions, mut provided) = (FxHashMap::default(), None);
-    if !inputs.lld {
-        for (name, _) in &inputs.script_reads.provides {
-            if let Some(index) = lookup_gidx(shards, name_hash_keys, name)
-                && originals.get(&index).is_some_and(|definition| {
-                    matches!(
-                        definition,
-                        Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
-                    )
-                })
-            {
-                decisions.insert(globals[index.index()].name(), false);
-            }
-        }
-    }
-    if inputs.lld && !inputs.script_reads.provides.is_empty() {
-        let overwritten = inputs
-            .script_symbols
-            .iter()
-            .filter(|(_, provide, _)| !provide)
-            .map(|(name, ..)| *name)
-            .chain(inputs.defsyms.iter().map(|(name, _)| name.as_bytes()))
-            .chain(inputs.aliases.iter().map(|(name, _)| name.as_bytes()));
-        for name in overwritten {
-            if provided.get_or_insert_with(|| inputs.script_reads.provided()).contains(name)
-                && let Some(index) = lookup_gidx(shards, name_hash_keys, name)
-            {
-                decisions
-                    .insert(globals[index.index()].name(), provides.as_ref().is_some_and(|names| names.contains(name)));
-            }
-        }
-    }
-    // GNU final passes see library demand too. Retain it separately from
-    // expression-only demand without growing the hot global-symbol record.
-    if !inputs.lld && !inputs.script_reads.provides.is_empty() && (!inputs.dsos.is_empty() || !inputs.needed.is_empty())
-    {
-        let queried: FxHashSet<_> = inputs
-            .script_reads
-            .provides
-            .iter()
-            .map(|(name, _)| *name)
-            .filter(|name| {
-                lookup_gidx(shards, name_hash_keys, name).is_some_and(|index| {
-                    let g = &globals[index.index()];
-                    matches!(g.def, Definition::LinkerDefined)
-                        && !matches!(
-                            g.strong_ref(),
-                            Some(
-                                bald_resolve_types::StrongReference::File(_)
-                                    | bald_resolve_types::StrongReference::Forced
-                            )
+        let (mut decisions, mut provided) = (FxHashMap::default(), None);
+        if !inputs.lld {
+            for (name, _) in &inputs.script_reads.provides {
+                if let Some(index) = lookup_gidx(shards, name_hash_keys, name)
+                    && originals.get(&index).is_some_and(|definition| {
+                        matches!(
+                            definition,
+                            Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
                         )
-                })
-            })
-            .collect();
-        let mut remember = |name: &[u8]| {
-            if let Some(index) = lookup_gidx(shards, name_hash_keys, name) {
-                decisions.insert(globals[index.index()].name(), true);
-            }
-        };
-        for dso in inputs.dsos.iter().chain(inputs.needed).filter(|_| !queried.is_empty()) {
-            for reference in &dso.refs {
-                if reference.kind != bald_dynamic::DsoRefKind::Needed && queried.contains(reference.name) {
-                    remember(reference.name);
+                    })
+                {
+                    decisions.insert(globals[index.index()].name(), false);
                 }
             }
         }
-    }
-    let provides = if !inputs.lld {
-        if decisions.is_empty() {
+        if inputs.lld && !inputs.script_reads.provides.is_empty() {
+            let overwritten = inputs
+                .script_symbols
+                .iter()
+                .filter(|(_, provide, _)| !provide)
+                .map(|(name, ..)| *name)
+                .chain(inputs.defsyms.iter().map(|(name, _)| name.as_bytes()))
+                .chain(inputs.aliases.iter().map(|(name, _)| name.as_bytes()));
+            for name in overwritten {
+                if provided.get_or_insert_with(|| inputs.script_reads.provided()).contains(name)
+                    && let Some(index) = lookup_gidx(shards, name_hash_keys, name)
+                {
+                    decisions.insert(
+                        globals[index.index()].name(),
+                        provides.as_ref().is_some_and(|names| names.contains(name)),
+                    );
+                }
+            }
+        }
+        // GNU final passes see library demand too. Retain it separately from
+        // expression-only demand without growing the hot global-symbol record.
+        if !inputs.lld
+            && !inputs.script_reads.provides.is_empty()
+            && (!inputs.dsos.is_empty() || !inputs.needed.is_empty())
+        {
+            let queried: FxHashSet<_> = inputs
+                .script_reads
+                .provides
+                .iter()
+                .map(|(name, _)| *name)
+                .filter(|name| {
+                    lookup_gidx(shards, name_hash_keys, name).is_some_and(|index| {
+                        let g = &globals[index.index()];
+                        matches!(g.def, Definition::LinkerDefined)
+                            && !matches!(
+                                g.strong_ref(),
+                                Some(
+                                    bald_resolve_types::StrongReference::File(_)
+                                        | bald_resolve_types::StrongReference::Forced
+                                )
+                            )
+                    })
+                })
+                .collect();
+            let mut remember = |name: &[u8]| {
+                if let Some(index) = lookup_gidx(shards, name_hash_keys, name) {
+                    decisions.insert(globals[index.index()].name(), true);
+                }
+            };
+            for dso in inputs.dsos.iter().chain(inputs.needed).filter(|_| !queried.is_empty()) {
+                for reference in &dso.refs {
+                    if reference.kind != bald_dynamic::DsoRefKind::Needed && queried.contains(reference.name) {
+                        remember(reference.name);
+                    }
+                }
+            }
+        }
+        let provides = if !inputs.lld {
+            if decisions.is_empty() {
+                ProvideActivation::Resolved
+            } else {
+                ProvideActivation::Overrides(Box::new(decisions))
+            }
+        } else if inputs.script_reads.provides.is_empty() {
+            ProvideActivation::Resolved
+        } else if provides.is_none() {
+            ProvideActivation::Inactive
+        } else if decisions.is_empty() {
             ProvideActivation::Resolved
         } else {
             ProvideActivation::Overrides(Box::new(decisions))
-        }
-    } else if inputs.script_reads.provides.is_empty() {
-        ProvideActivation::Resolved
-    } else if provides.is_none() {
-        ProvideActivation::Inactive
-    } else if decisions.is_empty() {
-        ProvideActivation::Resolved
-    } else {
-        ProvideActivation::Overrides(Box::new(decisions))
-    };
-    Injected { originals, provides, locals }
+        };
+        Injected { originals: std::mem::take(originals), provides, locals: std::mem::take(locals) }
+    }
 }
 
 /// Raw hidden nodes, including PROVIDEs ignored by effective value selection.

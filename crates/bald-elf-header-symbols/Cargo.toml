@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-undefined-diagnose.workspace = true
 bald-layout-control.workspace = true
 bald-layout-options.workspace = true
 bald-layout-placement.workspace = true
@@ -23,7 +24,6 @@ bald-layout-types.workspace = true
 bald-layout-bin-types.workspace = true
 bald-input-cache-state.workspace = true
 bald-resolve-types.workspace = true
-bald-resolve-run.workspace = true
 bald-resolve-bind-undefined.workspace = true
 bald-input-types.workspace = true
 bald-layout-bin-names.workspace = true

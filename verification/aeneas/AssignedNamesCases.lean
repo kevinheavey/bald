@@ -49,4 +49,20 @@ def MarkedName : Option (List Nat) :=
   | .ok (_,gs,_) => some (gs.val.map (·.strong.val))
   | _ => none
 
+/-- Nothing but the steps that every link has. -/
+def alone : order.Others (σ := Unit) Unit where
+  target_bounds s sh gs ids := ok (sh,gs,s,ids)
+  before_numbers s a sh gs v := ok (a,sh,gs,s,v)
+  before_forced s a sh gs v := ok (a,sh,gs,s,v)
+  after_forced s a sh gs v := ok (a,sh,gs,s,v)
+  bind s sh gs v := ok (sh,gs,s,v)
+  «alias» s sh gs v _ := ok (sh,gs,s,v)
+
+/-- Which globals the linker defines itself: GNU ld's three bounds, but not a name that -u adds. -/
+def SettledNames : Option (List Bool) :=
+  match (order.settle (σ := Unit) alone () ⟨alloc.vec.Vec.new _,none⟩ (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) ()
+      ⟨true,Slice.new _,Slice.from [alloc.vec.Vec.new Std.U8] (by scalar_tac)⟩ ()).match with
+  | .ok (_,_,gs,_,_) => some (gs.val.map fun g => match g.def with | .LinkerDefined => true | _ => false)
+  | _ => none
+
 end AssignedNamesCases
