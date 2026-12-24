@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-stage.workspace = true
 bald-pdb-type-server.workspace = true
 bald-par.workspace = true
 bald-pdb-model.workspace = true

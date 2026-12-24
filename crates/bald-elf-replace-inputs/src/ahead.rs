@@ -7,29 +7,36 @@ use bald_elf_replace_index::name_hash;
 use bald_elf_types::{ET_DYN, SHN_UNDEF, SHT_DYNSYM, STB_LOCAL};
 use rustc_hash::FxHashSet;
 
-/// Where the command line first asks for each library by name (`-l`), told
-/// by the relink (`note`): `Shelf::order` has only the inputs given by path.
-static LIBRARIES: bald_par::Mutex<Vec<(String, usize)>> = bald_par::Mutex::new(Vec::new());
-/// The inputs that a link takes whether anything asks for them or not, not
-/// being given under `--as-needed`: by name, and by path.
-static TAKEN: bald_par::Mutex<(Vec<String>, Vec<String>)> = bald_par::Mutex::new((Vec::new(), Vec::new()));
+/// An input that the command line asks for by name (`-l`) or by its path, where it does, and whether under `--as-needed`.
+struct Asked {
+    name: Result<String, String>,
+    place: usize,
+    as_needed: bool,
+}
+impl Asked {
+    /// Whether this may be the file called `file` at `path`, in its stable form.
+    fn finds(&self, path: &str, file: &str) -> bool {
+        self.name.as_ref().map_or_else(|given| given == path, |name| found_as(name, file))
+    }
+}
+
+/// The libraries the command line asks for, told by the relink (`note`): `Shelf::order` has only the inputs given by
+/// path, and not how. Of those, the ones that may be shared libraries are here too.
+static LIBRARIES: bald_par::Mutex<Vec<Asked>> = bald_par::Mutex::new(Vec::new());
 
 pub fn note(inputs: &[Input<'_>]) {
-    let named = inputs.iter().enumerate().filter_map(|(at, input)| match &input.kind {
-        InputKind::Lib(name) => Some((name.clone(), at)),
-        InputKind::File(_) | InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Framework(_) => None,
+    let named = inputs.iter().enumerate().filter_map(|(place, input)| {
+        let name = match &input.kind {
+            InputKind::Lib(name) => Ok(name.clone()),
+            InputKind::File(path) if path.contains(".so") => Err(bald_elf_replace_old::stable(path)),
+            InputKind::File(_) | InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Framework(_) => {
+                return None;
+            }
+        };
+        Some(Asked { name, place, as_needed: input.as_needed })
     });
     let named: Vec<_> = named.collect();
     LIBRARIES.with(move |libraries| *libraries = named);
-    let (mut names, mut paths) = (Vec::new(), Vec::new());
-    for input in inputs.iter().filter(|input| !input.as_needed) {
-        match &input.kind {
-            InputKind::Lib(name) => names.push(name.clone()),
-            InputKind::File(path) => paths.push(path.to_string()),
-            InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Framework(_) => {}
-        }
-    }
-    TAKEN.with(move |taken| *taken = (names, paths));
 }
 
 /// Whether a search for the library `name` may find the file called `file`:
@@ -46,16 +53,19 @@ impl Shelf<'_, '_, '_> {
     /// Where the command line first has the input at `path`, if it is told.
     pub fn place(&self, path: &str) -> Option<usize> {
         let file = path.rsplit('/').next().unwrap_or(path);
-        let by_path = self.order.get(&bald_elf_replace_old::stable(path)).copied();
-        let by_name = LIBRARIES
-            .with(|libraries| libraries.iter().find(|(name, _)| found_as(name, file)).map(|&(_, place)| place));
+        let stable = bald_elf_replace_old::stable(path);
+        let by_path = self.order.get(&stable).copied();
+        let by_name =
+            LIBRARIES.with(|asked| asked.iter().find(|asked| asked.finds(&stable, file)).map(|asked| asked.place));
         by_path.into_iter().chain(by_name).min()
     }
-    /// Whether the link takes the library at `path` only if something asks for it, as far as is told.
-    pub fn as_needed(&self, path: &str) -> bool {
-        let file = path.rsplit('/').next().unwrap_or(path);
-        !TAKEN.with(|(names, paths)| {
-            names.iter().any(|name| found_as(name, file)) || paths.iter().any(|given| given == path)
+    /// Whether the command line asks for the library at `path`, and never under `--as-needed`. (A linker script that
+    /// it asks for so may still name the library under `AS_NEEDED`.)
+    pub fn asked_outright(&self, path: &str) -> bool {
+        let (stable, file) = (bald_elf_replace_old::stable(path), path.rsplit('/').next().unwrap_or(path));
+        LIBRARIES.with(|asked| {
+            let mut found = asked.iter().filter(|asked| asked.finds(&stable, file)).peekable();
+            found.peek().is_some() && found.all(|asked| !asked.as_needed)
         })
     }
     /// The names (by the index's hash) the shared libraries define that may

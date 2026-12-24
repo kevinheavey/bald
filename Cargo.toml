@@ -199,7 +199,7 @@ bald-ctf-validate = { path = "crates/bald-ctf-validate", version = "1.0.0" }
 bald-ctf-wire = { path = "crates/bald-ctf-wire", version = "2.0.0" }
 bald-ctf-write = { path = "crates/bald-ctf-write", version = "1.0.0" }
 bald-debug-compress = { path = "crates/bald-debug-compress", version = "12.0.0" }
-bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.0.0" }
+bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.1.0" }
 bald-demangle = { path = "crates/bald-demangle", version = "1.0.0" }
 bald-driver-options = { path = "crates/bald-driver-options", version = "6.0.0" }
 bald-driver-option-bounds = { path = "crates/bald-driver-option-bounds", version = "2.0.0" }
@@ -477,7 +477,7 @@ bald-gc-why-live = { path = "crates/bald-gc-why-live", version = "21.0.0" }
 bald-gcc-lto-discovery = { path = "crates/bald-gcc-lto-discovery", version = "4.0.0" }
 bald-gcc-lto-policy = { path = "crates/bald-gcc-lto-policy", version = "1.0.0" }
 bald-gcc-lto-route = { path = "crates/bald-gcc-lto-route", version = "3.0.0" }
-bald-gcc-options = { path = "crates/bald-gcc-options", version = "1.0.0" }
+bald-gcc-options = { path = "crates/bald-gcc-options", version = "2.0.0" }
 bald-global-name = { path = "crates/bald-global-name", version = "3.0.0" }
 bald-gnu-default-order = { path = "crates/bald-gnu-default-order", version = "1.0.0" }
 bald-gnu-properties = { path = "crates/bald-gnu-properties", version = "31.0.0" }

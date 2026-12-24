@@ -55,3 +55,22 @@ pub(super) fn wanted(
             })
     })
 }
+
+/// Whether a linker script among the link's inputs may name the library at `path` under `AS_NEEDED`.
+fn optional_in_a_script(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, path: &str) -> Result<bool, String> {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let named = |word: &str| word.starts_with("-l") || word.rsplit('/').next() == Some(file);
+    let optional = |data: &[u8]| {
+        let is_script = ![&b"\x7fELF"[..], b"!<"].iter().any(|magic| data.starts_with(magic));
+        is_script
+            && String::from_utf8_lossy(data)
+                .split_once("AS_NEEDED")
+                .is_some_and(|(_, rest)| rest.split(|c: char| c.is_whitespace() || "(),\"".contains(c)).any(named))
+    };
+    Ok(shelf.others.all(par)?.iter().any(|(_, data)| data.is_some_and(optional)))
+}
+
+/// Whether GNU ld names the library at `path` though nothing asks for one of its names.
+pub(super) fn always_named(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, path: &str) -> Result<bool, String> {
+    Ok(shelf.asked_outright(path) && !optional_in_a_script(par, shelf, path)?)
+}

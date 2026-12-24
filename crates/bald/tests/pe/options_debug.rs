@@ -11,7 +11,11 @@ use bald_test_support_pe::pe::{
     P, PeCommand, assert_runs_42, bald, has, header_field, pdb_stream, readobj, reference_mingw_ld, run, run_err,
     stderr, tools,
 };
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// Run a link that must succeed and return its stderr (the `--stats` log).
 fn link_log(command: &mut Command) -> String {
@@ -405,13 +409,9 @@ fn uncached_links_still_reproduce_compiler_pdbs() {
     assert!(pdbutil(&["dump", "-types"], &t.path("repro.pdb")).contains("ReproValue"));
 }
 
-/// An object naming a compiler PDB (LF_TYPESERVER2) takes its types from it.
-/// When that PDB is missing or of another build, the object links without
-/// its debug information and a warning, as lld-link and link.exe (LNK4099)
-/// link it: prebuilt libraries routinely come without their `vc140.pdb`.
-#[test]
-fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
-    let Some(t) = P::with_tools() else { return };
+/// `server.pdb` with a struct `ServerValue`, its bytes, and an object whose
+/// types are in it.
+fn type_server(t: &P) -> (Vec<u8>, PathBuf) {
     // A PDB to serve types: a struct `ServerValue`.
     let server_object = t.cc_flags(
         "x86_64-pc-windows-msvc",
@@ -452,6 +452,17 @@ fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
             guid.join(",")
         ),
     );
+    (server, user)
+}
+
+/// An object naming a compiler PDB (LF_TYPESERVER2) takes its types from it.
+/// When that PDB is missing or of another build, the object links without
+/// its debug information and a warning, as lld-link and link.exe (LNK4099)
+/// link it: prebuilt libraries routinely come without their `vc140.pdb`.
+#[test]
+fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
+    let Some(t) = P::with_tools() else { return };
+    let (server, user) = type_server(&t);
     let link = || {
         let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
         command
@@ -495,6 +506,93 @@ fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
         let text = symbols();
         assert!(!text.contains("ServerAlias"), "{text}");
         assert!(text.contains("`entry`"), "{text}");
+    }
+}
+
+/// CMake's COMPILE_PDB_NAME can give the compiler's PDB the name of the
+/// target's, as c-ares does. As with link.exe, the link's PDB takes its place
+/// and goes on serving the same types, for the next link too.
+#[test]
+fn pdb_can_replace_the_compiler_pdb_of_its_objects() {
+    let Some(t) = P::with_tools() else { return };
+    let (server, user) = type_server(&t);
+    let image = t.path("user.exe");
+    let pdb = t.path("server.pdb");
+    let link = |flag: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+        command.args(["--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug", flag]);
+        let log = link_log(command.path_arg("/out", &image).path_arg("/pdb", &pdb).arg(&user));
+        assert!(!log.contains("LNK4099"), "{log}");
+        let text = pdbutil(&["dump", "-types", "-globals"], &pdb);
+        assert!(text.contains("`ServerAlias`") && text.contains("number"), "{text}");
+        // The image and the PDB agree on a GUID and an age.
+        let image = fs::read(&image).unwrap();
+        let at = image.windows(4).position(|w| w == b"RSDS").unwrap() + 4;
+        let pdb = fs::read(&pdb).unwrap();
+        let (info, dbi) = (pdb_stream(&pdb, 1), pdb_stream(&pdb, 3));
+        assert_eq!(image[at..at + 16], info[12..28]);
+        assert_eq!(image[at + 16..at + 20], dbi[8..12]);
+        (info[12..28].to_vec(), info[8])
+    };
+    let guid = pdb_stream(&server, 1)[12..28].to_vec();
+    for flag in ["/incremental", "/incremental:no"] {
+        fs::write(&pdb, &server).unwrap();
+        for _ in 0..2 {
+            let (kept, age) = link(flag);
+            assert!(kept == guid && age > 1, "{flag}: {kept:x?} {age}");
+        }
+        // A compiler wrote its PDB anew.
+        fs::write(&pdb, &server).unwrap();
+        assert_eq!(link(flag), (guid.clone(), 2), "{flag}");
+    }
+    // A hash of the image knows the GUID before the types are merged: as
+    // with lld-link, the PDB is another one then.
+    fs::write(&pdb, &server).unwrap();
+    assert_ne!(link("/Brepro").0, guid);
+}
+
+/// As above, with MSVC, which goes on adding to the linker's PDB.
+#[cfg(windows)]
+#[test]
+fn msvc_recompiles_into_the_pdb_of_the_link() {
+    bald_test_support_host_tools::skip_unless!(has("cl.exe"), "skipping: MSVC compiler unavailable");
+    let t = P::new();
+    let pdb = t.path("same.pdb");
+    let compile = |name: &str, source: &str| {
+        let (c, obj) = (t.path(&format!("{name}.c")), t.path(&format!("{name}.obj")));
+        fs::write(&c, source).unwrap();
+        run(Command::new("cl.exe")
+            .args(["/nologo", "/c", "/Zi", "/GS-"])
+            .arg(format!("/Fd{}", pdb.display()))
+            .arg(format!("/Fo{}", obj.display()))
+            .arg(c));
+        obj
+    };
+    let first = "struct First { int one; };\nint helper(struct First *);\n\
+                 int entry(void) { struct First f = {42}; return helper(&f); }\n";
+    let second = "struct First { int one; };\nunion Second { int two; };\n\
+                  int helper(struct First *f) { union Second s; s.two = f->one; return s.two; }\n";
+    let objects = [compile("first", first), compile("second", second)];
+    let image = t.path("same.exe");
+    for flag in ["/incremental", "/incremental:no"] {
+        for step in 0..3 {
+            if step == 2 {
+                compile(
+                    "first",
+                    &format!("struct Third {{ long {}; }} third;\n{first}", flag.replace([':', '/'], "_")),
+                );
+            }
+            let mut linker = Command::new(env!("CARGO_BIN_EXE_bald"));
+            linker.args(["--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full", flag]);
+            let log = link_log(linker.path_arg("/out", &image).path_arg("/pdb", &pdb).args(&objects));
+            assert!(!log.contains("LNK4099"), "{flag} {step}: {log}");
+            assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
+            let text = pdbutil(&["dump", "-types", "-symbols", "-l"], &pdb);
+            for expected in ["First", "Second", "helper", "first.c", "second.c"] {
+                assert!(text.contains(expected), "{flag} {step}: missing {expected}: {text}");
+            }
+            assert!(step < 2 || text.contains("Third"), "{flag}: {text}");
+        }
     }
 }
 
@@ -1121,7 +1219,7 @@ fn incremental_pdb_patches_replace_overlong_publics() {
     }
 }
 
-fn fpo_dump(t: &P, command: &mut Command, name: &str, objects: &[std::path::PathBuf]) -> String {
+fn fpo_dump(t: &P, command: &mut Command, name: &str, objects: &[PathBuf]) -> String {
     let pdb = t.path(&format!("{name}.pdb"));
     run(command
         .args(["/entry:entry", "/subsystem:console", "/debug", "/nodefaultlib"])
@@ -1579,7 +1677,7 @@ fn build_id_guid_after_pulling_members_matches_a_fresh_link() {
         t.cc("mb.c", "int mb(int x){return x*7;}"),
     ];
     // llvm-lib's index lists names sorted, so a patch meets ma before mc.
-    let lib = t.llvm_lib("lib.lib", &members.each_ref().map(std::path::PathBuf::as_path));
+    let lib = t.llvm_lib("lib.lib", &members.each_ref().map(PathBuf::as_path));
     let a = |src: &str| t.cc("a.c", src);
     let link = |out: &str, incremental: bool, a: &Path| {
         let mut command = Command::new(bald_test_support_base::bald_executable());

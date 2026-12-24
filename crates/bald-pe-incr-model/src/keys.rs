@@ -216,16 +216,15 @@ pub fn section_key(
         let name = object.section_name_at(index);
         (0..index)
             .filter(|&previous| {
-                if object.section_name_at(previous) != name {
-                    return false;
-                }
                 let other = comdats.get(previous).copied().flatten();
-                match role {
+                // The role first: it rules out nearly all, for less than a name.
+                let same_role = match role {
                     Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => {
                         matches!(other, Some(Comdat::Associative { parent: p } | Comdat::LocalOnlyAssociative { parent: p }) if p == parent)
                     }
                     _ => numbered(other),
-                }
+                };
+                same_role && object.section_name_at(previous) == name
             })
             .count()
     };

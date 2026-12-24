@@ -44,7 +44,7 @@ that keep the size of the changed code.
 | ASan, TSan | Same size | Clang: old COMMON symbols, and one array of initializers for all objects. GCC's have a priority |
 | `--coverage` | Clang none, GCC same size | Clang's functions run on into the next section. GCC adds an initializer with a priority |
 | Lua's makefile: as shipped; with `-g` | Same size; any size | |
-| Automake, `-g` or stock `-g -O2` | Any size | The output is deleted before each link, so none when first measured. Bald now [keeps a copy](deleted-outputs.md) |
+| Automake, `-g` or stock `-g -O2` | Any size | The output is deleted before each link, so none when first measured. Bald now [keeps a copy](deleted-outputs.md) of those from 1 MiB on |
 | libtool, curl | None when measured | As Automake; not measured again |
 | Bazel (Clang) | None | The output is deleted, and there is no home directory for a cache |
 | Go with cgo | None | Each link is in a new temporary directory |

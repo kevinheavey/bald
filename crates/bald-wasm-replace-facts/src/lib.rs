@@ -44,6 +44,17 @@ pub fn adds_exports(object: &Object<'_>, opts: &bald_wasm_options::Options) -> b
         })
 }
 
+/// What the [`interface`] of an object that defines a table has.
+fn own_table() -> u64 {
+    hash(&[b"own table"])
+}
+
+/// Whether an object of this [`interface`] defines a table, which may then be
+/// a module's one table in place of the link's function table.
+pub fn owns_table(interface: &[u64]) -> bool {
+    interface.binary_search(&own_table()).is_ok()
+}
+
 /// The object's constructors (priority and function), the exports it
 /// names itself and their functions, its data in [`bounded`] segments (by
 /// size and alignment), its custom sections and its explicitly named
@@ -110,6 +121,9 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         let ty = object.table_types.get(s.index as usize).map(|t| (t.element, t.wide, t.minimum, t.maximum));
         hash(&[b"table", s.name.as_bytes(), &[u8::from(s.undefined())], format!("{ty:?}").as_bytes()])
     });
+    let own_table = (object.symbols.iter())
+        .any(|s| s.kind == 5 && !s.undefined() && s.name != "__indirect_function_table")
+        .then(own_table);
     let tags = object.symbols.iter().filter(|s| s.kind == 4).map(|s| {
         let i = s.index as usize;
         let ty = match i.checked_sub(object.tag_imports.len()) {
@@ -130,6 +144,7 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         .chain(imports)
         .chain(globals)
         .chain(tables)
+        .chain(own_table)
         .chain(tags)
         .chain(table32)
         .chain(lost)

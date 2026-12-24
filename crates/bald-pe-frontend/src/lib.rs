@@ -174,8 +174,9 @@ impl NativeBackend for Backend {
         let one_shot = input_context.storage().is_one_shot();
         let input_bytes = estimate.as_ref().and_then(|estimate| estimate.bytes);
         let mut run = |par: &bald_par::Par| {
-            // Not before the relink above: a null link needs no pool to price on.
-            if execution.defer_pool && one_shot {
+            // Not before the relink above: a null link needs no prices, nor a
+            // pool to price on.
+            if one_shot {
                 bald_elf_estimate::bound_pe_huge_pages(par, &args.common.inputs, input_bytes);
             }
             let linked = bald_pe_driver::link(par, input_context, cache_commit, &request, timer);

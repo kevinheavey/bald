@@ -68,6 +68,18 @@ fn patch_blob_modes_match_the_sparse_columns_or_reject_the_row() {
         for hash in [Some(41u64), hashed.then_some(42), Some(43), relocated.then_some(44)].into_iter().flatten() {
             blob.extend_from_slice(&hash.to_le_bytes());
         }
+        // The symbol slots that follow, read alone too.
+        let mut slotted = blob.clone();
+        Le::put_at(&mut slotted, 32, 2u32);
+        [3u32, 70, 1, 60].iter().for_each(|word| slotted.extend_from_slice(&word.to_le_bytes()));
+        let slots = geometry::symtab_slots(&slotted).map(Iterator::collect::<Vec<_>>);
+        assert_eq!(slots, matches!(mode, 0 | 8 | 16 | 32).then(|| vec![(3, 70), (1, 60)]));
+        if let Some(whole) = decode_patch_blob(&slotted) {
+            let mut whole: Vec<_> = whole.sym_slots.iter().map(|(input, output)| (input.get(), output.get())).collect();
+            whole.sort_unstable();
+            assert_eq!(whole, [(1, 60), (3, 70)]);
+        }
+        assert!(geometry::symtab_slots(&slotted[..slotted.len() - 1]).is_none());
         let result = decode_patch_blob(&blob);
         if !matches!(mode, 0 | 8 | 16 | 32) {
             assert!(result.is_none(), "accepted conflicting mode in {flag:#x}");
