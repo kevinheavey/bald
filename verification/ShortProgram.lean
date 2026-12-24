@@ -157,7 +157,8 @@ structure Layout where
   kept : List (Nat × Nat)
   /-- The address of byte `i` of section `s` of file `o`. -/
   place : (o s i : Nat) → Nat
-  /-- Byte `i` of a mergeable section belongs to an entry that is left out, because nothing refers to it. -/
+  /-- Byte `i` is left out. It belongs to an entry of a mergeable section to which nothing refers, or to an unwind record
+  for code that is left out, or it is padding at the end of a record. -/
   omits : (o s i : Nat) → Bool
   /-- The names with COMMON storage, and its address. -/
   commons : List (List Nat)
@@ -177,9 +178,9 @@ structure Layout where
   /-- The replacement for the instruction around a relocation, if the linker changed it: file, section, position in the list. -/
   changed : (o s r : Nat) → Option Nat
 
-/-- An entry of a mergeable section ends before byte `i`, so the next one can be anywhere. A string ends with a zero. -/
+/-- An entry of a mergeable section or an unwind record ends before byte `i`, so the next one can be anywhere. A string ends with a zero. -/
 def cut (o : Object) (s : Section) (i : Nat) : Bool :=
-  s.merges && s.entry != 0 && i % s.entry == 0 &&
+  (s.records o).any (·.stop == i) || s.merges && s.entry != 0 && i % s.entry == 0 &&
     (!s.strings || (List.range s.entry).all fun k => byte o.bytes (s.offset+i-1-k) == 0)
 
 /-- The size and alignment of COMMON storage: the largest that any file asks for. -/
@@ -326,7 +327,7 @@ abbrev Layout.memory : Memory := started b l.choices
 Zero-filled thread-local data is only a size. -/
 def Layout.data : List (Nat × Nat × Bool) :=
   (l.kept.filterMap fun q => let s := x.at_ q
-    if s.size == 0 || s.merges || s.threads && s.zeros then none else some (l.start q,s.size,s.writes)) ++
+    if s.size == 0 || s.merges || s.frames || s.threads && s.zeros then none else some (l.start q,s.size,s.writes)) ++
   l.commons.map fun n => (l.common n,(commonSize x n).1,true)
 
 /-- The program doesn't write the 8 bytes at `a`, which hold an address for its code. -/
@@ -459,12 +460,69 @@ def Linked (o s n : Nat) (r : Reloc) : Prop :=
         (∀ i < c.code.length, (∀ f ∈ c.field, i < f.1 ∨ f.1+4 ≤ i) → l.memory b (a+i) = some (.byte (c.code[i]!))) ∧
         ∀ f ∈ c.field, means f.2.1 (a+f.1) (r.addend+f.2.2)
 
-/-- Byte `i` of a section belongs to a relocation, so it isn't simply copied. -/
+/-- Byte `i` of a section belongs to a relocation, or to the length or the distance at the start of an unwind record,
+so it isn't simply copied. -/
 def Layout.relocated (o s i : Nat) : Prop :=
+  (∃ f ∈ (x.at_ (o,s)).records x[o]!, f.start ≤ i ∧ i < f.start+if f.shared.isSome then 8 else 4) ∨
   ∃ q ∈ x[o]!.relocs[s]!.zipIdx, let r := q.1
     match l.change x o s q.2 with
     | some c => r.offset ≤ i+c.back ∧ i+c.back < r.offset+c.code.length
     | none => ∃ f ∈ formula r.kind, r.offset ≤ i ∧ i < r.offset+f.2.1
+
+/-! ### Unwinding -/
+
+/-- The code that a record of the inputs describes: its first address and its size. The record names it with a
+relocation behind the first 8 bytes, and the size follows in as many bytes. -/
+def Layout.covers (o s : Nat) (f : Frame) (code size : Nat) : Prop :=
+  f.shared.isSome = true ∧ ∃ r ∈ x[o]!.relocs[s]!, r.offset = f.start+8 ∧ ∃ to i kind n,
+    Refers x o r.symbol (.inside to.1 to.2 i) kind ∧ to ∈ l.kept ∧ (formula r.kind).map (·.2.1) = some n ∧
+    code = l.place to.1 to.2 (i+(r.addend.toNat)) ∧ size = num x[o]!.bytes ((x.at_ (o,s)).offset+f.start+8+n) n
+
+/-- The records in memory at these addresses follow each other from `a`, up to a length of zero. -/
+def Stream (m : Memory) : (a : Nat) → List Nat → Prop
+  | a, [] => m.number a 4 = some 0
+  | a, p :: ps => p = a ∧ ∃ n ∈ m.number a 4, n ≠ 0 ∧ Stream m (a+4+n) ps
+
+/-- The code of a record in memory, as compilers and linkers write it today: a distance of 4 bytes, then the size. -/
+def Memory.code (m : Memory) (p : Nat) : Option (Nat × Nat) := do
+  return (← m.names (p+8) 4 0,← m.number (p+12) 4)
+
+/-- With these records, an unwinder finds the right one wherever it stops in a function of the inputs from file `first` on.
+Any other records are for other code. -/
+def Unwinds (first : Nat) (records : List Nat) : Prop :=
+  ∀ q, first ≤ q.1 → q.1 < x.size → q.2 < x[q.1]!.sections.size → dropped x q.1 q.2 = false → ∀ f ∈ (x.at_ q).records x[q.1]!, ∀ code size,
+    l.covers x q.1 q.2 f code size → size ≠ 0 → let p := l.place q.1 q.2 f.start
+      q ∈ l.kept ∧ l.omits q.1 q.2 f.start = false ∧ p ∈ records ∧
+      ∀ r ∈ records, r = p ∨ (l.memory b).number (r+4) 4 = some 0 ∨
+        ∃ c ∈ (l.memory b).code r, c.1+c.2 ≤ code ∨ code+size ≤ c.1
+
+/-- The table for `--eh-frame-hdr`: the version and encodings, the start of the records, their number, and rows with the
+distances from the table to some code and to its record. The rows are sorted, so that an unwinder can search them. -/
+def Indexed (m : Memory) (a : Nat) (records : List Nat) : Prop :=
+  m.number a 4 = some 0x3b031b01 ∧ m.number (a+8) 4 = some records.length ∧
+  let row := fun i => (m.number (a+12+8*i) 4).map fun d => (d+2^31) % 2^32
+  (∀ i, i+1 < records.length → ∃ c ∈ row i, ∃ d ∈ row (i+1), c < d) ∧
+  ∀ r ∈ records.zipIdx, ∃ d ∈ m.number (a+12+8*r.2) 4, ∃ e ∈ m.number (a+16+8*r.2) 4, ∃ c ∈ m.code r.1,
+    c.1 = (a+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 ∧ r.1 = (a+e+if e < 2^31 then 0 else 2^64-2^32) % 2^64
+
+/-! ### All together -/
+
+/-- What the command asks for, apart from the files. -/
+structure Request where
+  entry : List Nat
+  /-- `--gc-sections`: a section that nothing needs may be missing. -/
+  collect : Bool
+  /-- `--eh-frame-hdr` -/
+  index : Bool
+
+/-- The section stays even if nothing refers to it and the command collects sections: a note, a part of the startup
+code, a constructor, or one with SHF_GNU_RETAIN. -/
+def Section.stays (s : Section) : Bool :=
+  s.flags &&& 0x200000 != 0 || s.kind == 7 ||
+    (families ++ [".init",".fini",".ctors",".dtors"].map ascii).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name
+
+/-- Linkers make one note of properties out of those of all files. -/
+def Section.property (s : Section) : Bool := s.name == ascii ".note.gnu.property"
 
 /-- Data that nothing writes once the program runs. -/
 def settled (name : List Nat) : Bool :=
@@ -472,14 +530,15 @@ def settled (name : List Nat) : Bool :=
     name == n || (n ++ [46]).isPrefixOf name
 
 /-- `b` is the program that these files make, with its parts at the places in `l`. -/
-structure Program (entry : List Nat) : Prop where
+structure Program (c : Request) : Prop where
   kept : l.kept.Nodup ∧ ∀ q ∈ l.kept, q.1 < x.size ∧ q.2 < x[q.1]!.sections.size ∧ (x.at_ q).loaded = true ∧ dropped x q.1 q.2 = false
   /-- Each section is in one piece, except between the entries of a mergeable one. -/
   whole : ∀ q ∈ l.kept, let s := x.at_ q
     ∀ i < s.size, cut x[q.1]! s (i+1) = false →
-      l.place q.1 q.2 (i+1) = l.place q.1 q.2 i+1 ∧ l.omits q.1 q.2 (i+1) = l.omits q.1 q.2 i
-  omitted : ∀ q ∈ l.kept, (x.at_ q).merges = false → ∀ i ≤ (x.at_ q).size, l.omits q.1 q.2 i = false
+      l.place q.1 q.2 (i+1) = l.place q.1 q.2 i+1 ∧ (s.frames = true ∨ l.omits q.1 q.2 (i+1) = l.omits q.1 q.2 i)
+  omitted : ∀ q ∈ l.kept, (x.at_ q).merges = false → (x.at_ q).frames = false → ∀ i ≤ (x.at_ q).size, l.omits q.1 q.2 i = false
   aligned : (∀ q ∈ l.kept, let s := x.at_ q
+      s.frames = false →
       ∀ i < s.size, l.omits q.1 q.2 i = false → i % max 1 s.align = 0 → i = 0 ∨ cut x[q.1]! s i = true → l.place q.1 q.2 i % max 1 s.align = 0) ∧
     ∀ n ∈ l.commons, l.common n % max 1 (commonSize x n).2 = 0
   /-- Its bytes are those of its file, or zeros, apart from the relocated ones. -/
@@ -488,7 +547,7 @@ structure Program (entry : List Nat) : Prop where
       l.memory b (l.place q.1 q.2 i) = some (.byte (if s.zeros then 0 else byte x[q.1]!.bytes (s.offset+i)))
   cleared : ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, l.memory b (l.common n+i) = some (.byte 0)
   /-- Every reference leads to its definition. -/
-  linked : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, Linked x b l q.1 q.2 r.2 r.1
+  linked : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x b l q.1 q.2 r.2 r.1
   /-- The program can write exactly its writable data and run its code, and it can't write code. -/
   allowed : (∀ q ∈ l.kept, let s := x.at_ q
       ¬(s.threads ∧ s.zeros) → ∀ i < s.size, l.omits q.1 q.2 i = false → let f := access b (l.place q.1 q.2 i)
@@ -499,7 +558,8 @@ structure Program (entry : List Nat) : Prop where
     let free := fun a n => a+n ≤ h.address/page*page ∨ (h.address+h.size)/page*page ≤ a
     (∀ q ∈ l.kept, let s := x.at_ q
       s.writes = true → settled s.name = false → free (l.start q) s.size) ∧ ∀ n ∈ l.commons, free (l.common n) (commonSize x n).1
-  /-- Different things have different addresses. Only equal entries of mergeable sections can share theirs. -/
+  /-- Different things have different addresses. Only equal entries of mergeable sections
+  and equal unwind records can share theirs. -/
   apart : (l.data x).Pairwise fun d e => d.1+d.2.1 ≤ e.1 ∨ e.1+e.2.1 ≤ d.1
   /-- Each thread gets a copy of the template, with zeros behind its stored bytes. -/
   threads : ∀ q ∈ l.kept, let s := x.at_ q
@@ -517,16 +577,31 @@ structure Program (entry : List Nat) : Prop where
   filled : l.choices.Pairwise fun c d => c.site+8 ≤ d.site ∨ d.site+8 ≤ c.site
   /-- A second address of an indirect function works like the function. -/
   stubs : ∀ f, ∀ a ∈ l.stub f, Jumps (l.memory b) a f
-  /-- An input asked for these sections to stay, with SHF_GNU_RETAIN. -/
-  retained : ∀ o < x.size, ∀ s < x[o]!.sections.size, let t := x.at_ (o,s)
-    t.loaded = true → t.flags &&& 0x200000 ≠ 0 → dropped x o s = false → (o,s) ∈ l.kept
+  /-- Nothing is missing, except for what a command with `--gc-sections` leaves out. -/
+  present : ∀ o < x.size, ∀ s < x[o]!.sections.size, let t := x.at_ (o,s)
+    t.loaded = true → t.size ≠ 0 → dropped x o s = false → t.property = false → t.frames = false →
+      c.collect = false ∨ t.stays = true → (o,s) ∈ l.kept
+  /-- An unwind record that isn't left out can lose or get padding at its end, which is zeros. Its length says so, and the
+  record of a function has the distance back to the shared record that its file gives it. -/
+  recorded : ∀ q ∈ l.kept, ∀ f ∈ (x.at_ q).records x[q.1]!, l.omits q.1 q.2 f.start = false →
+    let p := l.place q.1 q.2 f.start
+    ∃ stop, f.start+8 ≤ stop ∧ (l.memory b).number p 4 = some (stop-f.start-4) ∧
+      (∀ i, f.stop ≤ i → i < stop → l.memory b (p+(i-f.start)) = some (.byte 0)) ∧
+      (∀ i, f.start ≤ i → i < f.stop → l.omits q.1 q.2 i = decide (stop ≤ i) ∧
+        (stop ≤ i → byte x[q.1]!.bytes ((x.at_ q).offset+i) = 0)) ∧
+      ∀ c ∈ f.shared, l.omits q.1 q.2 c = false ∧ (l.memory b).holds (p+4) 4 .unsigned ((p+4 : Int)-l.place q.1 q.2 c)
+  /-- Startup code of the compiler gives the unwinder the records from a place in `.eh_frame` on. The files before it have none there. -/
+  registered : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!, ∀ o s i kind, Refers x q.1 r.symbol (.inside o s i) kind →
+    (x.at_ (o,s)).frames = true → ∃ records, Stream (l.memory b) (l.place o s i) records ∧ Unwinds x b l o records
+  /-- The unwinder finds the table through its program header. -/
+  indexed : c.index = true → ∃ h ∈ headers b, h.kind = 0x6474e550 ∧ ∃ records, Indexed (l.memory b) h.address records ∧ Unwinds x b l 0 records
   /-- The stack holds no code, unless some file asks for that or doesn't say. -/
   stack : (∃ h ∈ headers b, h.kind = 0x6474e551 ∧ h.flags % 2 = 0) ∨
     ∃ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).name = ascii ".note.GNU-stack" → (x.at_ (o,s)).code = true
   /-- The program starts at its entry symbol. -/
-  entry : ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = entry ∧ Refers x o i t kind ∧ l.Has x b t ∧ num b 24 8 = l.address x t
+  entry : ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = c.entry ∧ Refers x o i t kind ∧ l.Has x b t ∧ num b 24 8 = l.address x t
 
-/-- The file is a correct program for these objects and this entry symbol. -/
-def Correct (entry : List Nat) : Prop := Loads b ∧ Single x ∧ ∃ l, Program x b l entry
+/-- The file is a correct program for these objects and this request. -/
+def Correct (c : Request) : Prop := Loads b ∧ Single x ∧ ∃ l, Program x b l c
 
 end Short

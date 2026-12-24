@@ -1759,24 +1759,27 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 1. Bald's Rust meets the detailed description (streams 79 to 90, and those that 118 proposes).
 2. The detailed description implies the short one (this stream).
 
-**Next**
-- **The short description.** Say what is in memory after loading, and nothing about the file. Every section that the
-  program needs is there with its bytes and permissions. Every reference in it leads to the definition that the linker's rules choose,
-  or for an imported name to what the loader finds. Constructors run in order, each thread gets its copy of the thread-local block,
-  and unwinding finds the right record. Start with static programs, then PIEs, dynamic programs and shared libraries.
-- **The loader.** The description needs a small model of what the kernel and the dynamic loader do. Keep it short enough to compare with the ABI
-  by eye, and test it against real loaded processes.
+**Now:** [the short description](short-program.md) covers static x86-64 programs at a fixed address. It accepts files of GNU ld, LLD, Bald and
+the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 542 lines. Nothing is proved about it yet.
+Kevin Heavey has seen its plain words and wants the full version in this form.
+
+**Next**, in this order:
+- **Static programs.** Add `.ctors`, CREL, APX, thread-local accesses of the large code model, `--defsym` and `--wrap`.
 - **The command.** State which files, archive members and definitions a command selects as short rules, such as "an archive member is
-  loaded only if something needs it", and prove that the reference's code follows them.
+  loaded only if something needs it", and prove that the reference's code follows them. Then the list of files is no input any more.
+- **Other output.** Static PIEs and PIEs, dynamic programs and shared libraries: imports as the loader finds them, exports and versions,
+  copies, lazy calls, indirect functions, thread-local storage, constructors and destructors. The model of the dynamic loader has to be
+  short enough to compare with the ABI by eye, and tested against real processes.
+- **Proofs.** Prove that the detailed description implies the short one, for each kind of output as soon as 118 has stated it.
+  Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
+  Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
 - **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and
   prove that the parser reads them back.
-- **Strict enough.** Prove that two outputs which meet it for one command load as equivalent programs, up to the addresses. Say exactly
-  which freedom is left.
-- **Test it before proving much.** It has to accept files from Bald, GNU ld and LLD, and refuse damaged ones: change a relocated field, a
-  permission, a definition or the order of constructors, and see that each change is noticed.
-- **What it leaves out.** List in plain words what it does not cover, such as debug information, symbol tables that nothing loads, and the
-  text of errors. What it doesn't mention isn't guaranteed.
-- **Size.** Count the lines that it reaches, without proofs, with a script in the repository. Aim for fewer than 4,000.
+- **Last:** placement scripts, `-r` and other machines. Until then the description says that it doesn't cover them.
+
+Count the lines that it reaches with [ClaimSize](../verification/ClaimSize.lean) after each change, and stay below 4,000.
+
+The detailed description has to say that no two segments share a page. The present file check only separates their bytes, but the kernel maps whole pages.
 
 118 owns the detailed description. Agree on the names that both use, and tell 118 when a proof here needs a fact that is missing there.
 Prove nothing about Bald's Rust here, and don't change `BaldStages` or `BaldJoin`.

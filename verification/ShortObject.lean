@@ -42,6 +42,9 @@ def Section.threads (s : Section) : Bool := s.flags &&& 0x400 != 0
 /-- It is all zeros and has no bytes in the file. -/
 def Section.zeros (s : Section) : Bool := s.kind == 8
 
+/-- It has the records that lead an unwinder out of each function. -/
+def Section.frames (s : Section) : Bool := s.name == ".eh_frame".toList.map Char.toNat
+
 structure Symbol where
   name : List Nat
   bind : Nat
@@ -114,6 +117,25 @@ def readObject (b : ByteArray) (member : Bool) : Object :=
   let sections := readSections b
   let symbols := readSymbols b sections
   ⟨b,member,sections,symbols,(Array.range sections.size).map (readRelocs b sections),readGroups b sections symbols⟩
+
+/-- An unwind record: the bytes from `start` to `stop`. One for a function has the place of a shared record, which has none. -/
+structure Frame where
+  start : Nat
+  stop : Nat
+  shared : Option Nat
+  deriving Repr, DecidableEq
+
+/-- The records at the bytes `p` to `stop` of a file, as offsets from `base`. Each starts with its length. A length of zero ends them. -/
+def framesIn (b : ByteArray) (base stop : Nat) : (fuel p : Nat) → List Frame
+  | 0, _ => []
+  | fuel+1, p =>
+    let next := p+4+num b p 4
+    if stop < p+4 ∨ num b p 4 = 0 ∨ stop < next then [] else
+      let back := num b (p+4) 4
+      ⟨p-base,next-base,if back = 0 then none else some (p+4-back-base)⟩ :: framesIn b base stop fuel next
+
+def Section.records (o : Object) (s : Section) : List Frame :=
+  if s.frames then framesIn o.bytes s.offset (s.offset+s.size) s.size s.offset else []
 
 /-! ## Which definition a name has -/
 

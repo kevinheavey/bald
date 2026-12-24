@@ -17,6 +17,7 @@ This document covers the command and static x86-64 output. For the rest, see
 * [instruction relocations and audits](link-arch.md) for freestanding static AArch64, RV64,
   LoongArch64 and PowerPC64 ELFv2
 * [debug information, symbol tables and output options](link-output.md)
+* [what a correct program is, in short](short-program.md)
 * [the roadmap](lean-linker-roadmap.md) for what is missing
 
 ## The command

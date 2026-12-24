@@ -1,17 +1,21 @@
 import ShortCheck
 
-/-! `ShortMain ENTRY PROGRAM[,PROGRAM]... OBJECT... +MEMBER...` says for each program whether it is a correct link of these
+/-! `ShortMain ENTRY[,gc][,index] PROGRAM[,PROGRAM]... OBJECT... +MEMBER...` says for each program whether it is a correct link of these
 files. A plus marks a file that comes from an archive.
 
 `ShortMain --map PROGRAM FILE` writes what the model of the kernel puts into memory to a file, and prints the address, size and
-access of each segment. A test compares this with a process. -/
+access of each segment. A test compares this with a process.
+
+`ShortMain --same ENTRY[,gc][,index] PROGRAM,PROGRAM... OBJECT... +MEMBER...` finds the layout of the first program and checks all of them for it.
+
+`ShortMain --places ENTRY[,gc][,index] PROGRAM OBJECT... +MEMBER...` prints the address and size of each piece of a section in the program. -/
 open Short Short.Check
 
-def verify (g : Bound) (entry : List Nat) (path : String) : IO Bool := do
+def verify (g : Bound) (c : Request) (path : String) : IO Bool := do
   let b ← IO.FS.readBinFile path
   let r : Except String Layout := do
-    let l ← (solve g b entry).mapError ("search: " ++ ·)
-    check g b l entry
+    let l ← (solve g b c).mapError ("search: " ++ ·)
+    check g b l c
     return l
   match r with
   | .ok l =>
@@ -19,6 +23,30 @@ def verify (g : Bound) (entry : List Nat) (path : String) : IO Bool := do
     IO.println s!"correct {path}: {l.kept.length} sections, {n} references, {l.choices.length} resolvers"
     return true
   | .error e => IO.println s!"wrong {path}: {e}"; return false
+
+/-- Look only at the layout of the first program, and name the clause that fails for each. -/
+def compare (g : Bound) (c : Request) (paths : List String) : IO UInt32 := do
+  let first :: _ := paths | return 2
+  let l ← IO.ofExcept (solve g (← IO.FS.readBinFile first) c)
+  for path in paths do
+    match check g (← IO.FS.readBinFile path) l c with
+    | .ok _ => IO.println s!"correct {path}"
+    | .error e => IO.println s!"wrong {path}: {e}"
+  return 0
+
+def read (files : List String) : IO Inputs := files.toArray.mapM fun f => do
+  let member := f.startsWith "+"
+  return readObject (← IO.FS.readBinFile (if member then (f.drop 1).toString else f)) member
+
+def places (c : Request) (path : String) (x : Inputs) : IO Unit := do
+  let l ← IO.ofExcept (solve (bind x) (← IO.FS.readBinFile path) c)
+  for (o,s) in l.kept do
+    let t := x.at_ (o,s)
+    let mut first := 0
+    for i in [:t.size] do
+      if i+1 == t.size || l.place o s (i+1) != l.place o s i+1 then
+        unless t.threads && t.zeros || l.omits o s i do IO.println s!"{l.place o s first} {i+1-first}"
+        first := i+1
 
 def map (path out : String) : IO Unit := do
   let b ← IO.FS.readBinFile path
@@ -35,13 +63,17 @@ def map (path out : String) : IO Unit := do
   for c in (lists b) do IO.println s!"resolver {c.site} {c.resolver}"
   IO.FS.writeBinFile out bytes
 
+/-- `ENTRY`, with `,gc` for `--gc-sections` and `,index` for `--eh-frame-hdr`. -/
+def request (s : String) : Request :=
+  let words := s.splitOn ","
+  ⟨ascii (words.headD ""),words.contains "gc",words.contains "index"⟩
+
 def main : List String → IO UInt32
   | ["--map",path,out] => do map path out; return 0
-  | entry :: paths :: files => do
-    let x ← files.toArray.mapM fun f => do
-      let member := f.startsWith "+"
-      return readObject (← IO.FS.readBinFile (if member then (f.drop 1).toString else f)) member
-    let g := bind x
-    let ok ← (paths.splitOn ",").mapM (verify g (ascii entry))
+  | "--places" :: c :: path :: files => do places (request c) path (← read files); return 0
+  | "--same" :: c :: paths :: files => do compare (bind (← read files)) (request c) (paths.splitOn ",")
+  | c :: paths :: files => do
+    let g := bind (← read files)
+    let ok ← (paths.splitOn ",").mapM (verify g (request c))
     return if ok.all id then 0 else 1
-  | _ => do IO.eprintln "usage: ShortMain ENTRY PROGRAM[,PROGRAM]... OBJECT... [+MEMBER]..."; return 2
+  | _ => do IO.eprintln "usage: ShortMain ENTRY[,gc][,index] PROGRAM[,PROGRAM]... OBJECT... [+MEMBER]..."; return 2

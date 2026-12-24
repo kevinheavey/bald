@@ -12,6 +12,7 @@ from pathlib import Path
 import random
 import re
 import shlex
+import shutil
 import signal
 import struct
 import subprocess
@@ -142,12 +143,13 @@ class Test:
             (directory / name).mkdir()
             script = directory / name / "ld"
             program, *options = shlex.split(path)
-            script.write_text(f'#!/bin/sh\nexec {shlex.join([str(Path(program).absolute()), *options])} "$@"\n')
+            script.write_text(f'#!/bin/sh\nexec {shlex.join([shutil.which(program), *options])} "$@"\n')
             script.chmod(0o755)
 
-    def verify(self, paths, files, entry="_start"):
-        """Whether each file is correct, with the reason if it isn't."""
-        out = run(self.main, entry, ",".join(map(str, paths)), *files, ok=False).stdout.splitlines()
+    def verify(self, paths, files, request="_start", same=False):
+        """Whether each file is correct, with the reason if it isn't. With `same`, each has to be correct for the
+        layout of the first one. Otherwise the layout is searched for in each."""
+        out = run(self.main, *["--same"]*same, request, ",".join(map(str, paths)), *files, ok=False).stdout.splitlines()
         assert len(out) == len(paths), out
         return ["" if line.startswith("correct ") else line for line in out]
 
@@ -158,7 +160,7 @@ class Test:
         p = run(command[0], f"-B{self.directory / linker}", *command[1:], *trace, "-o", path, cwd=self.directory)
         return path, selected(p.stdout+p.stderr, self.directory)
 
-    def accept(self, name, *command, status):
+    def accept(self, name, *command, status, request="_start"):
         """Every linker makes a program that runs and that the description accepts."""
         def one(linker):
             path, files = self.link(name, linker, *command)
@@ -166,26 +168,31 @@ class Test:
             if linker in ("bald", "lean"):
                 files = self.link(f"{name}.for-{linker}", "bfd", *command)[1]
             assert run(path, ok=False).returncode == status, path
-            reason, = self.verify([path], files)
+            reason, = self.verify([path], files, request)
             assert not reason, reason
             return path, files
         with ThreadPoolExecutor(2) as pool:
             return dict(zip(self.linkers, pool.map(one, self.linkers)))
 
-    def refuse(self, path, files, copies):
-        """Each damaged copy is refused, for the reasons in the result. `copies` are names with contents."""
+    def refuse(self, path, files, copies, request="_start"):
+        """Some clause fails for each damaged copy, at the true layout. The result names them. `copies` are names with contents."""
         paths = []
         for name, b in copies:
             assert b != path.read_bytes(), name
             paths.append(self.directory / f"{path.name}-{name}")
             paths[-1].write_bytes(b)
-        good, *bad = self.verify([path, *paths], files)
+        good, *bad = self.verify([path, *paths], files, request, same=True)
         assert not good, good
         for p in paths:
             p.unlink()
         for (name, _), reason in zip(copies, bad):
             assert reason, f"accepted {path.name} with {name}"
         return [f"  {path.name} with {name}: {reason.split(': ', 1)[1]}" for (name, _), reason in zip(copies, bad)]
+
+    def refuse_all(self, made, damage, request="_start"):
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            for lines in pool.map(lambda link: self.refuse(*link, list(damage(link[0])), request), made.values()):
+                print("\n".join(lines))
 
 
 def damaged(path):
@@ -311,21 +318,33 @@ def loaded(main, path, directory):
         os.waitpid(pid, 0)
 
 
-def flips(test, path, files, count, seed):
-    """Change random loaded bytes. Those that the description accepts have to lie outside of every section, and are counted."""
+def flips(test, path, files, count, seed, status):
+    """Change each byte in a section, and random loaded ones outside. A copy that the description accepts runs like the original.
+    For the original layout, only bytes outside of every section can change."""
     b = path.read_bytes()
-    choices = [i for h in segments_of(b) for i in range(max(h[3], 0x40+56*len(headers(b))), h[3]+h[6])]
-    picks = sorted(random.Random(seed).sample(choices, min(count, len(choices))))
+    places = [tuple(map(int, line.split())) for line in run(test.main, "--places", "_start", path, *files).stdout.splitlines()]
+    used = {position(b, a+i) for a, n in places for i in range(n) if any(h[4] <= a+i < h[4]+h[6] for h in segments_of(b))}
+    start = 0x40+56*len(headers(b))
+    others = [i for h in segments_of(b) for i in range(max(h[3], start), h[3]+h[6]) if i not in used]
+    picks = sorted(used.union(random.Random(seed).sample(others, min(count, len(others)))))
     paths = []
     for i in picks:
         c = bytearray(b)
         c[i] ^= 1 << random.Random(seed+i).randrange(8)
         paths.append(test.directory / f"{path.name}-flip{i}")
         paths[-1].write_bytes(c)
-    free = [i for i, reason in zip(picks, test.verify(paths, files)) if not reason]
+        paths[-1].chmod(0o755)
+    _, *same = test.verify([path, *paths], files, same=True)
+    wrong = {i for i, reason in zip(picks, same) if reason}
+    assert used and wrong == used, (path, sorted(map(hex, wrong ^ used)))
+    accepted = [(i, p) for i, p, reason in zip(picks, paths, test.verify(paths, files)) if not reason]
+    for i, p in accepted:
+        assert run(p, ok=False).returncode == status, (path, hex(i))
     for p in paths:
         p.unlink()
-    return picks, free
+    moved = [hex(i) for i, _ in accepted if i in used]
+    print(f"  {path.name}: all {len(used)} changed bytes of sections are wrong for the layout, and {len(picks)-len(used)} others are not. "
+          f"With another layout, {len(moved)} of the {len(used)} are right too, and these programs run alike: {' '.join(moved)}")
 
 
 def part_c(test, d):
@@ -333,9 +352,7 @@ def part_c(test, d):
     made = test.accept("c", "gcc", "-static", "first.o", "second.o", status=224)
     for path, _ in made.values():
         loaded(test.main, path, d)
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
-        for lines in pool.map(lambda link: test.refuse(*link, list(damaged(link[0]))), made.values()):
-            print("\n".join(lines))
+    test.refuse_all(made, damaged)
     # The same objects in another order: other constructors and another winner.
     path, files = made["bfd"]
     a, c = (next(i for i, f in enumerate(files) if f.endswith(n)) for n in ("first.o", "second.o"))
@@ -346,21 +363,49 @@ def part_c(test, d):
 
 
 def part_gc(test, d):
-    test.accept("gc", "gcc", "-static", "-Wl,--gc-sections", "first.o", "second.o", status=224)
+    test.accept("gc", "gcc", "-static", "-Wl,--gc-sections", "first.o", "second.o", status=224, request="_start,gc")
 
 
 def part_bare(test, d):
     for path, files in test.accept("bare", "gcc", "-static", "-nostdlib", "-Wl,--build-id=none", "bare.o", status=40).values():
         loaded(test.main, path, d)
-        picks, free = flips(test, path, files, 400, 1)
-        print(f"  {path.name}: {len(picks)-len(free)} of {len(picks)} changed bytes refused, the others at {[hex(i) for i in free[:60]]}")
+        flips(test, path, files, 200, 1, 40)
+
+
+def unwinding(path):
+    """Copies with one fault in the search table for unwinding or in the record of `main`, which has a handler."""
+    b, main = path.read_bytes(), symbols(path)["main"]
+    offset, a = next((h[3], h[4]) for h in headers(b) if h[1] == 0x6474e550)
+    count, = struct.unpack_from("<I", b, offset+8)
+    rows = [struct.unpack_from("<ii", b, offset+12+8*i) for i in range(count)]
+    i = next(i for i, row in enumerate(rows) if a+row[0] == main)
+    record = position(b, a+rows[i][1])
+
+    def change(place, new):
+        c = bytearray(b)
+        c[place:place+len(new)] = new
+        return bytes(c)
+
+    yield "the record of another function in the table", change(offset+16+8*i, struct.pack("<i", rows[i+1][1]))
+    yield "two rows of the table swapped", change(offset+12+8*i, struct.pack("<iiii", *rows[i+1], *rows[i]))
+    yield "a row too few in the table", change(offset+8, struct.pack("<I", i))
+    yield "a record that starts one byte late", change(record+8, struct.pack("<i", struct.unpack_from("<i", b, record+8)[0]+1))
+    yield "a record for one byte less", change(record+12, struct.pack("<I", struct.unpack_from("<I", b, record+12)[0]-1))
+    yield "another handler table", change(record+17, struct.pack("<i", struct.unpack_from("<i", b, record+17)[0]+4))
+    yield "another instruction for the unwinder", change(record+21, bytes([b[record+21] ^ 1]))
+    yield "another shared record", change(record+4, struct.pack("<I", struct.unpack_from("<I", b, record+4)[0]+4))
 
 
 def part_cxx(test, d):
     test.accept("cxx", "g++", "-static", "main.o", status=0)
 
 
-PARTS = {"c": part_c, "gc": part_gc, "bare": part_bare, "cxx": part_cxx}
+def part_table(test, d):
+    made = test.accept("table", "g++", "-static", "-Wl,--eh-frame-hdr", "main.o", status=0, request="_start,index")
+    test.refuse_all(made, unwinding, "_start,index")
+
+
+PARTS = {"c": part_c, "gc": part_gc, "bare": part_bare, "cxx": part_cxx, "table": part_table}
 
 
 def main():

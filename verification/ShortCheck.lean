@@ -76,7 +76,13 @@ structure State where
   stubs : HashMap Nat Nat := {}
   changed : HashMap (Nat × Nat × Nat) Nat := {}
   gap : Nat := 0
+  /-- The starts of sections as the symbol table of the file has them. -/
+  expected : HashMap (Nat × Nat) Nat := {}
+  /-- The bytes of the file's memory that sections have. -/
+  used : HashMap Nat Unit := {}
   omitted : HashMap (Nat × Nat × Nat) Unit := {}
+  /-- Where the padding of an unwind record starts that is left out. -/
+  short : HashMap (Nat × Nat × Nat) Nat := {}
   todo : List (Nat × Nat × Nat) := []
 
 abbrev Solve := StateT State (Except String)
@@ -92,7 +98,15 @@ def keep (o s : Nat) : Solve Unit := do
   let t := g.x.at_ (o,s)
   unless t.loaded do throw s!"a reference to {describe g (o,s)}, which is not loaded"
   let mut entries := #[]
-  if t.merges then
+  if t.frames then
+    let mut last := 0
+    let mut rows := t.records g.x[o]!
+    for i in [:t.size+1] do
+      if let f :: rest := rows then if f.stop == i then
+        last := i
+        rows := rest
+      entries := entries.push last
+  else if t.merges then
     let mut last := 0
     for i in [:t.size+1] do
       if i != 0 && cut g.x[o]! t i then last := i
@@ -101,7 +115,7 @@ def keep (o s : Nat) : Solve Unit := do
   modify fun z => { z with
     kept := z.kept.insert (o,s) ()
     order := z.order.push (o,s)
-    entries := if t.merges then z.entries.insert (o,s) found else z.entries }
+    entries := if t.merges || t.frames then z.entries.insert (o,s) found else z.entries }
 
 /-- Byte `i` of the section is at `a`. -/
 def put (o s i a : Nat) : Solve Unit := do
@@ -109,17 +123,77 @@ def put (o s i a : Nat) : Solve Unit := do
   let e := match (← get).entries[(o,s)]? with
     | some es => es[i]?.getD 0
     | none => 0
+  if a < 4096 then throw s!"{describe g (o,s)}+{i} would be at {a}"
   -- A symbol can lie outside of its section, as in a loop that counts from before an array.
   let base := (a+2^64-(i-e)) % 2^64
   match (← get).places[(o,s,e)]? with
   | some old => if old != base then throw s!"{describe g (o,s)}+{e} is at both {old} and {base}"
-  | none => modify fun z => {z with places := z.places.insert (o,s,e) base, todo := (o,s,e) :: z.todo}
+  | none =>
+    let t := g.x.at_ (o,s)
+    modify fun z => { z with
+      places := z.places.insert (o,s,e) base
+      todo := (o,s,e) :: z.todo
+      used := if t.merges || t.frames || t.threads && t.zeros then z.used else (List.range t.size).foldl (fun u i => u.insert (base+i) ()) z.used }
+
+/-- For each byte of a section, whether a linker can change it. -/
+def open_ (o s : Nat) : Array Bool := Id.run do
+  let t := g.x.at_ (o,s)
+  let mut out := Array.replicate t.size false
+  for r in g.x[o]!.relocs[s]! do
+    let (first,n) := if [9,19,20,22,34,35,41,42].contains r.kind then (r.offset-4,20) else (r.offset,(formula r.kind).elim 4 fun f => f.2.1)
+    for i in [first:first+n] do out := out.setIfInBounds i true
+  return out
 
 def matches_ (o s a : Nat) : Bool :=
   let t := g.x.at_ (o,s)
-  let rs := g.x[o]!.relocs[s]!
-  (List.range t.size).all fun i => rs.any (fun r => r.offset ≤ i && i < r.offset+8) ||
+  let free := open_ g o s
+  (List.range t.size).all fun i => free[i]! ||
     m (a+i) == some (.byte (if t.zeros then 0 else byte g.x[o]!.bytes (t.offset+i)))
+
+/-- The addresses of names in the symbol table of a file, as a hint. Local names have to be unique. -/
+def hints : HashMap (List Nat) Nat :=
+  let t : HashMap (List Nat) (Nat × Bool) := (readSymbols b (readSections b)).foldl (fun t s =>
+    if s.place == 0 || s.kind == 3 || s.kind == 4 then t else
+      let a := if s.kind == 6 then s.value+(template b).elim 0 (·.address) else s.value
+      if s.bind != 0 then t.insert s.name (a,true) else t.insert s.name (a,!t.contains s.name)) {}
+  t.fold (fun u n (a,once) => if once then u.insert n a else u) {}
+
+/-- Where the names in the file say that sections start. A local name has to be unique in the inputs too. -/
+def expect : HashMap (Nat × Nat) Nat := Id.run do
+  let known := hints b
+  let mut times : HashMap (List Nat) Nat := {}
+  let own := fun (y : Symbol) => y.bind == 0 && y.place != 0 && y.kind != 3 && y.kind != 4
+  for o in g.x do for y in o.symbols do
+    if own y then times := times.insert y.name (times.getD y.name 0+1)
+  let mut out := {}
+  for o in [:g.x.size] do for i in [:g.x[o]!.symbols.size] do
+    let y := g.x[o]!.symbols[i]!
+    if y.extended || y.place == 0 || y.place ≥ 0xff00 || g.drops[o]![y.place]! then continue
+    if if own y then times.getD y.name 0 == 1 && !g.globals.contains y.name else (g.globals[y.name]?).any (fun w => w.2 == (o,i)) then
+      if let some a := known[y.name]? then out := out.insert (o,y.place) (a-y.value)
+  return out
+
+/-- If the section is at `a`, its simple fields lead to the places that are known already, or to
+contents that fit, as far as `depth` allows. -/
+def agrees (z : State) : (depth : Nat) → (o s a : Nat) → Bool
+  | depth, o, s, a =>
+  g.x[o]!.relocs[s]!.all fun r =>
+    match g.refers o r.symbol, formula r.kind with
+    | some (.inside p t i,kind), some (f,n,_) =>
+      if kind == 10 || (g.x.at_ (p,t)).merges || !([Formula.plain,.relative,.call].contains f) then true else
+        match m.number (a+r.offset) n with
+        | none => false
+        | some v =>
+          let far := if f == Formula.plain then (0 : Int) else a+r.offset
+          match z.places[(p,t,0)]? <|> z.expected[(p,t)]? with
+          | some q => v == (((q+i : Nat) + r.addend - far) % 256^n).toNat
+          | none =>
+            let to := (((if f != Formula.plain && v ≥ 256^n/2 then (v : Int)-256^n else v) - r.addend + far - i) % 2^64).toNat
+            (g.x.at_ (p,t)).size == 0 || to % max 1 (g.x.at_ (p,t)).align == 0 && (m to).isSome &&
+              match depth with
+              | 0 => true
+              | depth+1 => matches_ g m p t to && agrees z depth p t to
+    | _, _ => true
 
 def members (name : List Nat) : List (Nat × Nat) :=
   ((List.range g.x.size).flatMap fun o => (List.range g.x[o]!.sections.size).filterMap fun s =>
@@ -135,9 +209,10 @@ def placeRow (name : List Nat) (a : Nat) : Solve Unit := do
   let mut out := []
   while !left.isEmpty do
     let place := fun (q : Nat × Nat) => up (max 1 (g.x.at_ q).align) at_
-    let known := (← get).places
+    let z ← get
+    let known := z.places
     let some q := (left.find? fun q => known[(q.1,q.2,0)]? == some (place q)) <|>
-      (left.find? fun q => !known.contains (q.1,q.2,0) && matches_ g m q.1 q.2 (place q)) | throw s!"no order for the row {show_ name}"
+      (left.find? fun q => !known.contains (q.1,q.2,0) && matches_ g m q.1 q.2 (place q) && agrees g m z 2 q.1 q.2 (place q)) | throw s!"no order for the row {show_ name}"
     put g q.1 q.2 0 (place q)
     at_ := place q+(g.x.at_ q).size
     out := q :: out
@@ -254,6 +329,7 @@ def fill : Solve Unit := do
   let mut index : HashMap Nat (List Nat) := {}
   let mut built := false
   for q in (← get).order do
+    if (g.x.at_ q).frames then continue
     if let some es := (← get).entries[q]? then
       let t := g.x.at_ q
       let mut e := 0
@@ -282,6 +358,122 @@ def fill : Solve Unit := do
           | none => modify fun z => {z with omitted := z.omitted.insert (q.1,q.2,e) ()}
         e := stop
 
+/-! ### Unwind records -/
+
+/-- The addresses of the records from `a` on. -/
+def stream : (fuel a : Nat) → List Nat
+  | 0, _ => []
+  | fuel+1, a => match m.number a 4 with
+    | some 0 | none => []
+    | some n => a :: stream fuel (a+4+n)
+
+def signed32 (a d : Nat) : Nat := (a+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64
+
+/-- The records of the search table. -/
+def tabled (a : Nat) : List Nat :=
+  (List.range ((m.number (a+8) 4).getD 0)).map fun i => signed32 a ((m.number (a+16+8*i) 4).getD 0)
+
+/-- Every list of records that an unwinder can get: those that the startup code registers, and the table. -/
+def recordLists (index : Bool) : Solve (List (Nat × List Nat)) := do
+  let z ← get
+  let mut out := []
+  for (o,s) in z.order do
+    if (g.x.at_ (o,s)).frames then
+      for ((p,t,i),a) in z.places do if (p,t) == (o,s) && i == 0 && (g.x.at_ (o,s)).records g.x[o]! == [] then out := (o,stream m 1000000 a) :: out
+  if index then
+    if let some h := (headers b).find? (·.kind == 0x6474e550) then out := (0,tabled m h.address) :: out
+  return out
+
+/-- The place of the code that a record of the inputs is for, with its section, and its size. -/
+def coverage (o s : Nat) (f : Frame) : Option ((Nat × Nat × Nat) × Nat) := do
+  guard f.shared.isSome
+  let r ← g.x[o]!.relocs[s]!.find? (·.offset == f.start+8)
+  let (_,n,_) ← formula r.kind
+  match (← g.refers o r.symbol).1 with
+  | .inside p t i => some ((p,t,i+r.addend.toNat),num g.x[o]!.bytes ((g.x.at_ (o,s)).offset+f.start+8+n) n)
+  | _ => none
+
+/-- Place the records of the functions in the program. Their handlers can bring more functions into it. -/
+def frames (index : Bool) : (fuel : Nat) → Solve Unit
+  | 0 => throw "too many unwind records"
+  | fuel+1 => do
+    let lists ← recordLists g b m index
+    if lists.isEmpty then return
+    let mut codes : HashMap Nat Nat := {}
+    let first := (lists.map (·.1)).foldl min g.x.size
+    for r in lists.flatMap (·.2) do
+      if m.number (r+4) 4 != some 0 then if let some (c,_) := m.code r then codes := codes.insert c r
+    let before := (← get).places.size
+    for o in [first:g.x.size] do for s in [:g.x[o]!.sections.size] do
+      let t := g.x.at_ (o,s)
+      if !t.frames || g.drops[o]![s]! then continue
+      for f in t.records g.x[o]! do
+        let some ((p,u,i),size) := coverage g o s f | continue
+        if size == 0 || (← get).places.contains (o,s,f.start) then continue
+        let some a := (← get).places[(p,u,0)]? | continue
+        let some r := codes[a+i]? | throw s!"no unwind record for {describe g (p,u)}+{i}"
+        put g o s f.start r
+        put g o s (f.shared.getD 0) (r+4-(m.number (r+4) 4).getD 0)
+    run g b m 1000000
+    if (← get).places.size != before then frames index fuel
+
+/-- Records that have no place are left out, and so is padding that the file doesn't have. -/
+def leaveFrames : Solve Unit := do
+  for q in (← get).order do
+    if (g.x.at_ q).frames then
+      let es := ((← get).entries[q]?.getD #[]).toList.eraseDups
+      for e in es do
+        if e < (g.x.at_ q).size && !(← get).places.contains (q.1,q.2,e) then modify fun z => {z with omitted := z.omitted.insert (q.1,q.2,e) ()}
+      for f in (g.x.at_ q).records g.x[q.1]! do
+        if let some a := (← get).places[(q.1,q.2,f.start)]? then
+          let stop := f.start+4+(m.number a 4).getD 0
+          if stop < f.stop then modify fun z => {z with short := z.short.insert (q.1,q.2,f.start) stop}
+
+/-! ### Sections that nothing refers to -/
+
+/-- Place all other sections that have to be there, by a global symbol or by their contents. Those with most to
+compare come first, since the references in them can lead to the others. Only the last step guesses the places of
+exception tables, which look alike, but to which the unwind records lead. -/
+def rest (c : Request) (guess tables : Bool) : Solve Unit := do
+  let mut left := []
+  for o in [:g.x.size] do for s in [:g.x[o]!.sections.size] do
+    let t := g.x.at_ (o,s)
+    if !t.loaded || t.size == 0 || g.drops[o]![s]! || t.property || t.frames || c.collect && !t.stays || (← get).kept.contains (o,s) then continue
+    let named := (← get).expected[(o,s)]?
+    if let some a := named then put g o s 0 a
+    else if t.merges then keep g o s
+    else left := (if t.zeros then 0 else (open_ g o s).foldl (fun n f => if f then n else n+1) 1,o,s) :: left
+  run g b m 1000000
+  if left.isEmpty || !guess then return
+  let mut index : HashMap Nat (List Nat) := {}
+  for h in loads b do for a in [h.address:h.address+h.size] do
+    if let some k := m.number a 4 then if k != 0 then index := index.alter k fun l => some (a :: l.getD [])
+  let access := (ready b []).access
+  let relro := (headers b).filter (·.kind == 0x6474e552)
+  for (_,o,s) in left.mergeSort fun p q => decide (p.1 ≥ q.1) do
+    let z ← get
+    let t := g.x.at_ (o,s)
+    if z.kept.contains (o,s) || !tables && (ascii ".gcc_except_table").isPrefixOf t.name then continue
+    let free := open_ g o s
+    let bytes := g.x[o]!.bytes
+    let fits := fun a => a % max 1 t.align == 0 && (access a &&& 2 == 2) == t.writes && (!t.code || access a &&& 1 == 1) &&
+      (!t.writes || settled t.name || relro.all fun h => a+t.size ≤ h.address/page*page || (h.address+h.size)/page*page ≤ a) &&
+      (List.range t.size).all (fun i => !z.used.contains (a+i)) && matches_ g m o s a && agrees g m z 1 o s a
+    let key := if t.zeros then none else (List.range (t.size-3)).find? fun i =>
+      (List.range 4).all (fun k => !free[i+k]!) && num bytes (t.offset+i) 4 != 0
+    let mut found := none
+    if t.zeros && t.threads then
+      if let some h := template b then found := some (up (max 1 t.align) (h.address+h.stored))
+    else match key with
+    | some i => found := ((index[num bytes (t.offset+i) 4]?.getD []).filterMap fun a => if i ≤ a then some (a-i) else none).find? fits
+    | none =>
+      for h in loads b do
+        for a in [h.address:h.address+h.size] do
+          if found.isNone && fits a then found := some a; break
+    let some a := found | throw s!"nothing like {describe g (o,s)}"
+    put g o s 0 a
+    run g b m 1000000
+
 /-- Where the entry with byte `i` starts. -/
 def State.entry (z : State) (o s i : Nat) : Nat :=
   match z.entries[(o,s)]? with
@@ -293,7 +485,9 @@ def State.layout (z : State) (choices : List Choice) : Layout where
   place o s i :=
     let e := z.entry o s i
     (z.places[(o,s,e)]?.getD 0+(i-e)) % 2^64
-  omits o s i := z.omitted.contains (o,s,z.entry o s i)
+  omits o s i :=
+    let e := z.entry o s i
+    z.omitted.contains (o,s,e) || (z.short[(o,s,e)]?).any (· ≤ i)
   commons := z.commons.toList.map (·.1)
   common n := z.commons[n]?.getD 0
   names n := z.names[n]?.getD 0
@@ -304,20 +498,21 @@ def State.layout (z : State) (choices : List Choice) : Layout where
   stub f := z.stubs[f]?
   changed o s n := z.changed[(o,s,n)]?
 
-def once (gap : Nat) (entry : List Nat) (choices : List Choice) : Except String State := do
+def once (gap : Nat) (c : Request) (choices : List Choice) : Except String State := do
   let m := (ready b choices).memory
-  let some (_,o,i) := g.globals[entry]? | throw "no entry point"
+  let some (_,o,i) := g.globals[c.entry]? | throw "no entry point"
   let some (t,kind) := g.refers o i | throw "no entry point"
   let act : Solve Unit := do
     meet g m t kind (.number (num b 24 8)) false
-    for o in [:g.x.size] do for s in [:g.x[o]!.sections.size] do
-      let t := g.x.at_ (o,s)
-      if t.loaded && t.flags &&& 0x200000 != 0 && !g.drops[o]![s]! && !(← get).kept.contains (o,s) then
-        throw s!"nothing leads to the retained {describe g (o,s)}"
     run g b m 1000000
+    for (guess,tables) in [(false,false),(true,false),(true,true)] do
+      frames g b m c.index 100
+      rest g b m c guess tables
+    frames g b m c.index 100
+    leaveFrames g m
     fill g b m
     run g b m 1000000
-  return (← act.run {gap}).2
+  return (← act.run {gap, expected := expect g b}).2
 
 /-- The section headers only help to guess where the list of resolvers is. The check compares it with the names. -/
 def lists (b : ByteArray) : List Choice :=
@@ -328,11 +523,11 @@ def lists (b : ByteArray) : List Choice :=
     if num b (p+4) 4 == 4 && num b (p+8) 8 &&& 2 != 0 then
       (List.range (num b (p+32) 8/24)).map fun i => ⟨word (a+24*i),word (a+24*i+16)⟩ else []
 
-def solve (entry : List Nat) : Except String Layout := do
+def solve (c : Request) : Except String Layout := do
   let choices := lists b
-  let z ← match once g b 0 entry choices with
+  let z ← match once g b 0 c choices with
     | .ok z => pure z
-    | .error e => (once g b ((template b).elim 0 fun h => threadPointer b-h.address) entry choices).mapError fun _ => e
+    | .error e => (once g b ((template b).elim 0 fun h => threadPointer b-h.address) c choices).mapError fun f => s!"{e}; or {f}"
   return z.layout choices
 
 /-! ## Testing the clauses -/
@@ -425,6 +620,31 @@ def serves (kept : HashMap (Nat × Nat) Unit) (a : Nat) : Purpose → Bool
         word a == c.site && word (a+8) == 37 && word (a+16) == c.resolver && (List.range 8).all fun i => access b (c.site+i) &&& 2 == 2
   | .row name last => (row g m l kept name none).any fun stop => a == if last then stop else l.first name
 
+/-- Both directions of `Unwinds`, with the records sorted by their code. -/
+def unwinds (kept : HashMap (Nat × Nat) Unit) (first : Nat) (records : List Nat) : Bool := Id.run do
+  let own := records.filter fun r => m.number (r+4) 4 != some 0
+  let there : HashMap Nat Unit := HashMap.ofList (own.map (·,()))
+  let mut spans := []
+  for r in own do
+    let some c := m.code r | return false
+    if c.2 != 0 then spans := c :: spans
+  if !distinct spans then return false
+  for o in [first:g.x.size] do for s in [:g.x[o]!.sections.size] do
+    let t := g.x.at_ (o,s)
+    if !t.frames || g.drops[o]![s]! then continue
+    for f in t.records g.x[o]! do
+      let some ((p,u,i),size) := coverage g o s f | continue
+      if size == 0 || !kept.contains (p,u) then continue
+      let r := l.place o s f.start
+      if !kept.contains (o,s) || l.omits o s f.start || !there.contains r || m.code r != some (l.place p u i,size) then return false
+  return true
+
+def indexed (a : Nat) : Bool :=
+  let n := (m.number (a+8) 4).getD 0
+  let row := fun i => ((m.number (a+12+8*i) 4).getD 0+2^31) % 2^32
+  m.number a 4 == some 0x3b031b01 && (List.range (n-1)).all (fun i => row i < row (i+1)) &&
+    (tabled m a).zipIdx.all fun (r,i) => (m.code r).any fun c => c.1 == signed32 a ((m.number (a+12+8*i) 4).getD 0)
+
 def loadable : Except String Unit := do
   let ls := loads b
   test (num b 0 6 == 0x0102464c457f && num b 16 2 == 2 && num b 18 2 == 62 && num b 54 2 == 56) "file header"
@@ -434,7 +654,7 @@ def loadable : Except String Unit := do
   test (distinct (ls.map fun h => (h.address/page*page,up page (h.address+h.size)-h.address/page*page))) "pages of segments"
   test (ls.any fun h => h.offset ≤ num b 32 8 && num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored) "program headers in memory"
 
-def check (l : Layout) (entry : List Nat) : Except String Unit := do
+def check (l : Layout) (c : Request) : Except String Unit := do
   let x := g.x
   let r := ready b l.choices
   let m := r.memory
@@ -462,6 +682,16 @@ def check (l : Layout) (entry : List Nat) : Except String Unit := do
     let name := describe g q
     let align := max 1 t.align
     let mut relocated := Array.replicate t.size false
+    let records := t.records x[o]!
+    let mut cuts := records.map (·.stop)
+    for f in records do
+      for i in [:if f.shared.isSome then 8 else 4] do relocated := relocated.setIfInBounds (f.start+i) true
+      if l.omits o s f.start then continue
+      let p := l.place o s f.start
+      let stop := f.start+4+(m.number p 4).getD 0
+      test (f.start+8 ≤ stop && (List.range (stop-f.stop)).all (fun i => m (p+(f.stop-f.start)+i) == some (.byte 0)) && (List.range (f.stop-f.start)).all fun i => let i := f.start+i
+        l.omits o s i == decide (stop ≤ i) && (i < stop || byte x[o]!.bytes (t.offset+i) == 0)) s!"{name}: length of the record at {f.start}, {f.stop-f.start-4} became {stop-f.start-4}"
+      test (f.shared.all fun c => !l.omits o s c && holds m (p+4) 4 .unsigned ((p+4 : Int)-l.place o s c)) s!"{name}: shared record"
     let mut gone := false
     for (r,n) in x[o]!.relocs[s]!.zipIdx do
       let where_ := s!"{name}, relocation {n}"
@@ -469,12 +699,12 @@ def check (l : Layout) (entry : List Nat) : Except String Unit := do
       let (first,size) : Nat × Nat := match c with
         | some c => (r.offset-c.back,c.code.length)
         | none => (r.offset,(formula r.kind).elim 0 fun f => f.2.1)
-      for i in [first:first+size] do relocated := relocated.set! i true
+      for i in [first:first+size] do relocated := relocated.setIfInBounds i true
       if gone then
         gone := false
         test (l.gone x o s n) s!"{where_}: not in the replaced code"
         continue
-      if r.kind == 0 then continue
+      if r.kind == 0 || (t.merges || t.frames) && l.omits o s r.offset then continue
       gone := c.any (·.call)
       let some (t,kind) := g.refers o r.symbol | throw s!"{where_}: no symbol"
       if let .open_ n weak := t then
@@ -499,21 +729,22 @@ def check (l : Layout) (entry : List Nat) : Except String Unit := do
           (List.range c.code.length).all (fun i => c.field.any (fun f => f.1 ≤ i && i < f.1+4) || m (a+i) == some (.byte c.code[i]!)) &&
           c.field.all fun f => good f.2.1 (a+f.1) (r.addend+f.2.2)) s!"{where_}: wrong value"
     let mut last := l.place o s 0
-    test (t.size == 0 || l.omits o s 0 || last % align == 0) s!"{name}: alignment"
+    test (t.size == 0 || t.frames || l.omits o s 0 || last % align == 0) s!"{name}: alignment"
     for i in [:t.size] do
       let p := last
       last := l.place o s (i+1)
-      let new := cut x[o]! t (i+1)
-      let lost := t.merges && l.omits o s i
+      let new := if t.frames then cuts.head? == some (i+1) else cut x[o]! t (i+1)
+      if new && t.frames then cuts := cuts.tail
+      let lost := (t.merges || t.frames) && l.omits o s i
       unless new || last == p+1 && (!t.merges || l.omits o s (i+1) == lost) do throw s!"{name}: not in one piece"
-      if new && i+1 < t.size && !l.omits o s (i+1) && (i+1) % align == 0 && last % align != 0 then throw s!"{name}: alignment of an entry"
+      if new && !t.frames && i+1 < t.size && !l.omits o s (i+1) && (i+1) % align == 0 && last % align != 0 then throw s!"{name}: alignment of an entry"
       if lost || t.threads && t.zeros then continue
       unless relocated[i]! || m p == some (.byte (if t.zeros then 0 else byte x[o]!.bytes (t.offset+i))) do
         throw s!"{name}: contents at byte {i}"
       let f := access p
       unless f &&& 4 == 4 && (f &&& 2 == 2) == t.writes && (!t.code || f &&& 1 == 1) && (!t.writes || f &&& 1 == 0) do
         throw s!"{name}: permissions {f}"
-    test (t.merges || !(List.range (t.size+1)).any (l.omits o s)) s!"{name}: missing part"
+    test (t.merges || t.frames || !(List.range (t.size+1)).any (l.omits o s)) s!"{name}: missing part"
     let start := l.start q
     test (!t.writes || settled t.name || free start t.size) s!"{name}: protected"
     if t.threads && t.size != 0 then
@@ -539,8 +770,16 @@ def check (l : Layout) (entry : List Nat) : Except String Unit := do
   test (distinct (l.choices.map fun c => (c.site,8))) "places for resolvers"
   for o in [:x.size] do for s in [:x[o]!.sections.size] do
     let t := x.at_ (o,s)
-    test (!t.loaded || t.flags &&& 0x200000 == 0 || g.drops[o]![s]! || kept.contains (o,s)) s!"retained {describe g (o,s)}"
-  let some (_,o,i) := g.globals[entry]? | throw "no entry point"
+    test (!t.loaded || t.size == 0 || g.drops[o]![s]! || t.property || t.frames || c.collect && !t.stays || kept.contains (o,s))
+      s!"missing {describe g (o,s)}"
+  for q in l.kept do
+    if (x.at_ q).frames && ((x.at_ q).records x[q.1]!).isEmpty then
+      test (unwinds g m l kept q.1 (stream m 1000000 (l.start q))) "registered unwind records"
+  if c.index then
+    let some h := (headers b).find? (·.kind == 0x6474e550) | throw "no table for unwinding"
+    test (indexed m h.address) "table for unwinding"
+    test (unwinds g m l kept 0 (tabled m h.address)) "unwind records in the table"
+  let some (_,o,i) := g.globals[c.entry]? | throw "no entry point"
   let some (t,_) := g.refers o i | throw "no entry point"
   test (num b 24 8 == l.address x t) "entry point"
 
