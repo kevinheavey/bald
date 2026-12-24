@@ -60,6 +60,7 @@ fi
 # An edit to a line that a mutation of the Lean catalogs replaces fails this.
 echo "check-before-commit: check-crates-aeneas --check"
 python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
+python3 scripts/test_crates_aeneas.py 2> /dev/null || fail "scripts/test_crates_aeneas.py"
 
 echo "check-before-commit: check-format"
 wait "$format" || {

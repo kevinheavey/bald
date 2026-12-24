@@ -103,6 +103,12 @@ Lean lists its lemmas in the clean build
 not skipped. Hence an edit can break other theorems without a report. Four
 more things keep a catalog short:
 
+With `AENEAS_CARGO_TARGET_DIR` set, runs share what Cargo compiled. A crate under
+mutation gets the version suffix `+edited`, so that no later run takes it for
+the shipped one. Cargo alone would: it names workspace crates by version and by
+their path in the workspace, and the shipped files are older than the output.
+[The test](../scripts/test_crates_aeneas.py) builds such a case.
+
 - One Lean process checks a translation, its observations and its proofs in turn,
   and so loads Aeneas and Mathlib once, which takes about a second. The crate as
   shipped passes through the same command first. If that fails, this crate and its

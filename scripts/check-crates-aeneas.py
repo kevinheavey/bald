@@ -393,6 +393,17 @@ def locked(lock):
             for block in lock.rstrip("\n").split("\n\n[[package]]\n")[1:]}
 
 
+def mark_edited(text, name):
+    """The version of a crate under mutation, in its manifest or a lock file. Cargo names compiled
+    crates and those that use them by version, so an edited crate cannot pass for the one as shipped
+    in a later run with the same target directory. Neither time nor path tells them apart: the shipped
+    files are older, and Cargo leaves out where the workspace is."""
+    text, count = re.subn(rf'(^name = "{re.escape(name)}"\n(?:(?!\[|version = ).*\n)*version = "[^"]*)"', r'\1+edited"', text, flags=re.M)
+    if count != 1:
+        raise ValueError(f"expected one version of {name}")
+    return text
+
+
 def workspace(package):
     """A manifest and lock file for one crate of the workspace and all that it can depend on."""
     manifest, lock = (ROOT / "Cargo.toml").read_text(), (ROOT / "Cargo.lock").read_text()
@@ -501,9 +512,9 @@ class Mode:
         used = "".join(f"{self.out / name / 'clean'}:" for name in crate["uses"])
         return f"{cwd}:{used}{self.shared.modules}:{self.reference}:{self.tools['libs']}"
 
-    def extract(self, name, crate, cwd, tree=None):
-        """Run Charon on the shared source tree through Cargo, or on `tree` with the
-        command that Cargo used, which is faster."""
+    def extract(self, name, crate, cwd, tree=None, edited=None):
+        """Run Charon on the shared source tree through Cargo, where the crate `edited` is under
+        mutation, or on `tree` with the command that Cargo used, which is faster."""
         cwd.mkdir(parents=True, exist_ok=True)
         stem = name.replace("-", "_")
         flags = [part for root in crate["roots"] for part in ("--start-from", root)]
@@ -527,6 +538,8 @@ class Mode:
             return
         # Charon runs Cargo twice, which takes a second each to read the whole workspace.
         manifest, lock = workspace(f"bald-{name}")
+        if edited:
+            lock = mark_edited(lock, edited)
         (self.tree / "Cargo.toml").write_text(manifest)
         (self.tree / "Cargo.lock").write_text(lock)
         log = self.run(self.tree, self.tools["charon"], "cargo", *flags, "--", "-vv",
@@ -735,14 +748,15 @@ class Mode:
         if copy.is_symlink():
             copy.unlink()
             shutil.copytree(ROOT / "crates" / copy.name, copy)
-        path = copy / file
-        original = path.read_text()
-        path.write_text(original.replace(row["before"], row["after"]))
+        manifest, path = copy / "Cargo.toml", copy / file
+        shipped = {path: path.read_text() for path in (manifest, path)}
+        path.write_text(shipped[path].replace(row["before"], row["after"]))
+        manifest.write_text(mark_edited(shipped[manifest], source))
         try:
-            self.extract(name, crate, cwd)
+            self.extract(name, crate, cwd, edited=source)
         finally:
-            # A new timestamp makes Cargo rebuild this crate for its next user.
-            path.write_text(original)
+            for path, text in shipped.items():
+                path.write_text(text)
         return pool.submit(self.judge, name, crate, row, cwd)
 
     def judge(self, name, crate, row, cwd):
@@ -805,6 +819,14 @@ def attempt(found, out, name, crate):
     return done.returncode == 0
 
 
+def cargo_target(base):
+    """The folder of a permanent target directory for this version of the script. Older
+    versions could leave edited crates beside it under the names of the shipped ones."""
+    if base and (old := [str(path) for path in Path(base).glob("cargo-*")]):
+        print(f"No longer used, and can be deleted: {' '.join(sorted(old))}", file=sys.stderr)
+    return base and str(Path(base) / "v2")
+
+
 def tools(fork):
     fork = fork.resolve()
     lean_dir = fork / "backends/lean"
@@ -826,7 +848,7 @@ def tools(fork):
         "charon": fork / "charon/bin/charon", "aeneas": fork / "bin/aeneas",
         "libs": read("lake", "env", "printenv", "LEAN_PATH", cwd=lean_dir),
         "lean": read("lean", "--print-prefix", cwd=lean_dir) + "/bin/lean",
-        "cargo_target": os.environ.get("AENEAS_CARGO_TARGET_DIR"),
+        "cargo_target": cargo_target(os.environ.get("AENEAS_CARGO_TARGET_DIR")),
     }
 
 
