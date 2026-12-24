@@ -15,7 +15,10 @@ pub struct Exports {
     pub mingw: bool,
     /// The name the export directory and the import library give the DLL.
     pub dll_name: Vec<u8>,
-    /// Sorted by object: each object's `/EXPORT` directive values in order.
+    /// The link exports every definition not excluded, so that `objects`
+    /// holds `-exclude-symbols` too (`export_values`).
+    pub automatic: bool,
+    /// Sorted by object: each object's `export_values`.
     /// Objects without any are absent.
     pub objects: Vec<(u32, Vec<Vec<u8>>)>,
     /// Once a patch has rebuilt the table: (target key, address-table cell
@@ -37,11 +40,26 @@ pub struct Link<'a> {
     /// Command-line and `.def` export requests, or `--export-all-symbols`
     /// and automatic exports.
     pub other_exports: bool,
+    /// `NewNames::exports_all`.
+    pub automatic: bool,
     pub dll_name: &'a [u8],
 }
 
-pub fn export_values<'a>(object: &'a bald_coff::CoffObject<'_>) -> impl Iterator<Item = &'a [u8]> + 'a {
-    object.directive_values(bald_coff_directive_option::DirectiveOption::Export)
+/// An object's `/EXPORT` directive values in order. If the link exports
+/// automatically, also its `-exclude-symbols`, first and closed by an empty
+/// value; nothing else reads those.
+pub fn export_values<'a>(
+    object: &'a bald_coff::CoffObject<'_>,
+    automatic: bool,
+) -> impl Iterator<Item = &'a [u8]> + 'a {
+    use bald_coff_directive_option::DirectiveOption::{ExcludeSymbols, Export};
+    let mut excluded = automatic
+        .then(|| object.directive_values(ExcludeSymbols).filter(|value| !value.is_empty()))
+        .into_iter()
+        .flatten()
+        .peekable();
+    let end = excluded.peek().map(|_| &b""[..]);
+    excluded.chain(end).chain(object.directive_values(Export))
 }
 
 impl Exports {
@@ -52,7 +70,7 @@ impl Exports {
         for (oi, object) in objects.iter().enumerate() {
             // Only where the table could be patched: other links skip the scan.
             input_edata |= eligible && (0..object.sections.len()).any(|si| object.section_name_at(si) == b".edata");
-            let values: Vec<Vec<u8>> = export_values(object).map(<[u8]>::to_vec).collect();
+            let values: Vec<Vec<u8>> = export_values(object, link.automatic).map(<[u8]>::to_vec).collect();
             if !values.is_empty() {
                 recorded.push((oi as u32, values));
             }
@@ -65,6 +83,7 @@ impl Exports {
                 )
                 && !input_edata,
             mingw: link.mingw,
+            automatic: link.automatic,
             dll_name: link.dll_name.to_vec(),
             objects: recorded,
             cells: None,
@@ -100,7 +119,10 @@ impl Exports {
         let Some(this) = this else {
             return put(out, 0);
         };
-        put(out, 1 | usize::from(this.patchable) << 1 | usize::from(this.mingw) << 2);
+        put(
+            out,
+            1 | usize::from(this.patchable) << 1 | usize::from(this.mingw) << 2 | usize::from(this.automatic) << 3,
+        );
         blob(out, &this.dll_name);
         put(out, this.objects.len());
         for (object, values) in &this.objects {
@@ -138,6 +160,7 @@ impl Exports {
         objects.is_sorted_by(|a, b| a.0 < b.0).then_some(Some(Exports {
             patchable: flags & 2 != 0,
             mingw: flags & 4 != 0,
+            automatic: flags & 8 != 0,
             dll_name,
             objects,
             cells,
@@ -254,6 +277,7 @@ fn new_names_round_trip() {
 fn round_trip() {
     let exports = Exports {
         patchable: true,
+        automatic: true,
         mingw: false,
         dll_name: b"a.dll".to_vec(),
         objects: vec![(1, vec![b"f".to_vec()]), (4, vec![b"g,DATA".to_vec(), b"h".to_vec()])],

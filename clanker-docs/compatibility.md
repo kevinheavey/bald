@@ -1669,9 +1669,10 @@ prefix and takes three bytes when replaced by a NOP.
   options or an input `.edata`; and any export change that may change archive
   selection (a recorded selection order).
 - **MinGW (GNU-style) links:**
-  - `--gc-sections` works with incremental layout. Fixed-layout edits can
-    patch the image when they preserve symbol and relocation relationships.
-    Other edits relink and recompute the live sections.
+  - `--gc-sections` works with the incremental layout: a patch works out what
+    the changed objects still need and brings in what they need anew
+    ([how](native-relinks.md#rust-debug-builds)). Code that an edit leaves
+    unused in an unchanged object stays until the next full link.
   - A replacement `-T` script controls whether an import-free image contains
     an `.idata` section. The default script and `INSERT` scripts retain GNU
     ld's null import descriptor.

@@ -207,12 +207,17 @@ impl Walk<'_, '_> {
             b"___gcc_personality_v0",
             b"_rust_eh_personality",
         ];
+        // Every definition is an export, a new one as well.
+        let exports_all = self.state.new_names.exports_all;
         for at in 0..self.objects.len() {
             let object = &self.objects[at].1;
             for section in 0..object.sections.len() {
                 let kept = if gnu_ld {
                     let name = object.section_name_at(section);
-                    bald_pe_gnu_reach::keep::section(name, false) || name.starts_with(b".idata")
+                    // `__start_NAME` keeps a section NAME, which the patch need not know.
+                    bald_pe_gnu_reach::keep::section(name, false)
+                        || name.starts_with(b".idata")
+                        || !name.starts_with(b".")
                 } else {
                     self.facts[at].roles[section].is_none()
                 };
@@ -227,7 +232,8 @@ impl Walk<'_, '_> {
                 let key = self.facts[at].keys[index];
                 let defines = external_definition(symbol).is_some()
                     || symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL && self.weak.contains_key(&key);
-                if defines && (directs || self.root(key) || FIXED.contains(&object.symbol_name(symbol))) {
+                if defines && (directs || exports_all || self.root(key) || FIXED.contains(&object.symbol_name(symbol)))
+                {
                     self.name(key, object.symbol_name(symbol));
                 }
             }

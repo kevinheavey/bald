@@ -352,8 +352,9 @@ pub fn forget(cache: &Path) {
 }
 
 /// Keep a copy of a side output, such as a PDB, beside `cache` under `suffix`.
+/// Cargo hard-links it as it does the output ([`retain_through_links`]).
 pub fn retain_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &str) {
-    keep::<false>(par, output, &bald_input_cache_io::side_file(cache, suffix), None, &[], None);
+    keep::<true>(par, output, &bald_input_cache_io::side_file(cache, suffix), None, &[], None);
 }
 
 /// Put a side output's kept copy back at `output` if it is gone. The caller

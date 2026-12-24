@@ -6,10 +6,6 @@ use bald_pe_incr_files::{state_check_path, state_path, uses_paths};
 use bald_pe_relink_input::InputBytes;
 use std::path::Path;
 
-/// Why a GNU PE patch with section GC declines but in place: for what the
-/// edit is (rustc's nearly always may), which spaces patches sooner.
-pub const LIVE_SET: &str = "the patch could change the GNU PE live section set";
-
 /// The output's chunk hashes, computed once and shared by the attempts.
 pub type Chunks = std::sync::Arc<bald_par::Once<Vec<u128>>>;
 
@@ -155,8 +151,6 @@ pub fn replace(
             c.saves.push((path, snapshot));
         }
         Ok(patched)
-    } else if c.request.gnu_gc() {
-        Err(LIVE_SET.into())
     } else {
         let paths = std::cell::OnceCell::new();
         let resolve = |name: &str| {

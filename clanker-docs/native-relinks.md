@@ -77,18 +77,26 @@ A patch of a link that removes unused code (`bald-pe-incr-live`) works like this
 - A name that the records do not explain links in full. So does a definition that goes while unused code still names it,
   as a full link reports an undefined symbol even there.
 
-Commits of three programs were replayed with `cargo build` for `x86_64-pc-windows-msvc` and default flags, on Linux with
+rustc writes `-exclude-symbols` for each hidden symbol of a `windows-gnu` object. It only matters to a link that exports
+every definition by itself, so otherwise a patch ignores changes to it.
+
+Commits of three programs were replayed with `cargo build` for two targets and default flags, on Linux with
 stand-in system libraries (2026-12-24). Each patched program was run under Wine beside a clean link of the same inputs,
 and none behaved differently.
 
-| Program | Links that could patch | Patched before | Patched now |
-| --- | --- | --- | --- |
-| hexyl | 16 | 0 | 12 |
-| ripgrep | 13 | 0 | 11 |
-| fd | 16 | 0 | 12 |
+| Program | Target | Links that could patch | Patched before | Patched now |
+| --- | --- | --- | --- | --- |
+| hexyl | msvc | 16 | 0 | 12 |
+| ripgrep | msvc | 13 | 0 | 11 |
+| fd | msvc | 16 | 0 | 12 |
+| hexyl | gnu | 19 | 0 | 10 |
+| ripgrep | gnu | 13 | 0 | 8 |
+| fd | gnu | 14 | 0 | 9 |
 
-The first link of each output directory and links that changed nothing are left out. All that did not patch are the
-second links of an output, which make the room. Cargo picks a new directory when `Cargo.lock` changes. Attempts were not spaced
+The first link of each output directory and links that changed nothing are left out. With MSVC all that did not patch are the
+second links of an output, which make the room. With GNU 10 are, and 9 others linked in full: an edit changed the size of the CRT's
+sorted tables (3), changed which archive members are needed or their order (4), or filled the room for base relocations (2).
+In the patched ripgrep, 134,305 addresses in 31,891 functions had the same function, file, line and inlined calls as in the clean link. Cargo picks a new directory when `Cargo.lock` changes. Attempts were not spaced
 (`BALD_INTERNAL_REPLACE_SPACING=0`), and by default the prediction from earlier link times also declines some in links of
 0.1 to 0.2 s, where a patch of the 40 to 50 codegen units that a commit changes takes about as long.
 Before, a Cargo binary's link (but no test's or library's) could patch on Windows itself, as it kept all unused code.

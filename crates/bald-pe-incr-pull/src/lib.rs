@@ -41,7 +41,9 @@ pub fn append<'d>(
     defined: impl Fn(&[u8]) -> bool,
 ) -> Result<(), String> {
     let object = CoffObject::parse(name.clone(), body).map_err(|_| "a member to pull in does not parse")?;
-    if has_directives(&object) && !bald_pe_incr_namespace::order_independent_with(&object, archives) {
+    if bald_pe_incr_refs::policy::directs(&object, false)
+        && !bald_pe_incr_namespace::order_independent_with(&object, archives)
+    {
         return Err(format!("{name} would be pulled in with directives"));
     }
     if !bald_pe_incr_namespace::order_independent_with(&object, archives) {
@@ -57,7 +59,7 @@ pub fn append<'d>(
     let digest = bald_pe_write_plan::coff_content_digest(&object);
     owners.push(fresh_owner(name, digest, ObjectOrigin::ArchiveMember));
     // Its directives, if any, compared by a later patch of it.
-    if has_directives(&object) {
+    if bald_pe_incr_refs::policy::directs(&object, false) {
         let owner = owners.last_mut().expect("just pushed");
         owner.has_directives = true;
         owner.invariants = bald_pe_incr_refs::policy::invariants_digest(&object);
@@ -521,14 +523,6 @@ pub fn shadowed(
         }
     }
     None
-}
-
-/// Whether a member to pull in has directives a patch cannot follow.
-fn has_directives(object: &CoffObject<'_>) -> bool {
-    (0..object.sections.len()).any(|si| {
-        object.section_name_at(si) == b".drectve"
-            && !object.section_data(&object.sections[si]).iter().all(|b| b.is_ascii_whitespace() || *b == 0)
-    })
 }
 
 /// Add rustc's new codegen-unit objects to the patch: loose ones among the

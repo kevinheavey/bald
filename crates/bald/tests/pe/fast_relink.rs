@@ -3386,7 +3386,7 @@ fn gnu_gc_command(emulation: &str, mode: &str, image: &Path, input: &Path) -> Co
 }
 
 #[test]
-fn gnu_gc_patches_body_edits_and_rebuilds_when_reachability_changes() {
+fn gnu_gc_patches_edits_that_change_what_is_reached() {
     bald_test_support_host_tools::skip_unless!(tools());
     for (emulation, triple, mov, call, expected) in [
         ("i386pe", "i686-w64-windows-gnu", "mov $VALUE, %eax", "call gc_unused", &[0xb8, 43, 0, 0, 0][..]),
@@ -3426,12 +3426,150 @@ fn gnu_gc_patches_body_edits_and_rebuilds_when_reachability_changes() {
         assert!(!has_unused(), "{emulation} restored dead code");
         assert!(null(&link()), "{emulation} missed exact replay after patch");
 
+        // Code that becomes used comes in, and goes with its last use.
         object(43, true);
-        assert_full(&link(), emulation);
+        assert_patched(&link(), emulation);
         assert!(has_unused(), "{emulation} lost a newly live section");
         object(43, false);
-        assert_full(&link(), emulation);
+        assert_patched(&link(), emulation);
         assert!(!has_unused(), "{emulation} retained a newly dead section");
+    }
+}
+
+/// `--gc-sections` by GNU ld's rules and by LLD's, over two objects and an
+/// archive: an edit that needs code of an unchanged object lays that object
+/// out again, new and removed objects patch, and DWARF and constructors stay.
+#[test]
+fn gnu_gc_patches_edits_across_objects() {
+    bald_test_support_host_tools::skip_unless!(tools());
+    for ld_lld in [false, true] {
+        let t = P::new();
+        let object = |name: &str, source: &str| {
+            t.cc_flags(
+                "x86_64-w64-windows-gnu",
+                &format!("{name}.c"),
+                source,
+                &["-ffunction-sections", "-fdata-sections"],
+            )
+        };
+        let entry =
+            |body: &str| object("entry", &format!("int used(void);int unused(void);int _start(void){{{body}}}"));
+        let library = |more: &str| {
+            object(
+                "library",
+                &format!(
+                    "int deep(void){{return 100;}}int used(void){{return 40;}}int unused(void){{return deep()+3;}}{more}"
+                ),
+            )
+        };
+        let mut objects = vec![entry("return used()+2;"), library("")];
+        let image = t.path("app.exe");
+        let program = bald_test_support_base::bald_as(t.dir.path(), if ld_lld { "ld.lld" } else { "ld" });
+        let link = |objects: &[PathBuf]| {
+            run_link(
+                Command::new(&program)
+                    .args([
+                        "--no-fork",
+                        "-m",
+                        "i386pep",
+                        "-e",
+                        "_start",
+                        "--gc-sections",
+                        "--incremental",
+                        "--stats",
+                        "-o",
+                    ])
+                    .arg(&image)
+                    .args(objects)
+                    .env_remove("BALD_CACHE"),
+            )
+        };
+        let holds = |name: &str| readobj(&["--symbols"], &image).contains(&format!("Name: {name}\n"));
+        assert_full(&link(&objects), "the first link");
+        assert_exit(&t, 42);
+        for (body, more, code) in [
+            ("return used()+3;", "", 43),
+            ("return used()+unused();", "", 143),
+            ("return used()+unused()+1;", "int other(void){return deep();}", 144),
+            ("return used()+4;", "", 44),
+            ("int other(void);return used()+other();", "int other(void){return deep()+unused();}", 243),
+            ("return used()-1;", "", 39),
+        ] {
+            entry(body);
+            library(more);
+            assert_patched(&link(&objects), body);
+            assert_exit(&t, code);
+            assert!(!body.contains("unused()") || holds("unused"), "{body}");
+        }
+        // A command with another object is a different one.
+        objects.push(object("more", "int more(void){return 5;}"));
+        entry("int more(void);return used()+more();");
+        assert_full(&link(&objects), "another object");
+        assert_exit(&t, 45);
+    }
+}
+
+/// rustc for windows-gnu writes `-exclude-symbols` for each hidden symbol, and
+/// Cargo deletes the image before a link whose codegen units changed. Both
+/// still patch, but for a DLL that exports whatever is not excluded.
+#[test]
+fn gnu_gc_patches_rust_units_with_new_excluded_symbols() {
+    bald_test_support_host_tools::skip_unless!(tools());
+    for ld_lld in [false, true] {
+        let t = P::new();
+        let unit = |name: &str, code: &str, hidden: &str| {
+            let directives: String = hidden.split_whitespace().map(|h| format!(" -exclude-symbols:{h}")).collect();
+            let object = t.cc_flags(
+                "x86_64-w64-windows-gnu",
+                &format!("{name}.rcgu.c"),
+                &format!("{code}\n__asm__(\".section .drectve,\\\"yni\\\"\\n.ascii \\\"{directives}\\\"\\n.text\");\n"),
+                &[],
+            );
+            // Named as rustc names it, by which Bald knows whose link this is.
+            let unit = object.with_extension("o");
+            fs::rename(object, &unit).unwrap();
+            unit
+        };
+        let program = bald_test_support_base::bald_as(t.dir.path(), if ld_lld { "ld.lld" } else { "ld" });
+        let link = |output: &str, objects: &[&PathBuf], flags: &[&str]| {
+            let _ = fs::remove_file(t.path(output));
+            run_link(
+                Command::new(&program)
+                    .args(["--no-fork", "-m", "i386pep", "-e", "_start", "--gc-sections", "--incremental", "--stats"])
+                    .args(["-o", output])
+                    .args(flags)
+                    .args(objects)
+                    .current_dir(t.dir.path())
+                    .env_remove("BALD_CACHE"),
+            )
+        };
+        let entry = unit("app.1entry.1234567", "int used(void);int _start(void){return used()+2;}", "_start");
+        let used = unit("app.2used.1234567", "int used(void){return 40;}", "used");
+        let shared: &[&str] = &["-shared", "--export-all-symbols"];
+        // Copies are kept once a link has seen its output deleted.
+        for context in ["the first link", "the second link"] {
+            assert_full(&link("app.exe", &[&entry, &used], &[]), context);
+            assert_full(&link("all.dll", &[&entry, &used], shared), context);
+        }
+
+        unit("app.2used.1234567", "int more(void){return 3;}int used(void){return 40+more();}", "used more");
+        assert_patched(&link("app.exe", &[&entry, &used], &[]), "another excluded symbol");
+        assert_exit(&t, 45);
+        link("all.dll", &[&entry, &used], shared);
+        assert!(!readobj(&["--coff-exports"], &t.path("all.dll")).contains("Name: more"));
+
+        // `more` is exported once nothing excludes it.
+        unit("app.2used.1234567", "int more(void){return 3;}int used(void){return 40+more();}", "used");
+        assert_full(&link("all.dll", &[&entry, &used], shared), "a symbol no longer excluded");
+        assert!(readobj(&["--coff-exports"], &t.path("all.dll")).contains("Name: more"));
+
+        let third = unit("app.3third.1234567", "int third(void){return 7;}", "third");
+        unit("app.2used.1234567", "int third(void);int used(void){return 40+third();}", "used");
+        assert_patched(&link("app.exe", &[&entry, &used, &third], &[]), "another unit");
+        assert_exit(&t, 49);
+        unit("app.2used.1234567", "int used(void){return 41;}", "used");
+        assert_patched(&link("app.exe", &[&entry, &used], &[]), "a unit fewer");
+        assert_exit(&t, 43);
     }
 }
 
@@ -4177,22 +4315,21 @@ fn cyclic_type_graphs_patch_like_acyclic_ones() {
     }
 }
 
-/// MinGW `--gc-sections` patches refused for what the edit may change of
-/// what is live are spaced out as ELF's are, but sooner: the next link is
-/// tried at once, and refused again, the next fifteen rest, writing the
-/// image a `--no-incremental` link does; the link after them keeps the
-/// incremental layout for the next attempt.
+/// Refused MinGW patches are spaced out as ELF's are: after three in a row
+/// the next three links rest, writing the image a `--no-incremental` link
+/// does, and the link after them keeps the incremental layout for the next
+/// attempt.
 #[test]
 fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
     let Some(t) = P::with_tools() else { return };
     let object = |step: u32| {
-        let call = if step % 2 == 1 { "call gc_unused" } else { "" };
+        // A list of start-up functions that changes its length links in full.
+        let list = ".quad _start\n".repeat(step as usize % 2 + 1);
         t.assemble(
             "gc",
             "x86_64-w64-windows-gnu",
             &format!(
-                ".text\n.globl _start\n_start: {call}\nmov ${step}, %eax\nret\n\
-                 .section .text$unused,\"xr\"\n.globl gc_unused\ngc_unused: ret\n",
+                ".text\n.globl _start\n_start: mov ${step}, %eax\nret\n.section .ctors,\"dw\"\n.balign 8\n{list}",
             ),
         )
     };
@@ -4211,14 +4348,13 @@ fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
         read(&t, "gc.exe") == read(&t, "scratch.exe")
     };
     link("--incremental", true);
-    // Each edit changes what is live: no patch takes it.
-    for step in 1..3 {
+    for step in 1..4 {
         object(step);
         let log = link("--incremental", true);
         assert!(log.contains("incremental patch declined") && !log.contains("skipped"), "{log}");
         assert!(matches_fresh("--incremental"));
     }
-    for (step, left) in (3..18).zip((1..16).rev()) {
+    for (step, left) in (4..7).zip((1..4).rev()) {
         object(step);
         let log = link("--incremental", true);
         let unit = if left == 1 { "link" } else { "links" };
@@ -4226,11 +4362,11 @@ fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
         assert!(!log.contains("pe-relink-probe"), "{log}");
         assert!(!matches_fresh("--incremental") && matches_fresh("--no-incremental"));
     }
-    object(18);
+    object(7);
     let log = link("--incremental", true);
     assert!(!log.contains("resting") && !log.contains("incremental patch declined"), "{log}");
     assert!(matches_fresh("--incremental"));
-    object(19);
+    object(8);
     let log = link("--incremental", true);
     assert!(log.contains("incremental patch declined") && !log.contains("skipped"), "{log}");
     assert!(matches_fresh("--incremental"));

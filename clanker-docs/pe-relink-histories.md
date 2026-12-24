@@ -29,8 +29,7 @@ match byte for byte, patches in place included.
 
 About a quarter of the links are patches. Most of the rest are full links because
 the edit changed the arguments or could change what the archives supply.
-`/order`, `/opt:ref` and `--gc-sections` prevent or limit patches, so most
-runs leave them out.
+`/order` and `/opt:ref` alone prevent patches, so most runs leave them out.
 
 ## What it found
 
@@ -131,7 +130,7 @@ relinked for MSVC and MinGW. These edits link in full, and should until what the
 | Changes an object with GCC's inline or template data | GCC marks its COMDATs as selected by size or contents, and the state has no contents to compare. |
 | Adds a Cargo dependency | The command line names another library, which may define anything. |
 
-Release builds, `/opt:ref` (but for `/opt:ref,noicf`) and `--gc-sections` leave no room for patches, or little. That is their purpose.
+Release builds and `/opt:ref` (but for `/opt:ref,noicf`) leave no room for patches. That is their purpose.
 
 Until 2026-12-24 a Rust program for Windows built on another system linked in full after every edit, as Cargo deletes
 the image before each link and Bald kept a copy on Windows only. It now keeps one everywhere
@@ -179,9 +178,10 @@ The first link with `--incremental` through LLD's driver now writes the state it
   directory holds. A directory with a `collect2` that starts Bald gets round that. Upstream's own search does honour `-B`:
   as `ld` or `ld.bfd` Bald follows GNU ld, and with `-fuse-ld=lld` LLD.
 - Clang runs what `--ld-path` names: `ld.lld` follows LLD, and `ld` or `bald` GNU ld.
-- Rust's `windows-gnu` targets link through `x86_64-w64-mingw32-gcc`, so the same holds. But rustc passes `--gc-sections`, and an edit then
-  links in full with either driver: "the patch could change the GNU PE live section set". With `-C link-dead-code`, `--incremental` and
-  the image kept, some edits patch. `windows-gnullvm` needs llvm-mingw's Clang, which defaults to LLD; it was not tried.
+- Rust's `windows-gnu` targets link through `x86_64-w64-mingw32-gcc`, so the same holds. rustc passes `--gc-sections`, with which every edit
+  linked in full until 2026-12-24; now they patch by default ([Rust debug builds](native-relinks.md#rust-debug-builds)).
+  `windows-gnullvm` needs llvm-mingw's Clang, which defaults to LLD. No Rust program was built for it, but a regression test links units
+  like rustc's as LLD's driver would.
 
 By default a link prepares for patches only if its objects have debug information. Programs without it need
 `--incremental` or `BALD_INCREMENTAL=1`.

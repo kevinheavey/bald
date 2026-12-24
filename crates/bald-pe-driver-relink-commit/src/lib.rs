@@ -10,12 +10,13 @@ pub const PDB_KEPT: &str = ".pdb-output";
 /// Keep the image and PDB beside the cache, so a relink can patch them after
 /// Cargo deletes them. Run once the outputs are in place. Windows keeps hard
 /// links, for nothing; elsewhere they are copies, so only an output that a
-/// link has found deleted gets them (`bald_relink_strategy::keeps_copy`).
+/// link has found deleted gets them (`bald_output_deleted::keeps_copy`).
 pub fn retain_outputs(par: &bald_par::Par, output: &Path, pdb: Option<&Path>, cache: &Path) {
-    if !cfg!(windows) && !bald_relink_strategy::keeps_copy(cache) {
+    if !cfg!(windows) && !bald_output_deleted::keeps_copy(cache) {
         return;
     }
-    bald_output_retain::retain(par, output, cache);
+    // Cargo hard-links the output as soon as the link is done.
+    bald_output_retain::retain_through_links(par, output, cache);
     if let Some(pdb) = pdb {
         bald_output_retain::retain_side(par, pdb, cache, PDB_KEPT);
     }

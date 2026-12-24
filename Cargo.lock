@@ -18830,6 +18830,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-input-name",
+ "bald-output-deleted",
  "bald-output-io",
  "bald-output-patch-write",
  "bald-output-retain",
@@ -18843,7 +18844,6 @@ dependencies = [
  "bald-pe-relink-warnings",
  "bald-pe-warning",
  "bald-relink-reason",
- "bald-relink-strategy",
  "bald-timing",
 ]
 

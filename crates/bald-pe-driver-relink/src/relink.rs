@@ -14,7 +14,7 @@ use std::io::Write as _;
 use std::path::Path;
 
 use bald_pe_driver_relink_commit::{Commit, PDB_KEPT, commit, retain_relinked};
-use bald_pe_driver_replace::{Chunks, LIVE_SET, replace};
+use bald_pe_driver_replace::{Chunks, replace};
 
 /// A changed input as a first attempt read it: identity, bytes, time and
 /// content hash.
@@ -104,8 +104,20 @@ fn attempt(
     };
     let verdict = bald_fast_relink_probe::cached_fast_relink(par, context.cache_read(), &request.common.inputs);
     timer.phase("pe-relink-probe");
-    if !request.lld() && bald_pe_incr_files::checksum(request.output())? == [0; 4] {
-        return None;
+    if !request.lld() {
+        // The probe has not put back a deleted image if the command changed.
+        bald_output_retain::restore_in_link(par, cache.read(), request.output());
+        let why = match bald_pe_incr_files::checksum(request.output()) {
+            None => Some("the last link's output is gone"),
+            Some([0, 0, 0, 0]) => Some("the last output has no checksum"),
+            Some(_) => None,
+        };
+        if let Some(why) = why {
+            if stats {
+                let _ = writeln!(std::io::stderr(), "bald: fast relink declined: {why}");
+            }
+            return None;
+        }
     }
     // A MinGW patch that keeps being refused is not tried for a while, nor
     // its incremental layout kept while it rests (`bald_elf_replace_spaced`).
@@ -183,9 +195,7 @@ fn attempt(
                 *retry_selection = miss.kind == bald_relink_reason::Kind::Proof
                     && miss.causes().iter().any(|cause| cause.selection_may_change());
                 // (A retry with the archives' selection ends the attempt.)
-                let foreseen = miss.reason.ends_with(LIVE_SET);
-                (spaced.filter(|_| !(first && *retry_selection)).into_iter())
-                    .for_each(|spaced| if foreseen { spaced.foreseen() } else { spaced.ended(false) });
+                (spaced.filter(|_| !(first && *retry_selection)).into_iter()).for_each(|spaced| spaced.ended(false));
                 // A retry with the archives' selection patches again.
                 if (performance || miss.kind == bald_relink_reason::Kind::Performance) && !(first && *retry_selection) {
                     bald_input_cache_state::veto_replan(context.cache_read());
@@ -459,15 +469,6 @@ fn patch(
         reused &= entry.as_ref().is_none_or(|entry| entry.0 == id);
         let entry = entry.filter(|entry| entry.0 == id).map(|(_, data, time, digest)| (data, time, digest));
         candidates.push((note, name, path, id, entry));
-    }
-    // A GNU PE link with section GC patches only in place (see `replace`),
-    // which neither adds nor removes an input: say so before reading any.
-    if request.gnu_gc()
-        && (!removed.is_empty()
-            || churn_matches
-                && current.keys().any(|name| name.ends_with(".rcgu.o") && !old_direct.contains_key(name.as_str())))
-    {
-        return Err(LIVE_SET.into());
     }
     let candidates: Vec<_> = {
         use bald_par::ParIteratorExt;
