@@ -1574,7 +1574,8 @@ In the comparison, one difference is left. A GNU ld that writes DT_RPATH by defa
 - **Versions and copies, as ld.lld.** Both differences are [deliberate](compatibility.md#dynamic-linking-and-symbols). Bald does what GNU ld does,
   because with LLD 23 a library can use another definition than it would find without the difference.
 
-**Needs a decision.** Kevin Heavey has to say whether to follow GNU ld here.
+**Deferred.** Kevin Heavey decided on 2026-12-24 to leave Bald and the Lean linker as they are until the main proof is
+finished. No known program needs these. Look at them again after the main proof, or earlier if a real program hits one.
 
 - **Another pass over an archive.** GNU ld goes through an archive again only if a member that it loaded added a new undefined
   or COMMON name. A COMMON symbol that replaces a weak definition adds none. Bald and the Lean linker go on until nothing is
@@ -1583,6 +1584,8 @@ In the comparison, one difference is left. A GNU ld that writes DT_RPATH by defa
   If the order is weak, strong, COMMON, only the Lean linker loads the strong one. The claims about Bald leave both kinds
   out (`Overtaken` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean)).
   It is not about dynamic names, and needs a change in Bald and in the Lean linker.
+- **A strong definition behind a weak and before a COMMON one.** GNU ld and Bald skip it, since the name was defined when they
+  passed it. The Lean linker [loads it](link-reference.md). `Overtaken` leaves these links out too.
 
 ## Stream 116: a faster Lean checker
 
