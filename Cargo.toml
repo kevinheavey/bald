@@ -285,7 +285,7 @@ bald-elf-relr = { path = "crates/bald-elf-relr", version = "2.0.0" }
 bald-elf-replace = { path = "crates/bald-elf-replace", version = "2.0.0" }
 bald-elf-replace-admit = { path = "crates/bald-elf-replace-admit", version = "15.0.0" }
 bald-elf-replace-again = { path = "crates/bald-elf-replace-again", version = "1.0.0" }
-bald-elf-replace-arch = { path = "crates/bald-elf-replace-arch", version = "5.0.0" }
+bald-elf-replace-arch = { path = "crates/bald-elf-replace-arch", version = "5.1.0" }
 bald-elf-replace-budget = { path = "crates/bald-elf-replace-budget", version = "8.0.0" }
 bald-elf-replace-churn = { path = "crates/bald-elf-replace-churn", version = "1.0.0" }
 bald-elf-replace-complete = { path = "crates/bald-elf-replace-complete", version = "1.0.0" }
@@ -321,7 +321,7 @@ bald-elf-replace-records = { path = "crates/bald-elf-replace-records", version =
 bald-elf-replace-pads = { path = "crates/bald-elf-replace-pads", version = "10.0.0" }
 bald-elf-replace-capacity = { path = "crates/bald-elf-replace-capacity", version = "2.0.0" }
 bald-elf-replace-kept-loaded = { path = "crates/bald-elf-replace-kept-loaded", version = "20.0.0" }
-bald-elf-replace-live = { path = "crates/bald-elf-replace-live", version = "17.0.0" }
+bald-elf-replace-live = { path = "crates/bald-elf-replace-live", version = "18.0.0" }
 bald-elf-replace-missing = { path = "crates/bald-elf-replace-missing", version = "1.0.0" }
 bald-elf-replace-loads = { path = "crates/bald-elf-replace-loads", version = "2.0.0" }
 bald-elf-replace-localized = { path = "crates/bald-elf-replace-localized", version = "5.0.0" }
@@ -331,11 +331,11 @@ bald-elf-replace-notes = { path = "crates/bald-elf-replace-notes", version = "20
 bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "23.0.0" }
 bald-elf-replace-old = { path = "crates/bald-elf-replace-old", version = "7.0.0" }
 bald-elf-replace-others = { path = "crates/bald-elf-replace-others", version = "15.0.0" }
-bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "20.0.0" }
+bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "21.0.0" }
 bald-elf-replace-plan = { path = "crates/bald-elf-replace-plan", version = "11.0.0" }
 bald-elf-replace-properties = { path = "crates/bald-elf-replace-properties", version = "2.0.0" }
 bald-elf-replace-quiet = { path = "crates/bald-elf-replace-quiet", version = "2.0.2" }
-bald-elf-replace-reach = { path = "crates/bald-elf-replace-reach", version = "19.0.0" }
+bald-elf-replace-reach = { path = "crates/bald-elf-replace-reach", version = "20.0.0" }
 bald-elf-replace-refused = { path = "crates/bald-elf-replace-refused", version = "18.0.0" }
 bald-elf-replace-replan = { path = "crates/bald-elf-replace-replan", version = "9.0.0" }
 bald-elf-replace-relay = { path = "crates/bald-elf-replace-relay", version = "1.0.0" }
@@ -787,7 +787,7 @@ bald-macho-incr-retention = { path = "crates/bald-macho-incr-retention", version
 bald-macho-dylib = { path = "crates/bald-macho-dylib", version = "6.0.0" }
 bald-macho-dylib-directives = { path = "crates/bald-macho-dylib-directives", version = "8.0.0" }
 bald-macho-rel-rewrite = { path = "crates/bald-macho-rel-rewrite", version = "6.0.0" }
-bald-macho-stub-prepare = { path = "crates/bald-macho-stub-prepare", version = "8.1.0" }
+bald-macho-stub-prepare = { path = "crates/bald-macho-stub-prepare", version = "8.2.0" }
 bald-macho-dylib-merge = { path = "crates/bald-macho-dylib-merge", version = "6.0.0" }
 bald-macho-dylib-plan = { path = "crates/bald-macho-dylib-plan", version = "7.0.0" }
 bald-macho-dylib-retain = { path = "crates/bald-macho-dylib-retain", version = "6.0.0" }
@@ -1024,7 +1024,7 @@ bald-output-rel-tables = { path = "crates/bald-output-rel-tables", version = "1.
 bald-output-reloc-order = { path = "crates/bald-output-reloc-order", version = "5.1.0" }
 bald-output-reservation = { path = "crates/bald-output-reservation", version = "4.0.0" }
 bald-output-rename = { path = "crates/bald-output-rename", version = "1.1.0" }
-bald-output-renamed = { path = "crates/bald-output-renamed", version = "16.0.0" }
+bald-output-renamed = { path = "crates/bald-output-renamed", version = "17.0.0" }
 bald-output-retain = { path = "crates/bald-output-retain", version = "10.0.0" }
 bald-output-retain-sparse = { path = "crates/bald-output-retain-sparse", version = "9.0.1" }
 bald-output-section-bits = { path = "crates/bald-output-section-bits", version = "3.0.0" }

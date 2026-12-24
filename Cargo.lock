@@ -3842,7 +3842,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-arch"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-elf-replace-reloc",
  "bald-elf-replace-reloc-aarch64",
@@ -4313,7 +4313,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-live"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
@@ -4506,7 +4506,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-own"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
@@ -4654,7 +4654,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-reach"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-eh",
@@ -13926,7 +13926,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-stub-prepare"
-version = "8.1.0"
+version = "8.2.0"
 dependencies = [
  "bald-macho-dylib",
  "bald-macho-dylib-directives",
@@ -16486,7 +16486,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
