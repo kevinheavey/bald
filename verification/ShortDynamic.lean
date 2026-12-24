@@ -184,14 +184,16 @@ def asked (unasked : List Name) (n : Name) : Option (Name × Option Version) :=
 /-! ## References to names that the loader finds -/
 
 /-- The objects of the link, where each reference to a name that the loader has to find leads to the address that it finds, as to a plain number. `answer` gives this
-address with the kind and size of the thing. It gets a name with its version, and whether the reference is to a thread-local variable. -/
-def bound (ask : Name → Option (Name × Option Version)) (answer : Bool → Name → Option Version → Option (Nat × Nat × Nat)) (x : Inputs) : Inputs :=
-  x.map fun o =>
+address with the kind and size of the thing. It gets a name with its version, and whether the reference is to a thread-local variable. `cleared` has relocations that
+stay as they are, by object, section and number. -/
+def bound (cleared : List (Nat × Nat × Nat)) (ask : Name → Option (Name × Option Version)) (answer : Bool → Name → Option Version → Option (Nat × Nat × Nat)) (x : Inputs) : Inputs :=
+  x.mapIdx fun i o =>
     let found := fun (s : Symbol) => if s.bind = 0 then none else (ask s.name).bind fun (n,v) => answer (s.kind == 6) n v
     { o with
       symbols := o.symbols ++ o.symbols.map fun s => (found s).elim default fun (a,kind,size) =>
         { (default : Symbol) with name := s.name, kind, place := 0xfff1, value := a, size }
-      relocs := o.relocs.map (·.map fun r => if (found o.symbols[r.symbol]!).isSome then {r with symbol := r.symbol+o.symbols.size} else r) }
+      relocs := o.relocs.mapIdx fun s rs => rs.mapIdx fun n r =>
+        if (found o.symbols[r.symbol]!).isSome && !cleared.contains (i,s,n) then {r with symbol := r.symbol+o.symbols.size} else r }
 
 /-- What file `k` of a process finds. The place of a thread-local variable is that in the block of the thread. An entry that stands for a function of another file
 has the address of an ordinary function. -/
@@ -294,8 +296,9 @@ structure Orders : Prop where
   understood : ∀ t ∈ tags b, t.1 ∈ knownTags
   /-- The tables of entries and names are in memory: DT_RELA, DT_JMPREL, DT_RELR and DT_STRTAB, each with its size. -/
   inside : ∀ t ∈ [(7,8),(23,2),(36,35),(5,10)], ∀ a ∈ tag b t.1, ∃ n ∈ tag b t.2, n = 0 ∨ ∃ h ∈ loads b, h.address ≤ a ∧ a+n ≤ h.address+h.stored
-  /-- What a program header names is in memory at its address: the dynamic section, notes and more. -/
-  headers : ∀ h ∈ headers b, h.stored = 0 ∨ ∃ g ∈ loads b, g.address ≤ h.address ∧ h.address+h.stored ≤ g.address+g.stored ∧ h.offset+g.address = g.offset+h.address
+  /-- What a program header names is in memory at its address: the dynamic section, notes and more. The size of notes (PT_NOTE and PT_GNU_PROPERTY)
+  is that in memory. -/
+  headers : ∀ h ∈ headers b, (h.kind = 4 ∨ h.kind = 0x6474e553 → h.size = h.stored) ∧ (h.stored = 0 ∨ ∃ g ∈ loads b, g.address ≤ h.address ∧ h.address+h.stored ≤ g.address+g.stored ∧ h.offset+g.address = g.offset+h.address)
   /-- Only the names of libraries can repeat. -/
   directory : (((tags b).map (·.1)).filter (· != 1)).Nodup
 
@@ -344,8 +347,12 @@ def loaderFlags : List (String × Nat) := [("global",2),("nodelete",8),("loadflt
 def settings : List String := ["now","lazy","defs","undefs","relro","norelro","text","nocopyreloc","noexecstack","combreloc","separate-code","noseparate-code",
   "pack-relative-relocs","nopack-relative-relocs"] ++ loaderFlags.map (·.1)
 
+/-- A program refers to the name, but nothing in the link defines it, and no object insists on it. -/
+def Optional (n : Name) : Prop := c.shared = false ∧ supplied x n = none ∧ ownDefinition x n = none ∧
+  ∀ o ∈ objects x, ∀ s ∈ o.symbols, s.name = n → s.bind = 0 ∨ s.bind = 2
+
 /-- The file asks for the libraries of the command, and for nothing that the command doesn't give it a reason for. -/
-structure Requests (unasked : List Name) : Prop where
+structure Requests (unasked : List Name) (cleared : List (Nat × Nat × Nat)) : Prop where
   /-- A program names the loader that the command names, with a zero behind it. -/
   loader : c.shared = true ∨ ∃ h ∈ (headers b).find? (·.kind == 3), some (text b h.offset) = c.loader ∧ h.stored = (text b h.offset).length+1
   /-- The loader gets the address of the program headers from the kernel. PT_PHDR (6) has their address in the file, and the difference is how far
@@ -356,13 +363,13 @@ structure Requests (unasked : List Name) : Prop where
   /-- DT_SONAME, and DT_RUNPATH or DT_RPATH. -/
   named : (tag b 14).map (string b) = c.soname ∧ let paths := if c.paths = [] then none else some ([58].intercalate c.paths)
     (tag b 29).map (string b) = (if c.oldPaths then none else paths) ∧ (tag b 15).map (string b) = if c.oldPaths then paths else none
-  /-- The loader looks for no other names and versions than the inputs do. It only insists on one if an input does. If no library of the command has it,
+  /-- The loader looks for no other names and versions than the inputs do. It only insists on one if an input or `-u` does. If no library of the command has it,
   the program that loads this library has to. -/
   names : ∀ e ∈ entries b, let r := nameRow b e.symbol
     e.symbol = 0 ∨ e.kind = 5 ∨ (r.visibility = 0 ∨ r.place ≠ 0) ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧
       -- It can also ask for a name that others find in it.
       (asked x c [] s.name = some (r.name,r.version) ∨ (offers x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
-      (r.bind = 2 ∨ s.bind ≠ 2 ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
+      (r.bind = 2 ∨ (s.bind ≠ 2 ∨ s.name ∈ c.asked) ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
   /-- The loader follows the records of versions until one has no next. That is the last one by their number too. The format of all records is number 1. -/
   records : (∀ p ∈ versionTable b 0x6ffffffe 12 ++ versionTable b 0x6ffffffc 16, num b p 2 = 1) ∧ let last := fun (next : Nat) (ps : List Nat) => ∀ p ∈ ps.getLast?, num b (p+next) 4 = 0
     last 12 (versionTable b 0x6ffffffe 12) ∧ last 16 (versionTable b 0x6ffffffc 16) ∧ ∀ p ∈ versionTable b 0x6ffffffe 12, last 12 (neededBy b p)
@@ -372,7 +379,10 @@ structure Requests (unasked : List Name) : Prop where
   packed : (tag b 36).isSome = true → ∀ v ∈ versions b, v.library = some (ascii "libc.so.6") →
     ∃ w ∈ versions b, w.library = v.library ∧ w.version.2 = ascii "GLIBC_ABI_DT_RELR"
   versions : ∀ v ∈ versions b, ∀ lib ∈ v.library, v.flags &&& 2 = 2 ∨ ∃ o ∈ libraries x, o.needed = lib ∧ ∃ w ∈ versions o.bytes, w.library = none ∧ w.version = v.version
-  optional : ∀ n ∈ unasked, (ownDefinition x n).isSome = true ∨ c.shared = false ∧ supplied x n = none ∧ ∀ o ∈ objects x, ∀ s ∈ o.symbols, s.name = n → s.bind = 0 ∨ s.bind = 2
+  optional : ∀ n ∈ unasked, (ownDefinition x n).isSome = true ∨ Optional x c n
+  /-- Such a word holds zero although the loader looks for the name elsewhere. No library of the link has it, so all of its references are zero with them. -/
+  cleared : ∀ w ∈ cleared, ∃ r ∈ (objects x)[w.1]!.relocs[w.2.1]![w.2.2]?, Optional x c (objects x)[w.1]!.symbols[r.symbol]!.name ∧
+    ∃ f ∈ formula r.kind, f.1 = .plain ∨ f.1 = .relative
   /-- How the loader treats the file as a whole. -/
   flags : (∀ s ∈ c.settings, s ∈ settings ∨ s.startsWith "max-page-size=" = true ∨ s.startsWith "common-page-size=" = true) ∧
     (itselfFirst b = true → c.symbolic = true) ∧
@@ -398,9 +408,9 @@ structure Starts : Prop where
 /-! ## All together -/
 
 /-- `b` is right for these inputs, with its parts at the places in `l`. -/
-structure Dynamic (unasked : List Name) : Prop where
+structure Dynamic (unasked : List Name) (cleared : List (Nat × Nat × Nat)) : Prop where
   orders : Orders b
-  requests : Requests x c b unasked
+  requests : Requests x c b unasked cleared
   starts : Starts x c b l
   exports : Exports x c b l
   copied : ∀ e ∈ entries b, e.kind = 5 → Copied x c b e
@@ -409,7 +419,7 @@ structure Dynamic (unasked : List Name) : Prop where
   /-- In every process with this file, each reference leads to what the loader finds, and the program is as in `Program`. -/
   runs : ∀ (p : Process) k, p.Holds c k b → let m := p[k]!
     let g := m.image (p.find k) fun n => p.find? (·.number = n)
-    let y := bound (asked x c unasked) (p.answer k) (objects x)
+    let y := bound cleared (asked x c unasked) (p.answer k) (objects x)
     Program y g (l.shift m.bias) c ∧
     -- A function of a library that has an address in the program runs when that is called.
     ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
@@ -417,7 +427,7 @@ structure Dynamic (unasked : List Name) : Prop where
 
 /-- The file is a correct program or library for these inputs and this request. -/
 def DynamicLinks : Prop :=
-  Mappable (c.moves || c.shared) b ∧ (c.shared = false → Visible b) ∧ Single (objects x) ∧ ∃ l unasked, Dynamic x c b l unasked
+  Mappable (c.moves || c.shared) b ∧ (c.shared = false → Visible b) ∧ Single (objects x) ∧ ∃ l unasked cleared, Dynamic x c b l unasked cleared
 
 /-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
 def Right (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=

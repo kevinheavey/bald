@@ -227,11 +227,11 @@ def World.load (w : World) (r : Reading) : Ready × Module :=
     behind := (m.below : Int)-own, lookup := fun n offset => others[n]?.map (m.threadPlace · offset), described := (threads[·]?)},m)
 
 /-- The objects as the program sees them in this process. -/
-def World.objects (w : World) (r : Reading) (m : Module) (unasked : List Name) : Inputs :=
+def World.objects (w : World) (r : Reading) (m : Module) (unasked : List Name) (cleared : List (Nat × Nat × Nat) := []) : Inputs :=
   let ask := HashMap.ofList <| (t.strong.toList.map (·.1)).filterMap fun n => (t.asked unasked n).map (n,·)
   let answer := fun thread n v => (w.find t r m (if thread then .call else .address) n v).map fun f =>
     (if thread then m.threadPlace f.1 f.2.value else f.address,if f.2.place == 0 then 2 else f.2.kind,f.2.size)
-  bound (ask[·]?) answer t.own.x
+  bound cleared (ask[·]?) answer t.own.x
 
 /-! ## Testing the clauses -/
 
@@ -253,12 +253,14 @@ def orders (r : Reading) : Clauses :=
    ("orders.counted",test (((((tag b 7).elim [] fun a => records b a ((tag b 8).getD 0)).take ((tag b 0x6ffffff9).getD 0)).all (·.kind == 8))) "DT_RELACOUNT"),
    ("orders.sizes",test ([(9,24),(11,24),(20,7),(37,8)].all (fun t => (tag b t.1).all (· == t.2)) && ((tag b 23).isNone || (tag b 20).isSome)) "sizes"),
    ("orders.understood",test ((tags b).all fun t => knownTags.contains t.1) "a tag without a meaning here"),
-   ("orders.headers",test ((headers b).all fun h => h.stored == 0 || (loads b).any fun g => g.address ≤ h.address && h.address+h.stored ≤ g.address+g.stored &&
-      h.offset+g.address == g.offset+h.address) "a header for something that isn't in memory"),
+   ("orders.headers",test ((headers b).all fun h => (h.kind != 4 && h.kind != 0x6474e553 || h.size == h.stored) && (h.stored == 0 || (loads b).any fun g => g.address ≤ h.address && h.address+h.stored ≤ g.address+g.stored &&
+      h.offset+g.address == g.offset+h.address)) "a header for something that isn't in memory"),
    ("orders.directory",test (single.eraseDups.length == single.length) "the dynamic section")]
 
 /-- The name that a library of the command has for a request. -/
 def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
+
+def Names.optional (n : Name) : Bool := !t.c.shared && !t.supplied.contains n && !t.own.globals.contains n && !t.strong.getD n false
 
 def requests (r : Reading) (unasked : List Name) : Clauses :=
   let b := r.b
@@ -268,7 +270,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
   let paths := if c.paths.isEmpty then none else some ([58].intercalate c.paths)
   -- For each request that the inputs give a reason for, whether one of them insists on it.
   let reasons : HashMap (Name × Option Version) Bool := t.strong.fold (fun out n strong =>
-    let firm := strong && (t.supplied.contains n || t.own.globals.contains n || c.shared && !c.settings.contains "defs")
+    let firm := (strong || c.asked.contains n) && (t.supplied.contains n || t.own.globals.contains n || c.shared && !c.settings.contains "defs")
     ((t.asked [] n).toList ++ ((t.shown n).map ((splitName n).1,·.1)).toList).foldl (fun out q => out.insert q (out.getD q false || firm)) out) {}
   [("requests.loader",test (c.shared || ((headers b).find? (·.kind == 3)).any fun h => some (text b h.offset) == c.loader && h.stored == (text b h.offset).length+1) "the loader of the program"),
    ("requests.located",test (c.shared || (headers b).all (fun h => h.kind != 6 || stored b h.address == num b 32 8) &&
@@ -295,7 +297,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
    ("requests.packed",
       let libc := (versions b).filter (·.library == some (ascii "libc.so.6"))
       test ((tag b 36).isNone || libc.isEmpty || libc.any (·.version.2 == ascii "GLIBC_ABI_DT_RELR")) "packed relocations without a word to glibc"),
-   ("requests.optional",test (unasked.all fun n => t.own.globals.contains n || !c.shared && !t.supplied.contains n && !t.strong.getD n false) "a name that isn't optional"),
+   ("requests.optional",test (unasked.all fun n => t.own.globals.contains n || t.optional n) "a name that isn't optional"),
    ("requests.settings",test (c.settings.all fun s => settings.contains s || s.startsWith "max-page-size=" || s.startsWith "common-page-size=") "a setting without a meaning here"),
    ("requests.symbolic",test (!itselfFirst b || c.symbolic) "DT_SYMBOLIC"),
    ("requests.eager",test (eager b == ((c.settings.filter fun s => s == "now" || s == "lazy").getLast? == some "now")) "when functions are bound"),
@@ -426,8 +428,8 @@ def late (r : Reading) (i : Nat) (e : Fixup) : Bool := (do
 /-- Optional names for which the file doesn't ask the loader, except for a call that then never runs. -/
 def Names.unasked (r : Reading) : List Name :=
   let rows : HashMap Name Unit := HashMap.ofList ((r.entries.filter fun e => e.symbol != 0 && e.kind != 7).map fun e => ((r.row e.symbol).name,()))
-  (t.strong.toList.filter fun (n,strong) => !rows.contains n && if t.c.shared then t.own.globals.contains n else
-    !strong && !t.supplied.contains n && !t.own.globals.contains n).map (·.1)
+  (t.strong.toList.filter fun (n,_) => !rows.contains n && if t.c.shared then t.own.globals.contains n else
+    t.optional n).map (·.1)
 
 /-- Place what others find in the file, and what the loader calls. -/
 def Names.seeds (g : Bound) (b : Ready) (r : Reading) : Solve Unit := do
@@ -448,6 +450,14 @@ def Names.seeds (g : Bound) (b : Ready) (r : Reading) : Solve Unit := do
   for (name,first) in [(".preinit_array",32),(".init_array",25),(".fini_array",26)] do
     if let some a := tag r.b first then placeRow g m (ascii name) (b.bias+a)
 
+/-- Words for optional names that the loader doesn't fill in, although it looks for the name. -/
+def Names.cleared (r : Reading) (l : Layout) : List (Nat × Nat × Nat) :=
+  let filled : HashMap Nat Unit := HashMap.ofList (r.entries.map (·.site,()))
+  l.kept.flatMap fun (o,s) => (t.own.x[o]!.relocs[s]!.zipIdx).filterMap fun (e,n) =>
+    let y := t.own.x[o]!.symbols[e.symbol]!
+    if y.bind == 2 && t.optional y.name && !filled.contains (l.place o s e.offset) &&
+      (formula e.kind).any (fun f => f.1 == .plain || f.1 == .relative) then some (o,s,n) else none
+
 def Names.solve (r : Reading) : Except String Layout := do
   let w : World := ⟨if num r.b 16 2 == 2 then 0 else trial,false,true⟩
   let (b,m) := w.load t r
@@ -455,10 +465,10 @@ def Names.solve (r : Reading) : Except String Layout := do
   solveAt g b t.c [] (t.seeds g b r)
 
 /-- Our file in one process. It doesn't run if something is missing, and then the description says nothing. -/
-def World.check (w : World) (r : Reading) (l : Layout) (unasked : List Name) : Clauses :=
+def World.check (w : World) (r : Reading) (l : Layout) (unasked : List Name) (cleared : List (Nat × Nat × Nat)) : Clauses :=
   let (g,m) := w.load t r
   if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone then [] else
-  let y := w.objects t r m unasked
+  let y := w.objects t r m unasked cleared
   let l := l.shift w.bias
   let writable := (((l.data y).filter (·.2.2)).map fun d => (d.1,d.2.1)).mergeSort (fun a b => decide (a.1 ≤ b.1)) |>.toArray
   [("runs.program",checkAt (bind y) g l t.c),
@@ -488,6 +498,7 @@ def alone (r : Reading) : Except String Unit := do
 def Names.clauses (r : Reading) (l : Layout) : Clauses :=
   let b := r.b
   let unasked := t.unasked r
+  let cleared := t.cleared r l
   let fixed : Ready := {file := b, bias := 0, heads := headers b, loads := (loads b).toArray, sites := {}}
   let kept : HashMap (Nat × Nat) Unit := HashMap.ofList (l.kept.map (·,()))
   [("fits",mappable (t.c.moves || t.c.shared) b),("visible",test (t.c.shared || visible b) "program headers in memory")] ++
@@ -499,7 +510,7 @@ def Names.clauses (r : Reading) (l : Layout) : Clauses :=
   [("alone",alone t r)] ++
   -- Not the loader, but the file fixes the place of a program that can't move.
   let there := num b 16 2 == 2
-  ([⟨0,false,true⟩,⟨if there then 0 else 0x555555400000,true,true⟩,⟨if there then 0 else 0x555555400000,true,false⟩] : List World).flatMap fun w => w.check t r l unasked
+  ([⟨0,false,true⟩,⟨if there then 0 else 0x555555400000,true,true⟩,⟨if there then 0 else 0x555555400000,true,false⟩] : List World).flatMap fun w => w.check t r l unasked cleared
 
 /-- The clauses that fail, each with a reason. -/
 def Names.failures (b : ByteArray) (l : Layout) : List (String × String) :=

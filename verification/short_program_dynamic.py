@@ -335,10 +335,12 @@ def program_damage(path):
     table, count = struct.unpack_from("<Q", b, 32)[0], struct.unpack_from("<H", b, 56)[0]
     moved = bytearray(b+bytes(end-len(b))+b[table:table+56*count])
     struct.pack_into("<Q", moved, 32, end)
+    # Without a header for the headers themselves.
+    struct.pack_into("<I", moved, end+next(h[0] for h in headers(b) if h[1] == 6)-table, 0)
     yield "program headers outside of memory", bytes(moved)
     yield "another loader", d.change((b.index(b"/lib64/ld-linux"), b"/lib32"))
     own = next(h for h in headers(b) if h[1] == 6)
-    yield "program headers at another address", d.change(d.number(own[0]+16, own[4]+56))
+    yield "program headers at another address", d.change(d.number(own[0]+8, own[3]+56), d.number(own[0]+16, own[4]+56), d.number(own[0]+32, own[6]-56))
     p, q = d.at[1][:2]
     yield "two libraries swapped", d.change((p, b[q:q+16]), (q, b[p:p+16]))
     jump = d.entry(7, "plain")
@@ -367,6 +369,7 @@ def program_damage(path):
     yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", b, taken+2)[0]+8, "<i"))
     row = d.symbol(jump[3])
     yield "a request for another name", d.change(d.number(row, struct.unpack_from("<I", b, d.symbol(d.names.index("hook")))[0], "<I"))
+    yield "another format of versions", d.change(d.number(position(b, d.tag(0x6ffffffe)), 2, "<H"))
     yield "versions behind the last library", d.change(d.number(d.at[0x6fffffff][0]+8, d.tag(0x6fffffff)-1))
     versions = position(b, d.tag(0x6ffffff0))
     yield "a request for another version", d.change((versions+2*jump[3], b[versions+2*d.names.index("__libc_start_main"):][:2]))
@@ -616,6 +619,9 @@ def part_bytes(test, d):
                       b".plt", b".plt.sec", b".plt.got", b".dynamic", b".got", b".got.plt"}
             places = [i for s in sections if names[s[0]:names.index(b"\0", s[0])] in tables for i in range(s[4], s[4]+s[5])]
             places += range(24, 64+56*struct.unpack_from("<H", b, 56)[0])
+            # The description doesn't limit the memory of a program, but this computer does.
+            huge = {row+i for row, kind, *_ in headers(b) if kind == 1 for i in range(43, 48)}
+            places = [i for i in places if i not in huge]
             copies = []
             for i in sorted(rng.sample(places, 100)):
                 c = bytearray(b)

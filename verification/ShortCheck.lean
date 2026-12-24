@@ -263,7 +263,7 @@ def expect : HashMap (Nat × Nat) Nat := Id.run do
 
 /-- If the section is at `a`, its simple fields lead to the places that are known already, or to
 contents that fit, as far as `depth` allows. -/
-def agrees (z : State) : (depth : Nat) → (o s a : Nat) → Bool
+def agrees (zeros : Bool) (z : State) : (depth : Nat) → (o s a : Nat) → Bool
   | depth, o, s, a =>
   g.x[o]!.relocs[s]!.all fun r =>
     match g.refers o r.symbol, formula r.kind with
@@ -280,15 +280,16 @@ def agrees (z : State) : (depth : Nat) → (o s a : Nat) → Bool
             (g.x.at_ (p,t)).size == 0 || to % max 1 (g.x.at_ (p,t)).align == 0 && (m to).isSome &&
               match depth with
               | 0 => true
-              | depth+1 => matches_ g m p t to && agrees z depth p t to
+              | depth+1 => matches_ g m p t to && agrees zeros z depth p t to
     | some (t,kind), some (f,n,_) =>
       let known := match t with
         | .number v => some v
         | .common n => z.commons[n]?
         | .open_ n _ | .same n _ _ => if absent g.x t then some 0 else z.names[n]?
         | _ => none
-      kind == 10 || (f != Formula.plain && f != .relative) || known.all fun v =>
-        m.number (a+r.offset) n == some (((v : Int)+r.addend-(if f == Formula.plain then 0 else a+r.offset : Nat)) % 256^n).toNat
+      let holds := fun (v : Nat) => m.number (a+r.offset) n == some (((v : Int)+r.addend-(if f == Formula.plain then 0 else a+r.offset : Nat)) % 256^n).toNat
+      -- With `zeros`, the address of an optional name of another file can also be zero.
+      kind == 10 || (f != Formula.plain && f != .relative) || known.all holds || zeros && (t matches .number _) && holds 0
     | _, _ => true
 
 def members (name : List Nat) : List (Nat × Nat) :=
@@ -309,7 +310,7 @@ def placeRow (name : List Nat) (a : Nat) : Solve Unit := do
     let z ← get
     let known := z.places
     let some q := (left.find? fun q => known[(q.1,q.2,0)]? == some (place q)) <|>
-      (left.find? fun q => !known.contains (q.1,q.2,0) && matches_ g m q.1 q.2 (place q) && agrees g m z 2 q.1 q.2 (place q)) | throw s!"no order for the row {show_ name}"
+      (left.find? fun q => !known.contains (q.1,q.2,0) && matches_ g m q.1 q.2 (place q) && agrees g m true z 2 q.1 q.2 (place q)) | throw s!"no order for the row {show_ name}"
     put g q.1 q.2 0 (place q)
     at_ := place q+(g.x.at_ q).size
     out := q :: out
@@ -371,6 +372,9 @@ def returns (q : Nat) : Option Nat := do
   let .number offset ← m.word (q+8) | none
   b.lookup file offset
 
+/-- Code uses these bytes as a word of the GOT, so no data is there. -/
+def reserve (q n : Nat) : Solve Unit := modify fun z => {z with used := (List.range n).foldl (fun u i => u.insert (q+i) ()) z.used}
+
 /-- Read the field at `p` backwards. -/
 def infer (gap : Nat) (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Solve Unit := do
   if absent g.x t && [4,17,18,21,22,23,44,47,50].contains r then return
@@ -389,10 +393,13 @@ def infer (gap : Nat) (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Sol
     | _ => meet g m t kind (word (value-addend)) false
   | .relative => meet g m t kind (word (value-addend+p)) false
   | .call => meet g m t kind (word (value-addend+p)) true
-  | .slot => match m.word (distance p (value-addend)) with
+  | .slot =>
+    reserve (distance p (value-addend)) 8
+    match m.word (distance p (value-addend)) with
     | some w => meet g m t kind w false
     | none => throw s!"no slot for the field at {p}"
   | .tableSlot => if let some a := table then
+      reserve (distance a (value-addend)) 8
       match m.word (distance a (value-addend)) with
       | some w => meet g m t kind w false
       | none => throw s!"no slot for the field at {p}"
@@ -401,10 +408,14 @@ def infer (gap : Nat) (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Sol
   | .table => modify fun z => {z with names := z.names.insert (ascii "_GLOBAL_OFFSET_TABLE_") (distance p (value-addend))}
   | .block => meet g m t kind (word (value-addend+threadPointer b.heads-gap)) false
   | .thread => meet g m t kind (word (value-addend+threadPointer b.heads+b.behind)) false
-  | .threadSlot => match m.word (distance p (value-addend)) with
+  | .threadSlot =>
+    reserve (distance p (value-addend)) 8
+    match m.word (distance p (value-addend)) with
     | some (.number v) => meet g m t kind (word (v+threadPointer b.heads+b.behind)) false
     | _ => throw s!"no slot for the field at {p}"
-  | .pair => if let some a := returns b m (distance p (value-addend)) then meet g m t kind (.number a) false
+  | .pair =>
+    reserve (distance p (value-addend)) 16
+    if let some a := returns b m (distance p (value-addend)) then meet g m t kind (.number a) false
   | .descriptor => if let some a := b.described (distance p (value-addend)) then meet g m t kind (.number a) false
   | .ownPair => if returns b m (distance p (value-addend)) != some (threadPointer b.heads-gap) then throw "offsets count from another place"
   | .size | .descriptorCall => pure ()
@@ -586,21 +597,23 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
     if z.kept.contains (o,s) || !tables && (ascii ".gcc_except_table").isPrefixOf t.name then continue
     let free := open_ g o s
     let bytes := g.x[o]!.bytes
-    let fits := fun a => a % max 1 t.align == 0 && (if t.writes then access a &&& 2 == 2 else access a &&& 2 == 0 || t.zeros) && (!t.code || access a &&& 1 == 1) &&
+    let fits := fun zeros a => a % max 1 t.align == 0 && (if t.writes then access a &&& 2 == 2 else access a &&& 2 == 0 || t.zeros) && (!t.code || access a &&& 1 == 1) &&
       (!t.writes || t.settled || free_ relro a t.size) &&
       (!t.threads || (template b.heads).any fun h => h.address ≤ a && a+t.size ≤ h.address+h.size) &&
-      (List.range t.size).all (fun i => !z.used.contains (a+i)) && matches_ g m o s a && agrees g m z 1 o s a
+      (List.range t.size).all (fun i => !z.used.contains (a+i)) && matches_ g m o s a && agrees g m zeros z 1 o s a
     let key := if t.zeros then none else (List.range (t.size-3)).find? fun i =>
       (List.range 4).all (fun k => !free[i+k]!) && num bytes (t.offset+i) 4 != 0
     let mut found := none
-    if t.zeros && t.threads then
-      if let some h := template b.heads then found := some (up (max 1 t.align) (h.address+h.stored))
-    else match key with
-    | some i => found := ((index[num bytes (t.offset+i) 4]?.getD []).filterMap fun a => if i ≤ a then some (a-i) else none).find? fits
-    | none =>
-      for h in b.loads do
-        for a in [h.address:h.address+h.size] do
-          if found.isNone && fits a then found := some a; break
+    for zeros in [false,true] do
+      if found.isSome then continue
+      if t.zeros && t.threads then
+        if let some h := template b.heads then found := some (up (max 1 t.align) (h.address+h.stored))
+      else match key with
+      | some i => found := ((index[num bytes (t.offset+i) 4]?.getD []).filterMap fun a => if i ≤ a then some (a-i) else none).find? (fits zeros)
+      | none =>
+        for h in b.loads do
+          for a in [h.address:h.address+h.size] do
+            if found.isNone && fits zeros a then found := some a; break
     let some a := found | throw s!"nothing like {describe g (o,s)}"
     put g o s 0 a
     run g b m 1000000
