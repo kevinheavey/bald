@@ -75,7 +75,7 @@ pub fn collect(
     };
     got.size = reserved * got.word;
     let mut iplt = IpltTable::default();
-    let mut ifunc_aliases = FxHashMap::default();
+    let mut ifunc_places = FxHashMap::default();
     let mut direct_ifuncs = rustc_hash::FxHashSet::default();
     let pic = scan_options.pie || shared;
     // In PIC output a PC-relative address makes the `.iplt` stub the IFUNC's
@@ -123,38 +123,16 @@ pub fn collect(
                 }
             }
         }
-        if iplt.keys.is_empty() && !scan.ifunc_targets.is_empty() {
-            iplt.slots.reserve(scan.ifunc_targets.len());
-            iplt.keys.reserve(scan.ifunc_targets.len());
-        }
-        for &target in &scan.ifunc_targets {
-            if !lld
-                && let bald_got_key::GotTarget::Global(global) = target
-                && let Some(reference) = std::iter::successors(Some(global), |&id| {
-                    resolution.script_symbol(id).and_then(|symbol| symbol.alias)
-                })
-                .take(resolution.script_symbols.len() + 1)
-                .find_map(|id| resolution.globals[id.index()].def.section())
-            {
-                let object = &files[reference.file.index()];
-                let symbol = &object.symbols[reference.sym.index()];
-                let identity = (reference.file, object.sym_real_section(reference.sym.index()), symbol.st_value);
-                if ifunc_aliases.is_empty() {
-                    ifunc_aliases.reserve(scan.ifunc_targets.len());
-                }
-                if let Some(&slot) = ifunc_aliases.get(&identity) {
-                    iplt.slots.insert(target, slot);
-                    continue;
-                }
-                if !iplt.try_add(target) {
-                    return Err(bald_error::unsupported("too many IPLT slots"));
-                }
-                ifunc_aliases.insert(identity, iplt.slots[&target]);
-                continue;
-            }
-            if !iplt.try_add(target) {
-                return Err(bald_error::unsupported("too many IPLT slots"));
-            }
+        if !scan.ifunc_targets.is_empty()
+            && !bald_layout_ifunc_aliases::add_targets(
+                &mut iplt,
+                &mut ifunc_places,
+                (files, resolution),
+                &scan.ifunc_targets,
+                lld,
+            )
+        {
+            return Err(bald_error::unsupported("too many IPLT slots"));
         }
     }
     bald_layout_ifunc_aliases::exported::mark_words(files, resolution, &ifunc_exports, &mut iplt);
