@@ -180,9 +180,11 @@ structure LiveClaim (s : Stages σ) : Prop where
       SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → Linked files args → (s.live x us b).isSome
 
 /-- Stage 86. Bald refuses a link if live code uses a name without a definition.
+It may do so later than in the scan: a use of `__tls_get_addr` that no relaxation
+removed is refused only when it is applied.
 That each field of a selected program has a target is a fact about the reference. -/
 structure ScanClaim (s : Stages σ) : Prop where
-  refuses : ∀ files args d xs raw m p n, Understood s files args d xs raw m p → s.scan p = some n →
+  refuses : ∀ files args d xs raw m p, Understood s files args d xs raw m p → (s.link files args).isSome →
     ∀ opt i ps, Supplied d p.binding.Own opt → Decoded d opt i ps → ¬Broken.Missing d.request.gc opt i ps
   complete : ∀ files args d xs raw m p, Understood s files args d xs raw m p →
     Linked files args → (s.scan p).isSome ∨ Spared.Strands d.reading d.request

@@ -261,13 +261,14 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
     cases out : s.link files args with
     | none => rfl
     | some b =>
+      have linked : (s.link files args).isSome := by rw [out]; rfl
       simp only [Stages.link,Option.bind_eq_bind,Option.bind_eq_some_iff] at out
-      obtain ⟨p,ran,n,scan,_⟩ := out
+      obtain ⟨p,ran,_⟩ := out
       obtain ⟨⟨i,ps,read⟩,bad⟩ := bad
       obtain ⟨xs,raw,m,u,opt,j,qs,supplied,decoded,single⟩ := understood ok clear asks ⟨i,ps,.plain read⟩ ran
       rcases bad with twice | missing
       · exact (single (twice opt j qs (decoded.reads supplied))).elim
-      · exact (ok.scan.refuses files args d xs raw m p n u scan opt j qs supplied decoded
+      · exact (ok.scan.refuses files args d xs raw m p u linked opt j qs supplied decoded
           (missing opt j qs (decoded.reads supplied))).elim
   agrees files args d a b clear asks left right := by
     refine ⟨LinkReference.Equivalence.reference_meets asks left,?_⟩
