@@ -10,6 +10,9 @@ files. A plus marks a file that comes from an archive.
 `ShortMain --map PROGRAM FILE` writes what the model of the kernel puts into memory to a file, and prints the address, size and
 access of each segment. A test compares this with a process.
 
+`ShortMain --process K PATH@BIAS@NUMBER@BELOW...` prints what the model of the loader puts into the words of file K. The files of the process are in the order
+in which the loader searches them. NUMBER and BELOW are for thread-local variables, as in `Module`.
+
 `ShortMain --same ENTRY[,gc][,index][,pie] PROGRAM,PROGRAM... OBJECT... +MEMBER...` finds the layout of the first program and checks all of them for it.
 
 `ShortMain --places ENTRY[,gc][,index][,pie] PROGRAM OBJECT... +MEMBER...` prints the address and size of each piece of a section in the program. -/
@@ -44,7 +47,9 @@ def judge (x : Inputs) (c : Request) (b : ByteArray) : Inputs × Except String L
   if c.shared || !(Short.libraries x).isEmpty || (headers b).any (·.kind == 3) then
     let t := names x c
     let known := known t
-    (t.own.x,t.solve (reading b known),fun b l => t.check (reading b known) l)
+    (t.own.x,t.solve (reading b known),fun b l => match t.failures (reading b known) l with
+      | [] => .ok ()
+      | fs => .error ("; ".intercalate (fs.map fun f => s!"[{f.1}] {f.2}")))
   else
     let g := bind x
     (x,solve g b c,fun b l => check g b l c)
@@ -105,6 +110,21 @@ def map (path out : String) : IO Unit := do
   if num b 16 2 == 3 then for e in entries b do if e.kind == 8 then IO.println s!"relative {e.site} {e.addend}"
   IO.FS.writeBinFile out bytes
 
+/-- What the model of the loader puts into file `k` of a process. Each file is PATH@BIAS@NUMBER@BELOW, in the order of the search. -/
+def process (k : Nat) (files : List String) : IO Unit := do
+  let p : Process ← files.mapM fun f => match f.splitOn "@" with
+    | [path,bias,number,below] => return {file := ← IO.FS.readBinFile path, bias := bias.toNat!, number := number.toNat!, below := below.toNat!}
+    | _ => throw (.userError "expected PATH@BIAS@NUMBER@BELOW")
+  let m := p[k]!
+  for e in entries m.file do
+    let a := m.bias+e.site
+    match e.kind, m.target (p.find k) e, m.filled (p.find k) e with
+    | 5, some f, _ => IO.println s!"copy {a} {e.width m.file} {f.address}"
+    | 36, some f, _ => IO.println s!"descriptor {a} {(f.2.value+e.addend : Int)-f.1.below}"
+    | _, _, some (.number v) => IO.println s!"number {a} {v}"
+    | _, _, some (.chosen f) => IO.println s!"chosen {a} {f}"
+    | kind, _, _ => IO.println s!"nothing {a} {kind}"
+
 /-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
 def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
   let directories := ((words.filter (·.startsWith "-L")).map (·.drop 2 |>.toString)) ++ ((words.zip (words.drop 1)).filter (·.1 == "-L")).map (·.2)
@@ -136,6 +156,7 @@ def request (s : String) : Request :=
 
 def main : List String → IO UInt32
   | ["--map",path,out] => do map path out; return 0
+  | "--process" :: k :: files => do process k.toNat! files; return 0
   | "--places" :: c :: path :: files => do places (request c) path (← read files); return 0
   | "--same" :: c :: paths :: files => do compare (bind (← read files)) (request c) (paths.splitOn ",")
   | "--command" :: paths :: words => do
