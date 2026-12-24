@@ -53,6 +53,10 @@ with a second copy of BASE as a control, and marks a difference only when its 95
 interval clears both 1% and the control's own. Needs Clang, and Valgrind and
 strace for their measures.
 
+Bald links in full where patches have been slower, which measuring distorts, so
+all but `wall` turn that off: there, a link that changes from patched to full
+changed for another reason.
+
 Every link also records its `--stats` outcome, output size and cache size, and
 whether both builds wrote the same bytes.
 
@@ -72,6 +76,7 @@ import statistics
 import subprocess
 import sys
 import threading
+import time
 
 import bench_env
 import bench_exec
@@ -348,6 +353,8 @@ def launcher(scratch: Path) -> Path:
 
 def link(arm: Arm, measure: str, extra: list[str], cached: bool, scratch: Path) -> dict:
     environment = arm.environment(cached)
+    # Bald reads a file again whose times are within a clock tick of now.
+    time.sleep(0.1)
     if measure == 'wall':
         # No --stats: reading its clocks is not part of a user's link.
         elapsed, code, drained, diagnostic = bench_exec.run(
@@ -356,6 +363,9 @@ def link(arm: Arm, measure: str, extra: list[str], cached: bool, scratch: Path) 
             raise RuntimeError(f'{arm.workload.name}: exit {code}: {diagnostic}')
         return {'wall_ms': elapsed}
     command = arm.command(['--no-fork', '--stats', *extra])
+    # Bald gives up patching where patches took longer than full links. Measuring
+    # slows each by a different factor, so let no link follow from a time.
+    environment['BALD_INTERNAL_REPLACE_SPACING'] = '0'
     counts = scratch / 'callgrind.out'
     if measure == 'syscalls':
         environment['BALD_THREADS'] = '4'
