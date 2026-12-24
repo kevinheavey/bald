@@ -1,9 +1,9 @@
-import LoadLayout
+import LoadSpread
 
 /-! Where the RELRO range of the default layout ends: past every section that RELRO protects, and on a page that ends
 before the first section that stays writable. -/
 open Aeneas Aeneas.Std Result bald_layout_builtin_step
-open Relr.Dynamic Relr.Dynamic.Place Relr.Dynamic.Place.Extracted SectionStep LoadStart LoadPlace LoadBody LoadLayout
+open Relr.Dynamic Relr.Dynamic.Place Relr.Dynamic.Place.Extracted SectionStep LoadStart LoadPlace LoadBody
 namespace RelroRange
 
 /-- RELRO protects one run of sections, without the slots of a lazy GOT. The header of that is its last part. -/
@@ -37,6 +37,12 @@ structure Ready (rules : plain.Rules) (T : Section → plain.Traits) (ss : List 
   ending : Ending rules false c
   over : c.relro_start ≠ none → ∀ i s, P i → ss[i]? = some s → ¬shielded rules T s
 
+theorem OneRun.mono {rules T order ss} {P Q : Nat → Prop} (x : OneRun rules T order ss Q) (h : ∀ i, P i → Q i) : OneRun rules T order ss P :=
+  ⟨fun i k j s u t a b c => x.run i k j s u t (h i a) (h k b) (h j c),fun i s a => x.kinds i s (h i a)⟩
+
+theorem Ready.mono {rules T ss c} {P Q : Nat → Prop} (x : Ready rules T ss Q c) (h : ∀ i, P i → Q i) : Ready rules T ss P c :=
+  ⟨x.ending,fun a i s b => x.over a i s (h i b)⟩
+
 theorem Ranged.empty {rules T ss ss'} {P : Nat → Prop} {c : plain.Cursor} (no : ∀ i, ¬P i) (e : Ending rules false c) :
     Ranged rules T ss ss' P false c :=
   ⟨e,fun i _ _ h => absurd h (no i),fun i _ _ _ h => absurd h (no i)⟩
@@ -46,17 +52,18 @@ theorem Going.start {rules T ss ss'} {P : Nat → Prop} {c : plain.Cursor} (no :
   ⟨.empty no e,fun h => ⟨h,rfl,rfl⟩,fun h k => absurd h k⟩
 
 /-- One more section. -/
-theorem Going.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s s' : Section} {bss : Bool} {R : Nat → Prop}
-    (sub : ∀ i, first ≤ i ∧ i < k + 1 → R i) (one : OneRun rules T order ss R) (ready : Ready rules T ss R c)
-    (off : w.relro = false) (x : Filled rules T order ss first k w w' c c' ss')
-    (r : Going rules T ss ss' (fun i => first ≤ i ∧ i < k) w'.relro c c') (low : first ≤ k) (at_ : ss[k]? = some s)
+theorem Going.next {rules T order ss first w' w'' c c' c'' ss' a o b p w} {k : Nat} {s s' : Section} {bss : Bool} {R : Nat → Prop}
+    (r : Going rules T ss ss' (fun i => first ≤ i ∧ i < k) w'.relro c c') (sub : ∀ i, first ≤ i ∧ i < k + 1 → R i)
+    (one : OneRun rules T order ss R) (ready : Ready rules T ss R c) (rest : ∀ i, k ≤ i → ss'[i]? = ss[i]?)
+    (spread : Spread (LoadBody.grows rules order) ss ss' (fun i => first ≤ i ∧ i < k) a o b p) (high : b ≤ c'.address.val)
+    (starts : Began (At rules T ss ss' fun i => first ≤ i ∧ i < k) w c c') (runs : w'.relro = true → c'.relro_start ≠ none) (low : first ≤ k) (at_ : ss[k]? = some s)
     (flag : bss = true → LoadBody.grows rules order k) (y : Put rules bss (T s) s s' w' w'' c' c'') :
     Going rules T ss (ss'.set k s') (fun i => first ≤ i ∧ i < k + 1) w''.relro c c'' := by
-  have here : ss'[k]? = some s := (x.spread.rest k (by omega)).trans at_
+  have here : ss'[k]? = some s := (rest k (Nat.le_refl _)).trans at_
   have new : (ss'.set k s')[k]? = some s' := List.getElem?_set_self (List.getElem?_eq_some_iff.mp here).1
   have old i (h : i < k) : (ss'.set k s')[i]? = ss'[i]? := List.getElem?_set_ne (by omega)
   have mine : R k := sub k ⟨low,by omega⟩
-  have before : w'.relro = true → c'.relro_start ≠ none := (x.starts (by rw [off]; simp)).runs
+  have before := runs
   have started := y.starts before
   -- Nothing protected comes after the end.
   have once : c'.relro_start ≠ none → w'.relro = false → lives s → (rules.relro && (T s).relro) = false := by
@@ -98,7 +105,7 @@ theorem Going.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s s
         exact ⟨i,j,a,b,⟨p.1,by omega⟩,⟨q.1,by omega⟩,rest⟩
       | true =>
         obtain ⟨a,e⟩ := Option.ne_none_iff_exists'.mp start
-        obtain ⟨q,⟨i,t,p,f,-,g,-⟩,-,-⟩ := (x.starts (by rw [off]; simp)).fresh h a e
+        obtain ⟨q,⟨i,t,p,f,-,g,-⟩,-,-⟩ := starts.fresh h a e
         exact ⟨i,k,t,s,⟨p.1,by have := p.2; omega⟩,⟨low,by omega⟩,by have := p.2; omega,f,at_,g,z.shuts run done_⟩
   · intro i t t' ⟨a,b⟩ f f' mark
     by_cases e : i = k
@@ -116,7 +123,7 @@ theorem Going.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s s
       obtain rfl := Option.some.inj (new.symm.trans f')
       exact ⟨by rw [(y.ends mark.1).2 live]; exact mark.2,z.leaves mark.1 mark.2 (by rw [is]; simp)⟩
     · rw [old i (by omega)] at f'
-      obtain ⟨t₀,f₀,m,u,-⟩ := x.spread.back ⟨p,by omega⟩ f'
+      obtain ⟨t₀,f₀,m,u,-⟩ := spread.back ⟨p,by omega⟩ f'
       obtain rfl := Option.some.inj (f.symm.trans f₀)
       have low_ := (u (by rw [m.kinds.1]; exact mark.1)).2
       cases start : c'.relro_start with
@@ -141,27 +148,20 @@ theorem Going.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s s
 theorem Going.close {rules T ss ss' P run c c' c''} (r : Going rules T ss ss' P run c c') (start : c''.relro_start = c'.relro_start)
     (stop : c''.relro_end = c'.relro_end)
     (is : c''.address.val = if run = true then Mir.up c'.address.val rules.pages.relro.val else c'.address.val) :
-    Going rules T ss ss' P false c c'' ∨ run = true ∧ c.relro_start = none ∧ Ranged rules T ss ss' P false c'' := by
-  have core : Ranged rules T ss ss' P false c'' := by
-    refine ⟨fun h => ?_,by rw [start,stop]; exact r.covers,fun i s s' a p f f' m l h le => ⟨rfl,?_⟩⟩
-    · have := r.ending (by rw [← start]; exact h)
-      simp only [Bool.false_eq_true,ite_false,stop]
-      cases run with
-      | true => simp only [ite_true] at this is; rw [is,this]
-      | false => simp only [Bool.false_eq_true,ite_false] at this is; rw [is]; exact this
-    · rw [stop]; exact (r.leaves i s s' a p f f' m l (start.symm.trans h) le).2
-  cases run with
-  | false => exact .inl ⟨core,by rw [start,stop]; exact r.over,by rw [start]; exact r.past⟩
-  | true =>
-    refine .inr ⟨rfl,?_,core⟩
-    by_contra h
-    exact absurd (r.over h).2.2 (by simp)
+    Ranged rules T ss ss' P false c'' := by
+  refine ⟨fun h => ?_,by rw [start,stop]; exact r.covers,fun i s s' a p f f' m l h le => ⟨rfl,?_⟩⟩
+  · have := r.ending (by rw [← start]; exact h)
+    simp only [Bool.false_eq_true,ite_false,stop]
+    cases run with
+    | true => simp only [ite_true] at this is; rw [is,this]
+    | false => simp only [Bool.false_eq_true,ite_false] at this is; rw [is]; exact this
+  · rw [stop]; exact (r.leaves i s s' a p f f' m l (start.symm.trans h) le).2
 
 /-- Two runs of LOADs. A range that starts in the first one does not change in the second one. -/
-theorem Ranged.join {rules T gr ss ss₁ ss₂ w a o b p} {P Q R : Nat → Prop} {c c₁ c₂ : plain.Cursor}
+theorem Ranged.join {rules T gr ss ss₁ ss₂ w a o b p o' b' p'} {P Q R : Nat → Prop} {c₁ c₂ : plain.Cursor}
     (x : Ranged rules T ss ss₁ P false c₁) (y : Ranged rules T ss₁ ss₂ Q false c₂) (split : ∀ i, R i ↔ (P i ∨ Q i))
     (kept : ∀ i, P i → ss₂[i]? = ss₁[i]?) (fresh : ∀ i, Q i → ss₁[i]? = ss[i]?)
-    (spread : Spread gr ss ss₁ P a o b p) (high : b ≤ c₁.address.val) (spread' : Spread gr ss₁ ss₂ Q c₁.address.val o c₂.address.val p)
+    (spread : Spread gr ss ss₁ P a o b p) (high : b ≤ c₁.address.val) (spread' : Spread gr ss₁ ss₂ Q c₁.address.val o' b' p')
     (over : c₁.relro_start ≠ none → c₂.relro_end = c₁.relro_end) (starts : Began (At rules T ss₁ ss₂ Q) w c₁ c₂) :
     Ranged rules T ss ss₂ R false c₂ := by
   refine ⟨y.ending,fun i s s' q f f' m => ?_,fun i s s' x₀ q f f' m live is le => ⟨rfl,?_⟩⟩
