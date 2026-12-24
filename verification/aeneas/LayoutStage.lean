@@ -114,6 +114,51 @@ theorem sited (n : Numbered outs outs' order ss ss') (L : Laid (ss.map staged) (
 
 #print axioms sited
 
+/-- The same sections, but one without memory can have another offset in the file. -/
+def Refiled (l l' : List Out.Section) : Prop :=
+  l'.length = l.length ∧ ∀ (k : Nat) o o', l[k]? = some o → l'[k]? = some o' → o' = { o with offset := o'.offset } ∧ (Lives o → o' = o)
+
+theorem Refiled.back {l l' : List Out.Section} (r : Refiled l l') {k : Nat} {o' : Out.Section} (f : l'[k]? = some o') :
+    ∃ o, l[k]? = some o ∧ o' = { o with offset := o'.offset } ∧ (Lives o' → o' = o) := by
+  obtain ⟨o,g⟩ : ∃ o, l[k]? = some o := ⟨_,List.getElem?_eq_getElem (by rw [← r.1]; exact (List.getElem?_eq_some_iff.mp f).1)⟩
+  obtain ⟨e,h⟩ := r.2 k o o' g f
+  exact ⟨o,g,e,fun l => h (by rw [e] at l; exact l)⟩
+
+/-- `Sited` does not depend on the offsets of sections without memory. -/
+theorem refiled {before : List Out.Section} {l : List Out.Section} (S : Sited before { a with outputs := l }) (r : Refiled l a.outputs) :
+    Sited before a := by
+  have bit {x : Nat} (h : x &&& 2 ≠ 0) : x.testBit 1 := by
+    have e := Nat.and_two_pow x 1
+    cases b : x.testBit 1
+    · rw [b] at e; exact absurd e h
+    · rfl
+  have old {o : Out.Section} (mem : o ∈ a.outputs) : ∃ x ∈ l, o = { x with offset := o.offset } ∧ (Lives o → o = x) := by
+    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨x,g,e,h⟩ := r.back f
+    exact ⟨x,List.mem_of_getElem? g,e,h⟩
+  have zone {k i : Nat} (z : BaldStage.Zone a k i) : BaldStage.Zone { a with outputs := l } k i := by
+    obtain ⟨o,f,bits,m,lo,hi⟩ := z
+    obtain ⟨x,g,-,h⟩ := r.back f
+    obtain rfl := h ⟨bit m,fun t => bits t.2,by omega⟩
+    exact ⟨o,g,bits,m,lo,hi⟩
+  refine ⟨⟨r.1.trans S.same.1,fun k o o' f f' => ?_⟩,fun o mem t => ?_,fun o mem t live => ?_,fun i j o o' ne f f' t t' => ?_,
+    fun k i z => ?_,S.segments,S.order⟩
+  · obtain ⟨x,g,e,-⟩ := r.back f'
+    rw [e]; exact S.same.2 k o x f g
+  · obtain ⟨x,m,e,-⟩ := old mem
+    rw [e] at t ⊢; exact S.aligned x m t
+  · obtain ⟨x,m,-,h⟩ := old mem
+    obtain rfl := h ⟨t.1,t.2,live⟩
+    exact S.carried o m t live
+  · obtain ⟨x,g,e,-⟩ := r.back f
+    obtain ⟨y,g',e',-⟩ := r.back f'
+    rw [e] at t ⊢; rw [e'] at t' ⊢
+    exact S.apart i j x y ne g g' t t'
+  · obtain ⟨lo,hi,one⟩ := S.files k i (zone z)
+    exact ⟨lo,hi,fun n ne z' => one n ne (zone z')⟩
+
+#print axioms refiled
+
 /-- The field `framed`: `.eh_frame` and `.eh_frame_hdr` are read-only data with bytes in the file. -/
 theorem framed {before : List Out.Section} (S : Sited before a) {s : BaldStage.Sections} {p : bald_output_apply_types.bald_layout_placement.Segment}
     {i j : Nat} {o e : Out.Section} (ne : i ≠ j) (frames : s.frames = [i,j]) (at_ : a.outputs[i]? = some o) (at' : a.outputs[j]? = some e)
