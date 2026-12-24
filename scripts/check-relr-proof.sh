@@ -225,7 +225,7 @@ check_dynamic_programs() {
     python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part languages --part faults
     python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part bytes --part random
     python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part select --part c --part gc --part old --part threads --part pie --part bare --part cxx --part table
-    cd verification && lean --run ClaimSize.lean ShortDynamic Short.Right
+    cd verification && lean --run ClaimSize.lean ShortDynamic Short.CorrectOutput
     python3 verification/system_link_compare_damage.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_output.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_scripts.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"

@@ -1,6 +1,6 @@
 # What a correct program with a loader is, in short
 
-[Short.Right](../verification/ShortDynamic.lean) extends [the short description of a correct program](short-program.md) to
+[Short.CorrectOutput](../verification/ShortDynamic.lean) extends [the short description of a correct program](short-program.md) to
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
@@ -88,7 +88,7 @@ The model follows glibc. musl differs in these ways:
 ## How to read it
 
 1. [ShortLoader](../verification/ShortLoader.lean), about 130 lines of code.
-2. [ShortDynamic](../verification/ShortDynamic.lean), from the end: `Right`, `DynamicLinks`, `Dynamic`, and the clauses that it names.
+2. [ShortDynamic](../verification/ShortDynamic.lean), from the end: `CorrectOutput`, `DynamicLinks`, `Dynamic`, and the clauses that it names.
 
 `bound` connects it with the static part: it takes the objects of the link and turns each reference that the loader has to resolve into one to a plain number, the address that the loader finds. Then
 `Program` says that all references are right, as for a static program.

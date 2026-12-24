@@ -431,7 +431,7 @@ def DynamicLinks : Prop :=
   Mappable (c.moves || c.shared) b ∧ (c.shared = false → Visible b) ∧ Single (objects x) ∧ ∃ l unasked cleared, Dynamic x c b l unasked cleared
 
 /-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
-def Right (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
+def CorrectOutput (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
   ∃ x c, Command.inputs files words Object.opened = some (x,c) ∧
     (DynamicLinks (taken x b) c b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
 
