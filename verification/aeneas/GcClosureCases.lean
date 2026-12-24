@@ -166,7 +166,7 @@ def CollidingEdges : Option (List Bool) :=
 /-! A list as a sink. It keeps edges and drops the rest. -/
 
 private def list : bald_gc_section_scan.Sink (List Nat) :=
-  ⟨fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,
+  ⟨fun s => ok s,fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,
     fun s _ => ok s⟩
 
 private def plain : bald_gc_section_scan.Row bald_elf_abi.Rela := ⟨⟨⟨fun r => ok r,fun _ r => ok r⟩⟩,fun r => ok r⟩
@@ -219,21 +219,30 @@ def FrameRecords : Option (List Nat) :=
   | .ok out => some out
   | _ => none
 
+/-- The file with these two sections. -/
+private def scanned : bald_input_types.ObjectFile :=
+  let header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
+  {file with
+    sections := .from [header,header] (by simp; scalar_tac), sec_class := .from [(49#u8 : Std.U8),81#u8] (by simp; scalar_tac)}
+
 /-- A whole section, with a mark in the log for each call: 1000 for a global, 2000 for a section that GC can collect, 3000 for a pin and
 4000 for a personality. The classes are those of an allocated section that GC keeps and of .eh_frame. -/
 private def whole (section_ : Std.Usize) : Option (List Nat) :=
-  let log : bald_gc_section_scan.Sink (List Nat) := ⟨fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s n => ok (s ++ [1000 + n.val]),
+  let log : bald_gc_section_scan.Sink (List Nat) := ⟨fun s => ok s,fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s n => ok (s ++ [1000 + n.val]),
     fun s n => ok (s ++ [2000 + n.val]),fun s n => ok (s ++ [3000 + n.val]),fun s w => ok (s ++ [w.val]),
     fun s ws => ok (s ++ ws.val.map (·.val)),fun s n => ok (s ++ [4000 + n.val])⟩
-  let header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
-  let obj : bald_input_types.ObjectFile := {file with
-    sections := .from [header,header] (by simp; scalar_tac), sec_class := .from [(49#u8 : Std.U8),81#u8] (by simp; scalar_tac)}
-  match (bald_gc_section_scan.scan_section log obj section_ []).match with
+  match (bald_gc_section_scan.scan_section log scanned section_ []).match with
   | .ok (.Ok (),out) => some out
   | _ => none
 
 def PinnedSection := whole 0#usize
 def FrameSection := whole 1#usize
+
+/-- A chunk of both sections: where the edges of each start, the edges, and the words. -/
+def ScannedChunk : Option (List Nat × List Nat × List Nat) :=
+  match (bald_gc_section_scan.scan_chunk scanned ⟨0#usize,2#usize⟩).match with
+  | .ok (.Ok c) => some (c.starts.val.map (·.val),c.edges.val.map (UScalar.val (ty := .U32)),c.fdes.val.map (·.val))
+  | _ => none
 
 /-- The records 1 with 2, 3 with 2 and 9, and 9 with 1, if symbol 9 has no section and each other one is in the section with its number. -/
 def ArmedGroup : Option (List (Nat × Nat × Nat) × List Nat) :=

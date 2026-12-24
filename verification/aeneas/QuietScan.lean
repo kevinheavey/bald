@@ -184,8 +184,86 @@ theorem start_still (pin : Keep sink.pin P) (free : Keep sink.collectable P) (ob
       · exact .ret now
     · exact .ret now
 
+omit [Calls σ] in
+theorem scan_records_still (row : Row R) {obj} (edges : Edges sink obj P) (seen : Keep sink.referenced P) (pin : Keep sink.pin P)
+    (personality : Keep sink.personality P) (fde : Keep sink.fde P) (fdes : Keep sink.fdes P) (si records) (rows : Slice R) {s : S}
+    (now : P s) : Gives (scan_records row sink obj si records rows s) P := by
+  unfold scan_records scan_records_loop
+  refine .step fun _ _ => .loops (fun x => P x.2.1) (fun x here => ?_) now
+  unfold scan_records_loop.body
+  refine .step fun o _ => ?_
+  obtain ⟨o,it⟩ := o
+  cases o with
+  | none => exact .ret here
+  | some r =>
+    cases r with
+    | Err e => exact .ret here
+    | Ok entry =>
+      cases entry with
+      | Record r => exact both (record_still row seen personality fde fdes _ _ _ _ _ here) fun _ next => .ret next
+      | Terminator o => exact both (p := P) (terminator_still row edges pin _ _ _ _ here) fun _ next => .ret next
+
+/-- Steps over everything that has no sink in it. -/
+local macro "quiet" now:ident : tactic => `(tactic| repeat first
+  | exact .ret $now
+  | (split)
+  | (refine .step fun _ _ => ?_)
+  | dsimp only)
+
+/-- What every call of a sink keeps, the scan of a section keeps, also if it fails. -/
+theorem section_still {obj} (edges : Edges sink obj P) (seen : Keep sink.referenced P) (pin : Keep sink.pin P)
+    (free : Keep sink.collectable P) (personality : Keep sink.personality P) (fde : Keep sink.fde P) (fdes : Keep sink.fdes P)
+    (si) {s : S} (now : P s) : Gives (scan_section sink obj si s) (fun x => P x.2) := by
+  have frames (table) {s : S} (now : P s) : Gives (scan_frames sink obj si table s) (fun x => P x.2) := by
+    unfold scan_frames
+    refine .step fun _ _ => .step fun cf _ => ?_
+    cases cf with
+    | Break _ => exact .step fun _ _ => .ret now
+    | Continue data =>
+      refine .step fun _ _ => .step fun t _ => .step fun _ _ => .step fun _ _ => ?_
+      obtain ⟨t,_⟩ := t
+      cases t <;> exact both (p := P) (scan_records_still _ edges seen pin personality fde fdes _ _ _ now) fun _ next => .ret next
+  have walk : Gives (scan_section_walk sink obj si s) (fun x => P x.2) := by
+    unfold scan_section_walk
+    refine both (start_still pin free obj si now) fun x now => ?_
+    obtain ⟨walk,s⟩ := x
+    dsimp only at now
+    cases walk with
+    | Nothing => exact .ret now
+    | Frames =>
+      refine .step fun _ _ => .step fun cf _ => ?_
+      cases cf with
+      | Break _ => exact .step fun _ _ => .ret now
+      | Continue table =>
+        refine both (frames table now) fun x now => .step fun cf _ => ?_
+        cases cf with
+        | Break _ => exact .step fun _ _ => .ret now
+        | Continue _ => exact .step fun _ _ => .ret now
+    | Rows =>
+      refine .step fun _ _ => .step fun cf _ => ?_
+      cases cf with
+      | Break _ => exact .step fun _ _ => .ret now
+      | Continue table =>
+        cases table with
+        | Full rows =>
+          dsimp only
+          split
+          · exact .ret now
+          · exact both (rows_still _ edges rows now) fun _ next => .step fun _ _ => .ret next
+        | Compact rows =>
+          dsimp only
+          split
+          · exact .ret now
+          · exact both (rows_still _ edges rows now) fun _ next => .step fun _ _ => .ret next
+  unfold scan_section
+  refine both walk fun x now => ?_
+  obtain ⟨r,s⟩ := x
+  dsimp only at now ⊢
+  quiet now
+
 #print axioms rows_still
 #print axioms record_still
 #print axioms terminator_still
 #print axioms start_still
+#print axioms section_still
 end QuietScan

@@ -318,21 +318,27 @@ private theorem frames_part [Calls σ] (records : Records sink look) {obj : bald
         exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
     exact ⟨⟨table,data,rs,rs',loaded,all,bytes,perm,order,both.1⟩,both.2⟩
 
-open core.result.Result.Insts in
-/-- The scan of one section. A section that GC does not read adds nothing. For another one it notes the pin and whether GC can
-collect it, then what `Adds` says. Each global that an edge names stays among those that the file refers to. -/
-theorem section_exact [Calls σ] (records : Records sink look) {obj : bald_input_types.ObjectFile} (sound : Sound obj)
-    (si : Std.Usize) (small : si.val < 2^32) (under : Under (σ := σ) obj si) {s s' : S}
-    (run : scan_section sink obj si s = ok (.Ok (),s')) :
+/-- What the scan of one section adds. A section that GC does not read adds nothing. For another one the scan notes the pin and
+whether GC can collect it, then what `Adds` says. -/
+def Section [Calls σ] (obj : bald_input_types.ObjectFile) (si : Std.Usize) (f f' : Findings) : Prop :=
     ∃ c source alloc root, obj.sec_class.val[si.val]? = some c ∧ bald_section_class.SectionClass.gc_source c = ok source ∧
       bald_section_class.SectionClass.alloc c = ok alloc ∧ bald_section_class.features.NameFlags.binary_root obj.name_flags = ok root ∧
       ((source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0) →
-        ∃ f : Facts, section_facts obj si = ok (f.pinned,f.frames,f.sframe) ∧
-          Adds obj si f {look s with
-            pins := if f.pinned ∨ root ∧ alloc then insert si.val (look s).pins else (look s).pins
-            free := if alloc ∧ ¬f.frames ∧ ¬f.sframe then insert si.val (look s).free else (look s).free} (look s')) ∧
+        ∃ k : Facts, section_facts obj si = ok (k.pinned,k.frames,k.sframe) ∧
+          Adds obj si k {f with
+            pins := if k.pinned ∨ root ∧ alloc then insert si.val f.pins else f.pins
+            free := if alloc ∧ ¬k.frames ∧ ¬k.sframe then insert si.val f.free else f.free} f') ∧
       (¬(source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0) →
-        look s' = look s) ∧ (Covered obj (look s) → Covered obj (look s')) := by
+        f' = f)
+
+private theorem regroup {A B C D : Prop} (w : A → B → D) (h : A ∧ B ∧ C) : D ∧ C := ⟨w h.1 h.2.1,h.2.2⟩
+
+open core.result.Result.Insts in
+/-- The scan of one section adds what `Section` says. Each global that an edge names stays among those that the file refers to. -/
+theorem section_exact [Calls σ] (records : Records sink look) {obj : bald_input_types.ObjectFile} (sound : Sound obj)
+    (si : Std.Usize) (small : si.val < 2^32) (under : Under (σ := σ) obj si) {s s' : S}
+    (run : scan_section sink obj si s = ok (.Ok (),s')) :
+    Section obj si (look s) (look s') ∧ (Covered obj (look s) → Covered obj (look s')) := by
   obtain ⟨o,proper⟩ := walked run
   clear run
   unfold scan_section_walk at proper
@@ -348,7 +354,7 @@ theorem section_exact [Calls σ] (records : Records sink look) {obj : bald_input
   have seen := still Findings.seen (fun _ _ => rfl) fun _ _ => rfl
   have words := still Findings.words (fun _ _ => rfl) fun _ _ => rfl
   have start_ (now : Covered obj (look s)) : Covered obj (look s1) := fun k n a b c => by rw [seen]; exact now k n a b (edges ▸ c)
-  refine ⟨c,source,alloc,root,h1,h2,h3,h4,?_⟩
+  refine regroup (fun a b => ⟨c,source,alloc,root,h1,h2,h3,h4,a,b⟩) ?_
   by_cases reads_it : source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0
   · obtain ⟨f,facts,pins,free,is⟩ := reads_ reads_it
     have g : ({look s with

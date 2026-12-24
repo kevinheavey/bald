@@ -12,7 +12,7 @@ use rayon::prelude::*;
 use bald_cache_gc_codec::GcPreParts;
 use bald_elf_types::SHF_ALLOC;
 use bald_gc_edges::{GcEdge, GcFileEdges, edge_words, gc_edges};
-use bald_gc_section_scan::{Chunk, Sink, scan_section};
+use bald_gc_section_scan::{Chunk, Sink, scan_chunk, scan_sections};
 use bald_input_cache_state::CacheRecorder;
 use bald_input_cache_store::{gcpre, record_gcpre};
 use bald_input_storage::{LinkArena, LinkStorage, par_collect_ok};
@@ -367,15 +367,20 @@ fn rank_and_renumber_inner(referenced: &[u64], rank: &mut [u32], edges: &mut [Gc
 }
 
 /// The ordinary single-pass sink: the file's final tables.
-struct Writers<'w, 'a, 'arena> {
-    edges: &'w mut EdgeWriter<'arena>,
-    referenced: &'w mut PackedBitmapMut<'a>,
-    collectable: &'w mut PackedBitmapMut<'a>,
-    pinned: &'w mut Vec<u32>,
-    fdes: &'w mut Vec<u32>,
-    personalities: &'w mut Vec<u32>,
+struct Writers<'a> {
+    offsets: OffsetWriter<'a>,
+    edges: EdgeWriter<'a>,
+    referenced: PackedBitmapMut<'a>,
+    collectable: PackedBitmapMut<'a>,
+    pinned: Vec<u32>,
+    fdes: Vec<u32>,
+    personalities: Vec<u32>,
 }
-impl Sink for Writers<'_, '_, '_> {
+impl Sink for Writers<'_> {
+    #[inline(always)]
+    fn begin(&mut self) {
+        self.offsets.begin_section(self.edges.len());
+    }
     #[inline(always)]
     fn edge(&mut self, edge: GcEdge) {
         self.edges.push(edge);
@@ -401,6 +406,31 @@ impl Sink for Writers<'_, '_, '_> {
         self.personalities.push(symbol);
     }
 }
+
+/// Notes what a chunk of the next sections found.
+fn replay(chunk: &Chunk, writers: &mut Writers<'_>) {
+    let base = writers.edges.len();
+    for &start in &chunk.starts {
+        writers.offsets.begin_section(base + start as usize);
+    }
+    for &edge in &chunk.edges {
+        writers.edge(edge);
+    }
+    for &symbol in &chunk.referenced {
+        writers.referenced(symbol as usize);
+    }
+    for &section in &chunk.collectable {
+        writers.collectable(section as usize);
+    }
+    for &section in &chunk.pinned {
+        writers.pin(section);
+    }
+    writers.fdes(&chunk.fdes);
+    for &symbol in &chunk.personalities {
+        writers.personality(symbol);
+    }
+}
+
 pub fn precompute<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -497,71 +527,37 @@ fn file_pre<'link>(
         let referenced = arena.slice_zeroed::<u64>(obj.symbols.len().div_ceil(64));
         let total = obj.alloc_rela_count;
         let edges = arena.slice_zeroed::<GcEdge>(total);
-        let mut fdes: Vec<u32> = Vec::new();
-        let mut personalities: Vec<u32> = Vec::new();
-        let mut pinned: Vec<u32> = Vec::new();
         let collectable = arena.slice_zeroed::<u64>(nsec.div_ceil(64));
-        let directory = {
-            let mut offset_writer = OffsetWriter::new(offsets, nsec);
-            let mut referenced_bits = PackedBitmapMut::new(referenced, obj.symbols.len());
-            let mut edge_writer = EdgeWriter::new(edges);
-            let mut collectable_bits = PackedBitmapMut::new(collectable, nsec);
-            // One huge object (a Rust fat-LTO crate) is one file here:
-            // scan its sections in parallel chunks, then replay the
-            // chunks in section order into the file's tables.
-            if nsec >= 4096 && total >= 1 << 17 && rayon::current_num_threads() > 1 {
-                let per = nsec.div_ceil(rayon::current_num_threads() * 4).max(256);
-                let chunks: Vec<Chunk> = par
-                    .into_iter(0..nsec.div_ceil(per))
-                    .map(|chunk| {
-                        let mut sink = Chunk::default();
-                        for si in chunk * per..((chunk + 1) * per).min(nsec) {
-                            sink.starts.push(sink.edges.len() as u32);
-                            scan_section(obj, si, &mut sink)?;
-                        }
-                        Ok(sink)
-                    })
-                    .collect::<Vec<Result<Chunk>>>()
-                    .into_iter()
-                    // The first failing section in order, as a serial scan reports.
-                    .collect::<Result<_>>()?;
-                for chunk in chunks {
-                    let base = edge_writer.len();
-                    for &start in &chunk.starts {
-                        offset_writer.begin_section(base + start as usize);
-                    }
-                    for &edge in &chunk.edges {
-                        edge_writer.push(edge);
-                    }
-                    for &symbol in &chunk.referenced {
-                        referenced_bits.mark(symbol as usize);
-                    }
-                    for &section in &chunk.collectable {
-                        collectable_bits.mark(section as usize);
-                    }
-                    pinned.extend_from_slice(&chunk.pinned);
-                    fdes.extend_from_slice(&chunk.fdes);
-                    personalities.extend_from_slice(&chunk.personalities);
-                }
-            } else {
-                for si in 0..nsec {
-                    offset_writer.begin_section(edge_writer.len());
-                    scan_section(
-                        obj,
-                        si,
-                        &mut Writers {
-                            edges: &mut edge_writer,
-                            referenced: &mut referenced_bits,
-                            collectable: &mut collectable_bits,
-                            pinned: &mut pinned,
-                            fdes: &mut fdes,
-                            personalities: &mut personalities,
-                        },
-                    )?;
-                }
-            }
-            offset_writer.finish(edge_writer)?
+        let mut writers = Writers {
+            offsets: OffsetWriter::new(offsets, nsec),
+            edges: EdgeWriter::new(edges),
+            referenced: PackedBitmapMut::new(referenced, obj.symbols.len()),
+            collectable: PackedBitmapMut::new(collectable, nsec),
+            pinned: Vec::new(),
+            fdes: Vec::new(),
+            personalities: Vec::new(),
         };
+        // One huge object (a Rust fat-LTO crate) is one file here:
+        // scan its sections in parallel chunks, then replay the
+        // chunks in section order into the file's tables.
+        if nsec >= 4096 && total >= 1 << 17 && rayon::current_num_threads() > 1 {
+            let per = nsec.div_ceil(rayon::current_num_threads() * 4).max(256);
+            let chunks: Vec<Chunk> = par
+                .into_iter(0..nsec.div_ceil(per))
+                .map(|chunk| scan_chunk(obj, chunk * per..((chunk + 1) * per).min(nsec)))
+                .collect::<Vec<Result<Chunk>>>()
+                .into_iter()
+                // The first failing section in order, as a serial scan reports.
+                .collect::<Result<_>>()?;
+            for chunk in &chunks {
+                replay(chunk, &mut writers);
+            }
+        } else {
+            scan_sections(obj, 0..nsec, &mut writers)?;
+        }
+        let Writers { offsets, edges, referenced, collectable, pinned, fdes, personalities } = writers;
+        let (referenced, collectable) = (referenced.words, collectable.words);
+        let directory = offsets.finish(edges)?;
         group_companions(obj, collectable);
         // Renumber global edges to DENSE per-file indices (the rank of
         // the symbol's bit in `referenced`): the target table then packs

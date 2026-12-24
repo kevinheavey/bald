@@ -10,6 +10,7 @@ use bald_input_types::{ObjectFile, SymbolId};
 use bald_reloc_records::bounds::Walked;
 use bald_reloc_records::{CompactRela, Relocations};
 use bald_section_class::is_pinned;
+use std::ops::Range;
 
 /// Per-section edge deduplicator.
 enum EdgeFilter {
@@ -69,6 +70,8 @@ fn symbol_edge(obj: &ObjectFile<'_>, symbol: u32) -> Option<GcEdge> {
 
 /// Where `scan_section` records one file's findings.
 pub trait Sink {
+    /// The next section starts here.
+    fn begin(&mut self);
     fn edge(&mut self, edge: GcEdge);
     fn referenced(&mut self, symbol: usize);
     fn collectable(&mut self, section: usize);
@@ -89,6 +92,9 @@ pub struct Chunk {
     pub personalities: Vec<u32>,
 }
 impl Sink for Chunk {
+    fn begin(&mut self) {
+        self.starts.push(self.edges.len() as u32);
+    }
     fn edge(&mut self, edge: GcEdge) {
         self.edges.push(edge);
     }
@@ -111,11 +117,28 @@ impl Sink for Chunk {
         self.personalities.push(symbol);
     }
 }
+/// Scan these sections of a file, in order, into `sink`.
+#[inline(always)]
+pub fn scan_sections<S: Sink>(obj: &ObjectFile<'_>, sections: Range<usize>, sink: &mut S) -> Result<()> {
+    for si in sections {
+        sink.begin();
+        scan_section(obj, si, sink)?;
+    }
+    Ok(())
+}
+
+/// Scan a file's chunk of sections, for a parallel scan of the file.
+pub fn scan_chunk(obj: &ObjectFile<'_>, sections: Range<usize>) -> Result<Chunk> {
+    let mut chunk = Chunk::default();
+    scan_sections(obj, sections, &mut chunk)?;
+    Ok(chunk)
+}
+
 /// Scan one section's GC facts, in section order, into `sink`: its edges,
 /// pins, referenced globals and unwind streams. With the parse's allocated
 /// relocation checks deferred to here, prove this section's table too.
 #[inline(always)]
-pub fn scan_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Result<()> {
+fn scan_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Result<()> {
     let walked = scan_section_walk(obj, si, sink)?;
     let header = &obj.sections[si];
     if obj.relas.deferred_checks() && header.sh_flags & bald_elf_types::SHF_ALLOC != 0 {
