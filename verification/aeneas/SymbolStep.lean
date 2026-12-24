@@ -57,7 +57,7 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
     (out : Option bald_resolve_binding.Collision × Global)
     (ran : bald_resolve_binding.select load note g source binding policy extracted f n = ok out) :
     ∃ earlier, (∀ old, c.rank = 1 → c.def' = .Section old → binding.val = 2 → load.call f old = ok earlier) ∧
-      Holds out.2 (define c source (binding.val == 2) earlier).1 ∧
+      (Holds out.2 (define c source (binding.val == 2) earlier).1 ∧ out.2.name = g.name) ∧
       out.1.isSome = ((define c source (binding.val == 2) earlier).2 && !policy.allow_multiple_def) := by
   obtain ⟨rank,def_,unique⟩ := h
   obtain ⟨lld,many⟩ := policy
@@ -204,7 +204,7 @@ theorem allot_exact {G : Type} (note : core.ops.function.FnOnce G bald_resolve_b
     (g : Global) (c : Choice) (h : Holds g c) (known : c.rank < 4) (size raw : Std.U64) (kind : Std.U8)
     (sections : Slice Std.U32) (index : Std.Usize) (n : G) (out : Global × Slice Std.U32)
     (ran : bald_resolve_binding.select_common_with_sections note g size raw kind sections index n = ok out) :
-    ∃ align, (c.rank ≠ 3 → (c.rank = 2 → ∃ s a, c.def' = .Common s a) → Rounds raw align) ∧ Holds out.1 (allot c size align) := by
+    ∃ align, (c.rank ≠ 3 → (c.rank = 2 → ∃ s a, c.def' = .Common s a) → Rounds raw align) ∧ Holds out.1 (allot c size align) ∧ out.1.name = g.name := by
   obtain ⟨rank,def_,unique⟩ := h
   have cases_ : c.rank = 0 ∨ c.rank = 1 ∨ c.rank = 2 ∨ c.rank = 3 := by omega
   have is (k : Std.U8) (e : c.rank = k.val) : g.rank = k := UScalar.eq_of_val_eq (rank.trans e)
@@ -233,7 +233,7 @@ theorem allot_exact {G : Type} (note : core.ops.function.FnOnce G bald_resolve_b
     simp only [uncurry,ite_self] at first
     have first := congrArg Prod.snd (same first)
     subst first
-    exact ⟨align,fun _ _ => rounds,by rw [allot.eq_def]; simp only [r]; exact ⟨rfl,rfl,rfl⟩⟩
+    exact ⟨align,fun _ _ => rounds,⟨by rw [allot.eq_def]; simp only [r]; exact ⟨rfl,rfl,rfl⟩,rfl⟩⟩
   · have r' := is 1#u8 r
     simp only [bald_resolve_binding.select_common,r',unique,bald_resolve_types.RANK_UNDEF,
       bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,UScalar.ofNatCore,
@@ -253,7 +253,7 @@ theorem allot_exact {G : Type} (note : core.ops.function.FnOnce G bald_resolve_b
     simp only [uncurry,ite_self] at first
     have first := congrArg Prod.snd (same first)
     subst first
-    exact ⟨align,fun _ _ => rounds,by rw [allot.eq_def]; simp only [r]; exact ⟨rfl,rfl,rfl⟩⟩
+    exact ⟨align,fun _ _ => rounds,⟨by rw [allot.eq_def]; simp only [r]; exact ⟨rfl,rfl,rfl⟩,rfl⟩⟩
   · have r' := is 2#u8 r
     simp only [bald_resolve_binding.select_common,r',unique,bald_resolve_types.RANK_UNDEF,
       bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,UScalar.ofNatCore,
@@ -271,11 +271,11 @@ theorem allot_exact {G : Type} (note : core.ops.function.FnOnce G bald_resolve_b
       obtain ⟨align,rounds,rfl⟩ := merged merge
       have done := same done
       subst done
-      exact ⟨align,fun _ _ => rounds,by rw [allot.eq_def,← def_,def']; simp only [r]; exact ⟨rfl,rfl,rfl⟩⟩
+      exact ⟨align,fun _ _ => rounds,⟨by rw [allot.eq_def,← def_,def']; simp only [r]; exact ⟨rfl,rfl,rfl⟩,rfl⟩⟩
     all_goals
       have merge := same merge
       subst merge
-      refine ⟨0#u64,fun _ h => ?_,by rw [allot.eq_def,← def_,def']; simp only [r]; exact ⟨r.symm,by rw [← def_,def'],rfl⟩⟩
+      refine ⟨0#u64,fun _ h => ?_,⟨by rw [allot.eq_def,← def_,def']; simp only [r]; exact ⟨r.symm,by rw [← def_,def'],rfl⟩,rfl⟩⟩
       obtain ⟨_,_,h⟩ := h r
       rw [← def_,def'] at h
       cases h
@@ -370,17 +370,17 @@ inductive Step (files : Slice ObjectFile) (fi : Nat) (f : ObjectFile) (x : bald_
 /-- A tentative global always holds a size and alignment. -/
 def Valid (c : Choice) : Prop := c.rank < 4 ∧ (c.rank = 2 → ∃ s a, c.def' = .Common s a)
 
-/-- Everything else in a global can change without an effect on the choice. -/
-private def Keeps (g g' : Global) : Prop := g'.rank = g.rank ∧ g'.def = g.def ∧ g'.unique = g.unique
+/-- Its name stays, and everything else in a global can change without an effect on the choice. -/
+private def Keeps (g g' : Global) : Prop := g'.rank = g.rank ∧ g'.def = g.def ∧ g'.unique = g.unique ∧ g'.name = g.name
 
 private theorem Keeps.holds {g g' : Global} {c : Choice} (k : Keeps g g') (h : Holds g c) : Holds g' c := by
-  rw [Holds,k.1,k.2.1,k.2.2]; exact h
+  rw [Holds,k.1,k.2.1,k.2.2.1]; exact h
 
 private theorem typed {g g' : Global} {kind : Std.U8} (ran : bald_resolve_types.Global.set_unresolved_type g kind = ok g') :
     Keeps g g' := by
   simp only [bald_resolve_types.Global.set_unresolved_type,lift,bind_ok] at ran
   rw [← same ran]
-  exact ⟨rfl,rfl,rfl⟩
+  exact ⟨rfl,rfl,rfl,rfl⟩
 
 private theorem demanded {g g' : Global} {ref : Option bald_resolve_types.StrongReference}
     (ran : bald_resolve_types.Global.set_strong_ref g ref = ok g') : Keeps g g' := by
@@ -389,14 +389,14 @@ private theorem demanded {g g' : Global} {ref : Option bald_resolve_types.Strong
     obtain ⟨_,_,ran⟩ := bound ran
     obtain ⟨_,_,ran⟩ := bound ran
     obtain ⟨_,_,ran⟩ := bound ran
-    rw [← same ran]; exact ⟨rfl,rfl,rfl⟩
-  all_goals rw [← same ran]; exact ⟨rfl,rfl,rfl⟩
+    rw [← same ran]; exact ⟨rfl,rfl,rfl,rfl⟩
+  all_goals rw [← same ran]; exact ⟨rfl,rfl,rfl,rfl⟩
 
 /-- The fields of a global, as Aeneas passes them on after a branch. -/
 private abbrev Fields (σ : Type) [Foreign σ] := bald_global_name.ShortBytes (σ := σ) × Std.U32 × Definition × Std.U8 × Std.U8 × Std.U8 × Std.U8 ×
   bald_resolve_types.LostCopy × Bool × Bool × bald_resolve_types.UniqueState
 
-private def Kept (g : Global) (t : Fields σ) : Prop := t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2 = g.unique
+private def Kept (g : Global) (t : Fields σ) : Prop := t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2 = g.unique ∧ t.1 = g.name
 
 private theorem seen {lld : Bool} {types types' : bald_resolve_shard_state.undefined.UndefinedTypes}
     {id : bald_resolve_shard_state.ShardGlobalId} {g g' : Global} {d : bald_resolve_shard_state.undefined.Declaration}
@@ -405,20 +405,20 @@ private theorem seen {lld : Bool} {types types' : bald_resolve_shard_state.undef
   obtain ⟨t,first,ran⟩ := bound ran
   have kept : Kept g t := by
     split at first
-    · rw [← same first]; exact ⟨rfl,rfl,rfl⟩
+    · rw [← same first]; exact ⟨rfl,rfl,rfl,rfl⟩
     · split at first
-      · rw [← same first]; exact ⟨rfl,rfl,rfl⟩
+      · rw [← same first]; exact ⟨rfl,rfl,rfl,rfl⟩
       · obtain ⟨g1,set,first⟩ := bound first
         obtain ⟨a,b,c⟩ := demanded set
         rw [← same first]; exact ⟨b,a,c⟩
   obtain ⟨sb,i,d',i1,i2,i3,i4,lc,b,b1,us⟩ := t
-  obtain ⟨rfl,rfl,rfl⟩ := kept
+  obtain ⟨rfl,rfl,rfl,rfl⟩ := kept
   cases lld
   all_goals
     simp only [uncurry,Bool.false_eq_true,ite_false,ite_true] at ran
     repeat' first
       | (have e := congrArg Prod.snd (same ran)
-         rw [← show _ = g' from e]; exact ⟨rfl,rfl,rfl⟩)
+         rw [← show _ = g' from e]; exact ⟨rfl,rfl,rfl,rfl⟩)
       | split at ran
       | (have e := congrArg Prod.snd (same ran)
          rw [← show _ = g' from e]; exact ⟨k.1,k.2.1,k.2.2⟩)
@@ -448,7 +448,7 @@ private theorem observed {lld : Bool} {types types' : bald_resolve_shard_state.u
     · obtain ⟨_,_,ran⟩ := bound ran
       split at ran
       · have e : g = g' := congrArg (·.2.1) (same ran)
-        rw [← e]; exact ⟨rfl,rfl,rfl⟩
+        rw [← e]; exact ⟨rfl,rfl,rfl,rfl⟩
       · exact body ran
     · exact body ran
   · exact body ran
@@ -469,42 +469,42 @@ private theorem noted {files : Slice ObjectFile} {f : ObjectFile} {i : Std.Usize
     obtain ⟨_,_,ran⟩ := bound ran
     obtain ⟨_,_,ran⟩ := bound ran
     obtain ⟨_,_,ran⟩ := bound ran
-    rw [← show _ = g' from congrArg Prod.fst (same ran)]; exact ⟨rfl,rfl,rfl⟩
+    rw [← show _ = g' from congrArg Prod.fst (same ran)]; exact ⟨rfl,rfl,rfl,rfl⟩
   · obtain ⟨_,_,ran⟩ := bound ran
     split at ran
     · obtain ⟨_,_,ran⟩ := bound ran
       obtain ⟨_,_,ran⟩ := bound ran
       obtain ⟨_,_,ran⟩ := bound ran
-      split at ran <;> rw [← show _ = g' from congrArg Prod.fst (same ran)] <;> exact ⟨rfl,rfl,rfl⟩
-    · rw [← show _ = g' from congrArg Prod.fst (same ran)]; exact ⟨rfl,rfl,rfl⟩
+      split at ran <;> rw [← show _ = g' from congrArg Prod.fst (same ran)] <;> exact ⟨rfl,rfl,rfl,rfl⟩
+    · rw [← show _ = g' from congrArg Prod.fst (same ran)]; exact ⟨rfl,rfl,rfl,rfl⟩
 
 /-- Follow every way through the part that notes a definition that does not count. -/
 local macro "passes" ran:ident h:ident away:ident g:ident c:ident : tactic => `(tactic|
   repeat' first
     | (have $ran := same $ran
        subst $ran
-       exact ⟨$c,false,Keeps.holds ⟨rfl,rfl,rfl⟩ $h,.keep (.inr $away),rfl⟩)
+       exact ⟨$c,false,⟨Keeps.holds ⟨rfl,rfl,rfl,rfl⟩ $h,rfl⟩,.keep (.inr $away),rfl⟩)
     | split at $ran:ident
     | (have $ran := same $ran
        subst $ran
-       exact ⟨$c,false,Keeps.holds ⟨k.1,k.2.1,k.2.2⟩ $h,.keep (.inr $away),rfl⟩)
+       exact ⟨$c,false,⟨Keeps.holds ⟨k.1,k.2.1,k.2.2⟩ $h,k.2.2.2⟩,.keep (.inr $away),rfl⟩)
     | (obtain ⟨g1,set,$ran⟩ := bound $ran
        have k := typed set)
     | (obtain ⟨t,first,$ran⟩ := bound $ran
        have kept : Kept $g t := by
          repeat' first
-           | (rw [← same first]; exact ⟨rfl,rfl,rfl⟩)
+           | (rw [← same first]; exact ⟨rfl,rfl,rfl,rfl⟩)
            | split at first
-           | (rw [← same first]; exact ⟨b.2.1.trans a.2.1,b.1.trans a.1,b.2.2.trans a.2.2⟩)
+           | (rw [← same first]; exact ⟨b.2.1.trans a.2.1,b.1.trans a.1,b.2.2.1.trans a.2.2.1,b.2.2.2.trans a.2.2.2⟩)
            | (obtain ⟨g1,set,first⟩ := bound first
               have a := demanded set)
            | (obtain ⟨g2,set2,first⟩ := bound first
               have b := typed set2)
            | obtain ⟨_,_,first⟩ := bound first
        obtain ⟨sb,i3,d,i4,i5,i6,i7,lc1,b3,b4,us⟩ := t
-       obtain ⟨ed,er,eu⟩ := kept
-       simp only at ed er eu
-       subst ed er eu
+       obtain ⟨ed,er,eu,en⟩ := kept
+       simp only at ed er eu en
+       subst ed er eu en
        simp only [uncurry,bind_ok] at $ran:ident)
     | obtain ⟨_,_,$ran⟩ := bound $ran)
 
@@ -516,11 +516,11 @@ private theorem told {m : Result (Global × alloc.vec.Vec Std.U32)} {r : alloc.v
       let (g1,v) ← m
       ok (g1.name,g1.strong,g1.def,g1.rank,g1.undef_type,g1.visibility,g1.tls,g1.lost_copy,g1.version_alias,
         g1.variant_cc,g1.unique,r v)) = ok t) :
-    t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique := by
+    t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique ∧ t.1 = g.name := by
   obtain ⟨y,run,first⟩ := bound first
   have a := on y run
   rw [← same first]
-  exact ⟨a.2.1.trans k.2.1,a.1.trans k.1,a.2.2.trans k.2.2⟩
+  exact ⟨a.2.1.trans k.2.1,a.1.trans k.1,a.2.2.1.trans k.2.2.1,a.2.2.2.trans k.2.2.2⟩
 
 /-- Pass the part that notes the TLS type of a definition, whether it counts or not. -/
 local macro "noting" ran:ident g:ident visible:ident variant:ident notes:ident : tactic => do
@@ -529,20 +529,20 @@ local macro "noting" ran:ident g:ident visible:ident variant:ident notes:ident :
   `(tactic|
   (obtain ⟨_,_,$ran⟩ := bound $ran
    obtain ⟨t,first,$ran⟩ := bound $ran
-   have kept : t.2.2.1 = Global.def $g ∧ t.2.2.2.1 = Global.rank $g ∧ t.2.2.2.2.2.2.2.2.2.2.1 = Global.unique $g := by
+   have kept : t.2.2.1 = Global.def $g ∧ t.2.2.2.1 = Global.rank $g ∧ t.2.2.2.2.2.2.2.2.2.2.1 = Global.unique $g ∧ t.1 = Global.name $g := by
      split at first
-     · exact told (g0 := $g0) (r := $r) ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
+     · exact told (g0 := $g0) (r := $r) ⟨rfl,rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
      · split at first
-       · exact told (g0 := $g0) (r := $r) ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
-       · rw [← same first]; exact ⟨rfl,rfl,rfl⟩
+       · exact told (g0 := $g0) (r := $r) ⟨rfl,rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
+       · rw [← same first]; exact ⟨rfl,rfl,rfl,rfl⟩
    obtain ⟨sb,i4,d,i5,i6,i7,i8,lc,b2,b3,us,notes1⟩ := t
-   obtain ⟨ed,er,eu⟩ := kept
-   simp only at ed er eu
-   subst ed er eu
+   obtain ⟨ed,er,eu,en⟩ := kept
+   simp only at ed er eu en
+   subst ed er eu en
    simp only [uncurry,bind_ok] at $ran:ident
    clear first))
 
-/-- `resolve_symbol` takes one step for each occurrence of a name. -/
+/-- `resolve_symbol` takes one step for each occurrence of a name, and leaves the name itself alone. -/
 theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile) (mask : Option (Slice Bool))
     (excludes wrapped : Bool) (g : Global) (c : Choice) (h : Holds g c) (valid : Valid c)
     (policy : bald_resolve_binding.DefinitionPolicy)
@@ -551,7 +551,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
     (gidx : bald_resolve_shard_state.ShardGlobalId) (sections : Slice Std.U32) (notes : ShardNotes)
     (out : Option bald_resolve_binding.Collision × Global × Slice Std.U32 × ShardNotes)
     (ran : resolve_symbol files policy (fi,f) i mask excludes wrapped g gidx sections notes = ok out) :
-    ∃ x next hit, f.symbols.val[i.val]? = some x ∧ Holds out.2.1 next ∧
+    ∃ x next hit, f.symbols.val[i.val]? = some x ∧ (Holds out.2.1 next ∧ out.2.1.name = g.name) ∧
       Step files fi.val f x (lost f mask excludes i.val) i.val c next hit ∧
       out.1.isSome = (hit && !policy.allow_multiple_def) := by
   obtain ⟨lld,many⟩ := policy
@@ -641,7 +641,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
       obtain ⟨⟨types,g1,v⟩,see,ran⟩ := bound ran
       have ran := same ran
       subst ran
-      exact ⟨c,false,(observed see).holds h,.keep (.inl u),rfl⟩
+      exact ⟨c,false,⟨(observed see).holds h,(observed see).2.2.2⟩,.keep (.inl u),rfl⟩
     · simp only [u,ite_false] at ran
       have away' (on : discarded = true) : lost f mask excludes i.val = true := by rw [gone.1,on]; simp
       by_cases ex : excluded = true
@@ -666,7 +666,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
           · simp only [com,ite_true] at ran
             obtain ⟨_,_,ran⟩ := bound ran
             obtain ⟨⟨g1,sections1⟩,pick,ran⟩ := bound ran
-            obtain ⟨align,rounds,holds⟩ := allot_exact _ _ c (by exact ⟨h.1,h.2.1,h.2.2⟩) valid.1 _ _ _ _ _ _ _ pick
+            obtain ⟨align,rounds,holds,name_⟩ := allot_exact _ _ c (by exact ⟨h.1,h.2.1,h.2.2⟩) valid.1 _ _ _ _ _ _ _ pick
             have result : out.1 = none ∧ out.2.1 = g1 := by
               simp only [uncurry] at ran
               split at ran
@@ -676,7 +676,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
                   rw [← same ran]; exact ⟨rfl,rfl⟩
                 · rw [← same ran]; exact ⟨rfl,rfl⟩
             rw [result.1,result.2]
-            exact ⟨_,false,holds,.tentative com here fun n => rounds n valid.2,rfl⟩
+            exact ⟨_,false,⟨holds,name_⟩,.tentative com here fun n => rounds n valid.2,rfl⟩
           · simp only [com,ite_false] at ran
             obtain ⟨source,made,ran⟩ := bound ran
             obtain ⟨binding,which,ran⟩ := bound ran
@@ -687,7 +687,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
               rw [← which]
               change (x.st_info.bv.ushiftRight 4).toNat = x.st_info.bv.toNat / 16
               rw [BitVec.ushiftRight_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
-            obtain ⟨earlier,asked,holds,clash⟩ := define_exact _ _ _ c (by exact ⟨h.1,h.2.1,h.2.2⟩) valid.1 source binding _
+            obtain ⟨earlier,asked,⟨holds,name_⟩,clash⟩ := define_exact _ _ _ c (by exact ⟨h.1,h.2.1,h.2.2⟩) valid.1 source binding _
               (fun l => by have := single l x (indexed read); rwa [weak]) _ _ _ _ pick
             have made : (show Std.U32 from source.file).val = fi.val ∧ (show Std.U32 from source.sym).val = i.val := by
               have fit {n : Std.Usize} (h : n.val < 2^32) : massert (n ≤ UScalar.cast .Usize core.num.U32.MAX) = ok () ∧
@@ -703,7 +703,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
                 bald_input_types.SymbolId.from_usize_unchecked,lift,bind_ok,(fit narrow.1).1,(fit narrow.2).1] at made
               rw [← same made]
               exact ⟨(fit narrow.1).2,(fit narrow.2).2⟩
-            have result : out.1 = hit ∧ Holds out.2.1 (define c source (binding.val == 2) earlier).1 := by
+            have result : out.1 = hit ∧ Holds out.2.1 (define c source (binding.val == 2) earlier).1 ∧ out.2.1.name = g.name := by
               clear asked clash which made undef tentative gone away'
               obtain ⟨⟨d1,own⟩,look,ran⟩ := bound ran
               have kept : d1 = g1.def := by
@@ -720,12 +720,12 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
                 obtain ⟨_,_,ran⟩ := bound ran
                 obtain ⟨⟨place,_⟩,_,ran⟩ := bound ran
                 cases place with
-                | none => rw [← same ran]; exact ⟨rfl,holds⟩
+                | none => rw [← same ran]; exact ⟨rfl,holds,name_⟩
                 | some _ =>
                   obtain ⟨_,_,ran⟩ := bound ran
                   obtain ⟨_,_,ran⟩ := bound ran
-                  rw [← same ran]; exact ⟨rfl,holds⟩
-              · rw [← same ran]; exact ⟨rfl,holds⟩
+                  rw [← same ran]; exact ⟨rfl,holds,name_⟩
+              · rw [← same ran]; exact ⟨rfl,holds,name_⟩
             rw [result.1]
             refine ⟨_,_,result.2,?_,clash⟩
             rw [weak]
