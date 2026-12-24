@@ -1242,9 +1242,9 @@ These are proved about the functions. Bald never removes single fragments.
   `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
   of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). `named_sound` proves that `dedup_named` gives the shards
-  what this asks for (`Within`). What is left is that `dedup_named` itself returns: `every_shard_ends` is about the simpler merges `exactMerge` and `hashedMerge`, and
-  the words that it finds have to be the ones that the model of a result gives. For tables that hash, `new_open` shows
-  that a new one takes all fragments. For `hashbrown` tables this is assumed.
+  what this asks for (`Within`), and `hashed_shards_end` and `exact_shards_end` are about the merges that it runs. What is left is
+  that `dedup_named` itself returns: the words that these find have to be the ones that the model of a result gives. For tables that hash, `new_open` shows
+  that a new one takes all fragments. The model of `hashbrown` takes them for any capacity.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same

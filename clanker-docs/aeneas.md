@@ -2679,6 +2679,9 @@ functions of nine crates together, since one table passes through all of them.
   [MergeResultStarts](../verification/aeneas/MergeResultStarts.lean) covers `result_starts`, which lays them out, and
   [MergeReady](../verification/aeneas/MergeReady.lean) puts this together: all shards return if each table has a good scan and
   each new table takes all fragments (`every_shard_ends`).
+  [MergeRealEnds](../verification/aeneas/MergeRealEnds.lean) proves this for the merges that `dedup_named` runs, which also keep a list of
+  writes (`hashed_shards_end` and `exact_shards_end`). The table of `merge_exact` needs that no two fragments of a shard start at the same place
+  (`share_distinct`).
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
 - [MergeStageNames](../verification/aeneas/MergeStageNames.lean) puts the output names of a link together. `rests_of_names` gives the field `rests` of `Computed`
