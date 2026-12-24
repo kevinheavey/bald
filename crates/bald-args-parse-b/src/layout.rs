@@ -31,7 +31,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             if state.common.mode.lld() {
                 return Err(message(format!("unknown argument: {s}")));
             }
-            layout.unique = Some(s["--unique=".len()..].to_string())
+            layout.unique.push(s["--unique=".len()..].to_string())
         }
         "--section-order" => {
             layout.control.section_order = bald_layout_control::parse_section_order(next(arg)?)?;

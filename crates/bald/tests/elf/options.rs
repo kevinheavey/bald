@@ -811,6 +811,12 @@ fn unique_pattern_keeps_matching_sections_apart() {
     assert_eq!(mine.len(), 2, "--unique did not split them: {split:?}");
     assert!(mine.iter().all(|(_, _, size)| *size == 8), "{mine:?}");
 
+    // The patterns add up, as in GNU ld.
+    for args in [["--unique=.mine", "--unique=.other"], ["--unique=.other", "--unique=.mine"]] {
+        let split = section_table(&t.link_ok(&["-e", "_start", args[0], args[1]]));
+        assert_eq!(split.iter().filter(|(n, _, _)| n == ".mine").count(), 2, "{args:?} did not split them: {split:?}");
+    }
+
     // Bare --unique splits orphans, which `.mine` is (see
     // `unique_splits_orphan_sections_and_nothing_else`).
     let bare = section_table(&t.link_ok(&["-e", "_start", "--unique"]));

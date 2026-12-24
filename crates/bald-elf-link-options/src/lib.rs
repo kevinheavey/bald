@@ -577,7 +577,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         && !args.elf.output_kind.is_relocatable();
     let sections = SectionOptions {
         section_order: args.elf.layout.section_order.clone(),
-        unique: args.elf.layout.unique.as_deref().map(bald_symbol_pattern::Pattern::parse),
+        unique: args.elf.layout.unique.iter().map(|text| bald_symbol_pattern::Pattern::parse(text)).collect(),
         balanced_order: &args.elf.optimization.balanced_order,
         call_graph_profile_sort: if (symbol_order.is_empty() || args.elf.linking.ld_lld)
             && !(args.elf.optimization.call_graph_order_file && args.elf.optimization.call_graph_order.is_empty())
