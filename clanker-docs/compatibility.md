@@ -347,9 +347,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   reference to `foo@V'", as it does when another object also references
   or defines plain `foo`. Or it may write a program that crashes at
   startup (an executable that also defines `foo`). Bald takes the
-  executable's own `foo` when there is one. Otherwise it usually binds the
-  library's `foo@V`, and only sometimes folds into an earlier library's
-  `foo`. The
+  executable's own `foo` when other modules can see it, as GNU ld does.
+  Hidden, internal and protected definitions, and those that a version
+  script or `--exclude-libs` makes local, do not answer it, and in a shared
+  library no unversioned `foo` does (GNU ld refuses that link when `foo` is
+  exported; LLD binds the library's). A wrapper library that keeps its own
+  `foo` private and calls the real one through `.symver real, foo@V` would
+  otherwise call itself. LLD mode always binds the library's. Otherwise
+  Bald usually binds the library's `foo@V`, and only sometimes folds into
+  an earlier library's `foo`. The
   rest of version binding agrees with GNU ld and LLD across 600 random
   programs that link against old libraries and run against new ones.
 - In GNU mode a non-default `foo@V` folds its plain definition at the
