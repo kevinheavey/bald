@@ -2,6 +2,7 @@ import DefaultStage
 import DefaultOrder
 import ClosingStage
 import LoadCosts
+import OrdinaryOptions
 
 /-! The order and the addresses of an ordinary link together: `bald_layout_default_order::arrange`, then
 `bald_layout_default_addresses::assign`. The assumptions are about the sections before both. -/
@@ -228,5 +229,24 @@ theorem placed (total : SectionKeys.Total σ)
       (ss.map (LoadCosts.needs (DefaultStage.ruled o bss) T)).sum + o.word.val + UScalar.val (ty := .U64) o.pages.relro := total_
     omega
 
+/-- What `bald_layout_default_addresses::options` gives for a link settles what `Ready` asks of the options. -/
+theorem ready {link : bald_layout_default_addresses.Link} {outs' : Slice OrdinaryOptions.Section} {outs : Slice Step.Section}
+    {o : bald_layout_default_addresses.Options} {r : bald_layout_segments.Grouping}
+    (made : bald_layout_default_addresses.options link outs' = ok (some o)) (page : 4096 ∣ link.page.val) (word : valid link.word.val)
+    (sections : DefaultOrder.Inputs link.now outs) (some_ : outs.val ≠ []) (room : outs.val.length < Std.U32.max)
+    (one : ∀ (i j : Nat) s t, i ≠ j → outs.val[i]? = some s → outs.val[j]? = some t →
+      RankFits.ranking link.now s = 35 → RankFits.ranking link.now t ≠ 35)
+    (bss : ∀ s ∈ outs.val, bytes s.name = str ".bss" → s.flags.val.testBit 10 = false)
+    (grouping : r.inserted = false ∧ r.rosegment = true) : Ready link.now outs o r := by
+  obtain ⟨r,run,all_,-⟩ := OrdinaryOptions.options_exact link outs'
+  obtain rfl : some o = r := by simpa using made.symm.trans run
+  obtain ⟨g,-⟩ := all_ o rfl
+  refine { sections, some_, room, one, bss, now_ := g.now, grouping, pages := ⟨?_,?_,?_⟩, small := ?_ }
+  · rw [g.load]; exact (SectionStep.powerOfTwo _ (by exact UScalar.hBounds _)).mp g.powers.1
+  · rw [g.relroPage]; exact (SectionStep.powerOfTwo _ (by exact UScalar.hBounds _)).mp g.powers.2
+  · rw [g.word]; exact word
+  · rw [g.load]; exact page
+
 #print axioms placed
+#print axioms ready
 end OrdinaryStage

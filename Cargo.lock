@@ -9086,6 +9086,7 @@ version = "1.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-arithmetic",
+ "bald-elf-types",
  "bald-layout-builtin-step",
  "bald-layout-control",
  "bald-layout-merge-types",

@@ -159,6 +159,7 @@ HandedRelro	output-header-layout	src/lib.rs	offset: state.relro_offset, addr: st
 HandedProperty	output-header-layout	src/lib.rs	if output.flags & bald_elf_types::SHF_ALLOC != 0 &&	if output.flags & bald_elf_types::SHF_ALLOC == 0 &&	some 1	some 0	HeaderHandover	handed
 RelroAsked	layout-default-addresses	src/lib.rs	Some(start) if options.relro =>	Some(start) if !options.relro =>	some [0, 0, 0, 12288]	some [8192, 8192, 4096, 12288]	DefaultStage	assigned
 LoadedEnd	layout-default-addresses	src/lib.rs	let mut file = at.offset;	let mut file = options.headers;	some [8192, 8192, 4096, 12288]	some [8192, 8192, 4096, 176]	DefaultStage	assigned
+OptionLazy	layout-default-addresses	src/lib.rs	link.now || !link.relro	link.now && !link.relro	[some [4096, 4096, 0], some [4096, 4096, 24], none]	[some [4096, 4096, 24], some [4096, 4096, 24], none]	OrdinaryOptions	options_exact
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
 ValueInside	layout-assign-symbols	src/lib.rs	value - start));	value));	some (7, 1)	some (7, 6)	SymbolValues	last_exact
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact

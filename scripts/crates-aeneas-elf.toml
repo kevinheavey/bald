@@ -946,14 +946,14 @@ uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-
 modules = { Straight = [], LoopRun = [], OrderCalls = [], DefaultOrder = ["arranged", "usable"] }
 
 [layout-default-addresses]
-roots = ["crate::assign"]
+roots = ["crate::assign", "crate::options"]
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_control::SeparateCode", "bald_layout_placement::Segment", "bald_layout_builtin_step::Pages", "bald_layout_builtin_step::plain::Rules", "bald_layout_builtin_step::plain::Cursor", "bald_layout_builtin_step::plain::Overflow"]
 labels = true
 # Each function has a proof of its own. `DefaultCalls` puts them in here.
 arbitrary = true
 cases = "DefaultAddressCases"
 uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names"]
-modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], ClosingStage = ["closing", "sections"], OrdinaryStage = ["placed"] }
+modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], ClosingStage = ["closing", "sections"], LoopRounds = [], OrdinaryOptions = ["options_exact"], OrdinaryStage = ["placed", "ready"] }
 
 [layout-common-storage]
 roots = ["crate::pack_checked"]

@@ -1320,7 +1320,8 @@ Two sessions share what is left:
 These parts have no proof about Rust yet:
 
 - **Glue.** `OrdinaryStage.placed` covers the order and the address stage of an ordinary link, and `NoteStage` composes the
-  calls for PT_NOTE. Not translated are the choice of these paths (`ordinary::options` in `bald-layout-assign-addresses`, and a condition in
+  calls for PT_NOTE. `OrdinaryOptions` proves for which sections and page sizes a link gets these paths, and `OrdinaryStage.ready` what its
+  options then satisfy. Not translated are the flags that choose the paths (`ordinary::options` in `bald-layout-assign-addresses`, and a condition in
   `bald-layout-assign-section-order`) and the drivers around them, `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
   From there `HeaderHandover` covers the way to the header writer.

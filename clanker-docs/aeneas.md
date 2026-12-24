@@ -881,6 +881,8 @@ The suite replaced 379 Kani harnesses:
   assumes what `Ready` says about the sections and their order, and an image that ends below 2^47. `LayoutStage.refiled` allows for sections
   without memory that go back to the end of the file. `assign_addresses` calls `assign` if `ordinary::options` accepts the
   link. That condition is not translated.
+- [OrdinaryOptions](../verification/aeneas/OrdinaryOptions.lean): `options` gives a link the default addresses exactly if both page sizes are powers of
+  two and no loaded section with bytes is aligned to more than a page. `OrdinaryStage.ready` derives from it what `placed` assumes of the options.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean): `placed` joins DefaultOrder and DefaultStage. `arrange` returns, and if
   `assign` then succeeds with memory that ends below 2^47, the result satisfies `LayoutStage.Sited` for the sections as they were
   before both, and with `-z relro` also `Fenced`. `Ready` lists the assumptions, all about those sections and the options: `DefaultOrder.Inputs`, at most
