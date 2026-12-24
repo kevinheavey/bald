@@ -357,8 +357,18 @@ pub fn patch(
     check_moves(&plan)?;
     state.shared_ownership |= plan.shared_ownership;
     let mut writes = Writes::default();
-    let mut applied =
-        apply::apply(par, image, &state, &objects, &plan, &areas, &context, options.size_relocations, &mut writes)?;
+    let mut applied = apply::apply(
+        par,
+        image,
+        &state,
+        &objects,
+        &plan,
+        &areas,
+        &context,
+        options.size_relocations,
+        options.packs_relative,
+        &mut writes,
+    )?;
     for (at, field) in pointers.fields {
         writes.put(at, field);
     }
