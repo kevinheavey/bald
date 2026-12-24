@@ -29,10 +29,19 @@ def rooms (uses : Nat → Use) (before : List Out.Section) : Array LayoutRoom :=
 
 variable {uses : Nat → Use} {before : List Out.Section} {a : BaldStage.Addresses} {i : LayoutImage}
 
+/-- A program header shows this LOAD. One without bytes in the file can name another place there if the image can move. -/
+structure Like (h : LinkReference.Program) (x : SystemLink.Stages.Header) : Prop where
+  vaddr : x.1.vaddr = h.segment.vaddr
+  filesz : x.1.filesz = h.segment.filesz
+  memsz : x.1.memsz = h.segment.memsz
+  flags : x.2.1 = h.flags
+  offset : h.segment.filesz ≠ 0 → x.1.offset = h.segment.offset
+  page : x.1.offset % 4096 = x.1.vaddr % 4096
+
 /-- The image has the places and the LOADs of the layout. -/
 structure Drawn (a : BaldStage.Addresses) (i : LayoutImage) : Prop where
   places : i.places = (a.outputs.map place).toArray
-  loads : i.loads = a.loads.map fun h => (h.segment,h.flags,h.align)
+  loads : List.Forall₂ Like a.loads i.loads
   finish : i.finish = a.finish
 
 /-- The use of a section fits its flags. -/
@@ -114,14 +123,15 @@ theorem aligned (S : Sited before a) (D : Drawn a i)
   simp only [alloc,ite_true,Bool.and_eq_true,bne_iff_ne,beq_iff_eq]
   exact ⟨by omega,Nat.mod_eq_zero_of_dvd (Nat.dvd_trans div (Nat.dvd_of_mod_eq_zero this))⟩
 
-theorem load_mem (D : Drawn a i) {h : LinkReference.Program} (m : h ∈ a.loads) : (h.segment,h.flags,h.align) ∈ i.loads := by
-  rw [D.loads]; exact List.mem_map_of_mem m
+theorem load_mem (D : Drawn a i) {h : LinkReference.Program} (m : h ∈ a.loads) : ∃ x ∈ i.loads, Like h x := by
+  obtain ⟨k,lt,rfl⟩ := List.mem_iff_getElem.mp m
+  have len := D.loads.length_eq
+  exact ⟨_,List.getElem_mem (by omega),(List.forall₂_iff_get.mp D.loads).2 k lt (by omega)⟩
 
-theorem mem_load (D : Drawn a i) {s : Relr.Mapping.Segment} {f n : Nat} (m : (s,f,n) ∈ i.loads) : ∃ h ∈ a.loads, h.segment = s ∧ h.flags = f ∧ h.align = n := by
-  rw [D.loads] at m
-  obtain ⟨h,mh,e⟩ := List.mem_map.mp m
-  simp only [Prod.mk.injEq] at e
-  exact ⟨h,mh,e⟩
+theorem mem_load (D : Drawn a i) {x : SystemLink.Stages.Header} (m : x ∈ i.loads) : ∃ h ∈ a.loads, Like h x := by
+  obtain ⟨k,lt,rfl⟩ := List.mem_iff_getElem.mp m
+  have len := D.loads.length_eq
+  exact ⟨_,List.getElem_mem (by omega),(List.forall₂_iff_get.mp D.loads).2 k (by omega) lt⟩
 
 theorem mapped (S : Sited before a) (D : Drawn a i) : i.mapped (rooms uses before) = true := by
   refine List.all_eq_true.mpr fun (r,p) mem => ?_
@@ -131,10 +141,15 @@ theorem mapped (S : Sited before a) (D : Drawn a i) : i.mapped (rooms uses befor
   · refine Bool.or_eq_true _ _ |>.mpr (.inl ?_)
     rw [flags] at alloc; rw [kind] at z
     simp [room,alloc,z]
-  refine Bool.or_eq_true _ _ |>.mpr (.inr (List.any_eq_true.mpr ⟨_,load_mem D mh,?_⟩))
+  obtain ⟨⟨s,g,n⟩,ms,like⟩ := load_mem D mh
+  refine Bool.or_eq_true _ _ |>.mpr (.inr (List.any_eq_true.mpr ⟨_,ms,?_⟩))
   obtain ⟨x,y⟩ := c.stored z
+  have := c.start
+  have e := like.offset (by omega)
+  have e₁ := like.vaddr; have e₂ := like.filesz
+  simp only at e e₁ e₂
   simp only [LayoutImage.stored,place,alloc,ite_true,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq]
-  exact ⟨⟨c.start,x⟩,y.symm⟩
+  omega
 
 theorem cleared (S : Sited before a) (D : Drawn a i) : i.cleared (rooms uses before) = true := by
   refine List.all_eq_true.mpr fun (r,p) mem => ?_
@@ -146,10 +161,13 @@ theorem cleared (S : Sited before a) (D : Drawn a i) : i.cleared (rooms uses bef
   · refine Bool.or_eq_true _ _ |>.mpr (.inl ?_)
     rw [kind] at z
     simp [room,alloc₀,z]
-  refine Bool.or_eq_true _ _ |>.mpr (.inr (List.any_eq_true.mpr ⟨_,load_mem D mh,?_⟩))
+  obtain ⟨⟨s,g,n⟩,ms,like⟩ := load_mem D mh
+  refine Bool.or_eq_true _ _ |>.mpr (.inr (List.any_eq_true.mpr ⟨_,ms,?_⟩))
   obtain ⟨x,y,-⟩ := c.zero z
+  have e₁ := like.vaddr; have e₂ := like.filesz; have e₃ := like.memsz
+  simp only at e₁ e₂ e₃
   simp only [place,alloc,ite_true,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq]
-  exact .inl ⟨x,y⟩
+  exact .inl (by omega)
 
 /-- The permissions of a LOAD are those of its sections. -/
 theorem access_bits (f : Nat) : BaldStage.access f = 4 + (if f.testBit 2 then 1 else 0) + (if f.testBit 0 then 2 else 0) := by
@@ -193,9 +211,13 @@ theorem reachable (S : Sited before a) (D : Drawn a i) (U : Suits uses before) :
   dsimp only
   rw [Bool.and_eq_true]
   constructor
-  · refine List.any_eq_true.mpr ⟨_,load_mem D mh,?_⟩
-    simp only [LayoutImage.holds,place,alloc,room,alloc₀,ite_true,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,own]
-    refine ⟨?_,c.start,ends⟩
+  · obtain ⟨⟨s,g,n⟩,ms,like⟩ := load_mem D mh
+    refine List.any_eq_true.mpr ⟨_,ms,?_⟩
+    have e₁ := like.vaddr; have e₃ := like.memsz; have e₄ := like.flags
+    simp only at e₁ e₃ e₄
+    have start := c.start
+    simp only [LayoutImage.holds,place,alloc,room,alloc₀,ite_true,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,e₄,own]
+    refine ⟨?_,by omega,by omega⟩
     by_cases n : (uses k).change = .never
     · simp only [n]; cases o.flags.val.testBit 2 <;> cases o.flags.val.testBit 0 <;> decide
     · have w := U.writes k o f alloc₀ n
@@ -208,8 +230,10 @@ theorem reachable (S : Sited before a) (D : Drawn a i) (U : Suits uses before) :
     · simp [z]
     have w := U.still k o f alloc₀ n z
     refine Bool.or_eq_true _ _ |>.mpr (.inr (List.all_eq_true.mpr fun (s,g,n') ms => ?_))
-    obtain ⟨h',mh',rfl,rfl,rfl⟩ := mem_load D ms
-    simp only [place,alloc,ite_true,Bool.or_eq_true,decide_eq_true_eq,beq_iff_eq]
+    obtain ⟨h',mh',like⟩ := mem_load D ms
+    have e₁ := like.vaddr; have e₃ := like.memsz; have e₄ := like.flags
+    simp only at e₁ e₃ e₄
+    simp only [place,alloc,ite_true,Bool.or_eq_true,decide_eq_true_eq,beq_iff_eq,e₄,e₁,e₃]
     rcases loads_apart S mh mh' with rfl|e|e
     · refine .inl (.inl ?_)
       rw [own]; simp only [w]; cases o.flags.val.testBit 2 <;> decide
@@ -218,8 +242,10 @@ theorem reachable (S : Sited before a) (D : Drawn a i) (U : Suits uses before) :
 
 theorem modest (S : Sited before a) (D : Drawn a i) : i.modest = true := by
   refine List.all_eq_true.mpr fun (s,g,n) ms => ?_
-  obtain ⟨h,mh,rfl,rfl,rfl⟩ := mem_load D ms
-  rcases (S.segments h mh).flags with e|e|e <;> simp [e]
+  obtain ⟨h,mh,like⟩ := mem_load D ms
+  have e₄ := like.flags
+  simp only at e₄
+  rcases (S.segments h mh).flags with e|e|e <;> simp [e₄,e]
 
 /-- Two rooms with memory don't overlap. -/
 theorem room_apart (S : Sited before a) (D : Drawn a i) : ((i.solid (rooms uses before)).map fun (_,p) => (p.addr,p.size)).Pairwise
@@ -269,26 +295,30 @@ theorem paged (S : Sited before a) (D : Drawn a i) (page : 4096 ∣ a.page) (pos
   rw [Bool.and_eq_true]
   constructor
   · refine List.all_eq_true.mpr fun (s,g,n) ms => ?_
-    obtain ⟨h,mh,rfl,rfl,rfl⟩ := mem_load D ms
-    have c := S.segments h mh
-    have p := c.page
-    have low := c.low
+    obtain ⟨h,mh,like⟩ := mem_load D ms
+    have c := (S.segments h mh).room
+    have low := (S.segments h mh).low
+    have e₀ := like.page; have e₁ := like.vaddr; have e₂ := like.filesz; have e₃ := like.memsz; have e₅ := like.offset
+    simp only at e₀ e₁ e₂ e₃ e₅
     simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.or_eq_true,D.finish]
-    refine ⟨⟨⟨by simpa [LinkReference.page] using p,c.room⟩,by omega⟩,?_⟩
+    refine ⟨⟨⟨e₀,by omega⟩,by omega⟩,?_⟩
     by_cases z : h.segment.filesz = 0
-    · exact .inl z
-    · exact .inr (extent h mh z)
+    · exact .inl (by omega)
+    · have := extent h mh z; have := e₅ z; exact .inr (by omega)
   · refine List.all_eq_true.mpr fun z mz => ?_
     obtain ⟨j,at_⟩ := List.mem_iff_getElem?.mp mz
-    rw [List.getElem?_zip_eq_some,D.loads,List.getElem?_drop,List.getElem?_map,List.getElem?_map,Option.map_eq_some_iff,Option.map_eq_some_iff] at at_
-    obtain ⟨⟨h,f,e⟩,⟨k,f',e'⟩⟩ := at_
+    rw [List.getElem?_zip_eq_some,List.getElem?_drop] at at_
+    obtain ⟨f,f'⟩ := at_
+    obtain ⟨x,ex⟩ := List.getElem?_eq_some_iff.mp f
+    obtain ⟨y,ey⟩ := List.getElem?_eq_some_iff.mp f'
+    have len := D.loads.length_eq
+    have like := (List.forall₂_iff_get.mp D.loads).2 j (by omega) x
+    have like' := (List.forall₂_iff_get.mp D.loads).2 (1+j) (by omega) y
+    simp only [List.get_eq_getElem,ex,ey] at like like'
     obtain ⟨⟨s,_,_⟩,⟨t,_,_⟩⟩ := z
-    simp only [Prod.mk.injEq] at e e'
-    obtain ⟨rfl,-,-⟩ := e
-    obtain ⟨rfl,-,-⟩ := e'
-    obtain ⟨x,rfl⟩ := List.getElem?_eq_some_iff.mp f
-    obtain ⟨y,rfl⟩ := List.getElem?_eq_some_iff.mp f'
-    have far := List.pairwise_iff_getElem.mp pages j (1+j) x y (by omega)
+    have e₁ := like.vaddr; have e₃ := like.memsz; have f₁ := like'.vaddr
+    simp only at e₁ e₃ f₁
+    have far := List.pairwise_iff_getElem.mp pages j (1+j) (by omega) (by omega) (by omega)
     have up_ := Relr.Dynamic.Place.aligned (a.loads[j].segment.vaddr + a.loads[j].segment.memsz) a.page pos
     have on : 4096 ∣ Mir.up (a.loads[j].segment.vaddr + a.loads[j].segment.memsz) a.page := Nat.dvd_trans page (Nat.dvd_of_mod_eq_zero up_.2.1)
     simp only [decide_eq_true_eq]
@@ -313,7 +343,9 @@ theorem filed (S : Sited before a) (D : Drawn a i) {r : LayoutRoom} {p : Place} 
   rw [kind] at z
   simp only [room,alloc₀,place,alloc,ite_true,z,beq_self_eq_true,Bool.not_true,Bool.false_eq_true,ite_false] at is
   obtain ⟨⟨s,g,q⟩,ms,own⟩ := List.exists_of_findSome?_eq_some is
-  obtain ⟨h',mh',rfl,rfl,rfl⟩ := mem_load D ms
+  obtain ⟨h',mh',like⟩ := mem_load D ms
+  have e₁ := like.vaddr; have e₂ := like.filesz
+  simp only at e₁ e₂
   split at own
   swap
   · cases own
@@ -329,16 +361,42 @@ theorem files (S : Sited before a) (D : Drawn a i) (heads : 64 + 56 * i.headers.
   rw [Bool.and_eq_true]
   constructor
   · refine LayoutImage.pairs_apart ?_
-    rw [D.loads,List.map_map,List.pairwise_map]
-    refine S.order.imp_of_mem fun {h k} mh mk n => ?_
+    rw [List.pairwise_map,List.pairwise_iff_getElem]
+    intro x y hx hy lt
+    have len := D.loads.length_eq
+    have like := (List.forall₂_iff_get.mp D.loads).2 x (by omega) hx
+    have like' := (List.forall₂_iff_get.mp D.loads).2 y (by omega) hy
+    simp only [List.get_eq_getElem] at like like'
+    have n := List.pairwise_iff_getElem.mp S.order x y (by omega) (by omega) lt
+    have mh := List.getElem_mem (l := a.loads) (n := x) (by omega)
+    have mk := List.getElem_mem (l := a.loads) (n := y) (by omega)
+    generalize a.loads[x] = h at *
+    generalize a.loads[y] = k at *
     have kinds : ∀ h ∈ a.loads, h.segment.kind = 1 := by
       intro h mem
       obtain ⟨s,-,rfl⟩ := List.mem_map.mp mem
       rfl
     have := (n (kinds _ mh) (kinds _ mk)).2
     unfold Relr.Mapping.SeparateFiles at this
-    simp only [Function.comp]
-    omega
+    generalize i.loads[x] = u at *
+    generalize i.loads[y] = v at *
+    obtain ⟨s,_,_⟩ := u
+    obtain ⟨s',_,_⟩ := v
+    have e₁ := like.offset; have e₂ := like.filesz; have f₁ := like'.offset; have f₂ := like'.filesz
+    simp only at e₁ e₂ f₁ f₂ ⊢
+    rcases this with (t|t)|t|t
+    · by_cases z : h.segment.filesz = 0
+      · exact .inr (.inr (.inl (by omega)))
+      by_cases z' : k.segment.filesz = 0
+      · exact .inr (.inr (.inr (by omega)))
+      have := e₁ z; have := f₁ z'; exact .inl (by omega)
+    · by_cases z : h.segment.filesz = 0
+      · exact .inr (.inr (.inl (by omega)))
+      by_cases z' : k.segment.filesz = 0
+      · exact .inr (.inr (.inr (by omega)))
+      have := e₁ z; have := f₁ z'; exact .inr (.inl (by omega))
+    · exact .inr (.inr (.inl (by omega)))
+    · exact .inr (.inr (.inr (by omega)))
   have each : ∀ z ∈ (i.solid (rooms uses before)).filterMap fun (r,p) => i.filed r p, a.headers ≤ z.1 := by
     intro ⟨n,m⟩ mz
     obtain ⟨⟨r,p⟩,mem,is⟩ := List.mem_filterMap.mp mz
@@ -369,6 +427,116 @@ theorem files (S : Sited before a) (D : Drawn a i) (heads : 64 + 56 * i.headers.
     have := free (max o.offset.val o'.offset.val) (by omega) (by omega)
     exact this (zone' _ (by omega) (by omega))
 
+/-- What the RELRO range `(from_,to_)` has to do with the rooms. It ends on a page. -/
+structure Range (uses : Nat → Use) (before after : List Out.Section) (from_ to_ : Nat) : Prop where
+  page : to_ % 4096 = 0
+  early : ∀ (k : Nat) o o', before[k]? = some o → after[k]? = some o' → Takes o' → 0 < o'.size.val → (uses k).change = .early →
+    from_ ≤ o'.addr.val ∧ o'.addr.val + o'.size.val ≤ to_
+  always : ∀ (k : Nat) o o', before[k]? = some o → after[k]? = some o' → Takes o' → 0 < o'.size.val → (uses k).change = .always →
+    o'.size.val ≤ (uses k).head ∨ o'.addr.val + o'.size.val ≤ from_ / 4096 * 4096 ∨ to_ ≤ o'.addr.val + (uses k).head
+
+/-- Without a range there is nothing to protect. -/
+def Covered (uses : Nat → Use) (before after : List Out.Section) : Option (Nat × Nat) → Prop
+  | some (from_,to_) => Range uses before after from_ to_
+  | none => ∀ (k : Nat) o, after[k]? = some o → Takes o → 0 < o.size.val → (uses k).change ≠ .early
+
+/-- **RELRO** covers what only changes early, and nothing that changes later. `range` is none if there is nothing to cover. -/
+theorem protected_ {q : Setting} (S : Sited before a) (D : Drawn a i) (range : Option (Nat × Nat))
+    (header : (i.headers.find? (·.1.kind == 0x6474e552)).map (fun x => (x.1.vaddr,x.1.vaddr+x.1.memsz)) = range) (off : q.relro = false → range = none)
+    (covers : q.relro = true → Covered uses before a.outputs range) :
+    i.protected_ q (rooms uses before) = true := by
+  have is : i.sealed = range.map fun (x,y) => (x/4096*4096,y/4096*4096) := by
+    unfold LayoutImage.sealed
+    rw [← header]
+    cases i.headers.find? (·.1.kind == 0x6474e552) <;> rfl
+  unfold LayoutImage.protected_
+  cases on : q.relro with
+  | false => rw [is,off on]; rfl
+  | true =>
+    simp only [Bool.not_true,Bool.false_eq_true,ite_false]
+    refine List.all_eq_true.mpr fun (r,p) mem => ?_
+    obtain ⟨k,o,o',f,f',rfl,rfl,alloc,takes,size,flags,kind⟩ := solid S D mem
+    have alloc₀ : o.flags.val.testBit 1 := by rw [← flags]; exact alloc
+    have h := covers on
+    simp only [room,alloc₀,place,alloc,ite_true]
+    cases c : (uses k).change with
+    | never => rfl
+    | free => rfl
+    | early =>
+      cases e : range with
+      | none => rw [e] at h; exact absurd c (h k o' f' takes size)
+      | some z =>
+        rw [e] at h
+        replace h : Range uses before a.outputs z.1 z.2 := h
+        have := h.early k o o' f f' takes size c
+        have := h.page
+        rw [is,e]
+        simp only [Option.map_some,Option.any_some,Bool.and_eq_true,decide_eq_true_eq]
+        omega
+    | always =>
+      rw [is]
+      cases e : range with
+      | none => simp
+      | some z =>
+        rw [e] at h
+        replace h : Range uses before a.outputs z.1 z.2 := h
+        have := h.always k o o' f f' takes size c
+        have := h.page
+        simp only [Option.map_some,Option.all_some,Bool.or_eq_true,decide_eq_true_eq]
+        omega
+
+/-- The alignment that a LOAD states is a power of two of a page or more, and covers its sections if the image can move. -/
+theorem stepped {q : Setting} (S : Sited before a) (D : Drawn a i)
+    (steps : ∀ x ∈ i.loads, x.2.2 % 4096 = 0 ∧ (∃ n < 64, x.2.2 = 2^n) ∧ x.1.vaddr % x.2.2 = x.1.offset % x.2.2)
+    (wide : q.moves = true → ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → ∀ x ∈ i.loads,
+      x.1.vaddr ≤ o'.addr.val → o'.addr.val + o'.size.val ≤ x.1.vaddr + x.1.memsz → max 1 o.align.val ≤ 4096 ∨ x.2.2 % max 1 o.align.val = 0) :
+    i.stepped q (rooms uses before) = true := by
+  unfold LayoutImage.stepped
+  rw [Bool.and_eq_true]
+  constructor
+  · refine List.all_eq_true.mpr fun (s,g,n) ms => ?_
+    obtain ⟨x,⟨m,lt,y⟩,z⟩ := steps _ ms
+    simp only at x y z
+    simp only [Bool.and_eq_true,beq_iff_eq]
+    exact ⟨⟨x,List.any_eq_true.mpr ⟨m,List.mem_range.mpr lt,by simp [y]⟩⟩,z⟩
+  · cases mv : q.moves with
+    | false => rfl
+    | true =>
+      refine List.all_eq_true.mpr fun (r,p) mem => ?_
+      obtain ⟨k,o,o',f,f',rfl,rfl,alloc,takes,size,flags,kind⟩ := solid S D mem
+      have alloc₀ : o.flags.val.testBit 1 := by rw [← flags]; exact alloc
+      refine List.all_eq_true.mpr fun (s,g,n) ms => ?_
+      simp only [room,alloc₀,place,alloc,ite_true,LayoutImage.holds,Bool.or_eq_true,Bool.not_eq_true',Bool.and_eq_false_iff,decide_eq_false_iff_not,decide_eq_true_eq,
+        beq_iff_eq]
+      by_cases lo : s.vaddr ≤ o'.addr.val
+      swap
+      · exact .inl (.inl (.inl lo))
+      by_cases hi : o'.addr.val + o'.size.val ≤ s.vaddr + s.memsz
+      swap
+      · exact .inl (.inl (.inr hi))
+      rcases wide mv k o o' f f' takes size _ ms lo hi with w|w
+      · exact .inl (.inr w)
+      · exact .inr w
+
+/-- Each note is in a PT_NOTE. `runs` are these headers. -/
+theorem noted (S : Sited before a) (D : Drawn a i)
+    (runs : ∀ (k : Nat) o', a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → o'.sh_type.val = 7 → ∃ x ∈ i.headers, x.1.kind = 4 ∧
+      x.1.vaddr ≤ o'.addr.val ∧ o'.addr.val + o'.size.val ≤ x.1.vaddr + x.1.filesz) : i.noted (rooms uses before) = true := by
+  refine List.all_eq_true.mpr fun (r,p) mem => ?_
+  obtain ⟨k,o,o',f,f',rfl,rfl,alloc,takes,size,flags,kind⟩ := solid S D mem
+  have alloc₀ : o.flags.val.testBit 1 := by rw [← flags]; exact alloc
+  by_cases z : o'.sh_type.val = 7
+  swap
+  · rw [kind] at z
+    simp [room,alloc₀,z]
+  obtain ⟨⟨s,g,n⟩,mx,a₁,a₂,a₃⟩ := runs k o' f' takes size z
+  refine Bool.or_eq_true _ _ |>.mpr (.inr (List.any_eq_true.mpr ⟨_,mx,?_⟩))
+  simp only [place,alloc,ite_true,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq]
+  exact ⟨⟨a₁,a₂⟩,a₃⟩
+
+#print axioms protected_
+#print axioms stepped
+#print axioms noted
 #print axioms files
 #print axioms separate
 #print axioms paged
