@@ -1,0 +1,312 @@
+"""What an image, an import library or a PDB promises, without addresses.
+
+Two linkers place things differently, so this reads only what must agree:
+names, ordinals, flags, resources, the unwind and thread-local tables, and what a
+debugger finds for each function.
+"""
+
+import ctypes
+import hashlib
+from pathlib import Path
+import re
+import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import pe_verify
+from pe_verify import DEBUG, DELAY_IMPORT, DLL, EXCEPTION, EXECUTE, EXPORT, IMPORT, LOAD_CONFIG, RESOURCE, TLS
+
+LARGE_ADDRESS_AWARE, RELOCS_STRIPPED = 0x20, 1
+MANIFEST = 24
+
+
+def text(raw):
+    return None if raw is None else raw.decode("latin-1")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def rich(data):
+    """Whether the file has the Rich header, which every image from link.exe has and no other linker writes."""
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return False
+    return b"Rich" in data[0x40:struct.unpack_from("<I", data, 0x3C)[0]]
+
+
+def imports(at):
+    pe, found = at.pe, []
+    rva, size = pe.directory(IMPORT)
+    while size and any(row := struct.unpack("<5I", at.read(rva, 20))):
+        found += thunks(at, text(at.cstring(row[3])), row[0] or row[4])
+        rva += 20
+    return sorted(found)
+
+
+def delayed(at):
+    pe, found = at.pe, []
+    rva, size = pe.directory(DELAY_IMPORT)
+    while size and any(row := struct.unpack("<8I", at.read(rva, 32))):
+        found += thunks(at, text(at.cstring(row[1])), row[4])
+        rva += 32
+    return sorted(found)
+
+
+def thunks(at, library, rva):
+    found, flag = [], 1 << 8*at.pe.ptr-1
+    while entry := at.pointer(rva):
+        name = f"#{entry & 0xFFFF}" if entry & flag else text(at.cstring(entry+2))
+        found.append(f"{library.lower()}!{name}")
+        rva += at.pe.ptr
+    return found
+
+
+def exports(at):
+    rva, size = at.pe.directory(EXPORT)
+    if not size:
+        return {}
+    row = struct.unpack("<IIHHIIIIIII", at.read(rva, 40))
+    name, base, count, named, functions, names, ordinals = row[4:]
+    found, known = {"(library)": text(at.cstring(name))}, {}
+    for i in range(named):
+        index = struct.unpack("<H", at.read(ordinals+2*i, 2))[0]
+        known.setdefault(index, []).append(text(at.cstring(at.u32(names+4*i))))
+    for i in range(count):
+        if target := at.u32(functions+4*i):
+            section = at.section_of(target)
+            kind = ("to "+text(at.cstring(target)) if rva <= target < rva+size
+                    else "code" if section and section["flags"] & EXECUTE else "data")
+            for one in known.get(i, [f"#{base+i}"]):
+                found[one] = f"{base+i} {kind}"
+    return found
+
+
+def export_places(at):
+    rva, size = at.pe.directory(EXPORT)
+    if not size:
+        return {}
+    named, functions, names, ordinals = struct.unpack("<4I", at.read(rva+24, 16))
+    return {text(at.cstring(at.u32(names+4*i))): at.u32(functions+4*struct.unpack("<H", at.read(ordinals+2*i, 2))[0])
+            for i in range(named)}
+
+
+def resources(at):
+    top, size = at.pe.directory(RESOURCE)
+    found = {}
+
+    def key(value):
+        if value >> 31:
+            start = top+(value & 0x7FFFFFFF)
+            return at.read(start+2, 2*struct.unpack("<H", at.read(start, 2))[0]).decode("utf-16-le")
+        return str(value)
+
+    def walk(rva, path):
+        named, numbered = struct.unpack("<HH", at.read(rva+12, 4))
+        for i in range(named+numbered):
+            name, child = struct.unpack("<II", at.read(rva+16+8*i, 8))
+            if child >> 31:
+                walk(top+(child & 0x7FFFFFFF), [*path, key(name)])
+                continue
+            where, length = struct.unpack("<II", at.read(top+child, 8))
+            data = at.read(where, length)
+            if path[0] == str(MANIFEST):
+                found["/".join([*path, key(name)])] = manifest(data)
+            else:
+                found["/".join([*path, key(name)])] = f"{length} {digest(data)}"
+    if size:
+        walk(top, [])
+    return found
+
+
+def manifest(data):
+    """The elements of a manifest: linkers and mt.exe differ in spaces, prefixes and quotes."""
+    import xml.etree.ElementTree as tree
+    if re.search(rb"<!(DOCTYPE|ENTITY)", data):
+        return "not read: it has a document type"
+    try:
+        root = tree.fromstring(data.rstrip(b"\0").lstrip(b"\xef\xbb\xbf"))
+    except tree.ParseError as error:
+        return f"broken: {error}"
+    rows = []
+
+    def walk(element, path):
+        here = f"{path}/{element.tag.rsplit('}')[-1]}"
+        inner = (element.text or "").strip()
+        rows.append(f"{here} {sorted(element.attrib.items())} {inner}")
+        for child in element:
+            walk(child, here)
+    walk(root, "")
+    return sorted(rows)
+
+
+def load_config(at):
+    pe, (rva, size) = at.pe, at.pe.directory(LOAD_CONFIG)
+    if not size:
+        return None
+    length, wide = at.u32(rva), pe.is64
+
+    def field(offset, width):
+        return int.from_bytes(at.read(rva+offset, width), "little") if offset+width <= length else 0
+    names = ({"cookie": (0x58, 8), "guard functions": (0x88, 8), "guard flags": (0x90, 4)} if wide else
+             {"cookie": (0x3C, 4), "safe handlers": (0x44, 4), "guard functions": (0x54, 4), "guard flags": (0x58, 4)})
+    found = {name: field(*where) for name, where in names.items()}
+    found["cookie"] = bool(found["cookie"])
+    return {"size": length, **found}
+
+
+def image(path):
+    data = Path(path).read_bytes()
+    pe = pe_verify.Image(data)
+    at = pe_verify.Checker(pe)
+    o = pe.optional_at
+    found = {
+        "machine": hex(pe.machine),
+        "flags": hex(pe.characteristics & (DLL | LARGE_ADDRESS_AWARE | RELOCS_STRIPPED)),
+        "loader flags": hex(pe.dll_characteristics),
+        "subsystem": [pe.subsystem, *struct.unpack_from("<HH", data, o+48)],
+        "system version": list(struct.unpack_from("<HH", data, o+40)),
+        "image version": list(struct.unpack_from("<HH", data, o+44)),
+        "base": hex(pe.image_base),
+        "alignment": [pe.section_alignment, pe.file_alignment],
+        "stack and heap": list(struct.unpack_from("<4Q" if pe.is64 else "<4I", data, o+72)),
+        "entry": bool(pe.entry),
+        "checksum": bool(pe.checksum),
+        "imports": imports(at),
+        "delayed imports": delayed(at),
+        "exports": exports(at),
+        "resources": resources(at),
+        "load configuration": load_config(at),
+        # .edata, .idata and others are parts of .rdata with some linkers.
+        "sections": {s["name"]: hex(s["flags"] & 0xF2000000) for s in pe.sections},
+    }
+    rva, size = pe.directory(TLS)
+    if size:
+        start, end, _, callbacks = (at.pointer(rva+i*pe.ptr) for i in range(4))
+        rows = at.thunks(callbacks-pe.image_base, "") if callbacks else []
+        found["thread-local"] = [end-start, len(rows)]
+    rva, size = pe.directory(EXCEPTION)
+    found["unwind rows"] = size // (12 if pe.machine == pe_verify.AMD64 else 8)
+    rva, size = pe.directory(DEBUG)
+    kinds = [struct.unpack("<I", at.read(rva+28*i+12, 4))[0] for i in range(size//28)] if size else []
+    found["debug"] = sorted(kinds)
+    found["bytes"] = len(data)
+    return found
+
+
+def broken(path):
+    """What the rules for every image say is wrong with this one."""
+    return [": ".join(problem) for problem in pe_verify.check(path) or []]
+
+
+def import_library(path):
+    """The names that an import library offers, each with its DLL, kind and name type."""
+    data = Path(path).read_bytes()
+    if not data.startswith(b"!<arch>\n"):
+        return None
+    found, at = [], 8
+    while at+60 <= len(data):
+        size = int(data[at+48:at+58])
+        member = data[at+60:at+60+size]
+        if member[:4] == b"\0\0\xff\xff" and struct.unpack_from("<H", member, 4)[0] == 0:
+            machine, _, _, hint, kind = struct.unpack_from("<HIIHH", member, 6)
+            names = member[20:].split(b"\0")
+            how = kind >> 2 & 7
+            found.append(" ".join([text(names[0]), text(names[1]).lower(), hex(machine), ["code", "data", "const"][kind & 3],
+                                   f"#{hint}" if how == 0 else ["", "name", "noprefix", "undecorate", "as"][how],
+                                   text(names[2]) if how == 4 else ""]).strip())
+        at += 60+size+size % 2
+    return sorted(found) or None
+
+
+class _Symbol(ctypes.Structure):
+    _fields_ = [("SizeOfStruct", ctypes.c_uint32), ("TypeIndex", ctypes.c_uint32), ("Reserved", ctypes.c_uint64*2),
+                ("Index", ctypes.c_uint32), ("Size", ctypes.c_uint32), ("ModBase", ctypes.c_uint64),
+                ("Flags", ctypes.c_uint32), ("Value", ctypes.c_uint64), ("Address", ctypes.c_uint64),
+                ("Register", ctypes.c_uint32), ("Scope", ctypes.c_uint32), ("Tag", ctypes.c_uint32),
+                ("NameLen", ctypes.c_uint32), ("MaxNameLen", ctypes.c_uint32), ("Name", ctypes.c_char*1)]
+
+
+class _Line(ctypes.Structure):
+    _fields_ = [("SizeOfStruct", ctypes.c_uint32), ("Key", ctypes.c_void_p), ("LineNumber", ctypes.c_uint32),
+                ("FileName", ctypes.c_char_p), ("Address", ctypes.c_uint64)]
+
+
+def debugger(path, pdb):
+    """What dbghelp.dll, which Windows debuggers use, says of each function: its size, file and line.
+
+    None off Windows. Exports are looked up by address, as a backtrace is.
+    """
+    if sys.platform != "win32":
+        return None
+    path, pdb = Path(path).resolve(), Path(pdb).resolve()
+    help_ = ctypes.WinDLL("dbghelp", use_last_error=True)
+    u32, u64, handle = ctypes.c_uint32, ctypes.c_uint64, ctypes.c_void_p
+    help_.SymSetOptions.argtypes = [u32]
+    help_.SymInitializeW.argtypes = [handle, ctypes.c_wchar_p, ctypes.c_int]
+    help_.SymCleanup.argtypes = [handle]
+    help_.SymLoadModuleExW.argtypes = [handle, handle, ctypes.c_wchar_p, ctypes.c_wchar_p, u64, u32, handle, u32]
+    help_.SymLoadModuleExW.restype = u64
+    help_.SymGetLineFromAddr64.argtypes = [handle, u64, ctypes.POINTER(u32), ctypes.POINTER(_Line)]
+    help_.SymFromAddr.argtypes = [handle, u64, ctypes.POINTER(u64), handle]
+    visit = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.POINTER(_Symbol), u32, handle)
+    help_.SymEnumSymbols.argtypes = [handle, u64, ctypes.c_char_p, visit, handle]
+    process = handle(0x1234)
+    # Exact symbols (no fallback to exports), decorated names, lines.
+    help_.SymSetOptions(0x10 | 0x400 | 0x4000)
+    if not help_.SymInitializeW(process, str(pdb.parent), 0):
+        return {"error": f"SymInitialize {ctypes.get_last_error()}"}
+    try:
+        base = help_.SymLoadModuleExW(process, None, str(path), None, 0x10000000, 0, None, 0)
+        if not base:
+            return {"error": f"SymLoadModuleEx {ctypes.get_last_error()}"}
+
+        def line(address):
+            row, off = _Line(SizeOfStruct=ctypes.sizeof(_Line)), u32()
+            if not help_.SymGetLineFromAddr64(process, address, ctypes.byref(off), ctypes.byref(row)):
+                return "?"
+            return f"{re.split(rb'[/\\]', row.FileName)[-1].decode('latin-1').lower()}:{row.LineNumber}"
+        functions, publics = set(), set()
+
+        def one(symbol, _size, _context):
+            s = symbol.contents
+            name = ctypes.string_at(ctypes.addressof(s)+_Symbol.Name.offset).decode("latin-1")
+            if s.Tag == 5:
+                functions.add(f"{name} {s.Size} {line(s.Address)}")
+            elif s.Tag == 10:
+                publics.add(name)
+            return 1
+        help_.SymEnumSymbols(process, base, b"*", visit(one), None)
+        at = pe_verify.Checker(pe_verify.Image(path.read_bytes()))
+        backtrace = {}
+        for name, rva in export_places(at).items():
+            section = at.section_of(rva)
+            if section and section["flags"] & EXECUTE:
+                backtrace[name] = line(base+rva)
+        return {"functions": sorted(functions), "publics": sorted(publics), "backtrace": backtrace}
+    finally:
+        help_.SymCleanup(process)
+
+
+# Differences that are choices, not promises: section names and the size of the
+# load configuration follow each linker's layout, the debug entries its build id.
+LAYOUT = {"bytes", "sections", "debug", "unwind rows", "checksum"}
+
+
+def difference(reference, other, limit=8):
+    """Each fact that differs, as `name: ...` lines."""
+    found = []
+    for name in reference:
+        a, b = reference[name], other.get(name)
+        if a == b or a is None and b is None:
+            continue
+        if isinstance(a, dict) and isinstance(b, dict):
+            rows = [f"{k}: {a.get(k)!r} -> {b.get(k)!r}" for k in sorted({*a, *b}) if a.get(k) != b.get(k)]
+        elif isinstance(a, list) and isinstance(b, list) and all(isinstance(x, str) for x in [*a, *b]):
+            rows = [f"- {x}" for x in sorted({*a}-{*b})]+[f"+ {x}" for x in sorted({*b}-{*a})]
+            if not rows:
+                rows = [f"{len(a)} -> {len(b)} rows, of the same names"]
+        else:
+            rows = [f"{a!r} -> {b!r}"]
+        found.append({"what": name, "count": len(rows), "rows": [r[:300] for r in rows[:limit]]})
+    return found

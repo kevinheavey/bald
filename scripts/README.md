@@ -1271,6 +1271,10 @@ cd C:\src\bald
 . .\scripts\windows-env.ps1
 ```
 
+### Packages from vcpkg
+
+[`vcpkg-corpus`](vcpkg-corpus/README.md) builds Windows packages with `link.exe` and with Bald, and compares them.
+
 ## Prebuilt artifacts
 
 Preparing a host compiles workloads and toolchains for hours, but their

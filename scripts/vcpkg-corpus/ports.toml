@@ -1,0 +1,4 @@
+# Ports by batch, in the order to build them. `run.py build --batch NAME`.
+# What a batch adds at link time is in clanker-docs/vcpkg-corpus.md.
+
+pilot = ["zlib", "bzip2", "lz4", "zstd", "libpng", "fmt", "pugixml", "expat", "sqlite3[tool]", "pcre2", "libffi"]
