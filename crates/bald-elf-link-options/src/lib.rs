@@ -547,7 +547,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         } else {
             0
         }),
-        headerless: args.elf.optimization.oformat.is_some() || bare_image,
+        // An interpreter reads the headers through PT_PHDR, so they need a LOAD.
+        headerless: args.elf.optimization.oformat.is_some() || bare_image && dsos.is_empty(),
         memtag: args.elf.optimization.memtag,
         cet,
         property_stack_size: args.elf.linking.z_flags.stack_size.unwrap_or(0),

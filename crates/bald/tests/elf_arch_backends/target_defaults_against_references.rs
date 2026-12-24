@@ -154,3 +154,18 @@ fn lld_pads_x86_64_code_with_traps() {
     let warm = std::fs::read(t.path("out")).unwrap();
     assert!(warm == t.link_to_ok(&lld, "out", &["--incremental", &grow], false), "warm output differs from fresh");
 }
+
+#[test]
+fn bare_metal_emulations_map_headers_for_a_dynamic_link() {
+    // GNU ld's `aarch64elf` leaves the headers out of a static image only: a
+    // program that uses a shared library needs its PT_PHDR.
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], false) else { return };
+    let library = t.obj_for("lib", "aarch64-linux-gnu", &[], ".text\n.globl f\n.type f,%function\nf: ret\n");
+    let main = t.obj_for("main", "aarch64-linux-gnu", &[], ".text\n.globl _start\n_start: bl f\n");
+    let bald = t.bald("ld.bfd");
+    t.link_ok(&bald, &["-shared", "-soname", "libf.so", &library]);
+    std::fs::rename(t.path("out"), t.path("libf.so")).unwrap();
+    t.link_ok(&bald, &["-m", "aarch64elf", &main, "libf.so"]);
+    let headers = t.readelf("-lW");
+    assert!(headers.lines().any(|line| line.trim_start().starts_with("PHDR")), "{headers}");
+}

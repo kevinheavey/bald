@@ -16,7 +16,6 @@ not only a fix.
 
 ## Links refused that the reference accepts
 
-- `-m aarch64elf` or `-m armelf` with a shared library fails.
 - i386 lld-link `/noentry` with a stdcall or fastcall `/entry:` fails with
   "undefined symbol": the entry name is not decorated. Left: the two options
   contradict each other.
