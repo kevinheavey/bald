@@ -49,9 +49,9 @@ instance : Calls Unit := by
   case function28 => exact fun _ _ _ _ _ _ _ => ok ()
   case function29 => exact ok ()
   case function32 => exact fun _ eh _ => ok {eh with fde_count := 7#usize}
-  case function36 => exact fun _ _ => ok (.Ok (.new _))
-  case function37 => exact fun _ _ => ok (.Ok (.Full (.new _)))
-  case function38 => exact fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
+  case function35 => exact fun _ _ => ok (.Ok (.new _))
+  case function36 => exact fun _ _ => ok (.Ok (.Full (.new _)))
+  case function37 => exact fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
   all_goals intros; exact fail .panic
 
 def names : bald_resolve_types.Resolution := by
@@ -115,6 +115,15 @@ def FrameOutputPlan : Option (List Nat) := [false,true].mapM fun lld =>
 def FrameSmallLinkTrack : Option (List Bool) := [true,false].mapM fun track =>
   match (parse_tracked track (.from [object] (by scalar_tac)) names (.from [.new _] (by scalar_tac)) ⟨0#u32,0#u32⟩ object ⟨false,false,true,false⟩).match with
   | .ok (.Ok (_,_,_,proof)) => some proof.isSome
+  | _ => none
+
+/-- A plan without FDEs. -/
+def plan : bald_eh_frame_policy.HeaderPlanBuilder := ⟨0#usize,.new _,⟨0#usize,none⟩,false,false,false⟩
+
+/-- How many runs a link has, if one section has one. -/
+def FramePlanSpans : Option Nat :=
+  match (bald_eh_frame_policy.HeaderPlanBuilder.append plan {plan with count := 1#usize, spans := .from [⟨3#usize,4#u64,9#u64⟩] (by scalar_tac)}).match with
+  | .ok h => some h.spans.val.length
   | _ => none
 
 end FrameSourceCases

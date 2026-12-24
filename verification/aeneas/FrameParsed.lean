@@ -197,6 +197,12 @@ theorem at_first (asks : Asks inst input data relas here key) {r : bald_elf_abi.
   refine LoopRounds.last ?_
   simp only [walk.at_offset_loop.body,less,ite_true,asks.rela row r here_,bind_ok,lift,cast]
 
+/-- What the walk shows of an FDE that stays: its place in the section, its relocations and the one at its code address. -/
+structure Shown (relas : List bald_elf_abi.Rela) (x : walk.Fde) : Prop where
+  place : x.pc_start.val < 2^32
+  rows : x.first.val ≤ x.last.val ∧ x.last.val ≤ relas.length
+  rela : ∃ r ∈ relas, x.pc_rela = some r
+
 theorem fdes {f : FileInfo} (holds : EhFrame.Holds file s data) (big : s.size < 2^32-16) (glob : Std.Usize) (p : bald_eh_frame_policy.Policy)
     (asks : Asks inst input data relas here key) (dropped : Nat → Bool)
     (locals : ∀ i sym, f.symbols[i]? = some sym → sym.info = 3 → i < glob.val ∧ ∀ n : Std.U32, n.val = i → here n = some (dropped sym.sect)) :
@@ -205,7 +211,7 @@ theorem fdes {f : FileInfo} (holds : EhFrame.Holds file s data) (big : s.size < 
       LinkObjects.Cfi.records (LinkBytes.bytes file) f s off ps = true → EhFrame.Walk r es → EhFrame.Fdes (LinkBytes.bytes file) s data.val off ps es →
       at_.val = off → List.Forall₂ (Row (LinkBytes.bytes file)) (relas.drop row.val) ps → row.val ≤ relas.length →
       FrameLive.Right (FrameLive.stays here (fun _ => none) (fun _ => false) glob.val p.lld) live →
-      ∃ is last rows, FrameParse.Fdes (σ := Shipped) inst input data ⟨false,false,glob⟩ p ⟨0#u32,27#u8,false⟩ r at_ row live is last rows ∧
+      ∃ is last rows, FrameParse.Fdes (σ := Shipped) inst input data ⟨false,false,glob⟩ p ⟨0#u32,27#u8,false⟩ (Shown relas) r at_ row live is last rows ∧
         Told (LinkBytes.bytes file) f s dropped off ps is ∧ rows.val = relas.length ∧ off + 17*is.length ≤ s.size
   | [], off, es, r, at_, row, live, valid, path, more, is, rest, le, _ => by
     simp only [LinkObjects.Cfi.records,beq_iff_eq] at valid
@@ -297,7 +303,9 @@ theorem fdes {f : FileInfo} (holds : EhFrame.Holds file s data) (big : s.size < 
       (by rw [next_is,tail]; exact rest) (by have := (List.getElem?_eq_some_iff.mp here_).1; omega) right'
     refine ⟨⟨x.start,x.end,!dropped sym.sect⟩ :: is,last,rows,?_,⟨_,is,rfl,xs,xe,⟨sym,symRow,rfl⟩,told_⟩,rows_,by simp; omega⟩
     exact .more stepped (by omega) (by omega) (by omega) run (asks.prefetch _ (by have := (List.getElem?_eq_some_iff.mp here_).1; omega))
-      (.target extent empty fis (at_first asks here_ (by omega) (by omega)) stays code) rest_
+      (.target extent empty fis (at_first asks here_ (by omega) (by omega)) stays code
+        ⟨by change field.val < _; omega,⟨by change row.val ≤ next.val; omega,by change next.val ≤ _; have := (List.getElem?_eq_some_iff.mp here_).1; omega⟩,
+          rela,List.mem_of_getElem? here_,rfl⟩) rest_
 
 theorem first_bytes (holds : EhFrame.Holds file s data) (n : Nat) (room : n ≤ s.size) :
     (data.val.take n).map (·.val) = Relr.Store.read (Relr.Elf.bytes (LinkBytes.bytes file)) s.start n := by
@@ -329,9 +337,9 @@ theorem records_exact {f : FileInfo} {ps : List Nat} (holds : EhFrame.Holds file
     (locals : ∀ i sym, f.symbols[i]? = some sym → sym.info = 3 → i < glob.val ∧ ∀ n : Std.U32, n.val = i → here n = some (dropped sym.sect))
     (rows : List.Forall₂ (Row (LinkBytes.bytes file)) relas ps)
     (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true)
-    (seen : ∀ o x, ∃ o', watch.fde o ctx x = ok o') (o : O) (found : Found) :
+    {Held : Nat → O → Prop} (seen : FrameParse.Takes watch ctx (Shown relas) Held) (o : O) (held : Held 0 o) (found : Found) :
     ∃ w o' found' is, walk.records (σ := Shipped) inst watch input ctx o ⟨false,false,glob⟩ p found = ok (.Ok (some w),o',found') ∧ FrameParse.Same found found' ∧
-      Told (LinkBytes.bytes file) f s dropped 24 ps is ∧ w.rows.val = relas.length ∧
+      Told (LinkBytes.bytes file) f s dropped 24 ps is ∧ w.rows.val = relas.length ∧ Held (FrameParse.kept ⟨0#u32,27#u8,false⟩ is).length o' ∧
       if FrameParse.kept ⟨0#u32,27#u8,false⟩ is = [] then w.records.val = [] ∧ w.keys.val = []
       else w.records.val = FrameParse.cie ⟨0#u32,27#u8,false⟩ 24#usize :: FrameParse.kept ⟨0#u32,27#u8,false⟩ is ∧ w.keys.val = [key] := by
   have room := room holds big valid
@@ -374,11 +382,11 @@ theorem records_exact {f : FileInfo} {ps : List Nat} (holds : EhFrame.Holds file
         rw [is]
         exact (first_bytes holds 24 room).trans (beq_iff_eq.mp cie)) false glob p found
       key := asks.key }
-  obtain ⟨w,o',found',runs,rows_,same,holds_⟩ := FrameParse.parsed (watch := watch) (ctx := ctx) seen starts fdes_ (by
+  obtain ⟨w,o',found',runs,rows_,same,held',holds_⟩ := FrameParse.parsed (watch := watch) (ctx := ctx) seen starts fdes_ (by
     rw [ordered_same,FrameRelocs.ordered_exact asks.rows,List.drop_eq_nil_of_le (by simp; omega)]
-    exact congrArg ok (decide_eq_true trivial)) (by omega) o found
+    exact congrArg ok (decide_eq_true trivial)) (by omega) o held found
   have more : is ≠ [] := by obtain ⟨_,_,rfl,_⟩ := told; simp
-  exact ⟨w,o',found',is,runs,same,told,by rw [rows_]; exact ends,by simpa [more] using holds_⟩
+  exact ⟨w,o',found',is,runs,same,told,by rw [rows_]; exact ends,held',by simpa [more] using holds_⟩
 
 #print axioms records_exact
 end FrameParsed

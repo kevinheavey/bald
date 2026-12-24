@@ -34,7 +34,7 @@ def answer {K : Type} : core.result.Result (Option (_root_.bald_eh_frame_collect
   | .Ok w => .Ok (w.map walked)
   | .Err _ => .Err ()
 
-/-- The functions of other crates that `parse_section` calls are the shipped ones, and those of the header's plan return. -/
+/-- The functions of other crates that `parse_section` calls are the shipped ones. -/
 structure Linked (σ : Type) [Foreign σ] [Calls σ] : Prop where
   walk : ∀ {I C O K : Type} (i : bald_eh_frame.bald_eh_frame_collect.walk.Input I K) (w : bald_eh_frame.bald_eh_frame_collect.walk.Observer O C) (s : I) (c : C) (o : O)
     (f : bald_eh_frame.bald_eh_frame_collect.walk.Format) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (before : bald_eh_frame.bald_eh_frame_collect.Found),
@@ -43,9 +43,16 @@ structure Linked (σ : Type) [Foreign σ] [Calls σ] : Prop where
       ok (answer r,o,found after)
   nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩
   alone : ∀ f, Tuple.Insts.Bald_eh_frame_collectWalkObserverTuple.fde (σ := σ) () () f = ok ()
-  tracker : ∃ t, Box.Insts.CoreDefaultDefault.default (σ := σ) bald_eh_frame_plan.Tracker.Insts.CoreDefaultDefault = ok t
-  context : ∀ a b c d e f g, ∃ x, bald_eh_frame_plan.Context.new (σ := σ) a b c d e f g = ok x
-  observe : ∀ t (rows : HeaderRows (σ := σ)) f, ∃ t', bald_eh_frame_plan.Tracker.Insts.Bald_eh_frame_collectWalkObserverHeaderRows.fde t rows f = ok t'
+
+/-- What is asked of the plan of a GNU link's header, which Aeneas does not translate. While `parse_section` reads one section, the plan
+starts, and it takes each FDE that the walk shows it. `Held n t` says what is known about the plan `t` after `n` FDEs. -/
+structure Tracks (Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop) (files : Slice bald_input_types.ObjectFile)
+    (resolution : bald_resolve_types.Resolution) (placements : Slice (Slice bald_layout_placement.Placement)) (at_ : bald_input_types.InputSectionId)
+    (data : Slice Std.U8) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (relas : bald_reloc_records.Relocations) (rs : List bald_elf_abi.Rela) : Prop where
+  fresh : ∃ t, Box.Insts.CoreDefaultDefault.default (σ := σ) bald_eh_frame_plan.Tracker.Insts.CoreDefaultDefault = ok t ∧ Held 0 t
+  takes : ∀ unsorted, ∃ x, bald_eh_frame_plan.Context.new (σ := σ) files resolution placements at_ data p unsorted = ok x ∧
+    ∀ n t f, n < 4294967295 → Held n t → FrameParsed.Shown (rs.map FrameSource.row) f →
+      ∃ t', bald_eh_frame_plan.Tracker.Insts.Bald_eh_frame_collectWalkObserverHeaderRows.fde t ⟨x,relas⟩ (seen f) = ok t' ∧ Held (n+1) t'
 
 /-- No relocation is left after the last. -/
 theorem past {t : bald_reloc_records.Relocations} {rs : List bald_elf_abi.Rela} (h : FrameSource.Table t rs) {n : Std.Usize} (all : n.val = rs.length) :
@@ -95,30 +102,33 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     {placed : Slice bald_layout_placement.Placement} {data : Slice Std.U8} {relas : bald_reloc_records.Relocations}
     (reads : Reads (σ := σ) files placements at_ obj placed data relas) {rs : List bald_elf_abi.Rela} (table : FrameSource.Table relas rs)
     (HEADER : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (before : bald_eh_frame.bald_eh_frame_collect.Found)
-    {P : _root_.bald_eh_frame_collect.walk.Walked CieKey → Prop}
-    (walk : ∀ {O C : Type} (watch : bald_eh_frame.bald_eh_frame_collect.walk.Observer O C) (c : C), (∀ o x, ∃ o', watch.fde o c x = ok o') → ∀ o : O,
-      ∃ w o' after, _root_.bald_eh_frame_collect.walk.records (σ := FrameParsed.Shipped) (FrameSource.input (Source.Insts.Bald_eh_frame_collectWalkInputCieKey (σ := σ)))
+    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs)
+    {P : _root_.bald_eh_frame_collect.walk.Walked CieKey → Nat → Prop}
+    (walk : ∀ {O C : Type} (watch : bald_eh_frame.bald_eh_frame_collect.walk.Observer O C) (c : C) (Good : Nat → O → Prop),
+      FrameParse.Takes (observer watch) c (FrameParsed.Shown (rs.map FrameSource.row)) Good → ∀ o : O, Good 0 o → ∃ w o' after n, _root_.bald_eh_frame_collect.walk.records (σ := FrameParsed.Shipped) (FrameSource.input (Source.Insts.Bald_eh_frame_collectWalkInputCieKey (σ := σ)))
         (observer watch) ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ c o ⟨obj.elf32,obj.big_endian,obj.first_global⟩ (policy p) (given before) =
-          ok (.Ok (some w),o',after) ∧ FrameParse.Same (given before) after ∧ w.rows.val = rs.length ∧ P w) :
-    ∃ w after proof, parse_records (σ := σ) HEADER files resolution placements at_ relas p before =
-      ok (.Ok (some (records w.records,w.keys,proof)),after) ∧ Clear before after ∧ P w ∧ proof.isSome = HEADER := by
+          ok (.Ok (some w),o',after) ∧ FrameParse.Same (given before) after ∧ w.rows.val = rs.length ∧ Good n o' ∧ P w n) :
+    ∃ w after proof n, parse_records (σ := σ) HEADER files resolution placements at_ relas p before =
+      ok (.Ok (some (records w.records,w.keys,proof)),after) ∧ Clear before after ∧ P w n ∧
+        (if HEADER then ∃ t, proof = some t ∧ Held n t else proof = none) := by
   have full : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFullSlice bald_layout_placement.Placement) placed () = ok placed := rfl
   cases HEADER with
   | false =>
-    obtain ⟨w,o,after,run,clear,count,holds⟩ := walk (Tuple.Insts.Bald_eh_frame_collectWalkObserverTuple (σ := σ)) () (fun _ x => ⟨(),linked.alone x⟩) ()
+    obtain ⟨w,o,after,n,run,clear,count,_,holds⟩ := walk (Tuple.Insts.Bald_eh_frame_collectWalkObserverTuple (σ := σ)) () (fun _ _ => True)
+      (fun _ _ x _ _ _ => ⟨(),linked.alone _,trivial⟩) () trivial
     obtain ⟨rest,cut,none_⟩ := past table count
-    refine ⟨w,found after,none,?_,clear,holds,rfl⟩
+    refine ⟨w,found after,none,n,?_,clear,holds,rfl⟩
     unfold parse_records
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
     simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,Bool.false_eq_true,ite_false,linked.walk,format,run,
       uncurry_apply_pair,answer,Option.map,walked,cut,none_,ite_true]
   | true =>
-    obtain ⟨x,ctx⟩ := linked.context files resolution placements at_ data p before.unsorted
-    obtain ⟨t,fresh⟩ := linked.tracker
-    obtain ⟨w,o,after,run,clear,count,holds⟩ := walk (bald_eh_frame_plan.Tracker.Insts.Bald_eh_frame_collectWalkObserverHeaderRows (σ := σ)) ⟨x,relas⟩
-      (fun t f => linked.observe t _ f) t
+    obtain ⟨⟨t,fresh,new⟩,takes⟩ := tracks rfl
+    obtain ⟨x,ctx,takes⟩ := takes before.unsorted
+    obtain ⟨w,o,after,n,run,clear,count,held,holds⟩ := walk (bald_eh_frame_plan.Tracker.Insts.Bald_eh_frame_collectWalkObserverHeaderRows (σ := σ)) ⟨x,relas⟩
+      Held takes t new
     obtain ⟨rest,cut,none_⟩ := past table count
-    refine ⟨w,found after,some o,?_,clear,holds,rfl⟩
+    refine ⟨w,found after,some o,n,?_,clear,holds,o,rfl,held⟩
     unfold parse_records
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
     simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,format,run,
@@ -135,9 +145,11 @@ theorem parse_exact (linked : Linked σ) {files : Slice bald_input_types.ObjectF
     (holds : EhFrame.Holds file s data) (big : s.size < 2^32-16) (dropped : Nat → Bool)
     (locals : ∀ i sym, f.symbols[i]? = some sym → sym.info = 3 → i < obj.first_global.val ∧ FrameSource.drops placed.val (home i) = dropped sym.sect)
     (rows : List.Forall₂ (FrameParsed.Row (LinkBytes.bytes file)) (rs.map FrameSource.row) ps)
-    (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true) (HEADER : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy) :
+    (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true) (HEADER : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
+    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs) :
     ∃ recs keys after proof is, parse_section (σ := σ) HEADER files resolution placements at_ obj p = ok (.Ok (records recs,keys,after,proof)) ∧
-      FrameParsed.Told (LinkBytes.bytes file) f s dropped 24 ps is ∧ proof.isSome = HEADER ∧ Clear ⟨false,false,false,false,false⟩ after ∧
+      FrameParsed.Told (LinkBytes.bytes file) f s dropped 24 ps is ∧
+      (if HEADER then ∃ t, proof = some t ∧ Held (FrameParse.kept ⟨0#u32,27#u8,false⟩ is).length t else proof = none) ∧ Clear ⟨false,false,false,false,false⟩ after ∧
       if FrameParse.kept ⟨0#u32,27#u8,false⟩ is = [] then recs.val = [] ∧ keys.val = []
       else recs.val = FrameParse.cie ⟨0#u32,27#u8,false⟩ 24#usize :: FrameParse.kept ⟨0#u32,27#u8,false⟩ is ∧ keys.val = [FrameSource.key data] := by
   have long : 24 ≤ data.val.length := FrameParsed.room holds big valid
@@ -147,15 +159,15 @@ theorem parse_exact (linked : Linked σ) {files : Slice bald_input_types.ObjectF
     intro i sym here kind_
     obtain ⟨a,b⟩ := locals i sym here kind_
     exact ⟨a,fun n is => by rw [is,b]⟩
-  obtain ⟨w,after,proof,run,clear,⟨is,told,recs⟩,same⟩ := parsed linked reads sound.table HEADER p ⟨false,false,false,false,false⟩
-    (P := fun w => ∃ is, FrameParsed.Told (LinkBytes.bytes file) f s dropped 24 ps is ∧
+  obtain ⟨w,after,proof,_,run,clear,⟨is,rfl,told,recs⟩,same⟩ := parsed linked reads sound.table HEADER p ⟨false,false,false,false,false⟩ tracks
+    (P := fun w n => ∃ is, n = (FrameParse.kept ⟨0#u32,27#u8,false⟩ is).length ∧ FrameParsed.Told (LinkBytes.bytes file) f s dropped 24 ps is ∧
       if FrameParse.kept ⟨0#u32,27#u8,false⟩ is = [] then w.records.val = [] ∧ w.keys.val = []
       else w.records.val = FrameParse.cie ⟨0#u32,27#u8,false⟩ 24#usize :: FrameParse.kept ⟨0#u32,27#u8,false⟩ is ∧ w.keys.val = [FrameSource.key data])
-    fun watch c seen_ o => by
-      obtain ⟨w,o',after,is,run,clear,told,count,recs⟩ := FrameParsed.records_exact (watch := observer watch) (ctx := c) holds big obj.first_global (policy p) asks
-        dropped locals_ rows valid (fun o x => seen_ o _) o (given ⟨false,false,false,false,false⟩)
+    fun watch c Good seen_ o good => by
+      obtain ⟨w,o',after,is,run,clear,told,count,held,recs⟩ := FrameParsed.records_exact (watch := observer watch) (ctx := c) holds big obj.first_global (policy p) asks
+        dropped locals_ rows valid seen_ o good (given ⟨false,false,false,false,false⟩)
       rw [wide,little]
-      exact ⟨w,o',after,run,clear,by simpa using count,is,told,recs⟩
+      exact ⟨w,o',after,_,run,clear,by simpa using count,held,is,rfl,told,recs⟩
   refine ⟨w.records,w.keys,after,proof,is,?_,told,same,clear,recs⟩
   unfold parse_section
   simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]

@@ -1602,23 +1602,27 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `walk::records`, which finds the records of one input section. By `records_exact`, if the reference accepts the section,
   the walk returns its CIE and in order exactly the FDEs whose functions the link keeps, or nothing if it keeps none. The
   reader and the CIE parser are their own translations, and this holds for every policy of GNU ld and ld.lld. Assumed:
-  the answers of the input (`Asks`), that the section is below 4 GiB, and that the observer returns.
+  the answers of the input (`Asks`), that the section is below 4 GiB, and that the observer takes what it is shown (`Takes`).
   [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to `collect_serial`: by `serial`, a small link keeps
   every live FDE of these sections and no other.
 - [FrameSource](../verification/aeneas/FrameSource.lean) and [FrameSection](../verification/aeneas/FrameSection.lean) check
   `parse_section` in `bald-eh-frame`, which calls that walk. By `asks`, `Source` gives the walk the relocations of the
   table and the sections of the symbols that they name. By `parse_exact`, `parse_section` returns
   what `records_exact` says, for GNU ld and ld.lld, with and without a header. Assumed: the bytes and the relocation table that
-  `ObjectFile` returns for the section, that each relocation names a symbol with a section (`Sound`), and that the plan of the
-  header (`Tracker::observe`) returns. Two functions stay foreign because such a section never reaches them:
-  `sorted_relas` and `relocations_outside_records`.
+  `ObjectFile` returns for the section, and that each relocation names a symbol with a section (`Sound`). For a GNU link
+  with `.eh_frame_hdr`, also that `Tracker::observe` returns for the FDEs that the walk shows it (`Tracks`): their places,
+  rows and relocations lie in the section and its table, and there are fewer than 2³² - 1. It need not return for
+  others: its count can overflow, and `Context::new` panics on an unknown file. Two functions stay foreign because
+  such a section never reaches them: `sorted_relas` and `relocations_outside_records`.
 - [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameSmallLink](../verification/aeneas/FrameSmallLink.lean)
   check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
   sections that the layout placed in `.eh_frame`, in the order of the link. By `small_link`, if they have fewer than 65,536
   records, it returns what `collect_serial` makes of the CIE and the kept FDEs of each, and `finds` gets these from
   `parse_exact`. With 65,536 records or more Bald calls `collect_parallel`, which has no proof. Assumed: `par_flatten`
   joins its lists, and `bald_eh_frame_plan::plan` leaves the records alone. A GNU link with `.eh_frame_hdr` also needs
-  `HeaderPlanBuilder::append` and `Tracker::finish` to return (the hypothesis `plan`). By `no_plan`, other links do not.
+  `Tracker::finish` to return, with no more FDEs than it was shown (`Ends`).
+- [FramePlan](../verification/aeneas/FramePlan.lean) proves that the plans of the sections then join. By `appends`,
+  `HeaderPlanBuilder::append` returns if the counts add up to a `usize`. Assumed: a hash map can be made from finitely many pairs.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
   (`Frames.read`). By `reads`, they match one for one in each accepted section. By `link_live`, the FDEs that stay in all
   sections together are the reference's records whose code the link keeps, in the same order and with the same bytes.

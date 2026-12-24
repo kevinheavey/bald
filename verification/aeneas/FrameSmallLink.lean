@@ -1,4 +1,4 @@
-import FrameOutput
+import FramePlan
 import FrameSerial
 
 /-! For a link with few records, `collect_with_policy` returns what the collector makes of the records that the reference reads. -/
@@ -86,12 +86,13 @@ def Serial (σ : Type) [Foreign σ] [Calls σ] : Prop :=
     ∃ eh, bald_eh_frame.bald_eh_frame_collect.collect_serial (σ := σ) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash all kept = ok (.Ok eh) ∧ Same eh by_
 
 /-- `parse_section` found the CIE and the FDEs `x` in the section `s`. -/
-def Finds (track : Bool) (files : Slice bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution)
+def Finds (Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop) (track : Bool) (files : Slice bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution)
     (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (s : InputSectionId)
     (x : FrameSerial.Input CieKey) : Prop :=
   ∃ obj recs keys after proof, Slice.index_usize files (UScalar.cast .Usize s.file) = ok obj ∧
     parse_section (σ := σ) track files resolution placements s obj p = ok (.Ok (FrameSection.records recs,keys,after,proof)) ∧
-    FrameSection.Clear ⟨false,false,false,false,false⟩ after ∧ FrameSerial.Gives x (ident s,recs,keys)
+    FrameSection.Clear ⟨false,false,false,false,false⟩ after ∧ FrameSerial.Gives x (ident s,recs,keys) ∧
+    ∀ t, proof = some t → Held x.kept.length t
 
 /-- The number of records that the collector gets. -/
 def count (xs : List (FrameSerial.Input CieKey)) : Nat := (xs.map fun x => if x.kept = [] then 0 else x.kept.length+1).sum
@@ -112,49 +113,49 @@ theorem bytes_few : ∀ zs : List (alloc.vec.Vec _root_.bald_eh_frame_collect.Re
     simp only [FrameGather.total,FrameGather.count,List.map_cons,List.sum_cons] at ih ⊢; omega
 
 /-- What the sections gave, one by one. -/
-theorem lists {track : Bool} {d : bald_args_diagnostics.Diagnostics} {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
+theorem lists {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} {track : Bool} {d : bald_args_diagnostics.Diagnostics} {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
     {placements : Slice (Slice bald_layout_placement.Placement)} {p : bald_eh_frame.bald_eh_frame_policy.Policy} :
-    ∀ {ss : List InputSectionId} {xs : List (FrameSerial.Input CieKey)}, List.Forall₂ (Finds (σ := σ) track files resolution placements p) ss xs →
+    ∀ {ss : List InputSectionId} {xs : List (FrameSerial.Input CieKey)}, List.Forall₂ (Finds (σ := σ) Held track files resolution placements p) ss xs →
     ∃ (zs : List (alloc.vec.Vec _root_.bald_eh_frame_collect.Rec × alloc.vec.Vec CieKey)) (ys : List (FrameOutput.Parsed σ)),
       List.Forall₂ (fun s y => parse_input (σ := σ) track d files resolution placements s p = ok (.Ok y) ∧ FrameOutput.Plain y) ss ys ∧
       ys.map FrameOutput.keys = zs.map (fun k => (FrameSection.records k.1,k.2)) ∧ List.Forall₂ FrameSerial.Gives xs ((ss.map ident).zip zs) ∧
-      (ys.map (·.1.val.length)).sum = count xs
-  | _, _, .nil => ⟨[],[],.nil,rfl,.nil,rfl⟩
+      (ys.map (·.1.val.length)).sum = count xs ∧ ∀ y ∈ ys, FramePlan.Told Held y
+  | _, _, .nil => ⟨[],[],.nil,rfl,.nil,rfl,by simp⟩
   | s :: ss, x :: xs, .cons one more => by
-    obtain ⟨zs,ys,a,b,c,e⟩ := lists (d := d) more
-    obtain ⟨obj,recs,keys,after,proof,file,run,⟨u,v,w⟩,gives⟩ := one
+    obtain ⟨zs,ys,a,b,c,e,told⟩ := lists (d := d) more
+    obtain ⟨obj,recs,keys,after,proof,file,run,⟨u,v,w⟩,gives,held⟩ := one
+    have size : recs.val.length = if x.kept = [] then 0 else x.kept.length+1 := by
+      obtain ⟨_,_,is⟩ := gives
+      split at is <;> rename_i h <;> simp [h,is.1]
+    have same : (FrameSection.records recs).val.length = recs.val.length := by simp [FrameSection.records]
     refine ⟨(recs,keys) :: zs,(FrameSection.records recs,keys,after,proof) :: ys,.cons ⟨?_,u,v,w⟩ a,by simp [FrameOutput.keys,b],.cons gives c,?_⟩
     · unfold parse_input
       simp only [bald_input_types.InputSectionId.impl.file,bald_input_types.FileId.index,bind_ok,file]
       have tracked : parse_tracked (σ := σ) track files resolution placements s obj p = ok (.Ok (FrameSection.records recs,keys,after,proof)) := by
         unfold parse_tracked; cases track <;> simpa using run
       simp only [tracked,bind_ok,core.result.Result.map_err]
-    · have size : recs.val.length = if x.kept = [] then 0 else x.kept.length+1 := by
-        obtain ⟨_,_,is⟩ := gives
-        split at is <;> rename_i h <;> simp [h,is.1]
-      have : (FrameSection.records recs).val.length = recs.val.length := by simp [FrameSection.records]
-      simp only [List.map_cons,List.sum_cons,count] at e ⊢
-      rw [this,size,e]
+    · refine ⟨by simp only [List.map_cons,List.sum_cons,count] at e ⊢; rw [same,size,e],fun y mem => ?_⟩
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact fun t is => ⟨_,by dsimp only; rw [same,size]; split <;> simp_all,held t is⟩
+      · exact told y mem
 
 /-- **Below 65,536 records `collect_with_policy` returns what the serial collector makes of the CIE and the kept FDEs of each input
 section.** -/
 theorem small_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
     (serial : Serial σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
     (resolution : bald_resolve_types.Resolution) (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
+    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (ends : (p.header && !p.lld) = true → FramePlan.Ends Held)
     {sections : alloc.vec.Vec InputSectionId} (inputs : input_sections (σ := σ) par placements = ok sections)
     (starts : ∀ s ∈ sections.val, FrameOutput.Starts (σ := σ) files s) {xs : List (FrameSerial.Input CieKey)}
-    (finds : List.Forall₂ (Finds (σ := σ) (p.header && !p.lld) files resolution placements p) sections.val xs)
-    (few : count xs < 65536)
-    (plan : ∀ ys : List (FrameOutput.Parsed σ), ∃ header last, core.bool.Bool.then (P.Insts.CoreOpsFunctionFnOnceTupleBox (σ := σ)
-      bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) (p.header && !p.lld)
-      (Box.Insts.CoreDefaultDefault.default bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) = ok header ∧ FrameOutput.Joins header ys last) :
+    (finds : List.Forall₂ (Finds (σ := σ) Held (p.header && !p.lld) files resolution placements p) sections.val xs)
+    (few : count xs < 65536) :
     ∃ eh by_ ids given, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧ ids.val = sections.val.map ident ∧
       ids.val.length = given.val.length ∧ FrameGather.count given.val = count xs ∧
       _root_.bald_eh_frame_collect.collect_serial (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash ids given = ok (.Ok by_) ∧
       List.Forall₂ FrameSerial.Gives xs (ids.val.zip given.val) ∧
       eh.frags.val = by_.frags.val.map frag ∧ eh.size = by_.size ∧ (eh.table ≠ .Omit → eh.fde_count = by_.fde_count) := by
-  obtain ⟨zs,ys,parsed,keys_,gives,sum⟩ := lists finds
-  obtain ⟨header,last,begins,joins⟩ := plan ys
+  obtain ⟨zs,ys,parsed,keys_,gives,sum,told⟩ := lists finds
+  obtain ⟨header,last,begins,joins⟩ := FramePlan.planned ends ys told (by omega)
   have len : sections.val.length = zs.length := by
     have := congrArg List.length keys_
     simp only [List.length_map] at this
@@ -180,13 +181,6 @@ theorem small_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bal
     kept (by rw [k,keys_]) serial_
   exact ⟨eh',by_,ids,given,all,i,by rw [i,g,List.length_map]; exact len,by rw [g]; exact number,run,by rw [i,g]; exact gives,by rw [a',a],b'.trans b,fun h => (c' h).trans c⟩
 
-/-- LLD's table has a row for each FDE, and a link without a table has none: neither plans it while it parses. -/
-theorem no_plan {p : bald_eh_frame.bald_eh_frame_policy.Policy} (none_ : (p.header && !p.lld) = false) (ys : List (FrameOutput.Parsed σ)) :
-    ∃ header last, core.bool.Bool.then (P.Insts.CoreOpsFunctionFnOnceTupleBox (σ := σ) bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault)
-      (p.header && !p.lld) (Box.Insts.CoreDefaultDefault.default bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) = ok header ∧
-      FrameOutput.Joins header ys last :=
-  ⟨none,none,by rw [none_]; rfl,FrameOutput.unplanned ys⟩
-
 open Relr.Elf.Objects (Section FileInfo) in
 /-- What `parse_section` finds in a section that the reference accepts: the FDEs are those of the reference, and one stays exactly if its
 function's section does. -/
@@ -199,12 +193,16 @@ theorem finds (linked : FrameSection.Linked σ) {files : Slice bald_input_types.
     (holds : EhFrame.Holds file s data) (big : s.size < 2^32-16) (dropped : Nat → Bool)
     (locals : ∀ i sym, f.symbols[i]? = some sym → sym.info = 3 → i < obj.first_global.val ∧ FrameSource.drops placed.val (home i) = dropped sym.sect)
     (rows : List.Forall₂ (FrameParsed.Row (LinkBytes.bytes file)) (rs.map FrameSource.row) ps)
-    (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true) (track : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy) :
+    (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true) (track : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
+    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (tracks : track = true → FrameSection.Tracks Held files resolution placements at_ data p relas rs) :
     ∃ is, FrameParsed.Told (LinkBytes.bytes file) f s dropped 24 ps is ∧
-      Finds (σ := σ) track files resolution placements p at_ ⟨ident at_,⟨0#u32,27#u8,false⟩,24#usize,FrameSource.key data,is⟩ := by
-  obtain ⟨recs,keys,after,proof,is,run,told,_,clear,are⟩ :=
-    FrameSection.parse_exact linked reads wide little sound holds big dropped locals rows valid track p
-  exact ⟨is,told,obj,recs,keys,after,proof,reads.file,run,clear,rfl,rfl,are⟩
+      Finds (σ := σ) Held track files resolution placements p at_ ⟨ident at_,⟨0#u32,27#u8,false⟩,24#usize,FrameSource.key data,is⟩ := by
+  obtain ⟨recs,keys,after,proof,is,run,told,held,clear,are⟩ :=
+    FrameSection.parse_exact linked reads wide little sound holds big dropped locals rows valid track p tracks
+  refine ⟨is,told,obj,recs,keys,after,proof,reads.file,run,clear,⟨rfl,rfl,are⟩,fun t is_ => ?_⟩
+  cases track with
+  | false => cases held.symm.trans is_
+  | true => obtain ⟨_,same,held⟩ := held; cases same.symm.trans is_; exact held
 
 #print axioms finds
 #print axioms small_link
