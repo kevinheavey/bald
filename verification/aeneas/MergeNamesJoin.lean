@@ -54,24 +54,24 @@ theorem Joined.more {chunk : List NameStats} {numbers : List MergeNameId} {rows 
 
 theorem total_append (f : NameStats → Row) (a b : List NameStats) : total ((a ++ b).map f) = total (a.map f) + total (b.map f) := by simp [total]
 
-/-- One chunk after the others. -/
-theorem add_chunk_sound (g : NameGroups) (stats : alloc.vec.Vec NameStats) {rows : List Row} (h : Grouped g rows) (few : rows.length + stats.val.length < 2^32)
+/-- The state of the loop over the names of a chunk after `before`. -/
+def NumbersState (g : NameGroups) (rows : List Row) (stats : List NameStats) (x : NameGroups × (alloc.vec.Vec MergeNameId) × (alloc.vec.into_iter.IntoIter NameStats))
+    (before : List NameStats) (rows' : List Row) : Prop :=
+  stats = before ++ x.2.2.val ∧ Grouped x.1 rows' ∧ Keeps rows rows' ∧ Joined before x.2.1.val rows' ∧ total rows' = total rows + total (before.map fragRow) ∧
+    x.1.representative_bytes.val = g.representative_bytes.val + total (before.map byteRow) ∧ rows'.length ≤ rows.length + before.length
+
+/-- What the loop gives. -/
+def NumbersEnd (g : NameGroups) (rows : List Row) (stats : List NameStats) (r : (alloc.vec.Vec (Slice Std.U8)) × (alloc.vec.Vec MergeMetadata) × (alloc.vec.Vec Std.U64) × (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec Bool) × Std.U64 ×
+    (std.collections.hash.map.HashMap (Std.U32 × (Slice Std.U8)) Std.Usize) × (alloc.vec.Vec MergeNameId)) : Prop :=
+  ∃ rows', Grouped ⟨r.1,r.2.1,r.2.2.1,r.2.2.2.1,r.2.2.2.2.1,r.2.2.2.2.2.1,r.2.2.2.2.2.2.1⟩ rows' ∧ Keeps rows rows' ∧ Joined stats r.2.2.2.2.2.2.2.val rows' ∧
+    total rows' = total rows + total (stats.map fragRow) ∧ r.2.2.2.2.2.1.val = g.representative_bytes.val + total (stats.map byteRow) ∧ rows'.length ≤ rows.length + stats.length
+
+theorem numbers_step (g : NameGroups) (stats : alloc.vec.Vec NameStats) {rows : List Row} (few : rows.length + stats.val.length < 2^32)
     (frags : total rows + total (stats.val.map fragRow) ≤ Std.Usize.max) (bytes : g.representative_bytes.val + total (stats.val.map byteRow) < 2^64) :
-    Gives (NameGroups.add_chunk g stats) fun r => ∃ rows', Grouped r.2 rows' ∧ Keeps rows rows' ∧ Joined stats.val r.1.val rows' ∧
-      total rows' = total rows + total (stats.val.map fragRow) ∧ r.2.representative_bytes.val = g.representative_bytes.val + total (stats.val.map byteRow) ∧
-        rows'.length ≤ rows.length + stats.val.length := by
-  unfold NameGroups.add_chunk
-  refine Gives.step fun it it_ => Gives.step fun r loop => ?_
-  obtain rfl : stats = it := same_value it_
-  unfold NameGroups.add_chunk_loop at loop
-  refine (Gives.loops (post := fun r : (alloc.vec.Vec (Slice Std.U8)) × (alloc.vec.Vec MergeMetadata) × (alloc.vec.Vec Std.U64) × (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec Bool) × Std.U64 ×
-      (std.collections.hash.map.HashMap (Std.U32 × (Slice Std.U8)) Std.Usize) × (alloc.vec.Vec MergeNameId) =>
-        Gives (ok (r.2.2.2.2.2.2.2,(⟨r.1,r.2.1,r.2.2.1,r.2.2.2.1,r.2.2.2.2.1,r.2.2.2.2.2.1,r.2.2.2.2.2.2.1⟩ : NameGroups))) _)
-    (fun x => ∃ (before : List NameStats) (rows' : List Row), stats.val = before ++ x.2.2.val ∧ Grouped x.1 rows' ∧ Keeps rows rows' ∧ Joined before x.2.1.val rows' ∧
-      total rows' = total rows + total (before.map fragRow) ∧ x.1.representative_bytes.val = g.representative_bytes.val + total (before.map byteRow) ∧ rows'.length ≤ rows.length + before.length) ?_
-    ⟨[],rows,by simp,h,.refl _,⟨by simp [alloc.vec.Vec.with_capacity],fun j s at_ => by simp at at_⟩,by simp [total],by simp [total],by simp⟩ r loop)
+    ∀ x, (∃ before rows', NumbersState g rows stats.val x before rows') → Gives (NameGroups.add_chunk_loop.body x.1 x.2.1 x.2.2) fun r =>
+      match r with | cont y => ∃ before rows', NumbersState g rows stats.val y before rows' | done r => NumbersEnd g rows stats.val r := by
   rintro ⟨g1,numbers,rest⟩ ⟨before,rows1,cut,grouped,keeps,joined,f1,b1,l1⟩
-  dsimp only at cut grouped joined b1
+  dsimp only at cut grouped joined b1 ⊢
   unfold NameGroups.add_chunk_loop.body
   refine Gives.step fun x next => ?_
   have next := next_item x next
@@ -79,7 +79,7 @@ theorem add_chunk_sound (g : NameGroups) (stats : alloc.vec.Vec NameStats) {rows
   dsimp only at next
   rcases next with ⟨rfl,end_⟩ | ⟨s,t,is,rfl,rest_⟩
   · rw [end_,List.append_nil] at cut
-    refine Gives.ret (Gives.ret ⟨rows1,?_,keeps,by rw [cut]; exact joined,by rw [cut]; exact f1,by rw [cut]; exact b1,by rw [cut]; exact l1⟩)
+    refine Gives.ret (show NumbersEnd .. from ⟨rows1,?_,keeps,by rw [cut]; exact joined,by rw [cut]; exact f1,by rw [cut]; exact b1,by rw [cut]; exact l1⟩)
     exact grouped
   · rw [is] at cut
     have f2 : total (stats.val.map fragRow) = total (before.map fragRow) + (s.frags.val + total (t.map fragRow)) := by rw [cut,total_append]; simp [total,fragRow]
@@ -100,6 +100,22 @@ theorem add_chunk_sound (g : NameGroups) (stats : alloc.vec.Vec NameStats) {rows
       simp only [total,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,byteRow] at b1 ⊢
       omega
 
+/-- One chunk after the others. -/
+theorem add_chunk_sound (g : NameGroups) (stats : alloc.vec.Vec NameStats) {rows : List Row} (h : Grouped g rows) (few : rows.length + stats.val.length < 2^32)
+    (frags : total rows + total (stats.val.map fragRow) ≤ Std.Usize.max) (bytes : g.representative_bytes.val + total (stats.val.map byteRow) < 2^64) :
+    Gives (NameGroups.add_chunk g stats) fun r => ∃ rows', Grouped r.2 rows' ∧ Keeps rows rows' ∧ Joined stats.val r.1.val rows' ∧
+      total rows' = total rows + total (stats.val.map fragRow) ∧ r.2.representative_bytes.val = g.representative_bytes.val + total (stats.val.map byteRow) ∧
+        rows'.length ≤ rows.length + stats.val.length := by
+  unfold NameGroups.add_chunk
+  refine Gives.step fun it it_ => Gives.step fun r loop => ?_
+  obtain rfl : stats = it := same_value it_
+  unfold NameGroups.add_chunk_loop at loop
+  have h := Gives.loops (post := NumbersEnd g rows stats.val) (fun x => ∃ before rows', NumbersState g rows stats.val x before rows') (by
+    rintro ⟨a,b,c⟩ h r ran
+    have := numbers_step g stats few frags bytes ⟨a,b,c⟩ h r ran
+    cases r <;> exact this) ⟨[],rows,by simp,h,.refl _,⟨by simp [alloc.vec.Vec.with_capacity],fun j s at_ => by simp at at_⟩,by simp [total],by simp [total],by simp⟩ r loop
+  exact Gives.ret h
+
 /-- The same for the chunks of the link. -/
 def JoinedAll (chunks : List (alloc.vec.Vec NameStats)) (remap : List (alloc.vec.Vec MergeNameId)) (rows : List Row) : Prop := remap.length = chunks.length ∧
   ∀ (i : Nat) (c : alloc.vec.Vec NameStats), chunks[i]? = some c → ∃ v, remap[i]? = some v ∧ Joined c.val v.val rows
@@ -119,6 +135,43 @@ theorem JoinedAll.more {chunks : List (alloc.vec.Vec NameStats)} {remap : List (
 
 theorem grand_append (f : NameStats → Row) (a b : List (alloc.vec.Vec NameStats)) : grand f (a ++ b) = grand f a + grand f b := by simp [grand]
 
+/-- The state of the loop over the chunks after `before`. -/
+def GroupsState (chunks : List (alloc.vec.Vec NameStats)) (x : NameGroups × (alloc.vec.Vec (alloc.vec.Vec MergeNameId)) × (alloc.vec.into_iter.IntoIter (alloc.vec.Vec NameStats)))
+    (before : List (alloc.vec.Vec NameStats)) (rows : List Row) : Prop :=
+  chunks = before ++ x.2.2.val ∧ Grouped x.1 rows ∧ JoinedAll before x.2.1.val rows ∧ total rows = grand fragRow before ∧
+    x.1.representative_bytes.val = grand byteRow before ∧ rows.length ≤ (before.map (·.val.length)).sum
+
+/-- What the loop gives. -/
+def GroupsEnd (chunks : List (alloc.vec.Vec NameStats)) (r : (alloc.vec.Vec (Slice Std.U8)) × (alloc.vec.Vec MergeMetadata) × (alloc.vec.Vec Std.U64) × (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec Bool) × Std.U64 ×
+    (std.collections.hash.map.HashMap (Std.U32 × (Slice Std.U8)) Std.Usize) × (alloc.vec.Vec (alloc.vec.Vec MergeNameId))) : Prop :=
+  ∃ rows, Grouped ⟨r.1,r.2.1,r.2.2.1,r.2.2.2.1,r.2.2.2.2.1,r.2.2.2.2.2.1,r.2.2.2.2.2.2.1⟩ rows ∧ JoinedAll chunks r.2.2.2.2.2.2.2.val rows ∧
+    total rows = grand fragRow chunks ∧ r.2.2.2.2.2.1.val = grand byteRow chunks
+
+theorem groups_step (chunks : alloc.vec.Vec (alloc.vec.Vec NameStats)) (few : (chunks.val.map (·.val.length)).sum < 2^32) (frags : grand fragRow chunks.val ≤ Std.Usize.max)
+    (bytes : grand byteRow chunks.val < 2^64) : ∀ x, (∃ before rows, GroupsState chunks.val x before rows) → Gives (join_chunks_loop.body x.1 x.2.1 x.2.2) fun r =>
+      match r with | cont y => ∃ before rows, GroupsState chunks.val y before rows | done r => GroupsEnd chunks.val r := by
+  rintro ⟨g1,remap,rest⟩ ⟨before,rows1,cut,grouped,joined,f1,b1,l1⟩
+  dsimp only at cut grouped joined b1 ⊢
+  unfold join_chunks_loop.body
+  refine Gives.step fun x next => ?_
+  have next := next_item x next
+  obtain ⟨o,rest1⟩ := x
+  dsimp only at next
+  rcases next with ⟨rfl,end_⟩ | ⟨c,t,is,rfl,rest_⟩
+  · rw [end_,List.append_nil] at cut
+    refine Gives.ret (show GroupsEnd .. from ⟨rows1,?_,by rw [cut]; exact joined,by rw [cut]; exact f1,by rw [cut]; exact b1⟩)
+    exact grouped
+  · rw [is] at cut
+    have f2 : grand fragRow chunks.val = grand fragRow before + (total (c.val.map fragRow) + grand fragRow t) := by rw [cut,grand_append]; simp [grand]
+    have b2 : grand byteRow chunks.val = grand byteRow before + (total (c.val.map byteRow) + grand byteRow t) := by rw [cut,grand_append]; simp [grand]
+    have l2 : (chunks.val.map (·.val.length)).sum = (before.map (·.val.length)).sum + (c.val.length + (t.map (·.val.length)).sum) := by rw [cut]; simp
+    refine Gives.step fun added add => Gives.step fun remap1 push => Gives.ret ?_
+    obtain ⟨rows2,grouped2,keeps,joined2,f3,b3,l3⟩ := add_chunk_sound g1 c grouped (by omega) (by omega) (by omega) added add
+    refine ⟨before ++ [c],rows2,by rw [cut,rest_]; simp,grouped2,?_,?_,?_,by simp; omega⟩
+    · rw [pushed _ push]; exact joined.more keeps joined2
+    · rw [grand_append]; simp only [grand,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil] at f1 ⊢; omega
+    · rw [grand_append]; simp only [grand,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil] at b1 ⊢; omega
+
 theorem join_chunks_sound (chunks : alloc.vec.Vec (alloc.vec.Vec NameStats)) (few : (chunks.val.map (·.val.length)).sum < 2^32) (frags : grand fragRow chunks.val ≤ Std.Usize.max)
     (bytes : grand byteRow chunks.val < 2^64) : Gives (join_chunks chunks) fun r => ∃ rows, Grouped r.1 rows ∧ JoinedAll chunks.val r.2.val rows ∧
       total rows = grand fragRow chunks.val ∧ r.1.representative_bytes.val = grand byteRow chunks.val := by
@@ -131,33 +184,11 @@ theorem join_chunks_sound (chunks : alloc.vec.Vec (alloc.vec.Vec NameStats)) (fe
     rw [← same_value g0_]
     exact ⟨⟨by simp [alloc.vec.Vec.new],by simp [alloc.vec.Vec.new],by simp [alloc.vec.Vec.new],by simp [alloc.vec.Vec.new],by simp [alloc.vec.Vec.new],by simpa using indexed_empty⟩,rfl⟩
   unfold join_chunks_loop at loop
-  refine (Gives.loops (post := fun r : (alloc.vec.Vec (Slice Std.U8)) × (alloc.vec.Vec MergeMetadata) × (alloc.vec.Vec Std.U64) × (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec Bool) × Std.U64 ×
-      (std.collections.hash.map.HashMap (Std.U32 × (Slice Std.U8)) Std.Usize) × (alloc.vec.Vec (alloc.vec.Vec MergeNameId)) =>
-        Gives (ok ((⟨r.1,r.2.1,r.2.2.1,r.2.2.2.1,r.2.2.2.2.1,r.2.2.2.2.2.1,r.2.2.2.2.2.2.1⟩ : NameGroups),r.2.2.2.2.2.2.2)) _)
-    (fun x => ∃ (before : List (alloc.vec.Vec NameStats)) (rows : List Row), chunks.val = before ++ x.2.2.val ∧ Grouped x.1 rows ∧ JoinedAll before x.2.1.val rows ∧
-      total rows = grand fragRow before ∧ x.1.representative_bytes.val = grand byteRow before ∧ rows.length ≤ (before.map (·.val.length)).sum) ?_
-    ⟨[],[],by simp,empty.1,⟨by simp [alloc.vec.Vec.with_capacity],fun j s at_ => by simp at at_⟩,by simp [total,grand],by simp [grand,empty.2],by simp⟩ r loop)
-  rintro ⟨g1,remap,rest⟩ ⟨before,rows1,cut,grouped,joined,f1,b1,l1⟩
-  dsimp only at cut grouped joined b1
-  unfold join_chunks_loop.body
-  refine Gives.step fun x next => ?_
-  have next := next_item x next
-  obtain ⟨o,rest1⟩ := x
-  dsimp only at next
-  rcases next with ⟨rfl,end_⟩ | ⟨c,t,is,rfl,rest_⟩
-  · rw [end_,List.append_nil] at cut
-    refine Gives.ret (Gives.ret ⟨rows1,?_,by rw [cut]; exact joined,by rw [cut]; exact f1,by rw [cut]; exact b1⟩)
-    exact grouped
-  · rw [is] at cut
-    have f2 : grand fragRow chunks.val = grand fragRow before + (total (c.val.map fragRow) + grand fragRow t) := by rw [cut,grand_append]; simp [grand]
-    have b2 : grand byteRow chunks.val = grand byteRow before + (total (c.val.map byteRow) + grand byteRow t) := by rw [cut,grand_append]; simp [grand]
-    have l2 : (chunks.val.map (·.val.length)).sum = (before.map (·.val.length)).sum + (c.val.length + (t.map (·.val.length)).sum) := by rw [cut]; simp
-    refine Gives.step fun added add => Gives.step fun remap1 push => Gives.ret ?_
-    obtain ⟨rows2,grouped2,keeps,joined2,f3,b3,l3⟩ := add_chunk_sound g1 c grouped (by omega) (by omega) (by omega) added add
-    refine ⟨before ++ [c],rows2,by rw [cut,rest_]; simp,grouped2,?_,?_,?_,by simp; omega⟩
-    · rw [pushed _ push]; exact joined.more keeps joined2
-    · rw [grand_append]; simp only [grand,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil] at f1 ⊢; omega
-    · rw [grand_append]; simp only [grand,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil] at b1 ⊢; omega
+  have h := Gives.loops (post := GroupsEnd chunks.val) (fun x => ∃ before rows, GroupsState chunks.val x before rows) (by
+    rintro ⟨a,b,c⟩ h r ran
+    have := groups_step chunks few frags bytes ⟨a,b,c⟩ h r ran
+    cases r <;> exact this) ⟨[],[],by simp,empty.1,⟨by simp [alloc.vec.Vec.with_capacity],fun j s at_ => by simp at at_⟩,by simp [total,grand],by simp [grand,empty.2],by simp⟩ r loop
+  exact Gives.ret h
 
 /-! ## `merge_names` -/
 

@@ -2704,7 +2704,8 @@ functions of nine crates together, since one table passes through all of them.
 - [MergeNamesJoin](../verification/aeneas/MergeNamesJoin.lean): `merge_names` gives every merge input the number of its output name, whose alignment
   is at least as large, and no two numbers have the same name (`names_read`). It counts the fragments and bytes of all inputs that represent others.
   [MergeNameIndex](../verification/aeneas/MergeNameIndex.lean) has the lookup, which compares the first 16 names one by one and keeps the others in a map.
-  [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives `NamesFit` from this. The headers are arbitrary: what `read_header` returns is not
+  [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives `NamesFit` from this.
+  [MergeNamesEnds](../verification/aeneas/MergeNamesEnds.lean) proves that `merge_names` returns if `read_header` does and the counts fit (`merge_names_returns`). The headers are arbitrary: what `read_header` returns is not
   proved, and `read_all`, which cuts the chunks and starts the workers, has a model.
 - These functions also return, on what the stage gives them. For the scan, the sort and the class tables the theorems above say so.
   [MergeProbe](../verification/aeneas/MergeProbe.lean) proves that a probe of the hash table ends, since a free slot is always left,

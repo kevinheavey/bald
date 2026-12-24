@@ -1316,7 +1316,7 @@ parallel = true
 types = ["bald_input_types.ObjectFile", "bald_input_types.InputSectionId", "bald_input_storage.LinkStorage"]
 functions = ["read_header"]
 cases = "MergeNamesCases"
-modules = { Straight = [], PartialLoop = [], MergeNameIndex = ["find_sound"], MergeNameRows = ["chunk_add", "group_add"], MergeNamesRead = ["read_chunk_sound", "read_all_go"], MergeNamesJoin = ["join_chunks_sound", "names_read"], MergeNamesFit = ["fit_of_named"] }
+modules = { Straight = [], PartialLoop = [], MergeNameIndex = ["find_sound"], MergeNameRows = ["chunk_add", "group_add"], MergeNamesRead = ["read_chunk_sound", "read_all_go"], MergeNamesJoin = ["join_chunks_sound", "names_read"], MergeNamesFit = ["fit_of_named"], MergeNamesEnds = ["merge_names_returns"] }
 
 [layout-bin-merge-names.models]
 "anyhow.Error" = "Unit"

@@ -1241,7 +1241,7 @@ One session has everything that is left. Bald never removes single fragments.
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
   of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). `named_returns` in [MergeNamedEnds](../verification/aeneas/MergeNamedEnds.lean)
   proves that `dedup_named` returns. The estimates of the scan only size its tables, so that they return for any estimate is assumed.
-  What is left is the same for `merge_names`, whose proofs say only what it gives if it returns.
+  `merge_names_returns` in [MergeNamesEnds](../verification/aeneas/MergeNamesEnds.lean) proves it for `merge_names`, if `read_header` returns.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same
