@@ -80,6 +80,21 @@ def module(rng, unit, names):
     return "\n".join(out)+"\n"
 
 
+# From this seed on, writable data also has distances to the names. The scenarios of smaller seeds stay as they were.
+FAR = 1000000
+
+
+def distances(seed, unit, names):
+    """Words with the distance from themselves to a variable or function, perhaps of a library or replaceable. The section has to
+    be kept, so that the check looks at it, and the number at the start tells where it is."""
+    rng = random.Random(f"{seed} {unit}")
+    near = [name for name in sorted(names) if names[name] != "thread"]
+    if seed < FAR or not near or rng.random() < 0.4:
+        return ""
+    words = "".join(f"{rng.choice(['.long', '.quad'])} {rng.choice(near)}-.\n" for _ in range(rng.randint(1, 2)))
+    return f".section .data.far,\"awR\"\n.balign 8\n.quad {rng.getrandbits(62)}\n{words}"
+
+
 def scenario(seed, folder):
     """The arguments for one random link."""
     rng = random.Random(seed)
@@ -95,7 +110,7 @@ def scenario(seed, folder):
         return f"u{unit}.o"
 
     def made():
-        return compile_(module(rng, len(units), names))
+        return compile_(module(rng, len(units), names)+distances(seed, len(units), names))
 
     inputs = [made() for _ in range(rng.randint(1, 2))]
     for i in range(rng.randint(0, 2)):
