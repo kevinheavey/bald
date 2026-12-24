@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1270,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-index"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-types"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4643,7 +4643,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4661,7 +4661,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -4669,7 +4669,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4985,7 +4985,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-names"
-version = "10.1.0"
+version = "10.2.0"
 dependencies = [
  "bald-input-storage",
  "hashbrown 0.15.5",
