@@ -435,8 +435,17 @@ def bind_parallel(path):
 
     # A call on `&mut` items returns what it leaves in them, which the
     # instances of Fn cannot say. A sequential call has no instance of Fn itself.
-    instance = r"^/-- Trait implementation: \[(.*)::\{impl core::ops::function::%s<\((.*&'\w+ mut .*),\), .*\n(?:.+\n)+\n"
-    writers = {match.groups() for match in re.finditer(instance % "Fn", text, re.M)}
+    instance = r"^/-- Trait implementation: \[(.*)::\{impl core::ops::function::%s<\((.*),\), .*\n(?:.+\n)+\n"
+
+    def writes(match):
+        """Whether the items are `&mut` borrows or structures that hold some."""
+        if re.search(r"&'\w+ mut ", match[2]):
+            return True
+        parts = re.search(r"core\.ops\.function\.Fn \S+ (.+?) := \{.*\bcall := (\S+)", " ".join(match[0].split()))
+        call = parts and re.search(rf"^def\s+{re.escape(parts[2])}\s(.*?)\s:= do$", text, re.M | re.S)
+        item = call and re.search(r"\(tupled_args : (.+?)\) : Result (.+)", " ".join(call[1].split()))
+        return bool(item) and parts[1] == f"{item[1]} {item[2][1:].removesuffix(f' × {item[1]})')}"
+    writers = {match.groups() for match in re.finditer(instance % "Fn", text, re.M) if writes(match)}
 
     def retype(match):
         if match.groups() not in writers:
@@ -449,6 +458,10 @@ def bind_parallel(path):
             raise ValueError(f"unexpected closure instance in {path.name}\n{match[0]}")
         return block
     text = re.sub(instance % r"\w+", retype, text, flags=re.M)
+    # Items with borrows inside go back to the vector that lent them.
+    text = re.sub(r"(let \(\w+, \w+_back\) ←\s+)(bald_par\.Par\.into_iter|rayon\.iter\.ParallelIterator\.map)(?:\.default)?\s", r"\1\2.lent ", text)
+    text = re.sub(r"(let \(\w+, \w+\) ←\s+rayon\.iter\.ParallelIterator\.collect)\.default(\s+\()"
+                  r"rayon\.iter\.map\.Map\.Insts\.RayonIterParallelIterator\s", r"\1.lent\2bald_par.Lent.mk ", text)
     path.write_text(text.replace("public import Aeneas\n", "public import Aeneas\npublic import ParModel\n", 1))
 
 

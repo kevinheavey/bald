@@ -807,3 +807,5 @@ NumberedLibraries	dso-first-definition	src/lib.rs	_ => first_definition(self.dso
 WeakFlags	reloc	src/lib.rs	&& global.visibility() == 0	&& global.visibility() != 0	[some 33, some 32]	[some 32, some 33]	GlobalFlags	global_flags
 Answers	reloc	src/lib.rs	    resolver_word || addend == 0	    resolver_word && addend == 0	[some true, some false]	[some false, some false]	WordKinds	relative_global
 CopyShared	layout-dyn-copies	src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
+FrameSplitRow	output-eh-record	src/runs.rs	        base = end;	        base = start;	some [(0, 16384), (16384, 3616)]	none	FrameSplit	loop_exact
+FrameThreadStart	output-eh-record	src/runs.rs	(false, false) => write_mapped::<false, false>(context, frags, start, bytes),	(false, false) => write_mapped::<false, false>(context, frags, 0, bytes),	some (0, 64)	some (0, 0)	FrameThreads	thread
