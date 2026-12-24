@@ -101,20 +101,21 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
 
 /-- A nonempty load past EOF can only reserve anonymous memory. Its
 offset is the least residue of the VMA, justified by the input or its
-scripted output alignment. Every byte reads as zero and has no file offset. -/
+scripted output alignment, or the first one behind the file. Every byte reads as zero and has no file offset. -/
 theorem Mapping.past_bss {machine : Nat} (ok : Mapping j l b machine) {h : Program}
     (mem : h ∈ loads b) (load : h.segment.kind = 1)
     (past : b.size < h.segment.offset + h.segment.filesz) (live : 0 < h.segment.memsz) :
-    h.segment.filesz = 0 ∧ h.segment.offset = h.segment.vaddr % h.align ∧
-    WideBss j l (Packing.ScriptLayout.tableSize b) h ∧
+    h.segment.filesz = 0 ∧
+    ((h.segment.offset = h.segment.vaddr % h.align ∧ WideBss j l (Packing.ScriptLayout.tableSize b) h) ∨
+      TailBss b.size j l (Packing.ScriptLayout.tableSize b) h) ∧
     ∀ a, h.segment.vaddr ≤ a → a < h.segment.vaddr + h.segment.memsz →
       offsetOf (segments b) a = none ∧ loadedByte (segments b) (bytes b) a = some 0 := by
   obtain ⟨extent,_,_,_,_,_,congruent⟩ := (ok.2.2.1 h mem).2.2.2 load
   obtain ⟨empty,forms,_⟩ := extent.resolve_left (Nat.not_le.mpr past)
   have owner := forms.resolve_left (fun e => Nat.ne_of_gt live e.1)
-  have large := owner.1
-  rw [Nat.max_eq_right (show 1 ≤ h.align by omega),Nat.mod_eq_of_lt owner.2.1] at congruent
-  refine ⟨empty,congruent,owner,?_⟩
+  refine ⟨empty,owner.imp_left fun wide => ⟨?_,wide⟩,?_⟩
+  · have large := wide.1
+    rwa [Nat.max_eq_right (show 1 ≤ h.align by omega),Nat.mod_eq_of_lt wide.2.1] at congruent
   intro a lo hi
   exact bss (mapped ok) (List.mem_map_of_mem (f := Program.segment) mem)
     load (by simpa [empty] using lo) hi _

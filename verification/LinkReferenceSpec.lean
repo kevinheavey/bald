@@ -98,16 +98,24 @@ theorem WideBss.owner {j l n h} (ok : WideBss j l n h) :
   obtain ⟨_,_,plan,_,g,row,_,_,_,_,p,part,live⟩ := script
   exact ⟨p,plan.perm.mem_iff.mp (List.mem_flatMap.mpr ⟨g,row,part⟩),live⟩
 
+/-- A linker can end the file before a load of zeros and keep the offset that it would have had there: the first one that
+is congruent to the VMA. Require a live NOBITS input in this load, which must also justify an alignment above a page. -/
+def TailBss (size : Nat) (j : Job) (l : Layout) (n : Nat) (h : Program) : Prop :=
+  h.segment.offset < size + max page h.align ∧ 0 < h.segment.memsz ∧
+    ((∃ p ∈ j.parts, (h.align ≤ page ∨ p.alignment = h.align) ∧ BssInput l h p) ∨ ScriptBss j l n h)
+
+instance (size j l n h) : Decidable (TailBss size j l n h) := by unfold TailBss; infer_instance
+
 /-- A load beyond EOF has no file bytes. A vacuous load must be at
 the next file page boundary. A live one must explain its offset with
-an over-aligned reservation in the checked placement. -/
+a reservation in the checked placement. -/
 def Static (size : Nat) (h : Program) (j : Job) (l : Layout) (table : Nat) : Prop :=
   let seg := h.segment
   seg.kind ≠ 2 ∧ seg.kind ≠ 3 ∧
   (seg.kind = 0x6474e551 → h.flags = 6) ∧
   (seg.kind = 1 →
     (seg.offset + seg.filesz ≤ size ∨
-      (seg.filesz = 0 ∧ ((seg.memsz = 0 ∧ seg.offset = up size) ∨ WideBss j l table h) ∧
+      (seg.filesz = 0 ∧ ((seg.memsz = 0 ∧ seg.offset = up size) ∨ WideBss j l table h ∨ TailBss size j l table h) ∧
         seg.offset < 2^64)) ∧
     seg.filesz ≤ seg.memsz ∧
     seg.vaddr + seg.memsz < 2^47 ∧ seg.offset % page = seg.vaddr % page ∧
