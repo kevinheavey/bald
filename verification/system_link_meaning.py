@@ -164,6 +164,13 @@ def damages(data, program):
                     change("unwind table", "<I", at+4, u("<I", data, at+4)[0]+4)
                     record = near(h[4]+u("<i", data, at+4)[0])
                     change("shared unwind record", "<I", record+4-u("<I", data, record+4)[0]+4, 4)
+            # A row for the PLT, whose record comes from the linker.
+            table = [u("<IIQQQQIIQQ", data, u("<Q", data, 40)[0]+64*i) for i in range(u("<H", data, 60)[0])]
+            names = table[u("<H", data, 62)[0]][4]
+            plt = [s for s in table if data[names+s[0]:].startswith((b".plt", b".iplt"))]
+            for at in range(h[3]+12, h[3]+12+8*u("<I", data, h[3]+8)[0], 8):
+                if any(s[3] <= h[4]+u("<i", data, at)[0] < s[3]+s[5] for s in plt):
+                    change("unwind table for the PLT", "<I", at+4, u("<I", data, at+4)[0]+4)
         if h[1] == 3:
             change("interpreter", "B", h[3]+1, data[h[3]+1] ^ 1)
         if h[1] == 7 and h[7] > 8:

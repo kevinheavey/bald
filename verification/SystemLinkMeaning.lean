@@ -927,10 +927,19 @@ def headerRules (b : ByteArray) (p : Nat) : Nat :=
   let q := if Elf.bytes b (p+8) == 1 then q+1 else (Frames.leb b q).2
   if text.isEmpty then q-p else let (size,next) := Frames.leb b q; next+size-p
 
+/-- The start of the code that the record at `at_` is for. Its header has the encoding. -/
+def subject (at_ : Nat) : Option Nat := do
+  let back ← c.number (at_+4) 4
+  guard (back ≤ at_+4)
+  let encoding ← (Frames.encoding c.bytes (← c.near (at_+4-back) 4)).toOption
+  (Frames.address c.bytes encoding (← c.near (at_+8) 8) (at_+8)).toOption
+
 /-- For each function that the file has, a search of the table finds the record of the inputs, with its personality
 routine and exception table. No other record starts at the function or in it. Files before `from_` do not count. -/
 def frames (rows : Array Unwind.Row) (from_ : Nat := 0) : Bool := (do
   guard ((List.range (rows.size-1)).all fun i => rows[i]!.1 < rows[i+1]!.1)
+  -- That goes for the linker's own records, too.
+  guard (rows.all fun (code,at_) => c.subject at_ == some code)
   for i in [:c.program.atoms.size] do
     let a : Atom := c.program.atoms[i]!
     if !Frames.named a.data || a.file < from_ then continue
@@ -956,8 +965,6 @@ def frames (rows : Array Unwind.Row) (from_ : Nat := 0) : Bool := (do
       let back ← c.number (hit.2+4) 4
       guard (back ≤ hit.2+4 && c.number (hit.2+4-back+4) 4 == some 0)
       guard (c.recorded i header (headerRules a.data.data start) (hit.2+4-back))
-      let q ← c.near (hit.2+8) 8
-      guard ((Frames.address c.bytes encoding q (hit.2+8)).toOption == some code)
   return true).getD false
 
 /-- The records from an address up to a zero word, by the address of their functions. No two are for the same code. -/
