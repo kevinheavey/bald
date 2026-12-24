@@ -688,7 +688,7 @@ def refusals(bench, where):
     code = "__thread int t; __asm__(\".text\\n.globl odd\\nodd: movq t@tlsdesc(%rip), %rax\\nret\");"
     refuse("unrecognized TLS instruction sequence", "gcc", "-static-pie", *good, *compile_all("gcc", [code], ["-fPIC"], odd))
     (where/"libbad.so").write_text("SECTIONS { }")
-    refuse("SECTIONS", "gcc", *good, f"-L{where}", "-lbad")
+    refuse("unsupported syntax in library script", "gcc", *good, f"-L{where}", "-lbad")
     # Damaged objects may be refused or linked, but never crash the linker.
     data = Path(good[1]).read_bytes()
     broken = where/"broken.o"
