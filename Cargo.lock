@@ -25408,7 +25408,7 @@ dependencies = [
 
 [[package]]
 name = "bald-undefined-references"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
