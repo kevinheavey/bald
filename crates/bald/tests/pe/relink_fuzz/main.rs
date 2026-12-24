@@ -23,7 +23,7 @@ use bald_test_support_relink_dialect::Vis;
 use bald_test_support_relink_program::edits::Edit;
 
 use image::{Image, Inputs, same_meaning};
-use pdb::{pdb_equal, pdb_summary, places, same_records};
+use pdb::{image_equal, pdb_equal, pdb_summary, places, same_records};
 use source::{DELAYED, LIBRARIES};
 
 const GNU_FLAGS: &[&str] = &["--gc-sections", "--strip-all", "--disable-dynamicbase"];
@@ -427,7 +427,7 @@ impl Format for Pe {
         let bytes = if live.extension().is_some_and(|e| e == "pdb") {
             pdb_equal(live, scratch)
         } else {
-            bytes_equal(live, scratch)
+            image_equal(live, scratch)
         };
         let replaced = diverged || verdicts.contains(&Verdict::Replace);
         // Tail reserves grow for objects patches touched, so a full link
