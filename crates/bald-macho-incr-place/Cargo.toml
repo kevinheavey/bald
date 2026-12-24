@@ -29,6 +29,7 @@ bald-macho-incr-lto-roots.workspace = true
 bald-macho-incr-stale.workspace = true
 bald-macho-incr-gone.workspace = true
 bald-macho-incr-state.workspace = true
+bald-macho-incr-symtab-stale.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true
 bald-macho-reloc-target.workspace = true
