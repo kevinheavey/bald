@@ -400,6 +400,7 @@ GnuOrphan	layout-bin-serial	layout-script-types:src/lib.rs	&& section.script_ind
 GnuStatement	layout-bin-serial	layout-script-types:src/lib.rs	|| DEFAULT && bald_layout_section_init::default_statement(name))	|| DEFAULT && !bald_layout_section_init::default_statement(name))	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	get_exact
 GnuEmpty	layout-bin-serial	layout-section-init:src/lib.rs	(left_type == SHT_NOBITS) == (right_type == SHT_NOBITS)	(left_type == SHT_NOBITS) != (right_type == SHT_NOBITS)	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	compatible_exact
 StoreFlags	layout-bin-serial	layout-bin-types:src/flags.rs	osec.flags |= flags & (SHF_ALLOC | SHF_WRITE	osec.flags = flags & (SHF_ALLOC | SHF_WRITE	some 3	some 1	StoreInput	add_exact
+StoreKind	layout-bin-serial	src/lib.rs	SHF_TLS != 0 && output.inputs.any()	SHF_TLS != 0 && !output.inputs.any()	some false	some true	StoreInput	store_kind
 LldType	layout-bin-serial	layout-section-init:src/lld.rs	if section.sh_type != sh_type {	if section.sh_type == sh_type {	some [1]	some [8]	StoreLld	lld_rule
 RunFlags	layout-bin-serial	src/runs.rs	output.flags |= run.flags & !SHF_MERGE;	output.flags ^= run.flags & !SHF_MERGE;	some 3	some 1	RunLoop	run_took
 RunType	layout-bin-serial	src/runs.rs	.sh_type == sh_type	.sh_type != sh_type	some [1]	some [8]	RunLookup	lld_same

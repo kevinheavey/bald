@@ -67,6 +67,8 @@ structure Found (r : Lookup) (out mid : OutSecs) (past : List Place) (x : Item) 
   home : r.keyOf s = r.key x
   others : ∀ k t, k ≠ i.val → mid.secs.val[k]? = some t → out.secs.val[k]? = some t
   grows : Grows out mid
+  /-- The lookup changes neither the flags of a section nor what it notes of its inputs. -/
+  same : ∀ t, out.secs.val[i.val]? = some t → s.flags = t.flags ∧ s.inputs = t.inputs
 
 structure Rule (r : Lookup) : Prop where
   finds : ∀ out past x, Stands r out past → out.secs.val.length + 1 < 2^32 → r.Fit x →

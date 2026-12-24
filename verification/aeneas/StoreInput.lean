@@ -29,7 +29,7 @@ def lasting (f : Std.U64) : BitVec 64 := f.bv &&& ~~~48#64
 /-- What an input's flags leave of a section. -/
 structure Flagged (lld : Bool) (old new : OutputSection) (flags : Std.U64) : Prop where
   flags : lasting new.flags = lasting old.flags ||| lasting (flags &&& gain lld)
-  rest : ∃ i, new = {old with flags := new.flags, entsize := new.entsize, inputs := i}
+  rest : new = {old with flags := new.flags, entsize := new.entsize, inputs := old.inputs ||| 1#u8}
 
 private theorem shift (k : Std.I32) (h : 0 ≤ k.val ∧ k.toNat < 64) : 1#u64 <<< k = ok ⟨1#64 <<< k.toNat⟩ := Straight.shl _ _ h
 
@@ -94,7 +94,7 @@ theorem add_exact (lld : Bool) (old : OutputSection) (f es : Std.U64) :
   cases lld with
   | false =>
     obtain ⟨o',e',run,same⟩ := elements_exact ((old.flags ||| (f &&& 1031#u64)) ||| (f &&& 268435456#u64)) old.entsize old.size f es
-    refine ⟨{old with flags := o', entsize := e', inputs := old.inputs ||| 1#u8},?_,?_,⟨_,rfl⟩⟩
+    refine ⟨{old with flags := o', entsize := e', inputs := old.inputs ||| 1#u8},?_,?_,rfl⟩
     · unfold bald_layout_bin_types.flags.add
       simp only [a,w,x,t,mask,lift,bind_ok,Bool.false_eq_true,↓reduceIte,machine,uncurry,
         bald_output_section_bits.HostedInputs.add_ordinary]
@@ -111,7 +111,7 @@ theorem add_exact (lld : Bool) (old : OutputSection) (f es : Std.U64) :
       simp only [global_simps]
     obtain ⟨o',e',run,same⟩ := elements_exact (((old.flags ||| (f &&& 1031#u64)) ||| (f &&& 4293918720#u64)) ||| (f &&& 268435456#u64))
       old.entsize old.size f es
-    refine ⟨{old with flags := o', entsize := e', inputs := old.inputs ||| 1#u8},?_,?_,⟨_,rfl⟩⟩
+    refine ⟨{old with flags := o', entsize := e', inputs := old.inputs ||| 1#u8},?_,?_,rfl⟩
     · unfold bald_layout_bin_types.flags.add
       simp only [a,w,x,t,mask,lift,bind_ok,Bool.false_eq_true,↓reduceIte,machine,uncurry,hidden,
         bald_output_section_bits.HostedInputs.add_ordinary]
@@ -154,6 +154,8 @@ structure Took (lld : Bool) (old new : OutputSection) (x : Item) (offset : Std.U
   align : new.align.val = max old.align.val x.align.val
   kind : new.sh_type = if old.sh_type = 8#u32 then x.kind else old.sh_type
   flags : lasting new.flags = lasting old.flags ||| lasting (x.flags &&& gain lld)
+  /-- The section notes that it has an input. -/
+  noted : new.inputs = old.inputs ||| 1#u8
 
 def Settles (lld : Bool) (old : OutputSection) (x : Item) (k : Result ((core.result.Result Std.U64 Misfit) × OutputSection)) : Prop :=
   ∃ r new, k = ok (r,new) ∧ ∀ offset, r = .Ok offset → Took lld old new x offset
@@ -163,7 +165,7 @@ theorem settles {lld : Bool} {old mid : OutputSection} {x : Item} (h : Flagged l
     let (r,output2) ← append mid x.kind x.align x.room
     let r1 ← core.result.Result.map_err P.Insts.CoreOpsFunctionFnOnceTupleSharedStaticStrMisfit r Misfit.Size.constructor
     ok (r1,output2)) := by
-  obtain ⟨flags,i,shape⟩ := h
+  obtain ⟨flags,shape⟩ := h
   obtain ⟨r,new,second,value⟩ := SectionAppend.append_exact mid x.kind x.align x.room x.power
   rw [second]
   split at value
@@ -171,14 +173,30 @@ theorem settles {lld : Bool} {old mid : OutputSection} {x : Item} (h : Flagged l
     refine ⟨.Ok offset,new,by simp [core.result.Result.map_err],?_⟩
     rintro _ h; cases h
     have mid_ : mid.size = old.size ∧ mid.align = old.align ∧ mid.sh_type = old.sh_type ∧ mid.name = old.name ∧
-      mid.script_command = old.script_command := by rw [shape]; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
-    refine ⟨by rw [done_.rest]; exact mid_.2.2.2.1,by rw [done_.rest]; exact mid_.2.2.2.2,by rw [done_.start,mid_.1],done_.size,
-      by rw [done_.align,mid_.2.1],by rw [done_.kind,mid_.2.2.1],?_⟩
+      mid.script_command = old.script_command ∧ mid.inputs = old.inputs ||| 1#u8 := by rw [shape]; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+    refine ⟨by rw [done_.rest]; exact mid_.2.2.2.1,by rw [done_.rest]; exact mid_.2.2.2.2.1,by rw [done_.start,mid_.1],done_.size,
+      by rw [done_.align,mid_.2.1],by rw [done_.kind,mid_.2.2.1],?_,by rw [done_.rest]; exact mid_.2.2.2.2.2⟩
     rw [show new.flags = mid.flags by rw [done_.rest]]
     exact flags
   · obtain ⟨e,rfl⟩ := value
     exact ⟨.Err (.Size e),new,by simp [core.result.Result.map_err,P.Insts.CoreOpsFunctionFnOnceTupleSharedStaticStrMisfit.call_once,
       Misfit.Size.constructor],fun _ h => by cases h⟩
+
+theorem kinds_apart {a b m : Std.U64} (ne : a &&& m ≠ b &&& m) : ((a ^^^ b) &&& m != 0#u64) = true := by
+  simp only [bne_iff_ne,ne_eq]
+  intro zero
+  refine ne ((UScalar.eq_equiv_bv_eq _ _).mpr ?_)
+  have zero : (a.bv ^^^ b.bv) &&& m.bv = 0#64 := (UScalar.eq_equiv_bv_eq _ _).mp zero
+  show a.bv &&& m.bv = b.bv &&& m.bv
+  ext i h
+  have := congrArg (·[i]) zero
+  simp only [BitVec.getElem_and,BitVec.getElem_xor,BitVec.getElem_zero] at this ⊢
+  revert this
+  generalize a.bv[i] = p
+  generalize b.bv[i] = q
+  generalize m.bv[i] = r
+  revert p q r
+  decide
 
 /-- Bald refuses to mix thread-local and other data, and a section of 2^64 bytes. -/
 theorem store_exact (lld : Bool) (old : OutputSection) (x : Item) : ∃ r new, store old x.stored 62#u16 false lld = ok (r,new) ∧
@@ -197,6 +215,15 @@ theorem store_exact (lld : Bool) (old : OutputSection) (x : Item) : ∃ r new, s
     simp only [first,bind_ok]; exact rest
   · rw [show Item.stored x = ⟨x.flags,x.kind,x.entsize,x.align,x.room⟩ from rfl]
     simp only [first,bind_ok]; exact rest
+
+/-- A section that notes an input takes only inputs of its kind. -/
+theorem store_kind {lld : Bool} {old new : OutputSection} {x : Item} {o : Std.U64} (run : store old x.stored 62#u16 false lld = ok (.Ok o,new))
+    (some_ : bald_output_section_bits.HostedInputs.any old.inputs = ok true) : old.flags &&& 1024#u64 = x.flags &&& 1024#u64 := by
+  obtain ⟨_,_,_,t,_,_⟩ := flag_values
+  by_contra ne
+  have apart : ((old.flags ^^^ x.flags) &&& 1024#u64 != 0#u64) = true := kinds_apart ne
+  unfold store at run
+  simp only [t,lift,bind_ok,Item.stored,apart,some_,↓reduceIte,ok.injEq,Prod.mk.injEq,reduceCtorEq,false_and] at run
 
 /-! # One section -/
 
@@ -262,5 +289,6 @@ theorem holds_step {kind : Item → Std.U32} {lld : Bool} {old new : OutputSecti
 
 #print axioms add_exact
 #print axioms store_exact
+#print axioms store_kind
 #print axioms holds_step
 end StoreInput

@@ -26,7 +26,7 @@ def Trim (lld : Bool) (x : Item) : Prop := x.flags.bv &&& ~~~48#64 = (x.flags.bv
 theorem run_settles {lld : Bool} (s : OutputSection) (x : Item) (trim : Trim lld x) : Settles lld s x (runs.store_run s (run x)) := by
   obtain ⟨_,_,_,t,m,_⟩ := flag_values
   have flagged : Flagged lld s {s with flags := s.flags ||| (x.flags &&& ~~~16#u64), inputs := s.inputs ||| 1#u8} x.flags := by
-    refine ⟨?_,s.inputs ||| 1#u8,rfl⟩
+    refine ⟨?_,rfl⟩
     show (s.flags.bv ||| (x.flags.bv &&& ~~~16#64)) &&& ~~~48#64 = (s.flags.bv &&& ~~~48#64) ||| ((x.flags.bv &&& (gain lld).bv) &&& ~~~48#64)
     rw [← trim,BitVec.and_comm,BitVec.and_or_distrib_left,BitVec.and_comm _ s.flags.bv,BitVec.and_comm _ (x.flags.bv &&& _),BitVec.and_assoc,
       show (~~~16#64 &&& ~~~48#64) = ~~~48#64 by decide]
@@ -44,6 +44,15 @@ theorem run_took {lld : Bool} {s s' : OutputSection} {x : Item} {o : Std.U64} (t
   obtain ⟨_,_,run_,took⟩ := run_settles s x trim
   obtain ⟨rfl,rfl⟩ := Prod.mk.inj (by simpa using h.symm.trans run_)
   exact took o rfl
+
+/-- `store_run` looks at the flags of the first section of a run. -/
+theorem run_kind {s s' : OutputSection} {x : Item} {o : Std.U64} (h : Put s x o s') (some_ : bald_output_section_bits.HostedInputs.any s.inputs = ok true) :
+    s.flags &&& 1024#u64 = x.look &&& 1024#u64 := by
+  obtain ⟨_,_,_,t,_,_⟩ := flag_values
+  by_contra ne
+  have apart : ((s.flags ^^^ x.look) &&& 1024#u64 != 0#u64) = true := kinds_apart ne
+  unfold Put runs.store_run at h
+  simp only [t,lift,bind_ok,run,apart,some_,↓reduceIte,ok.injEq,Prod.mk.injEq,reduceCtorEq,false_and] at h
 
 /-- GNU mode's loop over the runs of all files, with its cache. -/
 inductive GnuRuns : runs.Recent → OutSecs → List Item → List (OutputSectionId × Std.U64) → OutSecs → Prop
