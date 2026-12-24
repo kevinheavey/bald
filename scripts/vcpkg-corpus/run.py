@@ -155,7 +155,8 @@ class Build:
     def __init__(self, options):
         self.work, self.triplet = options.work.resolve(), options.triplet
         self.work.mkdir(parents=True, exist_ok=True)
-        self.results = options.results.resolve()
+        self.options, self.results = options, options.results.resolve()
+        self.suites = tomllib.loads((HERE / "suites.toml").read_text())
         self.capture = options.capture and options.capture.resolve()
         self.shim = Shim(self.work, options.bald, options.lld)
         self.shim.control(self.work)
@@ -216,6 +217,8 @@ class Build:
             self.trees(name, result, bad)
             if self.runs:
                 self.programs(name, result, bad)
+                if name in self.suites and self.options.suites:
+                    self.suite(name, self.suites[name], result, bad)
         result["status"] = "problems" if result["problems"] else "ok"
         for mode in ("link", "bald"):
             remove(self.work / mode / "buildtrees")
@@ -355,6 +358,54 @@ class Build:
         if smoke and smoke[0]:
             bad("smoke", "the small program fails with both linkers" if shown["link"]["smoke"][0] else "the small program fails", smoke[1].splitlines())
 
+    def suite(self, name, about, result, bad):
+        """Run a port's own tests. Its objects are compiled once, and only the links repeated with Bald."""
+        sources = [p.parent for p in (self.work / "link/buildtrees" / name / "src").glob("*/CMakeLists.txt")]
+        top = self.work / "suite"
+        remove(top)
+        if folder := about.get("folder"):
+            sources = [p for p in (self.work / "link/buildtrees" / name / "src").glob(f"*/{folder}") if p.is_dir()]
+        if len(sources) != 1:
+            result["suite"] = f"{len(sources)} source directories"
+            return
+        shared = "ON" if TRIPLETS[self.triplet][2] == "dynamic" else "OFF"
+        runtime = "MultiThreaded" + ("DLL" if TRIPLETS[self.triplet][1] == "dynamic" else "")
+        env = {**environment(), "CTEST_OUTPUT_ON_FAILURE": "1"}
+        env["PATH"] = f"{top / 'bin'};{self.installed('link') / 'bin'};{env['PATH']}"
+        commands = [
+            ["cmake", "-G", "Ninja", "-S", sources[0], "-B", top, "-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DCMAKE_C_COMPILER=cl",
+             "-DCMAKE_CXX_COMPILER=cl", f"-DBUILD_SHARED_LIBS={shared}", f"-DCMAKE_MSVC_RUNTIME_LIBRARY={runtime}",
+             f"-DCMAKE_PREFIX_PATH={self.installed('link')}", "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+             f"-DCMAKE_RUNTIME_OUTPUT_DIRECTORY={top / 'bin'}", *(f"-D{o}" for o in about["options"])],
+            ["cmake", "--build", top],
+        ]
+        told = {}
+        for mode in ("link", "bald"):
+            self.shim.use(mode)
+            with (self.results / "logs" / f"{name}-suite-{mode}.txt").open("wb") as log:
+                for command in commands if mode == "link" else commands[1:]:
+                    if run(command, self.work, 2400, env, log)[0]:
+                        if mode == "link":
+                            result["suite"] = "does not build with link.exe"
+                            return
+                        bad("suite", "the tests do not build with Bald", log_tail(log.name))
+                        return
+                    if mode == "bald" and (left := [p.name for p in linked(top) if facts.rich(p.read_bytes())]):
+                        bad("not Bald", "tests linked by link.exe", left)
+                report = top / "report.xml"
+                report.unlink(missing_ok=True)
+                skip = ["-E", about["skip"]] if "skip" in about else []
+                run(["ctest", "--test-dir", top, "--output-junit", report, "--timeout", "300", "-j", "2", *skip], top, 2400, env, log)
+            told[mode] = outcomes(report)
+            if mode == "link":
+                result["suite links"] = 0
+                for path in linked(top):
+                    result["suite links"] += 1
+                    path.unlink()
+        result["suite"] = {mode: f"{sum(v == 'run' for v in rows.values())} of {len(rows)} pass" for mode, rows in told.items()}
+        if changed := [f"{t}: {v} -> {told['bald'].get(t)}" for t, v in told["link"].items() if v == "run" != told["bald"].get(t)]:
+            bad("suite", "tests that fail with Bald only", [*changed, *log_tail(self.results / "logs" / f"{name}-suite-bald.txt")])
+
     def smoke(self, source, mode, env):
         top, where = self.installed(mode), self.work / mode / "smoke"
         remove(where)
@@ -367,6 +418,20 @@ class Build:
         if code:
             return [code, out]
         return list(run([where / "smoke.exe"], where, 60, env))
+
+
+def linked(top):
+    return [p for p in top.rglob("*") if p.suffix.lower() in IMAGES and p.is_file()]
+
+
+def log_tail(path):
+    return Path(path).read_text(encoding="utf-8", errors="replace").splitlines()[-18:]
+
+
+def outcomes(report):
+    """Each test's result in CTest's own words: run, fail, notrun or disabled."""
+    import xml.etree.ElementTree as tree
+    return {t.get("name"): t.get("status") for t in tree.parse(report).iter("testcase")} if report.exists() else {}
 
 
 def compare_files(one, two):
@@ -562,6 +627,7 @@ def main():
     parser.add_argument("--capture", type=Path, help="keep the inputs of each link here")
     parser.add_argument("--triplet", choices=TRIPLETS, default="x64-dynamic")
     parser.add_argument("--previous", type=Path, help="earlier results: skip the ports that passed with this Bald")
+    parser.add_argument("--suites", action="store_true", help="also run the test suites of suites.toml")
     parser.add_argument("--replay", action="store_true", help="only link the inputs kept in --previous again")
     parser.add_argument("ports", nargs="+", help="ports, or batches of ports.toml")
     options = parser.parse_args()
@@ -586,7 +652,7 @@ def main():
 
 
 def report(result):
-    lines = [f"## {result['port']}: {result['status']}", " ".join(f"{k}={result[k]}" for k in ("link", "bald", "linked", "shadow", "programs") if k in result)]
+    lines = [f"## {result['port']}: {result['status']}", " ".join(f"{k}={result[k]}" for k in ("link", "bald", "linked", "shadow", "programs", "suite") if k in result)]
     for problem in result["problems"]:
         lines.append(f"  {problem['kind']}: {problem['about']}")
         lines += [f"      {row}" for row in problem["rows"][:10]]

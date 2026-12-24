@@ -43,8 +43,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - {arch: x64, runner: windows-2025, wanted: "${{ contains(inputs.triplets, 'x') }}"}
-          - {arch: arm64, runner: windows-11-arm, wanted: "${{ contains(inputs.triplets, 'arm64') }}"}
+          - {arch: x64, runner: windows-2025, triplets: x}
+          - {arch: arm64, runner: windows-11-arm, triplets: arm64}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
@@ -56,14 +56,14 @@ jobs:
       - uses: ./.github/actions/pinned-windows
         with:
           arch: ${{ matrix.arch }}
-      - if: matrix.wanted == 'true' && matrix.arch == 'arm64'
+      - if: contains(inputs.triplets, matrix.triplets) && matrix.arch == 'arm64'
         shell: bash
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - if: matrix.wanted == 'true'
+      - if: contains(inputs.triplets, matrix.triplets)
         run: cargo build --locked --profile ci-test --no-default-features -p bald-pe
-      - if: matrix.wanted == 'true'
+      - if: contains(inputs.triplets, matrix.triplets)
         uses: actions/upload-artifact@v7
         with:
           name: vcpkg-corpus-bald-${{ matrix.arch }}
@@ -116,7 +116,7 @@ jobs:
           if [ "$ARCH" = arm64 ]; then rustup set default-host aarch64-pc-windows-msvc; fi
           rustup toolchain install
           lld=$(python scripts/reference_lld.py lld-link)
-          options=(--bald bald/bald-pe.exe --lld "$lld" --commit "$GITHUB_SHA" --triplet "$TRIPLET" --results results)
+          options=(--bald bald/bald-pe.exe --lld "$lld" --commit "$GITHUB_SHA" --triplet "$TRIPLET" --results results --suites)
           if [ "$CAPTURE" = true ]; then options+=(--capture capture); fi
           if [ -d previous ]; then options+=(--previous previous); fi
           if [ "$REPLAY" = true ]; then options+=(--replay); fi
