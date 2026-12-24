@@ -7,13 +7,15 @@ use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// The global names the cached link's loose objects defined, as the
-/// cache's name hashes: an object a patch placed by its record, any other
+/// The global names that the cached link's loose objects ahead of every
+/// archive defined, as the cache's name hashes: an object a patch placed by its record, any other
 /// by the cache's. A member is extracted for a name nothing before it
 /// defines, so none was for these; a changed object's new definition of
 /// one, as rustc's moving a generic instance between codegen units makes,
 /// extracts or drops no member.
 fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
+    let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+    let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
     // In a section: GNU ld extracts a member to define a common one.
@@ -21,11 +23,12 @@ fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
     let mut defined: FxHashSet<u64> = (shelf.loaded.index.iter())
         .filter_map(|(key, entry)| {
             let key = std::str::from_utf8(key).ok().filter(|key| key.ends_with(".o"))?;
-            (!placed.contains_key(bald_elf_replace_old::stable(key).as_str())).then_some(entry)
+            let key = bald_elf_replace_old::stable(key);
+            (!placed.contains_key(key.as_str()) && ahead(&key)).then_some(entry)
         })
         .flat_map(|entry| entry.meta().iter().filter(defines).map(|m| m.c))
         .collect();
-    let objects = placed.values().filter(|o| !o.key.ends_with(')'));
+    let objects = placed.values().filter(|o| !o.key.ends_with(')') && ahead(&o.key));
     let names =
         objects.flat_map(|o| o.names.iter().map(|n| n.name.as_slice()).chain(o.spare.iter().map(Vec::as_slice)));
     defined.extend(names.map(|name| bald_input_name::name_confirm(shelf.keys, name)));

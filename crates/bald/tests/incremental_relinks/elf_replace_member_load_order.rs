@@ -265,3 +265,46 @@ fn a_first_request_loads_the_first_member_that_defines_the_name() {
     let edits = [(bodies[0].as_str(), "2\n"), (&bodies[1], "4\n"), (&bodies[2], "init first\n206\n")];
     follow("-O1", "int unrelated;\n", &[("a.c", first), ("b.c", second)], &edits);
 }
+
+/// A member that the link loads anyway gets a definition for which it loaded a later member before. A full link does not
+/// load the later one then. An object after the archive that defines the name weakly does not change this.
+#[test]
+fn a_definition_in_an_earlier_member_drops_the_later_one() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+    };
+    write(
+        "main.c",
+        "#include <stdio.h>\nint base(int), extra(int), late(int);\n\
+         int main(void) { int n = base(1) + extra(1) + late(0); printf(\"%d\\n\", n); }\n",
+    );
+    write(
+        "b.c",
+        "#include <stdio.h>\nint extra(int x) { return x + 100; }\n\
+         __attribute__((constructor)) static void init(void) { puts(\"init later\"); }\n",
+    );
+    write("late.c", "__attribute__((weak)) int extra(int x) { return x + 1000; }\nint late(int x) { return x; }\n");
+    let path = format!("-B{}", dir.display());
+    let link = |out: &str, cache: &str, extra: &str| {
+        checked(dir, "gcc", cache, &[&path, "-pie", "main.o", "libreg.a", "late.o", "-o", out, extra])
+    };
+    let cache = dir.join("cache");
+    let base = |body: &str| format!("int base(int x) {{ return x * {body}; }}\n");
+    let defines = "__attribute__((weak)) int extra(int x) { return x + 200; }\n";
+    for (first, expected) in [
+        (base("2"), "init later\n103\n"),
+        (base("3 + (x > 90 ? x * 7 : x / 5)"), "init later\n104\n"),
+        (base("3") + defines, "204\n"),
+    ] {
+        write("a.c", &first);
+        checked(dir, "ar", "0", &["rcs", "libreg.a", "a.o", "b.o"]);
+        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link");
+        assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
+    }
+}
