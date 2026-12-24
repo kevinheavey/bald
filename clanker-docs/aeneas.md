@@ -2502,6 +2502,7 @@ functions of nine crates together, since one table passes through all of them.
   rests in its shard as on the other route. The table compares whole second hashes here, so its keys differ (`PairOf`).
   A linker script's block takes several batches, whose tables carry over. `Stocked` says what a shard has after any number of them.
   [MergeRecorded](../verification/aeneas/MergeRecorded.lean): the scan gives each fragment one record, with its section, number and start.
+  [MergeBounds](../verification/aeneas/MergeBounds.lean): the batches of a link and the groups of a batch cover its sections, each one once.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
