@@ -10,6 +10,9 @@ mod updates;
 pub enum Action {
     Unknown,
     Selection,
+    /// A definition that the debug records of another object's weak one,
+    /// which it overrides, describe instead.
+    Described,
     /// An unresolved fallback declaration carries no selected address user.
     Conditional,
     Required,
@@ -104,6 +107,7 @@ enum Tag {
     Topology = 10,
     TopologyOutput = 11,
     Conditional = 12,
+    Described = 13,
 }
 
 impl Tag {
@@ -123,6 +127,7 @@ impl Tag {
             10 => Self::Topology,
             11 => Self::TopologyOutput,
             12 => Self::Conditional,
+            13 => Self::Described,
             _ => return None,
         })
     }
@@ -132,7 +137,7 @@ impl Tag {
         let value = u128::from_le_bytes(row[24..40].try_into().unwrap());
         let reserved = || row[17..24] == [0; 7];
         let valid = match tag {
-            Self::Unknown | Self::Selection | Self::Entry | Self::Required | Self::Conditional => {
+            Self::Unknown | Self::Selection | Self::Entry | Self::Required | Self::Conditional | Self::Described => {
                 reserved() && value == 0
             }
             Self::Export | Self::Pointer => reserved() && value <= u128::from(u32::MAX),
@@ -159,6 +164,7 @@ mod actions {
                     Tag::Unknown => Action::Unknown,
                     Tag::Selection => Action::Selection,
                     Tag::Conditional => Action::Conditional,
+                    Tag::Described => Action::Described,
                     Tag::Entry => Action::Entry,
                     Tag::Export => Action::Export(value as u32),
                     Tag::Pointer => Action::Pointer(value as u32),
@@ -228,6 +234,7 @@ impl Roots<'static> {
                     Action::Unknown => (Tag::Unknown, 0),
                     Action::Selection => (Tag::Selection, 0),
                     Action::Conditional => (Tag::Conditional, 0),
+                    Action::Described => (Tag::Described, 0),
                     Action::Required => (Tag::Required, 0),
                     Action::Entry => (Tag::Entry, 0),
                     Action::Export(rva) => (Tag::Export, u128::from(rva)),
@@ -328,7 +335,7 @@ impl<'a> Roots<'a> {
         let count = c.count::<40>()?;
         let bytes = c.take(count.checked_mul(40)?)?;
         let mut previous = None;
-        let mut counts = [0usize; 13];
+        let mut counts = [0usize; 14];
         let mut alias_source = None;
         for row in bytes.as_chunks::<40>().0 {
             let tag = Tag::checked(row)?;
@@ -453,6 +460,9 @@ impl<'a> Roots<'a> {
         let rows = self.bytes().as_chunks::<40>().0;
         let start = rows.partition_point(|row| key(row) < wanted);
         rows[start..].iter().take_while(|row| key(*row) == wanted).any(|row| matches!(row[16], 2..=4 | 6))
+    }
+    pub fn described(&self, key: u128) -> bool {
+        self.for_key(key).any(|root| root.action == Action::Described)
     }
     pub fn covered(&self, key: u128) -> bool {
         let mut rows = self.for_key(key);

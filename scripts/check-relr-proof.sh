@@ -42,12 +42,14 @@ export LEAN_PATH="$out"
 
 # Some probes run outside the checkout, beyond the reach of elan's project pin.
 # Lean's own Clang stays out: it knows only x86 and has no headers, and leanc
-# finds it without PATH.
+# finds it without PATH. Its LLD stays out too, because it cannot write zstd: the
+# probes get the reference LLD.
 lean_bin=$(lean --print-prefix)/bin
 mkdir "$out/commands"
 for command in "$lean_bin"/*; do
-    [[ ${command##*/} == clang ]] || ln -s "$command" "$out/commands/"
+    [[ ${command##*/} == @(clang|ld.lld) ]] || ln -s "$command" "$out/commands/"
 done
+ln -s "$(cd scripts && python3 -c 'from reference_lld import reference_lld_dir; print(reference_lld_dir() / "ld.lld")')" "$out/commands/"
 path=:$PATH:
 path=${path//":$lean_bin:"/:}
 path=${path#:}
@@ -140,16 +142,6 @@ prepare_mir() {
         cargo build --locked -p bald-elf --no-default-features
 }
 
-# Lean still compiles when the linker for the MIR is ready. Build meanwhile what
-# check_dynamic_mir and prepare_images ask Cargo for later.
-build_ahead() {
-    cargo test --locked --no-run -p bald-output-dyn-meta --test version_writer
-    cargo test --locked --no-run -p bald-layout-dyn-strings --lib
-    cargo test --locked --no-run -p bald-resolve-extract-drain --test equivalence
-    cargo build --locked -p bald-validate-capture --example link_snapshot
-    cargo build --locked -p bald-elf --features lto
-}
-
 check_dynamic_mir() {
     python3 verification/dyn_writer_native.py
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
@@ -169,7 +161,8 @@ check_dynamic_mir() {
 
 prepare_images() {
     if [[ $mode != --static ]]; then
-        cargo build --locked -p bald-elf --features lto
+        # The native codecs of the default features would rebuild almost every crate.
+        cargo build --locked -p bald-elf --no-default-features --features lto
         python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
         # The next build replaces this linker with one without LTO.
         python3 verification/system_link_compare_lto.py "$out/LinkReferenceLinker" \
@@ -449,7 +442,6 @@ if [[ "$mode" == --dynamic ]]; then
     ) &
     modules=$!
     prepare_mir
-    build_ahead
     wait "$modules"
     check_dynamic_mir
     prepare_images
@@ -613,7 +605,8 @@ check_static_images() (
     export out linker reference_lld
     reference_lld=$(cd scripts && python3 -c 'from reference_lld import reference_lld_dir; print(reference_lld_dir() / "ld.lld")')
     export clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
-    run_pool 3 <<'CHECKS'
+    # The histories run one after another and finish last, so they go first.
+    (renice -n 10 $BASHPID > /dev/null; run_pool 3) <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
     python3 verification/link_reference_malformed.py "$out/LinkReferenceMalformedMain" --bald "$linker"

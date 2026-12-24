@@ -202,6 +202,18 @@ fn digest_avalanche(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
+/// Three words that each depend on every accumulator and the length. No two
+/// inputs of one length give the same three, and changing one accumulator
+/// alone always changes the first word, which is all of a short build ID.
+fn digest_words([h0, h1, h2]: [u64; 3], len: u64) -> [u64; 3] {
+    let a = digest_avalanche(h0 ^ len);
+    let b = digest_avalanche(a ^ h1);
+    let first = digest_avalanche(b ^ h2);
+    let second = digest_avalanche(b ^ first.rotate_left(32));
+    let third = digest_avalanche(a ^ second.rotate_left(32));
+    [first, second, third]
+}
+
 pub fn digest_finish(partials: &[DigestPartial], len: usize) -> [u8; DIGEST_LEN] {
     let mut h = [0x243f_6a88_85a3_08d3u64, 0x1319_8a2e_0370_7344, 0xa409_3822_299f_31d0];
     for (ci, p) in partials.iter().enumerate() {
@@ -215,10 +227,7 @@ pub fn digest_finish(partials: &[DigestPartial], len: usize) -> [u8; DIGEST_LEN]
             h[e] = (h[e] ^ digest_avalanche(hi)).wrapping_mul(DIGEST_PRIME64).rotate_left(23);
         }
     }
-    let all = h[0] ^ h[1].rotate_left(21) ^ h[2].rotate_left(43) ^ len as u64;
-    for (lane, v) in h.iter_mut().enumerate() {
-        *v = digest_avalanche(*v ^ all.rotate_left((lane * 19) as u32));
-    }
+    let h = digest_words(h, len as u64);
     let mut bytes = [0u8; 24];
     for (lane, v) in h.iter().enumerate() {
         bytes[lane * 8..lane * 8 + 8].copy_from_slice(&v.to_le_bytes());
@@ -393,6 +402,46 @@ pub fn digest_updating(
 #[cfg(test)]
 mod digest_tests {
     use super::*;
+
+    /// The words once used an accumulator twice, so that part of it canceled:
+    /// all of `h0` in the first, and one repeated byte of `h1` in the second.
+    #[test]
+    fn every_word_depends_on_every_accumulator_and_the_length() {
+        let (h, len) = ([0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210, 0x0f1e_2d3c_4b5a_6978], 12_345);
+        let words = digest_words(h, len);
+        let differs = |other: [u64; 3], what: &str| {
+            assert!(words.iter().zip(other).all(|(word, other)| *word != other), "{what}");
+        };
+        let single = (0..64).map(|bit| 1 << bit);
+        let repeated = (1..=255u64).map(|byte| byte * 0x0101_0101_0101_0101);
+        for change in single.chain(repeated).chain([u64::MAX]) {
+            for lane in 0..3 {
+                let mut changed = h;
+                changed[lane] ^= change;
+                differs(digest_words(changed, len), &format!("lane {lane} by {change:x}"));
+            }
+            differs(digest_words(h, len ^ change), &format!("length by {change:x}"));
+        }
+    }
+
+    /// One AES round spreads a byte of a chunk's last block over four bytes
+    /// of one lane, so it can reach a single accumulator.
+    #[test]
+    fn a_change_in_the_last_block_changes_each_word() {
+        let mut data = vec![0u8; DIGEST_CHUNK + 4096];
+        let words = |data: &[u8]| {
+            let digest = bald_test_support_par::par(|par| build_id_digest(par, data));
+            [digest[..8].to_vec(), digest[8..16].to_vec(), digest[16..].to_vec()]
+        };
+        for at in (DIGEST_CHUNK - 128..DIGEST_CHUNK).chain(data.len() - 128..data.len()) {
+            data[at] = 11;
+            let before = words(&data);
+            data[at] = 29;
+            let after = words(&data);
+            data[at] = 0;
+            assert!(before.iter().zip(&after).all(|(before, after)| before != after), "byte {at}");
+        }
+    }
 
     #[cfg(target_arch = "x86_64")]
     #[test]

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import struct
+import zlib
 
 from link_reference_phdr import without_sections
 from link_reference_static import images
@@ -61,10 +62,40 @@ def convert(path, sec, *, scale=0, explicit=True, rel=False, damaged=None):
     return data
 
 
+def check_compressed(ref, producers):
+    """The implicit addend of a compressed debug section is in its expanded contents."""
+    start = assemble("crel-packed", """
+        .global _start
+        _start: mov $60,%eax
+        syscall
+        .section .debug_x,"",@progbits
+        .fill 40,1,7
+        .quad _start+5
+    """)
+    data = convert(start, ".debug_x", explicit=False)
+    header, = named_sections(data, ".debug_x")
+    offset, size = struct.unpack_from("<QQ", data, header+24)
+    packed = struct.pack("<IIQQ", 1, 0, size, 1) + zlib.compress(bytes(data[offset:offset+size]))
+    # Behind the compressed bytes are others, so a reader that takes the offset for one in them finds something.
+    packed = packed.ljust(size+40, b"\x11")
+    struct.pack_into("<Q", data, header+8, 0x800)
+    struct.pack_into("<QQ", data, header+24, len(data), len(packed))
+    Path("crel-packed.o").write_bytes(data+packed)
+    for index, linker in enumerate([ref, *producers]):
+        out = f"crel-packed-{index}"
+        run(*([linker] if isinstance(linker, (str, Path)) else linker), "-o", out, "crel-packed.o")
+        image = Path(out).read_bytes()
+        header, = named_sections(image, ".debug_x")
+        offset, length = struct.unpack_from("<QQ", image, header+24)
+        value, = struct.unpack_from("<Q", image, offset+40)
+        require(length == size and value == symbols(out)["_start"][0]+5, (linker, length, hex(value)))
+
+
 def check_crel(ref, producers):
     # GNU ld doesn't implement compact x86-64 tables and applies
     # a different implicit-addend policy to nonstandard REL objects.
     native = [p for p in producers if p != "ld.bfd"]
+    check_compressed(ref, native)
     start = assemble("crel-start", """
         .global _start
         _start: mov answer(%rip),%edi

@@ -38,6 +38,52 @@ pub fn ordered_after<O: Offsets>(rows: &O, first: usize, end: usize) -> bool {
     true
 }
 
+/// A place in a table in order of offset, for records written mostly in order.
+#[derive(Default)]
+pub struct Cursor {
+    next: usize,
+    /// The end of the last record: the rows before `next` lie below it, and the
+    /// others at or after it.
+    end: Option<u64>,
+}
+
+impl Cursor {
+    /// The rows in the record from `start` to `end`. A run can begin midway
+    /// through a section or skip dropped records, and records can come in any order.
+    #[inline(always)]
+    pub fn take<O: Offsets>(&mut self, rows: &O, start: u64, end: u64) -> (usize, usize) {
+        let first = match self.end {
+            Some(previous) if previous == start => self.next,
+            Some(previous) if previous < start => at_or_after(rows, self.next, start),
+            Some(_) | None => at_or_after(rows, 0, start),
+        };
+        let count = rows.count();
+        let mut next = first;
+        while next < count && rows.offset(next) < end {
+            next += 1;
+        }
+        self.next = next;
+        self.end = Some(end);
+        (first, next)
+    }
+}
+
+/// The first row from `from` on that lies at or after `start`.
+#[inline]
+fn at_or_after<O: Offsets>(rows: &O, from: usize, start: u64) -> usize {
+    let mut low = from;
+    let mut high = rows.count();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if rows.offset(middle) < start {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,5 +107,14 @@ mod tests {
         assert!(ordered_after(&rows, 4, 80));
         assert!(!ordered_after(&rows, 3, 80));
         assert!(!ordered_after(&&[90, 80][..], 0, 64));
+    }
+
+    #[test]
+    fn a_cursor_finds_records_in_any_order() {
+        let rows = &[8, 32, 40, 72, 100][..];
+        let mut cursor = Cursor::default();
+        let records = [(24, 64), (64, 80), (96, 120), (0, 24), (24, 64), (120, 130), (0, 0)];
+        let taken = records.map(|(start, end)| cursor.take(&rows, start, end));
+        assert_eq!(taken, [(1, 3), (3, 4), (4, 5), (0, 1), (1, 3), (5, 5), (0, 0)]);
     }
 }

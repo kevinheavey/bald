@@ -395,7 +395,11 @@ pub fn load_archive<'link>(
             par.into_iter(macho).map(|member| match macho_input::parse_bytes(member.name.to_string(), member.data) {
                 Ok(object) => Ok(ArchiveMember::Parsed(object)),
                 Err(error) => {
-                    if whole_archive || (objc_load && has_objc_sections(member.data)?) {
+                    if whole_archive
+                        || (objc_load
+                            && has_objc_sections(member.data)
+                                .map_err(|error| bald_macho_read::error_in(member.name, error))?)
+                    {
                         return Err(error.into_anyhow());
                     }
                     ArchiveMember::scan(member.name.to_string(), member.data)

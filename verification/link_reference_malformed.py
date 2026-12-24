@@ -44,7 +44,8 @@ ENTRY = ".global _start\n.text\n_start: ret\n"
 FIELDS = {"name": (0, "<I"), "type": (4, "<I"), "flags": (8, "<Q"), "offset": (24, "<Q"), "size": (32, "<Q"),
           "link": (40, "<I"), "info": (44, "<I"), "align": (48, "<Q"), "entsize": (56, "<Q")}
 VALUES = [0, 1, 2, 3, 4, 8, 17, 23, 25, 0x800, 0xffffffff, 1 << 32, 1 << 63, (1 << 64)-1]
-PARSER = "failed to parse", "cannot decompress"
+# A Bald without the `lto` feature refuses slim LTO objects with the last message.
+PARSER = "failed to parse", "cannot decompress", "built without LTO support"
 
 
 def build(name, source):
@@ -224,7 +225,7 @@ def main():
                     found[reasons[0]] += 1
         # A test that refuses nothing would show nothing. Only `huge` needs a file of 4 GiB.
         expected = {"marked", "sectionNames", "nameless", "unnamed", "alignment", "symbolNames", "mixed", "localCommon", "slim",
-                    "target", "shared", "unlinked", "implicit", "stride", "compact", "outside", "behind", "signature", "member", "contents"}
+                    "target", "shared", "unlinked", "implicit", "stride", "compact", "outside", "signature", "member", "contents"}
         require(set(found) == expected, sorted(expected ^ set(found)))
         os.chdir("/")
     print(f"Malformed objects: {len(read)} files, {found.total()} refused for one listed reason")

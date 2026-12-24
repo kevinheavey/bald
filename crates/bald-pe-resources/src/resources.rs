@@ -71,6 +71,8 @@ pub fn build_inputs(
     }
     let temp = tempfile::tempdir().context("cannot create resource conversion directory")?;
     let mut inputs: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
+    // What to call each input: a file's path, or that the linker made it.
+    let mut names = inputs.clone();
     let mut resource_inputs: Vec<Vec<u8>> = files.iter().map(|(_, data)| data.to_vec()).collect();
     if opts.manifest_embed {
         let manifest = build_manifest()?;
@@ -78,6 +80,7 @@ pub fn build_inputs(
         let resource = manifest_resource(&manifest, id)?;
         std::fs::write(&path, &resource)?;
         inputs.push(path);
+        names.push(PathBuf::from("<embedded manifest>"));
         resource_inputs.push(resource);
     }
     let mut precompiled = Vec::new();
@@ -92,7 +95,7 @@ pub fn build_inputs(
     let mut duplicates = Vec::new();
     let object = coff::object(
         &resource_inputs,
-        &inputs,
+        &names,
         precompiled,
         machine,
         opts.timestamp,
@@ -100,10 +103,8 @@ pub fn build_inputs(
         &mut duplicates,
     );
     // lld-link's diagnostic; `/FORCE:MULTIPLERES` keeps the first and warns.
-    if let Some(duplicate) = duplicates.first()
-        && !opts.force_multiple_res
-    {
-        anyhow::bail!("{duplicate}");
+    if !duplicates.is_empty() && !opts.force_multiple_res {
+        anyhow::bail!("{}", duplicates.join("\n"));
     }
     warnings.extend(duplicates.into_iter().map(bald_pe_warning::Warning::from));
     if let Some(object) = object {
@@ -192,11 +193,15 @@ fn merge_manifests(
     std::fs::write(&default, generated)?;
     let mut command = Command::new(if cfg!(windows) { "mt.exe" } else { "llvm-mt" });
     command.arg("/nologo").arg("/manifest").arg(&default);
-    for input in inputs {
+    for input in &inputs {
         command.arg("/manifest").arg(input);
     }
     command.arg(format!("/out:{}", merged.display()));
-    run(&mut command)?;
+    // The tool does not say which file it could not read.
+    run(&mut command).with_context(|| {
+        let inputs: Vec<_> = inputs.iter().map(|input| input.display().to_string()).collect();
+        format!("cannot merge the manifest with {}", inputs.join(", "))
+    })?;
     let manifest = std::fs::read(&merged)?;
     match memo {
         Some(path) => {
@@ -337,10 +342,14 @@ fn run(command: &mut Command) -> Result<()> {
         .with_context(|| format!("cannot run resource tool {}", command.get_program().to_string_lossy()))?;
     ensure!(
         output.status.success(),
-        "resource tool {} failed: {}{}",
+        "resource tool {} failed: {}",
         command.get_program().to_string_lossy(),
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        [output.stdout, output.stderr]
+            .iter()
+            .map(|text| String::from_utf8_lossy(text).trim().to_owned())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
     );
     Ok(())
 }

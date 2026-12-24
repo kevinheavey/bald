@@ -890,16 +890,16 @@ fn untyped(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<u128> {
     keys
 }
 
-/// The COMDATs some copy of which selects by size or contents: a copy
-/// selected as ANY then merges into that selection (`bald_pe_comdat`).
+/// The COMDATs some copy of which selects by size or contents, even one a larger
+/// displaced: an ANY copy then merges into that selection (`bald_pe_comdat`).
 fn content_comdats(par: &bald_par::Par, comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u128> {
+    use bald_pe_comdat::Comdat;
     let mut keys: Vec<u128> = par
         .iter(comdats)
         .flat_map_iter(|roles| {
             roles.iter().filter_map(|role| match role {
-                Some(bald_pe_comdat::Comdat::Leader { key, selection }) if selection.content_sensitive() => {
-                    Some(name_key(key))
-                }
+                Some(Comdat::Leader { key, selection }) if selection.content_sensitive() => Some(name_key(key)),
+                Some(Comdat::LocalOnly { key }) => Some(name_key(key)),
                 _ => None,
             })
         })

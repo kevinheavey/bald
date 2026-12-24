@@ -85,7 +85,8 @@ pub fn segment(section: &OutputSection, paged: bool) -> Option<Phdr> {
         p_flags: PF_R
             | if section.flags & SHF_WRITE != 0 { PF_W } else { 0 }
             | if section.flags & SHF_EXECINSTR != 0 { PF_X } else { 0 },
-        p_offset: section.offset.get(),
+        // The place of a section without file bytes can lie past the end of the file, which llvm-objcopy refuses.
+        p_offset: if nobits { 0 } else { section.offset.get() },
         p_vaddr: section.addr,
         p_paddr: section.lma.get(),
         p_filesz: if nobits { 0 } else { section.size },

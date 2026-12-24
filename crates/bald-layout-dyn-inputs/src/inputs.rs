@@ -88,7 +88,7 @@ pub fn collect(
             || pic && (arch.is_x86_64() || arch.is_arm() || arch.is_ppc64() || arch == bald_elf_types::Arch::Ppc32));
     // ELFv1 direct references keep descriptors; data-only words retain resolver values.
     let descriptor_direct = !pic && scan_options.arch == bald_elf_types::Arch::Ppc64V1;
-    let separate_direct = !pic && (!lld && scan_options.arch == bald_elf_types::Arch::X86_64 || descriptor_direct);
+    let separate_direct = !pic && (!lld && scan_options.arch.is_x86_64() || descriptor_direct);
     let has_ifuncs = files.iter().any(|file| file.symbol_features.has_ifunc());
     let mut largest_got: &[bald_got_key::GotEntry] = &[];
     let mut largest_deferred = false;

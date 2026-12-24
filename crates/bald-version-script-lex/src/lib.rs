@@ -118,14 +118,14 @@ pub fn tokenize_gnu_implicit(b: &[u8]) -> Result<Vec<Tok>, &'static str> {
         }
         return tokenize_bytes_for(b, false);
     }
-    tokenize_inner::<true>(b, false, None)
+    tokenize_inner::<true, false>(b, false, None, &mut Place::default())
 }
 
 pub fn tokenize_bytes_for(b: &[u8], lld: bool) -> Result<Vec<Tok>, &'static str> {
     if let Some(tokens) = tokenize_lines_in_parallel(b, lld, None) {
         return tokens;
     }
-    tokenize_inner::<false>(b, lld, None)
+    tokenize_inner::<false, false>(b, lld, None, &mut Place::default())
 }
 
 /// [`tokenize_bytes_for`] with parallel runs that keep their words in the mapping.
@@ -134,7 +134,7 @@ pub fn tokenize_shared(script: &Segment, lld: bool) -> Result<Vec<Tok>, &'static
     if let Some(tokens) = tokenize_lines_in_parallel(b, lld, Some(script)) {
         return tokens;
     }
-    tokenize_inner::<false>(b, lld, None)
+    tokenize_inner::<false, false>(b, lld, None, &mut Place::default())
 }
 
 /// A large LLD script with no quotes, comments or bracket classes has no
@@ -169,7 +169,8 @@ fn tokenize_lines_in_parallel(b: &[u8], lld: bool, script: Option<&Segment>) -> 
     let scan = move |(at, run): (usize, &[u8])| {
         independent(run).then(|| {
             let segment = script.map(|script| Arc::new(script.clone()));
-            tokenize_inner::<false>(run, true, segment.as_ref().map(|segment| (segment, at)))
+            let shared = segment.as_ref().map(|segment| (segment, at));
+            tokenize_inner::<false, false>(run, true, shared, &mut Place::default())
         })
     };
     let scanned: Vec<Option<Result<Vec<Tok>, &'static str>>> = std::thread::scope(|scope| {
@@ -193,18 +194,46 @@ fn tokenize_lines_in_parallel(b: &[u8], lld: bool, script: Option<&Segment>) -> 
     Some(Ok(tokens))
 }
 
+/// The line of token `token` of a script that failed to parse, or the line
+/// where its scan fails or ends before that token. Scans the script again.
+#[cold]
+pub fn token_line(b: &[u8], lld: bool, token: usize) -> usize {
+    let mut place = Place { token, start: 0 };
+    let scanned = tokenize_inner::<false, true>(b, lld, None, &mut place);
+    let end = match scanned {
+        // Past the last token: the end of the text itself.
+        Ok(tokens) if tokens.len() <= token => b.trim_ascii_end().len(),
+        Ok(_) | Err(_) => place.start,
+    };
+    1 + memchr::memchr_iter(b'\n', &b[..end]).count()
+}
+
+/// Where a `LOCATE` scan found token number `token`.
+#[derive(Default)]
+struct Place {
+    token: usize,
+    start: usize,
+}
+
 /// Tokenize `b`; with `shared`, words are spans of the segment, `b`
 /// starting at the given offset in it.
-fn tokenize_inner<const IMPLICIT: bool>(
+fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
     b: &[u8],
     lld: bool,
     shared: Option<(&Arc<Segment>, usize)>,
+    place: &mut Place,
 ) -> Result<Vec<Tok>, &'static str> {
     let mut toks = Vec::new();
     let mut i = 0;
     let mut depth = 0usize;
     let tag_byte = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'$');
     while i < b.len() {
+        if LOCATE {
+            if toks.len() > place.token {
+                break;
+            }
+            place.start = i;
+        }
         match b[i] {
             byte if !byte.is_ascii() => {
                 if IMPLICIT {
@@ -256,7 +285,9 @@ fn tokenize_inner<const IMPLICIT: bool>(
                 if IMPLICIT {
                     return Err("invalid byte in assumed GNU version script");
                 }
-                eprintln!("warning: ignoring invalid character in version script: {}", char::from(byte));
+                if !LOCATE {
+                    eprintln!("warning: ignoring invalid character in version script: {}", char::from(byte));
+                }
                 i += 1;
             }
             b'=' | b'+' | b'~' if !lld => {
@@ -305,7 +336,9 @@ fn tokenize_inner<const IMPLICIT: bool>(
                 // GNU's V_IDENTIFIER starts with neither a digit (skipped as
                 // an invalid character) nor `::` (two `:` tokens).
                 if !lld && !tag && b[i].is_ascii_digit() {
-                    eprintln!("warning: ignoring invalid character in version script: {}", char::from(b[i]));
+                    if !LOCATE {
+                        eprintln!("warning: ignoring invalid character in version script: {}", char::from(b[i]));
+                    }
                     i += 1;
                     continue;
                 }

@@ -3,6 +3,7 @@ use bald_binary_read::endian::{ByteOrder, Order};
 use bald_binary_write::signed32;
 use bald_eh_frame_hdr::Far;
 use bald_eh_frame_policy::errors::{absolute_in_pic, range_error};
+use bald_eh_frame_runs::relocs::Cursor;
 use bald_eh_frame_runs::{Fault, Records, Render, in_order};
 use bald_elf_abi::Rela;
 use bald_elf_types::Arch;
@@ -169,8 +170,7 @@ struct Renderer<'c, 'a, 'b, 'link, const BE: bool, const REPLAY: bool, const EXT
     collect_fdes: bool,
     written: WrittenRun,
     section: Option<InputFrames<'a, 'link>>,
-    next_rela: usize,
-    previous_rela_end: Option<u64>,
+    cursor: Cursor,
     last_kind: (u32, Option<Field>),
 }
 impl<'c, 'a, 'b, 'link, const BE: bool, const REPLAY: bool, const EXTENDED: bool>
@@ -192,8 +192,7 @@ impl<'c, 'a, 'b, 'link, const BE: bool, const REPLAY: bool, const EXTENDED: bool
                 slots: if recording { Vec::with_capacity(capacity) } else { Vec::new() },
             },
             section: None,
-            next_rela: 0,
-            previous_rela_end: None,
+            cursor: Cursor::default(),
             last_kind: (0, None),
         }
     }
@@ -231,7 +230,7 @@ impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render
                 values: layout.values[file],
                 symbol_flags: layout.symbol_flags[file],
             });
-            self.previous_rela_end = None;
+            self.cursor = Cursor::default();
         }
         let Some(InputFrames { obj, bytes, relas, values, symbol_flags, .. }) = &self.section else {
             return Err(Halt::Failed(literal("internal .eh_frame record without a section")));
@@ -246,21 +245,8 @@ impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render
             out[at as usize] = if obj.elf32 { 0x1b } else { 0x1c };
         }
         let start = u64::from(frag.in_off);
-        let end = start + u64::from(frag.len);
-        let mut next_rela = self.next_rela;
-        if self.previous_rela_end != Some(start) {
-            // A run can begin midway through a section, or skip discarded
-            // FDEs. Search the suffix for forward gaps; a backward record or
-            // new section starts over, preserving arbitrary record order.
-            let from = if self.previous_rela_end.is_some_and(|previous| previous < start) { next_rela } else { 0 };
-            next_rela = from + relas.slice(from..).partition_point(|r| r.r_offset < start);
-        }
-        let first_rela = next_rela;
-        while next_rela < relas.len() && relas.at(next_rela).r_offset < end {
-            next_rela += 1;
-        }
-        self.next_rela = next_rela;
-        self.previous_rela_end = Some(end);
+        let (first_rela, next_rela) =
+            self.cursor.take(&bald_eh_frame::RelocOffsets(relas), start, start + u64::from(frag.len));
         let fragment_relas = relas.slice(first_rela..next_rela);
         for rela in fragment_relas {
             // A relocatable link neutralizes references from discarded
@@ -275,6 +261,11 @@ impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render
                 self.last_kind = (rtype, eh_reloc_kind::<EXTENDED>(layout.arch, rtype, layout.lld));
             }
             let Some(kind) = self.last_kind.1 else {
+                // `as --relax` marks alignment and labels here too (C++ from
+                // `sh4-linux-gnu-gcc -mrelax`); a marker holds no value.
+                if matches!(layout.arch, Arch::Sh4 | Arch::Sh4Be) && bald_elf_sh4::relaxation_marker(rtype) {
+                    continue;
+                }
                 // The caller renders this record again, from its input, and all after it.
                 if !EXTENDED
                     && layout.arch == Arch::X86_64

@@ -264,25 +264,30 @@ pub fn write_time_trace(
     samples: &[PhaseSample],
     output_transaction: &bald_output_io::OutputTransaction,
 ) -> Result<()> {
+    bald_output_io::create_artifact(par, path, output_transaction)
+        .and_then(|file| Ok(write_trace_events(file, granularity_us, samples)?))
+        .with_context(|| format!("cannot write --time-trace {}", path.display()))
+}
+
+fn write_trace_events(file: std::fs::File, granularity_us: u64, samples: &[PhaseSample]) -> std::io::Result<()> {
     use std::io::Write as _;
     let pid = std::process::id();
     let epoch_us =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(0);
-    let mut out = std::io::BufWriter::new(
-        bald_output_io::create_artifact(par, path, output_transaction)
-            .with_context(|| format!("cannot write --time-trace {}", path.display()))?,
-    );
+    let mut out = std::io::BufWriter::new(file);
     write!(out, "{{\"traceEvents\":[")?;
     let mut first = true;
-    let event =
-        |out: &mut std::io::BufWriter<std::fs::File>, first: &mut bool, body: std::fmt::Arguments| -> Result<()> {
-            if !*first {
-                write!(out, ",")?;
-            }
-            *first = false;
-            write!(out, "{body}")?;
-            Ok(())
-        };
+    let event = |out: &mut std::io::BufWriter<std::fs::File>,
+                 first: &mut bool,
+                 body: std::fmt::Arguments|
+     -> std::io::Result<()> {
+        if !*first {
+            write!(out, ",")?;
+        }
+        *first = false;
+        write!(out, "{body}")?;
+        Ok(())
+    };
     let total_us = samples.last().map_or(0, |s| s.total_wall_ns / 1000);
     event(
         &mut out,
@@ -318,8 +323,7 @@ pub fn write_time_trace(
         )?;
     }
     writeln!(out, "],\"beginningOfTime\":{epoch_us}}}")?;
-    out.flush()?;
-    Ok(())
+    out.flush()
 }
 
 struct TraceName<'a>(&'a str);

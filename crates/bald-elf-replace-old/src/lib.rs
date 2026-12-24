@@ -22,9 +22,6 @@ pub type Found<'a> = (Vec<Input<'a>>, Vec<(String, u64)>);
 pub struct Input<'a> {
     /// Its key in the state: the cache key, codegen unit sessions dropped.
     pub key: String,
-    /// For an input another path now has (a renamed input), the key the
-    /// cache knows it by from this link on.
-    pub rekey: Option<String>,
     pub hash: u64,
     pub data: &'a [u8],
     pub old: Old,
@@ -376,12 +373,6 @@ pub fn from_cache(
                 None => old.ranges.push((symbol.value, symbol.size.max(1), false)),
             }
         }
-        if input.index() < entry.first_global as usize {
-            if !matches!(symbol.kind(), STT_SECTION | bald_elf_types::STT_FILE) {
-                old.locals.push(name.to_vec());
-            }
-            continue;
-        }
         // A slot names the definition the name resolved to, which can be
         // another object's (a weak copy that lost): only its own count.
         // One in a section the link folded into another's is its own,
@@ -399,6 +390,15 @@ pub fn from_cache(
         let own = first.copied().or_else(|| {
             (rest.iter().map(|&(start, size, _)| (start, size))).chain(old.tls.iter().copied()).find(within)
         });
+        if input.index() < entry.first_global as usize {
+            if !matches!(symbol.kind(), STT_SECTION | bald_elf_types::STT_FILE) {
+                old.locals.push(name.to_vec());
+                if unchanged.is_none() && tls.is_none() && own.is_none() {
+                    old.merged.push((name.to_vec(), symbol.value));
+                }
+            }
+            continue;
+        }
         let shared = held.is_some() || folded(slot.index());
         // `GsymMeta::replace_flags` marks a weak section definition.
         let meta = (input.index().checked_sub(entry.first_global as usize)).and_then(|at| entry.meta().get(at));
@@ -507,7 +507,7 @@ fn removed(
     }
     let input = |(key, old): (String, Old)| {
         let old = changed(par, old, image, loaded, &key)?;
-        Ok(Input { key, rekey: None, hash: 0, data: bald_elf_replace_object::empty(), old })
+        Ok(Input { key, hash: 0, data: bald_elf_replace_object::empty(), old })
     };
     gone.into_iter().map(input).collect()
 }
@@ -624,8 +624,7 @@ pub fn changed_objects<'a, 'l>(
                 None if added.contains(&input.cache_path) => Ok(Old::default()),
                 None => from_cache(par, loaded, image, state, &input.cache_path, None, bytes),
             };
-            let rekey = Some(stable(&input.path)).filter(|now| *now != key);
-            Some(old.map(|old| Input { key, rekey, hash: bald_input_fingerprint::probe_hash(bytes), data: bytes, old }))
+            Some(old.map(|old| Input { key, hash: bald_input_fingerprint::probe_hash(bytes), data: bytes, old }))
         };
     // A lone loose object has no archive members to discover or fingerprint.
     // Use the same admission bounds and recover its old placement on this thread.
@@ -731,7 +730,7 @@ pub fn changed_objects<'a, 'l>(
             None => from_cache(par, loaded, image, state, path, None, bald_elf_replace_object::empty())?,
         };
         let old = changed(par, old, image, loaded, &key)?;
-        found.push(Input { key, rekey: None, hash: 0, data: bald_elf_replace_object::empty(), old });
+        found.push(Input { key, hash: 0, data: bald_elf_replace_object::empty(), old });
     }
     // Where each loose object was, and its hash: for all of them at once.
     // An edit to a C++ template rebuilds an object for every instantiation.
@@ -870,7 +869,7 @@ pub fn changed_objects<'a, 'l>(
                 }
                 Origin::Recorded(key) => from_cache(par, loaded, image, state, &key, None, member)?,
             };
-            placed.push(Input { key, rekey: None, hash: digest, data: member, old });
+            placed.push(Input { key, hash: digest, data: member, old });
         }
     }
     placed.extend(found);

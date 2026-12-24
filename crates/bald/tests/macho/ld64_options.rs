@@ -1240,7 +1240,7 @@ fn auto_link_options() {
     {
         let (_, output) = link("b.out", flags);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success() && stderr.contains("undefined symbol _ext"), "{flags:?}: {stderr}");
+        assert!(!output.status.success() && stderr.contains("undefined symbol: _ext"), "{flags:?}: {stderr}");
     }
     let (_, output) = link("c.out", &["--strict-auto-link"]);
     let stderr = String::from_utf8_lossy(&output.stderr);

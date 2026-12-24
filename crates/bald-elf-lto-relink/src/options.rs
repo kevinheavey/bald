@@ -112,7 +112,33 @@ pub fn classify(option: &str) -> Effect<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Effect, classify};
+    use super::{Effect, cache_namespace, classify};
+
+    /// Modules compiled under one profile or list must not be found under
+    /// another, though the option names the same file.
+    #[test]
+    fn a_named_files_contents_choose_the_cache_directory() {
+        let root = std::env::temp_dir().join(format!("bald-lto-namespace-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let named = root.join("named");
+        let place = |option: &str, contents: &str| {
+            std::fs::write(&named, contents).unwrap();
+            let options = [format!("{option}={}", named.display())];
+            let place = cache_namespace(root.clone(), &options).unwrap();
+            assert!(place.is_dir());
+            place
+        };
+        for option in ["cs-profile-path", "-basic-block-sections", "-any-option"] {
+            let first = place(option, "one");
+            assert_ne!(first, root, "{option}");
+            assert_ne!(first, place(option, "two"), "{option}");
+            assert_eq!(first, place(option, "one"), "{option}");
+        }
+        // LLVM's own key has these.
+        assert_eq!(place("sample-profile", "one"), root);
+        assert_eq!(cache_namespace(root.clone(), &["O2".into()]).as_ref(), Some(&root));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn hip_codegen_settings_do_not_admit_other_amdgpu_options() {

@@ -1152,7 +1152,7 @@ fn force_turns_unresolved_and_duplicate_symbols_into_warnings() {
     assert!(stderr(&output).contains("duplicate symbol `dup`"));
     let (image, output) = link("multiple.exe", &["/force:multiple"], &[&first, &second]);
     assert_ok(&output);
-    assert!(stderr(&output).contains("duplicate symbol `dup` defined in"));
+    assert!(stderr(&output).contains("duplicate symbol `dup`\n>>> defined at "));
     // main calls the first definition, at the start of .text.
     let text = pe_section_bytes(&image, b".text");
     let call = text.iter().position(|&byte| byte == 0xe8).unwrap();

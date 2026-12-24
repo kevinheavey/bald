@@ -286,12 +286,12 @@ cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
 [gc-closure]
-roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved", "crate::targets::file_targets", "bald_gc_pre::rank_and_renumber_inner", "bald_gc_pre::dense_idx", "bald_gc_pre::markers::marked_ranks", "bald_gc_pre::markers::referring_sections", "bald_gc_state::sweep_file", "bald_gc_state::definition_section", "bald_gc_section_scan::symbol_edge", "bald_gc_section_scan::EdgeFilter::new", "bald_gc_section_scan::EdgeFilter::insert", "bald_gc_section_scan::scan_rows", "bald_gc_section_scan::merge_edges", "bald_gc_section_scan::start_section", "bald_gc_section_scan::scan_records"]
+roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved", "crate::targets::file_targets", "bald_gc_pre::rank_and_renumber_inner", "bald_gc_pre::dense_idx", "bald_gc_unwind::chase::settle", "bald_gc_unwind::chase::chase_waiting", "bald_gc_unwind::chase::follow_group", "bald_gc_unwind::chase::follow_shared", "bald_gc_unwind::chase::waiting_records", "bald_gc_unwind::late::mark_late", "bald_gc_unwind::roots::mark_roots", "bald_gc_pre::markers::marked_ranks", "bald_gc_pre::markers::referring_sections", "bald_gc_state::sweep_file", "bald_gc_state::definition_section", "bald_gc_section_scan::symbol_edge", "bald_gc_section_scan::EdgeFilter::new", "bald_gc_section_scan::EdgeFilter::insert", "bald_gc_section_scan::scan_rows", "bald_gc_section_scan::start_section", "bald_gc_section_scan::scan_records"]
 include = ["bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_gc_edges::_", "bald_gc_pre::_", "bald_gc_section_scan::_", "bald_gc_state::_", "bald_gc_unwind::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_section_class::_", "bald_eh_frame_read::_", "bald_binary_read::_", "core::convert::num::{impl core::convert::From<_> for _}::{impl core::ops::function::FnOnce<_> for _}::call_once"]
 arbitrary = true
 opaque = ["crate::targets::_::get", "crate::targets::_::set"]
 cases = "GcClosureCases"
-modules = { Straight = [], LoopRounds = [], Chase = ["owes_nothing"], Drain = ["closure"], LiveMark = ["get_sees", "mark_wins"], MarkHot = [], MarkLow = [], MarkPeel = [], GcEdgeWord = [], SymbolEdge = ["home_exact", "edge_exact", "definition_exact"], EdgeFilter = ["starts_empty", "keeps_edges"], ScanRows = ["row_exact", "rows_exact", "start_exact"], ScanFrames = ["first_exact", "fde_exact"], CieSymbols = ["range_exact", "add_exact"], FrameRecord = ["record_exact", "records_exact"], FrameEdges = ["terminator_exact", "merge_sound"], DenseRank = ["index_exact", "ordered", "renumber_exact"], TargetBits = ["next_exact", "bits_exact"], TargetTable = ["slot_target_exact", "targets_exact"], MarkerRefs = ["marked_exact", "referring_exact", "name_exact"], GcExpand = ["resolved_section", "turn", "expand_exact", "batch_exact"], SweepFile = ["sweep_exact"], UnwindPass = ["one_pass", "fixpoint"] }
+modules = { Straight = [], LoopRounds = [], Chase = ["owes_nothing"], Drain = ["closure"], LiveMark = ["get_sees", "mark_wins"], MarkHot = [], MarkLow = [], MarkPeel = [], GcEdgeWord = [], SymbolEdge = ["home_exact", "edge_exact", "definition_exact"], EdgeFilter = ["starts_empty", "keeps_edges"], ScanRows = ["row_exact", "rows_exact", "start_exact"], ScanFrames = ["first_exact", "fde_exact"], CieSymbols = ["range_exact", "add_exact"], FrameRecord = ["record_exact", "records_exact"], FrameEdges = ["terminator_exact"], DenseRank = ["index_exact", "ordered", "renumber_exact"], TargetBits = ["next_exact", "bits_exact"], TargetTable = ["slot_target_exact", "targets_exact"], MarkerRefs = ["marked_exact", "referring_exact", "name_exact"], GcExpand = ["resolved_section", "turn", "expand_exact", "batch_exact"], SweepFile = ["sweep_exact"], UnwindPass = ["one_pass", "fixpoint"], PartialLoop = [], ChaseWaiting = ["settle_exact", "mark_all_exact", "follow_exact", "first_waiting_exact", "chase_exact"], ChaseSteps = ["follow_group_exact", "follow_shared_exact", "waiting_exact", "finish_exact"], LateMarks = ["mark_late_exact", "least_reached"], RootMarks = ["mark_roots_exact"] }
 
 [gc-start-stop]
 roots = ["crate::selection::_::start", "crate::selection::_::advance"]
@@ -1106,9 +1106,9 @@ modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"]
 
 [eh-frame-runs]
 uses = ["eh-frame"]
-roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs::inside", "crate::relocs::ordered_after", "crate::cies"]
+roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs", "crate::cies"]
 cases = "FrameRunsCases"
-modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameShared = ["accepted"] }
+modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameShared = ["accepted"] }
 
 [output-eh-reloc]
 uses = ["eh-frame-hdr", "eh-frame"]
@@ -1116,3 +1116,13 @@ roots = ["crate::_::value", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32"]
 cases = "FrameFieldCases"
 modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"] }
+
+[layout-note-groups]
+roots = ["crate::note_groups", "crate::note_segment"]
+include = ["bald_layout_records::NoteSegment", "bald_layout_records::_::new", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_elf_types::_"]
+opaque = ["crate::starts_apart", "crate::script_note_contiguous"]
+# Only links without a script and without `--section-start` are proved, and those call neither function.
+models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "fail", starts_apart = "fail" }
+cases = "NoteGroupCases"
+uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
+modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["inside"] }

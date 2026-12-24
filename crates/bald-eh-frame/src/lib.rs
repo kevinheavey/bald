@@ -506,7 +506,8 @@ impl cies::Table<CachedCie> for LocalCies<'_> {
     }
 }
 
-struct RelocOffsets<'a>(Relocations<'a>);
+/// A relocation table for [`relocs`].
+pub struct RelocOffsets<'a>(pub Relocations<'a>);
 impl relocs::Offsets for RelocOffsets<'_> {
     #[inline]
     fn count(&self) -> usize {

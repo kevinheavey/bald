@@ -40,6 +40,7 @@ mod exports;
 use bald_args_elf::{LinkArgs, OutputKind};
 use bald_elf_replace::{Changed, Options};
 use bald_elf_replace_elf::TlsCalls;
+use bald_elf_replace_names::Renames;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::changed_objects;
 use bald_elf_replace_refused::Refused;
@@ -281,6 +282,9 @@ pub fn prepare<'cmd>(
             spaced().inspected(began.elapsed(), budget, budget_retry);
             Err(Some(format!("its changed inputs: {miss:?}")))
         }
+        ForeignVerdict::Null(plan) if active(context.cache_read()) && !Renames::of(plan.rename.as_ref()).is_empty() => {
+            Ok(attempt(ForeignChanges::new(plan.into_update(), Vec::new())))
+        }
         ForeignVerdict::Null(_) => Err(None),
     }
 }
@@ -342,6 +346,7 @@ fn place(
     bald_elf_replace_budget::sooner(loose, size, || bald_elf_replace_budget::rustc(loaded))?;
     let loose = |file: &&bald_fast_relink_plan::ChangedInput| !file.data.starts_with(b"!<arch>\n");
     bald_elf_replace_budget::fewer(attempt.changes.files.iter().filter(loose).count(), size, loaded)?;
+    let renames = Renames::of(attempt.changes.cache.rename.as_ref());
     let null_only = matches!(Replay::for_edit(loaded, &attempt.changes, attempt.elf), Replay::UnchangedInputs);
     if null_only && (attempt.changes.churn.is_some() || attempt.changes.cache.rename.is_some()) {
         return Err(RECHECK.into());
@@ -380,6 +385,9 @@ fn place(
         bald_elf_replace_image::Image::parse_with_rewrites(image, attempt.output.tls_calls(), |machine| {
             attempt.code.restores_pads(machine, attempt.lld)
         })?;
+    if !null_only && attempt.gc.enabled() && attempt.exports.is_some() && parsed.dynsym.is_none() {
+        return Err("a static image exports nothing, so no name keeps an unused section".into());
+    }
     let keys = cache.name_hash_keys().ok_or("no cache name keys")?;
     let mut precomputed = precomputed;
     // Only a previous selection on this exact command establishes unique
@@ -451,16 +459,12 @@ fn place(
         intact(loaded)?;
         drop(parsed);
         drop(map);
-        if let Some(mut state) = state {
-            let revision = state.remember_for_image(cache_path, verified)?;
-            commit(par, cache, &attempt.changes, &[], revision);
+        if let Some(state) = state {
+            commit(par, cache, &attempt.changes, &[], renames.save(state, cache_path, verified)?);
         } else {
             commit(par, cache, &attempt.changes, &[], None);
-            if !verified.is_empty() {
-                let mut ledger = State::default();
-                ledger.remember(verified);
-                bald_elf_replace_verified::save(par, cache, loaded, &ledger.unchanged);
-            }
+            let ledger = renames.remember(State::default(), verified)?.unchanged;
+            bald_elf_replace_verified::save(par, cache, loaded, &ledger);
         }
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("null-link");
@@ -487,9 +491,8 @@ fn place(
         drop((tables, parsed));
         drop(shelf);
         drop(map);
-        let output = (&file, output, transaction);
-        let changes = (cache, &attempt.changes);
-        return quiet.apply(par, state.unwrap_or_default(), output, changes, parallel, timer);
+        let (output, changes) = ((&file, output, transaction), (cache, &attempt.changes));
+        return quiet.apply(par, renames.follow(state.unwrap_or_default())?, output, changes, parallel, timer);
     }
     bald_elf_replace_spaced::waiting()?;
     bald_elf_replace_old::tried(
@@ -505,7 +508,7 @@ fn place(
     for input in inputs {
         let object = Object::parse_in(par, input.data, &shelf.copies)?;
         bald_elf_replace_imports::visibility(par, loaded, &input.key, &object, keys, &mut visibility);
-        changed.push(Changed { key: input.key, rekey: input.rekey, hash: input.hash, object, old: input.old });
+        changed.push(Changed { key: input.key, hash: input.hash, object, old: input.old });
     }
     let provided = shelf.others.script_names(par)?;
     for c in &changed {
@@ -828,7 +831,7 @@ fn place(
     state.bounds_unused = bounds_unused;
     // What each placed object's sections refer to, for the next patch.
     bald_elf_replace_imports_kept::record_uses(&mut state.objects, settled.into_inner().2);
-    state.remember(verified);
+    let state = renames.remember(state, verified)?;
     let write = || -> std::io::Result<()> {
         file.set_len(patched.length)?;
         // SAFETY: the staged output this process alone writes.

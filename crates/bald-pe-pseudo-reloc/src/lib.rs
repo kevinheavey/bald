@@ -2,9 +2,9 @@ mod record;
 use anyhow::{Context, Result, bail, ensure};
 use bald_coff::CoffObject;
 use bald_coff_types::{
-    IMAGE_REL_AMD64_ADDR32, IMAGE_REL_AMD64_ADDR64, IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5,
-    IMAGE_REL_ARM64_ADDR32, IMAGE_REL_ARM64_ADDR64, IMAGE_REL_ARM64_REL32, IMAGE_SCN_MEM_DISCARDABLE,
-    IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, Reloc,
+    IMAGE_REL_AMD64_ADDR32, IMAGE_REL_AMD64_ADDR32NB, IMAGE_REL_AMD64_ADDR64, IMAGE_REL_AMD64_REL32,
+    IMAGE_REL_AMD64_REL32_5, IMAGE_REL_ARM64_ADDR32, IMAGE_REL_ARM64_ADDR64, IMAGE_REL_ARM64_REL32,
+    IMAGE_SCN_MEM_DISCARDABLE, IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, Reloc,
 };
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::PeOptions;
@@ -201,6 +201,11 @@ pub fn reserve<'a>(
                 let bits = match (arm64, reloc.rtype) {
                     (_, 0) => continue,
                     _ if prepared.i386 && i386 => 32,
+                    // GNU ld also takes image-relative fields. The runtime
+                    // adds the variable's distance from the import slot
+                    // whatever the field counts from.
+                    (false, IMAGE_REL_AMD64_ADDR32NB) if opts.gnu_ld && !prepared.i386 => 32,
+                    (_, bald_coff_types::IMAGE_REL_I386_DIR32NB) if opts.gnu_ld && prepared.i386 => 32,
                     _ if prepared.i386 => bail!(
                         "{}: auto-import of `{display}` uses unsupported i386 relocation type {:#x}",
                         object.name,

@@ -12,6 +12,27 @@ use hashbrown::{HashMap, HashSet};
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
+/// The bitcode file behind each symbol of a compiled object: the first that
+/// refers to an undefined one, or the only one that defines it.
+pub fn origins<'a>(lto: &bald_wasm_lto::lto::Lto<'_>, object: &Object<'a>) -> HashMap<&'a str, String> {
+    let symbols = object.symbols.iter().filter(|s| !s.local() && s.kind != 3);
+    let mut found: HashMap<&[u8], (bool, Option<&str>)> =
+        symbols.clone().map(|s| (s.name.as_bytes(), (s.undefined(), None))).collect();
+    for (file, names) in lto.named_inputs() {
+        for (name, flags) in names {
+            if let Some((undefined, first)) = found.get_mut(name.as_ref())
+                && *undefined == matches!(flags & 0x700, 0x400 | 0x500)
+            {
+                // Several definitions, of which LTO kept one: name none.
+                *first = Some(if first.is_some() && !*undefined { "" } else { first.unwrap_or(file) });
+            }
+        }
+    }
+    symbols
+        .filter_map(|s| Some((s.name, found[s.name.as_bytes()].1.filter(|file| !file.is_empty())?.to_owned())))
+        .collect()
+}
+
 /// Revisit only groups whose selection changed in the archive replay.
 pub fn reselect_comdats(
     objects: &mut [Object<'_>],
@@ -346,6 +367,7 @@ fn select_definitions<'a, Retry: Copy>(
     } else {
         Definitions::new()
     };
+    let mut duplicates = Vec::new();
     for (oi, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
         for (si, s) in
             o.symbols.iter().enumerate().filter(|(_, s)| !s.undefined() && !s.local() && s.kind != 3 && !o.discarded(s))
@@ -372,7 +394,9 @@ fn select_definitions<'a, Retry: Copy>(
                 entry.insert(winner);
                 continue;
             }
-            ensure!(prev.kind == s.kind, "symbol kind mismatch for {}", s.name);
+            if prev.kind != s.kind {
+                return Err(bald_wasm_resolution::link::kind_mismatch(objects, (pi, ps), (oi, si)));
+            }
             if let Some(variant) = variant {
                 entry.insert(variant.selected);
                 continue;
@@ -396,15 +420,16 @@ fn select_definitions<'a, Retry: Copy>(
                     member(&objects[pi].name),
                     member(&o.name)
                 );
-                if !opts.no_inhibit_exec {
-                    return Err(bald_error::resolution(message));
-                }
-                warnings.push(message);
+                if opts.no_inhibit_exec { &mut *warnings } else { &mut duplicates }.push(message);
             }
             if rank(s) > rank(prev) || (duplicate && opts.no_inhibit_exec && !opts.allow_multiple_definition) {
                 entry.insert((oi, si));
             }
         }
+    }
+    if !duplicates.is_empty() {
+        let shown = bald_wasm_output_kind::limit_errors(duplicates.into_iter(), opts.diagnostics.error_limit);
+        return Err(bald_error::resolution(shown.collect::<Vec<_>>().join("\n")));
     }
     Ok(ControlFlow::Continue(defs))
 }

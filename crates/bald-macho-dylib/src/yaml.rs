@@ -149,6 +149,24 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
     keep: &dyn Fn(&[u8]) -> bool,
     implicit: bool,
 ) -> Result<Option<MachoDylib>> {
+    let mut record = None;
+    read_records::<EXPORTS>(text, arch, keep, implicit, &mut record).map_err(|error| {
+        match record.and_then(|address| bald_macho_tbd_policy::line_at(text, address)) {
+            Some(line) => error.context(format!("line {line}")),
+            None => error,
+        }
+    })
+}
+
+/// `parse_records`, leaving in `record` the address of the text of the
+/// record an error is about.
+fn read_records<const EXPORTS: bool>(
+    text: &str,
+    arch: Option<&str>,
+    keep: &dyn Fn(&[u8]) -> bool,
+    implicit: bool,
+    record: &mut Option<usize>,
+) -> Result<Option<MachoDylib>> {
     let policy = bald_macho_tbd_policy::Yaml::new(text, arch, implicit);
     let mut app_extension_unsafe = false;
     let mut lists = Lists::default();
@@ -161,6 +179,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
     let mut tbd_current: Option<u32> = None;
     let mut parent_umbrella: Option<String> = None;
     for raw in tbd_records(text) {
+        *record = matches!(raw, std::borrow::Cow::Borrowed(_)).then(|| raw.as_ptr().addr());
         let line = raw.trim_end_matches([' ', '\t']);
         let closes = match documents.advance(line) {
             Boundary::Blank | Boundary::End => continue,
@@ -193,6 +212,14 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
         };
         let root = doc_index == 0;
         let trimmed = line.trim_start();
+        // An entry in braces holds many values; the full parser checks them.
+        let braces = trimmed.strip_prefix("- ").unwrap_or(trimmed).trim_ascii_start().starts_with(['[', '{']);
+        if !braces
+            && let Some(problem) =
+                trimmed.split_once(':').and_then(|(_, value)| bald_macho_tbd_policy::unterminated(value))
+        {
+            bail!("{problem}");
+        }
         let top_level = !line.starts_with(' ') && !trimmed.starts_with('-');
         if top_level {
             if root && let Some(flags) = trimmed.strip_prefix("flags:") {
@@ -314,6 +341,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
             }
         }
     }
+    *record = None;
     if let Some(index) = documents.current() {
         document.close(index, &mut lists, &mut stub);
     }

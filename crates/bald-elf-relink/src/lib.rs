@@ -61,13 +61,22 @@ pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &Link
     if let FastVerdict::Patch(plan) = &mut verdict {
         plan.output.lld = args.elf.linking.ld_lld;
     }
+    // The objects a re-placing patch laid out are found by name: its state
+    // takes the new ones, which only the re-placing route writes.
+    if let FastVerdict::Null(plan) = &verdict
+        && plan.rename.is_some()
+        && bald_elf_replace_relink::active(cache)
+        && !bald_elf_replace_names::Renames::of(plan.rename.as_ref()).is_empty()
+    {
+        verdict = FastVerdict::Full(FastRelinkMiss::PatchProofFailed);
+    }
     // In GNU mode the rewrite request belongs only to the x86-64 emulation.
-    // A proved patch already owns the current ELF bytes; no file read is needed.
+    // The output tells: a changed input may be an archive. If it cannot be
+    // read, preparing the rewrite declines the patch.
     let rewrite_endbr = args.elf.linking.z_flags.cet.rewrite_endbr
         && (args.elf.linking.ld_lld
-            || matches!(&verdict, FastVerdict::Patch(plan)
-            if plan.output.files.first().is_some_and(|file|
-                file.data.get(..6) == Some(b"\x7fELF\x02\x01") && file.data.get(18..20) == Some(b"\x3e\x00"))));
+            || matches!(verdict, FastVerdict::Patch(_))
+                && output_machine(cache).is_none_or(|machine| machine == bald_elf_types::EM_X86_64));
     let transforms = &args.elf.optimization;
     let code_session = (matches!(&verdict, FastVerdict::Patch(_))
         && !args.elf.output_kind.is_relocatable()
@@ -204,6 +213,15 @@ fn name_free(cache: input_cache::CacheRead<'_>, verdict: FastVerdict) -> FastVer
     } else {
         FastVerdict::Full(FastRelinkMiss::InputProofFailed)
     }
+}
+
+/// The machine of the little-endian image that a patch would change.
+#[cold]
+fn output_machine(cache: input_cache::CacheRead<'_>) -> Option<u16> {
+    let file = bald_input_cache_io::open_regular::<false>(cache.output_path()?).ok()?;
+    let mut header = [0; 20];
+    bald_input_cache_io::read_exact_at(&file, &mut header, 0).ok()?;
+    (header[5] == bald_elf_types::ELFDATA2LSB).then(|| u16::from_le_bytes([header[18], header[19]]))
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]

@@ -310,14 +310,6 @@ fn apply_section(
             {
                 return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
             }
-            Err(error) if opts.gnu && prepared.demangle && error.to_string().starts_with("undefined symbol `") => {
-                return Err(bald_error::resolution(bald_pe_names::undefined_symbol(
-                    object.symbol_name(symbol),
-                    None,
-                    prepared.i386,
-                    true,
-                )));
-            }
             target => target?,
         };
         if discarded_local == DiscardedLocal::Ignore
@@ -566,7 +558,9 @@ fn apply_section(
             if opts.gnu && writer_checks_range {
                 check_range(file)?;
             }
-            return Err(error);
+            let site = bald_pe_locations::Site { section: si, offset: reloc.virtual_address };
+            let locations = bald_pe_locations::Locations::new(objects, prepared.spelling);
+            return Err(error.context(locations.relocation(oi, site, object.symbol_name(symbol))));
         }
     }
     if deferred {

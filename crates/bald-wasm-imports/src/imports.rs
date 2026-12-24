@@ -14,7 +14,7 @@ use bald_wasm_import_names::{
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
-use bald_wasm_resolution::link::{function_type_index, symbol_ref};
+use bald_wasm_resolution::link::{function_type_index, import_mismatch, symbol_ref};
 use bald_wasm_select::select::add_export;
 use bald_wasm_signature_stubs::function_signature_is;
 use bald_wasm_wrap::wrap::{import_spelling, output_name};
@@ -255,7 +255,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
         (referrers.into_iter())
             .map(|oi| {
-                let message = format!("{}: undefined symbol: {name}", member(&objects[oi].name));
+                let file = objects[oi].origin(objects[r.0].symbols[r.1].name);
+                let message = format!("{}: undefined symbol: {name}", member(file));
                 (oi, message)
             })
             .collect::<Vec<_>>()
@@ -287,6 +288,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         if !s.undefined() {
             continue;
         }
+        let file = std::fmt::from_fn(|f| f.write_str(&member(o.origin(s.name))));
+        let clash = |what: &str| import_mismatch(objects, what, &symbols, *r);
         let explicit_name = bald_wasm_import_names::explicit_name(&import_names, s);
         let external = output_name(opts, s.name);
         // As in wasm-ld, a stub or archive `.imports` name may stay undefined, whatever its kind.
@@ -323,7 +326,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
         match (s.kind, s.name) {
             (0, "__wasm_call_ctors") => {
-                ensure!(function_signature_is(objects, *r, &[])?, "invalid __wasm_call_ctors signature");
+                ensure!(function_signature_is(objects, *r, &[])?, "{file}: invalid __wasm_call_ctors signature");
                 selection.want_ctors = true;
             }
             (0, name) if tls_base_functions.contains(name) => {
@@ -353,7 +356,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             (0, "__wasm_init_tls") if opts.multithreaded() => {
                 ensure!(
                     function_signature_is(objects, *r, &[u32::from(pointer_type)])?,
-                    "invalid __wasm_init_tls signature"
+                    "{file}: invalid __wasm_init_tls signature"
                 );
                 init_tls = true;
             }
@@ -367,11 +370,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 let mutable = o.globals[s.index as usize].ty & 0x100 != 0;
                 let constant_base = !opts.pic() && matches!(name, "__memory_base" | "__table_base");
                 if opts.multithreaded() && (name.starts_with("__tls_") || name == "__init_tls_base") {
-                    ensure!(mutable == (name == opts.tls_base_name()), "invalid mutability for {name}");
+                    ensure!(mutable == (name == opts.tls_base_name()), "{file}: invalid mutability for {name}");
                 }
                 ensure!(
                     o.globals[s.index as usize].ty == u32::from(pointer_type) | (u32::from(mutable) << 8),
-                    "invalid {name} type: {:#x}",
+                    "{file}: invalid {name} type: {:#x}",
                     o.globals[s.index as usize].ty
                 );
                 let next = synthetic_globals.len() as u32;
@@ -379,11 +382,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     synthetic_globals.push((global, mutable && !constant_base));
                     next
                 });
-                ensure!(name != "__stack_pointer" || mutable, "stack pointer must be mutable");
-                ensure!(name != "__init_stack_pointer" || !mutable, "__init_stack_pointer must be immutable");
+                ensure!(name != "__stack_pointer" || mutable, "{file}: stack pointer must be mutable");
+                ensure!(name != "__init_stack_pointer" || !mutable, "{file}: __init_stack_pointer must be immutable");
                 ensure!(
                     constant_base || synthetic_globals[id as usize].1 == mutable,
-                    "global type mismatch for {name}"
+                    "{file}: global type mismatch for {name}"
                 );
                 synthetic_refs.push((*r, id));
             }
@@ -525,7 +528,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     let ty = bald_wasm_value_types::remap_value(import.ty, &type_maps[r.0])?;
                     // As in wasm-ld, the first reference names the import.
                     let index = if let Some(&index) = global_symbols.get(s.name) {
-                        ensure!(global_imports[index as usize].ty == ty, "global import type mismatch for {}", s.name);
+                        ensure!(global_imports[index as usize].ty == ty, clash("global import type"));
                         index
                     } else {
                         let import = import_spelling(opts, spelling(&import_names, s.name, import));
@@ -542,7 +545,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     let import = &o.tag_imports[s.index as usize];
                     let ty = type_maps[r.0][import.ty as usize];
                     let index = if let Some(&index) = tag_symbols.get(s.name) {
-                        ensure!(tag_imports[index as usize].1 == ty, "tag type mismatch for {}", s.name);
+                        ensure!(tag_imports[index as usize].1 == ty, clash("tag type"));
                         index
                     } else {
                         let import = import_spelling(opts, spelling(&import_names, s.name, import));

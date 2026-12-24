@@ -50,7 +50,7 @@ def plain : List Nat := [0,1,2,4,10,11,12,13,14,15,17,18,21,23,24,25,26,29,31,32
 def Accepted (l : List Nat) (obj : bald_input_types.ObjectFile) (x : LinkCrel.Record) (next : Option bald_elf_abi.Rela) : Prop :=
   x.code ∈ plain ∨ Single l x ∨ ∃ y, next = some y ∧ Call l obj x (row y)
 
-theorem bits (symbols : Bool) (c : Std.U8) (n : Nat)
+theorem type_bits (symbols : Bool) (c : Std.U8) (n : Nat)
     (is : c.val = Scan.Classes.spec n + if Scan.Classes.spec n ≠ 0 ∧ symbols then 128 else 0) :
     (n ∈ plain → c &&& 12#u8 = 0#u8) ∧ (n ∈ 19 :: 20 :: accesses → c &&& 12#u8 ≠ 0#u8) := by
   constructor
@@ -94,7 +94,7 @@ theorem no_slot (self : X86) (fixed_ : Fixed self) (symbols absolute : Bool)
     · rw [h]; decide
   obtain ⟨c,run,is⟩ := known self s.cx.obj s.rela (by rw [looks]; exact odds symbols _ legal)
   rw [looks] at is
-  obtain ⟨low,high⟩ := bits symbols c _ is
+  obtain ⟨low,high⟩ := type_bits symbols c _ is
   obtain ⟨b,noted,same⟩ : ∃ b, Noted c s a b ∧ keep b := by
     unfold Noted
     obtain ⟨b,note,same⟩ := quiet

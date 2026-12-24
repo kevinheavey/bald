@@ -1,5 +1,5 @@
 //! Reconstruct opaque LLVM summaries before deciding which lazy IR to compile.
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use bald_input_load::InputContext;
 use bald_input_scan::{is_bitcode, retain_llvm_summary_flags};
 use bald_input_types::{LazySym, LtoUnit, RawInput};
@@ -62,7 +62,8 @@ pub fn claim<'link>(
             if verbose {
                 let _ = writeln!(std::io::stderr(), "bald: reconstructing LLVM symbol summary for {}", unit.name);
             }
-            bald_llvm_irsymtab::bitstream::without_symbol_tables(unit.data)?
+            bald_llvm_irsymtab::bitstream::without_symbol_tables(unit.data)
+                .with_context(|| unit.name.to_owned())?
                 .map(|bytes| storage.retain(bytes).as_slice())
                 .unwrap_or(unit.data)
         } else {

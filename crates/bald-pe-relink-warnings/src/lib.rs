@@ -8,7 +8,7 @@ use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_warning::{GuardField, LoadConfig, Warning};
 use std::path::{Path, PathBuf};
 
-const MAGIC: &[u8; 8] = b"BPEWARN2";
+const MAGIC: &[u8; 8] = b"BPEWARN3";
 
 fn path(cache: &Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".pe-warnings")
@@ -83,6 +83,14 @@ pub fn replay_with_weak<'d>(
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
     let mut kept = Vec::new();
     for warning in recorded {
+        // A changed object that refers to an undefined name belongs in its report.
+        if let Warning::Undefined { symbol, .. } = warning
+            && let Some((name, _)) = changed
+                .iter()
+                .find(|(name, data)| has_symbol::<false>(name, data, |undefined| undefined == symbol.as_bytes()))
+        {
+            return Err(format!("{name} refers to {symbol}, which a full link reported undefined"));
+        }
         let names = (changed.iter().map(|c| c.0)).chain(removed.iter().copied());
         let mut named = names.filter(|name| !name.is_empty() && warning.mentions(name));
         let Some(first) = named.next() else {
@@ -97,7 +105,7 @@ pub fn replay_with_weak<'d>(
             kept.push(warning.clone());
             continue;
         }
-        let Warning::LocalImport { file, symbol, definer } = warning else {
+        let Warning::LocalImport { file, symbol, definer, .. } = warning else {
             return Err(refused());
         };
         let (file, symbol, definer) = (file.as_str(), symbol.as_str(), definer.as_str());
@@ -186,6 +194,7 @@ pub fn refresh_metadata<'a>(
             Warning::LoadConfig(LoadConfig::MissingLoadConfig | LoadConfig::NoDependentLoadFlags) => !configured,
             Warning::LoadConfig(LoadConfig::MissingGuardConfig | LoadConfig::NoGuardField(_)) => !guard[0],
             Warning::LocalImport { .. }
+            | Warning::Undefined { .. }
             | Warning::DuplicateWeak { .. }
             | Warning::MissingDebug { .. }
             | Warning::Other(_) => true,

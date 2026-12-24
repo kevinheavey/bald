@@ -1605,6 +1605,32 @@ fn a_shared_comdats_changed_rule_takes_a_full_link() {
     assert_full(&out, "grown ANY copy", "changes the COMDAT selection of `v`");
 }
 
+/// A LARGEST copy that a later, larger ANY copy displaced makes the choice one
+/// by size as much as a kept one does: once it is an ANY copy like the kept
+/// one, a full link keeps it, the first, and the sections associated with it.
+#[test]
+fn a_displaced_largest_copy_that_selects_any_takes_a_full_link() {
+    let Some(t) = P::with_tools() else { return };
+    let copy = |name: &str, rule: &str, pad: usize, value: u32| {
+        let entry = "call v\nleaq first(%rip), %rax\nmovl 4(%rax), %eax\nret\n.section .arr$a,\"dr\"\nfirst: .long 0\n";
+        let entry = if name == "a" { format!(".globl entry\nentry: {entry}") } else { String::new() };
+        cc(
+            &t,
+            &format!("{name}.s"),
+            &format!(
+                ".text\n.globl m{name}\nm{name}: call v\nret\n{entry}.section .text$x,\"xr\",{rule},v\n.globl v\n\
+                 v: .fill {pad}, 1, 0x90\nret\n.section .arr$b,\"dr\",associative,v\n.long {value}\n"
+            ),
+        )
+    };
+    let (a, b) = (copy("a", "largest", 0, 5), copy("b", "discard", 32, 6));
+    link(&t, &[&a, &b]);
+    copy("a", "discard", 32, 5);
+    let out = link(&t, &[&a, &b]);
+    assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-displaced"), 5);
+    assert_full(&out, "displaced copy", "changes the COMDAT selection of `v`");
+}
+
 /// `mb`, and a LARGEST copy of `v`.
 const LARGER: &str = ".text\n.globl mb\nmb: call v\nret\n.section .text$x,\"xr\",largest,v\n.globl v\nv: .fill 32, 1, 0x90\n\
                       movl $5, %eax\nret\n";

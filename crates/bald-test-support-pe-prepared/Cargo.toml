@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 bald-pe-delay-import.workspace = true
 bald-pe-import.workspace = true
+bald-pe-names.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-write-types.workspace = true

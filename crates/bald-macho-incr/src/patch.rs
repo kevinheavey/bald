@@ -262,6 +262,9 @@ pub fn patch(
     if let Some(name) = bald_macho_incr_exports::hidden_export(request.symbols.exported, &parsed) {
         return Err(format!("{name} is exported but hidden, which a full link warns about").into());
     }
+    if let Some(name) = bald_macho_incr_exports::unrecorded_alias(request.symbols.aliases, &state, &parsed) {
+        return Err(format!("a changed object names the alias {name}").into());
+    }
     let required: Vec<_> = roots.required().chain(entry_target).chain(init_target).collect();
     // A name the link must define (an alias target, an exported name) that
     // nothing defined would now select the member that defines it.

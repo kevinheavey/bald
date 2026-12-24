@@ -398,9 +398,17 @@ def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
   return (files,name,notes)
 
 /-- `-r` writes an object. -/
-private def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
+def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
   let (files,name,notes) ← job.members
   return (.object (← Disk.lift (LinkRelocatable.run job.finish name files)),notes)
+
+/-- The note for the build ID is still the last input. The claims about Bald tell it from the inputs of the command by this place. -/
+def Target.noted (o : LinkFinish.Options) : Target → ResultOf Unit
+  | .image (.regular r _) => match o.buildId with
+    | some id => Relr.Elf.need (r.options.script.isSome || (r.archives.isEmpty && r.regular.getLast?.any (LinkFinish.noteReads · id.size)))
+        "--build-id needs an input object"
+    | none => .ok ()
+  | _ => .ok ()
 
 /-- Stages 1 to 4 and the plan of the last one. -/
 def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Notes) := do
@@ -408,7 +416,9 @@ def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Note
     let (t,notes) ← join job
     return (t,{},notes)
   let p ← plan job
-  return (← Disk.lift p.target,p.stage,p.notes)
+  let t ← Disk.lift p.target
+  Disk.lift (t.noted job.finish)
+  return (t,p.stage,p.notes)
 
 /-- The complete output, written from nothing. -/
 def Target.fresh : Target → ResultOf ByteArray

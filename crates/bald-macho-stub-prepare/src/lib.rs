@@ -4,6 +4,7 @@
 
 use bald_macho_dylib::MachoDylib;
 use bald_macho_dylib_directives as directives;
+use bald_macho_dylib_search::is_public_location;
 use rustc_hash::FxHashSet;
 
 /// Apply directives after recording public locations, and process every stub's
@@ -38,6 +39,9 @@ pub fn prepare(
             }
         } else if !inlined.allowable_clients && public {
             implicit.push(split_inlined(dylib, inlined));
+        } else if !inlined.allowable_clients && is_public_location(&original) {
+            let exports = dylib.exports[inlined.exports].iter().cloned();
+            dylib.flat_inherited.extend(exports);
         }
     }
     if !strong.is_empty() {
@@ -47,6 +51,39 @@ pub fn prepare(
         dylib.thread_local_exports.retain(|name| !plain.contains(name.as_slice()));
     }
     (implicit, hidden, redirected)
+}
+
+/// Whether a stub's inlined `library` is one a program can link by itself.
+fn inlines_public(library: &bald_macho_dylib::Inlined) -> bool {
+    !library.allowable_clients && is_public_location(&library.install_name)
+}
+
+/// The exports of the public libraries a stub inlines and re-exports.
+pub fn inlined_public_exports(dylib: &MachoDylib) -> FxHashSet<Vec<u8>> {
+    (dylib.inlined.iter().filter(|library| library.reexported && inlines_public(library)))
+        .flat_map(|library| &dylib.exports[library.exports.clone()])
+        .cloned()
+        .collect()
+}
+
+/// Which of a stub's exports are those of inlined libraries that nothing
+/// re-exports, or of public ones, which are dylibs of their own; the public
+/// ones' names; and where the weak names of both lie.
+pub fn separate_inlined(
+    dylib: &MachoDylib,
+    implicit_dylibs: bool,
+) -> (Vec<bool>, FxHashSet<Vec<u8>>, Vec<std::ops::Range<usize>>) {
+    let (mut inlined, mut public, mut weak) = (vec![false; dylib.exports.len()], FxHashSet::default(), Vec::new());
+    for library in &dylib.inlined {
+        if !library.reexported || implicit_dylibs && inlines_public(library) {
+            inlined[library.exports.clone()].fill(true);
+            weak.push(library.weak_exports.clone());
+            if library.reexported {
+                public.extend(dylib.exports[library.exports.clone()].iter().cloned());
+            }
+        }
+    }
+    (inlined, public, weak)
 }
 
 /// Move a library a stub inlines out of the stub, into a dylib of its own.
@@ -91,6 +128,16 @@ fn own_plain_exports_of_merged_thread_locals(dylib: &MachoDylib) -> FxHashSet<Ve
         .collect()
 }
 
+/// Under `-flat_namespace`, note the exports `into` is about to absorb from a
+/// library that keeps them if it is linked in its own right: a dependency
+/// (`only_loaded`), or a public re-export, which a two-level link would give
+/// a load command of its own.
+pub fn inherit_flat(into: &mut MachoDylib, nested: &MachoDylib, only_loaded: bool) {
+    if only_loaded || nested.allowable_clients.is_empty() && is_public_location(&nested.install_name) {
+        into.flat_inherited.extend(nested.exports.iter().cloned());
+    }
+}
+
 /// Give `into` the exports of a private library it re-exports.
 pub fn absorb(into: &mut MachoDylib, nested: &mut MachoDylib) {
     let strong = strong_own_exports(into, &nested.weak_exports);
@@ -100,6 +147,7 @@ pub fn absorb(into: &mut MachoDylib, nested: &mut MachoDylib) {
     into.thread_local_exports.append(&mut nested.thread_local_exports);
     into.exports.append(&mut nested.exports);
     into.weak_exports.append(&mut nested.weak_exports);
+    into.flat_inherited.append(&mut nested.flat_inherited);
 }
 
 /// Own strong exports outrank weak copies reexported by this library.

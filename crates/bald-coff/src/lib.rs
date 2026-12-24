@@ -715,6 +715,16 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, Sym
         (ObjectHeader::from(h), off, SymbolFormat::Regular)
     };
     if header.machine != IMAGE_FILE_MACHINE_UNKNOWN && !bald_coff_types::is_object_machine(header.machine) {
+        // Another format's archive member: its first bytes are no machine.
+        let format = match data[..4] {
+            [0x7f, b'E', b'L', b'F'] => Some("ELF"),
+            [0xcf, 0xfa, 0xed, 0xfe] => Some("Mach-O"),
+            [0, b'a', b's', b'm'] => Some("WebAssembly"),
+            [..] => None,
+        };
+        if let Some(format) = format {
+            bail!("{name}: not a COFF object, but {format}");
+        }
         return Err(bald_error::unsupported(format!("{name}: unsupported COFF machine {:#06x}", header.machine)));
     }
     Ok((header, sec_off, symbol_format))

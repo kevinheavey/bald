@@ -55,6 +55,10 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     if elf.linking.retain_symbols.is_some() {
         return Some("re-placement requires an unfiltered global symbol table");
     }
+    // The numbers count over all the objects' locals.
+    if elf.linking.z_flags.unique_locals {
+        return Some("-z unique-symbol is not re-placed");
+    }
     // The report reads every placed code section's flags, new ones included.
     if elf.linking.z_flags.cet.execute_only_report != bald_args_elf::CetReport::None {
         return Some("-z execute-only-report is not re-placed");

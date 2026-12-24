@@ -6,12 +6,14 @@ use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_pe::pe::{P, export_rva, read_at_rva, stderr, tools};
 use std::process::Command;
 
-const STEPS: [&str; 6] = [
+const STEPS: [&str; 7] = [
     "int g(void){return 7;} int v = 3;",
     "__declspec(dllexport) int g(void){return 7;} int v = 3;",
     "__declspec(dllexport) int g(void){return 8;} __declspec(dllexport) int v = 4; \
      __declspec(dllexport) int h(void){return 9;}",
     "int g(void){return 8;} __declspec(dllexport) int v = 5;",
+    // The same exports, one of which moves as it grows.
+    "int g(void){return 8;} __declspec(dllexport) int v[99] = {6};",
     "#pragma comment(linker, \"/export:alias=g\")\nint g(void){return 6;} int v = 5;",
     "int g(void){return 6;} int v = 5;",
 ];
@@ -58,8 +60,8 @@ fn changed_export_directives_patch_the_table_and_import_library() {
                 image.windows(6).filter(|bytes| bytes == b"t.dll\0").count()
             };
             assert_eq!(tables("app"), tables("fresh"), "{target} {step}: an old export table is left");
-            if (2..4).contains(&step) {
-                let value = [4u32, 5][step - 2];
+            if (2..5).contains(&step) {
+                let value = [4u32, 5, 6][step - 2];
                 assert_eq!(read_at_rva(&image, export_rva(&image, "v"), 4), value.to_le_bytes(), "{target} {step}");
             }
         }

@@ -92,6 +92,9 @@ fn ledgers_bind_generation_output_and_every_encoded_byte() {
     }
 }
 pub fn save(par: &bald_par::Par, cache: CacheCommit<'_>, loaded: &Loaded<'_>, members: &[(String, u64)]) {
+    if members.is_empty() {
+        return;
+    }
     let write = || -> Option<()> {
         let output = bald_fast_relink_commit::patched_identity(par, cache, cache.output_path()?, None)?;
         let mut data = scope(loaded.generation, output);

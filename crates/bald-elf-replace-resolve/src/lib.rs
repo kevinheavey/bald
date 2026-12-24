@@ -256,6 +256,9 @@ pub fn resolve<'a>(
                     return Err(format!("a full link has the loader give the address of {name}, a protected export"));
                 }
                 let import = target.import.and_then(|_| imports.get(&name).or_else(|| imports.preemptible(&name)));
+                if import.is_some() && options.shared.is_some() && machine.binds_directly(rela.kind) {
+                    return Err("a direct call of a function the loader binds is one a full link refuses".into());
+                }
                 if let Some(import) = import
                     && machine.calls(rela.kind, executable, bytes, rela.offset)?
                 {

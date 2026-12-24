@@ -34,6 +34,7 @@ bald-layout-merge-types.workspace = true
 bald-parallel-write.workspace = true
 bald-performance-policy.workspace = true
 
+bald-layout-script-bounds.workspace = true
 bald-layout-symbol-range.workspace = true
 
 [lints]

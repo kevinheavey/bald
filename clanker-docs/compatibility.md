@@ -1261,6 +1261,10 @@ copy, as on x86-64, and a PIE's pointer to its own IFUNC gets `R_X86_64_IRELATIV
 PIE's code that takes such a function's address gets the PLT entry too, so that all its
 pointers are equal. GNU ld 2.42 gives them different addresses.
 
+GNU mode treats two more things as on x86-64: in an executable `_TLS_MODULE_BASE_` is
+the end of the TLS block, and at a fixed address the GOT slot of an own IFUNC that code
+or data names directly holds its PLT entry.
+
 The Linux x32 vDSO places its data pages below the image. A script symbol
 set to `. - 4096` at address zero stays negative for RIP-relative arithmetic
 and appears as `0xfffff000` in the ELF32 symbol table. An explicit positive
@@ -1304,7 +1308,11 @@ prefix and takes three bytes when replaced by a NOP.
   output and in an executable's writable data (an i386 PIC PLT entry needs
   %ebx, so its address is useless elsewhere); only an executable's read-only
   reference gets a canonical PLT entry or copy. GNU mode's `-z nocopyreloc`
-  uses symbolic records instead.
+  uses symbolic records instead. A direct call (`R_386_PC32`) to the function
+  changes nothing: GNU ld 2.42 and 2.44 then store the PLT entry's address in
+  writable data without publishing it, so the pointer differs from the
+  library's own. Only if code takes the address by `R_386_PC32` does GNU mode
+  store the PLT entry too, to keep the two equal.
 - A PIC image's pointer to its own IFUNC is `R_386_IRELATIVE` in GNU mode (with an
   addend, the stub's address), and `R_386_GOTOFF` or PC-relative references to it are
   refused. As ld.lld, Bald makes the `.iplt` stub the address, which `@GOTOFF` code from
@@ -1662,7 +1670,9 @@ prefix and takes three bytes when replaced by a NOP.
 - **Auto-import.** `--enable-runtime-pseudo-reloc-v1` is refused unless a
   later pseudo-relocation option overrides it, as GNU ld's last one wins.
   ARM64 split instruction relocations cannot be auto-imported (use
-  `__declspec(dllimport)` or `.refptr`).
+  `__declspec(dllimport)` or `.refptr`). GNU modes take image-relative
+  fields, as GNU ld does and LLD does not. Section numbers and
+  section-relative fields are refused; GNU ld links them to wrong values.
 - **Librarian mode.** `lld-link /lib` is refused; use `llvm-lib`.
 - **COMDAT** size mismatches are an error in every PE driver (GNU ld only
   warns).
@@ -1938,6 +1948,9 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   symbols are not scanned. A site near the start of an input section larger
   than the branch range gets its stub right before that section, where lld
   puts it after the section and reaches it through range-extension thunks.
+  A sequence whose second instruction loads the SIMD register of the ADRP's
+  number (`adrp x0; ldr q0, [x3]`) is fixed too, as in GNU ld; LLD 23 takes
+  the load to write x0.
 - Erratum stubs follow the last code of an output section, not a table that a
   script puts behind it (`.fini_array` between symbols in `.text`), which a
   program would walk into.
@@ -2118,17 +2131,16 @@ word width, as in mold; `R_LARCH_64` in allocated sections is refused and
   `GOTPC`, `TLS_GD_32`, `TLS_LD_32`, `TLS_LDO_32`, `TLS_IE_32`, `TLS_LE_32`,
   `NONE`, and the branches and literal loads `-mrelax` objects mark
   (`R_SH_IND12W`, whose addend already omits the CPU's four-byte PC bias,
-  and `DIR8W*`). Others (`R_SH_GOTPLT32`) are refused, as is `TLS_LE_32` in
-  shared libraries. Nothing is relaxed.
+  and `DIR8W*`). `R_SH_GOTPLT32` names the address slot, as `GOT32` does.
+  Others are refused, as is `TLS_LE_32` in shared libraries. Nothing is
+  relaxed.
 - **Import addresses.** Non-PIE executables use canonical PLT entries and
   copies. In a PIE, import addresses are symbolic text relocations, which
   the toolchain's own `Scrt1.o` needs, so SH-4 defaults to `-z notext` in
   both ELF drivers; an explicit `-z text` refuses them.
 - **TLS**: No descriptors; executables keep GD/LD sequences (GNU ld relaxes
   them).
-- **Not supported**: IFUNC, FDPIC objects, absolute `.eh_frame` pointers in
-  PIC output.
-- C++ is untested (no SH `g++` available).
+- **Not supported**: IFUNC, FDPIC objects.
 
 ## ppc64le ELF
 
@@ -2172,6 +2184,9 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   them goes through a stub that moves r2. Such a call needs its `nop`, unless
   the callee uses no TOC pointer. The link is laid out with one TOC first and
   again when 16-bit offsets do not reach (`bald-ppc64-toc-plan`); others pay
+  nothing. Where several TOCs may be needed (over 32 KiB of `.toc`),
+  `--icf` folds code that has relocations only within one file: another
+  file's calls have no `nop`, and its ELFv1 descriptors another TOC pointer.
   nothing. LLD 23 only sorts small-model `.toc` sections first and refuses
   what still does not fit, and so does LLD mode.
   Refused as out of range in GNU mode: one object needing more than 64 KiB
@@ -2274,10 +2289,10 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   refused.
 - **TLS**: no descriptors. Executables keep GD/LD sequences (GNU ld relaxes
   them); static executables keep GD with module 1.
-- **Not supported**: IFUNC, absolute `.eh_frame` pointers in PIC output,
-  `R_68K_GNU_VTINHERIT`/`VTENTRY`.
-- Two different CPU variants in `e_flags` are refused.
-- C++ is untested (no m68k `g++`).
+- **Not supported**: IFUNC, `R_68K_GNU_VTINHERIT`/`VTENTRY`.
+- `e_flags` merge as in GNU ld: ColdFire variants one CPU could run take the
+  larger instruction set and every unit used, and CPU32 with Fido is Fido.
+  Other different CPU variants are refused.
 
 ## 32-bit PowerPC ELF (big-endian)
 
@@ -2295,8 +2310,11 @@ refused.
   entries). IFUNC stubs are 36 bytes with `R_PPC_IRELATIVE` in `.rela.dyn`;
   a PIC word naming an IFUNC points at its stub (GNU ld puts the IRELATIVE on
   the word).
-- **TLS**: No sequences are rewritten (as mold; GNU ld relaxes GD/LD in
-  executables); static `tls_index` names module 1.
+- **TLS**: GNU mode rewrites no sequences (as mold; GNU ld relaxes GD/LD in
+  executables). LLD mode rewrites GD and IE accesses to local variables in
+  executables, but not `-fno-plt` GD calls, which it refuses. Like LLD, it
+  breaks GD calls that lack an `R_PPC_TLSGD` marker. Static `tls_index`
+  names module 1.
 - **Not supported** (nor in mold): BSS PLT (`-mbss-plt`), small data
   (`R_PPC_SDAREL16`, `-msdata`), `SECTOFF*`, `GOT_DTPREL16*`, `R_PPC_EMB_*`.
   C++ and static PIE are untested.

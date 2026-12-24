@@ -252,13 +252,7 @@ pub fn complete<'a>(
                 None => Old::default(),
             };
             old.takes = takes;
-            changed.push(Changed {
-                key,
-                rekey: None,
-                hash: bald_input_fingerprint::probe_hash(held.data),
-                object,
-                old,
-            });
+            changed.push(Changed { key, hash: bald_input_fingerprint::probe_hash(held.data), object, old });
         }
     }
 }

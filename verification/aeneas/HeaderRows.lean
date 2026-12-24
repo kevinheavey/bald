@@ -114,7 +114,7 @@ structure Fits (l : ElfHeaderLayout) (n : Nat) : Prop where
   table : 64 + 56 * l.phnum.val ≤ n
   sections : ∀ (id : Std.U32) x, l.gnu_property_sec = some id ∨ l.eh_hdr_sec = some id ∨ l.sframe_sec = some id →
     l.outsecs.val[id.val]? = some x → x.offset.val + x.size.val ≤ n
-  nodes : ∀ x ∈ l.outsecs.val, bound l.paged x → x.offset.val + (if x.sh_type.val = 8 then 0 else x.size.val) ≤ n
+  nodes : ∀ x ∈ l.outsecs.val, bound l.paged x → x.sh_type.val ≠ 8 → x.offset.val + x.size.val ≤ n
   notes : ∀ x ∈ l.note_segments.val, x.offset.val + x.size.val ≤ n
   tls : ∀ t, l.tls = some t → t.offset.val + t.filesz.val ≤ n
   /-- The loader protects whole pages. No bytes that a program writes or runs share the first one, and the range starts
@@ -353,23 +353,28 @@ theorem bind_row (x : Section) (mem : x ∈ l.outsecs.val) : ∃ o, bald_layout_
       · simpa [c_] using h n
     refine pick _ _ _ _ _ fun w => pick _ _ _ _ _ fun e => ?_
     have own := fun n fits => own n fits (by simp [a,b])
-    have done (r : Phdr) (h : r.p_type = t) (off : r.p_offset = x.offset) (size : r.p_filesz.val = if x.sh_type.val = 8 then 0 else x.size.val) :
+    have done (r : Phdr) (h : r.p_type = t)
+        (place : (x.sh_type.val = 8 ∧ r.p_offset.val + r.p_filesz.val = 0) ∨ (x.sh_type.val ≠ 8 ∧ r.p_offset = x.offset ∧ r.p_filesz = x.size)) :
         one (some r) = (if (x.flags &&& bald_layout_mbind.FLAG != 0#u64 && x.size != 0#u64) then 1 else 0) ∧
         ∀ q, some r = some q → ∀ p, Held l {q with p_paddr := p} :=
-      ⟨by simp [one,a,b],by rintro q ⟨⟩ p; exact ⟨quiet _ h,fun n fits => by have := own n fits; simp only [off,size]; exact this⟩⟩
+      ⟨by simp [one,a,b],by rintro q ⟨⟩ p; exact ⟨quiet _ h,fun n fits => by
+        rcases place with ⟨_,none_⟩ | ⟨bits,off,size⟩
+        · exact none_.trans_le (Nat.zero_le _)
+        · simp only [off,size]
+          exact own n fits bits⟩⟩
     have kind : (x.sh_type = bald_elf_types.SHT_NOBITS) ↔ x.sh_type.val = 8 := by
       rw [UScalar.eq_equiv]; simp [bald_elf_types.SHT_NOBITS]
     by_cases z : x.sh_type = bald_elf_types.SHT_NOBITS
     · simp only [z,ite_true]
-      erw [bind_ok]
+      erw [bind_ok,bind_ok]
       by_cases u : (x.flags &&& 1024#u64 != 0#u64) = true
       · simp only [u,ite_true]
-        exact ⟨_,rfl,done _ rfl rfl ((ite_eq_left (kind.mp z)).symm)⟩
+        exact ⟨_,rfl,done _ rfl (.inl ⟨kind.mp z,rfl⟩)⟩
       · simp only [u,ite_false]
-        exact ⟨_,rfl,done _ rfl rfl ((ite_eq_left (kind.mp z)).symm)⟩
+        exact ⟨_,rfl,done _ rfl (.inl ⟨kind.mp z,rfl⟩)⟩
     · simp only [z,ite_false]
-      erw [bind_ok]
-      exact ⟨_,rfl,done _ rfl rfl ((ite_eq_right (mt kind.mpr z)).symm)⟩
+      erw [bind_ok,bind_ok]
+      exact ⟨_,rfl,done _ rfl (.inr ⟨mt kind.mpr z,rfl,rfl⟩)⟩
 
 def nodes (l : ElfHeaderLayout) : Nat := (l.outsecs.val.filter (bound l.paged)).length
 

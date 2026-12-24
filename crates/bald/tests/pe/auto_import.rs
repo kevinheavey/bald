@@ -384,7 +384,7 @@ fn arm64_auto_import_supports_pointer_fields_and_rejects_split_instructions() {
 }
 
 #[test]
-fn explicit_imports_need_no_runtime_and_image_relative_auto_imports_are_rejected() {
+fn explicit_imports_need_no_runtime_and_section_relative_auto_imports_are_rejected() {
     let Some((t, lib)) = provider(&["values DATA", "function"]) else { return };
     let direct = t.cc(
         "explicit.c",
@@ -414,7 +414,7 @@ fn explicit_imports_need_no_runtime_and_image_relative_auto_imports_are_rejected
     entry:
         ret
         .data
-        .long values@IMGREL
+        .secrel32 values
     ",
     );
     let rejected = run_err(&mut link(&t, &[&relative, &lib], &[]));

@@ -267,3 +267,96 @@ fn pie_pointers_to_own_ifuncs_are_relocated() {
         assert!(kinds == [37] || kinds == [8], "{linker:?} leaves the pointer to {kinds:?}");
     }
 }
+
+/// A fixed-address program takes its own indirect function's address from a
+/// read-only word and from the GOT. Both name the PLT entry: Bald's GOT slot
+/// held the resolver's answer, so the two pointers compared unequal.
+#[test]
+fn fixed_address_words_and_got_loads_share_one_ifunc_address() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy", "readelf"], true) else { return };
+    let obj = t.obj_for(
+        "main",
+        TARGET,
+        &[],
+        ".text\n.globl _start\n_start: addl pick@GOTPCREL(%rip), %eax\ncall pick@PLT\n\
+         .globl pick\n.type pick, @gnu_indirect_function\npick: ret\n\
+         .section .rodata,\"a\"\n.long pick\n",
+    );
+    for linker in [gnu_ld(), t.bald("ld.bfd"), t.bald("ld.lld")] {
+        t.link_ok(&linker, &["-melf32_x86_64", "-static", &obj]);
+        let code = t.dump(".text");
+        let address = word(&t.dump(".rodata"));
+        let loaded = if code[0] == 0x03 {
+            // The slot's address follows from the field at byte 2 of the load.
+            let slot = (t.symbol_value("_start") as u32).wrapping_add(6).wrapping_add(word(&code[2..]));
+            let got = t.readelf("-SW");
+            let start = got
+                .lines()
+                .find_map(|line| line.split_once("] .got ")?.1.split_whitespace().nth(1))
+                .map(|start| u32::from_str_radix(start, 16).unwrap());
+            start
+                .and_then(|start| slot.checked_sub(start))
+                .and_then(|offset| t.dump(".got").get(offset as usize..).filter(|rest| rest.len() >= 4).map(word))
+        } else {
+            // Relaxed to an immediate: `addl $pick, %eax`.
+            Some(word(&code[2..]))
+        };
+        assert_eq!(loaded, Some(address), "{linker:?}: the GOT load and the word name one address");
+    }
+}
+
+/// `_TLS_MODULE_BASE_` and `x@dtpoff` relax together, as GCC's `gnu2` dialect
+/// uses them. GNU mode subtracted the TLS block's size in both, so the code
+/// reached memory before the block.
+#[test]
+fn relaxed_module_base_and_offset_add_up_to_the_thread_offset() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy"], true) else { return };
+    let obj = t.obj_for(
+        "tls",
+        TARGET,
+        &[],
+        ".text\n.globl _start\n_start:\nleaq _TLS_MODULE_BASE_@tlsdesc(%rip), %rax\n\
+         call *_TLS_MODULE_BASE_@tlscall(%eax)\nmovl x@dtpoff(%rax), %ecx\n\
+         .section .tdata,\"awT\",@progbits\n.quad 0\nx: .long 5\n\
+         .section .tbss,\"awT\",@nobits\n.zero 20\n",
+    );
+    for linker in [gnu_ld(), t.bald("ld.bfd"), t.bald("ld.lld")] {
+        for mode in [&["-static"][..], &["-pie"]] {
+            t.link_ok(&linker, &[&["-melf32_x86_64", &obj][..], mode].concat());
+            let code = t.dump(".text");
+            assert_eq!(code[..3], [0x48, 0xc7, 0xc0], "movq $base, %rax");
+            let field = word(&code[code.len() - 4..]);
+            assert_eq!(word(&code[3..]).wrapping_add(field) as i32, 8 - 32, "{linker:?} {mode:?}");
+        }
+    }
+}
+
+/// RELR takes a word's addend from the word. A PIE's pointers to a copied
+/// variable and to a function with a PLT entry held zero, so they pointed at
+/// the start of the image.
+#[test]
+fn packed_relative_words_hold_the_address_of_a_copy_or_plt_entry() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy", "readelf"], true) else { return };
+    let lib = x32_library(&t);
+    let obj = t.obj_for(
+        "main",
+        TARGET,
+        &[],
+        ".text\n.globl _start\n_start: movl d(%rip), %eax\nleal f(%rip), %ecx\nret\n\
+         .data\n.balign 4\n.long d, f\n",
+    );
+    for linker in [t.bald("ld.bfd"), t.bald("ld.lld")] {
+        let args = ["-melf32_x86_64", "-pie", "-z", "pack-relative-relocs", "-dynamic-linker", "/ld.so", &obj, &lib];
+        t.link_ok(&linker, &args);
+        assert!(!t.dump(".relr.dyn").is_empty(), "{linker:?} packs the words");
+        let data = t.dump(".data");
+        let code = t.dump(".text");
+        let start = t.symbol_value("_start") as u32;
+        assert_eq!(word(&data), start.wrapping_add(6).wrapping_add(word(&code[2..])), "{linker:?}: the copy");
+        assert_eq!(
+            word(&data[4..]),
+            start.wrapping_add(12).wrapping_add(word(&code[8..])),
+            "{linker:?}: the PLT entry"
+        );
+    }
+}

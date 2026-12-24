@@ -4,8 +4,7 @@
 
 use anyhow::Result;
 use bald_binary_read::endian::Endian;
-use bald_elf_abi::{Rela, Sym};
-use bald_elf_types::STT_SECTION;
+use bald_elf_abi::Rela;
 use bald_gc_edges::GcEdge;
 use bald_input_types::{ObjectFile, SymbolId};
 use bald_reloc_records::bounds::Walked;
@@ -50,15 +49,6 @@ impl EdgeFilter {
         *key = edge;
         true
     }
-}
-
-/// Whether a relocation against a local symbol names an unsigned offset in
-/// its SHF_MERGE section.
-#[inline]
-fn names_offset(sym: &Sym, addend: i64) -> bool {
-    let addend = if sym.sym_type() == STT_SECTION { addend } else { 0 };
-    let offset = sym.st_value as i128 + addend as i128;
-    offset >= 0 && offset <= u64::MAX as i128
 }
 
 /// The edge of a relocation against `symbol`: the symbol itself if it is
@@ -232,20 +222,13 @@ fn is_frame_name(name: &[u8]) -> bool {
 /// One `.eh_frame` section: its records, and the edges that do not depend on
 /// a function.
 fn scan_frames<S: Sink>(obj: &ObjectFile<'_>, si: usize, relas: &Relocations<'_>, sink: &mut S) -> Result<(u32, u64)> {
-    // The fixpoint applies FDE edges conditionally. Only
-    // a relocation in a zero terminator adds an ordinary
-    // retaining edge. Local merge-root records below share
-    // this edge slice only so the persistent cache retains
-    // them; their container mark is harmless because merge
-    // sections are never swept as whole sections.
+    // The fixpoint applies FDE edges conditionally. Only a relocation in a
+    // zero terminator adds an ordinary edge: a script can keep `.eh_frame`
+    // itself, which must not keep what the records of dead functions name.
     let data = obj.section_bytes(si)?;
-    // Fragment GC's roots from unwind relocations, taken
-    // while the stream is hot. Deliberately conservative
-    // over every input FDE; dead-FDE filtering happens
-    // independently in the unwind rebuilder.
     let maxima = match *relas {
-        Relocations::Full(rows) => merge_edges(obj, rows, sink),
-        Relocations::Compact(rows) => merge_edges(obj, rows, sink),
+        Relocations::Full(rows) => table_maxima(rows),
+        Relocations::Compact(rows) => table_maxima(rows),
     };
     // A tool may reorder relocations. Sort that rare
     // stream once: partitioning an unsorted view can
@@ -293,7 +276,10 @@ fn scan_record<R: Row, S: Sink>(
     cies: &mut Personalities,
     sink: &mut S,
 ) -> usize {
-    let from = first_from(rows, cursor, record.offset());
+    // An FDE's first field to relocate is its function's address. SH's
+    // `as --relax` puts alignment markers in front of it.
+    let fields = if record.is_fde() { record.id_offset() + 4 } else { record.offset() };
+    let from = first_from(rows, cursor, fields);
     let to = first_from(rows, from, record.end());
     if record.is_cie() {
         scan_cie(obj, rows, from, to, record.offset(), cies, sink);
@@ -431,29 +417,13 @@ impl Row for CompactRela {
     }
 }
 
-/// Notes the merge sections that relocations against local symbols reach, and
-/// returns the largest symbol index and offset in the table.
-fn merge_edges<R: Row, S: Sink>(obj: &ObjectFile<'_>, rows: &[R], sink: &mut S) -> (u32, u64) {
+/// The largest symbol index and offset in the table.
+fn table_maxima<R: Row>(rows: &[R]) -> (u32, u64) {
     let mut maxima = (0, 0);
     for row in rows {
-        let rela = row.rela();
-        merge_edge(obj, rela, sink);
-        maxima = widen(maxima, rela);
+        maxima = widen(maxima, row.rela());
     }
     maxima
-}
-
-#[inline]
-fn merge_edge<S: Sink>(obj: &ObjectFile<'_>, rela: Rela, sink: &mut S) {
-    let index = rela.sym() as usize;
-    if index < obj.first_global
-        && index < obj.symbols.len()
-        && let Some(section) = obj.sym_real_section(index)
-        && obj.sec_class[section.index()].merge()
-        && names_offset(&obj.symbols[index], rela.r_addend)
-    {
-        sink.edge(GcEdge::local(section));
-    }
 }
 
 /// The edges of one table, each noted at least once and seldom twice, and

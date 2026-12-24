@@ -92,6 +92,40 @@ fn removing_required_names_cannot_leave_stale_entry_or_initializer_metadata() {
     }
 }
 
+/// Patching the object of an `-alias`'s target dropped the alias from the
+/// record: a later object could then define the name again unreported, or
+/// have its reference bound to a library's name instead.
+#[test]
+fn aliases_still_take_their_names_after_their_target_is_patched() {
+    let p = Project::new();
+    std::fs::write(
+        p.dir().join("lib.tbd"),
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/lib.dylib'\nexports:\n  \
+         - targets: [ arm64-macos ]\n    symbols: [ _alias ]\n...\n",
+    )
+    .unwrap();
+    let flags = [DYLIB, &["-alias", "_target", "_alias", "other.o", "lib.tbd"]].concat();
+    let target = |body: &str| p.compile("edit", &format!(".text\n.globl _target\n_target: {body}ret\n"));
+    let other = ".text\n.globl _other\n_other: ret\n";
+    for (edit, duplicate) in [(".globl _alias\n_alias: ret\n", true), (".data\n.quad _alias\n", false)] {
+        p.compile("other", other);
+        target("");
+        p.ok(&flags, false);
+        target("nop\n");
+        let log = p.ok(&flags, false);
+        assert!(log.contains("patch-link:"), "{log}");
+        p.compile("other", &format!("{other}{edit}"));
+        let output = p.link(&flags, false);
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), !duplicate, "{log}");
+        if duplicate {
+            assert!(log.contains("duplicate symbol: _alias"), "{log}");
+        } else {
+            assert!(!log.contains("patch-link:"), "{log}");
+        }
+    }
+}
+
 #[test]
 fn added_exports_and_retained_symbols_are_live_across_repeated_patches() {
     for (flags, attributes) in [
@@ -291,14 +325,18 @@ fn patches_do_not_hide_warnings_a_changed_object_brings() {
     assert!(log.contains("newer than target minimum"), "{log}");
 }
 
-/// Nor does it repeat one that it finds in the command line for itself.
+/// Nor does it repeat one that the edit put right, or that it reads the
+/// command line for itself.
 #[test]
 fn relinks_report_each_warning_that_still_holds_once() {
     let warnings =
         |log: &str| log.lines().filter(|line| line.contains("warning: ")).map(str::to_owned).collect::<Vec<_>>();
     let without = ".text\n.globl _f\n_f: mov w0,#1\nret\n.subsections_via_symbols\n";
     let with = ".text\n.globl _f\n_f: mov w0,#2\nret\n.globl _base\n_base: mov w0,#3\nret\n.subsections_via_symbols\n";
-    for (options, before, after) in [(["-rpath", "/a", "-rpath", "/a"].as_slice(), "duplicate -rpath", 1)] {
+    for (options, before, after) in [
+        (["-alias", "_base", "_alias"].as_slice(), "undefined base symbol", 0),
+        (&["-rpath", "/a", "-rpath", "/a"], "duplicate -rpath", 1),
+    ] {
         let p = Project::new();
         let flags = [DYLIB, options].concat();
         p.compile("edit", without);

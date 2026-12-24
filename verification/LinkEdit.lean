@@ -155,9 +155,10 @@ def decode (b : ByteArray) : ResultOf Object := do
           rows := rows.push ⟨f.address b p,kind,sym,heldAddend f b target (f.address b p)⟩
       else
         let t ← LinkReference.StaticRelocations.decodeTable b s
+        let (held,target) ← if t.hasAddends || t.rows.isEmpty then pure (b,target) else LinkReference.StaticRelocations.opened b target
         for r in t.rows do
           let r ← if t.hasAddends then pure r else do
-            pure {r with addend := ← LinkReference.StaticRelocations.implicitWord b target r}
+            pure {r with addend := ← LinkReference.StaticRelocations.implicitWord held target r}
           rows := rows.push ⟨r.offset,r.code,r.symbol,r.addend⟩
       need (rows.all (·.sym < symbols.size)) "relocation symbol out of range"
       relocs := relocs.set! pos rows

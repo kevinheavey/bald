@@ -266,7 +266,7 @@ guard_titles=(
 )
 guard_pids=()
 uv run --managed-python --no-project --with mypy==2.4.1 mypy --warn-unreachable \
-    --cache-dir=target/elf-mypy scripts/elf_facts.py scripts/elf_verify.py >"$guard_dir/0.log" 2>&1 &
+    --cache-dir=target/elf-mypy scripts/elf_facts.py scripts/elf_verify.py scripts/elf_inputs.py >"$guard_dir/0.log" 2>&1 &
 guard_pids+=($!)
 uv run --managed-python --script scripts/check-crate-size.py >"$guard_dir/1.log" 2>&1 &
 guard_pids+=($!)

@@ -345,3 +345,109 @@ fn a_script_with_the_toc_in_the_got_links() {
     let output = Command::new(p.qemu).arg(&image).output().unwrap();
     assert_eq!(output.status.code(), Some(6), "{output:?}");
 }
+
+/// A function that needs r2 does not stand in for another file's: that file's
+/// calls of it have no `nop`, and its ELFv1 descriptor has another TOC pointer.
+#[test]
+fn identical_functions_stay_with_their_tocs() {
+    each(|p| {
+        let file = |n: u32| {
+            let source = format!(
+                "int atoi(const char *);\n\
+                 static __attribute__((noinline)) int help(const char *p) {{ return atoi(p) + 1; }}\n\
+                 int own{n} = {n}; int (*pointer{n})(const char *) = help;\n\
+                 __attribute__((noinline)) int twice{n}(const char *p) {{ return help(p) * own{n}; }}"
+            );
+            p.small(&format!("file{n}.c"), &source, &["-fPIE", "-ffunction-sections"])
+        };
+        let main = "#include <stdio.h>\nextern int (*pointer1)(const char *), (*pointer2)(const char *);\n\
+                    int twice1(const char *), twice2(const char *);\n\
+                    int main(void) { printf(\"%d %d %d %d\\n\", twice1(\"5\"), twice2(\"5\"), pointer1(\"7\"), pointer2(\"7\")); }";
+        let objects = [p.small("main.c", main, &["-fPIE"]), file(1), file(2)];
+        for mode in ["-static", "-pie"] {
+            let inputs = objects.each_ref().map(PathBuf::as_path);
+            let image = p.link(p.target.gcc, &[mode, "-Wl,--icf=all"], &inputs, "folded");
+            assert_eq!(p.output(&image), "6 12 8 8\n", "{mode}");
+        }
+    });
+}
+
+/// A function that only branches on a condition to one that uses r2 needs
+/// its TOC pointer too.
+#[test]
+fn a_conditional_branch_needs_the_toc_pointer() {
+    conditional_branch(".align 3");
+}
+
+/// Copied GOT slots are aligned before a `.toc` that is not.
+#[test]
+fn unaligned_toc_sections_start_a_toc() {
+    conditional_branch("");
+}
+
+fn conditional_branch(align: &str) {
+    let Some(p) = Cross::new(&LE) else { return };
+    let assembly = format!(
+        " .abiversion 2
+ .section .toc,\"aw\"
+ {align}
+ .space 40001
+ .text
+ .globl either
+ .type either,@function
+either: cmpdi 3,0
+ beq other
+ li 3,1
+ blr
+ .size either,.-either
+ .section .text.other,\"ax\"
+ .type other,@function
+other: addis 2,12,(.TOC.-other)@ha
+ addi 2,2,(.TOC.-other)@l
+ .localentry other,.-other
+ ld 3,shared@got(2)
+ lwa 3,0(3)
+ blr
+"
+    );
+    let source = write_fixture(p.t.path("either.s"), assembly);
+    let object = source.with_extension("o");
+    Command::new(LE.gcc).arg("-c").input_output(source, &object).checked_as("PPC64 assembler");
+    let main = "#include <stdio.h>\nint shared = 77; int either(long);\n\
+                int main(void) { printf(\"%d %d\\n\", either(0), either(1)); }";
+    for (mode, compile) in [("-static", "-fno-pie"), ("-pie", "-fPIE")] {
+        let main = p.small("main.c", main, &[compile]);
+        let image = p.link(LE.gcc, &[mode], &[&main, &object], "conditional");
+        assert_eq!(p.output(&image), "77 1\n", "{mode}");
+    }
+}
+
+/// GNU ld's own script puts `.toc` into `.got`. Thread-local data that
+/// overlaps `.got` on paper is not what the TOC pointers have to reach.
+#[test]
+fn thread_local_data_is_no_toc() {
+    each(|p| {
+        let ld = p.target.gcc.replace("gcc", "ld");
+        let output = Command::new(ld).arg("--verbose").output().expect("run GNU ld");
+        let text = String::from_utf8(output.stdout).unwrap();
+        let rule = "==================================================\n";
+        let script = write_fixture(p.t.path("default.ld"), text.split(rule).nth(1).expect("GNU ld's script"));
+        let main = "#include <stdio.h>\n__thread char big[50000]; int other(void);\n\
+                    int main(void) { big[49999] = 1; printf(\"%d %d\\n\", big[49999], other()); }";
+        let other = "__thread char more[20000]; int value = 2;\n\
+                     int other(void) { more[19999] = value; return more[19999] + value; }";
+        let objects = [("main.c", main, "medium"), ("other.c", other, "small")].map(|(name, source, model)| {
+            let source = write_fixture(p.t.path(name), source);
+            let object = source.with_extension("o");
+            Command::new(p.target.gcc)
+                .args(["-O1", "-fno-pie", "-c", &format!("-mcmodel={model}")])
+                .input_output(source, &object)
+                .checked_as("PPC64 compiler");
+            object
+        });
+        let inputs = objects.each_ref().map(PathBuf::as_path);
+        let script = format!("-Wl,-T,{}", script.display());
+        let image = p.link(p.target.gcc, &["-no-pie", &script], &inputs, "scripted");
+        assert_eq!(p.output(&image), "1 4\n");
+    });
+}

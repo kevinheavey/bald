@@ -664,8 +664,15 @@ The suite replaced 377 Kani harnesses:
   sections, and their permissions are the union of what the sections need. File contents
   never follow zero-filled memory directly. If NOBITS sections are writable, no
   LOAD mixes writable sections with others. With separate code, sections of a LOAD that is
-  not writable all need the same permissions. A Rust test compares this path
+  not writable all need the same permissions. Sections next to each other that need the same
+  permissions share a LOAD, unless zero-filled memory comes first. A Rust test compares this path
   with the loop for placed sections.
+- [NoteGroups](../verification/aeneas/NoteGroups.lean): without a script or
+  `--section-start`, `note_groups` puts every loaded note section with contents in one group. A group
+  is a run of such sections with the same alignment and permissions.
+  [NoteStage](../verification/aeneas/NoteStage.lean): so the notes of a group share a LOAD, and the PT_NOTE
+  segment that `note_segment` makes for them ends inside the loaded part of the file. The code
+  that passes the groups from one function to the other is not translated.
 - [LoadCounts](../verification/aeneas/LoadCounts.lean): a program header is counted, and
   a LOAD is kept, exactly if some section owns memory in it or it holds the headers. The
   file ends with the last byte of a kept LOAD.
@@ -1303,6 +1310,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By
   `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
   (`Walk`), not derived from `parse_records`, and that `RelocOffsets` gives the offsets of the table.
+- [FrameCursor](../verification/aeneas/FrameCursor.lean) proves the same of `Cursor::take`, by which `Renderer` in
+  `bald-output-apply-eh` chooses the relocations that it applies to a record, whatever records it wrote before. The
+  table must be in order; `Renderer` sorts those that `parse_records` found out of order.
 - [FrameCies](../verification/aeneas/FrameCies.lean) checks how `parse_records` finds the CIE of an FDE. By
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
   for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE
@@ -2448,9 +2458,10 @@ writers of notes, headers, section names and section headers. It covers x86-64 f
 GNU mode only (`Described.gnu`). Links in LLD mode, which plain `bald` uses, state wider alignments and make
 the file longer for them. `Supplied` lists the assumptions:
 
-* `Ready`: what the layout has to settle, in `Settled`, `Fits` and `Labelled`. For example, the table has room
-  for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends inside the
-  file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
+* `Ready`: what the layout has to settle, in `Given`, `Rowed` and `Labelled`. For example, the table has room
+  for exactly `count` rows and the spare ones, no more than 1170 rows are needed, and one loaded section with the
+  name `.note.gnu.build-id` starts with the build ID. The RELRO range has its first page for itself and starts at
+  bytes of a LOAD. `HeaderImage.within` proves from this and stage 85 that every header ends inside the file.
 * `Shaped`: Bald plans the section names and headers with `section_names`, `headers`, `count` and `file_size`, for a
   file that is not too large. `HeaderPlan.gives` proves from it what the writers need.
 * `Known`: the note has room for an ID of the size that the options ask for, and input sections have 32-bit numbers.

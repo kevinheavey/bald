@@ -36,7 +36,7 @@ pub const R_SH_JMP_SLOT: u32 = 164;
 pub const R_SH_RELATIVE: u32 = 165;
 pub const R_SH_GOTOFF: u32 = 166;
 pub const R_SH_GOTPC: u32 = 167;
-const R_SH_GOTPLT32: u32 = 168;
+pub const R_SH_GOTPLT32: u32 = 168;
 
 /// Whether an object's relocation of this type keeps its addend in the
 /// 32-bit word it relocates (mold's `get_addend` list for sh4).

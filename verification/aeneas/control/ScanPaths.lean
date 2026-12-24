@@ -148,20 +148,20 @@ def deferredSite (t : Table) := writes t [
   (20,"_31",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_32" .other,.move "_35" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (366,"_722",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (379,"_746",.use (.copy "_739" .bool)),
-  (380,"_748",.other "&_729"),
-  (380,"_747",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_748" .other]),
-  (383,"_757",.other "&_729"),
-  (384,"_759",.use (.copy "_56" .bool)),
-  (384,"_758",.not (.move "_759" .bool)),
-  (384,"_749",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_750" .other,.move "_751" .other,.move "_752" .other,.move "_753" .other,
-     .move "_754" .other,.move "_758" .bool]),
-  (385,"_761",.other "&two-phase-mut _652"),
-  (385,"_762",.use (.move "_749" .other)),
-  (385,"_760",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_761" .other,.move "_762" .other])]
+  (366,"_721",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (379,"_745",.use (.copy "_738" .bool)),
+  (380,"_747",.other "&_728"),
+  (380,"_746",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_747" .other]),
+  (383,"_756",.other "&_728"),
+  (384,"_758",.use (.copy "_56" .bool)),
+  (384,"_757",.not (.move "_758" .bool)),
+  (384,"_748",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_749" .other,.move "_750" .other,.move "_751" .other,.move "_752" .other,
+     .move "_753" .other,.move "_757" .bool]),
+  (385,"_760",.other "&two-phase-mut _651"),
+  (385,"_761",.use (.move "_748" .other)),
+  (385,"_759",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_760" .other,.move "_761" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -233,7 +233,7 @@ def sections : IO Unit := do
     [(384,"::nonalloc::referenced","find"),(385,"::extend","extend")]
     {entry := 366,stop := [399]} [366,379,381]
   rejectChanges data_fn_gather nonallocInputs [
-    (366,"_722",.use (.bool true)),(384,"_758",.use (.move "_759" .bool))]
+    (366,"_721",.use (.bool true)),(384,"_757",.use (.move "_758" .bool))]
 
 def collect : IO Unit := do
   -- Only the loop for links with an IFUNC asks what one needs, and the target's hook runs after that.

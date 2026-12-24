@@ -72,7 +72,7 @@ private def provided (t : Aeneas.Control.Data.Table) : Bool :=
     (64,"_49",.call "bald_elf_replace_object::{bald_elf_replace_object::Object<'a>}::symbol_name"
       [.move "_50" .other,.move "_51" .usize])] &&
   put 73 "_69" "_70" "_71" "_72" "_73" "_75" "_76" "_85" "_74" &&
-  put 212 "_250" "_251" "_252" "_253" "_254" "_256" "_257" "_266" "_255"
+  put 231 "_269" "_270" "_271" "_272" "_273" "_275" "_276" "_285" "_274"
 
 private def definition (t : Aeneas.Control.Data.Table) : Bool :=
   writes t [
@@ -93,7 +93,7 @@ private def definition (t : Aeneas.Control.Data.Table) : Bool :=
 open Control_bald_elf_replace_plan in
 private def publish : IO Unit := do
   rejectChanges Control_bald_elf_replace_plan_definitions.data_fn_provided provided [
-    (77,"_85",.use (.copy "(*_30).value" .u64)),(216,"_266",.use (.copy "(*_30).value" .u64)),
+    (77,"_85",.use (.copy "(*_30).value" .u64)),(235,"_285",.use (.copy "(*_30).value" .u64)),
     (64,"_51",.use (.copy "_42" .usize))]
   require fn_layout [(46,"::default"),(47,"::into_iter"),(49,"::next"),(54,"::push"),
     (128,"::get"),(129,"::copied"),(130,"::flatten"),(145,"::publish"),(153,"::insert")]

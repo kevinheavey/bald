@@ -217,11 +217,7 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
     // segment that makes it reachable.
     let note_segs: Vec<NoteSegment> = note_groups
         .iter()
-        .map(|&(first, last, align)| {
-            let start = &sections.outsecs[sections.order[first].index()];
-            let end = &sections.outsecs[sections.order[last].index()];
-            NoteSegment::new(start.offset, start.addr, end.addr + end.size - start.addr, align.max(1))
-        })
+        .map(|&group| bald_layout_note_groups::note_segment(&sections.outsecs, &sections.order, group))
         .collect();
     // On x86 common-page adjustment affects placement, not the backend's default
     // advertised alignment. Larger naturally aligned segments still promote it.

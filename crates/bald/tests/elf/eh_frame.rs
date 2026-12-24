@@ -384,6 +384,34 @@ fn replacing_script_controls_whether_the_frame_keeps_its_target() {
     }
 }
 
+/// GNU ld drops a string that only the LSDA pointer of a dead function names,
+/// also if the script keeps `.eh_frame`.
+#[test]
+fn a_kept_frame_does_not_keep_the_merged_strings_of_dead_functions() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "dead.s",
+        ".section .text._start,\"ax\"\n.globl _start\n_start:\n.cfi_startproc\n.cfi_lsda 0x1b, .Llive\nret\n.cfi_endproc\n\
+         .section .text.dead,\"ax\"\n.globl dead\ndead:\n.cfi_startproc\n.cfi_lsda 0x1b, .Ldead\nret\n.cfi_endproc\n\
+         .section .rodata.live,\"aMS\",@progbits,1\n.Llive: .string \"named by _start\"\n\
+         .section .rodata.dead,\"aMS\",@progbits,1\n.Ldead: .string \"named by dead\"\n",
+    );
+    for spec in ["*(.eh_frame)", "KEEP(*(.eh_frame))"] {
+        let script = t.write(
+            "frame.ld",
+            format!(
+                "SECTIONS {{ . = 0x401000; .text : {{ *(.text*) }} .rodata : {{ *(.rodata*) }} \
+                     .eh_frame : {{ {spec} }} }}"
+            ),
+        );
+        let arguments = ["--gc-sections", "--entry=_start", "-T", script.to_str().unwrap()];
+        let bytes = std::fs::read(t.link_ok(&arguments)).unwrap();
+        let has = |text: &[u8]| bytes.windows(text.len()).any(|window| window == text);
+        assert!(!has(b"named by dead"), "{spec}");
+        assert!(has(b"named by _start"), "{spec}");
+    }
+}
+
 /// GNU ld's own default script with its `.eh_frame` description replaced.
 fn default_script_with_eh_frame(t: &TestDir, eh_frame: &str) -> Option<std::path::PathBuf> {
     let Some(ld) = system_ld() else {

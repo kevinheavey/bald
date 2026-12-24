@@ -9,7 +9,8 @@ fn session(dir: &Path) -> Arc<Session> {
         open_for_output(&storage, &CacheMode::Path(dir.join("cache")), &dir.join("out"), 1, 1, 0, true).unwrap();
     Session::open_proven(
         CacheHandles::new(Some(&state)).commit().read(),
-        bald_relink_reuse::ReuseStore::Scratch("paged-map-test"),
+        // Maps are kept in the stores that hold state, whose history is not bounded by the output.
+        bald_relink_reuse::ReuseStore::Elf,
     )
     .unwrap()
 }

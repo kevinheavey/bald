@@ -113,7 +113,9 @@ pub fn plan<'view, 'a>(
             if objects[r.0].discarded(other) {
                 continue;
             }
-            ensure!(s.kind == other.kind, "symbol kind mismatch for {}", s.name);
+            if s.kind != other.kind {
+                return Err(bald_wasm_resolution::link::kind_mismatch(objects, (oi, si), r));
+            }
             bald_wasm_resolution::link::check_data_tls(objects, (oi, si), r)?;
             let compatible = match s.kind {
                 0 => {
@@ -146,7 +148,9 @@ pub fn plan<'view, 'a>(
                     if encounter(objects, r) < encounter(objects, (oi, si)) { (r, (oi, si)) } else { ((oi, si), r) };
                 bail!("{}", signature_mismatch(objects, s.name, a, b)?);
             }
-            ensure!(compatible, "symbol type mismatch for {}", s.name);
+            if !compatible {
+                return Err(bald_wasm_resolution::link::type_mismatch(objects, "symbol type", (oi, si), r));
+            }
             if seen.insert(r) {
                 refs.push(r);
                 globals_seen += usize::from(!objects[r.0].symbols[r.1].local());

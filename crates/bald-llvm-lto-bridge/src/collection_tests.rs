@@ -48,7 +48,8 @@ fn llvm_error_diagnostics_fail_the_compilation() {
     output.emit(4, b"test warning");
     output.check(0).unwrap();
     output.emit(3, b"test error");
-    assert!(output.check(0).unwrap_err().to_string().contains("test error"));
+    output.emit(3, b"another error\n");
+    assert_eq!(output.check(0).unwrap_err().to_string(), "LLVM helper failed: another error\ntest error");
 }
 
 #[cfg(target_os = "linux")]

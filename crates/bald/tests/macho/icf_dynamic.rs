@@ -85,6 +85,46 @@ fn folded_functions_and_strings_keep_the_strictest_live_alignment() {
     }
 }
 
+/// Functions that fold keep the alignment of each, also when their sections
+/// are equally aligned and only the offsets there tell which needs more, or
+/// when the more aligned section holds the less aligned function.
+#[test]
+fn folded_functions_of_equally_aligned_sections_keep_the_strictest_alignment() {
+    skip_unless!(have_tools());
+    let t = Md::new();
+    for arch in ["arm64", "x86_64"] {
+        let (ret, body) = if arch == "arm64" { ("ret", "mov w0,#42\nret") } else { ("nop;nop;nop;ret", "nop;hlt;ret") };
+        // Each function's name, the alignment of its section and its own.
+        let object = |name: &str, section: u32, own: u32| {
+            t.compile(
+                &["clang", "-target", &format!("{arch}-apple-macos11")],
+                &format!("{arch}_{name}_{section}_{own}.s"),
+                &format!(
+                    ".text\n.p2align {section}\n.globl _start_{name}\n.private_extern _{name}\n_start_{name}: {ret}\n\
+                     .p2align {own}\n_{name}:\n{body}\n.subsections_via_symbols\n"
+                ),
+                &[],
+            )
+        };
+        for (low, high) in [((5, 2), (5, 5)), ((5, 3), (5, 4)), ((5, 2), (4, 4)), ((3, 3), (5, 2))] {
+            let objects = [object("low", low.0, low.1), object("high", high.0, high.1)];
+            for reverse in [false, true] {
+                let mut inputs = [objects[0].as_path(), &objects[1]];
+                if reverse {
+                    inputs.reverse();
+                }
+                for mode in ["--icf=all", "-O1"] {
+                    let image = t.link_ok(&inputs, &["-dylib", mode, "-u", "_low", "-u", "_high"]);
+                    let address = sym_addr(&image, "_high");
+                    let what = format!("{arch} {low:?} {high:?} {mode} reverse={reverse}");
+                    assert_eq!(address, sym_addr(&image, "_low"), "{what}: functions did not fold");
+                    assert_eq!(address % (1 << low.1.max(high.1)), 0, "{what}: alignment lost at {address:#x}");
+                }
+            }
+        }
+    }
+}
+
 /// Read the address an ARM64 ADRP/ADD pair actually computes.
 fn icf_address(image: &Path, symbol: &str) -> u64 {
     let address = sym_addr(image, symbol);

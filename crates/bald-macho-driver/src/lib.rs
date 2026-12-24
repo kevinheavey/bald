@@ -135,7 +135,7 @@ fn link_inner<'scope, 'link: 'scope>(
     let executable = kind == OutputKind::Executable;
     let static_output = static_executable && executable;
     // LLD's LTO options are checked whether or not an input is bitcode.
-    let lto = bald_macho_driver_lto::settings::settings(macho_args)?.adapter;
+    let lto = bald_macho_lto_settings::settings(macho_args)?.adapter;
     let (index_only, emit_llvm) = (lto.index_only.enabled(), lto.emit_llvm);
     // A final image reads of an object's debug sections only its source
     // path; `-r` copies them. Before any input is hashed.
@@ -348,6 +348,7 @@ fn link_inner<'scope, 'link: 'scope>(
                                             macho_args.platform.version.0,
                                         )
                                         .with_min_os(macho_args.platform.version.1)
+                                        .dropping_unused(macho_args.dead_strip_dylibs)
                                         .with_loader(macho_args.bundle_loader.as_deref()),
                                         static_executable,
                                         required: &required,
@@ -713,6 +714,7 @@ fn link_inner<'scope, 'link: 'scope>(
         bald_relink_reuse::Session::open_derived(input_context.cache_read(), bald_relink_reuse::ReuseStore::Macho);
     let mut options = MachoOpts {
         args: macho_args,
+        error_limit: diagnostics.error_limit(),
         lto_hidden_definitions: &lto_hidden_definitions,
         lto_strong_references: &lto_strong_references,
         lto_facts: &lto_facts,
@@ -854,9 +856,7 @@ fn link_inner<'scope, 'link: 'scope>(
                 .flatten()
         });
     let map_libraries = map_file.map(|_| {
-        dylibs
-            .iter()
-            .zip(&dylib_paths)
+        (dylibs.iter().zip(&dylib_paths))
             .map(|(library, (path, ..))| {
                 (library.install_name.clone(), bald_input_file_name::of_path(path).into_owned())
             })
@@ -871,7 +871,8 @@ fn link_inner<'scope, 'link: 'scope>(
     let mut linked = match &wide_pool {
         Some(pool) => bald_par::Par::install(pool, run),
         None => run(par),
-    }?;
+    }
+    .inspect_err(|error| bald_macho_driver_ld64::warn_left_out(diagnostics, macho_args, &missing_autolinks, error))?;
     if let (Some(map), Some(libraries)) = (&mut linked.map, &map_libraries) {
         bald_macho_map::input_library_names(map, libraries);
     }
@@ -971,14 +972,11 @@ fn diagnostics_change(
     args: &bald_args_macho::MachoArgs,
 ) -> Option<String> {
     let (platform, target) = (args.platform.version.0, args.platform.version.1);
+    // An alias warning goes once any input defines the name.
     for file in &changes.files {
-        if changes
-            .cache
-            .warnings
-            .iter()
-            .any(|warning| warning.contains(&file.path) || warning.contains(&file.cache_path))
-        {
-            return Some(format!("a cached warning names {}, which changed", file.path));
+        let dated = [&*file.path, &*file.cache_path, "undefined base symbol '"];
+        if changes.cache.warnings.iter().any(|warning| dated.iter().any(|text| warning.contains(text))) {
+            return Some(format!("a cached warning may no longer hold, as {} changed", file.path));
         }
         if bald_macho_read::is_macho(file.data)
             && bald_macho_read::filetype(file.data) == bald_macho_types::MH_OBJECT

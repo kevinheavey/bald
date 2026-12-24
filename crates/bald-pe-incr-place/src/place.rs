@@ -723,7 +723,7 @@ pub fn place(
                         || pin.thunk_room < jump_len
                         || symbol.value == 0
                             && !pin.rva.is_multiple_of(align_of_characteristics(object.sections[si].characteristics))
-                        || state.code.entry.binary_search(&pin.rva).is_ok()
+                        || bald_pe_incr_place_aliases::keeps_no_jump(state, name_key, pin.rva)
                         || implicit.get_or_insert_with(|| (0..object.sections.len()).map(|_| None).collect::<Vec<_>>())
                             [si]
                             .get_or_insert_with(|| bald_pe_incr_refs::implicit::captures(object, si))

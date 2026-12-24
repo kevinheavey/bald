@@ -78,6 +78,14 @@ pub(crate) fn with_imports(source: &str, gnu: bool) -> String {
                 declarations.insert(format!("{attribute}unsigned {name}(unsigned);\n"));
                 body.push_str(&format!("  a += {name}(a);\n"));
             }
+            // A type of its own, which moves to another unit with it.
+            let name = function.split("unsigned ").nth(1).unwrap_or_default().split('(').next().unwrap_or_default();
+            if hash_of(name).is_multiple_of(2) {
+                body.push_str(&format!(
+                    "  struct fuzz_t_{name} {{ unsigned first, second; }};\n  \
+                     volatile struct fuzz_t_{name} kept = {{ a, a + 1u }};\n  a = kept.first + kept.second;\n"
+                ));
+            }
             if gnu {
                 // Through code, or through a word that names the data.
                 let name = DATA[(hash >> 24) as usize % DATA.len()];

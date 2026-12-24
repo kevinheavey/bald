@@ -1,7 +1,8 @@
 //! Whether a re-placing PE patch's changed section permissions leave the
 //! output sections' characteristics and routing as they are.
 use bald_coff::CoffObject;
-use bald_pe_incr_model::permission_routing_changed;
+use bald_coff_types::subsection::Namespace;
+use bald_pe_incr_model::{OutputState, permission_routing_changed};
 use bald_pe_incr_place::place::{Layout, pdata_output};
 use bald_pe_incr_refs::policy::{combined_flags, flags_preserved, section_flags};
 use bald_pe_incr_state::state::State;
@@ -13,6 +14,27 @@ fn paired<'a, O, L>(objects: &'a [O], layouts: &'a [L]) -> Result<impl Iterator<
         return Err("permission checks lack corresponding object layouts".into());
     }
     Ok(objects.iter().zip(layouts))
+}
+
+const PERMISSIONS: u32 = 0xFE00_0000;
+
+/// Whether a full link may route a section `name` with `chars` away from
+/// `output`, which bears its name and whose inputs had the flags `before`:
+/// LLD's makes another section of that name for other permissions. (GNU ld's
+/// joins them, but which rule a link follows is not recorded.) `/section`
+/// changes the output's own flags and `/merge` joins other names' to
+/// `before`, so either may match. The names whose permissions LLD sets
+/// itself keep theirs.
+fn rerouted(output: &OutputState, name: &[u8], chars: u32, before: Option<u32>) -> bool {
+    output.name == name
+        && !matches!(name, b".idata" | b".edata" | b".rsrc" | b".CRT")
+        && (output.chars ^ chars) & PERMISSIONS != 0
+        && before.is_none_or(|before| (before ^ chars) & PERMISSIONS != 0)
+}
+
+/// The flags of the inputs of output `out` in a sorted summary.
+fn flags_of(summary: &[u64], out: u32) -> Option<u32> {
+    summary.iter().find(|&&word| (word >> 32) as u32 == out).map(|&word| word as u32)
 }
 
 #[inline(always)]
@@ -32,6 +54,27 @@ pub fn check(
         });
         let now = section_flags(sections.chain(pdata));
         let old = &state.objects[*index].section_flags;
+        for placed in &layout.placed {
+            let chars = object.sections[placed.section].characteristics;
+            let output = state.outputs.get(placed.out as usize).ok_or("a contribution has no output section")?;
+            let name = Namespace::of(object.section_name_at(placed.section)).bytes();
+            // The object's own earlier flags answer without reading them all.
+            let own = flags_of(old.as_slice(), placed.out);
+            // Of a name's outputs, `/merge` moves only the first, whose
+            // permissions are not recorded: the object must keep its own.
+            let moved = output.name != name
+                && own
+                    .zip(flags_of(now.as_slice(), placed.out))
+                    .is_some_and(|(old, now)| (old ^ now) & PERMISSIONS != 0);
+            if moved
+                || rerouted(output, name, chars, own) && {
+                    let all = combined_flags(state.objects.iter().map(|o| o.section_flags.as_slice()));
+                    rerouted(output, name, chars, flags_of(all.as_slice(), placed.out))
+                }
+            {
+                return Err("changed permissions alter physical output section routing".into());
+            }
+        }
         if permission_routing_changed(&state.outputs, old.as_slice(), now.as_slice()) {
             return Err("changed permissions alter physical output section routing".into());
         }

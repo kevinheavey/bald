@@ -1,7 +1,15 @@
 //! A name a re-placed object's weak alias may now bind otherwise than the full
-//! link did, which refuses the patch (`bald_pe_incr_place::place`).
+//! link did, which refuses the patch (`bald_pe_incr_place::place`), and which
+//! functions a patch may not move behind a jump.
 use bald_coff::CoffObject;
 use bald_pe_incr_state::state::State;
+
+/// Whether the function `key` may not move and leave a jump at its old address
+/// `rva`: the image's entry code, and what other objects' debug records
+/// describe, which must name the code itself.
+pub fn keeps_no_jump(state: &State, key: u128, rva: u64) -> bool {
+    state.code.entry.binary_search(&rva).is_ok() || state.roots.as_ref().is_some_and(|roots| roots.described(key))
+}
 
 enum AliasDisposition<'a> {
     Kept,

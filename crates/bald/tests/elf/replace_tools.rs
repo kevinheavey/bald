@@ -160,3 +160,47 @@ fn a_debugger_steps_into_a_moved_function_that_shares_its_name() {
         stepped(&t);
     }
 }
+
+/// Merged constants belong to no object's range. The names an edited object
+/// had for them go with its other locals, and an unchanged object's stay,
+/// even for the same constant by the same name.
+#[test]
+fn an_edited_objects_names_for_merged_constants_are_not_listed_twice() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // Not every compiler merges arrays: name the section.
+    let constant = |name: &str, values: &str| {
+        format!(
+            "extern const int {name}[2] __attribute__((visibility(\"hidden\")));\n\
+             __asm__(\".pushsection .rodata.cst8,\\\"aM\\\",@progbits,8\\n.p2align 3\\n\"\n\
+             \"{name}: .long {values}\\n.popsection\");\n"
+        )
+    };
+    let same = constant("same", "7, 8");
+    let source = |body: &str| {
+        let own = constant("own", "4, 9");
+        format!("{own}{same}int edited(int x) {{ {body} return own[x & 1] + same[x & 1]; }}")
+    };
+    let kept = format!(
+        "{same}int edited(int); int main(int c, char **v) {{ return edited(c) - 17; }}\n\
+         __attribute__((used)) int kept(int x) {{ return same[x & 1]; }}"
+    );
+    let inputs: Vec<PathBuf> =
+        [("kept.c", kept.as_str()), ("edited.c", &source(""))].map(|(name, text)| t.obj(name, text, COMPILE)).into();
+    let link = |t: &TestDir| {
+        let mut command = incremental_driver(t, "cc", &["-pie"], "out", "out");
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0").args(&inputs))
+    };
+    expect_route(link(&t), "full");
+    let names = |t: &TestDir| {
+        let [symbols, _] = told("nm", &[], &t.path("out"));
+        let count = |name: &str| symbols.lines().filter(|line| line.contains(name)).count();
+        [count(" r own"), count(" r same")]
+    };
+    assert_eq!(names(&t), [1, 2]);
+    for body in ["if (x == 9) return 2;", "if (x == 8) return x * 3;"] {
+        t.obj("edited.c", &source(body), COMPILE);
+        expect_route(link(&t), "replace");
+        assert_eq!(names(&t), [1, 2]);
+        assert!(Command::new(t.path("out")).status().unwrap().success());
+    }
+}

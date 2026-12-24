@@ -161,6 +161,10 @@ LoadEnd	layout-segments	src/lib.rs	*off = (*off).min(file_end);	*off = (*off).ma
 HeaderNumber	layout-segments	src/lib.rs	u32::try_from(index)	u32::try_from(position)	some [2, 0, 1]	some [1, 0, 0]	SectionPlaces	numbered
 OverlapTouch	layout-segments	src/lib.rs	before.size > distance	before.size >= distance	some none	some (some 1)	SectionPlaces	scanned
 ExecuteOnly	layout-segments	src/lib.rs	PF_X && !(segment.offset == 0 && segment.filesz >= headers_size)	PF_X && !(segment.offset == 0 || segment.filesz >= headers_size)	some [1, 5]	some [5, 5]	SectionPlaces	code_only
+NoteGap	layout-note-groups	src/lib.rs	last + 1 == pos	last < pos	some [(0, 1, 4), (3, 3, 4)]	some [(0, 3, 4)]	NoteGroups	grouped
+NoteAlign	layout-note-groups	src/lib.rs	previous.align != current.align ||	previous.align == current.align ||	some [(0, 1, 4), (2, 2, 8)]	some [(0, 0, 4), (1, 2, 4)]	NoteGroups	grouped
+NoteWritable	layout-note-groups	src/lib.rs	(SHF_WRITE | SHF_EXECINSTR) == 0	(SHF_WRITE & SHF_EXECINSTR) == 0	some [(0, 0, 4), (1, 1, 4)]	some [(0, 1, 4)]	NoteGroups	grouped
+NoteSpan	layout-note-groups	src/lib.rs	end.addr + end.size - start.addr	end.addr + end.size - start.offset.get()	some (512, 4096, 32, 4)	some (512, 4096, 3616, 4)	NoteStage	inside
 RowInvalid	input-cache-index	src/lib.rs	*valid = false;	*valid = true;	some ([some 0, none, some 2], [7, 0, 7], false)	some ([some 0, none, some 2], [7, 0, 7], true)	DecodedRows	keep_exact
 RowHash	input-cache-index	src/lib.rs	Decision::Skip => (None, 0)	Decision::Skip => (None, 1)	some [7, 0, 7]	some [7, 1, 7]	DecodedRows	keep_exact
 RowWorker	input-cache-index	src/lib.rs	decode(first + at)	decode(first - at)	some [some 2, some 3]	some [some 2, none]	DecodedRows	fill_exact
@@ -292,6 +296,7 @@ CiePersonality	eh-frame-read	src/augmentation.rs	DW_EH_PE_UDATA4 | DW_EH_PE_SDAT
 CieFirst	eh-frame-read	src/augmentation.rs	&& scan == AugmentationScan::UntilFirstR {	&& scan == AugmentationScan::All {	some 27	none	CieRead	parse_exact
 HeaderTable	output-program-headers	src/lib.rs	at = other.offset + (seg.vaddr - other.vaddr);	at = other.offset;	some [(1, 6, 8192, 4096), (1, 6, 8208, 4096), (1, 6, 32, 4096), (7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(1, 6, 8192, 4096), (1, 6, 8192, 4096), (1, 6, 32, 4096), (7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderPage	output-program-headers	src/lib.rs	let fixed = !layout.lld && !layout.pie	let fixed = layout.lld && !layout.pie	some [(1, 6, 12288, 4096), (1, 6, 0, 4096), (7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(1, 6, 12288, 4096), (1, 6, 32768, 65536), (7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
+HeaderRelro	output-program-headers	src/lib.rs	relro.size.min((seg.vaddr + seg.filesz).saturating_sub(relro.addr));	relro.size.max((seg.vaddr + seg.filesz).saturating_sub(relro.addr));	some (12288, 16, 4096)	some (12288, 4096, 4096)	HeaderRows	segments
 HeaderStack	output-program-headers	src/lib.rs	{ PF_R | PF_W | PF_X } else { PF_R | PF_W }	{ PF_R | PF_W } else { PF_R | PF_W | PF_X }	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(7, 4, 8192, 8), (1685382481, 7, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderCount	output-program-headers	src/lib.rs	if rows.len() as u64 != real_phnum {	if (rows.len() as u64) < real_phnum {	none	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	headers
 HeaderSizes	output-program-headers	src/lib.rs	e_phoff: if phnum == 0 { 0 } else { ehdr_len },	e_phoff: if phnum == 0 { 0 } else { phdr_len },	some (64, 56, 3, 9, 8)	some (56, 56, 3, 9, 8)	HeaderBytes	wrote
@@ -439,6 +444,9 @@ FrameRelocStart	eh-frame-runs	src/relocs.rs	.wrapping_sub(start) < size	.wrappin
 FrameRelocEnd	eh-frame-runs	src/relocs.rs	.wrapping_sub(start) < size	.wrapping_sub(start) <= size	some 2	some 3	FrameRelocs	shares_exact
 FrameRelocLeft	eh-frame-runs	src/relocs.rs	let mut low = end as u64;	let mut low = end as u64 / 4;	some false	some true	FrameRelocs	shares_exact
 FrameRelocOrder	eh-frame-runs	src/relocs.rs	low = offset;	low = end as u64;	some false	some true	FrameRelocs	in_order_passes
+FrameCursorBack	eh-frame-runs	src/relocs.rs	Some(previous) if previous < start	Some(previous) if previous != start	some (0, 1)	some (3, 3)	FrameCursor	take_exact
+FrameCursorSearch	eh-frame-runs	src/relocs.rs	low = middle + 1;	low = high;	some (2, 3)	some (3, 3)	FrameCursor	take_exact
+FrameCursorEnd	eh-frame-runs	src/relocs.rs	rows.offset(next) < end	rows.offset(next) <= end	some (0, 0)	some (0, 1)	FrameCursor	take_exact
 FrameCieOwner	eh-frame-runs	src/cies.rs	pos as u64 + 4;	pos as u64 + 8;	some 24	some 28	FrameCies	owner_exact
 FrameCieLast	eh-frame-runs	src/cies.rs	self.last = Some((offset, cie));	self.last = self.first;	some 2	none	FrameCies	add_knows
 FrameCieTable	eh-frame-runs	src/cies.rs	table.find(offset)	table.find(offset / 2)	some 3	none	FrameCies	find_exact
@@ -465,4 +473,12 @@ Selected.order	gc-start-stop	src/selection.rs	if !link_order &&	if link_order &&
 Selected.start	gc-start-stop	src/selection.rs	while section < AHEAD {	while section + 1 < AHEAD {	some [1,7,10]	some [1,10]	SelectedSections	start_exact
 Selected.length	gc-start-stop	src/selection.rs	&& lengths & length_bit(length) == 0	&& lengths & length_bit(length) != 0	some [1,7,10]	some []	SelectedSections	candidate_exact
 TerminatorEdges	gc-closure	gc-section-scan:src/lib.rs	rows[index].rela().r_offset < (offset + 4) as u64	rows[index].rela().r_offset <= (offset + 4) as u64	some [3,5]	some [3,5,2147483651]	FrameEdges	terminator_exact
-MergeEdges	gc-closure	gc-section-scan:src/lib.rs	obj.sec_class[section.index()].merge()	obj.sec_class[section.index()].alloc()	some []	some [3]	FrameEdges	merge_sound
+Chased	gc-closure	gc-unwind:src/chase.rs	waiting[middle].0 < section	waiting[middle].0 <= section	some [1,2,3]	some [1]	ChaseWaiting	first_waiting_exact
+Chased.claim	gc-closure	gc-unwind:src/chase.rs	if record.lsda_len == 0 {	if record.lsda_len != 0 {	some [1,2,3]	some [1]	ChaseWaiting	follow_exact
+Chased.list	gc-closure	gc-unwind:src/chase.rs	if marks.mark(section, target) {	if !marks.mark(section, target) {	some [1,2,3]	some [1,2]	ChaseWaiting	mark_all_exact
+LastRound	gc-closure	gc-unwind:src/chase.rs	    rounds.finish();	    rounds.drain();	some (17,some 3)	some (17,some 2)	ChaseWaiting	settle_exact
+FollowedGroup	gc-closure	gc-unwind:src/chase.rs	if marks.live(record.func) {	if !marks.live(record.func) {	some [1,2]	some [1,4]	ChaseSteps	follow_group_exact
+FollowedShared	gc-closure	gc-unwind:src/chase.rs	&& !done[start] &&	&& done[start] &&	some [1,2]	some [1]	ChaseSteps	follow_shared_exact
+WaitingRows	gc-closure	gc-unwind:src/chase.rs	if !marks.live(func) {	if marks.live(func) {	some [(3,1)]	some [(1,0)]	ChaseSteps	waiting_exact
+LateSteps	gc-closure	gc-unwind:src/late.rs	            late.settle();	            late.metadata();	some [1,2,1,2]	some [1,2,2,2]	LateMarks	mark_late_exact
+RootsOnly	gc-closure	gc-unwind:src/roots.rs	roots.is_root(section) && roots.mark(section)	roots.is_root(section) || roots.mark(section)	some [1]	some [2]	RootMarks	mark_roots_exact

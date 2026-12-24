@@ -15,8 +15,10 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{
     BASE_ADDR, Deletions, LldSegments, Paging, SegmentRules, ehdr_size, header_segment, phdr_size,
 };
+use bald_layout_script_bounds::{Bound, target_symbols};
 use bald_layout_script_order::fed_sections;
 use bald_layout_script_pass as script;
+use bald_layout_script_state::ObjSym;
 use bald_layout_script_types::{EhFrames, OutSecs};
 use bald_layout_segments::{
     build_load_segments, has_phdr_header, has_property_header, has_tls_sections_in, validate_elf_program_header_count,
@@ -354,7 +356,7 @@ pub fn prepare<'link>(
             _ => dyn_info.is_some() || !opts.image.headerless,
         };
     let anchored = (opts.script, script_anchors.as_slice());
-    let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, anchored, opts.section_start);
+    let note_groups = bald_layout_note_groups::note_groups(&outsecs, &order, anchored, opts.section_start);
     let note_runs: Vec<_> =
         (note_groups.iter()).map(|&(first, last, align)| (order[first], order[last], align)).collect();
     let relro_phdr = !opts.image.headerless
@@ -396,16 +398,15 @@ pub fn prepare<'link>(
     for &id in opts.script.map_or(&[][..], |_| &resolution.start_stop_defined) {
         let name = resolution.globals[id.index()].name();
         if let Some(&section) = bald_resolve_types::start_stop_target(name).and_then(|target| by_name.get(target)) {
-            let bound = if name.starts_with(b"__start_") {
-                bald_layout_script_bounds::Bound::Start(section)
-            } else {
-                bald_layout_script_bounds::Bound::Stop(section)
-            };
-            script_objsyms.entry(name.to_vec()).or_insert(bald_layout_script_state::ObjSym::Bound(bound, true));
+            let bound = if name.starts_with(b"__start_") { Bound::Start(section) } else { Bound::Stop(section) };
+            script_objsyms.entry(name.to_vec()).or_insert(ObjSym::Bound(bound, true));
         }
     }
+    for (name, bound) in target_symbols(&outsecs, base, opts.script, arch, (has_tls, dyn_info.is_some(), shared, pic)) {
+        script_objsyms.entry(name).or_insert(ObjSym::Bound(bound, false));
+    }
     for symbol in script_objsyms.values_mut() {
-        if let bald_layout_script_state::ObjSym::Sec { input, val, off, .. } = symbol {
+        if let ObjSym::Sec { input, val, off, .. } = symbol {
             // The script moves the copy ICF kept, not the folded one.
             if folded.contains(input)
                 && let Some(fold) = folds.iter().find(|fold| fold.removed() == *input)

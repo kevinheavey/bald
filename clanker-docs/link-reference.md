@@ -297,6 +297,9 @@ versions were wrong, and the same cases can come up in the proofs:
   the note, so the ID is zero at first because the file is new (`Blank`).
 * 89 compares the note with the one that the reference links, but no claim said what is in that object.
   `SameFiles.identity` says it now, for 80. `Merged.fresh` says that no new entry has the number of the note.
+  [Asks.note](../verification/LinkReferenceNoted.lean) proves that the note is the last file of the request and
+  that the reference selects it. For that the reference checks its request again after the planning stages
+  (`Target.noted`), and it refuses `--build-id` if the command has no object.
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.
@@ -329,7 +332,7 @@ functions of Bald have a theorem, for any input:
 | `scan_rows` | [rows_exact](../verification/aeneas/ScanRows.lean) | The scan of a relocation table notes the edge of each relocation, and no other |
 | `start_section` | [start_exact](../verification/aeneas/ScanRows.lean) | The scan notes a pin and whether GC can collect the section, from what `section_facts` says about its name |
 | `scan_records` | [records_exact](../verification/aeneas/FrameRecord.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of the CIE that it names. This assumes that the reader goes forward |
-| `terminator_edges`, `merge_edges` | [terminator_exact, merge_sound](../verification/aeneas/FrameEdges.lean) | A zero terminator pins its section if a relocation in it has an edge, and gives those edges. `merge_edges` adds only edges to merge sections |
+| `terminator_edges` | [terminator_exact](../verification/aeneas/FrameEdges.lean) | A zero terminator pins its section if a relocation in it has an edge, and gives those edges |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -338,13 +341,19 @@ functions of Bald have a theorem, for any input:
 | `Selection` | [chosen](../verification/aeneas/SelectedSections.lean) | A marker selects the loaded sections of a file with its name, without those with `SHF_LINK_ORDER` if asked. This assumes that the file's tables of name lengths and classes are right |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
 | `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
+| `settle`, the loop in `fde_fixpoint` | [settle_exact](../verification/aeneas/ChaseWaiting.lean) | From a drained worklist, the loop marks exactly what the marked sections reach along ordinary and conditional edges. This assumes what each step does: a pass, a drain and the end |
+| `chase_waiting` | [chase_exact](../verification/aeneas/ChaseWaiting.lean) | The end marks exactly the same for links with long chains of conditional edges, if its table has every record of a section that is still to follow |
+| `follow_group`, `follow_shared`, `waiting_records` | [follow_group_exact, follow_shared_exact, waiting_exact, finish_exact](../verification/aeneas/ChaseSteps.lean) | One step over the records of a group marks what its live functions keep alive. The table of the chase has each record whose function is not live, so the end of `fde_fixpoint` follows every edge |
+| `mark_late`, the end of `gc_finish` | [mark_late_exact, least_reached](../verification/aeneas/LateMarks.lean) | The last marking gives the least set that holds the marked sections and the late roots, is closed under the edges, and holds what kept metadata names. That is what they reach, if each kept metadata section names its targets like edges |
+| `mark_roots` | [mark_roots_exact](../verification/aeneas/RootMarks.lean) | The pinned sections that `Pins::is_root` accepts and the late roots are marked, no others, and each new one is on the worklist |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
 * That `scan_section` runs `start_section`, `scan_rows` and `scan_records` on the data of the section, sorted by offset.
-* That `prepare_gc` calls `file_targets` for each file and `pin_is_root` for each pinned section.
-* `chase_indexed`, which finishes links with long chains of conditional edges, and the loop in `fde_fixpoint`.
+* That `prepare_gc` calls `file_targets` for each file, and that `Pins::is_root` calls `pin_is_root` with the facts of the section.
+* That threads can take the steps over several groups in any order, that the parallel sort of the waiting records sorts them,
+  and that the implementations of the traits `Rounds`, `Late` and `Roots` do what these theorems assume.
 * Which globals are markers: `defined_markers` in `StartStop`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
@@ -357,9 +366,9 @@ functions of Bald have a theorem, for any input:
 
 What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-catalog). The rest of `ParseClaim`:
 
-* `relocations` is open. `parse_impl` in `bald-input-relocations` has a form that Aeneas translates at `lean-fixes` commit
-  `d4d10135`, but not at the pin, which refuses closures that return borrows. The arena fills the table of tables
-  (`LinkStorage::try_fill`), and `lazy_tables` finds the tables again that a consumer decodes later. What each table holds is proved for CREL
+* `relocations` is open. Aeneas rejects `parse_impl` in `bald-input-relocations`: it stores borrows in growing
+  buffers. A form without them (a17b79cc15) translates at `lean-fixes` commit `d4d10135`, but
+  took 0.10% to 0.69% more instructions, so the fork has to learn this one instead. What each table holds is proved for CREL
   ([rows](../verification/aeneas/CrelRows.lean) and [compact rows](../verification/aeneas/CrelCompact.lean)).
   RELA rows are a cast, like the symbol table. A CREL table without addends still needs `decoded::addends`
   against `implicitWord`.
@@ -378,7 +387,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   such as a RELA table that is not a whole number of records, a group member that is no section, or section names that do not start with a zero byte.
 * The first list missed a table of section names with another type than `SHT_STRTAB`, native files with Bald's marks, compressed
   sections in objects that `LinkEdit.decode` refuses, and implicit CREL addends behind the expanded contents of a compressed section.
-  The reference reads those addends from the compressed bytes, which is wrong for such debug sections. It also accepted zlib
+  The reference read those addends from the compressed bytes. Now it expands the section first. It also accepted zlib
   streams with incomplete Huffman codes or a window above 32 KiB, which no other decoder takes, and now refuses them.
 * `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
   `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them

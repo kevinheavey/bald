@@ -332,6 +332,14 @@ impl Format for Macho {
         1 + usize::from(self.dylib)
     }
 
+    fn unrun(&self) -> Option<&'static str> {
+        Some(match self.arch {
+            Arch::Arm64 => "instructions, data and tables are compared by what they refer to",
+            // Not its code: that needs `BALD_RELINK_FUZZ_EMULATOR`.
+            Arch::X86_64 => "data and tables are compared by what they refer to",
+        })
+    }
+
     fn run(&self, out: &Path) -> Option<Result<String, String>> {
         if self.arch == Arch::Arm64 && can_execute_macho() {
             return Some(checked(&mut Command::new(out.join("prog")), 60));

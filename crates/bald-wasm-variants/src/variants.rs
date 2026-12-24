@@ -86,7 +86,7 @@ fn replace(
     }
     let message = format!(
         "duplicate symbol {} in {} and {}",
-        new_symbol.name,
+        bald_args_diagnostics::symbol_name(new_symbol.name.as_bytes(), opts.diagnostics.demangle, true),
         member(&objects[old.0].name),
         member(&objects[new.0].name)
     );

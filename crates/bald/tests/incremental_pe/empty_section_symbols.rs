@@ -127,3 +127,23 @@ fn a_name_moving_to_a_dropped_section_leaves_the_symbol_table() {
     let patches = listed_like_fresh(&t, "lld-link", &["entry.obj", "edited.obj"], &edits, &["first", "moved"]);
     assert_eq!(patches, 1);
 }
+
+/// The state has no place for an archive member's empty section, so its label
+/// must not pass for the patched object's whose contribution follows it.
+#[test]
+fn a_local_label_in_an_archive_members_empty_section_survives_a_patch() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm", "llvm-ar"]) else { return };
+    let member = |name: &str| format!(".text\n.globl {name}\n{name}: ret\n.data\nedge:\n");
+    t.assemble("first", TRIPLE, &member("first"));
+    t.assemble("second", TRIPLE, &member("second"));
+    run(command_in("llvm-ar", t.path("")).args(["rcs", "members.lib", "first.obj", "second.obj"]));
+    let entry = ".text\n.globl entry\nentry:\ncall first\ncall second\nret\n.data\n.quad 1\n";
+    // GNU-style layouts place it after every `.data`.
+    let next = |value: u32| format!(".section .data$x,\"dw\"\nnext: .quad {value}\n");
+    let [one, two] = [1, 2].map(next);
+    let inputs = ["entry.obj", "edited.obj", "members.lib"];
+    let edits = [("entry", entry), ("edited", &one), ("edited", &two), ("edited", &one)];
+    for flavor in ["ld.bfd", "ld.lld"] {
+        assert!(listed_like_fresh(&t, flavor, &inputs, &edits, &["edge", "next"]) > 0, "{flavor}");
+    }
+}

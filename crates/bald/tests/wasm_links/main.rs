@@ -1,6 +1,7 @@
 mod accepted_inputs_and_spellings;
 mod audit_selection_and_pic_strings;
 mod custom_section_relocations;
+mod diagnostics_name_inputs;
 mod differential_harness;
 mod discarded_debug_fields;
 mod emit_relocs_symbol_table;
@@ -28,6 +29,7 @@ mod option_parsing;
 mod pic_cxx_exceptions;
 mod pic_side_and_pie_modules;
 mod producers_metadata;
+mod program_facts;
 mod random_programs;
 mod raw_generated_outputs;
 mod raw_globals_and_tables;

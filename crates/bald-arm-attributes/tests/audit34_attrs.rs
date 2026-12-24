@@ -124,6 +124,22 @@ fn a34_attrs_07_dsp_extension_follows_the_architecture() {
     assert_eq!(int(&merge(&[&[(6, 2), (46, 1)], &[(6, 10), (7, 65)]]).unwrap(), 46), 0);
 }
 
+/// Plain ARMv5TE and ARMv6 objects name no DSP extension, and neither does
+/// GNU ld 2.42's or gold's output for them. Bald added the tag.
+#[test]
+fn dsp_extension_needs_an_input_that_names_it() {
+    if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
+        return;
+    }
+    for arch in [4, 6, 8] {
+        assert!(!merge(&[&[(6, arch)], &[(6, arch)]]).unwrap().contains_key(&46), "architecture {arch}");
+        for inputs in [&[&[(6, arch)][..], &[(6, arch), (46, 1)]][..], &[&[(6, arch), (46, 1)], &[(6, arch)]]] {
+            assert_eq!(int(&merge(inputs).unwrap(), 46), 1, "architecture {arch}");
+        }
+    }
+}
+
 #[test]
 fn a34_attrs_08_div_use_follows_the_architecture() {
     if !available("llvm-mc") {
