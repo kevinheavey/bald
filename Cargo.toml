@@ -1089,6 +1089,7 @@ bald-pdb-msf = { path = "crates/bald-pdb-msf", version = "3.1.0" }
 bald-pdb-msf-write = { path = "crates/bald-pdb-msf-write", version = "6.0.0" }
 bald-pdb-sections = { path = "crates/bald-pdb-sections", version = "6.0.0" }
 bald-pdb-symbols = { path = "crates/bald-pdb-symbols", version = "9.0.0" }
+bald-pdb-type-facts = { path = "crates/bald-pdb-type-facts", version = "1.0.0" }
 bald-pdb-type-giant = { path = "crates/bald-pdb-type-giant", version = "4.0.0" }
 bald-pdb-type-index = { path = "crates/bald-pdb-type-index", version = "7.0.0" }
 bald-pdb-type-merge = { path = "crates/bald-pdb-type-merge", version = "8.0.0" }
@@ -1103,6 +1104,7 @@ bald-pe-coff-symtab-table = { path = "crates/bald-pe-coff-symtab-table", version
 bald-pe-comdat = { path = "crates/bald-pe-comdat", version = "21.0.0" }
 bald-pe-command-symbols = { path = "crates/bald-pe-command-symbols", version = "24.0.0" }
 bald-pe-common-chunks = { path = "crates/bald-pe-common-chunks", version = "7.0.0" }
+bald-pe-data-crcs = { path = "crates/bald-pe-data-crcs", version = "1.0.0" }
 bald-pe-debug-layout = { path = "crates/bald-pe-debug-layout", version = "1.0.0" }
 bald-pe-debug-relocations = { path = "crates/bald-pe-debug-relocations", version = "6.0.0" }
 bald-pe-definition = { path = "crates/bald-pe-definition", version = "21.0.0" }
@@ -1254,6 +1256,7 @@ bald-pe-incremental-debug = { path = "crates/bald-pe-incremental-debug", version
 bald-pe-incremental-proof = { path = "crates/bald-pe-incremental-proof", version = "2.0.0" }
 bald-pe-input-policy = { path = "crates/bald-pe-input-policy", version = "23.0.0" }
 bald-pe-local-imports = { path = "crates/bald-pe-local-imports", version = "2.0.0" }
+bald-pe-local-rvas = { path = "crates/bald-pe-local-rvas", version = "1.0.0" }
 bald-pe-lto-policy = { path = "crates/bald-pe-lto-policy", version = "13.0.0" }
 bald-pe-lto-selection = { path = "crates/bald-pe-lto-selection", version = "10.0.0" }
 bald-pe-lto-support = { path = "crates/bald-pe-lto-support", version = "13.0.0" }

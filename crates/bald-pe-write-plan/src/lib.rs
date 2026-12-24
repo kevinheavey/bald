@@ -335,6 +335,8 @@ pub struct PeOptions {
     pub type_server_dir: Option<std::path::PathBuf>,
     pub type_server_inputs: Vec<([u8; 16], std::path::PathBuf)>,
     pub ifcs: Option<std::sync::Arc<bald_pdb_type_server::ifc::Inputs>>,
+    /// What the type merge needs of the objects, found while they were read.
+    pub type_facts: bald_pdb_type_facts::ahead::Ready,
     /// Skip collecting `LinkOutput::exports` when no import library or definition file needs it.
     /// The PE image export directory is emitted regardless of this setting.
     pub skip_export_metadata: bool,
@@ -375,6 +377,15 @@ pub struct PeOptions {
 }
 
 impl PeOptions {
+    /// Whether the image names its PDB by a hash of what is in the PDB, as
+    /// lld-link does: it is written into the image last. A hash of every
+    /// input, known sooner, takes part in what is made before then (a
+    /// checksum, a hash of the image) and is what patches can keep up.
+    pub fn guid_of_pdb(&self) -> bool {
+        self.pdb_path.is_some()
+            && self.build_id.fixed_guid().is_none()
+            && !(self.incremental_record || self.incremental || self.checksum || self.repro)
+    }
     /// An INSERT augments GNU ld's default layout instead of replacing it.
     pub fn gnu_default_layout(&self) -> bool {
         self.gnu_ld && self.script_sections.as_ref().is_none_or(|script| !script.inserts.is_empty())
@@ -895,7 +906,13 @@ pub fn aligned_size(value: u64, alignment: u64) -> Result<u64> {
 }
 
 /// Caller-owned destination for an immutable, completed PE image.
-pub type ImageWriter<'a> = dyn Fn(&bald_par::Par, &[u8]) -> anyhow::Result<()> + Sync + 'a;
+pub type ImageWriter<'a> = dyn Fn(&bald_par::Par, ImagePart<'_>) -> anyhow::Result<()> + Sync + 'a;
+/// What an `ImageWriter` is to write.
+pub enum ImagePart<'a> {
+    Whole(&'a [u8]),
+    /// Bytes at an offset of the image written before.
+    At(u64, &'a [u8]),
+}
 /// Where the image is built: given its length and room to grow, the output file's mapping.
 pub type ImageTarget<'a> = dyn Fn(&bald_par::Par, usize, usize) -> Option<bald_pe_image_buf::ImageBuf> + Sync + 'a;
 

@@ -7,9 +7,8 @@ use bald_pe_image_relocations::relocations;
 use bald_pe_image_section_layout as layout;
 use bald_pe_incr_refs::RelocationOptions;
 use bald_pe_pseudo_reloc as pseudo_reloc;
-use bald_pe_write_plan::{NO_RVA, aligned_size};
+use bald_pe_write_plan::aligned_size;
 use bald_pe_write_prepare::Prepared;
-use rayon::prelude::*;
 
 pub struct Contexts<'a, 'link> {
     pub objects: &'a [CoffObject<'link>],
@@ -35,7 +34,7 @@ pub fn finish(
         && prepared.script_reloc.is_none()
         && let Some(first) = layout::debug_tail(par, prepared, context.objects)
     {
-        insert(par, file, prepared, symbols, sites, context.layout, context.objects, first)?
+        insert(par, file, prepared, symbols, sites, context.layout, first)?
     } else {
         layout::append_base_relocations(par, file, prepared, context.layout, sites)?
     };
@@ -53,7 +52,6 @@ pub fn finish(
     Ok(result)
 }
 
-#[expect(clippy::too_many_arguments, reason = "exact layout needs both symbol and file contexts")]
 fn insert(
     par: &bald_par::Par,
     file: &mut bald_pe_image_buf::ImageBuf,
@@ -61,7 +59,6 @@ fn insert(
     symbols: &mut symbols::Symbols<'_>,
     sites: &[(u64, u16)],
     original: &layout::ImageLayout,
-    objects: &[CoffObject<'_>],
     first: usize,
 ) -> Result<layout::RelocLayout> {
     let mut rva = aligned_size(original.headers_size, prepared.sect_align)?;
@@ -118,13 +115,6 @@ fn insert(
     for definition in symbols.definitions.values_mut() {
         definition.rva += shifts[definition.out.index()];
     }
-    let placements = &prepared.placements;
-    par.iter_mut(&mut symbols.local_rvas).zip(objects).zip(placements).for_each(|((rvas, object), places)| {
-        for (rva, symbol) in rvas.iter_mut().zip(&object.symbols) {
-            if symbol.section_number > 0 && *rva != NO_RVA {
-                *rva += shifts[places[symbol.section_number as usize - 1].out.index()];
-            }
-        }
-    });
+    symbols.local_rvas.shift(&shifts);
     Ok(result)
 }

@@ -485,11 +485,11 @@ fn target_rva(
         Target::Input(oi, id, explicit) => {
             let symbol = &objects[*oi].symbols[id.index()];
             let name = objects[*oi].symbol_name(symbol);
-            if symbols.local_rvas[*oi][id.index()] != NO_RVA {
+            let locals = symbols.local_rvas.object(*oi, &objects[*oi], &prepared.placements[*oi])?;
+            if let Some(rva) = locals.get(id.index()).filter(|&rva| rva != NO_RVA) {
                 let placement = prepared.placements[*oi][symbol.section_number as usize - 1];
                 let executable = prepared.outsecs[placement.out.index()].chars & IMAGE_SCN_MEM_EXECUTE != 0;
-                (*explicit || kind != 0 || (executable && symbol.sym_type & 0x30 == 0x20))
-                    .then_some(symbols.local_rvas[*oi][id.index()])
+                (*explicit || kind != 0 || (executable && symbol.sym_type & 0x30 == 0x20)).then_some(rva)
             } else {
                 let typed = kind == 0 && !*explicit;
                 let rva = named(name, kind, typed, objects, prepared, lookup, imports)?;
@@ -529,7 +529,8 @@ fn named(
             if symbol.section_number <= 0 || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
                 return None;
             }
-            let rva = symbols.local_rvas[alias.object][alias.target.index()];
+            let (oi, rvas) = (alias.object, &symbols.local_rvas);
+            let rva = rvas.object(oi, &objects[oi], &prepared.placements[oi])?.get(alias.target.index())?;
             let placement = prepared.placements[alias.object][symbol.section_number as usize - 1];
             (rva != NO_RVA).then(|| Def::from_input(rva, placement.out, alias.object, alias.target.index()))
         });

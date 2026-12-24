@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
+use bald_pe_local_rvas::Locals;
 use bald_pe_resolve_target::import_rva::local;
 use bald_pe_write_plan::NO_RVA;
 
@@ -30,27 +31,27 @@ fn bytes(name: &[u8], count: u16, kind: u16) -> Vec<u8> {
 fn imported_local_rva_shortcut_rejects_other_routes_without_hiding_errors() {
     let data = bytes(b".idata$5", 1, 3);
     let mut object = CoffObject::parse("local", &data).unwrap();
-    assert_eq!(local(&object, 0, 0x8664, &[0x1234]), Some((0, 0x1234)));
-    assert!(local(&object, 0, 0xaa64, &[0x1234]).is_none());
-    assert!(local(&object, 0, 0x8664, &[]).is_none());
-    assert!(local(&object, 0, 0x8664, &[NO_RVA]).is_none());
+    assert_eq!(local(&object, 0, 0x8664, Locals::Listed(&[0x1234])), Some((0, 0x1234)));
+    assert!(local(&object, 0, 0xaa64, Locals::Listed(&[0x1234])).is_none());
+    assert!(local(&object, 0, 0x8664, Locals::Listed(&[])).is_none());
+    assert!(local(&object, 0, 0x8664, Locals::Listed(&[NO_RVA])).is_none());
     for class in [2, 105] {
         object.symbols[0].storage_class = class;
-        assert!(local(&object, 0, 0x8664, &[0x1234]).is_none());
+        assert!(local(&object, 0, 0x8664, Locals::Listed(&[0x1234])).is_none());
     }
     object.symbols[0].storage_class = 3;
     for section in [0, -1] {
         object.symbols[0].section_number = section;
-        assert!(local(&object, 0, 0x8664, &[0x1234]).is_none());
+        assert!(local(&object, 0, 0x8664, Locals::Listed(&[0x1234])).is_none());
     }
     for (name, count, kind) in
         [(b".data".as_slice(), 1, 3), (b".idata$5", 0, 3), (b".idata$5", 2, 3), (b".idata$5", 1, 1)]
     {
         let data = bytes(name, count, kind);
         let object = CoffObject::parse("fallback", &data).unwrap();
-        assert!(local(&object, 0, 0x8664, &[0x1234]).is_none());
+        assert!(local(&object, 0, 0x8664, Locals::Listed(&[0x1234])).is_none());
     }
     let data = bytes(b".idata$5", 1, 7);
     let object = CoffObject::parse("i386", &data).unwrap();
-    assert_eq!(local(&object, 0, 0x14c, &[0x1234]), Some((0, 0x1234)));
+    assert_eq!(local(&object, 0, 0x14c, Locals::Listed(&[0x1234])), Some((0, 0x1234)));
 }

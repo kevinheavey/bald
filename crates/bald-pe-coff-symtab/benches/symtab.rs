@@ -91,7 +91,7 @@ fn main() {
         placements: &[],
         outsecs: &sections,
         order: &[id],
-        local_rvas: &[],
+        local_rvas: &Default::default(),
         definitions: &definitions,
         absolutes: &absolutes,
         unresolved: &rustc_hash::FxHashSet::default(),

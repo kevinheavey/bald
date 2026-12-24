@@ -24,12 +24,29 @@ use bald_pe_extract_types::{
 };
 use bald_pe_library_machine::{archived_bitcode_machine, bitcode_machine, coff_data_machine};
 use bald_pe_write_plan::{SUBSYSTEM_CONSOLE, SUBSYSTEM_GUI};
+use std::sync::Arc;
+/// Load `request`'s inputs, and look at the objects' types meanwhile.
 pub fn load<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
     request: &LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
     implicit_ltcg: bool,
+) -> Result<(LoadedInputs<'link>, Option<CompactArena<'link>>)> {
+    // A retry that patches the last link's output merges no types.
+    let wanted = request.options.pdb.is_some() && !request.retry_archive_selection;
+    let load = |queue| load_objects(par, input_context, request, timer, implicit_ltcg, queue);
+    let (loaded, type_facts) = bald_pdb_type_facts::ahead::beside(wanted, load);
+    loaded.map(|(loaded, arena)| (LoadedInputs { type_facts, ..loaded }, arena))
+}
+
+fn load_objects<'link>(
+    par: &bald_par::Par,
+    input_context: &InputContext<'link>,
+    request: &LinkRequest<'_, '_>,
+    timer: &mut bald_timing::Timer,
+    implicit_ltcg: bool,
+    types_ahead: Option<Arc<bald_pdb_type_facts::ahead::Queue<'link>>>,
 ) -> Result<(LoadedInputs<'link>, Option<CompactArena<'link>>)> {
     timer.phase("pe-init");
     let LinkRequest { common, options: pe_args, undefined, require_defined, wrap, defsyms, defsym_aliases, .. } =
@@ -549,6 +566,7 @@ pub fn load<'link>(
         }
     }
     let mut extraction_cache = ExtractionCache::default();
+    extraction_cache.types_ahead = types_ahead;
     extraction_cache.scan_groups = scan_groups;
     extraction_cache.gnu_export_slots = gnu_export_slots;
     extraction_cache.archive_origins = archive_origins;
@@ -939,6 +957,7 @@ pub fn load<'link>(
             thin_paths,
             resource_paths,
             type_server_inputs,
+            type_facts: Default::default(),
             module_definition,
             explicit_exports,
             auto_import_names: auto_imports.names,

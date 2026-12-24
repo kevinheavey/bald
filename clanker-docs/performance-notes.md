@@ -10407,3 +10407,25 @@ Quick medians on the i9, outputs byte-identical to `f306a19d86`'s:
   Clang, on 13 CPUs against 21. The gap is serial stretches and passes bound by
   memory traffic, which take as long on 8 threads as on 24.
 - No gain: indexing symbols as they are decoded. The pass only moved.
+
+### Third round (2026-12-24)
+
+In one run of nine interleaved rounds: Godot 656 ms against Mold's 610, Debug
+Clang 1,337 against 1,269.
+
+- **Every full pass over a large link's records costs memory traffic, not CPU.**
+  Moving work to idle cores did not help until there was less of it: reading
+  slowed by as much as planning gained.
+- **Symbol addresses are worked out when asked** (`bald-pe-local-rvas`), as in
+  Mold. The table had 8 bytes for each of 30 million records and took a pass
+  over all of them. `pe-symbol-resolve` 36 -> 19 ms.
+- **Type records** took 24 bytes each and borrow nothing in 12 now
+  (`bald-pdb-type-facts`): 5% of Debug Clang. So idle cores can parse and hash
+  an object's types while the others are still read.
+- **The GUID is a hash of the PDB**, as lld-link's and Mold's are, taken as its
+  parts are copied, and written into the image last. Reading every input whole
+  for it took 80 ms of Debug Clang and 3% of Godot. Links that record state for
+  patches, or whose image holds a checksum or hash of itself, still hash inputs.
+- The parser notes the `.debug$` sections, which five passes looked for among
+  12.7 million headers: 2.5% of Debug Clang.
+- No gain: the image in its output file's mapping beside a PDB (3% slower).

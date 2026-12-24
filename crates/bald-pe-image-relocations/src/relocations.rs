@@ -197,7 +197,7 @@ fn apply_section(
     }
     if !stage_debug
         && opts.interiors.is_none()
-        && symbols.local_rvas.get(oi).is_some_and(|local| {
+        && symbols.local_rvas.object(oi, object, &prepared.placements[oi]).is_some_and(|local| {
             bald_pe_resolve_target::import_rva::local(object, si, machine, local)
                 .is_some_and(|(field, target)| bald_pe_fast_reloc::write_local_rva(file, field, target))
         })
@@ -211,7 +211,7 @@ fn apply_section(
     let placements = &prepared.placements[oi];
     let local_rvas = symbols
         .local_rvas
-        .get(oi)
+        .object(oi, object, placements)
         .with_context(|| format!("{}: PE symbol state is missing object {}", object.name, oi))?;
     let context = RelocTargetContext { objects, local_rvas, placements, ..symbols.name_context(prepared, imports) };
     let roles = &prepared.comdats[oi];
@@ -444,7 +444,12 @@ fn apply_section(
         } = plan;
         deferred |= defers;
         if let Some(proof) = &mut proof {
-            proof.record(reloc, local_rvas[reloc.symbol.index()], target.rva, code);
+            proof.record(
+                reloc,
+                local_rvas.get(reloc.symbol.index()).unwrap_or(bald_pe_write_plan::NO_RVA),
+                target.rva,
+                code,
+            );
         }
         if let Some(kind) = unresolved_base {
             base_relocations.push((site_rva, kind));

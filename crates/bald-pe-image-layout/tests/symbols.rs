@@ -46,7 +46,7 @@ fn replacing_an_input_definition_invalidates_cached_pdb_publics() {
         definitions: bald_test_support_par::par(|par| {
             NameMap::from_groups(par, &[vec![(b"input".as_slice(), Def::from_input(1, out, 0, 1))]], |_, _| {})
         }),
-        local_rvas: vec![],
+        local_rvas: Default::default(),
         public_sources: Some(vec![vec![1]]),
         warnings: Vec::new(),
     };

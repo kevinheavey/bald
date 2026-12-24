@@ -24,6 +24,14 @@ pub fn mapping_pays() -> bool {
     })
 }
 
+/// Write `bytes` at `offset` of an image written before.
+pub fn write_at(path: &std::path::Path, offset: u64, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::{Seek as _, Write as _};
+    let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+    file.seek(std::io::SeekFrom::Start(offset))?;
+    file.write_all(bytes)
+}
+
 /// A growable byte buffer with the operations the image writer uses.
 pub struct ImageBuf {
     storage: Storage,

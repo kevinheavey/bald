@@ -167,6 +167,7 @@ fn build(
     .map(bald_pe_placements::Placements::from);
     let local_rvas =
         [0, 1].map(|_| (0..count).map(|i| if i % 7 == 0 { u64::MAX } else { 0x1000 + i as u64 }).collect());
+    let local_rvas = bald_pe_local_rvas::LocalRvas::listed(local_rvas.into());
     let mut outputs = Vec::new();
     for flags in flags {
         sections[0].number = std::num::NonZeroU16::new(if flags & 128 == 0 { 2 } else { 0 });

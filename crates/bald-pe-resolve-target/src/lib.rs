@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, Symbol, SymbolId};
 use bald_error::implementation::integer_context_message as int_context_message;
+use bald_pe_local_rvas::Locals;
 use bald_pe_placements::Placements;
 use bald_pe_write_plan::{Def, NO_RVA, Placement, RelocTarget};
 use bstr::BString;
@@ -79,7 +80,7 @@ pub struct RelocTargetContext<'a, 'data> {
     pub definitions: &'a bald_pe_names::names::NameMap<'data, Def>,
     pub alternate_names: &'a FxHashMap<&'data [u8], &'data [u8]>,
     pub coff_weak: &'a FxHashMap<&'data [u8], &'data [u8]>,
-    pub local_rvas: &'a [u64],
+    pub local_rvas: Locals<'a>,
     pub placements: &'a [Placement],
     pub import_slot_rvas: &'a FxHashMap<BString, u64>,
     pub thunk_rvas: &'a FxHashMap<BString, u64>,
@@ -109,7 +110,7 @@ pub fn resolve_target(
         );
     }
     // Bound the parallel local-symbol table independently.
-    let rva = *context.local_rvas.get(idx.index()).with_context(|| {
+    let rva = context.local_rvas.get(idx.index()).with_context(|| {
         format!("{}: relocation names symbol {} but the table has {}", o.name, idx.get(), context.local_rvas.len())
     })?;
     if rva != NO_RVA {

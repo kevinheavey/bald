@@ -289,7 +289,7 @@ impl<'a> LocalImports<'a> {
             definitions: &symbols.definitions,
             alternate_names: &prepared.alternate_by_source,
             coff_weak: &prepared.coff_weak_by_source,
-            local_rvas: &[],
+            local_rvas: bald_pe_local_rvas::Locals::NONE,
             placements: &[],
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,

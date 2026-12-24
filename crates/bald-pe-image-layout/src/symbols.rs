@@ -1,6 +1,7 @@
 use anyhow::{Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
+use bald_pe_local_rvas::{LocalRvas, Locals};
 use bald_pe_locations::{Locations, Site, definition};
 use bald_pe_names::names::{IdItem, NONE, NameMap};
 use bald_pe_resolve_target::RelocTargetContext;
@@ -20,7 +21,7 @@ pub struct Symbols<'a> {
     /// GNU-style links: names whose only value is a weak reference's null.
     pub null_weak: FxHashSet<&'a [u8]>,
     pub definitions: NameMap<'a, Def>,
-    pub local_rvas: Vec<Vec<u64>>,
+    pub local_rvas: LocalRvas,
     pub public_sources: Option<Vec<Vec<usize>>>,
     /// Synthesized local IAT names that need publics but have no input section.
     pub local_import_publics: Vec<&'a [u8]>,
@@ -45,7 +46,7 @@ impl<'a> Symbols<'a> {
             definitions: &self.definitions,
             alternate_names: &prepared.alternate_by_source,
             coff_weak: &prepared.coff_weak_by_source,
-            local_rvas: &[],
+            local_rvas: Locals::NONE,
             placements: &[],
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
@@ -174,11 +175,14 @@ pub fn resolve_with_synthetics<'a>(
         .collect();
     let locations = Locations::new(objects, prepared.spelling);
     let mut alias_publics = Vec::new();
-    let mut local_rvas = Vec::with_capacity(objects.len());
+    let mut local_rvas = LocalRvas::placed(&prepared.outsecs);
     let mut absolutes = FxHashMap::default();
     let command = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name));
     let command_names = bald_par::Once::<FxHashSet<&[u8]>>::new();
-    for (object_index, Events { mut local, inputs, others }) in pending.into_iter().enumerate() {
+    for (object_index, Events { unnamed, inputs, others }) in pending.into_iter().enumerate() {
+        for symbol in unnamed {
+            local_rvas.clear(object_index, symbol);
+        }
         // `/FORCE:MULTIPLE` and its like drop all but the first definition.
         let mut kept = 0;
         let mut drop_later = |inputs: &[IdItem<'a, Def>], definitions: &NameMap<'a, Def>, warnings: &mut Vec<_>| {
@@ -194,7 +198,7 @@ pub fn resolve_with_synthetics<'a>(
                     }
                     // References, even from this object, resolve to the
                     // first definition, as in lld-link and ld.
-                    local[symbol_index] = NO_RVA;
+                    local_rvas.clear(object_index, symbol_index);
                 }
             }
         };
@@ -293,7 +297,6 @@ pub fn resolve_with_synthetics<'a>(
         if allow_multiple_definition {
             drop_later(&inputs[kept..], &definitions, &mut warnings);
         }
-        local_rvas.push(local);
     }
     let mut symbols = Symbols {
         unresolved: FxHashSet::default(),
@@ -328,7 +331,7 @@ pub fn resolve_with_synthetics<'a>(
             if let Some(previous) = symbols.definitions.remove(name)
                 && let Some((object, index)) = previous.source()
             {
-                symbols.local_rvas[object][index] = NO_RVA;
+                symbols.local_rvas.clear(object, index);
                 symbols.public_sources = None;
             }
         }
@@ -595,7 +598,7 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
 fn resolve_local_weak_aliases<'a>(
     objects: &'a [CoffObject<'a>],
     prepared: &Prepared<'a>,
-    locals: &[Vec<u64>],
+    locals: &LocalRvas,
     definitions: &mut NameMap<'a, Def>,
     absolutes: &mut FxHashMap<&'a [u8], u64>,
 ) {
@@ -613,8 +616,9 @@ fn resolve_local_weak_aliases<'a>(
         if fallback.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
             absolutes.insert(name, u64::from(fallback.value));
         } else if fallback.section_number > 0 {
-            let rva = locals[oi][id.index()];
-            if rva != NO_RVA {
+            let rva =
+                locals.object(oi, &objects[oi], &prepared.placements[oi]).and_then(|object| object.get(id.index()));
+            if let Some(rva) = rva.filter(|&rva| rva != NO_RVA) {
                 let placement = prepared.placements[oi][fallback.section_number as usize - 1];
                 definitions.insert(name, Def::from_input(rva, placement.out, oi, id.index()));
             }

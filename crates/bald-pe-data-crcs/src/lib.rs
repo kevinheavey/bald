@@ -1,3 +1,5 @@
+//! The CRCs a PDB keeps of the data of each section in the image.
+
 use bald_coff::CoffObject;
 use bald_pe_write_types::InputSectionRef;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -9,20 +11,16 @@ pub struct DataCrcs {
 }
 
 impl DataCrcs {
-    /// PDB contribution CRCs are collected during relocation, while bytes are hot.
-    #[inline]
-    pub fn for_debug(prepared: &crate::Prepared<'_>, objects: &[CoffObject<'_>]) -> Option<Self> {
-        prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb()).then(|| Self::new(objects))
-    }
-
-    fn new(objects: &[CoffObject<'_>]) -> DataCrcs {
+    /// None yet: relocation collects them, while the bytes are hot.
+    pub fn new(objects: &[CoffObject<'_>]) -> DataCrcs {
         let mut starts = Vec::with_capacity(objects.len());
         let mut total = 0;
         for object in objects {
             starts.push(total);
             total += object.sections.len();
         }
-        DataCrcs { starts, crcs: (0..total).map(|_| AtomicU32::new(0)).collect() }
+        // Zero pages, touched only where a section is kept.
+        DataCrcs { starts, crcs: bytemuck::allocation::zeroed_vec(total) }
     }
 
     /// Compute and keep the CRC of `object`'s section `section`.

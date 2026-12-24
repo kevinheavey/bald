@@ -25,7 +25,7 @@ pub struct RelocationOptions<'a> {
     pub gnu: bool,
     pub fixed: bool,
     pub image_base: u64,
-    pub data_crcs: Option<&'a bald_pe_write_prepare::data_crcs::DataCrcs>,
+    pub data_crcs: Option<&'a bald_pe_data_crcs::DataCrcs>,
     pub interiors: Option<&'a InteriorTargets>,
 }
 

@@ -12,7 +12,7 @@ fn full_width_maximum_and_forced_missing_have_distinct_status() {
         definitions: &bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {})),
         alternate_names: &FxHashMap::default(),
         coff_weak: &FxHashMap::default(),
-        local_rvas: &[],
+        local_rvas: bald_pe_local_rvas::Locals::NONE,
         placements: &[],
         import_slot_rvas: &FxHashMap::default(),
         thunk_rvas: &FxHashMap::default(),

@@ -48,7 +48,7 @@ fn resolved_import_is_written_at_its_first_input_name_once() {
         placements: &[vec![Placement { out: text, ..Default::default() }].into()],
         outsecs: &sections,
         order: &[text, data],
-        local_rvas: &[vec![0x1000, u64::MAX]],
+        local_rvas: &bald_pe_local_rvas::LocalRvas::listed(vec![vec![0x1000, u64::MAX]]),
         definitions: &defs,
         alias_publics: &[],
         absolutes: &FxHashMap::default(),

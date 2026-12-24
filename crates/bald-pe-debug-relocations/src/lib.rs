@@ -1,6 +1,7 @@
 use anyhow::{Context as _, Result};
 use bald_coff::CoffObject;
 use bald_coff_types::Reloc;
+use bald_pe_local_rvas::{LocalRvas, Locals};
 use bald_pe_names::names::NameMap;
 use bald_pe_output_field::Failure;
 use bald_pe_placements::Placements;
@@ -26,7 +27,7 @@ fn refused(failure: Failure, kind: debug::Kind, object: &str) -> anyhow::Error {
 pub struct Context<'a, 'data> {
     pub placements: &'a [Placements],
     pub definitions: &'a NameMap<'data, Def>,
-    pub local_rvas: &'a [Vec<u64>],
+    pub local_rvas: &'a LocalRvas,
     pub output_sections: &'a [OutSec],
     /// `section_starts(output_sections)`.
     pub section_starts: &'a [u64],
@@ -64,18 +65,18 @@ impl<'a> Context<'a, '_> {
     /// the consumer in the error for a missing object.
     pub fn object(
         &self,
-        object: &CoffObject,
+        object: &'a CoffObject<'_>,
         object_index: usize,
         state: &str,
-    ) -> Result<(&'a [u64], &'a [Placement])> {
-        let rvas = self
-            .local_rvas
-            .get(object_index)
-            .with_context(|| format!("{}: {state} symbol state is missing object {object_index}", object.name))?;
+    ) -> Result<(Locals<'a>, &'a [Placement])> {
         let placements = self
             .placements
             .get(object_index)
             .with_context(|| format!("{}: {state} placement state is missing object {object_index}", object.name))?;
+        let rvas = self
+            .local_rvas
+            .object(object_index, object, placements)
+            .with_context(|| format!("{}: {state} symbol state is missing object {object_index}", object.name))?;
         Ok((rvas, placements))
     }
 }
@@ -109,7 +110,7 @@ pub fn relocate(
                     object.symbols.len()
                 )
             })?;
-            let local_rva = *local_rvas.get(reloc.symbol.index()).with_context(|| {
+            let local_rva = local_rvas.get(reloc.symbol.index()).with_context(|| {
                 format!("{}: debug symbol state is missing symbol {}", object.name, reloc.symbol.get())
             })?;
             let target = if local_rva != NO_RVA {
@@ -205,7 +206,7 @@ pub fn record_missing(
         for relocation in object.relocs(si) {
             let index = relocation.symbol.index();
             let definition = definitions.get_mut(index)?;
-            if context.local_rvas[index] != NO_RVA || definition.is_some() {
+            if context.local_rvas.get(index)? != NO_RVA || definition.is_some() {
                 continue;
             }
             let target = bald_pe_resolve_target::resolve_target(

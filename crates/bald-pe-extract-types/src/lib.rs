@@ -297,6 +297,8 @@ pub struct ExtractionCache<'a> {
     /// lld-link mode: how many leading objects loaded before the entry root, and the libraries read by then.
     pub stage_one: Option<(usize, Vec<usize>)>,
     pub deferred_libraries: rustc_hash::FxHashSet<usize>,
+    /// Where to offer each object's types as it is parsed, if they are wanted.
+    pub types_ahead: Option<Arc<bald_pdb_type_facts::ahead::Queue<'a>>>,
 }
 
 impl<'a> ExtractionCache<'a> {

@@ -132,7 +132,7 @@ fn prepare_types<'a>(
     sources: &[TypeSource<'a>],
     type_server_dir: Option<&std::path::Path>,
 ) -> Result<PreparedTypes<'a>> {
-    prepare_types_with_servers(par, sources, type_server_dir, &[], None)
+    prepare_types_with_servers(par, sources, type_server_dir, &[], None, &Default::default())
 }
 pub fn prepare_types_with_servers<'a>(
     par: &bald_par::Par,
@@ -140,9 +140,10 @@ pub fn prepare_types_with_servers<'a>(
     type_server_dir: Option<&std::path::Path>,
     inputs: &[([u8; 16], std::path::PathBuf)],
     ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
+    ready: &bald_pdb_type_facts::ahead::Ready,
 ) -> Result<PreparedTypes<'a>> {
     Ok(PreparedTypes {
-        merged: types::merge_sources_with_ifc_timed(par, sources, type_server_dir, inputs, ifcs, &mut |_| {})?,
+        merged: types::merge_sources_with_ifc_timed(par, sources, type_server_dir, inputs, ifcs, ready, &mut |_| {})?,
         ifcs,
         type_server_inputs: inputs.to_vec(),
         sources: sources.to_vec(),
@@ -162,6 +163,8 @@ pub struct BuildOptions<'a> {
     pub type_server_dir: Option<&'a std::path::Path>,
     pub type_server_inputs: &'a [([u8; 16], std::path::PathBuf)],
     pub ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
+    /// Take the GUID from the PDB's contents, not as given.
+    pub guid_of_contents: bool,
     pub injected_sources: &'a [(String, Vec<u8>)],
     /// lld-link's `/PDBSTREAM:name=file`: named streams of the files' bytes.
     pub named_streams: &'a [(String, Vec<u8>)],
@@ -179,6 +182,8 @@ pub struct BuildOptions<'a> {
 
 /// What a PDB write reports beyond the file itself.
 pub struct Written<'a> {
+    /// The GUID in the file.
+    pub guid: [u8; 16],
     /// For an incremental link, what patches need of the PDB.
     pub incremental: Option<Incremental<'a>>,
     /// Per module, the byte length of the global-reference list that ends its
@@ -291,6 +296,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
             options.type_server_dir,
             options.type_server_inputs,
             options.ifcs,
+            &Default::default(),
             phase,
         )?
     };
@@ -595,7 +601,12 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     streams[1] = info_stream(guid, &named)?;
     phase("pe-pdb-streams");
     let page_size = options.page_size.map(|size| size as usize);
-    bald_pdb_msf_write::write::write_msf(par, &streams, page_size, writer)?;
+    let guid = if options.guid_of_contents {
+        bald_pdb_msf_write::write::write_msf_with_guid(par, &streams, page_size, writer)?
+    } else {
+        bald_pdb_msf_write::write::write_msf(par, &streams, page_size, writer)?;
+        guid
+    };
     phase("pe-pdb-msf");
     if let (Some(writer), Some(dbi)) = (stripped_writer, stripped_dbi) {
         stripped::write(
@@ -636,7 +647,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     };
     release(name_ids);
     phase("pe-pdb-free-maps");
-    Ok(Written { incremental, reference_bytes, warnings, crc_positions })
+    Ok(Written { guid, incremental, reference_bytes, warnings, crc_positions })
 }
 
 /// Free what the PDB no longer needs. A command-line link exits soon after,
@@ -697,21 +708,6 @@ fn build_names_with_extra(par: &bald_par::Par, modules: &[Module<'_>], extra: &[
     let entries = ids.iter().map(|(name, &id)| name_entry(name, id));
     let out = names::encode(&buffer, entries)?;
     Ok((out, ids))
-}
-
-/// The GUID of the compiler PDB an object's types name (LF_TYPESERVER2), if
-/// they name one.
-pub fn type_server_guid(types: &[u8]) -> Option<[u8; 16]> {
-    type_server::Dependency::parse(types).ok().flatten().map(|dependency| dependency.guid)
-}
-
-/// Candidate compiler PDB paths in the exact order used by type merging.
-pub fn type_server_search_paths(
-    types: &[u8],
-    module: &str,
-    output_dir: Option<&std::path::Path>,
-) -> anyhow::Result<Vec<std::path::PathBuf>> {
-    Ok(type_server::Dependency::parse(types)?.map_or_else(Vec::new, |d| d.search_paths(module, output_dir)))
 }
 
 /// Parser entry point used by the coverage-guided fuzz workspace.

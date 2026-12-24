@@ -26,6 +26,7 @@ pub struct LoadedInputs<'link> {
     /// The `.res` inputs, archive members included, and their bytes.
     pub resource_paths: Vec<(PathBuf, &'link [u8])>,
     pub type_server_inputs: Vec<([u8; 16], PathBuf)>,
+    pub type_facts: bald_pdb_type_facts::ahead::Ready,
     pub module_definition: Option<ModuleDefinition>,
     pub explicit_exports: Vec<bald_pe_export_request::ExportRequest>,
     pub auto_import_names: Vec<Vec<u8>>,

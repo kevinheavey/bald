@@ -1,0 +1,26 @@
+[package]
+name = "bald-pdb-type-facts"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rayon.workspace = true
+bald-execution.workspace = true
+bald-par.workspace = true
+bald-binary-read.workspace = true
+bald-error.workspace = true
+bald-codeview-types.workspace = true
+bald-graph-components.workspace = true
+anyhow.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

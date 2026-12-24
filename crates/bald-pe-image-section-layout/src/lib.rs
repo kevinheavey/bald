@@ -7,11 +7,12 @@ use bald_error::implementation::integer_context as int_context;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_reloc::build_reloc;
-use bald_pe_write_types::{
-    OutputSectionId,
-    bounds::{checked_align_up, checked_pe_size},
-};
+use bald_pe_write_types::OutputSectionId;
+use bounds::{checked_align_up, checked_pe_size};
 use rayon::prelude::*;
+
+mod bounds;
+
 pub struct Rva(pub u64);
 pub struct FileOffset(pub u64);
 

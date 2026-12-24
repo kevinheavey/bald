@@ -164,6 +164,11 @@ impl Records {
         self.ranges.len()
     }
 
+    /// The stream that the records are slices of.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     pub fn is_empty(&self) -> bool {
         self.ranges.is_empty()
     }

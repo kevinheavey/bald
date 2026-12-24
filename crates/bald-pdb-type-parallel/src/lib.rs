@@ -8,21 +8,18 @@
 
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{
-    FIRST, Index, Map, Merged, Record, Records, Reference, ServerFacts, Space, is_precompiled_end, parse_record,
-    record_iter, search_components, u32_at,
-};
+use bald_codeview_types::{FIRST, Index, Map, Merged, Records, Reference, ServerFacts, Space, u32_at};
 use bald_error::implementation::integer_context as int_context;
-use bald_graph_components::Components;
 use bald_par::{Par, ParIteratorExt};
 use bald_pdb_model::TypeSource;
+use bald_pdb_type_facts::ahead::Ready;
+use bald_pdb_type_facts::{Facts, Numbering, Scratch, Streams, normalized};
 use bald_pdb_type_giant as giant;
 use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::FxHashMap;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::{
-    hash::{Hash, Hasher},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -35,41 +32,12 @@ enum Input<'a> {
     Embedded(&'a [u8]),
     Server(Server),
 }
+/// A source's facts beside the bytes they describe.
 #[derive(Clone, Copy)]
-enum Numbering {
-    Embedded,
-    Server { types: usize },
-}
-impl Numbering {
-    fn id_base(self) -> Option<usize> {
-        match self {
-            Self::Embedded => None,
-            Self::Server { types } => Some(types),
-        }
-    }
-    fn dependency(self, value: u32, space: Space) -> usize {
-        (value - FIRST) as usize
-            + match (space, self) {
-                (Space::Id, Self::Server { types }) => types,
-                _ => 0,
-            }
-    }
-}
-/// One source's records and references, as `fingerprint` reads them.
-struct View<'v, 'a> {
-    records: &'v [Record<'a>],
-    references: &'v [Reference],
+struct Parsed<'v> {
+    facts: &'v Facts,
+    streams: Streams<'v>,
     numbering: Numbering,
-}
-/// A parsed source, borrowed from the merge's `Buffers`.
-struct Parsed<'v, 'a> {
-    records: &'v [Record<'a>],
-    references: &'v [Reference],
-    numbering: Numbering,
-    /// Record indices in the scalar merger's order; a source has fewer than
-    /// 2^32 records, as its references are numbered in `u32`.
-    order: &'v [u32],
-    hashes: &'v [u64],
 }
 /// A record's fingerprint and input rank. Packed: one exists for every
 /// input type record (tens of millions in a large link), and padding would
@@ -99,266 +67,6 @@ fn shard(hash: u64) -> usize {
     (hash >> (u64::BITS - SHARD_BITS)) as usize
 }
 
-fn normalized(record: &Record<'_>, bytes: &mut Vec<u8>) -> Result<()> {
-    bytes.clear();
-    bytes.extend_from_slice(record.bytes);
-    let padding = (4 - bytes.len() % 4) % 4;
-    for n in (1..=padding).rev() {
-        bytes.push(0xf0 + n as u8);
-    }
-    let length = u16::try_from(bytes.len() - 2).map_err(|e| int_context(e, "PDB type record is too large"))?;
-    Le::put_at::<u16>(bytes, 0, length);
-    Ok(())
-}
-
-/// A record's structural hash: its normalized bytes, with each reference
-/// replaced by its target's fingerprint or, for a target in `cycle` (the
-/// input-ordered records of the cycle being hashed), its position there.
-fn record_hash(
-    parsed: &View<'_, '_>,
-    hashes: &[u64],
-    index: usize,
-    cycle: &[usize],
-    bytes: &mut Vec<u8>,
-    hash: &mut FxHasher,
-) -> Result<()> {
-    let record = &parsed.records[index];
-    let normalized = if record.bytes.len().is_multiple_of(4) {
-        record.bytes
-    } else {
-        normalized(record, bytes)?;
-        &bytes[..]
-    };
-    let mut at = 0;
-    for reference in record.references(parsed.references) {
-        let offset = usize::from(reference.at);
-        // Length-delimited byte spans preserve field boundaries while
-        // replacing local indices with structural target identities.
-        normalized[at..offset].hash(hash);
-        let value = u32_at(record.bytes, reference.at as usize)?;
-        (reference.space == Space::Id).hash(hash);
-        (value < FIRST).hash(hash);
-        if value < FIRST {
-            value.hash(hash);
-        } else {
-            let target = parsed.numbering.dependency(value, reference.space);
-            match cycle.binary_search(&target) {
-                Ok(position) => (u64::MAX, position).hash(hash),
-                Err(_) => hashes[target].hash(hash),
-            }
-        }
-        at = offset + 4;
-    }
-    normalized[at..].hash(hash);
-    Ok(())
-}
-
-/// Reserve one bit for the output namespace. Even deliberately bad
-/// fingerprints cannot merge types with item IDs.
-fn finish(hash: u64, space: Space) -> u64 {
-    (hash << 1) | u64::from(space == Space::Id)
-}
-
-/// `fingerprint` for a source whose every reference names an earlier record,
-/// as compilers write type streams: its postorder is its input order, so one
-/// pass hashes each record after its targets. False, with nothing to keep,
-/// at the first reference that is not such a valid backward one; the search
-/// then runs, and reports any error, as for every other source.
-fn fingerprint_in_order(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> Result<bool> {
-    let mut bytes = Vec::new();
-    for (index, record) in parsed.records.iter().enumerate() {
-        // One pass validates each reference and feeds `record_hash`'s exact
-        // sequence, so either path fingerprints equal records alike.
-        let normalized = if record.bytes.len().is_multiple_of(4) {
-            record.bytes
-        } else {
-            normalized(record, &mut bytes)?;
-            &bytes[..]
-        };
-        let mut hash = FxHasher::default();
-        let mut at = 0;
-        for reference in record.references(parsed.references) {
-            let offset = usize::from(reference.at);
-            let Ok(value) = u32_at(record.bytes, offset) else {
-                return Ok(false);
-            };
-            normalized[at..offset].hash(&mut hash);
-            (reference.space == Space::Id).hash(&mut hash);
-            (value < FIRST).hash(&mut hash);
-            if value < FIRST {
-                if reference.space != Space::Type && value != 0 {
-                    return Ok(false);
-                }
-                value.hash(&mut hash);
-            } else {
-                let target = parsed.numbering.dependency(value, reference.space);
-                if target >= index || parsed.records[target].space != reference.space {
-                    return Ok(false);
-                }
-                hashes[target].hash(&mut hash);
-            }
-            at = offset + 4;
-        }
-        normalized[at..].hash(&mut hash);
-        hashes[index] = finish(hash.finish(), record.space);
-        order[index] = index as u32;
-    }
-    Ok(true)
-}
-
-/// Fingerprint every record, and list them in the scalar merger's order:
-/// DFS postorder, continued as strongly connected components once a cycle
-/// is found. A cycle's records take consecutive ranks in input order, and
-/// each one's fingerprint covers the whole cycle and its position in it, so
-/// an identical cycle groups as a unit, as the scalar merger's does.
-fn fingerprint(parsed: &View<'_, '_>) -> Result<Fingerprints> {
-    let mut order = vec![0u32; parsed.records.len()].into_boxed_slice();
-    let mut hashes = vec![0u64; parsed.records.len()].into_boxed_slice();
-    if fingerprint_in_order(parsed, &mut order, &mut hashes)? {
-        return Ok(Fingerprints { order, hashes });
-    }
-    let mut states = vec![0u8; parsed.records.len()];
-    // The postorder visits every record exactly once, filling `order`.
-    let mut ordered = 0usize;
-    let mut emit = |index: usize| {
-        order[ordered] = index as u32;
-        ordered += 1;
-    };
-    let mut stack = Vec::new();
-    let mut bytes = Vec::new();
-    // From the first cycle on: the component search, which records it may
-    // treat as finished, and the components of one search, in order.
-    let mut search: Option<(Components, Vec<bool>)> = None;
-    let mut flat = Vec::new();
-    let mut emitted: Vec<(usize, bool)> = Vec::new();
-    for root in 0..parsed.records.len() {
-        if states[root] == 2 {
-            continue;
-        }
-        stack.push((root, 0usize));
-        states[root] = 1;
-        let mut cyclic = false;
-        while let Some((index, next_ref)) = stack.last_mut() {
-            let index = *index;
-            let record = &parsed.records[index];
-            let refs = record.references(parsed.references);
-            if let Some(reference) = refs.get(*next_ref) {
-                *next_ref += 1;
-                let value = u32_at(record.bytes, reference.at as usize)?;
-                if value < FIRST {
-                    ensure!(reference.space == Space::Type || value == 0, "nonzero simple item ID {value:#x}");
-                    continue;
-                }
-                let target = parsed.numbering.dependency(value, reference.space);
-                let target_record = parsed.records.get(target).context("CodeView type index is out of range")?;
-                ensure!(target_record.space == reference.space, "CodeView type/item index namespace mismatch");
-                if states[target] == 1 {
-                    cyclic = true;
-                    break;
-                }
-                if states[target] == 0 {
-                    states[target] = 1;
-                    stack.push((target, 0));
-                }
-                continue;
-            }
-            let mut hash = FxHasher::default();
-            record_hash(parsed, &hashes, index, &[], &mut bytes, &mut hash)?;
-            hashes[index] = finish(hash.finish(), record.space);
-            emit(index);
-            states[index] = 2;
-            if let Some((_, done)) = search.as_mut() {
-                done[index] = true;
-            }
-            stack.pop();
-        }
-        if !cyclic {
-            continue;
-        }
-        // As in the scalar merger: search components from this root only,
-        // continuing its postorder, then return to the DFS.
-        for (index, _) in stack.drain(..) {
-            states[index] = 0;
-        }
-        let (state, done) = search.get_or_insert_with(|| {
-            (Components::new(parsed.records.len()), states.iter().map(|&state| state == 2).collect())
-        });
-        // Hashes depend on earlier components' hashes, so record the order
-        // first and hash afterwards, in the same order.
-        flat.clear();
-        emitted.clear();
-        let (records, references, id_start) = (&parsed.records, &parsed.references, parsed.numbering.id_base());
-        search_components(state, records, references, id_start, root, done, |members, cycle| {
-            flat.extend_from_slice(members);
-            emitted.push((flat.len(), cycle));
-            Ok(())
-        })?;
-        let mut start = 0;
-        for &(end, cycle) in &emitted {
-            let members = &flat[start..end];
-            start = end;
-            if cycle {
-                let mut whole = FxHasher::default();
-                members.len().hash(&mut whole);
-                for &member in members {
-                    record_hash(parsed, &hashes, member, members, &mut bytes, &mut whole)?;
-                }
-                let whole = whole.finish();
-                for (position, &member) in members.iter().enumerate() {
-                    let mut hash = FxHasher::default();
-                    (u64::MAX, whole, position).hash(&mut hash);
-                    hashes[member] = finish(hash.finish(), parsed.records[member].space);
-                }
-            } else {
-                let mut hash = FxHasher::default();
-                record_hash(parsed, &hashes, members[0], &[], &mut bytes, &mut hash)?;
-                hashes[members[0]] = finish(hash.finish(), parsed.records[members[0]].space);
-            }
-            for &member in members {
-                emit(member);
-                states[member] = 2;
-            }
-        }
-    }
-    ensure!(ordered == parsed.records.len(), "CodeView type postorder skipped records");
-    Ok(Fingerprints { order, hashes })
-}
-
-/// Parse a source's records in type-index order, appending their references
-/// to `references`. False for an embedded stream with precompiled types.
-fn each_record<'a>(
-    source: &'a Source<'a>,
-    references: &mut Vec<Reference>,
-    mut each: impl FnMut(Record<'a>) -> Result<()>,
-) -> Result<bool> {
-    let mut parse = |bytes: &'a [u8], expected: Option<Space>| -> Result<()> {
-        let record = parse_record(bytes, references)?;
-        if let Some(expected) = expected {
-            ensure!(record.space == expected, "type-server record is in the wrong TPI/IPI namespace");
-        }
-        each(record)
-    };
-    match &source.input {
-        Input::Embedded(bytes) => {
-            ensure!(u32_at(bytes, 0)? == 4, "unsupported CodeView type signature");
-            for bytes in record_iter(&bytes[4..]) {
-                let bytes = bytes?;
-                if is_precompiled_end(bytes) {
-                    return Ok(false);
-                }
-                parse(bytes, None)?;
-            }
-        }
-        Input::Server(server) => {
-            let types = server.types.iter().map(|bytes| (bytes, Space::Type));
-            for (bytes, space) in types.chain(server.ids.iter().map(|bytes| (bytes, Space::Id))) {
-                parse(bytes, Some(space))?;
-            }
-        }
-    }
-    Ok(true)
-}
-
 fn numbering(source: &Source<'_>) -> Numbering {
     match &source.input {
         Input::Embedded(_) => Numbering::Embedded,
@@ -366,77 +74,36 @@ fn numbering(source: &Source<'_>) -> Numbering {
     }
 }
 
-/// One source's parsed records, references, order and fingerprints, each in
-/// an exactly sized allocation. All sources are live at once until merging
-/// ends; exact sizes leave no growth slack, and parsing grows only per-worker
-/// scratch vectors reused across sources, so no grown-out copies are left in
-/// the size-class magazines, which would retain them for the rest of the link.
-struct SourceBuffers<'a> {
-    records: Box<[Record<'a>]>,
-    references: Box<[Reference]>,
-    fingerprints: Fingerprints,
-}
-struct Fingerprints {
-    order: Box<[u32]>,
-    hashes: Box<[u64]>,
-}
-
-/// A worker's reused parse vectors.
-#[derive(Default)]
-struct Scratch<'a> {
-    records: Vec<Record<'a>>,
-    references: Vec<Reference>,
-}
-
-/// Parse and fingerprint one source, or `None` for precompiled types.
-fn parse_source<'a>(
+/// One source's facts, or `None` for precompiled types.
+fn parse_source(
     par: &Par,
-    source: &'a Source<'a>,
-    scratch: &mut Scratch<'a>,
-    split: bool,
-) -> Result<Option<SourceBuffers<'a>>> {
-    if split
-        && let Input::Embedded(bytes) = source.input
-        && bytes.len() >= giant::MIN_BYTES
-        && let Some((records, references)) = giant::parse(par, bytes)?
-    {
-        return source_buffers(source, records, references).map(Some);
-    }
-    scratch.records.clear();
-    scratch.references.clear();
-    // A type server states its record count: parse straight into an exactly
-    // sized table rather than copying out of the scratch one.
-    let known = match &source.input {
-        Input::Server(server) => Some(server.types.len() + server.ids.len()),
-        Input::Embedded(_) => None,
-    };
-    let mut exact = Vec::with_capacity(known.unwrap_or(0));
-    let records = if known.is_some() { &mut exact } else { &mut scratch.records };
-    if !each_record(source, &mut scratch.references, |record| {
-        records.push(record);
-        Ok(())
-    })? {
-        return Ok(None);
-    }
-    // Exactly sized copies; the scratch vectors keep their capacity.
-    let records: Box<[Record<'a>]> =
-        if known.is_some() { exact.into_boxed_slice() } else { scratch.records.drain(..).collect() };
-    let references: Box<[Reference]> = scratch.references.as_slice().into();
-    source_buffers(source, records, references).map(Some)
-}
-
-fn source_buffers<'a>(
     source: &Source<'_>,
-    records: Box<[Record<'a>]>,
-    references: Box<[Reference]>,
-) -> Result<SourceBuffers<'a>> {
-    let view = View { records: &records, references: &references, numbering: numbering(source) };
-    Ok(SourceBuffers { fingerprints: fingerprint(&view)?, records, references })
+    ready: &Ready,
+    scratch: &mut Scratch,
+    split: bool,
+) -> Result<Option<Facts>> {
+    match &source.input {
+        Input::Embedded(bytes) => {
+            if let Some(facts) = ready.take(bytes) {
+                return Ok(Some(facts));
+            }
+            if split
+                && bytes.len() >= giant::MIN_BYTES
+                && let Some((records, references)) = giant::parse(par, bytes)?
+            {
+                return bald_pdb_type_facts::parsed(bytes, &records, references).map(Some);
+            }
+            bald_pdb_type_facts::embedded(bytes, scratch)
+        }
+        Input::Server(server) => {
+            bald_pdb_type_facts::server(streams(source), server.types.iter(), server.ids.iter(), scratch).map(Some)
+        }
+    }
 }
 
-/// Every source's buffers, in source order.
-struct Buffers<'a> {
-    sources: Vec<SourceBuffers<'a>>,
+/// Every source's facts, in source order.
+struct Buffers {
+    sources: Vec<Facts>,
 }
 
 fn outcome<T>(source: &Source<'_>, result: Result<Option<T>>) -> Result<Option<T>> {
@@ -448,10 +115,10 @@ fn outcome<T>(source: &Source<'_>, result: Result<Option<T>>) -> Result<Option<T
     }
 }
 
-impl<'a> Buffers<'a> {
+impl Buffers {
     /// Parse and fingerprint every source, or `None` if one is unusable.
     /// Errors take precedence over unusable inputs, in source order.
-    fn parse(par: &Par, sources: &'a [Source<'a>]) -> Result<Option<Self>> {
+    fn parse(par: &Par, sources: &[Source<'_>], ready: &Ready) -> Result<Option<Self>> {
         let workers = rayon::current_num_threads();
         let split = workers > 1
             && sources
@@ -463,34 +130,30 @@ impl<'a> Buffers<'a> {
         let outcomes: Vec<_> = par
             .iter(sources)
             .map_init_par(Scratch::default, |par, scratch, source| {
-                outcome(source, parse_source(par, source, scratch, split))
+                outcome(source, parse_source(par, source, ready, scratch, split))
             })
             .collect();
-        let outcomes: Vec<Option<SourceBuffers<'a>>> = outcomes.into_iter().collect::<Result<_>>()?;
-        let Some(sources) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
-            return Ok(None);
-        };
-        Ok(Some(Self { sources }))
+        let outcomes: Vec<Option<Facts>> = outcomes.into_iter().collect::<Result<_>>()?;
+        Ok(outcomes.into_iter().collect::<Option<Vec<_>>>().map(|sources| Self { sources }))
     }
-}
 
-impl<'a> Buffers<'a> {
-    fn parsed<'v>(&'v self, sources: &[Source<'_>]) -> Vec<Parsed<'v, 'a>> {
+    fn parsed<'v>(&'v self, sources: &'v [Source<'_>]) -> Vec<Parsed<'v>> {
         (sources.iter().zip(&self.sources))
-            .map(|(source, buffers)| Parsed {
-                records: &buffers.records,
-                references: &buffers.references,
-                numbering: numbering(source),
-                order: &buffers.fingerprints.order,
-                hashes: &buffers.fingerprints.hashes,
-            })
+            .map(|(source, facts)| Parsed { facts, streams: streams(source), numbering: numbering(source) })
             .collect()
     }
 }
 
-fn remap_record(record: &Record<'_>, references: &[Reference], map: &Map, bytes: &mut Vec<u8>) -> Result<()> {
-    normalized(record, bytes)?;
-    for reference in record.references(references) {
+fn streams<'v>(source: &'v Source<'_>) -> Streams<'v> {
+    match &source.input {
+        Input::Embedded(bytes) => Streams::embedded(bytes),
+        Input::Server(server) => Streams::server(server.types.bytes(), server.ids.bytes()),
+    }
+}
+
+fn remap_record(source: &[u8], references: &[Reference], map: &Map, bytes: &mut Vec<u8>) -> Result<()> {
+    normalized(source, bytes)?;
+    for reference in references {
         let value = map.remap(u32_at(bytes, reference.at as usize)?, reference.space)?;
         Le::put_at::<u32>(bytes, reference.at as usize, value);
     }
@@ -499,42 +162,39 @@ fn remap_record(record: &Record<'_>, references: &[Reference], map: &Map, bytes:
 
 /// Compare the normalized/remapped record without first copying it into a
 /// scratch buffer. Parsed references are ordered, disjoint four-byte fields.
-fn matches_remapped(record: &Record<'_>, references: &[Reference], map: &Map, expected: &[u8]) -> Result<bool> {
-    let size = record.bytes.len().next_multiple_of(4);
+fn matches_remapped(source: &[u8], references: &[Reference], map: &Map, expected: &[u8]) -> Result<bool> {
+    let size = source.len().next_multiple_of(4);
     let length = u16::try_from(size - 2).map_err(|e| int_context(e, "PDB type record is too large"))?;
     if expected.len() != size || expected[..2] != length.to_le_bytes() {
         return Ok(false);
     }
     let mut at = 2;
-    for reference in record.references(references) {
+    for reference in references {
         let offset = usize::from(reference.at);
         debug_assert!(offset >= at);
-        if record.bytes[at..offset] != expected[at..offset]
-            || map.remap(u32_at(record.bytes, offset)?, reference.space)? != u32_at(expected, offset)?
+        if source[at..offset] != expected[at..offset]
+            || map.remap(u32_at(source, offset)?, reference.space)? != u32_at(expected, offset)?
         {
             return Ok(false);
         }
         at = offset + 4;
     }
-    if record.bytes[at..] != expected[at..record.bytes.len()] {
+    if source[at..] != expected[at..source.len()] {
         return Ok(false);
     }
-    Ok(expected[record.bytes.len()..]
-        .iter()
-        .enumerate()
-        .all(|(i, &byte)| byte == 0xf0 + (size - record.bytes.len() - i) as u8))
+    Ok(expected[source.len()..].iter().enumerate().all(|(i, &byte)| byte == 0xf0 + (size - source.len() - i) as u8))
 }
 
 fn grouped<const FORCE_COLLISION: bool>(
     par: &Par,
-    parsed: &[Parsed<'_, '_>],
+    parsed: &[Parsed<'_>],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Option<Merged>> {
     let mut starts = Vec::with_capacity(parsed.len());
     let mut total = 0usize;
     for source in parsed {
         starts.push(total);
-        total = total.checked_add(source.records.len()).context("input type count overflow")?;
+        total = total.checked_add(source.facts.records.len()).context("input type count overflow")?;
     }
     // The scalar path supports a larger total input count without a flattened
     // rank array. Output type-index limits apply independently in both paths.
@@ -550,7 +210,7 @@ fn grouped<const FORCE_COLLISION: bool>(
         .iter()
         .enumerate()
         .flat_map(|(source, parsed)| {
-            let len = parsed.order.len();
+            let len = parsed.facts.records.len();
             (0..len).step_by(BATCH).map(move |at| (source, at..(at + BATCH).min(len)))
         })
         .collect();
@@ -559,8 +219,12 @@ fn grouped<const FORCE_COLLISION: bool>(
         .map(|(source, ranks)| {
             let (start, source) = (starts[*source], &parsed[*source]);
             let hash = |rank: usize| {
-                let index = source.order[rank] as usize;
-                if FORCE_COLLISION { u64::from(source.records[index].space == Space::Id) } else { source.hashes[index] }
+                let index = source.facts.index(rank);
+                if FORCE_COLLISION {
+                    u64::from(source.facts.records[index].space() == Space::Id)
+                } else {
+                    source.facts.hashes[index]
+                }
             };
             let mut bounds = [0u32; SHARDS + 1];
             for rank in ranks.clone() {
@@ -584,7 +248,9 @@ fn grouped<const FORCE_COLLISION: bool>(
     let table_hash = |hash: u64| hash.rotate_left(32);
     // Shards scatter to independent ranks. The join publishes all stores
     // before any representative is read.
-    let representatives: Vec<_> = (0..total).map(|_| AtomicU32::new(0)).collect();
+    // Zero pages that the workers touch first: one thread took 40 ms to fill
+    // Debug Clang's 40 million.
+    let representatives = bytemuck::allocation::zeroed_vec::<AtomicU32>(total);
     par.into_iter(0..SHARDS).for_each(|shard| {
         let mut table: hashbrown::HashTable<(u64, u32)> = hashbrown::HashTable::new();
         for batch in &batches {
@@ -616,13 +282,14 @@ fn grouped<const FORCE_COLLISION: bool>(
         .iter()
         .enumerate()
         .flat_map(|(source, parsed)| {
-            let len = parsed.order.len();
+            let len = parsed.facts.records.len();
             (0..len).step_by(CHUNK).map(move |at| (source, at..(at + CHUNK).min(len)))
         })
         .collect();
     let canonical = |source: usize, rank: usize| {
         let start = starts[source] + rank;
-        (representative(start) == start).then(|| &parsed[source].records[parsed[source].order[rank] as usize])
+        let facts = parsed[source].facts;
+        (representative(start) == start).then(|| &facts.records[facts.index(rank)])
     };
     // Per chunk and namespace (types, then IDs): record count and bytes.
     let sizes: Vec<[(usize, usize); 2]> = par
@@ -630,9 +297,9 @@ fn grouped<const FORCE_COLLISION: bool>(
         .map(|(source, ranks)| {
             let mut sizes = [(0, 0); 2];
             for record in ranks.clone().filter_map(|rank| canonical(*source, rank)) {
-                let size = &mut sizes[usize::from(record.space == Space::Id)];
+                let size = &mut sizes[usize::from(record.space() == Space::Id)];
                 size.0 += 1;
-                size.1 += record.bytes.len().next_multiple_of(4);
+                size.1 += record.padded_len();
             }
             sizes
         })
@@ -670,7 +337,7 @@ fn grouped<const FORCE_COLLISION: bool>(
             let mut next = position.map(|(count, _)| count);
             for (rank, slot) in ranks.clone().zip(slots) {
                 if let Some(record) = canonical(*source, rank) {
-                    let next = &mut next[usize::from(record.space == Space::Id)];
+                    let next = &mut next[usize::from(record.space() == Space::Id)];
                     *slot = FIRST + *next as u32;
                     *next += 1;
                 }
@@ -681,11 +348,11 @@ fn grouped<const FORCE_COLLISION: bool>(
         .iter(parsed)
         .zip(&starts)
         .map(|(source, &start)| {
-            let mut records = vec![Index { space: Space::Type, value: 0 }; source.records.len()];
-            for (rank, &index) in source.order.iter().enumerate() {
-                let index = index as usize;
+            let mut records = vec![Index { space: Space::Type, value: 0 }; source.facts.records.len()];
+            for rank in 0..records.len() {
+                let index = source.facts.index(rank);
                 records[index] =
-                    Index { space: source.records[index].space, value: indices[representative(start + rank)] };
+                    Index { space: source.facts.records[index].space(), value: indices[representative(start + rank)] };
             }
             Map { records: records.into(), id_start: source.numbering.id_base() }
         })
@@ -718,8 +385,10 @@ fn grouped<const FORCE_COLLISION: bool>(
                 }
                 let mut scratch = Vec::new();
                 for record in ranks.clone().filter_map(|rank| canonical(*source, rank)) {
-                    remap_record(record, parsed[*source].references, &maps[*source], &mut scratch)?;
-                    let (bytes, offsets, at) = &mut output[usize::from(record.space == Space::Id)];
+                    let Parsed { facts, streams, .. } = parsed[*source];
+                    let references = record.references(&facts.references);
+                    remap_record(streams.record(record), references, &maps[*source], &mut scratch)?;
+                    let (bytes, offsets, at) = &mut output[usize::from(record.space() == Space::Id)];
                     bytes.split_off_mut(..scratch.len()).unwrap().copy_from_slice(&scratch);
                     *offsets.split_off_first_mut().unwrap() = *at as u32;
                     *at += scratch.len();
@@ -749,13 +418,15 @@ fn grouped<const FORCE_COLLISION: bool>(
                 if representative(start + rank) == start + rank {
                     continue;
                 }
-                let index = parsed.order[rank] as usize;
+                let index = parsed.facts.index(rank);
                 let mapped = map.records[index];
                 let table = if mapped.space == Space::Type { &types } else { &ids };
                 let Some(expected) = table.get((mapped.value - FIRST) as usize) else {
                     return Ok(false);
                 };
-                if !matches_remapped(&parsed.records[index], parsed.references, map, expected)? {
+                let record = &parsed.facts.records[index];
+                let references = record.references(&parsed.facts.references);
+                if !matches_remapped(parsed.streams.record(record), references, map, expected)? {
                     return Ok(false);
                 }
             }
@@ -790,6 +461,7 @@ pub fn merge_with_servers(
     modules: &[crate::TypeSource<'_>],
     output_dir: Option<&Path>,
     inputs: &[([u8; 16], PathBuf)],
+    ready: &Ready,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Option<Merged>> {
     // Resolve every module's type server in module order, then read the
@@ -877,7 +549,7 @@ pub fn merge_with_servers(
     }
     drop(loaded);
     phase("pe-pdb-types-servers");
-    let Some(buffers) = Buffers::parse(par, &sources)? else {
+    let Some(buffers) = Buffers::parse(par, &sources, ready)? else {
         return Ok(None);
     };
     let parsed = buffers.parsed(&sources);
@@ -906,6 +578,7 @@ pub fn merge_with_servers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_codeview_types::parse_record;
 
     #[test]
     fn a_missing_server_keeps_each_request_in_module_order() {
@@ -921,9 +594,11 @@ mod tests {
             TypeSource { name: "embedded", types: &[4, 0, 0, 0, 8, 0, 1, 16, 0x74, 0, 0, 0, 1, 0] },
             TypeSource { name: "second", types: &server },
         ];
-        let merged = bald_test_support_par::par(|par| merge_with_servers(par, &modules, None, &[], &mut |_| {}))
-            .unwrap()
-            .unwrap();
+        let merged = bald_test_support_par::par(|par| {
+            merge_with_servers(par, &modules, None, &[], &Ready::default(), &mut |_| {})
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(merged.unusable.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 3]);
         assert_eq!(merged.maps.iter().map(|m| m.records.len()).collect::<Vec<_>>(), [0, 0, 1, 0]);
     }
@@ -949,15 +624,15 @@ mod tests {
             let mut references = Vec::new();
             let record = parse_record(&raw, &mut references).unwrap();
             let mut expected = Vec::new();
-            remap_record(&record, &references, &map, &mut expected).unwrap();
-            assert!(matches_remapped(&record, &references, &map, &expected).unwrap());
+            remap_record(record.bytes, &references, &map, &mut expected).unwrap();
+            assert!(matches_remapped(record.bytes, &references, &map, &expected).unwrap());
             for i in 0..expected.len() {
                 expected[i] ^= 1;
-                assert!(!matches_remapped(&record, &references, &map, &expected).unwrap());
+                assert!(!matches_remapped(record.bytes, &references, &map, &expected).unwrap());
                 expected[i] ^= 1;
             }
             for size in 0..expected.len() {
-                assert!(!matches_remapped(&record, &references, &map, &expected[..size]).unwrap());
+                assert!(!matches_remapped(record.bytes, &references, &map, &expected[..size]).unwrap());
             }
         }
     }
@@ -967,14 +642,15 @@ mod tests {
         let raw = [8, 0, 1, 16, 0x74, 0, 0, 0, 1, 0];
         let record = parse_record(&raw, &mut Vec::new()).unwrap();
         let mut padded = Vec::new();
-        normalized(&record, &mut padded).unwrap();
+        normalized(record.bytes, &mut padded).unwrap();
         let inputs: Vec<_> =
             [&raw[..], &padded].into_iter().map(|bytes| [4u32.to_le_bytes().as_slice(), bytes].concat()).collect();
         let sources: Vec<_> =
             inputs.iter().map(|bytes| Source { name: "padding.obj", input: Input::Embedded(bytes) }).collect();
-        let buffers = bald_test_support_par::par(|par| Buffers::parse(par, &sources)).unwrap().unwrap();
+        let buffers =
+            bald_test_support_par::par(|par| Buffers::parse(par, &sources, &Ready::default())).unwrap().unwrap();
         let parsed = buffers.parsed(&sources);
-        assert_eq!(parsed[0].hashes, parsed[1].hashes);
+        assert_eq!(parsed[0].facts.hashes, parsed[1].facts.hashes);
         let merged = bald_test_support_par::par(|par| grouped::<false>(par, &parsed, &mut |_| {})).unwrap().unwrap();
         assert_eq!(merged.types.len(), 1);
     }
@@ -989,7 +665,8 @@ mod tests {
             Source { name: "first.obj", input: Input::Embedded(&first) },
             Source { name: "collision.obj", input: Input::Embedded(&bytes) },
         ];
-        let buffers = bald_test_support_par::par(|par| Buffers::parse(par, &sources)).unwrap().unwrap();
+        let buffers =
+            bald_test_support_par::par(|par| Buffers::parse(par, &sources, &Ready::default())).unwrap().unwrap();
         assert!(
             bald_test_support_par::par(|par| grouped::<true>(par, &buffers.parsed(&sources), &mut |_| {}))
                 .unwrap()

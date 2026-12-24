@@ -156,8 +156,44 @@ pub fn build_msf_with_block_size(par: &bald_par::Par, streams: &[Vec<u8>], block
 
 pub fn write_msf(
     par: &bald_par::Par,
-    streams: &[impl AsRef<[u8]>],
+    streams: &[impl AsRef<[u8]> + Sync],
     block_size: Option<usize>,
+    writer: &mut bald_pdb_model::OutputWriter<'_>,
+) -> Result<()> {
+    write(par, streams, block_size, None, writer)
+}
+
+/// `write_msf`, with a hash of the streams' contents as the GUID in the
+/// information stream, stream 1, whatever it had there: returns that GUID.
+/// Each part is hashed by the worker that copied it, from its caches.
+pub fn write_msf_with_guid(
+    par: &bald_par::Par,
+    streams: &[impl AsRef<[u8]> + Sync],
+    block_size: Option<usize>,
+    writer: &mut bald_pdb_model::OutputWriter<'_>,
+) -> Result<[u8; 16]> {
+    let mut guid = [0; 16];
+    write(par, streams, block_size, Some(&mut guid), writer)?;
+    Ok(guid)
+}
+
+/// Where the information stream keeps the GUID.
+const GUID: std::ops::Range<usize> = 12..28;
+
+type Digest = [u8; 16];
+
+fn digest(bytes: &[u8]) -> Digest {
+    twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
+}
+
+/// The blocks to a part, which one worker copies and hashes.
+const PART: usize = 128;
+
+fn write(
+    par: &bald_par::Par,
+    streams: &[impl AsRef<[u8]> + Sync],
+    block_size: Option<usize>,
+    mut guid: Option<&mut [u8; 16]>,
     writer: &mut bald_pdb_model::OutputWriter<'_>,
 ) -> Result<()> {
     let block_size = match block_size {
@@ -209,6 +245,8 @@ pub fn write_msf(
     ensure!(output_size as u64 <= maximum, "PDB exceeds the requested page size's maximum file size");
     writer(output_size, &mut |out: &mut [u8]| {
         ensure!(out.len() == output_size, "PDB writer returned an incorrectly sized buffer");
+        let hashed = guid.is_some();
+        let mut digests: Vec<Digest> = Vec::new();
         if output_size >= 4 * 1024 * 1024 && rayon::current_num_threads() > 1 {
             // The block allocator advances across streams. Split each job's
             // whole span from the unused output tail, including any reserved
@@ -217,17 +255,20 @@ pub fn write_msf(
             let mut offset = 0;
             let mut jobs = Vec::new();
             for (stream, blocks) in streams.iter().zip(&stream_blocks) {
-                for (src, pages) in stream.as_ref().chunks(block_size * 128).zip(blocks.chunks(128)) {
+                for (src, pages) in stream.as_ref().chunks(block_size * PART).zip(blocks.chunks(PART)) {
                     let start = pages[0] as usize * block_size;
                     let end = (*pages.last().unwrap() as usize + 1) * block_size;
                     let (span, tail) = rest.split_at_mut(end - offset);
-                    jobs.push((src, pages, &mut span[start - offset..]));
+                    jobs.push((src, pages, &mut span[start - offset..], Digest::default()));
                     rest = tail;
                     offset = end;
                 }
             }
-            let write = |(stream, blocks, out): &mut (&[u8], &[u32], &mut [u8])| {
+            let write = |(stream, blocks, out, hash): &mut (&[u8], &[u32], &mut [u8], Digest)| {
                 copy_stream(out, stream, blocks, blocks[0], block_size);
+                if hashed {
+                    *hash = digest(stream);
+                }
             };
             // On Linux a smaller PDB is copied to the heap (`write_pdb_into`).
             if cfg!(windows) || cfg!(target_os = "linux") && output_size >= 16 << 20 {
@@ -244,13 +285,26 @@ pub fn write_msf(
                 // (ext4), a 2.3 GB PDB took 382 ms with 8 writers, 535 with 4 and
                 // 652 with 24.
                 let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
-                let grains = balanced_batches(jobs.iter().map(|(stream, _, _)| stream.len()), writers * 8);
+                let grains = balanced_batches(jobs.iter().map(|(stream, ..)| stream.len()), writers * 8);
                 write_batches(par, &mut jobs, grains, writers, write);
             } else {
                 par.iter_mut(&mut jobs).for_each(write);
             }
+            digests.extend(jobs.iter().map(|&(.., hash)| hash));
         } else {
             copy_streams(out, streams, &stream_blocks, block_size);
+            if hashed {
+                let parts = streams.iter().flat_map(|stream| stream.as_ref().chunks(block_size * PART));
+                digests.extend(parts.map(digest));
+            }
+        }
+        if let Some(guid) = &mut guid {
+            // The parts' own sizes follow from the streams'.
+            let sizes: Vec<u8> = stream_sizes.iter().flat_map(|size| size.to_le_bytes()).collect();
+            **guid = digest(&[digests.as_flattened(), &sizes].concat());
+            let info = stream_blocks.get(1).and_then(|blocks| blocks.first()).context("a PDB has no GUID")?;
+            ensure!(stream_sizes[1] as usize >= GUID.end, "a PDB's information stream is too short for a GUID");
+            out[*info as usize * block_size..][GUID].copy_from_slice(&**guid);
         }
 
         let directory = encode_directory(&stream_sizes, &stream_blocks, directory_size);

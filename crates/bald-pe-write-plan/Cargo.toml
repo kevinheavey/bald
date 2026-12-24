@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pdb-type-facts.workspace = true
 bald-pe-archive-offers.workspace = true
 bald-input-cache-format.workspace = true
 bald-par.workspace = true

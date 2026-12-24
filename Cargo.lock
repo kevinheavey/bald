@@ -17598,6 +17598,7 @@ dependencies = [
  "bald-pdb-model",
  "bald-rayon",
  "bald-test-support-par",
+ "twox-hash",
 ]
 
 [[package]]
@@ -17625,6 +17626,22 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pdb-model",
+ "bald-rayon",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pdb-type-facts"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-error",
+ "bald-execution",
+ "bald-graph-components",
+ "bald-par",
  "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
@@ -17665,6 +17682,7 @@ dependencies = [
  "bald-pdb-incremental-state",
  "bald-pdb-model",
  "bald-pdb-msf-write",
+ "bald-pdb-type-facts",
  "bald-pdb-type-parallel",
  "bald-pdb-type-server",
  "bald-rayon",
@@ -17682,13 +17700,14 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
- "bald-graph-components",
  "bald-par",
  "bald-pdb-model",
+ "bald-pdb-type-facts",
  "bald-pdb-type-giant",
  "bald-pdb-type-server",
  "bald-rayon",
  "bald-test-support-par",
+ "bytemuck",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -17944,6 +17963,7 @@ dependencies = [
  "bald-par",
  "bald-pe-coff-symtab-table",
  "bald-pe-image-buf",
+ "bald-pe-local-rvas",
  "bald-pe-names",
  "bald-pe-placements",
  "bald-pe-warning",
@@ -18035,6 +18055,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-data-crcs"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-pdb-model",
+ "bald-pe-write-types",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-pe-debug-layout"
 version = "1.0.0"
 dependencies = [
@@ -18063,6 +18093,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-pe-local-rvas",
  "bald-pe-names",
  "bald-pe-output-field",
  "bald-pe-placements",
@@ -18278,6 +18309,7 @@ dependencies = [
  "bald-output-io",
  "bald-par",
  "bald-pdb-model",
+ "bald-pdb-type-server",
  "bald-pe-auto-export",
  "bald-pe-auto-import-aliases",
  "bald-pe-command-symbols",
@@ -18379,6 +18411,7 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-par",
+ "bald-pdb-type-facts",
  "bald-pdb-type-server",
  "bald-pe-auto-export",
  "bald-pe-auto-import-aliases",
@@ -18665,6 +18698,7 @@ dependencies = [
  "bald-input-load",
  "bald-output-io",
  "bald-par",
+ "bald-pdb-type-facts",
  "bald-pdb-type-server",
  "bald-pe-definition-types",
  "bald-pe-driver-directives",
@@ -18738,6 +18772,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-par",
+ "bald-pdb-type-facts",
  "bald-pe-archive-names",
  "bald-pe-arm64ec-imports",
  "bald-pe-driver-lto",
@@ -18859,6 +18894,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-name-table",
  "bald-par",
+ "bald-pdb-type-facts",
  "bald-pe-archive-names",
  "bald-pe-definition",
  "bald-pe-driver-lto",
@@ -19095,6 +19131,7 @@ dependencies = [
  "bald-error",
  "bald-par",
  "bald-pe-arm64ec-names",
+ "bald-pe-local-rvas",
  "bald-pe-locations",
  "bald-pe-names",
  "bald-pe-resolve-target",
@@ -19127,6 +19164,7 @@ dependencies = [
  "bald-pdb-model",
  "bald-pdb-uses",
  "bald-pe-arm64ec-names",
+ "bald-pe-data-crcs",
  "bald-pe-delay-import",
  "bald-pe-export",
  "bald-pe-image-layout",
@@ -19180,6 +19218,7 @@ name = "bald-pe-image-section-layout"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-arithmetic",
  "bald-coff",
  "bald-coff-types",
  "bald-error",
@@ -19753,7 +19792,6 @@ dependencies = [
  "bald-pe-incr-select",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
- "bald-pe-placements",
  "bald-pe-write-headers",
  "bald-rayon",
  "bald-relink-reason",
@@ -19831,6 +19869,7 @@ dependencies = [
  "bald-pe-incr-roots",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
+ "bald-pe-local-rvas",
  "bald-pe-names",
  "bald-pe-output-field",
  "bald-pe-pdb",
@@ -20070,6 +20109,7 @@ dependencies = [
  "bald-pe-incr-model",
  "bald-pe-incr-refs",
  "bald-pe-incr-synthetic",
+ "bald-pe-local-rvas",
  "bald-pe-names",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
@@ -20102,8 +20142,8 @@ dependencies = [
  "bald-elf64-view",
  "bald-par",
  "bald-pe-comdat",
+ "bald-pe-data-crcs",
  "bald-pe-write-plan",
- "bald-pe-write-prepare",
  "bald-pe-write-types",
  "bald-rayon",
  "bald-test-support-pe",
@@ -20540,6 +20580,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-debug-relocations",
  "bald-pe-image-layout",
+ "bald-pe-local-rvas",
  "bald-pe-names",
  "bald-pe-reloc-field",
  "bald-pe-relocation-routing",
@@ -20631,12 +20672,24 @@ dependencies = [
  "bald-pe-arm64ec-names",
  "bald-pe-fast-reloc",
  "bald-pe-image-layout",
+ "bald-pe-local-rvas",
  "bald-pe-resolve-target",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
  "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-local-rvas"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-coff-types",
+ "bald-pe-write-plan",
+ "bald-pe-write-types",
  "rustc-hash",
 ]
 
@@ -20838,6 +20891,7 @@ dependencies = [
  "bald-pdb-msf-write",
  "bald-pdb-sections",
  "bald-pdb-symbols",
+ "bald-pdb-type-facts",
  "bald-pdb-type-merge",
  "bald-pdb-type-server",
  "bald-pdb-uses",
@@ -21029,6 +21083,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-pe-comdat",
+ "bald-pe-local-rvas",
  "bald-pe-names",
  "bald-pe-placements",
  "bald-pe-write-plan",
@@ -21432,6 +21487,7 @@ dependencies = [
  "bald-par",
  "bald-pe-arm64ec-imports",
  "bald-pe-image-layout",
+ "bald-pe-local-rvas",
  "bald-pe-locations",
  "bald-pe-names",
  "bald-pe-resolve-target",
@@ -21494,6 +21550,7 @@ dependencies = [
  "bald-pdb-model",
  "bald-pe-comdat",
  "bald-pe-debug-relocations",
+ "bald-pe-local-rvas",
  "bald-pe-msvc-ltcg",
  "bald-pe-names",
  "bald-pe-placements",
@@ -21589,9 +21646,11 @@ dependencies = [
  "bald-input-cache-format",
  "bald-par",
  "bald-pdb-model",
+ "bald-pdb-type-server",
  "bald-pe-arm64ec",
  "bald-pe-auto-export",
  "bald-pe-coff-symtab",
+ "bald-pe-data-crcs",
  "bald-pe-debug-layout",
  "bald-pe-directory-merge",
  "bald-pe-fast-reloc",
@@ -21659,6 +21718,7 @@ dependencies = [
  "bald-incremental-slots",
  "bald-input-cache-format",
  "bald-par",
+ "bald-pdb-type-facts",
  "bald-pdb-type-server",
  "bald-pdb-uses",
  "bald-pe-archive-offers",
@@ -21689,7 +21749,6 @@ dependencies = [
  "bald-coff-types",
  "bald-input-file-name",
  "bald-par",
- "bald-pdb-model",
  "bald-pe-arm64ec-imports",
  "bald-pe-arm64ec-order",
  "bald-pe-comdat",
@@ -21823,12 +21882,9 @@ dependencies = [
 name = "bald-pe-write-types"
 version = "13.0.0"
 dependencies = [
- "anyhow",
- "bald-arithmetic",
  "bald-bumpalloc",
  "bald-coff-types",
  "bald-driver-options",
- "bald-error",
  "bald-id",
  "bald-input-file-name",
  "bald-native-argv",

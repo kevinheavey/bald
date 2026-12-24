@@ -3,6 +3,7 @@ use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
+use bald_pe_local_rvas::Locals;
 use bald_pe_locations::{Locations, References, Site};
 use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_name, resolve_target};
 use bald_pe_write_prepare::Prepared;
@@ -120,7 +121,10 @@ pub fn explain<'a>(
             let placements = &prepared.placements[object_index];
             let context = RelocTargetContext {
                 objects,
-                local_rvas: &symbols.local_rvas[object_index],
+                local_rvas: symbols
+                    .local_rvas
+                    .object(object_index, object, &prepared.placements[object_index])
+                    .unwrap_or(Locals::NONE),
                 placements,
                 ..symbols.name_context(prepared, imports)
             };
@@ -324,7 +328,10 @@ fn unresolved<'a>(
                 let imports = if placement.dropped() { collected_imports() } else { imports };
                 let context = RelocTargetContext {
                     objects,
-                    local_rvas: &symbols.local_rvas[object_index],
+                    local_rvas: symbols
+                        .local_rvas
+                        .object(object_index, object, &prepared.placements[object_index])
+                        .unwrap_or(Locals::NONE),
                     placements: &prepared.placements[object_index],
                     ..symbols.name_context(prepared, imports)
                 };
