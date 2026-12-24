@@ -1,0 +1,162 @@
+import FrameSmallLink
+import FrameRecords
+
+/-! For a link with few records, `collect_with_policy` returns the records that the reference reads from the input files. -/
+open Aeneas Aeneas.Std Result
+open LinkObjects LinkReference LinkReference.Frames Relr.Elf Relr.Elf.Objects
+open bald_eh_frame
+open bald_eh_frame.bald_input_types (InputSectionId)
+open FrameSmallLink (Finds count ident frag)
+namespace FrameCollected
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+/-- The key of a CIE as the reference expects it. -/
+def key : CieKey := ⟨.from (Cfi.cie.map fun n => (⟨BitVec.ofNat 8 n⟩ : Std.U8)) (by simp [Cfi.cie]; scalar_tac),none,.new _⟩
+
+theorem byte (l : List Std.U8) (i : Nat) (h : i < l.length) : Relr.Elf.bytes (LinkBytes.bytes l) i = l[i].val := by
+  unfold Relr.Elf.bytes
+  rw [dite_eq_left_of_eq_true (eq_true (by simpa using h))]
+  simp only [LinkBytes.bytes,ByteArray.get,List.data_toByteArray]
+  simp only [List.getElem_toArray,List.getElem_map]
+  rfl
+
+/-- A section that the reference accepts begins with its CIE. -/
+theorem lead {file : List Std.U8} {s : Section} {f : FileInfo} {ps : List Nat} {data : Slice Std.U8} (holds : EhFrame.Holds file s data)
+    (big : s.size < 2^32-16) (valid : Cfi.valid (LinkBytes.bytes file) f s ps = true) : (data.val.take 24).map (·.val) = Cfi.cie := by
+  have room := FrameParsed.room holds big valid
+  have size := holds.length
+  have fits := holds.1
+  simp only [Cfi.valid,Bool.and_eq_true] at valid
+  have cie := beq_iff_eq.mp valid.1.2
+  rw [← cie,holds.2]
+  refine List.ext_getElem (by simp [Relr.Store.read]; omega) fun i a b => ?_
+  have i24 : i < 24 := by simp [Relr.Store.read] at b; exact b
+  simp only [Relr.Store.read,List.getElem_map,List.getElem_take,List.getElem_drop,List.getElem_range]
+  exact (byte file (s.start+i) (by omega)).symm
+
+theorem same_key {data : Slice Std.U8} (h : (data.val.take 24).map (·.val) = Cfi.cie) : FrameSource.key data = key := by
+  unfold FrameSource.key key
+  congr 1
+  refine Slice.ext _ _ ?_
+  simp only [Slice.from_val,List.slice,List.drop_zero,Nat.sub_zero,← h,List.map_map]
+  symm
+  refine (List.map_congr_left fun b _ => ?_).trans (List.map_id _)
+  exact UScalar.eq_of_val_eq (Nat.mod_eq_of_lt b.hBounds)
+
+/-- What the parser of objects gives for the section `p` of the reference, `at_` for Bald. `link` are the bytes of the files, and the
+link keeps the code sections of `kept`. -/
+structure Read (files : Slice bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution)
+    (placements : Slice (Slice bald_layout_placement.Placement)) (link : List ByteArray) (kept : Nat → Bool)
+    (id : Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId) (p : Part) (at_ : InputSectionId) : Prop where
+  same : id p = ident at_
+  opened : ∀ b f s, link[p.block.id/LinkIndex.stride]? = some b → readInfoAs 8 1 b = .ok f → f.sections[p.block.id%LinkIndex.stride]? = some s →
+    ∃ obj placed data relas file rs home head, FrameSection.Reads (σ := σ) files placements at_ obj placed data relas ∧
+      obj.elf32 = false ∧ obj.big_endian = false ∧ Slice.index_usize obj.sections (UScalar.cast .Usize at_.section) = ok head ∧
+      FrameSource.Sound ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ rs home ∧
+      LinkBytes.bytes file = b ∧ EhFrame.Holds file s data ∧ s.size < 2^32-16 ∧
+      (∀ i sym, f.symbols[i]? = some sym → sym.info = 3 → i < obj.first_global.val ∧
+        FrameSource.drops placed.val (home i) = !kept (sym.sect+LinkIndex.stride*(p.block.id/LinkIndex.stride))) ∧
+      List.Forall₂ (FrameParsed.Row b) (rs.map FrameSource.row) (rowOffsets f s)
+
+theorem found (linked : FrameSection.Linked σ) {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
+    {placements : Slice (Slice bald_layout_placement.Placement)} {link : List ByteArray} {kept : Nat → Bool}
+    {id : Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId} {p : Part} {at_ : InputSectionId}
+    (read : Read (σ := σ) files resolution placements link kept id p at_) {rs : List Frames.Record} (ok_ : Frames.read link p = .ok rs)
+    (track : Bool) (policy : bald_eh_frame.bald_eh_frame_policy.Policy) :
+    FrameOutput.Starts (σ := σ) files at_ ∧
+      ∃ x, Finds (σ := σ) track files resolution placements policy at_ x ∧ FrameRecords.Parsed link kept id key p x := by
+  obtain ⟨b,f,s,file_,info,section_,valid,same⟩ := FrameReads.reads ok_
+  obtain ⟨obj,placed,data,relas,file,rs',home,head,reads,wide,little,head_,sound,rfl,holds,big,locals,rows⟩ := read.opened b f s file_ info section_
+  have first := lead holds big valid
+  obtain ⟨is,told,finds⟩ := FrameSmallLink.finds linked reads wide little sound holds big (fun sect => !kept (sect+LinkIndex.stride*(p.block.id/LinkIndex.stride))) locals rows valid track policy
+  have small : ∀ i ∈ is, i.stop.val < 2^32 := by
+    intro i m
+    obtain ⟨n,lt,rfl⟩ := List.getElem_of_mem m
+    have all := List.forall₂_iff_get.mp (same _ is told)
+    have := (all.2 n lt (all.1 ▸ lt)).inside
+    simp only [List.get_eq_getElem] at this
+    omega
+  refine ⟨⟨obj,head,data,reads.file,head_,reads.bytes,fun zero => ?_⟩,_,finds,?_,read.same.symm,same_key first,rfl,rfl,small⟩
+  · have : ((data.val.take 24).map (·.val)).take 4 = [0,0,0,0] := by
+      rw [← List.map_take,List.take_take]; simp [zero]
+    rw [first] at this
+    simp [Cfi.cie] at this
+  · intro b' f' s' file' info' section'
+    obtain rfl := Option.some.inj (file_.symm.trans file')
+    obtain rfl := Except.ok.inj (info.symm.trans info')
+    obtain rfl := Option.some.inj (section_.symm.trans section')
+    exact told
+
+theorem all_found (linked : FrameSection.Linked σ) {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
+    {placements : Slice (Slice bald_layout_placement.Placement)} {link : List ByteArray} {kept : Nat → Bool}
+    {id : Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId} (track : Bool) (policy : bald_eh_frame.bald_eh_frame_policy.Policy) :
+    ∀ {ps : List Part} {ats : List InputSectionId} {rss : List (List Frames.Record)}, ps.mapM (Frames.read link) = .ok rss →
+      List.Forall₂ (Read (σ := σ) files resolution placements link kept id) ps ats →
+      (∀ s ∈ ats, FrameOutput.Starts (σ := σ) files s) ∧ ∃ xs, List.Forall₂ (Finds (σ := σ) track files resolution placements policy) ats xs ∧
+        List.Forall₂ (FrameRecords.Parsed link kept id key) ps xs
+  | [], _, _, _, .nil => ⟨by simp,[],.nil,.nil⟩
+  | p :: ps, at_ :: ats, _, ok_, .cons one more => by
+    rw [List.mapM_cons] at ok_
+    obtain ⟨rs,first,ok_⟩ := FrameCells.ok_bind ok_
+    obtain ⟨rss,rest,_⟩ := FrameCells.ok_bind ok_
+    obtain ⟨starts,x,a,b⟩ := found linked one first track policy
+    obtain ⟨starts',xs,as_,bs⟩ := all_found linked track policy rest more
+    exact ⟨by simpa using ⟨starts,starts'⟩,x :: xs,.cons a as_,.cons b bs⟩
+
+/-- **Below 65,536 records, `collect_with_policy` returns the records of the reference**: one CIE and then each record whose code the
+link keeps, in order and without gaps, and nothing if there is none. -/
+theorem reference_records (sections_ : FrameSection.Linked σ) (outputs : FrameOutput.Linked σ)
+    (nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
+    (serial : FrameSmallLink.Serial σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
+    (resolution : bald_resolve_types.Resolution) (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
+    {sections : alloc.vec.Vec InputSectionId} (inputs : input_sections (σ := σ) par placements = ok sections)
+    {link : List ByteArray} {kept : Nat → Bool} {id : Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId}
+    {ps : List Part} {rss : List (List Frames.Record)} (read : ps.mapM (Frames.read link) = .ok rss)
+    (same : List.Forall₂ (Read (σ := σ) files resolution placements link kept id) ps sections.val)
+    (few : ps.length + rss.flatten.length < 65536)
+    (plan : ∀ ys : List (FrameOutput.Parsed σ), ∃ header last, core.bool.Bool.then (P.Insts.CoreOpsFunctionFnOnceTupleBox (σ := σ)
+      bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) (p.header && !p.lld)
+      (Box.Insts.CoreDefaultDefault.default bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) = ok header ∧ FrameOutput.Joins header ys last)
+    (l : LinkPlan.Layout) :
+    ∃ eh, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧
+      let rs := rss.flatten.filter fun r => kept r.code
+      if rs = [] then eh.frags.val = [] ∧ eh.size.val = 0 ∧ (eh.table ≠ .Omit → eh.fde_count.val = 0)
+      else ∃ fs, eh.frags.val = fs.map frag ∧ List.Forall₂ (FrameRecords.Shown link id l) fs (FrameImage.spots 0 (FrameRecords.pieces l rs)) ∧
+        eh.size.val = ((FrameRecords.pieces l rs).map FrameImage.Piece.size).sum + 4 ∧ (eh.table ≠ .Omit → eh.fde_count.val = rs.length) := by
+  obtain ⟨starts,xs,finds,parsed⟩ := all_found sections_ (p.header && !p.lld) p read same
+  have small : count xs < 65536 := by
+    have live := (FrameRecords.comes read parsed).length_eq
+    have upto : (rss.flatten.filter fun r => kept r.code).length ≤ rss.flatten.length := List.length_filter_le _ _
+    have parts := parsed.length_eq
+    have : ∀ xs : List (FrameSerial.Input CieKey), count xs ≤ xs.length + (xs.flatMap FrameSerial.Input.live).length := by
+      intro xs
+      induction xs with
+      | nil => simp [count]
+      | cons x xs ih =>
+        simp only [count,List.map_cons,List.sum_cons,List.length_cons,List.flatMap_cons,List.length_append] at ih ⊢
+        have : (FrameSerial.Input.live x).length = x.kept.length := by simp [FrameSerial.Input.live]
+        split <;> omega
+    have := this xs
+    omega
+  obtain ⟨eh,by_,ids,given,run,names,long_,number_,serial_,gives,frags,size,number⟩ :=
+    FrameSmallLink.small_link outputs nothing serial par d files resolution placements p inputs starts finds small plan
+  refine ⟨eh,run,?_⟩
+  have few_ : FrameGather.total given.val ≤ FrameGather.count given.val*2^32 := FrameSmallLink.bytes_few _
+  obtain ⟨by',run',is⟩ := FrameRecords.gathered (σ := FrameParsed.Shipped) read parsed CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash FrameSmallLink.key_same ids given long_
+    gives (by rw [number_]; omega) (by omega) l
+  obtain rfl : by' = by_ := by
+    have := run'.symm.trans serial_
+    simpa using this
+  intro rs
+  rw [frags,size]
+  dsimp only at is
+  split at is <;> rename_i h
+  · rw [ite_eq_left h]
+    exact ⟨by rw [is.1]; rfl,is.2.1,fun t => (number t).symm ▸ is.2.2⟩
+  · rw [ite_eq_right h]
+    exact ⟨_,rfl,is.1,is.2.1,fun t => (number t).symm ▸ is.2.2⟩
+
+#print axioms found
+#print axioms all_found
+#print axioms reference_records
+end FrameCollected

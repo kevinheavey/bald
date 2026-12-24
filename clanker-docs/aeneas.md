@@ -1625,8 +1625,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these for small links. By `gathered`, `collect_serial`
   returns one CIE and then those records, in order and without gaps, or nothing if there are none. By `records`, they meet
   most of what `FrameClaims.Records` asks for. What is left there is about the layout: both sections are loaded, `.eh_frame`
-  has room and is below 4 GiB, the index has one row for each record, and no two functions overlap. Assumed: what the
-  parser gave for each section (`Parsed`, from `records_exact`), and equal keys for all CIEs.
+  has room and is below 4 GiB, the index has one row for each record, and no two functions overlap.
+- [FrameCollected](../verification/aeneas/FrameCollected.lean): by `reference_records`, `collect_with_policy` returns the reference's
+  records whose code the link keeps, if there are fewer than 65,536 with their CIEs. `Read` says what this takes from the
+  parser of objects: the bytes, relocations and symbols of each section, and that the reference's list of sections is Bald's.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records

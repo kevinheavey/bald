@@ -648,12 +648,10 @@ has to prove. If the collector lost a record, the theorem would not show it:
 
 These say more about single steps:
 
-- The collector calls `parse_section` for each input section, and `ObjectFile` gives it the section's bytes and relocations.
-  [FrameSection](../verification/aeneas/FrameSection.lean) proves that it then returns exactly the live FDEs and their CIE,
-  if `Tracker::observe` returns.
-- `collect_serial` calls the proved steps in the order of the records. Its hash map returns
-  the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same
-  result, which a test compares.
+- `ObjectFile` gives the collector the bytes and relocations of each input section (`Read` in
+  [FrameCollected](../verification/aeneas/FrameCollected.lean)). Then `collect_with_policy` is proved to return the reference's live
+  records below 65,536 records, if the functions that plan the header return. `collect_parallel`, for larger
+  links, gives the same result, which a test compares.
 - `write_eh_frame` passes the kept records to `write_run`, which [is proved](aeneas.md#small-crates-from-one-catalog) for one run
   over all of `.eh_frame`. Several runs, for parallel links, leave the same bytes and rows. Then it sorts the rows and gives them to
   `bald_eh_frame_hdr::write`. For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
@@ -1383,8 +1381,9 @@ What Aeneas says about the functions behind these assumptions, with the pin `3f1
   loop over the parsed sections (`gather`) and the facts about the output section (`describe`) are their own functions,
   because Aeneas cannot join branches in a closure that hold borrowed results. `whole_section` crashes Aeneas
   ("ty_regions shouldn't be called on erased or body regions"). GNU ld alone reaches it, for a section that it cannot parse.
-- `write_run`: joins of borrows in `Renderer::new`, `Fields::store` and `Renderer::render`, and "Mutable borrows inside shared
-  borrows are not supported yet" in `Fields::imported`. `write_eh_frame` has these and one of its own.
+- `write_run` translates, and `FrameWriteRun.placed_exact` proves it. Its cold paths return plain values from free functions,
+  since Aeneas cannot join borrows, and this also keeps the hot loop's values in registers. `write_eh_frame` does not translate. One
+  reason is its loop that splits the section among threads, which pushes `&mut` slices to a `Vec`.
 - `sort_by_position`: mixed groups of types and traits.
 
 ### Parts of an incremental link

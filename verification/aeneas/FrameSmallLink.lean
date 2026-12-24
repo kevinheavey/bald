@@ -149,6 +149,7 @@ theorem small_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bal
       bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) (p.header && !p.lld)
       (Box.Insts.CoreDefaultDefault.default bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) = ok header ∧ FrameOutput.Joins header ys last) :
     ∃ eh by_ ids given, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧ ids.val = sections.val.map ident ∧
+      ids.val.length = given.val.length ∧ FrameGather.count given.val = count xs ∧
       _root_.bald_eh_frame_collect.collect_serial (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash ids given = ok (.Ok by_) ∧
       List.Forall₂ FrameSerial.Gives xs (ids.val.zip given.val) ∧
       eh.frags.val = by_.frags.val.map frag ∧ eh.size = by_.size ∧ (eh.table ≠ .Omit → eh.fde_count = by_.fde_count) := by
@@ -177,7 +178,7 @@ theorem small_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bal
   obtain ⟨eh,serial_,a,b,c⟩ := serial sections.deref ids kept given by_ (by rw [i]; simp [alloc.vec.Vec.deref]) (by rw [k,g]) run
   obtain ⟨eh',all,a',b',c'⟩ := FrameOutput.collected linked nothing par d files resolution placements p inputs starts parsed begins joins (by rw [sum]; exact few)
     kept (by rw [k,keys_]) serial_
-  exact ⟨eh',by_,ids,given,all,i,run,by rw [i,g]; exact gives,by rw [a',a],b'.trans b,fun h => (c' h).trans c⟩
+  exact ⟨eh',by_,ids,given,all,i,by rw [i,g,List.length_map]; exact len,by rw [g]; exact number,run,by rw [i,g]; exact gives,by rw [a',a],b'.trans b,fun h => (c' h).trans c⟩
 
 /-- LLD's table has a row for each FDE, and a link without a table has none: neither plans it while it parses. -/
 theorem no_plan {p : bald_eh_frame.bald_eh_frame_policy.Policy} (none_ : (p.header && !p.lld) = false) (ys : List (FrameOutput.Parsed σ)) :

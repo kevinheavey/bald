@@ -1469,11 +1469,11 @@ modules = { Straight = [], FrameSource = ["asks"], FrameSection = ["parse_exact"
 
 [output-eh-reloc]
 seconds = 50
-uses = ["eh-frame-hdr", "eh-frame-collect", "eh-frame-runs", "output-apply-types"]
+uses = ["eh-frame-hdr", "eh-frame-collect", "eh-frame-runs", "output-apply-types", "eh-frame"]
 roots = ["crate::_::value", "crate::_::store", "crate::position", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32", "bald_eh_frame_runs::stores::Store"]
 cases = "FrameFieldCases"
-modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote", "copied"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered"] }
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote", "copied"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered"], FrameCollected = ["found", "all_found", "reference_records"] }
 
 [output-eh-record]
 uses = ["eh-frame-collect", "eh-frame-runs", "eh-frame-pc-begin", "output-eh-reloc"]
