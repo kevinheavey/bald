@@ -180,10 +180,7 @@ fn data_writes_for(
                     _ => None,
                 })
             },
-            &|name| {
-                syms.values.contains_key(name)
-                    || objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Undefined(_)))
-            },
+            &|name| syms.values.contains_key(name) || objsyms.contains_key(name),
             &Cell::new(false),
         )?;
         sc.regions()

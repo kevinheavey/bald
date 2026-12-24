@@ -220,7 +220,7 @@ pub fn regions_and_effects(
             ) if inputs.sections.lld => Some(outsecs[*sec].addr.wrapping_add(*off)),
             _ => None,
         },
-        &|name| symbols.get(name).is_some_and(|s| !matches!(s, ObjSym::Undefined(_))),
+        &|name| symbols.contains_key(name),
         headers,
     )?;
     let regions = inputs

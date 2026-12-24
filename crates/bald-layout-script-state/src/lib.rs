@@ -50,6 +50,8 @@ pub struct ScriptSymbols<'a> {
 #[derive(Clone, Copy)]
 pub enum ObjSym {
     Abs(u64),
+    // The value in a dropped section of an input's definition that a script
+    // assignment replaces: in no output section, yet defined.
     Undefined(u64),
     Output(OutputSectionId, u64),
     // GNU ld's `.TOC.`, which rounds the start of `.got` or an earlier `.toc` down to 256 bytes.
@@ -75,6 +77,7 @@ impl ObjSym {
                 | Self::Common { .. }
                 | Self::Merged { .. }
                 | Self::Discarded
+                | Self::Undefined(_)
                 | Self::Toc(..)
                 | Self::Bound(_, true)
         )
@@ -154,7 +157,7 @@ pub fn evaluate_memory_regions(
             Some(ObjSym::Discarded) => Some(0),
             _ => None,
         },
-        &|name| symbols.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Undefined(_))),
+        &|name| symbols.contains_key(name),
     )?;
     Ok(sections
         .regions()
@@ -219,12 +222,7 @@ impl LayoutEnv<'_> {
                     .value(name, || self.objsyms.get(name).and_then(|symbol| symbol.value(self.outsecs)))
                 })
             },
-            &|name| {
-                self.sc.cli_defined.contains(self.sc.lld, name)
-                    || self.body.contains_key(name)
-                    || self.syms.contains_key(name)
-                    || self.objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Undefined(_)))
-            },
+            &|name| defined(self, name) || self.objsyms.contains_key(name),
         )
         .ok()
         .flatten()
@@ -279,7 +277,7 @@ fn defined(env: &LayoutEnv<'_>, name: &[u8]) -> bool {
     env.sc.cli_defined.contains(env.sc.lld, name)
         || env.body.contains_key(name)
         || env.syms.contains_key(name)
-        || env.objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_, false) | ObjSym::Undefined(_)))
+        || env.objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_, false)))
 }
 impl BaseEnv for LayoutEnv<'_> {
     fn section_ref_processed(&self, section: &SectionRef) -> bool {
