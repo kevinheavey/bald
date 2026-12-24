@@ -119,7 +119,7 @@ impl LinkStorage {
     pub fn note_ifunc_definitions(&self, globals: &[bald_elf_abi::Sym]) {
         let ifunc = |sym: &bald_elf_abi::Sym| sym.st_info & 0xf == bald_elf_types::STT_GNU_IFUNC && sym.st_shndx != 0;
         if !self.has_ifunc_definitions() && globals.iter().any(ifunc) {
-            self.parse.ifunc_definitions.store(true, Ordering::Relaxed);
+            self.note_ifunc_definition();
         }
     }
     pub fn has_ifunc_definitions(&self) -> bool {

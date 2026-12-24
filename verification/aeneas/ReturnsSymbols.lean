@@ -72,13 +72,6 @@ theorem check_returns {r : SymbolRules} {nm i s} {f : SymbolFacts} : Returns (Sy
   refine either (fun _ => by through) (fun _ => ?_)
   exact step (facts_returns inside) fun _ _ => value
 
-omit [Foreign σ] [Calls σ] [Quiet σ] in
-theorem slice64_returns {d : Slice Std.U8} {a b} : Returns (bald_binary_read.slice_u64 d a b) := by
-  unfold bald_binary_read.slice_u64
-  through
-
-attribute [returns ↓] slice64_returns
-
 theorem symbol_names_returns {nm : Str} {hs : Headers} {i} : Returns (symbol_names nm hs i) := by
   unfold symbol_names bald_input_decompress.section_data bald_elf_string_table.validate_elf_string_table
   through

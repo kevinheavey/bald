@@ -502,24 +502,25 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   section, the decoder returns as many bytes as the header says, and fails only for a stream that the reference refuses too. The
   rest is proved: the CREL decoders refuse only [tables](../verification/aeneas/CrelReturns.lean) and
   [addends](../verification/aeneas/CrelWords.lean) that the reference refuses, and [the check of the rows](../verification/aeneas/RowCheck.lean)
-  fails only for a row behind the section or with a symbol that does not exist. `Texts` assumes that `nul_len` finds the first zero byte.
+  fails only for a row behind the section or with a symbol that does not exist. If it succeeds, there is no such row (`checked_rows`). `Texts` assumes that `nul_len` finds the first zero byte.
   [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves it for `parse_for_link`, which decompresses sections. `Restores` has what it
   assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, the check of streams that are kept
   for later finds one of these, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
   that a stream cannot reach. That the reference reaches no such size [is proved](../verification/LinkZlibBound.lean). [ClassRefuses](../verification/aeneas/ClassRefuses.lean): `classify_object` fails only for a link order past the
   table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
-  Functions that are not translated are assumed to return too. `Quiet` lists 26 facts about them, for all arguments or for a name
-  inside the table; this was checked by reading them. They are about reading flags and caches of the link, name hashes, the `@`
-  search, one error message, the zero-byte search, one decoder of compressed sections, turning a slice for big-endian addends, the walk over the rows of a table and the search for a table with a bad row, sizes of types and
-  casts of slices. Slices have no address in the
+  Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
+  inside the table; this was checked by reading them. Every link meets these: reading flags of the link, name hashes, the byte searches
+  for zero and `@`, the size of the thread pool, sizes of types and casts of slices. Others are only for some links: the relink cache,
+  the classifier of a version script, parallel searches in objects with over 4 MiB of names or 65,536 relocations, one decoder of
+  compressed sections, one error message and turning a slice for big-endian addends. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
-  it needs besides: the decoder for tables converted from ELF32 returns, with at most a row for each byte, and so do the size of a
-  record, one setting of the link, a test for a second symbol table and the constructor of a slot.
+  it needs besides: the decoder for tables converted from ELF32 returns, with at most a row for each byte, and so do
+  one setting of the link and the constructor of a slot.
   [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it of `classify_chunks`,
-  of the choice of the size of a chunk, of the search for string tables of stabs and of the function that guesses the output section.
+  of the function that guesses the output section, and that Rayon has at most 65,535 threads.
   [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder, the
   parallel path, the table of new contents and the settings of the link. In the translation `with_context` keeps no message, so the code that
   writes messages is not covered. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size

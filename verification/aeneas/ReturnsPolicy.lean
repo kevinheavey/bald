@@ -1,4 +1,4 @@
-import ReturnsSections
+import ReturnsSmall
 
 /-! The functions about merged sections and COMMON symbols return. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun ParseReturns

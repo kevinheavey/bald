@@ -8,17 +8,49 @@ open bald_input_section_classify
 open bald_section_class (SectionClass)
 open core.slice.iter (IterMut)
 open core.iter.adapters.enumerate (Enumerate IteratorEnumerate.next_mut)
+-- Each overflow mode needs one of two tactics.
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- The parts of the classification that are not translated return, and so does the function that guesses where a section goes. -/
 class QuietClasses (σ : Type) [Foreign σ] [Calls σ] : Prop where
   hinter : ∀ s, Yields (bald_input_storage.LinkStorage.section_hinter (σ := σ) s) fun o => ∀ p, o = some p → ∀ a b c d e, Returns (p.2 a b c d e)
-  chunk : ∀ n, Returns (chunk_len (σ := σ) n)
+  /-- Rayon has at most 65535 threads. -/
+  threads : Yields (threads (σ := σ)) fun n => n.val ≤ 65535
   chunks : ∀ {par} {q : Inputs (σ := σ)} {per} {classes : Slice SectionClass} {hints}, Fits q.relas q.hinter q.names.sections q.names.lengths 0 classes.val.length hints →
     Returns (classify_chunks (σ := σ) par q per classes hints)
-  strings : ∀ c h n, Returns (SectionClass.mark_stabstr (σ := σ) c h n)
 
-attribute [returns ↓] QuietClasses.chunk QuietClasses.strings
+theorem chunk_returns [QuietClasses σ] {n} : Returns (chunk_len (σ := σ) n) := by
+  unfold chunk_len
+  obtain ⟨threads,run,few⟩ := QuietClasses.threads (σ := σ)
+  refine step ⟨threads,run⟩ fun t again => ?_
+  cases same (run.symm.trans again)
+  refine step (m := if n ≥ PARALLEL_SECTIONS then ok (decide (threads > 1#usize)) else ok false) (either (fun _ => value) fun _ => value) fun b tested_ => ?_
+  cases b with
+  | false => exact ⟨none,rfl⟩
+  | true =>
+    have many : 1 < threads.val := by
+      obtain ⟨_,yes⟩ | ⟨_,no⟩ := ParseRun.tested tested_
+      · have : threads > 1#usize := by simpa using same yes
+        simpa using this
+      · cases same no
+    unfold core.bool.Bool.then
+    refine step ?_ fun _ _ => value
+    dsimp only [chunk_len.closure.Insts.CoreOpsFunctionFnOnceTupleUsize]
+    unfold chunk_len.closure.Insts.CoreOpsFunctionFnOnceTupleUsize.call_once
+    dsimp only [Std.uncurry]
+    obtain ⟨four,run,wrap,is⟩ := Straight.timesSize threads 4#usize (by scalar_tac)
+    first
+      | (refine step ⟨four,run⟩ fun f again => ?_
+         cases same (run.symm.trans again))
+      | (rw [wrap]
+         refine step ⟨four,rfl⟩ fun f again => ?_
+         cases same again)
+    have is : four.val = threads.val*4 := is
+    exact step (specified (core.num.Usize.div_ceil.spec n four (by omega))) fun _ _ => value
+
+attribute [returns ↓] chunk_returns
 
 theorem summary_yields : Yields Summary.Insts.CoreDefaultDefault.default fun s => s.link_order_sections.val = [] := by
   unfold Summary.Insts.CoreDefaultDefault.default

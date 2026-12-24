@@ -67,9 +67,10 @@ impl SectionClass {
     #[cold]
     pub fn mark_stabstr(classes: &mut [Self], headers: &[Shdr], names: &[u8]) -> u64 {
         let mut bytes = 0u64;
-        for (class, header) in classes.iter_mut().zip(headers) {
+        for (i, header) in headers.iter().enumerate() {
             if header.sh_type == bald_elf_types::SHT_STRTAB
                 && names.get(header.sh_name as usize..).is_some_and(|name| name.starts_with(b".stabstr\0"))
+                && let Some(class) = classes.get_mut(i)
             {
                 class.0 |= Self::COPIED | Self::NAMED;
                 bytes = bytes.saturating_add(header.sh_size);

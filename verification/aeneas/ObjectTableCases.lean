@@ -216,6 +216,11 @@ def RowAtEnd : Option Bool :=
   (value (bald_reloc_records.bounds.check_allocated (toStr "") 5#u32 (.Full (Array.make 1#usize [⟨4#u64,0#u64,0#i64⟩]).to_slice) false 4#u64 (9#u32,0#u64))).map
     fun | .Ok _ => true | .Err _ => false
 
+/-- The first row lies behind the section, the second does not. -/
+def RowBehind : Option Bool :=
+  (value (bald_input_relocations.check_one (toStr "") 5#u32
+    (.Full (Array.make 2#usize [⟨9#u64,0#u64,0#i64⟩,⟨1#u64,0#u64,0#i64⟩]).to_slice,false,4#u64))).map fun | .Ok _ => true | .Err _ => false
+
 /-- An archive scan finds the name at offset 1, which is inside a text of two bytes. -/
 def ScannedName : Option (List Nat) :=
   let rows : bald_input_scan.rows.Rows (σ := Unit) := {
