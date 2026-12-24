@@ -128,6 +128,8 @@ def packed():
         yield f"zip/{name}", store(plain, ".debug_info", struct.pack("<IIQQ", kind, 0, size, align)+streams["good"], 0x800)
     for name, stream in [("good", zlib.compress(short)), ("cut", zlib.compress(short)[:-3])]:
         yield f"legacy/{name}", store(plain, ".zdebug_x", b"ZLIB"+struct.pack(">Q", 64)+stream)
+        # The program sees the bytes of a loaded section, so they are not compressed.
+        yield f"loaded/{name}", store(plain, ".zdebug_x", b"ZLIB"+struct.pack(">Q", 64)+stream, 2)
     # An implicit addend in a compressed section, inside of its expanded contents and behind them.
     source = ENTRY+'.section .debug_x,"",@progbits\n.fill 32,1,0\n.reloc .debug_x, R_X86_64_64, _start\n'
     for size, at in [(64, 8), (64, 60), (1, 8)]:

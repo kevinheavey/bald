@@ -32,7 +32,7 @@ def label (b : ByteArray) (f : FileInfo) (s : Section) : ByteArray :=
 
 /-- The section is compressed, by its flag or its old name. -/
 def packed (s : LinkEdit.Section) : Bool :=
-  s.flags &&& 0x800 != 0 || (LinkFinish.hasPrefix s.name ".zdebug_" && LinkFinish.hasPrefix s.data "ZLIB")
+  s.flags &&& 0x800 != 0 || (s.flags &&& 2 == 0 && LinkFinish.hasPrefix s.name ".zdebug_" && LinkFinish.hasPrefix s.data "ZLIB")
 
 /-- The section has contents that Bald can restore. -/
 def Restored (s : LinkEdit.Section) : Prop :=

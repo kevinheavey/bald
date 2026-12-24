@@ -113,7 +113,9 @@ pub fn parse_for_link<'link>(
         let tail = inputs.names.get(header.sh_name as usize..).unwrap_or_default();
         // As in bfd, a legacy .zdebug section is compressed only when it
         // starts with its "ZLIB" header; an empty or raw one stays as it is.
-        let legacy = tail.starts_with(b".zdebug_")
+        // The program reads the bytes of a loaded one, whatever its name.
+        let legacy = header.sh_flags & SHF_ALLOC == 0
+            && tail.starts_with(b".zdebug_")
             && crate::section_data(inputs.data, inputs.headers, index, name)?
                 .get(..4)
                 .is_some_and(|magic| magic == b"ZLIB");

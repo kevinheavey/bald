@@ -517,7 +517,8 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                 if source.in_place()
                     && target_header.is_some_and(|t| {
                         u64::from(t[2]) & SHF_COMPRESSED != 0
-                            || (names.get(t[0] as usize..).is_some_and(|n| n.starts_with(b".zdebug_"))
+                            || (u64::from(t[2]) & SHF_ALLOC == 0
+                                && names.get(t[0] as usize..).is_some_and(|n| n.starts_with(b".zdebug_"))
                                 // As in bfd, a legacy .zdebug section is compressed only
                                 // when it starts with its "ZLIB" header.
                                 && target.starts_with(b"ZLIB"))
