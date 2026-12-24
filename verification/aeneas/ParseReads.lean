@@ -548,7 +548,7 @@ theorem contents_inside {u : Parsed τ} {b : ByteArray} {f : FileInfo} (reads : 
 /-- What a run of the parser shows about an object that the reference reads. -/
 theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
-    ∃ hs scan t, ObjectOf d hs scan t a ∧
+    ∃ hs scan t, ObjectOf d hs scan t a ∧ RelocsOf par storage nm d scan t a ∧
       ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
         GroupsOf storage d scan t keys lookup a o record ct ∧ ∃ cache key, lookup_cache cache o.headers t key = .ok lookup := by
   obtain ⟨head,chosen,inside⟩ := header_of ok

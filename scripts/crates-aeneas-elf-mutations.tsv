@@ -164,6 +164,8 @@ CachedRow	input-parse	input-parse-groups:src/lib.rs	rows.get(n).copied()	rows.ge
 SlimMarker	input-parse	src/lib.rs	        && has_lto	        && !has_lto	some true	none	ParseSlim	slim_refuses
 MissingSignature	input-parse	input-parse-groups:src/lib.rs	if index >= symbols.symbols.len()	if index > symbols.symbols.len()	some false	none	ReturnsGroups	signature_returns
 MemberBits	input-parse	input-groups:src/lib.rs	sections.len().div_ceil(64)]	sections.len() / 64]	some [5]	none	ReturnsMembers	group_bytes_ok
+TableOf	input-parse	input-relocations:src/lib.rs	&self.tables[slot as usize - 1]	&self.tables[0]	[some 0, some 3, some 1]	[some 0, some 1, some 1]	ReaderSlots	reader_ok
+SecondTable	input-parse	input-relocations:src/lib.rs	slots[target] = *stored as u32;	slots[target] = 1;	some (2, [0, 1, 2])	some (2, [0, 1, 1])	ReaderSlots	reader_ok
 Rows	elf-crel	src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
 Longest	elf-crel	src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
 Far	elf-crel	src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	decode_into_ok

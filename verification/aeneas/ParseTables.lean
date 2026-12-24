@@ -132,7 +132,7 @@ private theorem entry {d : Slice Std.U8} {k v} (h : Slice.index_usize d k = ok v
   rw [LinkFields.number_unsigned _ _ _ (by omega),Stub.single _ _ lt,this]
   exact ⟨by simp [unsigned],lt⟩
 
-private theorem two (l : List Std.U8) (p : Nat) (h : p+2 ≤ l.length) :
+theorem pair_number (l : List Std.U8) (p : Nat) (h : p+2 ≤ l.length) :
     number (bytes l) p 2 = number (bytes l) p 1 + 256 * number (bytes l) (p+1) 1 := by
   rw [LinkFields.number_unsigned _ _ _ h,LinkFields.number_unsigned _ _ _ (by omega),
     LinkFields.number_unsigned _ _ _ (by omega),Stub.single _ _ (by omega),Stub.single _ _ (by omega)]
@@ -178,7 +178,7 @@ theorem native_needs {d : Slice Std.U8} {b} (plain : Plain (bytes d.val))
   rw [← same power,← same hz]
   obtain ⟨x_,_⟩ := entry hx
   obtain ⟨y_,room⟩ := entry hy
-  have pair := two d.val 18 (by simp at room; omega)
+  have pair := pair_number d.val 18 (by simp at room; omega)
   rw [plain.machine] at pair
   simp at x_ y_
   rw [← x_,← y_] at pair
