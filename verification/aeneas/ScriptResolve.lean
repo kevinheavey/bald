@@ -248,6 +248,46 @@ theorem constraint_step {files : Files} {s t : ScriptSource.State}
   · cases h; exact ⟨rfl,rfl,rfl,rfl⟩
   · cases h
 
+theorem body_plain {b ws ns} (h : Body b ws ns) : "INCLUDE".toList ∉ ws := by
+  have marks : "INCLUDE".toList ∉ ["AS_NEEDED".toList,['('],[')']] := by decide +kernel
+  simp only [List.mem_cons,List.not_mem_nil,or_false,not_or] at marks
+  induction h with
+  | nil => exact nofun
+  | file is _ ih =>
+    refine fun m => (List.mem_cons.mp m).elim (fun e => ?_) ih
+    subst e
+    rcases is with ⟨c,rest,e⟩ | ⟨c,rest,e,first⟩
+    · exact absurd (congrArg List.head? e) (by simp)
+    · obtain ⟨rfl,_⟩ := List.cons.inj ((show "INCLUDE".toList = 'I'::"NCLUDE".toList by decide +kernel).symm.trans e)
+      revert first
+      decide
+  | «open» _ ih =>
+    exact fun m => (List.mem_cons.mp m).elim marks.1 fun m => (List.mem_cons.mp m).elim marks.2.1 ih
+  | close _ ih => exact fun m => (List.mem_cons.mp m).elim marks.2.2 ih
+
+theorem commands_plain {rest cs} (h : Commands rest cs) : "INCLUDE".toList ∉ rest := by
+  have marks : ∀ g, "INCLUDE".toList ≠ command g ∧ "INCLUDE".toList ≠ ['('] ∧ "INCLUDE".toList ≠ [')'] := by decide +kernel
+  induction h with
+  | nil => exact nofun
+  | @cons g _ _ _ _ body _ _ ih =>
+    intro m
+    simp only [List.mem_cons,List.mem_append] at m
+    rcases m with m | m | m | m | m
+    · exact (marks g).1 m
+    · exact (marks g).2.1 m
+    · exact body_plain body m
+    · exact (marks g).2.2 m
+    · exact ih m
+
+/-- A script without INCLUDE stays as it is. -/
+theorem spliced_plain {files : Files} {dirs : List String} {n : Nat} {ts : Script.Words} {r} (none_ : "INCLUDE" ∉ ts)
+    (h : (spliced dirs (n+1) ts : Snapshot _).run files = .ok r) : r = (ts,[]) := by
+  unfold spliced at h
+  rw [List.idxOf?_eq_none_iff.mpr none_] at h
+  cases h
+  rfl
+
+set_option maxHeartbeats 1000000 in
 /-- **The reference on a library script.** It opens the files of each command, in order. -/
 theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : Flags} {path : String} {xs : List Argument} {src : String}
     (h : (ScriptSource.resolve (k+1) s flags path : Snapshot _).run files = .ok (s',xs))
@@ -259,6 +299,18 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
   rw [text] at a
   cases a
   simp only [split] at h
+  obtain ⟨_,first,h⟩ := bound_run h
+  have plain : "INCLUDE" ∉ ((if f then format else []) ++ rest).map String.ofList := by
+    intro m
+    obtain ⟨w,m,e⟩ := List.mem_map.mp m
+    obtain rfl : w = "INCLUDE".toList := by rw [← e,String.toList_ofList]
+    have : "INCLUDE".toList ∉ format := by decide +kernel
+    rcases List.mem_append.mp m with m | m
+    · split at m
+      · exact this m
+      · cases m
+    · exact commands_plain commands m
+  cases spliced_plain plain first
   obtain ⟨⟨ts,t,out⟩,loop,h⟩ := bound_run h
   cases h
   refine loop_run (fun n st => ∃ g rest more, st.1 = ((if g then format else []) ++ rest).map String.ofList ∧
@@ -266,7 +318,7 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
       (g = true → Same s st.2.1 ∧ st.2.2 = #[] ∧ more = cs) ∧
       ∃ s0, Same s s0 ∧ ∃ before, before ++ more = cs ∧ Opened files k flags path s0 before st.2.1 st.2.2.toList)
     (fun st => ∃ s0, Same s s0 ∧ Opened files k flags path s0 cs st.2.1 st.2.2.toList) ?_ ?_ _ ⟨f,rest,cs,rfl,commands,by simp,
-      fun _ => ⟨⟨rfl,rfl,rfl,rfl⟩,rfl,rfl⟩,{s with scripts := s.scripts.push path},⟨rfl,rfl,rfl,rfl⟩,[],rfl,rfl,rfl⟩ loop
+      fun _ => ⟨⟨rfl,rfl,rfl,rfl⟩,rfl,rfl⟩,{s with scripts := s.scripts.push path ++ ([] : List String).toArray},⟨rfl,rfl,rfl,rfl⟩,[],rfl,rfl,rfl⟩ loop
   · rintro n a ⟨ts,m,o⟩ r ⟨g,left_,more,e,grammar,len,first,s0,same,before,sum,opened⟩ one
     dsimp only at e first opened
     subst e
@@ -286,7 +338,7 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
         subst e1
         subst e3
         rw [arg] at one
-        dsimp only at one
+        simp only [show ("OUTPUT_FORMAT" == "ASSERT") = false by decide +kernel,Bool.false_eq_true,↓reduceIte] at one
         obtain ⟨names,got,one⟩ := bound_run one
         cases format_step got
         obtain ⟨m',set,one⟩ := bound_run one
@@ -331,7 +383,7 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
             subst e1
             subst e3
             rw [arg] at one
-            dsimp only at one
+            simp only [show ("GROUP" == "ASSERT") = false by decide +kernel,Bool.false_eq_true,↓reduceIte] at one
             obtain ⟨names,got,one⟩ := bound_run one
             cases arguments_body (by decide +kernel) b some_ got
             obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
@@ -352,7 +404,7 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
             subst e1
             subst e3
             rw [arg] at one
-            dsimp only at one
+            simp only [show ("INPUT" == "ASSERT") = false by decide +kernel,Bool.false_eq_true,↓reduceIte] at one
             obtain ⟨names,got,one⟩ := bound_run one
             cases arguments_body (by decide +kernel) b some_ got
             obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
