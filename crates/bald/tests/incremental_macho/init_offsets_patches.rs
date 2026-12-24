@@ -130,8 +130,8 @@ fn programs_with_constructors_take_structural_patches() {
             let table = table.into_iter().find(|section| section.name == "__mod_init_func").unwrap();
             let at = table.file_offset as usize;
             // A chained rebase holds its target in the low 36 bits.
-            let pointers = data[at..at + table.size as usize].chunks_exact(8);
-            let pointers = pointers.map(|word| u64::from_le_bytes(word.try_into().unwrap()) & ((1 << 36) - 1));
+            let pointers = data[at..at + table.size as usize].as_chunks::<8>().0.iter();
+            let pointers = pointers.map(|word| u64::from_le_bytes(*word) & ((1 << 36) - 1));
             let base = segments.iter().find(|segment| segment.name == "__TEXT").unwrap().vmaddr;
             let expected: Vec<u64> = constructors.iter().map(|name| sym_addr(&cached, name) - base).collect();
             assert_eq!(pointers.collect::<Vec<_>>(), expected, "{arch} {constructors:?} {padding}");
