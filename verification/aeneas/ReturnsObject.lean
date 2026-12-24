@@ -1,6 +1,7 @@
 import ReturnsMembers
 import ReturnsRelocations
 import ClassReturns
+import ContentsReturns
 import ObjectErrors
 
 /-! The object parser returns. -/
@@ -182,27 +183,15 @@ theorem policy_returns {a b} : Returns (LtoPolicy.Insts.CoreCmpPartialEqLtoPolic
 
 attribute [returns ↓] policy_returns
 
-/-- What the parser knows about the object when it calls the functions of `Other`. -/
-structure Known (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : Relr.Elf.Objects.FileInfo) (hs : Headers)
-    (scan : SectionScan) (t : SymbolTables) : Prop extends Reached storage nm d f hs scan t where
-  inside : Inside t.strtab t.symbols.val
-
-/-- `parse_for_link`, which reads the contents of the sections, returns for the objects that reach it. This is assumed. The other functions
-outside the translation return for every argument that the parser gives them: see `Quiet`, `QuietTables` and `QuietClasses`. -/
-structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : Relr.Elf.Objects.FileInfo) : Prop where
-  contents : ∀ {par hs scan t elf32 probe}, Known storage nm d f hs scan t →
-    Returns (bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm
-      { data := hs.data, headers := hs.sections, names := hs.shstrtab, elf32, lld := false, has_rewrites := scan.has_rewrites } probe)
-
 set_option maxHeartbeats 1000000 in
 /-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet`, `QuietTables`, `QuietClasses`
-and `others` assume the same of the functions outside the translation. -/
-theorem object_returns [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+and `QuietContents` assume the same of the functions outside the translation. -/
+theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (others : Others storage nm d f) (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : Returns (object_file (σ := σ) par storage nm d options) := by
+    (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : Returns (object_file (σ := σ) par storage nm d options) := by
   obtain ⟨head,chosen,inside⟩ := header_of ok_
   have tables := LinkObjects.tables ok_
   have start := head.start
@@ -297,8 +286,6 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ)
       obtain ⟨k,get⟩ := List.mem_iff_getElem?.mp mem
       exact ((names_inside ok_ agree seen syms).2 k x get).1
     have measured_ : scan.names.lengths.val.length = l.val.length := (scan_named texts gnu short_ scan_).2
-    have known : Known storage nm d f {hs with sections := l} scan t :=
-      ⟨⟨ok_,headers.data,agree,headers.names,seen,syms,_,_,scan_⟩,names⟩
     have found : scan.groups.val.map (·.val) = (List.range l.val.length).filter fun i => (l.val[i]?).any (·.sh_type.val == 17) :=
       seen.groups (by dsimp only; omega)
     have some_ : scan.groups.val.length ≤ l.val.length := by
@@ -311,17 +298,17 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ)
     obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
     go r relocs by
-      rw [known.data]
+      rw [headers.data]
       refine relocations_returns relas_ gnu_ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine ?_ ?_
       · exact (Nat.mul_le_mul_right _ (by omega)).trans roomy
-      · have := known.seen.enough
+      · have := seen.enough
         rwa [List.take_length] at this
     go cf go_ by called
     obtain ⟨p,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
     go sf _f by called
     go i1 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_WIDENED_ELF32])
-    go r _r by exact others.contents known
+    go r _r by exact contents_returns
     go cf go_ by called
     obtain ⟨dec,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
@@ -378,7 +365,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ)
       obtain ⟨is,long⟩ := scan_named texts gnu short_ scan_
       refine classify_returns (fun i inside => ?_) (by rw [is,long])
       obtain ⟨_,_,_,_,_,_,there⟩ := reader_ok gnu_ (by omega) (fun none_ j x here kind => by
-        have := known.seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
+        have := seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
         unfold IsTable at kind
         omega) relocs
       unfold Returns
