@@ -89,3 +89,29 @@ fn lld_empty_starts_keep_the_reference_output_only_policy() {
         compare(&source, &["-Tdata=0x20000000"], true);
     }
 }
+
+/// Startup code clears `[__bss_start, _end)`, so a `.rodata` placed by address
+/// must not leave `__bss_start` inside or behind the BSS that follows it.
+#[test]
+fn placed_real_readonly_data_keeps_the_bounds_around_a_real_bss() {
+    let t = TestDir::new();
+    let linker = t.path("ld.bfd");
+    bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), &linker).unwrap();
+    for size in [1, 8, 24] {
+        t.write("input.s", format!("{TEXT}.section .rodata\n.zero {size}\n{BSS}"));
+        Command::new("gcc").current_dir(t.dir.path()).args(["-c", "input.s", "-o", "input.o"]).checked_output();
+        for start in ["--section-start=.rodata=0x20000000", "--section-start=.rodata=0x600000"] {
+            for more in [&["--undefined=_edata"][..], &["--defsym=q=__bss_start+0", "--undefined=_edata"]] {
+                uncached_in(&linker, t.dir.path())
+                    .args([start, "--undefined=__bss_start", "--undefined=_end", "input.o", "-o", "out"])
+                    .args(more)
+                    .checked_output();
+                let at = symbols(&t.path("out"));
+                assert_eq!(at["__bss_start"], at["buf"], "{size} {start} {more:?}");
+                assert_eq!(at["_end"], at["buf"] + 64, "{size} {start} {more:?}");
+                assert!(at["_edata"] <= at["__bss_start"], "{size} {start} {more:?}");
+                assert!(at.get("q").is_none_or(|q| *q == at["buf"]), "{size} {start}");
+            }
+        }
+    }
+}
