@@ -1264,8 +1264,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 124 the
-  reference gives an error, so the claim says nothing, and 62 are outside the claim: `-T`, and those in `unshared`, which
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 224 are proved. For 124 the
+  reference gives an error, so the claim says nothing, and 61 are outside the claim: `-T`, and those in `unshared`, which
   GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 46 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
@@ -1865,13 +1865,10 @@ is about [the system stages](system-link.md#stages): static programs with a C li
 [The guide](link-claim.md) says what to read, what is assumed, how long both halves are and how they were tested. Nothing about Bald is proved for the second half.
 
 [The survey](../verification/link_reference_covered.py) asks which half covers a real link. Of 280 links that `gcc`, `g++`, `clang`,
-`clang++` and `rustc` made on 2026-12-24, the first half covers 17: freestanding ones of `clang -static`. With the second half it is 262, among them all 66 with a
-C library. The other 18 are freestanding links of `gcc -static`. `gcc` always passes `--plugin-opt`, which `unshared` lists because Bald checks some of its values.
-The second half only asks that the option names a file or starts with a dash (`plugins`). If streams 90a and 90b do the same in
-`Asks`, all 18 are covered.
+`clang++` and `rustc` made on 2026-12-24, the first half covers 35: freestanding ones of `gcc -static` and `clang -static`. The second half covers the
+others, among them all 66 with a C library.
 
 **To agree with other streams**
-- 90a and 90b: whether `Asks` can take the condition `plugins` in place of `--plugin-opt` in `unshared`.
 - 80, 86, 88 and 90: the more general statements in the table below, if their proofs are not too far.
 
 ### What carries over

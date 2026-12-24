@@ -16,16 +16,11 @@ namespace LinkReference.Equivalence
 open CoreLink (Disk Files Snapshot)
 open Command SystemLink SystemLink.Meaning
 
-/-- GCC passes options for its own LTO plugin. They start with a dash or name a file, and no linker looks at them without
-such an object. Bald checks the ones that LLVM's plugin has, such as `jobs=2`, and the reference does not. -/
-def plugins (words : List String) : Prop := ∀ w ∈ words, w.startsWith "-plugin-opt" ∨ w.startsWith "--plugin-opt" →
-  w.startsWith "-plugin-opt=-" ∨ w.startsWith "-plugin-opt=/"
-
 /-- A command that the claim is about, and the job that it describes: one that the system stages take, with options that
 both linkers know and GNU ld's rules. With --icf each linker chooses which functions share their code. -/
 inductive Hands (files : Files) (args : List String) : Job → Prop
   | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → levels words → plugins words →
-      (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∈ unshared → o = "--plugin-opt") → s.job.finish.icf = none →
+      (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       s.job.options.flavor ≠ some .lld →
       (s.job.kind ≠ .executable ∨ (System.suits s.job : Snapshot Bool).run files = .ok true) → Hands files args s.job
 

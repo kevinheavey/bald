@@ -171,7 +171,7 @@ theorem Runs.unique {d : Driver σ} {files : Files} {args : List String} {p q : 
 theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkReference.Equivalence.Demand} (asks : LinkReference.Equivalence.Asks files args x)
     (sized : BaldStage.Sized files args) (handled : Handled files args) : ∃ p, Runs d files args p ∧ BaldStage.Arguments files args p.1 p.2 := by
   cases asks with
-  | @intro raw s src script p r mode expanded _ accepted _ _ read flat prepared static _ _ =>
+  | @intro raw s src script p r mode expanded _ _ accepted _ _ read flat prepared static _ _ =>
   obtain ⟨words,spelled⟩ := handled raw expanded
   obtain ⟨many,small⟩ := sized.command raw expanded
   have short : words.length ≤ U32.max := (spelled_length spelled).trans many
