@@ -10,8 +10,9 @@ use bald_input_types::{FileId, ObjectFile};
 use bald_layout_placement::ScanTargets;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{ScanCommonInputs, ScanResult, pic_error};
+use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{FileCx, Ifunc, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, Ifunc, RelocScan, Site, scan_file};
 
 pub fn scan(
     common: &ScanCommonInputs<'_>,

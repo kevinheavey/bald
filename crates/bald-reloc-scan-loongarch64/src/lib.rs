@@ -37,8 +37,9 @@ use bald_layout_placement::ScanTargets;
 use bald_layout_types::{GlobalSet, ImportKind};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_INTERPOSABLE, NarrowField, ScanInputs, ScanResult, check_narrow_field};
+use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_file};
 use bald_resolve_types::{Definition, Resolution};
 use std::cell::Cell;
 

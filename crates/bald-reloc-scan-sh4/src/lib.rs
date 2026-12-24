@@ -20,8 +20,9 @@ use bald_input_types::{FileId, ObjectFile};
 use bald_layout_placement::ScanTargets;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_UNDEFINED_WEAK, ScanInputs, ScanResult, dynamic_pc32};
+use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{FileCx, Ifunc, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, Ifunc, RelocScan, Site, scan_file};
 
 /// What each allocated SH-4 relocation needs from the link: a GOT slot, a
 /// PLT entry, a dynamic relocation. `pic` is a PIE or a shared library.

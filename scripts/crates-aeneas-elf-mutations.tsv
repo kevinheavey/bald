@@ -421,6 +421,7 @@ InitDefault	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a =
 InitDigits	layout-script-input-order	src/lib.rs	if !digit.is_ascii_digit() {	if digit < b'0' {	[some 101, some 101, none, none]	[some 101, some 101, some 59, none]	InitPriorities	decimal_exact
 InitLegacy	layout-script-input-order	src/lib.rs	65535u64.wrapping_sub(value)	65536u64.wrapping_sub(value)	[some 101, some 65534, some 7]	[some 102, some 65535, some 7]	InitPriorities	priority_exact
 ScanClass	reloc-scan-x86-64-classes	src/lib.rs	set!(full[index], RC_FULL, RK_NONE);	set!(full[index], RC_FULL, RK_DIRECT);	some [some 17, some 49, some 9, some 113]	some [some 17, some 49, some 25, some 113]	ScanClasses	static_class
+ScanTable	reloc-scan-x86-64-classes	src/lib.rs	&tables[pie as usize][shared as usize]	&tables[shared as usize][pie as usize]	[some 97, some 101, some 17]	[some 97, some 17, some 101]	ScanClasses	classes_exact
 ScanCall	reloc-scan-x86-64	src/lib.rs	Some(bald_reloc_scan::LdForm::Direct) => (5, false, false),	Some(bald_reloc_scan::LdForm::Direct) => (6, false, false),	some (1, 0)	none	ScanCalls	call
 ScanDescriptor	reloc-scan-x86-64	src/lib.rs	if interposable || initial_exec {	if interposable || !initial_exec {	some (0, 0)	some (0, 1)	ScanAccess	access
 ScanJump	reloc-scan-x86-64	reloc-scan:src/lib.rs	sec[off - 4] == 0xd5 && rex & 0xbb == 0x08	sec[off - 4] == 0xd5 && rex & 0x08 != 0	[some true, some false]	[some true, some true]	ScanLoads	tlsdesc_exact
@@ -480,6 +481,8 @@ LateScript	resolve-extract-worklist	resolve-extract-queue:src/lib.rs	((self.afte
 INIT15	output-apply-merge	src/lib.rs	self.keys[slot] == cache_key	self.keys[slot] != 0	[some 201, some 201, some 233, some 201]	[some 201, some 201, some 201, some 201]	MergeLookup	resolve_exact
 INIT15.last	output-apply-merge	layout-merge-types:src/lib.rs	if delta <= u64::from(last.len) {	if delta <= u64::from(last.len) + 1 {	[some 103, some 48, none]	[some 103, some 48, some 49]	MergePlaces	offset_placed
 ScanAfter	reloc-scan-x86-64	reloc-scan-loop:src/lib.rs	    Ok(1 + consumed)	    Ok(2 + consumed)	some [2]	some []	ScanLoop	section_slots
+ScanPlaces	reloc-scan-x86-64	reloc-scan-loop:src/lib.rs	if target == DROPPED || target == MERGE_SEC {	if target == DROPPED && target == MERGE_SEC {	[some (false, 0), some (true, 0), some (false, 0), some (false, 1)]	[none, some (true, 0), none, some (false, 1)]	ScanFile	file_slots
+ScanUnloaded	reloc-scan-x86-64	reloc-scan-loop:src/lib.rs	cx.common.section_flags[target.output_index()] & cx	cx.common.section_flags[target.output_index()] | cx	some (false, 0)	none	ScanFile	file_slots
 MemberLoaded	resolve-extract-worklist	resolve-extract-queue:src/lib.rs	        if live[provider.index()] {	        if !live[provider.index()] {	[some none, some none]	[some (some 2), some (some 1)]	MemberReference	queued_first
 MemberFrom	resolve-extract-worklist	resolve-extract-queue:src/lib.rs	lazy.pick(entry, referrer)	lazy.pick(entry, 0 * referrer)	[some (some 3), some (some 1)]	[some (some 1), some (some 1)]	MemberReference	queued_first
 JobPlaced	output-content-validate	src/lib.rs	if end > output_section.size {	if end > output_section.size + 1 {	[some (20, 4, 4), none]	[some (20, 4, 4), some (21, 4, 5)]	ContentPlaced	placed

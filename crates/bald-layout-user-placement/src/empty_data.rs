@@ -41,6 +41,17 @@ impl Cursor {
         (data, align_up(data, bss_alignment.max(1)))
     }
 
+    /// Where the data segment starts, and ends, with neither data nor BSS.
+    /// In x86-64 images GNU ld drops the skew then, unless aligning `_end`
+    /// to a word has given the segment a size. In i386 ones it keeps it.
+    pub fn empty(self, address: u64, previous_flags: u32) -> u64 {
+        if self.arch != Arch::X86 && address.is_multiple_of(self.arch.word_size()) {
+            self.at(address, previous_flags)
+        } else {
+            self.bounds(address, previous_flags, 1).0
+        }
+    }
+
     /// The empty executable description precedes DATA_SEGMENT_ALIGN.
     pub fn text_end(self, address: u64) -> u64 {
         if self.separate == SeparateCode::Off { address } else { self.at(address, PF_R | bald_elf_types::PF_X) }
@@ -100,4 +111,21 @@ pub fn page_saving_start(
     let pages = |start| align_up(end(start), page).saturating_sub(start & !(page - 1));
     let candidate = align_up(before, page);
     if pages(candidate) < pages(current) { candidate } else { current }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arch, Cursor, PF_R};
+
+    /// `_edata` as GNU ld 2.42 puts it behind read-only data that ends at `address`.
+    #[test]
+    fn an_empty_segment_drops_its_skew_only_on_x86_64_and_from_a_word() {
+        for (arch, address, edata) in [
+            (Arch::X86_64, 0x40_2008, 0x40_3000),
+            (Arch::X86_64, 0x40_3001, 0x40_4001),
+            (Arch::X86, 0x804_a008, 0x804_b008),
+        ] {
+            assert_eq!(Cursor { arch, ..Cursor::default() }.empty(address, PF_R), edata, "{arch:?} {address:#x}");
+        }
+    }
 }

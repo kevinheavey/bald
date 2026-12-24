@@ -117,7 +117,8 @@ pub fn data_ends(
         _ if last.flags & SHF_WRITE != 0 => end,
         // RELRO sections already begin the data segment.
         None if relro.end > end => relro.end,
-        _ => cursor.bounds(end.max(relro.end), last.perm_for(false), 1).0.min(bss.unwrap_or(u64::MAX)),
+        None => cursor.empty(end.max(relro.end), last.perm_for(false)),
+        Some(bss) => cursor.bounds(end.max(relro.end), last.perm_for(false), 1).0.min(bss),
     };
     let image_end = image().next_back().filter(|s| !std::ptr::eq(*s, last) && !relro.contains(&s.addr));
     Some((edata, image_end.map_or(edata, |s| s.addr + s.size)))

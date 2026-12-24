@@ -31,8 +31,9 @@ use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_RELAXABLE, NarrowField, ScanInputs, ScanResult,
     absolute_global, check_narrow_field, nocopy_object_word, pic_error, symbol_name, target_is_absolute,
 };
+use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_file};
 use rustc_hash::FxHashSet;
 use std::cell::Cell;
 

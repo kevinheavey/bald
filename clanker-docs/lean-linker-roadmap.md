@@ -334,16 +334,20 @@ not show threads:
 - An atomic mark stays once it is set, and a later load on the same thread sees it.
 - `Par::sort_unstable` sorts the waiting records, and `in_offset_order` the relocations of an `.eh_frame` section.
 
-**Assumptions about the relocation scan.** `section_slots` in [ScanLoop](../verification/aeneas/ScanLoop.lean) is
-about the relocations of one section. Stream 86 should remove the first four:
+**Assumptions about the relocation scan.** `file_slots` in [ScanFile](../verification/aeneas/ScanFile.lean) is
+about the shipped `scan_sections` for the x86-64 target:
 
-- `Scanner` in `bald-reloc-scan-loop` passes each question of the loop on to the same function of `RelocScan`, and
-  the x86-64 `scan` and `classify` call `X86::site` and `X86::class_of` (`Hooks`). Each is one line.
-- `scan_sections` runs the loop once for each live loaded section, and in a link without an IFUNC nothing else asks for a slot.
-- `scan_file_x86_64` picks the table that `build_rclass(false, false, symbols, false, absolute)` makes.
-- `Demands::local_call` and `note_consumed` leave the slots and the list of absolute words alone (`Quiet`).
-- The section with the relocation is at least 32 bytes shorter than the address space, and it has fewer than 2^32
-  relocations and a number below 2^32.
+- `scan_file_in` asks `link_classes` for the link's options, and the classes are then the ones of `build_rclass`
+  (`classes_exact` in [ScanClasses](../verification/aeneas/ScanClasses.lean)). In a static link without an IFUNC
+  nothing outside of `scan_sections` asks for a slot. The sections of a large file are scanned in ranges, whose results are joined.
+- This is the ordinary scan. Only after an error does Bald scan again with `all_errors`, to list every refused relocation.
+- `relas_for` gives the relocations of a section, and `section_bytes` its bytes (`Placed`).
+- The parser of `.eh_frame` relocations (`bald-reloc-scan-eh-x86-64`) asks for no slot, and notes no more sites than
+  the section has relocations.
+- The flags and IDs of names fit the link (`Closed`): none is imported or may be taken over, each ID is in range,
+  and GNU ld's rule for hidden calls in a position-independent executable is off.
+- An empty section has no relocations. Every section is at least 32 bytes shorter than the address space and has fewer than 2^32
+  relocations, a file has at most 2^32 sections, and the lists of sites have room for all relocations of a file.
 
 **Assumptions about headers.** [HeaderClaims](../verification/aeneas/HeaderClaims.lean) proves `HeaderClaim` from
 `Supplied`, for GNU mode only. Stream 85 should prove the first item, and stream 10 the second when it fills in `Stages`:
@@ -1029,21 +1033,13 @@ A stage is finished when its statement is proved for the shipped code, apart fro
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
 read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
 
-**Stream 86, now:** Bald scans [a whole section](aeneas.md#small-crates-from-one-catalog) whose relocations the reference
-accepts without an error, and asks for no GOT slot. `ScanClaim` itself is open.
+**Stream 86, now:** Bald scans [a whole file](aeneas.md#small-crates-from-one-catalog) whose loaded relocations the
+reference accepts without an error, and asks for no GOT slot. [What this assumes](#stream-10-rust-equivalence).
+`ScanClaim` itself is open.
 
-The code of the scan should not get slower to suit Aeneas, so the fork changes instead. Branch `claude/scan-gaps-86` of the
-fork translates associated types with a lifetime, such as `RelocScan::Section<'a>`. The translations of all 209 catalog
-entries stay the same with it. Stream 75 has it for the pin after `68fef15d`.
+The code of the scan should not get slower to suit Aeneas, so the fork changes instead.
 
 **Next**
-- Once that pin is on `main`, land Bald's branch `claude/scan-direct-86`: the loop calls `RelocScan` directly, without
-  `Rows` and `Scanner`. In a link of eight objects, each with 150,000 relocations in one section, it takes 0.7% fewer instructions than
-  `main`, as many as before `2520bcf15b`. The proofs of `ScanLoop` and `ScanPaths` have to follow it. The forwarding
-  to `X86::site` then needs no assumption.
-- Move the other proofs over from `claude/scan-rest-86`, whose code must not land: the class table of a link
-  (`classes_exact`), that `local_call` and `note_consumed` leave slots alone, and the whole file (`file_slots`). The
-  five-dimensional class table on `main` and `record_hidden_call` translate with the new fork as they are.
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-resolve-run`, before
@@ -1051,6 +1047,8 @@ entries stay the same with it. Stream 75 has it for the pin after `68fef15d`.
   is proved. The loop in `diagnose_undefined`, which refuses the link, is not translated. The proof
   also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet, and that a
   surviving reference to an undefined `__tls_get_addr` (`DeferredUndef`) is refused.
+- The scan accepts such a reference to `__tls_get_addr`, and Bald refuses the link only when it applies the relocation
+  (`bald-output-apply-merge`). `ScanClaim.refuses` therefore is about the whole link. That part of its proof belongs with stream 87's.
 
 **Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
 if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
@@ -1116,12 +1114,38 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
     `--verbose-bp-section-orderer`, and 16 options of LLVM's LTO;
   - some values: `--defsym` with a symbol or an expression, `--exclude-libs` with a list, `--build-id=uuid`, an empty `-soname`,
     `i386:x86-64` and `elf` for `--format` and `--oformat`, and `-z start-stop-visibility=hidden`;
+  - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
+    `--dynamic-linker`. Bald and the reference treat both alike;
   - long names with one dash, such as `-gc-sections`, unless a table has them. One theorem about the dash should cover them all;
   - `settle_front`, which passes on what the covered words ask of the messages, version scripts, lists of names and
     definitions. `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them itself.
 
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
   handlers without proofs, so each new option makes `Handled` hold for more commands.
+
+### Options that the reference refuses
+
+Bald accepts 142 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+reference should support, the most useful first. Nothing here is decided or started. A search for the
+long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
+`debug`, `dll`, `export`, `fuse-ld`, `help`, `help-all`, `help-hidden`, `out-implib`, `pic-veneer`, `print-sysroot`,
+`reproduce`, `target-help` and `trace`, some of them certainly for other programs. The order and the users below are
+therefore a judgement about projects' own flags and distributions, not a count.
+
+| Options | Who uses them | Stage it touches |
+| --- | --- | --- |
+| `--package-metadata` | Default flags of Fedora, and optional in Debian and Ubuntu | 89, one more note |
+| `-Ttext`, `-Tdata`, `-Tbss`, `--section-start` | Kernels, boot code, firmware | 85. The comparison with other linkers' files already reads them |
+| `-n`, `-N`, `--nmagic`, `--omagic` | Boot loaders, vDSOs and firmware | 85, with the exact permissions of a LOAD |
+| `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `-y`, `--trace`, `--trace-symbol` | Firmware projects, and people looking for a problem | Reports only, like `-Map` |
+| `--error-rwx-segments`, `--error-execstack` | Hardened builds | 85, a check of the finished layout |
+| `-d`, `--dc`, `--dp`, `--define-common`, `--force-group-allocation`, `--unique`, `-Ur` | `-r` links of kernel modules and old build systems | 84 and 85, for object files |
+| `--copy-dt-needed-entries`, `--add-needed` | Old packages that rely on libraries of libraries | 90, the search for libraries, and symbol resolution |
+| `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` | Few libraries | 90 and the tables of symbols |
+| `--noinhibit-exec` | Few, in debugging | An output in spite of errors, which the claim has no place for |
+| `--reproduce`, `--time-trace`, `--why-live`, `--why-extract`, `--print-archive-stats`, `--dependent-libraries` | Users of LLD | Reports only, except the last |
+
+The other names are for other machines (Arm, PowerPC), for LTO with LLVM, for Android, or only Bald and LLD have them.
 
 ### Open parts of stream 85
 
@@ -1147,6 +1171,8 @@ These parts have no proof about Rust yet:
   read-only data in an `R E` LOAD. The reference accepts both options without effect, so the claim is false for them.
   Let the reference refuse the options, or let its LOADs have more permissions. Its reader of unwind sections
   (`Stream.readonly`) also asks for flags of exactly 4.
+  Until the reference does it too, `unshared` keeps `-z noseparate-code` out of the claim. When it does, remove that
+  exclusion. `--no-rosegment` changes nothing in GNU mode without `-z noseparate-code`, so the claim keeps it.
 - **Unwind sections.** `Addressed.framed`: `.eh_frame` and `.eh_frame_hdr` lie in read-only LOADs, apart from each other.
 - **Definitions.** `GlobalValues` proves which value `resolve_general` gives each kind of definition:
   COMMON symbols keep the address of their block, a weak name without a definition is zero, and a

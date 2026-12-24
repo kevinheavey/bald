@@ -35,8 +35,9 @@ use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_INTERPOSABLE, ScanInputs, ScanResult, TlsForm, pic_error};
+use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_file};
 
 /// What an `R_SPARC_GOTDATA_OP*` load of a symbol's GOT slot becomes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

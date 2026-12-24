@@ -99,6 +99,12 @@ pub static X32_RCLASS: ClassTables = tables(true);
 pub const fn build_rclasses() -> ClassTables {
     tables(false)
 }
+/// The classes of a link with these options, for an object with 64-bit pointers or an x32 one.
+#[inline]
+pub fn link_classes(x32: bool, [pie, shared, symbols, no_overflow, absolute]: [bool; 5]) -> &'static [u8; 256] {
+    let tables = if x32 { &X32_RCLASS } else { &RCLASS };
+    &tables[pie as usize][shared as usize][symbols as usize][no_overflow as usize][absolute as usize]
+}
 const fn tables(x32: bool) -> ClassTables {
     let mut tables = [[[[[[0u8; 256]; 2]; 2]; 2]; 2]; 2];
     let mut bits = 0;

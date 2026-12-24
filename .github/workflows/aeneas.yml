@@ -28,8 +28,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The account runs about 20 jobs at once, in no useful order, and the long ones of
-  # `crates` waited up to 20 minutes. The other jobs wait for this one, so they queue later.
+  # The account runs about 20 jobs at once, in no useful order, and the long ones of `crates`
+  # and `lean` waited up to 20 minutes. Those are 19 jobs. The others, which take up to 15
+  # minutes, wait for this one, so they queue later.
   start:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -37,7 +38,6 @@ jobs:
       - run: 'true'
 
   lean:
-    needs: start
     strategy:
       fail-fast: false
       matrix:
@@ -194,8 +194,7 @@ jobs:
           - {formats: shared, shard: 2/2}
           - {formats: macho, shard: 1/2}
           - {formats: macho, shard: 2/2}
-          - {formats: pe, shard: 1/2}
-          - {formats: pe, shard: 2/2}
+          - {formats: pe, shard: 1/1}
           - {formats: wasm, shard: 1/1}
           - {formats: args relink elf, shard: 1/10}
           - {formats: args relink elf, shard: 2/10}

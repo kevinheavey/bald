@@ -45,13 +45,16 @@ theorem symbol (r : bald_elf_abi.Rela) : ∃ t : Std.U32, bald_elf_abi.Rela.sym 
   simp only [lift,bind_ok,bind_tc_ok]
   exact run
 
-/-- A file of a static link. No other module takes over a symbol, so no
-global has the flag for that. -/
+/-- A file of a static link at fixed addresses. No other module takes over a
+symbol or defines one, so no global has the flags 1 and 8 for that. -/
 structure Closed (cx : bald_reloc_scan_loop.FileCx) : Prop where
   shared : cx.shared = false
   wide : cx.obj.elf32 = false
   known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length
   fixed : ∀ f ∈ cx.global_flags.val, f.val % 2 = 0
+  own : ∀ f ∈ cx.global_flags.val, f &&& 8#u8 = 0#u8
+  named : ∀ g ∈ cx.globals.val, g.val < cx.common.resolution.globals.val.length
+  direct : cx.common.gnu_hidden_calls = false
 
 /-- What the scan reads about the symbol of a relocation. -/
 def Full.Of (s : Full) (cx : bald_reloc_scan_loop.FileCx) (r : bald_elf_abi.Rela) : Prop :=

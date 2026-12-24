@@ -29,8 +29,9 @@ use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{ScanInputs, ScanResult, pic_error};
+use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_file};
 
 /// Scan one file's allocated relocations. `pie` matters only to refuse
 /// absolute fields no dynamic relocation can fix up.

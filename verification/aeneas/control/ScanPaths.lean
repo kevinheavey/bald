@@ -47,44 +47,23 @@ theorem gotCodes : Wire.all.all fun a => match code a with
     | some t => writes t [(0,"_0",.use (.int .u32 (Scan.Mir.gotCode a)))]
     | none => a == .M68k := by decide +kernel
 
--- Each section's work runs in a closure, which gets its target and its index.
-def placement (t : Table) := writes t [
-  (13,"_24",.use (.copy "_3" .other)),(13,"_25",.use (.copy "_21" .usize)),
-  (13,"_23",.call "bald_layout_placement::{bald_layout_placement::ScanTargets<'a>}::get"
-    [.move "_24" .other,.move "_25" .usize]),
-  (14,"_22",.call "core::option::{core::option::Option<T>}::unwrap" [.move "_23" .other]),
-  (22,"_35",.other "&_22"),(22,"_37",.other "&(*_2)"),(22,"_38",.other "&_21"),(22,"_40",.other "&_14"),
-  -- A refused section is recorded, and the loop goes on.
-  (24,"_42",.use (.move "(_32 as variant core::result::Result::Err)._0" .other)),
-  (24,"_44",.other "&_14"),(24,"_45",.use (.move "_42" .other)),
-  (24,"_43",.call "bald_undefined_references::refused::{bald_undefined_references::refused::Collector}::push"
-    [.move "_44" .other,.move "_45" .other])]
-
 -- Unloaded input words remain unallocated even in a loaded output.
 def allocation (t : Table) := writes t [
-  (4,"_13",.use (.copy "(*(*_1)._0)" .other)),
-  (4,"_12",.call "bald_layout_placement::{bald_layout_placement::PlacementTarget}::output_index"
-    [.move "_13" .other]),
-  (5,"_11",.use (.copy "(*(*(*(*_1)._2).common).section_flags)[copy _12]" .u64)),
-  (5,"_15",.use (.copy "(*(*_1)._3)" .usize)),
-  (5,"_14",.use (.copy "(*(*(*(*_1)._2).obj).sections)[copy _15].sh_flags" .u64)),
-  (5,"_10",.binary .and (.move "_11" .u64) (.move "_14" .u64)),
-  (5,"_18",.use (.copy "_10" .u64)),
-  (5,"_17",.binary .and (.move "_18" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
-  (5,"_16",.binary .ne (.move "_17" .u64) (.int .u64 0)),
-  (6,"_20",.use (.copy "_16" .bool)),(18,"_60",.use (.copy "_16" .bool)),(35,"_77",.use (.copy "_16" .bool)),
-  (18,"_58",.use (.copy "(*(*_1)._3)" .usize)),(35,"_75",.use (.copy "(*(*_1)._3)" .usize)),
-  (18,"_53",.other "&(*_42)"),(35,"_73",.other "&(*_42)")]
-
--- One refused relocation is recorded with its section and offset, and counts as one row.
-def refused (t : Table) := writes t [
-  (4,"_13",.use (.move "_5" .other)),(5,"_21",.other "&(*(*_1).refused)"),(5,"_22",.use (.move "_12" .other)),
-  (5,"_23",.other "&(*(*(*_3).cx).obj)"),(5,"_25",.use (.copy "(*_3).shndx" .usize)),
-  (5,"_26",.use (.copy "(*(*_3).rela).r_offset" .u64)),
-  (5,"_24",.construct "()<usize, u64>" none [.move "_25" .usize,.move "_26" .u64]),
-  (5,"_20",.call "bald_undefined_references::refused::{bald_undefined_references::refused::Collector}::accept"
-    [.move "_21" .other,.move "_22" .other,.move "_23" .other,.move "_24" .other]),
-  (6,"_0",.construct "core::result::Result<usize, anyhow::Error>" (some 0) [.move "_20" .usize])]
+  (0,"_9",.use (.copy "_4" .usize)),
+  (0,"_7",.call "bald_layout_placement::{bald_layout_placement::ScanTargets<'a>}::get"
+    [.move "_8" .other,.move "_9" .usize]),
+  (1,"_6",.call "core::option::{core::option::Option<T>}::unwrap" [.move "_7" .other]),
+  (13,"_27",.use (.copy "_6" .other)),
+  (13,"_26",.call "bald_layout_placement::{bald_layout_placement::PlacementTarget}::output_index"
+    [.move "_27" .other]),
+  (14,"_25",.use (.copy "(*(*(*_2).common).section_flags)[copy _26]" .u64)),
+  (14,"_29",.use (.copy "_4" .usize)),
+  (14,"_28",.use (.copy "(*(*(*_2).obj).sections)[copy _29].sh_flags" .u64)),
+  (14,"_24",.binary .and (.move "_25" .u64) (.move "_28" .u64)),
+  (14,"_32",.use (.copy "_24" .u64)),
+  (14,"_31",.binary .and (.move "_32" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
+  (14,"_30",.binary .ne (.move "_31" .u64) (.int .u64 0)),
+  (15,"_34",.use (.copy "_30" .bool)),(16,"_40",.use (.copy "_4" .usize))]
 
 -- GNU ld's choice reads the file's machine and ABI, and is kept for words without an addend.
 def directInputs (t : Table) := writes t [
@@ -120,12 +99,19 @@ theorem inputs :
       (41,"_58",.construct "()<bool, bool>" none [.move "_59" .bool,.move "_60" .bool]),
       (41,"_56",.use (.copy "_58.0" .bool)), (41,"_63",.use (.copy "_56" .bool)),
       (47,"_66",.use (.copy "_56" .bool)), (53,"_69",.use (.copy "_56" .bool))] &&
-    placement data_fn_sections && allocation data_fn_section && refused data_fn_hook &&
-    directInputs data_fn_direct &&
+    allocation data_fn_section && directInputs data_fn_direct &&
+    writes data_fn_rows [
+      (0,"_10",.use (.copy "(*(*(*_2).obj).sections)[copy _11].sh_flags" .u64)),
+      (0,"_9",.binary .and (.move "_10" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
+      (0,"_8",.binary .eq (.move "_9" .u64) (.int .u64 0)), (0,"_12",.use (.copy "_8" .bool)),
+      (1,"_13",.use (.copy "(*(*_2).common).all_errors" .bool)), (2,"_20",.use (.copy "_5" .bool)),
+      (2,"_21",.use (.copy "_8" .bool)), (7,"_39",.use (.copy "_5" .bool))] &&
+    writes data_fn_checked [
+      (0,"_9",.use (.copy "_4.0" .bool)), (0,"_10",.use (.copy "_4.1" .bool)), (8,"_24",.use (.copy "_10" .bool)),
+      (26,"_56",.use (.copy "_9" .bool)), (31,"_72",.use (.copy "(*(*_2).common).all_errors" .bool))] &&
     writes data_fn_row [
-      (0,"_9",.use (.copy "_4.0" .bool)), (0,"_10",.use (.copy "_4.1" .bool)),
-      (2,"_17",.use (.copy "_10" .bool)), (25,"_56",.use (.copy "_9" .bool)), (33,"_80",.use (.copy "_9" .bool))] &&
-    writes data_fn_word [(1,"_5",.use (.copy "_3" .bool))] &&
+      (2,"_23",.use (.copy "_5" .bool)), (8,"_28",.use (.copy "_5" .bool)),
+      (17,"_48",.use (.copy "_5" .bool))] &&
     writes data_fn_reference [
       (0,"_8",.use (.copy "(*_3).alloc" .bool)), (26,"_39",.use (.copy "_8" .bool)),
       (31,"_48",.use (.copy "_8" .bool))] &&
@@ -169,18 +155,18 @@ def dispatch : IO Unit := do
 -- A consumed call records the section and relocation offset independently
 -- of whether the same global is also retained as a dynamic import.
 def deferredSite (t : Table) := writes t [
-  (9,"_19",.binary .and (.move "_20" .u8) (.read "bald_reloc_scan::GF_DYNAMIC" .u8)),
-  (9,"_18",.binary .ne (.move "_19" .u8) (.int .u8 0)),
-  (10,"_24",.other "&two-phase-mut (*_4).relaxed_imports"),
-  (10,"_25",.use (.copy "_12" .other)),
-  (10,"_23",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_24" .other,.move "_25" .other]),
-  (13,"_30",.use (.copy "_12" .other)),
-  (19,"_34",.other "&two-phase-mut (*_4).consumed_deferred"),
-  (20,"_32",.other "&two-phase-mut (*(*_33))"),
-  (20,"_36",.use (.copy "_2" .usize)),
-  (20,"_37",.use (.copy "_11.r_offset" .u64)),
-  (20,"_35",.construct "()<usize, u64>" none [.move "_36" .usize,.move "_37" .u64]),
-  (20,"_31",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_32" .other,.move "_35" .other])]
+  (4,"_12",.binary .and (.move "_13" .u8) (.read "bald_reloc_scan::GF_DYNAMIC" .u8)),
+  (4,"_11",.binary .ne (.move "_12" .u8) (.int .u8 0)),
+  (5,"_17",.other "&two-phase-mut (*_4).relaxed_imports"),
+  (5,"_18",.use (.copy "_5" .other)),
+  (5,"_16",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_17" .other,.move "_18" .other]),
+  (8,"_23",.use (.copy "_5" .other)),
+  (14,"_27",.other "&two-phase-mut (*_4).consumed_deferred"),
+  (15,"_25",.other "&two-phase-mut (*(*_26))"),
+  (15,"_29",.use (.copy "_2" .usize)),
+  (15,"_30",.use (.copy "(*_3).r_offset" .u64)),
+  (15,"_28",.construct "()<usize, u64>" none [.move "_29" .usize,.move "_30" .u64]),
+  (15,"_24",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_25" .other,.move "_28" .other])]
 
 def nonallocInputs (t : Table) := writes t [
   (366,"_721",.use (.copy "_7.prepare.gc_sections" .bool)),
@@ -202,60 +188,61 @@ def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
   require fn_merged [(0,"::MERGE_SEC")]
   require fn_ehFrame [(0,"::EH_FRAME_SEC")]
-  require fn_sections [(13,"::get"),(14,"::unwrap"),(15,"::{promoted_const#1}"),(18,"::{promoted_const}"),
-    (22,"_0: move _35, _1: move _36, _2: move _37, _3: move _38, _4: move _39, _5: move _40"),
-    (22,"::call_mut")]
-  require fn_section [(0,"::{promoted_const}"),(5,"::DEBUG"),(18,"true>"),(35,"false>")]
+  require fn_sections [(3,".common).all_errors"),(4,"::len"),(5," > const 1usize"),(11,"::next"),(14,"::scan_section<")]
+  -- Only the second scan, for the list of errors, takes the sections one by one.
+  decisions "sections" fn_sections 2 (fun b => [(3,bit (b 0)),(5,bit (b 1))]) (fun b => b 0 && b 1)
+    [(6,"::scan_each_section<",true),(9,"::into_iter",false)] {entry := 3,stop := [6,9]} [3,5]
+  decisions "each section" fn_sections 1 (fun b => [(12,arm (b 0) "Some" "None")]) (· 0)
+    [(14,"::scan_section<",true),(13,"Result::Ok",false)] {entry := 11,stop := [13,14]} [12]
+  require fn_section [(0,"::get"),(1,"::unwrap"),(2,"::{promoted_const#2}"),
+    (5,"::{promoted_const#1}"),(9,"::{promoted_const}"),(14,"::DEBUG")]
   rejectChanges data_fn_section allocation [
-    (5,"_10",.binary .or (.move "_11" .u64) (.move "_14" .u64)),
-    (5,"_15",.use (.copy "_12" .usize)),(5,"_18",.use (.copy "_11" .u64)),
-    (5,"_18",.use (.copy "_14" .u64)),(35,"_77",.use (.bool true))]
-  rejectChanges data_fn_sections placement [(22,"_35",.other "&_23"),(24,"_44",.other "&_45")]
-  -- The loop skips discarded and merged sections, and gives every other one to the closure.
-  decisions "skipped section" fn_sections 2 (fun b => [(16,bit (b 0)),(19,bit (b 1)),(23,"*")])
-    (fun b => Scan.Mir.sectionRoute (b 0) (b 1) true false false)
-    [(6,"::next",0),(22,"::call_mut",1)] {entry := 13,stop := [6,22]} [16,19]
-  -- After a refusal the next section still follows.
-  decisions "refused section" fn_sections 1 (fun b => [(23,arm (b 0) "Err" "*")]) (· 0)
-    [(24,"::push",true),(6,"::next",false)] {entry := 23,stop := [24,6]} [23]
-  check "after a refused section" fn_sections [[true]] [(6,"::next",true)] [] {entry := 24,stop := [6]}
-  decisions "section" fn_section 4
+    (14,"_24",.binary .or (.move "_25" .u64) (.move "_28" .u64)),
+    (14,"_29",.use (.copy "_26" .usize)),(14,"_32",.use (.copy "_25" .u64)),
+    (14,"_32",.use (.copy "_28" .u64))]
+  decisions "section" fn_section 6
     (fun b =>
-      let output : Nat := if b 2 then 3 else 1
-      let input : Nat := if b 3 then 6 else 4
-      [(1,bit (b 0)),(5,bit (b 1)),(6,bit ((output &&& input) &&& 2 != 0))])
-    (fun b => Scan.Mir.sectionRoute false false (b 0) (b 1) (b 2 && b 3))
-    [(102,"Result::Ok",0),(2,"::eh_frame",1),(7,"::relas_for",2)]
-    {stop := [102,2,7]} [1,5,6]
-  decisions "IFUNC rows" fn_section 1 (fun b => [(17,bit (b 0))]) (· 0)
-    [(18,"::scan_rows_with_ifuncs",true),(35,"::scan_rows<",false)] {entry := 17,stop := [18,35]} [17]
-  require fn_row [(3,"::sym"),(4,"::len"),(5," >= ")]
-  decisions "bad symbol" fn_row 2
-    (fun b => [(2,bit (b 0)),(5,bit (b 1))]) (fun b => Scan.Mir.bad (b 0) (b 1))
-    [(6,"::sym",true),(20,"::classify",false)] {entry := 2,stop := [6,20]} [2,5]
-  -- The loop asks `Scanner`, which leaves out debug sections before it asks the target.
-  require fn_word [(0,"::DEBUG")]
-  decisions "ask about absolute" fn_word 2
-    (fun b => [(0,bit (b 0)),(1,bit (b 1))]) (fun b => Scan.Mir.remember (b 0) (b 1) true)
-    [(2,"const false",false),(3,"::absolute",true)] {} [0,1]
-  sequences "remember absolute" fn_row 1
-    (fun b => [(26,bit (b 0))]) (fun b => if b 0 then [true] else [])
-    [(28,"::push",true)] {entry := 25,stop := [31]} [26]
-  require fn_note [(6,"::global"),(9,"GF_DYNAMIC"),(10,".relaxed_imports"),
-    (13,".resolution).globals"),(19,".consumed_deferred"),(19,"::get_or_insert_with")]
+      let output : Nat := if b 4 then 3 else 1
+      let input : Nat := if b 5 then 6 else 4
+      [(3,bit (b 0)),(6,bit (b 1)),(10,bit (b 2)),(14,bit (b 3)),
+       (15,bit ((output &&& input) &&& 2 != 0))])
+    (fun b => Scan.Mir.sectionRoute (b 0) (b 1) (b 2) (b 3) (b 4 && b 5))
+    [(8,"Result::Ok",0),(108,"Result::Ok",0),(11,"::eh_frame",1),(16,"::relas_for",2)]
+    {stop := [8,108,11,16]} [3,6,10,14,15]
+  decisions "checked rows" fn_rows 2 (fun b => [(0,bit (b 0)),(1,bit (b 1))]) (fun b => b 0 || b 1)
+    [(2,"::scan_checked_relocations<",true),(5,"::len",false)] {stop := [2,5]} [0,1]
+  decisions "rows" fn_rows 1 (fun b => [(6,bit (b 0))]) (· 0)
+    [(7,"::scan_relocation<",true),(25,"Result::Ok",false)] {entry := 5,stop := [7,25]} [6]
+  require fn_checked [(7,"::sym"),(9,"::len"),(10," >= ")]
+  decisions "bad symbol" fn_checked 2
+    (fun b => [(8,bit (b 0)),(10,bit (b 1))]) (fun b => Scan.Mir.bad (b 0) (b 1))
+    [(17,"::push",true),(26,"::scan_relocation<",false)] {entry := 8,stop := [17,26]} [8,10]
+  sequences "refused row" fn_checked 2 (fun b => [(27,arm (b 0) "Err" "Ok"),(31,bit (b 1))])
+    (fun b => (if b 0 then ["keep"] else []) ++ (if b 0 && !b 1 then ["stop"] else ["next"]))
+    [(30,"::refuse","keep"),(28," panic.+ ","next"),(32," panic.+ ","next"),(47,"::finish","stop")]
+    {entry := 27,stop := [4,48]} [27,31]
+  require fn_row [(2,"::classify"),(7,"::DEBUG"),(9,"::absolute")]
+  sequences "remember absolute" fn_row 3
+    (fun b => [(7,bit (b 0)),(8,bit (b 1)),(10,bit (b 2))])
+    (fun b => if Scan.Mir.remember (b 0) (b 1) (b 2) then [true] else [])
+    [(12,"::push",true)] {entry := 7,stop := [15]} [7,8,10]
+  require fn_behind [(1,"::len"),(3,"::at"),(4,"::note_reference")]
+  decisions "consumed relocations" fn_behind 1 (fun b => [(2,bit (b 0))]) (· 0)
+    [(4,"::note_reference",true),(6,"()",false)] {entry := 1,stop := [4,6]} [2]
+  require fn_note [(1,"::global"),(4,"GF_DYNAMIC"),(5,".relaxed_imports"),
+    (8,".resolution).globals"),(14,".consumed_deferred"),(14,"::get_or_insert_with")]
   sequences "note consumed" fn_note 3
-    (fun b => [(7,arm (b 0) "Some" "*"),(9,bit (b 1)),
-      (15,arm (b 2) "DeferredUndef" "*"),(18,bit (b 2))])
+    (fun b => [(2,arm (b 0) "Some" "*"),(4,bit (b 1)),
+      (10,arm (b 2) "DeferredUndef" "*"),(13,bit (b 2))])
     (fun b =>
       (if Scan.Mir.note (b 0) (b 1) then ["import"] else []) ++
       (if Scan.Mir.noteDeferred (b 0) (b 2) then ["deferred"] else []))
-    [(10,"::push","import"),(20,"::push","deferred")]
-    {entry := 6,stop := [2]} [7,9,18]
+    [(5,"::push","import"),(15,"::push","deferred")] {stop := [20]} [2,4,13]
   decisions "deferred definition" fn_note 1
-    (fun b => [(15,arm (b 0) "DeferredUndef" "*")]) (· 0)
-    [(16,"const true",true),(17,"const false",false)] {entry := 15,stop := [18]} [15]
+    (fun b => [(10,arm (b 0) "DeferredUndef" "*")]) (· 0)
+    [(11,"const true",true),(12,"const false",false)] {entry := 10,stop := [13]} [10]
   rejectChanges data_fn_note deferredSite [
-    (20,"_36",.use (.int .usize 0)), (20,"_37",.use (.int .u64 0))]
+    (15,"_29",.use (.int .usize 0)), (15,"_30",.use (.int .u64 0))]
   require fn_settle [(8,"::lookup_idx"),(35,"Definition::WeakUndef"),(80,"Option::Some")]
   decisions "deferred settlement" fn_settle 1
     (fun b => [(12,arm (b 0) "DeferredUndef" "*")]) (· 0)
@@ -283,13 +270,11 @@ def sections : IO Unit := do
     (366,"_721",.use (.bool true)),(384,"_757",.use (.move "_758" .bool))]
 
 def collect : IO Unit := do
-  -- Only the loop for links with an IFUNC asks what one needs, and the target's hook runs after that.
-  sequences "IFUNC loop" fn_hook 1 (fun b => [(0,bit (b 0))])
-    (fun b => (if b 0 then ["ask"] else []) ++ ["scan","accept"])
-    [(1,"::scan_ifunc","ask"),(4,"::and_then","scan"),(5,"::accept","accept")] {} [0]
-  require fn_hook [(3,"Result::Ok"),(4,"::scan::{closure}")]
-  rejectChanges data_fn_hook refused [
-    (5,"_25",.use (.int .usize 0)),(5,"_26",.use (.int .u64 0)),(5,"_22",.use (.move "_5" .other))]
+  -- Only links with an IFUNC take the loop that asks what one needs, and the target's hook runs after that.
+  sequences "IFUNC loop" fn_row 2
+    (fun b => [(17,bit (b 0)),(20,residual (b 1))])
+    (fun b => (if b 0 then ["ask"] else []) ++ (if b 0 && b 1 then [] else ["scan"]))
+    [(18,"::scan_ifunc","ask"),(35,"::scan<","scan")] {entry := 17,stop := [23,36]} [17,20]
   require fn_reference [(0,"::collect_ifunc"),(6,"EM_PPC64"),(7,"const 2u32"),
     (9,"GF_RELAXABLE"),(11,"::absolute"),(14,"::is_some_and"),(22,"::IFUNC"),(23,"::eq"),
     (29,"::ifunc_target"),(32,".lld"),(33,".pic"),(34,"::absolute"),(36,"::direct_ifunc_word")]

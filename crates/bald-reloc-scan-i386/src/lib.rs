@@ -576,17 +576,11 @@ impl RelocScan for I386<'_, '_> {
     #[inline]
     fn eh_frame(&mut self, cx: &FileCx<'_>, shndx: usize, out: &mut Demands) -> Result<()> {
         if cx.common.pic && !cx.common.lld {
-            return bald_reloc_scan_loop::scan_eh_frame(
-                cx,
-                shndx,
-                out,
-                bald_elf_i386::rtype_name,
-                |rtype| match rtype {
-                    R_386_32 => bald_eh_field::EhField::Absolute,
-                    R_386_PC32 => bald_eh_field::EhField::PcRelative,
-                    _ => bald_eh_field::EhField::Other,
-                },
-            );
+            return bald_reloc_scan_eh::scan_eh_frame(cx, shndx, out, bald_elf_i386::rtype_name, |rtype| match rtype {
+                R_386_32 => bald_eh_field::EhField::Absolute,
+                R_386_PC32 => bald_eh_field::EhField::PcRelative,
+                _ => bald_eh_field::EhField::Other,
+            });
         }
         scan_eh_frame_absolute(
             cx.common,

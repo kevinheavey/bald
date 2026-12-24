@@ -1,7 +1,7 @@
 //! The kinds of `.eh_frame` relocation field a scan distinguishes.
 
 /// What a relocation in `.eh_frame` does with its symbol, for
-/// `bald_reloc_scan_loop::scan_eh_frame`.
+/// `bald_reloc_scan_eh::scan_eh_frame`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EhField {
     /// An imported absolute personality rewritten through its GOT slot.

@@ -8,8 +8,9 @@ use bald_elf_types::{
 use bald_elf_x86_64::rtype_name;
 use bald_error::implementation::message;
 use bald_reloc_scan::{GF_BASE_REL, GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK};
+use bald_reloc_scan_eh::EhSection;
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhSection, FileCx, Site};
+use bald_reloc_scan_loop::{FileCx, Site};
 
 // Preserve the batched local-symbol fast path. A GOT relocation, unlike a
 // direct FDE pointer, requires a slot even when its target is a local symbol.

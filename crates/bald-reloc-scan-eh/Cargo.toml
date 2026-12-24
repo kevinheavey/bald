@@ -1,0 +1,22 @@
+[package]
+name = "bald-reloc-scan-eh"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-eh-field.workspace = true
+bald-eh-frame-policy.workspace = true
+bald-got-key.workspace = true
+bald-input-types.workspace = true
+bald-layout-types.workspace = true
+bald-reloc-records.workspace = true
+bald-reloc-scan-loop.workspace = true
+
+[lints]
+workspace = true
