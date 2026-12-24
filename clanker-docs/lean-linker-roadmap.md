@@ -271,8 +271,8 @@ start at `words::read`. Stream 90 should remove all of these except the last:
   `bald-response` also expands files inside it. Nothing in the environment adds options.
 - `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - `bald-input` passes `bald_input_selection::find` the directories of the command, without a leading `=` or `$SYSROOT`, then
-  `x86_64_dirs`, and opens what it returns. It chooses the target x86-64 and skips no library for another one. For a library
-  script it opens the names that `bald_library_script::read` returns, in order.
+  `x86_64_dirs`, and opens what it returns. Its lookup accepts each file that is there, except those of `Search.skips`, which are
+  for another machine. For a library script it opens the names that `bald_library_script::read` returns, in order.
 - Each input gets its rank from `bald_input_rank::scan_ranks`, and each name in a script from `EntryRanks::next`. Later stages
   take the inputs of one rank as a group. [The proofs](aeneas.md#command-lines-of-an-ordinary-elf-link) show that these ranks
   make the groups of `CommandOpens.tree`.
@@ -1002,6 +1002,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
+- Like GNU ld, Bald skips a library for another machine and searches on. The reference takes the first one that is there, so
+  `Readable.suits` leaves out commands where this one is for another machine. Give `ScriptSource.library` the same rule.
 - Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered.
 - Cover the other options of `LinkReferenceOptions`, 99 of its 143 long names: first other values of `-m`, `-z`
   and `--build-id=`, then `--defsym` and `--no-dynamic-linker`. Add each to `bald_args_plain::words`, whose

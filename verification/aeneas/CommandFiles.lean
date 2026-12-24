@@ -89,7 +89,7 @@ theorem library_run (files : Files) (dirs : List String) (n : String) (static : 
 /-! ## One input -/
 
 /-- What Bald gives `bald_input_selection::find`: its search directories, and a lookup
-that finds a file exactly if it is there. -/
+that finds a file exactly if it is there and Bald does not skip it. -/
 structure Search (files : Files) (dirs : List String) : Type 1 where
   {D T F I J : Type}
   copy : core.marker.Copy D
@@ -106,7 +106,9 @@ structure Search (files : Files) (dirs : List String) : Type 1 where
   first : F
   found : String → T
   injective : Function.Injective found
-  honest : LibraryReference.Honest lookup dir (fun p => (files.read p).isSome) found
+  /-- Files that Bald skips because they are for another machine. -/
+  skips : String → Bool
+  honest : LibraryReference.Honest lookup dir (fun p => (files.read p).isSome && !skips p) found
 
 variable {files : Files} {dirs : List String}
 
@@ -118,9 +120,14 @@ def Search.Finds (S : Search files dirs) (n : String) (static : Bool) (path : St
 /-- `-l:/x` is the file `/x` for the reference. GNU ld and Bald look for it below each directory. -/
 def Relative (n : String) : Prop := ∀ r, n.dropPrefix? ":" = some r → (System.FilePath.mk r.copy).isAbsolute = false
 
-theorem finds (S : Search files dirs) {n : String} {static : Bool} {p : String} (relative : Relative n)
+/-- Bald does not skip the file that the reference takes for `-ln`. -/
+def Suits (S : Search files dirs) (n : String) (static : Bool) : Prop :=
+  ∀ p, (library dirs n static : Snapshot String).run files = .ok p → S.skips p = false
+
+theorem finds (S : Search files dirs) {n : String} {static : Bool} {p : String} (relative : Relative n) (suits : Suits S n static)
     (h : (library dirs n static : Snapshot String).run files = .ok p) :
     S.Finds n static p := by
+  have kept := suits p h
   replace h := (library dirs n static : Snapshot String).steady (within files) h
   rw [library_run] at h
   have named : ∀ r, n.dropPrefix? ":" = some r → r.copy.isEmpty = false ∧ r.copy.contains '\x00' = false ∧
@@ -134,16 +141,23 @@ theorem finds (S : Search files dirs) {n : String} {static : Bool} {p : String} 
       cases h
     simp only [Bool.or_eq_false_iff] at both
     exact ⟨both.1,both.2,relative r cut⟩
+  have first {xs : List String} (h : xs.find? (fun p => (files.read p).isSome) = some p) :
+      xs.find? (fun p => (files.read p).isSome && !S.skips p) = some p := by
+    obtain ⟨here,ys,zs,e,before⟩ := List.find?_eq_some_iff_append.mp h
+    refine List.find?_eq_some_iff_append.mpr ⟨by simp [here,kept],ys,zs,e,fun a m => ?_⟩
+    have := before a m
+    simp only [Bool.not_eq_true'] at this ⊢
+    simp [this]
   intro lib f text valid room
   obtain ⟨paths,reason,run,ref⟩ := @LibraryReference.same_library ResultOf (fixed files) inferInstance _ _ _ _ _ S.copy S.into S.lookup S.places S.iter S.list
-      S.start S.reads lib n text static f valid room S.dir (fun p => (files.read p).isSome) S.found S.honest (fun _ => rfl) named
+      S.start S.reads lib n text static f valid room S.dir _ (fun p => (files.read p).isSome) S.found S.honest (fun _ => rfl) named
   rw [S.same,h] at ref
   rw [run]
   unfold LibraryReference.firstOf at ref
   split at ref
   · rename_i q e
     cases ref
-    rw [e]
+    rw [first e]
     rfl
   · cases ref
 
@@ -362,13 +376,15 @@ theorem all_unique {S : Search files dirs} {is : List bald_args_common.Input} {g
     (b : List.Forall₂ (Opened S) is hs) (usual : ∀ i ∈ is, Usual i) : gs = hs :=
   forall_unique a b fun i m _ _ x y => x.unique y (usual i m)
 
-/-- A script that this proof covers: Bald's small reader accepts it, and it names libraries and absolute
-paths of files that are no scripts. The input is not inside --whole-archive. -/
-def Readable (S : Search files dirs) (i : bald_args_common.Input) : Prop :=
-  ∀ p src, Picked S i p → Script files p src → i.whole_archive = false ∧
+/-- An input that this proof covers. The first library found is for this machine. In a script, Bald's small reader
+accepts the text, which names such libraries and absolute paths of files that are no scripts, and the input is
+not inside --whole-archive. -/
+structure Readable (S : Search files dirs) (i : bald_args_common.Input) : Prop where
+  suits : ∀ n, i.kind = .Lib n → Suits S n i.link_static
+  scripts : ∀ p src, Picked S i p → Script files p src → i.whole_archive = false ∧
     ∃ (b : ByteArray) (text : Slice Std.U8) (format : Bool) (entries : alloc.vec.Vec bald_library_script.Entry), files.read p = some b ∧
       text.val.map (·.val.toUInt8) = b.data.toList ∧ bald_library_script.read text = ok (some (format,entries)) ∧
-      ∀ e ∈ entries.val, ((∃ l, spell text e.name = '-'::'l'::l) ∨ ∃ l, spell text e.name = '/'::l) ∧
+      ∀ e ∈ entries.val, ((∃ l, spell text e.name = '-'::'l'::l ∧ Suits S (String.ofList l) i.link_static) ∨ ∃ l, spell text e.name = '/'::l) ∧
         ∀ q, Member S i.link_static (spell text e.name) q → ∀ t, ¬ Script files q t
 
 /-! ## The trees -/
@@ -441,7 +457,7 @@ theorem resolve_file {k : Nat} {s t : ScriptSource.State} {flags : Flags} {p : S
 /-- The names of one list, if none of its files is a script. -/
 theorem items_entered (S : Search files dirs) {k : Nat} {flags : Flags} {script : String} (whole : flags.whole = false) {g : Nat} (ns : List (Spelling × Bool)) {s t : ScriptSource.State}
     {ys : List Argument} (d : s.dirs = dirs) (root : s.sysroot = "")
-    (kinds : ∀ n ∈ ns, (∃ l, n.1 = '-'::'l'::l ∧ l ≠ [] ∧ Relative (String.ofList l)) ∨ ∃ l, n.1 = '/'::l)
+    (kinds : ∀ n ∈ ns, (∃ l, n.1 = '-'::'l'::l ∧ l ≠ [] ∧ Relative (String.ofList l) ∧ Suits S (String.ofList l) flags.static) ∨ ∃ l, n.1 = '/'::l)
     (binary : ∀ n ∈ ns, ∀ q, Member S flags.static n.1 q → ∀ t, ¬ Script files q t)
     (h : ScriptResolve.Items files k flags script s ns t ys) : ScriptResolve.Same s t ∧ ∃ fs : List Found,
       List.Forall₂ (Reads S flags.static) (ns.map fun n => (n.1,n.2,g)) (fs.map (g,·)) ∧
@@ -454,12 +470,12 @@ theorem items_entered (S : Search files dirs) {k : Nat} {flags : Flags} {script 
     obtain ⟨p,m,us,vs,found,opened,more,rfl⟩ := h
     have picked : Member S flags.static n.1 p := by
       unfold scriptPath at found
-      rcases kinds n (by simp) with ⟨l,e,some_,relative⟩ | ⟨l,e⟩
+      rcases kinds n (by simp) with ⟨l,e,some_,relative,suits⟩ | ⟨l,e⟩
       · have spelled : String.ofList n.1 = "-l" ++ String.ofList l := by
           rw [e]; apply String.toList_inj.mp; simp
         obtain ⟨long,rest⟩ := library_word (String.ofList l) (by simpa using some_)
         simp only [spelled,long,↓reduceIte,rest,d] at found
-        exact .inl ⟨l,e,finds S relative found⟩
+        exact .inl ⟨l,e,finds S relative suits found⟩
       · have no : (String.ofList n.1).startsWith "-l" = false := by
           rw [e,String.startsWith_string_eq_false_iff]
           simp
@@ -512,7 +528,7 @@ theorem trees_append {xs ys : List (Nat × Found)} (apart : ∀ x ∈ xs, ∀ y 
 /-- All commands of a script. -/
 theorem opened_entered (S : Search files dirs) {k : Nat} {flags : Flags} {script : String} (whole : flags.whole = false) (cs : List (Bool × List (Spelling × Bool)))
     (some_ : ∀ c ∈ cs, c.2 ≠ []) (j : Nat) {s t : ScriptSource.State} {ys : List Argument} (d : s.dirs = dirs) (root : s.sysroot = "")
-    (kinds : ∀ n ∈ number j cs, (∃ l, n.1 = '-'::'l'::l ∧ l ≠ [] ∧ Relative (String.ofList l)) ∨ ∃ l, n.1 = '/'::l)
+    (kinds : ∀ n ∈ number j cs, (∃ l, n.1 = '-'::'l'::l ∧ l ≠ [] ∧ Relative (String.ofList l) ∧ Suits S (String.ofList l) flags.static) ∨ ∃ l, n.1 = '/'::l)
     (binary : ∀ n ∈ number j cs, ∀ q, Member S flags.static n.1 q → ∀ t, ¬ Script files q t)
     (h : ScriptResolve.Opened files k flags script s cs t ys) : ScriptResolve.Same s t ∧ ∃ ms : List (Nat × Found),
       List.Forall₂ (Reads S flags.static) (number j cs) ms ∧ Entered files false ((ms.splitBy near).map (part false)) (ms.map Prod.snd) ys := by
@@ -668,7 +684,7 @@ theorem expand_input (S : Search files dirs) {i : bald_args_common.Input} {k : N
       obtain ⟨long,rest⟩ := library_word n some_
       have static : f.static = i.link_static := congrArg Flags.static is.settings
       simp only [inputPath,long,↓reduceIte,rest,static,d] at named
-      exact finds S relative named
+      exact finds S relative (readable.suits n e) named
     | File c =>
       rw [e] at names
       cases names
@@ -681,7 +697,7 @@ theorem expand_input (S : Search files dirs) {i : bald_args_common.Input} {k : N
   have static : (searched w f).static = i.link_static := by simpa [searched] using congrArg Flags.static is.settings
   by_cases script : ∃ src, Script files p src
   · obtain ⟨src,script⟩ := script
-    obtain ⟨no,b,text,format,entries,read,bytes,run,kinds⟩ := readable p src picked script
+    obtain ⟨no,b,text,format,entries,read,bytes,run,kinds⟩ := readable.scripts p src picked script
     obtain ⟨r,ran,good⟩ := ScriptLists.read_run text
     have e : r = some (format,entries) := by simpa using (run.symm.trans ran).symm
     obtain ⟨small,short,rest,cs,split,commands,views,_⟩ := good _ _ e
@@ -695,8 +711,8 @@ theorem expand_input (S : Search files dirs) {i : bald_args_common.Input} {k : N
       (fun n m => by
         obtain ⟨e,me,rfl⟩ := entry n m
         obtain ⟨mem,named⟩ := names 0 _ m
-        rcases (kinds e me).1 with ⟨l,is⟩ | absolute
-        · refine .inl ⟨l,is,?_,no_colon fun c mc => ?_⟩
+        rcases (kinds e me).1 with ⟨l,is,suits⟩ | absolute
+        · refine .inl ⟨l,is,?_,no_colon fun c mc => ?_,by rw [static]; exact suits⟩
           · rcases named with ⟨c,r,e'⟩ | ⟨c,r,e',first⟩
             · have := e'.symm.trans is; cases this; simp
             · have := e'.symm.trans is; cases this; exact absurd first (by decide +kernel)
