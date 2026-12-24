@@ -35,6 +35,8 @@ structure Options where
   /-- The file for the link map. `-` stands for standard output. -/
   map : Option String := none
   relocatable : Bool := false
+  /-- Give COMMON symbols storage even in relocatable output. -/
+  commons : Bool := false
   emitRelocs : Bool := false
   /-- Identical code folding, with `true` for `all` and `false` for `safe`. -/
   icf : Option Bool := none

@@ -302,6 +302,11 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "gnu-unique" => flag (·.loading ({· with unique := true}))
   | "no-gnu-unique" => flag (·.loading ({· with unique := false}))
   | "relocatable" => some State.partly
+  -- These change only -r. LLD ignores -d and lacks the other two.
+  | "d" => flag fun s => s.finishing ({· with commons := s.job.options.flavor != some .lld})
+  | "dc" | "dp" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid s!"LLD has no option -{name}"
+    else pure (s.finishing ({· with commons := true}))
   | "strip-all" => flag (·.finishing ({· with strip := .all}))
   | "strip-debug" => flag (·.finishing ({· with strip := .debug}))
   | "discard-all" => flag (·.finishing ({· with discard := .all}))
@@ -483,7 +488,7 @@ def shortNullary : List (String × String) :=
   [("-E","export-dynamic"),("-(","start-group"),("-)","end-group"),("-s","strip-all"),
    ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals"),
    ("-r","relocatable"),("-t","trace"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
-   ("-w","w"),("-V","V"),("-g","g")]
+   ("-d","d"),("-w","w"),("-V","V"),("-g","g")]
 
 /-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/
 def twoDashes := ["format","architecture","map-whole-files"]

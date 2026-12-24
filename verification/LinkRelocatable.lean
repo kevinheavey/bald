@@ -16,8 +16,11 @@ inductive Rank where
   | undefined | weak | common | strong
   deriving DecidableEq, Ord
 
+/-- SHN_X86_64_LCOMMON: COMMON for data that can be far from the code. -/
+def largeCommon := 0x100000000 + 0xff02
+
 def rank (s : Symbol) : Rank :=
-  if s.sect == 0 then .undefined else if s.sect == common then .common
+  if s.sect == 0 then .undefined else if s.sect == common || s.sect == largeCommon then .common
   else if s.binding == 2 || s.binding == 10 then .weak else .strong
 
 /-- Default visibility gives way to any other. Among the rest the most
@@ -38,7 +41,8 @@ def merge (file : String) (a b : Symbol) : ResultOf Symbol := do
     | .strong =>
       if a.sect == absolute && b.sect == absolute && a.value == b.value then return {a with other}
       throw s!"duplicate symbol {(String.fromUTF8? a.name).getD ""} in {file}"
-    | .common => return {a with other, value := max a.value b.value, size := max a.size b.size}
+    -- One file that expects the symbol near is enough.
+    | .common => return {a with other, sect := max a.sect b.sect, value := max a.value b.value, size := max a.size b.size}
     | .weak => return {a with other}
     | .undefined => return {(if a.binding == 2 then b else a) with other}
 

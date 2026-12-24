@@ -18,7 +18,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 `flavor`
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
-`static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
+`static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
 `no-eh-frame-hdr` `gc-sections` `no-gc-sections` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
@@ -67,6 +67,8 @@ Details that differ from GNU ld or LLD:
   executable. As in GNU ld, `--no-error-…` after it takes it back, and so does `--no-warn-…` in any place, unless `--warn-…` follows that. With
   `-z execstack` or `-z noexecstack` the objects have no say. LLD has neither option, so with `--flavor ld.lld` both are errors. The
   warnings themselves are not printed, so `--fatal-warnings` does not refuse these files.
+- `-d`, `-dc` and `-dp` [give COMMON symbols storage](link-output.md#relocatable-output) with `-r`, and change nothing in a final link.
+  LLD ignores `-d` and has no other spelling. GNU ld has no `--define-common`, so it stays an error.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
@@ -171,7 +173,7 @@ Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap
 
 Rare changes to symbols and libraries: `copy-dt-needed-entries` `add-needed`
 `retain-symbols-file` `strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
-`no-define-common` `d` `dc` `dp` `default-symver` `default-imported-symver`
+`no-define-common` `default-symver` `default-imported-symver`
 `version-exports-section` `weak-unresolved-symbols` `dependent-libraries` `force-group-allocation`
 `relocatable-merge-sections` `Ur` `incremental-` `start-stop`
 

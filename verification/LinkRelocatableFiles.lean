@@ -24,6 +24,29 @@ def trim (d : Discard) (o : Object) : Object := Id.run do
       relocs := s.relocs.map fun r => {r with sym := place.getD r.sym 0}
       group := s.group.map fun (w,sig,ms) => (w,place.getD sig 0,ms)}}
 
+/-- Where COMMON gets its storage, as a section name with flags. -/
+def storage (s : Symbol) : Option (String × Nat) :=
+  if s.sect == largeCommon then some ("LARGE_COMMON",0x10000003)
+  else if s.sect != common then none
+  else if s.kind == 6 then some (".tbss",0x403) else some (".bss",3)
+
+/-- For `-d`: put a COMMON symbol at the end of the section for it. -/
+def allocate (o : Object) (i : Nat) : Object :=
+  let s := o.symbols.getD i default
+  match storage s with
+  | none => o
+  | some (name,flags) =>
+    let name := ascii name
+    let k := (o.sections.findIdx? fun t =>
+      t.name == name && t.kind == 8 && t.flags == flags && t.group.isNone && t.order.isNone).getD o.sections.size
+    let t := o.sections.getD k {name, kind := 8, flags, align := 1, stride := 0, size := 0, data := .empty}
+    let a := max 1 s.value
+    let base := (t.size+a-1)/a*a
+    let t := {t with size := base+s.size, align := max t.align a}
+    {o with
+      sections := if k < o.sections.size then o.sections.set! k t else o.sections.push t
+      symbols := o.symbols.set! i {s with sect := k+1, value := base}}
+
 def pack (o : Object) : ResultOf Object := do
   return {o with sections := ← o.sections.mapM fun s => do
     if s.allocated then return s
@@ -38,6 +61,7 @@ def prepare (strip : Strip) (o : Object) : ResultOf Object := do
 
 def finished (o : Options) (names : Array String) (os : Array Object) : ResultOf ByteArray := do
   let x ← link names (← os.mapM (prepare o.strip))
+  let x := if o.commons then {x with object := (List.range x.object.symbols.size).foldl allocate x.object} else x
   let x := trim (if o.strip == .all then .all else o.discard) (← x.object.mergeFrames)
   let x ← if o.compress then pack x else pure x
   let x := {x with sections := x.sections ++ o.package.toArray.map fun text =>
