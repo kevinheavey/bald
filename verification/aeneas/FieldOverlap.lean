@@ -5,7 +5,7 @@ import Straight
 /-! The overlap test for relocation fields. An ordered list is answered in one pass, and any other is sorted
 first. Both say whether any two fields overlap. -/
 open Aeneas Aeneas.Std Result ControlFlow
-open core.iter.traits.iterator bald_input_patch_relocs bald_input_patch_relocs.bald_input_cache_fingerprint
+open core.iter.traits.iterator bald_input_patch_relocs
 namespace FieldOverlap
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false

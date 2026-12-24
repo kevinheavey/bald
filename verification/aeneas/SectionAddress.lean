@@ -170,7 +170,7 @@ private theorem checked (l : Str) : core.str.iter.IteratorBytes.all
 /-- A result agrees with the reference's number, or keeps the whole operand for the message. -/
 def Agrees (text : Str) : Option Nat → core.result.Result Std.U64 bald_layout_control.InvalidSectionAddress → Prop
   | some n,.Ok v => v.val = n
-  | none,.Err e => e = text
+  | none,.Err e => e = ⟨text,none⟩
   | _,_ => False
 
 private theorem negated (v : Std.U64) : ∃ w, core.num.U64.wrapping_neg v = ok w ∧ w.val = (2 ^ 64 - v.val) % 2 ^ 64 := by
@@ -182,8 +182,8 @@ theorem parsed (text : Str) (lld : Bool) : ∃ r, parse_section_address text lld
     Agrees text (if lld then lldAddress (Slice.val text) else gnuAddress (Slice.val text)) r := by
   have lower : Slice.val (toStr "0x") = [48#u8,120#u8] := by decide +kernel
   have upper : Slice.val (toStr "0X") = [48#u8,88#u8] := by decide +kernel
-  have box : ∀ t : Str, core.convert.IntoFrom.into BoxStr.Insts.CoreConvertFromShared0Str t = ok t := fun t => by
-    simp [core.convert.IntoFrom.into,BoxStr.Insts.CoreConvertFromShared0Str,alloc.boxed.FromStr.from]
+  have made_ : ∀ t : Str, bald_layout_control.InvalidSectionAddress.new t = ok ⟨t,none⟩ := fun t => by
+    simp [bald_layout_control.InvalidSectionAddress.new,core.convert.IntoFrom.into,BoxStr.Insts.CoreConvertFromShared0Str,alloc.boxed.FromStr.from]
   have radix_ : ∀ l : Str, core.num.U64.from_str_radix l 16#u32 = ok (unsigned 16 ((Slice.val l).map (·.val))) := fun l => by
     simp [core.num.U64.from_str_radix]
   unfold parse_section_address
@@ -200,14 +200,14 @@ theorem parsed (text : Str) (lld : Bool) : ∃ r, parse_section_address text lld
     rw [is]
     unfold lldAddress
     rw [← same]
-    simp only [core.str.Str.is_empty,core.str.Str.bytes,bind_ok,bind_tc_ok,box,checked,radix_,uncurry]
+    simp only [core.str.Str.is_empty,core.str.Str.bytes,bind_ok,bind_tc_ok,made_,checked,radix_,uncurry]
     by_cases empty : Slice.val h = []
-    · exact ⟨.Err text,by simp [empty],by simp [Agrees,hex,empty]⟩
+    · exact ⟨.Err ⟨text,none⟩,by simp [empty],by simp [Agrees,hex,empty]⟩
     · have some_ := spelled (Slice.val h) 0
       cases v : value 16 0 ((Slice.val h).map (·.val)) with
       | none =>
         rw [v] at some_
-        exact ⟨.Err text,by simp [empty,← some_],by simp [Agrees,hex,empty,v]⟩
+        exact ⟨.Err ⟨text,none⟩,by simp [empty,← some_],by simp [Agrees,hex,empty,v]⟩
       | some n =>
         rw [v] at some_
         have made := converted _ n empty v
@@ -217,7 +217,7 @@ theorem parsed (text : Str) (lld : Bool) : ∃ r, parse_section_address text lld
           exact ⟨.Ok w,by simp [empty,← some_,run],by simp only [Agrees,hex,empty,v,small,ite_true,ite_false,Option.bind_some]; exact eq⟩
         · simp only [small,ite_false] at made
           obtain ⟨e,run⟩ := made
-          exact ⟨.Err text,by simp [empty,← some_,run],by simp only [Agrees,hex,empty,v,small,ite_false,Option.bind_some]⟩
+          exact ⟨.Err ⟨text,none⟩,by simp [empty,← some_,run],by simp only [Agrees,hex,empty,v,small,ite_false,Option.bind_some]⟩
   | false =>
     obtain ⟨body,trim,cut⟩ := trimmed text
     obtain ⟨rest,sgn,left⟩ := signs body
@@ -244,16 +244,16 @@ theorem parsed (text : Str) (lld : Bool) : ∃ r, parse_section_address text lld
         · simp [a]
         · by_cases c : b = 43#u8 <;> simp [a,c]
     rw [shape]
-    simp only [core.str.Str.is_empty,core.str.Str.bytes,bind_ok,bind_tc_ok,box,checked,radix_,uncurry]
+    simp only [core.str.Str.is_empty,core.str.Str.bytes,bind_ok,bind_tc_ok,made_,checked,radix_,uncurry]
     by_cases nothing : Slice.val text = []
     · exact ⟨.Ok 0#u64,by simp [nothing],by simp [Agrees,nothing]⟩
     by_cases empty : Slice.val h = []
-    · exact ⟨.Err text,by simp [nothing,empty],by simp [Agrees,hex,nothing,empty]⟩
+    · exact ⟨.Err ⟨text,none⟩,by simp [nothing,empty],by simp [Agrees,hex,nothing,empty]⟩
     · have some_ := spelled (Slice.val h) 0
       cases v : value 16 0 ((Slice.val h).map (·.val)) with
       | none =>
         rw [v] at some_
-        exact ⟨.Err text,by simp [nothing,empty,← some_],by simp [Agrees,hex,nothing,empty,v]⟩
+        exact ⟨.Err ⟨text,none⟩,by simp [nothing,empty,← some_],by simp [Agrees,hex,nothing,empty,v]⟩
       | some n =>
         rw [v] at some_
         have made := converted _ n empty v

@@ -211,6 +211,7 @@ modules = { Straight = [], OrderRequests = ["history"], SizeErrors = ["winners",
 
 [args-values]
 roots = ["crate::parse_section_address"]
+include = ["bald_layout_control::InvalidSectionAddress", "bald_layout_control::_::new"]
 cases = "ArgsValuesCases"
 modules = { SectionAddress = ["parsed"] }
 
