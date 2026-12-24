@@ -311,11 +311,14 @@ pub fn object_with_references(machine: u16, aliases: &[Alias], references: &[&[u
     Ok(out)
 }
 
+/// A pointer's section, alias, slot name and defining symbols.
+type Pointer = (usize, Vec<u8>, Vec<u8>, Vec<usize>);
+
 /// Replace a MinGW reference pointer with its imported data's IAT slot.
 pub fn refptr_aliases(par: &bald_par::Par, objects: &mut [coff::CoffObject<'_>], names: &[Vec<u8>]) -> Vec<Alias> {
     let imported: FxHashSet<_> = names.iter().map(Vec::as_slice).collect();
     let aliases = |object: &mut coff::CoffObject<'_>| {
-        let mut aliases = Vec::new();
+        let mut pointers: Vec<Pointer> = Vec::new();
         let word = if object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 { 4 } else { 8 };
         for section in 0..object.sections.len() {
             if object.sections[section].size_of_raw_data != word {
@@ -335,21 +338,27 @@ pub fn refptr_aliases(par: &bald_par::Par, objects: &mut [coff::CoffObject<'_>],
             }
             let alias = [b".refptr.".as_slice(), target].concat();
             let indirect = [b"__imp_".as_slice(), target].concat();
-            let matching: Vec<_> = object
-                .symbols
-                .iter()
-                .enumerate()
-                .filter(|(_, symbol)| {
-                    symbol.section_number == section as i32 + 1
-                        && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && object.symbol_name(symbol) == alias
-                })
-                .map(|(index, _)| index)
-                .collect();
+            pointers.push((section, alias, indirect, Vec::new()));
+        }
+        if pointers.is_empty() {
+            return Vec::new();
+        }
+        // One pass over the symbols for all pointers, which are in section order.
+        for (index, symbol) in object.symbols.iter().enumerate() {
+            if symbol.section_number > 0
+                && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                && let Ok(at) =
+                    pointers.binary_search_by_key(&(symbol.section_number as usize - 1), |pointer| pointer.0)
+                && object.symbol_name(symbol) == pointers[at].1
+            {
+                pointers[at].3.push(index);
+            }
+        }
+        let mut aliases = Vec::new();
+        for (section, alias, indirect, matching) in pointers {
             if matching.is_empty() {
                 continue;
             }
-            drop(relocs);
             object.discard_section(section);
             for index in matching {
                 object.symbols.change()[index].section_number = 0;
