@@ -342,19 +342,14 @@ fn commit_chunk(base: usize) -> bool {
 }
 
 /// A virtual reservation counts against RLIMIT_AS even with MAP_NORESERVE.
-/// Keep three quarters of a finite budget for inputs, worker stacks and libc
-/// arenas. Read the limit only during initialization, never on allocation paths.
+/// Keep three quarters of what a finite budget has left for inputs, worker stacks and
+/// libc arenas. Read the limit only during initialization, never on allocation paths.
 #[cold]
 fn initial_reservation() -> usize {
     #[cfg(target_os = "linux")]
-    {
-        use nix::sys::resource::{RLIM_INFINITY, Resource, getrlimit};
-        if let Ok((limit, _)) = getrlimit(Resource::RLIMIT_AS)
-            && limit != RLIM_INFINITY
-        {
-            let budget = usize::try_from(limit / 4).unwrap_or(REGION).min(REGION);
-            return if budget == 0 { 0 } else { 1 << (usize::BITS - 1 - budget.leading_zeros()) };
-        }
+    if let Some(left) = bald_memory_advice::limit::address_space_left() {
+        let budget = usize::try_from(left / 4).unwrap_or(REGION).min(REGION);
+        return if budget == 0 { 0 } else { 1 << (usize::BITS - 1 - budget.leading_zeros()) };
     }
     REGION
 }

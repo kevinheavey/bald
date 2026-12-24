@@ -30,8 +30,9 @@ fn address_space_limit_does_not_crash_a_trivial_link() {
     }
     let bald = bald_test_support_base::bald_bfd_executable();
     let mut failures = Vec::new();
-    // 640 MiB to 1536 MiB in 64 MiB steps, all far above what the link needs.
-    for mib in (640..=1536).step_by(64) {
+    // Limits far above what the link needs. The program itself takes about 360 MiB in a debug build. Failures
+    // can come in windows of a few MiB, so the steps are small where little is left beside it.
+    for mib in (560..800).step_by(8).chain((832..=1536).step_by(64)) {
         let output = dir.path().join(format!("out{mib}"));
         let out = uncached("bash")
             .arg("-c")

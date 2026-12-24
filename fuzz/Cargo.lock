@@ -1053,7 +1053,6 @@ dependencies = [
  "bald-bumpalloc-classes",
  "bald-memory-advice",
  "bald-par",
- "nix",
  "windows-sys",
 ]
 
