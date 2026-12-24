@@ -455,12 +455,13 @@ The suite replaced 379 Kani harnesses:
   the slot with that index. A new slot of the arena is an empty `Option`, and reading one that was not written fails.
   [GroupTables](../verification/aeneas/GroupTables.lean) states the result for `comdat_tables` and for `object_file`.
 - [ObjectErrors](../verification/aeneas/ObjectErrors.lean): each error of `object_file` has a reason in the
-  [list of malformed objects](../verification/LinkReferenceMalformed.lean), if the two functions in `Rest` keep to the list.
+  [list of malformed objects](../verification/LinkReferenceMalformed.lean), if `parse_for_link` does too (`Rest`).
   The parts are the header ([ParseHeadErrors](../verification/aeneas/ParseHeadErrors.lean)), the walk over the sections
   ([ParseWalkErrors](../verification/aeneas/ParseWalkErrors.lean), [ParseRefuse](../verification/aeneas/ParseRefuse.lean)),
   the symbols ([ParseSymbolErrors](../verification/aeneas/ParseSymbolErrors.lean)), objects with only GCC's intermediate code
   ([ParseLto](../verification/aeneas/ParseLto.lean), [ParseSlim](../verification/aeneas/ParseSlim.lean)) and the groups
-  ([GroupErrors](../verification/aeneas/GroupErrors.lean)) and the relocations
+  ([GroupErrors](../verification/aeneas/GroupErrors.lean)), the classes of the sections
+  ([ClassRefuses](../verification/aeneas/ClassRefuses.lean)) and the relocations
   ([ReaderErrors](../verification/aeneas/ReaderErrors.lean), [ReaderRefuses](../verification/aeneas/ReaderRefuses.lean)). These proofs start from a run that returned an error, so they need
   no bound on the length of a loop.
 - [ReturnsObject](../verification/aeneas/ReturnsObject.lean): `object_file` does not panic and its loops end, for a file that the

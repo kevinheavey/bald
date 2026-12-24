@@ -168,9 +168,20 @@ fn classify(
         hints.len() == if inputs.hinter.is_some() { count } else { 0 },
         "section hints have the wrong length"
     );
-    let Some(per) = chunk_len(classes.len()) else {
-        return classify_range(inputs, 0, classes, hints);
-    };
+    match chunk_len(classes.len()) {
+        None => classify_range(inputs, 0, classes, hints),
+        Some(per) => classify_chunks(par, inputs, per, classes, hints),
+    }
+}
+
+/// Classify `per` sections at a time in parallel.
+fn classify_chunks(
+    par: &bald_par::Par,
+    inputs: Inputs<'_>,
+    per: usize,
+    classes: &mut [SectionClass],
+    hints: &mut [u32],
+) -> Result<Summary> {
     let mut hint_chunks = hints.chunks_mut(per);
     let jobs: Vec<_> =
         classes.chunks_mut(per).map(|classes| (classes, hint_chunks.next().unwrap_or(&mut []))).collect();

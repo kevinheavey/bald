@@ -16,6 +16,10 @@ theorem step {m : Result β} {k : β → Result α} (rest : ∀ x, m = ok x → 
   obtain ⟨x,first,run⟩ := bind_ok.mp run
   exact rest x first r run
 
+/-- The same if something is known of what the first call returns. -/
+theorem next {Q : β → Prop} {m : Result β} {k : β → Result α} (h : Every m Q) (rest : ∀ x, Q x → Every (k x) P) : Every (Bind.bind m k) P :=
+  step fun x first => rest x (h x first)
+
 theorem either {c : Prop} [Decidable c] {a b : Result α} (x : c → Every a P) (y : ¬c → Every b P) : Every (if c then a else b) P := by
   by_cases h : c
   · rw [ite_eq_left h]; exact x h
@@ -57,6 +61,14 @@ theorem not_loaded {x : Shdr} {i m : Std.U64} (flag : bald_elf_types.SHF_ALLOC =
   cases same (loads_flag.symm.trans flag)
   cases same masked
   exact no (by simpa [Loaded] using loaded)
+
+omit [Foreign σ] [Calls σ] in
+theorem push_is {T : Type} {v w : alloc.vec.Vec T} {x} (put : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
+  unfold alloc.vec.Vec.push at put
+  dsimp only at put
+  split at put
+  · cases same put; simp
+  · simp at put
 
 theorem pushed {storage : bald_input_storage.LinkStorage (σ := σ)} {t : Std.Usize} {i e lr}
     {v v' : alloc.vec.Vec (lazy.LazyRelocations (σ := σ))}
@@ -630,6 +642,49 @@ theorem targets_order : core.slice.Slice.KeyOrder keep_lazy.closure.Insts.CoreOp
   · simp only [decide_eq_true_eq,decide_eq_false_iff_not]; omega
   · simp only [decide_eq_false_iff_not]; omega
 
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
+/-- Reading the table of a section succeeds. -/
+theorem slots_there {q : Inputs (σ := σ)} {slots l} {f : Found} {m : Later (σ := σ)} {w tables deferred}
+    (kept : SlotsKept q q.sections.val.length slots l f m) (len : slots.val.length = q.sections.val.length)
+    (first : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
+      (core.mem.maybe_uninit.MaybeUninit Relocations)) l { «end» := f.stored } = ok w)
+    (read : core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref w = ok tables) (s : Std.Usize) (inside : s.val < q.sections.val.length) :
+    ∃ rows, bald_input_relocations.RelaTables.get { slots, tables, deferred } s = ok rows := by
+  have there := List.getElem?_eq_getElem (len ▸ inside : s.val < slots.val.length)
+  generalize slots.val[s.val] = v at there
+  unfold bald_input_relocations.RelaTables.get
+  have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) slots s = ok (some v) := congrArg ok there
+  rcases kept.every s.val v there with ⟨zero,_⟩ | ⟨pos,le,j,x,_,_,_,_,_,t,rows,_,_,_,row⟩
+  · have none_ : v = 0#u32 := UScalar.eq_of_val_eq zero
+    refine ⟨.Full (Std.Array.empty _).to_slice,bind_ok.mpr ⟨_,get,?_⟩⟩
+    dsimp only
+    simp only [none_,bne_self_eq_false,Bool.false_eq_true,↓reduceIte]
+    exact bind_ok.mpr ⟨_,rfl,rfl⟩
+  · have some_ : (v != 0#u32) = true := by simpa using fun e : v = 0#u32 => pos (by rw [e]; rfl)
+    refine ⟨rows,bind_ok.mpr ⟨_,get,?_⟩⟩
+    dsimp only
+    simp only [some_,↓reduceIte]
+    have row' : w.val[v.val-1]? = some (some rows) := by
+      have first : core.slice.index.SliceIndexRangeToUsizeSlice.index { «end» := f.stored } l = ok w := first
+      unfold core.slice.index.SliceIndexRangeToUsizeSlice.index at first
+      split at first
+      · rw [← same first]
+        simp only [List.slice]
+        simp only [Slice.from_val,Nat.sub_zero,List.drop_zero]
+        rw [List.getElem?_take_of_lt (by omega)]
+        exact row
+      · simp at first
+    have found_ := written_ok read row'
+    have wide : (UScalar.cast .Usize v : Std.Usize).val = v.val := by simp
+    have reads {i : Std.Usize} (is : i.val = v.val - 1) : Slice.index_usize tables i = ok rows := by
+      unfold Slice.index_usize
+      rw [show tables[i]? = some rows by rw [← is] at found_; simpa using found_]
+    first
+      | (obtain ⟨c,run,is⟩ := Straight.result (UScalar.sub_spec (x := (UScalar.cast .Usize v : Std.Usize)) (y := 1#usize) (by simp; omega))
+         exact bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨c,run,reads (by simp at is; omega)⟩⟩)
+      | exact bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨_,rfl,reads (by rw [wrapped_less rfl (by omega),wide])⟩⟩
+
 /-- Sorting the tables that are read later keeps their targets. -/
 theorem lazy_ok {storage : bald_input_storage.LinkStorage (σ := σ)} {v : alloc.vec.Vec (lazy.LazyRelocations (σ := σ))} {r}
     (h : keep_lazy (σ := σ) storage v = ok r) : ∀ z ∈ r.val, z ∈ v.val := by
@@ -664,7 +719,8 @@ theorem reader_ok {par storage nm data sections count symtab n} {p : Parsed (σ 
     (small : sections.val.length < 2^32) (counted : n.val = 0 → ∀ (j : Nat) x, sections.val[j]? = some x → ¬IsTable x)
     (h : parse_with_mode (σ := σ) par storage nm data sections (count,symtab) n false = ok (.Ok p)) :
     ∃ q : Inputs (σ := σ), q.data = data ∧ q.sections = sections ∧ MachineOf data q.machine ∧ Tables q p.relas ∧
-      ∀ z ∈ p.lazy.val, ∃ h, sections.val[z.target.val]? = some h ∧ ¬Loaded h := by
+      (∀ z ∈ p.lazy.val, ∃ h, sections.val[z.target.val]? = some h ∧ ¬Loaded h) ∧
+      ∀ s : Std.Usize, s.val < sections.val.length → ∃ rows, bald_input_relocations.RelaTables.get p.relas s = ok rows := by
   unfold parse_with_mode at h
   replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
   obtain ⟨_,h⟩ := h
@@ -684,19 +740,25 @@ theorem reader_ok {par storage nm data sections count symtab n} {p : Parsed (σ 
     cases same h
     cases same empty
     cases same empty1
-    refine ⟨⟨storage,nm,data,sections,0#u32,symtab,machine,none,false,false⟩,rfl,rfl,⟨o,cut,word⟩,?_,by simp [Std.Array.empty]⟩
-    refine slots_lead (f := ⟨0#usize,0#usize,false⟩) (m := ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩) (l := .from [] (by simp)) (w := .from [] (by simp)) ⟨by simp,by simp,?_⟩ (by simp [blank]) ?_ ?_
-    · intro s v at_
+    let q : Inputs (σ := σ) := ⟨storage,nm,data,sections,0#u32,symtab,machine,none,false,false⟩
+    have kept : SlotsKept q q.sections.val.length slots (.from [] (by simp)) ⟨0#usize,0#usize,false⟩ ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩ := by
+      refine ⟨by simp,by simp,?_⟩
+      intro s v at_
       left
       rw [blank] at at_
       refine ⟨by rw [List.eq_of_mem_replicate (List.mem_of_getElem? at_)]; rfl,fun j x _ here is => ?_⟩
       exact (counted (by simp [none_]) j x here is).elim
-    · unfold core.slice.index.Slice.index
+    have first : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
+        (core.mem.maybe_uninit.MaybeUninit Relocations)) (.from [] (by simp)) { «end» := 0#usize } = ok (.from [] (by simp)) := by
+      unfold core.slice.index.Slice.index
       dsimp only
       unfold core.slice.index.SliceIndexRangeToUsizeSlice.index
       simp [List.slice]
-    · unfold core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref
+    have read : core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref (T := Relocations) (.from [] (by simp)) = ok (Std.Array.empty _).to_slice := by
+      unfold core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref
       simp [Std.Array.empty,Array.to_slice]
+    exact ⟨q,rfl,rfl,⟨o,cut,word⟩,slots_lead kept (by simp [q,blank]) first read,by simp [Std.Array.empty],
+      slots_there kept (by simp [q,blank]) first read⟩
   peel h with tables made1
   peel h with nsyms _n
   peel h with own _o
@@ -719,7 +781,8 @@ theorem reader_ok {par storage nm data sections count symtab n} {p : Parsed (σ 
   peel h with t2 read
   cases same h
   obtain ⟨len,kept⟩ := headers_read (q := ⟨storage,nm,data,sections,nsyms,own,machine,image,b,b1⟩) gnu small (by simp) (by simp [blank]) (by simp) run
-  exact ⟨_,rfl,rfl,⟨o,cut,word⟩,slots_lead kept (by rw [len,blank]; simp) first read,fun z mem => kept.later z (lazy_ok kept_ z mem)⟩
+  exact ⟨_,rfl,rfl,⟨o,cut,word⟩,slots_lead kept (by rw [len,blank]; simp) first read,fun z mem => kept.later z (lazy_ok kept_ z mem),
+    slots_there kept (by rw [len,blank]; simp) first read⟩
 
 #print axioms reader_ok
 
