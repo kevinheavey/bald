@@ -27,9 +27,8 @@ fn unmet(elf: &Image) -> Vec<String> {
     };
     let zero = |s: &Section| s.kind == SHT_NOBITS;
     let overlay = |s: &Section| zero(s) && s.flags & SHF_TLS != 0;
-    let access = |s: &Section| s.flags & (WRITE | CODE);
-    let loaded: Vec<&Section> = elf.sections.iter().filter(|s| s.flags & SHF_ALLOC != 0).collect();
-    let image: Vec<&Section> = loaded.iter().copied().filter(|s| !overlay(s) && s.size != 0).collect();
+    let image: Vec<&Section> =
+        elf.sections.iter().filter(|s| s.flags & SHF_ALLOC != 0 && !overlay(s) && s.size != 0).collect();
     let last = *image.last().unwrap();
     let relro = elf.segments.iter().find(|h| h.kind == PT_GNU_RELRO).map_or(0..0, |h| h.vaddr..h.vaddr + h.memsz);
     let guarded = |s: &Section| relro.contains(&s.addr);
@@ -40,19 +39,8 @@ fn unmet(elf: &Image) -> Vec<String> {
     let first_code = image.iter().position(|s| s.flags & CODE != 0).unwrap();
     let last_code = image.iter().rposition(|s| s.flags & CODE != 0).unwrap();
     check("Usual.code", image[first_code..=last_code].iter().all(|s| s.flags & CODE != 0));
-    // `.tbss` or an empty section must not end a segment.
-    check(
-        "Closing.full",
-        loaded.iter().enumerate().filter(|(_, s)| overlay(s) || s.size == 0).all(|(i, s)| {
-            (overlay(s) || !zero(s)) && loaded.get(i + 1).is_some_and(|next| !zero(next) && access(next) == access(s))
-        }),
-    );
-    check("Closing.guarded", !guarded(last) && image.iter().all(|s| !guarded(s) || s.flags & CODE == 0));
-    for load in elf.segments.iter().filter(|h| h.kind == PT_LOAD && h.memsz != 0) {
-        let stop = load.vaddr + load.memsz;
-        let inside = image.iter().rfind(|s| (load.vaddr..stop).contains(&s.addr));
-        check("Ends", inside.is_some_and(|s| stop == end(s) || guarded(s) && stop == end(s).next_multiple_of(PAGE)));
-    }
+    let loads = || elf.segments.iter().filter(|h| h.kind == PT_LOAD);
+    check("Laid.carried", image.iter().all(|s| loads().any(|h| h.vaddr <= s.addr && end(s) <= h.vaddr + h.memsz)));
 
     // `Split`: where the names come from.
     let names = elf.symbols();
@@ -119,6 +107,9 @@ fn ordinary_links_meet_what_the_proof_of_their_edges_assumes() {
     };
     assert_eq!(bare("aligned", ".section .rodata,\"a\"\n.quad 1\n"), [""; 0]);
     assert_eq!(bare("unaligned", ".section .rodata,\"a\"\n.byte 1\n"), [""; 0]);
-    // The proof leaves out a program whose only writable memory is `.tbss`.
-    assert_eq!(bare("threads", ".section .tbss,\"awT\",@nobits\n.zero 8\n"), ["Closing.full"]);
+    assert_eq!(bare("threads", ".section .tbss,\"awT\",@nobits\n.zero 8\n"), [""; 0]);
+    // A segment ends later than its contents before an aligned section without any.
+    for (name, section) in [("late", ".section .late,\"aw\",@nobits"), ("code", ".section .routines,\"ax\"")] {
+        assert_eq!(bare(name, &format!(".data\n.quad 1\n{section}\n.balign 0x10000\n")), [""; 0], "{name}");
+    }
 }

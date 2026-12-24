@@ -68,12 +68,25 @@ into it. The names can lie there. -/
 def spare (j : Job) : Nat :=
   if j.parts.any fun p => partPermissions p == 6 && decide (0 < p.size) && !isTls p.flags then 0 else 4096
 
+/-- A part with a place of its own. Linkers can merge strings and constants, and rewrite unwind records. `.tbss` takes no memory. -/
+def rests (p : Part) : Bool :=
+  decide (0 < p.size) && p.flags &&& 16 == 0 && !p.block.unwind && !(isTls p.flags && p.zeroFill)
+
+/-- All parts end before `v`, or only the code. -/
+def Past (j : Job) (l : Layout) (code : Bool) (v : Nat) : Prop :=
+  ∀ p ∈ j.parts, rests p = true → (code = true → p.flags &&& 4 ≠ 0) → (atId l p.block.id).address + p.size ≤ v
+
+instance (j l code v) : Decidable (Past j l code v) := by unfold Past; infer_instance
+
+/-- What the names are good for. A segment can end later than its contents, where an aligned section without contents or the end of
+RELRO follows them. Then `etext` and `_end` can lie in between. -/
 def Serves (j : Job) (l : Layout) (ps : List Program) (k : Boundaries.Kind) (v : Nat) : Prop :=
   let last := Boundaries.value ps .memoryEnd
   match k with
-  | .header | .textEnd => v = Boundaries.value ps k
+  | .header => v = Boundaries.value ps k
+  | .textEnd => v = Boundaries.value ps k ∨ Past j l true v ∧ v ≤ Boundaries.value ps k
   | .dataEnd | .bssStart => Divides j l v ∧ v ≤ up last + spare j
-  | .memoryEnd => last ≤ v ∧ v ≤ up last + spare j
+  | .memoryEnd => (last ≤ v ∨ Past j l false v) ∧ v ≤ up last + spare j
   -- Only the length of an empty range matters, see Together.
   | .empty _ | .iplt _ => v < 2^47
 

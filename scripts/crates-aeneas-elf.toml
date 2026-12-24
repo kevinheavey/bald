@@ -627,7 +627,7 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], EmptyData = ["empty_ex
 roots = ["crate::ImageEdges::value"]
 cases = "ImageNamesCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-symbol-range"]
-modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["tight", "memory", "text", "data", "bss", "edges", "code_taken", "data_taken"] }
+modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["memory", "text", "last_code", "data", "bss", "edges", "code_taken", "data_taken"] }
 
 [layout-assign-finish]
 roots = ["crate::entry::defined", "crate::entry::address"]
@@ -992,7 +992,7 @@ labels = true
 arbitrary = true
 cases = "DefaultAddressCases"
 uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names"]
-modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], ClosingStage = ["closing", "sections"], LoopRounds = [], OrdinaryOptions = ["options_exact"], OrdinaryStage = ["placed", "ready"] }
+modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], LoopRounds = [], OrdinaryOptions = ["options_exact"], OrdinaryStage = ["placed", "ready"] }
 
 [layout-common-storage]
 roots = ["crate::pack_checked"]

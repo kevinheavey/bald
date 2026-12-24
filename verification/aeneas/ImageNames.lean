@@ -58,10 +58,10 @@ theorem value_exact (e : ImageEdges) {n : Slice Std.U8} {s : Boundaries.Symbol} 
 
 /-- What the edges have to be. `prepare_globals` takes them from the output sections. -/
 structure Edges (e : ImageEdges) (j : Job) (l : Layout) (ps : List Program) : Prop where
-  code : e.exec_end.val = Boundaries.value ps .textEnd
+  code : Named.Past j l true e.exec_end.val ∧ e.exec_end.val ≤ Boundaries.value ps .textEnd
   data : Named.Divides j l e.file_backed_end.val ∧ e.file_backed_end.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
   bss : Named.Divides j l e.bss_start.val ∧ e.bss_start.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
-  last : Boundaries.value ps .memoryEnd ≤ e.end.val ∧ e.end.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
+  last : Named.Past j l false e.end.val ∧ e.end.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
   /-- Names for the header are used only if a segment loads it. -/
   header : (EmptyArrays.headerLoad ps).isSome → e.base.val = Boundaries.value ps .header ∧
     ∃ h, e.header = some h ∧ h.val = Boundaries.value ps .header
@@ -82,10 +82,10 @@ theorem serves {e : ImageEdges} {j l ps} (edges : Edges e j l ps) {s : Boundarie
     cases e.lld || s.name.bytes == LinkReserved.ascii "__ehdr_start"
     · exact base
     · rw [some_]; exact at_
-  · exact edges.code
+  · exact .inr edges.code
   · exact edges.data
   · exact edges.bss
-  · exact edges.last
+  · exact ⟨.inr edges.last.1,edges.last.2⟩
 
 #print axioms value_exact
 #print axioms serves
