@@ -27,8 +27,10 @@ def splitName (n : Name) : Name × Option (Name × Bool) :=
   | 64 :: v => (base,some (v,false))
   | _ => (base,none)
 
-/-- The names by which an object can ask for this definition. -/
-def NameRow.names (r : NameRow) : List Name := (if r.hidden then [] else [r.name]) ++ r.version.toList.map fun v => versioned r.name v.2
+/-- The names by which an object can ask for this definition. A reference only has one name. -/
+def NameRow.names (r : NameRow) : List Name :=
+  let full := r.version.toList.map fun v => versioned r.name v.2
+  if r.hidden || r.place == 0 && r.version.isSome then full else r.name :: full
 
 /-- The library as a file of the link: its definitions count like weak ones, and what it refers to is needed from others. Its section keeps
 the name by which programs ask for the library: that in DT_SONAME, or else that of the file. -/
@@ -36,7 +38,7 @@ def Object.opened (o : Object) : Object := if !o.shared then o else { o with
   sections := (tag o.bytes 14).elim o.sections (fun i => #[{ (default : Section) with name := string o.bytes i }])
   symbols := (o.rows.flatMap fun r =>
     if r.defines then r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1 }
-    else if r.place = 0 ∧ r.bind ≠ 0 then [{ (default : Symbol) with name := r.name, bind := r.bind, kind := r.kind }] else []).toArray }
+    else if r.place = 0 ∧ r.bind ≠ 0 then r.names.map fun n => { (default : Symbol) with name := n, bind := r.bind, kind := r.kind } else []).toArray }
 
 def Object.needed (o : Object) : Name := o.sections[0]!.name
 
@@ -75,8 +77,15 @@ def yields (x : Inputs) (n : Name) : Bool :=
 /-- The same files, where names that give way are only references. -/
 def objects (x : Inputs) : Inputs := (plainObjects x).map fun o => {o with symbols := o.symbols.map fun s => if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s}
 
-/-- A library refers to the name or defines it, so it has to see the program's definition. -/
-def mentioned (x : Inputs) (n : Name) : Bool := (libraries x).any fun o => o.rows.any fun r => r.bind != 0 && r.name == n
+/-- A library refers to the name or defines it, so it has to see the program's definition. `n` is the name in the object file, perhaps with a version. -/
+def mentioned (x : Inputs) (n : Name) : Bool :=
+  let names := match splitName n with
+    | (base,none) => [base]
+    | (base,some (v,default)) => versioned base v :: if default then [base] else []
+  (libraries x).any fun o => o.rows.any fun r => r.bind != 0 && r.names.any names.contains
+
+/-- A library of the command needs one that the command doesn't have. Linkers differ in whether they look for it. -/
+def behind (x : Inputs) : Bool := (libraries x).any fun o => (tags o.bytes).any fun t => t.1 == 1 && !((libraries x).map (·.needed)).contains (string o.bytes t.2)
 
 /-! ## Which names others can find -/
 
@@ -110,8 +119,8 @@ def rules : (fuel : Nat) → List String → Option (List Rule)
     | v :: "{" :: ws => part (ascii v) ws
     | _ => none
 
-def readRules (b : Option ByteArray) : Option (List Rule) :=
-  b.elim (some []) fun b => let ws := scriptWords b ["{","}",";",":"]; rules ws.length ws
+def readRules (files : List ByteArray) : Option (List Rule) :=
+  (files.mapM fun b => let ws := scriptWords b ["{","}",";",":"]; rules ws.length ws).map List.flatten
 
 def fits : Name → Name → Bool
   | [], n => n.isEmpty
@@ -131,7 +140,7 @@ variable (x : Inputs) (c : Request)
 /-- The version with which others find a definition, and whether only those that ask for the version do. `n` is its name in the object file.
 There is none if the script hides it. -/
 def tagged (n : Name) : Option (Option Version × Bool) :=
-  let rs := (readRules c.script).getD []
+  let rs := (readRules c.script.toList).getD []
   let tag := fun (v : Name) => if v = [] then none else some (sysvHash v,v)
   match splitName n with
   | (base,some (v,default)) => if (ruleFor (rs.filter (·.version == v)) base).any (·.hides) then none else some (tag v,!default)
@@ -146,26 +155,27 @@ def ownDefinition (n : Name) : Option (Nat × Name) :=
   (all.find? (·.1 == strongest (objects x) n)).map (·.2)
 
 /-- `--dynamic-list` has the name. -/
-def listed (n : Name) : Bool := (ruleFor ((readRules c.listed).getD []) n).isSome
+def listed (n : Name) : Bool := (ruleFor ((readRules c.lists).getD []) n).isSome
 
-/-- The version of a definition that other files can find: all visible ones of a library, and those of a program that its libraries mention or
-that the command asks for. -/
-def shown (n : Name) : Option (Option Version × Bool) :=
-  if (visibility x n = 0 ∨ visibility x n = 3) ∧ (c.shared ∨ c.exports ∨ listed c n ∨ mentioned x (splitName n).1) then
-    (ownDefinition x n).bind fun d => tagged c d.2 else none
+/-- The version of a definition that other files are allowed to find. -/
+def offers (n : Name) : Option (Option Version × Bool) :=
+  if visibility x n = 0 ∨ visibility x n = 3 then (ownDefinition x n).bind fun d => tagged c d.2 else none
+
+/-- Other files have to find the definition: every one of a library, and those of a program that its libraries mention or that the command asks for. -/
+def wantedOutside (n : Name) : Bool := c.shared || c.exports || listed c n || c.shown.any (fits · n) || (ownDefinition x n).any fun d => mentioned x d.2
 
 /-- A library uses its own definition, whatever others define. For an indirect function or a thread-local variable, the options leave this
 to the linker, since GNU ld doesn't follow them there. `unasked` has its choice. -/
 def bindsOwn (unasked : List Name) (n : Name) : Bool :=
   let kind := (ownDefinition x n).elim 0 (·.1)
-  (c.symbolic || c.listed.isSome && !listed c n || c.symbolicFunctions && (kind == 2 || kind == 10)) && (kind != 10 && kind != 6 || unasked.contains n)
+  (c.symbolic || !c.lists.isEmpty && !listed c n || c.symbolicFunctions && (kind == 2 || kind == 10)) && (kind != 10 && kind != 6 || unasked.contains n)
 
 /-- The name and version for which the loader has to look, if a reference to `n` leads to whatever the loader finds. A program can
 take zero for an optional name that nothing in the link defines, without asking the loader. It is in `unasked` then. -/
 def asked (unasked : List Name) (n : Name) : Option (Name × Option Version) :=
   let (base,version) := splitName n
   if visibility x n ≠ 0 then none
-  else if (ownDefinition x n).isSome then if c.shared && !bindsOwn x c unasked n then (shown x c n).map (base,·.1) else none
+  else if (ownDefinition x n).isSome then if c.shared && !bindsOwn x c unasked n then (offers x c n).map (base,·.1) else none
   else if (purpose (objects x) n).isSome || unasked.contains n then none
   else some (base,match supplied x n with
     | some (_,r) => r.version
@@ -213,8 +223,8 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   let s := y[o]!.symbols[i]!
   let t := s.target o
   let a := l.address y t
-  r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = shown x c s.name ∧ r.bind = s.bind ∧ r.visibility = visibility x s.name ∧
-  l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧ (r.place = 0xfff1 ↔ t matches .number _) ∧
+  r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = offers x c s.name ∧ r.bind = s.bind ∧ r.visibility = visibility x s.name ∧
+  l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧ (r.kind ≠ 6 → (r.place = 0xfff1 ↔ t matches .number _)) ∧
   -- `--defsym` can name a thread-local variable.
   if s.kind = 6 ∨ s.same.isSome = true ∧ r.kind = 6 then r.kind = 6 ∧ (s.same.isSome = true ∨ r.size = s.size) ∧ a = (template (headers b)).elim 0 (·.address)+r.value
   -- An indirect function that has a second address is an ordinary function there.
@@ -247,12 +257,12 @@ structure Exports : Prop where
   alike : tables b ≠ [] ∧ ∀ t ∈ tables b, ∀ u ∈ tables b, ∀ n, ∀ i ∈ t n, (nameRow b i).place ≠ 0 ∨ (nameRow b i).value ≠ 0 → i ∈ u n
   /-- With `--gc-sections`, a program can leave out what only `-E` or a list asks for. -/
   complete : ∀ o i, Wins (objects x) o i → let s := (objects x)[o]!.symbols[i]!
-    (shown x c s.name).isSome = true →
+    (offers x c s.name).isSome = true → wantedOutside x c s.name = true →
       (∃ t ∈ tables b, ∃ j ∈ t (splitName s.name).1, Presents x c b l o i (nameRow b j)) ∨ Unloaded x o i ∨
-      c.collect = true ∧ c.shared = false ∧ mentioned x (splitName s.name).1 = false ∧ (o,s.place) ∉ l.kept
+      c.collect = true ∧ c.shared = false ∧ (ownDefinition x s.name).all (fun d => !mentioned x d.2) = true ∧ (o,s.place) ∉ l.kept
   honest : ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
     r.place ≠ 0 →
-      (∃ o i, Wins (objects x) o i ∧ (Presents x c b l o i r ∨ Unloaded x o i ∧ (splitName (objects x)[o]!.symbols[i]!.name).1 = r.name)) ∨ (c.shared = false ∧ Shares x b r) ∨
+      (∃ o i, Wins (objects x) o i ∧ (Presents x c b l o i r ∧ (wantedOutside x c (objects x)[o]!.symbols[i]!.name = true ∨ behind x = true) ∨ Unloaded x o i ∧ (splitName (objects x)[o]!.symbols[i]!.name).1 = r.name)) ∨ (c.shared = false ∧ Shares x b r) ∨
       -- Names of the linker, such as `_end`, and the versions themselves.
       (∃ q ∈ purpose (objects x) r.name, ownDefinition x r.name = none ∧ Serves (objects x) (.fixed b []) l (some r.value) q) ∨
       r.place = 0xfff1 ∧ ∃ v ∈ versions b, v.version.2 = r.name
@@ -317,6 +327,12 @@ def Copied (e : Fixup) : Prop :=
       ∀ n ∈ q.names, ownDefinition x n = none → supplied x n = some (d.1,q) → (q.bind = 1 ∨ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧ s.name = n) →
         ∃ t ∈ tables b, ∃ j ∈ t q.name, let r := nameRow b j; r.place ≠ 0 ∧ r.value = e.site ∧ (r.version = q.version ∨ r.version = none)
 
+/-- The libraries that the file asks for: DT_NEEDED. -/
+def neededNames : List Name := ((tags b).filter (·.1 == 1)).map (string b ·.2)
+
+/-- The files of the link. A library that `--as-needed` made optional isn't one of them if the output doesn't ask for it. -/
+def taken : Inputs := x.filter fun o => !(o.shared && o.member) || (neededNames b).contains o.needed
+
 /-- Settings behind `-z` for the loader, with their bits in DT_FLAGS_1. -/
 def loaderFlags : List (String × Nat) := [("global",2),("nodelete",8),("loadfltr",0x10),("initfirst",0x20),("nodlopen",0x40),("origin",0x80),("interpose",0x400),("nodefaultlib",0x800)]
 
@@ -328,10 +344,8 @@ def settings : List String := ["now","lazy","defs","undefs","relro","norelro","t
 structure Requests (unasked : List Name) : Prop where
   /-- A program names the loader that the command names. -/
   loader : c.shared = true ∨ ∃ h ∈ headers b, h.kind = 3 ∧ some (text b h.offset) = c.loader
-  /-- The libraries in the order of the command. With `--as-needed`, one can be missing from which the file needs nothing. -/
-  needed : let names := ((tags b).filter (·.1 == 1)).map (string b ·.2)
-    names.Nodup ∧ names.Sublist ((libraries x).map (·.needed)) ∧ ∀ o ∈ libraries x, o.needed ∉ names →
-      o.member = true ∧ ∀ e ∈ entries b, ∀ d ∈ copySource x b e, d.1.needed ≠ o.needed
+  /-- The libraries of the link in the order of the command, each once. -/
+  needed : neededNames b = ((libraries x).map (·.needed)).eraseDups
   /-- DT_SONAME, and DT_RUNPATH or DT_RPATH. -/
   named : (tag b 14).map (string b) = c.soname ∧ let paths := if c.paths = [] then none else some ([58].intercalate c.paths)
     (tag b 29).map (string b) = (if c.oldPaths then none else paths) ∧ (tag b 15).map (string b) = if c.oldPaths then paths else none
@@ -340,7 +354,7 @@ structure Requests (unasked : List Name) : Prop where
   names : ∀ e ∈ entries b, let r := nameRow b e.symbol
     e.symbol = 0 ∨ r.bind = 0 ∨ e.kind = 5 ∨ (r.visibility = 0 ∨ r.place ≠ 0) ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧
       -- It can also ask for a name that others find in it.
-      (asked x c [] s.name = some (r.name,r.version) ∨ (shown x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
+      (asked x c [] s.name = some (r.name,r.version) ∨ (offers x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
       (r.bind = 2 ∨ s.bind ≠ 2 ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
   /-- glibc only accepts DT_RELR (36) from a file that asks its C library for a version of this name. -/
   packed : (tag b 36).isSome = true → ∀ v ∈ versions b, v.library = some (ascii "libc.so.6") →
@@ -356,7 +370,7 @@ structure Requests (unasked : List Name) : Prop where
       (tag b 0x6ffffffb).getD 0 &&& 0x08000000 = 0 ∧
       -- DF_STATIC_TLS: the block of this library has to be at a fixed distance from the thread pointer.
       ((∃ e ∈ entries b, e.kind = 18) → (tag b 30).getD 0 &&& 16 = 16))
-  understood : (readRules c.script).isSome = true ∧ (readRules c.listed).isSome = true ∧ ¬(c.shared = true ∧ c.listed.isSome = true ∧ c.symbolic = true)
+  understood : (readRules c.script.toList).isSome = true ∧ (readRules c.lists).isSome = true ∧ ¬(c.shared = true ∧ (c.lists ≠ [] ∨ c.shown ≠ []) ∧ c.symbolic = true)
 
 /-- The loader finds the constructors and destructors, in order. -/
 structure Starts : Prop where
@@ -396,6 +410,6 @@ def DynamicLinks : Prop :=
 /-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
 def Right (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
   ∃ x c, Command.inputs files words Object.opened = some (x,c) ∧
-    (DynamicLinks x c b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
+    (DynamicLinks (taken x b) c b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
 
 end Short

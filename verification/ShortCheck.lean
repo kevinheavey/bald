@@ -171,7 +171,9 @@ def show_ (n : List Nat) : String := String.ofList (n.map Char.ofNat)
 
 variable (g : Bound) (b : Ready) (m : Memory)
 
-def describe (q : Nat × Nat) : String := s!"file {q.1} section {show_ (g.x.at_ q).name}"
+def describe (q : Nat × Nat) : String :=
+  let known := (g.x[q.1]!.symbols.toList.find? fun s => s.bind != 0 && s.place != 0).elim "" fun s => s!" with {show_ s.name}"
+  s!"file {q.1}{known} section {show_ (g.x.at_ q).name}"
 
 def keep (o s : Nat) : Solve Unit := do
   if (← get).kept.contains (o,s) then return
@@ -565,8 +567,9 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
     let t := g.x.at_ (o,s)
     if !t.loaded || t.size == 0 || g.drops[o]![s]! || t.replaced || t.frames || c.collect && !t.stays || (← get).kept.contains (o,s) then continue
     let named := (← get).expected[(o,s)]?
-    if let some a := named then put g o s 0 a
-    else if t.merges then keep g o s
+    -- The entries of a mergeable section are apart from each other.
+    if t.merges then keep g o s
+    else if let some a := named then put g o s 0 a
     else left := (if t.zeros then 0 else (open_ g o s).foldl (fun n f => if f then n else n+1) 1,o,s) :: left
   run g b m 1000000
   if left.isEmpty || !guess then return

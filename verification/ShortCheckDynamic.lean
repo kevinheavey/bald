@@ -29,7 +29,7 @@ def opened (o : Object) : Object := if !o.shared then o else { o with
   sections := (tag o.bytes 14).elim o.sections (fun i => #[{ (default : Section) with name := string o.bytes i }])
   symbols := (rowsOf o).flatMap fun r =>
     if r.defines then (r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1 }).toArray
-    else if r.place = 0 ∧ r.bind ≠ 0 then #[{ (default : Symbol) with name := r.name, bind := r.bind, kind := r.kind }] else #[] }
+    else if r.place = 0 ∧ r.bind ≠ 0 then (r.names.map fun n => { (default : Symbol) with name := n, bind := r.bind, kind := r.kind }).toArray else #[] }
 
 /-- What the inputs say about names, computed once. -/
 structure Names where
@@ -43,7 +43,9 @@ structure Names where
   libraries : Array (Object × Array NameRow)
   /-- The library and the row of the definition that a linker finds. -/
   supplied : HashMap Name (Nat × NameRow) := {}
+  /-- As `NameRow.names` has them. -/
   mentioned : HashMap Name Unit := {}
+  behind : Bool := false
   visibilities : HashMap Name Nat := {}
   /-- Whether some object needs the name. -/
   strong : HashMap Name Bool := {}
@@ -54,7 +56,7 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
   let mut supplied := {}
   let mut mentioned := {}
   for ((_,rows),i) in libraries.zipIdx do for r in rows do
-    if r.bind != 0 then mentioned := mentioned.insert r.name ()
+    if r.bind != 0 then for n in r.names do mentioned := mentioned.insert n ()
     if r.defines then for n in r.names do supplied := supplied.insertIfNew n (i,r)
   let plain := bind (plainObjects x)
   let mut hidden : HashMap Name Unit := {}
@@ -84,8 +86,8 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
       let v := visible.getD s.name 0
       let w := visible.getD other 0
       visible := visible.insert s.name (if w == 0 then v else if v == 0 then w else min v w)
-  return {x, raw, c, own, libraries, supplied, mentioned, visibilities := visible, strong,
-          rules := (readRules c.script).getD [], listed := (readRules c.listed).getD []}
+  return {x, raw, c, own, libraries, behind := behind x, supplied, mentioned, visibilities := visible, strong,
+          rules := (readRules c.script.toList).getD [], listed := (readRules c.lists).getD []}
 
 variable (t : Names)
 
@@ -95,18 +97,26 @@ def Names.published (n : Name) : Option (Option Version × Bool) :=
   | (base,some (v,default)) => if (ruleFor (t.rules.filter (·.version == v)) base).any (·.hides) then none else some (tag v,!default)
   | (base,none) => (ruleFor t.rules base).elim (some (none,false)) fun r => if r.hides then none else some (tag r.version,false)
 
+def Names.raw_ (n : Name) : Option Name := (t.own.globals[n]?).map fun (_,o,i) => t.raw[o]!.symbols[i]!.name
+
 def Names.shown (n : Name) : Option (Option Version × Bool) := do
   let v := t.visibilities.getD n 0
-  guard ((v == 0 || v == 3) && (t.c.shared || t.c.exports || (ruleFor t.listed n).isSome || t.mentioned.contains (splitName n).1))
-  let (_,o,i) ← t.own.globals[n]?
-  t.published t.raw[o]!.symbols[i]!.name
+  guard (v == 0 || v == 3)
+  t.published (← t.raw_ n)
+
+/-- `mentioned` for a definition of the objects. -/
+def Names.known (n : Name) : Bool := (t.raw_ n).any fun raw => match splitName raw with
+  | (base,none) => t.mentioned.contains base
+  | (base,some (v,default)) => t.mentioned.contains (versioned base v) || default && t.mentioned.contains base
+
+def Names.wanted (n : Name) : Bool := t.c.shared || t.c.exports || (ruleFor t.listed n).isSome || t.c.shown.any (fits · n) || t.known n
 
 def Names.asked (unasked : List Name) (n : Name) : Option (Name × Option Version) :=
   let (base,version) := splitName n
   if t.visibilities.getD n 0 != 0 then none
   else if let some (_,o,i) := t.own.globals[n]? then
     let kind := t.own.x[o]!.symbols[i]!.kind
-    let mine := t.c.symbolic || t.c.listed.isSome && (ruleFor t.listed n).isNone || t.c.symbolicFunctions && (kind == 2 || kind == 10)
+    let mine := t.c.symbolic || !t.c.lists.isEmpty && (ruleFor t.listed n).isNone || t.c.symbolicFunctions && (kind == 2 || kind == 10)
     if t.c.shared && !(mine && (kind != 10 && kind != 6 || unasked.contains n)) then (t.shown n).map (base,·.1) else none
   else if unasked.contains n || (purpose t.own.x n).isSome then none
   else some (base,match t.supplied[n]? with
@@ -224,17 +234,15 @@ def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version
 def requests (r : Reading) (unasked : List Name) : Clauses :=
   let b := r.b
   let c := t.c
-  let needed := ((tags b).filter (·.1 == 1)).map (string b ·.2)
+  let needed := neededNames b
   let all := t.libraries.toList.map (·.1.needed)
-  let used := (r.entries.filter (·.symbol != 0)).filterMap fun e => (t.source (r.row e.symbol)).map fun (o,_) => t.libraries[o]!.1.needed
   let paths := if c.paths.isEmpty then none else some ([58].intercalate c.paths)
   -- For each request that the inputs give a reason for, whether one of them insists on it.
   let reasons : HashMap (Name × Option Version) Bool := t.strong.fold (fun out n strong =>
     let firm := strong && (t.supplied.contains n || t.own.globals.contains n || c.shared && !c.settings.contains "defs")
     ((t.asked [] n).toList ++ ((t.shown n).map ((splitName n).1,·.1)).toList).foldl (fun out q => out.insert q (out.getD q false || firm)) out) {}
   [("requests.loader",test (c.shared || (headers b).any fun h => h.kind == 3 && some (text b h.offset) == c.loader) "the loader of the program"),
-   ("requests.needed",test (needed.eraseDups.length == needed.length && needed.isSublist all &&
-      t.libraries.all fun (o,_) => needed.contains o.needed || o.member && !used.contains o.needed) s!"{needed.map show_} of {all.map show_}"),
+   ("requests.needed",test (needed == all.eraseDups) s!"{needed.map show_} of {all.map show_}"),
    ("requests.named",test ((tag b 14).map (string b) == c.soname && (tag b 29).map (string b) == (if c.oldPaths then none else paths) &&
       (tag b 15).map (string b) == if c.oldPaths then paths else none) "DT_SONAME or the search path"),
    ("requests.names",do
@@ -255,7 +263,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
    ("requests.eager",test (eager b == ((c.settings.filter fun s => s == "now" || s == "lazy").getLast? == some "now")) "when functions are bound"),
    ("requests.flags",test (!c.shared || loaderFlags.all fun f => ((tag b 0x6ffffffb).getD 0 &&& f.2 != 0) == c.settings.contains f.1 && (tag b 0x6ffffffb).getD 0 &&& 0x08000000 == 0) "DT_FLAGS_1"),
    ("requests.threads",test (!c.shared || !r.entries.any (·.kind == 18) || (tag b 30).getD 0 &&& 16 == 16) "DF_STATIC_TLS"),
-   ("requests.understood",test ((readRules c.script).isSome && (readRules c.listed).isSome && !(c.shared && c.listed.isSome && c.symbolic)) "a list of names without a meaning here")]
+   ("requests.understood",test ((readRules c.script.toList).isSome && (readRules c.lists).isSome && !(c.shared && !(c.lists.isEmpty && c.shown.isEmpty) && c.symbolic)) "a list of names without a meaning here")]
 
 variable (l : Layout)
 
@@ -279,7 +287,7 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
   let u := s.target o
   let a := l.address y u
   r.name == (splitName s.name).1 && some (r.version,r.hidden) == t.shown s.name && r.bind == s.bind && r.visibility == t.visibilities.getD s.name 0 &&
-  t.has l kept u && r.place != 0 && (r.place == 0xfff1) == (u matches .number _) &&
+  t.has l kept u && r.place != 0 && (r.kind == 6 || (r.place == 0xfff1) == (u matches .number _)) &&
   if s.kind == 6 || s.same.isSome && r.kind == 6 then r.kind == 6 && (s.same.isSome || r.size == s.size) && a == (template (headers b)).elim 0 (·.address)+r.value
   else if s.kind == 10 then r.kind == 10 && r.value == a || r.kind == 2 && l.stub a == some r.value
   else r.value == a && (s.kind == 0 && r.kind ≤ 2 ||
@@ -302,10 +310,10 @@ def exports_ (r : Reading) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : 
         test (q.place == 0 && q.value == 0 || r.tables.all fun v => (v.getD n []).contains j) s!"{show_ n} is not in all hash tables"),
    ("exports.complete",do
       for (n,_,o,i) in t.own.globals do
-        if (t.shown n).isNone then continue
+        if (t.shown n).isNone || !t.wanted n then continue
         let base := (splitName n).1
         let there := r.tables.any fun u => (u.getD base []).any fun j => presents t l b kept o i (r.row j)
-        test (there || t.unloaded o i || t.c.collect && !t.c.shared && !t.mentioned.contains base && !kept.contains (o,y[o]!.symbols[i]!.place))
+        test (there || t.unloaded o i || t.c.collect && !t.c.shared && !t.known n && !kept.contains (o,y[o]!.symbols[i]!.place))
           s!"others can't find {show_ n}"),
    ("exports.honest",do
       for u in r.tables do for (_,js) in u do for j in js do
@@ -313,7 +321,7 @@ def exports_ (r : Reading) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : 
         if q.place == 0 then continue
         -- A definition can have its version in its name in the object file.
         let full := q.version.elim q.name fun v => versioned q.name v.2
-        let mine := [q.name,full].any fun n => (t.own.globals[n]?).any fun (_,o,i) => presents t l b kept o i q || t.unloaded o i
+        let mine := [q.name,full].any fun n => (t.own.globals[n]?).any fun (_,o,i) => presents t l b kept o i q && (t.wanted n || t.behind) || t.unloaded o i
         let shares := !t.c.shared && copies.any fun e => q.value == e.site && (t.source (r.row e.symbol)).any fun (o,d) =>
           t.libraries[o]!.2.any fun a => a.defines && a.value == d.value && q.name == a.name && (q.version == a.version || q.version.isNone) && q.kind == a.kind && q.size == a.size
         let linker := !t.own.globals.contains q.name && (purpose y q.name).any fun p =>
@@ -459,6 +467,6 @@ def Names.failures (r : Reading) (l : Layout) : List (String × String) :=
     | .ok _ => none).foldl (fun out f => if out.any (·.1 == f.1) then out else out ++ [f]) []
 
 /-- The words of a command with the names of its libraries. -/
-def known (t : Names) : List Name := t.own.globals.toList.map (splitName ·.1 |>.1)
+def Names.base (t : Names) : List Name := t.own.globals.toList.map (splitName ·.1 |>.1)
 
 end Short.Check

@@ -72,9 +72,11 @@ structure Request where
   oldPaths : Bool := false
   /-- The words after `-z`, in order. -/
   settings : List String := []
-  /-- `--version-script` and `--dynamic-list` -/
+  /-- `--version-script`, and the files after `--dynamic-list` -/
   script : Option ByteArray := none
-  listed : Option ByteArray := none
+  lists : List ByteArray := []
+  /-- `--export-dynamic-symbol`: patterns for more names that others can find. -/
+  shown : List Name := []
   /-- `-E`: other files can find all names of the program. -/
   exports : Bool := false
   /-- `-Bsymbolic` binds the names of a library to its own definitions, and `-Bsymbolic-functions` those of functions. -/
@@ -103,7 +105,7 @@ structure Command where
 def ignored : List String :=
   ["-O1","--no-copy-dt-needed-entries","--no-undefined-version","--allow-shlib-undefined","--no-allow-shlib-undefined","--build-id",
    "-nostdlib","--trace","-t","--stats","--fatal-warnings","-s","-S","--strip-all","--strip-debug","--no-gc-sections","-X","-x"]
-def ignoredPrefixes : List String := ["--hash-style=","-plugin-opt=","--build-id=","--sysroot=","-Map=","--threads="]
+def ignoredPrefixes : List String := ["--hash-style=","-plugin-opt=","--build-id=","--sysroot=","-Map=","--threads=","--compress-debug-sections="]
 def ignoredValues : List String := ["-o","-m","-plugin","-Map","--sysroot","-rpath-link"]
 
 /-- The words of a small linker script, such as `GROUP ( /lib/libm-2.39.a /lib/libmvec.a )`, without comments. A sign is a word of its own. -/
@@ -182,7 +184,8 @@ def Request.option (files : Name → Option ByteArray) (r : Request) (name value
   | "init" => some {r with init := ascii value}
   | "fini" => some {r with fini := ascii value}
   | "version-script" => if r.script.isSome then none else (files (ascii value)).map fun b => {r with script := some b}
-  | "dynamic-list" => if r.listed.isSome then none else (files (ascii value)).map fun b => {r with listed := some b}
+  | "dynamic-list" => (files (ascii value)).map fun b => {r with lists := r.lists ++ [b]}
+  | "export-dynamic-symbol" => some {r with shown := r.shown ++ [ascii value]}
   | _ => none
 
 /-- The same without a value. -/
