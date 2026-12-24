@@ -316,7 +316,7 @@ private def indexed (p : Plan) (steps : List Step) : List Step := Id.run do
 return the names of sections that the script does not mention. -/
 def arrange (o : Options) (source : Source) (p : Plan) (made : Array OutputSection) :
     Result (Layout × Final × List String) := do
-  let all := membersOf p made
+  let all := groupMembers p made
   for m in all do
     if let .atom i := m.piece then
       require (!reserved.contains m.name)

@@ -250,7 +250,7 @@ theorem catalogue_directory {file b f md} (ok : catalogue file b .reference f = 
     intro present
     exact (orderedBindings_iff f).mp (by
       simpa [present,show (ReadMode.reference == .certificate) = false by rfl] using checked ordered)
-  refine ⟨rfl,rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,⟨strings,entry,properties⟩,⟨strings,entry,rfl⟩,groups,ordinary⟩
+  refine ⟨rfl,rfl,rfl,rfl,of_decide_eq_true (((Bool.and_eq_true _ _).mp (checked limit)).1),?_,?_,boundary,⟨strings,entry,properties⟩,⟨strings,entry,rfl⟩,groups,ordinary⟩
   · have z := checked zero
     by_cases absent : f.table = 0
     · left

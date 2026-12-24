@@ -336,7 +336,10 @@ versions were wrong, and the same cases can come up in the proofs:
   [owned_of_select](../verification/aeneas/LiveTables.lean).
 * `Live.extra` allowed Bald to keep more than the reference only for unwind records, markers and debug information. A shorter TLS access no longer calls `__tls_get_addr`,
   and the reference, which edits the accesses first, then drops this function if nothing else calls it. Bald and GNU ld decide on the
-  relocations as written and keep it. `Spared.Next` allows this now.
+  relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.
+* `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
+  reference checks the second, and `Placed` demands the first.
+* The reference refuses a section in two groups, and unwind records in a group or with a follower. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
   refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
@@ -363,9 +366,17 @@ and entry size of the section that Bald reads, if both read the same file and th
 
 ### Live sections
 
-Claim 82 is not proved yet. [LiveTables](../verification/aeneas/LiveTables.lean) derives it from facts
-about the tables of section GC: which roots and edges they hold, and what the sweep drops. These
-functions of Bald have a theorem, for any input:
+Claim 82 is not proved yet. [live_of_bald](../verification/aeneas/LiveJoin.lean) derives it from facts
+about the tables of section GC (`Marking`): which roots and edges they hold at least and at most, and what the sweep drops. It holds for
+links without `--wrap`, whatever names the reference defines itself. The parts of the proof are:
+
+* [Resolves.reasons](../verification/LinkReferenceNamedLive.lean): each section where the reference starts has a reason. For the sections that
+  `__start_x` stands for, live code uses the name, or `-u` asks for it.
+* [Linking.followed](../verification/aeneas/LiveGraph.lean) and [Linking.rooted, Linking.bounded](../verification/aeneas/LiveRoots.lean):
+  Bald starts at the same sections, and each edge of the reference is a path in Bald's tables.
+* [Linking.extra](../verification/aeneas/LiveExtra.lean): whatever Bald marks, GNU ld keeps as well (`Spared.Keeps`).
+
+These functions of Bald have a theorem, for any input:
 
 | Function | Theorem | What it says |
 | --- | --- | --- |
@@ -422,12 +433,12 @@ functions of Bald have a theorem, for any input:
   [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
   that the later steps change neither. The driver does not mark early where it knows that they would: see
   `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
-* The step from these tables to `Tables` in [LiveTables](../verification/aeneas/LiveTables.lean). For the edges of sections other than `.eh_frame`,
-  [Linking.followed](../verification/aeneas/LiveGraph.lean) proves it in one direction: every edge of the reference is a path in Bald's
-  tables, if these hold an edge for each relocation, a ring for each group and an edge for each `SHF_LINK_ORDER` (`Follows`). Still missing are
-  `Follows` itself, the roots, the edges of unwind records, and that Bald's further roots and edges are allowed ones. It needs `Bound` from
+* The step from the theorems in this table to `Marking`. It needs `Bound` from
   [the binding of names](link-resolve.md#connection-to-bald-and-limits) and the facts about parsed files that ScanRows
   (`Sound`) and SelectedSections (`Tables`) assume.
+* The other assumptions of `live_of_bald`. A global that Bald takes from a file has the same definition in the reference even if the program does not
+  contain it (`Firm`; stage 81 says this only for definitions in the program). `-u` names no `__start_x`, since stage 81 says nothing about names of the
+  command. The reference's options hold no such names before it defines them, which only a script could change. And there is no `--wrap`, for which `Moved` says less.
 
 ### Reading objects
 

@@ -2,6 +2,7 @@ import LinkReferenceRows
 import LinkReferenceTargets
 import LinkReferenceLoading
 import LinkMoved
+import LinkReferenceCfi
 import Batteries.Tactic.OpenPrivate
 
 /-! Where the edges and roots of the reference's section GC come from in the input files. -/
@@ -29,15 +30,20 @@ structure FromSection (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : Objects
   unwind : p.block.unwind = isUnwind p.name
   /-- It has no SHF_EXCLUDE. -/
   stays : s.flags &&& 0x80000000 = 0
+  owned : s.flags &&& 0x80 ≠ 0 → s.link < f.sections.size
   retain : p.block.retain = true → s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags = 2 ∨ (LinkArrays.family p.name).isSome ∨
     startup p.name s.flags = true
   slot : p.block.object.fileSlot = some idx
   groups : ∀ g ∈ p.block.object.sectionGroups, ∃ t ∈ f.sections.toList, t.kind = 17 ∧
-    g.sections = (Edited.membersOf b t).map (· + LinkIndex.stride * idx) ∧ ∀ n ∈ Edited.membersOf b t, 0 < n ∧ n < f.sections.size
+    g.sections = (groupMembers b t).map (· + LinkIndex.stride * idx) ∧ ∀ n ∈ groupMembers b t, 0 < n ∧ n < f.sections.size
   /-- Its local symbols come first. -/
   sorted : ∀ sym, sym < f.symbols.size → orderedBindings f = true
   named : ∃ md, metadata idx b mode f = .ok md ∧ p.block.object = md.object ∧
     nameAt b md.strings (number b (number b 40 8 + s.index*64) 4) = .ok p.name
+  /-- An unwind record names only functions, by the symbols of their sections. It is in no group and describes nothing as SHF_LINK_ORDER does. -/
+  frames : p.block.unwind = true → p.block.markers = [] ∧ s.flags = 2 ∧
+    (∀ pos ∈ rowOffsets f s, ∃ sym, f.symbols[number b (pos+12) 4]? = some sym ∧ sym.info = 3) ∧
+    (∀ g ∈ p.block.object.sectionGroups, p.block.id ∉ g.sections) ∧ ∀ w ∈ f.sections.toList, w.flags &&& 0x80 ≠ 0 → w.link ≠ s.index
 
 private theorem table_of {mode idx b f md} (static : Targets.Static mode) (ok : metadata idx b mode f = .ok md) :
     ∃ read, declarationTable idx b mode f read = .ok md := by
@@ -50,7 +56,7 @@ private theorem table_of {mode idx b f md} (static : Targets.Static mode) (ok : 
   rcases static with rfl | rfl <;> exact ⟨_,made⟩
 
 private theorem group_members {flags idx b f t g} (ok : readGroupAs flags idx b f t = .ok g) :
-    g.sections = (Edited.membersOf b t).map (· + LinkIndex.stride * idx) ∧ ∀ n ∈ Edited.membersOf b t, 0 < n ∧ n < f.sections.size := by
+    g.sections = (groupMembers b t).map (· + LinkIndex.stride * idx) ∧ ∀ n ∈ groupMembers b t, 0 < n ∧ n < f.sections.size := by
   unfold readGroupAs at ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   split at ok
@@ -64,7 +70,7 @@ private theorem group_members {flags idx b f t g} (ok : readGroupAs flags idx b 
 
 private theorem object_facts {mode idx b f md} (static : Targets.Static mode) (ok : metadata idx b mode f = .ok md) :
     md.object.fileSlot = some idx ∧ ∀ g ∈ md.object.sectionGroups, ∃ t ∈ f.sections.toList, t.kind = 17 ∧
-      g.sections = (Edited.membersOf b t).map (· + LinkIndex.stride * idx) ∧ ∀ n ∈ Edited.membersOf b t, 0 < n ∧ n < f.sections.size := by
+      g.sections = (groupMembers b t).map (· + LinkIndex.stride * idx) ∧ ∀ n ∈ groupMembers b t, 0 < n ∧ n < f.sections.size := by
   obtain ⟨read,ok⟩ := table_of static ok
   unfold declarationTable at ok
   split at ok
@@ -115,6 +121,17 @@ private theorem local_first {mode idx b f md} (static : Targets.Static mode) (ok
   · exact sorted
 
 /-- The first symbol is empty, so no relocation with a key uses it. -/
+private theorem groups_apart {mode idx b f md} (static : Targets.Static mode) (ok : metadata idx b mode f = .ok md) : singleGroups b f = true := by
+  obtain ⟨read,ok⟩ := table_of static ok
+  unfold declarationTable at ok
+  split at ok
+  case h_2 => cases ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,count,_⟩ := bind_read ok
+  exact ((Bool.and_eq_true _ _).mp (checked count)).2
+
 private theorem first_empty {mode idx b f md} (static : Targets.Static mode) (ok : metadata idx b mode f = .ok md) {sym : Objects.Symbol}
     (at_ : f.symbols[0]? = some sym) : sym.binding = 0 := by
   obtain ⟨read,ok⟩ := table_of static ok
@@ -268,12 +285,12 @@ private theorem part_origin {mode idx b f md s p extra} (static : Targets.Static
   have zero : ∀ sym : Objects.Symbol, f.symbols[0]? = some sym → sym.binding = 0 := fun sym at_ => first_empty static meta_ at_
   have types := checked types
   simp only [Bool.and_eq_true] at types
-  refine ⟨file,here,rfl,fun h => kept (by simp [h]),?_,?_,sites_use zero static read,markers_use zero static marks,rfl,rfl,?_,fun h => ?_,
-    (object_facts static meta_).1,(object_facts static meta_).2,local_first static meta_,md,meta_,rfl,called⟩
-  · have flags := types.1.2
+  refine ⟨file,here,rfl,fun h => kept (by simp [h]),?_,?_,sites_use zero static read,markers_use zero static marks,rfl,rfl,?_,fun order => ?_,fun h => ?_,
+    (object_facts static meta_).1,(object_facts static meta_).2,local_first static meta_,⟨md,meta_,rfl,called⟩,?_⟩
+  · have flags := types.1.1.2
     exact not_compressed static flags
   · refine has_contents file here ?_
-    have kinds := types.1.1
+    have kinds := types.1.1.1
     simp only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at kinds
     simp only [List.mem_cons,List.not_mem_nil,or_false]
     rcases kinds with (((h | h) | h) | h) | h
@@ -286,6 +303,55 @@ private theorem part_origin {mode idx b f md s p extra} (static : Targets.Static
       rcases h.1.1.1.1.1.1 with (h | h) | h <;> simp [h]
   · have not_ : (mode != .certificate) = true := by rcases static with rfl | rfl <;> rfl
     exact Decidable.byContradiction fun out => kept (by simp [excluded,out,not_])
+  · have flags : orderedOk b f s = true := by
+      have := types.1.1.2
+      rcases static with rfl | rfl <;> simp only [validFlags,Bool.and_eq_true] at this <;> exact this.1
+    unfold orderedOk at flags
+    simp only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at flags
+    have few : 0 < f.sections.size := by
+      have := List.length_pos_of_mem here
+      simpa using this
+    rcases flags with no | ⟨_,zero | owner⟩
+    · exact absurd no order
+    · omega
+    · obtain ⟨_,at_,_⟩ := (Option.any_eq_true _ _).mp owner
+      exact (Array.getElem?_eq_some_iff.mp at_).choose
+  rotate_left
+  · intro frame
+    change isUnwind name = true at frame
+    have no : (mode == .picRuntime) = false := by rcases static with rfl | rfl <;> rfl
+    have valid := types.2
+    have alone := types.1.2
+    simp only [frame,Bool.not_true,Bool.false_or,no,Bool.false_and,Bool.or_false,Bool.or_eq_true] at valid alone
+    unfold solitary at alone
+    simp only [Bool.and_eq_true] at alone
+    have rows : s.flags = 2 ∧ ∀ pos ∈ rowOffsets f s, number b (pos+8) 4 = 2 ∧
+        ∃ sym, f.symbols[number b (pos+12) 4]? = some sym ∧ sym.info = 3 := by
+      rcases valid with valid | last
+      · simp only [Cfi.valid,Bool.and_eq_true,beq_iff_eq] at valid
+        refine ⟨valid.1.1.1.2,fun pos mem => ?_⟩
+        obtain ⟨_,sym,_,_,_,_,_,_,_,_,_,two,_,row,info,_⟩ := Frame.entry (Frame.chain.mp valid.2) mem
+        exact ⟨two,sym,row,info⟩
+      · have last := ((Bool.and_eq_true _ _).mp last).2
+        simp only [Cfi.terminator,Bool.and_eq_true,List.isEmpty_iff,beq_iff_eq] at last
+        refine ⟨last.1.1.1.1.1.2,fun pos mem => ?_⟩
+        have empty := last.1.2
+        simp [rowOffsets,empty,offsetsOf] at mem
+    refine ⟨?_,rows.1,fun pos mem => (rows.2 pos mem).2,fun g mg inside => ?_,fun w mw order link => ?_⟩
+    · have none_ : markersIn b s (offsetsOf (tablesFor f s)) = [] := by
+        refine List.filter_eq_nil_iff.mpr fun pos mem => ?_
+        have two := (rows.2 pos mem).1
+        simp [skipRow,two]
+      rcases static with rfl | rfl <;> (simp only [readMarkers,none_] at marks; exact (Except.ok.inj marks).symm)
+    · have := List.all_eq_true.mp alone.1 g mg
+      simp only [Bool.not_eq_true',List.contains_eq_mem,decide_eq_false_iff_not] at this
+      exact this inside
+    · obtain ⟨k,lt,rfl⟩ := List.getElem_of_mem mw
+      have := Array.all_eq_true.mp alone.2 k (by simpa using lt)
+      simp only [Bool.or_eq_true,beq_iff_eq,bne_iff_ne] at this
+      rcases this with no | no
+      · exact order no
+      · exact no link
   have hook : (mode == .picRuntime) = false := by rcases static with rfl | rfl <;> rfl
   simp only [hook,Bool.false_and,Bool.false_or,Bool.or_eq_true,Bool.and_eq_true] at h
   rcases h with (h | h) | h
@@ -293,7 +359,7 @@ private theorem part_origin {mode idx b f md s p extra} (static : Targets.Static
     rcases h with (h | array) | note
     · exact .inl h
     · refine .inr (.inr (.inl ?_))
-      have kinds := types.1.1
+      have kinds := types.1.1.1
       rw [Bool.or_eq_true] at kinds
       rcases kinds with kinds | valid
       · exfalso
@@ -306,7 +372,7 @@ private theorem part_origin {mode idx b f md s p extra} (static : Targets.Static
         revert this
         cases LinkArrays.family name <;> simp
     · refine .inr (.inl ⟨note,?_⟩)
-      have kinds := types.1.1
+      have kinds := types.1.1.1
       simp only [LinkArrays.valid,LinkArrays.isArray,Cfi.x86Unwind,note,Bool.or_eq_true,Bool.and_eq_true] at kinds
       simp only [LinkNote.valid,Bool.and_eq_true,beq_iff_eq] at kinds
       simp at kinds
@@ -350,7 +416,7 @@ theorem part_source {reg arc opt mode i ps xs} (static : Targets.Static mode) (o
     obtain ⟨⟨q,extra⟩,m,rfl⟩ := List.mem_map.mp present
     obtain ⟨s,here,made⟩ := (read_map mapped _).mp (by simpa using m : some (q,extra) ∈ rows)
     have o := part_origin static whole meta_ here made
-    exact .inr ⟨idx,b,f,s,file,⟨o.read,o.here,o.id,o.loaded,o.plain,o.lasting,o.sites,o.markers,o.order,o.unwind,o.stays,o.retain,o.slot,o.groups,o.sorted,o.named⟩⟩
+    exact .inr ⟨idx,b,f,s,file,⟨o.read,o.here,o.id,o.loaded,o.plain,o.lasting,o.sites,o.markers,o.order,o.unwind,o.stays,o.owned,o.retain,o.slot,o.groups,o.sorted,o.named,o.frames⟩⟩
   · obtain ⟨c,here,rfl⟩ := List.mem_map.mp common
     exact .inl ⟨c,here,rfl⟩
 
@@ -384,10 +450,11 @@ theorem all_read {reg arc opt mode i ps xs} (ok : decodeWith reg arc opt mode = 
   obtain ⟨f,_,file,_⟩ := input_facts parsed
   exact ⟨f,file⟩
 
-/-- The local symbols of every selected file come first. -/
+/-- The local symbols of every selected file come first, and it has no section in two groups. -/
 theorem selected_sorted {reg arc opt mode i ps xs} (static : Targets.Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
     {idx : Nat} {b : ByteArray} (member : (reg ++ arc)[idx]? = some b) (chosen : some idx ∈ (select i).map Object.fileSlot)
-    {f : Objects.FileInfo} (read : readInfoAs 8 1 b = .ok f) : ∀ sym, sym < f.symbols.size → orderedBindings f = true := by
+    {f : Objects.FileInfo} (read : readInfoAs 8 1 b = .ok f) : (∀ sym, sym < f.symbols.size → orderedBindings f = true) ∧
+      singleGroups b f = true := by
   obtain ⟨units,loaded,more⟩ := bind_read ok
   obtain ⟨live,mapped,active⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
@@ -401,7 +468,7 @@ theorem selected_sorted {reg arc opt mode i ps xs} (static : Targets.Static mode
   obtain ⟨f',whole,made⟩ := bind_read made
   obtain ⟨md,meta_,_⟩ := bind_read made
   cases read.symm.trans whole
-  exact local_first static meta_
+  exact ⟨local_first static meta_,groups_apart static meta_⟩
 
 #print axioms part_source
 #print axioms selected_sorted

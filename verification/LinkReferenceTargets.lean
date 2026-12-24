@@ -582,7 +582,7 @@ private theorem symbol_count {mode idx b f md} (static : Static mode) (ok : cata
   obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨_,count,_⟩ := bind_read ok
-  exact of_decide_eq_true (checked count)
+  exact of_decide_eq_true ((Bool.and_eq_true _ _).mp (checked count)).1
 
 /-- Each definition is one of the command, or a symbol of a file. -/
 private theorem stems {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
@@ -870,7 +870,7 @@ theorem note_unnamed {reg arc opt mode i ps xs} (static : Static mode) (ok : dec
       cases file.symm.trans (List.mk_mem_indexed_iff_getElem?.mp at_)
       unfold LinkFinish.noteReads at note
       rw [info] at note
-      have all := Array.all_eq_true.mp ((Bool.and_eq_true _ _).mp note).1 j (Array.getElem?_eq_some_iff.mp row).choose
+      have all := Array.all_eq_true.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp note).1).1 j (Array.getElem?_eq_some_iff.mp row).choose
       rw [(Array.getElem?_eq_some_iff.mp row).choose_spec] at all
       exact sect (by simpa using all)
   have mem : d ∈ candidates i key_ := by

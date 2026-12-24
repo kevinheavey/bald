@@ -46,7 +46,7 @@ private theorem raw_source {md} (read : readPart idx b .reference f md s = .ok (
     change (LinkArrays.family name).isSome = true at named
     obtain ⟨k,family⟩ := Option.isSome_iff_exists.mp named
     have matchType := ((Bool.and_eq_true _ _).mp
-      ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp (checked types)).1).1).2
+      ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp (checked types)).1).1).1).2
     simp [family,array,show (ReadMode.reference == .certificate) = false by rfl,
       LinkLegacy.valid] at matchType
     have notCert : (ReadMode.reference != .certificate) = true := rfl

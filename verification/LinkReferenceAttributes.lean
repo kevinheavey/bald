@@ -35,7 +35,7 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   obtain ⟨first,last⟩ := (Bool.and_eq_true _ _).mp (checked types)
-  refine ⟨rfl,rfl,rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
+  refine ⟨rfl,rfl,rfl,((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp first).1).2,rfl,rfl,?_,markers⟩
   intro frame
   change isUnwind name = true at frame
   simpa only [rowOffsets,frame,Bool.not_true,Bool.false_or,show (ReadMode.reference == .reference) = true from rfl,

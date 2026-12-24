@@ -73,7 +73,7 @@ theorem source (src : Origin inputs p idx b f s) (kind : s.kind = 7) :
     simp [pure,Except.pure] at bad
   obtain ⟨_,types,_⟩ := bind_read next
   have allowed := (Bool.and_eq_true _ _).mp (checked types)
-  have choice := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp allowed.1).1).1
+  have choice := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp allowed.1).1).1).1
   simp [kind,LinkArrays.valid,LinkArrays.isArray,
     show (ReadMode.reference == ReadMode.runtime) = false by rfl,
     show (ReadMode.reference == ReadMode.pic) = false by rfl,

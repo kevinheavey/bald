@@ -65,7 +65,7 @@ theorem Moved.refl {wrap : List ByteArray} {b : ByteArray} {f : FileInfo} (read 
     fun s ms _ _ t at_ => by rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact ⟨rfl,rfl,fun _ _ => ⟨fun _ _ _ _ => rfl,fun x at_ rel => ⟨x,at_,rel,rfl⟩⟩,fun _ => rfl⟩,
     fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,.inl ⟨rfl,rfl,rfl,fun _ => rfl⟩⟩,
     fun _ i s t gi at_ => by rw [show f.symbols[id i]? = some s from gi.1] at at_; cases at_; rfl,fun _ _ _ _ _ _ _ lt => lt,fun _ k t gk => ⟨k,t,gk,rfl⟩,
-    fun _ => ⟨rfl,id,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ⟨t,mt,at_,rfl,n,mn,some_,few,rfl⟩,
+    fun _ => ⟨rfl,id,id,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ⟨t,mt,at_,rfl,n,mn,some_,few,rfl⟩,
       fun q mq aq m mm some_ _ _ => .inr ⟨q,mq,aq,rfl,mm,some_⟩,fun s ms _ t at_ => ?_,fun s ms _ _ t at_ j _ h => ?_⟩⟩
   rotate_left
   · rw [show f.symbols[id i]? = some s from at_] at there; cases there; exact ⟨rfl,id⟩
@@ -87,8 +87,8 @@ theorem Moved.symbol_home {b new : ByteArray} {f g : FileInfo} {place symbol : N
 /-- Without `--wrap`, a member of a group that has contents was a member before. -/
 theorem Moved.grouped {b new : ByteArray} {f g : FileInfo} {place symbol : Nat → Nat} (m : Moved [] b new f g place symbol)
     (first : readInfoAs 8 1 b = .ok f) (last : readInfoAs 8 1 new = .ok g) {t : Section} (mt : t ∈ g.sections.toList) (lt : lasting t = true)
-    (kind : t.kind = 17) {n : Nat} (mem : n ∈ membersOf new t) (has : Has g n) :
-    ∃ s ∈ f.sections.toList, lasting s = true ∧ s.kind = 17 ∧ t.index = place s.index ∧ ∃ k ∈ membersOf b s, n = place k := by
+    (kind : t.kind = 17) {n : Nat} (mem : n ∈ groupMembers new t) (has : Has g n) :
+    ∃ s ∈ f.sections.toList, lasting s = true ∧ s.kind = 17 ∧ t.index = place s.index ∧ ∃ k ∈ groupMembers b s, n = place k := by
   obtain ⟨s,ms,ls,eq⟩ := m.onto t mt lt
   obtain ⟨t₂,at_,same,keep⟩ := m.kept s ms ls
   obtain ⟨j,here⟩ := List.mem_iff_getElem?.mp mt
@@ -100,7 +100,7 @@ theorem Moved.grouped {b new : ByteArray} {f g : FileInfo} {place symbol : Nat �
   simp only [Bool.and_eq_true,beq_iff_eq] at keep
   have kind' : s.kind = 17 := keep.1.1.1.1.2.symm.trans kind
   have group := m.groups s ms ls kind' t at_
-  unfold membersOf at mem
+  unfold groupMembers at mem
   rw [group.size] at mem
   obtain ⟨j,mj,rfl⟩ := List.mem_map.mp mem
   have lt := List.mem_range.mp mj

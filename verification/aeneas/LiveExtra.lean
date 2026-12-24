@@ -22,8 +22,8 @@ inductive Edge (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) :
   | use {file old f q s sym y n} : Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList →
       Edited.lasting s = true → q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → sym ∈ Edited.symbolsOf old q →
       sym ≠ 0 → f.symbols[sym]? = some y → Stands raw us b file sym y n → Edge raw us b (file,s.index) n
-  | group {file old f t x y} : Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → x ∈ Edited.membersOf old t →
-      y ∈ Edited.membersOf old t → Edge raw us b (file,x) (file,y)
+  | group {file old f t x y} : Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → x ∈ groupMembers old t →
+      y ∈ groupMembers old t → Edge raw us b (file,x) (file,y)
   | ordered {file old f s} : Holds raw file old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 0x80 ≠ 0 →
       Solid raw (file,s.link) → Edge raw us b (file,s.link) (file,s.index)
 
@@ -50,16 +50,6 @@ variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed �
 def Firm (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ) (i : Input) (ps : List Part) : Prop :=
   ∀ file sym s g r, SameUse d raw m file sym s → s.binding ≠ 0 → b.of us file sym = some g → g.def = .Section r →
     SameDefinition us m i ps s.name (.Section r)
-
-/-- No section is in two groups. -/
-def Single (raw : List ByteArray) : Prop :=
-  ∀ file old f, Holds raw file old f → ∀ t ∈ f.sections.toList, ∀ t' ∈ f.sections.toList, t.kind = 17 → t'.kind = 17 →
-    ∀ n ∈ Edited.membersOf old t, n ∈ Edited.membersOf old t' → t = t'
-
-/-- A section that is kept but not loaded has no code. -/
-def Quiet (raw : List ByteArray) : Prop :=
-  ∀ file old f s, Holds raw file old f → s ∈ f.sections.toList → s.flags &&& 2 = 0 →
-    (s.kind = 7 ∧ s.flags &&& 0x200 = 0 ∨ s.flags &&& 0x200000 ≠ 0) → ¬s.flags &&& 4 ≠ 0
 
 theorem Holds.same {file old old' f f'} (one : Holds raw file old f) (two : Holds raw file old' f') : old = old' ∧ f = f' := by
   obtain rfl := Option.some.inj (one.1.symm.trans two.1)
@@ -97,7 +87,7 @@ theorem Copy.still {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m
     (mq : q ∈ f.sections.toList) (rel : q.relocations = true) (ms : s ∈ f.sections.toList) (ls : Edited.lasting s = true)
     (info : q.info = s.index) (aim : s.flags &&& 2 ≠ 0 ∨ s.kind = 7 ∨ s.flags &&& 0x200000 ≠ 0) {sym : Nat} {y : Objects.Symbol}
     (mem : sym ∈ Edited.symbolsOf old q) (some_ : sym ≠ 0) (row : f.symbols[sym]? = some y) :
-    Edited.threaded y = true ∧ s.flags &&& 4 ≠ 0 ∨ ∃ r ∈ g.sections.toList, r.relocations = true ∧ r.info = m.place file s.index ∧
+    Edited.threaded y = true ∧ (s.flags &&& 2 ≠ 0 ∧ s.flags &&& 4 ≠ 0) ∨ ∃ r ∈ g.sections.toList, r.relocations = true ∧ r.info = m.place file s.index ∧
       m.symbol file sym ∈ Edited.symbolsOf new r ∧ m.symbol file sym ≠ 0 := by
   have here := (numbered c.holds.2 ms).2.1
   have aims : Edited.aims f q = true := by
@@ -128,7 +118,7 @@ theorem Linking.means (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
     · exact ⟨info,sect⟩
     · rw [Edited.untouched] at no; cases no
   have binding : z.binding = y.binding := by unfold Objects.Symbol.binding; rw [info]
-  have sorted := (c.moved.follows rfl).sorted (Sources.selected_sorted (reading_plain d) made there chosen c.read _ (Array.getElem?_eq_some_iff.mp at_).choose)
+  have sorted := (c.moved.follows rfl).sorted ((Sources.selected_sorted (reading_plain d) made there chosen c.read).1 _ (Array.getElem?_eq_some_iff.mp at_).choose)
   have first := c.reads.globals sorted sym y row
   cases stands with
   | bound global shows ls spelled =>
@@ -185,7 +175,7 @@ theorem Linking.means (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
 /-- Bald's section is one that GNU ld keeps, or it is a table that belongs to the same group as one. -/
 def Held (raw : List ByteArray) (m : Match) (keeps : Nat → Prop) (n : Place) : Prop :=
   ∃ c, Solid raw (n.1,c) ∧ keeps (m.section n.1 c) ∧ (c = n.2 ∨ ¬Solid raw n ∧ ∃ old f t, Holds raw n.1 old f ∧ t ∈ f.sections.toList ∧
-    t.kind = 17 ∧ c ∈ Edited.membersOf old t ∧ n.2 ∈ Edited.membersOf old t)
+    t.kind = 17 ∧ c ∈ groupMembers old t ∧ n.2 ∈ groupMembers old t)
 
 theorem Held.solid {keeps : Nat → Prop} {n : Place} (h : Held raw m keeps n) (solid : Solid raw n) : keeps (m.section n.1 n.2) := by
   obtain ⟨c,_,kept,rfl | ⟨no,_⟩⟩ := h
@@ -201,7 +191,7 @@ theorem Stands.solid {file sym y n} (h : Stands raw us b file sym y n) : Solid r
   | bound _ shows ls _ => exact ⟨_,_,_,shows.holds,shows.here,shows.index,ls⟩
 
 /-- Bald keeps only what GNU ld keeps. -/
-theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw us m b i ps) (single : Single raw) (quiet : Quiet raw)
+theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw us m b i ps)
     {roots : Set Place} {edges : Place → Place → Prop} (starts : ∀ n ∈ roots, Origin raw us b (Spared.words opt) n)
     (from_ : ∀ a n, edges a n → Edge raw us b a n) {ms : List ByteArray}
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms) (live : List Part) {p : Part} (mem : p ∈ ps)
@@ -243,7 +233,7 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
         obtain ⟨z,at_,thread,means⟩ := h.means firm members made c there chosen row stands
         obtain ⟨t,mt,_,index,_,flags,kind,_,_⟩ := c.new ms_ ls
         rcases c.still mq rel ms_ ls info (.inr (why.imp And.left id)) mn some_ row with ⟨_,code⟩ | ⟨r,mr,rel',eq,mn',left⟩
-        · exact absurd code (quiet _ _ _ _ holds ms_ off why)
+        · exact absurd off code.1
         · exact .of stands.solid (.root (.noted (.intro there chosen c.read mr rel' mt (eq.trans index.symm) (by rw [flags]; exact off)
             (by rw [flags,kind]; exact why) mn' left at_) means))
     | @tail a n _ edge ih =>
@@ -255,16 +245,18 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
         obtain ⟨t,mt,_,index,is,flags,kind,frame',_⟩ := c.new ms_ ls
         rw [show m.section (file,s.index).1 (file,s.index).2 = _ from is] at kept
         rcases c.still mq rel ms_ ls info (.inl on) mn some_ row with ⟨thread',code⟩ | ⟨r,mr,rel',eq,mn',left⟩
-        · exact .of stands.solid (.next kept (.thread there c.read mt (by rw [flags]; exact on) (by rw [flags]; exact code) at_ (thread.trans thread') means))
+        · exact .of stands.solid (.next kept (.thread there c.read mt (by rw [flags]; exact on) (by rw [flags]; exact code.2) at_ (thread.trans thread') means))
         · exact .of stands.solid (.next kept (.use there c.read mr rel' mt (eq.trans index.symm) (by rw [flags]; exact on) (frame'.trans frame)
             mn' left at_ means))
       | @group file old f t x y holds mt kind mx my =>
         -- Some section of the group stays.
-        obtain ⟨e,solid,kept,me⟩ : ∃ e, Solid raw (file,e) ∧ keeps (m.section file e) ∧ e ∈ Edited.membersOf old t := by
+        obtain ⟨e,solid,kept,me⟩ : ∃ e, Solid raw (file,e) ∧ keeps (m.section file e) ∧ e ∈ groupMembers old t := by
           obtain ⟨e,solid,kept,rfl | ⟨_,old',f',t',holds',mt',kind',me,mx'⟩⟩ := ih
           · exact ⟨_,solid,kept,mx⟩
           · obtain ⟨rfl,rfl⟩ := holds.same holds'
-            obtain rfl := single _ _ _ holds t mt t' mt' kind kind' x mx mx'
+            obtain ⟨_,_,_,_,there,c,chosen⟩ := h.file members made holds
+            have single := (c.moved.follows rfl).single (Sources.selected_sorted (reading_plain d) made there chosen c.read).2
+            obtain rfl := singleGroups_sound single mt mt' kind kind' mx mx'
             exact ⟨e,solid,kept,me⟩
         by_cases target : Solid raw (file,y)
         case neg => exact ⟨e,solid,kept,.inr ⟨target,old,f,t,holds,mt,kind,me,my⟩⟩
@@ -278,14 +270,14 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
           decide
         obtain ⟨t',mt',at_,_,_,_,kind',_⟩ := c.new mt contents
         have group := c.moved.groups t mt contents kind t' at_
-        have member {e : Nat} (solid : Solid raw (file,e)) (me : e ∈ Edited.membersOf old t) :
-            m.place file e ∈ Edited.membersOf new t' ∧ m.section file e = m.place file e + LinkIndex.stride * idx := by
+        have member {e : Nat} (solid : Solid raw (file,e)) (me : e ∈ groupMembers old t) :
+            m.place file e ∈ groupMembers new t' ∧ m.section file e = m.place file e + LinkIndex.stride * idx := by
           obtain ⟨_,_,s,holds',ms_,is,ls⟩ := solid
           obtain ⟨rfl,rfl⟩ := holds.same holds'
           obtain ⟨j,mj,rfl⟩ := List.mem_map.mp me
           have eq := (group.members j (List.mem_range.mp mj)).1 s (by have := (numbered holds.2 ms_).2.1; rwa [show s.index = _ from is] at this) is ls
           refine ⟨?_,?_⟩
-          · unfold Edited.membersOf
+          · unfold groupMembers
             rw [group.size]
             exact List.mem_map.mpr ⟨j,mj,eq⟩
           · unfold Match.section

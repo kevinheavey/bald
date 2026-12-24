@@ -52,8 +52,8 @@ inductive Next (files : List ByteArray) (i : Input) : Nat → Nat → Prop
   /-- GNU ld follows the original relocations. The reference first gives TLS accesses their short form, which names fewer symbols. -/
   | thread {slot b} {f : FileInfo} {s} {n : Nat} {sym id} : files[slot]? = some b → readInfoAs 8 1 b = .ok f → s ∈ f.sections.toList → s.flags &&& 2 ≠ 0 → s.flags &&& 4 ≠ 0 →
       f.symbols[n]? = some sym → Edited.threaded sym = true → Means files i slot sym id → Next files i (s.index + LinkIndex.stride * slot) id
-  | group {slot b f t x y} : files[slot]? = some b → readInfoAs 8 1 b = .ok f → t ∈ f.sections.toList → t.kind = 17 → x ∈ Edited.membersOf b t →
-      y ∈ Edited.membersOf b t → Next files i (x + LinkIndex.stride * slot) (y + LinkIndex.stride * slot)
+  | group {slot b f t x y} : files[slot]? = some b → readInfoAs 8 1 b = .ok f → t ∈ f.sections.toList → t.kind = 17 → x ∈ groupMembers b t →
+      y ∈ groupMembers b t → Next files i (x + LinkIndex.stride * slot) (y + LinkIndex.stride * slot)
   | ordered {slot b f s} : files[slot]? = some b → readInfoAs 8 1 b = .ok f → s ∈ f.sections.toList → s.flags &&& 0x80 ≠ 0 →
       Next files i (s.link + LinkIndex.stride * slot) (s.index + LinkIndex.stride * slot)
 

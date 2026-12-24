@@ -70,7 +70,7 @@ def aliases (m : Machine) (static : Bool) (name : String) : List String := List.
 
 /-- Everything to place, inputs first. Unwind records stay together up to
 the zero word that ends them. -/
-def membersOf (p : Plan) (made : Array OutputSection) : Array Member := Id.run do
+def groupMembers (p : Plan) (made : Array OutputSection) : Array Member := Id.run do
   let mut out := #[]
   let mut frames := false
   for i in [:p.atoms.size] do

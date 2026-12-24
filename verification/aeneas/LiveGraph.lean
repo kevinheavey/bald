@@ -23,7 +23,7 @@ structure Follows (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ
   uses : ∀ file old f q s n, Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList → q.info = s.index →
     s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → ∀ sym ∈ Edited.symbolsOf old q, sym ≠ 0 → Leads us b file sym n → Real us n →
       edges (file,s.index) n
-  group : ∀ file old f t, Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → ∀ sec ∈ Edited.membersOf old t, ∀ sec' ∈ Edited.membersOf old t,
+  group : ∀ file old f t, Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → ∀ sec ∈ groupMembers old t, ∀ sec' ∈ groupMembers old t,
     Relation.ReflTransGen edges (file,sec) (file,sec')
   ordered : ∀ file old f s, Holds raw file old f → s ∈ f.sections.toList → s.flags &&& 0x80 ≠ 0 → s.link ≠ 0 → edges (file,s.link) (file,s.index)
 
@@ -35,9 +35,6 @@ structure Linking (x : Settings) (d : Demand) (raw : List ByteArray) (us : List 
   unwrapped : x.finish.wrap.isEmpty = true
   decoded : Decoded d opt i ps
   bound : Bound d raw us m b opt i ps
-  /-- The object with the note for a build ID refers to nothing. -/
-  noted : ∀ n, m.note = some n → ∀ p ∈ ps, p.block.object.fileSlot = some n → (∀ a ∈ p.block.sites, a.key = none) ∧ p.block.markers = [] ∧
-    p.block.linkOrder = none ∧ ∀ g ∈ p.block.object.sectionGroups, p.block.id ∉ g.sections
 
 variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ} {opt : LinkOptions}
   {i : Input} {ps : List Part}
@@ -308,6 +305,63 @@ theorem Linking.leads (h : Linking x d raw us m b opt i ps) {ms : List ByteArray
     case h_4 => exact (part e found (found' e found)).elim
     all_goals exact (part e found (found' e found).2).elim
 
+/-- The object with the note for a build ID refers to nothing. -/
+theorem Linking.noted (h : Linking x d raw us m b opt i ps) {ms : List ByteArray}
+    (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms) {idx : Nat} (note : m.note = some idx)
+    {new : ByteArray} (there : (d.request.regular ++ ms)[idx]? = some new) {g : FileInfo} {t : Objects.Section} {p : Part}
+    (from_ : Sources.FromSection d.reading idx new g t p) :
+    (∀ a ∈ p.block.sites, a.key = none) ∧ p.block.markers = [] ∧ ∀ g ∈ p.block.object.sectionGroups, p.block.id ∉ g.sections := by
+  obtain ⟨new',id,there',_,reads⟩ := h.same.identity _ ⟨ms,members,rfl⟩ idx note
+  obtain rfl := Option.some.inj (there.symm.trans there')
+  unfold LinkFinish.noteReads at reads
+  rw [from_.read] at reads
+  simp only [Bool.and_eq_true] at reads
+  obtain ⟨⟨_,others⟩,one⟩ := reads
+  obtain ⟨t₁,at_,one⟩ := (Option.any_eq_true _ _).mp one
+  simp only [Bool.and_eq_true] at one
+  have others (s : Objects.Section) (ms : s ∈ g.sections.toList) : s.index ≤ 1 ∨ s.flags &&& 2 = 0 ∧ s.kind ≠ 17 := by
+    obtain ⟨k,lt,eq⟩ := List.getElem_of_mem ms
+    have := Array.all_eq_true.mp others k (by simpa using lt)
+    rw [show g.sections[k]'(by simpa using lt) = s from by simpa using eq] at this
+    simpa using this
+  have positive : t.index ≠ 0 := by
+    have := from_.lasting
+    unfold Edited.lasting at this
+    simp only [Bool.and_eq_true,bne_iff_ne] at this
+    exact this.1.1.1
+  have is : t.index = 1 := by
+    rcases others t from_.here with low | ⟨off,_⟩
+    · omega
+    · exact absurd off from_.loaded
+  have same : t = t₁ := by
+    have := (numbered from_.read from_.here).2.1
+    rw [is,at_] at this
+    exact (Option.some.inj this).symm
+  subst same
+  have none_ : rowOffsets g t = [] := by
+    have empty : tablesFor g t = [] := by simpa using one.1.2
+    unfold rowOffsets
+    rw [show offsetsOf (tablesFor g t) = [] by rw [empty]; rfl]
+  refine ⟨fun a ma => ?_,?_,fun s ms inside => ?_⟩
+  · cases named : a.key with
+    | none => rfl
+    | some k =>
+      obtain ⟨pos,mem,_⟩ := (from_.sites a ma).2 k named
+      rw [none_] at mem; cases mem
+  · refine List.eq_nil_iff_forall_not_mem.mpr fun k mk => ?_
+    obtain ⟨pos,mem,_⟩ := from_.markers k mk
+    rw [none_] at mem; cases mem
+  · obtain ⟨w,mw,kind,_⟩ := from_.groups s ms
+    rcases others w mw with low | ⟨_,no⟩
+    · have := input_extent from_.read mw (by omega)
+      have eq := (numbered from_.read mw).2.1
+      rw [show w.index = t.index by omega,(numbered from_.read from_.here).2.1] at eq
+      obtain rfl := Option.some.inj eq
+      have := one.1.1.1.1
+      rw [kind] at this
+      cases this
+    · exact no kind
+
 /-- A selected part that refers to something is a section of a file of Bald. -/
 theorem Linking.source (h : Linking x d raw us m b opt i ps) {ms : List ByteArray} {xs : List Absolute}
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms)
@@ -330,7 +384,7 @@ theorem Linking.source (h : Linking x d raw us m b opt i ps) {ms : List ByteArra
     obtain rfl := Except.ok.inj (from_.read.symm.trans copy.read)
     obtain ⟨s,_,_,_,_,is,real⟩ := copy.section from_.here from_.lasting
     exact ⟨_,real,from_.id.trans is⟩
-  · obtain ⟨none_,empty,_,alone⟩ := h.noted idx note q mem from_.slot
+  · obtain ⟨none_,empty,alone⟩ := h.noted members note (List.mk_mem_indexed_iff_getElem?.mp member) from_
     rcases refers with ⟨a,ma,ne⟩ | ne | ⟨g,mg,inside⟩
     · exact absurd (none_ a ma) ne
     · exact absurd empty ne
