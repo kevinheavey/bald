@@ -217,7 +217,7 @@ structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Matc
   distinct : (m.slots ++ m.note.toList).Nodup
   same : ∀ files : List ByteArray, Contents d files → ∀ (k : Nat) b n, raw[k]? = some b → m.slots[k]? = some n →
     ∃ new, files[n]? = some new ∧ Prepared x.finish b new ∧
-      ∀ f g, Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Relr.Elf.Objects.readInfoAs 8 1 new = .ok g → Edited.Moved b new f g (m.place k) (m.symbol k)
+      ∀ f g, Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Relr.Elf.Objects.readInfoAs 8 1 new = .ok g → Edited.Moved x.finish.wrap b new f g (m.place k) (m.symbol k)
   small : ∀ file sec, sec < 2^32 → m.place file sec < 2^32
   selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔
     n ∈ m.slots ∨ m.note = some n

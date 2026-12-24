@@ -15,6 +15,15 @@ def wrapped (names : List Name) (n : Name) : Name :=
 def Symbol.wrap (names : List Name) (s : Symbol) : Symbol :=
   if s.isLocal || s.defined then s else {s with name := wrapped names s.name}
 
+/-- How far a visibility limits a symbol: default, protected, hidden, internal. -/
+def strictness (other : Nat) : Nat := match other%4 with | 0 => 0 | 3 => 1 | 2 => 2 | _ => 3
+
+/-- An entry that takes the place of another. A reference is strong if one of the two is, and a definition stays as it is. The stricter
+visibility holds, as in GNU ld. -/
+def Symbol.join (s t : Symbol) : Symbol := {s with
+  info := if !s.defined && s.info/16 == 2 && t.info/16 == 1 then s.info%16+16 else s.info
+  other := if strictness s.other < strictness t.other then s.other/4*4 + t.other%4 else s.other}
+
 /-- Renaming can leave two entries for one name, such as `__wrap_foo` in the
 file that defines it and refers to `foo`. Send every relocation to the first
 entry, or to the definition if there is one. -/
@@ -31,7 +40,11 @@ def Object.unify (o : Object) : Object := Id.run do
     | none => i
   -- A replaced entry keeps its position but no longer names anything.
   let spare : Symbol := {name := .empty, info := 0, sect := absolute}
-  let symbols := o.symbols.mapIdx fun i s => if target i == i then s else spare
+  let joined := (List.range o.symbols.size).foldl (init := o.symbols) fun a i =>
+    if target i == i then a else match o.symbols[i]? with
+      | some s => a.modify (target i) (·.join s)
+      | none => a
+  let symbols := joined.mapIdx fun i s => if target i == i then s else spare
   return {o with
     symbols
     sections := o.sections.map fun s =>
@@ -53,8 +66,11 @@ def Object.detach (names : List Name) (o : Object) : Object := Id.run do
   return {o with symbols, sections := o.sections.map fun s =>
     {s with relocs := s.relocs.map fun r => {r with sym := moved.getD r.sym r.sym}}}
 
-def Object.wrap (names : List Name) (o : Object) : Object :=
-  let o' := {o with symbols := o.symbols.map (Symbol.wrap names)}
+/-- In LLD a renamed reference also loses its visibility. -/
+def Object.wrap (names : List Name) (o : Object) (lld : Bool := false) : Object :=
+  let o' := {o with symbols := o.symbols.map fun s : Symbol =>
+    let t := s.wrap names
+    if lld && t.name != s.name then {t with other := t.other/4*4} else t}
   if o'.symbols == o.symbols then o else o'.unify
 
 /-- Hidden definitions bind inside the output and are never exported.

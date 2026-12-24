@@ -194,12 +194,11 @@ the reference define this, so options, archive searches and COMDAT choices
 are part of the claim. Its inputs can have extra local symbols, which mark
 the place of debug information, and one more object with the note for a
 build ID. With --icf each linker chooses which functions share their code,
-so the claim leaves it out. --wrap joins symbols, which
-`Edited.Moved` does not describe yet. -/
+so the claim leaves it out. -/
 inductive Asks (files : Files) (args : List String) : Demand → Prop
   | intro {words s src script p r mode} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words →
       levels words → (interpret args : Snapshot State).run files = .ok s →
-      (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none ∧ s.job.finish.wrap = [] →
+      (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       (s.job.read : Snapshot _).run files = .ok (src,script) → Flat src.files →
       (s.job.prepare : Snapshot Planned).run files = .ok p →
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
