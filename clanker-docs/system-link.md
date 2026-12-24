@@ -819,6 +819,28 @@ at the given address, with padding. LLD places the sections without an address b
 base. We use the order of GNU ld in both modes. LLD 22 refuses an address below the image base, which is 0x200000 by default. LLD 18, Bald and we
 take it. GNU ld refuses to move `.tdata` away from `.tbss`, and we don't.
 
+### Without pages
+
+`-n` (`--nmagic`) and `-N` (`--omagic`) are for boot code, which no loader maps page by page. Neither loads the headers, nor protects
+RELRO, and the file has no padding for pages. These links use the default script above, or that of the command.
+
+| | `-n` | `-N` |
+|---|---|---|
+| Code and read-only data | One segment, not writable | One writable segment with the data |
+| Data | On another page, but next in the file | Right behind |
+| With a script | The sections stay where it puts them | Also, but code is writable, and sections less than a page apart share a segment |
+
+Both search only for archives from there on, as after `-Bstatic`. In GNU ld's mode, the last of `-n`, `-N` and `--no-omagic`
+counts, and in LLD's `-N` wins. `--no-omagic` does not bring libraries back.
+
+The linkers differ in how `-n` is mapped, and we follow none of them exactly. GNU ld makes one segment that is writable and executable, although its
+manual calls the text read-only. LLD makes one for each permission, on the same page, so Linux cannot start the program. Ours keep the permissions
+of LLD, and the pages of GNU ld. File offsets agree with addresses modulo 4 KiB, as in Bald, so Linux starts a program even with `-Ttext`, but the
+alignment in the program header is only that of the sections.
+
+In GNU ld's mode a dynamic program is an error, because its loader reads the headers. LLD writes one, and it crashes. A static glibc also reads them, so
+it cannot be linked with these options here or in GNU ld.
+
 [The test](../verification/system_link_placed.py) compares all four linkers. The theorems about a script (`asserted`, `assigned`) speak of the
 script with these addresses in it. `Asks` leaves out links with these options.
 

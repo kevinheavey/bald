@@ -34,6 +34,16 @@ inductive Orphans where
   | place | warn | refuse | discard
   deriving DecidableEq, Repr, Inhabited
 
+/-- How the parts of the image lie in memory. -/
+inductive Magic where
+  /-- Parts with different permissions have pages of their own. The headers are loaded. -/
+  | demand
+  /-- `-n`: the image has no headers and no padding in the file. Data is on another page than code. -/
+  | nmagic
+  /-- `-N`: data follows the code directly, and code is writable. -/
+  | omagic
+  deriving DecidableEq, Repr, Inhabited
+
 structure Options where
   /-- No shared library can join. -/
   fixed : Bool := false
@@ -98,6 +108,7 @@ structure Options where
   /-- Addresses that the command gives to output sections, the last one first. Only layouts by a script follow
   them. A comparison without a script checks them in the other file. -/
   starts : List (String × Nat) := []
+  magic : Magic := .demand
   copies : Bool := true
   /-- A weak name that nothing defines is null, instead of left to the loader. -/
   weakNull : Bool := false

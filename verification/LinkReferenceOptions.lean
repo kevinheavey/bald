@@ -104,6 +104,7 @@ def State.finishing (s : State) (f : LinkFinish.Options → LinkFinish.Options) 
   s.link fun j => {j with finish := f j.finish}
 /-- Set bits of DT_FLAGS_1. -/
 def State.mark (s : State) (bits : Nat) := s.loading fun l => {l with flags := l.flags ||| bits}
+def State.packed (s : State) (magic : SystemLink.Magic) := s.loading ({· with magic})
 def State.missing (s : State) (f : Missing → Missing) := s.loading fun l => {l with missing := f l.missing}
 /-- Whether undefined names in objects are errors in every kind of output, or in none. The last option wins. -/
 def State.undefined (s : State) (refuse : Bool) :=
@@ -215,6 +216,12 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "static" | "Bstatic" | "dn" | "non_shared" =>
     flag fun s => {s with flags.static := true, leading := s.leading || s.fresh}
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
+  -- Both also search only for archives. In LLD, -N wins over -n in any order.
+  | "nmagic" => flag fun s => {s.packed (if s.job.loading.magic == .omagic && s.job.options.flavor == some .lld then .omagic else .nmagic) with
+      flags.static := true}
+  | "omagic" => flag fun s => {s.packed .omagic with flags.static := true}
+  | "no-nmagic" => flag fun s => if s.job.loading.magic == .nmagic then s.packed .demand else s
+  | "no-omagic" => flag fun s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
   | "no-dynamic-linker" => flag ({· with dynamicLinker := false})
   | "as-needed" => flag ({· with flags.asNeeded := true})
   | "no-as-needed" => flag ({· with flags.asNeeded := false})
@@ -468,7 +475,7 @@ def short : List (Char × String) :=
 def shortNullary : List (String × String) :=
   [("-E","export-dynamic"),("-(","start-group"),("-)","end-group"),("-s","strip-all"),
    ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals"),
-   ("-r","relocatable"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
+   ("-r","relocatable"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-w","w"),("-V","V"),("-g","g")]
 
 /-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/

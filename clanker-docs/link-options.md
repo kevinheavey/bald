@@ -19,7 +19,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
-`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `Ttext` `Tdata` `Tbss` `section-start` `T` `script` `orphan-handling` `version` `z`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
@@ -54,6 +54,7 @@ Details that differ from GNU ld or LLD:
   static executables, `--orphan-handling` needs a script.
 - `-Ttext`, `-Tdata`, `-Tbss` and `--section-start` [put a section at an address](system-link.md#addresses-on-the-command-line),
   with or without a script.
+- `-n` and `-N` [leave out pages and headers](system-link.md#without-pages). `-n` keeps code and data in separate segments, unlike GNU ld.
 - `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
   and has no script.
 - `--fatal-warnings` turns `--warn-unresolved-symbols` and the warning about `--package-metadata` into errors, unless `-w`
@@ -69,7 +70,7 @@ Details that differ from GNU ld or LLD:
 These cannot change what a program does. A few would only change its speed.
 
 The output already has this form, or the option asks for a default: `EL` `Qy` `check-sections` `secure-plt`
-`no-check-sections` `no-omagic` `no-nmagic` `rosegment` `no-rosegment` `xosegment` `no-xosegment`
+`no-check-sections` `rosegment` `no-rosegment` `xosegment` `no-xosegment`
 `relax` `no-relax` `strip-discarded` `no-strip-discarded` `ctors-in-init-array`
 `no-copy-dt-needed-entries` `no-add-needed` `ld-generated-unwind-info` `no-ld-generated-unwind-info`
 `disable-linker-version` `no-android-memtag-note`
@@ -141,7 +142,7 @@ linker's file does accept `--compress-debug-sections=zstd`, `-z retpolineplt`, a
 `--strip-all` with `--emit-relocs`.
 
 Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
-`dT` `default-script` `N` `omagic` `n` `nmagic` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
+`dT` `default-script` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
 `physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `unique` `split-by-file`
 `split-by-reloc` `split-stack-adjust-size` `enable-non-contiguous-regions` `discard-section`
 `no-discard-section` `shuffle-sections` `reverse-sections` `randomize-section-padding` `mri-script`

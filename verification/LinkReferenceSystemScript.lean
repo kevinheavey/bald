@@ -5,9 +5,12 @@ import SystemLink
 namespace LinkReference.System
 open Relr.Dynamic LinkObjects
 
-/-- What INSERT adds to when no script has a SECTIONS command of its own, and what -Ttext and its relatives change.
+/-- What INSERT adds to when no script has a SECTIONS command of its own, and what -Ttext, -n and -N change.
 Sections that it does not name find a place beside similar ones. -/
-def standard (base : Nat) : String := s!"
+def standard (base : Nat) (magic : SystemLink.Magic := .demand) : String :=
+  let page := if magic == .demand then ". = ALIGN(CONSTANT(MAXPAGESIZE));" else ""
+  let data := if magic == .omagic then "" else ". = DATA_SEGMENT_ALIGN(CONSTANT(MAXPAGESIZE), CONSTANT(COMMONPAGESIZE));"
+  s!"
   SECTIONS \{
     PROVIDE(__executable_start = {base}); . = {base} + SIZEOF_HEADERS;" ++ "
     .interp : { *(.interp) }
@@ -22,19 +25,19 @@ def standard (base : Nat) : String := s!"
     .gnu.version_r : { *(.gnu.version_r) }
     .rela.dyn : { *(.rela.dyn) }
     .rela.plt : { *(.rela.plt) *(.rela.iplt) }
-    . = ALIGN(CONSTANT(MAXPAGESIZE));
+    " ++ page ++ "
     .init : { KEEP(*(.init)) }
     .plt : { *(.plt) }
     .plt.sec : { *(.plt.sec) }
     .text : { *(.text .text.* .gnu.linkonce.t.*) }
     .fini : { KEEP(*(.fini)) }
     PROVIDE(__etext = .); PROVIDE(_etext = .); PROVIDE(etext = .);
-    . = ALIGN(CONSTANT(MAXPAGESIZE));
+    " ++ page ++ "
     .rodata : { *(.rodata .rodata.* .gnu.linkonce.r.*) }
     .eh_frame_hdr : { *(.eh_frame_hdr) }
     .eh_frame : { KEEP(*(.eh_frame)) }
     .gcc_except_table : { *(.gcc_except_table .gcc_except_table.*) }
-    . = DATA_SEGMENT_ALIGN(CONSTANT(MAXPAGESIZE), CONSTANT(COMMONPAGESIZE));
+    " ++ data ++ "
     .tdata : { *(.tdata .tdata.* .gnu.linkonce.td.*) }
     .tbss : { *(.tbss .tbss.* .gnu.linkonce.tb.*) }
     .preinit_array : { PROVIDE_HIDDEN(__preinit_array_start = .); KEEP(*(.preinit_array)) PROVIDE_HIDDEN(__preinit_array_end = .); }
