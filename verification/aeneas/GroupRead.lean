@@ -38,7 +38,7 @@ def Ids (σ : Type) [Foreign σ] [Calls σ] : Prop :=
   ∀ s t, bytemuck.cast_slice (σ := σ) (bytemuck.no_uninit.NoUninit.Blanket U32.Insts.BytemuckPodPod)
     (bytemuck.anybitpattern.AnyBitPattern.Blanket bald_input_types.SectionId.Insts.BytemuckPodPod) s = ok t → t.val.map (·.val) = s.val.map (·.val)
 
-theorem hashed_ok {keys} {names : Slice Std.U8} {off m} (h : hashed (σ := σ) keys names off = ok m) : Hashed keys names off m := by
+theorem hashed_ok {keys} {names : Slice Std.U8} {off m} (h : hashed keys names off = ok m) : Hashed keys names off m := by
   unfold hashed at h
   peel h with r hash
   obtain ⟨n,a,b⟩ := r
@@ -113,6 +113,7 @@ def Named (o : Object (σ := σ)) (i : Nat) (x : Sym) (y : Shdr) : Prop :=
     ∃ k : Nat, (if x.st_shndx.val = 0xffff then (o.symbols.shndx_ext.val[i]?.map (·.val)).getD 0xffff else x.st_shndx.val) = k ∧
       o.headers.sections.val[k]? = some y
 
+omit [Calls σ] in
 /-- The name that Bald hashes for a group, or the row that it takes from the relink cache. -/
 theorem signature_from {o : Object (σ := σ)} {n i row} (h : signature o n i = ok (.Ok row)) :
     (∃ c m, o.cached = some c ∧ c.val[n.val]? = some m ∧ m.h = row.h ∧ m.c = row.c ∧ m.len = row.len) ∨
@@ -212,6 +213,7 @@ def Cached (o : Object (σ := σ)) (n i : Std.Usize) : Prop :=
   ∀ c m, o.cached = some c → c.val[n.val]? = some m →
     ∃ row, signature {o with cached := none} n i = ok (.Ok row) ∧ m.h = row.h ∧ m.c = row.c ∧ m.len = row.len
 
+omit [Calls σ] in
 /-- The name whose hash Bald has for a group. -/
 theorem signature_ok {o : Object (σ := σ)} {n i row} (kept : Cached o n i) (h : signature o n i = ok (.Ok row)) :
     ∃ x, o.symbols.symbols.val[i.val]? = some x ∧ x.st_name.val < o.symbols.strtab.val.length ∧
@@ -337,7 +339,7 @@ theorem read_group_ok (ids : Ids σ) {o : Object (σ := σ)} {n p kept g row}
 
 /-- What a row says about the name that it was made from. -/
 theorem spelled {look : BaldStage.Lookup} {keys} (law : Names look keys) {table : Slice Std.U8} {off m}
-    (h : Hashed (σ := σ) keys table off m) (small : table.val.length < 4294967296) :
+    (h : Hashed keys table off m) (small : table.val.length < 4294967296) :
     m.c.val = look.hash (BaldStage.text table off.val) ∧ m.len.val = (BaldStage.text table off.val).length ∧
       m.h.val % 16 = look.route (BaldStage.text table off.val) := by
   obtain ⟨n,run,length⟩ := h

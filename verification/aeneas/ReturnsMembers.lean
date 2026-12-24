@@ -229,7 +229,7 @@ local macro_rules | `(tactic| called) => `(tactic| exact compare_returns (by ass
 
 /-- The name of a section returns if its length was measured. -/
 theorem name_ok {lengths : Slice bald_input_types.SectionNameLength} {names : Slice Std.U8} {i : Std.Usize} {x : Shdr} (lt : i.val < lengths.val.length) :
-    Returns (standalone.closure.Insts.CoreOpsFunctionFnPairUsizeShared4ShdrShared1SliceU8.call (σ := σ) (lengths,names) (i,x)) := by
+    Returns (standalone.closure.Insts.CoreOpsFunctionFnPairUsizeShared4ShdrShared1SliceU8.call (lengths,names) (i,x)) := by
   unfold standalone.closure.Insts.CoreOpsFunctionFnPairUsizeShared4ShdrShared1SliceU8.call bald_input_types.SectionNameLength.get
   dsimp only [Std.uncurry]
   refine step (slot_there lt) fun k _ => ?_
@@ -245,18 +245,18 @@ theorem name_ok {lengths : Slice bald_input_types.SectionNameLength} {names : Sl
 /-- The test of one section. -/
 abbrev test (lengths : Slice bald_input_types.SectionNameLength) (names : Slice Std.U8) (text i : Std.Usize) (x : Shdr) :=
   bald_input_facts.symbol_features.standalone_function.closure_1.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared3ShdrBool.call_mut
-    (standalone.closure.Insts.CoreOpsFunctionFnPairUsizeShared4ShdrShared1SliceU8 (σ := σ)) ((lengths,names),text) (i,x)
+    (standalone.closure.Insts.CoreOpsFunctionFnPairUsizeShared4ShdrShared1SliceU8) ((lengths,names),text) (i,x)
 
 theorem test_returns {lengths : Slice bald_input_types.SectionNameLength} {names : Slice Std.U8} {text i : Std.Usize} {x : Shdr}
-    (lt : i.val < lengths.val.length) : Returns (test (σ := σ) lengths names text i x) := by
-  have named := name_ok (σ := σ) (names := names) (x := x) lt
+    (lt : i.val < lengths.val.length) : Returns (test lengths names text i x) := by
+  have named := name_ok (names := names) (x := x) lt
   unfold test bald_input_facts.symbol_features.standalone_function.closure_1.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared3ShdrBool.call_mut
   dsimp only [Std.uncurry,standalone.closure.Insts.CoreOpsFunctionFnPairUsizeShared4ShdrShared1SliceU8]
   through
 
 omit [Quiet σ] in
 theorem test_keeps {lengths : Slice bald_input_types.SectionNameLength} {names : Slice Std.U8} {text i : Std.Usize} {x : Shdr} {r}
-    (h : test (σ := σ) lengths names text i x = ok r) : r.2 = ((lengths,names),text) := by
+    (h : test lengths names text i x = ok r) : r.2 = ((lengths,names),text) := by
   unfold test bald_input_facts.symbol_features.standalone_function.closure_1.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared3ShdrBool.call_mut at h
   dsimp only [Std.uncurry] at h
   repeat' first
@@ -276,7 +276,7 @@ theorem contains_returns {s : Slice Std.U8} {x} : Returns (core.slice.Slice.cont
 omit [Quiet σ] in
 theorem code_returns {o c} : Returns (core.option.Option.is_some_and
     (bald_input_facts.symbol_features.standalone_function.closure.Insts.CoreOpsFunctionFnOnceTupleShared3ShdrBool
-      (standalone.closure.Insts.CoreOpsFunctionFnPairUsizeShared4ShdrShared1SliceU8 (σ := σ))) o c) := by
+      (standalone.closure.Insts.CoreOpsFunctionFnPairUsizeShared4ShdrShared1SliceU8)) o c) := by
   unfold core.option.Option.is_some_and
   cases o with
   | none => exact value
@@ -290,7 +290,7 @@ local macro_rules | `(tactic| called) => `(tactic| exact code_returns)
 /-- `standalone` returns if there is a global and the name of each section was measured. -/
 theorem standalone_returns {t : bald_input_parse_tables.SymbolTables} {hs : bald_input_parse_tables.Headers}
     {lengths : Slice bald_input_types.SectionNameLength} {row} (some_ : t.first_global.val < t.symbols.val.length)
-    (sized : lengths.val.length = hs.sections.val.length) : Returns (standalone (σ := σ) t hs lengths row) := by
+    (sized : lengths.val.length = hs.sections.val.length) : Returns (standalone t hs lengths row) := by
   unfold standalone
   refine step (slot_there some_) fun x _ => ?_
   refine either (fun _ => ?_) (fun _ => value)
@@ -302,8 +302,8 @@ theorem standalone_returns {t : bald_input_parse_tables.SymbolTables} {hs : bald
   cases same iter
   cases same enum
   exact all_returns (l := hs.sections) (fun i x lt => by
-    obtain ⟨r,eq⟩ := test_returns (σ := σ) (lengths := lengths) (names := hs.shstrtab) (x := x) (by rw [sized]; exact lt)
-    show Std.WP.spec (test (σ := σ) lengths hs.shstrtab _ i x) _
+    obtain ⟨r,eq⟩ := test_returns (lengths := lengths) (names := hs.shstrtab) (x := x) (by rw [sized]; exact lt)
+    show Std.WP.spec (test lengths hs.shstrtab _ i x) _
     rw [eq]
     exact (Std.WP.spec_ok _).mpr (test_keeps eq)) ⟨rfl,rfl⟩
 

@@ -138,6 +138,7 @@ theorem names_inside {d : Slice Std.U8} {f : FileInfo} {l : List Shdr} {scan : S
         omega
       · omega
 
+omit [Calls σ] in
 /-- The signature has a fault only if it is no symbol. -/
 theorem signature_refuses {o : Object (σ := σ)} {n i e}
     (names : ∀ (k : Nat) x, o.symbols.symbols.val[k]? = some x → x.st_name.val < o.symbols.strtab.val.length)

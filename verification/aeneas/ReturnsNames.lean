@@ -17,9 +17,9 @@ variable {σ : Type} [Foreign σ] [Calls σ] [Quiet σ]
 def Inside (names : Slice Std.U8) (l : List Sym) : Prop := ∀ x ∈ l, x.st_name.val < names.val.length
 
 theorem row_returns {keys} {names : Slice Std.U8} {x : Sym} (h : x.st_name.val < names.val.length) :
-    Returns (global_row (σ := σ) keys names x) := by
+    Returns (global_row keys names x) := by
   unfold global_row
-  refine step (Quiet.bald_input_name_c_str_hash2 _ _ _ h) fun r _ => ?_
+  refine step lookup_returns fun r _ => ?_
   obtain ⟨n,a,b⟩ := r
   refine step value fun _ _ => step value fun _ _ => ?_
   over _f _e
@@ -33,7 +33,7 @@ theorem store_returns {T : Type} {s : Slice T} {i : Std.Usize} {x} (h : i.val < 
 
 theorem hash_loop_returns {keys} {names : Slice Std.U8} {globals : Slice Sym} {it} {rows : Slice GsymMeta} (at_ : Before globals 0 it)
     (inside : Inside names globals.val) (size : globals.val.length ≤ rows.val.length) :
-    Returns (hash_run_loop (σ := σ) it keys names rows) := by
+    Returns (hash_run_loop it keys names rows) := by
   unfold hash_run_loop
   refine looped (fun a => ∃ k, Before globals k a.1 ∧ globals.val.length ≤ a.2.val.length) (fun a => globals.val.length - a.1.iter.i)
     ?_ ?_ _ ⟨0,at_,size⟩
@@ -65,7 +65,7 @@ theorem hash_loop_returns {keys} {names : Slice Std.U8} {globals : Slice Sym} {i
 
 theorem hash_run_returns {keys} {names : Slice Std.U8} {globals : Slice Sym} {rows : Slice GsymMeta}
     (inside : Inside names globals.val) (size : rows.val.length = globals.val.length) :
-    Returns (hash_run (σ := σ) keys names globals rows) := by
+    Returns (hash_run keys names globals rows) := by
   unfold hash_run
   obtain ⟨⟨a,b⟩,run,_⟩ := Straight.result
     (core.slice.index.SliceIndexRangeToUsizeSlice.index_mut.step_spec ⟨Slice.len globals⟩ rows
@@ -87,7 +87,7 @@ theorem each_returns {α β : Type} {f : α → Result β} : ∀ {xs : List α},
 
 theorem hash_globals_returns {par keys} {names : Slice Std.U8} {globals : Slice Sym} {rows : Slice GsymMeta}
     (inside : Inside names globals.val) (size : rows.val.length = globals.val.length) :
-    Returns (hash_globals (σ := σ) par keys names globals rows) := by
+    Returns (hash_globals par keys names globals rows) := by
   unfold hash_globals
   dsimp only
   split
@@ -175,10 +175,11 @@ theorem rest_returns {T : Type} {s : Slice T} {a : Std.Usize} (h : a.val ≤ s.v
   · rename_i no
     exact (no h).elim
 
+omit [Calls σ] [Quiet σ] in
 theorem fresh_returns {par storage keys} {t : SymbolTables} {heads} (inside : Inside t.strtab t.symbols.val)
     (first : t.first_global.val ≤ t.symbols.val.length)
     (alone : ∀ hs lengths row, heads = some (hs,lengths) → t.first_global.val < t.symbols.val.length →
-      Returns (standalone (σ := σ) t hs lengths row)) : Returns (fresh_metadata (σ := σ) par storage keys t heads) := by
+      Returns (standalone t hs lengths row)) : Returns (fresh_metadata (σ := σ) par storage keys t heads) := by
   unfold fresh_metadata
   refine step (rest_returns first) fun globals part => ?_
   have tail := tail_ok part
@@ -205,7 +206,7 @@ theorem fresh_returns {par storage keys} {t : SymbolTables} {heads} (inside : In
 theorem metadata_returns {par storage keys} {t : SymbolTables} {lookup heads ready} (inside : Inside t.strtab t.symbols.val)
     (first : t.first_global.val ≤ t.symbols.val.length)
     (alone : ∀ hs lengths row, heads = some (hs,lengths) → t.first_global.val < t.symbols.val.length →
-      Returns (standalone (σ := σ) t hs lengths row)) :
+      Returns (standalone t hs lengths row)) :
     Returns (global_symbol_metadata (σ := σ) par storage keys t lookup heads ready) := by
   unfold global_symbol_metadata
   refine either (fun _ => value) (fun _ => ?_)

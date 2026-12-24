@@ -1,4 +1,5 @@
 import ReturnsSections
+import NamesHashed
 
 /-! Small functions of the object parser return: the search for `@`, the second symbol table, the classes of a version script,
 the tables of a relink cache and the string tables of stabs. -/
@@ -11,6 +12,11 @@ open core.iter.adapters.enumerate (Enumerate)
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 variable {σ : Type} [Foreign σ] [Calls σ] [Quiet σ]
+
+omit [Foreign σ] [Calls σ] [Quiet σ] in
+theorem lookup_returns {keys t off} : Returns (bald_input_name.c_str_hash2 keys t off) := by
+  obtain ⟨found,route,confirm,run,_⟩ := lookup_ok keys t off
+  exact ⟨_,run⟩
 
 /-- One step over the numbered elements of a slice. -/
 theorem numbered_yields {T : Type} {l : Slice T} {k it} (at_ : Before l k it) :

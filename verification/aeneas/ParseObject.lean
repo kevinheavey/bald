@@ -34,13 +34,13 @@ theorem same_kind {x y : Shdr} (h : y = x ∨ Repaired x y) :
     exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 /-- The keys for hashing names, which a link keeps for all its objects. -/
-def KeysOf (storage : bald_input_storage.LinkStorage (σ := σ)) (keys : bald_input_name.NameHashKeys (σ := σ)) : Prop :=
+def KeysOf (storage : bald_input_storage.LinkStorage (σ := σ)) (keys : bald_input_name.NameHashKeys) : Prop :=
   ∃ owner hashing, bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref storage = ok owner ∧
     bald_arena_core.StorageOwner.name_hash owner = ok hashing ∧ bald_input_name.NameHashContext.keys hashing = ok keys
 
 /-- How the parser read the section groups of the object `u`. -/
 structure GroupsOf (storage : bald_input_storage.LinkStorage (σ := σ)) (d : Slice Std.U8) (scan : SectionScan) (t : SymbolTables)
-    (keys : bald_input_name.NameHashKeys (σ := σ)) (lookup : CacheLookup) (u : bald_input_types.ObjectFile (σ := σ))
+    (keys : bald_input_name.NameHashKeys) (lookup : CacheLookup) (u : bald_input_types.ObjectFile (σ := σ))
     (o : bald_input_parse_groups.Object (σ := σ)) (record : Bool) (ct : bald_input_parse_groups.ComdatTables) : Prop where
   hashing : KeysOf storage keys
   storage : o.storage = storage

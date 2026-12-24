@@ -9,7 +9,6 @@ namespace bald_input_parse
 class Quiet (σ : Type) [Foreign σ] [Calls σ] : Prop where
   bald_arena_core_StorageOwner_name_hash : ∀ x0, Returns (bald_arena_core.StorageOwner.name_hash (σ := σ) x0)
   bald_input_cache_state_CacheRecorder_is_enabled : ∀ x0, Returns (bald_input_cache_state.CacheRecorder.is_enabled (σ := σ) x0)
-  bald_input_name_c_str_hash2 : ∀ keys names off, off.val < names.val.length → Returns (bald_input_name.c_str_hash2 (σ := σ) keys names off)
   bald_input_name_NameHashContext_keys : ∀ x0, Returns (bald_input_name.NameHashContext.keys (σ := σ) x0)
   bald_input_parse_groups_is_aligned : ∀ x0, Returns (bald_input_parse_groups.is_aligned (σ := σ) x0)
   bald_input_parse_tables_advise_heap : ∀ x0 x1 x2, Returns (bald_input_parse_tables.advise_heap (σ := σ) x0 x1 x2)
@@ -32,8 +31,6 @@ class Quiet (σ : Type) [Foreign σ] [Calls σ] : Prop where
   class_of : ∀ c s, Returns (class_of (σ := σ) c s)
   section_sizes : ∀ x0 x1, Returns (section_sizes (σ := σ) x0 x1)
   bald_input_cache_state_incremental_enabled : ∀ x0, Returns (bald_input_cache_state.incremental_enabled (σ := σ) x0)
-  /-- The search for a zero byte stays inside the text. -/
-  nul_len : ∀ s, ∃ n, bald_input_name.nul_len (σ := σ) s = ok n ∧ n.val ≤ s.val.length
   /-- Only the addends of a big-endian file need this. -/
   rotate : ∀ (s : Slice Std.U8) (n : Std.Usize), n.val ≤ s.val.length → Returns (core.slice.Slice.rotate_right (σ := σ) s n)
   stream : ∀ s, Returns (bald_input_decompress.Stream.decode (σ := σ) s)

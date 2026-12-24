@@ -168,7 +168,7 @@ theorem globals_hashed {storage options} {d : Slice Std.U8} {hs scan t keys look
 /-- Bald keeps the section groups that the reference reads, with its names and in its order, with any options except lld's. -/
 theorem object_file_groups {look : BaldStage.Lookup} (layouts : Layouts σ) (ids_ : Ids σ) {par storage options} {nm : Str}
     {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false)
-    (law : ∀ keys, Names (σ := σ) look keys)
+    (law : ∀ keys, KeysOf (σ := σ) storage keys → Names look keys)
     (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (cache : CacheHolds storage a) (before : ScanHolds storage options a)
     (small : d.val.length < 4294967296) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
@@ -193,7 +193,7 @@ theorem object_file_groups {look : BaldStage.Lookup} (layouts : Layouts σ) (ids
     refine Nat.le_trans ((List.length_filter_le _ _).trans (by simp)) (?_ : a.sections.val.length ≤ _)
     omega
   have plain : (alloc.vec.Vec.deref scan.groups).val = scan.groups.val := by simp [alloc.vec.Vec.deref]
-  refine comdats_same layouts ids_ (law _) ob same_ reads small ⟨g.data,g.sections,g.shstrtab,g.symbols,?_⟩ ?_ (g.storage ▸ gnu_)
+  refine comdats_same layouts ids_ (law _ (by rw [g.keys]; exact g.hashing)) ob same_ reads small ⟨g.data,g.sections,g.shstrtab,g.symbols,?_⟩ ?_ (g.storage ▸ gnu_)
     plain (Nat.le_trans (Nat.mul_le_mul_right _ (by rw [plain]; exact fits)) roomy) g.run
   · rw [g.keys,g.globals]
     exact rows

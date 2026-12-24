@@ -70,9 +70,9 @@ theorem missing_returns {l : Slice Std.U32} {n : Std.Usize} (some_ : 1 ≤ n.val
 variable [Quiet σ]
 
 theorem hashed_returns {keys} {names : Slice Std.U8} {off} (h : off.val < names.val.length) :
-    Returns (hashed (σ := σ) keys names off) := by
+    Returns (hashed keys names off) := by
   unfold hashed
-  refine step (Quiet.bald_input_name_c_str_hash2 _ _ _ h) fun r _ => ?_
+  refine step lookup_returns fun r _ => ?_
   obtain ⟨n,a,b⟩ := r
   exact step value fun _ _ => value
 
@@ -107,6 +107,7 @@ theorem known_returns {o : Object (σ := σ)} {n i start} (globals : o.symbols.s
     have k_ : k.val = i.val - o.symbols.first_global.val := by diff less using le
     exact step (slot_there (by omega)) fun _ _ => kept
 
+omit [Calls σ] [Quiet σ] in
 theorem signature_returns {o : Object (σ := σ)} {n i} (globals : o.symbols.symbols.val.length ≤ o.symbols.first_global.val + o.globals.val.length)
     (names : ∀ x ∈ o.headers.sections.val, x.sh_name.val < o.headers.shstrtab.val.length) : Returns (signature (σ := σ) o n i) := by
   unfold signature
