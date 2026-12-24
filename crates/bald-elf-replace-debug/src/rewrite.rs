@@ -1,4 +1,4 @@
-use crate::{EMPTY_ABBREVIATIONS, Resolved, empty_frames, empty_names, empty_ranges, empty_units, jumps};
+use crate::{EMPTY_ABBREVIATIONS, Resolved, empty_frames, empty_names, empty_ranges, empty_units, jumps, types};
 use crate::{relocate, supported};
 use bald_elf_replace_elf::{Writes, span};
 use bald_elf_replace_image::Image;
@@ -180,6 +180,37 @@ fn kept_copies(
     whole.into_iter().filter_map(kept).collect()
 }
 
+/// Leave out of each object's `sections` the type units of which the image or
+/// an earlier object has a copy, and return them. A second one, before the compile unit whose
+/// lines it shares, keeps `addr2line` from naming inlined functions.
+fn drop_held_types<'n>(
+    image: &Image<'_>,
+    state: &State,
+    objects: &[(&Object<'n>, &Old)],
+    sections: &mut [Vec<usize>],
+    outputs: &mut Vec<Output<'n>>,
+) -> Result<Vec<Vec<usize>>, String> {
+    let mut held = None;
+    let mut dropped = vec![Vec::new(); objects.len()];
+    for (((object, _), own), dropped) in objects.iter().zip(sections).zip(&mut dropped) {
+        let units: Vec<(usize, u64)> =
+            own.iter().filter_map(|&i| types::grouped(object, i).map(|signature| (i, signature))).collect();
+        if units.is_empty() {
+            continue;
+        }
+        if held.is_none() {
+            let o = output(outputs, image, state, b".debug_info")?;
+            let (offset, size) = outputs[o].from;
+            let info = span(image.elf.data, offset, size).ok_or("the image's debug units are outside the file")?;
+            held = Some(types::held(info)?);
+        }
+        let held = held.get_or_insert_default();
+        dropped.extend(units.into_iter().filter(|&(_, signature)| !held.insert(signature)).map(|(i, _)| i));
+        own.retain(|i| dropped.binary_search(i).is_err());
+    }
+    Ok(dropped)
+}
+
 /// Rewrite the image's debug sections for `objects`, laid out by `plan`.
 /// Returns each object's new contributions, in its sections' order.
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
@@ -231,6 +262,7 @@ pub fn rewrite(
         })
         .collect();
     let mut outputs = Vec::new();
+    let dropped = drop_held_types(image, state, objects, &mut sections, &mut outputs)?;
     for ((_, old), &afresh) in objects.iter().zip(&afresh) {
         for (name, _, _) in gone(old, afresh) {
             output(&mut outputs, image, state, name)?;
@@ -358,9 +390,14 @@ pub fn rewrite(
             let (o, start) = starts[k][j];
             let mut bytes = (object.elf.bytes(i)).ok_or("a debug section is malformed")?.to_vec();
             relocate(par, object, i, &mut bytes, &resolve, tls, lld, dead_reloc)?;
-            own.push((object.section_name(i).to_vec(), start, bytes.len() as u64));
+            own.push((i, (object.section_name(i).to_vec(), start, bytes.len() as u64)));
             writes.put(outputs[o].offset + start, bytes);
         }
+        // An edit in place finds a section by its rank among those of its
+        // name: one left out is an empty contribution, which has no place.
+        own.extend(dropped[k].iter().map(|&i| (i, (object.section_name(i).to_vec(), 0, 0))));
+        own.sort_unstable_by_key(|&(i, _)| i);
+        let mut own: Contributions = own.into_iter().map(|(_, contribution)| contribution).collect();
         // Last, as an edit in place counts the object's own sections.
         for (o, start, bytes) in std::mem::take(&mut jumped[k]) {
             if !bytes.is_empty() {

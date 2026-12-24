@@ -28,6 +28,7 @@ mod elf_replace_overridden_debug;
 mod elf_replace_refused_edits;
 mod elf_replace_revived_debug;
 mod elf_replace_shared_libraries;
+mod elf_replace_type_units;
 mod files_replaced_during_links;
 mod folded_comdats;
 mod gap_targets;
