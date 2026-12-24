@@ -172,14 +172,14 @@ theorem Decoded.has (decoded : Decoded d opt i ps) (plain : opt.script = none) {
     exact belongs_ _
 
 /-- The part has the name, the flags and the size that the reference reads for a section of a selected file. -/
-def Shows (files : List ByteArray) (i : Input) (p : Part) : Prop :=
+def SectionIn (files : List ByteArray) (i : Input) (p : Part) : Prop :=
   ∃ k b f s st, some k ∈ (select i).map Object.fileSlot ∧ files[k]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧
     f.sections[sectionNames b]? = some st ∧ p.block.id = s.index + LinkIndex.stride * k ∧
     nameAt b st (Relr.Elf.number b (Relr.Elf.number b 40 8 + s.index*64) 4) = .ok p.name ∧
     s.flags = p.flags ∧ s.size = p.size ∧ (s.kind == 8) = p.zeroFill
 
-theorem Shows.described {files : List ByteArray} {i : Input} {p : Part} (h : Shows files i p) (loads : p.flags &&& 2 = 2) :
-    ∃ x, Contributes files i x ∧ Describes x p := by
+theorem SectionIn.described {files : List ByteArray} {i : Input} {p : Part} (h : SectionIn files i p) (loads : p.flags &&& 2 = 2) :
+    ∃ x, Contributes files i x ∧ SectionOf x p := by
   obtain ⟨k,b,f,s,st,selected,at_,read,here,strings,_,called,flags,size,zero⟩ := h
   exact ⟨⟨s,p.name,Relr.Elf.number b (Relr.Elf.number b 40 8 + 64*s.index + 48) 8⟩,
     ⟨k,b,f,st,selected,at_,read,Array.mem_toList_iff.mp here,by dsimp only; rw [flags,loads]; decide,strings,by rw [Nat.mul_comm 64]; exact called,rfl⟩,
@@ -194,7 +194,7 @@ theorem Offers.script {own : List Nat → Prop} (offers : Offers d own opt) (pla
 /-- **The reference leaves out only an empty input, one without permissions that matter, or one that `--gc-sections` drops.**
 Bald drops a section whose group lost, a section with SHF_EXCLUDE and unwind records before it bins the others. -/
 theorem Understood.left {s : Stages σ} {files args xs p} (u : Understood s files args d xs raw m p) {t : Target} (chosen : Selects d t)
-    {held : List ByteArray} (contents : Contents d held) {q : Part} (shows_ : Shows held t.job.source.input q) (loads : q.flags &&& 2 = 2)
+    {held : List ByteArray} (contents : Contents d held) {q : Part} (shows_ : SectionIn held t.job.source.input q) (loads : q.flags &&& 2 = 2)
     (keep : q.flags &&& 0x80000000 = 0) (code : isUnwind q.name = false)
     (won : ∃ file sec, file < p.files.length ∧ q.block.id = m.section file sec ∧ p.binding.dropped file sec = false)
     (own : ∀ r ∈ t.job.parts ++ t.tls, r.block.id = q.block.id → q = r) (out : q ∉ t.job.parts ++ t.tls) :
