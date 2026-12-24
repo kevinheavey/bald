@@ -286,7 +286,7 @@ private abbrev after (lld : Bool) (s : OutputSection) (first : Result Key) : Res
       then
         do
         let b ← ifunc_slots s.name
-        if b then ok 2#u8 else ok tie
+        if b then ok 3#u8 else ok tie
       else ok tie
     else ok tie
   let i ← bald_layout_default_names.small_rank s.name 62#u16 lld rank
