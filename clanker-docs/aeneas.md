@@ -2521,6 +2521,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
   `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics, the version script,
   `DynamicList`, the list of definitions and the settings for formats. The theorems do not cover that step. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
+  `Hint::parse` has 87 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
+  `--no-warn-rwx-segments`. The reference ignores them, and `set_hint` shows that they change nothing the two have in common.
+  `settle_front` also passes on what they ask of the messages.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.

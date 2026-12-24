@@ -1059,6 +1059,7 @@ dependencies = [
  "bald-args-values",
  "bald-args-z-loader",
  "bald-args-z-switches",
+ "bald-call-graph-types",
  "bald-elf-types",
  "bald-layout-control",
 ]

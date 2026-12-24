@@ -223,6 +223,8 @@ StackSize	args	args-tables:src/keyword.rs	z.flags.stack_size = Some(size);	z.max
 BaseAddress	args	args-tables:src/number.rs	unwrap_or(text), 16)	unwrap_or(text), 10)	some (1, false, some 16)	some (1, false, some 10)	CommandNumbers	address_ok
 RequestRow	args	args-tables:src/request.rs	"--fatal-warnings" => Self::FatalWarnings(true)	"--fatal-warnings" => Self::FatalWarnings(false)	some (1, false, true)	some (1, false, false)	CommandTables	parse_request
 RequestSet	args	args-tables:src/request.rs	common.args.no_warnings = true;	common.args.no_warnings = false;	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
+HintRow	args	args-tables:src/hint.rs	"--no-warn-common" => Self::WarnCommon(false)	"--no-warn-common" => Self::WarnCommon(true)	some (1, false, some false)	some (1, false, some true)	CommandTables	parse_hint
+HintSet	args	args-tables:src/hint.rs	link.z.flags.no_warn_mismatch = true	link.z.flags.no_copy_reloc = true	some (1, false, true, false)	some (1, false, false, true)	CommandRequests	set_hint
 ArchiveKept	args	args-tables:src/request.rs	dynamic.args.exclude_libs.push(value.into())	dynamic.exports.push(Export::Pattern(value.into()))	some (2, false, 1, 0)	some (2, false, 0, 1)	CommandRequests	set_asked
 VersionsKept	args	args-tables:src/request.rs	Export::Versions(Source {	Export::List(Source {	some (2, false, [[99]])	some (2, false, [[]])	CommandRequests	set_asked
 NumberDefined	args	args-tables:src/request.rs	name: name.into(), value,	name: name.into(), value: value & 1,	some (1, false, [([99], 6)])	some (1, false, [([99], 0)])	CommandRequests	set_defined

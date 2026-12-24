@@ -1,5 +1,5 @@
 use bald_args_diagnostics::Diagnostics;
-use bald_args_exports::{Definition, Export};
+use bald_args_exports::{Definition, Export, Reports};
 use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{CommonState, ElfLinkState, ParseState};
 use bald_args_unresolved::DiagnosticPolicy;
@@ -89,6 +89,20 @@ pub fn apply(
     true
 }
 
+fn settle_reports(asked: Reports, reports: &mut bald_args_elf::DiagnosticsArgs) {
+    reports.warn_common = asked.common.unwrap_or(reports.warn_common);
+    reports.warn_execstack = asked.stack.unwrap_or(reports.warn_execstack);
+    reports.warn_execstack_explicit = asked.stack_explicit.unwrap_or(reports.warn_execstack_explicit);
+    reports.error_execstack &= !asked.stack_no_error;
+    reports.warn_rwx_segments = asked.writable_code.unwrap_or(reports.warn_rwx_segments);
+    reports.warn_rwx_explicit |= asked.writable_code_explicit;
+    reports.error_rwx_segments &= !asked.writable_code_no_error;
+    reports.gdb_index = asked.gdb_index.unwrap_or(reports.gdb_index);
+    reports.debug_names = asked.debug_names.unwrap_or(reports.debug_names);
+    reports.no_warn_search_mismatch |= asked.hide_skipped_libraries;
+    reports.cref &= !asked.no_cross_reference;
+}
+
 /// Pass on what the words that `front` read ask of the diagnostics and of the list of exports.
 pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> anyhow::Result<()> {
     if state.common.args.no_warnings {
@@ -98,6 +112,7 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     if state.common.args.fatal_warnings {
         diagnostics.begin_fatal_warnings();
     }
+    settle_reports(state.elf_link.reports, &mut state.diagnostics.args);
     let (args, hash) = (&mut state.common.args, &mut state.common.aux_hash);
     let (root, dynamic) = (args.chroot.as_deref(), &mut state.elf_dynamic);
     for export in std::mem::take(&mut dynamic.exports) {

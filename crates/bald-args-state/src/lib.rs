@@ -256,6 +256,7 @@ pub struct ElfLinkState {
     pub unresolved_diagnostics: bald_args_unresolved::DiagnosticPolicy,
     pub z: ZOptions,
     pub default_symver: bool,
+    pub reports: bald_args_exports::Reports,
 }
 impl ElfLinkState {
     /// `--[no-]incremental`, `/INCREMENTAL[:NO]`: last wins over the default.
@@ -645,6 +646,7 @@ impl Default for ElfLinkState {
             unresolved_diagnostics: Default::default(),
             z: ZOptions::default(),
             default_symver: false,
+            reports: Default::default(),
         }
     }
 }

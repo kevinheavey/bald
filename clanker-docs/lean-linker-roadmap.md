@@ -1084,15 +1084,18 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   `Readable.suits` leaves out commands where this one is for another machine. Give `ScriptSource.library` the same rule.
 - Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered, and
   no command with `--sysroot`, or with `-m` for another machine.
-- Cover the other options of `LinkReferenceOptions`. Of the 135 long names that it does not simply ignore, 116 are
-  covered, and the ones left are:
-  - `-T`, whose script the claim would have to describe. `--defsym` is covered with a number, but not with a symbol or an
-    expression, and `--format` and `--oformat` with `elf64-x86-64` and `default`;
-  - `-Ttext`, `-Tdata`, `-Tbss`, `--section-start`, `-Tldata-segment` and `-Trodata-segment`, which the reference
-    refuses in an ordinary link, so the claim says nothing about them;
-  - `--fix-cortex-a53-843419` and `--relax-gp` with their opposites, for other machines, and LLD's `--no-pic-executable`;
-  - `--static-pie`, `--optimize-layout`, `--extend-branches`, `--relax-fast`, `--repair`, `--flavor` and `--archive-mode`, which
-    only the reference has.
+- Cover the rest of `LinkReferenceOptions`. The claim leaves out commands with a script (`-T`), with options that Bald or
+  GNU ld for x86-64 does not have (`unshared`), and with section addresses such as `-Ttext`, which the reference refuses. Every other
+  long name that it acts on is covered. Left are:
+  - some values: `--defsym` with a symbol or an expression, `--exclude-libs` with a list, `--build-id=uuid`, an empty `-soname`,
+    and `i386:x86-64` and `elf` for `--format` and `--oformat`;
+  - names that the reference ignores and Bald acts on: `--no-fork`, `--stats`, `--perf` and `--[no-]incremental`, some of which a
+    relink leaves out of its hash; `--[no-]warn-textrel`, `--[no-]warn-shared-textrel`, `--[no-]warn-backrefs`,
+    `--warn-section-align`, `--traditional-format`, `--no-demangle`, `--no-color-diagnostics`, `--no-threads`,
+    `--no-omagic`, `--no-nmagic`, `--no-android-memtag-note`, `--gc-keep-exported`, `--force-exe-suffix`, `-flto`,
+    `--no-bp-compression-sort-startup-functions`, `--verbose-bp-section-orderer`, and the options of LLVM's LTO;
+  - `-z start-stop-visibility=hidden`;
+  - long names with one dash, such as `-gc-sections`, unless a table has them. One theorem about the dash should cover them all.
 
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
   handlers without proofs, so each new option makes `Handled` hold for more commands.
