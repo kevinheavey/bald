@@ -199,8 +199,9 @@ def damages(data, program):
         if not program and any(r[2] == 18 for r in rows) and 30 in tags:
             change("flag for fixed thread offsets", "<Q", tags[30][0]+8, tags[30][1] & ~0x10)
         relro = next((h for h in heads if h[1] == 0x6474e552), None)
-        copy = next((r[1] for r in rows if r[2] == 5), None)
-        if relro and copy:
+        # A copy that the library cannot write may lie in the segment.
+        copy = next((r[1] for r in rows if r[2] == 5 and relro and r[1] >= relro[4]+relro[7]), None)
+        if copy:
             change("RELRO over a copy", "<Q", relro[0]+40, copy//4096*4096+4096-relro[4])
     for at, size in ((7, 8), (23, 2)):
         if at in tags and size in tags:
