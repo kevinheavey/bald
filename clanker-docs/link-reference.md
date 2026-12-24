@@ -300,7 +300,8 @@ versions were wrong, and the same cases can come up in the proofs:
   loaded files does not decide that, so extraction also has to give their order.
 * Bald ignores a definition in an `SHF_EXCLUDE` section, and drops an associated section
   (`SHF_LINK_ORDER`) with its owner. The reference counts both as definitions and refuses the link if live
-  code needs one (`Unplaced`).
+  code needs one (`Unplaced`). Bald can then take a weak definition from another file, so claim 81 says which
+  (`Passes`).
 * Bald accepts two absolute definitions of a name with the same value, as GNU ld does. The
   reference refuses them.
 * GNU ld leaves the `.ctors` of a file named `crtbegin.o` or `crtend.o` out of `.init_array`, and so does Bald.

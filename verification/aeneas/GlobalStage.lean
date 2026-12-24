@@ -82,7 +82,7 @@ theorem missing {opt i ps} (bound : Bound d raw us m b opt i ps) (input : t.job.
   generalize gd : g.def = gk at kinds same
   generalize hd : h.def = hk at kinds
   cases kinds with
-  | placed => obtain ⟨_,_,_,_,_,some_,_⟩ := same; rw [none_] at some_; cases some_
+  | placed => obtain ⟨_,some_,_⟩ := same; rw [none_] at some_; cases some_
   | common => obtain ⟨_,some_,_⟩ := same; rw [none_] at some_; cases some_
   | absolute => obtain ⟨_,some_,_⟩ := same; rw [none_] at some_; cases some_
   | linker =>
@@ -172,7 +172,7 @@ theorem value {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
   have sited := BaldStage.sited selects
   have known := commons_of decoded selects
   obtain ⟨u,found,same⟩ := bound.names file sym s use global
-  rcases same with same | ⟨_,some_,lost⟩
+  rcases same with same | ⟨_,some_,lost,_⟩
   case inr => exact absurd (Option.some.inj (some_.symm.trans win) ▸ lost) (BaldStage.has_place selects decoded rfl inside has_ win)
   -- A definition outside of all parts is a constant.
   have constant (none_ : ∀ p ∈ ps, p.block.id ≠ def_.sectionId) : x = def_.value := by
