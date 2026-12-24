@@ -578,7 +578,7 @@ modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRo
 roots = ["crate::ImageEdges::value"]
 cases = "ImageNamesCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-symbol-range"]
-modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["memory", "text", "data", "bss", "edges", "code_taken", "data_taken"] }
+modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["tight", "memory", "text", "data", "bss", "edges", "code_taken", "data_taken"] }
 
 # The functions that build symbol table rows, and lookups in tables of names, stay arbitrary.
 [layout-assign-values]

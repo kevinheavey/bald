@@ -33,10 +33,21 @@ structure Usual (image : List Out) (relro : Nat × Nat) : Prop where
   code : ∀ (i j k : Nat) o p q, i < k → k < j → image[i]? = some o → image[j]? = some p → image[k]? = some q →
     EdgeStage.code o → EdgeStage.code p → EdgeStage.code q
 
-/-- No LOAD ends later than its sections. `LoadStage.Laid` has the other direction (`carried`). -/
+/-- No LOAD ends later than its sections (`tight`). `LoadStage.Laid` has the other direction (`carried`). -/
 structure Tight (image : List Out) (a : Addresses) : Prop where
   memory : ∀ h ∈ a.loads, h.segment.memsz ≠ 0 → ∃ o ∈ image, h.segment.vaddr + h.segment.memsz ≤ fin o
   code : ∀ h ∈ a.loads, h.segment.memsz ≠ 0 → h.flags &&& 1 ≠ 0 → ∃ o ∈ image, code o ∧ h.segment.vaddr + h.segment.memsz ≤ fin o
+
+/-- What `Tight` needs of the sections in their order in the file, before and after placement. -/
+structure Closing (rules : bald_layout_builtin_step.plain.Rules) (T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits)
+    (ss ss' : List LoadStage.Step.Section) : Prop where
+  /-- After `.tbss`, or an empty section, come stored data with the same permissions, so it does not end a LOAD. -/
+  full : ∀ (k : Nat) s', ss'[k]? = some s' → LoadStage.loaded s' → LoadStage.Lives (LoadStage.staged s') ∨
+    SectionLoads.zeroTail (LoadStage.grouped s') = false ∧ ∃ t, ss'[k + 1]? = some t ∧ LoadStage.loaded t ∧ t.sh_type.val ≠ 8 ∧
+      BaldStage.access t.flags.val = BaldStage.access s'.flags.val
+  /-- What RELRO protects is no code, and other memory follows it. -/
+  guarded : ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' → (rules.relro && (T s).relro) = true →
+    ¬code (LoadStage.staged s') ∧ ∃ (j : Nat) (t : LoadStage.Step.Section), k < j ∧ ss'[j]? = some t ∧ LoadStage.Lives (LoadStage.staged t)
 
 private theorem fold_ge (f : Program → Nat) (keep : Program → Bool) : ∀ (l : List Program) (n : Nat),
     n ≤ l.foldl (fun n p => if keep p then max n (f p) else n) n ∧
@@ -92,6 +103,44 @@ private theorem access_code (f : Std.U64) : BaldStage.access f.val &&& 1 ≠ 0 �
   · have := low 1; simp_all
 
 variable {image after : List Out} {relro : Nat × Nat} {a : Addresses} {start : Nat} {before : List Out}
+
+/-- **No LOAD ends later than its sections.** -/
+theorem tight {rules : bald_layout_builtin_step.plain.Rules} {T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits}
+    {ss ss' : List LoadStage.Step.Section} (ends : LoadStage.Ends rules T ss ss' a) (is : Image (ss'.map LoadStage.staged) image)
+    (u : Usual image relro) (o : Closing rules T ss ss') : Tight image a := by
+  have among {t : LoadStage.Step.Section} {k : Nat} (f : ss'[k]? = some t) (l : LoadStage.Lives (LoadStage.staged t)) :
+      LoadStage.staged t ∈ image := is.2 _ (List.mem_map_of_mem (List.mem_of_getElem? f)) l.1 l.2.1 l.2.2
+  -- The last section of a LOAD has memory.
+  have last {h : Program} (mem : h ∈ a.loads) (big : h.segment.memsz ≠ 0) :
+      (h.flags = 4 ∧ ∀ o ∈ ss', LoadStage.Lives (LoadStage.staged o) → h.segment.vaddr + h.segment.memsz ≤ o.addr.val) ∨
+      ∃ (k : Nat) (s s' : LoadStage.Step.Section), ss[k]? = some s ∧ ss'[k]? = some s' ∧ LoadStage.Lives (LoadStage.staged s') ∧
+        BaldStage.Carries (LoadStage.staged s') h ∧
+        (h.segment.vaddr + h.segment.memsz ≤ fin (LoadStage.staged s') ∨ (rules.relro && (T s).relro) = true ∧
+          ∀ (j : Nat) t, k < j → ss'[j]? = some t → LoadStage.Lives (LoadStage.staged t) → h.segment.vaddr + h.segment.memsz ≤ t.addr.val) := by
+    rcases ends h mem big with x|⟨k,s,s',f,f',l,later,next,own⟩
+    · exact .inl x
+    rcases o.full k s' f' l with live|⟨tail,t,g,l',stored,same⟩
+    · obtain ⟨c,e⟩ := own live
+      refine .inr ⟨k,s,s',f,f',live,c,?_⟩
+      split at e
+      · exact .inr ⟨by assumption,later⟩
+      · exact .inl (Nat.le_of_eq e)
+    · exact absurd same (next t g l' stored tail)
+  refine ⟨fun h mem big => ?_,fun h mem big exec => ?_⟩
+  · rcases last mem big with ⟨-,all_⟩|⟨k,s,s',f,f',live,-,low|⟨g,later⟩⟩
+    · obtain ⟨_,o,at_,-,-⟩ := u.data
+      have mo := List.mem_of_getElem? at_
+      obtain ⟨t,mt,rfl⟩ := List.mem_map.mp (is.1.subset mo)
+      exact ⟨_,mo,le_trans (all_ t mt (u.alive _ mo)) (Nat.le_add_right ..)⟩
+    · exact ⟨_,among f' live,low⟩
+    · obtain ⟨-,j,t,lt,q,l⟩ := o.guarded k s s' f f' g
+      exact ⟨_,among q l,le_trans (later j t lt q l) (Nat.le_add_right ..)⟩
+  · rcases last mem big with ⟨four,-⟩|⟨k,s,s',f,f',live,c,low⟩
+    · rw [four] at exec; exact absurd rfl exec
+    · have co : code (LoadStage.staged s') := (access_code _).mp (by rw [← c.flags]; exact exec)
+      rcases low with low|⟨g,-⟩
+      · exact ⟨_,among f' live,co,low⟩
+      · exact absurd co (o.guarded k s s' f f' g).1
 
 /-- The LOAD of a section of the image reaches its end. -/
 private theorem home (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image relro) {o : Out}
@@ -368,6 +417,7 @@ theorem data_taken {T : Type} (inst : core.ops.function.Fn T (Seen σ) Bool) (f 
     by_contra no
     exact this (not_or.mp no)
 
+#print axioms tight
 #print axioms memory
 #print axioms text
 #print axioms data

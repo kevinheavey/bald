@@ -447,7 +447,9 @@ given. Stream 85 should prove the first three:
 
 [EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
 
-- `Tight`: no LOAD ends later than its sections. `LoadStage.Laid` should say so. Stream 85.
+- `Closing`: after `.tbss`, or an empty section, come stored data with the same permissions. RELRO protects no code, and
+  other memory follows what it protects. `EdgeStage.tight` then proves that no LOAD ends later than its sections (`Tight`), as
+  `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. Stream 85.
 - `Usual` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
   one run, and there are ordinary data and no large data. Streams 83 and 85.
 - `Taken`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value` and keeps the
