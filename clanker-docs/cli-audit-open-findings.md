@@ -31,6 +31,9 @@ not only a fix.
   `--global-base`, `--table-base` and `--lto-O`; refuses `--threads` above
   4096. Mach-O also accepts unknown `-mllvm` options without bitcode. Left:
   no build passes these, and without bitcode Bald loads no LLVM to ask.
+- wasm-ld cuts a negative `--table-base`, or one past the last 32-bit index,
+  to 32 bits; Bald refuses it. Left: `--table-base=-1` gives wasm-ld a module
+  that fails to start as soon as the table holds a function.
 - GNU PE mode accepts ELF-only options without a warning; MinGW GNU ld refuses
   them. Left: refusing would break links that work now.
 - wasm-ld mode reads only a shared library's interface, so it accepts a damaged
