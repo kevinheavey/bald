@@ -8,7 +8,7 @@ use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, e
 use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring, sweep_pre};
 use bald_gc_unwind::chase::Waiting;
 use bald_gc_unwind::conditional::Passes;
-use bald_gc_unwind::late::{Late, mark_late};
+use bald_gc_unwind::late::{Late, finish_marks};
 use bald_gc_unwind::roots::{Named, Roots, mark_roots, named_roots};
 use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Marks, append_link_order_edges, arm_fdes, marker_group};
 use bald_input_storage::LinkStorage;
@@ -160,19 +160,6 @@ impl Roots for Pins<'_, '_> {
 
     fn mark(&mut self, section: InputSectionId) -> bool {
         self.live.mark_root(section)
-    }
-}
-
-/// The roots that only the final resolution can name.
-struct LateRoots<'a>(&'a Live);
-
-impl Roots for LateRoots<'_> {
-    fn is_root(&self, _: InputSectionId) -> bool {
-        true
-    }
-
-    fn mark(&mut self, section: InputSectionId) -> bool {
-        self.0.mark_root(section)
     }
 }
 
@@ -443,12 +430,9 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
         fdes.start_stop = true;
         changed = true;
     }
-    let before = worklist.len();
-    mark_roots(&late_roots, &mut worklist, &mut LateRoots(&live));
-    changed |= worklist.len() > before;
     let graph = GcGraphView::new(&pre, &targets, &rings, files);
     let marks = LateMarks { threads: Threads::new(par, graph, &live), live: &live, files, resolution, discarded };
-    mark_late(marks, &fdes.groups, fdes.shared(), worklist, changed, !lld);
+    finish_marks(marks, &late_roots, &fdes.groups, fdes.shared(), worklist, changed, !lld);
     if !lld {
         let policy = if script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
             FramePolicy::PruneUnrooted
@@ -537,6 +521,16 @@ impl Passes for LateMarks<'_, '_> {
     }
     fn waiting(&self, groups: &[ArmedFdeGroup]) -> Vec<Waiting> {
         self.threads.waiting(groups)
+    }
+}
+
+/// The late roots are kept whatever they are.
+impl Roots for LateMarks<'_, '_> {
+    fn is_root(&self, _: InputSectionId) -> bool {
+        true
+    }
+    fn mark(&mut self, section: InputSectionId) -> bool {
+        self.live.mark_root(section)
     }
 }
 

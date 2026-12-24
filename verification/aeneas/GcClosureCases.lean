@@ -371,6 +371,13 @@ def LateSteps : Option (List Nat) :=
   | .ok m => some m
   | _ => none
 
+/-- The end of a marking with section 2 as a late root and nothing else to follow. -/
+def LateRoot : Option (List Nat) :=
+  let all : bald_gc_unwind.roots.Roots (List Nat) := ⟨fun _ _ => ok true,fun m s => ok (true,m ++ [s.section.val])⟩
+  match (bald_gc_unwind.late.finish_marks logged all [] (.from [⟨0#u32,2#u32⟩] (by simp; scalar_tac)) (.new _) 0#usize (.new _) false false).match with
+  | .ok m => some m
+  | _ => none
+
 /-- The marks from a list of sections 1 and 2, of which the link keeps 1. -/
 def RootsOnly : Option (List Nat) :=
   let odd : bald_gc_unwind.roots.Roots (List Nat) := ⟨fun _ s => ok (decide (s.section.val % 2 = 1)),fun m s => ok (true,m ++ [s.section.val])⟩
