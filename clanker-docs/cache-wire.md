@@ -176,6 +176,14 @@ parts that fit their checksum, and
 [such a relink](../crates/bald-elf-replace-relink/src/lib.rs) falls back to a full link
 if a part did not. `a_damaged_record_of_an_object_is_not_laid_out_again` tests this.
 
+Comparing the names of all objects costs no time that could be measured. The trial of
+2026-12-24 relinked a program of 80,000 objects with 3.2 million functions (a cache of 634 MB)
+after an edit of one object, on 4 cores. Over 150 pairs of relinks, a build that skips the
+comparison took 369 ms, as did the real one. The mean difference was 1.0 ms, with a standard
+error of 2.4 ms; a build against itself differed by 1.5 ms, with 3.1 ms. Most
+searches of all names run on the worker threads, and the first one to reach an object compares it. The comparison covers all objects: with one bit
+of a name flipped in any of 8 objects, the real build linked in full and the other did not notice.
+
 ## Objects that a link names anew
 
 A relink that re-places objects records in `<cache>.elf-replace` where each one is, by
