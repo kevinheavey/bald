@@ -153,8 +153,8 @@ pub fn plugin_options(arg: &str, next: &mut dyn FnMut() -> Result<String>) -> Re
             return Ok(Some(Vec::new()));
         };
         if lld == "--thinlto-prefix-replace" {
-            let fields: Vec<_> = value.split(';').collect();
-            anyhow::ensure!(matches!(fields.len(), 2 | 3), "{lld} expects 'old;new' or 'old;new;native' format");
+            let fields: Vec<_> = value.splitn(3, ';').collect();
+            anyhow::ensure!(fields.len() > 1, "{lld}= expects 'old;new' format, but got {value}");
             let mut options = vec![format!("{plugin}{};{}", fields[0], fields[1])];
             if fields.len() == 3 {
                 options.push(bald_lto_control::Control::NativePrefix(&value).to_string());
@@ -195,6 +195,21 @@ pub fn check_plugin_values(option: &String) -> Result<()> {
         check_value("--opt-remarks-hotness-threshold", value.to_owned())?;
     }
     check_suffix_replace(std::slice::from_ref(option))
+}
+
+/// ld.lld renames native objects only in the list `--thinlto-index-only=` names.
+pub fn check_native_prefix(options: &[String]) -> Result<()> {
+    let last = |name| options.iter().rev().find_map(|option| option.strip_prefix(name)).unwrap_or("");
+    let native =
+        options.iter().rev().take_while(|option| !option.starts_with("thinlto-prefix-replace=")).any(|option| {
+            matches!(bald_lto_control::Control::parse(option), Some(bald_lto_control::Control::NativePrefix(value))
+            if value.splitn(3, ';').nth(2).is_some_and(|native| !native.is_empty()))
+        });
+    anyhow::ensure!(
+        !native || !last("thinlto-index-only=").is_empty(),
+        "--thinlto-prefix-replace=old_dir;new_dir;obj_dir must be used with --thinlto-index-only="
+    );
+    Ok(())
 }
 
 /// ld.lld opens the list `--lto-basic-block-sections` names while it reads
