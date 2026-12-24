@@ -24,6 +24,10 @@ pub fn parse_package_metadata(
         // LLD writes the note only for a non-empty last value.
         return Ok((!text.is_empty()).then(|| text.to_string()));
     }
+    // GNU ld takes this for no request, without a warning.
+    if text.is_empty() {
+        return Ok(None);
+    }
     let decoded;
     let text = if text.as_bytes().contains(&b'%') {
         let mut bytes = Vec::with_capacity(text.len());
