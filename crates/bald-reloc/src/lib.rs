@@ -66,13 +66,15 @@ pub fn build_global_flags(
 ) -> Vec<u8> {
     let ahead_on = bald_parallel_write::prefetch_ahead();
     let globals = &resolution.globals;
-    let policy = FlagPolicy { loader_weak, loader_strong_undefs, local_weak_tls, defsym_immediates };
+    let weak = WeakPolicy { loader_weak, loader_strong_undefs, local_weak_tls };
+    let policy = FlagPolicy { files, resolution, weak, defsym_immediates };
     let classify = |(g, glob): (usize, &Global)| {
         if ahead_on && !swept(resolution, g + 12) {
             prefetch_definition(files, &resolution.globals, g);
         }
         let id = GlobalId::from_usize_unchecked(g);
-        global_flags_of(files, resolution, policy, (id, glob), preemptible.contains(&id))
+        let preempt = preemptible.contains(&id);
+        global_flags_of(&policy, (id, glob), preempt)
     };
     if rayon::current_num_threads() == 1 {
         globals.iter().enumerate().map(classify).collect()
@@ -80,13 +82,18 @@ pub fn build_global_flags(
         par.iter(globals).enumerate().map(classify).collect()
     }
 }
-/// What decides the flags of references and constants besides the definition.
-#[derive(Clone, Copy)]
-struct FlagPolicy {
+/// What decides the flags of globals, besides the global itself.
+struct FlagPolicy<'a, 'link> {
+    files: &'a [FileRef<'a>],
+    resolution: &'a Resolution<'link>,
+    weak: WeakPolicy,
+    defsym_immediates: bool,
+}
+/// Which weak names without a definition are left to the loader, and with which flags.
+struct WeakPolicy {
     loader_weak: u8,
     loader_strong_undefs: bool,
     local_weak_tls: bool,
-    defsym_immediates: bool,
 }
 /// Whether a global was swept into a dropped section. It is no live relocation's target, so its symbol is not read.
 #[inline(always)]
@@ -98,26 +105,24 @@ fn swept(resolution: &Resolution, global: usize) -> bool {
 }
 /// The flags of one global. `preempt`: it is a preemptible export.
 #[inline(always)]
-fn global_flags_of(
-    files: &[FileRef],
-    resolution: &Resolution,
-    policy: FlagPolicy,
-    (id, global): (GlobalId, &Global),
-    preempt: bool,
-) -> u8 {
-    let flags = match global.def {
+fn global_flags_of(policy: &FlagPolicy<'_, '_>, global: (GlobalId, &Global), preempt: bool) -> u8 {
+    let flags = definition_flags(policy, global, preempt);
+    if flags & GF_DYNAMIC != 0 || preempt { flags | GF_INTERPOSABLE } else { flags }
+}
+#[inline(always)]
+fn definition_flags(policy: &FlagPolicy<'_, '_>, (id, global): (GlobalId, &Global), preempt: bool) -> u8 {
+    match global.def {
         Definition::Dynamic { .. } => GF_DYNAMIC,
         Definition::Section(origin) => {
-            section_flags(files, resolution, id, origin, !preempt || global.visibility() == 3)
+            section_flags(policy.files, policy.resolution, id, origin, !preempt || global.visibility() == 3)
         }
         Definition::Common { .. } if preempt => GF_BASE_REL,
         Definition::Common { .. } => GF_BASE_REL | GF_RELAXABLE,
-        Definition::LinkerDefined => linker_defined_flags(resolution, id, policy.defsym_immediates, preempt),
-        Definition::Absolute { .. } => constant_flags(resolution, id, policy.defsym_immediates && !preempt),
-        Definition::WeakUndef => undefined_weak_flags(global, policy, preempt),
+        Definition::LinkerDefined => linker_defined_flags(policy.resolution, id, policy.defsym_immediates, preempt),
+        Definition::Absolute { .. } => constant_flags(policy.resolution, id, policy.defsym_immediates && !preempt),
+        Definition::WeakUndef => undefined_weak_flags(global, &policy.weak, preempt),
         Definition::DeferredUndef | Definition::DiscardedCommon { .. } => 0,
-    };
-    if flags & GF_DYNAMIC != 0 || preempt { flags | GF_INTERPOSABLE } else { flags }
+    }
 }
 /// `bound_here`: this image's own references reach this definition.
 #[inline(always)]
@@ -165,7 +170,7 @@ fn linker_defined_flags(resolution: &Resolution, id: GlobalId, defsym_immediates
     }
 }
 #[inline(always)]
-fn undefined_weak_flags(global: &Global, policy: FlagPolicy, preempt: bool) -> u8 {
+fn undefined_weak_flags(global: &Global, policy: &WeakPolicy, preempt: bool) -> u8 {
     let lost = global.lost_copy == LostCopy::Strong && global.strong_ref().is_none();
     let local_tls = policy.local_weak_tls && !preempt && global.tls & bald_resolve_types::TLS_REFERENCE != 0;
     if policy.loader_weak != 0
@@ -509,12 +514,13 @@ pub fn symbolic_word_gidx(
 /// Whether the loader finds the definition that a word names.
 #[inline(always)]
 fn named_word(obj: &ObjectFile, (preemptible, flags): (&GlobalSet, u8), gidx: GlobalId) -> bool {
-    if flags & GF_DYNAMIC != 0 {
-        return true;
-    }
-    let ifunc = flags & (GF_IFUNC | GF_INTERPOSABLE) == (GF_IFUNC | GF_INTERPOSABLE)
-        && !(flags & GF_RELAXABLE != 0 && obj.e_machine == bald_elf_types::EM_PPC64 && obj.e_flags & 3 == 2);
-    ifunc || preemptible.contains(&gidx)
+    flags & GF_DYNAMIC != 0 || preemptible.contains(&gidx) || exported_ifunc(obj, flags)
+}
+/// An IFUNC of this image that the loader resolves by name.
+#[inline(always)]
+fn exported_ifunc(obj: &ObjectFile, flags: u8) -> bool {
+    flags & (GF_IFUNC | GF_INTERPOSABLE) == (GF_IFUNC | GF_INTERPOSABLE)
+        && !(flags & GF_RELAXABLE != 0 && obj.e_machine == bald_elf_types::EM_PPC64 && obj.e_flags & 3 == 2)
 }
 #[inline(always)]
 fn undefined_weak_word(obj: &ObjectFile, resolution: &Resolution, section: usize, flags: u8, gidx: GlobalId) -> bool {
