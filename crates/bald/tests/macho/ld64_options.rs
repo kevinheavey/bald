@@ -974,8 +974,9 @@ fn sub_library_and_sub_umbrella_reexport_inputs() {
     let flags = [&base[..], &["-sub_umbrella", "Foo", "-sub_library", "libbar"]].concat();
     let both = ld64_link_ok(&t, "arm64", "b.dylib", &[&lib, &stub, &bar], &flags);
     assert_eq!(command_strings(&both, LC_REEXPORT_DYLIB), ["/F/Foo.framework/Foo", "/usr/lib/libbar.dylib"]);
-    let error = ld64_link_err(&t, &[&lib, &stub], &["-dylib", "-sub_library", "libnone"]);
+    let error = ld64_link_err(&t, &[&lib, &stub], &["-dylib", "-sub_library", "libnone", "-sub_umbrella", "None"]);
     assert!(error.contains("-sub_library libnone does not match a supplied dylib"), "{error}");
+    assert!(error.contains("-sub_umbrella None does not match a supplied dylib"), "{error}");
 }
 
 /// The segment and section names of every section, in order.

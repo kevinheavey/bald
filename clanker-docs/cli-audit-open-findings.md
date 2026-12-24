@@ -93,7 +93,7 @@ not only a fix.
   and the "static version" hint after `-Bstatic -lX`.
 - Mach-O: `-v` lists no search paths; no "cannot export hidden symbol" for
   `-hidden-l`; the `-application_extension` warning names the install name;
-  only the first unmatched `-sub_library`/`-sub_umbrella` is reported; a
+  a
   wrong-architecture `-bundle_loader` is an error where a wrong-architecture
   dylib is not.
 - lld-link `/time`, `/summary`, `/verbose`, ld.lld `--verbose` and some
