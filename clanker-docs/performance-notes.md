@@ -10354,7 +10354,7 @@ Quick medians on the i9, outputs byte-identical to `f306a19d86`'s:
 | --- | ---: | ---: | ---: |
 | Godot | 765 ms | 681 ms | about 600 ms |
 | Debug Clang | 1,660 ms | 1,537 ms | about 1,240 ms |
-| Debug Clang, `/DEBUG:NONE` | about 1,200 ms | 973 ms | about 605 ms |
+| Debug Clang, `/DEBUG:NONE` | about 1,200 ms | 948 ms | about 605 ms |
 
 - **IDs, not names.** `NameMap` holds the names of the link's table in one list
   found by ID; the first definition is an atomic minimum of positions. Symbol
@@ -10367,6 +10367,9 @@ Quick medians on the i9, outputs byte-identical to `f306a19d86`'s:
   `.llvm_addrsig`. Exact comparison ran inside hash shards, where one large
   class held up the rest. The table of folds took 54 ms to hash and is now a
   sorted list. Comparison stays exact; Mold trusts a 128-bit digest.
+- **ICF refinement over edges.** What a target is besides its candidate's class
+  is compared once; the rounds then read four bytes a candidate instead of 24 a
+  target. `pe-icf-refine` 127 -> 97 ms on Debug Clang without debug information.
 - **Total CPU time was never the gap**: 26.6 s against Mold's 28.0 on Debug
   Clang, on 13 CPUs against 21. The gap is serial stretches and passes bound by
   memory traffic, which take as long on 8 threads as on 24.

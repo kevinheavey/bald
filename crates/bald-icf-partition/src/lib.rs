@@ -248,6 +248,16 @@ impl Graph<'_> {
         par.sort_unstable(out);
     }
 }
+/// Split each of `classes` by exact equality, once. Returns the nodes whose
+/// class changed, in order. `hash` and `equal` may read the classes.
+pub fn split_classes(
+    par: &bald_par::Par,
+    classes: &mut [u32],
+    hash: impl Fn(usize, &[u32]) -> u64 + Sync,
+    equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
+) -> Vec<usize> {
+    refine_once(par, classes, &hash, &equal)
+}
 fn refine_once(
     par: &bald_par::Par,
     classes: &mut [u32],

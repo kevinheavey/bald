@@ -3,7 +3,7 @@ use anyhow::{Context, Result, bail};
 use bald_binary_read::FixedRecord;
 use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{
-    CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA,
+    CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_INFO,
     IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL,
     ObjectHeader, Reloc, RelocationTable, RelocationTableError, SYMBOL_SIZE, SectionHeader, Symbol, SymbolId,
     SymbolRecord,
@@ -44,6 +44,7 @@ pub struct CoffObject<'a> {
     gnu_lto_sections: bool,
     addrsig_sections: Vec<u32>,
     zero_backed: Vec<u32>,
+    info_sections: Vec<u32>,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
@@ -133,6 +134,7 @@ impl<'a> CoffObject<'a> {
                 gnu_lto_sections: false,
                 addrsig_sections: Vec::new(),
                 zero_backed: Vec::new(),
+                info_sections: Vec::new(),
                 directive_options: DirectiveOption::mask_of(directives.iter().map(|d| d.name())),
                 directives,
                 directive_start: 0,
@@ -324,6 +326,7 @@ impl<'a> ParsedHeaders<'a> {
         let mut gnu_lto_sections = false;
         let mut addrsig_sections = Vec::new();
         let mut zero_backed = Vec::new();
+        let mut info_sections = Vec::new();
         let mut section_families = SectionFamilies::default();
         let mut directives = Vec::new();
         let mut directive_start = 0;
@@ -361,6 +364,9 @@ impl<'a> ParsedHeaders<'a> {
                 0
             });
             let families = SectionFamilies::of_section(section_name, section, section_bytes(data, section));
+            if section.characteristics & IMAGE_SCN_LNK_INFO != 0 {
+                info_sections.push(i as u32);
+            }
             if families.contains(SectionFamilies::ZERO_BACKED) {
                 zero_backed.push(i as u32);
             }
@@ -390,6 +396,7 @@ impl<'a> ParsedHeaders<'a> {
             gnu_lto_sections,
             addrsig_sections,
             zero_backed,
+            info_sections,
             directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
@@ -596,6 +603,12 @@ impl<'a> CoffObject<'a> {
     }
     pub fn is_kept_dwarf(&self, index: usize) -> bool {
         self.droppable_sections[index] == 3
+    }
+    /// Drop the IMAGE_SCN_LNK_INFO sections, as lld-link does.
+    pub fn discard_info_sections(&mut self) {
+        for &index in &self.info_sections {
+            self.droppable_sections[index as usize] = 1;
+        }
     }
     pub fn discard_section(&mut self, index: usize) {
         self.droppable_sections[index] = 1;

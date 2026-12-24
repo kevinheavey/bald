@@ -9,10 +9,11 @@ pub enum Target<'a> {
 }
 
 impl Target<'_> {
+    /// What a target is besides the class of the candidate it names.
     #[expect(clippy::wildcard_enum_match_arm)]
-    pub fn refined(self, classes: &[u32]) -> Self {
+    pub fn fixed(self) -> Self {
         match self {
-            Self::Candidate(node, value) => Self::Candidate(classes[node as usize], value),
+            Self::Candidate(_, value) => Self::Candidate(0, value),
             other => other,
         }
     }
