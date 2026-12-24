@@ -294,5 +294,5 @@ fn import_library(
     let mingw = rebuilt.mingw || request.ld_lld;
     let bytes = bald_pe_implib::lld_link_import_library(rebuilt.machine, &rebuilt.dll_name, &rebuilt.exports, mingw)
         .map_err(|error| format!("re-placing: the import library: {error}"))?;
-    Ok((std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice())).then_some((path, bytes)))
+    Ok((bald_input_cache_io::read_regular(&path).ok().as_deref() != Some(bytes.as_slice())).then_some((path, bytes)))
 }
