@@ -196,7 +196,9 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * `Asks` leaves out inputs of one output section that do not agree (`Separate`): writable with
   executable, thread-local with other data, and data in `.init`. It also leaves out two inputs that the
   reference links in another way. An empty section can add a flag, so an empty writable `.foo`
-  makes other data in `.foo` writable. The reference aligns constructor sections to 8 bytes, the
+  makes other data in `.foo` writable. With `--gc-sections` GNU ld and Bald also keep some sections that the reference
+  drops, for example what `.jcr` refers to. A writable `.foo` among them does the same. So with that option, inputs of one output
+  section must have the same permissions. The reference aligns constructor sections to 8 bytes, the
   others only as far as the input asks.
 * GNU ld and Bald break ties between constructor priorities by section name, so
   `.init_array.00101` from GCC comes before `.init_array.101` from Clang in any input order.

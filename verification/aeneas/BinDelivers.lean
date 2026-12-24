@@ -77,11 +77,6 @@ structure Made (last : OutSecs) (all : List Place) (meant : Place → Part) (t :
     /- Parts that the binners did not store add their permissions. -/
     ∀ i, i = 0 ∨ i = 2 → (o.flags.val.testBit i = true ↔ s.flags.val.testBit i = true ∨
       ∃ q ∈ t.job.parts, (∀ a ∈ all, Loaded a → meant a ≠ q) ∧ (∃ a ∈ all, Loaded a ∧ a.2.1 = k ∧ out (meant a).block.id = out q.block.id) ∧ q.flags.testBit i = true)
-  /-- Assemblers add empty sections such as `.data`, which have the usual permissions. -/
-  usual : ∀ a ∈ mine,
-    (∀ q ∈ t.job.parts, out q.block.id = out (meant a).block.id → 0 < q.size →
-      ∀ i, i = 0 ∨ i = 2 → (Named.usual q.name).testBit i = true → o.flags.val.testBit i = true) ∨
-    ∀ q ∈ t.job.parts, out q.block.id = out (meant a).block.id → 0 < q.size → partPermissions q = BaldStage.access o.flags.val
 
 /-- What the steps after binning keep, except for the order of the inputs. -/
 structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : Binding σ) (t : Target) (out : Nat → Nat)
@@ -95,10 +90,6 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
   numbers : ∀ a ∈ all, ∀ c ∈ all, Loaded a → Loaded c → (out (meant a).block.id = out (meant c).block.id ↔ a.2.1 = c.2.1)
   /-- The parts that are copied whole are inputs of the binners, or later steps add them. -/
   whole_ : ∀ p, Copied s m t p → (∃ a ∈ all, Loaded a ∧ meant a = p) ∨ .part p ∈ tail (out p.block.id)
-  /-- An input that the reference leaves out gives no permission that the section would not have without it. -/
-  spare : ∀ a ∈ all, Loaded a → meant a ∉ t.job.parts ++ t.tls → ∀ p ∈ t.job.parts, out p.block.id = out (meant a).block.id → 0 < p.size →
-    ∀ i, i = 0 ∨ i = 2 → (meant a).flags.testBit i = true →
-      (∃ q ∈ t.job.parts, out q.block.id = out p.block.id ∧ q.flags.testBit i = true) ∨ (Named.usual p.name).testBit i = true
   made : ∀ a ∈ all, Loaded a → ∃ o, s.outputs[out (meant a).block.id]? = some o ∧
     Made last all meant t out a.2.1 o (mine (out (meant a).block.id))
   members : ∀ k, ∀ a ∈ mine k, a ∈ all ∧ Loaded a ∧ out (meant a).block.id = k
@@ -113,6 +104,9 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
   /-- Merged parts and COMMON symbols meet the others as in GNU ld. -/
   others : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts, ((∀ a ∈ all, Loaded a → meant a ≠ p) ∨ ∀ a ∈ all, Loaded a → meant a ≠ q) →
     (out q.block.id = out p.block.id ↔ Named.together p q = true)
+  /-- They also meet inputs that the reference leaves out. -/
+  near : ∀ p ∈ t.job.parts, (∀ a ∈ all, Loaded a → meant a ≠ p) → ∀ a ∈ all, Loaded a → out p.block.id = out (meant a).block.id →
+    Named.together p (meant a) = true
   lanes : ∀ p ∈ t.tls, Copied s m t p → 0 < p.size → ∀ o, s.outputs[out p.block.id]? = some o →
     Shown t.job.parts p o.flags.val ∧ LinkObjects.isTls o.flags.val = true
   pools : ∀ k, ∀ r ∈ s.pools k, ∃ e ∈ slotted (pieces meant (mine k) (tail k)), e.1.1 = .pool ∧ e.2 = r.1 ∧ e.1.2.room = r.2
@@ -127,6 +121,15 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
 structure Delivered (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : Binding σ) (t : Target) (out : Nat → Nat)
     (last : OutSecs) (all : List Place) (meant : Place → Part) (mine : Nat → List Place) (tail : Nat → List Tail) : Prop
     extends Kept d sizes s m b t out last all meant mine tail where
+  /-- An input that the reference leaves out gives no permission that the section would not have without it. -/
+  spare : ∀ a ∈ all, Loaded a → meant a ∉ t.job.parts ++ t.tls → ∀ p ∈ t.job.parts, out p.block.id = out (meant a).block.id → 0 < p.size →
+    ∀ i, i = 0 ∨ i = 2 → (meant a).flags.testBit i = true →
+      (∃ q ∈ t.job.parts, out q.block.id = out p.block.id ∧ q.flags.testBit i = true) ∨ (Named.usual p.name).testBit i = true
+  /-- Assemblers add empty sections such as `.data`, which have the usual permissions. -/
+  usual : ∀ a ∈ all, Loaded a → ∀ o, s.outputs[out (meant a).block.id]? = some o →
+    (∀ q ∈ t.job.parts, out q.block.id = out (meant a).block.id → 0 < q.size →
+      ∀ i, i = 0 ∨ i = 2 → (Named.usual q.name).testBit i = true → o.flags.val.testBit i = true) ∨
+    ∀ q ∈ t.job.parts, out q.block.id = out (meant a).block.id → 0 < q.size → partPermissions q = BaldStage.access o.flags.val
   /-- Thread-local data has output sections of its own. -/
   alone : ∀ a ∈ all, Loaded a → meant a ∈ t.tls → ∀ p ∈ t.job.parts, out p.block.id ≠ out (meant a).block.id
   threads : ∀ p ∈ t.tls, LinkObjects.isTls p.flags = true
@@ -194,9 +197,8 @@ theorem rows_of_delivered (D : Delivered d sizes s m b t out last all meant mine
       obtain ⟨u,sec,align,kind,flags⟩ := made.kept
       obtain ⟨empty,mixes⟩ := BinRows.zeros D.laid means ma sec
       have room := (D.room _ o at_).1
-      have here : a ∈ mine (out (meant a).block.id) := made.sorted.mem_iff.mpr (List.mem_filter.mpr ⟨ma,by simp⟩)
       refine ⟨o,at_,room,aligned at_,?_,fun mt live => D.lanes _ mt c live o at_,fun h _ => empty (kind.mp h),fun z h => mixes z fun h' => h (kind.mpr h')⟩
-      rcases made.usual a here with usual | same
+      rcases D.usual a ma la o at_ with usual | same
       · refine .inl fun p mp near live i low => ⟨fun yes => ?_,?_⟩
         · rcases (flags i low).mp yes with yes | ⟨q,mq,_,⟨c',mc,lc,eq,at'⟩,yes⟩
           · obtain ⟨c',mc,eq,yes⟩ := (BinRows.permits D.laid means sec low).mp yes

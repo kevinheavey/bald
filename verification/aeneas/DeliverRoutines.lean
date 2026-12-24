@@ -42,7 +42,7 @@ theorem routines_delivered {named : List Nat} {ps : List Part} {out : Nat → Na
     {tail : Nat → List Tail} {n : List Nat} (unique : (ps.map (·.block.id)).Nodup)
     (once : ∀ k, ((mine k).map meant).Nodup)
     /- All pieces of the routine meet in section `k`, and nothing else there has bytes (`Separate.routines`). -/
-    (k : Nat) (home : ∀ p ∈ ps, LinkObjects.startup p.name p.flags = true → p.name = n → out p.block.id = k ∧ ∃ a ∈ mine k, meant a = p)
+    (k : Nat) (home : ∀ p ∈ ps, 0 < p.size → LinkObjects.startup p.name p.flags = true → p.name = n → out p.block.id = k ∧ ∃ a ∈ mine k, meant a = p)
     (filled : ∀ a ∈ mine k, 0 < (meant a).size → meant a ∈ ps ∧ LinkObjects.startup (meant a).name (meant a).flags = true ∧ (meant a).name = n)
     (order : (mine k).Pairwise fun a c => ¬Order.before named (meant c) (meant a)) :
     ∃ qs : List Part, qs.Perm ((ps.filter fun p => LinkObjects.startup p.name p.flags && p.name == n).filter (0 < ·.size)) ∧
@@ -66,13 +66,13 @@ theorem routines_delivered {named : List Nat} {ps : List Part} {out : Nat → Na
       obtain ⟨mp,live⟩ := List.mem_filter.mp mp
       obtain ⟨mp,yes⟩ := List.mem_filter.mp mp
       simp only [Bool.and_eq_true,beq_iff_eq] at yes
-      obtain ⟨_,a,ma,rfl⟩ := home p mp yes.1 yes.2
+      obtain ⟨_,a,ma,rfl⟩ := home p mp (by simpa using live) yes.1 yes.2
       exact List.mem_filter.mpr ⟨List.mem_map_of_mem ma,live⟩
   · exact (List.pairwise_map.mpr order).filter _
   · obtain ⟨i,j,lt,hi,hj,between⟩ := filter_next _ _ x mx
     have here {p : Part} (mp : p ∈ ((mine k).map meant).filter (0 < ·.size)) : out p.block.id = k := by
-      obtain ⟨one,two,three,_⟩ := good p mp
-      exact (home p one two three).1
+      obtain ⟨one,two,three,live⟩ := good p mp
+      exact (home p one live two three).1
     have one := here (List.of_mem_zip mx).1
     have two := here (List.mem_of_mem_tail (List.of_mem_zip mx).2)
     refine ⟨one.trans two.symm,?_⟩
