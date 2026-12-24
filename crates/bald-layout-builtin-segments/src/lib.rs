@@ -185,12 +185,8 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             word: bss_word,
             apart: headers_apart,
         };
-        plain::layout_with_headers(outsecs, order, segments, base, &mut at, &rules, now).map_err(|overflow| {
-            match overflow {
-                plain::Overflow::Load => missing("LOAD segment address overflows"),
-                plain::Overflow::Section(id) => section_overflow(&outsecs[id]),
-            }
-        })?;
+        plain::layout_with_headers(outsecs, order, segments, base, &mut at, &rules, now)
+            .map_err(|overflow| overflow_error(&overflow, outsecs))?;
         (*vaddr, *off, *relro_start, *relro_end) = (at.address, at.offset, at.relro_start, at.relro_end);
         return Ok(());
     }
@@ -713,6 +709,14 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
     *off = (*off).max(segments.iter().map(|segment| segment.offset + segment.filesz).max().unwrap_or(0));
     segments.sort_by_key(|seg| (address_first && headers_apart && seg.first <= seg.last, seg.vaddr));
     Ok(())
+}
+/// The error for a default layout that does not fit in the address space.
+#[cold]
+pub fn overflow_error(overflow: &plain::Overflow, outsecs: &[OutputSection]) -> anyhow::Error {
+    match *overflow {
+        plain::Overflow::Load => missing("LOAD segment address overflows"),
+        plain::Overflow::Section(id) => section_overflow(&outsecs[id]),
+    }
 }
 #[cold]
 fn section_overflow(section: &OutputSection) -> anyhow::Error {

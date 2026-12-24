@@ -1,5 +1,5 @@
 mod insert;
-mod paged;
+mod ordinary;
 use anyhow::Result;
 use bald_args_elf::Magic;
 use bald_arithmetic::align_up_pow2 as align_up;
@@ -89,6 +89,11 @@ pub fn assign_addresses(
     {
         return insert::assign(inputs, script, outsecs, placements, segments, script_data, script_fills);
     }
+    if script_plan.is_none()
+        && let Some(options) = ordinary::options(&inputs, &segments, outsecs)
+    {
+        return ordinary::addresses(&inputs, &options, outsecs, segments, script_fills);
+    }
     let AddressInputs {
         diagnostics,
         rosegment: _,
@@ -165,7 +170,7 @@ pub fn assign_addresses(
             && !headerless
             && !headers_apart
             && (!section_start.is_empty() || control.rodata_segment.is_some() || control.ldata_segment.is_some()))
-        .then(|| paged::Headers::new(&segments, outsecs, order, arch, headers_size))
+        .then(|| bald_layout_reserved_headers::Headers::new(&segments, outsecs, order, arch, headers_size))
         .flatten();
         let original_count = segments.len();
         let mut current_headers = headers_size;

@@ -1320,10 +1320,11 @@ Two sessions share what is left:
 
 These parts have no proof about Rust yet:
 
-- **Glue.** `LoadStage` composes the calls in Lean, `HeadStage` adds the image base, the tests of RELRO and the LOAD of
-  the headers, and `NoteStage` composes the calls for PT_NOTE. The drivers around them, in
-  `bald-layout-builtin-segments` (the choice of the default layout and its rules), `bald-layout-assign`, `bald-layout-assign-sections` and
-  `bald-layout-assign-finish`, are not translated.
+- **Glue.** `DefaultStage.assigned` covers the address stage, from the groups of sections to the sections that a link does
+  not load, and `NoteStage` composes the calls for PT_NOTE. Not translated are the choice of this stage
+  (`ordinary::options` in `bald-layout-assign-addresses`) and the drivers around it, `bald-layout-assign`,
+  `bald-layout-assign-sections`, `bald-layout-assign-section-order` and `bald-layout-assign-finish`. `LayoutRows.relro` has the same content as
+  `Fenced`, for the types of the header writer, and nothing joins them yet.
 - **Order.** `OrderStage` derives `LoadStage.Usual` from the order that `SectionOrder` proves for x86-64. It still assumes
   that the alignments are powers of two and the facts about the inputs in `SectionOrder.Ready`. `OrderNotes.arranged` covers the
   moves of notes in GNU mode. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
