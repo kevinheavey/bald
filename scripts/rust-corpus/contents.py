@@ -7,6 +7,7 @@ that no test runs.
 
 import bisect
 import functools
+import gc
 from pathlib import Path
 import struct
 import sys
@@ -18,7 +19,7 @@ from elf_facts import Elf  # noqa: E402
 RELATIVE, IRELATIVE = 8, 37
 
 # Raise this when a change here can change a verdict: earlier results then count as missing.
-VERSION = 1
+VERSION = 2
 
 
 class Image:
@@ -42,6 +43,8 @@ class Image:
                     self.named.setdefault((s["name"], s["size"], s["type"]), []).append(s["value"])
         self.sized.sort()
         self.symbol_starts = [s[0] for s in self.sized]
+        # Caches of its own, so that the file goes when this object does.
+        self.names, self.thread_names = functools.lru_cache(None)(self._names), functools.lru_cache(None)(self._thread_names)
         self.dynamic = {}
         for s in elf.sections:
             if s["type"] in (4, 9) and s["flags"] & 2:
@@ -60,8 +63,7 @@ class Image:
         at = address-s["addr"]
         return self.elf.data[s["offset"]+at:s["offset"]+min(at+count, s["size"])]
 
-    @functools.lru_cache(None)
-    def names(self, address):
+    def _names(self, address):
         """The symbols that an address is in or at, with its distance from their start."""
         found = {(name, 0) for name in self.exact.get(address, ())}
         i = bisect.bisect_right(self.symbol_starts, address)-1
@@ -73,8 +75,7 @@ class Image:
             i -= 1
         return found
 
-    @functools.lru_cache(None)
-    def thread_names(self, value):
+    def _thread_names(self, value):
         """The thread-locals at a distance from the thread pointer, or from the start of the file's block."""
         offsets = (value, value+self.block) if self.tls else ()
         return {(name, offset-start) for start, size, name in self.thread for offset in offsets if start <= offset <= start+size}
@@ -126,8 +127,9 @@ class Pair:
         x, y = self.a.read(a, 16), self.b.read(b, 16)
         if first["type"] == 8 or second["type"] == 8:
             return first["type"] == second["type"] and first["name"] == second["name"] and not self.a.names(a) and not self.b.names(b)
-        # The length of a constant without a symbol is not known, and another one follows it. So its first byte has to do.
-        if x[:1] == y[:1] and not (first["flags"] | second["flags"]) & 5:
+        # The length of a constant without a symbol is not known, and another one follows it. So its first byte has to do, or
+        # for the end of a constant the bytes before it.
+        if not (first["flags"] | second["flags"]) & 5 and (x[:1] == y[:1] or self.a.read(a-6, 6) == self.b.read(b-6, 6) != b""):
             return True
         if len(x) >= 8 and len(y) >= 8:
             p, q = struct.unpack_from("<Q", x)[0], struct.unpack_from("<Q", y)[0]
@@ -223,7 +225,11 @@ def examine(ours, theirs):
     """The number of functions and objects compared, and those that differ, for a worker process."""
     pair = Pair(ours, theirs)
     wrong = list(pair.differences())
-    return dict(compared=pair.compared, differ=len(wrong), first=wrong[:5])
+    found = dict(compared=pair.compared, differ=len(wrong), first=wrong[:5])
+    # The caches refer back to their objects.
+    del pair
+    gc.collect()
+    return found
 
 
 def main():
