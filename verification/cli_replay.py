@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from link_probe import build_probe
+from link_reference_tools import check_linkers
 
 HERE = Path(__file__).resolve().parent
 MODES = ("-r", "-pie", "-shared", "-no-pie")
@@ -189,6 +190,7 @@ def compare(env, lean, model, exe, inputs):
 
 
 def main():
+    check_linkers()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         env = dict(os.environ, LEAN_PATH=str(root))
