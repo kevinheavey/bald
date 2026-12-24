@@ -5,7 +5,11 @@ import LinkValidationPublication
 constructor supplies the old and current inputs. The validator uses
 the resulting OutputPatch and its input file. The comparison with a
 fresh Lean link concerns the resulting mapped file, independently of
-the outcome of subsequent publication. -/
+the outcome of subsequent publication.
+
+The validator here is the model of LinkValidationPlan and
+LinkValidationMixed. It is not tied to the compiled code any more: what
+the shipped `validate_patch_plan` accepts is proved in PlanFiles. -/
 namespace LinkPatch.Builder
 open Aeneas Aeneas.Std Result Admission Relr Relr.Store Relr.Elf Partition
 open Mutation Mutation.Route LinkObjects LinkPlan LinkReference

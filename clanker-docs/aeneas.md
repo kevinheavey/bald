@@ -1531,6 +1531,7 @@ and leave Bald's faster code as it is.
 | A closure that tests a captured `Option<&T>` twice; `map_or` with a closure that assigns to a captured variable | `build_load_segments`, the loop for placed sections | A `move` closure; a `match` |
 | `entries.iter().zip(symbols).enumerate()` with an `if` in the loop, where `entries` holds borrows | `Batch::write` | A loop over positions, with the two `if`s in inline helper functions |
 | A loop that carries a slice or element taken from inside another shared slice | `resolve_phase1`, `record_and_dedup`, `dedup_comdats` and its `Lookahead` | Carry an index and read the element where it is used |
+| A loop over structs with a `&'static` borrow deep inside ("Cannot split a shared loan containing nested borrows", "Could not match the contexts") | `files_operations` over `PatchFile`, whose `InputBytes` can be `Lent(&'static [u8])` | No change to the Rust: name the type that holds the borrow under `opaque`, and in no `include` |
 | A loop that pushes elements with borrows from a slice into a vector | `drain`, `dedup_comdats` | Push positions, or take the vector by value and move its elements |
 | A mutable loop over structs that have `&mut` fields | `bin_core` over `file_bins` | Own the data in the struct |
 | A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
