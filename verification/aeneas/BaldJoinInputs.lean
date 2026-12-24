@@ -39,7 +39,7 @@ theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options
   | @ordinary c j mode found =>
     have reading : d.reading = .reference := by simp [Equivalence.Demand.reading,mode]
     have found' := found
-    obtain ⟨_,_,_,_,_,_,_,made,_⟩ := found'
+    obtain ⟨_,_,_,_,_,_,_,_,_,made,_⟩ := found'
     unfold decodedJob at made
     obtain ⟨_,_,made⟩ := bind_read made
     obtain ⟨ms,members,made⟩ := bind_read made
@@ -94,7 +94,7 @@ theorem script {files args d} (asks : Asks files args d) : d.request.options.scr
 /-- Every program that the reference selects has a target for each field. -/
 theorem Selects.scanned {files args d t} (asks : Asks files args d) (h : Selects d t) : Scanned t := by
   have plain := script asks
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
   have unread : Targets.Unread _ := fun ms rm i ps xs ok => (facts ms rm i ps xs ok).2.2.1
   cases h with
   | ordinary _ found =>

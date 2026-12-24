@@ -114,6 +114,9 @@ def Contributes (files : List ByteArray) (i : LinkResolve.Input) (x : Contributi
     let row := Relr.Elf.number b 40 8 + 64*x.header.index
     Relr.Elf.Objects.nameAt b t (Relr.Elf.number b row 4) = .ok x.name ∧ x.align = Relr.Elf.number b (row+48) 8
 
+/-- A table for stack traces, or one with unwind records under another name than `.eh_frame`. -/
+def Traced (n : List Nat) : Prop := n = LinkReserved.ascii ".sframe" ∨ (LinkReserved.ascii ".eh_frame.").isPrefixOf n = true
+
 /-- Input sections that share an output section agree with each other.
 Linkers mix others in ways that the reference does not. -/
 structure Separate (files : List ByteArray) (i : LinkResolve.Input) : Prop where
@@ -129,6 +132,8 @@ structure Separate (files : List ByteArray) (i : LinkResolve.Input) : Prop where
   /-- Anything else in .init would lie between the pieces of the routine. -/
   routines : ∀ x, Contributes files i x → x.name ∈ [".init",".fini"].map LinkReserved.ascii → x.header.size ≠ 0 →
     startup x.name x.header.flags = true ∧ x.header.kind ≠ 8
+  /-- Bald writes one table from all of them. The reference copies them. -/
+  traces : ∀ x, Contributes files i x → ¬Traced x.name
   /-- The reference aligns constructors to 8 bytes even if their section asks for less. -/
   arrays : ∀ x, Contributes files i x → (LinkArrays.family x.name).isSome → x.header.size ≠ 0 → x.align = 8
 
@@ -204,6 +209,8 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       (s.job.read : Snapshot _).run files = .ok (src,script) → Flat src.files →
       (s.job.prepare : Snapshot Planned).run files = .ok p →
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
+      -- Only a script gives such names a value before the reference defines its own.
+      r.options.markers = [] →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
         (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate (r.regular ++ ms) i ∧ Unread i ps ∧
           Unpooled r.options i ps ∧ ¬Passed files src.files r.options i ∧ ¬Overtaken i ∧ Unassigned r.options i) →

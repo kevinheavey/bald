@@ -44,7 +44,7 @@ theorem legacy_format (src : Origin inputs p idx b f s) (kind : s.kind = 1)
     unfold LinkArrays.family LinkArrays.classify
     cases modern : LinkArrays.modern name <;> simp [legacy]
   have format := ((Bool.and_eq_true _ _).mp
-    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp (checked types)).1).1).2
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp (checked types)).1).1).1).2
   obtain ⟨k,family⟩ := Option.isSome_iff_exists.mp family
   simp only [family,kind,LinkArrays.isArray,
     show (ReadMode.reference == .certificate) = false by rfl,

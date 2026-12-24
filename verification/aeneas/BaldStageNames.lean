@@ -120,26 +120,40 @@ structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m :
     (m.section file sec ∈ discarded i → b.dropped file sec = true) ∧
     (b.dropped file sec = true → Lost i ps (m.section file sec))
 
+/-- Two sections of one number are in the same file and have the same number there. -/
+theorem Match.same {m : Match} (distinct : m.slots.Nodup) {file sec file' sec' : Nat} (here : file < m.slots.length)
+    (there : file' < m.slots.length) (small : m.place file sec < 2^32) (small' : m.place file' sec' < 2^32)
+    (eq : m.section file sec = m.section file' sec') : file = file' ∧ m.place file sec = m.place file' sec' := by
+  unfold Match.section at eq
+  obtain ⟨slot,same⟩ := (LinkIndex.unique (by unfold LinkIndex.stride; omega) (by unfold LinkIndex.stride; omega)).mp eq
+  simp only [List.getD_eq_getElem?_getD,List.getElem?_eq_getElem here,List.getElem?_eq_getElem there,Option.getD_some] at slot
+  exact ⟨(List.Nodup.getElem_inj_iff distinct).mp slot,same⟩
+
 /-! ## Stage 82: live sections -/
 
 /-- The parts that the reference keeps when it starts from this entry. -/
 def alive (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : List Part :=
   keptBy (Broken.rooted gc opt i ps start) (winners i).find Part.block ps
 
+/-- Each follower (SHF_LINK_ORDER) that the reference keeps has an owner that it keeps. The reference refuses any other link: `owned_of_select` in LiveTables derives this for every program that it accepts. -/
+def Owned (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : Prop :=
+  ∀ p ∈ alive gc opt i ps start, ∀ id, p.block.linkOrder = some id → ∃ q ∈ alive gc opt i ps start, q.block.id = id
+
 /-- Stage 82. Bald keeps every section that the reference keeps, and the
-others that GNU ld keeps. Like GNU ld it drops a follower of a lost section.
-The reference refuses the link if it keeps one. Unwind records follow their functions, so they are
+others that GNU ld keeps. Like GNU ld it drops a follower of a lost section, and so what only that follower refers to.
+The reference refuses such a link (`Owned`). Unwind records follow their functions, so they are
 the business of stage 88. -/
 structure Live (d : Demand) (us : List (Parsed σ)) (opt : LinkOptions) (m : Match) (live : Nat → Nat → Bool)
     (i : Input) (ps : List Part) : Prop where
   kept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
-    ∀ p ∈ alive d.request.gc opt i ps start, p.block.unwind = false → ¬Lost i ps p.block.id →
+    Owned d.request.gc opt i ps start →
+    ∀ p ∈ alive d.request.gc opt i ps start, p.block.unwind = false →
       ∀ file sec, file < m.slots.length → p.block.id = m.section file sec → live file sec = true
   extra : d.request.gc = true → ∀ start, (winners i).find (key opt.start.bytes) = some start →
     ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms →
       ∀ p ∈ ps, p.block.unwind = false → ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length →
         p.block.id = m.section file sec → live file sec = true →
-          Spared.Keeps (d.request.regular ++ ms) i ps (alive d.request.gc opt i ps start) p.block.id
+          Spared.Keeps (d.request.regular ++ ms) i (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id
 
 /-! ## The selected program -/
 

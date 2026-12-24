@@ -539,13 +539,53 @@ def indexDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) :
       s.value < sec.size)) "bad archive definition"
   return (some (fromSymbol idx i s),none)
 
+/-- The section numbers in a group. -/
+def groupMembers (b : ByteArray) (t : Section) : List Nat :=
+  (List.range (t.size/4 - 1)).map fun j => number b (t.start+4+j*4) 4
+
+def distinctIn : Std.HashSet Nat → List Nat → Bool
+  | _,[] => true
+  | seen,x::xs => !seen.contains x && distinctIn (seen.insert x) xs
+
+theorem distinctIn_sound {seen : Std.HashSet Nat} {xs : List Nat} (h : distinctIn seen xs = true) : xs.Nodup ∧ ∀ x ∈ xs, x ∉ seen := by
+  induction xs generalizing seen with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [distinctIn,Bool.and_eq_true,Bool.not_eq_true'] at h
+    obtain ⟨apart,new⟩ := ih h.2
+    refine ⟨List.nodup_cons.mpr ⟨fun mem => new x mem (by simp),apart⟩,fun y mem => ?_⟩
+    rcases List.mem_cons.mp mem with rfl | mem
+    · intro inside
+      rw [← Std.HashSet.contains_iff_mem,h.1] at inside
+      cases inside
+    · exact fun inside => new y mem (by simp [inside])
+
+/-- No section is in two groups. -/
+def singleGroups (b : ByteArray) (f : FileInfo) : Bool :=
+  distinctIn {} ((f.sections.toList.filter (·.kind == 17)).flatMap (groupMembers b))
+
+theorem singleGroups_sound {b : ByteArray} {f : FileInfo} (h : singleGroups b f = true) {t t' : Section} (mt : t ∈ f.sections.toList)
+    (mt' : t' ∈ f.sections.toList) (kind : t.kind = 17) (kind' : t'.kind = 17) {n : Nat} (here : n ∈ groupMembers b t)
+    (there : n ∈ groupMembers b t') : t = t' := by
+  have all := (distinctIn_sound h).1
+  have mem : t ∈ f.sections.toList.filter (·.kind == 17) := List.mem_filter.mpr ⟨mt,by simp [kind]⟩
+  have mem' : t' ∈ f.sections.toList.filter (·.kind == 17) := List.mem_filter.mpr ⟨mt',by simp [kind']⟩
+  rw [List.Nodup,List.pairwise_flatMap] at all
+  obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem mem
+  obtain ⟨j,hj,rfl⟩ := List.getElem_of_mem mem'
+  have apart := List.pairwise_iff_getElem.mp all.2
+  rcases Nat.lt_trichotomy i j with lt | rfl | lt
+  · exact absurd rfl (apart i j hi hj lt n here n there)
+  · rfl
+  · exact absurd rfl (apart j i hj hi lt n there n here)
+
 def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (read : Nat × Symbol → ResultOf Declaration) : ResultOf Metadata := do
   let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let groups ← (groupHeaders b f true).mapM (readGroup idx b f)
   let ordinary ← (groupHeaders b f false).mapM (readGroupAs 0 idx b f)
-  need (f.symbols.size ≤ 2^32) "symbol table too large"
+  need (decide (f.symbols.size ≤ 2^32) && singleGroups b f) "symbol table too large, or a section in two groups"
   need (if f.table == 0 then mode != .certificate && f.symbols.isEmpty &&
       f.sections.toList.all symbolIndependent
     else mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
@@ -665,6 +705,11 @@ def specialNote (b : ByteArray) (f : FileInfo) (sec : Section) :=
     (nameAt b strings (number b (number b 40 8 + 64*sec.index) 4)).toOption.any fun n =>
       n == LinkProperty.name || n == LinkNote.buildId
 
+/-- Section GC treats unwind records in a way of their own, so they are in no group and no section describes them. -/
+def solitary (idx : Nat) (f : FileInfo) (md : Metadata) (sec : Section) : Bool :=
+  md.object.sectionGroups.all (fun g => !g.sections.contains (sec.index + LinkIndex.stride * idx)) &&
+    f.sections.all fun s => s.flags &&& 0x80 == 0 || s.link != sec.index
+
 def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) (tables : List Section) (labels : List Symbol) :
     ResultOf (Option (Part × List SizeSite)) := do
@@ -685,7 +730,7 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||
       LinkLegacy.valid b sec name offsets labels (number b (off+48) 8)) &&
-    validFlags mode b f sec && (!isUnwind name || Cfi.valid b f sec offsets ||
+    validFlags mode b f sec && (!isUnwind name || solitary idx f md sec) && (!isUnwind name || Cfi.valid b f sec offsets ||
       ((mode == .reference || mode == .pic) && Cfi.terminator b sec tables) ||
       (mode == .picRuntime && Cfi.stream b f sec offsets)))
     "unsupported allocated section type, flags or unwind record"

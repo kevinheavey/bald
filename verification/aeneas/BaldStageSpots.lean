@@ -20,15 +20,6 @@ structure Numbered (s : Sections) (m : Match) (b : Binding σ) (i : LinkResolve.
     bald_resolve_types.Global.impl.name v = .ok spelt → oracle i (key (spelt.val.map (·.val))) = some t →
       2^32 ≤ t.sectionId % LinkIndex.stride
 
-/-- Two sections of one number are in the same file and have the same number there. -/
-theorem Match.same {m : Match} (distinct : m.slots.Nodup) {file sec file' sec' : Nat} (here : file < m.slots.length)
-    (there : file' < m.slots.length) (small : m.place file sec < 2^32) (small' : m.place file' sec' < 2^32)
-    (eq : m.section file sec = m.section file' sec') : file = file' ∧ m.place file sec = m.place file' sec' := by
-  unfold Match.section at eq
-  obtain ⟨slot,same⟩ := (LinkIndex.unique (by unfold LinkIndex.stride; omega) (by unfold LinkIndex.stride; omega)).mp eq
-  simp only [List.getD_eq_getElem?_getD,List.getElem?_eq_getElem here,List.getElem?_eq_getElem there,Option.getD_some] at slot
-  exact ⟨(List.Nodup.getElem_inj_iff distinct).mp slot,same⟩
-
 /-- A section that is copied as a whole has the place in its row. -/
 theorem Spot.of_section {x : Nat × Nat} {id file sec : Nat} (spot : Spot s m b i es id x) (numbered : Numbered s m b i)
     (distinct : (m.slots ++ m.note.toList).Nodup) (undivided : ∀ e ∈ es, e.id ≠ id) (here : file < m.slots.length)
