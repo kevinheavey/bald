@@ -331,7 +331,11 @@ mod tests {
         );
         assert_eq!(map(&["--thinlto-prefix-replace=old;new"]).unwrap().unwrap(), ["thinlto-prefix-replace=old;new"]);
         assert!(map(&["--thinlto-prefix-replace=old"]).is_err());
-        assert!(map(&["--thinlto-prefix-replace=a;b;c;d"]).is_err());
+        // LLD splits twice, so the last part keeps its semicolons.
+        assert_eq!(
+            map(&["--thinlto-prefix-replace=a;b;c;d"]).unwrap().unwrap(),
+            ["thinlto-prefix-replace=a;b", "bald-thinlto-native-prefix=a;b;c;d"]
+        );
         assert_eq!(map(&["--thinlto-emit-index-files"]).unwrap().unwrap(), ["bald-thinlto-emit-index-files"]);
     }
 
