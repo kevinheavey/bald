@@ -24885,6 +24885,7 @@ name = "bald-source-lines"
 version = "1.0.0"
 dependencies = [
  "gimli",
+ "rustc-hash",
 ]
 
 [[package]]

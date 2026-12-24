@@ -39,13 +39,13 @@ impl LineCache {
         let mut rows = self.rows.borrow_mut();
         let table = rows.entry(file).or_insert_with(|| read(object, self.zdebug, LineTable::read));
         if let Some(line) = table.as_ref()?.find(section, offset) {
-            return Some(line.clone());
+            return Some(line);
         }
         // An initializer has no row: its line is the variable's.
         let variable = self.symbols(files, file).enclosing(section, offset)?;
         let mut variables = self.variables.borrow_mut();
         let table = variables.entry(file).or_insert_with(|| read(object, self.zdebug, LineTable::variables));
-        table.as_ref()?.declared_at(section, object.symbols[variable].st_value).cloned()
+        table.as_ref()?.declared_at(section, object.symbols[variable].st_value)
     }
 }
 
