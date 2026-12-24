@@ -1,10 +1,12 @@
 import ElfRelink
 import ParseRun
+import MapRun
 import StubBytes
 
 /-! The options, names and refusals with which Bald goes on to patch an ELF output: `options`,
 `names` and a part of `inputs` in `RelinkAllowed.Allowed`. -/
 open Aeneas Aeneas.Std Result ParseRun
+open MapRun (any_false all_true)
 namespace bald_elf_relink
 variable {σ : Type} [Foreign σ] [Calls σ]
 open core.iter.traits.iterator core.slice.iter
@@ -79,58 +81,6 @@ theorem refusal_known {args} (run : bald_elf_replace_admit.refusal args = ok non
   clear args
   cases kind <;> simp [refuses_first,refuses_last] at run ⊢
   all_goals simp [run]
-
-/-- A search that finds nothing has asked about every element. -/
-private theorem none_found {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P}
-    (kept : ∀ x b q, pred.call_mut p x = ok (b,q) → q = p) {s : Slice T} :
-    ∀ (xs : List T) (i : Nat) {j}, s.val.drop i = xs →
-      Iterator.find.default (IteratorSliceIter T) pred ⟨s,i⟩ p = ok (none,j) →
-      ∀ x ∈ xs, pred.call_mut p x = ok (false,p) := by
-  intro xs
-  induction xs with
-  | nil => simp
-  | cons x xs ih =>
-    intro i j rest run
-    have lt : i < s.val.length := by
-      by_contra h
-      simp [List.drop_eq_nil_of_le (Nat.le_of_not_lt h)] at rest
-    have split : s.val[i] :: s.val.drop (i+1) = x :: xs := by rw [← rest]; exact (List.drop_eq_getElem_cons lt).symm
-    obtain ⟨get,tail⟩ := List.cons.inj split
-    rw [Iterator.find.default,loop.eq_def] at run
-    simp only [IteratorSliceIter.next] at run
-    simp [lt] at run
-    obtain ⟨⟨hit,q⟩,call,run⟩ := ParseRun.bind_ok.mp run
-    replace call : pred.call_mut p x = ok (hit,q) := (congrArg (pred.call_mut p) get).symm.trans call
-    cases kept _ _ _ call
-    cases hit with
-    | true => simp at run
-    | false =>
-      intro y mem
-      rcases List.mem_cons.mp mem with rfl | mem
-      · exact call
-      · exact ih (i+1) tail (by simpa [Iterator.find.default,IteratorSliceIter.next] using run) y mem
-
-private theorem any_false {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P}
-    (kept : ∀ x b q, pred.call_mut p x = ok (b,q) → q = p) {s : Slice T} {j}
-    (run : IteratorSliceIter.any pred ⟨s,0⟩ p = ok (false,j)) : ∀ x ∈ s.val, pred.call_mut p x = ok (false,p) := by
-  unfold IteratorSliceIter.any Iterator.any.default at run
-  obtain ⟨⟨found,rest⟩,find,run⟩ := ParseRun.bind_ok.mp run
-  cases found with
-  | none => exact none_found kept s.val 0 rfl find
-  | some x => simp at run
-
-private theorem all_true {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P}
-    (kept : ∀ x b q, pred.call_mut p x = ok (b,q) → q = p) {s : Slice T} {j}
-    (run : IteratorSliceIter.all pred ⟨s,0⟩ p = ok (true,j)) : ∀ x ∈ s.val, pred.call_mut p x = ok (true,p) := by
-  unfold IteratorSliceIter.all Iterator.all.default at run
-  obtain ⟨⟨found,rest⟩,find,run⟩ := ParseRun.bind_ok.mp run
-  have call {x b q} (h : pred.negate.call_mut p x = ok (b,q)) : pred.call_mut p x = ok (!b,q) := by
-    obtain ⟨⟨c,r⟩,h,same⟩ := ParseRun.bind_ok.mp h
-    cases ParseRun.same same
-    rw [h,Bool.not_not]
-  cases found with
-  | none => exact fun x mem => call (none_found (fun x b q h => kept x _ q (call h)) s.val 0 rfl find x mem)
-  | some x => simp at run
 
 private theorem partial_eq (k) : bald_args_elf.OutputKind.is_relocatable k = ok (decide (k = .Relocatable)) := by
   cases k <;> rfl

@@ -77,4 +77,10 @@ def RelinkListed : Option (List (String × String)) :=
   (value (manifest.rename_direct (slice (toStr "a.o",0#usize) (toStr "b.o",8#usize)) (slice (toStr "a.o") (toStr "c.o"))
     ⟨.new _,.new _,.new _,0#u64,0#u64⟩)).map fun plan => plan.renamed.val
 
+/-- One input has new bytes. -/
+def RelinkHanded : Option Bool :=
+  (value (retry.verdict ⟨none,.new _,none,false,.new _⟩ (.from [⟨"a.o","a.o",bytes,1#u64,none,none,none⟩] (by simp; scalar_tac)))).map fun
+    | .Changed _ => true
+    | _ => false
+
 end RelinkRecordCases

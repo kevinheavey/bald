@@ -38,8 +38,10 @@ keeps it now, which is tested and not proved.
 | [RelinkManifest](../verification/aeneas/RelinkManifest.lean) | `manifest::decode` for an unchanged command | There is one check for each note of the cache, under the same name |
 | [RelinkRename](../verification/aeneas/RelinkRename.lean) | `decode_rename` | Each old input is checked under the name in its place in the new command. No name stands for two. The plan lists every input with a new name, which the checks of names read |
 | [RelinkChurn](../verification/aeneas/RelinkChurn.lean) | `fates`, `churned` | Where codegen units came and went, the inputs are paired by their stable names. The ones without a pair are gone, and no other is dropped |
-| [RelinkUnits](../verification/aeneas/RelinkUnits.lean) | `churned_paths` around these two | The command has the recorded hash without its units, no plugin saw the inputs, and no two share a stable name. The inputs that stay have their old order, or `reordered_rlibs` accepted the new one. Only codegen units came or went, the plan lists the new names, and the inputs given to the proof are those that `churned` leaves |
-| [RelinkPrepare](../verification/aeneas/RelinkPrepare.lean) | `prepare` | An object is only laid out again if the options, the reason and the names allow it, whichever way the changes were found |
+| [RelinkUnits](../verification/aeneas/RelinkUnits.lean) | `churned_paths` around these two | The command has the recorded hash without its units, no plugin saw the inputs, and no two share a stable name. Only codegen units came or went, the plan lists the new names, and the inputs given to the proof are those that `churned` leaves |
+| [RelinkOrder](../verification/aeneas/RelinkOrder.lean) | `reordered_rlibs` | Two inputs that swapped their places are both `.rlib`s. No symbol is in the maps of both, and they add to no section in common whose order counts |
+| [RelinkCalls](../verification/aeneas/RelinkCalls.lean) | `prove`, `replace_relink`, `foreign_relink_manifest`, `ReplaceRetry::inspect` | They hand on the plan and the changed inputs of `prove_inputs`. A retry reads one input again, and with what the first proof found its verdict is one for all inputs |
+| [RelinkPrepare](../verification/aeneas/RelinkPrepare.lean) | `prepare`, `inspected` | An object is only laid out again if the options, the reason and the names allow it, whichever way the changes were found, and with the changes that the proof of the inputs returned |
 | [RelinkSweep](../verification/aeneas/RelinkSweep.lean) | `sweep` and `prove_inputs` | A relink goes ahead only if the output was checked, no missing file has appeared, and every input is unchanged or has a patch |
 | [RelinkOptions](../verification/aeneas/RelinkOptions.lean) | `declined`, `refusal`, `for_miss`, and the checks of renamed inputs | Which options neither kind of patch takes, that every renamed input is an object or an ordinary archive, and that no object is laid out again if the output or an input could not be proved |
 | [RelinkStamp](../verification/aeneas/RelinkStamp.lean) | `fold_stamp` | No file shows the stamp zero, which stands for times that have not settled (`Trust.settled`) |
@@ -66,9 +68,11 @@ keeps it now, which is tested and not proved.
 
 **Not proved.**
 
-- The calls between these: `cached_replace_relink`, `ReplaceRetry::inspect` and `inspected` hand on what
-  `prove_inputs` returned.
-- `reordered_rlibs`, that the new order of `.rlib`s does not matter.
+- `cached_replace_relink` is one line that calls `replace_relink` with the paths of the direct inputs. Aeneas does
+  not translate a closure that becomes a `&dyn Fn` and returns borrowed values.
+- Two `.rlib`s that `RelinkOrder` calls independent can swap their places without a change to the link. This needs
+  the [selection of archive members](lean-linker-roadmap.md) and the order of sections. `contents`, which reads the
+  symbol map and these sections, is opaque.
 - `bald_input_cache_manifest::read`, that a codegen unit that came is read whole.
 
 The parts of `inspect` and `decode` that only refuse, or only choose how to read, are opaque: they cannot

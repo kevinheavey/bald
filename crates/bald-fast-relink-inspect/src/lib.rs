@@ -1,6 +1,6 @@
 use bald_elf_archive_patch::resize::rejects_ordinary_resize;
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck};
-use bald_fast_relink_plan::{CacheMtimeRepair, FastRelinkMiss};
+use bald_fast_relink_plan::{CacheMtimeRepair, ChangedInput, FastRelinkMiss};
 use bald_fast_relink_rehash::unchanged;
 use bald_input_cache_format::{CacheEntryRecord, Loaded};
 use bald_input_cache_patch::PatchFile;
@@ -33,6 +33,29 @@ impl<P> Build<'_, P> {
     ) -> Result<P, FastRelinkMiss> {
         (self.0)(par, check, data, hash, time)
     }
+}
+
+/// Each changed input comes back with its new bytes.
+pub fn new_bytes() -> Build<'static, ChangedInput> {
+    Build(&new_input)
+}
+
+fn new_input(
+    _: &bald_par::Par,
+    check: &FileCheck<'_>,
+    data: InputBytes,
+    hash: u64,
+    mtime: Option<NoteTime>,
+) -> Result<ChangedInput, FastRelinkMiss> {
+    Ok(ChangedInput {
+        path: check.path.to_owned(),
+        cache_path: check.cache_path.to_owned(),
+        read_time: data.read_time(),
+        data: data.leak(),
+        content_hash: hash,
+        verified_time: mtime,
+        fields: Some(check.fields),
+    })
 }
 
 /// What the bytes of an object count as in a link of an image of a size.

@@ -8,7 +8,7 @@ use rustc_hash::FxHashSet;
 
 /// The ordered output sections the members of `archive` that its symbol
 /// map names contribute to, or `None` if one cannot be read.
-pub(crate) fn ordered_sections(archive: &[u8]) -> Option<FxHashSet<Vec<u8>>> {
+pub(crate) fn ordered_sections(archive: &[u8]) -> Option<Vec<Vec<u8>>> {
     let mut members: Vec<usize> = bald_ar::gnu_symbols(archive)?.map(|(_, offset)| offset).collect();
     members.sort_unstable();
     members.dedup();
@@ -22,7 +22,7 @@ pub(crate) fn ordered_sections(archive: &[u8]) -> Option<FxHashSet<Vec<u8>>> {
         }
         member(body, &mut keys)?;
     }
-    Some(keys)
+    Some(keys.into_iter().collect())
 }
 
 fn member(elf: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Option<()> {

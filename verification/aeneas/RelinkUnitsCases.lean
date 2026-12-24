@@ -28,4 +28,10 @@ def RelinkCame : Option Bool :=
     | .Ok _ => true
     | .Err _ => false
 
+def bytes (b : Std.U8) : alloc.vec.Vec Std.U8 := .from [b] (by simp; scalar_tac)
+
+/-- The first of two symbols is one that an earlier library has. -/
+def RelinkApart : Option Bool :=
+  (value (apart ⟨[bytes 1#u8]⟩ (.from [bytes 1#u8,bytes 2#u8] (by simp; scalar_tac)))).map (·.1)
+
 end RelinkUnitsCases

@@ -166,9 +166,9 @@ private theorem each {moved : Str → Str} {gone : Str → Prop} {closed : Prop}
   exact .inr ⟨_,List.getElem_mem fits,checks.get inside fits⟩
 
 open Classical in
-private theorem inputs_allowed {P : Type} (order : RelinkInspect.InOrder σ) {hashes : Hashes Str} {rules : RelinkAllowed.Rules Str}
+private theorem inputs_allowed {P : Type} {hashes : Hashes Str} {rules : RelinkAllowed.Rules Str}
     {copied linked : Prop} {cached : Cached Str} {now : RelinkAllowed.Link Str} {moved : Str → Str}
-    {gone : Str → Prop} {par cache loaded region found notes rest inputs reads retry} {build : bald_fast_relink_inspect.Build P} {plan patches}
+    {gone : Str → Prop} {par cache loaded region found notes rest inputs} {build : bald_fast_relink_inspect.Build P} {patches : List P}
     (present : Present hashes cached now.file moved loaded inputs)
     (command : (cached.command = some (hashes.command now.command) ∧ moved = id) ∨
       cached.unnamed = some (hashes.unnamed (now.command.map RelinkAllowed.Word.unnamed)) ∨
@@ -180,14 +180,14 @@ private theorem inputs_allowed {P : Type} (order : RelinkInspect.InOrder σ) {ha
     (opened : bald_input_cache_notes.NotesRegion.decode_notes region = ok (some found))
     (past : RelinkManifest.Notes found.cursor notes rest) (count : notes.length = found.counts.notes.val)
     (checks : ∀ view ∈ notes, gone view.path ∧ inputs.null_only = false ∨ ∃ check ∈ inputs.files.val, For moved view check)
-    (run : prove_inputs par cache loaded inputs reads retry build = ok (.Ok (plan,patches))) :
+    (whole : RelinkSweep.Whole par cache loaded inputs build patches) :
     ∃ changed, RelinkAllowed.Allowed hashes rules copied linked cached now ⟨moved,changed⟩ ∧
-      ∀ path ∈ changed, gone path ∨ ∃ check, check.cache_path = path ∧ Patched build patches.val check := by
-  obtain ⟨_,⟨pool,held⟩,⟨fixed,elf,all⟩,_⟩ := RelinkSweep.inputs_proved order run
+      ∀ path ∈ changed, gone path ∨ ∃ check, check.cache_path = path ∧ Patched build patches check := by
+  obtain ⟨_,⟨pool,held⟩,fixed,elf,all⟩ := whole
   have listed := present.notes entered opened past count
   let same (kept : Note Str) : Prop := ∃ seen, now.file (moved kept.path) = some seen ∧ Same hashes kept seen
   have known : ∀ kept ∈ cached.notes, same kept ∨ inputs.null_only = false ∧
-      (gone kept.path ∨ ∃ check, check.cache_path = kept.path ∧ Patched build patches.val check) := by
+      (gone kept.path ∨ ∃ check, check.cache_path = kept.path ∧ Patched build patches check) := by
     intro kept mem
     rw [listed,List.mem_map] at mem
     obtain ⟨view,here,rfl⟩ := mem
@@ -217,20 +217,20 @@ private theorem inputs_allowed {P : Type} (order : RelinkInspect.InOrder σ) {ha
 
 /-- Where the command is unchanged, a relink that goes ahead is `Allowed`: the inputs that it takes for
 changed are the ones that it has a patch for. -/
-theorem relink_allowed {P : Type} (order : RelinkInspect.InOrder σ) {hashes : Hashes Str} {rules : RelinkAllowed.Rules Str}
+theorem relink_allowed {P : Type} {hashes : Hashes Str} {rules : RelinkAllowed.Rules Str}
     {copied linked : Prop} {cached : Cached Str} {now : RelinkAllowed.Link Str}
-    {par cache loaded root direct inputs reads retry} {build : bald_fast_relink_inspect.Build P} {plan patches}
+    {par cache loaded root direct inputs} {build : bald_fast_relink_inspect.Build P} {patches : List P}
     (present : Present hashes cached now.file id loaded inputs)
     (command : cached.command = some (hashes.command now.command))
     (output : Kept hashes cached copied linked now.output) (options : rules.takes now.command)
     (decoded : manifest.decode loaded root .Strict direct = ok (some inputs))
-    (run : prove_inputs par cache loaded inputs reads retry build = ok (.Ok (plan,patches))) :
+    (whole : RelinkSweep.Whole par cache loaded inputs build patches) :
     ∃ changed, RelinkAllowed.Allowed hashes rules copied linked cached now ⟨id,changed⟩ ∧
-      ∀ path ∈ changed, ∃ check, check.cache_path = path ∧ Patched build patches.val check := by
+      ∀ path ∈ changed, ∃ check, check.cache_path = path ∧ Patched build patches check := by
   obtain ⟨_,region,found,notes,rest,entered,opened,past,count,checks⟩ := RelinkManifest.decode_known decoded
-  obtain ⟨changed,allowed,known⟩ := inputs_allowed (gone := fun _ => False) (moved := id) order present (.inl ⟨command,rfl⟩) output options
+  obtain ⟨changed,allowed,known⟩ := inputs_allowed (gone := fun _ => False) (moved := id) present (.inl ⟨command,rfl⟩) output options
     (fun kept _ moved => absurd rfl moved) entered opened past count (each (moved := id) (gone := fun _ => False) (checks.imp fun view check both =>
-      ⟨both.1.cached,both.1.path,by simp [note,both.1.cached,both.1.size,both.1.hash,both.1.modified,both.1.stamp]⟩)) run
+      ⟨both.1.cached,both.1.path,by simp [note,both.1.cached,both.1.size,both.1.hash,both.1.modified,both.1.stamp]⟩)) whole
   exact ⟨changed,allowed,fun path mem => (known path mem).resolve_left id⟩
 
 /-- The same where only names of inputs differ. `RelinkOptions.names_known` has the condition on the names.
@@ -256,11 +256,11 @@ theorem renamed_allowed {P : Type} (order : RelinkInspect.InOrder σ) {hashes : 
       RelinkAllowed.Allowed hashes rules copied linked cached now ⟨RelinkRename.move names,changed⟩ ∧
       ∀ path ∈ changed, ∃ check, check.cache_path = path ∧ Patched build patches.val check := by
   obtain ⟨old,new,names,region,found,notes,rest,asked,pairs,entered,opened,past,count,checks,listed,plan_,whole⟩ := RelinkRename.renamed_decoded decoded
-  obtain ⟨_,_,_,repairs,copied,told,made⟩ := RelinkSweep.inputs_proved order run
+  obtain ⟨_,repairs,copied,told,made⟩ := RelinkSweep.inputs_proved order run
   rw [plan_] at made
-  obtain ⟨changed,allowed,patched⟩ := inputs_allowed (gone := fun _ => False) order (present asked pairs) (.inr (.inl command)) output options
+  obtain ⟨changed,allowed,patched⟩ := inputs_allowed (gone := fun _ => False) (present asked pairs) (.inr (.inl command)) output options
     (free asked pairs) entered opened past count (each (gone := fun _ => False) (checks.imp fun view check one =>
-      ⟨one.cached,one.path,by simp [note,one.cached,one.size,one.hash,one.modified,one.stamp]⟩)) run
+      ⟨one.cached,one.path,by simp [note,one.cached,one.size,one.hash,one.modified,one.stamp]⟩)) (RelinkSweep.inputs_proved order run).1
   exact ⟨old,new,names,changed,asked,pairs,⟨listed,repairs,copied,told,made,whole⟩,allowed,fun path mem => (patched path mem).resolve_left id⟩
 
 /-- The same where only rustc's codegen units came, went or changed their names. `fates` pairs the inputs
@@ -283,8 +283,8 @@ theorem churn_allowed {P : Type} (order : RelinkInspect.InOrder σ) {hashes : Ha
       ∀ path ∈ changed, MapRun.stands fates path = some none ∨
         ∃ check, check.cache_path = path ∧ Patched build patches.val check := by
   obtain ⟨notes,past,count,checks⟩ := RelinkManifest.files_known read
-  refine inputs_allowed (gone := fun path => MapRun.stands fates path = some none) order present (.inr (.inr command)) output options names entered opened past
-    count (fun view mem => ?_) run
+  refine inputs_allowed (gone := fun path => MapRun.stands fates path = some none) present (.inr (.inr command)) output options names entered opened past
+    count (fun view mem => ?_) (RelinkSweep.inputs_proved order run).1
   obtain ⟨i,inside,rfl⟩ := List.getElem_of_mem mem
   have fits : i < files.val.length := by rw [← checks.length_eq]; exact inside
   have of := checks.get inside fits

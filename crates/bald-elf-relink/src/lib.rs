@@ -229,7 +229,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
     par: &bald_par::Par,
     cache: input_cache::CacheRead<'link>,
     args: &LinkArgs<'_, 'arg>,
-    retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'r>>,
+    retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'link, 'r>>,
     replaced: &unmoved::Replaced<'_>,
 ) -> FastVerdict {
     let verdict = if args.elf.optimization.balanced_order.enabled() {

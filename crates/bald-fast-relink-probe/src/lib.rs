@@ -40,7 +40,7 @@ pub fn cached_fast_relink_within<'arg: 'r, 'link: 'r, 'r, const LIMIT: u64>(
     cache: CacheRead<'link>,
     inputs: &[Input<'arg>],
     allow_deferred_routes: bool,
-    retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'r>>,
+    retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'link, 'r>>,
     declined: &(dyn Fn(&bald_fast_relink_plan::input::FileCheck<'_>, &[u8]) -> bool + Sync),
 ) -> FastVerdict {
     let inputs = || direct_input_paths(inputs).collect();

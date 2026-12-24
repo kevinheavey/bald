@@ -2043,7 +2043,6 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-file-name",
  "bald-input-name",
- "bald-input-patch-bytes",
  "bald-output-retain",
  "bald-output-stat",
  "bald-par",

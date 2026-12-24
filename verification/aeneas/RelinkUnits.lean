@@ -2,6 +2,7 @@ import ElfReplaceChurn
 import ParseRun
 import PartialLoop
 import MapRun
+import RelinkOrder
 
 /-! A relink whose command differs from the cached one in rustc's codegen units only. -/
 open Aeneas Aeneas.Std Result ParseRun MapRun
@@ -503,22 +504,35 @@ private theorem equal : ∀ {xs ys : List Str}, xs.length = ys.length →
     · simp only [is,decide_false] at run
       exact absurd (ParseRun.same (show ok false = ok true from run)) (by simp)
 
-/-- The inputs that both commands have are in one order, or `reordered_rlibs` found that it does not matter. -/
-theorem ordered_known {old now : Slice Str} {was is : HashMap Str Str} (run : same_order old now was is = ok (.Ok ())) :
-    (old.val.filter fun name_ => (stands is name_).isSome) = (now.val.filter fun name_ => (stands was name_).isSome) ∨
-      ∃ a b, reordered_rlibs a b is = ok (.Ok ()) := by
+/-- Two inputs of both commands that swapped their places are `.rlib`s with nothing in common. -/
+def Ordered (old now : List Str) (paths : HashMap Str Str) : Prop := ∀ x y, RelinkOrder.Before old x y → RelinkOrder.Before now y x →
+  RelinkOrder.IsRlib x ∧ RelinkOrder.IsRlib y ∧ RelinkOrder.Independent paths y x
+
+theorem ordered_known {old now : Slice Str} {was is : HashMap Str Str} (single : old.val.Nodup) (single1 : now.val.Nodup)
+    (mine : ∀ name_ ∈ old.val, (stands was name_).isSome) (theirs : ∀ name_ ∈ now.val, (stands is name_).isSome)
+    (run : same_order old now was is = ok (.Ok ())) : Ordered old.val now.val is := by
   unfold same_order at run
   peel run with old1 left
   peel run with now1 right
   peel run with same compared
+  have left := retained_known names_exact left
+  have right := retained_known names_exact right
+  intro x y before after
+  have one := RelinkOrder.member before
+  have two := RelinkOrder.member after
+  have before : RelinkOrder.Before old1.val x y := by rw [left]; exact RelinkOrder.before_filter (theirs x two.2) (theirs y two.1) before
+  have after : RelinkOrder.Before now1.val y x := by rw [right]; exact RelinkOrder.before_filter (mine y one.2) (mine x one.1) after
+  have alone : old1.val.Nodup := by rw [left]; exact single.filter _
+  have alone1 : now1.val.Nodup := by rw [right]; exact single1.filter _
   obtain ⟨yes,run⟩ | ⟨_,run⟩ := tested run
   · subst yes
     unfold alloc.vec.partial_eq.PartialEqVec.eq at compared
     obtain ⟨length,compared⟩ | ⟨_,compared⟩ := tested compared
-    · rw [← retained_known names_exact left,← retained_known names_exact right]
-      exact .inl (equal length compared)
+    · rw [equal length compared] at before
+      exact (RelinkOrder.not_both alone1 before after).elim
     · simp at compared
-  · exact .inr ⟨_,_,run⟩
+  · exact RelinkOrder.reordered_known (by simpa [alloc.vec.Vec.deref] using alone) (by simpa [alloc.vec.Vec.deref] using alone1) run
+      (by simpa [alloc.vec.Vec.deref] using before) (by simpa [alloc.vec.Vec.deref] using after)
 
 /-! ### The whole -/
 
@@ -547,6 +561,21 @@ private theorem appended {T : Type} {v w out : alloc.vec.Vec T}
     cases ParseRun.same step
     have grown := PartialLoop.pushed _ pushed
     simpa [grown,‹iter.val = _›] using whole
+
+omit [Foreign σ] [Calls σ] in
+private theorem mapped_ok {T E F O : Type} {inst : core.ops.function.FnOnce O E F} {r : core.result.Result T E} {op} {x}
+    (run : core.result.Result.map_err inst r op = ok (.Ok x)) : r = .Ok x := by
+  cases r with
+  | Ok v => cases ParseRun.same run; rfl
+  | Err e =>
+    obtain ⟨_,_,h⟩ := ParseRun.bind_ok.mp run
+    simp at h
+
+theorem proved_known {par cache inputs x} (run : proved par cache inputs = ok (.Ok x)) :
+    bald_fast_relink_cache.foreign_relink_manifest par cache inputs = ok (.Ok x) := by
+  unfold proved at run
+  peel run with r asked
+  rw [asked,mapped_ok run]
 
 omit [Foreign σ] [Calls σ] in
 private theorem sliced {T U F : Type} {fn : core.ops.function.FnMut F T U} {f : F} {s : Slice T} {out : alloc.vec.Vec U}
@@ -595,6 +624,24 @@ private theorem distinct {paths names : List Str} {named : HashMap Str Str} (sta
   have eq := ParseRun.same (x1.symm.trans y1)
   exact known.apart a b _ a.isLt b.isLt (List.getElem?_eq_getElem (fits a)) (by rw [eq]; exact List.getElem?_eq_getElem (fits b))
 
+/-- Names of inputs that were found by their names. -/
+private theorem alone {paths names : List Str} {named : HashMap Str Str} (stable : Stable paths names)
+    (known : Named paths names named) : names.Nodup ∧ ∀ name_ ∈ names, (stands named name_).isSome := by
+  have length := stable.length_eq
+  constructor
+  · refine List.nodup_iff_injective_get.mpr fun a b same => Fin.ext ?_
+    have h : names[a.val]? = names[b.val]? := by
+      rw [List.getElem?_eq_getElem a.isLt,List.getElem?_eq_getElem b.isLt]
+      exact congrArg some same
+    exact known.apart a b _ (by rw [length]; exact a.isLt) (by rw [length]; exact b.isLt) (List.getElem?_eq_getElem a.isLt)
+      (h.symm.trans (List.getElem?_eq_getElem a.isLt))
+  · intro name_ mem
+    obtain ⟨i,inside,rfl⟩ := List.getElem_of_mem mem
+    obtain ⟨n,here,found⟩ := known.known i _ (List.getElem?_eq_getElem (by rw [length]; exact inside))
+    rw [List.getElem?_eq_getElem inside] at here
+    cases here
+    simp [found]
+
 /-- The command is that of the cached link, `record`, but for its codegen units. -/
 def SameUnits (loaded : bald_input_cache_format.Loaded) (now : bald_cache_metadata_types.ArgumentIdentity) (record : Record) : Prop :=
   ∃ command strict, bald_input_cache_format.Loaded.recorded_command loaded = ok command ∧
@@ -608,8 +655,7 @@ structure Pairs (old current : List Str) (fates : HashMap Str (Option Str)) (pla
   stable : Stable old old_names ∧ Stable current now_names
   named : Named old old_names was ∧ Named current now_names now
   apart : old.Nodup
-  order : (old_names.filter fun name_ => (stands now name_).isSome) = (now_names.filter fun name_ => (stands was name_).isSome) ∨
-    ∃ a b, reordered_rlibs a b now = ok (.Ok ())
+  order : Ordered old_names now_names now
   followed : ∀ path ∈ old, Followed fates removed plan path
   came : ∀ (i : Nat) path name_, current[i]? = some path → now_names[i]? = some name_ → stands was name_ = none → Unit_ added path
 
@@ -636,7 +682,8 @@ theorem units_known {par cache previous current changes} (run : churned_paths pa
           (Shared0T.Insts.CoreHashHash Str.Insts.CoreHashHash) old1 names now1 = ok fates ∧
         Pairs old current.val fates plan removed.val added.val names.val now_names was now1 ∧
         bald_fast_relink_cache.manifest.churned files fates = ok left ∧
-        proved par cache ⟨left,absent.misses,absent.warnings,some plan,false⟩ = ok (.Ok (changes.cache,changed)) ∧
+        bald_fast_relink_cache.foreign_relink_manifest par cache ⟨left,absent.misses,absent.warnings,some plan,false⟩ =
+          ok (.Ok (changes.cache,changed)) ∧
         (∃ more, read_all par added.deref = ok (.Ok more) ∧ changes.files.val = changed.val ++ more.val) ∧
         changes.churn = some ⟨direct,removed,added⟩ := by
   unfold churned_paths at run
@@ -741,11 +788,14 @@ theorem units_known {par cache previous current changes} (run : churned_paths pa
   have pairs1 := named_known names_exact paired1
   have followed := followed_known recording
   have come := came_known coming
-  have order := ordered_known ordered
+  have order := ordered_known (by rw [flat] at stable ⊢; exact (alone stable (by simpa [flat] using pairs)).1)
+    (by rw [flat] at stable1 ⊢; exact (alone stable1 (by simpa [flat] using pairs1)).1)
+    (by rw [flat] at stable ⊢; exact (alone stable (by simpa [flat] using pairs)).2)
+    (by rw [flat] at stable1 ⊢; exact (alone stable1 (by simpa [flat] using pairs1)).2) ordered
   simp only [flat] at stable stable1 pairs pairs1 come followed order
   refine ⟨loaded,now,record,region,decoded,files,cursor,absent,rest,old.val,read,read1,rfl,?same,rooted,entered,opened,filed,
     absent_known missed,by simpa using plugin,direct_known named,old_names.deref,_,_,fates,plan,now_names.val,was,removed,added,left,changed,direct,flat old,
-    fated,?pairs,leaving,proving,⟨more,reading,appended extended⟩,rfl⟩
+    fated,?pairs,leaving,proved_known proving,⟨more,reading,appended extended⟩,rfl⟩
   case pairs =>
     rw [flat]
     exact ⟨⟨stable,stable1⟩,⟨pairs,pairs1⟩,distinct stable pairs,order,followed,come⟩
@@ -772,5 +822,18 @@ theorem units_known {par cache previous current changes} (run : churned_paths pa
 #print axioms came_known
 #print axioms followed_known
 #print axioms ordered_known
+/-- What Bald calls hands over the inputs that the command names. -/
+theorem churned_known {par cache previous inputs changes} (run : churned par cache previous inputs = ok (.Ok changes)) :
+    ∃ current, churned_paths par cache previous current = ok (.Ok changes) := by
+  unfold churned at run
+  peel run with first asked
+  obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
+  · peel run with paths direct
+    peel run with current gathered
+    exact ⟨current,run⟩
+  · peel run with s text
+    simp at run
+
 #print axioms units_known
+#print axioms churned_known
 end bald_elf_replace_churn
