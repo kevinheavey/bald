@@ -293,10 +293,10 @@ cases = "DynSymbolsCopyCases"
 modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"] }
 
 [elf-hash]
-roots = ["crate::gnu_hash", "crate::gnu_hash_cstr", "crate::_::new", "crate::_::table_size"]
+roots = ["crate::elf_hash", "crate::elf_hash_cstr", "crate::gnu_hash", "crate::gnu_hash_cstr", "crate::_::new", "crate::_::table_size"]
 labels = true
 cases = "ElfHashCases"
-modules = { Straight = [], DynHashLoops = [], DynHashGroups = ["plain"], DynHashRefines = ["string", "dimensions", "tableSize"] }
+modules = { Straight = [], LoopRounds = [], DynHashLoops = [], SysvHash = ["whole", "cstr"], DynHashGroups = ["plain"], DynHashRefines = ["string", "dimensions", "tableSize"] }
 
 [output-dyn-tags]
 roots = ["crate::entries"]
@@ -320,7 +320,7 @@ include = ["bald_binary_read::_", "bald_elf_hash::_", "bald_layout_types::_", "b
 uses = ["elf-hash"]
 labels = true
 cases = "DynMetaCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], HashNames = ["named"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], NameText = [], HashNames = ["named"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"] }
 
 [output-dyn-meta.models]
 "anyhow.Error" = "Unit"
@@ -830,9 +830,68 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
 
 [layout-dyn-gnu-order]
-roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order"]
+roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order"]
+include = ["bald_elf_hash::_", "bald_layout_types::_", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::clone", "bald_input_types::_::eq"]
+opaque = ["crate::scatter", "crate::order_groups", "crate::renumber_dense"]
+uses = ["elf-hash"]
+labels = true
+parallel = true
 cases = "ExportOrderCases"
-modules = { Straight = [], LoopRounds = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"], SortedExports = ["sorted"], ExportRows = ["aliases_numbered", "permuted", "aliases_moved", "renumbered", "hashed", "bucketed"], ExportTable = ["ordered", "hash_of"] }
+
+[layout-dyn-gnu-order.models]
+"bald_input_types.GlobalId.Insts.CoreHashHash.hash" = "fail"
+"core.slice.Slice.is_sorted" = """
+fun s => go s.val
+where
+  go : List T → Result Bool
+  | a :: b :: rest => do
+    let found ← cmpPartialOrdInst.partial_cmp a b
+    if found = some .lt ∨ found = some .eq then go (b :: rest) else ok false
+  | _ => ok true"""
+# Each run puts its positions in slots of its own, so the runs may go in turn.
+"scatter" = """
+fun _ buckets cursors shift => do
+    let out ← go shift 0 (bald_par.pieces (2^14) buckets) cursors.val (List.replicate buckets.val.length 0#u32)
+    bald_par.vec out
+where
+  go (shift : Std.U32) : Nat → List (Slice Std.U32) → List (alloc.vec.Vec Std.U32) → List Std.U32 → Result (List Std.U32)
+  | k, run :: runs, cursor :: cursors, out => do
+    let start ← bald_par.index (k * 2^14)
+    let (_,writes) ← scatter_run ⟨⟨fun _ _ => ok ()⟩,fun writes p => ok ((),writes ++ [(p.1.val,p.2)])⟩ run cursor.slice shift start []
+    if writes.all (·.1 < out.length) then go shift (k + 1) runs cursors (writes.foldl (fun out w => out.set w.1 w.2) out) else fail .panic
+  | _, _, _, out => ok out"""
+# The groups are pieces of one slice that do not overlap, so they may go in turn.
+"order_groups" = """
+fun _ grouped ends buckets shift => do
+    let out ← go buckets shift 0 0 ends.val grouped.val
+    if h : out.length ≤ Usize.max then ok (Slice.from out h) else fail .panic
+where
+  go (buckets : Slice Std.U32) (shift : Std.U32) : Nat → Nat → List Std.Usize → List Std.U32 → Result (List Std.U32)
+  | _, _, [], rest => ok rest
+  | group, start, stop :: ends, rest =>
+    if h : start ≤ stop.val ∧ stop.val - start ≤ rest.length ∧ rest.length ≤ Usize.max then do
+      let number ← bald_par.index group
+      let piece ← fine_order (Slice.from (rest.take (stop.val - start)) (by simp only [List.length_take]; omega)) buckets number shift
+      let rest ← go buckets shift (group + 1) stop.val ends (rest.drop (stop.val - start))
+      ok (piece.val ++ rest)
+    else fail .panic"""
+# The dynamic symbol table lists a global once, so the entries may go in turn.
+"renumber_dense" = """
+fun _ dense tail row entries => go tail row.val 0 entries.val dense
+where
+  go (tail : Slice bald_input_types.GlobalId) (row : Nat) : Nat → List Std.U32 → Slice bald_input_types.DynamicSymbolId →
+      Result (Slice bald_input_types.DynamicSymbolId)
+  | _, [], dense => ok dense
+  | k, position :: entries, dense => match tail.val[position.val]? with
+    | none => go tail row (k + 1) entries dense
+    | some global => do
+      let slot ← bald_input_types.GlobalId.index global
+      let number ← bald_par.index (row + k)
+      let symbol ← bald_input_types.DynamicSymbolId.from_usize_unchecked number
+      let dense ← Slice.update dense slot symbol
+      go tail row (k + 1) entries dense"""
+
 
 [input-elf32]
 roots = ["crate::widened", "{impl core::convert::TryFrom for bald_elf_abi::Sym32}::try_from"]

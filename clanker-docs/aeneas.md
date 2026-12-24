@@ -1191,13 +1191,21 @@ The suite replaced 379 Kani harnesses:
   a proof about one translation does not fit another, even of the same code.
 - [ExportOrder](../verification/aeneas/ExportOrder.lean): the parallel sort of exported symbols by
   hash bucket gives the stable order, for any symbols, runs and buckets (Kani checked four in two runs).
-  The closure that stores a position is a parameter, and `par` itself is not translated.
+  The closure that stores a position is a parameter.
+  [SortedExports](../verification/aeneas/SortedExports.lean) proves this for the whole of `bucket_order`.
+- [ExportTable](../verification/aeneas/ExportTable.lean): what `order` in `bald-layout-dyn-gnu-order` does to the dynamic symbols. The
+  imports stay, and the exported symbols and copy aliases are moved to other rows, each to one. If the tables were in step before, they
+  are after: the names, the versions and the row that the map gives each global belong to the symbol of that row, the aliases have
+  ascending rows, and each stored hash is the hash of the name in its row, for both hash tables. It needs globals that occur once and
+  fewer than 2^32 symbols. [ExportRows](../verification/aeneas/ExportRows.lean) proves the parts.
+  `scatter`, `order_groups` and `renumber_dense` start the workers that write to separate places of one table. They have models that do
+  this in turn. [SysvHash](../verification/aeneas/SysvHash.lean) proves the hash for the SysV table.
 - [GnuTable](../verification/aeneas/GnuTable.lean): the `.gnu.hash` table of a full link (`write_gnu_table`). If the function
   succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
   symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
   `GnuHashShape` gives, and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
   proves about the function that supplies these hashes (`gnu_hash_of`) that each is the hash of the symbol's own name, or the one that
-  layout stored for it. That layout stores the right ones is not proved. Given hashes of the names,
+  layout stored for it. [ExportTable](../verification/aeneas/ExportTable.lean) proves that layout stores the right ones. Given hashes of the names,
   [DynGnuTable](../verification/DynGnuTable.lean) proves that the reader of ELF files accepts the section, that every defined symbol is
   found through it by its name, and that no other row is in it.
 - [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
@@ -1344,6 +1352,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `chunks_mut`, `zip` and `for_each` | `par_copy` in `bald-output-dyn-symbols` | [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean) |
 | `chunks_mut`, `zip` and `try_for_each` | `write` in `bald-eh-frame-hdr` | [FrameHeader](../verification/aeneas/FrameHeader.lean) |
 | `chunks`, `zip` and `all` | `same` in `bald-pe-incr-selection` | [ImageSame](../verification/aeneas/ImageSame.lean) |
+| `chain`, `copied` and `collect_into_vec` | `permute` in `bald-layout-dyn-gnu-order` | [ExportRows](../verification/aeneas/ExportRows.lean) |
 | `unzip` | `focus` in `bald-resolve-demand-state` | [FocusLibraries](../verification/aeneas/FocusLibraries.lean) |
 | `reduce` | `defined_types` in `bald-resolve-dso-types` | [DefinedTypes](../verification/aeneas/DefinedTypes.lean) |
 | Stable sort | `build_reloc` in `bald-pe-write-reloc` | [BaseSort](../verification/aeneas/BaseSort.lean) |
@@ -1613,7 +1622,7 @@ One of them proves the whole crate as shipped. The others prove only the modules
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
 - `opaque` names items of the crate itself whose bodies stay out of the translation, for
-  `[models]` or `functions` to define.
+  `[models]` or `functions` to define. A model can call the crate's other functions.
 - `arbitrary = true` does this for every foreign type and function without a model, instead of a
   list. Use it for a large function of which a theorem describes only some results: a proof that
   [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.

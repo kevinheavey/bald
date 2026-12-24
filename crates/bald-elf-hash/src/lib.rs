@@ -34,7 +34,7 @@ pub fn elf_hash_cstr(bytes: &[u8]) -> u32 {
     let mut h: u32 = 0;
     for &b in bytes {
         if b == 0 {
-            break;
+            return h;
         }
         h = (h << 4).wrapping_add(u32::from(b));
         h = (h & 0x0fff_ffff) ^ ((h >> 24) & 0xf0);
