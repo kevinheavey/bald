@@ -52,60 +52,53 @@ resolve-extract-chosen state admits::{promoted_const#1}
 resolve-extract-chosen policy admits::{promoted_const}
 resolve-extract-chosen name Chosen<*>}::claim_name
 resolve-extract-chosen taken claim_name::{promoted_const}
-resolve-extract-speculate segment bald_resolve_extract_speculate::claim_segment
-resolve-extract-speculate segment2_0Once claim_segment::{closure#2}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate segment3_0Mut claim_segment::{closure#3}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate segment3_0Once claim_segment::{closure#3}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate segment2Ref claim_segment::{impl * for *::{closure#2}<*>[TraitClause0, TraitClause1]}::call
-resolve-extract-speculate +tentative claim_segment::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call
-resolve-extract-speculate segment2Mut claim_segment::{impl * for *::{closure#2}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate +claim claim_segment::{impl * for *::{closure#3}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate segment0Mut claim_segment::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate segment2Once claim_segment::{impl * for *::{closure#2}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate segment3Once claim_segment::{impl * for *::{closure#3}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate segment0Once claim_segment::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate segment1Once claim_segment::{impl * for *::{closure#1}<*>[TraitClause0, TraitClause1]}::call_once
+resolve-extract-speculate +segment bald_resolve_extract_speculate::claim_segment
+resolve-extract-speculate segment2_0Once claim_segment::{closure#2}::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate segment2Ref claim_segment::{impl * for *::{closure#2}<*>}::call
+resolve-extract-speculate +tentative claim_segment::{impl * for *::{closure}<*>}::call
+resolve-extract-speculate segment2Mut claim_segment::{impl * for *::{closure#2}<*>}::call_mut
+resolve-extract-speculate segment3Mut claim_segment::{impl * for *::{closure#3}<*>}::call_mut
+resolve-extract-speculate segment0Mut claim_segment::{impl * for *::{closure}<*>}::call_mut
+resolve-extract-speculate segment2Once claim_segment::{impl * for *::{closure#2}<*>}::call_once
+resolve-extract-speculate segment3Once claim_segment::{impl * for *::{closure#3}<*>}::call_once
+resolve-extract-speculate segment0Once claim_segment::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate segment1Once claim_segment::{impl * for *::{closure#1}<*>}::call_once
 resolve-extract-speculate prune bald_resolve_extract_speculate::drop_defined_earlier
-resolve-extract-speculate prune1_0Once drop_defined_earlier::{closure#1}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune2_0Once drop_defined_earlier::{closure#2}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune3_0_0Clone drop_defined_earlier::{closure#3}::{closure}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::clone
-resolve-extract-speculate +earlier drop_defined_earlier::{closure#3}::{closure}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune3_0Ref drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call
-resolve-extract-speculate prune3_0Mut drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate prune3_1Mut drop_defined_earlier::{closure#3}::{impl * for *::{closure#1}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate prune3_0Once drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune3_1Once drop_defined_earlier::{closure#3}::{impl * for *::{closure#1}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate defined drop_defined_earlier::{closure}::{closure}::{promoted_const}
-resolve-extract-speculate prune0_1Mut drop_defined_earlier::{closure}::{impl * for *::{closure#1}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate prune0_0Mut drop_defined_earlier::{closure}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate prune0_1Once drop_defined_earlier::{closure}::{impl * for *::{closure#1}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune0_0Once drop_defined_earlier::{closure}::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune0Ref drop_defined_earlier::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call
-resolve-extract-speculate prune3Ref drop_defined_earlier::{impl * for *::{closure#3}<*>[TraitClause0, TraitClause1]}::call
-resolve-extract-speculate prune1Ref drop_defined_earlier::{impl * for *::{closure#1}<*>[TraitClause0, TraitClause1]}::call
-resolve-extract-speculate prune2Ref drop_defined_earlier::{impl * for *::{closure#2}<*>[TraitClause0, TraitClause1]}::call
-resolve-extract-speculate prune0Mut drop_defined_earlier::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate prune3Mut drop_defined_earlier::{impl * for *::{closure#3}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate prune1Mut drop_defined_earlier::{impl * for *::{closure#1}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate prune2Mut drop_defined_earlier::{impl * for *::{closure#2}<*>[TraitClause0, TraitClause1]}::call_mut
-resolve-extract-speculate prune0Once drop_defined_earlier::{impl * for *::{closure}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune3Once drop_defined_earlier::{impl * for *::{closure#3}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune1Once drop_defined_earlier::{impl * for *::{closure#1}<*>[TraitClause0, TraitClause1]}::call_once
-resolve-extract-speculate prune2Once drop_defined_earlier::{impl * for *::{closure#2}<*>[TraitClause0, TraitClause1]}::call_once
+resolve-extract-speculate +keep bald_resolve_extract_speculate::keep
+resolve-extract-speculate +dropped bald_resolve_extract_speculate::note_dropped
+resolve-extract-speculate +risen {impl * for *::Risen<*>}::next
+resolve-extract-speculate prune1_0Once drop_defined_earlier::{closure#1}::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate prune2_0Once drop_defined_earlier::{closure#2}::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate +earlier drop_defined_earlier::{closure#3}::{closure}::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate prune3_0Ref drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>}::call
+resolve-extract-speculate prune3_0Mut drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>}::call_mut
+resolve-extract-speculate prune3_0Once drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate prune0Ref drop_defined_earlier::{impl * for *::{closure}<*>}::call
+resolve-extract-speculate prune3Ref drop_defined_earlier::{impl * for *::{closure#3}<*>}::call
+resolve-extract-speculate prune1Ref drop_defined_earlier::{impl * for *::{closure#1}<*>}::call
+resolve-extract-speculate prune2Ref drop_defined_earlier::{impl * for *::{closure#2}<*>}::call
+resolve-extract-speculate prune0Mut drop_defined_earlier::{impl * for *::{closure}<*>}::call_mut
+resolve-extract-speculate prune3Mut drop_defined_earlier::{impl * for *::{closure#3}<*>}::call_mut
+resolve-extract-speculate prune1Mut drop_defined_earlier::{impl * for *::{closure#1}<*>}::call_mut
+resolve-extract-speculate prune2Mut drop_defined_earlier::{impl * for *::{closure#2}<*>}::call_mut
+resolve-extract-speculate prune0Once drop_defined_earlier::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate prune3Once drop_defined_earlier::{impl * for *::{closure#3}<*>}::call_once
+resolve-extract-speculate prune1Once drop_defined_earlier::{impl * for *::{closure#1}<*>}::call_once
+resolve-extract-speculate prune2Once drop_defined_earlier::{impl * for *::{closure#2}<*>}::call_once
 resolve-extract-speculate speculate bald_resolve_extract_speculate::speculate
-resolve-extract-speculate +worker speculate::{closure#1}::{closure#1}::{impl * for *::{closure}<*>, TraitClause3, TraitClause4]}::call_once
-resolve-extract-speculate speculate1_1Ref speculate::{closure#1}::{impl * for *::{closure#1}<*>, TraitClause3, TraitClause4]}::call
-resolve-extract-speculate speculate1_0Ref speculate::{closure#1}::{impl * for *::{closure}<*>, TraitClause3, TraitClause4]}::call
-resolve-extract-speculate speculate1_1Mut speculate::{closure#1}::{impl * for *::{closure#1}<*>, TraitClause3, TraitClause4]}::call_mut
-resolve-extract-speculate speculate1_0Mut speculate::{closure#1}::{impl * for *::{closure}<*>, TraitClause3, TraitClause4]}::call_mut
-resolve-extract-speculate speculate1_1Once speculate::{closure#1}::{impl * for *::{closure#1}<*>, TraitClause3, TraitClause4]}::call_once
-resolve-extract-speculate speculate1_0Once speculate::{closure#1}::{impl * for *::{closure}<*>, TraitClause3, TraitClause4]}::call_once
-resolve-extract-speculate speculate2Mut speculate::{impl * for *::{closure#2}<*>, TraitClause3, TraitClause4]}::call_mut
-resolve-extract-speculate speculate3Mut speculate::{impl * for *::{closure#3}<*>, TraitClause3, TraitClause4]}::call_mut
-resolve-extract-speculate speculate2Once speculate::{impl * for *::{closure#2}<*>, TraitClause3, TraitClause4]}::call_once
-resolve-extract-speculate speculate3Once speculate::{impl * for *::{closure#3}<*>, TraitClause3, TraitClause4]}::call_once
-resolve-extract-speculate speculate0Once speculate::{impl * for *::{closure}<*>, TraitClause3, TraitClause4]}::call_once
-resolve-extract-speculate speculate1Once speculate::{impl * for *::{closure#1}<*>, TraitClause3, TraitClause4]}::call_once
+resolve-extract-speculate +worker speculate::{closure#1}::{closure#1}::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate speculate1_1Ref speculate::{closure#1}::{impl * for *::{closure#1}<*>}::call
+resolve-extract-speculate speculate1_0Ref speculate::{closure#1}::{impl * for *::{closure}<*>}::call
+resolve-extract-speculate speculate1_1Mut speculate::{closure#1}::{impl * for *::{closure#1}<*>}::call_mut
+resolve-extract-speculate speculate1_0Mut speculate::{closure#1}::{impl * for *::{closure}<*>}::call_mut
+resolve-extract-speculate speculate1_1Once speculate::{closure#1}::{impl * for *::{closure#1}<*>}::call_once
+resolve-extract-speculate speculate1_0Once speculate::{closure#1}::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate speculate2Mut speculate::{impl * for *::{closure#2}<*>}::call_mut
+resolve-extract-speculate speculate3Mut speculate::{impl * for *::{closure#3}<*>}::call_mut
+resolve-extract-speculate speculate2Once speculate::{impl * for *::{closure#2}<*>}::call_once
+resolve-extract-speculate speculate3Once speculate::{impl * for *::{closure#3}<*>}::call_once
+resolve-extract-speculate speculate0Once speculate::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate speculate1Once speculate::{impl * for *::{closure#1}<*>}::call_once
 resolve-extract-symbols +raise bald_resolve_extract_symbols::raise_with
 resolve-extract-symbols raise0Once raise_with::{impl * for *::{closure}<*>}::call_once
 resolve-extract-symbols +shared bald_resolve_extract_symbols::raise_shared_definitions

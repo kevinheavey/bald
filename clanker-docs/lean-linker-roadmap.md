@@ -304,6 +304,14 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 - The table lists the members that define each name (`Built`), which `build_table` should ensure.
 - `bald-resolve-extract-seed-inputs` lists every strong reference and tentative definition of the named files (`Seed`).
 - The speculative drain (`speculate`) loads what the serial one does, with the same claims and the same queue (`Same`).
+- Which code chooses the members depends on the link, and only the first of these has a proof about its Rust. `engine::select`
+  calls them for a GNU ld command unless noted:
+  - `drain_with_threshold`, which speculates, where the archives are small or have fewer members than the link has other files.
+  - `settle_in_scan_order` at once, where archives supply most of the files, and as a second attempt where the first is contested.
+  - For an LLD command, `bald_resolve_extract_onepass::decide`, else `bald_resolve_extract_unordered::drain`, else
+    `lld_order::settle`. The first two compute load times instead of walking a queue, and return nothing when they can't
+    decide. Bald's tests compare them with the ordered drain (`BALD_INTERNAL_VERIFY_ONEPASS`,
+    `BALD_INTERNAL_VERIFY_UNORDERED`). No stage statement mentions them.
 - `settle_in_scan_order` takes the steps of `Replay`, compared by reading. In particular, `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
 - The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
