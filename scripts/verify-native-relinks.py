@@ -48,8 +48,28 @@ def run(args, cwd, env=None, check=True, timeout=600, stdin=""):
     result = subprocess.run(args, cwd=cwd, env=env, input=stdin, timeout=timeout, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
     if check and result.returncode:
-        raise Failure(f"{subprocess.list2cmdline(args)}\nexited with {result.returncode}\n{result.stdout[-4000:]}")
+        crash = crash_report() if MAC and "killed by signal" in result.stdout else ""
+        raise Failure(f"{subprocess.list2cmdline(args)}\nexited with {result.returncode}\n{result.stdout[-4000:]}{crash}")
     return result
+
+
+def crash_report():
+    """What a Mac recorded of Bald's last crash: why, and the stack that crashed."""
+    reports = Path.home() / "Library/Logs/DiagnosticReports"
+    for _ in range(60):
+        # The report's first line is a summary, in JSON too.
+        if found := sorted(reports.glob("*bald*.ips"), key=lambda path: path.stat().st_mtime):
+            time.sleep(1)
+            report = json.loads(found[-1].read_text().split("\n", 1)[1])
+            images = report["usedImages"]
+            text = [str(report.get(key, "")) for key in ("exception", "termination", "asi", "vmRegionInfo")]
+            for thread in report["threads"]:
+                if thread.get("triggered"):
+                    text += [f"{images[f['imageIndex']].get('name')} {f.get('symbol', hex(f['imageOffset']))} +{f.get('symbolLocation', 0)}"
+                             for f in thread["frames"][:60]]
+            return "\n".join(["", "crash report:", *text])
+        time.sleep(1)
+    return "\nno crash report"
 
 
 def holders(path):
