@@ -176,6 +176,8 @@ def damages(data, program):
             for at in range(h[3]+12, h[3]+h[6], 8):
                 if h[4]+u("<i", data, at)[0] == entry:
                     change("unwind table", "<I", at+4, u("<I", data, at+4)[0]+4)
+                    record = near(h[4]+u("<i", data, at+4)[0])
+                    change("shared unwind record", "<I", record+4-u("<I", data, record+4)[0]+4, 4)
         if h[1] == 3:
             change("interpreter", "B", h[3]+1, data[h[3]+1] ^ 1)
         if h[1] == 7 and h[7] > 8:
