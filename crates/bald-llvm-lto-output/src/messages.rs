@@ -1,6 +1,13 @@
 use anyhow::Result;
 use std::io::Write as _;
 
+/// An emitted task and its original module's name: a decimal number, NUL, the name.
+pub fn task_name(bytes: &[u8]) -> Option<(bald_llvm_lto_types::TaskId, Vec<u8>)> {
+    let at = bytes.iter().position(|&byte| byte == 0)?;
+    let task = std::str::from_utf8(&bytes[..at]).ok()?.parse().ok()?;
+    Some((bald_llvm_lto_types::TaskId(task), bytes[at + 1..].to_vec()))
+}
+
 /// What LLVM reports during one compilation, which its backend threads emit
 /// in any order.
 #[derive(Default)]

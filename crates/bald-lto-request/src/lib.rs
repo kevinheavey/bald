@@ -124,6 +124,11 @@ impl Settings {
         self.partitions = std::num::NonZeroU32::MIN;
         self
     }
+    /// The same without optimization, for what no optimization changes.
+    pub fn unoptimized(mut self) -> Self {
+        (self.opt, self.cgo) = (IrLevel(0), CodegenLevel(0));
+        self
+    }
     pub fn words(self) -> [u32; 5] {
         [self.flags, self.opt.0, self.cgo.0, self.threads, self.partitions.get()]
     }

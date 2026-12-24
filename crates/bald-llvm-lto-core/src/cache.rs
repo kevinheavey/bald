@@ -34,3 +34,18 @@ pub fn namespace(root: &Path, fingerprints: [[u8; 32]; 2], options: CodegenOptio
     std::fs::create_dir_all(&path).with_context(|| format!("creating ThinLTO cache {}", path.display()))?;
     Ok(path)
 }
+
+/// The hashes of the libraries that compile, which take a while: they are
+/// computed once, though archive selection may compile many times.
+#[derive(Default)]
+pub struct Fingerprints(std::cell::OnceCell<[[u8; 32]; 2]>);
+impl Fingerprints {
+    pub fn get(&self, libraries: [&std::path::Path; 2]) -> anyhow::Result<[[u8; 32]; 2]> {
+        if let Some(value) = self.0.get() {
+            return Ok(*value);
+        }
+        let [helper, runtime] = libraries.map(std::fs::read);
+        let value = [helper?, runtime?].map(|image| bald_sha256::sha256(&image));
+        Ok(*self.0.get_or_init(|| value))
+    }
+}

@@ -11403,7 +11403,6 @@ dependencies = [
  "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-request",
- "bald-sha256",
  "tempfile",
 ]
 

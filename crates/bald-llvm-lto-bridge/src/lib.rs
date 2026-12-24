@@ -35,11 +35,26 @@ pub struct Probe<'a> {
     pub bytes: &'a [u8],
     groups: &'a [native::Group<'static>],
     choices: std::cell::RefCell<Vec<(Vec<u8>, bool)>>,
+    /// Compiled without optimization, which is quick.
+    quick: bool,
+    /// The selection depends on the optimized code of this module.
+    inexact: std::cell::Cell<bool>,
 }
 impl Probe<'_> {
     /// Actual IR COMDAT identities, excluding sections invented by codegen.
     pub fn comdats(&self) -> impl Iterator<Item = &[u8]> {
         self.groups.iter().map(|group| group.name.as_ref())
+    }
+    /// Whether the sizes and contents of the probe's code may differ from
+    /// those of the optimized code. Its names, selection kinds, directives
+    /// and the sizes of its data do not.
+    pub fn is_quick(&self) -> bool {
+        self.quick
+    }
+    /// Ask for this quick probe's optimized code. The selector is then called
+    /// again with it, whatever it returns now.
+    pub fn needs_optimized(&self) {
+        self.inexact.set(true);
     }
     /// Preserve this selected group's definition across separate LTO tasks.
     pub fn preserve_comdat(&self, name: &[u8]) {
@@ -89,7 +104,7 @@ pub struct Compiler {
     _library: DynamicLibrary,
     path: PathBuf,
     runtime_image: PathBuf,
-    fingerprints: std::cell::OnceCell<[[u8; 32]; 2]>,
+    fingerprints: bald_llvm_lto_core::cache::Fingerprints,
     warnings: std::cell::RefCell<Vec<String>>,
     helper: Helper,
 }
@@ -146,17 +161,9 @@ impl Compiler {
             path: path.to_owned(),
         })
     }
-    /// Compute expensive library fingerprints once per compiler, and only when
-    /// caching is enabled. Archive-selection rounds reuse the same compiler.
+    /// The helper's and LLVM's. Only caching asks for them.
     pub fn cache_fingerprints(&self) -> Result<[[u8; 32]; 2]> {
-        if let Some(value) = self.fingerprints.get() {
-            return Ok(*value);
-        }
-        let helper = bald_sha256::sha256(&std::fs::read(&self.path)?);
-        let runtime = bald_sha256::sha256(&std::fs::read(&self.runtime_image)?);
-        let value = [helper, runtime];
-        let _ = self.fingerprints.set(value);
-        Ok(value)
+        self.fingerprints.get([&self.path, &self.runtime_image])
     }
     pub fn path(&self) -> &Path {
         &self.path
@@ -209,10 +216,7 @@ unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, 
                 output.messages.failure.extend_from_slice(error.to_string().as_bytes());
             }
         }
-        8 => match bytes.iter().position(|&byte| byte == 0).and_then(|at| {
-            let task = std::str::from_utf8(&bytes[..at]).ok()?.parse().ok()?;
-            Some((bald_llvm_lto_types::TaskId(task), bytes[at + 1..].to_vec()))
-        }) {
+        8 => match outputs::messages::task_name(bytes) {
             Some(name) => output.names.extend([name]),
             None => output.messages.failure.extend_from_slice(b"invalid emitted task name"),
         },

@@ -1,4 +1,5 @@
 pub mod cache;
+pub mod parallel;
 pub mod runtime;
 mod runtime_symbols;
 use anyhow::{Result, ensure};
