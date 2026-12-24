@@ -50,24 +50,5 @@ theorem pool_room {K : Type} {stands : K → Bytes → Prop} {distinct : Distinc
 def Finished (bases : List Std.U64) (row : bald_layout_bin_merge_dedup.bald_layout_merge_types.MergeFrag) (made : Nat) (e : BaldStage.Row) : Prop :=
   e.in_off.val = row.in_off.val ∧ e.len.val = row.len.val ∧ ∃ base, bases[row.shard.val]? = some base ∧ e.out_off.val + made = row.out_off.val + base.val
 
-/-- What `Computed` asks of a row in `CutUp.rows` and `rests`. `made` is the base that the table was expanded with:
-that of the shard for a table that is made late, and zero for the others. -/
-theorem section_computed {K : Type} {stands : K → Bytes → Prop} {distinct : Distinct stands} {kept : Nat → List (Owned K)} {shards : Std.Usize}
-    {regions : List Region} {bases : List Std.U64} {first size : Nat} {length : regions.length = shards.val}
-    {books : ∀ s, Book (kept s) (at_ (·.1.val) regions s)} {laid : Laid regions first bases shards.val size}
-    {st : List FragStage} {g : FragStage → Nat} {k : Nat} {f : FragStage} {row : bald_layout_bin_merge_dedup.bald_layout_merge_types.MergeFrag}
-    {made out al : Nat} {bytes : Bytes} {r : Region} (lt : g f < shards.val) (region : regions[g f]? = some r) (rests : Rests stands (kept (g f)) al bytes out)
-    (some_ : 0 < bytes.length) (pow : ∃ m, al = 2^m) (pow' : ∃ m, r.2.val = 2^m) (le : al ≤ r.2.val)
-    (here : RowAt st g k f row made out) {e : BaldStage.Row} (finished : Finished bases row made e) :
-    let q := poolOf stands distinct kept length books laid
-    e.in_off.val = startOf st k ∧ e.len.val = f.len.val ∧ ∃ sh out, e.out_off.val = q.bases sh + out ∧ Rests q.stands (q.kept sh) al bytes out ∧
-      q.bases sh % al = 0 ∧ first ≤ q.bases sh ∧ q.bases sh + q.tops sh ≤ size := by
-  obtain ⟨base,is,same,even,from_,upto,_⟩ := pool_room (distinct := distinct) (length := length) (books := books) (laid := laid) lt region rests some_ pow pow' le
-  obtain ⟨start,len,base',is',place⟩ := finished
-  rw [here.shard,is] at is'
-  cases is'
-  exact ⟨start.trans here.start,by rw [len,here.length],g f,out,by rw [same]; have := here.place; omega,rests,even,from_,upto⟩
-
 #print axioms pool_room
-#print axioms section_computed
 end bald_layout_bin_merge_finish

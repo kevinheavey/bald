@@ -1079,13 +1079,14 @@ proved which sections Bald merges, that a scan cuts one exactly into its strings
 keeps their order, that the shards of a name do not overlap, that two results either do not overlap or share a place
 and have equal bytes, and that a relocation is given the place of the fragment it points into.
 
-Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections are found and the gap in `planOf`.
-**84b** has the parallel scan, the grouped route, the sections that the garbage collector leaves, and that the functions return.
+Two sessions share what is left. **84a** has `cut`, how equal sections are found and the gap in `planOf`.
+**84b** has `rests`, the parallel scan, the grouped route, the sections that the garbage collector leaves, and that the functions return.
 These are proved about the functions. Bald never removes single fragments.
 
 **Next**
-- Prove the fields of `Computed`. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `section_computed` lead from
-  `merge_shard_sound` to what `rests` asks of a row (84a). What is left is that `dedup_frags` and `finish_merge_dedup` call the
+- Prove the fields of `Computed`. `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
+  and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
+  `merge_shard_sound`. What is left is that `dedup_frags` and `finish_merge_dedup` call the
   proved functions as these theorems expect. Aeneas still rejects `dedup_frags`
   ("Cannot join a value borrowed from inside another shared borrow").
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
@@ -1094,8 +1095,8 @@ These are proved about the functions. Bald never removes single fragments.
   Bald decompresses no loaded section unless
   it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. `kept_exact` in
   [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. That `parse_for_link` makes no entry after it is read from the code.
-- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `grouped_computed` says what `Computed` asks
-  of a row, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
+- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `rested_of_shelves` gives `rests_of_names` the rows
+  of the grouped route, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
 
   | Function | What Aeneas rejects |
   |---|---|
