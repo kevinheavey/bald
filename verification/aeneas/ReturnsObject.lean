@@ -1,4 +1,5 @@
 import ReturnsMembers
+import ReturnsRelocations
 import ObjectErrors
 
 /-! The object parser returns. -/
@@ -185,13 +186,10 @@ structure Known (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str)
     (scan : SectionScan) (t : SymbolTables) : Prop extends Reached storage nm d f hs scan t where
   inside : Inside t.strtab t.symbols.val
 
-/-- The three functions outside the translation that index with what the parser found return for the objects that reach them, and
+/-- The two functions outside the translation that index with what the parser found return for the objects that reach them, and
 `classify_object` returns a class for each section. This is assumed. The others return for every argument, or for every offset
 inside the table: see `Quiet`. -/
 structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : Relr.Elf.Objects.FileInfo) : Prop where
-  relocations : ∀ {par hs scan t}, Known storage nm d f hs scan t →
-    Returns (bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
-      scan.relocation_tables false)
   contents : ∀ {par hs scan t elf32 probe}, Known storage nm d f hs scan t →
     Returns (bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm
       { data := hs.data, headers := hs.sections, names := hs.shstrtab, elf32, lld := false, has_rewrites := scan.has_rewrites } probe)
@@ -206,9 +204,9 @@ structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str
     bald_input_section_classify.classify_object (σ := σ) par storage q = ok (.Ok c) → c.classes.val.length = hs.sections.val.length
 
 set_option maxHeartbeats 1000000 in
-/-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet` and
+/-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet`, `QuietTables` and
 `others` assume the same of the functions outside the translation. -/
-theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+theorem object_returns [QuietTables σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
@@ -321,7 +319,12 @@ theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ)
     go cf go_ by called
     obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
-    go r relocs by exact others.relocations known
+    go r relocs by
+      rw [known.data]
+      refine relocations_returns relas_ gnu_ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine ?_ ?_
+      · exact (Nat.mul_le_mul_right _ (by omega)).trans roomy
+      · have := known.seen.enough
+        rwa [List.take_length] at this
     go cf go_ by called
     obtain ⟨p,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called

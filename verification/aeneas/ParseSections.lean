@@ -11,6 +11,19 @@ open bald_elf_abi (Shdr)
 open bald_input_parse_tables (SectionScan)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
+/-- The section is a table of relocations. -/
+def tabled (x : Shdr) : Bool := x.sh_type.val == 4 || x.sh_type.val == 9 || x.sh_type.val == 0x40000014
+
+theorem count_next {l : List Shdr} {k n : Nat} {x} (here : l[k]? = some x) (h : (l.take k).countP tabled ≤ n) : (l.take (k+1)).countP tabled ≤ n+1 := by
+  rw [List.take_add_one,here,List.countP_append]
+  have : (some x).toList.countP tabled ≤ 1 := List.countP_le_length.trans (by simp)
+  omega
+
+theorem count_same {l : List Shdr} {k n : Nat} {x} (here : l[k]? = some x) (h : (l.take k).countP tabled ≤ n)
+    (other : x.sh_type.val ≠ 4 ∧ x.sh_type.val ≠ 9 ∧ x.sh_type.val ≠ 0x40000014) : (l.take (k+1)).countP tabled ≤ n := by
+  rw [List.take_add_one,here,List.countP_append]
+  simpa [tabled,other] using h
+
 /-- What the scan knows about the sections before `k`. -/
 structure Seen (l : List Shdr) (k : Nat) (s : SectionScan) : Prop where
   table : ∀ i, s.symtab = some i → i.val < k ∧ ∃ x, l[i.val]? = some x ∧ x.sh_type.val = 2
@@ -19,10 +32,18 @@ structure Seen (l : List Shdr) (k : Nat) (s : SectionScan) : Prop where
     n.val = x.sh_link.val ∧ ∀ i, s.symtab = some i → n = i
   noExtra : s.shndx_ext = none → ∀ (j : Nat) x, j < k → l[j]? = some x → x.sh_type.val = 18 →
     ∃ i, s.symtab = some i ∧ x.sh_link.val ≠ i.val
-  rows : s.relocation_tables.val = 0 → ∀ (j : Nat) x, j < k → l[j]? = some x →
-    x.sh_type.val ≠ 4 ∧ x.sh_type.val ≠ 9 ∧ x.sh_type.val ≠ 0x40000014
+  enough : (l.take k).countP tabled ≤ s.relocation_tables.val
   few : s.relocation_tables.val ≤ min k l.length
   groups : l.length ≤ 4294967296 → s.groups.val.map (·.val) = (List.range k).filter fun j => (l[j]?).any (·.sh_type.val == 17)
+
+omit [Calls σ] in
+/-- If nothing is counted, there is no table. -/
+theorem Seen.rows {l : List Shdr} {k} {s : SectionScan} (h : Seen l k s) (zero : s.relocation_tables.val = 0) (j : Nat) (x) (lt : j < k)
+    (at_ : l[j]? = some x) : x.sh_type.val ≠ 4 ∧ x.sh_type.val ≠ 9 ∧ x.sh_type.val ≠ 0x40000014 := by
+  have none_ := h.enough
+  rw [zero,Nat.le_zero,List.countP_eq_zero] at none_
+  have := none_ x (List.mem_of_getElem? (by rw [List.getElem?_take_of_lt lt]; exact at_))
+  simpa [tabled] using this
 
 /-- The three results that the proofs need. -/
 def SameFinds (s t : SectionScan) : Prop :=
@@ -36,7 +57,7 @@ theorem Seen.of {l k} {s t : SectionScan} (h : Seen l k s) (e : SameFinds s t) :
   · rw [a]; exact h.noTable
   · rw [a,b]; exact h.extra
   · rw [a,b]; exact h.noExtra
-  · rw [c]; exact h.rows
+  · rw [c]; exact h.enough
   · rw [c]; exact h.few
   · rw [d]; exact h.groups
 
@@ -126,10 +147,7 @@ theorem Seen.next {l : List Shdr} {k} {s : SectionScan} (seen : Seen l k s) {x} 
     rcases old lt at_ with h | rfl
     · exact seen.noExtra none_ j y h at_ kind
     · exact (b kind).elim
-  · intro zero j y lt at_
-    rcases old lt at_ with h | rfl
-    · exact seen.rows zero j y h at_
-    · exact c
+  · exact count_same here seen.enough c
   · have := seen.few; omega
   · exact seen.same here g
 
@@ -163,7 +181,7 @@ theorem Seen.count {l : List Shdr} {k} {s t : SectionScan} (seen : Seen l k s) {
     rcases old lt at_ with h | rfl
     · exact seen.noExtra none_ j y h at_ kind
     · exact (b kind).elim
-  · intro zero; omega
+  · rw [more]; exact count_next here seen.enough
   · have := seen.few
     have := (List.getElem?_eq_some_iff.mp here).1
     omega
@@ -241,10 +259,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan} 
             intro eq
             simp [UScalar.eq_of_val_eq eq] at *
         · rw [kind] at extra; exact absurd extra (by decide)
-      · intro zero j y lt at'
-        rcases old lt at' with h | ⟨_,rfl⟩
-        · exact seen.rows zero j y h at'
-        · rw [kind]; decide
+      · exact count_same here seen.enough (by rw [kind]; decide)
       · have := seen.few; dsimp only; omega
       · exact seen.same here (by rw [kind]; decide)
     · cases same h
@@ -283,11 +298,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan} 
         refine ⟨by omega,x,by rw [at_]; exact here,by rw [kind]; decide,widened _,?_⟩
         rw [a]; exact link
       · intro e; rw [c] at e; cases e
-      · intro zero j y lt at'
-        rw [b] at zero
-        rcases old lt at' with h | ⟨_,rfl⟩
-        · exact seen.rows zero j y h at'
-        · rw [kind]; decide
+      · rw [b]; exact count_same here seen.enough (by rw [kind]; decide)
       · have := seen.few; rw [b]; omega
       · rw [g]; exact seen.same here (by rw [kind]; decide)
     have skip : (∃ q, s.symtab = some q ∧ x.sh_link.val ≠ q.val) → Seen l.val (k+1) s := by
@@ -305,10 +316,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan} 
         rcases old lt at' with h | ⟨_,rfl⟩
         · exact seen.noExtra empty j y h at' extra
         · exact other
-      · intro zero j y lt at'
-        rcases old lt at' with h | ⟨_,rfl⟩
-        · exact seen.rows zero j y h at'
-        · rw [kind]; decide
+      · exact count_same here seen.enough (by rw [kind]; decide)
       · have := seen.few; omega
       · exact seen.same here (by rw [kind]; decide)
     unfold bald_elf64_view.select_symtab_companion at pick
@@ -397,10 +405,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan} 
       rcases old_ lt at' with h | h
       · exact seen.noExtra e j y h at' extra
       · omega
-    · intro zero j y lt at'
-      rcases old_ lt at' with h | h
-      · exact seen.rows zero j y h at'
-      · omega
+    · exact count_same here seen.enough (by rw [kind]; decide)
     · have := seen.few; dsimp only; omega
     · intro small
       have lt := (List.getElem?_eq_some_iff.mp here).1
@@ -487,8 +492,9 @@ theorem steps_ok {nm : Str} {d : Slice Std.U8} {e l names policy} {it back s ns 
             exact ⟨(List.getElem?_eq_some_iff.mp a).1,x,a,b⟩
           · intro e j x lt
             exact seen.noExtra e j x (by omega)
-          · intro e j x lt
-            exact seen.rows e j x (by omega)
+          · rw [List.take_length]
+            have := seen.enough
+            rwa [List.take_of_length_le (by omega)] at this
           · have := seen.few; omega
           · intro small
             have more : ((List.range (k - l.val.length)).map (l.val.length + ·)).filter (fun j => (l.val[j]?).any (·.sh_type.val == 17)) = [] := by

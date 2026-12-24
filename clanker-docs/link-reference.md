@@ -451,9 +451,12 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   inside the table; this was checked by reading them. They are about reading flags and caches of the link, name hashes, the `@`
   search, one error message, the zero-byte search, sizes of types and casts of slices. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
-  ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files. `Others` has the three that index with what the parser found: the relocation reader,
+  ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
+  [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
+  it needs: the CREL decoders return, with at most a row for each byte of a table that `CrelTable::parse` accepts, and so do
+  the checks of the offsets and symbols in a table. `Others` has the two functions that index with what the parser found,
   `parse_for_link` and `classify_object`. It speaks only of the arguments that they get here, and says that `classify_object` returns
-  a class for each section. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the two others, the size
+  a class for each section. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
   The last assumption is that a relink cache has a row for each global.
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
