@@ -4238,7 +4238,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-eh"
-version = "23.1.0"
+version = "24.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",

@@ -313,7 +313,7 @@ bald-elf-replace-demand = { path = "crates/bald-elf-replace-demand", version = "
 bald-elf-replace-drops = { path = "crates/bald-elf-replace-drops", version = "2.0.0" }
 bald-elf-replace-dso = { path = "crates/bald-elf-replace-dso", version = "3.0.0" }
 bald-elf-replace-dynsym = { path = "crates/bald-elf-replace-dynsym", version = "18.0.0" }
-bald-elf-replace-eh = { path = "crates/bald-elf-replace-eh", version = "23.1.0" }
+bald-elf-replace-eh = { path = "crates/bald-elf-replace-eh", version = "24.0.0" }
 bald-elf-replace-elf = { path = "crates/bald-elf-replace-elf", version = "27.0.0" }
 bald-elf-replace-exports = { path = "crates/bald-elf-replace-exports", version = "1.0.0" }
 bald-elf-replace-first = { path = "crates/bald-elf-replace-first", version = "12.0.0" }
