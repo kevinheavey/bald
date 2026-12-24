@@ -555,7 +555,15 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
     let pointers = arch.is_ppc64() || arch == Arch::Ppc32;
     let symbolic_words = pointers || arch.is_x86_family() || symbolic_writable_words(arch);
     let copied = candidate.flags.direct() || (candidate.flags.abs_ref() && !symbolic_words);
-    if candidate.symbol_type == STT_OBJECT && copied {
+    // GNU ld copies a sized symbol without a type too, unless code calls it.
+    // lld refuses that.
+    let untyped = candidate.is_import
+        && candidate.symbol_type == STT_NOTYPE
+        && candidate.size != 0
+        && candidate.flags.direct()
+        && !candidate.flags.plt_call()
+        && !policy.lld;
+    if untyped || candidate.symbol_type == STT_OBJECT && copied {
         if candidate.size == 0 && policy.lld {
             bail!(
                 "cannot copy-relocate zero-sized object {} from a shared library",
@@ -669,7 +677,7 @@ fn referenced(
 #[cfg(test)]
 mod tests {
     use super::{ImportCandidate, ImportPolicy, Slot, classify_executable};
-    use bald_elf_types::{Arch, STT_FUNC, STT_OBJECT, STT_TLS};
+    use bald_elf_types::{Arch, STT_FUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
     use bald_layout_dyn_select::RefFlags;
 
     #[test]
@@ -700,5 +708,35 @@ mod tests {
             ));
         }
         assert!(matches!(classify_executable(candidate(STT_OBJECT, RefFlags::DIRECT), policy), Ok(Slot::Copy)));
+    }
+
+    #[test]
+    fn gnu_copies_sized_data_without_a_type() {
+        let policy = |lld| ImportPolicy {
+            retained_dsos: &[],
+            ignore_data_address_equality: false,
+            ignore_function_address_equality: false,
+            arch: Arch::X86_64,
+            shared: false,
+            pie: true,
+            lld,
+            noinhibit_exec: false,
+            diagnostics: None,
+        };
+        let candidate = |size, flags| ImportCandidate {
+            name: b"import",
+            symbol_type: STT_NOTYPE,
+            size,
+            flags: RefFlags(flags),
+            is_import: true,
+        };
+        assert!(matches!(classify_executable(candidate(8, RefFlags::DIRECT), policy(false)), Ok(Slot::Copy)));
+        assert!(classify_executable(candidate(8, RefFlags::DIRECT), policy(true)).is_err());
+        assert!(classify_executable(candidate(0, RefFlags::DIRECT), policy(false)).is_err());
+        // A call says that it is a function.
+        assert!(matches!(
+            classify_executable(candidate(8, RefFlags::DIRECT | RefFlags::PLT_CALL), policy(false)),
+            Ok(Slot::Plt { canonical: true })
+        ));
     }
 }
