@@ -206,7 +206,7 @@ theorem step_refuses (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names
       simpa using no
 
 /-- What the walk returns: the measured names of all sections, or an error only for a refused header. -/
-def Ends (d : Slice Std.U8) (l : Slice Shdr) (names : Slice Std.U8) (r : core.result.Result (Walk (σ := σ)) anyhow.Error) : Prop :=
+def Ends (d : Slice Std.U8) (l : Slice Shdr) (names : Slice Std.U8) (r : core.result.Result (Walk) anyhow.Error) : Prop :=
   (∀ scan, r = .Ok (.Object scan) → scan.names.lengths.val.length = l.val.length) ∧ ∀ err, r = .Err err → ∃ x ∈ l.val, Refused d names x
 
 theorem loop_ends (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns r}

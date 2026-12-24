@@ -288,7 +288,7 @@ local macro_rules | `(tactic| called) => `(tactic| exact contains_returns)
 local macro_rules | `(tactic| called) => `(tactic| exact code_returns)
 
 /-- `standalone` returns if there is a global and the name of each section was measured. -/
-theorem standalone_returns {t : bald_input_parse_tables.SymbolTables (σ := σ)} {hs : bald_input_parse_tables.Headers}
+theorem standalone_returns {t : bald_input_parse_tables.SymbolTables} {hs : bald_input_parse_tables.Headers}
     {lengths : Slice bald_input_types.SectionNameLength} {row} (some_ : t.first_global.val < t.symbols.val.length)
     (sized : lengths.val.length = hs.sections.val.length) : Returns (standalone (σ := σ) t hs lengths row) := by
   unfold standalone

@@ -12,7 +12,7 @@ open bald_input_parse_tables (SectionScan)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- What the scan knows about the sections before `k`. -/
-structure Seen (l : List Shdr) (k : Nat) (s : SectionScan (σ := σ)) : Prop where
+structure Seen (l : List Shdr) (k : Nat) (s : SectionScan) : Prop where
   table : ∀ i, s.symtab = some i → i.val < k ∧ ∃ x, l[i.val]? = some x ∧ x.sh_type.val = 2
   noTable : s.symtab = none → ∀ (j : Nat) x, j < k → l[j]? = some x → x.sh_type.val ≠ 2
   extra : ∀ j n, s.shndx_ext = some (j,n) → j.val < k ∧ ∃ x, l[j.val]? = some x ∧ x.sh_type.val = 18 ∧
@@ -25,11 +25,11 @@ structure Seen (l : List Shdr) (k : Nat) (s : SectionScan (σ := σ)) : Prop whe
   groups : l.length ≤ 4294967296 → s.groups.val.map (·.val) = (List.range k).filter fun j => (l[j]?).any (·.sh_type.val == 17)
 
 /-- The three results that the proofs need. -/
-def SameFinds (s t : SectionScan (σ := σ)) : Prop :=
+def SameFinds (s t : SectionScan) : Prop :=
   t.symtab = s.symtab ∧ t.shndx_ext = s.shndx_ext ∧ t.relocation_tables = s.relocation_tables ∧ t.groups = s.groups
 
 omit [Calls σ] in
-theorem Seen.of {l k} {s t : SectionScan (σ := σ)} (h : Seen l k s) (e : SameFinds s t) : Seen l k t := by
+theorem Seen.of {l k} {s t : SectionScan} (h : Seen l k s) (e : SameFinds s t) : Seen l k t := by
   obtain ⟨a,b,c,d⟩ := e
   constructor
   · rw [a]; exact h.table
@@ -42,13 +42,13 @@ theorem Seen.of {l k} {s t : SectionScan (σ := σ)} (h : Seen l k s) (e : SameF
 
 omit [Calls σ] in
 /-- The list of groups after a section of another type. -/
-theorem Seen.same {l : List Shdr} {k} {s : SectionScan (σ := σ)} (seen : Seen l k s) {x} (here : l[k]? = some x) (other : x.sh_type.val ≠ 17)
+theorem Seen.same {l : List Shdr} {k} {s : SectionScan} (seen : Seen l k s) {x} (here : l[k]? = some x) (other : x.sh_type.val ≠ 17)
     (small : l.length ≤ 4294967296) :
     s.groups.val.map (·.val) = (List.range (k+1)).filter fun j => (l[j]?).any (·.sh_type.val == 17) := by
   rw [List.range_succ,List.filter_append,seen.groups small]
   simp [here,other]
 
-theorem gnu_same {s t : SectionScan (σ := σ)} {x nm p b}
+theorem gnu_same {s t : SectionScan} {x nm p b}
     (h : SectionScan.note_gnu s x nm p = ok (b,t)) : SameFinds s t := by
   unfold SectionScan.note_gnu at h
   peel h with a _a
@@ -70,7 +70,7 @@ theorem gnu_same {s t : SectionScan (σ := σ)} {x nm p b}
     peel h with u4 _4
     cases same h; exact ⟨rfl,rfl,rfl,rfl⟩
 
-theorem note_ok {s t : SectionScan (σ := σ)} {i x nm p} (h : SectionScan.note s i x nm p = ok (false,t)) :
+theorem note_ok {s t : SectionScan} {i x nm p} (h : SectionScan.note s i x nm p = ok (false,t)) :
     ∃ r, SameFinds s r ∧ SectionScan.note_kind r i x nm = ok t := by
   unfold SectionScan.note at h
   peel h with a _a
@@ -104,7 +104,7 @@ def OneExtra (l : List Shdr) : Prop :=
 
 omit [Calls σ] in
 /-- Nothing that the scan looks for is in a section of another type. -/
-theorem Seen.next {l : List Shdr} {k} {s : SectionScan (σ := σ)} (seen : Seen l k s) {x} (here : l[k]? = some x)
+theorem Seen.next {l : List Shdr} {k} {s : SectionScan} (seen : Seen l k s) {x} (here : l[k]? = some x)
     (a : x.sh_type.val ≠ 2 ∨ s.symtab ≠ none) (b : x.sh_type.val ≠ 18)
     (c : x.sh_type.val ≠ 4 ∧ x.sh_type.val ≠ 9 ∧ x.sh_type.val ≠ 0x40000014) (g : x.sh_type.val ≠ 17) : Seen l (k+1) s := by
   have old {j y} (lt : j < k+1) (at_ : l[j]? = some y) : j < k ∨ y = x := by
@@ -135,7 +135,7 @@ theorem Seen.next {l : List Shdr} {k} {s : SectionScan (σ := σ)} (seen : Seen 
 
 omit [Calls σ] in
 /-- Another table of relocations. -/
-theorem Seen.count {l : List Shdr} {k} {s t : SectionScan (σ := σ)} (seen : Seen l k s) {x} (here : l[k]? = some x)
+theorem Seen.count {l : List Shdr} {k} {s t : SectionScan} (seen : Seen l k s) {x} (here : l[k]? = some x)
     (more : t.relocation_tables.val = s.relocation_tables.val + 1) (a : x.sh_type.val ≠ 2) (b : x.sh_type.val ≠ 18)
     (c : t.symtab = s.symtab) (d : t.shndx_ext = s.shndx_ext) (e : t.groups = s.groups) (g : x.sh_type.val ≠ 17) : Seen l (k+1) t := by
   have old {j y} (lt : j < k+1) (at_ : l[j]? = some y) : j < k ∨ y = x := by
@@ -171,7 +171,7 @@ theorem Seen.count {l : List Shdr} {k} {s t : SectionScan (σ := σ)} (seen : Se
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
-theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (σ := σ)} (seen : Seen l.val k s) {i x nm}
+theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan} (seen : Seen l.val k s) {i x nm}
     (at_ : i.val = k) (here : l.val[k]? = some x) (h : SectionScan.note_kind s i x nm = ok t) : Seen l.val (k+1) t := by
   have old {j y} (lt : j < k+1) (at_ : l.val[j]? = some y) : j < k ∨ (j = k ∧ y = x) := by
     by_cases e : j = k
@@ -263,7 +263,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
     peel h with link wide
     obtain rfl := same wide
     peel h with b pick
-    have set : ∀ {r : SectionScan (σ := σ)}, r.symtab = s.symtab → r.relocation_tables = s.relocation_tables → r.groups = s.groups →
+    have set : ∀ {r : SectionScan}, r.symtab = s.symtab → r.relocation_tables = s.relocation_tables → r.groups = s.groups →
         r.shndx_ext = some (i,UScalar.cast .Usize x.sh_link) →
         (∀ q, s.symtab = some q → (UScalar.cast .Usize x.sh_link : Usize) = q) → Seen l.val (k+1) r := by
       intro r a b g c link
@@ -432,7 +432,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
         differs (v := 0x40000014#u32) (by assumption)⟩ (differs (v := 17#u32) (by assumption))
 
 /-- Read one section header, keeping what is known. -/
-theorem walked_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (σ := σ)} (seen : Seen l.val k s) {i x nm p}
+theorem walked_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan} (seen : Seen l.val k s) {i x nm p}
     (at_ : i.val = k) (here : l.val[k]? = some x) (h : SectionScan.note s i x nm p = ok (false,t)) : Seen l.val (k+1) t := by
   obtain ⟨r,same_,kind⟩ := note_ok h
   exact kind_ok one (seen.of same_) at_ here kind

@@ -12,7 +12,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- What the parser knows about the object when it calls one of the three. -/
 structure Reached (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) (hs : Headers)
-    (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ)) : Prop where
+    (scan : SectionScan) (t : SymbolTables) : Prop where
   read : readInfoAs 8 1 (bytes d.val) = .ok f
   data : hs.data = d
   sections : Agree hs.sections.val f

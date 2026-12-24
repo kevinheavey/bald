@@ -13,7 +13,7 @@ def gccPrefix : List Std.U8 := [46#u8,103#u8,110#u8,117#u8,46#u8,108#u8,116#u8,1
 /-- The name of the section starts so. -/
 def Gcc (names : Slice Std.U8) (x : Shdr) : Prop := gccPrefix <+: names.val.drop x.sh_name.val
 
-theorem gnu_lto {s t : SectionScan (σ := σ)} {x nm p} (h : SectionScan.note_gnu s x nm p = ok (false,t)) (yes : t.has_lto = true) :
+theorem gnu_lto {s t : SectionScan} {x nm p} (h : SectionScan.note_gnu s x nm p = ok (false,t)) (yes : t.has_lto = true) :
     s.has_lto = true ∨ gccPrefix <+: nm.val := by
   unfold SectionScan.note_gnu at h
   peel h with a a_
@@ -50,7 +50,7 @@ theorem gnu_lto {s t : SectionScan (σ := σ)} {x nm p} (h : SectionScan.note_gn
     peel h with u4 _4
     cases same h; exact done_ yes
 
-theorem kind_lto {s t : SectionScan (σ := σ)} {i x nm} (h : SectionScan.note_kind s i x nm = ok t) : t.has_lto = s.has_lto := by
+theorem kind_lto {s t : SectionScan} {i x nm} (h : SectionScan.note_kind s i x nm = ok t) : t.has_lto = s.has_lto := by
   unfold SectionScan.note_kind at h
   repeat' first
     | (cases same h; rfl)
@@ -58,7 +58,7 @@ theorem kind_lto {s t : SectionScan (σ := σ)} {i x nm} (h : SectionScan.note_k
     | split at h
     | dsimp only at h
 
-theorem note_lto {s t : SectionScan (σ := σ)} {i x nm p} (h : SectionScan.note s i x nm p = ok (false,t)) (yes : t.has_lto = true) :
+theorem note_lto {s t : SectionScan} {i x nm p} (h : SectionScan.note s i x nm p = ok (false,t)) (yes : t.has_lto = true) :
     s.has_lto = true ∨ gccPrefix <+: nm.val := by
   unfold SectionScan.note at h
   peel h with a _a
@@ -112,7 +112,7 @@ theorem name_drop {names nm : Slice Std.U8} {off} (h : name_at names off = ok nm
     simp [gccPrefix] at some_
 
 /-- The parser notes intermediate code only for a section with such a name. -/
-def Noted (names : Slice Std.U8) (l : List Shdr) (s : SectionScan (σ := σ)) : Prop :=
+def Noted (names : Slice Std.U8) (l : List Shdr) (s : SectionScan) : Prop :=
   s.has_lto = true → ∃ x ∈ l, Gcc names x
 
 theorem step_lto {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y} {k}

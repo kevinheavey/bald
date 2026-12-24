@@ -11,7 +11,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- The tables of a parsed object. `hs` holds the headers before the parser
 repairs their alignments. -/
-structure ObjectOf (d : Slice Std.U8) (hs : Headers) (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ))
+structure ObjectOf (d : Slice Std.U8) (hs : Headers) (scan : SectionScan) (t : SymbolTables)
     (u : bald_input_types.ObjectFile (σ := σ)) : Prop where
   headers : HeadersOf d hs
   repaired : List.Forall₂ (fun x y => y = x ∨ Repaired x y) hs.sections.val u.sections.val
@@ -39,7 +39,7 @@ def KeysOf (storage : bald_input_storage.LinkStorage (σ := σ)) (keys : bald_in
     bald_arena_core.StorageOwner.name_hash owner = ok hashing ∧ bald_input_name.NameHashContext.keys hashing = ok keys
 
 /-- How the parser read the section groups of the object `u`. -/
-structure GroupsOf (storage : bald_input_storage.LinkStorage (σ := σ)) (d : Slice Std.U8) (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ))
+structure GroupsOf (storage : bald_input_storage.LinkStorage (σ := σ)) (d : Slice Std.U8) (scan : SectionScan) (t : SymbolTables)
     (keys : bald_input_name.NameHashKeys (σ := σ)) (lookup : CacheLookup) (u : bald_input_types.ObjectFile (σ := σ))
     (o : bald_input_parse_groups.Object (σ := σ)) (record : Bool) (ct : bald_input_parse_groups.ComdatTables) : Prop where
   hashing : KeysOf storage keys
@@ -55,8 +55,8 @@ structure GroupsOf (storage : bald_input_storage.LinkStorage (σ := σ)) (d : Sl
   groups : u.comdat_groups = ct.groups
 
 /-- What the reader of the relocations returned for the object `u`. -/
-def RelocsOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (scan : SectionScan (σ := σ))
-    (t : SymbolTables (σ := σ)) (u : bald_input_types.ObjectFile (σ := σ)) : Prop :=
+def RelocsOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (scan : SectionScan)
+    (t : SymbolTables) (u : bald_input_types.ObjectFile (σ := σ)) : Prop :=
   ∃ p, bald_input_relocations.parse_with_mode (σ := σ) par storage nm d u.sections (t.symbols.len,scan.symtab) scan.relocation_tables false =
     ok (.Ok p) ∧ u.relas = p.relas ∧ u.lazy_relas = p.lazy
 

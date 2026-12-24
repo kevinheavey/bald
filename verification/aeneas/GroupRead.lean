@@ -48,6 +48,7 @@ theorem hashed_ok {keys} {names : Slice Std.U8} {off m} (h : hashed (σ := σ) k
   rw [← same cast,UScalar.cast_val_eq]
   rfl
 
+omit [Calls σ] in
 /-- A known hash comes from the relink cache, or it is that of the global with this number. -/
 theorem known_ok {o : Object (σ := σ)} {n i start r} (h : known_signature o n i start = ok r) :
     ∀ m, r = some m → (∃ c, o.cached = some c ∧ c.val[n.val]? = some m) ∨
@@ -366,7 +367,7 @@ def groupRow (g : bald_input_types.ComdatGroup) : bald_output_apply_types.bald_i
 
 /-- The parser and the group reader see the same tables. -/
 structure Feeds (o : Object (σ := σ)) (d : Slice Std.U8) (a : bald_input_types.ObjectFile (σ := σ))
-    (t : bald_input_parse_tables.SymbolTables (σ := σ)) : Prop where
+    (t : bald_input_parse_tables.SymbolTables) : Prop where
   data : o.headers.data = d
   sections : o.headers.sections = a.sections
   shstrtab : o.headers.shstrtab = a.shstrtab
