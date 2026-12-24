@@ -32,7 +32,8 @@ structure Decoded (b : ByteArray) (f : ObjectFile) (i : FileInfo) : Prop where
   /-- The first symbol has no place, whatever its row says. -/
   empty : ∀ z, i.symbols[0]? = some z → f.symbols[0]!.name = ofLetters z.name ∧ f.symbols[0]!.location = .undefined
   comdats : f.comdats = (i.sections.toList.filter fun s => s.kind == 17 && num b s.start 4 == 1).map fun s =>
-    ⟨signature f.sections f.symbols[s.info]!,(List.range (s.size/4-1)).map fun j => num b (s.start+4+4*j) 4⟩
+    ⟨signature f.sections f.symbols[s.info]!,
+      SystemLink.follow (SystemLink.linkedSections i.sections.toList) ((List.range (s.size/4-1)).map fun j => num b (s.start+4+4*j) 4)⟩
   groups : ∀ s ∈ i.sections, s.kind = 17 → s.info < f.symbols.size ∧ num b s.start 4 ≤ 1 ∧ (signature f.sections f.symbols[s.info]!).isEmpty = false
 
 /-- What the loop over the groups has made of the first sections. -/
@@ -157,7 +158,7 @@ theorem decoded {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok
     obtain ⟨c,hc,read⟩ := each n (row b n) (by rw [t.sections,Array.getElem?_map,Array.getElem?_range,ite_eq_left lt']; rfl)
     rw [show sections[n]! = c by rw [getElem!_def,hc]]
     exact section_same t named lt' read
-  have closed : ∀ {s : List SystemLink.Comdat × List (List Nat)} {g : ObjectFile}, g.sections = sections → g.symbols = symbols → g.comdats = s.1.reverse →
+  have closed : ∀ {s : List SystemLink.Comdat × List (List Nat)} {g : ObjectFile}, g.sections = sections → g.symbols = symbols → g.comdats = s.1.reverse.map (fun c => {c with members := SystemLink.follow (SystemLink.linkedSections i.sections.toList) c.members}) →
       Grouped b sections symbols i.sections.toList s → ∃ i, Decoded b g i :=
     fun {s g} hs hy hc h => ⟨i,t,info,by rw [hs]; exact ⟨size,parts⟩,by rw [hy]; exact count,
       fun n z hz ne => by
@@ -166,7 +167,7 @@ theorem decoded {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok
       fun z hz => by
         obtain ⟨y,eq,a,_,_,d⟩ := row_at 0 z hz
         rw [hy,eq]; exact ⟨a,by rw [d.1,ite_eq_left rfl]⟩,
-      by rw [hc,hs,hy]; exact h.1,by rw [hy,hs]; exact fun s m => h.2 s (Array.mem_toList_iff.mpr m)⟩
+      by rw [hc,hs,hy,h.1,List.map_map]; rfl,by rw [hy,hs]; exact fun s m => h.2 s (Array.mem_toList_iff.mpr m)⟩
   split at ok
   · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨s,ran,ok⟩ := bind_ok.mp ok
@@ -202,6 +203,27 @@ theorem paired {b : ByteArray} {i : FileInfo} (t : Tables b i) : (readSections b
     rfl
   · rw [Array.getElem?_eq_none (by omega),Array.getElem?_eq_none (by simp; omega)]
     rfl
+
+/-- Both find the same sections that describe others. -/
+theorem describing_same {b : ByteArray} {i : FileInfo} (t : Tables b i) :
+    describing (readSections b) = SystemLink.linkedSections i.sections.toList := by
+  have zipped : (readSections b).toList.zipIdx.map (fun (s,n) => (s.flags,s.link,n)) =
+      i.sections.toList.zipIdx.map fun (s,n) => (s.flags,s.link,n) := by
+    apply List.ext_getElem?
+    intro n
+    rw [t.sections]
+    simp only [List.getElem?_map,List.getElem?_zipIdx,Array.getElem?_toList,Array.getElem?_map]
+    by_cases lt : n < (readSections b).size
+    · rw [ours_section lt,Array.getElem?_range,ite_eq_left lt]
+      rfl
+    · rw [Array.getElem?_eq_none (by omega),Array.getElem?_eq_none (by simp; omega)]
+      rfl
+  have both : ∀ {α : Type} (xs : List (α × Nat)) (flags link : α → Nat),
+      (xs.filterMap fun (s,n) => if flags s &&& 0x80 != 0 then some (n,link s) else none) =
+        (xs.map fun (s,n) => (flags s,link s,n)).filterMap fun (f,l,n) => if f &&& 0x80 != 0 then some (n,l) else none :=
+    fun xs flags link => by rw [List.filterMap_map]; rfl
+  exact (both _ Section.flags Section.link).trans
+    ((congrArg _ zipped).trans (both _ Relr.Elf.Objects.Section.flags Relr.Elf.Objects.Section.link).symm)
 
 /-- A symbol names a section of the file, unless its number has another meaning. -/
 theorem sect_inside {b : ByteArray} {i : FileInfo} (t : Tables b i) {n : Nat} {z : Relr.Elf.Objects.Symbol} (at_ : i.symbols[n]? = some z)
@@ -254,7 +276,7 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
       have := row.solid.mp e; omega
   · -- Both lists come from the same rows.
     let ours := fun (r : Nat × Nat × Nat × Nat) => (let s := (readSymbols b (readSections b))[r.2.2.2]!
-      (if s.name = [] then (readSections b)[s.place]!.name else s.name,(List.range (r.2.2.1/4-1)).map fun j => num b (r.2.1+4+4*j) 4))
+      (if s.name = [] then (readSections b)[s.place]!.name else s.name,withThose (describing (readSections b)) ((List.range (r.2.2.1/4-1)).map fun j => num b (r.2.1+4+4*j) 4)))
     have left : (readObject b member).groups = (((readSections b).toList.map fun s => (s.kind,s.offset,s.size,s.info)).filter
         fun r => r.1 == 17 && num b r.2.1 4 % 2 == 1).map ours := by
       rw [List.filter_map,List.map_map]
@@ -295,7 +317,8 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
       · rw [(d.symbols _ z hz zero).1]; exact spelt hs' row
     simp only [Function.comp_apply,ours]
     rw [show (readSymbols b (readSections b))[s.info]! = u by rw [getElem!_def,hs']]
-    congr 1
+    refine Prod.ext ?_ (by rw [describing_same d.tables]; rfl)
+    dsimp only
     by_cases bare : u.name = []
     · rw [ite_eq_left bare]
       have none_ : f.symbols[s.info]!.name.isEmpty = true := (empty _).mpr (name.trans bare)
