@@ -196,7 +196,7 @@ def test_jobs(unit, state):
     for path in sorted(outs):
         if ".so" in os.path.basename(path):
             jobs.append(dict(id=f"load {short(path)}", argv=["/usr/bin/python3", "-c", "import ctypes, sys; ctypes.CDLL(sys.argv[1], 2)", path], cwd="/w", env=env, timeout=20))
-        else:
+        elif unit["mode"] not in ("static", "musl"):
             jobs.append(dict(id=f"libraries {short(path)}", argv=[path], cwd="/w", timeout=20,
                              env={**env, "LD_TRACE_LOADED_OBJECTS": "1", "LD_BIND_NOW": "1", "LD_WARN": "1"}))
     for path in sorted(unit["second"]):
@@ -335,11 +335,12 @@ def judge(unit, linker, against, pool, work, keep):
         some = [name for name in lines.keys() & right.keys() if lines[name] != right[name]]
         if some:
             problems.append((out, "source lines", f"{len(some)} of {len(lines)}: "+"; ".join(f"{name}: {lines[name]!r}, not {right[name]!r}" for name in sorted(some)[:4])))
+        before = len(problems)-bool(some)
         if kinds or some:
             again = links_of(unit, against, work/"again", [int(number)])[number]["file"]
             problems += [(out, f"facts: {kind}", text[:1500]) for kind, text in compare.difference(files[number], again) if kind in kinds]
             if keep:
-                for name, file in (("ours", files[number]), ("theirs", again)):
+                for name, file in (("ours", files[number]), ("theirs", again)) if len(problems) > before else ():
                     (keep/f"{number}-{os.path.basename(out)}").mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(file, keep/f"{number}-{os.path.basename(out)}"/name)
     relinks = None
