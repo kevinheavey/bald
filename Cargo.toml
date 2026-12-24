@@ -102,7 +102,7 @@ bald-args-script = { path = "crates/bald-args-script", version = "32.0.0" }
 bald-args-script-aliases = { path = "crates/bald-args-script-aliases", version = "15.1.0" }
 bald-args-script-command = { path = "crates/bald-args-script-command", version = "29.0.0" }
 bald-args-script-files = { path = "crates/bald-args-script-files", version = "15.0.0" }
-bald-args-spelling = { path = "crates/bald-args-spelling", version = "6.0.0" }
+bald-args-spelling = { path = "crates/bald-args-spelling", version = "6.1.0" }
 bald-args-startup = { path = "crates/bald-args-startup", version = "36.0.0" }
 bald-args-state = { path = "crates/bald-args-state", version = "40.0.0" }
 bald-args-coff-error-limit = { path = "crates/bald-args-coff-error-limit", version = "29.0.0" }
@@ -198,7 +198,7 @@ bald-dso-aliases = { path = "crates/bald-dso-aliases", version = "13.0.0" }
 bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "13.1.0" }
 bald-dso-first-definition = { path = "crates/bald-dso-first-definition", version = "1.0.0" }
 bald-dso-gnu-hash = { path = "crates/bald-dso-gnu-hash", version = "3.2.0" }
-bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "23.0.0" }
+bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "24.0.0" }
 bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version = "27.0.0" }
 bald-dwarf-read = { path = "crates/bald-dwarf-read", version = "3.0.0" }
 bald-dynamic = { path = "crates/bald-dynamic", version = "10.1.0" }
@@ -241,7 +241,7 @@ bald-elf-driver-state = { path = "crates/bald-elf-driver-state", version = "1.0.
 bald-elf-error-policy = { path = "crates/bald-elf-error-policy", version = "7.0.0" }
 bald-elf-estimate = { path = "crates/bald-elf-estimate", version = "6.1.0" }
 bald-elf-expression-demand = { path = "crates/bald-elf-expression-demand", version = "26.0.0" }
-bald-elf-extraction-dependencies = { path = "crates/bald-elf-extraction-dependencies", version = "23.0.0" }
+bald-elf-extraction-dependencies = { path = "crates/bald-elf-extraction-dependencies", version = "24.0.0" }
 bald-elf-finish = { path = "crates/bald-elf-finish", version = "1.0.0" }
 bald-elf-finish-post-resolution = { path = "crates/bald-elf-finish-post-resolution", version = "1.0.0" }
 bald-elf-finish-relocatable = { path = "crates/bald-elf-finish-relocatable", version = "1.0.0" }
@@ -264,7 +264,7 @@ bald-elf-incr-route = { path = "crates/bald-elf-incr-route", version = "3.0.0" }
 bald-elf-eflags = { path = "crates/bald-elf-eflags", version = "1.0.0" }
 bald-elf-link-options = { path = "crates/bald-elf-link-options", version = "2.0.0" }
 bald-elf-loongarch = { path = "crates/bald-elf-loongarch", version = "2.0.0" }
-bald-elf-lto-diagnostics = { path = "crates/bald-elf-lto-diagnostics", version = "25.0.0" }
+bald-elf-lto-diagnostics = { path = "crates/bald-elf-lto-diagnostics", version = "26.0.0" }
 bald-elf-lto-relink = { path = "crates/bald-elf-lto-relink", version = "11.0.0" }
 bald-elf-m68k = { path = "crates/bald-elf-m68k", version = "1.0.0" }
 bald-elf-map = { path = "crates/bald-elf-map", version = "3.0.0" }
@@ -618,7 +618,7 @@ bald-layout-dyn-copies = { path = "crates/bald-layout-dyn-copies", version = "13
 bald-layout-dyn-demand = { path = "crates/bald-layout-dyn-demand", version = "19.0.0" }
 bald-layout-dyn-gnu-order = { path = "crates/bald-layout-dyn-gnu-order", version = "11.0.0" }
 bald-layout-dyn-got = { path = "crates/bald-layout-dyn-got", version = "10.0.0" }
-bald-layout-dyn-history = { path = "crates/bald-layout-dyn-history", version = "15.0.0" }
+bald-layout-dyn-history = { path = "crates/bald-layout-dyn-history", version = "16.0.0" }
 bald-layout-dyn-imports = { path = "crates/bald-layout-dyn-imports", version = "13.0.0" }
 bald-layout-dyn-info = { path = "crates/bald-layout-dyn-info", version = "7.0.0" }
 bald-layout-dyn-init = { path = "crates/bald-layout-dyn-init", version = "18.0.0" }
@@ -932,7 +932,7 @@ bald-name-table = { path = "crates/bald-name-table", version = "1.1.0" }
 bald-native-argv = { path = "crates/bald-native-argv", version = "2.1.0" }
 bald-native-dispatch = { path = "crates/bald-native-dispatch", version = "1.0.0" }
 bald-native-process = { path = "crates/bald-native-process", version = "3.0.0" }
-bald-native-route = { path = "crates/bald-native-route", version = "13.0.0" }
+bald-native-route = { path = "crates/bald-native-route", version = "14.0.0" }
 bald-native-runtime = { path = "crates/bald-native-runtime", version = "1.0.0" }
 bald-native-types = { path = "crates/bald-native-types", version = "5.0.0" }
 bald-npm-build = { path = "crates/bald-npm-build", version = "0.1.0" }

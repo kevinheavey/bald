@@ -996,7 +996,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-spelling"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-par",
 ]
@@ -2072,7 +2072,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-group-rescan"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-dso-selection-policy",
  "bald-dynamic",
@@ -2856,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-extraction-dependencies"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-types",
@@ -3374,7 +3374,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-lto-diagnostics"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -9122,7 +9122,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-history"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-dso-selection-policy",
  "bald-dynamic",
@@ -14579,7 +14579,7 @@ dependencies = [
 
 [[package]]
 name = "bald-native-route"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-types",
