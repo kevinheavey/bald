@@ -11,8 +11,8 @@ rust-version.workspace = true
 [dependencies]
 bald-args-build-id.workspace = true
 bald-args-common.workspace = true
-bald-args-elf.workspace = true
 bald-args-elf-formats.workspace = true
+bald-args-elf.workspace = true
 bald-args-exports.workspace = true
 bald-args-state.workspace = true
 bald-args-targets.workspace = true
@@ -22,7 +22,9 @@ bald-args-z-loader.workspace = true
 bald-args-z-switches.workspace = true
 bald-call-graph-types.workspace = true
 bald-elf-types.workspace = true
+bald-input-script.workspace = true
 bald-layout-control.workspace = true
+bald-version-script.workspace = true
 
 [lints]
 workspace = true

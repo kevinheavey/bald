@@ -4,7 +4,7 @@
 #![forbid(clippy::pub_use)]
 use bald_elf_abi::Shdr;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{COMDAT_BYTES_UNKNOWN, ComdatGroup};
+use bald_input_types::{COMDAT_BYTES_UNKNOWN, ComdatGroup, SectionId};
 use bald_section_class::SectionClass;
 
 /// Check group `index` of `name`, with these `(sh_entsize, sh_size)` and its
@@ -38,30 +38,33 @@ pub fn comdat_group_bytes<'link>(
     if groups.is_empty() {
         return &[];
     }
-    let bytes = storage.with_arena(|arena| arena.slice(groups.len(), COMDAT_BYTES_UNKNOWN));
+    let bytes = storage.slice(groups.len(), COMDAT_BYTES_UNKNOWN);
     let mut seen = vec![0u64; sections.len().div_ceil(64)];
-    for (slot, group) in bytes.iter_mut().zip(groups) {
-        let mut total = 0u64;
-        for member in group.members {
-            let index = member.index();
-            // Parse validated member indices against the section table.
-            let (word, bit) = (index / 64, 1u64 << (index % 64));
-            if seen[word] & bit != 0 {
-                bytes.fill(COMDAT_BYTES_UNKNOWN);
-                return bytes;
-            }
-            seen[word] |= bit;
-            if classes[index].copied() {
-                total = total.saturating_add(sections[index].sh_size);
-            }
+    for (n, group) in groups.iter().enumerate() {
+        let total = member_bytes(sections, classes, group.members, &mut seen);
+        if total == COMDAT_BYTES_UNKNOWN {
+            bytes.fill(COMDAT_BYTES_UNKNOWN);
+            return bytes;
         }
-        match u32::try_from(total) {
-            Ok(total) if total != COMDAT_BYTES_UNKNOWN => *slot = total,
-            _ => {
-                bytes.fill(COMDAT_BYTES_UNKNOWN);
-                return bytes;
-            }
-        }
+        bytes[n] = total;
     }
     bytes
+}
+
+/// The bytes of the members that the output copies. They are unknown if one was seen before.
+fn member_bytes(sections: &[Shdr], classes: &[SectionClass], members: &[SectionId], seen: &mut [u64]) -> u32 {
+    let mut total = 0u64;
+    for member in members {
+        let index = member.index();
+        // Parse validated member indices against the section table.
+        let (word, bit) = (index / 64, 1u64 << (index % 64));
+        if seen[word] & bit != 0 {
+            return COMDAT_BYTES_UNKNOWN;
+        }
+        seen[word] |= bit;
+        if classes[index].copied() {
+            total = total.saturating_add(sections[index].sh_size);
+        }
+    }
+    u32::try_from(total).unwrap_or(COMDAT_BYTES_UNKNOWN)
 }

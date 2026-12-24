@@ -345,7 +345,9 @@ jobs:
                 --config 'profile.ci-test.package.bald.debug=0')
           if [[ "$RUNNER_OS" == macOS ]]; then args+=(--config "$RUNNER_TEMP/macos-linker.toml"); fi
           if [[ -n "$LINKER_SHARD" ]]; then
-            selection=$(python3 scripts/ci/linker-test-targets.py --four-way "$LINKER_SHARD")
+            split=(--four-way)
+            if [[ "$RUNNER_OS" == Linux ]]; then split+=(--linux); fi
+            selection=$(python3 scripts/ci/linker-test-targets.py "${split[@]}" "$LINKER_SHARD")
             while IFS= read -r arg; do args+=("$arg"); done <<< "$selection"
           fi
           bash scripts/ci/run-workspace-tests.sh "${args[@]}"

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-symbol-ranks.workspace = true
 bald-wasm-load-symbols.workspace = true
 bald-llvm-string-set.workspace = true
 bald-wasm-got-module.workspace = true
@@ -42,6 +43,7 @@ bald-wasm-variants.workspace = true
 bald-wasm-wrap.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true

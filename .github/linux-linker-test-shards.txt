@@ -1,0 +1,8 @@
+# Linker test targets that run in another shard on Linux than elsewhere. Without them
+# shards 1 and 2 took twice as long as 3 and 4. Only shard 2 has LLVM 23 and GCC 14.
+3 elf_lto_links
+3 pe_coff_links
+4 elf_arch_backends
+4 elf_options_output
+4 elf_target_suites
+4 pe_replace_refusals

@@ -91,6 +91,7 @@ fn valid_at_chains_have_no_recursive_call_stack_or_arbitrary_depth_limit() {
                 bases.get(name)
             },
             &|| true,
+            None,
         );
         assert_eq!(result, Some(0x80000 + length - 1));
         assert!(reads.get() < length * 4, "a chain requires linear dependency work");
@@ -131,6 +132,7 @@ fn wide_pure_conditional_and_diamond_graphs_prepare_dependencies_in_linear_work(
                 bases.get(name)
             },
             &|| true,
+            None,
         );
         assert_eq!(result, Some(width * 2 + width * (width - 1) / 2));
         assert!(reads.get() < width * 8, "wide/diamond graphs must not retry a growing prefix");
@@ -163,7 +165,8 @@ fn effectful_header_chains_compose_logs_and_commit_each_hook_once() {
                     reads.set(reads.get() + 1);
                     bases.get(name)
                 },
-                &|| true
+                &|| true,
+                None
             ),
             Some(0x80000 + (length - 1) * 64)
         );
@@ -183,7 +186,7 @@ fn repeated_reads_in_a_chain_replay_header_reads_once() {
         }
         for stable in [false, true] {
             let env = Environment::new();
-            let value = evaluate(&bases[b"s60".as_slice()], &env, None, &|name| bases.get(name), &|| stable);
+            let value = evaluate(&bases[b"s60".as_slice()], &env, None, &|name| bases.get(name), &|| stable, None);
             assert_eq!(value, Some(if reads == 1 { 64 } else { 0x1800 }));
             assert_eq!(env.hooks.get(), reads);
         }
@@ -215,7 +218,8 @@ fn effectful_stable_wide_graphs_keep_linear_query_and_hook_work() {
                     reads.set(reads.get() + 1);
                     bases.get(name)
                 },
-                &|| true
+                &|| true,
+                None
             ),
             Some(64 * (width + 1) + width * (width - 1) / 2)
         );
@@ -240,7 +244,10 @@ fn cached_conditional_truth_replays_its_observable_effects_once() {
     let fresh = Environment::new();
     let expected = bald_script_expr::eval::eval_load_query::<false>(&expanded, &fresh, None, None).unwrap();
     let env = Environment::new();
-    assert_eq!(evaluate(&root, &env, None, &|name| (name == b"dep").then_some(&dependency), &|| true), Some(expected));
+    assert_eq!(
+        evaluate(&root, &env, None, &|name| (name == b"dep").then_some(&dependency), &|| true, None),
+        Some(expected)
+    );
     assert_eq!(*env.effects.borrow(), *fresh.effects.borrow());
     assert_eq!(env.hooks.get(), 3);
 }
@@ -251,9 +258,14 @@ fn literal_and_dependency_free_at_queries_do_not_request_a_graph_proof() {
         let expected =
             bald_script_expr::eval::eval_load_query::<false>(&expression, &Environment::new(), None, None).unwrap();
         assert_eq!(
-            evaluate(&expression, &Environment::new(), None, &|_| panic!("no dependency lookup"), &|| panic!(
-                "no graph proof"
-            )),
+            evaluate(
+                &expression,
+                &Environment::new(),
+                None,
+                &|_| panic!("no dependency lookup"),
+                &|| panic!("no graph proof"),
+                None
+            ),
             Some(expected)
         );
     }
@@ -281,7 +293,8 @@ fn growing_conditional_conditions_do_not_revisit_their_prepared_ast_prefixes() {
                     reads.set(reads.get() + 1);
                     (name == b"dep").then_some(&dependency)
                 },
-                &|| true
+                &|| true,
+                None
             ),
             Some(1)
         );
@@ -299,12 +312,12 @@ fn cycles_fail_and_untaken_conditional_cycles_are_not_dependencies() {
             (b"b".to_vec(), Expr::LoadAddr("a".into())),
         ]),
     ] {
-        assert_eq!(evaluate(&bases[b"a".as_slice()], &env, None, &|name| bases.get(name), &|| true), None);
+        assert_eq!(evaluate(&bases[b"a".as_slice()], &env, None, &|name| bases.get(name), &|| true, None), None);
         assert!(env.effects.borrow().is_empty());
     }
     let conditional =
         Expr::Cond(Box::new(Expr::Num(0)), Box::new(Expr::LoadAddr("self".into())), Box::new(Expr::Num(7)));
-    assert_eq!(evaluate(&conditional, &env, None, &|_| Some(&conditional), &|| true), Some(7));
+    assert_eq!(evaluate(&conditional, &env, None, &|_| Some(&conditional), &|| true, None), Some(7));
 }
 
 #[test]
@@ -332,7 +345,10 @@ fn dependency_effects_run_in_order_once_and_memo_values_follow_current_page_stat
     let fresh = Environment::new();
     let expected = bald_script_expr::eval::eval_load_query::<false>(&inlined, &fresh, None, None).unwrap();
     let env = Environment::new();
-    assert_eq!(evaluate(&root, &env, None, &|name| (name == b"dep").then_some(&dependency), &|| false), Some(expected));
+    assert_eq!(
+        evaluate(&root, &env, None, &|name| (name == b"dep").then_some(&dependency), &|| false, None),
+        Some(expected)
+    );
     assert_eq!(env.page.get(), fresh.page.get());
     assert_eq!(*env.effects.borrow(), *fresh.effects.borrow());
 }
@@ -347,6 +363,8 @@ fn a_dependency_free_adapter_forwards_queries_and_defers_effects_until_commit() 
         missing: Cell::new(None),
         effects: RefCell::default(),
         page: Cell::new(probe.data_segment_page_size()),
+        loads: None,
+        settled: Cell::new(true),
     };
     for query in Query::ALL {
         assert!(probe.forwards(&context, query), "{query:?}");

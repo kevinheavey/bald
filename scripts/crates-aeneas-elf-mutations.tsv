@@ -159,6 +159,7 @@ LastMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as
 CachedRow	input-parse	input-parse-groups:src/lib.rs	rows.get(n).copied()	rows.get(n / 2).copied()	some (some 2)	some (some 1)	GroupRead	group_same
 SlimMarker	input-parse	src/lib.rs	        && has_lto	        && !has_lto	some true	none	ParseSlim	slim_refuses
 MissingSignature	input-parse	input-parse-groups:src/lib.rs	if index >= symbols.symbols.len()	if index > symbols.symbols.len()	some false	none	ReturnsGroups	signature_returns
+MemberBits	input-parse	input-groups:src/lib.rs	sections.len().div_ceil(64)]	sections.len() / 64]	some [5]	none	ReturnsMembers	group_bytes_ok
 Rows	elf-crel	src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
 Longest	elf-crel	src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
 Far	elf-crel	src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	decode_into_ok
@@ -232,6 +233,7 @@ RequestRow	args	args-tables:src/request.rs	"--fatal-warnings" => Self::FatalWarn
 RequestSet	args	args-tables:src/request.rs	common.args.no_warnings = true;	common.args.no_warnings = false;	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
 HintRow	args	args-tables:src/hint.rs	"--no-warn-common" => Self::WarnCommon(false)	"--no-warn-common" => Self::WarnCommon(true)	some (1, false, some false)	some (1, false, some true)	CommandTables	parse_hint
 HintSet	args	args-tables:src/hint.rs	link.z.flags.no_warn_mismatch = true	link.z.flags.no_copy_reloc = true	some (1, false, true, false)	some (1, false, false, true)	CommandRequests	set_hint
+NumberSettled	args	args-values:src/lib.rs	state.args.defsyms.push((name, value));	state.args.defsyms.push((name, value & 1));	some [("c", 6), ("d", 7)]	some [("c", 0), ("d", 1)]	CommandSettle	stored
 ArchiveKept	args	args-tables:src/request.rs	dynamic.args.exclude_libs.push(value.into())	dynamic.exports.push(Export::Pattern(value.into()))	some (2, false, 1, 0)	some (2, false, 0, 1)	CommandRequests	set_asked
 VersionsKept	args	args-tables:src/request.rs	Export::Versions(Source {	Export::List(Source {	some (2, false, [[99]])	some (2, false, [[]])	CommandRequests	set_asked
 NumberDefined	args	args-tables:src/request.rs	name: name.into(), value,	name: name.into(), value: value & 1,	some (1, false, [([99], 6)])	some (1, false, [([99], 0)])	CommandRequests	set_defined
@@ -310,6 +312,9 @@ SeedHidden	resolve-extract-worklist	src/lib.rs	return entry.entry.regular_state(
 MEM2	layout-assign-symbols	src/lib.rs	self.order[p]	self.order[self.order.len() - 1 - p]	some 0	some 3	SymbolRuns	take_exact
 RunCount	layout-assign-symbols	src/lib.rs	locals += local;	locals += record.max(local);	some [1, 1, 2, 1]	some [1, 1, 2, 2]	SymbolRuns	count_exact
 RunStarts	layout-assign-symbols	src/lib.rs	next += if local { locals } else { present - locals };	next += if local { present - locals } else { locals };	some [0, 1, 2, 2, 3]	some [0, 0, 1, 2, 3]	SymbolRuns	starts_exact
+EdgeCode	layout-symbol-range	src/edges.rs	if image[index].flags & SHF_EXECINSTR != 0 {	if image[index].flags & SHF_EXECINSTR == 0 {	some (some 2)	some (some 0)	ImageEnds	code_exact
+EdgeData	layout-symbol-range	src/edges.rs	!section.is_nobits() && !protected	!section.is_nobits() && (protected || !protected)	some (some 0)	some (some 1)	ImageEnds	data_exact
+EdgeEnd	layout-symbol-range	src/lib.rs	value.wrapping_add(mask) & !mask	value.wrapping_add(mask) | mask	some 16	some 23	ImageEnds	end_exact
 NamedEnds	layout-symbol-range	src/lib.rs	(section.addr, section.addr + section.size)	(section.addr, section.addr + 1)	[some (4096, 4120), some (7, 7), some (9, 9)]	[some (4096, 4097), some (7, 7), some (9, 9)]	NamedBounds	present
 LocalPlaced	layout-local-value	src/lib.rs	outsecs[section.index()].addr.wrapping_add(placement.offset)	outsecs[section.index()].addr	some 119	some 103	LocalValues	ordinary
 LocalWide	layout-local-value	src/lib.rs	if object.elf32 {	if !object.elf32 {	some 4294967315	some 19	LocalValues	merged

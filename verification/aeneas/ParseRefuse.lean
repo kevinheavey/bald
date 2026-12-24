@@ -122,13 +122,42 @@ theorem scan_refuses (texts : Texts σ) {storage} {nm : Str} {headers headers' p
       peel h with l norm
       peel h with r walk
       cases same h
-      obtain ⟨y,mem,bad⟩ := walk_refuses (headers := {headers with sections := l}) texts gnu small walk
+      obtain ⟨y,mem,bad⟩ := (walk_ends (headers := {headers with sections := l}) texts gnu small walk).2 _ rfl
       obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
       have all := repaired_ok norm
       have lt' : i < headers.sections.val.length := by rw [all.length_eq]; exact lt
       exact ⟨_,List.getElem_mem lt',Repaired.broken ((List.forall₂_iff_get.mp all).2 i lt' lt) bad⟩
-  · obtain ⟨x,mem,bad⟩ := walk_refuses texts gnu small walk
+  · obtain ⟨x,mem,bad⟩ := (walk_ends texts gnu small walk).2 _ rfl
     exact ⟨x,mem,bad.broken⟩
+
+/-- The scan has measured the name of each section. -/
+theorem scan_named (texts : Texts σ) {storage} {nm : Str} {headers headers' policy scan} (gnu : policy.lld = false)
+    (small : headers.shstrtab.val.length < 4294967295)
+    (h : scan_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object scan),headers')) :
+    scan.names.lengths.val.length = headers'.sections.val.length := by
+  unfold scan_sections at h
+  peel h with r walk
+  peel h with cf go
+  obtain ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
+  · cases v with
+    | Object s =>
+      peel h with p e
+      cases same e
+      cases same h
+      exact (walk_ends texts gnu small walk).1 _ rfl
+    | Lto => peel h with p e; cases same e; cases same h
+    | Unaligned =>
+      peel h with p e
+      cases same e
+      replace h := (tested h).resolve_right fun ⟨no,_⟩ => no rfl
+      obtain ⟨_,h⟩ := h
+      peel h with l norm
+      peel h with r walk
+      cases same h
+      exact (walk_ends (headers := {headers with sections := l}) texts gnu small walk).1 _ rfl
+  · peel h with r left
+    cases same h
+    cases residual left
 
 omit [Foreign σ] [Calls σ] in
 /-- The list of malformed objects names every reason of the walk. -/

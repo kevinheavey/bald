@@ -175,13 +175,16 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         + usize::from(want_ctors && asked)
         + usize::from(function_layout.data_relocs_id.is_some())
         + usize::from(opts.export_all && (function_layout.global_relocs_id.is_some() || init_memory_id.is_some()));
-    let mut order = export_order::ExportOrder::new(opts, objects, active, ordered_exports > 1);
+    let symbol_name = |r: Ref| bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name);
+    let mut names = exports.values().map(|&r| symbol_name(r)).chain(runtime_exports.iter().map(|export| export.name()));
+    let names: Option<&mut dyn Iterator<Item = &str>> = if ordered_exports > 1 { Some(&mut names) } else { None };
+    let mut order = export_order::ExportOrder::new(opts, objects, active, names);
     if exports.iter().any(|(name, &(oi, _))| {
         objects[oi].name == "<linker-defined symbols>" && (name.starts_with("__start_") || name.starts_with("__stop_"))
     }) {
         order.section_order(data.iter().map(|&(oi, di)| objects[oi].data_names[di]));
     }
-    let symbol_rank = |r: Ref| order.rank(bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name));
+    let symbol_rank = |r: Ref| order.rank(symbol_name(r));
     let mut exports: Vec<_> = exports.into_iter().collect();
     exports.sort_by_key(|&(_, r)| symbol_rank(r));
     let export_ranks: hashbrown::HashMap<String, _> =

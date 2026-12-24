@@ -263,6 +263,7 @@ guard_titles=(
     "CI pinning guard"
     "Skip-message guard"
     "Ignored-test and fuzzer guard"
+    "Lean sorry guard"
 )
 guard_pids=()
 uv run --managed-python --no-project --with mypy==2.4.1 mypy --warn-unreachable \
@@ -287,6 +288,8 @@ guard_pids+=($!)
 uv run --managed-python --script scripts/check-skip-messages.py >"$guard_dir/9.log" 2>&1 &
 guard_pids+=($!)
 uv run --managed-python --script scripts/check-test-runners.py >"$guard_dir/10.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-lean-sorry.py >"$guard_dir/11.log" 2>&1 &
 guard_pids+=($!)
 
 guard_failed=0

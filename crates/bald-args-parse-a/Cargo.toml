@@ -10,8 +10,10 @@ rust-version.workspace = true
 
 [dependencies]
 bald-args-plain.workspace = true
+bald-args-tables.workspace = true
 bald-error.workspace = true
 bald-args-targets.workspace = true
+bald-input-script.workspace = true
 bald-layout-control.workspace = true
 bald-args-unresolved.workspace = true
 bald-driver-options.workspace = true
@@ -30,6 +32,7 @@ bald-args-elf.workspace = true
 bald-args-macho.workspace = true
 bald-args-parse-macho.workspace = true
 bald-args-values.workspace = true
+bald-version-script.workspace = true
 
 [lints]
 workspace = true

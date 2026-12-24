@@ -34,6 +34,7 @@ bald-wasm-emit.workspace = true
 bald-wasm-features.workspace = true
 bald-wasm-compress.workspace = true
 bald-wasm-binary.workspace = true
+bald-wasm-customs.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
 

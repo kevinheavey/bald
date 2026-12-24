@@ -22,6 +22,7 @@ bald-pe-write-prepare.workspace = true
 bald-pe-write-reloc.workspace = true
 bald-pe-write-types.workspace = true
 bald-relink-reuse.workspace = true
+rayon.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

@@ -14,6 +14,7 @@ bald-output-stage.workspace = true
 bald-special-output.workspace = true
 bald-output-bytes.workspace = true
 bald-wasm-options.workspace = true
+bald-wasm-inputs.workspace = true
 bald-wasm-room.workspace = true
 bald-wasm-segments.workspace = true
 bald-wasm-incr-snapshot.workspace = true

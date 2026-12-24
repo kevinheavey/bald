@@ -4,6 +4,7 @@
 //! runner (Linux 7.0) filling a fresh 38 MB file through its mapping took
 //! 14 ms, against 34 ms for filling zeroed heap pages and writing them out.
 
+use rayon::prelude::*;
 use std::ops::{Deref, DerefMut};
 
 /// Whether building an image in its output file's mapping pays here: on
@@ -86,6 +87,26 @@ impl ImageBuf {
         let old = self.len();
         self.grow_to(old + bytes.len());
         self[old..].copy_from_slice(bytes);
+    }
+
+    /// `extend_from_slice` with the pool's threads: a C++ image's symbol and
+    /// string tables can exceed 100 MB.
+    pub fn extend_parallel(&mut self, par: &bald_par::Par, bytes: &[u8]) {
+        const CHUNK: usize = 1 << 20;
+        if let Storage::Heap(image, _) = &mut self.storage {
+            image.reserve(bytes.len());
+            let room = &mut image.spare_capacity_mut()[..bytes.len()];
+            par.chunks_mut(room, CHUNK).zip(par.chunks(bytes, CHUNK)).for_each(|(to, from)| {
+                to.write_copy_of_slice(from);
+            });
+            // SAFETY: the copies filled this much of the spare capacity.
+            unsafe { image.set_len(image.len() + bytes.len()) };
+            return;
+        }
+        let old = self.len();
+        self.grow_to(old + bytes.len());
+        let room = &mut self[old..];
+        par.chunks_mut(room, CHUNK).zip(par.chunks(bytes, CHUNK)).for_each(|(to, from)| to.copy_from_slice(from));
     }
 
     /// Set the length to `new_len` (at least the current one) with
@@ -182,7 +203,7 @@ mod tests {
             buf.extend_from_slice(b"abc");
             buf.truncate(9);
             buf.resize::<5>(12);
-            buf.extend_from_slice(&[1; 60]);
+            bald_test_support_par::par(|par| buf.extend_parallel(par, &[1; 60]));
         }
         assert!(!mapped.is_mapped(), "growing past the room moves to the heap");
         assert!(mapped.publish_to(None).unwrap(), "and is written into its own file");

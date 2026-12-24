@@ -57,6 +57,7 @@ fn first_layout_default_ignores_prior_pass_and_insert_source_facts() {
                 headers_size: 0,
                 page: 4096,
                 empty: &EmptySections::default(),
+                loads: None,
             };
             assert!(!env.defined(name));
             assert_eq!(bald_script_expr::eval(&expression, &env).unwrap(), 0x2000);

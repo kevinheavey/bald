@@ -279,12 +279,21 @@ impl<'a> Custom<'a> {
         self.len = 0;
         self.push(bytes.into());
     }
+    /// What the section starts with: its ID, size and name.
+    pub fn header(&self) -> Vec<u8> {
+        let mut out = vec![0];
+        let label = uint_len(self.name.len().try_into().expect("wasm32 output length")) + self.name.len();
+        uint(&mut out, (label + self.len).try_into().expect("wasm32 output length"));
+        name(&mut out, self.name);
+        out
+    }
+    /// What follows the header.
+    pub fn into_pieces(self) -> Vec<std::borrow::Cow<'a, [u8]>> {
+        self.pieces
+    }
     /// Write the section, freeing each piece once it is copied.
     pub fn write(self, out: &mut Vec<u8>) {
-        out.push(0);
-        let label = uint_len(self.name.len().try_into().expect("wasm32 output length")) + self.name.len();
-        uint(out, (label + self.len).try_into().expect("wasm32 output length"));
-        name(out, self.name);
+        out.extend(self.header());
         for piece in self.pieces {
             out.extend_from_slice(&piece);
         }

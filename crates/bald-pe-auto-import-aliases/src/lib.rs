@@ -7,8 +7,10 @@ use bald_coff_archive as coff_archive;
 use bald_coff_types::symbol_encoding::{append_strings, write_name};
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_extract_types::{ExtractionCache, ParsedCoff};
+use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub type Alias = (Vec<u8>, Vec<u8>);
 /// Whether a name has a property, such as an object's definition.
@@ -22,7 +24,7 @@ pub struct Aliases {
     last: Option<Discovered>,
     /// The last full discovery's definitions, by ID and else by name. Later
     /// discoveries that only add objects defining nothing share them.
-    defined: Option<(Vec<bool>, FxHashSet<Vec<u8>>)>,
+    defined: Option<(Vec<AtomicBool>, FxHashSet<Vec<u8>>)>,
 }
 
 /// What a discovery read: objects' bytes, imports' members, name and archive counts.
@@ -76,6 +78,7 @@ impl Aliases {
     }
     pub fn discover(
         &mut self,
+        par: &bald_par::Par,
         objects: &[ParsedCoff<'_>],
         imports: &[coff_archive::ShortImport],
         cache: &ExtractionCache<'_>,
@@ -112,42 +115,62 @@ impl Aliases {
         // every definition's name.
         let table = cache.names.table();
         let tables: Option<Vec<&[u32]>> = objects.iter().map(|o| o.name_ids(table)).collect();
-        let (mut by_id, mut by_name) = (Vec::new(), FxHashSet::default());
-        if tables.is_some() {
-            by_id = vec![false; cache.names.symbol_count()];
-        }
+        let count = if tables.is_some() { cache.names.symbol_count() } else { 0 };
+        let by_id: Vec<AtomicBool> = (0..count).map(|_| AtomicBool::new(false)).collect();
         // One walk over every symbol: definitions, weak names, and the
         // undefined ones that are candidates.
-        let (mut weak, mut undefined) = (Vec::new(), Vec::new());
-        for (at, o) in objects.iter().enumerate() {
-            let ids = tables.as_ref().map(|tables| tables[at]);
-            for (index, s) in o.symbols.iter().enumerate() {
-                if defines(s) {
-                    let id = ids.and_then(|ids| ids.get(index)).map(|&id| id as usize);
-                    match id.and_then(|id| by_id.get_mut(id)) {
-                        Some(defined) => *defined = true,
-                        None => _ = by_name.insert(o.symbol_name(s)),
+        let walked: Vec<_> = (par.iter(objects).enumerate())
+            .map(|(at, o)| {
+                let ids = tables.as_ref().map(|tables| tables[at]);
+                let (mut named, mut weak, mut undefined) = (Vec::new(), Vec::new(), Vec::new());
+                for (index, s) in o.symbols.iter().enumerate() {
+                    if defines(s) {
+                        let id = ids.and_then(|ids| ids.get(index)).map(|&id| id as usize);
+                        match id.and_then(|id| by_id.get(id)) {
+                            Some(defined) => defined.store(true, Ordering::Relaxed),
+                            None => named.push(o.symbol_name(s)),
+                        }
+                    } else if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
+                        undefined.push(index);
+                    } else if s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+                        weak.push(o.symbol_name(s));
                     }
-                } else if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
-                    undefined.push((at, index));
-                } else if s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
-                    weak.push(o.symbol_name(s));
                 }
-            }
+                (named, weak, undefined)
+            })
+            .collect();
+        let (mut by_name, mut weak, mut undefined) = (FxHashSet::default(), Vec::new(), Vec::new());
+        for (names, weak_names, indices) in walked {
+            by_name.extend(names);
+            weak.extend(weak_names);
+            undefined.push(indices);
         }
-        let defined_id = |id: Option<usize>| id.and_then(|id| by_id.get(id)).copied().unwrap_or(false);
+        let defined_id =
+            |id: Option<usize>| id.and_then(|id| by_id.get(id)).is_some_and(|id| id.load(Ordering::Relaxed));
         let defined = |name: &[u8]| by_name.contains(name) || !by_id.is_empty() && defined_id(cache.names.lookup(name));
         let mappings = coff::alternate_names(objects.iter().map(Arc::as_ref))?;
         let aliases: FxHashSet<_> = mappings.iter().map(|&(from, _)| from).chain(weak).collect();
         let imported = import_names(imports);
         let mut generated = Vec::new();
-        // Each candidate with its ID, where its object has one.
-        let candidates = (undefined.into_iter())
-            .map(|(at, index)| {
-                let (o, ids) = (&objects[at], tables.as_ref().map(|tables| tables[at]));
-                let id = ids.and_then(|ids| ids.get(index)).filter(|&&id| id != u32::MAX);
-                (o.symbol_name(&o.symbols[index]), id.map(|&id| id as usize))
+        let known = |name: &[u8], id: Option<usize>| match id {
+            Some(_) => defined_id(id) || !by_name.is_empty() && by_name.contains(name),
+            None => defined(name),
+        };
+        // Each candidate with its ID, where its object has one. Most names
+        // are known, and `decide` has nothing to do for those.
+        let candidates: Vec<Vec<(&[u8], Option<usize>)>> = (par.iter(objects).zip(undefined).enumerate())
+            .map(|(at, (o, indices))| {
+                let ids = tables.as_ref().map(|tables| tables[at]);
+                (indices.into_iter())
+                    .map(|index| {
+                        let id = ids.and_then(|ids| ids.get(index)).filter(|&&id| id != u32::MAX);
+                        (o.symbol_name(&o.symbols[index]), id.map(|&id| id as usize))
+                    })
+                    .filter(|&(name, id)| !known(name, id))
+                    .collect()
             })
+            .collect();
+        let candidates = (candidates.into_iter().flatten())
             .chain(mappings.iter().filter_map(|&(_, to)| {
                 cache.names.lookup(to).filter(|id| cache.active_alias_targets.contains(id)).map(|_| (to, None))
             }))
@@ -158,11 +181,7 @@ impl Aliases {
             );
         let aliased = |name: &[u8]| aliases.contains(name);
         for (name, id) in candidates {
-            let known = match id {
-                Some(id) => defined_id(Some(id)) || !by_name.is_empty() && by_name.contains(name),
-                None => defined(name),
-            };
-            self.decide((name, id, known), (gnu, &defined, &aliased), &imported, cache, &mut generated);
+            self.decide((name, id, known(name, id)), (gnu, &defined, &aliased), &imported, cache, &mut generated);
         }
         if tables.is_some() {
             self.defined = Some((by_id, by_name.into_iter().map(<[u8]>::to_vec).collect()));
@@ -188,9 +207,12 @@ impl Aliases {
         let wanted: Vec<Vec<u8>> = names.iter().flat_map(|&name| [name.to_vec(), [b"__imp_", name].concat()]).collect();
         let mut found = vec![false; wanted.len()];
         if let Some((by_id, by_name)) = &self.defined {
-            let defined_id = |name: &[u8]| cache.names.lookup(name).and_then(|id| by_id.get(id)).copied();
+            let defined_id = |name: &[u8]| {
+                let id = cache.names.lookup(name).and_then(|id| by_id.get(id));
+                id.is_some_and(|id| id.load(Ordering::Relaxed))
+            };
             for (found, name) in found.iter_mut().zip(&wanted) {
-                *found = by_name.contains(name) || defined_id(name).unwrap_or(false);
+                *found = by_name.contains(name) || defined_id(name);
             }
         }
         for o in objects.iter().filter(|_| self.defined.is_none()) {
@@ -290,10 +312,10 @@ pub fn object_with_references(machine: u16, aliases: &[Alias], references: &[&[u
 }
 
 /// Replace a MinGW reference pointer with its imported data's IAT slot.
-pub fn refptr_aliases(objects: &mut [coff::CoffObject<'_>], names: &[Vec<u8>]) -> Vec<Alias> {
+pub fn refptr_aliases(par: &bald_par::Par, objects: &mut [coff::CoffObject<'_>], names: &[Vec<u8>]) -> Vec<Alias> {
     let imported: FxHashSet<_> = names.iter().map(Vec::as_slice).collect();
-    let mut aliases = Vec::new();
-    for object in objects {
+    let aliases = |object: &mut coff::CoffObject<'_>| {
+        let mut aliases = Vec::new();
         let word = if object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 { 4 } else { 8 };
         for section in 0..object.sections.len() {
             if object.sections[section].size_of_raw_data != word {
@@ -335,6 +357,7 @@ pub fn refptr_aliases(objects: &mut [coff::CoffObject<'_>], names: &[Vec<u8>]) -
             }
             aliases.push((alias, indirect));
         }
-    }
-    aliases
+        aliases
+    };
+    par.iter_mut(objects).map(aliases).collect::<Vec<_>>().into_iter().flatten().collect()
 }

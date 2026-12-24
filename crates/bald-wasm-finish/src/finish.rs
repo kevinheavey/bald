@@ -377,5 +377,5 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         None => Image::Full(output),
         Some(prefix) => Image::Staged { prefix, remaining: output },
     };
-    Ok(Linked { image, placed: None, facts: Default::default(), data_end: 0, room_limit: 0 })
+    Ok(Linked { image, placed: None, facts: Default::default(), data_end: 0, room_limit: 0, workers: archive_pool })
 }

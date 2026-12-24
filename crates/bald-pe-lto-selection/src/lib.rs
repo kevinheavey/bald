@@ -2,9 +2,11 @@
 pub mod weak;
 use anyhow::{Result, bail};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
+use bald_coff_types::{
+    IMAGE_SCN_CNT_CODE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId,
+};
 use bald_llvm_lto_bridge::Probe;
-use bald_pe_comdat::{Comdat, lto_roles};
+use bald_pe_comdat::{Comdat, LeaderSelection, lto_roles};
 use bald_pe_comdat_select::select_comdats;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::VecDeque;
@@ -111,6 +113,9 @@ impl Selection {
                 }
             }
         }
+        if ask_for_optimized(&objects, &roles, probes, &inverse[native.len()..]) {
+            return Ok(rejected);
+        }
         // Native NODUPLICATES and IR selectany contributions elect their
         // first copy before final COFF selection. Probe codegen's different
         // selection modes must not turn this election into a mismatch error.
@@ -208,6 +213,42 @@ impl Selection {
         }
         Ok(rejected)
     }
+}
+
+/// Ask for the optimized code of the quick probes that the selection may
+/// depend on: a rule other than ANY compares sizes, and those of data are the
+/// same without optimization, or contents, which LLVM may compute.
+fn ask_for_optimized(
+    objects: &[CoffObject<'_>],
+    roles: &[Vec<Option<Comdat<'_>>>],
+    probes: &[Probe<'_>],
+    positions: &[usize],
+) -> bool {
+    // The names whose copies are compared, and whether by contents.
+    let mut rules = FxHashMap::<&[u8], bool>::default();
+    for role in roles.iter().flatten() {
+        if let Some(Comdat::Leader { key, selection }) = role
+            && (selection.content_sensitive() || selection.rule() == LeaderSelection::AutoRtfmAny)
+        {
+            *rules.entry(*key).or_default() |= selection.rule() == LeaderSelection::ExactMatch;
+        }
+    }
+    if rules.is_empty() {
+        return false;
+    }
+    let mut ask = false;
+    for (probe, &index) in probes.iter().zip(positions).filter(|(probe, _)| probe.is_quick()) {
+        let depends = objects[index].sections.iter().zip(&roles[index]).any(|(section, role)| {
+            matches!(role, Some(Comdat::Leader { key, .. }) if rules.get(key).is_some_and(|&contents| {
+                contents || section.characteristics & IMAGE_SCN_CNT_CODE != 0
+            }))
+        });
+        if depends {
+            probe.needs_optimized();
+            ask = true;
+        }
+    }
+    ask
 }
 
 /// The rejected weak names, which a leading NUL tells from COMDATs, by module.

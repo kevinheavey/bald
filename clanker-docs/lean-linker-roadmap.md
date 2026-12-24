@@ -114,6 +114,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference still refuses | Now |
+| [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -243,8 +244,8 @@ each about the driver, `Faithful.overlap` and `Faithful.apart`, which the list o
 - Give the functions of `Calls` in [LinkRoutes](../verification/LinkRoutes.lean) their translated bodies as well.
   `driven` in [BaldDriver](../verification/aeneas/BaldDriver.lean) makes `Stages` out of them.
 - Add each remaining assumption to the list below, with the reason for it.
-- Extend the theorem to static PIE, then dynamic output, and add the streams
-  that this needs.
+- Extend the theorem to static programs with a C library, PIEs and dynamic output. So far it only covers freestanding
+  static programs. [Stream 118](#stream-118-the-claim-for-every-elf-output) states the claim and proposes the streams that this needs.
 - After that, share symbol resolution, GC and section placement between static
   executables and the system link stages. Streams 75 to 90 are about the separate stages, so not before.
 
@@ -419,6 +420,16 @@ given. Stream 85 should prove the first three:
   Left is that `resolve_general` gets these tables, with the fields that the theorems compare. Stream 85.
 - `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
   that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
+
+[EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
+
+- `Tight`: no LOAD ends later than its sections. `LoadStage.Laid` should say so. Stream 85.
+- `Usual` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
+  one run, and there are ordinary data and no large data. Streams 83 and 85.
+- `Taken`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value` and keeps the
+  results. `.bss` is the first zero-filled section, and no option gives a section an address.
+- `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
+- The values for the ELF header, which only names such as `__ehdr_start` need.
 
 [LocalStage](../verification/aeneas/LocalStage.lean) does the same for local symbols of files without IFUNCs, whose values
 `visit` in `bald-layout-local-value` stores. It takes as given that the driver calls it with the finished tables for each
@@ -1141,8 +1152,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
     `--dynamic-linker`. Bald and the reference treat both alike;
   - long names with one dash, such as `-gc-sections`, unless a table has them. One theorem about the dash should cover them all;
-  - `settle_front`, which passes on what the covered words ask of the messages, version scripts, lists of names and
-    definitions. `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them itself.
+  - in `settle_front`, what it does with the diagnostics, and what reading a version script or a list of names does. Its
+    loop is proved (`CommandSettle`). `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them.
 
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
   handlers without proofs, so each new option makes `Handled` hold for more commands.
@@ -1209,10 +1220,12 @@ These parts have no proof about Rust yet:
   [GlobalStage](../verification/aeneas/GlobalStage.lean) derives `missing` from it, and the field `values` for
   names, under [assumptions about symbol values](#stream-10-rust-equivalence). [ImageNames](../verification/aeneas/ImageNames.lean) proves which edge
   of the image names such as `_end` stand for, and that the reference accepts these values if the edges are right (`Edges`).
+  [EdgeStage](../verification/aeneas/EdgeStage.lean) derives `Edges` for an ordinary GNU mode image with data, under
+  [assumptions about symbol values](#stream-10-rust-equivalence).
   `LocalStage` does so for local symbols, one at a time. [NamedBounds](../verification/aeneas/NamedBounds.lean)
   proves which ends of a section names such as `__start_x` and `__init_array_start` stand for, and that these serve the reference
   (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`). Left: those assumptions,
-  `Edges` from `prepare_globals`, and `Follows` from the tables of stage 83.
+  `Edges` for images without data and in LLD mode, and `Follows` from the tables of stage 83.
 - **The thread-local block.** `TlsStage.template` derives `template` from `tls_layout_in` and the places
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
   GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.
@@ -1686,6 +1699,41 @@ harder to prove for ordinary links. Where an option changes the layout, prefer a
 
 **Done when** the reference takes all these options in both modes, tests in CI compare it with GNU ld and LLD, a small
 freestanding program with each layout option starts, and [the list of options](link-options.md) is up to date.
+
+## Stream 118: the claim for every ELF output
+
+Bald and the reference both link static and dynamic programs, but [the claim](link-reference.md#equivalence-with-bald) that
+streams 79 to 90 prove is only about x86-64 links that take the reference's [freestanding static stages](link-reference.md#from-inputs-to-output).
+`Asks` requires `p.image = .static …`. A link with glibc's `libc.a`, a static PIE, a dynamic program and a shared library all take
+[the system stages](system-link.md#stages), so the claim says nothing about them. Extend the statement now, so that the
+running proofs don't have to be done again. This stream writes and tests statements and proves only what connects them. It does not
+prove Bald's Rust.
+
+**Next**
+- **What is covered.** Classify real x86-64 links (`gcc`, `g++`, `clang` and `rustc`, with `-static`, `-static-pie`, `-pie`, `-no-pie` and
+  `-shared`, and freestanding ones) by whether `Asks` holds, with the reason if it doesn't.
+- **The claim.** Say what a correct output is for each kind, for any linker, as `Meets` does. Start from what
+  [a successful link means](system-link.md#what-a-successful-link-means) and from the
+  [comparison with other linkers](system-link.md#comparing-other-linkers), which already states much of it for finished files. It covers
+  what the loader sees: needed libraries, versions, exported and imported names, dynamic relocations, copies, lazy calls,
+  thread-local storage, constructors and unwinding. Prove that the reference meets it, as `reference_equivalent` does now.
+- **One claim or two.** Decide whether freestanding links keep their own statement or become a case of the general one. The
+  reference has two sets of stages, and the plan is to have one. Prefer the choice that leaves less to read and keeps most of the present proofs.
+- **Test it before anyone proves it.** Check the statement on files from Bald, GNU ld and LLD, also with random inputs. It has to
+  accept correct files of all three where they are meant to agree, and refuse damaged ones.
+- **What carries over.** For each stage from 79 to 90, list which theorems about Bald hold for the other kinds as they are, which need
+  a more general statement, and what is new (GOT, PLT, copy relocations, dynamic tables, symbol versions, shared
+  libraries as inputs). Tell a stream at once if something that it is proving now should be stated more generally.
+- **Size.** Count the lines that a reader has to understand to know what the claim says: all definitions that it reaches, without
+  proofs. Report it for the present claim (about 25,500 lines on 2026-12-24, by this count) and the new one, and cut what it does not need.
+  Write a short guide for auditors: what to read, in which order, and what is assumed.
+- **The streams.** Propose streams for the proofs here, with an order.
+
+Agree with stream 10's list of assumptions, and don't change `BaldStages` or `BaldJoin` while streams 79 to 90 prove them, unless
+the owners agree.
+
+**Done when** the general claim is stated, proved for the reference, tested on files of all three linkers for each kind of output,
+and the streams that prove it for Bald are listed.
 
 ## Not planned
 

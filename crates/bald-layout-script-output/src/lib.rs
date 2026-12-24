@@ -12,7 +12,6 @@ use bald_script_sections::{Command, DataCommand, SecCommand, Sections};
 use bald_script_symbol_types::snapshots::Region;
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
-
 /// Inputs shared by expression evaluations after all sections have been placed.
 /// The caller supplies the regions because LLD data commands can use a saved
 /// MEMORY cursor, while program headers use the ordinary region values.
@@ -76,6 +75,7 @@ impl<'a> FinalLayout<'a> {
             headers_size: self.headers_size,
             page: self.page,
             empty,
+            loads: None,
         })
     }
 }

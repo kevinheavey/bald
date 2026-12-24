@@ -26,8 +26,8 @@ Bald's own code is checked anew, and the `relr` job compiles all of these module
 from scratch in each run on main.
 
 CI keeps the built tools as an artifact. When the pin changes on `main`, [one job](../.github/workflows/aeneas-tools.yml)
-rebuilds them for all proof jobs, in about 20 minutes. Start the proof workflows after it: a job that finds
-no artifact builds the tools itself and says so in a warning. They were a cache before. Its 2 GB were
+rebuilds them for all proof jobs, in about 20 minutes. Proof jobs that start meanwhile wait for it. A job that
+finds neither the artifact nor that build makes the tools itself and says so in a warning. They were a cache before. Its 2 GB were
 gone 45 minutes after the build, since GitHub drops the oldest beyond 10 GB, and 23 jobs took 15 minutes longer.
 
 The workflow runs nightly on main and for pull requests that touch its inputs.
@@ -228,7 +228,9 @@ The suite replaced 379 Kani harnesses:
   the rest. [TailPack](../verification/aeneas/TailPack.lean): every name of any
   number reads back at its offset, and in sorted order the table holds exactly
   the names which no earlier name ends with. It does not show that equal names
-  get equal offsets, which Kani checked for three names.
+  get equal offsets, which Kani checked for three names. Tables of more than
+  32,768 names are packed in runs; that joining the runs gives what one packing
+  would is tested, not proven.
 - [WeakRecord](../verification/aeneas/WeakRecord.lean): a stored weak PE
   candidate reads back unchanged. [WeakChoice](../verification/aeneas/WeakChoice.lean):
   the incremental index elects the same definition as a fresh link, for any
@@ -1320,8 +1322,8 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
 `--shard` weighs the edits and proofs of each crate, and the modules of
 `verification/` that these proofs import. Lean compiles about 480 of them for some
 ELF crates, which takes 8 processor-minutes, so those crates share a shard.
-A crate whose edits would take more than 1000 seconds, now only `args`, is proved in several shards, which
-share its edits.
+Several shards share the edits of a crate if these would take more than 1000 seconds, now only `args`.
+One of them proves the whole crate as shipped. The others prove only the modules that their edits rest on.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
@@ -2590,8 +2592,11 @@ do for a covered line.
 - [CommandRequests](../verification/aeneas/CommandRequests.lean): `request` notes the options about warnings and about names to
   export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`,
   and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
-  `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics, the version script,
-  `DynamicList`, the list of definitions and the settings for formats. The theorems do not cover that step. `--exclude-libs` with a list of archives and `--defsym` with
+  `settle_front` in `bald-args-parse-a` passes everything on to the diagnostics, the version script, `DynamicList`, the list
+  of definitions and the settings for formats. [CommandSettle](../verification/aeneas/CommandSettle.lean) covers
+  its loop, `bald_args_tables::settle`: after a success, `defsyms` has every `--defsym NAME=NUMBER` in order, which is what
+  `options` promises, and each version script and list of names was read once, in order. What reading a file does
+  (`Files`), and what goes to the diagnostics, stay without a theorem. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
   `Hint::parse` has 87 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
   `--no-warn-rwx-segments`. The reference ignores them, and `set_hint` shows that they change nothing the two have in common.

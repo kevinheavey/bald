@@ -11,6 +11,7 @@ use bald_pe_write_types::{
     OutputSectionId,
     bounds::{checked_align_up, checked_pe_size},
 };
+use rayon::prelude::*;
 pub struct Rva(pub u64);
 pub struct FileOffset(pub u64);
 
@@ -56,7 +57,11 @@ impl ImageLayout {
     }
 }
 /// Normal output order ends in DWARF. Explicit section layouts retain their order.
-pub fn debug_tail(prepared: &Prepared<'_>, objects: &[bald_coff::CoffObject<'_>]) -> Option<usize> {
+pub fn debug_tail(
+    par: &bald_par::Par,
+    prepared: &Prepared<'_>,
+    objects: &[bald_coff::CoffObject<'_>],
+) -> Option<usize> {
     let first = prepared
         .order
         .iter()
@@ -68,18 +73,14 @@ pub fn debug_tail(prepared: &Prepared<'_>, objects: &[bald_coff::CoffObject<'_>]
         return None;
     }
     // An explicit /MERGE can put loaded data in a debug-named section. Keep that user-directed geometry; it is not a deferred DWARF tail.
-    for (object, places) in objects.iter().zip(&prepared.placements) {
-        for (si, place) in places.iter().enumerate() {
-            if !place.dropped()
-                && !place.folded
-                && !object.is_kept_dwarf(si)
-                && bald_coff_types::section_family::is_dwarf(&prepared.outsecs[place.out.index()].name)
-            {
-                return None;
-            }
-        }
-    }
-    Some(first)
+    let dwarf: Vec<bool> =
+        prepared.outsecs.iter().map(|out| bald_coff_types::section_family::is_dwarf(&out.name)).collect();
+    let loaded = par.iter(objects).zip(&prepared.placements).any(|(object, places)| {
+        places.iter().enumerate().any(|(si, place)| {
+            !place.dropped() && !place.folded && dwarf[place.out.index()] && !object.is_kept_dwarf(si)
+        })
+    });
+    (!loaded).then_some(first)
 }
 pub struct RelocLayout {
     pub directory: [u64; 2],

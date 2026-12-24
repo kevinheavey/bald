@@ -6,17 +6,20 @@ use bald_lto_request::{
     self as request_data,
     decode::{DecodedModule, Request, Symbols},
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// What compiling `module` alone gave, and what LLVM said.
 struct Probed {
     module: usize,
+    quick: bool,
     log: Vec<u8>,
     warnings: Vec<String>,
     objects: Result<super::Tasks>,
 }
+/// A selector's decisions, by module: the groups and weak names to drop, and
+/// the kept groups, with whether to preserve them.
+type Selected = (Vec<(usize, Vec<u8>)>, Vec<(usize, Vec<u8>, bool)>);
 
 /// One positional pairing at the protocol boundary. Identifiers may be
 /// rewritten for ThinLTO, so pairing uses order, never path equality.
@@ -39,57 +42,93 @@ impl<'a> Batch<'a> {
     fn probe(&self, index: usize) -> (Request<'a>, &'a [Module<'a>]) {
         (probe_request(self.request, index), std::slice::from_ref(&self.modules[index]))
     }
-    /// One module compiled alone.
-    fn probe_alone(&self, helper: &Helper, index: usize) -> Probed {
+    /// One module compiled alone. A `quick` one is not optimized, and LLVM's
+    /// messages about it are left to the final compilation.
+    fn probe_alone(&self, helper: &Helper, index: usize, quick: bool) -> Probed {
         let (mut log, mut warnings) = (Vec::new(), Vec::new());
-        let (part, single) = self.probe(index);
+        let (mut part, single) = self.probe(index);
+        if quick {
+            part.settings = part.settings.unoptimized();
+        }
         let objects = Batch::new(&part, single).and_then(|batch| batch.inputs(helper)).and_then(|probe| {
             let plan = probe.native_resolutions::<true>(&[], &mut log)?;
-            probe.finish(&plan, &mut warnings, Some(&mut log))
+            let mut messages = Vec::new();
+            let objects = probe.finish(&plan, &mut warnings, Some(&mut messages));
+            if !quick {
+                log.extend(messages);
+            }
+            objects
         });
-        Probed { module: index, log, warnings, objects }
+        if quick {
+            if objects.is_err() {
+                // Only the optimized code decides whether a module compiles.
+                return self.probe_alone(helper, index, false);
+            }
+            warnings.clear();
+        }
+        Probed { module: index, quick, log, warnings, objects }
     }
     /// Compile each of `modules` alone, on as many threads as code generation
-    /// may use. Messages and the first error are those of one after another.
-    fn probes(&self, helper: &Helper, modules: &[usize], warnings: &mut Vec<String>) -> Result<Vec<(usize, Vec<u8>)>> {
-        // As much stack as LLVM's own threads have.
-        const STACK: usize = 8 << 20;
-        let threads = match self.request.settings.words()[3] as usize {
-            0 => std::thread::available_parallelism().map_or(1, usize::from),
-            threads => threads,
-        };
-        let (next, failed) = (AtomicUsize::new(0), AtomicBool::new(false));
-        let work = || {
-            let mut done = Vec::new();
-            while !failed.load(Ordering::Relaxed)
-                && let Some(&module) = modules.get(next.fetch_add(1, Ordering::Relaxed))
-            {
-                let probed = self.probe_alone(helper, module);
-                // Modules before this one have started, and will finish.
-                failed.fetch_or(probed.objects.is_err(), Ordering::Relaxed);
-                done.push(probed);
-            }
-            done
-        };
-        let mut done = std::thread::scope(|scope| {
-            // This thread does the work of any the system refuses to make.
-            let workers: Vec<_> = (1..threads.min(modules.len()))
-                .map_while(|_| std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work).ok())
-                .collect();
-            let mut done = work();
-            for worker in workers {
-                done.extend(worker.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
-            }
-            done
-        });
+    /// may use. After an error, later modules may be missing.
+    fn probes(&self, helper: &Helper, modules: &[usize], quick: bool) -> Vec<Probed> {
+        let mut done = bald_llvm_lto_core::parallel::until_failure(
+            modules,
+            self.request.settings.words()[3] as usize,
+            |&module| self.probe_alone(helper, module, quick),
+            |probed| probed.objects.is_err(),
+        );
         done.sort_by_key(|probed| probed.module);
-        let mut objects = Vec::new();
-        for Probed { module, log, warnings: mut said, objects: compiled } in done {
+        done
+    }
+    /// Let `selector` choose among the COMDATs of `modules`, compiled alone.
+    /// They are compiled again, optimized, only if it asks for that. Messages
+    /// and the first error are those of one module after another.
+    fn select(
+        &self,
+        helper: &Helper,
+        modules: &[usize],
+        files: &[native::File<'static>],
+        selector: &mut Select<'_>,
+        warnings: &mut Vec<String>,
+    ) -> Result<Selected> {
+        let mut probed = self.probes(helper, modules, true);
+        let selected = loop {
+            if probed.iter().any(|probed| probed.objects.is_err()) {
+                break None;
+            }
+            let probes: Vec<_> = (probed.iter())
+                .flat_map(|probed| probed.objects.iter().flat_map(BTreeMap::values).map(move |bytes| (probed, bytes)))
+                .map(|(probed, bytes)| Probe {
+                    module: probed.module,
+                    bytes,
+                    groups: &files[probed.module].groups,
+                    choices: Default::default(),
+                    quick: probed.quick,
+                    inexact: Default::default(),
+                })
+                .collect();
+            let chosen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| selector(&probes)))
+                .map_err(|_| anyhow::anyhow!("COMDAT selector panicked"))
+                .flatten();
+            let inexact: BTreeSet<_> =
+                probes.iter().filter(|probe| probe.quick && probe.inexact.get()).map(|probe| probe.module).collect();
+            if inexact.is_empty() {
+                let choices = probes.iter().flat_map(|probe| {
+                    probe.choices.take().into_iter().map(|(name, visible)| (probe.module, name, visible))
+                });
+                break Some(chosen.map(|rejected| (rejected, choices.collect())));
+            }
+            drop(probes);
+            probed.retain(|probed| !inexact.contains(&probed.module));
+            probed.extend(self.probes(helper, &inexact.into_iter().collect::<Vec<_>>(), false));
+            probed.sort_by_key(|probed| probed.module);
+        };
+        for Probed { log, warnings: mut said, objects, .. } in probed {
             let _ = std::io::stderr().write_all(&log);
             warnings.append(&mut said);
-            objects.extend(compiled?.into_values().map(|bytes| (module, bytes)));
+            objects?;
         }
-        Ok(objects)
+        selected.context("no COMDAT selection")?
     }
     pub(super) fn compile<'s>(
         self,
@@ -130,28 +169,10 @@ impl<'a> Batch<'a> {
                         || file.symbols.iter().any(|symbol| weak.contains(symbol.name.as_ref()))
                 });
                 let affected: Vec<_> = affected.map(|(module, _)| module).collect();
-                let objects = self.probes(helper, &affected, warnings)?;
-                let probes: Vec<_> = objects
-                    .iter()
-                    .map(|(module, bytes)| Probe {
-                        module: *module,
-                        bytes,
-                        groups: &inputs.files[*module].groups,
-                        choices: Default::default(),
-                    })
-                    .collect();
-                let chosen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| selector(&probes)))
-                    .map_err(|_| anyhow::anyhow!("COMDAT selector panicked"))??;
+                let (chosen, choices) = self.select(helper, &affected, &inputs.files, selector, warnings)?;
                 // Selectors return only keys from the supplied probes. Check the module
                 // coordinate before handing decisions back to LLVM.
                 ensure!(chosen.iter().all(|(i, _)| *i < self.modules.len()), "invalid COMDAT selection module");
-                let choices: Vec<_> = probes
-                    .iter()
-                    .flat_map(|probe| {
-                        probe.choices.take().into_iter().map(|(name, visible)| (probe.module, name, visible))
-                    })
-                    .collect();
-                drop(probes);
                 // The format selector uses extraction order, which can differ
                 // from module order. Its kept facts supersede only speculative
                 // ANY-group rejections; explicit rejected choices are added next.

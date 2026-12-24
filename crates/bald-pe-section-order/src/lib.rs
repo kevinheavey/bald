@@ -16,6 +16,9 @@ const IDATA_5_KEY: u64 = u64::from_be_bytes(*b".idata$5");
 const IDATA_6_KEY: u64 = u64::from_be_bytes(*b".idata$6");
 const IDATA_7_KEY: u64 = u64::from_be_bytes(*b".idata$7");
 
+/// An object's import group, and its place there (header, member or tail).
+type ImportRole = (Vec<u8>, u8);
+
 /// Sections whose contributions follow GNU import groups (header, members,
 /// tail): the import tables, and binutils 2.46 `dlltool -y`'s delay-import
 /// tables in `.didat$N`, whose descriptor points at the header's markers.
@@ -272,13 +275,8 @@ pub fn order(
     let lengths = bald_name_table::Lengths::of(
         (import_heads.iter().chain(tail_group.keys()).chain(delay_heads.keys())).map(Vec::as_slice),
     );
-    for (oi, object) in objects.iter().enumerate() {
-        if import_heads.is_empty() {
-            break;
-        }
-        if import_group[oi].is_some() {
-            continue;
-        }
+    // A member's group or a tail's, with its role.
+    let find = |object: &CoffObject<'_>| -> Result<Option<ImportRole>> {
         let mut group = None;
         for section_index in 0..object.sections.len() {
             if object.section_name_at(section_index) != b".idata$7" {
@@ -291,44 +289,40 @@ pub fn order(
                     .with_context(|| format!("{}: relocation symbol is outside the symbol table", object.name))?;
                 let name = object.symbol_name(symbol);
                 if import_heads.contains(name) {
-                    group = Some(name.to_vec());
+                    group = Some((name.to_vec(), 1));
                     break;
                 }
             }
         }
-        if group.is_none() {
-            group = object
-                .symbols
-                .iter()
-                .filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0)
-                .find_map(|symbol| {
-                    let name = object.symbol_name(symbol);
-                    lengths.admits(name).then(|| import_heads.get(name).cloned()).flatten()
-                });
+        if group.is_some() {
+            return Ok(group);
         }
-        if group.is_none() && !delay_heads.is_empty() {
-            group = object
-                .symbols
-                .iter()
-                .filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0)
-                .find_map(|symbol| {
-                    let name = object.symbol_name(symbol);
-                    lengths.admits(name).then(|| delay_heads.get(name).cloned()).flatten()
-                });
+        // The names of external symbols that are defined here or are not.
+        let names = |defined: bool| {
+            (object.symbols.iter())
+                .filter(move |symbol| {
+                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                        && if defined { symbol.section_number > 0 } else { symbol.section_number == 0 }
+                })
+                .map(|symbol| object.symbol_name(symbol))
+                .filter(|name| lengths.admits(name))
+        };
+        let member = names(false)
+            .find_map(|name| import_heads.get(name))
+            .or_else(|| names(false).find_map(|name| delay_heads.get(name)));
+        if let Some(group) = member {
+            return Ok(Some((group.clone(), 1)));
         }
-        if let Some(group) = group {
-            import_group[oi] = Some(group);
-            continue;
-        }
-        for symbol in &object.symbols {
-            if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
-                continue;
-            }
-            let name = object.symbol_name(symbol);
-            if let Some(group) = lengths.admits(name).then(|| tail_group.get(name)).flatten() {
-                import_group[oi] = Some(group.clone());
-                import_role[oi] = 2;
-                break;
+        Ok(names(true).find_map(|name| tail_group.get(name)).map(|group| (group.clone(), 2)))
+    };
+    if !import_heads.is_empty() {
+        let found: Vec<Result<Option<ImportRole>>> = (par.iter(objects).zip(&import_group))
+            .map(|(object, group)| if group.is_some() { Ok(None) } else { find(object) })
+            .collect();
+        for (oi, found) in found.into_iter().enumerate() {
+            if let Some((group, role)) = found? {
+                import_group[oi] = Some(group);
+                import_role[oi] = role;
             }
         }
     }
@@ -384,7 +378,7 @@ pub fn order(
             .then_with(|| import_role[a_object].cmp(&import_role[b_object]))
     };
     let fixed_width_order = contributions.len() >= LARGE_SORT_MIN_CONTRIBUTIONS
-        && contributions.iter().all(|&(input, _, key)| {
+        && par.iter(&contributions).all(|&(input, _, key)| {
             !grouped_import_key(key)
                 && objects[input.object().index()].section_name_at(input.section().index()).len() <= 8
         });

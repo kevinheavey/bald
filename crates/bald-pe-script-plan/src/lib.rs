@@ -11,6 +11,7 @@ mod sort;
 pub mod statements;
 
 pub fn apply<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     script: &'a Sections,
     plan: &mut SectionPlan<'a>,
@@ -226,7 +227,8 @@ pub fn apply<'a>(
         finish_flags(out);
     }
     if !script.commands().iter().filter_map(Command::output).any(|o| o.name.as_bytes() == b".idata") {
-        plan.traditional_import = bald_pe_section_placement::traditional_import(
+        plan.traditional_import = bald_pe_traditional_import::plan(
+            par,
             objects,
             &plan.out_index,
             &mut plan.outsecs,

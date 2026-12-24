@@ -1,4 +1,4 @@
-import ReturnsCopies
+import ReturnsMembers
 import ObjectErrors
 
 /-! The object parser returns. -/
@@ -182,7 +182,7 @@ theorem slim_returns {storage} {nm : Str} {t : SymbolTables (σ := σ)} {a b} (i
   · intro x mem
     unfold reject_slim_lto.closure.Insts.CoreOpsFunctionFnMutTupleShared3SymBool
       reject_slim_lto.closure.Insts.CoreOpsFunctionFnMutTupleShared3SymBool.call_mut
-    exact step (Quiet.bald_input_name_c_str _ _ (inside x mem)) fun _ _ => step equal_returns fun _ _ => value
+    exact step (Quiet.bald_input_name_c_str _ _) fun _ _ => step equal_returns fun _ _ => value
   · obtain ⟨b,_⟩ := r
     refine either (fun _ => ?_) (fun _ => value)
     through
@@ -211,8 +211,9 @@ structure Known (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str)
     (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ)) : Prop extends Reached storage nm d f hs scan t where
   inside : Inside t.strtab t.symbols.val
 
-/-- The functions outside the translation that index with what the parser found return for the objects that reach them. This is
-assumed. The others return for every argument, or for every offset inside the table: see `Quiet`. -/
+/-- The three functions outside the translation that index with what the parser found return for the objects that reach them, and
+`classify_object` returns a class for each section. This is assumed. The others return for every argument, or for every offset
+inside the table: see `Quiet`. -/
 structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : Relr.Elf.Objects.FileInfo) : Prop where
   relocations : ∀ {par hs scan t}, Known storage nm d f hs scan t →
     Returns (bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
@@ -220,19 +221,15 @@ structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str
   contents : ∀ {par hs scan t elf32 probe}, Known storage nm d f hs scan t →
     Returns (bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm
       { data := hs.data, headers := hs.sections, names := hs.shstrtab, elf32, lld := false, has_rewrites := scan.has_rewrites } probe)
-  standalone : ∀ {hs scan t lengths row}, Known storage nm d f hs scan t →
-    bald_input_section_classify.MeasuredNames.impl.lengths (σ := σ) scan.names = ok lengths →
-    t.first_global.val < t.symbols.val.length → Returns (standalone (σ := σ) t hs lengths row)
   classes : ∀ {par hs scan t} {p : bald_input_relocations.Parsed (σ := σ)}, Known storage nm d f hs scan t →
     bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
       scan.relocation_tables false = ok (.Ok p) →
     Returns (bald_input_section_classify.classify_object (σ := σ) par storage
       { «name» := nm, names := scan.names, e_machine := hs.ehdr.e_machine, lld := false, has_rewrites := scan.has_rewrites,
         relas := p.relas, lazy_relas := p.lazy })
-  sizes : ∀ {par hs scan t o record groups} {q : bald_input_section_classify.Object (σ := σ)} {c : bald_input_section_classify.Classified (σ := σ)},
-    Known storage nm d f hs scan t → o.headers = hs → comdat_tables (σ := σ) o (alloc.vec.Vec.deref scan.groups) record = ok (.Ok groups) →
-    q.names = scan.names → bald_input_section_classify.classify_object (σ := σ) par storage q = ok (.Ok c) →
-    Returns (bald_input_groups.comdat_group_bytes (σ := σ) storage hs.sections c.classes groups.groups)
+  sized : ∀ {par hs scan t} {q : bald_input_section_classify.Object (σ := σ)} {c : bald_input_section_classify.Classified (σ := σ)},
+    Known storage nm d f hs scan t → q.names = scan.names →
+    bald_input_section_classify.classify_object (σ := σ) par storage q = ok (.Ok c) → c.classes.val.length = hs.sections.val.length
 
 set_option maxHeartbeats 1000000 in
 /-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet` and
@@ -336,6 +333,7 @@ theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ)
       intro x mem
       obtain ⟨k,get⟩ := List.mem_iff_getElem?.mp mem
       exact ((names_inside ok_ agree seen syms).2 k x get).1
+    have measured_ : scan.names.lengths.val.length = l.val.length := scan_named texts gnu short_ scan_
     have known : Known storage nm d f {hs with sections := l} scan t :=
       ⟨⟨ok_,headers.data,agree,headers.names,seen,syms,_,_,scan_⟩,names⟩
     have found : scan.groups.val.map (·.val) = (List.range l.val.length).filter fun i => (l.val[i]?).any (·.sh_type.val == 17) :=
@@ -363,14 +361,17 @@ theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ)
     go cr _c by called
     go lookup looked by called
     go on _o by called
-    go lens _l by called
+    go lens _l by unfold bald_input_section_classify.MeasuredNames.impl.lengths; exact value
     go lengths _n by unfold core.bool.Bool.then_some; split <;> exact value
     go gsym named by
       refine metadata_returns names syms.first fun hs' lengths' row eq some_ => ?_
       unfold core.bool.Bool.then_some at _n
       split at _n <;> cases same _n
       · cases eq
-        exact others.standalone known _l some_
+        refine standalone_returns some_ ?_
+        simp only [bald_input_section_classify.MeasuredNames.impl.lengths] at _l
+        cases same _l
+        exact measured_
       · cases eq
     have metas := metas_ok named
     have rows := rows_enough metas fun c there => full looked there
@@ -411,7 +412,8 @@ theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ)
     case inr => dsimp only; called
     go i2 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_OSABI])
     iterate 5 go _x _y by called
-    go _x _y by exact others.sizes known rfl listed rfl classes
+    go _x _y by
+      exact specified (group_bytes_ok (others.sized known rfl classes) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
     go _x _y by called
     go i3 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_TRANSCODED_MSB])
     through

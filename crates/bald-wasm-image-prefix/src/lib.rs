@@ -95,10 +95,15 @@ pub fn emit<'a>(input: Prefix<'a, 'a>) -> Result<(Vec<u8>, Vec<u8>)> {
         if !tls_exports.is_empty() {
             // As in wasm-ld: in export order, with the symbol's own flags.
             if tls_exports.len() > 1 {
-                let order = bald_wasm_image_sections::export_order::ExportOrder::new(opts, objects, active, true);
-                tls_exports.sort_by_cached_key(|(_, r)| {
-                    order.rank(bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name))
-                });
+                let symbol =
+                    |r: &(usize, usize)| bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name);
+                let order = bald_wasm_image_sections::export_order::ExportOrder::new(
+                    opts,
+                    objects,
+                    active,
+                    Some(&mut tls_exports.iter().map(|&(_, r)| symbol(r))),
+                );
+                tls_exports.sort_by_cached_key(|&(_, r)| order.rank(symbol(r)));
             }
             let rows = tls_exports.iter().map(|(field, r)| (field.as_str(), objects[r.0].symbols[r.1].flags));
             dylink::exports(&mut p, tls_exports.len() as u32, rows);

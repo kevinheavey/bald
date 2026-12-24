@@ -451,6 +451,7 @@ dependencies = [
  "bald-args-script",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-tables",
  "bald-args-targets",
  "bald-args-threads",
  "bald-args-unresolved",
@@ -458,8 +459,10 @@ dependencies = [
  "bald-driver-options",
  "bald-env",
  "bald-error",
+ "bald-input-script",
  "bald-layout-control",
  "bald-pool-policy",
+ "bald-version-script",
 ]
 
 [[package]]
@@ -718,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-plain"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-args-brackets",
  "bald-args-build-id",
@@ -893,7 +896,9 @@ dependencies = [
  "bald-args-z-switches",
  "bald-call-graph-types",
  "bald-elf-types",
+ "bald-input-script",
  "bald-layout-control",
+ "bald-version-script",
 ]
 
 [[package]]
@@ -3408,6 +3413,7 @@ name = "bald-layout-script-empty"
 version = "15.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-gnu-section-policy",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-script-expr",
@@ -3641,7 +3647,6 @@ dependencies = [
  "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-request",
- "bald-sha256",
 ]
 
 [[package]]
@@ -5570,6 +5575,15 @@ name = "bald-stack-work"
 version = "2.0.0"
 
 [[package]]
+name = "bald-string-tail"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-subprocess"
 version = "3.0.0"
 dependencies = [
@@ -5944,6 +5958,7 @@ dependencies = [
  "bald-llvm-lto",
  "bald-llvm-string-set",
  "bald-par",
+ "bald-rayon",
  "bald-timing",
  "bald-wasm-archive",
  "bald-wasm-archive-index",
@@ -5964,6 +5979,7 @@ dependencies = [
  "bald-wasm-reports",
  "bald-wasm-select",
  "bald-wasm-signature-variants",
+ "bald-wasm-symbol-ranks",
  "bald-wasm-variants",
  "bald-wasm-why-replay",
  "bald-wasm-wrap",
@@ -5995,7 +6011,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-binary"
-version = "8.1.0"
+version = "8.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -6039,6 +6055,15 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-value-types",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-customs"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "bald-wasm-binary",
 ]
 
 [[package]]
@@ -6305,6 +6330,7 @@ dependencies = [
  "bald-rayon",
  "bald-wasm-binary",
  "bald-wasm-compress",
+ "bald-wasm-customs",
  "bald-wasm-emit",
  "bald-wasm-features",
  "bald-wasm-finish",
@@ -6352,6 +6378,7 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-input-archive",
+ "bald-par",
  "bald-timing",
  "bald-wasm-binary",
  "bald-wasm-compress",
@@ -6835,6 +6862,7 @@ dependencies = [
  "bald-output-stage",
  "bald-special-output",
  "bald-wasm-incr-snapshot",
+ "bald-wasm-inputs",
  "bald-wasm-options",
  "bald-wasm-replace-state",
  "bald-wasm-room",
@@ -6995,9 +7023,11 @@ dependencies = [
  "bald-error",
  "bald-input-cache-io",
  "bald-par",
+ "bald-rayon",
  "bald-special-output",
  "bald-wasm-options",
  "bald-wasm-output",
+ "memmap2",
 ]
 
 [[package]]
@@ -7330,6 +7360,8 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-input-storage",
+ "bald-par",
+ "bald-rayon",
  "bald-wasm-binary",
  "bald-wasm-definitions",
  "bald-wasm-object",
@@ -7352,6 +7384,9 @@ dependencies = [
  "bald-input-archive",
  "bald-input-name",
  "bald-name-table",
+ "bald-par",
+ "bald-rayon",
+ "bald-string-tail",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-segments",
@@ -7366,6 +7401,19 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-symbol-ranks"
+version = "1.0.0"
+dependencies = [
+ "bald-archive-providers",
+ "bald-par",
+ "bald-rayon",
+ "bald-wasm-load-order-types",
+ "bald-wasm-load-symbols",
+ "bald-wasm-names",
+ "bald-wasm-object",
 ]
 
 [[package]]

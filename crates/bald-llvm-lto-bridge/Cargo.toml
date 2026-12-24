@@ -12,7 +12,6 @@ rust-version.workspace = true
 bald-llvm-irsymtab-check.workspace = true
 bald-llvm-lto-policy.workspace = true
 bald-llvm-lto-output.workspace = true
-bald-sha256.workspace = true
 bald-llvm-lto-core.workspace = true
 anyhow.workspace = true
 bald-dynamic-library.workspace = true

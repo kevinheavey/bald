@@ -22,7 +22,8 @@ theorem starts_returns {s t : Slice Std.U8} : Returns (core.slice.Slice.starts_w
 
 omit [Foreign σ] [Calls σ] in
 theorem get_slot_returns {T : Type} {s : Slice T} {i} :
-    Returns (core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice T) s i) := ⟨_,by simp [core.slice.Slice.get]; rfl⟩
+    Returns (core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice T) s i) := by
+  exact ⟨_,by simp [core.slice.Slice.get]; rfl⟩
 
 omit [Foreign σ] [Calls σ] in
 theorem get_rest_returns {T : Type} {s : Slice T} {r} :
@@ -152,7 +153,7 @@ theorem measure_returns {l : Slice Shdr} {names : Slice Std.U8} {k} {s : NameSca
   refine either (fun _ => ?_) (fun _ => ?_)
   · over _v _e
     exact step (by first | exact one_more (by omega) | exact value) fun _ _ => value
-  · refine step (Quiet.bald_input_name_c_str _ _ inside) fun v _ => ?_
+  · refine step (Quiet.bald_input_name_c_str _ _) fun v _ => ?_
     refine step value fun m max_ => step value fun c test => ?_
     refine either (fun _ => ?_) (fun no => ?_)
     · through

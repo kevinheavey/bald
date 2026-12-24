@@ -174,25 +174,26 @@ fn collect_names<'a, const ORDERED: bool>(
         (objects.iter().enumerate())
             .filter(|&(oi, _)| active[oi])
             .flat_map(|(oi, o)| (0..o.symbols.len()).map(move |si| (oi, si)))
-            .filter(|&(oi, si)| objects[oi].symbols[si].undefined() && !objects[oi].symbols[si].local())
+            .filter(|&(oi, si)| {
+                let s = &objects[oi].symbols[si];
+                // Most references are to definitions, and stop here.
+                s.undefined() && !s.local() && (!defs.contains_key(s.name) || constrained.contains(s.name))
+            })
     };
     let mut sorted: Vec<(usize, usize)> = if ORDERED { references().collect() } else { Vec::new() };
     sorted.sort_by_cached_key(|&r| encounter(objects, r));
     for (oi, si) in sorted.into_iter().chain((!ORDERED).then(references).into_iter().flatten()) {
         let (o, s) = (&objects[oi], &objects[oi].symbols[si]);
-        if !s.undefined()
-            || s.local()
-            || (!skip.is_empty() && skip.contains(s.name))
+        if (!skip.is_empty() && skip.contains(s.name))
             || (ORDERED && o.redirected_imports.contains(&si))
             || if ORDERED {
                 let at = || encounter(objects, (oi, si));
                 let defined = if lto_epoch(o, s.name) { &lto_defined } else { &defined };
                 defined.get(s.name).is_some_and(|&first| at() > first)
-                    || (defs.contains_key(s.name) && !constrained.contains(s.name))
                     || (offered.get(s.name))
                         .is_some_and(|&first| at() > first && !(o.name.starts_with(LTO_OBJECT) && lto_won(s.name)))
             } else {
-                defs.contains_key(s.name)
+                false
             }
         {
             continue;

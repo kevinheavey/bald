@@ -93,6 +93,7 @@ pub fn try_walk(
         outputs,
         &mut [],
         &PassInputs {
+            plan_indices: Default::default(),
             reserved_loads: 0,
             empty_retention: Default::default(),
             layout: ScriptLayoutInputs {

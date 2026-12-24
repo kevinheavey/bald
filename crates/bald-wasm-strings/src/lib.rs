@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod merge;
 pub mod strings;
 
 use bald_wasm_options::Options;

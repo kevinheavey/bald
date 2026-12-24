@@ -18,6 +18,7 @@ bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-coff-directive-option.workspace = true
 bald-pe-comdat.workspace = true
+bald-pe-traditional-import.workspace = true
 bald-pe-arm64ec-order.workspace = true
 bald-pe-section-plan.workspace = true
 bald-pe-write-plan.workspace = true

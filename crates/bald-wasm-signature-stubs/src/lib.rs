@@ -21,15 +21,33 @@ pub fn function_signature_is(objects: &[Object<'_>], r: Ref, params: &[u32]) -> 
 // types so final and partial output share the existing import/resolution paths.
 // `shared` gives the type of a function a shared library defines: wasm-ld
 // checks only direct calls against it, and imports the function with it.
-pub fn normalize_import_signatures<'t>(
-    objects: &mut [Object<'_>],
+pub fn normalize_import_signatures<'t, 'a>(
+    par: &bald_par::Par,
+    pool: Option<&rayon::ThreadPool>,
+    objects: &mut [Object<'a>],
     active: &[bool],
     defs: &Definitions<'_>,
     shared: impl Fn(&str) -> Option<(&'t InputTypes, u32)>,
 ) -> Result<()> {
-    let mut groups = HashMap::<&str, Vec<Ref>>::new();
-    for (oi, object) in objects.iter_mut().enumerate().filter(|(i, _)| active[*i]) {
-        crate::discarded::normalize(object, defs, |name, si| groups.entry(name).or_default().push((oi, si)));
+    let functions = |(object, &active): (&mut Object<'a>, &bool)| {
+        let mut functions = Vec::new();
+        if active {
+            crate::discarded::normalize(object, defs, |name, si| functions.push((name, si)));
+        }
+        functions
+    };
+    let functions: Vec<Vec<(&'a str, usize)>> = match pool {
+        Some(pool) => par.install_in(pool, |par| {
+            use rayon::prelude::*;
+            par.iter_mut(objects).zip(active).map(functions).collect()
+        }),
+        None => objects.iter_mut().zip(active).map(functions).collect(),
+    };
+    let mut groups = HashMap::<&'a str, Vec<Ref>>::new();
+    for (oi, functions) in functions.into_iter().enumerate() {
+        for (name, si) in functions {
+            groups.entry(name).or_default().push((oi, si));
+        }
     }
     let mut retyped = Retyped::default();
     let mut changes = Vec::new();

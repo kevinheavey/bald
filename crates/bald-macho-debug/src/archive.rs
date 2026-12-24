@@ -3,7 +3,9 @@
 
 use bald_macho_input::MachoObject;
 use bald_par::Mutex;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHasher};
+use std::cell::OnceCell;
+use std::hash::Hasher;
 use std::io::{Error, Result};
 use std::sync::Arc;
 
@@ -14,10 +16,73 @@ struct Member {
     size: usize,
 }
 
+/// Members of one name, in archive order. Many are looked up by size.
+#[derive(Default)]
+struct Named {
+    members: Vec<Member>,
+    by_size: OnceCell<FxHashMap<usize, OfSize>>,
+}
+
+/// The positions of members of one name and size. Many are looked up by the
+/// bytes that are in any object a member of the size can hold.
+#[derive(Default)]
+struct OfSize {
+    members: Vec<usize>,
+    by_bytes: OnceCell<FxHashMap<u64, Vec<usize>>>,
+}
+
+/// More bytes than an archive pads a member with.
+const PADDING: usize = 8;
+/// More members than are worth an index.
+const MANY: usize = 16;
+
+fn hash(size: usize, bytes: &[u8]) -> u64 {
+    let mut hasher = FxHasher::default();
+    hasher.write(bytes.get(..size.saturating_sub(PADDING - 1)).unwrap_or_default());
+    hasher.finish()
+}
+
+impl Named {
+    /// The first member that holds `data`, but for padding after it.
+    fn holding(&self, file: &[u8], data: &[u8]) -> Option<&Member> {
+        let holds = |member: &&Member| {
+            member.size.checked_sub(data.len()).is_some_and(|rest| rest < PADDING)
+                && file[member.offset..].starts_with(data)
+        };
+        if self.members.len() < MANY {
+            return self.members.iter().find(holds);
+        }
+        let by_size = self.by_size.get_or_init(|| {
+            let mut by_size: FxHashMap<_, OfSize> = FxHashMap::default();
+            for (at, member) in self.members.iter().enumerate() {
+                by_size.entry(member.size).or_default().members.push(at);
+            }
+            by_size
+        });
+        let first = |size| {
+            let same: &OfSize = by_size.get(&size)?;
+            let mut members = &same.members;
+            if members.len() >= MANY {
+                let by_bytes = same.by_bytes.get_or_init(|| {
+                    let mut by_bytes: FxHashMap<_, Vec<_>> = FxHashMap::default();
+                    for &at in members {
+                        let bytes = file.get(self.members[at].offset..).unwrap_or_default();
+                        by_bytes.entry(hash(size, bytes)).or_default().push(at);
+                    }
+                    by_bytes
+                });
+                members = by_bytes.get(&hash(size, data))?;
+            }
+            members.iter().copied().find(|&at| holds(&&self.members[at]))
+        };
+        (data.len()..data.len() + PADDING).filter_map(first).min().map(|at| &self.members[at])
+    }
+}
+
 pub struct Archive {
     file: memmap2::Mmap,
     /// Each name's members, in archive order.
-    members: FxHashMap<Vec<u8>, Vec<Member>>,
+    members: FxHashMap<Vec<u8>, Named>,
 }
 
 impl Archive {
@@ -33,7 +98,7 @@ impl Archive {
         let base = bytes.as_ptr() as usize - file.as_ptr() as usize;
         let thin = bytes.starts_with(bald_ar::THIN_MAGIC);
         let (mut offset, mut names) = (8, &[][..]);
-        let mut members: FxHashMap<Vec<u8>, Vec<Member>> = FxHashMap::default();
+        let mut members: FxHashMap<Vec<u8>, Named> = FxHashMap::default();
         while let Ok(header) = bald_ar::Header::at(bytes, offset) {
             let found =
                 if thin { header.thin_member(bytes, &mut names) } else { header.regular_member(bytes, &mut names) };
@@ -46,7 +111,7 @@ impl Archive {
                     .and_then(|value| value.trim().parse().ok())
                     .unwrap_or(0);
                 let member = Member { date, offset: base + found.offset, size: found.data.len() };
-                members.entry(name.to_vec()).or_default().push(member);
+                members.entry(name.to_vec()).or_default().members.push(member);
             }
             offset = found.next;
         }
@@ -56,14 +121,10 @@ impl Archive {
     /// The date of the member called `name` that holds `data`, or of the
     /// first of that name.
     fn date(&self, name: &[u8], data: &[u8]) -> Option<u64> {
-        let members = self.members.get(name)?;
+        let named = self.members.get(name)?;
         // One alone needs no look at its bytes.
-        let holds = |member: &&Member| {
-            member.size.checked_sub(data.len()).is_some_and(|rest| rest < 8)
-                && self.file[member.offset..].starts_with(data)
-        };
-        let held = if members.len() == 1 { None } else { members.iter().find(holds) };
-        Some(held.or(members.first())?.date)
+        let held = if named.members.len() == 1 { None } else { named.holding(&self.file, data) };
+        Some(held.or(named.members.first())?.date)
     }
 }
 
@@ -128,5 +189,26 @@ mod tests {
         // One read serves the link.
         std::fs::remove_file(file.path()).unwrap();
         assert_eq!(date("two.o").unwrap(), 4);
+    }
+
+    #[test]
+    fn many_members_of_one_name_are_found_as_one_after_another_finds_them() {
+        // Sizes that repeat and differ by padding, and repeated and nested contents.
+        let contents: Vec<Vec<u8>> = (0..400_usize)
+            .map(|n| {
+                let mut bytes = vec![b'a'; 40 + n % 3 * 5];
+                bytes[n % 31] = b'0' + (n / 31 % 7) as u8;
+                bytes
+            })
+            .collect();
+        let members: Vec<_> = (contents.iter().zip(0..)).map(|(bytes, date)| ("same.o", date, &bytes[..])).collect();
+        let file = write(&members);
+        let archive = Archive::read(file.path().to_str().unwrap(), 0, 0).unwrap();
+        let prefixes = contents.iter().flat_map(|bytes| (0..12).map(|cut| &bytes[..bytes.len() - cut]));
+        for data in prefixes.chain([&b""[..], b"none"]) {
+            let holds = |held: &&(&str, u64, &[u8])| held.2.starts_with(data) && held.2.len() - data.len() < 8;
+            let expected = members.iter().find(holds).map_or(0, |member| member.1);
+            assert_eq!(archive.date(b"same.o", data), Some(expected));
+        }
     }
 }

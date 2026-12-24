@@ -46,8 +46,6 @@ not only a fix.
 - `--use-blx` does nothing.
 - ld.lld mode accepts GNU-only `-m` emulation names.
 - GNU PE mode accepts ELF-only options without a warning.
-- The `LINK` environment variable (`LINK=/lib`) breaks the automatic `bald`
-  driver. MSVC users often have `LINK` set.
 - The automatic driver reads Mach-O `-undefined <unknown value>` as GNU `-u`.
 - ld.lld mode places `.text` before read-only data by default; LLD 23 puts
   read-only data first. ld.lld mode never emits `.relro_padding`, adds no

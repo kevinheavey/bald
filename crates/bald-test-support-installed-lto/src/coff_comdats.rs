@@ -245,6 +245,34 @@ pub fn check(bald: &Path) {
                 "{mode} cross-module fold"
             );
 
+            // LARGEST compares optimized code: without optimization, the IR
+            // leader would be larger than the native one.
+            let steps: String = (0..40)
+                .map(|i| format!("%v{i} = load i32, ptr %p\n%w{i} = add i32 %v{i}, 1\nstore i32 %w{i}, ptr %p\n"))
+                .collect();
+            let bodies = [
+                "call void asm sideeffect \"nop; nop; nop; nop\", \"\"()\nret i32 13".to_owned(),
+                format!("%p = alloca i32\nstore i32 3, ptr %p\n{steps}%r = load i32, ptr %p\nret i32 %r"),
+            ];
+            inputs.clear();
+            for (i, body) in bodies.iter().enumerate() {
+                let file = root.path().join(format!("unoptimized-{i}.ll"));
+                std::fs::write(
+                    &file,
+                    format!(
+                        "target triple = \"x86_64-pc-windows-msvc\"\n$group = comdat largest\ndefine i32 @group() comdat {{ {body} }}\n@tag = global i32 {i}, comdat($group)\n"
+                    ),
+                )
+                .unwrap();
+                let object = file.with_extension(if i == 0 { "obj" } else { "bc" });
+                let lto = format!("-flto={mode}");
+                let flags: &[&str] = if i == 0 { &["-O2"] } else { &["-O0", &lto] };
+                compile(&file, &object, flags);
+                inputs.push(object);
+            }
+            success(&mut lto_link(&inputs, &output));
+            assert_eq!(exported_word(&output, "tag", &readobj), 0, "{mode} optimized size");
+
             // The IR leader is larger before LTO, but shrinks below the native
             // candidate after cross-module inlining. Selection must remain fixed.
             let sources = [
@@ -349,7 +377,7 @@ pub fn check(bald: &Path) {
             let failure = lto_link(&inputs, &output).args(["/export:answer", "/export:lostalias"]).output().unwrap();
             assert!(!failure.status.success(), "{mode}: resurrected a rejected associate");
             assert!(String::from_utf8_lossy(&failure.stderr).contains("undefined"), "{failure:?}");
-            checked += 7;
+            checked += 8;
         }
         eprintln!("{checked} COMDAT cases passed through full/Thin/mixed LTO and native COFF");
     })

@@ -13,14 +13,17 @@ instance : Foreign Unit := by
   all_goals intros
   all_goals exact Unit
 
-/-- The table has its first section under every name, and an empty table has none. -/
-instance : Calls Unit where
-  function0 := by intros; exact fail .panic
-  function1 := fun _ x => ok x
-  function2 := by intros; exact fail .panic
-  function3 := fun _ _ _ _ _ _ m _ => ok (m.head?.map Prod.snd)
-  function4 := fun _ _ _ _ _ _ m _ => ok (!m.isEmpty)
-  function5 := fun _ _ stop _ => ok stop
+set_option linter.unusedTactic false in
+/-- The table has its first section under every name, and an empty table has none. The
+functions have no fixed order, so their types tell them apart. -/
+instance : Calls Unit := by
+  constructor
+  all_goals first
+    | exact fun _ _ _ _ _ _ m _ => ok (m.head?.map Prod.snd)
+    | exact fun _ _ _ _ _ _ m _ => ok (!m.isEmpty)
+    | exact fun _ x => ok x
+    | exact fun _ _ stop _ => ok stop
+    | (intros; exact fail .panic)
 
 /-- Every table is empty, every number zero and every condition false. -/
 macro "blank" : tactic => `(tactic| repeat' first
@@ -38,5 +41,37 @@ def ends (present : Bool) (gnu : Option (Std.U64 × Std.U64)) : Option (Nat × N
 
 /-- A section that exists, one that does not, and one in GNU mode. -/
 def NamedEnds : List (Option (Nat × Nat)) := [ends true none,ends false none,ends false (some (9#u64,8#u64))]
+
+/-- A section with these flags, type and address, 16 bytes long. -/
+def item (x : Std.U64 × Std.U32 × Std.U64) : bald_layout_merge_types.OutputSection (σ := Unit) :=
+  { (by blank : bald_layout_merge_types.OutputSection (σ := Unit)) with flags := x.1, sh_type := x.2.1, addr := x.2.2, size := 16#u64 }
+
+def image (l : List (Std.U64 × Std.U32 × Std.U64)) (small : l.length ≤ 8 := by decide) :
+    Slice (bald_layout_merge_types.OutputSection (σ := Unit)) :=
+  Slice.from (l.map item) (by simp; scalar_tac)
+
+def result (r : Result (Option Std.Usize)) : Option (Option Nat) :=
+  match r.match with
+  | .ok r => some (r.map (·.val))
+  | _ => none
+
+/-- The first run of code ends at 2. More code follows at 4. -/
+def EdgeCode : Option (Option Nat) :=
+  result (edges.last_code (image [(2#u64,1#u32,0#u64),(6#u64,1#u32,16#u64),(6#u64,1#u32,32#u64),(2#u64,1#u32,48#u64),(6#u64,1#u32,64#u64)]))
+
+/-- Accept every section, as without a script. -/
+def every : core.ops.function.Fn Unit (bald_layout_merge_types.OutputSection (σ := Unit)) Bool where
+  FnMutInst := { FnOnceInst := { call_once := fun _ _ => ok true }, call_mut := fun _ _ => ok (true,()) }
+  call := fun _ _ => ok true
+
+/-- Data at 0, RELRO at 32, and `.bss`. -/
+def EdgeData : Option (Option Nat) :=
+  result (edges.last_initialized every (image [(3#u64,1#u32,0#u64),(3#u64,1#u32,32#u64),(3#u64,8#u32,48#u64)]) (.X86_64,false) (32#u64,48#u64) ())
+
+/-- The end of an image is a whole number of words. -/
+def EdgeEnd : Option Nat :=
+  match (end_value 13#u64 .X86_64 true).match with
+  | .ok r => some r.val
+  | _ => none
 
 end NamedBoundsCases

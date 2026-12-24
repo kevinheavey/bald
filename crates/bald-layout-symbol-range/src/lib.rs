@@ -1,3 +1,5 @@
+pub mod edges;
+
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, STB_LOCAL, STT_FUNC};
 use bald_input_types::{FileRef, GlobalId};

@@ -49,6 +49,7 @@ fn main() {
         headers_size: 0,
         page: 0x1000,
         empty: &EmptySections::default(),
+        loads: None,
     };
     let mut sum = 0;
     for _ in 0..100 {

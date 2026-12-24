@@ -320,9 +320,8 @@ impl Arguments {
     /// #220973 prepends both).
     fn add_link_environment(&mut self, spans: &mut Vec<Span>, settings: [Option<std::ffi::OsString>; 2]) -> Result<()> {
         let at = usize::from(spans.first().is_some_and(|&span| self.text(span) == bald_native_argv::HEADER));
-        if let Some(&first) = spans.get(at)
-            && ["/lib", "-lib"].iter().any(|lib| self.text(first).eq_ignore_ascii_case(lib))
-        {
+        let lib = |text: &str| ["/lib", "-lib"].iter().any(|lib| text.eq_ignore_ascii_case(lib));
+        if spans.get(at).is_some_and(|&first| lib(self.text(first))) {
             bail!("lld-link /lib (llvm-lib's librarian mode) is not supported; use llvm-lib");
         }
         let mut defaults = Vec::new();
@@ -334,7 +333,12 @@ impl Arguments {
                 .map_err(|_| anyhow::anyhow!("non-UTF-8 {} environment variable", variable.name()))?;
             let buffer = self.buffers.len();
             self.buffers.push(value);
-            let tokens = self.tokenize_windows_response(buffer)?;
+            let mut tokens = self.tokenize_windows_response(buffer)?;
+            // lld-link ignores a `/lib` that is not its first argument; the
+            // automatic driver would take it for a file or a library `ib`.
+            if bald_args_spelling::program::flavor(self.program()).is_none() {
+                tokens.retain(|&token| !lib(self.text(token)));
+            }
             if variable == bald_env::Var::UnderscoreLink { &mut appended } else { &mut defaults }.extend(tokens);
         }
         spans.splice(at..at, defaults);

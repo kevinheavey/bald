@@ -50,6 +50,7 @@ fn forward_zero_defers_but_settled_zero_remains_an_error() {
         headers_size: 64,
         page: 4096,
         empty: &empty,
+        loads: None,
     };
     let input = Expr::Sym("input".into());
     assert_eq!(bald_layout_script_early::defer(&input, &env, arithmetic_error()).unwrap().0, 0);

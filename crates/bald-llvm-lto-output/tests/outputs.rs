@@ -108,3 +108,13 @@ fn linked_list_opening_truncates_and_reports_invalid_paths() {
     assert_eq!(fs::read(&path).unwrap(), b"");
     assert!(outputs::linked_file(dir.path().to_str().unwrap().as_bytes()).is_err());
 }
+
+#[test]
+fn llvm_error_diagnostics_fail_the_compilation() {
+    let mut messages = bald_llvm_lto_output::messages::Messages::default();
+    messages.add(4, b"test warning");
+    messages.check(0).unwrap();
+    messages.add(3, b"test error");
+    messages.add(3, b"another error\n");
+    assert_eq!(messages.check(0).unwrap_err().to_string(), "LLVM helper failed: another error\ntest error");
+}

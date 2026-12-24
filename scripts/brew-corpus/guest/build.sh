@@ -6,7 +6,11 @@ formula=$1 mode=$2 xcode=${3:-}
 work=/private/tmp/corpus
 rm -rf $work; mkdir -p $work/logs; rm -f /opt/corpus/mode
 cp "/Volumes/My Shared Files/input/bald" /opt/corpus/ld64.lld; chmod 755 /opt/corpus/ld64.lld
-[ "$xcode" = xcode ] && sudo xcode-select -s /Applications/Xcode.app
+if [ "$xcode" = xcode ]; then
+    sudo xcode-select -s /Applications/Xcode.app
+    # The first use mounts the Metal tools, which Homebrew's sandbox does not allow.
+    xcrun metal --version >/dev/null 2>&1
+fi
 if [ -n "$xcode" ]; then
     # Swift's package manager reads the system's proxy, and needs an address to
     # believe that it is online. The card still leads nowhere (vm.py).

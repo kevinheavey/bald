@@ -23,9 +23,11 @@ impl ArchivePool {
         storage: Option<&bald_input_storage::LinkStorage>,
         direct_files: usize,
     ) -> Result<Self> {
+        let automatic = bald_pool::allows_automatic_route(environment, opts.threads);
+        // The first batch may be a small archive before hundreds of MB.
+        let bytes = if automatic && bytes < LARGE_LINK && large_link(opts) { LARGE_LINK } else { bytes };
         let builder =
             bald_pool::sized_builder(environment, opts.threads, opts.inputs.len(), Some(bytes as u64), false, false);
-        let automatic = bald_pool::allows_automatic_route(environment, opts.threads);
         let builder = if automatic && opts.inputs.len() <= 128 && (4 * 1024 * 1024..8 * 1024 * 1024).contains(&bytes) {
             // The shared builder has already applied affinity. Query capacity
             // inside that mask, and never override explicit CLI/environment widths.
@@ -85,6 +87,21 @@ fn worthwhile_workers(bytes: u64) -> usize {
 }
 /// The workers an explicit count may have whatever the input and the machine.
 const ANY_BATCH: usize = 8;
+
+/// Whether the archives are large enough to want every worker, whatever the
+/// batch that starts the pool. (Objects are in one batch, so its size counts
+/// them.) Not so for a small Rust program, which reads little of the 25 MB of
+/// standard library that it links: more workers made one take 7.5 ms, not 5.1.
+fn large_link(opts: &Options) -> bool {
+    let mut total = 0;
+    (opts.inputs.iter().map(|(path, _)| path))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "a" || extension == "rlib"))
+        .any(|path| {
+            total += std::fs::metadata(path).map_or(0, |file| file.len());
+            total >= LARGE_LINK as u64
+        })
+}
+const LARGE_LINK: usize = 96 << 20;
 
 /// The size of every input. A pool starts at the first batch that repays it,
 /// and later inputs may be larger. Of a thin archive nothing is known here.

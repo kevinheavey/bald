@@ -1,9 +1,11 @@
 //! Demand-driven explicit AT queries, without recursive dependency evaluation.
 pub mod effects;
+pub mod settled;
 use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 use bald_script_relro_types::RelroAdjustment;
 use rustc_hash::{FxHashMap, FxHashSet};
+use settled::{Fixed, Read, Settled};
 use std::cell::{Cell, RefCell};
 
 enum Effect {
@@ -58,6 +60,7 @@ struct Completed {
     value: u64,
     page: u64,
     effects: usize,
+    settled: bool,
 }
 type Bases<'a> = dyn Fn(&[u8]) -> Option<&'a Expr> + 'a;
 type Key = (usize, u64);
@@ -69,10 +72,12 @@ struct Frame<'a> {
     expression: &'a Expr,
     key: Key,
     walk: Vec<Task<'a>>,
+    /// Its conditions read only what is fixed.
+    settled: bool,
 }
 impl<'a> Frame<'a> {
     fn new(expression: &'a Expr, key: Key, stable: bool) -> Self {
-        Self { expression, key, walk: if stable { vec![Task::Visit(expression)] } else { Vec::new() } }
+        Self { expression, key, walk: if stable { vec![Task::Visit(expression)] } else { Vec::new() }, settled: true }
     }
 }
 struct Context<'a, 'b> {
@@ -82,6 +87,8 @@ struct Context<'a, 'b> {
     missing: Cell<Option<(&'a Expr, Key)>>,
     effects: RefCell<Vec<Effect>>,
     page: Cell<u64>,
+    loads: Option<(&'b Settled, &'b Fixed<'b>)>,
+    settled: Cell<bool>,
 }
 fn identity(expression: &Expr) -> usize {
     std::ptr::from_ref(expression) as usize
@@ -108,12 +115,19 @@ pub fn evaluate<'a>(
     scope: Option<&SectionRef>,
     bases: &Bases<'a>,
     stable: &dyn Fn() -> bool,
+    loads: Option<(&Settled, &Fixed<'_>)>,
 ) -> Option<u64> {
     if let Expr::Num(value) = expression {
         return Some(*value);
     }
     if !expression.any(&|node| matches!(node, Expr::LoadAddr(_))) {
         return bald_script_expr::eval::eval_load_query::<false>(expression, env, scope, None).ok();
+    }
+    // The scope is part of what a value depends on.
+    let loads = loads.filter(|_| scope.is_none());
+    let kept = |key: Key| loads.and_then(|(loads, _)| loads.get(key));
+    if let Some(value) = kept(key(expression, env)) {
+        return Some(value);
     }
     let stable = stable() && !env.lld();
     let mut stack = vec![Frame::new(expression, key(expression, env), stable)];
@@ -132,6 +146,7 @@ pub fn evaluate<'a>(
                     if let Some(dependency) = bases(name)
                         && !matches!(dependency, Expr::Num(_))
                         && !completed.contains_key(&key(dependency, env))
+                        && kept(key(dependency, env)).is_none()
                     {
                         if !active.insert(identity(dependency)) {
                             break 'frames;
@@ -156,6 +171,8 @@ pub fn evaluate<'a>(
                         missing: Cell::new(None),
                         effects: RefCell::default(),
                         page: Cell::new(current_key.1),
+                        loads,
+                        settled: Cell::new(true),
                     };
                     let Ok(value) = bald_script_expr::eval::eval_load_query::<true>(
                         condition,
@@ -171,9 +188,12 @@ pub fn evaluate<'a>(
                         break 'frames;
                     };
                     let yes_taken = value != 0;
+                    let settled = context.settled.get();
                     let log = record(&mut arena, context.effects.into_inner());
                     truths.insert(identity(condition), (yes_taken, log));
-                    stack.last_mut().unwrap().walk.push(Task::Visit(if yes_taken { yes } else { no }));
+                    let frame = stack.last_mut().unwrap();
+                    frame.settled &= settled;
+                    frame.walk.push(Task::Visit(if yes_taken { yes } else { no }));
                 }
             }
         }
@@ -184,6 +204,8 @@ pub fn evaluate<'a>(
             missing: Cell::new(None),
             effects: RefCell::default(),
             page: Cell::new(current_key.1),
+            loads,
+            settled: Cell::new(true),
         };
         let known: &dyn Fn(&Expr) -> Option<bool> = &|expression| {
             truths.get(&identity(expression)).map(|&(value, log)| {
@@ -204,12 +226,16 @@ pub fn evaluate<'a>(
                 Ok(value) => value,
                 Err(_) => break,
             };
+            let settled = context.settled.get() && stack.last().unwrap().settled;
+            if settled && let Some((loads, _)) = loads {
+                loads.insert(current_key, value);
+            }
             if stack.len() == 1 {
                 return commit(&context.effects.into_inner(), &arena, env).map(|()| value);
             }
             let page = context.page.get();
             let effects = record(&mut arena, context.effects.into_inner());
-            completed.insert(current_key, Completed { value, page, effects });
+            completed.insert(current_key, Completed { value, page, effects, settled });
             active.remove(&identity(current));
             stack.pop();
         }
@@ -217,53 +243,75 @@ pub fn evaluate<'a>(
     None
 }
 
+impl Context<'_, '_> {
+    fn reads(&self, read: Read<'_>) {
+        if self.settled.get() && !self.loads.is_some_and(|(loads, fixed)| loads.reads(fixed, read)) {
+            self.settled.set(false);
+        }
+    }
+}
 impl Env for Context<'_, '_> {
     fn section_ref_processed(&self, section: &SectionRef) -> bool {
+        self.settled.set(false);
         self.env.section_ref_processed(section)
     }
     fn assignment_name(&self) -> Option<&[u8]> {
+        self.settled.set(false);
         self.env.assignment_name()
     }
     fn lld(&self) -> bool {
         self.env.lld()
     }
     fn dot(&self) -> u64 {
+        self.settled.set(false);
         self.env.dot()
     }
     fn align_dot(&self) -> u64 {
+        self.settled.set(false);
         self.env.align_dot()
     }
     fn dot_section(&self) -> Option<SectionRef> {
+        self.settled.set(false);
         self.env.dot_section()
     }
     fn dot_provenance(&self) -> DotProvenance {
+        self.settled.set(false);
         self.env.dot_provenance()
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
+        self.reads(Read::Symbol(name));
         self.env.symbol(name)
     }
     fn symbol_section(&self, name: &[u8]) -> Option<SectionRef> {
+        self.reads(Read::Symbol(name));
         self.env.symbol_section(name)
     }
     fn symbol_provenance(&self, name: &[u8]) -> (Option<SectionRef>, SymbolOrigin) {
+        self.reads(Read::Symbol(name));
         self.env.symbol_provenance(name)
     }
     fn symbol_from_dot(&self, name: &[u8]) -> bool {
+        self.reads(Read::Symbol(name));
         self.env.symbol_from_dot(name)
     }
     fn sane_expr(&self) -> bool {
         self.env.sane_expr()
     }
     fn defined(&self, name: &[u8]) -> bool {
+        self.reads(Read::Symbol(name));
         self.env.defined(name)
     }
     fn section(&self, name: &[u8]) -> Option<(u64, u64)> {
+        self.reads(Read::Section(name));
         self.env.section(name)
     }
     fn section_identity(&self, name: &[u8]) -> SectionRef {
         self.env.section_identity(name)
     }
     fn section_ref(&self, section: &SectionRef) -> Option<(u64, u64)> {
+        if !self.loads.is_some_and(|(loads, fixed)| loads.reads_section(fixed, section)) {
+            self.settled.set(false);
+        }
         self.env.section_ref(section)
     }
     fn section_exists(&self, name: &[u8]) -> bool {
@@ -273,10 +321,12 @@ impl Env for Context<'_, '_> {
         self.env.section_has_at(name)
     }
     fn section_vma_processed(&self, name: &[u8]) -> bool {
+        self.settled.set(false);
         self.env.section_vma_processed(name)
     }
     fn section_lma(&self, name: &[u8], scope: Option<&SectionRef>) -> Option<u64> {
         let Some(base) = (self.bases)(name) else {
+            self.reads(Read::LoadAddress(name));
             return self.env.section_lma(name, scope);
         };
         if let Expr::Num(value) = base {
@@ -286,7 +336,10 @@ impl Env for Context<'_, '_> {
         if let Some(completed) = self.completed.get(&key) {
             self.effects.borrow_mut().push(Effect::Nested(completed.effects));
             self.page.set(completed.page);
+            self.settled.set(self.settled.get() && completed.settled);
             Some(completed.value)
+        } else if let Some(value) = self.loads.and_then(|(loads, _)| loads.get(key)) {
+            Some(value)
         } else {
             self.missing.set(Some((base, key)));
             None
@@ -305,12 +358,14 @@ impl Env for Context<'_, '_> {
         self.page.get()
     }
     fn relro_adjustment(&self) -> Option<RelroAdjustment> {
+        self.settled.set(false);
         self.env.relro_adjustment()
     }
     fn relro_enabled(&self) -> bool {
         self.env.relro_enabled()
     }
     fn defers(&self, name: &[u8]) -> bool {
+        self.settled.set(false);
         self.env.defers(name)
     }
     fn headers_size(&self) -> u64 {
@@ -326,19 +381,24 @@ impl Env for Context<'_, '_> {
         self.env.segment_start(name)
     }
     fn section_align(&self, name: &[u8]) -> Option<u64> {
+        self.reads(Read::Alignment(name));
         self.env.section_align(name)
     }
     fn note_headers_read(&self) {
+        self.settled.set(false);
         self.effects.borrow_mut().push(Effect::Headers);
     }
     fn note_data_segment(&self, start: u64, page: u64) {
+        self.settled.set(false);
         self.page.set(page);
         self.effects.borrow_mut().push(Effect::Data(start, page));
     }
     fn note_relro_end(&self, end: u64, rounded: u64, prefix: u64) {
+        self.settled.set(false);
         self.effects.borrow_mut().push(Effect::Relro(end, rounded, prefix));
     }
     fn note_assert(&self, message: &[u8]) -> bool {
+        self.settled.set(false);
         self.effects.borrow_mut().push(Effect::Assert(message.to_vec()));
         false
     }

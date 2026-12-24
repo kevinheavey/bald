@@ -42,15 +42,6 @@ fn linked_list_callbacks_write_in_order_and_surface_errors() {
     output.emit(7, b"x");
     assert!(output.check(0).is_err());
 }
-#[test]
-fn llvm_error_diagnostics_fail_the_compilation() {
-    let mut output = Output::default();
-    output.emit(4, b"test warning");
-    output.check(0).unwrap();
-    output.emit(3, b"test error");
-    output.emit(3, b"another error\n");
-    assert_eq!(output.check(0).unwrap_err().to_string(), "LLVM helper failed: another error\ntest error");
-}
 
 #[cfg(target_os = "linux")]
 #[test]

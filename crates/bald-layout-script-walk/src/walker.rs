@@ -5,7 +5,7 @@ use bald_error::invalid_invocation as invalid;
 use bald_layout_bin_script::output_alignment;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::Placement;
-use bald_layout_script_body_index::data::{needs_capture, needs_lma};
+use bald_layout_script_body_index::data::{needs_capture, needs_lma, update_output};
 use bald_layout_script_defaults::provide;
 use bald_layout_script_empty::{EmptySections, dropped::drops_load, removed_dot};
 use bald_layout_script_order::events::{events, section_events};
@@ -25,13 +25,20 @@ use bald_script_symbol_types::offsets::DotSections;
 use bald_script_symbol_types::snapshots::{LoadRegion, LoadTracking, Overlay, Region};
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
+/// Whether `Settled::forget` is told of every change to a symbol or a placed
+/// section: only a script that lays the whole image out runs in order.
+fn settles(inputs: &PassInputs<'_>) -> bool {
+    let sections = inputs.layout.sections;
+    !inputs.lld && inputs.assign_addresses && !sections.default_precedes && sections.insert().is_none()
+}
 pub struct Walker<'pass, 'script, 'out, 'link> {
     outsecs: &'out mut [bald_layout_merge_types::OutputSection],
     placements: &'out mut [&'link mut [Placement]],
     inputs: &'pass PassInputs<'script>,
     body_assignments: FxHashMap<AssignId, bald_layout_script_body_index::BodyAssignment<'script>>,
     type_choices: RefCell<Option<Box<bald_script_type_choices::Choices>>>,
-    plan_indices: Vec<usize>,
+    /// See `bald_layout_script_empty::headers::lld_empty_header`.
+    headerless: std::ops::Range<usize>,
     symbols: FxHashMap<Vec<u8>, u64>,
     symbol_sections: FxHashMap<Vec<u8>, SymbolSection>,
     dot_sections: DotSections,
@@ -69,6 +76,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         let (effects, regions) =
             bald_layout_script_body_index::data::regions_and_effects(&inputs.layout, outsecs, inputs.headers_size)?;
         let (symbols, symbol_sections) = provide::initial(inputs, default_cursor.as_ref());
+        effects.loads.pause(!settles(inputs));
         Ok(Self {
             load_lmas: Lmas::for_pass(inputs, outsecs)?,
             loads: LoadTracking::new(regions.len(), bald_layout_script_regions::tracks_loads(inputs, outsecs)),
@@ -76,7 +84,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             region_checks: RegionChecks::default(),
             body_assignments: body,
             type_choices: RefCell::new(None),
-            plan_indices: bald_layout_script_body_index::pass_plan_indices(inputs, outsecs.len()),
+            headerless: 0..0,
             symbols,
             symbol_sections,
             dot_sections: DotSections::default(),
@@ -101,7 +109,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         })
     }
     fn plan(&self, section: OutputSectionId) -> Option<&'script ScriptSecPlan> {
-        self.inputs.plans.get(self.plan_indices[section.index()])
+        self.inputs.plan(section.index())
     }
     pub fn run(mut self, defer_regions: bool, arch: bald_elf_types::Arch) -> Result<PassResult> {
         let i = self.inputs;
@@ -239,6 +247,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 {
                     self.dot_sections.finish_pending(&mut self.symbol_sections);
                 }
+                self.dot_sections.pending().for_each(|name| self.effects.loads.forget(name));
                 self.dot_sections.note(id, self.outsecs, stripped, &mut self.symbol_sections);
                 Ok(())
             }
@@ -370,6 +379,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 // GNU's overlay with an empty lead does not take the AT> of the section before it.
                 .filter(|_| inputs.lld || output.overlay.is_none() || at.is_some() || output.lma_region.is_some());
                 self.empty.load_addresses.insert(output.name.to_vec(), load.unwrap_or(body_dot));
+                self.effects.loads.forget(output.name.as_bytes());
                 let section = SectionRef::Name(output.name.clone());
                 let owner = self
                     .default_cursor
@@ -431,8 +441,11 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         if inputs.lld && description.and_then(Command::output).is_some_and(needs_lma) {
             self.place_lma::<true>(section, command, declared_align, vma_region, (entry, padding))?;
         }
+        self.effects.loads.pause(true);
         self.replay_body(section)?;
         self.write_body_symbols(section, command)?;
+        self.effects.loads.pause(!settles(inputs));
+        self.effects.loads.forget(&self.outsecs[section].name);
         self.place_lma::<false>(section, command, declared_align, vma_region, (entry, padding))?;
         if inputs.lld && is_tbss(&self.outsecs[section]) {
             self.loads.tls_bss_end = pass::tls_bss_end(&self.outsecs[section])?;
@@ -644,32 +657,15 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         let output = {
             let mut set_dot = |id: AssignId, dot: u64| -> Option<u64> {
                 let (name, expression) = self.body_assignments.get(&id)?;
-                let environment = bald_layout_script_state::LayoutEnv {
-                    relocatable: inputs.relocatable,
-                    assignment: name.as_deref(),
-                    defined_at: inputs.definition_facts(Some(id)),
-                    dot_section: None,
-                    sc: inputs.layout.sections,
+                let environment = bald_layout_script_body_index::data::environment(
+                    inputs,
+                    (name.as_deref(), Some(id)),
                     dot,
-                    syms: &self.symbols,
-                    sym_sections: &self.symbol_sections,
-                    previous: inputs.previous_symbols,
-                    body: &body_symbols,
-                    asserts: Some(&self.effects.assertions),
-                    outsecs: self.outsecs,
-                    names: &self.effects.names,
-                    placed: &self.placed,
-                    regions: &self.regions,
-                    prev: inputs.previous_sections,
-                    objsyms: inputs.layout.object_symbols,
-                    relro_end: &self.effects.relro_end,
-                    dataseg: &self.effects.data_segment,
-                    headers_used: &self.effects.headers_used,
-                    prev_relro_len: inputs.previous_relro_len,
-                    headers_size: inputs.headers_size * u64::from(!inputs.layout.headerless),
-                    page: inputs.layout.page,
-                    empty: &self.empty,
-                };
+                    ((&self.symbols, &self.symbol_sections), &body_symbols),
+                    (self.outsecs, &self.placed),
+                    (&self.regions, &self.empty),
+                    &self.effects,
+                );
                 if name.is_none() && bald_layout_script_early::pending_dot(expression, &environment) {
                     return Some(dot);
                 }
@@ -707,8 +703,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         if let Some(message) = eval_error {
             return Err(invalid(format!("linker script: {message}")));
         }
-        let tail = inputs.injected_tails.get(section.index()).copied().unwrap_or(0);
-        inputs.update_output_size(plan, self.outsecs, &output, tail);
+        update_output(inputs, plan, self.outsecs, &output, &mut self.headerless);
         self.absorbed.extend(output.synthetic.iter().map(|&(id, offset)| (id, section.index(), offset)));
         self.local_dots.extend(output.dots.iter().map(|dot| (dot.assignment, dot.offset)));
         if let Some(base) = output.commons_base {
@@ -945,6 +940,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         let section =
             bind_value(&mut self.dot_sections, self.inputs, self.outsecs, &self.placed, name, section, context);
         self.symbols.insert(name.to_vec(), value);
+        self.effects.loads.forget(name);
         self.symbol_sections.insert(name.to_vec(), section);
     }
     fn finish(mut self, defer_regions: bool, arch: bald_elf_types::Arch) -> Result<PassResult> {

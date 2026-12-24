@@ -55,10 +55,10 @@ fn optional_alias_targets_require_actual_frontier_demand() {
     cache.definers.resize(indirect + 1, None);
     cache.definers[indirect] = Some((0, 0));
     let mut discovery = Aliases::default();
-    assert!(discovery.discover(&objects, &[], &cache, true).unwrap().is_none());
+    assert!(bald_test_support_par::par(|par| discovery.discover(par, &objects, &[], &cache, true)).unwrap().is_none());
     cache.active_alias_targets.insert(value);
     assert_eq!(
-        discovery.discover(&objects, &[], &cache, true).unwrap(),
+        bald_test_support_par::par(|par| discovery.discover(par, &objects, &[], &cache, true)).unwrap(),
         Some(vec![(b"values".to_vec(), b"__imp_values".to_vec())])
     );
 }

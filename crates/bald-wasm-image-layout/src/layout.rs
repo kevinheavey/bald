@@ -54,6 +54,7 @@ pub struct Layout<'a> {
     pub custom_sizes: BTreeMap<String, u32>,
 }
 pub fn prepare<'ctx, 'a>(
+    par: &bald_par::Par,
     mut input: Image<'ctx, 'a>,
     provisional: bald_wasm_memory_types::ProvisionalFunctions,
 ) -> Result<(Image<'ctx, 'a>, Layout<'a>)> {
@@ -244,12 +245,16 @@ pub fn prepare<'ctx, 'a>(
     if command {
         let mut targets: Vec<Ref> = exports.values().copied().filter(|r| objects[r.0].symbols[r.1].kind == 0).collect();
         if targets.len() > 1 {
+            let symbol = |r: &Ref| bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name);
             // wasm-ld makes the wrappers in its symbol table's order, the
             // order the export section follows too, not by export name.
-            let order = bald_wasm_image_sections::export_order::ExportOrder::new(opts, objects, active, true);
-            targets.sort_by_cached_key(|r| {
-                order.rank(bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name))
-            });
+            let order = bald_wasm_image_sections::export_order::ExportOrder::new(
+                opts,
+                objects,
+                active,
+                Some(&mut targets.iter().map(symbol)),
+            );
+            targets.sort_by_cached_key(|r| order.rank(symbol(r)));
         }
         for r in targets {
             if wrapper_ids.contains_key(&r) {
@@ -495,7 +500,10 @@ pub fn prepare<'ctx, 'a>(
             code_offset = code_offset.checked_add(body_len).context("code section overflow")?;
         }
     }
-    let custom_strings = crate::strings::Strings::custom(opts, objects, active)?;
+    let custom_strings = {
+        let pool = input.memory.resolved.archive_pool.as_deref();
+        crate::strings::Strings::custom(par, pool, opts, objects, active)?
+    };
     let mut custom_offsets = HashMap::new();
     let mut custom_sizes = BTreeMap::<String, u32>::new();
     for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
