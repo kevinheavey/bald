@@ -285,7 +285,7 @@ fn lld_mode_rejects_relocations_outside_eh_frame_records() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{extra:?} linked:\n{stderr}");
         assert!(stderr.contains(".eh_frame: relocation is not in any piece"), "{stderr}");
-        assert!(stderr.contains("error[invalid-input]"), "{stderr}");
+        assert!(stderr.starts_with("bald: error: "), "{stderr}");
     }
     // `-r` copies `.eh_frame` whole, as LLD does.
     let (_, out) = t.link(&["-flavor", "ld.lld", "-r"]);

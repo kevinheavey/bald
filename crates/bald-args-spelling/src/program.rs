@@ -85,6 +85,13 @@ pub fn flavor(program: Option<&OsStr>) -> Option<Flavor> {
     None
 }
 
+/// Whether a command line is for one of LLD's drivers (`ld.lld`, `ld64.lld`,
+/// `lld-link`, `wasm-ld`), by its program's name or `-flavor`.
+#[cold]
+pub fn names_lld(program: Option<&OsStr>) -> bool {
+    flavor(program).is_some()
+}
+
 /// Configured GNU cross-linker name, including binutils' tooldir installation.
 pub fn target(program: Option<&OsStr>) -> Option<&str> {
     let path = Path::new(program?);

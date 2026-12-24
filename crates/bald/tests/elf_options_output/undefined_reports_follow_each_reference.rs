@@ -7,8 +7,8 @@
 //! each the source file then `object:(function)` ("in archive" for a
 //! member), then how many more. Both name a missing `-l` library in their
 //! own words.
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_base::{bald_bfd_executable, bald_executable};
 use bald_test_support_drivers::{command_in, uncached_in};
 use std::process::Command;
 
@@ -51,7 +51,7 @@ fn undefined_reports_and_missing_libraries_follow_each_reference() {
     );
     assert_eq!(
         stderr(&["-flavor", "ld.lld", "s.o", "libm.a", "u.o", "-o", "out"]),
-        "bald: error[symbol-resolution]: undefined symbol: missing\n>>> referenced by s.o:(.text+0x6)\n\
+        "bald: error: undefined symbol: missing\n>>> referenced by s.o:(.text+0x6)\n\
          >>> referenced by m.c\n>>>               m.o:(a1) in archive libm.a\n>>> referenced by m.c\n\
          >>>               m.o:(a1) in archive libm.a\n>>> referenced 4 more times\n"
     );
@@ -61,9 +61,36 @@ fn undefined_reports_and_missing_libraries_follow_each_reference() {
     );
     assert_eq!(
         stderr(&["-flavor", "ld.lld", "s.o", "-lnope", "-o", "out"]),
-        "bald: error[environment]: unable to find library -lnope\n"
+        "bald: error: unable to find library -lnope\n"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Under every LLD name each error starts with a plain `error: `, which build
+/// tools and clang's Driver/lld-repro.c search for. Other names keep Bald's
+/// category.
+#[test]
+fn lld_names_report_plain_errors() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("two.s", ".globl _start\n_start: call a\ncall b\n.section .note.GNU-stack,\"\",@progbits\n");
+    let dir = t.dir.path();
+    assert!(command_in("as", dir).args(["two.s", "-o", "two.o"]).status().unwrap().success());
+    let stderr = |flavor: &[&str]| {
+        let out = uncached_in(bald_executable(), dir).args(flavor).args(["two.o", "-o", "out"]).output().unwrap();
+        assert!(!out.status.success(), "{flavor:?} linked");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let lld = stderr(&["-flavor", "ld.lld"]);
+    assert!(lld.starts_with("bald: error: undefined symbol: a\n"), "{lld}");
+    assert!(lld.contains("\n\nbald: error: undefined symbol: b\n"), "{lld}");
+    for name in ["ld64.lld", "lld-link", "wasm-ld"] {
+        let text = stderr(&["-flavor", name]);
+        assert!(text.contains("bald: error: ") && !text.contains("error["), "{name}: {text}");
+    }
+    for flavor in [&[][..], &["-flavor", "ld.bfd"]] {
+        let text = stderr(flavor);
+        assert!(text.starts_with("bald: error[symbol-resolution]: "), "{flavor:?}: {text}");
+    }
 }
 
 /// With line tables both references name the source line: GNU ld the full

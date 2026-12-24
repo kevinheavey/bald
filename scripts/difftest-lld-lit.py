@@ -209,13 +209,25 @@ CATEGORIES = ("internal-invariant", "invalid-input", "invalid-invocation",
 # Failures that come from the machine running the suite, not from bald.
 ENVIRONMENT = ("LTO requires a shared helper", "cannot execute plugin host",
                "bald-lto-build")
+# Wording that places an error printed without a category.
+WORDING = (("internal-invariant", r"internal error|invariant"),
+           ("unsupported-feature", r"not implemented|(un|not )supported"),
+           ("invalid-invocation", r"unknown (argument|option)|may not be used|missing argument|-\S+: "),
+           ("environment", r"cannot open|unable to find library|No such file"),
+           ("invalid-input", r"\.(o|a|so|obj|lib)\b.*: "))
 
 
 def error_category(line):
     if any(text in line for text in ENVIRONMENT):
         return "environment"
     m = re.search(r"error\[([a-z-]+)\]", line)
-    return m.group(1) if m else "other"
+    if m:
+        return m.group(1)
+    # Under LLD's names, which this suite uses, bald's errors have no category.
+    for category, pattern in WORDING:
+        if re.search(pattern, line):
+            return category
+    return "other"
 
 
 def signature(line):

@@ -53,7 +53,7 @@ pub fn link(
     ));
     bald_execution::install(|par| run(par, argv, invocation, color, target, backend))
         .map_err(|e| CliFailure::categorized(ErrorKind::Environment, e))?
-        .map_err(|f| f.with_frontend(color, bald_driver_options::scan::is_link_exe(invocation.program(), argv)))
+        .map_err(|f| f.with_frontend(color, bald_args_spelling::program::names_lld(invocation.program())))
 }
 
 fn run(

@@ -246,7 +246,8 @@ def filtee_survey(work, reference, bald, automatic, lld):
                     message_ok = len(lines) == 1 and "absent.o" in lines[0] and "No such file" in lines[0]
                 else:
                     messages = [line.rsplit(": ", 1)[-1] for line in lines]
-                    message_ok = messages == expected and (index == 0 or "error[invalid-invocation]" in lines[0])
+                    head = ": error: " if lld and index < 2 else "error[invalid-invocation]"
+                    message_ok = messages == expected and (index == 0 or head in lines[0])
                 ok = result.returncode == 1 and not result.stdout and not image.exists() and message_ok
             require(ok, (command, flags, inputs, expected, result.returncode, result.stdout[:100], result.stderr))
 
@@ -372,7 +373,7 @@ def lld_output_conflict_survey(work, drivers):
                                     capture_output=True, timeout=10)
             if messages:
                 lines = result.stderr.splitlines()
-                prefix = "ld.lld: error: " if driver_index == 0 else "bald: error[invalid-invocation]: "
+                prefix = ("ld.lld: error: ", "bald: error: ", "bald: error[invalid-invocation]: ")[driver_index]
                 ok = (result.returncode == 1 and lines and lines[0].startswith(prefix)
                       and [line.removeprefix(prefix) for line in lines] == messages
                       and image.read_bytes() == b"prior output")
