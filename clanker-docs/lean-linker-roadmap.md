@@ -2249,9 +2249,6 @@ which now use 25 more options, every file of the reference and of Bald is right.
 - **A global definition in a `.debug_*.dwo` section** with SHF_EXCLUDE. Bald doesn't look for these, because every object of `-gsplit-dwarf=single`
   has such sections. No compiler defines a symbol there.
 - **Loaded `.sframe` sections**, until the reference joins these tables as GNU ld and Bald do. An assembler only writes them if asked (`--gsframe`).
-- **`-u NAME` if a library after `--as-needed` defines the name.** [Bald counts it as a reference on purpose](compatibility.md) and keeps the library,
-  unlike GNU ld up to 2.45. The reference does the same, but Bald has two open faults here: it drops the library if no object is before it, and
-  it can miss an archive member that the library needs. It then refuses a program that GNU ld links.
 
 **Next**
 - Take `--gc-keep-exported` out of `unshared`, once stream 90b's commit that adds it is on `main`.
@@ -2266,6 +2263,9 @@ and `bald-section-class`:
 - A program at a fixed address read the wrong thread-local variable if `--as-needed` dropped its only libraries and it exported the variable.
 - `--defsym g=v+8` in an image that moves gave `g` the wrong address for data words and for other modules, as with GNU ld. [Bald now differs on purpose](compatibility.md#dynamic-linking-and-symbols).
 - A definition in an excluded section named `.debug_*` counted as a real one.
+- With `-u NAME`, which [needs an `--as-needed` library that defines the name](compatibility.md) on purpose, Bald passed over a library in front
+  of the first object, and loaded other archive members than with an object that refers to the name. Tests: `a_request_acts_as_an_object_before_all_other_inputs_would`.
+
 ## Stream 130: proofs that survive edits
 
 The control proofs (`check-aeneas.sh --control`) and a few relatives copy the compiled code of functions, with the numbers of
