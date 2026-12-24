@@ -232,7 +232,8 @@ fn object(
     } else {
         data
     };
-    let entry = loaded.index.get(key.as_bytes()).filter(|e| e.patch_intact())?;
+    // An input named twice has no patch, whose place in the file is asked for below.
+    let entry = loaded.index.get(key.as_bytes()).filter(|e| e.patch_intact() && !e.patch().is_empty())?;
     if transcoded || data.get(18..20) == Some(&21u16.to_le_bytes()) {
         let old = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
         let new = bald_input_fingerprint::fingerprint(&data)?;

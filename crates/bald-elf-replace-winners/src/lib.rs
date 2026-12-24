@@ -253,7 +253,7 @@ fn overtaken<'a>(
             None => bald_elf_replace_old::from_cache(par, shelf.loaded, image, shelf.state, &key, Some(&object), data)?,
         };
         old.takes.insert(signature);
-        changed.push(Changed { hash: bald_input_fingerprint::probe_hash(data), key, rekey: None, object, old });
+        changed.push(Changed { hash: bald_input_fingerprint::probe_hash(data), key, object, old });
         added = true;
     }
     Ok(added)

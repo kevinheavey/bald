@@ -61,6 +61,15 @@ pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &Link
     if let FastVerdict::Patch(plan) = &mut verdict {
         plan.output.lld = args.elf.linking.ld_lld;
     }
+    // The objects a re-placing patch laid out are found by name: its state
+    // takes the new ones, which only the re-placing route writes.
+    if let FastVerdict::Null(plan) = &verdict
+        && plan.rename.is_some()
+        && bald_elf_replace_relink::active(cache)
+        && !bald_elf_replace_names::Renames::of(plan.rename.as_ref()).is_empty()
+    {
+        verdict = FastVerdict::Full(FastRelinkMiss::PatchProofFailed);
+    }
     // In GNU mode the rewrite request belongs only to the x86-64 emulation.
     // The output tells: a changed input may be an archive. If it cannot be
     // read, preparing the rewrite declines the patch.

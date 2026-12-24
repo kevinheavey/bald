@@ -11,9 +11,6 @@ use bald_elf_replace_spans::cursor::{Area, Cursor};
 use bald_elf_replace_state::State;
 pub struct Changed<'a> {
     pub key: String,
-    /// The key the cache knows a renamed input by from this link on, which
-    /// its record takes.
-    pub rekey: Option<String>,
     pub hash: u64,
     pub object: Object<'a>,
     pub old: Old,
@@ -443,20 +440,10 @@ pub fn patch(
     // Each record on a core of its own: one is of all an object's bytes
     // (its signature), and an edit of mold changes 42 objects.
     use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
-    let mut records: Vec<_> = (par.iter(changed).zip(debug).enumerate())
+    let records: Vec<_> = (par.iter(changed).zip(debug).enumerate())
         .map(|(k, (changed, debug))| apply::record(changed, &plan, k, debug, machine.stub_size()))
         .collect();
-    // A renamed input's record is found by its new name from now on; one
-    // left under either name would describe what is no longer there.
-    for (record, changed) in records.iter_mut().zip(changed) {
-        if let Some(now) = &changed.rekey {
-            record.key.clone_from(now);
-        }
-    }
-    let placed: rustc_hash::FxHashSet<&str> = changed
-        .iter()
-        .flat_map(|changed| std::iter::once(changed.key.as_str()).chain(changed.rekey.as_deref()))
-        .collect();
+    let placed: rustc_hash::FxHashSet<&str> = changed.iter().map(|changed| changed.key.as_str()).collect();
     state.objects.retain(|object| !placed.contains(object.key.as_str()));
     state.objects.extend(records);
     // A promotion released its old pin. Keep the ownership guard only if the

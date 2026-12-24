@@ -75,6 +75,29 @@ output identity and digest, and the hint that the last link was a relink. The re
 of the replacement state is stored with its complement. The decoder only refuses a
 digest that Bald cannot write.
 
+`Unforged` is acceptable because the claim is about damaged and stale caches. Someone
+who can write a cache can also make checksums that fit; nothing here defends against that.
+
+### What damage to the uncovered fields does
+
+Each field was damaged with one flipped bit, all zeros and all ones, after full,
+unchanged, in-place and re-placed links in several orders. Three more relinks of each
+kind followed (20,550 trials on 2026-12-23, and 9,480 more with renamed inputs or
+`-z rewrite-endbr`). **No damage gave a wrong program.**
+
+| Field | Read as | Result of damage |
+| --- | --- | --- |
+| Command hashes | equal to this link's, or not | full link |
+| Output identity, digest | equal to the output's, or not | full link |
+| State revision | refused unless its complement fits | full link |
+| Generation | names the side files of this cache | full link after an edit; an unchanged or in-place relink goes on |
+| Code root | the hash of a tree, compared when it is loaded | full link; only `rewrite-endbr` and the Cortex-A53 fixes read it |
+| Hint of a recent relink | picks a strategy | speed only |
+| Stamp and time of an input | equal to the file's, or not | the input is hashed: speed only |
+
+A damaged value is dangerous only if it becomes the value that a stale one would need.
+For hashes, identities and stamps that is as unlikely as a checksum that fits.
+
 [CacheStage](../verification/aeneas/CacheStage.lean) connects this to the Rust, for
 the header, the notes, and each entry with its tables and patch. `opened` shows that
 what `load` puts together meets the claim, and `written_opens` that an `Image` opens
@@ -120,6 +143,20 @@ bytes of a patch, 449 were used unnoticed, and 6 of the programs crashed. Now `E
 parts that fit their checksum, and
 [such a relink](../crates/bald-elf-replace-relink/src/lib.rs) falls back to a full link
 if a part did not. `a_damaged_record_of_an_object_is_not_laid_out_again` tests this.
+
+## Objects that a link names anew
+
+A relink that re-places objects records in `<cache>.elf-replace` where each one is, by
+its name. Until 2026-12-23, only a changed object took the name that the link gave it.
+An object under its old name was not found at its next edit, and the edit went to where the full
+link had put the object. **The program then kept the older code, from a cache with no damage.**
+It took names that change at each link, such as GCC's `/tmp/ccXXXXXX.o`; the random part
+of a rustc unit's name was always left out.
+
+Now [`Renames::follow`](../crates/bald-elf-replace-names/src/lib.rs) renames all objects
+whenever the state is saved, and a relink that only renames such inputs saves the state too.
+So the state names each object as the cache does. No proof covers this;
+`inputs_named_anew_by_every_link_relink_as_a_fresh_link_would` tests it.
 
 ## Proof of the Linux copy stamp
 

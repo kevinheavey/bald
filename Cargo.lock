@@ -3686,6 +3686,7 @@ dependencies = [
  "bald-elf-incr-endbr",
  "bald-elf-incr-errata",
  "bald-elf-relink-map",
+ "bald-elf-replace-names",
  "bald-elf-replace-old",
  "bald-elf-replace-relink",
  "bald-elf-replace-state",
@@ -4400,6 +4401,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-names"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-old",
+ "bald-elf-replace-state",
+ "bald-fast-relink-plan",
+]
+
+[[package]]
 name = "bald-elf-replace-needed"
 version = "2.0.0"
 dependencies = [
@@ -4724,6 +4734,7 @@ dependencies = [
  "bald-elf-replace-loads",
  "bald-elf-replace-localized",
  "bald-elf-replace-moves",
+ "bald-elf-replace-names",
  "bald-elf-replace-needed",
  "bald-elf-replace-notes",
  "bald-elf-replace-object",

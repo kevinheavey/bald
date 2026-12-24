@@ -13,6 +13,8 @@ Limits, which are part of the statement:
 
 * A checksum has 32 bits, so damage can go unnoticed. `Unforged` excludes this: where the bytes that a checksum covers have
   changed, the checksum in the file does not happen to fit them.
+  This is acceptable since the claim is about damaged and stale caches. It says nothing about a forged one: whoever
+  can write the file can also write checksums that fit.
 * `Loose` lists what has no checksum, because each relink changes it in place: the hashes of the command, the output's
   identity and digest, the recording's name, the root of the repair state, the times of the inputs and one hint about
   speed. Stream 91 compares the first two with the command and the file on disk. A changed name finds no state beside

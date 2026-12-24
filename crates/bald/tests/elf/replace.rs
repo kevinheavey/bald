@@ -5631,6 +5631,57 @@ fn an_input_that_moves_between_directories_relinks_as_a_fresh_link_would() {
     assert_eq!(output, link("b", "fresh").0, "{log}");
 }
 
+/// GCC compiles into `/tmp/ccXXXXXX.o`: every link names every input anew.
+/// The patch's record of an object follows it through links that change
+/// another object, or none. One left under the old name, the object's next
+/// edit was written over what the full link put there, which nothing runs
+/// any more: the program kept the edit that was undone.
+#[test]
+fn inputs_named_anew_by_every_link_relink_as_a_fresh_link_would() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let compile = |source: &str, path: &str| {
+        t.write("src.c", source);
+        Command::new("cc").args(["-c", "-o"]).arg(t.path(path)).arg(t.path("src.c")).checked_output();
+    };
+    let f = |name: &str, body: &str| compile(&format!("int {name}(int x) {{ {body} return x; }}\n"), name);
+    let main = "#include <stdio.h>\nint f(int); int g(int); int h(int);\n\
+        int main(void) { printf(\"%d %d %d\\n\", f(1), g(2), h(3)); return 0; }\n";
+    compile(main, "main");
+    let count = std::cell::Cell::new(0);
+    // `f` and `g` are objects, `h` the member of an archive.
+    let link = |image: &str| {
+        count.set(count.get() + 1);
+        let at = |name: &str| t.path(&format!("cc{:03}{name}", count.get()));
+        for name in ["main", "f", "g"] {
+            std::fs::copy(t.path(name), at(&format!("{name}.o"))).unwrap();
+        }
+        std::fs::copy(t.path("h"), t.path("h.o")).unwrap();
+        Command::new("ar").arg("rcsD").arg(at("h.a")).arg(t.path("h.o")).checked_output();
+        let mut command = incremental_driver(&t, "cc", &[], "out", image);
+        run_linked(command.args(["main.o", "f.o", "g.o", "h.a"].map(at)), &t.path(image))
+    };
+    const GROWN: &str = "x = x * 2 + 1; x = x * 3; x = x * 5 + 2;";
+    for edited in ["f", "h"] {
+        for unrelated in [None, Some("g")] {
+            for name in ["f", "g", "h"] {
+                f(name, "");
+            }
+            let _ = std::fs::remove_file(t.path("out"));
+            link("out");
+            f(edited, GROWN);
+            let grown = expect_route(link("out").1, "replace");
+            if let Some(name) = unrelated {
+                f(name, "x = x + 7;");
+            }
+            let (between, second) = link("out");
+            assert_eq!(between, link("fresh").0, "{edited} {unrelated:?}\n{grown}{second}");
+            f(edited, "");
+            let (output, log) = link("out");
+            assert_eq!(output, link("fresh").0, "{edited} {unrelated:?}\n{second}{log}");
+        }
+    }
+}
+
 /// A function identical code folding put at its twin's address keeps that
 /// address in its unit's debug information when a patch re-places the
 /// unit: it is not a dropped section.
