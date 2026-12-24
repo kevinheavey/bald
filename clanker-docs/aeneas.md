@@ -527,6 +527,24 @@ The suite replaced 379 Kani harnesses:
   Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
   rewrites for a library's variable (`slot_kinds` leaves it out); IFUNCs of the image; sizes; and what the parser of
   `.eh_frame` asks for, which `file_notes` takes as an assumption.
+- The tables of the slots, from the notes of all files. [FirstUses](../verification/aeneas/FirstUses.lean) has the members of a list in the order of
+  their first use, and [SlotPlaces](../verification/aeneas/SlotPlaces.lean) puts slots in a row without gaps.
+  - [ScanEnd](../verification/aeneas/ScanEnd.lean): the result of a file has every note, at its first use, also if a large file was scanned in parts.
+    [ScanLists](../verification/aeneas/ScanLists.lean) proves this for `deduped`, whose two ways to drop repeats are in
+    [ScanRepeats](../verification/aeneas/ScanRepeats.lean) and [DenseRepeats](../verification/aeneas/DenseRepeats.lean).
+  - [GotMerge](../verification/aeneas/GotMerge.lean): `got::merge` leaves the table of the GOT with the old demands and those of the file, whichever of
+    its three ways it takes. It leaves out only IFUNCs that have a slot of their own. [GotRows](../verification/aeneas/GotRows.lean) says what the table
+    holds: one slot for each key, in the order of first use, and `get` finds it.
+  - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `split_direct_slots`, two IFUNC names whose addresses are used have two slots, each slot
+    still has a name of its own, and a name shares a slot only with names of the same IFUNC. The notes on which names are one IFUNC are an
+    assumption: `canonicalize` is not translated yet.
+  - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.
+  - [ImportKinds](../verification/aeneas/ImportKinds.lean): on x86-64, the slot that `outcome` gives an import serves all of its uses (`answered`): a copy
+    or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.
+    Names that nothing defines and protected definitions of the library itself are separate cases.
+    [ImportEntries](../verification/aeneas/ImportEntries.lean): `assemble` enters each import in the tables that its slot needs, in order.
+
+  [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later
@@ -1478,6 +1496,8 @@ and leave Bald's faster code as it is.
 
 | Rust that fails | Functions | Write instead |
 | --- | --- | --- |
+| A branch after a condition that calls a function with a structure of borrows, such as `Resolution` | `outcome` in `bald-layout-dyn-imports` | End the function after the call, and put what follows into a function of its own. The second branch was the one that failed |
+| A closure that changes a captured vector, as an argument of `or_insert_with` | `sparse_imports` | `or_insert` with a value that shows that the entry is new. Aeneas succeeds on the closure, but the Lean is ill-typed |
 | A closure that tests a captured `Option<&T>` twice; `map_or` with a closure that assigns to a captured variable | `build_load_segments`, the loop for placed sections | A `move` closure; a `match` |
 | `entries.iter().zip(symbols).enumerate()` with an `if` in the loop, where `entries` holds borrows | `Batch::write` | A loop over positions, with the two `if`s in inline helper functions |
 | A loop that carries a slice or element taken from inside another shared slice | `resolve_phase1`, `record_and_dedup`, `dedup_comdats` and its `Lookahead` | Carry an index and read the element where it is used |
@@ -1507,6 +1527,8 @@ and leave Bald's faster code as it is.
 
 Small programs with the shapes of these rows translate with the fork's branch `lean-fixes`: `zip` with `enumerate` over borrows, a carried
 slice, pushed elements, `InOrder::next`, `walk_shard`, `file_mask`, `resolve_symbol` and `Cache::resolve`. Try the original code before you rewrite it.
+A long condition in an `if` can copy the rest of the function into each of its branches. Give the condition a name with `let` first:
+that took `classify_executable` from 3,900 lines of Lean to 150. Error texts belong into `#[cold]` functions for the same reason.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
 result, for example for a generic function that receives a closure with a mutable capture.

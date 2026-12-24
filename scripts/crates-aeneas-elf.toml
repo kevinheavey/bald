@@ -1158,6 +1158,168 @@ roots = ["crate::init_priority_of"]
 cases = "InitPrioritiesCases"
 modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"] }
 
+# The table of the GOT: which words it has, in which order and where, and what each file adds to it. Box and allocator are left out.
+[layout-ifunc-aliases]
+labels = true
+roots = ["crate::got::merge", "crate::split_direct_slots", "crate::retain_direct", "bald_iplt_table::_::try_add", "bald_got_types::_::add", "bald_got_types::_::get", "bald_got_types::_::extend_global_addresses", "bald_got_types::_::address_entry"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_iplt_table::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_got_types::_", "bald_reloc_scan::GF_IFUNC", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
+opaque = ["bald_got_key::_::hash", "crate::got::add_site"]
+types = [
+    "bald_gc_edges.parent.ParentWord",
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_name.NameHashKeys",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_input_storage.ArenaAlloc",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+]
+functions = ["got.add_site"]
+cases = "GotTableCases"
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "split", "retained"] }
+
+[layout-ifunc-aliases.models]
+"bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
+"Isize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"anyhow.Error" = "Unit"
+"bald_global_name.ShortBytes" = "Slice Std.U8"
+"core.option.Option.as_deref_mut" = "fun o => match o with | none => ok (none, fun _ => none) | some x => do let (y, back) ← opsderefDerefMutInst.deref_mut x; ok (some y, fun o => o.map back)"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+# The new key is in the map when the entry goes back to it.
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher" = "fun _ _ => ok ⟨[]⟩"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+# The newest entry of a key comes first, and a removed key has none.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
+"std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
+"std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index" = "fun m q => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; match o with | some v => ok v | none => fail .panic"
+"std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+
+# The imports of all files: how each is used, and in which order they come.
+[layout-import-flags]
+labels = true
+roots = ["crate::sparse_imports", "crate::bit"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_layout_dyn_select::_", "bald_reloc_scan::ScanResult"]
+opaque = ["bald_got_key::_::hash"]
+cases = "ImportListsCases"
+modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["listed", "used"] }
+
+[layout-import-flags.models]
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
+"std.collections.hash.map.OccupiedEntry.into_mut" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => ⟨e.entries.set e.place (k, v), e.place⟩)"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+
+# How each import is reached: a word in the GOT, a PLT entry, a copy, or only the loader.
+[layout-dyn-imports]
+labels = true
+roots = ["crate::outcome", "crate::assemble"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_layout_dyn_strings::base::dynamic_metadata", "bald_dso_definitions::DsoSym", "bald_dynamic::SharedObject", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
+opaque = ["bald_layout_types::_::from_indices", "bald_layout_types::_::default", "crate::protected_symbol", "crate::refuse_protected_text_word", "crate::referenced", "crate::plt_count"]
+types = [
+    "bald_args_diagnostics.Diagnostics",
+    "bald_dso_aliases.StrongAliases",
+    "bald_dso_definitions.Definitions",
+    "bald_gc_edges.parent.ParentWord",
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_name.NameHashKeys",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_input_storage.ArenaAlloc",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+    "bald_par.Par",
+]
+functions = [
+    "bald_dynamic.SharedObject.definition",
+    "bald_layout_types.GlobalSet.Insts.CoreDefaultDefault.default",
+    "bald_layout_types.GlobalSet.from_indices",
+    "bald_args_diagnostics.Diagnostics.warn",
+    "protected_symbol",
+    "refuse_protected_text_word",
+    "referenced",
+    "plt_count",
+]
+cases = "ImportEntriesCases"
+modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled"] }
+
+[layout-dyn-imports.models]
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+# The bytes of a name.
+"bald_global_name.ShortBytes" = "Slice Std.U8"
+"bald_global_name.ShortBytes.get" = "fun s => ok s"
+"alloc.rcs.arc.Arc" = "T"
+"core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.Error" = "Unit"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.__private.must_use" = "fun e => ok e"
+"bald_error.implementation.message" = "fun _ => ok ()"
+"bald_error.resolution" = "fun _ => ok ()"
+"bald_error.unsupported" = "fun _ => ok ()"
+
+# What the scan of a file returns: its lists without repeats. The hash of a key only decides where a set stores it.
+[reloc-scan-loop]
+labels = true
+roots = ["crate::demands::_::finish", "crate::demands::_::finish_for_got_merge", "crate::demands::_::extend", "bald_reloc_scan::dedup", "bald_reloc_scan::got_demands::dense_addresses"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_reloc_scan::ScanResult", "bald_reloc_scan::_::deduped", "bald_reloc_scan::dedup", "bald_reloc_scan::got_demands::_"]
+opaque = ["bald_got_key::_::hash"]
+types = ["bald_reloc_scan.import_filter.ImportFilter"]
+functions = ["bald_got_types.bounded_global_prefix"]
+cases = "ScanRepeatsCases"
+modules = { Straight = [], LoopRounds = [], LoopRun = [], FirstUses = [], KeepFirst = [], BitMemory = [], AllPaths = [], ScanRepeats = ["dedup_same"], DenseRepeats = ["classified_same"], ScanLists = ["deduped_same"], ScanEnd = ["extended", "finished", "finished_for_merge"] }
+
+[reloc-scan-loop.models]
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"core.hash.Hasher.write_u32.default" = "fail"
+"core.hash.Hasher.write_u64.default" = "fail"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
+"Isize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
+# The range starts at a place and goes to the end.
+"core.slice.Slice.copy_within" = """
+fun s r at_ => do
+    let first ← opsrangeRangeBoundsRUsizeInst.start_bound r
+    let last ← opsrangeRangeBoundsRUsizeInst.end_bound r
+    match first, last with
+    | .Included lo, .Unbounded =>
+      if lo.val ≤ s.val.length ∧ at_.val + (s.val.length - lo.val) ≤ s.val.length then
+        ok (.from (s.val.setSlice! at_.val (s.val.drop lo.val)) (by simp))
+      else fail .panic
+    | _, _ => fail .undef"""
+
 [reloc-scan-x86-64-classes]
 roots = ["crate::build_rclass", "crate::link_classes"]
 include = ["bald_elf_types::_"]

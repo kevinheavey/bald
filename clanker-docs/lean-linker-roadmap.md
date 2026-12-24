@@ -138,7 +138,8 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
-| [123](#proposed-streams), [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's GOT, PLT and copies, its dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
+| [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
+| [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1897,7 +1898,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-120, 121 and 129 have started. 123, 124 and 125 are approved and start when 120 has pushed the statement of their stage. The others
+120, 121, 123 and 129 have started. 124 and 125 are approved and start when 120 has pushed the statement of their stage. The others
 need a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
@@ -2008,6 +2009,28 @@ hashes of the old names. The loader does not find these names either.
 3. The rest of `Parsed`: that `GnuHash::parse` returns a table that leads to each definition.
 4. `Definitions::keys`, which the claim uses.
 5. `complete`: the parser accepts what the reference reads. Nothing is proved for it yet.
+
+## Stream 123: slots
+
+Prove that Bald's own Rust gives each relocation the GOT word, PLT entry, copy or dynamic relocation that the claim about whole links asks for, in
+every kind of x86-64 output. Stream 86 proves which notes the scan of a file makes. This stream goes on from there.
+
+**Proved**, with both settings of overflow checks. [The notes](aeneas.md#small-crates-from-one-catalog) name the theorems:
+- The result of a file keeps every note of its scan, at its first use.
+- The table of the GOT has exactly the words that the files ask for, one slot for each, in order and without gaps or overlap.
+- An import has the bit of a use if and only if some file uses it so, and the slot that it gets serves all its uses. It enters the tables that its
+  slot needs.
+- Two IFUNC names whose addresses are used get two slots (`split_direct_slots`).
+
+**Assumed**
+- `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
+- `Room`: the GOT is smaller than 2^64 bytes and has fewer than 2^32 - 1 words. A file's lists take at most half of the address space.
+- The flags of the globals cover all of them (`flagged` in `merged`).
+
+**Next**
+1. The rest of the table of IFUNCs (`canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
+2. The sizes of the sections, the places of copies, and which words the loader fills (`base_relative_site`, `symbolic_word_gidx`, `irelative_site`).
+3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 
 ## Stream 119: a short description of a correct program
 
