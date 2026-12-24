@@ -75,38 +75,56 @@ struct Inputs<'a, 'link> {
     canonical_function_word: bool,
 }
 
-/// How one import is reached, from all uses of it.
-#[expect(clippy::wildcard_enum_match_arm)]
+/// Only weak references need the name, and the library that defines it was left out.
+fn unbound_weak(def: &Definition, effective: &FxHashMap<GlobalId, EffectiveDynamic>, global: GlobalId) -> bool {
+    matches!(def, Definition::Dynamic { weak: true, .. })
+        && effective.get(&global).is_some_and(|metadata| metadata.source.dso().is_none())
+}
+
+/// `ImportKind::NotextDirect`: a copy or canonical PLT entry but for a
+/// protected symbol, whose word stays symbolic.
 #[inline(always)]
-fn outcome(par: &bald_par::Par, inputs: Inputs<'_, '_>, global_index: GlobalId) -> Result<Outcome> {
-    let Inputs {
-        files,
-        dsos,
-        resolution,
-        policy,
-        import_flags,
-        effective,
-        weak_aliases,
-        canonical_ifunc_word,
-        canonical_function_word,
-    } = inputs;
-    let mut flags = import_flags[&global_index];
+fn notext_flags(par: &bald_par::Par, inputs: Inputs<'_, '_>, global: GlobalId, mut flags: RefFlags) -> RefFlags {
+    let Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
     if flags.0 & RefFlags::NOTEXT_DIRECT != 0
-        && protected_dso(par, dsos, resolution, effective, global_index, policy, weak_aliases).is_none()
+        && !is_protected(par, dsos, resolution, effective, global, policy, weak_aliases)
     {
-        // `ImportKind::NotextDirect`: a copy or canonical PLT entry
-        // but for a protected symbol, whose word stays symbolic.
         flags.set(RefFlags::DIRECT);
     }
+    flags
+}
+
+/// GNU ld's RISC-V and SPARC executables point a writable word at a
+/// library's IFUNC through a canonical PLT entry: glibc's loader would call
+/// the resolver plus the word's addend.
+#[inline(always)]
+fn ifunc_word_flags(inputs: Inputs<'_, '_>, global: GlobalId, mut flags: RefFlags) -> RefFlags {
+    let Inputs { dsos, resolution, effective, canonical_ifunc_word, .. } = inputs;
     if canonical_ifunc_word
         && flags.0 & (RefFlags::ABS_REF | RefFlags::DIRECT) == RefFlags::ABS_REF
-        && dso_ifunc(dsos, resolution, effective, global_index)
+        && dso_ifunc(dsos, resolution, effective, global)
     {
-        // GNU ld's RISC-V and SPARC executables point a writable word at a
-        // library's IFUNC through a canonical PLT entry: glibc's
-        // loader would call the resolver plus the word's addend.
         flags.set(RefFlags::DIRECT);
     }
+    flags
+}
+
+/// How one import is reached, from all uses of it.
+#[inline(always)]
+fn outcome(par: &bald_par::Par, inputs: Inputs<'_, '_>, global: GlobalId) -> Result<Outcome> {
+    let flags = notext_flags(par, inputs, global, inputs.import_flags[&global]);
+    let flags = ifunc_word_flags(inputs, global, flags);
+    provided_outcome(par, inputs, global, flags)
+}
+
+#[inline(always)]
+fn provided_outcome(
+    par: &bald_par::Par,
+    inputs: Inputs<'_, '_>,
+    global_index: GlobalId,
+    flags: RefFlags,
+) -> Result<Outcome> {
+    let Inputs { resolution, policy, effective, .. } = inputs;
     let global = &resolution.globals[global_index.index()];
     // A weak reference that no retained library answers (the
     // --as-needed one defining it was left out) is unbound. A
@@ -114,144 +132,209 @@ fn outcome(par: &bald_par::Par, inputs: Inputs<'_, '_>, global_index: GlobalId) 
     // an unbound `name@VER` is an error even when weak, as in lld
     // and GNU ld; otherwise an executable treats it as if nothing
     // defined it.
-    let unbound_weak = matches!(global.def, Definition::Dynamic { weak: true, .. })
-        && effective.get(&global_index).is_some_and(|metadata| metadata.source.dso().is_none());
-    if (unbound_weak || matches!(global.def, Definition::WeakUndef)) && global.name().contains(&b'@') {
-        return Err(bald_error::resolution(format!(
-            "undefined symbol: {} (no needed library provides it)",
-            String::from_utf8_lossy(global.name())
-        )));
+    let weak_undef = matches!(global.def, Definition::WeakUndef);
+    let unbound_weak = unbound_weak(&global.def, effective, global_index);
+    let versioned = (unbound_weak || weak_undef) && global.name().contains(&b'@');
+    if versioned {
+        return Err(no_provider(global.name()));
     }
-    if !policy.lld && !policy.shared && matches!(global.def, Definition::WeakUndef) && global.strong_ref().is_some() {
+    let missing = !policy.lld && !policy.shared && weak_undef && global.strong_ref().is_some();
+    if missing {
         return Ok(Outcome::Import {
             got: flags.got(),
             slot: if flags.plt_call() { Slot::Plt { canonical: false } } else { Slot::None },
         });
     }
-    if matches!(global.def, Definition::WeakUndef)
-        && (global.strong_ref().is_none() || policy.lld || !policy.arch.is_x86_family())
-        || (unbound_weak && !policy.shared)
-    {
+    let undefined = weak_undef && (global.strong_ref().is_none() || policy.lld || !policy.arch.is_x86_family())
+        || (unbound_weak && !policy.shared);
+    if undefined {
         // An executable calling a weak name the loader may still
         // bind gets a PLT entry for the call, as with ld and lld. It
         // is not canonical: the symbol's link-time value stays 0, so
         // `if (&hook)` still reads the loader's answer.
-        if policy.pie && policy.arch == Arch::X86 && flags.direct() && flags.abs_ref() && !flags.plt_call() {
+        let word = policy.pie && policy.arch == Arch::X86 && flags.direct() && flags.abs_ref() && !flags.plt_call();
+        if word {
             return Ok(Outcome::Import { got: flags.got(), slot: Slot::AbsImport });
         }
-        if !policy.shared && (flags.direct() || flags.plt_call()) {
+        let call = !policy.shared && (flags.direct() || flags.plt_call());
+        if call {
             return Ok(Outcome::Import { got: flags.got(), slot: Slot::Plt { canonical: false } });
         }
         return Ok(if flags.got() { Outcome::Got } else { Outcome::Skip });
     }
-    let mut untyped = false;
-    let (symbol_type, size, is_import) = match dynamic_metadata(global_index, resolution, effective) {
-        Some(metadata) => {
-            // GNU warns only for a provided untyped definition with no PLT call.
-            untyped = !policy.lld
-                && metadata.source.dso().is_some()
-                && !flags.plt_call()
-                && metadata.sym_type == STT_NOTYPE
-                && metadata.size == 0;
-            (metadata.sym_type, metadata.size, true)
+    match import_kind(inputs, global_index, flags) {
+        Some(kind) => typed_outcome(par, inputs, global_index, flags, kind),
+        None => Ok(Outcome::Skip),
+    }
+}
+
+#[cold]
+fn no_provider(name: &[u8]) -> anyhow::Error {
+    let name = String::from_utf8_lossy(name);
+    bald_error::resolution(format!("undefined symbol: {name} (no needed library provides it)"))
+}
+
+/// What the definition of an import says of it.
+#[derive(Clone, Copy)]
+struct Kind {
+    symbol_type: u8,
+    size: u64,
+    is_import: bool,
+    untyped: bool,
+}
+
+#[inline(always)]
+fn import_kind(inputs: Inputs<'_, '_>, global: GlobalId, flags: RefFlags) -> Option<Kind> {
+    let Inputs { files, resolution, policy, effective, .. } = inputs;
+    if let Some(metadata) = dynamic_metadata(global, resolution, effective) {
+        // GNU warns only for a provided untyped definition with no PLT call.
+        let untyped = !policy.lld
+            && metadata.source.dso().is_some()
+            && !flags.plt_call()
+            && metadata.sym_type == STT_NOTYPE
+            && metadata.size == 0;
+        return Some(Kind { symbol_type: metadata.sym_type, size: metadata.size, is_import: true, untyped });
+    }
+    let (symbol_type, size) = match resolution.globals[global.index()].def {
+        Definition::Section(reference) => {
+            let symbol = &files[reference.file.index()].symbols[reference.sym.index()];
+            (symbol.sym_type(), symbol.st_size)
         }
-        None => match global.def {
-            Definition::Section(reference) => {
-                let symbol = &files[reference.file.index()].symbols[reference.sym.index()];
-                (symbol.sym_type(), symbol.st_size, false)
-            }
-            Definition::Common { size, .. } => (STT_OBJECT, size, false),
-            // A script or --defsym symbol a shared library
-            // exports is as interposable as an object's: its GOT slot is the
-            // loader's to fill.
-            Definition::LinkerDefined | Definition::Absolute { .. } => (STT_NOTYPE, 0, false),
-            Definition::WeakUndef
-            | Definition::DeferredUndef
-            | Definition::Dynamic { .. }
-            | Definition::DiscardedCommon { .. } => return Ok(Outcome::Skip),
-        },
+        Definition::Common { size, .. } => (STT_OBJECT, size),
+        // A script or --defsym symbol a shared library
+        // exports is as interposable as an object's: its GOT slot is the
+        // loader's to fill.
+        Definition::LinkerDefined | Definition::Absolute { .. } => (STT_NOTYPE, 0),
+        Definition::WeakUndef
+        | Definition::DeferredUndef
+        | Definition::Dynamic { .. }
+        | Definition::DiscardedCommon { .. } => return None,
     };
+    Some(Kind { symbol_type, size, is_import: false, untyped: false })
+}
+
+#[inline(always)]
+fn typed_outcome(
+    par: &bald_par::Par,
+    inputs: Inputs<'_, '_>,
+    global_index: GlobalId,
+    mut flags: RefFlags,
+    kind: Kind,
+) -> Result<Outcome> {
+    let Inputs { resolution, policy, canonical_function_word, .. } = inputs;
+    let Kind { symbol_type, is_import, untyped, .. } = kind;
     let word_only = canonical_function_word && flags.abs_ref() && !flags.direct();
     if canonical_function_word && is_import && symbol_type == STT_FUNC && flags.abs_ref() {
         flags.set(RefFlags::DIRECT);
     }
-    if policy.shared
-        && !policy.lld
-        && !is_import
-        && global.visibility() == 3
-        && (symbol_type == STT_OBJECT || symbol_type == STT_FUNC && policy.arch.is_x86_family())
-    {
+    // GNU ld binds a protected symbol of a shared library in the library itself.
+    let bound_here =
+        policy.shared && !policy.lld && !is_import && resolution.globals[global_index.index()].visibility() == 3;
+    if bound_here && (symbol_type == STT_OBJECT || symbol_type == STT_FUNC && policy.arch.is_x86_family()) {
         flags.0 &= !RefFlags::GOT;
     }
     if flags.tls() {
         return Ok(Outcome::Skip);
     }
-    if policy.shared && !policy.lld && !is_import && global.visibility() == 3 && symbol_type == STT_FUNC {
+    if bound_here && symbol_type == STT_FUNC {
         flags.0 &= !RefFlags::PLT_CALL;
     }
-    if flags.0 & RefFlags::TEXT_WORD != 0
+    let slot = import_slot(par, inputs, global_index, kind, flags, word_only)?;
+    Ok(if untyped { Outcome::Untyped { got: flags.got(), slot } } else { Outcome::Import { got: flags.got(), slot } })
+}
+
+/// The slot that these uses of an import need, apart from its word in the GOT.
+#[inline(always)]
+fn import_slot(
+    par: &bald_par::Par,
+    inputs: Inputs<'_, '_>,
+    global: GlobalId,
+    kind: Kind,
+    flags: RefFlags,
+    word_only: bool,
+) -> Result<Slot> {
+    let Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
+    let Kind { symbol_type, is_import, .. } = kind;
+    let needs_copy = flags.0 & RefFlags::TEXT_WORD != 0
         && !(!policy.lld && protected::gnu(policy.arch).copy_with_warning)
         && is_import
-        && !(policy.lld && policy.ignore_data_address_equality && symbol_type == STT_OBJECT)
-    {
-        refuse_protected_text_word(par, dsos, resolution, effective, global_index, policy, weak_aliases)?;
+        && !(policy.lld && policy.ignore_data_address_equality && symbol_type == STT_OBJECT);
+    if needs_copy {
+        refuse_protected_text_word(par, dsos, resolution, effective, global, policy, weak_aliases)?;
     }
-    let slot = if policy.shared {
-        classify_shared(global.name(), symbol_type, is_import, flags)?
-    } else if policy.pie && policy.arch.is_sh4() && !flags.direct() {
+    if policy.shared {
+        classify_shared(resolution.globals[global.index()].name(), symbol_type, is_import, flags)
+    } else {
+        executable_slot(par, inputs, global, kind, flags, word_only)
+    }
+}
+
+#[inline(always)]
+fn executable_slot(
+    par: &bald_par::Par,
+    inputs: Inputs<'_, '_>,
+    global: GlobalId,
+    Kind { symbol_type, size, is_import, .. }: Kind,
+    flags: RefFlags,
+    word_only: bool,
+) -> Result<Slot> {
+    let Inputs { resolution, policy, .. } = inputs;
+    let r12_plt = policy.pie && policy.arch.is_sh4() && !flags.direct();
+    if r12_plt {
         // An SH-4 PIE's PLT reaches its slots through r12, which only
         // PIC callers set up, so no address may lead into it: an
         // address is a symbolic dynamic relocation instead (mold's
         // DYNREL), and a call gets an ordinary PLT entry.
-        if flags.plt_call() {
+        let word = (flags.abs_ref() || flags.size()) && is_import;
+        return Ok(if flags.plt_call() {
             Slot::Plt { canonical: false }
-        } else if (flags.abs_ref() || flags.size()) && is_import {
+        } else if word {
             Slot::AbsImport
         } else {
             Slot::None
-        }
-    } else if flags.direct() || flags.plt_call() || flags.abs_ref() {
-        let slot =
-            classify_executable(ImportCandidate { name: global.name(), symbol_type, size, flags, is_import }, policy)?;
-        match slot {
-            // An i386 PIE's PLT entries require %ebx. The scanner
-            // leaves PC32 imports to the loader; remaining direct
-            // demands (PC16/PC8/GOTOFF) cannot use that path or PLT.
-            Slot::Plt { .. } if policy.pie && policy.arch == Arch::X86 && flags.direct() => {
-                bail!("symbol '{}' cannot be preempted; recompile with -fPIE", String::from_utf8_lossy(global.name()))
-            }
-            Slot::Copy
-                if policy.lld
-                    && policy.noinhibit_exec
-                    && !policy.ignore_data_address_equality
-                    && protected_dso(par, dsos, resolution, effective, global_index, policy, weak_aliases)
-                        .is_some() =>
-            {
-                recover_direct(
-                    policy,
-                    flags,
-                    format!("cannot preempt protected data symbol `{}`", String::from_utf8_lossy(global.name())),
-                )?
-            }
-            Slot::Plt { canonical: true } => canonical_unless_protected(
-                par,
-                dsos,
-                resolution,
-                effective,
-                (global_index, flags, word_only),
-                policy,
-                weak_aliases,
-            )?,
-            slot => slot,
-        }
-    } else if flags.size() && is_import {
-        // Only a SIZE relocation names it: the loader reads the
+        });
+    }
+    let used = flags.direct() || flags.plt_call() || flags.abs_ref();
+    if !used {
+        // A SIZE relocation alone names it: the loader reads the
         // definition's size, wherever that lives.
-        Slot::AbsImport
-    } else {
-        Slot::None
-    };
-    Ok(if untyped { Outcome::Untyped { got: flags.got(), slot } } else { Outcome::Import { got: flags.got(), slot } })
+        let size_only = flags.size() && is_import;
+        return Ok(if size_only { Slot::AbsImport } else { Slot::None });
+    }
+    let ebx_plt = policy.pie && policy.arch == Arch::X86 && flags.direct();
+    let warns = policy.lld && policy.noinhibit_exec && !policy.ignore_data_address_equality;
+    let name = resolution.globals[global.index()].name();
+    match classify_executable(ImportCandidate { name, symbol_type, size, flags, is_import }, policy)? {
+        // An i386 PIE's PLT entries require %ebx. The scanner
+        // leaves PC32 imports to the loader; remaining direct
+        // demands (PC16/PC8/GOTOFF) cannot use that path or PLT.
+        Slot::Plt { .. } if ebx_plt => Err(needs_pie_code(name)),
+        Slot::Copy if warns => copy_unless_protected(par, inputs, global, flags),
+        Slot::Plt { canonical: true } => canonical_unless_protected(par, inputs, (global, flags, word_only)),
+        slot @ (Slot::RecoveredDirect { .. } | Slot::None | Slot::Plt { .. } | Slot::Copy | Slot::AbsImport) => {
+            Ok(slot)
+        }
+    }
+}
+
+#[cold]
+fn needs_pie_code(name: &[u8]) -> anyhow::Error {
+    let name = String::from_utf8_lossy(name);
+    anyhow::anyhow!("symbol '{name}' cannot be preempted; recompile with -fPIE")
+}
+
+/// Under `--noinhibit-exec`, LLD warns of protected data and leaves its address to the loader.
+fn copy_unless_protected(
+    par: &bald_par::Par,
+    inputs: Inputs<'_, '_>,
+    global: GlobalId,
+    flags: RefFlags,
+) -> Result<Slot> {
+    let Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
+    if !is_protected(par, dsos, resolution, effective, global, policy, weak_aliases) {
+        return Ok(Slot::Copy);
+    }
+    recover_direct(policy, flags, protected_data(resolution.globals[global.index()].name()))
 }
 
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
@@ -292,6 +375,31 @@ pub fn classify<'link>(
     // Each import needs two hash lookups: classify in parallel, assemble serially.
     let outcomes: Vec<Result<Outcome>> =
         par.iter(import_order).map_par(|par, &global_index| outcome(par, inputs, global_index)).collect();
+    assemble(files, resolution, policy.diagnostics, import_order, outcomes)
+}
+
+/// How many imports get a PLT entry, for one allocation.
+fn plt_count(outcomes: &[Result<Outcome>]) -> usize {
+    outcomes
+        .iter()
+        .filter(|outcome| {
+            matches!(
+                outcome,
+                Ok(Outcome::Import { slot: Slot::Plt { .. } | Slot::RecoveredDirect { plt_call: true }, .. }
+                    | Outcome::Untyped { slot: Slot::Plt { .. } | Slot::RecoveredDirect { plt_call: true }, .. })
+            )
+        })
+        .count()
+}
+
+/// The tables of all imports, in import order.
+fn assemble(
+    files: &[FileRef],
+    resolution: &Resolution<'_>,
+    diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
+    import_order: &[GlobalId],
+    outcomes: Vec<Result<Outcome>>,
+) -> Result<ClassifiedImports> {
     let mut imports = ClassifiedImports {
         recovered_direct: Vec::new(),
         plt_syms: Vec::new(),
@@ -301,26 +409,15 @@ pub fn classify<'link>(
         abs_imports: Vec::new(),
     };
     let mut canonical = Vec::new();
-    let plt_count = outcomes
-        .iter()
-        .filter(|outcome| {
-            matches!(
-                outcome,
-                Ok(Outcome::Import { slot: Slot::Plt { .. } | Slot::RecoveredDirect { plt_call: true }, .. }
-                    | Outcome::Untyped { slot: Slot::Plt { .. } | Slot::RecoveredDirect { plt_call: true }, .. })
-            )
-        })
-        .count();
-    imports.plt_syms.reserve(plt_count);
+    imports.plt_syms.reserve(plt_count(&outcomes));
+    let globals = resolution.globals.len();
     for (&global_index, outcome) in import_order.iter().zip(outcomes) {
-        let outcome = outcome.map_err(|error| referenced(files, resolution, global_index, error))?;
-        if matches!(outcome, Outcome::Untyped { .. })
-            && let Some(diagnostics) = policy.diagnostics
-        {
-            diagnostics.warn(format_args!(
-                "type and size of dynamic symbol `{}' are not defined",
-                String::from_utf8_lossy(resolution.globals[global_index.index()].name())
-            ));
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(error) => return Err(referenced(files, resolution, global_index, error)),
+        };
+        if matches!(outcome, Outcome::Untyped { .. }) {
+            warn_untyped(diagnostics, resolution, global_index);
         }
         let (got, slot) = match outcome {
             Outcome::Skip => continue,
@@ -329,8 +426,20 @@ pub fn classify<'link>(
         };
         file_import(&mut imports, &mut canonical, global_index, got, slot)?;
     }
-    imports.canonical_plts = GlobalSet::from_indices(canonical, resolution.globals.len());
+    imports.canonical_plts = GlobalSet::from_indices(canonical, globals);
     Ok(imports)
+}
+
+#[cold]
+fn warn_untyped(
+    diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
+    resolution: &Resolution<'_>,
+    global: GlobalId,
+) {
+    if let Some(diagnostics) = diagnostics {
+        let name = String::from_utf8_lossy(resolution.globals[global.index()].name());
+        diagnostics.warn(format_args!("type and size of dynamic symbol `{name}' are not defined"));
+    }
 }
 
 /// Enter one import in the tables that its uses ask for. `canonical` gets
@@ -433,6 +542,19 @@ fn protected_dso<'d, 'link>(
 }
 
 #[cold]
+fn is_protected<'link>(
+    par: &bald_par::Par,
+    dsos: &[bald_dynamic::SharedObject<'link>],
+    resolution: &Resolution<'link>,
+    effective: &FxHashMap<GlobalId, EffectiveDynamic>,
+    global_index: GlobalId,
+    policy: ImportPolicy<'_>,
+    weak_aliases: &bald_dso_aliases::StrongAliases<'link>,
+) -> bool {
+    protected_symbol(par, dsos, resolution, effective, global_index, policy, weak_aliases).is_some()
+}
+
+#[cold]
 fn protected_symbol<'d, 'link>(
     par: &bald_par::Par,
     dsos: &'d [bald_dynamic::SharedObject<'link>],
@@ -478,18 +600,29 @@ fn dso_ifunc(
         .is_some_and(|(_, symbol)| symbol.sym_type == STT_GNU_IFUNC && !symbol.protected)
 }
 
+#[cold]
+fn protected_address(name: &[u8], library: &str) -> String {
+    let name = String::from_utf8_lossy(name);
+    format!(
+        "cannot preempt symbol `{name}': non-PIC code takes the address of a protected function in {library} \
+         (recompile with -fPIC)"
+    )
+}
+
+#[cold]
+fn protected_data(name: &[u8]) -> String {
+    format!("cannot preempt protected data symbol `{}`", String::from_utf8_lossy(name))
+}
+
 /// A protected function binds locally in its library. Address-taking code
 /// must not publish a different PLT address; call-only references can use an
 /// ordinary entry. LLD's explicit address-equality waiver remains available.
-fn canonical_unless_protected<'link>(
+fn canonical_unless_protected(
     par: &bald_par::Par,
-    dsos: &[bald_dynamic::SharedObject<'link>],
-    resolution: &Resolution<'link>,
-    effective: &FxHashMap<GlobalId, EffectiveDynamic>,
+    inputs: Inputs<'_, '_>,
     (global_index, flags, word_only): (GlobalId, RefFlags, bool),
-    policy: ImportPolicy<'_>,
-    weak_aliases: &bald_dso_aliases::StrongAliases<'link>,
 ) -> Result<Slot> {
+    let Inputs { dsos, resolution, policy, effective, weak_aliases, .. } = inputs;
     let name = resolution.globals[global_index.index()].name();
     let Some(dso) = protected_dso(par, dsos, resolution, effective, global_index, policy, weak_aliases) else {
         return Ok(Slot::Plt { canonical: true });
@@ -503,16 +636,7 @@ fn canonical_unless_protected<'link>(
     if !takes_address(flags, policy.arch) {
         return Ok(Slot::Plt { canonical: false });
     }
-    recover_direct(
-        policy,
-        flags,
-        format!(
-            "cannot preempt symbol `{}': non-PIC code takes the address of a protected function \
-         in {} (recompile with -fPIC)",
-            String::from_utf8_lossy(name),
-            dso.name
-        ),
-    )
+    recover_direct(policy, flags, protected_address(name, &dso.name))
 }
 
 fn classify_shared(name: &[u8], symbol_type: u8, is_import: bool, flags: RefFlags) -> Result<Slot> {
@@ -535,15 +659,9 @@ fn classify_shared(name: &[u8], symbol_type: u8, is_import: bool, flags: RefFlag
 
 fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>) -> Result<Slot> {
     let arch = policy.arch;
-    if candidate.is_import && candidate.symbol_type == STT_TLS && candidate.flags.direct() {
-        return recover_direct(
-            policy,
-            candidate.flags,
-            format!(
-                "cannot refer directly to shared thread-local symbol `{}' from an executable (recompile with -fPIC)",
-                String::from_utf8_lossy(candidate.name)
-            ),
-        );
+    let thread_local = candidate.is_import && candidate.symbol_type == STT_TLS && candidate.flags.direct();
+    if thread_local {
+        return recover_direct(policy, candidate.flags, direct_thread_local(candidate.name));
     }
     // ppc64 code reaches data through `.toc` pointers, and ppc32 `-fPIC`
     // code through `.got2` ones, which take symbolic relocations as a GOT
@@ -563,22 +681,19 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
         && candidate.flags.direct()
         && !candidate.flags.plt_call()
         && !policy.lld;
-    if untyped || candidate.symbol_type == STT_OBJECT && copied {
-        if candidate.size == 0 && policy.lld {
-            bail!(
-                "cannot copy-relocate zero-sized object {} from a shared library",
-                String::from_utf8_lossy(candidate.name)
-            );
-        }
-        Ok(Slot::Copy)
-    } else if arch == Arch::Ppc64V1 || (pointers && !candidate.flags.direct()) {
+    let copied = untyped || candidate.symbol_type == STT_OBJECT && copied;
+    let descriptors = arch == Arch::Ppc64V1 || (pointers && !candidate.flags.direct());
+    let writable = !candidate.flags.direct()
+        && (arch.is_x86_family() || symbolic_writable_words(arch) && candidate.flags.abs_ref());
+    if copied {
+        let empty = candidate.size == 0 && policy.lld;
+        if empty { Err(empty_copy(candidate.name)) } else { Ok(Slot::Copy) }
+    } else if descriptors {
         // ELFv1 function pointers are descriptors, not call stubs. Other
         // PowerPC writable pointer words remain loader-bound; read-only
         // direct ELFv2 references use the TOC-independent canonical twin.
         Ok(if candidate.flags.plt_call() { Slot::Plt { canonical: false } } else { Slot::None })
-    } else if !candidate.flags.direct()
-        && (arch.is_x86_family() || symbolic_writable_words(arch) && candidate.flags.abs_ref())
-    {
+    } else if writable {
         // GNU ld's x86 rule, and lld's on every target: a pointer in
         // writable data is no reason for a canonical stub (that would break
         // pointer equality with a DSO binding its protected functions
@@ -589,26 +704,18 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
         // Direct too, which keeps its canonical stub.
         Ok(if candidate.flags.plt_call() { Slot::Plt { canonical: false } } else { Slot::AbsImport })
     } else {
-        if candidate.is_import
+        let unknown = candidate.is_import
             && candidate.symbol_type == STT_NOTYPE
             && candidate.flags.direct()
             && !candidate.flags.plt_call()
-            && !(arch == Arch::M68k || arch.is_sh4())
-        {
+            && !(arch == Arch::M68k || arch.is_sh4());
+        if unknown {
             // Neither a function, whose canonical PLT entry would stand in
             // for it, nor an object to copy: a PLT entry would hand the code
             // its stub's bytes for the data. lld refuses it too (GNU ld
             // copies zero bytes). m68k and SH-4 non-PIC code calls through
             // absolute addresses, which GNU ld (and so bald) accepts.
-            return recover_direct(
-                policy,
-                candidate.flags,
-                format!(
-                    "cannot refer directly to `{}', which its shared library defines without a \
-                 type, from an executable (recompile with -fPIC)",
-                    String::from_utf8_lossy(candidate.name)
-                ),
-            );
+            return recover_direct(policy, candidate.flags, direct_untyped(candidate.name));
         }
         // Address-taking references need a process-wide canonical stub. GNU's
         // RISC-V, LoongArch, s390x, m68k and SH-4 backends publish one for
@@ -617,6 +724,27 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
         // a hidden alias (GNU ld PR 34151); Bald does not.
         Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })
     }
+}
+
+#[cold]
+fn direct_thread_local(name: &[u8]) -> String {
+    let name = String::from_utf8_lossy(name);
+    format!("cannot refer directly to shared thread-local symbol `{name}' from an executable (recompile with -fPIC)")
+}
+
+#[cold]
+fn direct_untyped(name: &[u8]) -> String {
+    let name = String::from_utf8_lossy(name);
+    format!(
+        "cannot refer directly to `{name}', which its shared library defines without a type, from an executable \
+         (recompile with -fPIC)"
+    )
+}
+
+#[cold]
+fn empty_copy(name: &[u8]) -> anyhow::Error {
+    let name = String::from_utf8_lossy(name);
+    anyhow::anyhow!("cannot copy-relocate zero-sized object {name} from a shared library")
 }
 
 /// Does an executable's reference take an import's address, so that only a
