@@ -482,7 +482,9 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   records that the reference decodes, and their largest symbol, as [compact](../verification/aeneas/CrelCompact.lean) or
   [full](../verification/aeneas/CrelRows.lean) rows. [CrelAddends](../verification/aeneas/CrelAddends.lean): if a table has no addends, it
   reads them from the section as `implicitWord` does.
-* `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
+* `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). The hash of a name is part of the parser's
+  translation. It exists for [a name of any length](../verification/aeneas/NameTotal.lean) and depends on nothing but its bytes and the keys of the link
+  ([names_hold](../verification/aeneas/ParseIndexed.lean)). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
   4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
   what the parser would compute. It knows a file by its size and by hashes of its symbols and section names, so this cannot hold
@@ -502,7 +504,8 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   section, the decoder returns as many bytes as the header says, and fails only for a stream that the reference refuses too. The
   rest is proved: the CREL decoders refuse only [tables](../verification/aeneas/CrelReturns.lean) and
   [addends](../verification/aeneas/CrelWords.lean) that the reference refuses, and [the check of the rows](../verification/aeneas/RowCheck.lean)
-  fails only for a row behind the section or with a symbol that does not exist. If it succeeds, there is no such row (`checked_rows`). `Texts` assumes that `nul_len` finds the first zero byte.
+  fails only for a row behind the section or with a symbol that does not exist. If it succeeds, there is no such row (`checked_rows`).
+  The end of a name is the first zero byte: a model of `nul_len` says so, and [SimdScan](../verification/aeneas/SimdScan.lean) proves it for both versions of that function.
   [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves it for `parse_for_link`, which decompresses sections. `Restores` has what it
   assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, the check of streams that are kept
   for later finds one of these, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
@@ -510,8 +513,8 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
-  inside the table; this was checked by reading them. Every link meets these: reading flags of the link, name hashes, the byte searches
-  for zero and `@`, the size of the thread pool, sizes of types and casts of slices. Others are only for some links: the relink cache,
+  inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
+  for `@`, the size of the thread pool, sizes of types and casts of slices. Others are only for some links: the relink cache,
   the classifier of a version script, parallel searches in objects with over 4 MiB of names or 65,536 relocations, one decoder of
   compressed sections, one error message and turning a slice for big-endian addends. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from

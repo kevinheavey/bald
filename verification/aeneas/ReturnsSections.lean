@@ -136,7 +136,7 @@ theorem lazy_returns {k} : Returns (bald_input_section_classify.section_name_is_
   split <;> exact value
 
 theorem measure_returns {l : Slice Shdr} {names : Slice Std.U8} {k} {s : NameScan} (at_ : Measured l names k s) (lt : k < l.val.length)
-    (inside : (l.val[k]).sh_name.val < names.val.length) : Returns (NameScan.measure_next (σ := σ) s) := by
+    (inside : (l.val[k]).sh_name.val < names.val.length) : Returns (NameScan.measure_next s) := by
   obtain ⟨rfl,rfl,rfl,_,wide⟩ := at_
   have room := s.sections.property
   unfold NameScan.measure_next
@@ -190,7 +190,7 @@ theorem next_returns {T : Type} {l : Slice T} {k it} (at_ : Before l k it) : Ret
 theorem step_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns} {k} (gnu : policy.lld = false)
     (small : l.val.length * 64 ≤ Std.Usize.max) (few : l.val.length < 4294967296)
     (at_ : Before l k it) (seen : Seen l.val k s) (measured_ : Measured l names k ns) :
-    Returns (walk_sections_loop.body (σ := σ) nm d e l names policy it back s ns) := by
+    Returns (walk_sections_loop.body nm d e l names policy it back s ns) := by
   have groups : s.groups.val.length ≤ k := by
     rw [← List.length_map (·.val),seen.groups (by omega)]
     exact (List.length_filter_le _ _).trans (by simp)
@@ -237,11 +237,11 @@ theorem step_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s n
       over ins _i
       through
 
-theorem loop_returns (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns} (gnu : policy.lld = false)
+theorem loop_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns} (gnu : policy.lld = false)
     (one : OneExtra l.val) (small : l.val.length * 64 ≤ Std.Usize.max) (few : l.val.length < 4294967296)
     (short : names.val.length < 4294967295)
     (at_ : Before l 0 it) (seen : Seen l.val 0 s) (measured_ : Measured l names 0 ns) :
-    Returns (walk_sections_loop (σ := σ) it back nm d e l names policy s ns) := by
+    Returns (walk_sections_loop it back nm d e l names policy s ns) := by
   unfold walk_sections_loop
   refine looped (fun a => ∃ k, Before l k a.1 ∧ Seen l.val k a.2.2.1 ∧ Measured l names k a.2.2.2 ∧
       ∀ (j : Nat) x, j < k → l.val[j]? = some x → Checked names x) (fun a => l.val.length - a.1.iter.i) ?_ ?_ _
@@ -250,7 +250,7 @@ theorem loop_returns (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names
     exact step_returns gnu small few at_ seen measured_
   · rintro ⟨it,back,s,ns⟩ y ⟨k,at_,seen,measured_,old⟩ run
     obtain ⟨it1,b1,s1,n1,e1,lt,at',seen',old'⟩ | ⟨_,e1,_⟩ := steps_ok one at_ seen old run
-    · obtain ⟨it2,b2,s2,n2,e2,_,_,measured'⟩ | ⟨_,e2,_⟩ := step_refuses texts gnu short at_ measured_ run
+    · obtain ⟨it2,b2,s2,n2,e2,_,_,measured'⟩ | ⟨_,e2,_⟩ := step_refuses gnu short at_ measured_ run
       · cases e1
         cases e2
         refine ⟨⟨k+1,at',seen',measured',old'⟩,?_⟩
@@ -261,7 +261,8 @@ theorem loop_returns (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names
       · cases e1.symm.trans e2
     · cases e1
 
-theorem walk_returns (texts : Texts σ) {storage} {nm : Str} {headers policy} (gnu : policy.lld = false)
+omit [Calls σ] [Quiet σ] in
+theorem walk_returns {storage} {nm : Str} {headers policy} (gnu : policy.lld = false)
     (one : OneExtra headers.sections.val) (small : headers.sections.val.length * 64 ≤ Std.Usize.max)
     (few : headers.sections.val.length < 4294967296) (short : headers.shstrtab.val.length < 4294967295) :
     Returns (walk_sections (σ := σ) storage nm headers policy) := by
@@ -286,7 +287,7 @@ theorem walk_returns (texts : Texts σ) {storage} {nm : Str} {headers policy} (g
   cases same first
   refine step value fun it start => ?_
   cases same start
-  exact loop_returns texts gnu one small few short ⟨rfl,rfl⟩
+  exact loop_returns gnu one small few short ⟨rfl,rfl⟩
     (by constructor <;> intros <;> first | omega | contradiction | simp [alloc.vec.Vec.new]) measured_
 
 omit [Foreign σ] [Calls σ] [Quiet σ] in
@@ -320,12 +321,13 @@ theorem repair_returns {storage} {l : Slice Shdr} : Returns (bald_input_scan.nor
       omega
     · cases e
 
-theorem scan_sections_returns (texts : Texts σ) {storage} {nm : Str} {headers policy} (gnu : policy.lld = false)
+omit [Calls σ] [Quiet σ] in
+theorem scan_sections_returns {storage} {nm : Str} {headers policy} (gnu : policy.lld = false)
     (one : OneExtra headers.sections.val) (small : headers.sections.val.length * 64 ≤ Std.Usize.max)
     (few : headers.sections.val.length < 4294967296) (short : headers.shstrtab.val.length < 4294967295) :
     Returns (scan_sections (σ := σ) storage nm headers policy) := by
   unfold scan_sections
-  refine step (walk_returns texts gnu one small few short) fun r walk => ?_
+  refine step (walk_returns gnu one small few short) fun r walk => ?_
   refine step branch fun cf go => ?_
   cases cf with
   | Break _ => through
@@ -350,6 +352,6 @@ theorem scan_sections_returns (texts : Texts σ) {storage} {nm : Str} {headers p
       obtain ⟨x',a,ea⟩ := back a
       obtain ⟨y',b,eb⟩ := back b
       exact one i j x' y' a b (ea ▸ c) (eb ▸ d)
-    exact step (walk_returns texts gnu one' (by dsimp only; omega) (by dsimp only; omega) short) fun _ _ => value
+    exact step (walk_returns gnu one' (by dsimp only; omega) (by dsimp only; omega) short) fun _ _ => value
 
 end bald_input_parse

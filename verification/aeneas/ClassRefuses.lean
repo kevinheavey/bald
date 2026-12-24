@@ -72,6 +72,7 @@ theorem index_mut_keeps {T : Type} {s : Slice T} {i} : Every (Slice.index_mut_us
   exact .step fun _ _ => .value fun w => by simp
 
 set_option maxHeartbeats 4000000 in
+omit [Calls σ] in
 theorem range_step_tells {a b c slots tables e lz first nm sections names lengths hinter hints sum n} {it : Enumerate (IterMut SectionClass)} {back}
     (size : it.iter.slice.val.length = n) (keeps : Keeps n back) :
     Every (classify_range_loop.body (σ := σ) a b c slots tables e lz first nm sections names lengths it back hinter hints sum)
@@ -130,6 +131,7 @@ structure Chunked (σ : Type) [Foreign σ] [Calls σ] : Prop where
   chunks : ∀ {par q per classes hints r}, classify_chunks (σ := σ) par q per classes hints = ok r →
     (∀ e, r.1 = .Err e → Unordered q.names.sections) ∧ r.2.1.val.length = classes.val.length
 
+omit [Calls σ] in
 theorem range_tells {q : Inputs (σ := σ)} {first classes hints} :
     Every (classify_range (σ := σ) q first classes hints) fun r =>
       (∀ e, r.1 = .Err e → Unordered q.names.sections) ∧ r.2.1.val.length = classes.val.length := by

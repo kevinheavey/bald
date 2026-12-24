@@ -26,4 +26,7 @@ def LookupPast := found 5#u32
 def LookupHash := hashed 1#u32 [120#u8]
 def LookupLength := match (name_key keys table).match with | .ok (n,_,_) => some n.val | _ => none
 
+/-- A name of three words has no fourth one. -/
+def LookupWords := match (name_key keys (Array.to_slice (Array.repeat 24#usize 120#u8))).match with | .ok (n,_,_) => some n.val | _ => none
+
 end NameLookupCases

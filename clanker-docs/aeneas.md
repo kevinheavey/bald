@@ -594,7 +594,8 @@ The suite replaced 379 Kani harnesses:
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
-  checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
+  checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`. [NameTotal](../verification/aeneas/NameTotal.lean): a
+  name of any length has a key, so neither the hash nor the extra rounds for names over 8 KiB read outside the name or its keys.
 - [KeptText](../verification/aeneas/KeptText.lean) and
   [KeptHint](../verification/aeneas/KeptHint.lean): a name that is `.text` or `.ltext`, alone or
   with a dot and any bytes, goes to that output, or with `-z keep-text-section-prefix` to the one
