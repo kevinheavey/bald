@@ -122,14 +122,20 @@ pub fn beside(kept: &Path) -> std::path::PathBuf {
 /// `piece` bytes that `same` does not say are the source's already: the
 /// file was the output before this one, and a patch changes little of it.
 /// (Reading 3 GiB to tell takes a fifth of what writing them does.)
+///
+/// `extents` are as [`fill`]'s: what is past them takes no room afterwards.
+/// A fresh `--incremental` output has blocks for its empty room, a third of
+/// rust-analyzer's, and as copy and output change places at every link, one
+/// of the two would keep them for good.
 pub fn mend(
     source: &File,
     spare: &File,
-    len: u64,
+    (extents, len): (&[(u64, u64)], u64),
     piece: u64,
     same: &(dyn Fn(usize, &[u8]) -> bool + Sync),
 ) -> io::Result<()> {
     spare.set_len(len)?;
+    punch_between(spare, extents, len)?;
     let count = len.div_ceil(piece) as usize;
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let (next, threads) = (AtomicUsize::new(0), cores.min(16).min(count).max(1));
@@ -141,11 +147,21 @@ pub fn mend(
                 return Ok(());
             }
             let start = k as u64 * piece;
-            let bytes = &mut buffer[..(len - start).min(piece) as usize];
+            let end = len.min(start + piece);
+            let first = extents.partition_point(|&(_, stop)| stop <= start);
+            let held = || extents[first..].iter().take_while(|&&(from, _)| from < end);
+            if held().next().is_none() {
+                continue; // Zeros, in both.
+            }
+            let bytes = &mut buffer[..(end - start) as usize];
             spare.read_exact_at(bytes, start)?;
             if !same(k, bytes) {
-                source.read_exact_at(bytes, start)?;
-                spare.write_all_at(bytes, start)?;
+                for &(from, stop) in held() {
+                    let (from, stop) = (from.max(start), stop.min(end));
+                    let bytes = &mut bytes[..(stop - from) as usize];
+                    source.read_exact_at(bytes, from)?;
+                    spare.write_all_at(bytes, from)?;
+                }
             }
         }
     };
@@ -155,20 +171,26 @@ pub fn mend(
     })
 }
 
-/// Make `spare` `len` bytes: `source`'s in `extents` (ascending ranges),
-/// and zeros, which take no room, everywhere else.
-pub fn fill(source: &File, spare: &File, extents: &[(u64, u64)], len: u64) -> io::Result<()> {
-    spare.set_len(len)?;
+/// Free what `file`, of `len` bytes, holds outside `extents`.
+fn punch_between(file: &File, extents: &[(u64, u64)], len: u64) -> io::Result<()> {
     let mut at = 0;
     for &(start, end) in extents.iter().chain(&[(len, len)]) {
         if start > at {
             let (from, size) = (at as libc::off_t, (start - at) as libc::off_t);
             use nix::fcntl::{FallocateFlags, fallocate};
             let mode = FallocateFlags::FALLOC_FL_PUNCH_HOLE | FallocateFlags::FALLOC_FL_KEEP_SIZE;
-            fallocate(spare, mode, from, size)?;
+            fallocate(file, mode, from, size)?;
         }
         at = at.max(end);
     }
+    Ok(())
+}
+
+/// Make `spare` `len` bytes: `source`'s in `extents` (ascending ranges),
+/// and zeros, which take no room, everywhere else.
+pub fn fill(source: &File, spare: &File, extents: &[(u64, u64)], len: u64) -> io::Result<()> {
+    spare.set_len(len)?;
+    punch_between(spare, extents, len)?;
     let pieces: Vec<(u64, u64)> = (extents.iter())
         .flat_map(|&(start, end)| (start..end).step_by(PIECE as usize).map(move |at| (at, end.min(at + PIECE))))
         .collect();
@@ -237,7 +259,15 @@ mod tests {
         file.write_all_at(&[9; 3 << 20], 100).unwrap();
         let second = std::fs::read(&new).unwrap()[1 << 20..2 << 20].to_vec();
         file.write_all_at(&second, 1 << 20).unwrap();
-        super::mend(&source, &file, len, 1 << 20, &|k, bytes| k == 1 && bytes == second).unwrap();
+        file.write_all_at(&[9; 1 << 20], 5 << 20).unwrap();
+        let extents = [(0, 4096), (1 << 20, 2 << 20), ((5 << 20) + 4096, len)];
+        let source = File::options().read(true).write(true).open(&new).unwrap();
+        source.write_all_at(&second, 1 << 20).unwrap();
+        source.write_all_at(&[0; 4096], 5 << 20).unwrap();
+        source.write_all_at(b"in an extent", (5 << 20) + 9000).unwrap();
+        super::mend(&source, &file, (&extents, len), 1 << 20, &|k, bytes| k == 1 && bytes == second).unwrap();
         assert_eq!(std::fs::read(&spare).unwrap(), std::fs::read(&new).unwrap());
+        // The room between takes no blocks, though the file had them.
+        assert!(file.metadata().unwrap().blocks() * 512 <= (2 << 20) + (64 << 10));
     }
 }

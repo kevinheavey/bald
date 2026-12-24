@@ -7003,6 +7003,29 @@ incremental layout alone, and half with the cache on top. Not landed:
 `record_slots` and `record_placements` take 10 and 13 ms on one thread on
 rust-analyzer, but beside the copying, which keeps the other workers busy.
 
+### Disk an incremental output takes (2026-12-24)
+
+Of a fresh `--incremental` output's blocks, 59 of 216 MB (ruff), 164 of
+634 MB (rust-analyzer) and 460 of 1,472 MB (typst) hold only the empty
+room. The output and the copy kept beside its cache change places at every
+link, and `bald_output_spare::mend` wrote over the older file without
+freeing its room, so one of the two kept those blocks. It now punches them
+out in the link's teardown. A path's first cached link still allocates its
+room.
+
+Series at Cargo's paths, paired, disk for one unit's output, copy and
+cache: ruff 446 to 386 MB, rust-analyzer about 1,300 to 1,130 MB, typst
+2,358 to 2,301 MB. Times are level: ruff's 14 relinks +0.0 ms (95%
+interval -0.4 to 0.4), rust-analyzer's 99 +1.9 ms (-0.6 to 4.6, median
+0.6), typst's 25 -3.3 ms (-8.7 to 1.1). Re-placements write into the
+room: their `replace-write` moved by a median -0.03 ms on rust-analyzer.
+Stalls of 15-40 ms in `replace-prove` come in both builds.
+
+The copy itself has to stay. The spare is a second name of the last
+output, which is also the program at `target/<profile>/<name>`: patching
+it in place would change that program during a build, leave it broken if
+the link died, and be refused while it runs.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

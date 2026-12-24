@@ -4168,7 +4168,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-retain-sparse"
-version = "9.0.0"
+version = "9.0.1"
 dependencies = [
  "bald-atomic-write",
  "bald-build-id-ledger",
@@ -4201,7 +4201,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-spare"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-execution",
  "bald-input-cache-io",
