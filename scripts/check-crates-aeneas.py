@@ -116,24 +116,28 @@ def shard(crates, rows, index, parts):
     # A few have slow proofs, and an entry gives the time of all.
     edits |= {name: max(crate["seconds"] - proofs[name], 0) for name, crate in crates.items() if "seconds" in crate}
     linked = {used for crate in crates.values() for used in crate["uses"]}
-    chosen, proved = set(), [set() for _ in parts]
-
-    def needs(i, name):
-        # A part also proves the crates that its own ones use.
-        return sum(proofs[used] for used in {name, *crates[name]["uses"]} - proved[i])
 
     def rank(name):
         uses = max((proofs[used] for used in crates[name]["uses"]), default=proofs[name] if name in linked else 0)
         return -uses, -proofs[name] - edits[name]
-    # Crates that use the same large one come first, and stay together unless the parts get
-    # very uneven. The others then even out the parts, largest first.
-    for name in sorted(crates, key=rank):
-        i = min(range(len(parts)), key=lambda i: parts[i] + 6 * needs(i, name))
-        parts[i] += needs(i, name) + edits[name]
-        proved[i] |= {name, *crates[name]["uses"]}
-        if i == index - 1:
-            chosen.add(name)
-    return chosen
+
+    def split(together):
+        seconds, chosen, proved = list(parts), [set() for _ in parts], [set() for _ in parts]
+
+        def needs(i, name):
+            # A part also proves the crates that its own ones use.
+            return sum(proofs[used] for used in {name, *crates[name]["uses"]} - proved[i])
+        # Crates that use the same large one come first, and stay together unless the parts
+        # get very uneven. The others then even out the parts, largest first.
+        for name in sorted(crates, key=rank):
+            i = min(range(len(parts)), key=lambda i: seconds[i] + together * needs(i, name))
+            seconds[i] += needs(i, name) + edits[name]
+            proved[i] |= {name, *crates[name]["uses"]}
+            chosen[i].add(name)
+        return seconds, chosen
+    # How uneven they may get before that depends on the crates, so take the best split.
+    parts[:], chosen = min(map(split, range(1, 9)), key=lambda found: (max(found[0]), sum(found[0])))
+    return chosen[index - 1]
 
 
 def shard_number(text):

@@ -145,6 +145,7 @@ cases = "CacheLookupCases"
 modules = { Straight = [], CacheLookup = ["belongs_exact", "bounds_exact"] }
 
 [input-cache-format]
+seconds = 590
 uses = ["input-cache-check"]
 roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictChurn::for_command", "crate::_::decode_prefix", "crate::_::encode_prefix", "crate::_::decode_at", "crate::_::encode_at", "crate::_::seal_at", "crate::sealed_notes", "crate::_::notes_check_patch", "crate::row_at", "crate::_::tables_intact", "crate::_::patch_intact", "bald_input_cache_notes::_::decode", "bald_input_cache_notes::_::next_note", "bald_input_cache_notes::_::next_path", "bald_input_cache_notes::_::is_finished", "bald_input_cache_notes::cache_notes_encoded_len", "bald_input_cache_notes::encode_cache_notes"]
 include = ["bald_input_cache_check::_", "bald_input_cache_notes::_", "bald_cache_output_identity::_", "bald_binary_read::_", "bald_input_name::NH_KEY_WORDS", "bald_input_name::NH_CHUNK_WORDS", "bald_input_name::NameHashKeys", "bald_input_name::_::words"]
