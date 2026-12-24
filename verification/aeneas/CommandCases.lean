@@ -20,9 +20,6 @@ instance : Foreign Unit where
   type11 := Unit
   type12 := Unit
   type13 := Unit
-  type14 := Unit
-  type15 := Unit
-  type16 := Unit
   function0 := ok ()
   function1 := ok ()
   function2 := ok ()
