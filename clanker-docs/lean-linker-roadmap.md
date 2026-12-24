@@ -2050,15 +2050,20 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
   slot needs.
 - Each IFUNC that is used has a slot. GNU names with one resolver share it. In a program at a fixed address, all of them have the stub as their
   address, or none has.
+- The flags of a global say what its definition is. A 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
+  address moves.
+- Names of one address in a library share one copy, which is large enough for all of them and gets one record.
 
 **Assumed**
 - `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
 - `Room`: the GOT is smaller than 2^64 bytes and has fewer than 2^32 - 1 words. A file's lists take at most half of the address space.
-- The flags of the globals cover all of them (`flagged` in `merged`).
+- The flags of the globals cover all of them (`flagged` in `merged`). `canonicalize` clears the flag of an IFUNC whose stub is its address, and a copy or
+  PLT entry sets the flag for a moving address (`Settled` in `LoaderWords`).
+- What a copied name stands for in its library (`copied_object`).
 
 **Next**
 1. The rest of the table of IFUNCs (`resolver_place`, `canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
-2. The sizes of the sections, the places of copies, and which words the loader fills (`base_relative_site`, `symbolic_word_gidx`, `irelative_site`).
+2. The sizes of the sections, and the step that puts the rooms of copies into sections.
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 
 ## Stream 122: selection

@@ -550,7 +550,16 @@ The suite replaced 379 Kani harnesses:
     Names that nothing defines and protected definitions of the library itself are separate cases.
     [ImportEntries](../verification/aeneas/ImportEntries.lean): `assemble` enters each import in the tables that its slot needs, in order.
 
+  - [GlobalFlags](../verification/aeneas/GlobalFlags.lean): what the flags of a global say, from its definition: whether the loader chooses it, whether its
+    address moves with the image, and whether it is an IFUNC of this image.
+    [LoaderWords](../verification/aeneas/LoaderWords.lean): a 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
+    address moves (`filled`). The three functions behind it are what the count of the records and their writer both call.
+  - [CopyRooms](../verification/aeneas/CopyRooms.lean): copies of library variables share a room exactly if they are at one address in one library. A room is
+    large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
+    (`copied_object`) is an assumption.
+
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
+  [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later
