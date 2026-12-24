@@ -331,6 +331,8 @@ fn run_worker(path: &Path) -> Result<()> {
     Ok(())
 }
 fn worker(path: &Path) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    bald_lto_process::session::end_with_link();
     let data = std::fs::read(path).map_err(|error| io_lit(error, "reading ThinLTO index request"))?;
     let mut request = Reader(&data);
     ensure!(request.bytes(MAGIC.len())? == MAGIC, "invalid ThinLTO index request");

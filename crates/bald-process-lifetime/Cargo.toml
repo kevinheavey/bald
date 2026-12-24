@@ -11,6 +11,9 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["event", "process"] }
+
 [target.'cfg(unix)'.dependencies]
 bald-par.workspace = true
 nix = { workspace = true, features = ["process", "signal"] }

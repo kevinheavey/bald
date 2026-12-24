@@ -171,8 +171,20 @@ fn wait_for_output(output: &std::path::Path, child: rustix::process::Pid, reader
     }
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     release::release_file_pages();
+    // Another process may hold the pipe's writer open after the child ended:
+    // the LTO worker is forked from it, and a plugin can fork in turn.
+    #[cfg(target_os = "linux")]
+    let exit = bald_process_lifetime::child::Exit::of(child.as_raw_pid().unsigned_abs());
     let mut buf = [0u8; 1];
     while INTERRUPTED.load(Relaxed) == 0 {
+        #[cfg(target_os = "linux")]
+        if let Some(exit) = &exit {
+            match exit.or_readable(&reader) {
+                Ok(false) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Ok(true) | Err(_) => {}
+            }
+        }
         match nix::unistd::read(&reader, &mut buf) {
             Ok(1) => exit_now(0),
             Err(Errno::EINTR) => continue,

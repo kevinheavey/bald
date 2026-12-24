@@ -4819,6 +4819,7 @@ version = "2.2.0"
 dependencies = [
  "bald-par",
  "nix",
+ "rustix",
 ]
 
 [[package]]

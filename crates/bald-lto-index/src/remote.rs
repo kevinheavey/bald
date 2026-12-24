@@ -204,7 +204,7 @@ pub fn serve() -> Result<()> {
 }
 
 pub fn serve_file(channel: File) -> Result<()> {
-    let mut input = BufReader::new(channel.try_clone()?);
+    let mut input = BufReader::new(bald_lto_process::session::begin(&channel)?);
     let mut output = BufWriter::new(channel);
     // A prestarted worker can be unused when another route finishes the link.
     if input.fill_buf()?.is_empty() {

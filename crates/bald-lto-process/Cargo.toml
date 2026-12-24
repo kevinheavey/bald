@@ -16,6 +16,10 @@ bald-pool-topology.workspace = true
 bald-env.workspace = true
 bald-lto-control.workspace = true
 
+[[test]]
+name = "session"
+harness = false
+
 [lints]
 workspace = true
 
