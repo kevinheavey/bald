@@ -467,6 +467,8 @@ fn layout_retained(
     if backwards
         && policy.script.lld
         && !declared
+        // Not where only an empty LOAD, dropped above, did (cortex-m-rt's `.gnu.sgstubs`).
+        && !groups.is_sorted_by(|a, b| a.last().is_none_or(|&(_, s)| outsecs[s].addr <= outsecs[b[0].1].addr))
         && policy.rules.paging == Paging::Demand
         && !backwards_pages(&mut groups, outsecs, pages, &|s| {
             let command = outsecs[s].script_index().and_then(|i| policy.script.commands().get(i));

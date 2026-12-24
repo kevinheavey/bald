@@ -268,6 +268,26 @@ fn gnu_top_level_dot_symbol_reads_as_an_address_inside_a_later_section() {
     assert_eq!(sections, ["ABS", "ABS", "ABS", "1"], "{entries:?}");
 }
 
+/// Zephyr's `_image_ram_size = _image_ram_end - _image_ram_start;` inside the
+/// last RAM section, with the start set between sections: a symbol assigned
+/// such a difference is the length itself, not the length past its section's
+/// start. Without a location in it (`c`, `d`), GNU ld (2.42, 2.44) does add
+/// that start.
+#[test]
+fn gnu_length_from_a_top_level_dot_symbol_is_a_length_inside_a_section() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object = t.object("length.s", ".data\n.quad 1\n.bss\n.zero 16\n");
+    let script = "SECTIONS { . = 0x200000; start = .; .data : { inner = .; *(.data) }\n\
+                  .bss : { *(.bss) end = .; a = end - start; b = . - start + 4; c = end - inner; d = end - ADDR(.data); }\n\
+                  .last (NOLOAD) : { e = end - start; } }\n";
+    let image = link(&t, "ld", script, &[&object], &["-e", "0"]);
+    let bss = section(&image, ".bss").1;
+    let length = bss + 16 - 0x200000;
+    for (name, value) in [("a", length), ("b", length + 4), ("c", bss + length), ("d", bss + length), ("e", length)] {
+        assert_eq!(sym_addr(&image, name), value, "{name}");
+    }
+}
+
 /// GNU ld PR 32867: `. = s1;` inside a later output section is the address
 /// `s1` (`s1 = .;` between sections), below that section's start, so `.`
 /// would move backwards: an error in Bald, as in ld.lld 18 ("unable to move

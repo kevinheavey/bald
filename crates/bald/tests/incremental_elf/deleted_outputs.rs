@@ -18,7 +18,8 @@ struct Build {
 impl Build {
     fn new() -> Option<Self> {
         let mut build = Self { t: TestDir::x86_64()?, user_cache: None, fork: "--no-fork" };
-        build.t.compile("entry.s", ENTRY, &["-g"]);
+        // A smaller output gets no copy.
+        build.t.compile("entry.s", &format!("{ENTRY}.section .rodata\n.fill 300000,4,0x1234567\n"), &["-g"]);
         build.edit(1);
         Some(build)
     }
@@ -146,6 +147,28 @@ fn a_build_that_leaves_its_output_keeps_no_copy() {
     }
     assert!(!build.copy().exists());
     assert!(!build.entry().join("out.bald-cache.output-deleted").exists());
+}
+
+/// A full link of a small output is as fast as a patch of its copy.
+#[test]
+fn a_small_output_gets_no_copy_until_it_grows() {
+    let Some(mut build) = Build::new() else { return };
+    build.t.compile("entry.s", ENTRY, &["-g"]);
+    build.link(1);
+    for status in 2..5 {
+        build.edit(status);
+        build.delete();
+        let log = build.link(status.into());
+        assert!(log.contains("deferred") && !build.copy().exists(), "{log}");
+    }
+    build.t.compile("entry.s", &format!("{ENTRY}.section .rodata\n.fill 300000,4,0x1234567\n"), &["-g"]);
+    for (status, copied) in [(5, false), (6, true), (7, true)] {
+        build.edit(status);
+        build.delete();
+        let log = build.link(status.into());
+        assert_eq!(build.copy().exists(), copied, "{log}");
+        assert_eq!(patched(&log), status == 7, "{log}");
+    }
 }
 
 #[test]

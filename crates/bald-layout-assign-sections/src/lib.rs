@@ -54,6 +54,7 @@ fn order_options<'a>(opts: &SectionOptions<'a>, retention: Option<&'a Retention>
         section_start: opts.section_start,
         orphan_diagnostics: opts.orphan_diagnostics,
         arch: opts.target.arch,
+        bare_arm: opts.target.arch.is_arm() && opts.target.arm.bare_metal,
         magic: opts.image.magic,
         page_size: opts.target.page_size,
         lld: opts.lld,

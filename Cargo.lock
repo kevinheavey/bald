@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-gnu-defaults"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "bald-args-spelling",
  "bald-elf-types",
@@ -1223,6 +1223,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-par",
  "bald-rayon",
+ "bald-script-sections",
  "rustc-hash",
 ]
 
@@ -1256,7 +1257,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arm-exidx-walk"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-arm",
  "bald-par",
@@ -1980,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-probe"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -6133,7 +6134,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gcc-options"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-global-name"
@@ -10161,6 +10162,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-riscv-encoding",
  "bald-script-expr",
+ "bald-script-name",
  "bald-script-operators",
  "bald-script-sections",
 ]
@@ -18515,6 +18517,7 @@ dependencies = [
  "bald-input-probe",
  "bald-output-early-map",
  "bald-output-io",
+ "bald-output-stage",
  "bald-par",
  "bald-pdb-model",
  "bald-pdb-type-server",
@@ -23493,6 +23496,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-version-script",
  "rustc-hash",
 ]
 
@@ -24374,7 +24378,6 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-input-name",
- "bald-input-origin",
  "bald-input-storage",
  "bald-input-types",
  "bald-par",
@@ -26100,6 +26103,7 @@ dependencies = [
  "bald-args-elf",
  "bald-byte-search",
  "bald-dso-selection-policy",
+ "bald-elf-types",
  "bald-error",
  "bald-input-types",
  "bald-layout-bin-names",

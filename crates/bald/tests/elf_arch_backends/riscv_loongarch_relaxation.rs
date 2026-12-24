@@ -395,6 +395,86 @@ fn riscv_gp_holds_back_for_a_script_that_aligns_inside_its_anchor() {
     }
 }
 
+/// Firmware puts `.bss` right after `.data` in one region, whatever it puts in
+/// another between them, so both keep their distance to gp but for alignments between them. `last` is at the end of
+/// gp's reach, and the text's size moves the two where they follow it.
+#[test]
+fn riscv_gp_reaches_sections_the_script_puts_after_its_anchor() {
+    let dir = &scratch_dir();
+    let own_region = "MEMORY { rom : ORIGIN = 0x10000, LENGTH = 64K\n ram : ORIGIN = 0x20000, LENGTH = 64K }\n\
+                      SECTIONS { .text : { *(.text) } >rom .data : { DATA } >ram AT>rom\n\
+                      .elsewhere : { . = 64; *(.elsewhere) } >rom\n\
+                      . = ALIGN(4); .bss (NOLOAD) : { *(.bss) } >ram }\n";
+    let after_text =
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { DATA } . = ALIGN(64); .bss : { *(.bss) } }";
+    let elsewhere = "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { DATA } .bss 0x10800 : { *(.bss) } }";
+    for (name, script) in [("own", own_region), ("after", after_text), ("elsewhere", elsewhere)] {
+        let data = "__global_pointer$ = . + 0x800; *(.data)";
+        std::fs::write(dir.join(format!("{name}.ld")), script.replace("DATA", data)).unwrap();
+        for calls in 0..16 {
+            let source = format!(
+                ".globl _start\n_start:\n.rept {calls}\n call f\n.endr\n lla a0, first\n lla a1, last\n ret\nf: ret\n\
+                 .data\n.p2align 2\n.word 1\n.bss\n.p2align 2\n.space 64\nfirst: .space 3980\nlast: .word 0\n"
+            );
+            let object = assemble(dir, "riscv64", "+c,+relax", &format!("follow{calls}"), &source);
+            let map = format!("{name}.ld");
+            linked(dir, "ld", &["-T", &map, object.to_str().unwrap(), "-o", "follow"]);
+            let code = disassemble(&dir.join("follow"));
+            assert_eq!(code.contains("a0, gp, "), name != "elsewhere", "{name} {calls}: {code}");
+            // After the text, the padding before `.bss` decides; the link must not overflow.
+            if name != "after" {
+                assert_eq!(code.contains("a1, gp, "), name == "own", "{name} {calls}: {code}");
+            }
+        }
+    }
+}
+
+/// The same for calls from one output section to another: embedded scripts
+/// give the vectors, the startup code and the rest one each.
+#[test]
+fn riscv_calls_relax_between_sections_the_script_puts_together() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n_start:\n call one\n call two\n call three\n ret\n\
+                  .section .one,\"ax\"\none: call _start\n ret\n.section .two,\"ax\"\ntwo: call one\n ret\n\
+                  .section .three,\"ax\"\nthree: call two\n ret\n";
+    let object = assemble(dir, "riscv32", "+relax", "calls", source);
+    let script = "MEMORY { rom : ORIGIN = 0x10000, LENGTH = 64K\n ram : ORIGIN = 0x20000, LENGTH = 64K }\n\
+                  SECTIONS { .text : { *(.text) } >rom . = ALIGN(64); .one : ALIGN(16) { *(.one) } >rom\n\
+                  .two : { *(.two) } >rom .three : { *(.three) } >ram AT>rom }\n";
+    std::fs::write(dir.join("calls.ld"), script).unwrap();
+    for flavor in ["ld", "ld.lld"] {
+        linked(dir, flavor, &["-T", "calls.ld", object.to_str().unwrap(), "-o", "calls"]);
+        let code = disassemble(&dir.join("calls"));
+        // Only the call into RAM and the one out of it stay long.
+        assert_eq!(code.matches("auipc").count(), 2, "{flavor}: {code}");
+    }
+}
+
+/// Calls in RV32 firmware take two bytes up to 2 KiB away. Only what the script
+/// aligns inside the section counts against that, and the calls that go move
+/// `far` against it, at the end of the reach.
+#[test]
+fn riscv_scripted_sections_take_compressed_calls() {
+    let dir = &scratch_dir();
+    for (align, held_back) in [(4, 4), (64, 64)] {
+        let script = format!("SECTIONS {{ . = 0x10000; .text : {{ *(.text) . = ALIGN({align}); *(.far) }} }}");
+        std::fs::write(dir.join("short.ld"), script).unwrap();
+        for space in (1900..2060).step_by(10) {
+            let source = format!(
+                ".globl _start\n_start:\n call near\n call near\n call far\nnear: ret\n .space {space}\n\
+                 .section .far,\"ax\"\nfar: ret\n"
+            );
+            let object = assemble(dir, "riscv32", "+c,+relax", "short", &source);
+            linked(dir, "ld", &["-m", "elf32lriscv", "-T", "short.ld", object.to_str().unwrap(), "-o", "short"]);
+            let at = |name| symbol(&dir.join("short"), name);
+            let calls = at("near") - at("_start");
+            // Calls are measured before any shrinks.
+            let short = at("far") - at("_start") < 2030 - held_back;
+            assert!(if short { calls == 6 } else { calls <= 8 }, "{align} {space}: {calls}");
+        }
+    }
+}
+
 /// The same for offsets from the thread pointer, and for a template that a
 /// script read as LLD does starts on less than its largest alignment.
 #[test]

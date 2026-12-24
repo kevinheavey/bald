@@ -325,7 +325,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 par,
                 (files, resolution),
                 &layout,
-                (retry.pinned, retry.relax, script),
+                ((retry.pinned, retry.addressed), retry.relax, script),
                 entry,
                 self.inputs.folds,
             )?)
@@ -336,7 +336,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 resolution,
                 &layout,
                 relax,
-                (retry.pinned, script),
+                ((retry.pinned, retry.addressed), script),
             )?)
         } else {
             None
@@ -857,7 +857,8 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             stubs.patches.apply(par, inputs.files, &mut bin);
             let mut groups = stubs.islands.groups();
             groups.extend(stubs.patches.stub_starts(inputs.files, &bin.placements));
-            bald_arm_exidx::reserve_thunks(par, inputs.files, &mut bin, &groups);
+            let joined = bald_arm_exidx::follows_script(assign.sections.script);
+            bald_arm_exidx::reserve_thunks(par, inputs.files, &mut bin, &groups, joined);
             stubs.islands.apply(par, &mut bin);
             stubs.patches.apply_leads(&mut bin);
             if let Some((hints, exact_count, header)) = stubs.unwind

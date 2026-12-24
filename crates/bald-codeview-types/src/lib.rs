@@ -496,12 +496,27 @@ pub struct Merged {
     pub servers: Vec<Option<Arc<ServerFacts>>>,
 }
 
+impl Merged {
+    /// The identity of the compiler PDB read from `path`, if each of its
+    /// records kept its index: then these types can take its place, and the
+    /// objects that name it still find theirs.
+    pub fn kept_server(&self, path: &str) -> Option<([u8; 16], u32)> {
+        let kept = |map: &[Index]| (FIRST..).zip(map).all(|(index, kept)| kept.value == index);
+        self.servers.iter().zip(&self.maps).find_map(|(server, map)| {
+            let server = server.as_ref().filter(|server| server.path == path)?;
+            let (types, ids) = map.records.own().split_at_checked(map.id_start?)?;
+            (kept(types) && kept(ids.get(..server.counts[1])?)).then_some((server.guid, server.age))
+        })
+    }
+}
+
 /// A compiler PDB a merge read, as re-placing patches recognize it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerFacts {
     /// Where the merge read it.
     pub path: String,
     pub guid: [u8; 16],
+    pub age: u32,
     /// Its TPI records, IPI records and converted source names
     /// (`bald_pdb_type_server::type_server::Facts`).
     pub counts: [usize; 3],

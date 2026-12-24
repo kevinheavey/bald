@@ -2210,7 +2210,9 @@ fn asm_link(t: &T, args: &[&str], sources: &[(&str, &str)], out: &Path) -> Outpu
             obj
         })
         .collect();
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    let mut command = Command::new(bald_test_support_base::bald_bfd_executable());
+    let args = bald_test_support_lld::take_elf_flavor(&mut command, args);
+    command
         .args(["--no-fork", "-m", "elf_i386", "-dynamic-linker"])
         .arg(i386::loader())
         .args(args)
@@ -2320,7 +2322,9 @@ fn i386_pic_ifuncs_are_exported_at_their_resolvers() {
 /// An executable relaxes a general-dynamic access to an imported
 /// thread-local to initial-exec, as GNU ld and lld do: `movl %gs:0, %eax;
 /// subl x@gottpoff(%reg), %eax` with an R_386_TLS_TPOFF32 slot, for each of
-/// the psABI's call forms, so no `___tls_get_addr` is needed. A sequence it
+/// the psABI's call forms, so no `___tls_get_addr` is needed. LLD mode adds an
+/// R_386_TLS_TPOFF slot instead, as lld does: Android's loader refuses
+/// R_386_TLS_TPOFF32. A sequence it
 /// cannot relax with no `___tls_get_addr` to call is refused (bald read an
 /// unresolved value for the call's GOT slot).
 #[test]
@@ -2350,19 +2354,21 @@ fn i386_executables_relax_imported_general_dynamic_tls_to_initial_exec() {
         ("nop", "movl %ebx, %edx\nleal tother@tlsgd(%edx), %eax\ncall ___tls_get_addr@PLT\nnop"),
         ("noplt", "leal tother@tlsgd(%ebx), %eax\ncall *___tls_get_addr@GOT(%ebx)"),
     ] {
-        for pie in [false, true] {
-            let mut options = vec![lib.to_str().unwrap()];
+        for (pie, lld) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut options = if lld { vec!["-flavor", "ld.lld"] } else { Vec::new() };
+            options.push(lib.to_str().unwrap());
             if pie {
                 options.push("-pie");
             }
             // No ld-linux.so.2 on the line: nothing defines `___tls_get_addr`.
             asm_link_ok(&t, &options, &[(&format!("{name}.s"), &program(sequence))], &main);
             let relocations = readelf_clean(&["-rW"], &main);
+            let slot = if lld { "R_386_TLS_TPOFF " } else { "R_386_TLS_TPOFF32 " };
             assert!(
-                relocations.contains("R_386_TLS_TPOFF32") && relocations.contains("tother"),
-                "{name} {pie}: {relocations}"
+                relocations.contains(slot) && relocations.contains("tother"),
+                "{name} pie={pie} lld={lld}: {relocations}"
             );
-            assert_eq!(run_in(&t, &main), Some(99), "{name} pie={pie}");
+            assert_eq!(run_in(&t, &main), Some(99), "{name} pie={pie} lld={lld}");
         }
     }
     let kept = asm_link(

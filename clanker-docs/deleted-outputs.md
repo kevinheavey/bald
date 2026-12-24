@@ -19,6 +19,7 @@ A copy is kept if all of this holds:
 - An earlier link of the same output left a cache, or the mark a first link leaves.
 - One of the build's own objects is older than that link. After `make clean` all are new, and the next link may be the
   last. The programs that `configure` links are built from new objects too.
+- The last cold link's output was at least 1 MiB (see [the least size](#the-least-size)).
 - The link has a cache, is not `-r` and has no `--chroot`, and rustc does not drive it.
 
 So the first link of an Autotools project is as before, the second links in full and prepares, and the third can patch.
@@ -27,7 +28,7 @@ gets a copy too, unless it renames `<name>.tmp` to `<name>`, which has its own w
 
 A copy that serves nothing is given up. After three links in a row that had a copy and still ran in full, it is deleted
 and the next 4 links are as if there had been none; after one more such link the next 8, and so on to 64. One
-served link starts this again. Without the rule tmux, whose edits are never patched (see below), did about a third more work
+served link starts this again. Without the rule tmux, whose edits were never patched then, did about a third more work
 at every link for nothing, in 29 MB of cache.
 
 ## How it is kept and restored
@@ -64,7 +65,7 @@ differs, the link is a full one.
 One `umask` is part of a link's identity: with another, the link runs in full.
 
 A script that kills, races, damages and breaks links at random, and compares each result with a clean link in
-what the program does, its symbols and its mode, found no wrong output in about 5,800 steps. Without the digest check the
+what the program does, its symbols and its mode, found no wrong output in about 7,900 steps. Without the digest check the
 tests fail.
 
 ## Disk space and privacy
@@ -80,16 +81,19 @@ Replays of the last 40 commits of each project, unmodified, with default linker 
 (`scripts/replay-git-history.py --ldflags ''`, 2026-12-24). All links ran in full before. No link differed from a
 clean one.
 
-| Project | Links | Full after, `CFLAGS=-g` | Full after, stock flags | Caches, `-g` | Caches, stock |
+| Project, flags | Links | Full, copies of any size | Caches | Full, from 1 MiB (the default) | Caches |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| jq | 90 | 18 | 88 | 2.6 MB | 0.3 MB |
-| Oniguruma | 256 | 48 | 86 | 18 MB | 3.9 MB |
-| tmux | 26 | (forces `-O2`) | 26 | | 20 MB |
+| jq, `CFLAGS=-g` | 90 | 18 | 2.6 MB | 90 | 0 |
+| Oniguruma, `CFLAGS=-g` | 256 | 48 | 18 MB | 230 | 14 MB |
+| Oniguruma, stock `-g -O2` | 256 | not run | | 238 | 15 MB |
+| tmux, stock, which adds `-O2` | 26 | not run | | 15 | 32 MB |
 
-**Stock flags are the larger limit now.** Autotools' default is `CFLAGS="-g -O2"`, and GCC passes `-O2` to
-the link, which turns the room for patches off ([ordinary builds](default-incremental-builds.md)). Then only links with nothing
-changed, and edits that keep every size, are served. Oniguruma has many of the first kind, as each commit relinks all its test
-programs. tmux adds `-O2` itself.
+jq's outputs are 0.9 MB and less, and Oniguruma's test programs about 0.5 MB. Those can be patched, but it saves
+no time, so by default only Oniguruma's library (1.5 MB) and tmux (9 MB) get a copy.
+
+The stock rows need the room for patches that [GCC's `-O2 -g`](default-incremental-builds.md#gcc-with--o2--g) builds have had
+since the same day. Without it all of tmux's links were full, as were 251 of Oniguruma's. 13 of tmux's 15 full links
+changed more than the size limits of a patch allow. With its stock flags one edit of tmux takes 18 to 22 ms instead of 36.
 
 One edit loop each, GCC and the link together, on ext4, which has no clones (medians; instructions of the linker alone,
 one thread):
@@ -104,11 +108,27 @@ one thread):
 | Output | 0.9 MB | 6.2 MB | 14.1 MB | 18.4 MB |
 | Cache, with the copy | 0 | 6.6 MB | 22.7 MB | 41.2 MB |
 
-So a library as small as libjq gains nothing from patched edits: they are 1 to 2 ms slower, though they take less work, and
-links with nothing changed are 3 ms faster. The gain begins with programs of a few megabytes and grows: with 240 C++
-objects of 3.3 MB each, full links took about 190 ms, and patches 73 to 130 ms, though 235 MB were copied and checked
-each time. So there is no upper limit on the size. A lower limit would be reasonable; there is none, because links with
-nothing changed are common in these builds.
+libjq.so is below the least size, so the default no longer keeps a copy of it: the numbers show why. There is no upper limit:
+with 240 C++ objects of 3.3 MB each, full links took about 190 ms, and patches 73 to 130 ms, though 235 MB were
+copied and checked each time.
+
+### The least size
+
+Programs of 10 to 800 C objects, `gcc -g`, linked by Bald alone on ext4, medians of 6 to 18 links. "Before" is a full link.
+
+| Output, linked in full | Copy | Before | Edit of the same size | Growing edit | Nothing changed |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.1 MB | 5.1 MB | 7.2 ms | 8.5 ms | 8.8 ms | 6.0 ms |
+| 0.5 MB | 5.7 MB | 8.2 ms | 8.5 ms | 9.0 ms | 6.5 ms |
+| 1.0 MB | 6.4 MB | 9.7 ms | 10.2 ms | 10.0 ms | 7.0 ms |
+| 2.1 MB | 7.9 MB | 11.8 ms | 10.9 ms | 12.0 ms | 7.8 ms |
+| 3.1 MB | 9.3 MB | 13.4 ms | 11.4 ms | 11.8 ms | 8.1 ms |
+| 8.2 MB | 16.6 MB | 20.6 ms | 15.3 ms | 16.9 ms | 11.0 ms |
+
+Edits pay off from about 2 MB. Links with nothing changed, which are common in these builds, gain at any size, but in a small
+program 1 to 2 ms for 5 MB of disk. The limit is 1 MiB, where edits lose at most half a millisecond and the others gain
+nearly 3. It is compared with the output of the last link that ran cold, so without the room for patches, and nothing is
+measured for it: the mark that link leaves has the size.
 
 With the output left in place, the same loops take the same instructions as before to within 0.2%, the same cache, and no copy.
 
@@ -120,4 +140,6 @@ With the output left in place, the same loops take the same instructions as befo
   needs other calls.
 - **libtool's program wrappers.** Run from the build directory, they may link once more under a name with a process ID in
   it (`.libs/<pid>-lt-NAME`). Links at install time, with other rpaths, have another command line. Both are full links.
-- **Bazel**, which has no cache directory, and **Go**, whose output has a new path each time.
+- **Bazel** deletes its outputs too, but its sandbox has no home directory, so there is no place for a cache or a copy. With
+  a cache directory that outlives the sandbox the same code might serve it; that was not tried.
+- **Go**: its output has a new path each time.

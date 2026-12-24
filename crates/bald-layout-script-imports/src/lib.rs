@@ -293,7 +293,7 @@ pub fn add_backend_symbols(
 ) {
     let mut got_base = got;
     // LLD keeps the reserved `.got.plt` words without a `.got`.
-    if arch.is_x86_family() && (lld || got.is_some() || dynamic.is_some()) {
+    if (arch.is_x86_family() || arch.is_sh4()) && (lld || got.is_some() || dynamic.is_some()) {
         let plt = dynamic.map(|dynamic| &dynamic.layout.plt);
         let table = plt.and_then(|plt| plt.entries().map(|plt| plt.got).or(plt.reserved()));
         got_base = table.or_else(|| section(b".got.plt")).or(got);

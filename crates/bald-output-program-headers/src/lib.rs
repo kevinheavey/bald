@@ -218,6 +218,8 @@ fn segment_rows(layout: &ElfHeaderLayout<'_>) -> Result<Vec<Phdr>> {
     let property = property_row(layout)?;
     let eh_frame = eh_frame_row(layout)?;
     let sframe = sframe_row(layout)?;
+    // uClibc-ng's loader reads PT_TLS with the load bias that it learns from
+    // PT_DYNAMIC, so DYNAMIC goes first in both modes.
     // The rest in the reference linker's order. lld's createPhdrs: TLS, DYNAMIC, GNU_RELRO,
     // GNU_EH_FRAME, GNU_STACK, OPENBSD_NOBTCFI, OPENBSD_WXNEEDED, GNU_PROPERTY, the NOTEs,
     // then the machine's own (ARM_EXIDX, RISCV_ATTRIBUTES). BFD's
@@ -226,8 +228,8 @@ fn segment_rows(layout: &ElfHeaderLayout<'_>) -> Result<Vec<Phdr>> {
     // RISC-V's modify_segment_map putting RISCV_ATTRIBUTES right after
     // PHDR and INTERP.
     if layout.lld {
-        push(out, layout, tls_row(layout));
         push(out, layout, dynamic);
+        push(out, layout, tls_row(layout));
         push(out, layout, relro_row(layout));
         push(out, layout, eh_frame);
         push(out, layout, sframe);

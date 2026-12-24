@@ -229,25 +229,14 @@ pub fn short_link_bytes(inputs: &[Input]) -> u64 {
     total
 }
 
-/// Allow a PE link huge pages, within what its memory needs and the host has
-/// free (`bald_memory_advice::configure`).
+/// Bound the huge pages of a PE link, which has them already, by what its memory
+/// needs and the host has free (`bald_memory_advice::configure`). `known` is the
+/// inputs' bytes if already added up.
 ///
 /// Its metadata takes some three times its inputs' bytes: 14 GB for Debug
 /// Clang's 5, 47 for Chromium's 18. Unbounded, Chromium's faults compacted
 /// fragmented memory 32,000 times, the kernel taking half the link's CPU: 20 s,
 /// against 8.8 bounded.
-///
-/// A link that builds its pool only after a cache miss (`defer_pool`) calls
-/// [`bound_pe_huge_pages`] then: pricing the inputs here would start Rayon's.
-pub fn allow_pe_huge_pages(par: &bald_par::Par, inputs: &[Input<'_>], defer_pool: bool) {
-    bald_memory_advice::allow_thp_for_link();
-    if !defer_pool {
-        bound_pe_huge_pages(par, inputs, None);
-    }
-}
-
-/// Bound the huge pages of a PE link that already has them, as
-/// [`allow_pe_huge_pages`]. `known` is the inputs' bytes if already added up.
 pub fn bound_pe_huge_pages(par: &bald_par::Par, inputs: &[Input<'_>], known: Option<u64>) {
     use rayon::iter::ParallelIterator as _;
     /// The metadata of fewer bytes fills too few huge pages to compact

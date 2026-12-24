@@ -181,6 +181,21 @@ fn a34_elfin_03_lld_accepts_any_duplicate_get_pc_thunk_bx() {
     assert!(failures.is_empty(), "LLD 23 links all of these:\n{}", failures.join("\n"));
 }
 
+/// uClibc-ng's i386 crti.o and crtn.o both hold this thunk, so every library
+/// that GCC links there has two of it. LLD 23 reports a duplicate symbol.
+#[test]
+fn uclibc_pc_thunks_of_both_startup_files_link() {
+    let t = scratch_dir();
+    let thunk = ".section .init,\"ax\",@progbits\ncall __get_pc_thunk_bx\n\
+                 .section .gnu.linkonce.t.__get_pc_thunk_bx,\"ax\",@progbits\n.globl __get_pc_thunk_bx\n\
+                 .hidden __get_pc_thunk_bx\n__get_pc_thunk_bx: mov (%esp),%ebx\nret\n";
+    gas(&t, &["--32"], "crti", thunk);
+    gas(&t, &["--32"], "crtn", thunk);
+    for personality in ["ld", "ld.lld", "ld.bfd"] {
+        linked(&t, personality, &["-m", "elf_i386", "-shared", "crti.o", "crtn.o", "-o", "lib.so"]);
+    }
+}
+
 /// GNU ld forces a hidden/internal definition local only when it
 /// would otherwise be dynamic (`bfd_elf_link_record_dynamic_symbol`: every
 /// definition in a shared library, `-E`), or when a version script localizes
