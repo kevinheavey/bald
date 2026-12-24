@@ -298,6 +298,9 @@ SeedHidden	resolve-extract-worklist	src/lib.rs	return entry.entry.regular_state(
 MEM2	layout-assign-symbols	src/lib.rs	self.order[p]	self.order[self.order.len() - 1 - p]	some 0	some 3	SymbolRuns	take_exact
 RunCount	layout-assign-symbols	src/lib.rs	locals += local;	locals += record.max(local);	some [1, 1, 2, 1]	some [1, 1, 2, 2]	SymbolRuns	count_exact
 RunStarts	layout-assign-symbols	src/lib.rs	next += if local { locals } else { present - locals };	next += if local { present - locals } else { locals };	some [0, 1, 2, 2, 3]	some [0, 0, 1, 2, 3]	SymbolRuns	starts_exact
+NamedEnds	layout-symbol-range	src/lib.rs	(section.addr, section.addr + section.size)	(section.addr, section.addr + 1)	[some (4096, 4120), some (7, 7), some (9, 9)]	[some (4096, 4097), some (7, 7), some (9, 9)]	NamedBounds	present
+LocalPlaced	layout-local-value	src/lib.rs	outsecs[section.index()].addr.wrapping_add(placement.offset)	outsecs[section.index()].addr	some 119	some 103	LocalValues	ordinary
+LocalWide	layout-local-value	src/lib.rs	if object.elf32 {	if !object.elf32 {	some 4294967315	some 19	LocalValues	merged
 GlobalKept	layout-assign-values	src/lib.rs	Definition::Absolute { value, size, sym_type, .. } =>	Definition::Absolute { value: size, size: value, sym_type, .. } =>	[some 7, some 5]	[some 7, some 0]	GlobalValues	absolute
 GlobalUnwind	layout-assign-values	src/lib.rs	if placement.out_sec == EH_FRAME_SEC { Some(section)	if placement.out_sec != EH_FRAME_SEC { Some(section)	[some true, some false]	[some false, some true]	GlobalValues	defined
 ImageData	layout-linker-names	src/lib.rs	b"_edata" | b"edata" => Some(self.file_backed_end),	b"_edata" | b"edata" => Some(self.exec_end),	[some 6, some 4, some 3, some 5, some 1, none]	[some 6, some 3, some 3, some 5, some 1, none]	ImageNames	value_exact

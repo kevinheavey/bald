@@ -13,6 +13,9 @@ structure Numbered (s : Sections) (m : Match) (b : Binding σ) (i : LinkResolve.
   /-- Only sections with contents have a place, and `Moved.own` says this for them. -/
   own : ∀ file sec p o, s.placements file sec = some p → p.out_sec.output_section = .ok (some o) →
     ∀ n, m.place file n = m.place file sec → n = sec
+  /-- The same for merged sections, which have a table instead. -/
+  merged : ∀ file sec p n, s.placements file sec = some p → p.checked_merge_map = .ok (some n) →
+    ∀ k, m.place file k = m.place file sec → k = sec
   commons : ∀ n k off v spelt t, (n,k,off) ∈ s.commons → b.globals[n.val]? = some v →
     bald_resolve_types.Global.impl.name v = .ok spelt → oracle i (key (spelt.val.map (·.val))) = some t →
       2^32 ≤ t.sectionId % LinkIndex.stride
@@ -88,7 +91,115 @@ theorem Spot.of_entry {x : Nat × Nat} {e : Entities.Entry} (spot : Spot s m b i
   | common mem global spelt found => exact absurd hid (away.2.2 _ _ _ _ _ _ mem global spelt found)
   | note some_ _ => exact absurd hid (away.2.1 _ some_)
 
+/-! ## Parts that stay whole -/
+
+variable {t : Target} {g : Plan}
+
+private theorem pieces_apart {xs : List Part} {f : Part → List Part} (nodup : ((xs.flatMap f).map (·.block.id)).Nodup) {p q : Part}
+    (mp : p ∈ xs) (mq : q ∈ xs) (ne : p ≠ q) {x y : Part} (mx : x ∈ f p) (my : y ∈ f q) : x.block.id ≠ y.block.id := by
+  rw [List.map_flatMap] at nodup
+  obtain ⟨n,hn,rfl⟩ := List.mem_iff_getElem.mp mp
+  obtain ⟨k,hk,rfl⟩ := List.mem_iff_getElem.mp mq
+  have two := List.pairwise_iff_getElem.mp (List.nodup_flatMap.mp nodup).2
+  intro eq
+  have left := List.mem_map_of_mem (f := (·.block.id)) mx
+  have right := List.mem_map_of_mem (f := (·.block.id)) my
+  rw [← eq] at right
+  rcases Nat.lt_trichotomy n k with lt | rfl | lt
+  · exact two n k hn hk lt left right
+  · exact ne rfl
+  · exact two k n hk hn lt right left
+
+private theorem piece {r : Resolve} {p : Part} (whole : ∀ e ∈ es, e.owner ≠ p.block.id) :
+    ∃ q ∈ Entities.parts r es p, q.block.id = p.block.id := by
+  have none_ : es.filter (fun e => e.owner == p.block.id) = [] :=
+    List.filter_eq_nil_iff.mpr fun e me => by simpa using whole e me
+  unfold Entities.parts
+  simp only [none_,List.isEmpty_nil,ite_true]
+  exact ⟨_,List.mem_singleton_self _,rfl⟩
+
+private theorem whole_job {p : Part} (mem : p ∈ t.job.parts) (whole : ∀ e ∈ g.entries, e.owner ≠ p.block.id) :
+    ∃ q ∈ (g.cut t).parts, q.block.id = p.block.id := by
+  unfold Plan.cut Frames.Audit.cut
+  split
+  · exact ⟨_,store_parts .. ▸ List.mem_map_of_mem mem,stored_id ..⟩
+  · obtain ⟨q,mq,id⟩ := piece (r := oracle (Named.store t.job g.stored).source.input) (p := Named.stored g.stored p)
+      (fun e me => by rw [stored_id]; exact whole e me)
+    exact ⟨q,List.mem_flatMap.mpr ⟨_,store_parts .. ▸ List.mem_map_of_mem mem,mq⟩,id.trans (stored_id ..)⟩
+
+private theorem whole_tls {p : Part} (mem : p ∈ t.tls) (whole : ∀ e ∈ g.entries, e.owner ≠ p.block.id) :
+    ∃ q ∈ g.tls t, q.block.id = p.block.id := by
+  unfold Target.tls at mem
+  unfold Plan.tls
+  cases some_ : t.runtime with
+  | none => rw [some_] at mem; cases mem
+  | some x =>
+    rw [some_] at mem
+    obtain ⟨q,mq,id⟩ : ∃ q ∈ Frames.Audit.initial x g.stored, q.block.id = p.block.id := by
+      unfold Frames.Audit.initial
+      split
+      · exact ⟨p,mem,rfl⟩
+      · exact ⟨_,List.mem_map_of_mem mem,stored_id ..⟩
+    simp only [Frames.Audit.moved]
+    split
+    · exact ⟨q,mq,id⟩
+    · obtain ⟨y,my,same⟩ := piece (r := oracle x.job.source.input) (p := q) (fun e me => id ▸ whole e me)
+      exact ⟨y,List.mem_flatMap.mpr ⟨q,mq,my⟩,same.trans id⟩
+
+/-- A part that is not divided is also a part of the plan. -/
+theorem whole_part {p : Part} (mem : p ∈ t.job.parts ++ t.tls) (whole : ∀ e ∈ g.entries, e.owner ≠ p.block.id) :
+    ∃ q ∈ g.parts t, q.block.id = p.block.id := by
+  rcases List.mem_append.mp mem with mem | mem
+  · obtain ⟨q,mq,id⟩ := whole_job mem whole
+    exact ⟨q,List.mem_append_left _ mq,id⟩
+  · obtain ⟨q,mq,id⟩ := whole_tls mem whole
+    exact ⟨q,List.mem_append_right _ mq,id⟩
+
+/-- No entry has the number of a part that is not divided. -/
+theorem Merged.alone (merged : Merged s m b t g) {p : Part} (mem : p ∈ t.job.parts ++ t.tls)
+    (whole : ∀ e ∈ g.entries, e.owner ≠ p.block.id) : ∀ e ∈ g.entries, e.id ≠ p.block.id := by
+  intro e me eq
+  obtain ⟨_,q,mq,own,_⟩ := (merged.divides.resolve_left (List.ne_nil_of_mem me)).2.1 e me
+  have lower : (g.cut t).parts = (Named.store t.job g.stored).parts.flatMap
+      (Entities.parts (oracle (Named.store t.job g.stored).source.input) g.entries) := by
+    unfold Plan.cut Frames.Audit.cut
+    rw [show g.entries.isEmpty = false by simpa using List.ne_nil_of_mem me]
+    rfl
+  -- The part of the entry.
+  obtain ⟨x,mx,id⟩ : ∃ x ∈ Entities.parts (oracle (Named.store t.job g.stored).source.input) g.entries q, x.block.id = e.id := by
+    have mf : e ∈ g.entries.filter (fun e => e.owner == q.block.id) := List.mem_filter.mpr ⟨me,beq_iff_eq.mpr own⟩
+    unfold Entities.parts
+    simp only [show (g.entries.filter (fun e => e.owner == q.block.id)).isEmpty = false by simpa using List.ne_nil_of_mem mf,
+      Bool.false_eq_true,ite_false]
+    exact ⟨_,List.mem_map_of_mem mf,rfl⟩
+  have nodup := (List.nodup_append.mp merged.distinct).1
+  unfold Plan.parts at nodup
+  rw [List.map_append,lower] at nodup
+  obtain ⟨one,_,two⟩ := List.nodup_append.mp nodup
+  rcases List.mem_append.mp mem with mem | mem
+  · obtain ⟨y,my,same⟩ := piece (r := oracle (Named.store t.job g.stored).source.input) (p := Named.stored g.stored p)
+      (fun e me => by rw [stored_id]; exact whole e me)
+    refine pieces_apart one mq (store_parts .. ▸ List.mem_map_of_mem mem) (fun h => ?_) mx my (id.trans (eq.trans ?_))
+    · exact whole e me (own.trans (h ▸ stored_id ..))
+    · exact (same.trans (stored_id ..)).symm
+  · obtain ⟨y,my,same⟩ := whole_tls mem whole
+    exact two _ (List.mem_map_of_mem (List.mem_flatMap.mpr ⟨q,mq,mx⟩)) _ (List.mem_map_of_mem my) (id.trans (eq.trans same.symm))
+
+/-- Only sections that the reference would merge are divided. -/
+theorem Merged.whole (merged : Merged s m b t g) {p : Part}
+    (sorts : ∀ q ∈ t.job.parts, q.block.id = p.block.id → q.flags &&& 3 ≠ 2) : ∀ e ∈ g.entries, e.owner ≠ p.block.id := by
+  intro e me eq
+  obtain ⟨_,q,mq,own,able,_⟩ := (merged.divides.resolve_left (List.ne_nil_of_mem me)).2.1 e me
+  rw [store_parts] at mq
+  obtain ⟨x,mx,rfl⟩ := List.mem_map.mp mq
+  have flags : (Named.stored g.stored x).flags = x.flags := by unfold Named.stored; split <;> rfl
+  simp only [Sharing.eligible,Bool.and_eq_true,beq_iff_eq,flags] at able
+  exact sorts x mx ((stored_id ..).symm.trans (own.symm.trans eq)) (by simp_all)
+
 #print axioms Spot.of_section
 #print axioms Spot.of_common
 #print axioms Spot.of_entry
+#print axioms whole_part
+#print axioms Merged.alone
+#print axioms Merged.whole
 end BaldStage

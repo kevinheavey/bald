@@ -42,6 +42,49 @@ theorem Scanned.placed {t : Target} (scanned : Scanned t) (sited : Sited t) {n :
     exact .inl ⟨q,mq,own⟩
   · exact .inr absolute
 
+/-- A program has no field that leads to a definition in a section that cannot be in it. -/
+theorem usable {d : Demand} {t : Target} (h : Selects d t) (scanned : Scanned t) {opt i ps} (decoded : Decoded d opt i ps)
+    (input : t.job.source.input = i) (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) :
+    ∀ n c, t.Uses n → oracle i (key n) = some c → ¬Unplaced i ps c := by
+  intro n c uses win bad
+  obtain ⟨arc,gc,opt',j,members,ok,kept,_,same⟩ := of_command h
+  obtain ⟨⟨i',ps',xs⟩,read,pick⟩ := bind_read ok
+  have pick := Targets.chosen pick
+  obtain ⟨arc',xs',members',read'⟩ := decoded
+  cases members.symm.trans members'
+  have made := Targets.read (reading_static d) read'
+  obtain rfl : i' = i := pick.input.symm.trans (same.symm.trans input)
+  rcases scanned.placed (sited h) uses (input ▸ win) with ⟨p,mp,own⟩ | constant
+  · rcases bad with lost | ⟨_,_,away⟩
+    · -- A lost section would lead to one that the reference refuses.
+      have none_ {id} (lost : Lost i' ps id) : ∀ p ∈ j.parts, p.block.id ≠ id := by
+        induction lost with
+        | group mem => exact fun p mp eq => pick.survives p mp (eq ▸ mem)
+        | follower mq link _ ih =>
+          intro p mp eq
+          rw [Targets.same_order (reading_static d) read' read mq (pick.parts.subset mp) eq.symm] at link
+          obtain ⟨q,here,id⟩ := pick.owners p mp _ link
+          exact ih q here id
+      exact none_ lost p (kept p mp) own
+    · exact away p (inside p mp) own
+  · have number := constant_ids h _ constant
+    rcases bad with lost | ⟨low,zero,_⟩
+    · generalize id : c.sectionId = k at lost
+      cases lost with
+      | group mem =>
+        refine Targets.winner_survives win ?_ (id ▸ mem)
+        rcases number with zero | abs
+        · rw [zero]; decide
+        · rw [abs]; decide
+      | follower mq =>
+        obtain ⟨some_,other⟩ := (made.parts _ mq).1
+        rw [id] at number
+        exact number.elim some_ other
+    · rcases number with none_ | abs
+      · exact zero none_
+      · rw [abs] at low
+        exact absurd low (by decide)
+
 variable {σ : Type} [bald_output_apply_types.Foreign σ] {s : Sections} {m : Match} {b : Binding σ} {a : Addresses} {t : Target}
   {g : Plan}
 
@@ -102,4 +145,5 @@ theorem address_constant (sited : Sited t) (scanned : Scanned t) (merged : Merge
 #print axioms Scanned.ordinary
 #print axioms Scanned.placed
 #print axioms address_constant
+#print axioms usable
 end BaldStage

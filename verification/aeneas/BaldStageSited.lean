@@ -69,51 +69,79 @@ theorem sited {d : Demand} {t : Target} (h : Selects d t) : Sited t := by
       fun p mp => (all p (kept p mp)).2.weakly,
       fun p mp => owns (all p (kept p (List.mem_append_left _ mp))).2⟩
 
+theorem reading_static (d : Demand) : Targets.Static d.reading := by
+  unfold Equivalence.Demand.reading
+  cases d.mode <;> simp [Targets.Static]
+
+/-- The program comes from the objects of the command. -/
+theorem of_command {d : Demand} {t : Target} (h : Selects d t) : ∃ arc gc opt j,
+    archiveGroup d.request.regular.length d.request.archives d.reading = .ok arc ∧
+    parseWith d.request.regular arc gc opt d.reading = .ok j ∧ (∀ p ∈ t.job.parts ++ t.tls, p ∈ j.parts) ∧
+      t.job.absolute = j.absolute ∧ t.job.source.input = j.source.input := by
+  cases h with
+  | ordinary mode resolved =>
+    obtain ⟨_,_,_,_,_,_,_,decoded,_⟩ := resolved
+    obtain ⟨_,_,rest⟩ := bind_read decoded
+    obtain ⟨ms,members,rest⟩ := bind_read rest
+    obtain ⟨_,_,rest⟩ := bind_read rest
+    obtain ⟨j',parsed,rest⟩ := bind_read rest
+    obtain ⟨_,_,rest⟩ := bind_read rest
+    simp only [pure,Except.pure,Except.ok.injEq] at rest
+    subst rest
+    simp only [Equivalence.Demand.reading,mode]
+    refine ⟨ms,_,_,j',members,parsed,fun p mp => ?_,rfl,rfl⟩
+    simp only [Target.tls,Option.map_none,Option.getD_none,List.append_nil] at mp
+    exact (List.mem_filter.mp mp).1
+  | runtime mode prepared =>
+    obtain ⟨⟨j,files⟩,read,rest⟩ := bind_read prepared
+    obtain ⟨_,_,read⟩ := bind_read read
+    obtain ⟨ms,members,read⟩ := bind_read read
+    obtain ⟨_,_,read⟩ := bind_read read
+    obtain ⟨j',parsed,read⟩ := bind_read read
+    obtain ⟨_,_,read⟩ := bind_read read
+    obtain ⟨_,_,read⟩ := bind_read read
+    obtain ⟨_,_,read⟩ := bind_read read
+    simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at read
+    obtain ⟨rfl,_⟩ := read
+    simp only [Equivalence.Demand.reading,mode]
+    refine ⟨ms,_,_,j',members,parsed,?_⟩
+    dsimp only at rest
+    simp only [List.partition_eq_filter_filter] at rest
+    split at rest <;>
+    · obtain ⟨reserved,_,rest⟩ := bind_read rest
+      obtain ⟨records,_,rest⟩ := bind_read rest
+      simp only [pure,Except.pure,Except.ok.injEq] at rest
+      subst rest
+      exact ⟨fun p mp => (List.mem_append.mp mp).elim (fun mp => (List.mem_filter.mp (List.mem_filter.mp mp).1).1)
+          fun mp => (List.mem_filter.mp (List.mem_filter.mp mp).1).1,rfl,rfl⟩
 /-- A part that Bald can merge is a section of a file that the reference read, with its bytes. -/
 theorem sourced {d : Demand} {t : Target} (h : Selects d t) : ∀ p ∈ t.job.parts, Sharing.eligible p = true →
     ∃ idx b, Sourced idx b p := by
-  have all : ∃ reg arc gc opt mode j, (mode = .reference ∨ mode = .runtime) ∧ parseWith reg arc gc opt mode = .ok j ∧
-      ∀ p ∈ t.job.parts, p ∈ j.parts := by
-    cases h with
-    | ordinary mode resolved =>
-      obtain ⟨_,_,_,_,_,_,_,decoded,_⟩ := resolved
-      obtain ⟨_,_,rest⟩ := bind_read decoded
-      obtain ⟨ms,_,rest⟩ := bind_read rest
-      obtain ⟨_,_,rest⟩ := bind_read rest
-      obtain ⟨j',parsed,rest⟩ := bind_read rest
-      obtain ⟨_,_,rest⟩ := bind_read rest
-      simp only [pure,Except.pure,Except.ok.injEq] at rest
-      subst rest
-      exact ⟨_,_,_,_,_,j',.inl rfl,parsed,fun p mp => (List.mem_filter.mp mp).1⟩
-    | runtime mode prepared =>
-      obtain ⟨⟨j,files⟩,read,rest⟩ := bind_read prepared
-      obtain ⟨_,_,read⟩ := bind_read read
-      obtain ⟨ms,_,read⟩ := bind_read read
-      obtain ⟨_,_,read⟩ := bind_read read
-      obtain ⟨j',parsed,read⟩ := bind_read read
-      obtain ⟨_,_,read⟩ := bind_read read
-      obtain ⟨_,_,read⟩ := bind_read read
-      obtain ⟨_,_,read⟩ := bind_read read
-      simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at read
-      obtain ⟨rfl,_⟩ := read
-      refine ⟨_,_,_,_,_,j',.inr rfl,parsed,?_⟩
-      dsimp only at rest
-      simp only [List.partition_eq_filter_filter] at rest
-      split at rest <;>
-      · obtain ⟨reserved,_,rest⟩ := bind_read rest
-        obtain ⟨records,_,rest⟩ := bind_read rest
-        simp only [pure,Except.pure,Except.ok.injEq] at rest
-        subst rest
-        exact fun p mp => (List.mem_filter.mp (List.mem_filter.mp mp).1).1
-  obtain ⟨reg,arc,gc,opt,mode,j,known,parsed,kept⟩ := all
+  obtain ⟨arc,gc,opt,j,_,parsed,kept,_⟩ := of_command h
   intro p mp plain
-  rcases (parse_source known parsed p (kept p mp)).2.2 with zero | ⟨idx,b,_,here⟩
+  rcases (parse_source (reading_static d) parsed p (kept p (List.mem_append_left _ mp))).2.2 with zero | ⟨idx,b,_,here⟩
   · unfold Sharing.eligible at plain
     simp only [Bool.and_eq_true] at plain
     have := plain.1.1.1.1.1.1.1.2
     simp [zero] at this
   · exact ⟨idx,b,here⟩
 
+/-- Constants of the program have the numbers of absolute symbols. -/
+theorem constant_ids {d : Demand} {t : Target} (h : Selects d t) :
+    ∀ id ∈ t.job.absoluteIds, id = 0 ∨ id % LinkIndex.stride = LinkIndex.inputAbs := by
+  obtain ⟨arc,gc,opt,j,_,ok,_,same,_⟩ := of_command h
+  obtain ⟨⟨i,ps,xs⟩,decoded,pick⟩ := bind_read ok
+  intro id mem
+  rcases List.mem_append.mp (List.mem_eraseDups.mp mem) with h | h
+  · unfold Job.assignmentIds at h
+    split at h
+    · exact .inl (List.mem_singleton.mp h)
+    · cases h
+  · obtain ⟨x,mx,rfl⟩ := List.mem_map.mp h
+    rw [same,(Targets.chosen pick).absolute] at mx
+    exact .inr ((Targets.read (reading_static d) decoded).absolute x mx)
+
 #print axioms sited
 #print axioms sourced
+#print axioms constant_ids
 end BaldStage

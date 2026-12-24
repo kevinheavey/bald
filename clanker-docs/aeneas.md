@@ -698,8 +698,10 @@ The suite replaced 379 Kani harnesses:
   Not covered: weak undefined, COMMON and linker-defined symbols.
 - [SymbolStage](../verification/aeneas/SymbolStage.lean): those values are the addresses that
   `Plan.address` gives the same definitions, for sections that are copied whole and for merged ones.
-  It assumes that the plan places each section and entry as Bald's tables do, and that fragments follow
-  each other without gaps and entries hold all of their bytes.
+  `whole_of_spots` and `entry_of_tables` get the places of the sections and entries from the tables of stages 83 and 84.
+- [LocalValues](../verification/aeneas/LocalValues.lean): the value that `visit` in `bald-layout-local-value` stores for a
+  local symbol of a file without IFUNCs. An undefined symbol is zero, and one in a section that is copied whole moves with it.
+  In a merged section it gets the result of `section_sym_value`. Labels in `.eh_frame` and absolute symbols are not covered.
 - [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
   sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
   sections, and their permissions are the union of what the sections need. File contents

@@ -574,7 +574,7 @@ theorem read {reg arc opt mode i ps xs} (static : Static mode)
 
 /-- A part comes from a section of a file. The others hold COMMON symbols. -/
 private theorem origin {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {p} (mem : p ∈ ps) :
-    p.block.id % LinkIndex.stride = inputCommon ∨ ∃ idx b f md s q extra, (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
+    (p.block.id % LinkIndex.stride = inputCommon ∧ p.block.linkOrder = none) ∨ ∃ idx b f md s q extra, (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
       s ∈ f.sections.toList ∧ readPart idx b mode f md s = .ok (some (q,extra)) ∧ q.block = p.block ∧ q.size = p.size ∧ q.zeroFill = p.zeroFill ∧ q.flags = p.flags := by
   obtain ⟨units,loaded,more⟩ := bind_read ok
   obtain ⟨live,mapped,_⟩ := loaded_units loaded
@@ -584,7 +584,7 @@ private theorem origin {reg arc opt mode i ps xs} (static : Static mode) (ok : d
   rcases List.mem_append.mp mem with h | h
   case inr =>
     obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
-    left
+    refine .inl ⟨?_,rfl⟩
     simp only [commonPart,Common.defn]
     unfold LinkIndex.stride inputCommon
     omega
@@ -615,7 +615,7 @@ theorem note_sites {reg arc opt mode i ps xs} (static : Static mode) (ok : decod
     {n k b} (file : (reg ++ arc)[n]? = some b) (note : LinkFinish.noteReads b k = true) (id : p.block.id = 1 + LinkIndex.stride * n) :
     p.zeroFill = false ∧ Sharing.eligible p = false ∧ p.size = (LinkFinish.idNote k).size ∧ ∀ a ∈ p.block.sites, ∃ i < p.size,
       a = ⟨p.block.id,i,.literal,none,(bytes (LinkFinish.idNote k) i : Nat),false⟩ := by
-  rcases origin static ok mem with common | ⟨idx,c,f,md,s,q,extra,at_,info,from_,made,block,size,zero,flags⟩
+  rcases origin static ok mem with ⟨common,_⟩ | ⟨idx,c,f,md,s,q,extra,at_,info,from_,made,block,size,zero,flags⟩
   · rw [id] at common
     unfold LinkIndex.stride inputCommon at common
     omega
@@ -765,6 +765,142 @@ theorem note_unnamed {reg arc opt mode i ps xs} (static : Static mode) (ok : dec
     unfold LinkIndex.stride inputCommon
     omega
 
+/-- The number of a COMMON symbol tells its name. -/
+theorem common_named {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {k d} (win : oracle i k = some d) (common : d.sectionId % LinkIndex.stride = inputCommon) :
+    d.sectionId = inputCommon + LinkIndex.stride * k := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨input,_,_⟩ := assembled
+  have extra : opt.extra mode = [opt.command] := by rcases static with rfl | rfl <;> rfl
+  have origin {o d} (chosen : o ∈ select i) (mem : d ∈ o.defs) (ordinary : d.common.isNone = true) :
+      d.sectionId % LinkIndex.stride ≠ inputCommon := by
+    have pool : o ∈ i.regular ++ i.archive := select_subset chosen
+    rw [← input] at pool
+    simp only [unitInput,extra,List.mem_append,List.mem_cons,List.not_mem_nil,or_false,or_assoc] at pool
+    rcases pool with rfl | h | h
+    · obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
+      exact (by decide : 0 % LinkIndex.stride ≠ inputCommon)
+    all_goals
+      have : o ∈ units.map UnitFile.object := by first | exact List.mem_of_mem_take h | exact List.mem_of_mem_drop h
+      obtain ⟨u,here,rfl⟩ := List.mem_map.mp this
+      obtain ⟨⟨idx,c⟩,_,parsed⟩ := (read_map mapped _).mp here
+      obtain ⟨f,md,info,made,obj,_⟩ := input_facts parsed
+      obtain ⟨j,s,row,_,rfl,_⟩ := defined_by static info made d (obj ▸ mem)
+      have small := index_small info row
+      intro same
+      simp only [fromSymbol] at same ordinary
+      rw [(LinkIndex.split small).2] at same
+      simp [isCommon,same] at ordinary
+  have mem : d ∈ candidates i k := by
+    unfold oracle at win
+    rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩
+    · exact (List.mem_filter.mp (List.mem_of_mem_head? h)).1
+    · exact List.mem_of_mem_head? h
+  obtain ⟨mem,named⟩ := List.mem_filter.mp mem
+  rcases List.mem_append.mp mem with h | h
+  · obtain ⟨h,ordinary⟩ := List.mem_filter.mp h
+    obtain ⟨o,chosen,here⟩ := List.mem_flatMap.mp (List.mem_filter.mp h).1
+    exact absurd common (origin chosen here ordinary)
+  · obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    rw [← beq_iff_eq.mp named]
+    rfl
+
+/-- The storage of COMMON symbols is writable, so no linker merges it. -/
+theorem common_writable {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {p} (mem : p ∈ ps) (common : p.block.id % LinkIndex.stride = inputCommon) : p.flags &&& 3 = 3 := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨_,rfl,_⟩ := assembled
+  rcases List.mem_append.mp mem with h | h
+  · obtain ⟨p,here,rfl⟩ := List.mem_map.mp h
+    obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
+    obtain ⟨⟨idx,b⟩,_,parsed⟩ := (read_map mapped _).mp unit
+    obtain ⟨_,_,_,_,_,_,full,empty⟩ := input_facts parsed
+    cases active : live idx with
+    | false => rw [empty active] at here; cases here
+    | true =>
+      obtain ⟨s,_,low,id⟩ := ((unit_made static (full active)).1 p here).id
+      change p.block.id % _ = _ at common
+      rw [id] at common
+      unfold LinkIndex.stride inputCommon at common
+      omega
+  · obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    simp only [commonPart]
+    split <;> rfl
+
+private theorem part_order {idx b mode f md s p extra} (ok : readPart idx b mode f md s = .ok (some (p,extra))) :
+    p.block.linkOrder = orderedOwner idx s := by
+  unfold readPart partFrom at ok
+  split at ok
+  · simp [pure,Except.pure] at ok
+  obtain ⟨name,_,next⟩ := bind_read ok
+  split at next
+  · obtain ⟨_,_,bad⟩ := bind_read next
+    simp [pure,Except.pure] at bad
+  obtain ⟨_,_,more⟩ := bind_read next
+  obtain ⟨⟨_,_⟩,_,rest⟩ := bind_read more
+  obtain ⟨_,_,h⟩ := bind_read rest
+  simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
+  obtain ⟨rfl,rfl⟩ := h
+  rfl
+
+/-- The section that a part follows does not depend on the options. -/
+theorem same_order {reg arc opt opt' mode i i' ps ps' xs xs'} (static : Static mode)
+    (one : decodeWith reg arc opt mode = .ok (i,ps,xs)) (two : decodeWith reg arc opt' mode = .ok (i',ps',xs'))
+    {p q} (mp : p ∈ ps) (mq : q ∈ ps') (same : p.block.id = q.block.id) : p.block.linkOrder = q.block.linkOrder := by
+  have number {p : Part} {idx b f md s} {q : Part} {extra} (info : readInfoAs 8 1 b = .ok f) (from_ : s ∈ f.sections.toList)
+      (made : readPart idx b mode f md s = .ok (some (q,extra))) (block : q.block = p.block) :
+      p.block.id = s.index + LinkIndex.stride * idx ∧ s.index < 2^32 ∧ f.sections[s.index]? = some s := by
+    obtain ⟨good,named⟩ := part_made static info from_ made
+    obtain ⟨m,_,low,id⟩ := good.id
+    rw [block] at named id
+    obtain ⟨j,at_⟩ := List.mem_iff_getElem?.mp from_
+    rw [Array.getElem?_toList] at at_
+    have index := ((tables info).2.2.1 j s at_).2.1
+    have small := (tables info).2.1
+    have lt := (Array.getElem?_eq_some_iff.mp at_).choose
+    exact ⟨named,by omega,index ▸ at_⟩
+  rcases origin static one mp with ⟨common,none_⟩ | ⟨idx,b,f,md,s,x,e,at_,info,from_,made,block,_⟩ <;>
+    rcases origin static two mq with ⟨common',none'⟩ | ⟨idx',b',f',md',s',x',e',at',info',from',made',block',_⟩
+  · rw [none_,none']
+  · obtain ⟨id,low,_⟩ := number info' from' made' block'
+    rw [same,id] at common
+    unfold LinkIndex.stride inputCommon at common
+    omega
+  · obtain ⟨id,low,_⟩ := number info from_ made block
+    rw [← same,id] at common'
+    unfold LinkIndex.stride inputCommon at common'
+    omega
+  · obtain ⟨id,low,row⟩ := number info from_ made block
+    obtain ⟨id',low',row'⟩ := number info' from' made' block'
+    obtain ⟨rfl,eq⟩ : idx = idx' ∧ s.index = s'.index := by
+      rw [id,id'] at same
+      unfold LinkIndex.stride at same
+      omega
+    cases at_.symm.trans at'
+    cases info.symm.trans info'
+    rw [← eq] at row'
+    cases row.symm.trans row'
+    rw [← block,← block',part_order made,part_order made']
+
+/-- A name is not bound to a definition in a group that lost. -/
+theorem winner_survives {i : Input} {k d} (win : oracle i k = some d) (ordinary : d.sectionId % LinkIndex.stride ≠ inputCommon) :
+    d.sectionId ∉ discarded i := by
+  have mem : d ∈ candidates i k := by
+    unfold oracle at win
+    rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩
+    · exact (List.mem_filter.mp (List.mem_of_mem_head? h)).1
+    · exact List.mem_of_mem_head? h
+  rcases List.mem_append.mp (List.mem_filter.mp mem).1 with h | h
+  · simpa using (List.mem_filter.mp (List.mem_filter.mp h).1).2
+  · obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    exact absurd (LinkIndex.split (by decide)).2 ordinary
+
 /-- What selecting the live parts of an input checks. -/
 structure Chosen (opt : LinkOptions) (i : Input) (ps : List Part) (xs : List Absolute) (j : Job) : Prop where
   sound : Sound i
@@ -773,6 +909,8 @@ structure Chosen (opt : LinkOptions) (i : Input) (ps : List Part) (xs : List Abs
   absolute : j.absolute = xs
   parts : j.parts.Sublist ps
   objects : ∀ p ∈ j.parts, p.block.object ∈ select i
+  survives : ∀ p ∈ j.parts, p.block.id ∉ discarded i
+  owners : ∀ p ∈ j.parts, ∀ id, p.block.linkOrder = some id → ∃ q ∈ j.parts, q.block.id = id
   /-- Unwind records can refer to functions that are not live. -/
   targets : ∀ p ∈ j.parts, p.block.unwind = false → ∀ a ∈ p.block.sites, ∀ k, a.key = some k →
     match oracle i k with
@@ -788,10 +926,20 @@ theorem chosen {gc opt mode i ps xs j} (ok : selectParts gc opt mode i ps xs = .
   obtain ⟨_,ready,ok⟩ := bind_read ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   cases ok
-  refine ⟨(valid_exact i).mp (checked valid),rfl,rfl,rfl,?_,?_,?_⟩
+  refine ⟨(valid_exact i).mp (checked valid),rfl,rfl,rfl,?_,?_,?_,?_,?_⟩
   · exact (List.filter_sublist).trans List.filter_sublist
   · intro p live
     exact (of_decide_eq_true (List.mem_filter.mp (List.mem_filter.mp live).1).2 : _ ∧ _ ∧ _).1
+  · intro p live
+    exact (of_decide_eq_true (List.mem_filter.mp (List.mem_filter.mp live).1).2 : _ ∧ _ ∧ _).2.1
+  · intro p live id link
+    have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp (checked ready)).2 p live
+    simp only [Bool.and_eq_true,link,Option.all_some,List.contains_iff_mem] at each
+    obtain ⟨b,here,id⟩ := List.mem_map.mp each.1.1
+    have here := List.mem_filter.mp here
+    obtain ⟨from_,sel⟩ := List.mem_filter.mp here.1
+    obtain ⟨q,mem,rfl⟩ := List.mem_map.mp from_
+    exact ⟨q,List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨mem,sel⟩,here.2⟩,id⟩
   · intro p live code a site k key
     have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp (checked ready)).2 p live
     simp only [code,Bool.and_false,Bool.false_or,Bool.and_eq_true] at each

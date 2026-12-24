@@ -379,16 +379,22 @@ given. Stream 85 should prove the first three:
 [GlobalStage](../verification/aeneas/GlobalStage.lean) also takes these as given:
 
 - `Assigned`: the driver calls `resolve_general` once for each global and copies its value to the symbols of each file.
+  Before that, `prepare_globals` gives each COMMON symbol in the table `commons` the address of its place.
+- `Interned`: no two globals share a name, and each symbol of a file has the global of its name. Stream 81.
+- `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
+  reference defines no name of `commons` in an input section. Stream 83.
 - `own`: each name that Bald defines itself is one that the reference refuses to take as zero (`LinkReserved.ordinary`).
   [LinkTargetReserved](../verification/aeneas/LinkTargetReserved.lean) proves this for the names in Rust's
   `is_linker_defined` and `is_gnu_bound`. Stream 81 should prove that binding gives `LinkerDefined` to no other name.
-- `Located.sections` and `Located.commons`: a definition in a section, or a COMMON symbol, has the address of its
-  place. `SymbolStage` proves the first from the tables of sections, and for sections copied as a whole
-  from stage 83's `Spot` (`whole_of_spots`). Stream 85 should do the same for merged sections and COMMON.
+- `Located.sections`: a definition in a section has the address of its place. [SymbolStage](../verification/aeneas/SymbolStage.lean) proves
+  this for `section_sym_value` from the tables of stages 83 and 84 (`whole_of_spots`, `entry_of_tables`).
+  Left is that `resolve_general` gets these tables, with the fields that the theorems compare. Stream 85.
 - `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
   that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
-- `Located.usable`: no live field uses a definition in a section that the program cannot contain. This is
-  about the reference alone, which refuses such a program.
+
+[LocalStage](../verification/aeneas/LocalStage.lean) does the same for local symbols of files without IFUNCs, whose values
+`visit` in `bald-layout-local-value` stores. It takes as given that the driver calls it with the finished tables for each
+local symbol, and that `section_sym_value` is the function that `SymbolStage` is about.
 
 **Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
 name itself. The keys of the hash are random for each link. So the theorem is about links in which no
@@ -1098,8 +1104,10 @@ These parts have no proof about Rust yet:
   [GlobalStage](../verification/aeneas/GlobalStage.lean) derives `missing` from it, and the field `values` for
   names, under [assumptions about symbol values](#stream-10-rust-equivalence). [ImageNames](../verification/aeneas/ImageNames.lean) proves which edge
   of the image names such as `_end` stand for, and that the reference accepts these values if the edges are right (`Edges`).
-  Left: `values` for local symbols, those assumptions, `Edges` from `prepare_globals`, and the names of sections,
-  such as `__start_x` and `__init_array_start`.
+  `LocalStage` does so for local symbols, one at a time. [NamedBounds](../verification/aeneas/NamedBounds.lean)
+  proves which ends of a section names such as `__start_x` and `__init_array_start` stand for, and that these serve the reference
+  (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`). Left: those assumptions,
+  `Edges` from `prepare_globals`, and `Follows` from the tables of stage 83.
 - **The thread-local block.** `TlsStage.template` derives `template` from `tls_layout_in` and the places
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
   GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.

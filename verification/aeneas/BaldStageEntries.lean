@@ -1268,10 +1268,41 @@ theorem pieces_shape (r : Resolve) (es : List Entities.Entry) (p : Part) :
     exact ⟨rfl,rfl⟩
 
 set_option maxHeartbeats 1000000 in
-/-- Stage 84. The tables of merged sections give a plan for each target. -/
-theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned : Scanned t) (b : Binding σ)
-    (joined : List Nat) (place : Nat → Nat × Nat) : ∃ g : Plan, g.stored = ids ∧
-      (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged s m b t g := by
+/-- Dividing sections binds the names of the program to the same definitions. -/
+theorem Start.kept_name (h : Start s m t ids n) {p : Part} (mp : p ∈ t.job.parts ++ t.tls) {a : Site} (ma : a ∈ p.block.sites) :
+    a.key.bind (oracle (Frames.Audit.cut (Named.store t.job ids) (entriesOf s m t ids n)).source.input) =
+      a.key.bind (oracle t.job.source.input) := by
+  cases key : a.key with
+  | none => rfl
+  | some x => exact h.divided.old x (h.keys p mp a ma x key)
+
+/-- Where the plan puts the entries: each is a row of the table of its section, and together they hold every byte. -/
+structure Seated (s : Sections) (m : Match) (t : Target) (g : Plan) : Prop where
+  seats : ∀ e ∈ g.entries, Seat s m t e (g.place e.id)
+  parts : ∀ e ∈ g.entries, ∃ q ∈ g.parts t, q.block.id = e.id
+  cover : ∀ p ∈ t.job.parts, (∃ fr, MergeTable s m p fr) → ∀ v < p.size, ∃ e ∈ g.entries, e.owner = p.block.id ∧ e.span.has v = true
+
+theorem Start.seated (h : Start s m t ids n) (joined : List Nat) (place : Nat → Nat × Nat) :
+    Seated s m t (planOf s m t ids n joined place) := by
+  refine ⟨fun e me => ?_,fun e me => h.entry_name joined place me,fun p mp ⟨fr,table⟩ v lt => ?_⟩
+  · rw [h.place_entry joined place me]
+    exact h.seat me
+  · have some_ : cutOf s m p ≠ [] := by
+      unfold cutOf
+      rw [dite_eq_left ⟨fr,table⟩]
+      exact fun none_ => (Classical.choose_spec (⟨fr,table⟩ : ∃ fr, MergeTable s m p fr)).some_ (List.map_eq_nil_iff.mp none_)
+    have able := table_eligible table (by omega)
+    simp only [Sharing.eligible,Bool.and_eq_true,Bool.not_eq_true'] at able
+    have mq := mem_store (ids := ids) mp (stored_plain ids able.1.1.1.1.1.1.1.2)
+    obtain ⟨x,found,_⟩ := Entities.located (n := n) h.whole h.cuts mq some_ lt
+    have both := List.find?_some found
+    simp only [Bool.and_eq_true,beq_iff_eq] at both
+    exact ⟨x,List.mem_of_find?_eq_some found,both⟩
+
+private theorem planned_entries (sited : Sited t) (tables : MergeTables s m t) (scanned : Scanned t) (b : Binding σ)
+    (joined : List Nat) (place : Nat → Nat × Nat) : ∃ n, Start s m t ids n ∧
+      (∀ id, ¬(planOf s m t ids n joined place).divided id → (planOf s m t ids n joined place).place id = place id ∧
+        (id ∈ (planOf s m t ids n joined place).joined ↔ id ∈ joined)) ∧ Merged s m b t (planOf s m t ids n joined place) := by
   obtain ⟨n,past,h⟩ := start_exists (ids := ids) (1 + LinkIndex.stride * m.note.getD 0) sited tables scanned.covered
   have k : Divided t ids (entriesOf s m t ids n) n ((planOf s m t ids n joined place).cut t) := h.divided
   have undivided {id : Nat} (no : ¬(planOf s m t ids n joined place).divided id) :
@@ -1290,7 +1321,7 @@ theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned
     have := k.belongs p mp q mq
     unfold belongs at this ⊢
     rwa [eq,eq']
-  refine ⟨planOf s m t ids n joined place,rfl,?_,?_⟩
+  refine ⟨n,h,?_,?_⟩
   · intro id no
     have none_ := undivided no
     have missing : (entriesOf s m t ids n).find? (·.id == id) = none := by
@@ -1373,9 +1404,7 @@ theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned
         | true =>
           refine .inr ?_
           exact h.destination mp' ma use (by simpa using size) cut
-    · cases key : a.key with
-      | none => rfl
-      | some x => exact k.old x (h.keys p mp' a ma x key)
+    · exact h.kept_name mp' ma
   · intro q mq cut
     obtain ⟨_,e,p,fr,f,x⟩ := h.piece joined place mq cut
     obtain ⟨file,sec,pl,n',lt,id,placed,map_,merges⟩ := x.table.here
@@ -1493,6 +1522,14 @@ theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned
           fun q mq => each q (List.mem_append_left _ mq)
       · exact source_covers (ps := (planOf s m t ids n joined place).parts t) (relowers_tls _ _) rfl rfl rfl
           (fun q mq => belongs_ q mq _ rfl rfl) names each
+
+/-- Stage 84. The tables of merged sections give a plan for each target. -/
+theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned : Scanned t) (b : Binding σ)
+    (joined : List Nat) (place : Nat → Nat × Nat) : ∃ g : Plan, g.stored = ids ∧
+      (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged s m b t g ∧
+        Seated s m t g := by
+  obtain ⟨n,h,same,merged⟩ := planned_entries (ids := ids) sited tables scanned b joined place
+  exact ⟨planOf s m t ids n joined place,rfl,same,merged,h.seated joined place⟩
 
 #print axioms merged_of_tables
 end Build

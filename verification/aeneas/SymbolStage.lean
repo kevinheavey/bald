@@ -1,5 +1,6 @@
 import SymbolValues
 import BaldStageSpots
+import BaldStageEntries
 
 /-! The values of `SymbolValues` in the terms of stage 85: what a symbol of an
 input section gets is the address that `Plan.address` gives its definition. The
@@ -214,8 +215,133 @@ theorem whole_of_spots {τ : Type} [bald_output_apply_types.Foreign τ] {d : Bal
     (List.any_eq_false.mpr fun e me => by simpa using (alone e me).1) mem part (part ▸ place) (same _ _ at_)
     (room _ (List.getElem_mem lt))
 
+/-- What stage 83's tables say about a definition in a section that is copied as a whole. -/
+theorem address_of_spots {τ : Type} [bald_output_apply_types.Foreign τ] {d : BaldStage.Demand} {sizes : List Nat}
+    {s : BaldStage.Sections} {m : BaldStage.Match} {b : BaldStage.Binding τ} {a : Addresses} {g : Plan} {t : Target}
+    (arranged : BaldStage.Arranged d sizes s m b t g) (numbered : BaldStage.Numbered s m b t.job.source.input)
+    (files : (m.slots ++ m.note.toList).Nodup) (distinct : ((g.layout a t).map Base.id).Nodup) {file sec : Nat}
+    (inside : file < m.slots.length) (small : sec < 2^32) {p : bald_output_apply_types.bald_layout_placement.Placement}
+    (placed : s.placements file sec = some p) {c : LinkResolve.Defn} (own : c.sectionId = m.section file sec)
+    (alone : ∀ e ∈ g.entries, e.owner ≠ c.sectionId ∧ e.id ≠ c.sectionId) {q : Part} (mem : q ∈ g.parts t)
+    (part : q.block.id = c.sectionId) :
+    ∃ o x, p.out_sec.output_section = ok (some o) ∧ s.outputs[o.val]? = some x ∧
+      ∀ y, At a o.val y → g.address (g.layout a t) c = some (y + p.offset.val + c.value) := by
+  have undivided : ¬g.divided q.block.id := fun ⟨e,me,eq⟩ => (alone e me).2 (eq.trans part)
+  obtain ⟨p',o,there,out,place⟩ := (arranged.spots q mem undivided).of_section numbered files
+    (fun e me eq => undivided ⟨e,me,eq⟩) inside small (part.trans own)
+  cases there.symm.trans placed
+  obtain ⟨x,found,-⟩ := (arranged.fits q mem undivided).inside
+  rw [place] at found
+  rw [part] at place
+  refine ⟨o,x,out,found,fun y at_ => ?_⟩
+  rw [address_whole distinct (List.any_eq_false.mpr fun e me => by simpa using (alone e me).1) mem part (by rw [place]; exact at_),place]
+
+/-! ## Merged sections, from the tables of stage 84 -/
+
+/-- The same row in both translations. -/
+abbrev place_ (f : MergeFrag) : Nat × Nat × Nat := (f.in_off.val,f.out_off.val,f.len.val)
+abbrev place' (f : bald_output_apply_types.bald_layout_merge_types.MergeFrag) : Nat × Nat × Nat := (f.in_off.val,f.out_off.val,f.len.val)
+
+private theorem next_tile {ss : List Entities.Span} : ∀ {a b}, Entities.Tiles a ss b → ∀ (k : Nat) x y, ss[k]? = some x → ss[k + 1]? = some y →
+    y.start = x.stop := by
+  induction ss with
+  | nil => intro _ _ _ k x y h; simp at h
+  | cons z ss ih =>
+    rintro a b ⟨_,_,rest⟩ k x y h h'
+    cases k with
+    | zero =>
+      cases ss with
+      | nil => simp at h'
+      | cons w ss =>
+        simp only [List.getElem?_cons_zero,List.getElem?_cons_succ,Option.some.injEq] at h h'
+        subst h h'
+        exact rest.1
+    | succ k => exact ih rest k x y (by simpa using h) (by simpa using h')
+
+private theorem one_table {τ : Type} [bald_output_apply_types.Foreign τ] {s : BaldStage.Sections} {m : BaldStage.Match}
+    {b : BaldStage.Binding τ} {i : LinkResolve.Input} (numbered : BaldStage.Numbered s m b i) (files : m.slots.Nodup) {id : Nat}
+    {x y : BaldStage.Fragments} (hx : BaldStage.HasTable s m id x) (hy : BaldStage.HasTable s m id y) : x = y := by
+  obtain ⟨file,sec,p,n,lt,eq,place,map_,here⟩ := hx
+  obtain ⟨file',sec',p',n',lt',eq',place',map',here'⟩ := hy
+  obtain ⟨rfl,same⟩ := BaldStage.Match.same files lt lt' (numbered.small _ _ (numbered.few _ _ _ place))
+    (numbered.small _ _ (numbered.few _ _ _ place')) (eq.symm.trans eq')
+  obtain rfl := numbered.merged _ _ _ _ place' map' _ same
+  cases place.symm.trans place'
+  obtain rfl : n = n' := by simpa using map_.symm.trans map'
+  exact Option.some.inj (here.symm.trans here')
+
+/-- The tables of stage 84 are what `entry` asks for. -/
+theorem rows_of_tables {τ : Type} [bald_output_apply_types.Foreign τ] {s : BaldStage.Sections} {m : BaldStage.Match}
+    {b : BaldStage.Binding τ} {i : LinkResolve.Input} {t : Target} {g : Plan} (seated : BaldStage.Seated s m t g)
+    (numbered : BaldStage.Numbered s m b i) (files : m.slots.Nodup) {p : Part} (mem : p ∈ t.job.parts)
+    {fr : BaldStage.Fragments} (table : BaldStage.MergeTable s m p fr) {frags : List MergeFrag}
+    (copy : frags.map place_ = fr.entries.map place') : Rows g p.block.id fr.output.val frags := by
+  have spans : frags.map (fun f => (⟨f.in_off.val,f.in_off.val + f.len.val⟩ : Entities.Span)) = fr.entries.map BaldStage.rowSpan := by
+    have := congrArg (List.map fun x : Nat × Nat × Nat => (⟨x.1,x.1 + x.2.2⟩ : Entities.Span)) copy
+    rw [List.map_map,List.map_map] at this
+    exact this
+  have tiles := table.tiles
+  rw [← spans] at tiles
+  refine ⟨⟨fun f mf => ?_,fun k f h at_ at' => ?_⟩,fun e me own => ?_,fun f mf v low high => ?_⟩
+  · have := (tiles.mem _ (List.mem_map_of_mem mf)).2.1
+    dsimp only at this
+    omega
+  · exact next_tile tiles k _ _ (by rw [List.getElem?_map,at_]; rfl) (by rw [List.getElem?_map,at']; rfl)
+  · obtain ⟨q,mq,fr',f,table',mf,span,own',place⟩ := seated.seats e me
+    have here := table'.here
+    rw [← own',own] at here
+    obtain rfl := one_table numbered files table.here here
+    obtain ⟨j,at_⟩ := List.mem_iff_getElem?.mp mf
+    have same := congrArg (·[j]?) copy
+    simp only [List.getElem?_map,at_,Option.map_some] at same
+    obtain ⟨f',at',eq⟩ := Option.map_eq_some_iff.mp same
+    simp only [place_,place',Prod.mk.injEq] at eq
+    obtain ⟨i,o,l⟩ := eq
+    refine ⟨j,f',at',?_,?_,?_⟩
+    · rw [← span]; exact Nat.le_of_eq i
+    · rw [← span,i,l]; exact Nat.le_refl _
+    · rw [place,← span,i,o]
+      simp [BaldStage.rowSpan]
+  · have := tiles.mem _ (List.mem_map_of_mem mf)
+    dsimp only at this
+    exact seated.cover p mem ⟨fr,table⟩ v (by omega)
+
+/-- `entry` with the tables of stages 83 and 84, for a symbol of any binding. -/
+theorem entry_of_tables {τ : Type} [bald_output_apply_types.Foreign τ] {s : BaldStage.Sections} {m : BaldStage.Match}
+    {b : BaldStage.Binding τ} {i : LinkResolve.Input} {a : Addresses} {g : Plan} {t : Target} (seated : BaldStage.Seated s m t g)
+    (numbered : BaldStage.Numbered s m b i) (files : m.slots.Nodup)
+    (distinct : ((g.layout a t).map Base.id).Nodup) (obj : ObjectFile) (id : InputSymbolId) (sec : SectionId) (p : Placement)
+    (outs : Slice OutputSection) (merge : Slice FragMap) (del : Deletions) {sym : SymbolValues.Sym}
+    (here : obj.symbols.val[id.sym.val]? = some sym) (abs : sym.st_shndx.val ≠ 0xfff1) {n : MergeMapId} (kind : p.out_sec.val = 2)
+    (named : n.val = p.offset.val) {x : FragMap} (map : merge.val[n.val]? = some x) {frags : Slice MergeFrag}
+    (table : SymbolValues.Table x frags) (real : sec.val < obj.sections.val.length) (count : outs.val.length = s.outputs.length)
+    (same : ∀ (k : Nat) y, outs.val[k]? = some y → At a k y.addr.val) {q : Part} (mem : q ∈ t.job.parts)
+    {fr : BaldStage.Fragments} (rows : BaldStage.MergeTable s m q fr) (copy : frags.val.map place_ = fr.entries.map place')
+    (output : x.outsec.val = fr.output.val) (inside : fr.output.val < s.outputs.length)
+    {c : LinkResolve.Defn} (value : c.value = sym.st_value.val) (own : c.sectionId = q.block.id)
+    (room : ∀ y ∈ outs.val, ∀ f ∈ frags.val, y.addr.val + f.out_off.val + f.len.val < 2^64) {v : Nat}
+    (gives : g.address (g.layout a t) c = some v) :
+    ∃ w, section_sym_value obj id (some (sec,p)) outs merge del = ok (.Ok w) ∧ w.val = v := by
+  have lt : x.outsec.val < outs.val.length := by rw [output,count]; exact inside
+  have there : outs.val[x.outsec.val]? = some outs.val[x.outsec.val] := List.getElem?_eq_getElem lt
+  have all := rows_of_tables seated numbered files mem rows copy
+  rw [← own,← output] at all
+  have split : Entities.divided g.entries c.sectionId = true := by
+    obtain ⟨f,mf⟩ := List.exists_mem_of_ne_nil _ rows.some_
+    have := rows.tiles.mem _ (List.mem_map_of_mem mf)
+    obtain ⟨e,me,is,_⟩ := seated.cover q mem ⟨fr,rows⟩ 0 (by omega)
+    exact List.any_eq_true.mpr ⟨e,me,by rw [own]; exact beq_iff_eq.mpr is⟩
+  exact entry obj id sec p outs merge del here abs kind named map there table real (room _ (List.getElem_mem lt)) distinct value
+    split seated.parts (fun e me => by
+      obtain ⟨_,_,_,f,_,_,span,_⟩ := seated.seats e me
+      rw [← span]
+      exact Nat.le_add_right ..) all (same _ _ there) gives
+
 #print axioms whole
 #print axioms entry
 #print axioms whole_of_spots
+#print axioms address_of_spots
+#print axioms rows_of_tables
+#print axioms entry_of_tables
 
 end SymbolStage

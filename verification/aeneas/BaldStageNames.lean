@@ -80,6 +80,8 @@ def SameDefinition (us : List (Parsed σ)) (m : Match) (i : Input) (ps : List Pa
         -- Bald accepts two absolute definitions with one value. The reference refuses them.
         (index x k.val = inputAbs ∧ t.sectionId % LinkIndex.stride = inputAbs))
   | .Common size align => ∃ t, oracle i (key n) = some t ∧ t.value = 0 ∧ t.size = size.val ∧
+      -- The reference allocated it.
+      t.sectionId = LinkIndex.inputCommon + LinkIndex.stride * key n ∧
       ∃ p ∈ ps, p.block.id = t.sectionId ∧ p.size = size.val ∧ p.zeroFill = true ∧
         max 1 p.alignment = max 1 align.val
   | .Absolute value _ _ _ => ∃ t, oracle i (key n) = some t ∧ t.value = value.val ∧
