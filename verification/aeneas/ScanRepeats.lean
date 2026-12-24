@@ -1,9 +1,9 @@
-import RelocScan
+import RelocScanLoop
 import KeepFirst
 import LoopRounds
 import Straight
 /-! What `ScanResult::deduped` returns for the lists of a file: the same members in the same order of first use. Later stages only depend on these. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_reloc_scan
+open Aeneas Aeneas.Std Result ControlFlow bald_reloc_scan_loop bald_reloc_scan_loop.bald_reloc_scan
 namespace ScanRepeats
 open FirstUses KeepFirst
 open bald_got_key (GotEntry GotTarget)

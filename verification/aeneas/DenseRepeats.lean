@@ -2,7 +2,7 @@ import ScanRepeats
 import BitMemory
 import LoopRun
 /-! The first pass over the slots of a file. It drops repeats among neighbours, and then all others with one bit for each symbol if the symbols are close together. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_reloc_scan
+open Aeneas Aeneas.Std Result ControlFlow bald_reloc_scan_loop bald_reloc_scan_loop.bald_reloc_scan
 set_option linter.unusedSimpArgs false
 namespace ScanRepeats
 open FirstUses KeepFirst BitMemory

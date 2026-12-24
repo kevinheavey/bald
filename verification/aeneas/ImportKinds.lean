@@ -4,7 +4,7 @@ import AllPaths
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_imports
 open AllPaths
 set_option linter.unusedSimpArgs false
-namespace ImportSlots
+namespace ImportEntries
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
 open bald_layout_dyn_select (RefFlags)
 open bald_elf_types (Arch)
@@ -332,4 +332,4 @@ theorem answered {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x86 : 
   refine Every.step fun _ _ => Every.either (fun _ => Every.value (.inl rfl)) fun _ => Every.value (.inr ⟨text,rfl⟩)
 #print axioms classified
 #print axioms answered
-end ImportSlots
+end ImportEntries

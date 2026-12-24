@@ -5,7 +5,7 @@ import LoopRounds
 import ImportKinds
 /-! The tables that an import enters: the GOT words that the loader fills, the PLT entries, the copies and the names that only the loader knows. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_imports AllPaths
-namespace ImportSlots
+namespace ImportEntries
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
 open bald_input_types (GlobalId)
 
@@ -233,4 +233,4 @@ theorem assembled {files : Slice (bald_input_types.ObjectFile (σ := σ))} {reso
   exact this.imp fun r all t is => by simpa only [List.nil_append] using all t is
 #print axioms enter
 #print axioms assembled
-end ImportSlots
+end ImportEntries

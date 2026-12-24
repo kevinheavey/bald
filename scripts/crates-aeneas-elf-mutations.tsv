@@ -653,7 +653,7 @@ GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(value
 GotStreamed	layout-ifunc-aliases	got-types:src/lib.rs	self.entries.push((entry, self.size));	self.entries.push((entry, self.size + 1));	some (true, [0, 8, 16], 24)	some (true, [0, 9, 17], 24)	GotStream	Holds.stream
 ImportsTwice	layout-import-flags	src/lib.rs	if flags.0 == 0 {	if flags.0 != 1 {	some ([5, 3], [10])	some ([5, 3, 5], [10])	ImportLists	listed
 SlotKinds	layout-dyn-imports	src/lib.rs	Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })	Ok(Slot::Plt { canonical: candidate.flags.abs_ref() })	[some 2, some 3, some 4, some 5]	[some 2, some 2, some 4, some 5]	ImportKinds	classified
-SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportSlots	enter
-RepeatsMixed	reloc-scan	src/lib.rs	    if items.len() > 8 {	    if items.len() > 10 {	some [5, 3, 4, 6]	some [5, 5, 3, 4, 3, 5, 6, 4, 3, 6]	ScanRepeats	dedup_same
-RepeatsDense	reloc-scan	src/got_demands.rs	*word |= mask;	*word = mask;	some (true, [5, 3, 4, 6])	some (true, [5, 3, 4, 3, 5, 6, 4, 3, 6])	DenseRepeats	classified_same
-RepeatsRelaxed	reloc-scan	src/lib.rs	dedup(&mut self.relaxed_imports);	self.relaxed_imports.clear();	some [7]	some []	ScanLists	deduped_same
+SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportEntries	enter
+RepeatsMixed	reloc-scan-loop	reloc-scan:src/lib.rs	    if items.len() > 8 {	    if items.len() > 10 {	some [5, 3, 4, 6]	some [5, 5, 3, 4, 3, 5, 6, 4, 3, 6]	ScanRepeats	dedup_same
+RepeatsDense	reloc-scan-loop	reloc-scan:src/got_demands.rs	*word |= mask;	*word = mask;	some (true, [5, 3, 4, 6])	some (true, [5, 3, 4, 3, 5, 6, 4, 3, 6])	DenseRepeats	classified_same
+RepeatsRelaxed	reloc-scan-loop	reloc-scan:src/lib.rs	dedup(&mut self.relaxed_imports);	self.relaxed_imports.clear();	some [7]	some []	ScanLists	deduped_same

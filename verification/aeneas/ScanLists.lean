@@ -1,6 +1,6 @@
 import DenseRepeats
 /-! The lists that the scan of a file returns. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_reloc_scan
+open Aeneas Aeneas.Std Result ControlFlow bald_reloc_scan_loop bald_reloc_scan_loop.bald_reloc_scan
 namespace ScanRepeats
 open FirstUses KeepFirst
 open bald_got_key (GotEntry GotTarget)

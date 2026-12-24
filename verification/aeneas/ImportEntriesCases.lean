@@ -2,7 +2,7 @@ import LayoutDynImports
 
 /-! The slots of some imports, and the tables that they enter. The foreign types have one value here, and no function of theirs runs. -/
 open Aeneas Aeneas.Std Result bald_layout_dyn_imports
-namespace ImportSlotsCases
+namespace ImportEntriesCases
 
 private instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 private instance : ForeignCalls Unit :=
@@ -37,4 +37,4 @@ def SlotTables : Option (List Nat × List Nat) :=
   | .ok (_,t,c) => some (t.plt_syms.val.map (·.val),c.val.map (·.val))
   | _ => none
 
-end ImportSlotsCases
+end ImportEntriesCases

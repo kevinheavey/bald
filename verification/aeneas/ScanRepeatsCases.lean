@@ -1,7 +1,7 @@
-import RelocScan
+import RelocScanLoop
 
 /-! A list with repeats, in both of the ways that Bald removes them. -/
-open Aeneas Aeneas.Std Result bald_reloc_scan
+open Aeneas Aeneas.Std Result bald_reloc_scan_loop bald_reloc_scan_loop.bald_reloc_scan
 namespace ScanRepeatsCases
 
 private def entry (n : Nat) : bald_got_key.GotEntry := .Addr (.Global ⟨BitVec.ofNat 32 n⟩)
