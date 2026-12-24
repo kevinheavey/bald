@@ -816,7 +816,7 @@ patch_fields() (
         --include 'bald_output_patch_validate::_::output' --include 'bald_output_patch_validate::_::as_range' \
         --include 'bald_output_patch_validate::_::bytes' --include 'bald_output_patch_validate::_::len' \
         --dest-file "$PWD/validated_field.llbc" \
-        -- --locked -p bald-output-patch --lib --no-default-features
+        -- --locked -p bald-output-patch-windows --lib --no-default-features
     extract validated_field -impl-namespace -checks -namespace ValidatedField
     cp "$src"/LinkField{Write,Bytes,Program}.lean .
     local modules=(ValidatedField LinkFieldWrite LinkFieldBytes LinkFieldProgram)
@@ -957,6 +957,8 @@ patch_windows() (
         -control-function 'key=parallel_windows::{impl * for *::{closure#1}<*>}::call_mut' -control-data key \
         -control-function 'overlap=parallel_windows::{impl * for *::{closure#2}<*>}::call_mut' -control-data overlap \
         -control-function 'launch=parallel_windows::{impl * for *::{closure#3}<*>}::call' -control-data launch \
+        -control-function 'write=bald_output_patch_windows::write_operation' -control-data write \
+        -control-function 'refill={bald_output_patch_windows::Slack*}::refill' -control-data refill \
         bald_output_patch_windows.ullbc
     cp "$src"/LinkWindow*.lean .
     local modules=(PatchSplit LinkWindowBudget LinkWindowSplit

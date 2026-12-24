@@ -626,6 +626,8 @@ The suite replaced 379 Kani harnesses:
   words decode to the row in its slot, in either byte order, with no other byte changed. An error
   names the first row that is out of reach. That the caller cuts the table out of the image
   and passes the ranges of the section is not proved.
+- [WriteOperation](../verification/aeneas/WriteOperation.lean) and [PatchedFile](../verification/aeneas/PatchedFile.lean): the
+  operations of a patch leave [the file of a full link](link-cache.md#what-a-patch-in-place-leaves).
 - [PreviewBytes](../verification/aeneas/PreviewBytes.lean) and
   [PreviewRead](../verification/aeneas/PreviewRead.lean): a read of an image before its patch is
   written gives the bytes that the patch will leave, for any list of checked operations and any

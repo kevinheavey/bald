@@ -12,39 +12,39 @@ def args : Env V :=
 def loaded : Env V := [("_9",.blob),("_16",.fp)] ++ args
 
 def endAt (c : Code) (s : State V) (pc : Nat) (events : List V) : Option Unit := do
-  let out ← machine.path c s pc 1021 .ret
+  let out ← machine.path c s pc 1031 .ret
   out.check [("_0",.reject)] events
 
 def aborted (c : Code) (s : State V) (pc : Nat) (events : List V) : Option Unit := do
-  let exit ← machine.path c s pc 1009 (.jump 1019)
-  endAt c exit 1019 events
+  let exit ← machine.path c s pc 1019 (.jump 1029)
+  endAt c exit 1029 events
 
 def read (c : Code) : Option Unit := do
   let blob ← machine.path c {env := args} 0 1 (branch "_7" 2 3)
   blob.check [("_7",.empty)] [.empty]
-  endAt c (← machine.path c blob 2 2 (.jump 1020)) 1020 [.empty]
-  let decoded ← machine.path c blob 3 5 (checked "_10" 6 1016)
+  endAt c (← machine.path c blob 2 2 (.jump 1030)) 1030 [.empty]
+  let decoded ← machine.path c blob 3 5 (checked "_10" 6 1026)
   let first : List V := [.empty,.decoded,.gotBlob]
   decoded.check [("_10",.gotBlob)] first
-  endAt c decoded 1016 (first ++ [.reject])
-  let take ← machine.path c decoded 6 11 (checked "_17" 12 1006)
+  endAt c decoded 1026 (first ++ [.reject])
+  let take ← machine.path c decoded 6 11 (checked "_17" 12 1016)
   let calls := first ++ [.bytes,.computed,.gotFp]
   take.check [("_17",.gotFp)] calls
-  aborted c take 1006 (calls ++ [.reject])
+  aborted c take 1016 (calls ++ [.reject])
   let ready ← machine.path c take 12 13 (.jump 14)
   ready.check loaded calls
 
 def mismatch (c : Code) (s : State V) (pc : Nat) (events : List V) : Option Unit := do
   let jump ← machine.path c s pc pc (.jump 30)
-  let denied ← machine.path c jump 30 30 (.jump 981)
-  aborted c (← machine.path c denied 981 981 (.jump 1009)) 1009 events
+  let denied ← machine.path c jump 30 30 (.jump 991)
+  aborted c (← machine.path c denied 991 991 (.jump 1019)) 1019 events
 
 def grouped (c : Code) (s : State V) (events : List V) : Option Unit := do
   let aggregate ← machine.path c s 32 36 (branch "_57" 37 38)
   let calls := events ++ [.vector,.vector,.slice,.hash]
   aggregate.check ([("_57",.changedGroup),("_53",.vector),("_54",.vector)] ++ loaded) calls
-  let changed ← machine.path c aggregate 37 37 (.jump 978)
-  aborted c (← machine.path c changed 978 981 (.jump 1009)) 1009 calls
+  let changed ← machine.path c aggregate 37 37 (.jump 988)
+  aborted c (← machine.path c changed 988 991 (.jump 1019)) 1019 calls
 
 def shape (c : Code) : Option Unit := do
   let arch ← machine.path c {env := loaded} 14 15 (branch "_33" 16 17)
@@ -76,15 +76,15 @@ def initial : Env V :=
 
 def launch (c : Code) : Option Unit := do
   let s : State V := {env := ("_53",.vector)::("_54",.vector)::loaded}
-  let someWindows ← machine.path c s 38 49 (checked "_84" 50 967)
+  let someWindows ← machine.path c s 38 49 (checked "_84" 50 977)
   let calls : List V := [.n,.vector,.vector,.vector,.vector,.flags,.flags,.vector,.sizeStart,.taken,.found]
   someWindows.check [("_84",.found)] calls
-  let fail ← machine.path c someWindows 967 981 (.jump 1009)
-  aborted c fail 1009 (calls ++ [.reject])
+  let fail ← machine.path c someWindows 977 991 (.jump 1019)
+  aborted c fail 1019 (calls ++ [.reject])
   let start ← machine.path c someWindows 50 57 (.jump 58)
   let init := calls ++ [.parallel,.slice,.items,.indexed,.iter]
   start.check initial init
-  let more ← machine.path c start 58 59 (casesOf "_97" 60 608)
+  let more ← machine.path c start 58 59 (casesOf "_97" 60 618)
   more.check (("_97",.next)::initial) (init ++ [.next])
 
 def last : Env V :=
@@ -92,15 +92,15 @@ def last : Env V :=
    ("_71",.vector),("_72",.no),("_77",.defer),("_78",.no),("_79",.no)] ++ loaded
 
 def finish (c : Code) : Option Unit := do
-  let tail ← machine.path c {env := last} 60 63 (casesOf "_565" 64 449)
+  let tail ← machine.path c {env := last} 60 63 (casesOf "_565" 64 459)
   let calls : List V := [.exhausted,.endAt]
   tail.check [("_565",.endAt)] calls
-  let syms ← machine.path c tail 64 66 (branch "_762" 67 229)
+  let syms ← machine.path c tail 64 66 (branch "_762" 67 239)
   syms.check [("_762",.no)] calls
-  let frames ← machine.path c syms 229 229 (branch "_1037" 230 389)
-  frames.check [("_1037",.no)] calls
-  let file ← machine.path c frames 389 416 (.jump 1021)
-  let result ← machine.path c file 1021 1021 .ret
+  let frames ← machine.path c syms 239 239 (branch "_1049" 240 399)
+  frames.check [("_1049",.no)] calls
+  let file ← machine.path c frames 399 426 (.jump 1031)
+  let result ← machine.path c file 1031 1031 .ret
   result.check [("_0",.done)] (calls ++ [.vector,.name,.bytes,.len])
 
 def ready (c : Code) : Option Unit := do

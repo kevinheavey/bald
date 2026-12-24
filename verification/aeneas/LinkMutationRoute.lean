@@ -88,7 +88,7 @@ theorem committed (s : Services) (used : Bool) (output : α) (rs : Ranges) :
 def decoded : Option Unit := do
   Open.ready Open.entry Open.image
   Stage.ready Stage.entry Stage.stage
-  Commit.ready Commit.commit Commit.fill
+  Commit.ready Commit.programs
   Publish.ready Publish.mode Publish.publish Publish.preserve
 
 theorem controls : decoded = some () := by

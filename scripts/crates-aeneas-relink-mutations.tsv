@@ -121,3 +121,4 @@ RelinkAlike	elf-replace-churn	src/lib.rs	            return None;	            br
 RelinkCame	elf-replace-churn	src/lib.rs	    if path.ends_with(".rcgu.o") {	    if path.ends_with(".o") {	some false	some true	RelinkUnits	came_known
 RelinkListed	fast-relink-cache	src/manifest.rs	plan.renamed.push((old.to_owned(), new.to_owned()));	plan.renamed.push((new.to_owned(), new.to_owned()));	some [("b.o", "c.o")]	some [("c.o", "c.o")]	RelinkRename	records_known
 RelinkNamed	elf-replace-relink	src/lib.rs	    if bald_fast_relink_probe::changes_are_name_free(&changes, root) {	    if changes.files.is_empty() || bald_fast_relink_probe::changes_are_name_free(&changes, root) {	some false	some true	RelinkPrepare	named_known
+PlanRoom	input-cache-patch	src/lib.rs	if old.flags & 1 == 0 {	if old.flags & 4 == 4 {	some none	some (some 3)	PlanVerdict	inspect_sound

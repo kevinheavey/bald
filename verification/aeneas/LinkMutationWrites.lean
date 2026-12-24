@@ -14,7 +14,7 @@ abbrev Ranges := List (Nat × Nat)
 abbrev dirty := Settlement.dirty
 
 def serial (handled : Bool) (ops : List Copy) : Option (List Write × Ranges) := do
-  Commit.ready Commit.commit Commit.fill
+  Commit.ready Commit.programs
   let batches ← ops.mapM (fun c => if handled then some [] else Extracted.project c)
   return (batches.flatten,dirty ops)
 

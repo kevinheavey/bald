@@ -203,6 +203,7 @@ RegularEnd	input-patch-spans	src/union.rs	checked_add(width)? > len	checked_add(
 RegularWidth	input-patch-spans	src/union.rs	if self.count & FOUR_BYTE == 0 { 8 } else { 4 }	if self.count & FOUR_BYTE == 0 { 4 } else { 8 }	some [(1, 5), (9, 13)]	some [(1, 9), (9, 17)]	RegularWindow	with_width_exact
 CopyGap	output-patch-windows	src/lib.rs	if at < end {	if at > end {	some [2, 1, 1, 2, 2]	some [1, 1, 1, 2, 2]	CopyWindow	copy_window_exact
 CopyCursor	output-patch-windows	src/lib.rs	at = window.end;	at = end;	some [2, 1, 1, 2, 2]	some [2, 2, 2, 2, 2]	CopyWindow	copy_window_exact
+WriteSlack	output-patch-windows	src/lib.rs	map[from..to].fill(0);	map[from..to].fill(1);	some [1, 2, 7, 0, 1]	some [1, 2, 7, 1, 1]	WriteOperation	operation_exact
 CompareTail	input-patch-compare	src/lib.rs	input[at..] == out[at..]	input[..at] == out[..at]	none	some []	CompareGaps	compare_output_exact
 CompareGap	input-patch-compare	src/lib.rs	input_end: start, output_start: at }	input_end: start, output_start: start }	some [(1, 3, 1)]	some [(1, 3, 3)]	CompareGaps	compare_output_exact
 CompareMany	input-patch-compare	src/lib.rs	&& windows.len() > 1	&& windows.len() > 2	some [(1, 3, 1)]	none	CompareGaps	compare_output_exact

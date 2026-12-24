@@ -1,7 +1,8 @@
 output-patch +patch bald_output_patch::patch_output_beside
 output-patch +open {bald_output_patch::PatchImage*}::open
 output-patch +commit {bald_output_patch::PatchImage*}::commit
-output-patch +fill commit::{impl * for *::commit::{closure#1}*}::call
+output-patch +note bald_output_patch::note_written
+output-patch +target note_written::{impl * for *::note_written::{closure}*}::call_mut
 output-io +stage bald_output_io::stage
 output-io +stageForPatch bald_output_io::stage_for_patch
 fast-relink +mode complete_fast_relink_mode

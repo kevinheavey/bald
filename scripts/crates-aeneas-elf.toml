@@ -776,12 +776,12 @@ modules = { Straight = [], StubBytes = [], LeFields = [], ExidxRows = ["choose_e
 
 [output-patch]
 seconds = 100
-roots = ["crate::preview::_::read", "crate::preview::written", "crate::apply_validated_write"]
+roots = ["crate::preview::_::read", "crate::preview::written"]
 include = ["bald_input_patch_spans::_", "bald_output_patch_validate::_", "bald_range_index::_"]
 opaque = ["crate::preview::padding"]
 types = ["bald_code_rewrite.LandingPads"]
 cases = "PreviewCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], PreviewBytes = ["overlay_exact", "write_exact", "fill_exact"], PreviewRead = ["written_exact", "read_exact", "refused"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], PreviewBytes = ["overlay_exact", "fill_exact"], PreviewRead = ["written_exact", "read_exact", "refused"] }
 
 [eh-frame-read]
 uses = ["binary-read"]

@@ -1,6 +1,6 @@
 import LinkMutationValues
 
-/-! The return from parallel_windows determines the Window arm.
+/-! The return from parallel_windows determines whether a Window is written.
 A Gaps operation always iterates over its own validated copies. -/
 namespace LinkPatch.Mutation.Commit
 open Aeneas.Control.Data
@@ -40,7 +40,10 @@ def call : String → List V → Option V
   | "bald_output_patch_validate::{bald_output_patch_validate::ValidatedRange}::end",[.slot] => some .limit
   | "core::slice::index::{impl core::ops::index::IndexMut<I, Clause0_Output> for [T]}::index_mut",[.mutable,.interval] => some .indexed
   | "bald_output_patch_windows::copy_window",[.indexed,.patch] => some .copied
-  | "bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit::{impl core::ops::function::Fn<(&'_8 mut [u8], usize, usize), ()> for bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit::{closure#1}<'a, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}::call",[.fillFn,.fillArgs] => some .refill
+  | "bald_output_patch_windows::{bald_output_patch_windows::Slack<'_0>}::refill",[.slack,.mutable,.stop,.limit] => some .refill
+  | "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref",[.ranges] => some .ranges
+  | "bald_output_patch_windows::write_operation",[.mutable,.op,.slack] => some .wrote
+  | "bald_output_patch::note_written",[.dirty,.op] => some .recorded
   | "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend",[.dirty,.pairOfRanges] => some .extend
   | "bald_output_patch_validate::{bald_output_patch_validate::ValidatedGapsPatch<'a>}::copies",[.gaps] => some .copies
   | "core::slice::iter::{impl core::iter::traits::collect::IntoIterator<&'a T, core::slice::iter::Iter<'a, T>> for &'a [T]}::into_iter",[.copies] => some .cursor
@@ -50,7 +53,9 @@ def call : String → List V → Option V
   | "core::slice::index::{impl core::ops::index::IndexMut<I, Clause0_Output> for [T]}::index_mut",[.mutable,.bounds] => some .chunk
   | "bald_output_patch_validate::{bald_output_patch_validate::ValidatedCopy<'a>}::input",[.segment] => some .source
   | "bald_output_bytes::copy_streaming",[.chunk,.source] => some .streamed
-  | "alloc::vec::{alloc::vec::Vec<T>}::push",[.dirty,.bounds] => some .noted
+  | "core::slice::{[T]}::iter",[.copies] => some .cursor
+  | "core::iter::traits::iterator::Iterator::map",[.cursor,.copyRange] => some .targets
+  | "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend",[.dirty,.targets] => some .noted
   | "bald_output_patch_validate::{bald_output_patch_validate::ValidatedGapsPatch<'a>}::output",[.gaps] => some .output
   | "bald_output_patch_validate::{bald_output_patch_validate::ValidatedGapsPatch<'a>}::slot",[.gaps] => some .slot
   | "core::mem::drop",[.map] => some .closed
@@ -70,10 +75,12 @@ def indirect (name : String) : String :=
 
 def eval (e : Env V) : Rhs → Option V
   | .use a => arg e a
-  | .other "&((*_95) as variant bald_output_patch_validate::ValidatedPatchOperation::Window)._0" =>
-    takeAs (e.lookup "_95") .op .patch
-  | .other "&((*_95) as variant bald_output_patch_validate::ValidatedPatchOperation::Gaps)._0" =>
-    takeAs (e.lookup "_95") .op .gaps
+  | .other "&((*_2) as variant bald_output_patch_validate::ValidatedPatchOperation::Window)._0" =>
+    takeAs (e.lookup "_2") .op .patch
+  | .other "&((*_2) as variant bald_output_patch_validate::ValidatedPatchOperation::Gaps)._0" =>
+    takeAs (e.lookup "_2") .op .gaps
+  -- The match guard of the parallel arm borrows the operation it looks at.
+  | .other "&shallow _98" | .other "&shallow (*_98)" => e.lookup "_98"
   | .other "&(*_47.0)" => takeAs (e.lookup "_47") .shownArgs .shown
   | .other s => do e.lookup (← borrowed s)
   | .binary (.mul .panic) a (.int .usize 2) => takeAs (arg e a) .count .twice
@@ -93,7 +100,7 @@ def eval (e : Env V) : Rhs → Option V
 def record : V → Bool
   | .release | .stage | .proven | .populate | .handled | .dirty | .iter | .next
   | .cursor | .item | .streamed | .noted
-  | .copied | .refill | .extend | .closed | .timestamp => true
+  | .wrote | .recorded | .copied | .refill | .extend | .closed | .timestamp => true
   | _ => false
 
 def machine : Machine V := ⟨eval,record⟩

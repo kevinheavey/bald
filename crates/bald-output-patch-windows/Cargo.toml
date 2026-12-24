@@ -9,6 +9,8 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-elf-code-fill.workspace = true
+bald-elf-types.workspace = true
 bald-output-patch-validate.workspace = true
 bald-output-bytes.workspace = true
 bald-par.workspace = true

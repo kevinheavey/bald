@@ -97,6 +97,50 @@ The functions were split for these proofs. The first splits cost 1% of the instr
   of an edit in place reads, that proof stopped before it compared names. The next one found nothing changed, and
   its answer was not checked. Tests that pass `--no-fork` cannot see this: such a link does not hash a large file.
 
+## What a patch in place leaves
+
+An edit that keeps the layout has to leave the bytes that a full link of the new inputs writes at that layout.
+[PatchedLink](../verification/PatchedLink.lean) says this for every kind of output and every target. It describes what a full
+link writes (`Written`): pieces copied from inputs, the bytes that relocations leave in them, the filling behind them,
+everything else, and a build ID that hashes the file. A piece is a section, one unwind record or the size of a symbol.
+
+- **Assumed of a full link** (`Keeps`): after such an edit each piece has its old room, and nothing outside of the pieces changes.
+- **`patched`**: if the old file is the one of a full link and the patch mends every piece and writes nothing else, the
+  patched file is the one of a full link, with its build ID.
+
+[PatchedFile](../verification/aeneas/PatchedFile.lean) joins this to the shipped Rust. `operations_exact` runs `write_operation`
+(`bald-output-patch-windows`) for each operation of a plan and gets that file. [WriteOperation](../verification/aeneas/WriteOperation.lean)
+proves what one operation does, for files and operations of any size.
+
+[PlanVerdict](../verification/aeneas/PlanVerdict.lean) proves what the planner concludes about one section (`inspect_sound`).
+
+| Theorem | Outputs | Modes | Targets |
+| --- | --- | --- | --- |
+| `patched`, `inspect_sound`, `operation_exact`, `operations_exact` | all | GNU and LLD | all |
+| `Fills`, which the last two take as a hypothesis | all | GNU only | x86-64 and x32 only |
+
+**Not proved yet:**
+
+- `Serves`: that `build_patch_file` and `validate_patch_plan` only accept a plan in which each piece has the operation that it needs, or
+  none if the old file has its bytes. Hashes of section headers, names and windows are compared here, so this will assume that they tell inputs apart.
+- `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
+- The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
+  hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
+
+**Tested** with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
+PIE, fixed-address, shared and `-r` outputs. On 2026-12-24 about 1,800 patched files in LLD mode and 900 in GNU mode were compared
+with a full link byte by byte. `ld` starts Bald in LLD mode, like `ld.lld`; only `ld.bfd` is GNU mode. Found:
+
+- In LLD mode, the symbol of an indirect function whose address is taken names the stub and has size 0. A patch that
+  resized the resolver wrote the size of the input. A patch now leaves such a size alone, and declines if the output holds any
+  other size than the recorded one.
+- "At that layout" matters. If code in an old object runs on past its section, the link gives no function room to grow. An edit that
+  removes this is patched where the code is, while a full link would now give room. Both files are correct.
+- As ld.lld, a full link refuses a relocation behind the last unwind record and a CIE version other than 1 and 3. A patch that
+  lays the object out again accepted both. It now leaves them to a full link.
+- **Open:** in GNU mode a full link refuses unwind records whose ranges overlap. A patch in place does not notice that an edit
+  makes a range too long, and succeeds.
+
 ## The deleted Kani checks
 
 > **Deleted (2026-12-19):** the driver and its proof crates spliced extracted

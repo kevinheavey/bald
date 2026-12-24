@@ -16487,6 +16487,8 @@ dependencies = [
 name = "bald-output-patch-windows"
 version = "10.0.0"
 dependencies = [
+ "bald-elf-code-fill",
+ "bald-elf-types",
  "bald-input-cache-patch",
  "bald-input-patch-spans",
  "bald-output-bytes",
