@@ -216,11 +216,13 @@ private def general (b : ByteArray) : Bool :=
     | .ok f => f.symbols.any (fun s => s.kind == 6 || s.kind == 10 || s.name == "__libc_start_main") ||
       f.sections.any fun c => c.alloc && c.tls
 
-/-- The ELF files among the bytes of an input. A thin archive only names its members. -/
+/-- The ELF files in an input. A thin archive only names its members. -/
 private def objects [Disk m] (path : String) : m (List ByteArray) := do
   let b ← Disk.read path
   if CoreLink.Archive.isRegular b then Disk.lift do
     return ((← CoreLink.Archive.read b).filterMap (·.data)).filter SystemLink.isElf
+  else if CoreLink.Archive.recognizes b then
+    return ((← CoreLink.Archive.load path b).toList.map (·.data)).filter SystemLink.isElf
   else return if SystemLink.isElf b then [b] else []
 
 /-- The freestanding stages know default and hidden thread-local names, and look for each definition even if only dead code uses it.
