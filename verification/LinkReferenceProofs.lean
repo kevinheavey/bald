@@ -88,6 +88,8 @@ import LinkReferenceEquivalence
 import LinkReferenceNoted
 import LinkReferenceMoved
 import LinkReferenceTargets
+import LinkReferenceNameRows
+import LinkReferenceGroupRows
 import LinkFinishRead
 import LinkReferenceWholeProofs
 import LinkReferenceReplay

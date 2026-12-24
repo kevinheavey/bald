@@ -140,7 +140,7 @@ control_check() {
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
-        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _

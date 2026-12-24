@@ -638,3 +638,5 @@ ImportFull	reloc-scan-x86-64-imports	src/lib.rs	word_need(s.shared() || section.
 ImportRepeat	reloc-scan-x86-64-imports	reloc-scan:src/import_filter.rs	if self.0[slot] == key {	if self.0[slot] != key {	some 2	some 0	ImportAdds	import_adds
 ImportPointer	reloc-scan-x86-64-imports	src/lib.rs	RK_ABSREF => out.import(global, ImportKind::AbsRef),	RK_ABSREF => out.import(global, ImportKind::Direct),	some [5]	some [1]	ImportShared	exported_need
 ImportRefuse	reloc-scan-x86-64-imports	src/lib.rs	&& (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx))	&& (s.cx.common.lld || !s.cx.ignored_undefined(s.gidx))	none	some [1]	ImportShared	exported_distance
+ScatteredNames	resolve-names	src/scatter.rs	cursor[shard] = at + 1;	cursor[shard] = at;	some [1, 0, 2]	some [1, 0, 1]	ScatteredNames	scattered
+NumberedNames	resolve-names	src/number.rs	symbols.number(at, local);	symbols.number(at, if local < keyed { local } else { keyed });	some (2, [7, 8, 7])	some (2, [7, 7, 7])	NumberedNames	numbered
