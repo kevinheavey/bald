@@ -26123,7 +26123,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-customs"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
@@ -26189,9 +26189,11 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
+ "bald-wasm-customs",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-reloc-sections",
  "bald-wasm-segments",
  "bald-wasm-strings",
  "bald-wasm-value-types",
@@ -26437,9 +26439,10 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-compress",
- "bald-wasm-emit",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-inputs",
  "bald-wasm-patch",
@@ -26634,10 +26637,10 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
- "bald-wasm-emit",
  "bald-wasm-incr-state",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-reloc-sections",
  "bald-wasm-room",
  "bald-wasm-types",
  "bald-wasm-value-types",
@@ -27031,13 +27034,13 @@ dependencies = [
  "bald-par",
  "bald-relink-reuse",
  "bald-wasm-binary",
- "bald-wasm-emit",
  "bald-wasm-index-sections",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-partial-patch",
  "bald-wasm-partial-types",
+ "bald-wasm-reloc-sections",
  "bald-wasm-reports",
  "bald-wasm-segments",
  "bald-wasm-value-types",
@@ -27172,6 +27175,20 @@ dependencies = [
 [[package]]
 name = "bald-wasm-reloc-field"
 version = "1.0.0"
+
+[[package]]
+name = "bald-wasm-reloc-sections"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-write",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-test-support-par",
+ "bald-wasm-binary",
+ "bald-wasm-object",
+]
 
 [[package]]
 name = "bald-wasm-replace"

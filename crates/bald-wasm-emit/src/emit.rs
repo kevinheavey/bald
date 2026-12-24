@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{Reader, blob, name, section, sint, uint, uint_bytes, uint_len};
+use bald_wasm_binary::binary::{Custom, Reader, blob, name, uint, uint_len};
 use bald_wasm_object::object::Reloc;
 use bald_wasm_options::AbiSymbol;
 use bald_wasm_options::Options;
@@ -14,99 +14,10 @@ use bald_wasm_wrap::wrap;
 use hashbrown::HashMap;
 use std::collections::BTreeMap;
 
-/// Fill the already planned native-function portion of CODE. The count prefix
-/// and synthetic function prefix are already in `output`.
-/// Jobs own disjoint, consecutive output spans, with at most four jobs per
-/// existing worker. No per-function staging buffer or unbounded result queue.
-pub fn code_bodies(
-    par: &bald_par::Par,
-    output: &mut Vec<u8>,
-    functions: &[Ref],
-    end: usize,
-    range: impl Fn(Ref) -> Result<std::ops::Range<usize>> + Sync,
-    write: impl Fn(Ref, &mut [u8]) -> Result<()> + Sync,
-    pool: Option<&rayon::ThreadPool>,
-) -> Result<()> {
-    use rayon::prelude::*;
-    let start = output.len();
-    ensure!(end >= start, "invalid planned code size");
-    if functions.is_empty() {
-        ensure!(end == start, "code bytes without functions");
-        return Ok(());
-    }
-    let pool = pool.filter(|pool| pool.current_num_threads() > 1 && functions.len() > 1 && end - start >= 128 * 1024);
-    let jobs = pool.map_or(1, |pool| pool.current_num_threads().saturating_mul(4)).min(functions.len());
-    output.resize(end, 0);
-    let mut spans = Vec::with_capacity(jobs);
-    let mut remaining = &mut output[start..];
-    let mut cursor = start;
-    for functions in functions.chunks(functions.len().div_ceil(jobs)) {
-        let end = range(*functions.last().unwrap())?.end;
-        let size = end.checked_sub(cursor).context("invalid code span order")?;
-        let (bytes, rest) = remaining.split_at_mut_checked(size).context("code span exceeds planned output")?;
-        spans.push((functions, cursor, bytes));
-        remaining = rest;
-        cursor = end;
-    }
-    ensure!(remaining.is_empty(), "code size changed after layout");
-    let fill = |(functions, mut cursor, mut bytes): (&[Ref], usize, &mut [u8])| -> Result<()> {
-        for &key in functions {
-            let range = range(key)?;
-            let size = range.end.checked_sub(range.start).context("invalid code body range")?;
-            let (header, header_len) = uint_bytes(size.try_into()?);
-            let header = &header[..header_len];
-            ensure!(cursor.checked_add(header.len()) == Some(range.start), "code header changed after layout");
-            let (prefix, rest) = bytes.split_at_mut_checked(header.len()).context("invalid code header range")?;
-            prefix.copy_from_slice(header);
-            let (body, rest) = rest.split_at_mut_checked(size).context("invalid code body range")?;
-            write(key, body)?;
-            bytes = rest;
-            cursor = range.end;
-        }
-        ensure!(bytes.is_empty(), "unwritten code span");
-        Ok(())
-    };
-    if let Some(pool) = pool {
-        // Keep errors in original function order, not worker completion order.
-        let results: Vec<_> = par.install_in(pool, |par| par.into_iter(spans).map(fill).collect());
-        for result in results {
-            result?;
-        }
-    } else {
-        for span in spans {
-            fill(span)?;
-        }
-    }
-    Ok(())
-}
-
-pub fn relocation_payload(section: u32, relocs: &[Reloc]) -> Result<Vec<u8>> {
-    let mut p = vec![];
-    uint(&mut p, section);
-    uint(&mut p, relocs.len().try_into()?);
-    for rel in relocs {
-        p.push(rel.kind);
-        uint(&mut p, rel.offset.try_into()?);
-        uint(&mut p, rel.index);
-        if matches!(rel.kind, 3..=5 | 8 | 9 | 11 | 21 | 23) {
-            sint(&mut p, rel.addend.try_into()?);
-        } else if matches!(rel.kind, 14..=17 | 22 | 25 | 27) {
-            bald_binary_write::write_sleb128(&mut p, rel.addend);
-        }
-    }
-    Ok(p)
-}
-fn custom(output: &mut Vec<u8>, label: &str, body: &[u8]) {
-    let mut p = vec![];
-    name(&mut p, label);
-    p.extend(body);
-    section(output, 0, &p);
-}
-
 pub struct Final<'a, 'b> {
     pub opts: &'a Options,
     pub inputs: bald_wasm_object::numbering::FinalInputs<'a, 'b>,
-    pub resolve: &'a dyn Fn(Ref) -> Ref,
+    pub resolve: &'a (dyn Fn(Ref) -> Ref + Sync),
     pub symbols: &'a [Ref],
     pub values: &'a values::SymbolValues,
     pub functions: &'a [(usize, usize)],
@@ -139,7 +50,7 @@ pub struct Final<'a, 'b> {
     pub constructors: &'a [(u32, Ref)],
 }
 impl<'a> Final<'a, '_> {
-    pub fn append(&self, output: &mut Vec<u8>) -> Result<()> {
+    pub fn append(&self, par: &bald_par::Par, pool: Option<&rayon::ThreadPool>, output: &mut Vec<u8>) -> Result<()> {
         let objects = self.inputs.objects();
         // The ABI definitions precede every input, whether their first use is
         // an input relocation or an explicitly requested export.
@@ -204,7 +115,36 @@ impl<'a> Final<'a, '_> {
                 .map(|index| &self.segments[index])
                 .and_then(|s| s.runtime.index.map(|i| (i, value - s.runtime.address)))
         };
-        let retained = self.retained_values();
+        let linker = |oi: usize| objects[oi].name.starts_with("<linker-");
+        // As in wasm-ld, the global symbols come first, in the order their
+        // names first appear in the inputs, then each input's local ones.
+        let first_seen = || {
+            let mut first_seen = HashMap::new();
+            for (oi, object) in (objects.iter().enumerate()).filter(|&(oi, _)| self.inputs.active()[oi] && !linker(oi))
+            {
+                // A mismatch stub's reference places its name: wasm-ld's definition takes its slot.
+                for (si, s) in object.symbols.iter().enumerate() {
+                    let stub = s.name.strip_prefix("signature_mismatch:").filter(|_| s.kind == 0 && s.local());
+                    let Some(name) = stub.or((!s.local()).then_some(s.name)) else { continue };
+                    let (rank, entry) =
+                        (object.symbol_rank(oi, si), first_seen.entry(wrap::output_name(self.opts, name)));
+                    entry.and_modify(|old| *old = std::cmp::min(*old, rank)).or_insert(rank);
+                }
+                // Legacy objects synthesize the ABI table while being read,
+                // before symbols from the next input are inserted.
+                if object.tables.iter().any(|t| t.name == "__indirect_function_table")
+                    && !object.symbols.iter().any(|s| s.kind == 5)
+                {
+                    first_seen.entry("__indirect_function_table").or_insert_with(|| object.implicit_table_rank(oi));
+                }
+            }
+            first_seen
+        };
+        // Each of these reads every input symbol.
+        let (retained, first_seen) = match pool {
+            Some(pool) => par.install_in(pool, |par| par.join(|_| self.retained_values(), |_| first_seen())),
+            None => (self.retained_values(), first_seen()),
+        };
         let symbols = &retained.symbols;
         let mut symbol_ids = values::IndexedValues::new(objects.iter().map(|o| o.symbols.len()));
         let mut symtab = vec![];
@@ -212,11 +152,7 @@ impl<'a> Final<'a, '_> {
         // supplies (__stack_pointer, an import); like wasm-ld, list it once.
         let mut undefined_ids = HashMap::new();
         let mut count = 0;
-        // As in wasm-ld, the global symbols come first, in the order their
-        // names first appear in the inputs, then each input's local ones.
-        let mut first_seen = HashMap::new();
         let mut abi_used = [false; 6];
-        let linker = |oi: usize| objects[oi].name.starts_with("<linker-");
         // ABI definitions depend on live references. Alias-only retention
         // supplies extra values locally, so require the original live value.
         for &(oi, si) in symbols {
@@ -231,22 +167,6 @@ impl<'a> Final<'a, '_> {
                 && let Some(i) = early.iter().position(|abi| *abi == Some(output_name))
             {
                 abi_used[i] |= self.values.get(&(oi, si)).is_some();
-            }
-        }
-        for (oi, object) in (objects.iter().enumerate()).filter(|&(oi, _)| self.inputs.active()[oi] && !linker(oi)) {
-            // A mismatch stub's reference places its name: wasm-ld's definition takes its slot.
-            for (si, s) in object.symbols.iter().enumerate() {
-                let stub = s.name.strip_prefix("signature_mismatch:").filter(|_| s.kind == 0 && s.local());
-                let Some(name) = stub.or((!s.local()).then_some(s.name)) else { continue };
-                let (rank, entry) = (object.symbol_rank(oi, si), first_seen.entry(wrap::output_name(self.opts, name)));
-                entry.and_modify(|old| *old = std::cmp::min(*old, rank)).or_insert(rank);
-            }
-            // Legacy objects synthesize the ABI table while being read,
-            // before symbols from the next input are inserted.
-            if object.tables.iter().any(|t| t.name == "__indirect_function_table")
-                && !object.symbols.iter().any(|s| s.kind == 5)
-            {
-                first_seen.entry("__indirect_function_table").or_insert_with(|| object.implicit_table_rank(oi));
             }
         }
         const TABLE: &str = "__indirect_function_table";
@@ -603,11 +523,10 @@ impl<'a> Final<'a, '_> {
             blob(&mut linking, &info);
         }
         self.append_comdats(&mut linking, &data_location)?;
-        custom(output, "linking", &linking);
-        drop(linking);
+        let mut added = Custom::named("linking");
+        added.push(linking.into());
         drop(info);
-        let mut groups: BTreeMap<(u32, &str), Vec<Reloc>> = BTreeMap::new();
-        let mut add = |oi: usize, rel: &Reloc, section: u32, label: &'a str, offset: usize| -> Result<()> {
+        let add = |relocs: &mut Vec<Reloc>, oi: usize, rel: &Reloc, offset: usize| -> Result<()> {
             let mut new = rel.clone();
             new.offset = offset;
             if let Some(index) = rel.type_index() {
@@ -677,59 +596,101 @@ impl<'a> Final<'a, '_> {
                     }
                 }
             }
-            groups.entry((section, label)).or_default().push(new);
+            relocs.push(new);
             Ok(())
         };
-        for &(oi, ci) in self.functions {
-            let location = self.code_offsets.get((oi, ci)).expect("missing code offset");
-            for rel in objects[oi].relocs(&objects[oi].code[ci]) {
-                add(oi, &rel, sections[&10], "CODE", location.address(rel.offset.try_into()?)?.try_into()?)?;
-            }
+        /// Whose relocations a thread translates.
+        enum Job<'j> {
+            Functions(&'j [Ref]),
+            Globals,
+            Data(&'j [Ref]),
+            Custom(usize, &'j bald_wasm_object::object::Custom<'j>, u32),
         }
-        for (&(oi, gi), (base, output_refs)) in self.globals.iter().zip(global_fields) {
-            let object = &objects[oi];
-            let input_refs = &object.global_refs[gi];
-            ensure!(input_refs.len() == output_refs.len(), "global initializer operands changed");
-            for rel in object.relocs(&object.defined_globals[gi]) {
-                let shift: isize = input_refs
-                    .iter()
-                    .zip(&output_refs)
-                    .filter(|(input, _)| input.end <= rel.offset)
-                    .map(|(input, output)| (output.end - output.start) as isize - (input.end - input.start) as isize)
-                    .sum();
-                let offset = rel.offset.checked_add_signed(shift).context("global relocation offset overflow")?;
-                add(oi, &rel, sections[&6], "GLOBAL", base + offset)?;
-            }
+        let mut jobs = Vec::new();
+        let relocated = |list: &[Ref], any: &dyn Fn(Ref) -> bool| list.iter().any(|&r| any(r));
+        if let Some(&code) = sections.get(&10) {
+            jobs.extend(self.functions.chunks(256).map(|run| ((code, "CODE"), Job::Functions(run))));
         }
-        for &(oi, di) in self.data {
-            if objects[oi].data[di].relocs.is_empty() {
-                continue;
-            }
-            let (segment, offset) = data_location(self.data_addrs[oi][di].expect("missing data address"))
-                .context("missing relocated data segment")?;
-            for rel in objects[oi].relocs(&objects[oi].data[di]) {
-                add(
-                    oi,
-                    &rel,
-                    sections[&11],
-                    "DATA",
-                    data_offsets[segment as usize] + usize::try_from(offset)? + rel.offset,
-                )?;
+        if !global_fields.is_empty() {
+            jobs.push(((sections[&6], "GLOBAL"), Job::Globals));
+        }
+        for run in self.data.chunks(256) {
+            if relocated(run, &|(oi, di)| !objects[oi].data[di].relocs.is_empty()) {
+                jobs.push(((sections[&11], "DATA"), Job::Data(run)));
             }
         }
         for (oi, object) in objects.iter().enumerate().filter(|(i, _)| self.inputs.active()[*i]) {
             for input in &object.custom {
-                if let Some(&base) = self.custom_offsets.get(&(oi, input.section)) {
-                    for rel in object.relocs(&input.chunk) {
-                        add(oi, &rel, custom_sections[&input.name], &input.name, base as usize + rel.offset)?;
-                    }
+                if let Some(&base) = self.custom_offsets.get(&(oi, input.section))
+                    && !input.chunk.relocs.is_empty()
+                {
+                    jobs.push(((custom_sections[&input.name], &input.name), Job::Custom(oi, input, base)));
                 }
             }
         }
-        for ((section, label), mut relocs) in groups {
-            relocs.sort_by_key(|r| r.offset);
-            custom(output, &format!("reloc.{label}"), &relocation_payload(section, &relocs)?);
+        let translate = |job: Job<'_>, relocs: &mut Vec<Reloc>| -> Result<()> {
+            match job {
+                Job::Functions(functions) => {
+                    for &(oi, ci) in functions {
+                        let location = self.code_offsets.get((oi, ci)).expect("missing code offset");
+                        relocs.reserve(objects[oi].code[ci].relocs.len());
+                        for rel in objects[oi].relocs(&objects[oi].code[ci]) {
+                            add(relocs, oi, &rel, location.address(rel.offset.try_into()?)?.try_into()?)?;
+                        }
+                    }
+                }
+                Job::Globals => {
+                    for (&(oi, gi), (base, output_refs)) in self.globals.iter().zip(&global_fields) {
+                        let object = &objects[oi];
+                        let input_refs = &object.global_refs[gi];
+                        ensure!(input_refs.len() == output_refs.len(), "global initializer operands changed");
+                        for rel in object.relocs(&object.defined_globals[gi]) {
+                            let shift: isize = (input_refs.iter().zip(output_refs))
+                                .filter(|(input, _)| input.end <= rel.offset)
+                                .map(|(input, output)| {
+                                    (output.end - output.start) as isize - (input.end - input.start) as isize
+                                })
+                                .sum();
+                            let offset =
+                                rel.offset.checked_add_signed(shift).context("global relocation offset overflow")?;
+                            add(relocs, oi, &rel, base + offset)?;
+                        }
+                    }
+                }
+                Job::Data(data) => {
+                    for &(oi, di) in data {
+                        if objects[oi].data[di].relocs.is_empty() {
+                            continue;
+                        }
+                        let (segment, offset) = data_location(self.data_addrs[oi][di].expect("missing data address"))
+                            .context("missing relocated data segment")?;
+                        let base = data_offsets[segment as usize] + usize::try_from(offset)?;
+                        for rel in objects[oi].relocs(&objects[oi].data[di]) {
+                            add(relocs, oi, &rel, base + rel.offset)?;
+                        }
+                    }
+                }
+                Job::Custom(oi, input, base) => {
+                    relocs.reserve(input.chunk.relocs.len());
+                    for rel in objects[oi].relocs(&input.chunk) {
+                        add(relocs, oi, &rel, base as usize + rel.offset)?;
+                    }
+                }
+            }
+            Ok(())
+        };
+        let relocations = match pool {
+            Some(pool) => par.install_in(pool, |par| bald_wasm_reloc_sections::sections(Some(par), jobs, translate)),
+            None => bald_wasm_reloc_sections::sections(None, jobs, translate),
+        }?;
+        let names: Vec<String> = relocations.iter().map(|((_, label), _)| format!("reloc.{label}")).collect();
+        let mut added = vec![added];
+        for (name, (_, pieces)) in names.iter().zip(relocations) {
+            let mut section = Custom::named(name);
+            pieces.into_iter().for_each(|piece| section.push(piece.into()));
+            added.push(section);
         }
+        bald_wasm_customs::append(par, pool, output, added, 0);
         Ok(())
     }
 }
@@ -743,102 +704,4 @@ fn stub_name(prefix: &str, symbol: &str, demangle: bool) -> String {
         return format!("{prefix}main");
     }
     display_name(&format!("{prefix}{symbol}"), demangle).into_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn planned_code_matches_buffered_headers_and_keeps_error_order() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let bodies: Vec<_> = (0..129).map(|i| vec![i as u8; [0, 1, 127, 128, 16383, 16384][i % 6]]).collect();
-        let functions: Vec<_> = (0..bodies.len()).map(|i| (0, i)).collect();
-        let prefix = b"existing count prefix".to_vec();
-        let mut expected = prefix.clone();
-        let mut ranges = Vec::new();
-        for bytes in &bodies {
-            blob(&mut expected, bytes);
-            ranges.push(expected.len() - bytes.len()..expected.len());
-        }
-        for threads in [1, 2, 8] {
-            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-            for pool in [None, Some(&pool)] {
-                let mut output = prefix.clone();
-                let in_pool = AtomicBool::new(false);
-                bald_test_support_par::par(|par| {
-                    code_bodies(
-                        par,
-                        &mut output,
-                        &functions,
-                        expected.len(),
-                        |(_, i)| Ok(ranges[i].clone()),
-                        |(_, i), output| {
-                            if rayon::current_thread_index().is_some() {
-                                in_pool.store(true, Ordering::Relaxed);
-                            }
-                            output.copy_from_slice(&bodies[i]);
-                            Ok(())
-                        },
-                        pool,
-                    )
-                })
-                .unwrap();
-                assert_eq!(output, expected);
-                assert_eq!(in_pool.load(Ordering::Relaxed), pool.is_some() && threads > 1);
-
-                let mut output = prefix.clone();
-                let error = bald_test_support_par::par(|par| {
-                    code_bodies(
-                        par,
-                        &mut output,
-                        &functions,
-                        expected.len(),
-                        |(_, i)| Ok(ranges[i].clone()),
-                        |(_, i), _| {
-                            if i == 0 {
-                                std::thread::sleep(std::time::Duration::from_millis(1));
-                                anyhow::bail!("first body");
-                            }
-                            anyhow::ensure!(i != bodies.len() - 1, "last body");
-                            Ok(())
-                        },
-                        pool,
-                    )
-                })
-                .unwrap_err();
-                assert_eq!(error.to_string(), "first body");
-            }
-        }
-    }
-
-    #[test]
-    fn planned_code_rejects_inconsistent_ranges() {
-        assert!(
-            bald_test_support_par::par(|par| code_bodies(
-                par,
-                &mut vec![],
-                &[],
-                1,
-                |_| unreachable!(),
-                |_, _| unreachable!(),
-                None
-            ))
-            .is_err()
-        );
-        for (end, range) in [(3, 2..4), (3, 2..3), (3, 1..2)] {
-            assert!(
-                bald_test_support_par::par(|par| code_bodies(
-                    par,
-                    &mut vec![],
-                    &[(0, 0)],
-                    end,
-                    |_| Ok(range.clone()),
-                    |_, _| Ok(()),
-                    None
-                ))
-                .is_err()
-            );
-        }
-    }
 }

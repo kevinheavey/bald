@@ -9179,8 +9179,24 @@ function in every object that has a copy. Medians of 5 interleaved runs, ms:
 `ty_wasm` 825 to 545, its release build 317 to 196, `ruff_wasm` 486 to 338,
 LLD for MinGW 1,736 to 1,479.
 
-`--emit-relocs` for Wasm still takes twice the plain link: it is written on
-one thread.
+### Keeping relocations (`--emit-relocs`)
+
+A Wasm link with `--emit-relocs` took 2.1 times the plain one, almost all of
+it for the `reloc.*` sections on one thread. `bald-wasm-reloc-sections` now
+translates and encodes them in jobs of 256 functions, 256 data segments or
+one custom section. Compilers list relocations by offset and jobs follow the
+layout, so the parts are only sorted if a check finds them out of order. The
+module keeps room for these sections, where appending them copied all of it
+once more, twice through temporaries. Medians of 11 interleaved runs, ms:
+
+| Link with `--emit-relocs` | Before | After | rust-lld 1.100 |
+|---|---:|---:|---:|
+| `ty_wasm`, debug info | 763 | 477 | 1,308 |
+| `ruff_wasm`, debug info | 389 | 267 | 701 |
+| `ty_wasm`, release | 182 | 161 | 352 |
+
+That is 1.3-1.4 times the plain link. The rest is mostly the larger module to
+write and the symbol table, which is made on one thread.
 
 ## Large WebAssembly links (Ryzen 9 7950X3D, 2026-12-24)
 

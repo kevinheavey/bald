@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-customs.workspace = true
+bald-wasm-reloc-sections.workspace = true
 bald-binary-write.workspace = true
 bald-wasm-wrap.workspace = true
 bald-wasm-values.workspace = true

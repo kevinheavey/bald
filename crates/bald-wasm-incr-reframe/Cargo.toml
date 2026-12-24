@@ -17,7 +17,7 @@ bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-value-types.workspace = true
-bald-wasm-emit.workspace = true
+bald-wasm-reloc-sections.workspace = true
 
 [lints]
 workspace = true

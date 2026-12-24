@@ -1581,7 +1581,7 @@ bald-wasm-binary = { path = "crates/bald-wasm-binary", version = "8.2.0" }
 bald-wasm-code-relocs = { path = "crates/bald-wasm-code-relocs", version = "13.0.0" }
 bald-wasm-compress = { path = "crates/bald-wasm-compress", version = "15.0.0" }
 bald-wasm-const-expr = { path = "crates/bald-wasm-const-expr", version = "9.0.0" }
-bald-wasm-customs = { path = "crates/bald-wasm-customs", version = "1.0.0" }
+bald-wasm-customs = { path = "crates/bald-wasm-customs", version = "2.0.0" }
 bald-wasm-data-order = { path = "crates/bald-wasm-data-order", version = "7.0.0" }
 bald-wasm-definitions = { path = "crates/bald-wasm-definitions", version = "8.0.0" }
 bald-wasm-dso = { path = "crates/bald-wasm-dso", version = "11.0.0" }
@@ -1639,6 +1639,7 @@ bald-wasm-patch = { path = "crates/bald-wasm-patch", version = "5.0.0" }
 bald-wasm-reachability = { path = "crates/bald-wasm-reachability", version = "5.0.0" }
 bald-wasm-rec-types = { path = "crates/bald-wasm-rec-types", version = "8.0.0" }
 bald-wasm-reloc-field = { path = "crates/bald-wasm-reloc-field", version = "1.0.0" }
+bald-wasm-reloc-sections = { path = "crates/bald-wasm-reloc-sections", version = "1.0.0" }
 bald-wasm-replace = { path = "crates/bald-wasm-replace", version = "5.0.0" }
 bald-wasm-replace-check = { path = "crates/bald-wasm-replace-check", version = "11.0.0" }
 bald-wasm-replace-facts = { path = "crates/bald-wasm-replace-facts", version = "1.0.0" }

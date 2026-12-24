@@ -10,8 +10,16 @@ const PARALLEL_BYTES: usize = 4 << 20;
 /// Bytes that a thread copies at once.
 const CHUNK: usize = 1 << 20;
 
-/// Write `sections` after `output`, on `pool` if there is one.
-pub fn append(par: &bald_par::Par, pool: Option<&rayon::ThreadPool>, output: &mut Vec<u8>, sections: Vec<Custom<'_>>) {
+/// Write `sections` after `output`, on `pool` if there is one. A module that
+/// has to move is given `room` for more sections, which are then written in
+/// place.
+pub fn append(
+    par: &bald_par::Par,
+    pool: Option<&rayon::ThreadPool>,
+    output: &mut Vec<u8>,
+    sections: Vec<Custom<'_>>,
+    room: usize,
+) {
     let size: usize = sections.iter().map(Custom::size).sum();
     let Some(pool) = pool.filter(|_| size >= PARALLEL_BYTES) else {
         Custom::reserve(output, sections.iter());
@@ -20,22 +28,28 @@ pub fn append(par: &bald_par::Par, pool: Option<&rayon::ThreadPool>, output: &mu
         }
         return;
     };
-    // The bytes before the sections move with them: growing `output` would
-    // copy them on one thread.
-    let mut pieces = vec![Cow::Owned(std::mem::take(output))];
+    let mut pieces = Vec::new();
     for section in sections {
         pieces.push(section.header().into());
         pieces.extend(section.into_pieces());
     }
-    *output = par.install_in(pool, |par| join(par, pieces));
+    let size: usize = pieces.iter().map(|piece: &Cow<'_, [u8]>| piece.len()).sum();
+    if output.capacity() - output.len() < size {
+        // The bytes before the sections move with them: growing `output`
+        // would copy them on one thread. A quarter more, not touched until
+        // used, is for the metadata sections that follow.
+        let all = output.len() + size;
+        let before = std::mem::replace(output, Vec::with_capacity(all + all / 4 + room));
+        pieces.insert(0, before.into());
+    }
+    par.install_in(pool, |par| extend(par, output, pieces));
 }
 
-/// The bytes of `pieces` in order, freeing each once it is copied.
-fn join(par: &bald_par::Par, pieces: Vec<Cow<'_, [u8]>>) -> Vec<u8> {
-    let size = pieces.iter().map(|piece| piece.len()).sum();
-    // Room, not touched until used, for the metadata sections that follow.
-    let mut joined = Vec::with_capacity(size + size / 4);
-    let mut room = &mut joined.spare_capacity_mut()[..size];
+/// Append `pieces` within the capacity of `output`, freeing each once it is
+/// copied.
+fn extend(par: &bald_par::Par, output: &mut Vec<u8>, pieces: Vec<Cow<'_, [u8]>>) {
+    let size: usize = pieces.iter().map(|piece| piece.len()).sum();
+    let mut room = &mut output.spare_capacity_mut()[..size];
     let mut jobs = Vec::with_capacity(pieces.len());
     for piece in pieces {
         jobs.push((room.split_off_mut(..piece.len()).expect("room for every piece"), piece));
@@ -45,9 +59,8 @@ fn join(par: &bald_par::Par, pieces: Vec<Cow<'_, [u8]>>) -> Vec<u8> {
             to.write_copy_of_slice(from);
         });
     });
-    // SAFETY: the pieces, each copied whole, fill `size` bytes.
-    unsafe { joined.set_len(size) };
-    joined
+    // SAFETY: the pieces, each copied whole, fill `size` more bytes.
+    unsafe { output.set_len(output.len() + size) };
 }
 
 #[cfg(test)]
@@ -68,7 +81,12 @@ mod tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
         let [serial, parallel] = [None, Some(&pool)].map(|pool| {
             let mut output = vec![1, 2, 3];
-            bald_test_support_par::par(|par| append(par, pool, &mut output, sections()));
+            bald_test_support_par::par(|par| {
+                append(par, pool, &mut output, sections(), 2 * large.len() * 3);
+                let start = output.as_ptr();
+                append(par, pool, &mut output, sections(), 0);
+                assert!(pool.is_none() || output.as_ptr() == start, "written in place");
+            });
             output
         });
         assert!(serial == parallel);
