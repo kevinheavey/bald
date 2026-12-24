@@ -424,10 +424,14 @@ pub fn write_symbols<'link>(
                     None if resolution.undefined_assigned.binary_search(&gidx).is_ok() => SHN_UNDEF,
                     // `--defsym g=v+8` moves with the image. GNU ld writes
                     // SHN_ABS, to which glibc doesn't add the load address.
+                    // Any section will do for an address outside of all.
                     None if resolution.moving_absolute_assigned.binary_search(&gidx).is_ok()
                         && resolution.absolute_assigned.binary_search(&gidx).is_err() =>
                     {
-                        section_of_value(assigned.resolved_value()).unwrap_or(SHN_ABS)
+                        let value = assigned.resolved_value();
+                        let below = by_addr.partition_point(|&(addr, _, _)| addr <= value);
+                        let nearest = by_addr[..below].last().or(by_addr.first()).map(|&(_, _, shndx)| shndx);
+                        section_of_value(value).or(nearest).unwrap_or(SHN_ABS)
                     }
                     // Layout has evaluated import aliases against COPY/PLT storage.
                     // Its owner supersedes the pre-layout expression classification.

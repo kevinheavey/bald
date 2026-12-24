@@ -111,7 +111,17 @@ fn an_alias_with_an_offset_moves_with_the_image() {
     let Some(t) = TestDir::x86_64() else { return };
     let table = "long table[2] = {7, 8}; long *inside(void) { return table; }
         extern long moved, still[]; long *word = &moved, *kept = still;";
-    let aliases = ["--defsym", "moved=table+8", "--defsym", "still=ABSOLUTE(table)", "--defsym", "fixed=0x1234"];
+    // `far` is in no section.
+    let aliases = [
+        "--defsym",
+        "moved=table+8",
+        "--defsym",
+        "far=table+0x100000",
+        "--defsym",
+        "still=ABSOLUTE(table)",
+        "--defsym",
+        "fixed=0x1234",
+    ];
     let object = compile(&t, "table", table, &[]);
     let library = link(&t, "libtable.so", &[&["-shared"][..], &aliases].concat(), &[&object]);
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
@@ -122,10 +132,12 @@ fn an_alias_with_an_offset_moves_with_the_image() {
     assert_eq!(field("fixed", 6), "ABS", "{symbols}");
     assert_eq!(field("still", 6), "ABS", "{symbols}");
     assert_eq!(field("moved", 6), field("table", 6), "{symbols}");
+    assert_ne!(field("far", 6), "ABS", "{symbols}");
     let source = t.write(
         "main.c",
-        "extern long moved, *word, *inside(void); extern char fixed[];\n\
-         int main(void) { return !(moved == 8 && &moved == inside() + 1 && word == &moved && (long)fixed == 0x1234); }",
+        "extern long moved, far, *word, *inside(void); extern char fixed[];\n\
+         int main(void) { return !(moved == 8 && &moved == inside() + 1 && word == &moved && (long)fixed == 0x1234 &&\n\
+             (long)&far == (long)inside() + 0x100000); }",
     );
     let program = t.path("main");
     Command::new("cc")
