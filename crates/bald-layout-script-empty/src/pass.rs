@@ -6,6 +6,11 @@ pub struct PassIndex {
     /// Where each output's plan is among the plans.
     pub plans: OnceCell<Vec<u32>>,
     stripped: RefCell<Vec<Option<bool>>>,
+    /// The commands whose region an orphan after them may continue: for a
+    /// walk that knows the outputs, and for one that does not.
+    pub hosts: [OnceCell<Vec<usize>>; 2],
+    /// Whether an `OVERWRITE_SECTIONS` description names a region.
+    pub overwrite_regions: OnceCell<bool>,
 }
 impl PassIndex {
     /// Whether the empty `section` is stripped, as `ask` first said: each

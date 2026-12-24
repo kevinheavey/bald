@@ -200,7 +200,7 @@ pub fn implicit_region(
 fn orphan_region(
     script: &bald_script_sections::Sections,
     regions: &[Region],
-    live: impl Fn(usize) -> bool,
+    (hosts, live): (&[usize], impl Fn(usize) -> bool),
     anchor: Option<i64>,
     (current, implicit): (Option<usize>, Option<usize>),
 ) -> Result<Option<usize>> {
@@ -211,38 +211,14 @@ fn orphan_region(
         // GNU groups a loaded note orphan ahead of a first note statement
         // it sorts before, and the orphan takes that statement's region.
         // Any other orphan with no anchor goes by its attributes.
-        let first = (script.commands().iter().enumerate()).find_map(|(index, command)| match command {
-            bald_script_sections::Command::Output(output) if !script.lld && !script.dropped(index) => Some(output),
-            bald_script_sections::Command::Assign(_)
-            | bald_script_sections::Command::Output(_)
-            | bald_script_sections::Command::Discard(_)
-            | bald_script_sections::Command::Assert(..) => None,
-        });
-        let first = first.filter(|output| output.name.as_bytes().starts_with(b".note"));
+        let first = hosts.first().and_then(|&index| script.commands()[index].output());
+        let first = first.filter(|output| !script.lld && output.name.as_bytes().starts_with(b".note"));
         let first = first.map(|output| bald_layout_script_state::declared_region(script, regions, output));
         return Ok(first.transpose()?.flatten().or(implicit));
     };
-    let declared = script.commands()[..=anchor.min(script.commands().len() - 1)].iter().enumerate().rev().find_map(
-        |(index, command)| match command {
-            bald_script_sections::Command::Output(output)
-                if !script.dropped(index)
-                    && !(script.lld && output.overwrite_orphan)
-                    && live(index)
-                    && (!script.lld
-                        || output
-                            .region
-                            .as_ref()
-                            .is_none_or(|name| regions.iter().any(|r| r.name == script.region_of(name)))) =>
-            {
-                Some(output)
-            }
-            bald_script_sections::Command::Assign(_)
-            | bald_script_sections::Command::Output(_)
-            | bald_script_sections::Command::Discard(_)
-            | bald_script_sections::Command::Assert(..) => None,
-        },
-    );
-    Ok(declared
+    let before = &hosts[..hosts.partition_point(|&index| index <= anchor)];
+    Ok((before.iter().rev().find(|&&index| live(index)))
+        .and_then(|&index| script.commands()[index].output())
         .map(|output| bald_layout_script_state::declared_region(script, regions, output))
         .transpose()?
         .flatten()
@@ -534,26 +510,41 @@ pub fn orphan_in(
     // LLD's orphan continues the region of the last section it kept: an
     // empty description of input patterns alone is discarded (`isDiscardable`),
     // but not one a section class can still spill into.
+    let any = !script.lld || outputs.is_empty();
     let by_command = inputs.layout.by_command;
-    let live = |command: usize| {
-        !script.lld
-            || outputs.is_empty()
-            || inputs.empty_retention.keeps(script, command)
+    let sections = |command: usize| {
+        let first = by_command.partition_point(|&(index, _)| index < command);
+        by_command[first..].iter().take_while(move |&&(index, _)| index == command).map(|&(_, id)| &outputs[id])
+    };
+    let kept = |command: usize| {
+        any || inputs.empty_retention.keeps(script, command)
             || script.commands()[command].output().is_some_and(|output| {
                 (output.body.iter()).any(|item| {
                     !matches!(item, bald_script_sections::SecCommand::Input(_))
                         && !item.assign().is_some_and(|assignment| assignment.provide)
                 })
             })
-            || by_command[by_command.partition_point(|&(index, _)| index < command)..]
-                .iter()
-                .take_while(|&&(index, _)| index == command)
-                .map(|&(_, id)| &outputs[id])
-                .any(|o| o.inputs.any() || o.size != 0 || script.holds_class(o.inputs.boundary(), o.script_index()))
+    };
+    let live = |command: usize| {
+        any || sections(command)
+            .any(|o| o.inputs.any() || o.size != 0 || script.holds_class(o.inputs.boundary(), o.script_index()))
+            || kept(command)
+    };
+    // An empty description without a section stays so for the whole pass.
+    let host = |command: usize| {
+        script.commands()[command].output().is_some_and(|output| {
+            let known = |name| regions.iter().any(|r| r.name == script.region_of(name));
+            !script.dropped(command)
+                && !(script.lld && output.overwrite_orphan)
+                && (!script.lld || output.region.as_deref().is_none_or(known))
+                && (kept(command) || sections(command).next().is_some())
+        })
     };
     let anchor = inputs.anchors.get(section).copied();
     if script.lld
-        && script.commands().iter().any(|c| c.output().is_some_and(|o| o.overwrite_orphan && o.region.is_some()))
+        && *inputs.index.overwrite_regions.get_or_init(|| {
+            script.commands().iter().any(|c| c.output().is_some_and(|o| o.overwrite_orphan && o.region.is_some()))
+        })
     {
         let before = inputs.layout.order.iter().rev().skip_while(|id| id.index() != section).skip(1);
         let before = before.take_while(|id| inputs.anchors.get(id.index()).copied() == anchor);
@@ -563,7 +554,9 @@ pub fn orphan_in(
             return region.map(Some);
         }
     }
-    orphan_region(script, regions, live, anchor, (current, implicit))
+    let hosts = inputs.index.hosts[usize::from(outputs.is_empty())]
+        .get_or_init(|| (0..script.commands().len()).filter(|&command| host(command)).collect());
+    orphan_region(script, regions, (hosts, live), anchor, (current, implicit))
 }
 
 /// The region a description names. An orphan, also one that only

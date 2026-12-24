@@ -10711,14 +10711,17 @@ dependencies = [
  "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-layout-script-empty",
  "bald-layout-script-state",
  "bald-layout-script-types",
+ "bald-output-section-bits",
  "bald-script-decls",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-inserts",
  "bald-script-sections",
  "bald-script-symbol-types",
+ "bald-test-support-output-section",
 ]
 
 [[package]]
