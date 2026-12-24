@@ -149,10 +149,16 @@ fn lld_refuses_truncated_property_notes_on_every_target() {
             assert!(gnu.status.success(), "{target} {note}: {}", String::from_utf8_lossy(&gnu.stderr));
         }
     }
-    let wide = ".globl _start\n_start: nop\n.section .note.gnu.property,\"a\",%note\n.p2align 3\n\
-                .long 4, 16, 5, 0x554e47, 0xc0000002, 8, 3, 0\n";
-    let object = clang_object(&t.path("wide.s"), wide, &["-target", "x86_64-linux-gnu"]);
-    assert!(link(&t, "ld.lld", &["-m", "elf_x86_64"], &[&object]).status.success());
+    // A wide FEATURE_1_AND, and a short 0xc0000000, which is another property on x86.
+    for property in ["0xc0000002, 8, 3, 0", "0xc0000000, 3, 3, 0"] {
+        let source = format!(
+            ".globl _start\n_start: nop\n.section .note.gnu.property,\"a\",%note\n.p2align 3\n\
+             .long 4, 16, 5, 0x554e47, {property}\n"
+        );
+        let object = clang_object(&t.path("accepted.s"), &source, &["-target", "x86_64-linux-gnu"]);
+        let lld = link(&t, "ld.lld", &["-m", "elf_x86_64"], &[&object]);
+        assert!(lld.status.success(), "{property}: {}", String::from_utf8_lossy(&lld.stderr));
+    }
 }
 
 /// LLD: "invalid sh_link index: 99"; GNU ld: "file not recognized", also with
