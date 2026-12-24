@@ -11,18 +11,11 @@ rust-version.workspace = true
 [dependencies]
 bald-parallel-write.workspace = true
 bald-riscv-encoding.workspace = true
-bald-aarch64-pauth.workspace = true
 bald-address-domains.workspace = true
-bald-args-elf-formats.workspace = true
-bald-android-relocs.workspace = true
 bald-binary-read.workspace = true
 bald-elf-ppc64.workspace = true
-bald-elf-ppc32.workspace = true
-bald-layout-placement.workspace = true
-bald-resolve-types.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true
-bald-aarch64-encoding.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-error.workspace = true
@@ -32,8 +25,6 @@ bald-layout-types.workspace = true
 bald-output-plt.workspace = true
 bald-output-plt-ppc64.workspace = true
 bald-x86-retpoline.workspace = true
-
-bald-tlsdesc-types.workspace = true
 
 [lints]
 workspace = true

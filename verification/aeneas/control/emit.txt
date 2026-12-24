@@ -1,5 +1,3 @@
-output-dyn-tables +pushTag table::push
-output-dyn-tables +emitTags table::write
 output-dyn-tables +classic plt::write_x86_64
 output-dyn-tables +ibt plt::write_x86_64_ibt
 output-dyn-tables +endbr write_x86_64_ibt::ENDBR64
@@ -24,14 +22,6 @@ elf-arch-dynamic +irCode bald_elf_arch_dynamic::r_irelative
 elf-arch-dynamic +jumpCode bald_elf_arch_dynamic::r_jump_slot
 elf-arch-dynamic +descCode bald_elf_arch_dynamic::r_tlsdesc
 elf-arch-dynamic +tpCode bald_elf_arch_dynamic::r_tpoff64
-elf-types +fini bald_elf_types::DT_FINI
-elf-types +finiArray bald_elf_types::DT_FINI_ARRAY
-elf-types +finiSize bald_elf_types::DT_FINI_ARRAYSZ
-elf-types +init bald_elf_types::DT_INIT
-elf-types +initArray bald_elf_types::DT_INIT_ARRAY
-elf-types +initSize bald_elf_types::DT_INIT_ARRAYSZ
-elf-types +pre bald_elf_types::DT_PREINIT_ARRAY
-elf-types +preSize bald_elf_types::DT_PREINIT_ARRAYSZ
 elf-types +copyNum bald_elf_types::R_X86_64_COPY
 elf-types +modNum bald_elf_types::R_X86_64_DTPMOD64
 elf-types +dtpNum bald_elf_types::R_X86_64_DTPOFF64

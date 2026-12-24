@@ -15978,6 +15978,7 @@ dependencies = [
  "bald-output-dyn-relocs",
  "bald-output-dyn-symbols",
  "bald-output-dyn-tables",
+ "bald-output-dyn-tags",
  "bald-output-plt",
  "bald-output-reloc-order",
  "bald-par",
@@ -16112,30 +16113,45 @@ name = "bald-output-dyn-tables"
 version = "16.0.0"
 dependencies = [
  "anyhow",
- "bald-aarch64-encoding",
- "bald-aarch64-pauth",
  "bald-address-domains",
- "bald-android-relocs",
- "bald-args-elf-formats",
  "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-arch-dynamic",
- "bald-elf-ppc32",
  "bald-elf-ppc64",
  "bald-elf-types",
  "bald-error",
  "bald-input-types",
  "bald-layout-merge-types",
- "bald-layout-placement",
  "bald-layout-types",
  "bald-output-plt",
  "bald-output-plt-ppc64",
  "bald-parallel-write",
- "bald-resolve-types",
  "bald-riscv-encoding",
  "bald-test-support-output-section",
- "bald-tlsdesc-types",
  "bald-x86-retpoline",
+ "bytemuck",
+]
+
+[[package]]
+name = "bald-output-dyn-tags"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-aarch64-encoding",
+ "bald-aarch64-pauth",
+ "bald-android-relocs",
+ "bald-args-elf-formats",
+ "bald-elf-abi",
+ "bald-elf-ppc32",
+ "bald-elf-ppc64",
+ "bald-elf-types",
+ "bald-error",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-types",
+ "bald-parallel-write",
+ "bald-resolve-types",
+ "bald-tlsdesc-types",
  "bytemuck",
 ]
 

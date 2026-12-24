@@ -22,6 +22,7 @@ bald-android-relocs.workspace = true
 bald-elf-byteorder.workspace = true
 bald-layout-placement.workspace = true
 bald-output-dyn-tables.workspace = true
+bald-output-dyn-tags.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-elf-types.workspace = true

@@ -1158,6 +1158,9 @@ The suite replaced 379 Kani harnesses:
   `needs_size` and `definitions_size` return the right size if they succeed.
 - [SectionStart](../verification/aeneas/SectionStart.lean): the place that `section_start` returns for such a table is the start of its
   section in the file, and the table fits both the section and the file.
+- [DynamicTags](../verification/aeneas/DynamicTags.lean): the dynamic section of a full link, for x86-64 and the command line of GNU ld.
+  If `entries` succeeds, it returns exactly the tags that the layout asks for, in this order, and then zeros up to the size that the
+  layout gave the section. `lld` mode and other processors are not covered.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
@@ -3045,8 +3048,8 @@ exactly the listed calls, in this order and with these arguments. `scripts/check
   read the classic stores and split IBT patches, including displacements,
   GOT initializers, file offsets and marked jump records.
 * The [writer decisions](dyn-flow.md) cover GOT insertion and selection,
-  fast and ordinary TLS records, section dispatch, imports, IFUNC, COPY,
-  PLT and lifecycle tags. A separate replay compares 115 native executions.
+  fast and ordinary TLS records, section dispatch, imports, IFUNC, COPY
+  and PLT. A separate replay compares 115 native executions.
 * [TLS layout](dyn-tls-layout.md) has functional proofs for the
   x86-64 section scan and the reservation predicate. Additional checks
   connect the template, program header and TP/DTP fields to the writers.

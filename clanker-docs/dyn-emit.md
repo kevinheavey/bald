@@ -6,9 +6,13 @@ the production writers, x86-64 architecture table, getters and constants.
 typed writes from the iterator and layout inputs to all three fields
 of each RELA record. It also follows the arguments of both calls to
 `jump_slot` and the initial GOT stores. [Emit](../verification/aeneas/control/Emit.lean)
-checks the eight lifecycle pushes, the dynamic record constructor and
-the generic and homogeneous TLS strides. [Plt](../verification/aeneas/control/Plt.lean)
+checks the generic and homogeneous TLS strides. [Plt](../verification/aeneas/control/Plt.lean)
 checks the PLT writers' strides.
+
+[DynamicTags](../verification/aeneas/DynamicTags.lean) proves for x86-64 and the command line of GNU ld that `entries` in
+[bald-output-dyn-tags](../crates/bald-output-dyn-tags/src/lib.rs) returns exactly the tags that the layout asks for, in order, and then
+zeros up to the size of the section. That covers every tag, not only the eight of the lifecycle. `write` copies this list to the file and
+looks up the values of the two symbols. Aeneas doesn't translate that part.
 
 ## Verified statements
 

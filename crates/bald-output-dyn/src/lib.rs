@@ -9,7 +9,6 @@ use bald_output_dyn_meta::{HashLayout, VersionLayout, write_hash_tables, write_v
 use bald_output_dyn_relocs as relocs;
 use bald_output_dyn_symbols::write_symbols;
 use bald_output_dyn_tables::plt;
-use bald_output_dyn_tables::table;
 use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 pub struct DynamicInputs<'a, 'link> {
@@ -238,14 +237,14 @@ pub fn write_dynamic<'link>(
             verdefs: &metadata.verdefs,
         },
     )?;
-    table::write(
+    bald_output_dyn_tags::write(
         out,
         resolution,
         arch,
         outsecs,
         shared,
         layout.dynamic.android_relr_tags,
-        table::TableLayout {
+        bald_output_dyn_tags::TableLayout {
             dynamic,
             got_addr,
             mark_plt: layout.dynamic.mark_plt,
