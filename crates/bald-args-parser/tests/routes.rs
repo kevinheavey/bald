@@ -103,6 +103,8 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (&dynamic.args.exclude_libs, dynamic.exports.len()),
         (common.args.no_warnings, diagnostics.recovering_errors(), diagnostics.silenced()),
         (dynamic.version_text.len(), &common.args.aux_files, common.aux_hash),
+        (&dynamic.args.defsyms, &dynamic.args.defsym_aliases, &dynamic.defsym_exprs, dynamic.defsym_order.len()),
+        (&dynamic.args.extraction_definitions, dynamic.cli_script_order.as_ref().map(|order| order.events.len())),
     );
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
@@ -262,6 +264,27 @@ fn both_routes_read_warnings_and_exports_alike() {
     for option in ["version-script", "dynamic-list", "export-dynamic-symbol-list"] {
         words.extend([format!("--{option}=names"), format!("--{option}=missing"), format!("--{option}")]);
     }
+    let numbers = ["a=1", "a=0x10", "a=0X1F", "a=010", "a=0", "a=0x", "a=+1", "a=-1", "a=18446744073709551616", "a= 1"];
+    let others = [
+        "a",
+        "a=",
+        "=1",
+        "a=b",
+        "a=b+1",
+        "a b=1",
+        "1a=1",
+        "a+=1",
+        "a/b=1",
+        ".=1",
+        "a.b$c_1=2",
+        "a=1=2",
+        "PROVIDE(a=1)",
+    ];
+    for value in numbers.into_iter().chain(others) {
+        words.push(format!("--defsym={value}"));
+        words.push(value.into());
+    }
+    words.extend(["--defsym".into(), "first.o".into(), "--start-group".into()]);
     words.push("--export-dynamic-symbol".into());
     words.push("--exclude-libs".into());
     for first in &words {

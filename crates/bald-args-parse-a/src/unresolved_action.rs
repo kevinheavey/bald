@@ -1,8 +1,9 @@
 use bald_args_diagnostics::Diagnostics;
-use bald_args_exports::Export;
+use bald_args_exports::{Definition, Export};
 use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{CommonState, ElfLinkState, ParseState};
 use bald_args_unresolved::DiagnosticPolicy;
+use bald_args_values::push_number;
 
 /// What an option changes in the link's shared diagnostics.
 #[derive(Default)]
@@ -100,6 +101,10 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     let (args, hash) = (&mut state.common.args, &mut state.common.aux_hash);
     let (root, dynamic) = (args.chroot.as_deref(), &mut state.elf_dynamic);
     for export in std::mem::take(&mut dynamic.exports) {
+        if let Export::Definition(Definition { name, value, position, group }) = export {
+            push_number(dynamic, name, value, position, group);
+            continue;
+        }
         if let Export::Versions(source) = export {
             let places = (root, &state.input.lib_dirs[..source.dirs]);
             load_version_script(&mut args.aux_files, places, &source.path, (&mut dynamic.version_text, false), hash)?;

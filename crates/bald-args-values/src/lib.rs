@@ -778,6 +778,10 @@ pub fn push_defsym(
         return Ok(());
     }
     let (name, rhs) = parse_defsym_for(text, lld, Some(diagnostics))?;
+    if !lld && let DefsymRhs::Abs(value) = rhs {
+        push_number(state, name, value, position, group);
+        return Ok(());
+    }
     {
         let number = (state.args.defsyms.len(), matches!(&rhs, DefsymRhs::Abs(_)));
         bald_input_script::cli::push(&mut state.cli_script_order, position, text, number);
@@ -802,6 +806,20 @@ pub fn push_defsym(
         }
     }
     Ok(())
+}
+
+/// `--defsym NAME=NUMBER` for GNU ld.
+pub fn push_number(
+    state: &mut bald_args_state::ElfDynamicState,
+    name: String,
+    value: u64,
+    position: usize,
+    group: u32,
+) {
+    bald_input_script::cli::push(&mut state.cli_script_order, position, "", (state.args.defsyms.len(), true));
+    state.args.extraction_definitions.push((name.as_bytes().to_vec(), position, false, group));
+    record_defsym(state, bald_args_state::DefsymKind::Absolute, state.args.defsyms.len());
+    state.args.defsyms.push((name, value));
 }
 
 fn record_defsym(state: &mut bald_args_state::ElfDynamicState, kind: bald_args_state::DefsymKind, index: usize) {

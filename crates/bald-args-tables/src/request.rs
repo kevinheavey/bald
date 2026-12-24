@@ -1,7 +1,8 @@
 //! Options about warnings and exports, for the driver that follows GNU ld. The
 //! parser passes on what they ask for after the words that `bald-args-plain` reads.
-use bald_args_exports::{Export, Source};
-use bald_args_state::{CommonState, ElfDynamicState, ElfLinkState};
+use crate::number::number;
+use bald_args_exports::{Definition, Export, Source};
+use bald_args_state::{CommonState, ElfDynamicState, ElfLinkState, InputState};
 
 pub enum Request {
     /// Show no warnings, and link in spite of undefined names.
@@ -52,8 +53,8 @@ impl Request {
 }
 
 /// Apply an option with a value. The result says whether it is one of these.
-/// `dirs` counts the search directories before it.
-pub fn valued(option: &str, value: &str, dirs: usize, dynamic: &mut ElfDynamicState) -> bool {
+pub fn valued(option: &str, value: &str, input: &InputState<'_>, dynamic: &mut ElfDynamicState) -> bool {
+    let dirs = input.lib_dirs.len();
     match option {
         "--version-script" => dynamic.exports.push(Export::Versions(Source { path: value.into(), dirs })),
         "--dynamic-list" => {
@@ -64,9 +65,26 @@ pub fn valued(option: &str, value: &str, dirs: usize, dynamic: &mut ElfDynamicSt
         "--export-dynamic-symbol" => dynamic.exports.push(Export::Pattern(value.into())),
         // The other handler splits a list of archives.
         "--exclude-libs" if single(value) => dynamic.args.exclude_libs.push(value.into()),
+        "--defsym" => return define(value, input, dynamic),
         _ => return false,
     }
     true
+}
+
+/// Note `NAME=NUMBER`. The other handler reads other names and expressions.
+fn define(text: &str, input: &InputState<'_>, dynamic: &mut ElfDynamicState) -> bool {
+    let Some((name, digits)) = text.split_once('=') else { return false };
+    let Some(value) = number(digits) else { return false };
+    if name.is_empty() || !name.bytes().all(plain) || name.as_bytes()[0].is_ascii_digit() {
+        return false;
+    }
+    let (position, group) = (input.inputs.len(), input.group());
+    dynamic.exports.push(Export::Definition(Definition { name: name.into(), value, position, group }));
+    true
+}
+
+fn plain(byte: u8) -> bool {
+    matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'$')
 }
 
 fn single(value: &str) -> bool {
