@@ -76,19 +76,19 @@ private def provided (t : Aeneas.Control.Data.Table) : Bool :=
 
 private def definition (t : Aeneas.Control.Data.Table) : Bool :=
   writes t [
-    (2,"_24",.use (.move "_4.defined" .other)),(47,"_640",.use (.move "_24" .other)),
-    (48,"_641",.use (.move "_639" .other)),(49,"_644",.other "&mut _641"),
-    (127,"_645",.use (.move "(_642 as variant core::option::Option::Some)._0.0" .other)),
-    (127,"_651",.use (.copy "(_642 as variant core::option::Option::Some)._0.1.3" .u64)),
-    (153,"_717",.use (.copy "_698.address" .u64)),(153,"_713",.use (.copy "_716.0" .u64)),
-    (153,"_721",.other "&two-phase-mut _638"),(153,"_722",.use (.move "_645" .other)),
-    (153,"_724",.use (.copy "_713" .u64)),(153,"_727",.use (.copy "_651" .u64)),
-    (153,"_720",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::insert"
-      [.move "_721" .other,.move "_722" .other,.move "_723" .other]),
-    (54,"_733",.other "&two-phase-mut (*_8).defined"),(54,"_734",.use (.move "_638" .other))] &&
-  fieldArgs t 153 "_723" "bald_elf_replace_copies::entry::Pinned" ==
-    some [.move "_724" .u64,.move "_725" .u64,.move "_726" .bool,.move "_727" .u64,
-          .move "_728" .bool,.move "_729" .other,.move "_731" .bool]
+    (2,"_24",.use (.move "_4.defined" .other)),(47,"_660",.use (.move "_24" .other)),
+    (48,"_661",.use (.move "_659" .other)),(49,"_664",.other "&mut _661"),
+    (127,"_665",.use (.move "(_662 as variant core::option::Option::Some)._0.0" .other)),
+    (127,"_671",.use (.copy "(_662 as variant core::option::Option::Some)._0.1.3" .u64)),
+    (153,"_737",.use (.copy "_718.address" .u64)),(153,"_733",.use (.copy "_736.0" .u64)),
+    (153,"_741",.other "&two-phase-mut _658"),(153,"_742",.use (.move "_665" .other)),
+    (153,"_744",.use (.copy "_733" .u64)),(153,"_747",.use (.copy "_671" .u64)),
+    (153,"_740",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::insert"
+      [.move "_741" .other,.move "_742" .other,.move "_743" .other]),
+    (54,"_753",.other "&two-phase-mut (*_8).defined"),(54,"_754",.use (.move "_658" .other))] &&
+  fieldArgs t 153 "_743" "bald_elf_replace_copies::entry::Pinned" ==
+    some [.move "_744" .u64,.move "_745" .u64,.move "_746" .bool,.move "_747" .u64,
+          .move "_748" .bool,.move "_749" .other,.move "_751" .bool]
 
 open Control_bald_elf_replace_plan in
 private def publish : IO Unit := do
@@ -103,8 +103,8 @@ private def publish : IO Unit := do
     [(145,"::publish",1),(153,"::insert",2),(54,"::push",3)]
     {entry := 50,stop := [49,54]} [50,131]
   rejectChanges data_fn_layout definition [
-    (153,"_727",.use (.copy "_714" .u64)),(153,"_727",.use (.copy "_713" .u64)),
-    (153,"_722",.use (.move "_645.0" .other))]
+    (153,"_747",.use (.copy "_734" .u64)),(153,"_747",.use (.copy "_733" .u64)),
+    (153,"_742",.use (.move "_665.0" .other))]
 
 open Control_bald_elf_replace_image in
 private def previous : IO Unit := do
@@ -134,10 +134,10 @@ private def sizes : IO Unit := do
   require fn_applyX86 [(0,"Machine::X86_64")]
   require fn_sizeRows [(1,"::iter"),(2,"::flatten"),(3,"::filter")]
   require fn_planPatch [(182,"patch::{promoted_const#2}"),(182,"::eq"),
-    (184,"&_287.9"),(184,"&(*_179)"),(185,"::map"),(186,"::collect"),
+    (184,"&_303.10"),(184,"&(*_179)"),(185,"::map"),(186,"::collect"),
     (187,"::globals"),(188,"::new"),(189,"::call"),(190,"::into_iter"),
     (192,"::next"),(194,"::is_empty"),(200,"Movement::Addresses"),
-    (201,"Refused::Moves"),(229,"&_287"),(289,"&_287"),(295,"&_287")]
+    (201,"Refused::Moves"),(229,"&_303"),(289,"&_303"),(295,"&_303")]
   require fn_applyFields [(490,"apply::apply::{promoted_const}"),(490,"::eq"),
     (497,"Result::Err"),(500,"&(*_286)")]
   let some (some block) := fn_applyFields[492]? | throw (IO.userError "missing SIZE arms")
@@ -162,7 +162,7 @@ open Control_bald_elf_replace in
 private def successful : IO Unit := do
   let events : List (Site Nat) := [(181,".size_relocations",0),(187,"::globals",1),
     (194,"::is_empty",2),(200,"Movement::Addresses",3),(229,"::call",4),
-    (262,"::resolve",5),(289,"::call",6),(295,"::apply",7),(443,"Result::Ok",8)]
+    (262,"::resolve",5),(289,"::call",6),(295,"::apply",7),(450,"Result::Ok",8)]
   for flag in [false,true] do
     let r : Region := {choices := [[(181,bit flag),(183,"true")]]}
     validate fn_planPatch r events []

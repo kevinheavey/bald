@@ -33,7 +33,7 @@ theorem eligible (s : bald_elf_replace_image.bald_elf_replace_elf.Symbol) :
 def check (p : Pinned) (old : Option Symbol) : Result Bool :=
   match old with
   | none => ok true
-  | some s => patch.closure_29.Insts.CoreOpsFunctionFnOnceTupleShared8SymbolBool.call_once p s
+  | some s => patch.closure_31.Insts.CoreOpsFunctionFnOnceTupleShared8SymbolBool.call_once p s
 
 theorem changed (p : Pinned) (old : Option Symbol) :
     check p old = ok (Mir.resized (old.map fun s => s.size.val) p.size.val) := by
@@ -42,7 +42,7 @@ theorem changed (p : Pinned) (old : Option Symbol) :
   | some s =>
     have eq (a b : Std.U64) : a = b ↔ a.val = b.val :=
       ⟨congrArg UScalar.val, UScalar.eq_of_val_eq⟩
-    simp [check,Mir.resized,patch.closure_29.Insts.CoreOpsFunctionFnOnceTupleShared8SymbolBool.call_once]
+    simp [check,Mir.resized,patch.closure_31.Insts.CoreOpsFunctionFnOnceTupleShared8SymbolBool.call_once]
     exact Bool.eq_iff_iff.mpr (by simp [eq])
 
 /-- The rows are in the iteration order of the flattened definition maps.

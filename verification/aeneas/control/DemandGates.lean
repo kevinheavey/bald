@@ -16,7 +16,7 @@ set_option maxHeartbeats 4000000
 def enqueue : Region where
   entry := 211
   stop pc := if pc == 216 then some (.value true) else if pc == 221 then some (.value false) else none
-  external pc w := if pc == 213 && w.place == "_360" then some (.input "changed") else none
+  external pc w := if pc == 213 && w.place == "_377" then some (.input "changed") else none
 
 def row : Option Expr := do
   guard (Observe.writes data_fn_sizeChanged [
@@ -30,22 +30,22 @@ def row : Option Expr := do
     (0,"_5",.call "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::contains"
       [.move "_6" .other,.move "_7" .other]),(1,"_0",.not (.move "_5" .bool))])
   guard (Observe.writes data_fn_planPatch [
-    (211,"_358",.use (.copy "(_355 as variant core::option::Option::Some)._0.0" .other)),
-    (211,"_359",.use (.copy "(_355 as variant core::option::Option::Some)._0.1" .other)),
-    (211,"_363",.other "&_344"),(211,"_364",.other "&(*_358)"),
-    (211,"_362",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::get"
-      [.move "_363" .other,.move "_364" .other]),
-    (213,"_366",.other "&(*_359)"),
-    (213,"_360",.call "core::option::{core::option::Option<T>}::is_none_or"
-      [.move "_361" .other,.move "_365" .other]),
-    (215,"_368",.other "&two-phase-mut _349"),(215,"_370",.other "&(*_358)"),
-    (215,"_369",.call "alloc::vec::{impl core::clone::Clone for alloc::vec::Vec<T>}::clone"
-      [.move "_370" .other]),
-    (216,"_367",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_368" .other,.move "_369" .other])])
+    (211,"_375",.use (.copy "(_372 as variant core::option::Option::Some)._0.0" .other)),
+    (211,"_376",.use (.copy "(_372 as variant core::option::Option::Some)._0.1" .other)),
+    (211,"_380",.other "&_361"),(211,"_381",.other "&(*_375)"),
+    (211,"_379",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::get"
+      [.move "_380" .other,.move "_381" .other]),
+    (213,"_383",.other "&(*_376)"),
+    (213,"_377",.call "core::option::{core::option::Option<T>}::is_none_or"
+      [.move "_378" .other,.move "_382" .other]),
+    (215,"_385",.other "&two-phase-mut _366"),(215,"_387",.other "&(*_375)"),
+    (215,"_386",.call "alloc::vec::{impl core::clone::Clone for alloc::vec::Vec<T>}::clone"
+      [.move "_387" .other]),
+    (216,"_384",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_385" .other,.move "_386" .other])])
   let some (.call "core::option::{core::option::Option<T>}::and_then"
-    [.move "_362" .other,.constant method]) := at? data_fn_planPatch 212 "_361" | none
+    [.move "_379" .other,.constant method]) := at? data_fn_planPatch 212 "_378" | none
   guard ("const core::option::{core::option::Option<T>}::as_ref<".isPrefixOf method)
-  let some (.construct name none [.move "_366" .other]) := at? data_fn_planPatch 213 "_365" | none
+  let some (.construct name none [.move "_383" .other]) := at? data_fn_planPatch 213 "_382" | none
   let stem := String.ofList (name.toList.takeWhile (· != '<'))
   let some (id,_) := programs[4]? | none
   guard (Observe.callsOnce stem id)
@@ -62,20 +62,20 @@ def checkFlag : Region where
   entry := 181
   inputs := [("(*_5).size_relocations",.input "flag")]
   stop pc := if pc == 184 then some (.value true) else if pc == 229 then some (.value false) else none
-  external pc w := if pc == 182 && w.place == "_332" then some (.input "x86") else none
+  external pc w := if pc == 182 && w.place == "_349" then some (.input "x86") else none
 
 def scan : Option Expr := do
   guard (Observe.writes data_fn_planPatch [
-    (181,"_331",.use (.copy "(*_5).size_relocations" .bool)),
-    (187,"_348",.other "&_338"),(187,"_347",.other "&(*_348)"),
-    (187,"_344",.call "bald_elf_replace_image::{bald_elf_replace_image::Image<'a>}::globals"
-      [.move "_345" .other,.move "_346" .other,.move "_347" .other]),
-    (194,"_372",.other "&_349"),
-    (194,"_371",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_372" .other]),
-    (295,"_498",.use (.copy "(*_5).size_relocations" .bool)),
-    (295,"_483",.call "bald_elf_replace::apply::apply"
-      [.move "_484" .other,.move "_485" .other,.move "_486" .other,.move "_488" .other,
-       .move "_492" .other,.move "_494" .other,.move "_496" .other,.move "_498" .bool,.move "_499" .other])])
+    (181,"_348",.use (.copy "(*_5).size_relocations" .bool)),
+    (187,"_365",.other "&_355"),(187,"_364",.other "&(*_365)"),
+    (187,"_361",.call "bald_elf_replace_image::{bald_elf_replace_image::Image<'a>}::globals"
+      [.move "_362" .other,.move "_363" .other,.move "_364" .other]),
+    (194,"_389",.other "&_366"),
+    (194,"_388",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_389" .other]),
+    (295,"_515",.use (.copy "(*_5).size_relocations" .bool)),
+    (295,"_500",.call "bald_elf_replace::apply::apply"
+      [.move "_501" .other,.move "_502" .other,.move "_503" .other,.move "_505" .other,
+       .move "_509" .other,.move "_511" .other,.move "_513" .other,.move "_515" .bool,.move "_516" .other])])
   project bool_fn_planPatch checkFlag
 
 theorem scan_eq (flag x86 : Bool) :

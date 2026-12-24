@@ -246,7 +246,7 @@ movement() {
         --include bald_elf_replace_copies::entry::Pinned --dest-file "$out/resize.llbc" \
         -- --locked -p bald-elf-replace --lib --no-default-features
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error -strict-joins \
-        -focus-function 'patch::{impl * for *::{closure#29}<*>}::call_once' -dest . resize.llbc
+        -focus-function 'patch::{impl * for *::{closure#31}<*>}::call_once' -dest . resize.llbc
     translate global_size elf-replace-image --no-code-duplication --start-from crate::eligible \
         --include bald_elf_replace_elf --include bald_elf_types
     cp "$v/LinkDemandMir.lean" "$src/LinkDemandRefines.lean" .
