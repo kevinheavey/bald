@@ -159,6 +159,33 @@ count as strong. Which of several strong definitions `--allow-multiple-definitio
 compared with the reference. What a report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
 definitions, are not proved either.
 
+### Which code chooses the archive members
+
+Bald took the 280 links that `verification/link_reference_covered.py` makes in both modes in December 2026. This is the code
+whose result it used:
+
+| Links | GNU mode | LLD mode |
+| --- | --- | --- |
+| 210 freestanding | none, no archive member is named | the same |
+| 4 freestanding (rustc) | serial steps of `drain_with_threshold` | `bald_resolve_extract_onepass::decide` |
+| 66 with a C library | `settle_in_scan_order` | `bald_resolve_extract_onepass::decide` |
+
+In GNU mode 42 of the 66 start with `settle_in_scan_order`. The other 24 take it after a first drain, which called `speculate` in 8.
+No link reached `bald_resolve_extract_unordered::drain` or `lld_order::settle`.
+
+`Replay` is written by hand after `settle_in_scan_order`. Its parts stand for these functions, and no proof connects them yet:
+
+| `Replay` | Rust |
+| --- | --- |
+| The queue, and that the earliest item comes first | `Waiting::push`, `pop` and `discard_current` |
+| `Due` and `Due.next` | `Visit`, `ScanOrder::next_visit` and `next_sweep` |
+| `Seeds`: the first turn of each reference | `wait_for_first_visits` |
+| `drop` | `has_turn`, and `serial_step` where it loads nothing |
+| `drop` for a COMMON symbol, which can wait again | `wait_for_strong` |
+| `load`, with the owners of names | `serial_step`, `OrderedRecord::record` |
+| `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` |
+| Left out | `Skipped`, `GroupPasses::allows`, linker scripts (`map_walk`) |
+
 The [archive queue](../crates/bald-resolve-extract-drain/src/lib.rs),
 [group walk](../crates/bald-resolve-comdat/src/lib.rs),
 [ordinary binder](../crates/bald-resolve-binding/src/lib.rs) and

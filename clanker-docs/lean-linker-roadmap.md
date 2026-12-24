@@ -331,7 +331,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   [SegmentServe](../verification/aeneas/SegmentServe.lean) proves that a segment still loads what the serial steps load, and
   [SpeculateRun](../verification/aeneas/SpeculateRun.lean) that `speculate` does this, for every schedule. Two calls are assumed
   to do what they say (`Helps`): `drop_defined_earlier`, and `append_runs` in `bald-parallel-write`. No member may define the
-  default version of a name (`World.defs`), because `drop_defined_earlier` looks only at the name itself.
+  default version of a name (`World.defs`), because `drop_defined_earlier` looks only at the name itself. None does in the 974
+  archives of a Linux machine with GCC, Clang and Rust.
 - Which code chooses the members depends on the link, and only the first of these has a proof about its Rust. `engine::select`
   calls them for a GNU ld command unless noted:
   - `drain_with_threshold`, which speculates, where the archives are small or have fewer members than the link has other files.
@@ -340,10 +341,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     `lld_order::settle`. The first two compute load times instead of walking a queue, and return nothing when they can't
     decide. Bald's tests compare them with the ordered drain (`BALD_INTERNAL_VERIFY_ONEPASS`,
     `BALD_INTERNAL_VERIFY_UNORDERED`). No stage statement mentions them.
-  - Of the 280 links that `verification/link_reference_covered.py` makes, taken by Bald in December 2026 as GNU ld commands, 210
-    freestanding ones name no archive member and 4 end in the serial steps of `drain_with_threshold`. **All 66 with a C library end
-    in `settle_in_scan_order`**: 42 start there, and 24 go back to it after the first drain, which speculated in 8. So its proof
-    matters most for real links, and `speculate` decided none of them.
+  - [All 66 links with a C library](link-resolve.md#which-code-chooses-the-archive-members) of the survey end in
+    `settle_in_scan_order` in GNU mode, and in `onepass::decide` in LLD mode. `speculate` decided none.
 - `settle_in_scan_order` takes the steps of `Replay`, compared by reading. In particular, `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
 - The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
