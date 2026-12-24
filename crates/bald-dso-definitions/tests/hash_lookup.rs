@@ -3,7 +3,6 @@ use bald_dso_gnu_hash::{GnuHash, Lookup};
 use bald_elf_abi::Sym;
 use bald_elf_types::{EM_X86_64, SHN_ABS, STB_GLOBAL};
 use bald_input_storage::LinkStorage;
-use std::mem::MaybeUninit;
 
 #[test]
 fn hashed_and_plain_keys_agree_before_and_after_an_edit() {
@@ -26,12 +25,9 @@ fn hashed_and_plain_keys_agree_before_and_after_an_edit() {
         assert!(lookup.visible(1).is_some());
         assert!(lookup.visible(2).is_none());
         let storage = LinkStorage::new();
-        let mut records = [MaybeUninit::uninit(); 3];
         let mut keys = KeyListBuilder::with_capacity(1);
         keys.push(b"live", 1, false, None);
-        let mut defs = bald_test_support_par::par(|par| {
-            Definitions::lazy(par, &storage, lookup, &mut records, &[], &[], true, keys)
-        });
+        let mut defs = bald_test_support_par::par(|par| Definitions::lazy(par, &storage, lookup, &[], &[], true, keys));
         for name in [b"live".as_slice(), b"hidden", b"absent"] {
             assert_eq!(defs.contains_key_hashed(name, name_hash(name)), name == b"live");
             assert_eq!(defs.contains_key(name), name == b"live");

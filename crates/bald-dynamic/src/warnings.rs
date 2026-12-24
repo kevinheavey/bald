@@ -11,6 +11,27 @@ pub(super) struct Sections<'link> {
     /// A ppc32 library's `.gnu.attributes`, for its float ABI.
     pub gnu_attributes: &'link [u8],
 }
+/// Each symbol with a `.gnu.warning.SYMBOL` section, and the section's text.
+fn texts<'link>(data: &'link [u8], headers: &[Shdr], strings: &'link [u8]) -> Result<Vec<(&'link [u8], &'link [u8])>> {
+    let mut warnings = Vec::new();
+    for header in headers {
+        let Some(symbol) =
+            super::c_str(strings, header.sh_name as u64).and_then(|name| name.strip_prefix(b".gnu.warning."))
+        else {
+            continue;
+        };
+        if header.sh_type != SHT_NOBITS {
+            let text = bald_dso_tables::cast_slice(
+                data,
+                header.sh_offset,
+                usize::try_from(header.sh_size)?,
+                "GNU warning section",
+            )?;
+            warnings.push((symbol, text));
+        }
+    }
+    Ok(warnings)
+}
 /// Keep optional diagnostics outside the hot DSO record, with its existing
 /// headers. Libraries without warning names need no per-section name scan.
 pub(super) fn sections<'link>(
@@ -35,26 +56,19 @@ pub(super) fn sections<'link>(
         && let Some(strings) = strings
         && memchr::memmem::find(strings, b".gnu.warning.").is_some()
     {
-        for header in headers {
-            let Some(symbol) =
-                super::c_str(strings, header.sh_name as u64).and_then(|name| name.strip_prefix(b".gnu.warning."))
-            else {
-                continue;
-            };
-            if header.sh_type != SHT_NOBITS {
-                let text =
-                    super::cast_slice(data, header.sh_offset, usize::try_from(header.sh_size)?, "GNU warning section")?;
-                warnings.push((symbol, text));
-            }
-        }
+        warnings = texts(data, headers, strings)?;
     }
     let mut gnu_attributes: &[u8] = &[];
     if !lld
         && ehdr.e_machine == bald_elf_types::EM_PPC
         && let Some(header) = headers.iter().find(|header| header.sh_type == 0x6fff_fff5)
     {
-        gnu_attributes =
-            super::cast_slice(data, header.sh_offset, usize::try_from(header.sh_size)?, "GNU attributes section")?;
+        gnu_attributes = bald_dso_tables::cast_slice(
+            data,
+            header.sh_offset,
+            usize::try_from(header.sh_size)?,
+            "GNU attributes section",
+        )?;
     }
     Ok(storage.with_arena(|arena| {
         let warnings = arena.copy_slice(&warnings);

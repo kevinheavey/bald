@@ -2183,6 +2183,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-dso-tables"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-dso-gnu-hash",
+ "bald-elf-abi",
+ "bald-elf-string-table",
+ "bald-elf-types",
+ "bald-error",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-dwarf-read"
 version = "3.0.0"
 dependencies = [
@@ -2202,6 +2215,7 @@ dependencies = [
  "bald-binary-read",
  "bald-dso-definitions",
  "bald-dso-gnu-hash",
+ "bald-dso-tables",
  "bald-elf-abi",
  "bald-elf-hash",
  "bald-elf-string-table",
@@ -2837,6 +2851,7 @@ dependencies = [
  "bald-args-output-mode",
  "bald-binary-read",
  "bald-dso-first-definition",
+ "bald-dso-tables",
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",

@@ -234,22 +234,22 @@ pub fn check_shlib_undefined_with_action<'link>(
         (!found).then_some(key)
     };
     let wraps = |name: &[u8]| wrap.iter().any(|wrapped| wrapped.as_bytes() == name);
-    let unanswered = |loaded: bool, &(name, version): &(&'link [u8], Option<bald_dynamic::NeededVersion>)| match version
-    {
-        // LLD 23 reads a version only from a library on the line named as
-        // `.gnu.version_r` names it, and checks nothing else: the reference
-        // may bind to any `name` at run time. An empty version is that of
-        // an index without a need, which no library provides.
-        Some(version) if lld && !version.name.is_empty() && !sonames.contains(version.file) => None,
-        Some(version) => versioned(name, version.name).map(std::borrow::Cow::from),
-        None => {
-            let real = name.strip_prefix(b"__real_").filter(|real| lld && wraps(real));
-            let answered = real.is_some_and(|real| is_satisfied(real, loaded))
-                || is_satisfied(name, loaded)
-                || wraps(name) && is_satisfied(&[b"__wrap_", name].concat(), loaded);
-            (!answered).then_some(name.into())
-        }
-    };
+    let unanswered =
+        |loaded: bool, &(name, version): &(&'link [u8], Option<bald_dso_tables::NeededVersion>)| match version {
+            // LLD 23 reads a version only from a library on the line named as
+            // `.gnu.version_r` names it, and checks nothing else: the reference
+            // may bind to any `name` at run time. An empty version is that of
+            // an index without a need, which no library provides.
+            Some(version) if lld && !version.name.is_empty() && !sonames.contains(version.file) => None,
+            Some(version) => versioned(name, version.name).map(std::borrow::Cow::from),
+            None => {
+                let real = name.strip_prefix(b"__real_").filter(|real| lld && wraps(real));
+                let answered = real.is_some_and(|real| is_satisfied(real, loaded))
+                    || is_satisfied(name, loaded)
+                    || wraps(name) && is_satisfied(&[b"__wrap_", name].concat(), loaded);
+                (!answered).then_some(name.into())
+            }
+        };
     // Every reference asks each provider, and a desktop application's
     // libraries make a hundred thousand of them.
     let open = (par.iter(kept))

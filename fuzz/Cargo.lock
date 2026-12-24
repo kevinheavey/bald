@@ -1490,6 +1490,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-dso-tables"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-dso-gnu-hash",
+ "bald-elf-abi",
+ "bald-elf-string-table",
+ "bald-elf-types",
+ "bald-error",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-dynamic"
 version = "10.2.0"
 dependencies = [
@@ -1497,6 +1510,7 @@ dependencies = [
  "bald-aarch64-encoding",
  "bald-dso-definitions",
  "bald-dso-gnu-hash",
+ "bald-dso-tables",
  "bald-elf-abi",
  "bald-elf-hash",
  "bald-elf-string-table",
@@ -1508,7 +1522,6 @@ dependencies = [
  "bald-input-storage",
  "bald-par",
  "bald-rayon",
- "bytemuck",
  "memchr",
  "rustc-hash",
 ]

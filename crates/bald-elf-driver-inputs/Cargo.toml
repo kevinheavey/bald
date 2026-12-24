@@ -35,6 +35,7 @@ bald-resolve-defsym.workspace = true
 bald-args-common.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
+bald-dso-tables.workspace = true
 bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
