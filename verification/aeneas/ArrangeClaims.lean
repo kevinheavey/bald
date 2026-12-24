@@ -4,6 +4,7 @@ import NumberedRows
 import CommandOrder
 import TlsParts
 import ThreadSections
+import SharedSections
 
 /-! Stage 83 for GNU mode. `Supplied` lists what is still assumed about Bald's `arrange`: it runs the proved binners,
 the proved sort of constructors and the proved packing of COMMON symbols, and stores their results in its tables.
@@ -28,6 +29,14 @@ structure Ran (d : BaldStage.Demand) (raw : List ByteArray) (sizes : List Nat) (
   stands : ∀ a ∈ all, Loaded a → BaldStage.Stands raw m (spot (meant a)) (meant a)
   /-- and go through the files in order, and through the sections of each file. -/
   visited : all.Pairwise fun a c => Loaded a → Loaded c → ConstructorOrder.earlier (spot (meant a)) (spot (meant c))
+  /-- `meant` has the name, the flags and the size that the reference reads. -/
+  described : ∀ files, Equivalence.Contents d files → ∀ a ∈ all, Loaded a →
+    ∃ x, Equivalence.Contributes files t.job.source.input x ∧ BaldStage.Describes x (meant a)
+  /-- The reference leaves out an input if it is empty or an unwind record, or if only GNU ld keeps it with `--gc-sections`.
+  Both keep `.init` and `.fini`. -/
+  left : ∀ a ∈ all, Loaded a → meant a ∉ t.job.parts ++ t.tls →
+    (meant a).size = 0 ∨ (meant a).flags &&& 5 = 0 ∨
+      d.request.gc = true ∧ LinkObjects.startup (meant a).name (meant a).flags = false
   kept : Kept d sizes s m b t out last all meant mine tail
   /-- Each input has a row with its slot. Without a sort it is the row of the binner (`PlacedClasses.class_placed`).
   After one, `StoredOffsets.store_exact` stored the offset that `OffsetAssign.assign_exact` gave. -/
@@ -57,11 +66,8 @@ structure Ran (d : BaldStage.Demand) (raw : List ByteArray) (sizes : List Nat) (
   /-- `ConstructorSort.sort_exact` sorted the constructors. -/
   sorted : (∀ p ∈ t.job.parts, Order.numbered p.name = true) → ∀ p ∈ t.job.parts, (LinkArrays.family p.name).isSome →
     ((mine (out p.block.id)).map fun a => ArrayRows.entry spot (meant a)).Pairwise fun x y => ¬ConstructorOrder.Below y x
-  /-- The pieces of `.init` meet, only they have bytes there (`Separate.routines`), and nothing sorts them. The same holds for `.fini`. -/
-  routine : ∀ n ∈ [".init",".fini"].map LinkReserved.ascii, ∃ k,
-    (∀ p ∈ t.job.parts, LinkObjects.startup p.name p.flags = true → p.name = n → out p.block.id = k) ∧
-    (∀ a ∈ mine k, 0 < (meant a).size → meant a ∈ t.job.parts ∧ LinkObjects.startup (meant a).name (meant a).flags = true ∧ (meant a).name = n) ∧
-    ∀ a ∈ mine k, mine k = all.filter (·.2.1 == a.2.1)
+  /-- Nothing sorts `.init` and `.fini`. -/
+  unsorted : ∀ k, ∀ a ∈ mine k, (meant a).name ∈ [".init",".fini"].map LinkReserved.ascii → mine k = all.filter (·.2.1 == a.2.1)
 
 /-- Everything that the proof of stage 83 assumes. -/
 def Supplied (s : Stages σ) : Prop :=
@@ -127,10 +133,19 @@ theorem Ran.once (R : Ran d raw sizes s m b t) (k : Nat) : ((R.mine k).map R.mea
     unfold ConstructorOrder.earlier at this
     omega
 
+theorem Ran.known {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)} {live : Nat → Nat → Bool} (_ : Ran d raw sizes s m b t)
+    (knows : Knows x d raw us m b live t) {files : List ByteArray} (contents : Equivalence.Contents d files) :
+    ∀ p ∈ t.job.parts, BinDelivers.Known files t.job.source.input p := by
+  obtain ⟨_,_,_,_,decoded,rfl,_,_,_,_,_,_,parts⟩ := knows.world
+  exact fun p mp => (decoded.known (parts p (List.mem_append_left _ mp)).1).imp id fun h => ⟨h.1,h.2 files contents⟩
+
 theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)} {live : Nat → Nat → Bool} (R : Ran d raw sizes s m b t)
-    (knows : Knows x d raw us m b live t) (scanned : Scanned t) :
+    (knows : Knows x d raw us m b live t) (scanned : Scanned t) {files : List ByteArray} (contents : Equivalence.Contents d files)
+    (separate : Equivalence.Separate d.request.gc files t.job.source.input) :
     Delivered d sizes s m b t R.out R.last R.all R.meant R.mine R.tail where
   toKept := R.kept
+  spare a ma la gone p mp near live := R.kept.spare separate (R.described files contents) (R.known knows contents) ma la ((R.left a ma la gone).imp id (·.imp id (·.1))) mp near live
+  usual a ma la o at_ := R.kept.usual separate (R.described files contents) (R.known knows contents) ma la at_
   alone := R.alone knows.selects
   threads := knows.selects.kinds.1
   tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) fun p _ q n mq me es => R.rest _ q n mq me es
@@ -143,26 +158,34 @@ theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)}
     exact BaldStage.command_order files decoded (R.stands a (R.kept.members _ a ma).1 (R.kept.members _ a ma).2.1)
       (R.stands c (R.kept.members _ c mc).1 (R.kept.members _ c mc).2.1) before_
   routines n mn := by
-    obtain ⟨k,home,filled,unsorted⟩ := R.routine n mn
-    obtain ⟨_,i,ps,_,decoded,_,files,_⟩ := knows.world
     have unique := unique_parts scanned
     rw [List.map_append] at unique
-    refine routines_delivered (List.nodup_append.mp unique).1 R.once k (fun p mp yes is => ?_) filled ?_
-    · have near := home p mp yes is
-      exact ⟨near,near ▸ R.held p mp (.inr yes)⟩
+    -- Without such a piece there is nothing to show.
+    by_cases some_ : ∃ p ∈ t.job.parts, 0 < p.size ∧ LinkObjects.startup p.name p.flags = true ∧ p.name = n
+    case neg =>
+      have none_ : ((t.job.parts.filter fun p => LinkObjects.startup p.name p.flags && p.name == n).filter (0 < ·.size)) = [] :=
+        List.filter_eq_nil_iff.mpr fun p mp live => by
+          obtain ⟨mp,yes⟩ := List.mem_filter.mp mp
+          simp only [Bool.and_eq_true,beq_iff_eq] at yes
+          exact some_ ⟨p,mp,by simpa using live,yes.1,yes.2⟩
+      exact ⟨[],by rw [none_],.nil,fun x mx => by cases mx⟩
+    obtain ⟨p,mp,live,yes,is⟩ := some_
+    have held := fun p mp yes => R.held p mp (.inr yes)
+    obtain ⟨home,filled⟩ := R.kept.routine separate (R.described files contents) (R.known knows contents) R.left knows.selects.kinds.1 held mn mp live yes is
+    refine routines_delivered (List.nodup_append.mp unique).1 R.once (R.out p.block.id) (fun q mq live yes is => ?_) filled ?_
+    · have near := home q mq live yes is
+      exact ⟨near,near ▸ held q mq yes⟩
     · -- The binners' order is still there.
-      cases shape : R.mine k with
-      | nil => exact .nil
-      | cons a rest =>
-        have same := unsorted a (by rw [shape]; exact List.mem_cons_self)
-        rw [← shape]
-        have visited : (R.mine k).Pairwise fun a c => Loaded a → Loaded c → ConstructorOrder.earlier (R.spot (R.meant a)) (R.spot (R.meant c)) := by
-          rw [same]; exact R.visited.sublist List.filter_sublist
-        refine List.Pairwise.imp_of_mem ?_ visited
-        intro x y mx my apart
-        have hx := R.kept.members k x mx
-        have hy := R.kept.members k y my
-        exact BaldStage.in_order files decoded (R.stands x hx.1 hx.2.1) (R.stands y hy.1 hy.2.1) (apart hx.2.1 hy.2.1)
+      obtain ⟨a,ma,eq⟩ := held p mp yes
+      have same := R.unsorted _ a ma (by rw [eq,is]; exact mn)
+      have visited : (R.mine (R.out p.block.id)).Pairwise fun a c => Loaded a → Loaded c → ConstructorOrder.earlier (R.spot (R.meant a)) (R.spot (R.meant c)) := by
+        rw [same]; exact R.visited.sublist List.filter_sublist
+      obtain ⟨_,i,ps,_,decoded,_,same_,_⟩ := knows.world
+      refine List.Pairwise.imp_of_mem ?_ visited
+      intro x y mx my apart
+      have hx := R.kept.members _ x mx
+      have hy := R.kept.members _ y my
+      exact BaldStage.in_order same_ decoded (R.stands x hx.1 hx.2.1) (R.stands y hy.1 hy.2.1) (apart hx.2.1 hy.2.1)
 
 /-- **Stage 83.** -/
 theorem whole {s : Stages σ} (supplied : Supplied s) : ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
@@ -173,7 +196,11 @@ theorem whole {s : Stages σ} (supplied : Supplied s) : ∀ files args d xs raw 
           Arranged d sizes o m p.binding t g := by
   refine whole_of_bins fun files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned => ?_
   obtain ⟨R⟩ := supplied files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned
-  exact ⟨_,_,binned_of_rows (rows_of_delivered (R.delivered knows scanned)),R.zeros⟩
+  have same : SameFiles p.settings d raw m t.job.source.input := by
+    obtain ⟨_,_,_,_,_,rfl,same,_⟩ := knows.world
+    exact same
+  obtain ⟨files,contents,separate⟩ := u.separate same
+  exact ⟨_,_,binned_of_rows (rows_of_delivered (R.delivered knows scanned contents separate)),R.zeros⟩
 
 /-- Bald's tables have rows for sections with contents and for COMMON symbols only. -/
 def Tidy (s : Stages σ) : Prop :=
