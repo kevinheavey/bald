@@ -54,13 +54,19 @@ structure GroupsOf (storage : bald_input_storage.LinkStorage (σ := σ)) (d : Sl
   run : bald_input_parse_groups.comdat_tables o (alloc.vec.Vec.deref scan.groups) record = ok (.Ok ct)
   groups : u.comdat_groups = ct.groups
 
+/-- What the reader of the relocations returned for the object `u`. -/
+def RelocsOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (scan : SectionScan (σ := σ))
+    (t : SymbolTables (σ := σ)) (u : bald_input_types.ObjectFile (σ := σ)) : Prop :=
+  ∃ p, bald_input_relocations.parse_with_mode (σ := σ) par storage nm d u.sections (t.symbols.len,scan.symtab) scan.relocation_tables false =
+    ok (.Ok p) ∧ u.relas = p.relas ∧ u.lazy_relas = p.lazy
+
 set_option maxHeartbeats 1000000 in
 theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {u}
     (gnu : options.lld = false) (plain : Plain (bytes d.val))
     (sections : ∀ hs, HeadersOf d hs → OneExtra hs.sections.val ∧
       ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ d.val.length)
     (h : object_file (σ := σ) par storage nm d options = ok (.Ok (some u))) :
-    ∃ hs scan t, ObjectOf d hs scan t u ∧
+    ∃ hs scan t, ObjectOf d hs scan t u ∧ RelocsOf par storage nm d scan t u ∧
       ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals u.gsym_meta ∧
         GroupsOf storage d scan t keys lookup u o record ct ∧ ∃ cache key, lookup_cache cache o.headers t key = ok lookup := by
   unfold object_file at h
@@ -111,8 +117,9 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     peel h with slim _s
     peel h with r _r
     pass h with v e
-    peel h with r _r
+    peel h with r relocs
     pass h with p e
+    subst e
     peel h with sf _f
     peel h with i1 _i
     peel h with r _r
@@ -150,7 +157,7 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     peel h with t2 _t
     peel h with s4 _s
     cases same h
-    exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,_,_,_,_,ct,metas_ok named,
+    exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,⟨p,by rw [← headers.data,← gnu]; exact relocs,rfl,rfl⟩,_,_,_,_,ct,metas_ok named,
       ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,_,_,found⟩
 
 end bald_input_parse

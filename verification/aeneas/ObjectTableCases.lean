@@ -116,4 +116,19 @@ def MemberBits : Option (List Nat) :=
     (Array.make 2#usize [copied,copied]).to_slice
     (Array.make 1#usize [⟨0#u64,(Array.make 1#usize [1#u32]).to_slice,0#u32,0#u8,true⟩]).to_slice)).map fun s => s.val.map (·.val)
 
+open bald_reloc_records in
+/-- As many rows as `n`. -/
+def table (n : Std.Usize) : Relocations := .Full (Slice.from (List.replicate n.val ⟨0#u64,0#u64,0#i64⟩) (by simp; scalar_tac))
+
+/-- The first section has no table, and the others lead to theirs. -/
+def TableOf : List (Option Nat) :=
+  let relas : bald_input_relocations.RelaTables :=
+    ⟨(Array.make 3#usize [0#u32,2#u32,1#u32]).to_slice,(Array.make 2#usize [table 1#usize,table 3#usize]).to_slice,false⟩
+  [0#usize,1#usize,2#usize].map fun s => (value (relas.get s)).bind fun rows => (value (bald_reloc_records.Relocations.len rows)).map (·.val)
+
+/-- The second table belongs to the third section. -/
+def SecondTable : Option (Nat × List Nat) :=
+  (value (bald_input_relocations.install (Array.make 2#usize [some (table 1#usize),none]).to_slice 1#usize
+    (Array.make 3#usize [0#u32,1#u32,0#u32]).to_slice 2#usize (table 3#usize))).map fun (_,n,slots) => (n.val,slots.val.map (·.val))
+
 end ObjectTableCases

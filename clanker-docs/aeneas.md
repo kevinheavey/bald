@@ -434,8 +434,11 @@ The suite replaced 379 Kani harnesses:
   ([ParseHeader](../verification/aeneas/ParseHeader.lean)), the casts to ELF records
   ([ParseTables](../verification/aeneas/ParseTables.lean)), the walk over sections
   ([ParseSections](../verification/aeneas/ParseSections.lean)) and the symbol table
-  ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). Relocations, COMDAT groups, section
+  ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). COMDAT groups, section
   classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
+- [ReaderFile](../verification/aeneas/ReaderFile.lean): `relas_for` returns the relocations that the reference reads for each
+  loaded section, if [the CREL decoders](link-reference.md#reading-objects) do what `Decoders` says. To go over a function with many early
+  returns, state what holds of every result (`Every` in [ReaderSlots](../verification/aeneas/ReaderSlots.lean)) and let `paths` split it.
 - [GroupHashes](../verification/aeneas/GroupHashes.lean): the row of each global in `hash_globals` holds the length of its name
   and the two hashes that `c_str_hash2` gives, also when threads share the work.
   [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads.
@@ -1295,6 +1298,35 @@ cover the supported shapes. Four limits remain:
   function of your own that takes `impl FnMut` or `&mut impl FnMut`, the generated Lean does not
   type-check (mostly "expected a product type"). Write a `match`, or return the values and
   let the caller store them.
+
+**Borrows as the elements of a mutable slice.** `&mut &mut T` translates, also in a loop. A write through
+`&mut [&mut [T]]` or `Vec<&mut [T]>` does not, because `index_mut` is then a generic call whose elements are mutable borrows:
+
+```rust
+pub fn put(rows: &mut [&mut [u32]], file: usize, at: usize) { rows[file][at] = 1; }
+pub fn store(rows: &mut [&mut [u32]], places: &[(usize, usize)]) {
+    for &(file, at) in places { rows[file][at] = 1; }
+}
+```
+
+- `put` fails with "Unreachable" (`abs_to_given_back` in `SymbolicToPureValues.ml`). Letting it pass is not enough: Aeneas then expects
+  `index_mut` to return a second backward function, for the lifetime inside the elements, and the models in the Lean library have
+  none. The type of a function does not say what the second one does (`swap` also moves the inner borrows), so each library function
+  would need its own model.
+- `store` fails with "Found a case of unsupported nested borrows" (`destructure_abs` in `InterpBorrows.ml`, called from
+  `loop_join_origin_with_continue_ctxs` in `InterpJoin.ml`). `src/interp` treats nested borrows in about 30 places, and upstream skips
+  its own tests of functions that take them.
+
+Both were left on 2026-12-24. Judge them again if more code needs them. Until then, write through a private trait:
+
+```rust
+trait Rows { fn put(&mut self, file: usize, at: usize); }
+fn walk<R: Rows + ?Sized>(rows: &mut R, places: &[(usize, usize)]) {
+    for &(file, at) in places { rows.put(file, at); }
+}
+```
+
+`walk` translates, and a theorem about it can state what `put` does as a law. The implementation for `[&mut [u32]]` stays outside.
 
 `group` translates since the pin 3f1ae8db, but Lean rejects the result: the generated closure
 over `impl Fn(&T) -> usize` has the parameters of its type in the wrong places.

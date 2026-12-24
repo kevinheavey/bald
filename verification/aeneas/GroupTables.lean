@@ -176,7 +176,7 @@ theorem object_file_groups {look : BaldStage.Lookup} (layouts : Layouts σ) (ids
     (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     List.Forall₂ (BaldStage.SameGroup look (bytes d.val) f) (a.comdat_groups.val.map groupRow)
       (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size)) := by
-  obtain ⟨hs,scan,t,ob,keys,lookup,o,record,ct,metas,g,looked⟩ := object_run layouts gnu run ok
+  obtain ⟨hs,scan,t,ob,_,keys,lookup,o,record,ct,metas,g,looked⟩ := object_run layouts gnu run ok
   have reads := reads_of ob same_ ok
   have rows := globals_hashed cache before ob metas g looked
   obtain ⟨session,key,looked⟩ := looked
