@@ -170,7 +170,7 @@ where
             let Some(symbols) = members(member) else {
                 return Vec::new();
             };
-            Chosen::multi_names(lazy, symbols).collect()
+            Chosen::multi_names(lazy, symbols)
         })
         .collect();
     Wants { tentative, slots, members: wanted, names }

@@ -124,6 +124,10 @@ def windowsOf {α : Type} (n : Nat) (s : Slice α) : List (Slice α) :=
       simp only [List.length_take,List.length_drop]
       omega)
 
+/-- A value behind a lock. No operation on it has a model yet. -/
+structure Mutex (α : Type) where
+  value : α
+
 end bald_par
 open bald_par
 
@@ -497,7 +501,7 @@ def core.option.Option.Insts.RayonIterFromParallelIteratorOption {C T : Type}
     else ok none
 
 /-- Some error, if there is one: the schedule decides which. -/
-def core.result.Result.Insts.RayonIterFromParallelIteratorResult {C T E : Type}
+def core.result.Result.Insts.RayonIterFromParallelIteratorResult {C T : Type} (E : Type)
     (inst : rayon.iter.FromParallelIterator C T) :
     rayon.iter.FromParallelIterator (core.result.Result C E) (core.result.Result T E) where
   from_items i :=

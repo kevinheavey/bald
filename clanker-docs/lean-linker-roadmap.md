@@ -316,10 +316,12 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
 - The table lists the members that define each name (`Built`), which `build_table` should ensure.
 - `bald-resolve-extract-seed-inputs` lists every strong reference and tentative definition of the named files (`Seed`).
-- The speculative drain (`speculate`) loads what the serial one does, with the same claims and the same queue (`Same`). This is
-  false of the queue: `speculate` marks every member of a segment as loaded before it reads their references, so it leaves out
-  those to members that come later in the segment. The serial drain queues them and then skips them. The loaded members are the
-  same, but `members_exact` says nothing about a link that speculates until a true statement replaces `Same`.
+- `speculate` marks every member of a segment as loaded before it reads their references. So it never queues a reference to a member
+  that comes later in the segment, which the serial drain queues and then skips.
+  [SegmentServe](../verification/aeneas/SegmentServe.lean) proves that a segment still loads what the serial steps load, and
+  [SpeculateRun](../verification/aeneas/SpeculateRun.lean) that `speculate` does this, for every schedule. Two calls are assumed
+  to do what they say (`Helps`): `drop_defined_earlier`, and `append_runs` in `bald-parallel-write`. No member may define the
+  default version of a name (`World.defs`), because `drop_defined_earlier` looks only at the name itself.
 - Which code chooses the members depends on the link, and only the first of these has a proof about its Rust. `engine::select`
   calls them for a GNU ld command unless noted:
   - `drain_with_threshold`, which speculates, where the archives are small or have fewer members than the link has other files.
@@ -328,6 +330,10 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     `lld_order::settle`. The first two compute load times instead of walking a queue, and return nothing when they can't
     decide. Bald's tests compare them with the ordered drain (`BALD_INTERNAL_VERIFY_ONEPASS`,
     `BALD_INTERNAL_VERIFY_UNORDERED`). No stage statement mentions them.
+  - Of the 280 links that `verification/link_reference_covered.py` makes, taken by Bald in December 2026 as GNU ld commands, 210
+    freestanding ones name no archive member and 4 end in the serial steps of `drain_with_threshold`. **All 66 with a C library end
+    in `settle_in_scan_order`**: 42 start there, and 24 go back to it after the first drain, which speculated in 8. So its proof
+    matters most for real links, and `speculate` decided none of them.
 - `settle_in_scan_order` takes the steps of `Replay`, compared by reading. In particular, `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
 - The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no

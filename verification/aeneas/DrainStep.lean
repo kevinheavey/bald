@@ -98,11 +98,11 @@ theorem wanted_open {t : Table} {flags : Slice Bool} {q : Entry} {i : Std.Usize}
 section
 variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {start : List Object}
 
-/-- `admits` says no: the model refuses, and the owners stay. -/
-theorem refuse_exact (s : Seated a us place) {t : Table} {live : List Object} {flags : Slice Bool} {c admitted : Chosen (σ := σ)} {slot : Slot} {i : Std.Usize} {o : Object}
-    (now : At a t live flags) (known : Known a live c) (entry : a.entry slot.demand.ref.key = some slot.entry.entry) (plain : slot.entry.upgrade_common = false)
+/-- `admits` says no: the model refuses, and the owners stay. `admits` may have read an older table `old_`. -/
+theorem refuse_exact (s : Seated a us place) {t old_ : Table} {live : List Object} {flags : Slice Bool} {c admitted : Chosen (σ := σ)} {slot : Slot} {i : Std.Usize} {o : Object}
+    (now : At a t live flags) (same_ : old_.order = a.base.order) (known : Known a live c) (entry : a.entry slot.demand.ref.key = some slot.entry.entry) (plain : slot.entry.upgrade_common = false)
     (wants : slot.entry.wanted t flags = ok (some i)) (member : a.member i.val = some o)
-    (run : Chosen.admits c t slot.entry i = ok (false,admitted)) (silent : admitted.contested.1 = false) {queue : List Slot} {result : List Object}
+    (run : Chosen.admits c old_ slot.entry i = ok (false,admitted)) (silent : admitted.contested.1 = false) {queue : List Slot} {result : List Object}
     (rest : Drain a start live queue (ownOf a admitted) result) : Drain a start live (slot :: queue) (ownOf a c) result := by
   obtain ⟨multi,hm,what⟩ := admits_exact plain run
   have many := ok_inj ((ProviderPick.multi_exact _).symm.trans hm)
@@ -135,7 +135,7 @@ theorem refuse_exact (s : Seated a us place) {t : Table} {live : List Object} {f
         | true => rfl
         | false => exact absurd report (by simp)
       subst back
-      rw [now.order] at backs
+      rw [same_] at backs
       have differ : m ≠ o := by
         intro e
         subst e
@@ -160,9 +160,9 @@ def Names (a : Archives) (t : Table) (s : Member) (o : Object) : Prop := ∀ rs 
   Keys (σ := σ) t s rs ks → ∀ k e (u : Std.Usize), a.entry k = some e → several e = true → u.val = label e → (u ∈ ks ↔ Provides k o)
 
 /-- `admits` says yes: the name had no owner, and now the member owns it. -/
-theorem admit_exact (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t : Table} (leads : Leads (σ := σ) a t) {live : List Object} {flags : Slice Bool} {c admitted : Chosen (σ := σ)} {slot : Slot}
-    {i : Std.Usize} {o : Object} (now : At a t live flags) (known : Known a live c) (entry : a.entry slot.demand.ref.key = some slot.entry.entry)
-    (plain : slot.entry.upgrade_common = false) (wants : slot.entry.wanted t flags = ok (some i)) (member : a.member i.val = some o) (gives : Provides slot.demand.ref.key o)
+theorem admit_exact (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t : Table} (leads : Leads (σ := σ) a t) {live : List Object} {c admitted : Chosen (σ := σ)} {slot : Slot}
+    {i : Std.Usize} {o : Object} (order : t.order = a.base.order) (new : o ∉ live) (known : Known a live c) (entry : a.entry slot.demand.ref.key = some slot.entry.entry)
+    (plain : slot.entry.upgrade_common = false) (member : a.member i.val = some o) (gives : Provides slot.demand.ref.key o)
     (run : Chosen.admits c t slot.entry i = ok (true,admitted)) (silent : admitted.contested.1 = false) :
     (Several a slot.demand.ref.key → ownOf a c slot.demand.ref.key = none ∧ ownOf a admitted slot.demand.ref.key = some (o,true)) ∧
       (∀ k, (k ≠ slot.demand.ref.key ∨ ¬Several a k) → ownOf a admitted k = ownOf a c k) ∧ Known a (live ++ [o]) admitted := by
@@ -185,7 +185,6 @@ theorem admit_exact (s : Seated a us place) (base : Built a a.base) (distinct : 
     obtain ⟨u,hu,j,cl,there,what⟩ := what
     obtain ⟨u',hu',label_⟩ := ProviderPick.key_exact slot.entry.entry
     cases ok_inj (hu.symm.trans hu')
-    have open_ := wanted_open wants
     have fresh : got c u = none := by
       cases g : got c u with
       | none => rfl
@@ -197,8 +196,7 @@ theorem admit_exact (s : Seated a us place) (base : Built a a.base) (distinct : 
         · rename_i e
           subst e
           rw [member] at hp; cases hp
-          have := (now.flag _ _ member).2 l
-          rw [open_] at this; cases this
+          exact (new l).elim
         · obtain ⟨back,backs,report,why,_⟩ := what
           rw [silent] at report
           have back : back = true := by
@@ -206,10 +204,10 @@ theorem admit_exact (s : Seated a us place) (base : Built a a.base) (distinct : 
             | true => rfl
             | false => exact absurd report (by simp)
           subst back
-          rw [now.order,s.back base (now.sub _ _ hp) (now.sub _ _ member)] at backs
+          rw [order,s.back base (base.sub _ _ hp) (base.sub _ _ member)] at backs
           have before : (place p).unit < (place o).unit := by simpa using ok_inj backs
           have le := leads slot.entry i _ entry many plain (why trivial).2 j.val ⟨p,hp,pg⟩
-          have := s.index i.val j.val o p (now.sub _ _ member) (now.sub _ _ hp)
+          have := s.index i.val j.val o p (base.sub _ _ member) (base.sub _ _ hp)
           rcases Nat.lt_or_eq_of_le le with lt | e
           · have := this.1 lt
             unfold Place.Lt at this
@@ -247,6 +245,83 @@ private theorem least (x : Slice Symbol) (y : Slice (Option Name)) : (core.cmp.i
   simp only [core.cmp.impls.OrdUsize.min]
   split <;> simp_all [Slice.len]; omega
 
+/-- What the model needs of the claims when `slot` loads the member of input `i`, which is `o`: `c` before, `admitted` once `admits` said yes, and
+`after` once the member has claimed its names. -/
+structure Owns (a : Archives) (live : List Object) (slot : Slot) (o : Object) (c admitted after : Chosen (σ := σ)) : Prop where
+  known : Known a (live ++ [o]) after
+  own : Several a slot.demand.ref.key → ownOf a c slot.demand.ref.key = none ∧ ownOf a admitted slot.demand.ref.key = some (o,true)
+  others : ∀ k, (k ≠ slot.demand.ref.key ∨ ¬Several a k) → ownOf a admitted k = ownOf a c k
+  taken : LinkResolve.Claimed (ownOf a admitted) o (ownOf a after)
+  owned : ∀ k, Several a k → Provides k o → ownOf a after k ≠ none ∧ ∀ p, ownOf a admitted k = some (p,true) → p = o ∨ Back a p o
+
+/-- `before` is `admitted` but for what is kept for messages, and `ks` are the names that the member claims. -/
+theorem owns_exact (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t : Table} (leads : Leads (σ := σ) a t) {live : List Object}
+    {c admitted before claimed after : Chosen (σ := σ)} {slot : Slot} {i : Std.Usize} {o : Object} (order : t.order = a.base.order) (new : o ∉ live) (known : Known a live c)
+    (entry : a.entry slot.demand.ref.key = some slot.entry.entry) (plain : slot.entry.upgrade_common = false) (member : a.member i.val = some o) (gives : Provides slot.demand.ref.key o)
+    (run : Chosen.admits c t slot.entry i = ok (true,admitted)) (providers : before.providers = admitted.providers) (reported : before.contested = admitted.contested)
+    {kind : Claim} {ks : List Std.Usize} (named : ∀ k e (u : Std.Usize), a.entry k = some e → several e = true → u.val = label e → (u ∈ ks ↔ Provides k o))
+    (done : After t.order i kind ks before claimed) (stays : before.contested.1 = true → claimed.contested.1 = true) (silent : claimed.contested.1 = false)
+    (last : ∀ n, got after n = got claimed n) : Owns a live slot o c admitted after := by
+  have quiet1 : before.contested.1 = false := by
+    cases x : before.contested.1 with
+    | false => rfl
+    | true => exact absurd (stays x) (by rw [silent]; simp)
+  obtain ⟨own1,own2,known1⟩ := admit_exact s base distinct leads order new known entry plain member gives run (by rw [← reported]; exact quiet1)
+  have same n : got before n = got admitted n := by unfold got; rw [providers]
+  have own' : ownOf a after = ownOf a claimed := own_same last
+  have report : ∀ v ∈ ks, ∀ j, got before v = some (j,.Picked) → j = i ∨ t.order.backward j i = ok true := by
+    rcases done.report with h | ⟨_,h⟩
+    · exact absurd h (by rw [silent]; simp)
+    · exact h
+  refine ⟨?_,own1,own2,?_,?_⟩
+  · intro k e v j cl he m hv g
+    rw [last] at g
+    by_cases x : v ∈ ks
+    · rw [done.first v x,same] at g
+      cases old : got admitted v with
+      | none =>
+        rw [old] at g
+        cases g
+        exact ⟨o,member,(named k e v he m hv).1 x,by simp⟩
+      | some y =>
+        rw [old] at g
+        cases g
+        exact known1 k e v _ _ he m hv old
+    · rw [done.keeps v x,same] at g
+      exact known1 k e v _ _ he m hv g
+  · intro k
+    rw [own']
+    by_cases m : Several a k
+    · obtain ⟨e,he,m⟩ := m
+      obtain ⟨v,_,hv⟩ := ProviderPick.key_exact e
+      rw [own_some he m hv,own_some he m hv]
+      by_cases x : v ∈ ks
+      · rw [done.first v x,same]
+        cases old : got admitted v with
+        | none => exact .inr ⟨rfl,byName kind,by simp [member],(named k e v he m hv).1 x⟩
+        | some y => exact .inl rfl
+      · rw [done.keeps v x,same]; exact .inl rfl
+    · rw [own_none m,own_none m]; exact .inl rfl
+  · intro k ⟨e,he,m⟩ provides
+    obtain ⟨v,_,hv⟩ := ProviderPick.key_exact e
+    have x := (named k e v he m hv).2 provides
+    rw [own',own_some he m hv,own_some he m hv,done.first v x,same]
+    cases old : got admitted v with
+    | none => exact ⟨by simp [member],by simp⟩
+    | some y =>
+      obtain ⟨j,cl⟩ := y
+      obtain ⟨p,hp,_⟩ := known1 k e v j cl he m hv old
+      refine ⟨by simp [hp],fun p' h => ?_⟩
+      simp only [Option.bind_some,hp,Option.map_some,Option.some.injEq,Prod.mk.injEq] at h
+      obtain ⟨rfl,picked⟩ := h
+      have : cl = .Picked := by cases cl <;> first | rfl | exact absurd picked (by simp [byName])
+      subst this
+      rcases report v x j ((same v).trans old) with e | back
+      · subst e; rw [member] at hp; cases hp; exact .inl rfl
+      · rw [order] at back
+        exact .inr ⟨j,i,base.sub _ _ hp,base.sub _ _ member,back⟩
+#print axioms owns_exact
+
 /-- **The step that loads a member is a step of the model.** `later` is the table after the names of the member are raised. The
 hypotheses about the rows of the member are those of `append_rows`. -/
 theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))}
@@ -277,67 +352,11 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
     have providers : before.providers = admitted.providers := p2.trans p1
     have reported : before.contested = admitted.contested := r2.trans r1
     obtain ⟨scan,rs,ks,_,rows_,keys_,done,stays⟩ := claims_exact claim
-    have quiet1 : before.contested.1 = false := by
-      cases x : before.contested.1 with
-      | false => rfl
-      | true => exact absurd (stays x) (by rw [show claimed.contested.1 = false from silent]; simp)
-    obtain ⟨own1,own2,known1⟩ := admit_exact s base distinct leads now known entry plain wants member gives run (by rw [← reported]; exact quiet1)
-    have same n : got before n = got admitted n := by unfold got; rw [providers]
-    have named := defs rs ks rows_ keys_
-    have last n : got ({ claimed with shared_commons := commons } : Chosen (σ := σ)) n = got claimed n := rfl
-    have own' : ownOf a ({ claimed with shared_commons := commons } : Chosen (σ := σ)) = ownOf a claimed := own_same last
-    have report : ∀ v ∈ ks, ∀ j, got before v = some (j,.Picked) → j = i ∨ t.order.backward j i = ok true := by
-      rcases done.report with h | ⟨_,h⟩
-      · exact absurd h (by rw [show claimed.contested.1 = false from silent]; simp)
-      · exact h
-    have known2 : Known a (live ++ [o]) ({ claimed with shared_commons := commons } : Chosen (σ := σ)) := by
-      intro k e v j cl he m hv g
-      rw [last] at g
-      by_cases x : v ∈ ks
-      · rw [done.first v x,same] at g
-        cases old : got admitted v with
-        | none =>
-          rw [old] at g
-          cases g
-          exact ⟨o,member,(named k e v he m hv).1 x,by simp⟩
-        | some y =>
-          rw [old] at g
-          cases g
-          exact known1 k e v _ _ he m hv old
-      · rw [done.keeps v x,same] at g
-        exact known1 k e v _ _ he m hv g
-    have taken : LinkResolve.Claimed (ownOf a admitted) o (ownOf a claimed) := by
-      intro k
-      by_cases m : Several a k
-      · obtain ⟨e,he,m⟩ := m
-        obtain ⟨v,_,hv⟩ := ProviderPick.key_exact e
-        rw [own_some he m hv,own_some he m hv]
-        by_cases x : v ∈ ks
-        · rw [done.first v x,same]
-          cases old : got admitted v with
-          | none => exact .inr ⟨rfl,byName (if scan then .Scan else .Lld),by simp [member],(named k e v he m hv).1 x⟩
-          | some y => exact .inl rfl
-        · rw [done.keeps v x,same]; exact .inl rfl
-      · rw [own_none m,own_none m]; exact .inl rfl
-    have owned : ∀ k, Several a k → Provides k o → ownOf a claimed k ≠ none ∧ ∀ p, ownOf a admitted k = some (p,true) → p = o ∨ Back a p o := by
-      intro k ⟨e,he,m⟩ provides
-      obtain ⟨v,_,hv⟩ := ProviderPick.key_exact e
-      have x := (named k e v he m hv).2 provides
-      rw [own_some he m hv,own_some he m hv,done.first v x,same]
-      cases old : got admitted v with
-      | none => exact ⟨by simp [member],by simp⟩
-      | some y =>
-        obtain ⟨j,cl⟩ := y
-        obtain ⟨p,hp,_⟩ := known1 k e v j cl he m hv old
-        refine ⟨by simp [hp],fun p' h => ?_⟩
-        simp only [Option.bind_some,hp,Option.map_some,Option.some.injEq,Prod.mk.injEq] at h
-        obtain ⟨rfl,picked⟩ := h
-        have : cl = .Picked := by cases cl <;> first | rfl | exact absurd picked (by simp [byName])
-        subst this
-        rcases report v x j ((same v).trans old) with e | back
-        · subst e; rw [member] at hp; cases hp; exact .inl rfl
-        · rw [now.order] at back
-          exact .inr ⟨j,i,now.sub _ _ hp,now.sub _ _ member,back⟩
+    have new_ : o ∉ live := fun l => by
+      have := (now.flag _ _ member).2 l
+      rw [wanted_open wants] at this; cases this
+    obtain ⟨known2,own1,own2,taken,owned⟩ := owns_exact (after := ({ claimed with shared_commons := commons } : Chosen (σ := σ))) s base distinct leads now.order new_ known entry plain member gives run
+      providers reported (defs rs ks rows_ keys_) done stays silent fun _ => rfl
     have count : n.val = min row.1.val.length row.2.2.val.length := by
       rw [size]
       exact least _ _
@@ -345,7 +364,6 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
     obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names range given (reads ls (by rw [list,List.range_eq_range']; rfl)) shadow quiet rows
     cases e
     refine ⟨new,all,known2,adds,fun slots result drain => ?_⟩
-    rw [own'] at drain adds
     exact .load (mid := ownOf a admitted) now wants member passed (fun h => ⟨fun _ _ x => (Option.some_ne_none _ (x.symm.trans (own1 h).1)).elim,(own1 h).2⟩) own2 taken owned next adds drain
 #print axioms load_exact
 end

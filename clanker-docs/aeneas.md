@@ -554,8 +554,9 @@ The suite replaced 379 Kani harnesses:
   reports no contested name loads the members that the reference loads as it goes through the
   archives and groups, in any queue order. Its steps are written by hand, and it takes the contents of
   the table and of the live flags as given. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves
-  that `drain_with_threshold` takes these steps, if `speculate` does what the serial steps do and no COMMON
-  symbol waits for a definition. DrainRun leaves out tentative definitions, and archives
+  that `drain_with_threshold` takes these steps, if no COMMON symbol waits for a
+  definition. It includes `speculate`, which takes a segment of the queue at once ([SpeculateRun](../verification/aeneas/SpeculateRun.lean),
+  [SegmentServe](../verification/aeneas/SegmentServe.lean)). DrainRun leaves out tentative definitions, and archives
   with a name in two members.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
@@ -1256,6 +1257,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `any` with `enumerate` and `with_min_len` | `validate_jobs` in `bald-output-content-validate` | [ContentRanges](../verification/aeneas/ContentRanges.lean) |
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
+| `enumerate`, `filter_map`, `map`, `collect` and `install_in` | `speculate` in `bald-resolve-extract-speculate`, where a segment of references claims its members | [SpeculateRun](../verification/aeneas/SpeculateRun.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
 | Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
 

@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open bald_resolve_extract_pipeline.bald_resolve_extract_chosen (Chosen Claim)
 open LinkResolve (Object Demand Owners Provides Shelf Place Lazy demands)
 namespace LoadedMembers
-open DrainRun AppendRows DrainStep SettleRun DrainLoop LateLoop
+open DrainRun AppendRows DrainStep SettleRun SegmentServe DrainLoop LateLoop
 open SeedNeeds (Table Entry)
 open ServeStep (Member Takes)
 open ProviderPick (number several)
@@ -18,28 +18,6 @@ variable {M R : Type} (members : core.ops.function.Fn M Std.Usize (Option Member
   (names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8)))
   (m : M) (rename : R) (why : Bool) (raise : Table → Member → Table → Prop)
 variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {start : List Object}
-
-/-- A late reference that the drain drops wants no member. -/
-theorem dropped {t : Table} {flags : Slice Bool} {q : Entry} {k} (member : q.member = some k)
-    (why_ : q.settled t = ok true ∨ q.settled t = ok false ∧ ∃ i : Std.Usize, q.target = ok i ∧ flags.val[i.val]? = some true) : q.wanted t flags = ok none := by
-  unfold bald_resolve_extract_queue.QueueEntry.wanted
-  rcases why_ with h | ⟨h,i,target,on⟩
-  · exact (Straight.pass (show q.settled t = ok true from h) _).trans rfl
-  · refine (Straight.pass (show q.settled t = ok false from h) _).trans ?_
-    simp only [Bool.false_eq_true,ite_false]
-    rw [member]
-    refine (Straight.pass (x := core.ops.control_flow.ControlFlow.Continue k) rfl _).trans ?_
-    have index : k.index = ok i := by
-      unfold bald_resolve_extract_queue.QueueEntry.target at target
-      rw [member] at target
-      replace target := bound target
-      obtain ⟨_,e,target⟩ := target
-      cases ok_inj e
-      exact target
-    have look : Slice.index_usize flags i = ok true := by
-      unfold Slice.index_usize
-      rw [show flags[i]? = some true from on]
-    exact (Straight.pass index _).trans ((Straight.pass look _).trans rfl)
 
 /-- What is assumed of `V` for the late references. It holds after one of them goes to the end of the queue. One that shares a group with
 its first provider is dropped only if its member is loaded: otherwise the drain reports the name. -/
@@ -83,7 +61,7 @@ theorem lates_exact (w : World (σ := σ) members m raise a us place) {V : Table
       obtain ⟨u1,traced_⟩ := traced members names m rename why raise steps (u ++ [p.1])
       obtain ⟨live1,end1,long1,now1,at1,known1,drain1⟩ := steps_exact members names m rename why raise w calm traced_ (start := start) (waits.push now mem push) over
         (by show s.head.val ≤ queue.val.length; rw [push,ended]; simp) at_ known (slots := [p.2]) (by
-          refine ⟨?_,?_,?_⟩
+          refine ⟨?_,?_,?_,by simp⟩
           · show _ = queue.val.length
             rw [push]; simp [long]
           · show _ = queue.val.drop s.head.val
@@ -127,7 +105,7 @@ theorem members_exact (w : World (σ := σ) members m raise a us place) {V : Tab
   have all : ∀ q ∈ slots ++ late.map (·.2), Stands a start place q := by
     intro q mem
     rcases List.mem_append.1 mem with mem | mem
-    · have each := rest.2.2
+    · have each := rest.2.2.1
       clear * - each mem
       generalize u.drop s.head.val = l at each
       induction each with
