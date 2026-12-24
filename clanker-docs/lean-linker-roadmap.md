@@ -1033,7 +1033,7 @@ These split [stream 10](#stream-10-rust-equivalence) and
 the default layout. The [rules for proving Bald's Rust](#streams-48-to-56-prove-balds-rust)
 apply, with `CoreLink*` and `LinkReference*` as the reference.
 
-**Order.** Start 79 to 93 now, then 94 and 95, which need more of what 79 to 90 prove about a full link.
+**Order.** Start 79 to 95 now.
 
 - **Prove the stage statement.** [They are listed here](link-reference.md#the-stages-of-bald). If one
   is wrong or cannot be proved, change it and repair the [join](../verification/aeneas/BaldJoin.lean)
@@ -1300,8 +1300,9 @@ statement that [stream 11](#stream-11-incremental-equivalence) can use. For 91 i
 [what a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache), proved about the shipped
 writer and reader.
 
-93 need not wait either. It compares a patch with Bald's own full link at the same layout, so it can assume
-what the full link does as a short list of facts and leave their proofs to 79 to 90. State them for
+93 to 95 need not wait either. They compare a patch with Bald's own full link at the same layout, so they can
+assume what the full link does as a short list of facts and leave their proofs to 79 to 90. All three share
+one statement of these facts, which 93 owns. State them for
 any ELF output where the code is shared, not only for freestanding static programs
 ([why](#stream-118-the-claim-for-every-elf-output)).
 
