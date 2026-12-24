@@ -387,7 +387,7 @@ bald-output-section-headers = { path = "crates/bald-output-section-headers", ver
 bald-output-section-links = { path = "crates/bald-output-section-links", version = "6.0.0" }
 bald-output-symbols64 = { path = "crates/bald-output-symbols64", version = "1.0.0" }
 bald-patch-ledger = { path = "crates/bald-patch-ledger", version = "1.0.0" }
-bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "2.0.0" }
+bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "2.1.0" }
 bald-elf-replace-stage = { path = "crates/bald-elf-replace-stage", version = "4.0.0" }
 bald-elf-replace-state = { path = "crates/bald-elf-replace-state", version = "12.0.0" }
 bald-elf-replace-symtab = { path = "crates/bald-elf-replace-symtab", version = "9.0.0" }
@@ -523,7 +523,7 @@ bald-input-cache-state = { path = "crates/bald-input-cache-state", version = "12
 bald-input-cache-store = { path = "crates/bald-input-cache-store", version = "9.0.0" }
 bald-input-cache-types = { path = "crates/bald-input-cache-types", version = "19.0.0" }
 bald-input-copy-hash = { path = "crates/bald-input-copy-hash", version = "3.0.0" }
-bald-input-decompress = { path = "crates/bald-input-decompress", version = "12.0.0" }
+bald-input-decompress = { path = "crates/bald-input-decompress", version = "13.0.0" }
 bald-input-decompress-shards = { path = "crates/bald-input-decompress-shards", version = "1.0.0" }
 bald-input-dedup = { path = "crates/bald-input-dedup", version = "24.0.0" }
 bald-input-elf32 = { path = "crates/bald-input-elf32", version = "9.0.0" }
@@ -1585,7 +1585,7 @@ bald-resolve-name-keys = { path = "crates/bald-resolve-name-keys", version = "18
 bald-resolve-extract-onepass = { path = "crates/bald-resolve-extract-onepass", version = "3.0.0" }
 bald-resolve-extract-pipeline = { path = "crates/bald-resolve-extract-pipeline", version = "3.0.0" }
 bald-elf-gc-report = { path = "crates/bald-elf-gc-report", version = "32.0.0" }
-bald-library-script = { path = "crates/bald-library-script", version = "1.0.0" }
+bald-library-script = { path = "crates/bald-library-script", version = "2.0.0" }
 bald-library-target = { path = "crates/bald-library-target", version = "1.0.0" }
 bald-pe-locations = { path = "crates/bald-pe-locations", version = "5.0.0" }
 bald-version-codes = { path = "crates/bald-version-codes", version = "22.0.0" }
