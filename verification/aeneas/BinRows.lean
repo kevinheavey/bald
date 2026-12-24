@@ -16,7 +16,7 @@ namespace BinRows
 
 def bytes (n : Slice Std.U8) : List Nat := n.val.map (·.val)
 
-/-- The binner stores this part of the reference. `output_name` gives the name (`OutputNames.output_name_exact`), and
+/-- The binner stores this part, whose section is loaded. `output_name` gives the name (`OutputNames.output_name_exact`), and
 the header the rest. -/
 structure Means (x : Item) (p : Part) : Prop where
   called : bytes x.called = Named.outputName p.name
@@ -100,9 +100,9 @@ theorem key_together {x y : Item} {p q : Part} (hx : Means x p) (hy : Means y q)
 variable {last : OutSecs} {all : List Place} {meant : Place → Part}
 
 /-- Inputs meet in an output section as in GNU ld. -/
-theorem meets (laid : Laid gnu last all) (means : ∀ m ∈ all, Means m.1 (meant m)) {a b : Place} (ha : a ∈ all) (hb : b ∈ all) :
+theorem meets (laid : Laid gnu last all) {a b : Place} (ha : a ∈ all) (hb : b ∈ all) (ma : Means a.1 (meant a)) (mb : Means b.1 (meant b)) :
     a.2.1 = b.2.1 ↔ Named.together (meant a) (meant b) = true := by
-  rw [← key_together (means a ha) (means b hb)]
+  rw [← key_together ma mb]
   constructor
   · intro same
     have one := laid.homes a ha
@@ -111,7 +111,7 @@ theorem meets (laid : Laid gnu last all) (means : ∀ m ∈ all, Means m.1 (mean
   · exact laid_together laid ha hb
 
 /-- The type of a section says whether the file stores it. -/
-theorem zeros (laid : Laid gnu last all) (means : ∀ m ∈ all, Means m.1 (meant m)) {a : Place} (ha : a ∈ all) {s : OutputSection}
+theorem zeros (laid : Laid gnu last all) {a : Place} (means : ∀ m ∈ all, m.2.1 = a.2.1 → Means m.1 (meant m)) (ha : a ∈ all) {s : OutputSection}
     (at_ : last.secs.val[a.2.1]? = some s) :
     (s.sh_type.val = 8 → (meant a).zeroFill = true) ∧ ((meant a).zeroFill = true → s.sh_type.val ≠ 8 → Named.mixed (meant a).name = true) := by
   have h := laid.holds _ _ at_
@@ -119,22 +119,22 @@ theorem zeros (laid : Laid gnu last all) (means : ∀ m ∈ all, Means m.1 (mean
   constructor
   · intro kind
     have := h.empty (UScalar.eq_of_val_eq kind) a here
-    exact (means a ha).zero.mp (by rw [this]; rfl)
+    exact (means a ha rfl).zero.mp (by rw [this]; rfl)
   · intro zero kind
     apply Classical.byContradiction
     intro plain
-    have st : statement a.1.called = false := by rw [statement_mixed (means a ha)]; simpa using plain
+    have st : statement a.1.called = false := by rw [statement_mixed (means a ha rfl)]; simpa using plain
     suffices all8 : ∀ m ∈ all.filter (·.2.1 == a.2.1), gnu.kind m.1 = 8#u32 from
       kind (by rw [h.stored (List.ne_nil_of_mem here) all8]; rfl)
     intro m mm
     obtain ⟨mm,same⟩ := List.mem_filter.mp mm
-    have meet := (meets laid means ha mm).mp (beq_iff_eq.mp same).symm
+    have meet := (meets laid ha mm (means a ha rfl) (means m mm (beq_iff_eq.mp same))).mp (beq_iff_eq.mp same).symm
     unfold Named.together at meet
     simp only [Bool.and_eq_true,beq_iff_eq,show Named.mixed (meant a).name = false by simpa using plain,Bool.false_or] at meet
-    have called : m.1.called = a.1.called := bytes_inj (by rw [(means m mm).called,(means a ha).called,meet.1])
+    have called : m.1.called = a.1.called := bytes_inj (by rw [(means m mm (beq_iff_eq.mp same)).called,(means a ha rfl).called,meet.1])
     show typed m.1.called m.1.kind = _
     rw [called,typed_plain st]
-    exact UScalar.eq_of_val_eq ((means m mm).zero.mpr (meet.2.1.2.trans zero))
+    exact UScalar.eq_of_val_eq ((means m mm (beq_iff_eq.mp same)).zero.mpr (meet.2.1.2.trans zero))
 
 private theorem fold_bit (xs : List (BitVec 64)) (n : BitVec 64) (i : Nat) :
     (xs.foldl (· ||| ·) n).getLsbD i = (n.getLsbD i || xs.any (·.getLsbD i)) := by
@@ -143,7 +143,7 @@ private theorem fold_bit (xs : List (BitVec 64)) (n : BitVec 64) (i : Nat) :
   | cons x xs ih => rw [List.foldl_cons,ih,BitVec.getLsbD_or,List.any_cons,Bool.or_assoc]
 
 /-- A section can be written or executed exactly if one of its inputs asks for it. -/
-theorem permits (laid : Laid gnu last all) (means : ∀ m ∈ all, Means m.1 (meant m)) {k : Nat} {s : OutputSection}
+theorem permits (laid : Laid gnu last all) {k : Nat} (means : ∀ m ∈ all, m.2.1 = k → Means m.1 (meant m)) {s : OutputSection}
     (at_ : last.secs.val[k]? = some s) {i : Nat} (low : i = 0 ∨ i = 2) :
     s.flags.val.testBit i = true ↔ ∃ m ∈ all, m.2.1 = k ∧ (meant m).flags.testBit i = true := by
   have h := congrArg (·.getLsbD i) (laid.holds _ _ at_).flags
@@ -155,9 +155,9 @@ theorem permits (laid : Laid gnu last all) (means : ∀ m ∈ all, Means m.1 (me
   simp only [List.any_map,List.any_eq_true,List.mem_filter,Function.comp_apply,masked,beq_iff_eq]
   constructor
   · rintro ⟨m,⟨mm,eq⟩,yes⟩
-    exact ⟨m,mm,eq,by rw [← (means m mm).flags]; exact yes⟩
+    exact ⟨m,mm,eq,by rw [← (means m mm eq).flags]; exact yes⟩
   · rintro ⟨m,mm,eq,yes⟩
-    exact ⟨m,⟨mm,eq⟩,by rw [(means m mm).flags]; exact yes⟩
+    exact ⟨m,⟨mm,eq⟩,by rw [(means m mm eq).flags]; exact yes⟩
 
 #print axioms key_together
 #print axioms meets
