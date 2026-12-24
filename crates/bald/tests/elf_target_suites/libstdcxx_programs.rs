@@ -2,8 +2,10 @@
 //! exceptions, RTTI, `thread_local` and inline statics, in one image and
 //! across a shared library.
 
+use bald_test_support_base::bald_executable;
 use bald_test_support_base::cross::{Cross, Ld};
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_base::fs::make_file_link;
 
 fn check(prefix: &'static str, qemu: &'static str, sysroot: &'static str, flags: &[&str]) {
     let Some(t) = Cross::glibc::<false>(prefix, &[qemu], sysroot, "skipping: no cross toolchain, sysroot or qemu")
@@ -20,6 +22,14 @@ fn check(prefix: &'static str, qemu: &'static str, sysroot: &'static str, flags:
     run(&["-O2", "-fPIC", "-ffunction-sections", "-c", "lib.cc", "main.cc"]);
     run(&["-static", "main.o", "lib.o", "-o", "static"]);
     t.expect("static", "ok\n");
+    // LLD mode checks where each relocation of .eh_frame lies, so also the
+    // marker at its end.
+    if flags.contains(&"-mrelax") {
+        make_file_link(bald_executable(), t.path("bdir/ld.lld")).unwrap();
+        // The driver would pass on `-relax`, a spelling that LLD refuses.
+        t.ok(cxx, Ld::Bald, &["-fuse-ld=lld", "-static", "main.o", "lib.o", "-o", "static-lld"]);
+        t.expect("static-lld", "ok\n");
+    }
     run(&["-shared", "lib.o", "-o", "libcxx.so"]);
     for (name, args) in [("fixed", &["-no-pie"][..]), ("pie", &["-pie", "-Wl,--gc-sections"][..])] {
         run(&[args, &["main.o", "-L.", "-lcxx", "-o", name]].concat());

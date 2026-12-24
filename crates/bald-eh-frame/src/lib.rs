@@ -752,7 +752,7 @@ fn parse_records<'link, const HEADER: bool>(
     // clanker-docs/compatibility.md.
     let rest = &relas.slice(next_rela..);
     if !rest.is_empty() && policy.lld {
-        relocations_outside_records(rest)?;
+        relocations_outside_records(obj.e_machine, rest)?;
     }
     found.cfi |= !out.is_empty();
     if dropped_fde && out.iter().all(Rec::is_cie) {
@@ -767,8 +767,10 @@ fn parse_records<'link, const HEADER: bool>(
 /// The LLD-mode refusal above, kept out of `parse_records`' code.
 #[cold]
 #[inline(never)]
-fn relocations_outside_records(rest: &Relocations<'_>) -> Result<()> {
-    if rest.iter().any(|r| r.rtype() != 0) {
+fn relocations_outside_records(machine: u16, rest: &Relocations<'_>) -> Result<()> {
+    // `as --relax` for SH also marks the end of the last record.
+    let marker = |rtype| machine == bald_elf_types::EM_SH && bald_elf_sh4::relaxation_marker(rtype);
+    if rest.iter().any(|r| r.rtype() != 0 && !marker(r.rtype())) {
         return Err(
             bald_error::message(bald_error_core::ErrorKind::InvalidInput, "relocation is not in any piece").into()
         );
