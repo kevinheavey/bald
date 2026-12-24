@@ -311,6 +311,13 @@ def settle(reference, other):
         reference["import library"] = sorted(
             named.get(" ".join(row.split()[:-1]), row) if row.rsplit(" ", 1)[-1].startswith("#") else row
             for row in reference["import library"] or [])
+    if "imports" in reference and "imports" in other:
+        # So an image that uses such a library has as many imports of that DLL, by name.
+        dll = lambda rows: sorted(row.split("!")[0] for row in rows)
+        numbered = [row for row in reference["imports"] if "!#" in row and row not in other["imports"]]
+        named_there = [row for row in other["imports"] if row not in reference["imports"]]
+        if numbered and dll(numbered) == dll(named_there):
+            reference["imports"] = other["imports"]
     if "debugger's publics" in reference:
         reference["debugger's publics"] = [n for n in reference["debugger's publics"]
                                            if not re.search("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$", n)]

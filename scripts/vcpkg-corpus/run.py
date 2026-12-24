@@ -308,7 +308,9 @@ class Build:
 
     def trees(self, name, result, bad):
         """Compare what the two builds installed."""
-        lists = {mode: self.files(mode, name) for mode in ("link", "bald")}
+        # Ports that only help to build others have no links, and the second build may find them there already.
+        lists = {mode: {f for f in self.files(mode, name) if not re.search(r"/share/vcpkg-", str(f).replace("\\", "/"))}
+                 for mode in ("link", "bald")}
         if missing := lists["link"]-lists["bald"]:
             bad("installed", "files that only link.exe's build has", sorted(missing))
         if more := lists["bald"]-lists["link"]:
