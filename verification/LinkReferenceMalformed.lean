@@ -78,11 +78,6 @@ inductive Malformed (b : ByteArray) (f : FileInfo) : Prop
       (r.kind = 4 ∧ rs = (List.range (r.size/24)).map (fun i => StaticRelocations.row b (r.start+24*i)) ∨
         StaticRelocations.records b f r = .ok rs) →
       x ∈ rs → f.symbols.size ≤ x.symbol ∨ s.size < x.offset → Malformed b f
-  /-- A field with its addend that lies behind the contents of a compressed section. The reference
-  looks for the addend in the compressed bytes. -/
-  | behind {r s t rs x n} : r ∈ f.sections → r.kind = crelKind → f.sections[r.info]? = some s → s.flags &&& 0x800 ≠ 0 →
-      LinkFinish.expand (filled b s (label b f s)) = .ok t → StaticRelocations.decodeTable b r = .ok rs → rs.hasAddends = false →
-      x ∈ rs.rows → StaticRelocations.width x.code = .ok n → t.size < x.offset + n → Malformed b f
   | signature {g} : g ∈ f.sections → g.kind = 17 → 4 ≤ g.size → f.symbols.size ≤ g.info → Malformed b f
   | member {g j} : g ∈ f.sections → g.kind = 17 → 4*j + 8 ≤ g.size →
       number b (g.start+4+4*j) 4 = 0 ∨ f.sections.size ≤ number b (g.start+4+4*j) 4 → Malformed b f

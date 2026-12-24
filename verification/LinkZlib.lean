@@ -1,4 +1,4 @@
-import LinkEdit
+import LinkObjects
 
 /-! The zlib container (RFC 1950) around DEFLATE (RFC 1951), as used by
 SHF_COMPRESSED sections. The reader accepts every block type and checks the
@@ -246,12 +246,23 @@ def deflate (b : ByteArray) : ResultOf ByteArray := do
   need (decide (back = b)) "compressed section does not read back"
   return z
 
+private theorem bound {α β : Type} {x : ResultOf α} {f : α → ResultOf β} {y : β} (ok : (x >>= f) = .ok y) :
+    ∃ a, x = .ok a ∧ f a = .ok y := by
+  cases x with
+  | error _ => cases ok
+  | ok a => exact ⟨a,rfl,ok⟩
+
+private theorem tested {b : Bool} {reason : String} {u : Unit} (ok : need b reason = .ok u) : b := by
+  cases b
+  · cases ok
+  · rfl
+
 theorem deflate_sound {b z : ByteArray} (ok : deflate b = .ok z) : inflate z b.size = .ok b := by
   unfold deflate at ok
-  obtain ⟨back,read,rest⟩ := LinkEdit.bind_read ok
-  obtain ⟨_,same,done⟩ := LinkEdit.bind_read rest
+  obtain ⟨back,read,rest⟩ := bound ok
+  obtain ⟨_,same,done⟩ := bound rest
   simp only [pure,Except.pure,Except.ok.injEq] at done
   subst z
-  rw [read,of_decide_eq_true (LinkEdit.checked same)]
+  rw [read,of_decide_eq_true (tested same)]
 
 end LinkZlib

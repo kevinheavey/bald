@@ -378,7 +378,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   such as a RELA table that is not a whole number of records, a group member that is no section, or section names that do not start with a zero byte.
 * The first list missed a table of section names with another type than `SHT_STRTAB`, native files with Bald's marks, compressed
   sections in objects that `LinkEdit.decode` refuses, and implicit CREL addends behind the expanded contents of a compressed section.
-  The reference reads those addends from the compressed bytes, which is wrong for such debug sections. It also accepted zlib
+  The reference read those addends from the compressed bytes. Now it expands the section first. It also accepted zlib
   streams with incomplete Huffman codes or a window above 32 KiB, which no other decoder takes, and now refuses them.
 * `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
   `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them

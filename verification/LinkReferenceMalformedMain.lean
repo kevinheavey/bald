@@ -20,14 +20,6 @@ def rowsOf (b : ByteArray) (f : FileInfo) (r : Section) : List LinkCrel.Record :
     | .ok rs => rs
     | .error _ => []
 
-/-- An implicit addend of the table `r` lies behind the expanded contents of `s`. -/
-def behind (b : ByteArray) (f : FileInfo) (r s : Section) : Bool :=
-  match LinkFinish.expand (filled b s (label b f s)), StaticRelocations.decodeTable b r with
-  | .ok t, .ok rs => !rs.hasAddends && rs.rows.any fun x => match StaticRelocations.width x.code with
-    | .ok n => decide (t.size < x.offset + n)
-    | .error _ => false
-  | _, _ => false
-
 /-- Each reason and whether it holds. -/
 def reasons (b : ByteArray) (f : FileInfo) : List (String × Bool) :=
   let all := f.sections.toList
@@ -54,7 +46,6 @@ def reasons (b : ByteArray) (f : FileInfo) : List (String × Bool) :=
      | .error _ => true),
    ("outside",all.any fun r => f.sections[r.info]?.any fun s => s.flags &&& 2 != 0 && (rowsOf b f r).any fun x =>
      decide (f.symbols.size ≤ x.symbol) || decide (s.size < x.offset)),
-   ("behind",all.any fun r => r.kind == crelKind && f.sections[r.info]?.any fun s => s.flags &&& 0x800 != 0 && behind b f r s),
    ("signature",all.any fun g => g.kind == 17 && decide (4 ≤ g.size) && decide (f.symbols.size ≤ g.info)),
    ("member",all.any fun g => g.kind == 17 && (List.range (g.size/4-1)).any fun j =>
      let m := number b (g.start+4+4*j) 4
@@ -73,7 +64,7 @@ private theorem restored_of {s} (h : Restored s) : restored s = true := by
 theorem reasons_sound {b f n} (h : (n,true) ∈ reasons b f) : Malformed b f := by
   simp only [reasons,List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at h
   rcases h with ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ |
-    ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ <;> replace h := h.symm
+    ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ <;> replace h := h.symm
   · exact .huge (of_decide_eq_true h)
   · exact .marked (by simpa using h)
   · obtain ⟨some_,h⟩ := Bool.and_eq_true_iff.mp h
@@ -144,21 +135,6 @@ theorem reasons_sound {b f n} (h : (n,true) ∈ reasons b f) : Malformed b f := 
       · rename_i rs eq
         simp [kind,eq]
       · cases row
-  · obtain ⟨r,mem,h⟩ := List.any_eq_true.mp h
-    obtain ⟨kind,h⟩ := Bool.and_eq_true_iff.mp h
-    obtain ⟨s,get,h⟩ := (Option.any_eq_true ..).mp h
-    obtain ⟨pack,h⟩ := Bool.and_eq_true_iff.mp h
-    unfold behind at h
-    split at h
-    · rename_i t rs open_ rows
-      obtain ⟨no,h⟩ := Bool.and_eq_true_iff.mp h
-      obtain ⟨x,row,h⟩ := List.any_eq_true.mp h
-      split at h
-      · rename_i n wide
-        exact .behind (Array.mem_toList_iff.mp mem) (by simpa using kind) get (by simpa using pack) open_ rows (by simpa using no) row wide
-          (of_decide_eq_true h)
-      · cases h
-    · cases h
   · obtain ⟨g,mem,bad⟩ := List.any_eq_true.mp h
     simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at bad
     exact .signature (Array.mem_toList_iff.mp mem) bad.1.1 bad.1.2 bad.2
