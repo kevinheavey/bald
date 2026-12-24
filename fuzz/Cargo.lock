@@ -1113,7 +1113,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -2915,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-patch-compare"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-input-fingerprint",
  "bald-input-patch-spans",
@@ -3161,7 +3161,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-window-proof"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -3171,7 +3171,7 @@ dependencies = [
 
 [[package]]
 name = "bald-iplt-table"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-got-key",
  "bald-id",
@@ -3304,7 +3304,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-names"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-pauth",
@@ -4211,7 +4211,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
@@ -7481,7 +7481,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wrap-rename"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-resolve-types",
