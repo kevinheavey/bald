@@ -90,10 +90,10 @@ cases = "FdeTableCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], RelativeWord = [], FdeTable = ["merged_exact", "retirement_exact", "retired_exact", "kept_live"] }
 
 [elf-replace-spans]
-roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets", "crate::FreeRooms::give", "crate::FreeRooms::take", "crate::Room::new", "crate::cursor::Cursor::new", "crate::cursor::Cursor::next", "crate::cursor::Cursor::end", "crate::cursor::Cursor::take", "crate::cursor::Cursor::take_tail"]
+roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets", "crate::FreeRooms::give", "crate::FreeRooms::take", "crate::Own::settle", "crate::Room::new", "crate::cursor::Cursor::new", "crate::cursor::Cursor::next", "crate::cursor::Cursor::end", "crate::cursor::Cursor::take", "crate::cursor::Cursor::take_tail"]
 include = ["bald_arithmetic::_"]
 cases = "TakenSpansCases"
-modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefines = [], SpanRooms = [], SpanFront = [], IteratorStream = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"], OwnRooms = ["given", "taken", "again_claims", "fresh_claims"] }
+modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefines = [], SpanRooms = [], SpanFront = [], IteratorStream = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"], PartialLoop = [], OwnRooms = ["given", "taken", "again_claims", "fresh_claims"], Settled = ["settled"] }
 
 # In Rust too, a set is a map without values.
 [elf-replace-spans.models]

@@ -38,4 +38,18 @@ private def takes : Nat → Result FreeRooms → List (Option Nat)
 /-- Two sections of 32 bytes share a place of 64. -/
 def OwnTail := takes 2 (FreeRooms.give ⟨⟨[],false⟩,none⟩ ⟨64#u64,0#u64⟩)
 
+/-- Where a section of 8 bytes goes at an alignment of 16, if its object had 32 bytes from 0x108. Then whether that place counts
+as used. -/
+private def settles : Option (Nat × Bool) :=
+  match (do
+    let rooms ← FreeRooms.give ⟨⟨[],false⟩,none⟩ ⟨32#u64,264#u64⟩
+    let (r,_,_,used) ← Own.settle (alloc.vec.Vec.from [rooms] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) (8#u64,16#u64)
+      ⟨4096#u64,8192#u64⟩ fresh
+    ok (r,← used.meets 272#u64 8#u64)).match with
+  | .ok (.Ok p,b) => some (p.val,b)
+  | _ => none
+
+def SettleAligned := settles.map (·.1)
+def SettleUsed := settles.map (·.2)
+
 end TakenSpansCases

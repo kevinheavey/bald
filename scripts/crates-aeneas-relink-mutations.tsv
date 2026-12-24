@@ -49,6 +49,8 @@ TakenTop	elf-replace-spans	src/lib.rs	self.greatest_last.max(span.last)	span.las
 TakenPoint	elf-replace-spans	src/lib.rs	at - start < size)	at - start <= size)	some false	some true	TakenSpans	meets_exact
 OverlapEnd	elf-replace-spans	src/lib.rs	a.first <= b.last && b.first <= a.last	a.first < b.last && b.first <= a.last	some true	some false	TakenSpans	overlap_exact
 OwnTail	elf-replace-spans	src/lib.rs	self.rooms.insert(tail);	self.rooms.insert(Room { start: at, ..tail });	[some 0, some 32]	[some 0, some 0]	OwnRooms	taken
+SettleAligned	elf-replace-spans	src/lib.rs	return Some(at);	return Some(at - size);	some 272	some 264	Settled	settled
+SettleUsed	elf-replace-spans	src/lib.rs	taken.push((at, size));	taken.push((at, 0));	some true	some false	Settled	settled
 OwnerWeak	elf-replace-copies	src/lib.rs	bald_elf_types::STB_WEAK => Ok(previous)	bald_elf_types::STB_WEAK => Ok(None)	some (some 3)	some none	CopyOwners	owner_exact
 OwnerStrong	elf-replace-copies	src/lib.rs	STB_GLOBAL if previous.is_none()	STB_GLOBAL if previous.is_none() || object > 0	none	some (some 4)	CopyOwners	owner_exact
 PublishMoved	elf-replace-copies	src/entry.rs	if p.shared { 0 } else { p.room }	p.room	some (30, 40, some (10, 0))	some (30, 40, some (10, 20))	CopyOwners	publish_exact

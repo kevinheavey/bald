@@ -957,6 +957,9 @@ The suite replaced 379 Kani harnesses:
   place of its object, and what is left stays apart from it, for any number of places and sections. The model of a `BTreeSet` is
   a `BTreeMap` without values, as in Rust. `Own::take`, which asks each kind of place in turn, has no proof: the library's
   `find_map` does not return what its closure borrows.
+- [Settled](../verification/aeneas/Settled.lean): the one function that places a section which does not stay. The kinds of old place are
+  asked in turn, then the unused end of a segment. The answer is one of the claims `again` and `fresh`, at the section's alignment, and
+  an old place that it uses is then in `taken`. `own_takes` is about places of several kinds, which are apart from each other.
 - [StaysPut](../verification/aeneas/StaysPut.lean): where a section stays, every global name in it keeps its address and room, and the
   place is aligned, in a segment with the right permissions and in one old range.
   [PlainPlaces](../verification/aeneas/PlainPlaces.lean): `places` offers an old range again only if no address of a global name
