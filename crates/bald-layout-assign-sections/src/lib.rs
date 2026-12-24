@@ -84,7 +84,7 @@ fn ordered_layout(
             execute_only: opts.image.execute_only,
             extra_phdrs,
             headers_size: &|phnum| ehdr_size(arch) + phnum * phdr_size(arch),
-            relro: &|s| relro_enabled && bald_layout_builtin_segments::in_relro_for(s, opts.now, opts.lld),
+            relro: &|s| relro_enabled && bald_layout_builtin_step::relro::in_relro_for(s, opts.now, opts.lld),
             dynamic,
         },
         outsecs,

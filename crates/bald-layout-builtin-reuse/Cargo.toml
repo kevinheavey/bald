@@ -17,6 +17,7 @@ bald-layout-control.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-segments.workspace = true
 anyhow.workspace = true
+bald-layout-builtin-step.workspace = true
 bald-layout-builtin-segments.workspace = true
 bald-layout-placement.workspace = true
 [lints]

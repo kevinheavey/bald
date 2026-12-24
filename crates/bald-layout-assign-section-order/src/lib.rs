@@ -120,7 +120,7 @@ pub fn order_sections(
             }
             if opts.lld {
                 bald_layout_builtin_order::sort_lld(outsecs, &mut order, opts.arch.e_machine(), opts.headerless, |s| {
-                    bald_layout_builtin_segments::in_relro_for(s, opts.now, true)
+                    bald_layout_builtin_step::relro::in_relro_for(s, opts.now, true)
                 });
             }
             if opts.lld {

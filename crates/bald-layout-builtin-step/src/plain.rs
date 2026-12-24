@@ -1,6 +1,6 @@
 //! The default GNU layout: no script, chosen address, unpaged output or `-z noseparate-code`.
 //! `bald_layout_builtin_segments::layout` handles all of those in a loop that agrees with this one.
-use super::{Pages, Step, place_label};
+use super::{Pages, Step, place_label, relro};
 use bald_args_elf::Magic;
 use bald_arithmetic::checked_align_up_pow2 as checked_align_up;
 use bald_elf_types::SHF_TLS;
@@ -53,6 +53,32 @@ struct Within {
     relro: bool,
     wrote: bool,
     tbss: Option<u64>,
+}
+
+/// Give every LOAD and its sections places after the headers, which end at the cursor. The first
+/// LOAD maps the headers too, or they get a LOAD of their own. `base` moves down to a page boundary.
+pub fn layout_with_headers(
+    outsecs: &mut [OutputSection],
+    order: &[OutputSectionId],
+    segments: &mut Vec<Segment>,
+    base: &mut u64,
+    at: &mut Cursor,
+    rules: &Rules,
+    now: bool,
+) -> Result<(), Overflow> {
+    let skew = rules.pages.load.offset(*base);
+    *base -= skew;
+    at.offset += skew;
+    let headers = at.offset;
+    let traits = |section: &OutputSection| Traits {
+        relro: relro::in_relro_for(section, now, false),
+        lazy: relro::has_lazy_header(section),
+    };
+    layout(outsecs, order, segments, *base, at, rules, &traits)?;
+    if rules.apart {
+        segments.insert(0, header_load(*base, headers));
+    }
+    Ok(())
 }
 
 pub fn layout(

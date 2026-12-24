@@ -1,9 +1,10 @@
 use anyhow::{Context as _, Result};
 use bald_args_elf::Magic;
 use bald_arithmetic::{Pow2Alignment, align_up_pow2 as align_up, checked_align_up_pow2 as checked_align_up};
-use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
+use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_TLS, SHF_WRITE};
 use bald_error::implementation::missing;
 use bald_layout_builtin_step::plain;
+use bald_layout_builtin_step::relro::{has_lazy_header, in_relro_for, is_relro};
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_insert_contract as insert_contract;
 use bald_layout_insert_contract::{DATA_START_ORDER, default_order, output_position as insert_position};
@@ -88,41 +89,6 @@ pub fn empty_rodata_start_ignored(
                 && default_order(&s.name, s.flags, s.sh_type) >= statement
         })
         .is_some_and(|s| s.flags & SHF_WRITE == 0)
-}
-fn is_relro(name: &[u8], flags: u64, now: bool) -> bool {
-    flags & SHF_TLS != 0
-        || matches!(
-            name,
-            b".preinit_array"
-                | b".init_array"
-                | b".fini_array"
-                | b".ctors"
-                | b".dtors"
-                | b".jcr"
-                | b".dynamic"
-                | b".got"
-                | b".toc"
-                | b".data.rel.ro"
-                | b".bss.rel.ro"
-        )
-        || (now
-            && (name == b".got.plt"
-                || (matches!(name, b".plt" | b".iplt") && flags & (SHF_WRITE | SHF_EXECINSTR) == SHF_WRITE)))
-}
-pub fn in_relro_for(section: &OutputSection, now: bool, lld: bool) -> bool {
-    (lld || !matches!(section.name.as_ref(), b".toc" | b".got2") || section.rank == 34)
-        && section.flags & SHF_WRITE != 0
-        && (now || !section.inputs.lazy_binding_slots())
-        && !(section.flags & SHF_TLS != 0 && section.is_nobits())
-        && (is_relro(&section.name, section.flags, now)
-            || !lld && section.rank == 34 && matches!(section.name.as_ref(), b".opd" | b".toc1" | b".got2")
-            || (now && !lld || section.rank == 34) && matches!(section.name.as_ref(), b".igot" | b".igot.plt")
-            || !lld && section.name.as_ref() == b".got.plt" && !section.inputs.lazy_binding_slots()
-            || lld
-                && (matches!(
-                    section.sh_type,
-                    bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
-                ) || section.name.as_ref() == b".eh_frame"))
 }
 pub struct BuiltinLayout<'a, 'opts> {
     pub outsecs: &'a mut [OutputSection],
@@ -209,10 +175,6 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
         && separate != SeparateCode::Off
         && segments.first().is_some_and(|first| first.flags & PF_W == 0);
     if plain {
-        let skew = pages.offset(*base);
-        *base -= skew;
-        *off += skew;
-        let headers_end = *off;
         let mut at = plain::Cursor { address: *vaddr, offset: *off, relro_start: *relro_start, relro_end: *relro_end };
         let rules = plain::Rules {
             pages: page_sizes,
@@ -223,20 +185,13 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             word: bss_word,
             apart: headers_apart,
         };
-        let traits = |section: &OutputSection| plain::Traits {
-            relro: in_relro_for(section, now, false),
-            lazy: has_lazy_header(section),
-        };
-        plain::layout(outsecs, order, segments, *base, &mut at, &rules, &traits).map_err(
-            |overflow| match overflow {
+        plain::layout_with_headers(outsecs, order, segments, base, &mut at, &rules, now).map_err(|overflow| {
+            match overflow {
                 plain::Overflow::Load => missing("LOAD segment address overflows"),
                 plain::Overflow::Section(id) => section_overflow(&outsecs[id]),
-            },
-        )?;
+            }
+        })?;
         (*vaddr, *off, *relro_start, *relro_end) = (at.address, at.offset, at.relro_start, at.relro_end);
-        if headers_apart {
-            segments.insert(0, plain::header_load(*base, headers_end));
-        }
         return Ok(());
     }
     let data_start = gnu_insert
@@ -854,9 +809,6 @@ pub fn in_ld_relro(section: &OutputSection, now: bool) -> bool {
             || section.rank == 34 && matches!(section.name.as_ref(), b".opd" | b".toc1")
             || (now || section.rank == 34) && matches!(section.name.as_ref(), b".igot" | b".igot.plt")
             || section.name.as_ref() == b".got.plt" && !section.inputs.lazy_binding_slots())
-}
-fn has_lazy_header(section: &OutputSection) -> bool {
-    section.name.as_ref() == b".got.plt" && section.script_index().is_none() && section.inputs.lazy_binding_slots()
 }
 fn relro_base(
     outsecs: &[OutputSection],

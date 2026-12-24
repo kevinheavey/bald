@@ -514,12 +514,13 @@ cases = "SectionLoadCases"
 modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
 
 [layout-builtin-step]
-seconds = 550
-roots = ["crate::place_label", "crate::_::lazy_got", "crate::plain::layout", "crate::plain::header_load"]
+seconds = 690
+roots = ["crate::place_label", "crate::_::lazy_got", "crate::plain::layout", "crate::plain::layout_with_headers", "crate::plain::header_load", "crate::relro::file_offset"]
 include = ["bald_layout_user_placement::next_segment_start", "bald_layout_user_placement::pads_between", "bald_layout_control::SeparateCode", "bald_layout_placement::Segment", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
+labels = true
 cases = "SectionStepCases"
 uses = ["layout-segments", "output-apply-types"]
-modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"], IteratorStream = [], IteratorIndex = [], DynTlsFilter = [], DynTlsLoop = [], DynTlsRefines = ["segment"], TlsStage = ["template"] }
+modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"], RelroTests = ["tests"], HeadStage = ["headed"], RelroPlace = ["placed"], IteratorStream = [], IteratorIndex = [], DynTlsFilter = [], DynTlsLoop = [], DynTlsRefines = ["segment"], TlsStage = ["template"] }
 
 [layout-assign-symbols]
 seconds = 200

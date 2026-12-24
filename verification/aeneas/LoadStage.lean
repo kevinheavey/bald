@@ -94,6 +94,13 @@ structure Laid (before after : List Out.Section) (a : BaldStage.Addresses) (star
   extent : ∀ h ∈ a.loads, h.segment.filesz ≠ 0 → h.segment.offset + h.segment.filesz ≤ a.finish
   order : a.loads.Pairwise LinkReference.NextLoad
 
+/-- The section takes memory in the image. `.tbss` does not. -/
+def Lives (o : Out.Section) : Prop := o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ 0 < o.size.val
+
+/-- If the RELRO range has a start, it is the address of a section. -/
+def Starts (after : List Out.Section) (c c' : bald_layout_builtin_step.plain.Cursor) : Prop :=
+  c.relro_start = none → ∀ x, c'.relro_start = some x → ∃ o ∈ after, Lives o ∧ x = o.addr
+
 /-- A segment with the file offset that the layout gave it. -/
 def direct (s : Out.Segment) : LinkReference.Program :=
   ⟨⟨1,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,s.flags.val,s.align.val,s.paddr.val⟩
@@ -427,7 +434,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (res = .Ok () → c'.address.val < 2^47 → ∀ (w : alloc.vec.Vec Seg.Segment) lead,
         Lead rules base c.offset lead → w.val = lead ++ segs'.val.map closed →
         ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
-          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧
+          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts (ss'.map staged) c c' ∧
           ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
             Laid (ss.map staged) (ss'.map staged) a c.offset.val ∧ (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish)) := by
   obtain ⟨v,run₁,loads⟩ := LoadGroups.grouped r (over grouped outsecs) order (ss.map grouped) (ordered o) ins
@@ -523,7 +530,24 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       rw [Std.U64.max_eq]
       have : c'.offset.val < 2^64 := by simpa using this
       omega)
-  refine ⟨v₂,finish,ss',run₃,o',others,fun a segs top paged => ?_⟩
+  have starts_ : Starts (ss'.map staged) c c' := by
+    intro none_ x is
+    obtain ⟨_,began⟩ := L.starts
+    obtain ⟨t,⟨k,⟨n,g,lt,at_,lo,hi⟩,f⟩,⟨own,size⟩,e⟩ := began.fresh none_ x is
+    refine ⟨staged t,List.mem_map_of_mem (List.mem_of_getElem? f),⟨(allocated_bit t).mp ?_,(overlay_bits t).mp own,size⟩,e⟩
+    -- The last section of the LOAD has memory, so those before it have too.
+    obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? at_)
+    obtain ⟨x,-,-,there,live⟩ := (loads.each g₀ mem).1.ends
+    obtain ⟨z,q,rfl⟩ : ∃ z, ss[g₀.last.val]? = some z ∧ grouped z = x := by simpa using there
+    obtain ⟨s,f₀,-⟩ := kinds k t f
+    refine (alive f₀ f).mpr ?_
+    have hi : k < g₀.last.val + 1 := hi
+    by_cases e : k = g₀.last.val
+    · subst e
+      obtain rfl := Option.some.inj (q.symm.trans f₀)
+      exact live
+    · exact u.front k _ s z (by omega) f₀ q live
+  refine ⟨v₂,finish,ss',run₃,o',others,starts_,fun a segs top paged => ?_⟩
   have wide := valid_pos fit.load
   have kept {x : Seg.Segment} (mem : x ∈ v₂.val) : x ∈ lead ∨ ∃ (n : Nat) (g' : Step.Segment), segs'.val[n]? = some g' ∧ x = closed g' := by
     rw [left_,is] at mem

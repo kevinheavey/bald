@@ -723,12 +723,23 @@ The suite replaced 379 Kani harnesses:
   loader accepts, also when the headers have a LOAD of their own. This assumes a layout below
   2^47 and what `Usual` says about the order: sections without memory come last, `.tbss`
   comes before `.bss`, nothing but `.bss` and other NOBITS sections follows `.bss`, and no
-  section is both writable and executable. It is not proved that the order has these
-  properties. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
+  section is both writable and executable. OrderStage derives this from the proved
+  order. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
   links are not covered. With separate loadable segments, every LOAD lies inside the loaded part of the
   file, also one without file bytes: it states the page as its alignment if it does not start on the wider
   one that a section asks for. The theorem composes the
   calls; it does not translate the code between them.
+- [HeadStage](../verification/aeneas/HeadStage.lean): the same for `plain::layout_with_headers`, which
+  `bald-layout-builtin-segments` calls for a default layout. It moves the image base down to a page
+  boundary and adds the LOAD of the headers. The base stays on a page, and every byte of the headers
+  keeps its address. [RelroTests](../verification/aeneas/RelroTests.lean) shows that the shipped tests of
+  what RELRO protects always return, and that a lazy GOT with a header has bytes in the file. It does
+  not say that they protect the sections that GNU ld protects. One difference is known: GNU ld puts a writable
+  `.gcc_except_table` before `.tdata` and protects it, and Bald puts it after `.data`.
+- [RelroPlace](../verification/aeneas/RelroPlace.lean): `relro::file_offset`. The RELRO range of a default layout
+  starts at the address of a section that takes memory (`Starts` in LoadStage), so it starts in a LOAD. If that LOAD
+  has bytes in the file for this address, `file_offset` returns their place. The driver that passes the start on is
+  not translated. Whether writable data shares the first page of the range is not covered.
 - [SymbolValues](../verification/aeneas/SymbolValues.lean): `section_sym_value` for 64-bit
   files. An absolute symbol keeps its value. A symbol in a section that is copied whole moves
   with that section, if no symbol of the link moves with deleted `.eh_frame` bytes. A symbol in a

@@ -1166,13 +1166,15 @@ The stream is not finished. No theorem gives `BaldStage.Addressed` for the shipp
 Two sessions share what is left:
 
 - **85a, layout:** glue, order, other layouts, the other fields, and the
-  layout facts that [the header proof assumes](#stream-10-rust-equivalence).
+  layout facts that [the header proof assumes](#stream-10-rust-equivalence). `RelroPlace` proves those about the start of
+  PT_GNU_RELRO, apart from `Alone`, which depends on the order of the writable sections.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
 These parts have no proof about Rust yet:
 
-- **Glue.** `LoadStage` composes the calls in Lean, and `NoteStage` those for PT_NOTE. The drivers around them, in
-  `bald-layout-builtin-segments`, `bald-layout-assign`, `bald-layout-assign-sections` and
+- **Glue.** `LoadStage` composes the calls in Lean, `HeadStage` adds the image base, the tests of RELRO and the LOAD of
+  the headers, and `NoteStage` composes the calls for PT_NOTE. The drivers around them, in
+  `bald-layout-builtin-segments` (the choice of the default layout and its rules), `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`, are not translated.
 - **Order.** `OrderStage` derives `LoadStage.Usual` from the order that `SectionOrder` proves for x86-64. It still assumes
   that the alignments are powers of two and the facts about the inputs in `SectionOrder.Ready`. In GNU mode the order in
