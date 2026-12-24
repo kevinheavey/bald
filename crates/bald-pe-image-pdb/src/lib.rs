@@ -16,6 +16,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 
+pub mod ltcg;
+
 #[derive(Clone, Copy)]
 enum DebugPatches<'a> {
     Disabled,
@@ -156,12 +158,17 @@ pub fn pdb<'a>(
     };
     // The contributions and the linker's own modules need nothing of the
     // objects' modules: found beside them, they take no time of their own.
+    let split = bald_pe_msvc_ltcg::Sources::any(objects);
     let find = |par: &bald_par::Par| -> Result<_> {
+        // The code of all /GL modules is in one object, their symbols in
+        // others: each section is its own module's contribution.
+        let owners = if split { ltcg::owners(objects, &pdb_objects, &prepared.comdats)? } else { None };
         let grouped: Vec<Result<Vec<bald_pdb_model::Contribution>>> = par
             .iter(&pdb_objects)
             .enumerate()
             .map(|(module, &object_index)| {
                 let object = &objects[object_index];
+                let owners = owners.as_ref().filter(|(owner, _)| *owner == object_index).map(|(_, modules)| modules);
                 let mut contributions = Vec::new();
                 for (index, placement) in prepared.placements[object_index].kept() {
                     if !contributes(object_index, index) {
@@ -184,6 +191,7 @@ pub fn pdb<'a>(
                             bald_pdb_model::data_crc(object.data, section.pointer_to_raw_data, section.size_of_raw_data)
                         }
                     };
+                    let module = owners.and_then(|modules| modules[index]).unwrap_or(module);
                     contributions.push(bald_pdb_model::Contribution {
                         module: u16::try_from(module).map_err(|e| int_context(e, "PDB module index exceeds u16"))?,
                         section: number,
@@ -234,9 +242,7 @@ pub fn pdb<'a>(
     // A module's stream is built as soon as its symbols are collected, from
     // the caches they are still in: but for incremental links, which record
     // those, and modules whose types may come from others.
-    let types = prepared_types
-        .as_ref()
-        .filter(|_| !patches.enabled() && patches.selected().is_none() && !bald_pe_msvc_ltcg::Sources::any(objects));
+    let types = prepared_types.as_ref().filter(|_| !patches.enabled() && patches.selected().is_none() && !split);
     // Source names are made absolute under /PDBSOURCEPATH or, as lld-link
     // does, in the directory it links in, where Windows-absolute ones stay
     // as written. Modules share most headers: each thread resolves a name

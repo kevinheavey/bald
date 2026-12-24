@@ -1223,6 +1223,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-par",
  "bald-rayon",
+ "bald-script-sections",
  "rustc-hash",
 ]
 
@@ -5180,7 +5181,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spans"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-arithmetic",
 ]
@@ -6892,7 +6893,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-decompress"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -10161,6 +10162,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-riscv-encoding",
  "bald-script-expr",
+ "bald-script-name",
  "bald-script-operators",
  "bald-script-sections",
 ]
@@ -11217,7 +11219,7 @@ dependencies = [
 
 [[package]]
 name = "bald-library-script"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-library-target"
@@ -11445,10 +11447,14 @@ dependencies = [
  "bald-exiting",
  "bald-input-cache-state",
  "bald-input-cache-store",
+ "bald-input-load",
  "bald-native-types",
+ "bald-output-deleted",
  "bald-output-io",
  "bald-output-retain",
+ "bald-output-superseded",
  "bald-par",
+ "bald-relink-strategy",
  "bald-special-output",
  "bald-subprocess",
  "bald-timing",
@@ -14009,11 +14015,11 @@ dependencies = [
  "bald-macho-patch-snapshot",
  "bald-macho-types",
  "bald-output-clone",
+ "bald-output-deleted",
  "bald-output-io",
  "bald-output-patch-write",
  "bald-output-retain",
  "bald-par",
- "bald-relink-strategy",
  "bald-test-support-par",
  "memmap2",
  "rustc-hash",
@@ -15948,6 +15954,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-deleted"
+version = "1.0.0"
+dependencies = [
+ "bald-args-types",
+ "bald-fast-relink-probe",
+ "bald-input-cache-io",
+ "bald-input-cache-state",
+ "bald-input-format",
+ "bald-output-renamed",
+ "bald-output-retain",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-output-digest"
 version = "3.1.0"
 dependencies = [
@@ -17104,11 +17124,13 @@ dependencies = [
  "bald-output-renamed",
  "bald-output-retain-sparse",
  "bald-output-spare",
+ "bald-output-stage",
  "bald-output-stat",
  "bald-par",
  "bald-retained-build-id",
  "bald-test-support-par",
  "libc",
+ "rustix",
  "tempfile",
 ]
 
@@ -19392,6 +19414,7 @@ dependencies = [
  "bald-pdb-source-names",
  "bald-pdb-uses",
  "bald-pe-arm64ec-names",
+ "bald-pe-comdat",
  "bald-pe-data-crcs",
  "bald-pe-delay-import",
  "bald-pe-export",
@@ -22695,6 +22718,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-input-storage",
+ "bald-output-deleted",
  "bald-output-renamed",
  "bald-output-retain",
  "bald-par",

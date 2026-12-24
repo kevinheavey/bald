@@ -11,6 +11,7 @@ mod compression;
 mod debug_index_and_dependency_reuse;
 mod default_first_link;
 mod default_layout;
+mod deleted_outputs;
 mod derived_sections;
 mod exported_data_bounds;
 mod extended_indices;

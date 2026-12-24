@@ -48,12 +48,15 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     t.compile("entry.s", &entry(43), &["-g"]);
     link(&t, "out", &[], 43);
     assert!(cache(&t, "out"));
-    // A build that moves each output away after linking it leaves nothing
-    // to patch: its next link prepares no cache either. One that leaves the
-    // output where it was prepares again. (A `<name>.tmp` renamed to
-    // `<name>` is the exception; see the test below.)
+    // A build that moves an output away and makes all its objects anew, as
+    // after `make clean`, may link it once again only: that link prepares no
+    // cache either. One that leaves the output where it was prepares again.
+    // (deleted_outputs.rs has the builds that delete it before each link; a
+    // `<name>.tmp` renamed to `<name>` is in the test below.)
     link(&t, "moved", &[], 43);
     std::fs::rename(t.path("moved"), t.path("elsewhere")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    t.compile("entry.s", &entry(43), &["-g"]);
     let again = link(&t, "moved", &[], 43);
     assert!(again.contains("deferred (its last output was moved or changed)"), "{again}");
     assert!(!cache(&t, "moved"));
@@ -166,9 +169,9 @@ fn a_compact_proof_needs_a_primary_cache() {
     let unchanged = link();
     assert!(unchanged.contains("null-link"), "{unchanged}");
 
-    // A cold link after a deletion has a primary to disown. Its compact
+    // A cold link after a change has a primary to disown. Its compact
     // proof is eligible on the next unchanged link.
-    std::fs::remove_file(t.path("out")).unwrap();
+    t.write("out", b"changed");
     let moved = link();
     assert!(moved.contains("deferred") && proof.is_file(), "{moved}");
     let again = link();

@@ -255,7 +255,7 @@ def debugger(path, pdb):
     help_.SymEnumSymbols.argtypes = [handle, u64, ctypes.c_char_p, visit, handle]
     process = handle(0x1234)
     # Exact symbols (no fallback to exports), decorated names, lines.
-    help_.SymSetOptions(0x10 | 0x400 | 0x4000)
+    help_.SymSetOptions(0x10 | 0x400)
     if not help_.SymInitializeW(process, str(pdb.parent), 0):
         return {"error": f"SymInitialize {ctypes.get_last_error()}"}
     try:
@@ -298,7 +298,8 @@ LAYOUT = {"bytes", "sections", "debug", "unwind rows", "checksum"}
 def settle(reference, other):
     """The reference without differences that are understood and harmless: see clanker-docs/vcpkg-corpus.md."""
     reference = dict(reference)
-    incremental = ".textbss" in reference.get("sections", {})
+    # Only an incremental link of link.exe keeps the imports in a section of their own.
+    incremental = ".idata" in reference.get("sections", {})
     if incremental and "thread-local" in reference and "thread-local" in other:
         # An incremental link leaves room between thread-locals.
         size, callbacks = reference["thread-local"]
@@ -312,11 +313,21 @@ def settle(reference, other):
             for row in reference["import library"] or [])
     if "debugger's publics" in reference:
         reference["debugger's publics"] = [n for n in reference["debugger's publics"]
-                                           if "IMPORT_DESCRIPTOR" not in n and "NULL_THUNK_DATA" not in n]
+                                           if not re.search("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$", n)]
     if "debugger's backtrace" in reference:
         # Exports of an incremental image are jumps, which have no lines.
         theirs = other.get("debugger's backtrace") or {}
         reference["debugger's backtrace"] = {k: theirs.get(k, v) if v == "?" else v for k, v in reference["debugger's backtrace"].items()}
+    if "debugger's functions" in reference and "debugger's functions" in other:
+        # Of equal functions folded together, overloads say, each linker keeps another source file's.
+        def parts(row):
+            start, _, line = row.rpartition(" ")
+            return start, line.split(":")[0]
+        ours, theirs = set(reference["debugger's functions"]), set(other["debugger's functions"])
+        spare = {parts(row)[0]: row for row in theirs-ours if not row.endswith("?")}
+        reference["debugger's functions"] = sorted(
+            spare[parts(row)[0]] if row not in theirs and not row.endswith("?")
+            and parts(row)[1] != parts(spare.get(parts(row)[0], row))[1] else row for row in ours)
     if "resources" in reference:
         # CMake gives an incremental link an empty manifest and then links again. link.exe leaves the empty one out.
         reference["resources"] = {**{k: v for k, v in other["resources"].items() if v == "empty"}, **reference["resources"]}

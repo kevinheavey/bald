@@ -44,22 +44,48 @@ const TAIL_SECTIONS: u64 = 128;
 /// where it names them, so `ld s.ld` with `INPUT(a.o b.o)` samples what
 /// `ld a.o b.o` does.
 pub fn sample<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
+    any(paths, debug_info)
+}
+
+/// Whether one of the first [`SAMPLE`] objects among `paths`, taken as
+/// [`sample`] does, holds GCC's LTO code: `None` if none could be read. A GCC
+/// driver need not be given `-flto` to hand such objects to its LTO plugin.
+pub fn sample_gcc_lto<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
+    let mut compiled = false;
+    // Without the plugin, `collect2` links again with what `lto-wrapper` made of the objects.
+    let paths = paths.into_iter().inspect(|path| compiled |= lto_output(path));
+    let holds = any(paths, gcc_lto);
+    if compiled { Some(true) } else { holds }
+}
+
+/// Whether `lto-wrapper` names its objects so: `ccXXXXXX.ltrans0.ltrans.o`.
+fn lto_output(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        let name = name.as_encoded_bytes();
+        name.ends_with(b".o") && memchr::memmem::find(name, b".ltrans").is_some()
+    })
+}
+
+/// What a sampled object says, given its file and its first bytes.
+type Question = fn(&mut File, &[u8]) -> Option<bool>;
+
+fn any<'a>(paths: impl IntoIterator<Item = &'a Path>, question: Question) -> Option<bool> {
     let mut read = 0;
     for path in paths {
         if read == SAMPLE {
             break;
         }
-        if let ControlFlow::Break(incremental) = visit(path, &mut read, 0) {
+        if let ControlFlow::Break(incremental) = visit(path, &mut read, 0, question) {
             return Some(incremental);
         }
     }
     (read > 0).then_some(false)
 }
 
-/// Sample one input, counting the objects read without debug information
+/// Ask `question` of one input, counting the objects read that answer no
 /// in `read`; `Break` on a decisive sample. `depth` counts the scripts that
 /// named `path`.
-fn visit(path: &Path, read: &mut usize, depth: usize) -> ControlFlow<bool> {
+fn visit(path: &Path, read: &mut usize, depth: usize, question: Question) -> ControlFlow<bool> {
     // Opening a FIFO even briefly can consume the link's only writer.
     if *read == SAMPLE || startup_object(path) || !path.is_file() {
         return ControlFlow::Continue(());
@@ -77,7 +103,7 @@ fn visit(path: &Path, read: &mut usize, depth: usize) -> ControlFlow<bool> {
     if len >= 20 && head.starts_with(b"\x7fELF\x02\x01") && head[18..20] == bald_elf_types::EM_AMDGPU.to_le_bytes() {
         return ControlFlow::Break(false);
     }
-    match debug_info(&mut file, &head[..len]) {
+    match question(&mut file, &head[..len]) {
         Some(true) => ControlFlow::Break(true),
         Some(false) => {
             *read += 1;
@@ -85,7 +111,7 @@ fn visit(path: &Path, read: &mut usize, depth: usize) -> ControlFlow<bool> {
         }
         None => {
             let inputs = script::inputs(&mut file, &head, path, depth).unwrap_or_default();
-            inputs.iter().try_for_each(|input| visit(input, read, depth + 1))
+            inputs.iter().try_for_each(|input| visit(input, read, depth + 1, question))
         }
     }
 }
@@ -163,7 +189,18 @@ fn debug_info(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
     }
 }
 
-fn elf(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
+/// The section table of an ELF object, and where its section names are.
+struct Sections {
+    field: Fields,
+    wide: bool,
+    /// The table's place, the size of an entry and their number.
+    shoff: u64,
+    entsize: u64,
+    count: u64,
+    names: Header,
+}
+
+fn sections(file: &mut (impl Read + Seek), head: &[u8]) -> Option<Sections> {
     let wide = match head.get(4)? {
         1 => false,
         2 => true,
@@ -205,20 +242,22 @@ fn elf(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
     if strings >= count {
         return None;
     }
-    let header = |table: &[u8], at: usize| {
-        let (name, kind, flags) = if wide {
-            (field.u32(table, at)?, field.u32(table, at + 4)?, field.u64(table, at + 8)?)
-        } else {
-            (field.u32(table, at)?, field.u32(table, at + 4)?, u64::from(field.u32(table, at + 8)?))
-        };
-        let (offset, size) = if wide {
-            (field.u64(table, at + 0x18)?, field.u64(table, at + 0x20)?)
-        } else {
-            (u64::from(field.u32(table, at + 0x10)?), u64::from(field.u32(table, at + 0x14)?))
-        };
-        Some(Header { name: u64::from(name), kind, flags, offset, size })
-    };
-    let names = header(&read_at(file, shoff.checked_add(strings.checked_mul(entsize)?)?, entsize)?, 0)?;
+    let table = read_at(file, shoff.checked_add(strings.checked_mul(entsize)?)?, entsize)?;
+    let names = Header::read(field, wide, &table, 0)?;
+    Some(Sections { field, wide, shoff, entsize, count, names })
+}
+
+/// Whether an ELF object holds what GCC's LTO reads, alone (`-flto`) or
+/// beside its machine code (`-ffat-lto-objects`): `None` if it is no object.
+/// Debug information in either makes [`debug_info`] say yes.
+fn gcc_lto(file: &mut File, head: &[u8]) -> Option<bool> {
+    let sections = head.starts_with(b"\x7fELF").then(|| sections(file, head)).flatten()?;
+    let names = read_at(file, sections.names.offset, sections.names.size)?;
+    Some(memchr::memmem::find(&names, b".gnu.lto_").is_some())
+}
+
+fn elf(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
+    let Sections { field, wide, shoff, entsize, count, names } = sections(file, head)?;
     if names.size <= WHOLE_NAMES {
         // A name in the table is a section's, or the tail of one's
         // (assemblers share suffixes, so `.debug_info` may live in
@@ -236,7 +275,7 @@ fn elf(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
     let tail = count.min(TAIL_SECTIONS);
     let table = read_at(file, shoff.checked_add((count - tail).checked_mul(entsize)?)?, tail * entsize)?;
     for index in 0..tail as usize {
-        let section = header(&table, index * entsize as usize)?;
+        let section = Header::read(field, wide, &table, index * entsize as usize)?;
         if section.kind == 1 && section.flags & 2 == 0 {
             let name = read_at(
                 file,
@@ -258,6 +297,22 @@ struct Header {
     flags: u64,
     offset: u64,
     size: u64,
+}
+
+impl Header {
+    fn read(field: Fields, wide: bool, table: &[u8], at: usize) -> Option<Self> {
+        let (name, kind, flags) = if wide {
+            (field.u32(table, at)?, field.u32(table, at + 4)?, field.u64(table, at + 8)?)
+        } else {
+            (field.u32(table, at)?, field.u32(table, at + 4)?, u64::from(field.u32(table, at + 8)?))
+        };
+        let (offset, size) = if wide {
+            (field.u64(table, at + 0x18)?, field.u64(table, at + 0x20)?)
+        } else {
+            (u64::from(field.u32(table, at + 0x10)?), u64::from(field.u32(table, at + 0x14)?))
+        };
+        Some(Header { name: u64::from(name), kind, flags, offset, size })
+    }
 }
 
 fn macho<const WIDE: bool>(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {

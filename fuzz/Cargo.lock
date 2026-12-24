@@ -2663,7 +2663,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-decompress"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3634,7 +3634,7 @@ dependencies = [
 
 [[package]]
 name = "bald-library-script"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-lld-lto-options"
@@ -4360,9 +4360,11 @@ dependencies = [
  "bald-output-renamed",
  "bald-output-retain-sparse",
  "bald-output-spare",
+ "bald-output-stage",
  "bald-par",
  "bald-retained-build-id",
  "libc",
+ "rustix",
  "tempfile",
 ]
 

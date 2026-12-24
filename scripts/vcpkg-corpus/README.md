@@ -11,6 +11,7 @@ gh workflow run vcpkg-corpus.yml -f ports='["pilot"]' -f triplets='["x64-dynamic
 Each entry of `ports` is one job. It has ports, or batches of `ports.toml`, between
 spaces. `run.py` does the work of a job, and can be used by hand on a Windows
 machine that is thrown away afterwards: it replaces every `link.exe` of Visual Studio.
+An entry `probe:NAME` runs `probes/NAME.py` instead, a small experiment with the three linkers.
 
 ## How Bald gets the links
 

@@ -182,14 +182,15 @@ the `LIB` search path.
 
 Links with debug information are incremental by default, except AMDGPU
 device links and optimized links: those given `-O1` or above, as rustc gives
-release builds, or LTO, and those that GCC runs with `-O1` or above on its own
-command line, as CMake's `RelWithDebInfo` does.
+release builds, or LTO. `-O2 -g` given to GCC or Clang, as CMake's
+`RelWithDebInfo` does, is not such an option.
 Other links are only patched for edits that keep the size of the changed code.
 [What builds get by default](clanker-docs/default-incremental-builds.md) lists
 this by build system. To choose, pass `--incremental` or
 `--no-incremental`. `--stats` tells why a link ran in full.
-Bald patches its last output, so a build that deletes the output before each
-link, as Automake, libtool and Bazel do, always links in full. With `--cache=0`, Bald reuses nothing from earlier
+Bald patches its last output. For a build that deletes the output before each
+link, as Automake and libtool do, it [keeps a copy](clanker-docs/deleted-outputs.md);
+Bazel's always link in full. With `--cache=0`, Bald reuses nothing from earlier
 links, not even the output of an unchanged one. Unless asked for with
 `--incremental`, a link's cache is first written on its output's second
 link. The cache goes in your cache directory (`~/.cache/bald/links`, or

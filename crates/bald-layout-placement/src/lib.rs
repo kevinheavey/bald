@@ -476,9 +476,8 @@ pub fn apply_folds(par: &bald_par::Par, placements: &mut [&mut [Placement]], fol
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct Deletions {
     map: FxHashMap<InputSectionId, SectionDels>,
-    /// The sections whose only deletion is a tail no symbol of theirs
-    /// reaches ([`Self::try_insert_tail`]), which moves no symbol.
-    tails: FxHashSet<InputSectionId>,
+    /// The sections whose deletions all lie past their symbols ([`Self::try_insert_unreached`]), which moves no symbol.
+    unreached: FxHashSet<InputSectionId>,
 }
 
 impl Deletions {
@@ -510,32 +509,32 @@ impl Deletions {
     }
 
     pub fn insert(&mut self, section: InputSectionId, deletions: SectionDels) {
-        if !self.tails.is_empty() {
-            self.tails.remove(&section);
+        if !self.unreached.is_empty() {
+            self.unreached.remove(&section);
         }
         self.map.insert(section, deletions);
     }
 
-    /// Room for `additional` more [`Self::try_insert_tail`] sections.
-    pub fn reserve_tails(&mut self, additional: usize) {
+    /// Room for `additional` more [`Self::try_insert_unreached`] sections.
+    pub fn reserve_unreached(&mut self, additional: usize) {
         self.map.reserve(additional);
-        self.tails.reserve(additional);
+        self.unreached.reserve(additional);
     }
 
-    /// Record a tail deletion that no symbol reaches. Reject an overflowing
-    /// endpoint before changing either the range map or the tail set.
-    pub fn try_insert_tail(&mut self, section: InputSectionId, start: u32, size: u32) -> Option<()> {
-        self.map.insert(section, SectionDels::try_new(vec![(start, size)])?);
-        self.tails.insert(section);
+    /// Record deletions that no symbol reaches: each symbol ends before the
+    /// first range. Reject bad ranges before changing the map or the set.
+    pub fn try_insert_unreached(&mut self, section: InputSectionId, ranges: Vec<(u32, u32)>) -> Option<()> {
+        self.map.insert(section, SectionDels::try_new(ranges)?);
+        self.unreached.insert(section);
         Some(())
     }
 
     /// Whether a deletion can move or resize a symbol, so symbol values
-    /// need remapping; false when every deletion is an [`Self::try_insert_tail`]
+    /// need remapping; false when every deletion is by [`Self::try_insert_unreached`]
     /// (a link's merged `.ARM.exidx` entries), as when there are none.
     #[inline]
     pub fn moves_symbols(&self) -> bool {
-        self.map.len() != self.tails.len()
+        self.map.len() != self.unreached.len()
     }
 
     /// A symbol's offset `off` in `section`, as [`Self::remap`] maps it,
@@ -554,12 +553,12 @@ impl Deletions {
             return;
         }
         for section in other.map.keys() {
-            if !other.tails.contains(section) {
-                self.tails.remove(section);
+            if !other.unreached.contains(section) {
+                self.unreached.remove(section);
             }
         }
         self.map.extend(other.map);
-        self.tails.extend(other.tails);
+        self.unreached.extend(other.unreached);
     }
 
     /// A plan from per-file lists of section deletions, in one sized table.
@@ -567,7 +566,7 @@ impl Deletions {
         let mut map = FxHashMap::default();
         map.reserve(files.iter().map(Vec::len).sum());
         map.extend(files.into_iter().flatten());
-        Self { map, tails: FxHashSet::default() }
+        Self { map, unreached: FxHashSet::default() }
     }
 
     /// Output offset of an input byte at `off`: subtract every deletion that

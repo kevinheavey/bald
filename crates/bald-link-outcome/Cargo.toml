@@ -9,6 +9,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-deleted.workspace = true
+bald-relink-strategy.workspace = true
+bald-output-superseded.workspace = true
+bald-input-load.workspace = true
 bald-par.workspace = true
 bald-error-core.workspace = true
 bald-elf-replace-spaced.workspace = true

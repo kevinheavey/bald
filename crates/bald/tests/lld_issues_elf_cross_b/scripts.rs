@@ -88,6 +88,19 @@ fn lld_202266_dot_in_nonalloc_section_starts_at_its_address() {
     assert_eq!(symbol_value(&out, "__bss_end"), start + 16);
 }
 
+/// defmt's script starts the ids it numbers at 1, in a section no program
+/// loads: nothing to warn every defmt user about.
+#[test]
+fn an_unloaded_section_may_start_off_its_alignment() {
+    let Some(c) = Case::new(&["llvm-mc"]) else { return };
+    let source = ".globl _start\n_start: .word 0\n.section .defmt.info,\"\"\n.balign 4\n.word 5\n";
+    let Some(object) = c.mc("armv7", "a.s", source, &[]) else { return };
+    let script = c.write("s.ld", "SECTIONS { .text 0x8000 : { *(.text) }\n .defmt 1 (INFO) : { *(.defmt.*) } }\n");
+    let result = c.link(&["-T", script.to_str().unwrap(), "-o", "out"], &[&object]);
+    assert!(result.status.success());
+    assert_eq!(stderr(&result), "");
+}
+
 /// LLD #222577: OVERLAY members may be assigned to a PHDRS segment, either
 /// as `OVERLAY ... { ... } :text` or per member. LLD fails to parse the first
 /// form and gives both members one load address and file offset in the

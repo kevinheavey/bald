@@ -309,7 +309,10 @@ const ORPHANED: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Drop the entries of outputs gone for a day, then the least recently
 /// used until the rest fit [`BUDGET`]; at most once an [`SWEEP_INTERVAL`],
-/// and never `keep` or an entry used within [`RECENT`].
+/// and never `keep` or an entry used within [`RECENT`]. The copy of an
+/// output that has been gone for longer than that goes too: the build that
+/// deletes it before each link makes it again at once, so this one was
+/// cleaned, or its directory deleted.
 fn sweep(links: &Path, keep: &Path, now: SystemTime) {
     let stamp = links.join(".swept");
     let swept = std::fs::metadata(&stamp).and_then(|metadata| metadata.modified());
@@ -335,7 +338,8 @@ fn sweep(links: &Path, keep: &Path, now: SystemTime) {
         if gone && age(used) > ORPHANED {
             let _ = std::fs::remove_dir_all(&path);
         } else {
-            kept.push((used, bytes, path));
+            let freed = if gone && age(used) > RECENT { remove_output_copies(&path) } else { 0 };
+            kept.push((used, bytes - freed, path));
         }
     }
     let mut total: u64 = kept.iter().map(|(_, bytes, _)| bytes).sum::<u64>() + usage(keep).0;
@@ -348,6 +352,24 @@ fn sweep(links: &Path, keep: &Path, now: SystemTime) {
             total -= bytes;
         }
     }
+}
+
+/// What a cache's side file with the copy of its output adds to its name
+/// (`bald_output_retain::path_beside`).
+const OUTPUT_COPY: &str = ".bald-cache.output";
+
+/// Remove the copy of an output from its `entry`: its bytes.
+fn remove_output_copies(entry: &Path) -> u64 {
+    let Ok(files) = std::fs::read_dir(entry) else {
+        return 0;
+    };
+    let copies = files.flatten().filter(|file| file.file_name().as_encoded_bytes().ends_with(OUTPUT_COPY.as_bytes()));
+    copies
+        .filter_map(|copy| {
+            let bytes = copy.metadata().ok()?.len();
+            std::fs::remove_file(copy.path()).ok().map(|()| bytes)
+        })
+        .sum()
 }
 
 /// An entry's bytes and when a link last wrote any of its files.
@@ -514,7 +536,18 @@ mod tests {
         let older = entry("older", &present, BUDGET / 2, 2 * day);
         let recent = entry("recent", &present, BUDGET / 2, Duration::from_secs(60));
         let new = entry("new", &present, 1, Duration::ZERO);
+        let copy_in = |entry: &Path, age: Duration| {
+            let copy = entry.join("x.bald-cache.output");
+            std::fs::File::create(&copy).unwrap().set_modified(now - age).unwrap();
+            copy
+        };
+        let hours = Duration::from_secs(2 * 60 * 60);
+        let cleaned = entry("cleaned", &root.join("gone"), 1, hours);
+        let (stale, linking, used) = (copy_in(&cleaned, hours), copy_in(&fresh_orphan, hours), copy_in(&recent, hours));
         sweep(&links, &new, now);
+        // An output deleted for good leaves no copy after an hour; its cache stays the day.
+        assert!(!stale.exists() && cleaned.exists());
+        assert!(linking.exists() && used.exists());
         assert!(!orphan.exists());
         assert!(fresh_orphan.exists());
         assert!(!oldest.exists());

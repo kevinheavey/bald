@@ -501,7 +501,7 @@ pub fn plan_layout<'link>(
     resolution: &Resolution<'link>,
     layout: &Layout<'link>,
     relax: bool,
-    (pinned, script): (bool, Option<&Sections>),
+    (pinned, script): ((bool, bool), Option<&Sections>),
 ) -> Result<Deletions> {
     let drift = Drift::of(layout, pinned, script);
     let inputs = RelaxInputs::from_layout(files, resolution, layout, relax, &drift);

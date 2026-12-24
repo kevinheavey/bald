@@ -79,6 +79,8 @@ pub struct Strategy<'link> {
     uncached: bool,
     /// Whether this link can leave a compact proof for the next link.
     first_records: bool,
+    /// A link that keeps a copy of its output (see [`bald_output_deleted::note`]).
+    copies: Option<bald_output_deleted::copies::Copies>,
 }
 impl<'link> Strategy<'link> {
     pub fn begin(
@@ -110,8 +112,8 @@ impl<'link> Strategy<'link> {
             first: false,
             uncached: cache.read().cache_path().is_none() && (unasked(args, format) || default_mingw(args, format)),
             first_records: false,
+            copies: bald_output_deleted::note(cache, args, format, &first_mark),
         };
-        note_deletion(cache, args);
         if let Some(continuation) = continuation
             && bald_input_cache_store::disown_output(cache).is_ok()
         {
@@ -330,6 +332,13 @@ impl<'link> Strategy<'link> {
     /// train the model. After a long fast episode, discard old full-heavy odds.
     pub fn linked(&mut self, cache: CacheCommit<'_>) {
         self.fast = bald_input_cache_state::fast_relink_committed(cache.read());
+        if let Some(copies) = self.copies.take()
+            && !copies.linked(self.fast)
+            && let (Some(path), Some(rollback)) = (cache.cache_path(), cache.read().rollback())
+        {
+            rollback.keep_apart(false);
+            bald_output_retain::forget(path);
+        }
         if self.fast && bald_input_cache_state::recent_fast_relink(cache.read()) {
             if let Some(before) = self.before_null
                 && cache.read().null_committed()
@@ -506,7 +515,8 @@ fn unasked(args: &Args<'_>, format: InputFormat) -> bool {
 ///   no patch could have used a cache then, and preparing one took
 ///   Firedancer's relinks 11-17% more CPU for nothing. rustc deletes its
 ///   output before each link, and the copy kept beside the cache stands
-///   for it: its links prepare.
+///   for it: its links prepare. So do those of any build seen to delete it
+///   ([`bald_output_deleted::note`]).
 ///
 /// So does a MinGW link that keeps DWARF, on any host: `strip` cannot take
 /// the room for patches out of its image, so an output linked once has none.
@@ -516,6 +526,7 @@ fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat
     }
     match previous_output(cache)? {
         PreviousOutput::FirstLink => Some("first link"),
+        PreviousOutput::MovedOrChanged if bald_output_deleted::keeps_apart(cache) => None,
         PreviousOutput::MovedOrChanged
             if !bald_output_retain::driven_by_rustc(bald_fast_relink_probe::direct_input_paths(
                 &args.common.inputs,
@@ -562,39 +573,6 @@ fn previous_output(cache: CacheCommit<'_>) -> Option<PreviousOutput> {
 /// (Firedancer's `-o $@.tmp && mv $@.tmp $@`).
 fn first_mark(cache: &std::path::Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".linked")
-}
-
-/// The note beside a cache that a link found its output deleted, as rustc
-/// deletes a binary Cargo also names under `target/<profile>/` before each
-/// link. Only such an output needs a copy kept beside its cache
-/// (`bald_output_retain`) to patch from; rustc leaves test binaries where
-/// they are, and copying them doubled what a `cargo test` build wrote.
-fn deleted_note(cache: &std::path::Path) -> PathBuf {
-    bald_input_cache_io::side_file(cache, ".output-deleted")
-}
-
-/// Note a deletion: an output gone though an earlier link left a cache or a
-/// first-link mark beside it.
-fn note_deletion(cache: CacheCommit<'_>, args: &Args<'_>) {
-    let (Some(output), Some(path)) = (cache.output_path(), cache.cache_path()) else {
-        return;
-    };
-    if std::fs::symlink_metadata(output).is_err()
-        && (path.exists() || first_mark(path).exists())
-        && !deleted_note(path).exists()
-        && bald_output_retain::driven_by_rustc(bald_fast_relink_probe::direct_input_paths(&args.common.inputs))
-    {
-        let _ = std::fs::write(deleted_note(path), []);
-    }
-}
-
-/// Whether a link keeps a copy of its output beside `cache`: once a link of
-/// it found it deleted. Otherwise a copy an earlier link kept is dropped.
-pub fn keeps_copy(cache: &std::path::Path) -> bool {
-    deleted_note(cache).exists() || {
-        bald_output_retain::forget(cache);
-        false
-    }
 }
 
 fn mark(cache: &std::path::Path, output: &std::path::Path) {
