@@ -84,8 +84,6 @@ not only a fix.
 - Only the first missing input is reported (GNU). A code
   comment says this is deliberate.
 - `-y` misses trace lines with `--wrap` or an unused `--as-needed` library.
-- GNU mode lacks the notes that `--retain-symbols-file` overrides `-s`/`-S`
-  and the "static version" hint after `-Bstatic -lX`.
 - Mach-O: no "cannot export hidden symbol" warning for a symbol of a
   `-hidden-l` library (the symbol stays hidden, as with ld64.lld); the
   `-application_extension` warning names only the install name; a

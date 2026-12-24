@@ -112,6 +112,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 &mut state.common.aux_hash,
                 !state.common.mode.lld(),
             )?);
+            if !state.common.mode.lld() && (state.common.args.strip_all || state.common.args.strip_debug) {
+                diagnostics.warn(format_args!("`--retain-symbols-file' overrides `-s' and `-S'"));
+            }
             bald_args_values::retain_mode::<true>(state.common, state.elf_link);
         }
         s if s.starts_with("--package-metadata=") => {
