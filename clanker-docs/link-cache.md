@@ -207,6 +207,9 @@ On 2026-12-24 it found these faults, now fixed:
   moved behind the library, the patch kept the library: it only compared which names are asked for.
 - ld.lld without `--gc-sections` lists a name for the loader that only a dropped copy of a group uses. When that copy came into use, the
   patch took the name for an import, although nothing defines it. A full link reports it.
+- An edit made the link load an archive member sooner, by a new reference or because the member got a function that something already asked for.
+  All that the unchanged member asks for was then asked for sooner too, and a member that the link had not loaded came first. The patch now links in
+  full if a member asks for a name that such a member defines. glibc defines no name that its members ask for twice, libstdc++ 13.
 
 ## The deleted Kani checks
 

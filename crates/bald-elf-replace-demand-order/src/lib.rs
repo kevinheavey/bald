@@ -82,6 +82,8 @@ pub fn unchanged(
     // What each object that asks otherwise asked for, and asks for now, in turn.
     let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
     let mut dropped: FxHashSet<Key> = FxHashSet::default();
+    // What inputs that are loaded when asked define newly, or no longer.
+    let mut redefined: FxHashSet<Key> = FxHashSet::default();
     let mut interleaved = FxHashMap::default();
     let mut current: FxHashMap<&str, Edited> = FxHashMap::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
@@ -101,6 +103,11 @@ pub fn unchanged(
         let spare = placed.iter().flat_map(|object| &object.spare).map(|name| key(name));
         let had: FxHashSet<Key> = had.map(|m| (m.len, m.h, m.c)).chain(spare).collect();
         dropped.extend(edited.defines.iter().filter(|name| !had.contains(name) && !edited.defined.contains(name)));
+        if !eager.contains_key(&c.key) {
+            redefined
+                .extend(edited.defines.iter().filter(|name| !had.contains(name) && !edited.defined.contains(name)));
+            redefined.extend(had.iter().chain(&edited.defined).filter(|name| !edited.defines.contains(name)));
+        }
         current.insert(c.key.as_str(), edited);
         let was: Vec<Key> = match (placed, entries.get(&c.key)) {
             (Some(object), _) => bald_elf_replace_demand::strong_requests(object).map(&key).collect(),
@@ -188,8 +195,11 @@ pub fn unchanged(
     }
     let mut ordered = ordered(image, |section| section.offset);
     ordered.extend(original(state));
+    // A bit of each name's hash rules most names out.
+    let bits = differing.iter().fold(0u64, |bits, key| bits | 1 << (key.2 % 64));
     let defines = |entry: &bald_input_cache_format::EntryView<'_>| {
-        entry.meta().iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
+        let may = |m: &&GsymMeta| m.flags & 1 << 20 != 0 && bits >> (m.c % 64) & 1 != 0;
+        entry.meta().iter().filter(may).any(|m| differing.contains(&(m.len, m.h, m.c)))
     };
     // `--warn-backrefs` names the object whose reference extracts an input,
     // which can now be another, or one after the archive.
@@ -206,18 +216,33 @@ pub fn unchanged(
             return Err("the edit changes what it asks of an input --warn-backrefs reports on".into());
         }
     }
-    if differing.is_empty() {
-        return Ok(());
-    }
     // One the command line names outright loads where it is named, whatever
     // asks for what it defines.
     let named = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| eager.contains_key(stable(path).as_str()));
-    if copies::contested(par, &recorded, named)
-        && par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry))
-    {
+    let asked = |name: &Key| redefined.contains(name);
+    let placed_now = |object: &bald_elf_replace_state::Object| {
+        !named(object.key.as_bytes()) && object.names.iter().any(|name| differing.contains(&key(&name.name)))
+    };
+    let shifts = !differing.is_empty()
+        && (state.iter().flat_map(|state| &state.objects).any(placed_now)
+            || par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path)))
+        || !redefined.is_empty()
+            && (current.values().any(|c| c.asks.iter().any(asked))
+                || state
+                    .iter()
+                    .flat_map(|state| &state.objects)
+                    .any(|object| bald_elf_replace_demand::strong_requests(object).any(|name| asked(&key(name))))
+                || par.iter(&recorded).any(|&(_, entry)| {
+                    let strong = |m: &&GsymMeta| m.flags & (1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK) == 0;
+                    entry.meta().iter().filter(strong).any(|m| asked(&(m.len, m.h, m.c)))
+                }));
+    if shifts && copies::contested(par, &recorded, named) {
         return Err("the edit may change which of several weak definitions the link loads first".into());
     }
-    if ordered.is_empty() {
+    if shifts && bald_elf_replace_demand::unloaded::contended(par, shelf, changed, &named)? {
+        return Err("the edit may change when the link asks for what a member defines that it did not load".into());
+    }
+    if differing.is_empty() || ordered.is_empty() {
         return Ok(());
     }
     // An input whose record does not say where it is may be anywhere.
@@ -248,7 +273,7 @@ pub fn unchanged(
     // objects' first requests of each. A name asked for after another the
     // same input defines changes nothing; one that comes first, or the
     // first that goes, may.
-    if par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
+    if par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path) && placed_in_order(entry)) {
         let asked: FxHashSet<Key> = requests.iter().flat_map(|(was, now)| was.iter().chain(now)).copied().collect();
         let defined = |entry: &bald_input_cache_format::EntryView<'_>| -> FxHashSet<Key> {
             let keys = entry.meta().iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));

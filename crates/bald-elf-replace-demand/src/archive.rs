@@ -13,7 +13,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// defines, so none was for these; a changed object's new definition of
 /// one, as rustc's moving a generic instance between codegen units makes,
 /// extracts or drops no member.
-fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
+pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
     let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
     let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
@@ -282,7 +282,7 @@ pub fn transitions<'s>(
 }
 
 /// The members the link selected or a patch has placed since, by their stable keys, and its regular archives.
-fn selected<'s>(
+pub(crate) fn selected<'s>(
     par: &bald_par::Par,
     shelf: &'s Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
@@ -458,7 +458,7 @@ fn first_unselected(
     Ok(false)
 }
 
-fn strong_reference(meta: &bald_input_types::GsymMeta) -> bool {
+pub(crate) fn strong_reference(meta: &bald_input_types::GsymMeta) -> bool {
     use bald_input_types::GsymMeta;
     meta.flags
         & (GsymMeta::GROUPED_DEFINITION
