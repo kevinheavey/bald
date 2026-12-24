@@ -209,3 +209,28 @@ fn a_function_only_a_library_calls_outlives_its_last_use_in_the_link() {
     patched(&session.step("kept.c", &kept(20, "if (x > 90) abort(); if (x < -90) exit(3);"), "49\n"));
     patched(&session.step("value.c", &value("outside(x)"), "24\n"));
 }
+
+/// A function that the link collected refers weakly to what a library defines, and nothing else does. An edit that
+/// calls the function brings the import with it. A patch used to leave the reference at zero.
+#[test]
+fn a_weak_import_comes_with_the_function_that_uses_it() {
+    skip_unless!(available("gcc") && available("readelf"), "skipping: gcc or readelf not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let write = |name: &str, text: &str, args: &[&str]| {
+        std::fs::write(dir.join(name), text).unwrap();
+        assert!(Command::new("gcc").current_dir(dir).args(args).arg(name).status().unwrap().success());
+    };
+    let hopes = "extern int offered(int) __attribute__((weak));\nint plain(int x) { return x; }\n\
+        int hopes(int x) { return offered ? offered(x) : -1; }\n";
+    write("offers.c", "int offered(int x) { return x + 10; }\nint used(int x) { return x + 1; }\n", &["-O1", "-shared", "-fPIC", "-o", "liboffers.so"]);
+    write("main.c", MAIN, &["-O1", "-c", "-fPIE", "-ffunction-sections"]);
+    write("hopes.c", hopes, &["-O1", "-c", "-fPIE", "-ffunction-sections"]);
+    let flags = ["-fPIE", "-pie", "-ffunction-sections", "-Wl,--gc-sections", "liboffers.so", "-Wl,-rpath,$ORIGIN"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "value.o", "hopes.o"] };
+    let value = |uses: &str| format!("int plain(int), hopes(int), used(int);\nint value(int x) {{ return {uses}; }}\n");
+    session.step("value.c", &value("plain(x) + used(x)"), "7\n");
+    session.step("value.c", &value("plain(x) + used(x) + 1"), "8\n");
+    let stats = session.step("value.c", &value("plain(x) + used(x) + hopes(x)"), "20\n");
+    assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{stats}");
+}
