@@ -160,7 +160,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
     let pages = Pow2Alignment::new(page).context("invalid LOAD page alignment")?;
     let relro_page = Pow2Alignment::new(control.relro_page(arch, page)).context("invalid RELRO page alignment")?;
     let page_sizes = bald_layout_builtin_step::Pages { load: pages, relro: relro_page };
-    let bss = (bss_word != 0).then(|| outsecs.iter().position(|s| s.name.as_ref() == b".bss" && s.size != 0)).flatten();
+    let bss = plain::padded_bss(outsecs, bss_word);
     let bss_size = bss.map_or(0, |id| outsecs[id].size);
     let plain = scriptless
         && script_addresses.is_none()
