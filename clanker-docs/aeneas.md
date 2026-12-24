@@ -513,13 +513,14 @@ The suite replaced 379 Kani harnesses:
   exactly that use and that slot to the demands (`slot_site`, `slot_pair`).
   Not covered: descriptors that an executable rewrites, and accesses that become initial-exec because another file makes one.
 - [LoopNotes](../verification/aeneas/LoopNotes.lean): the loop over a loaded section adds what its relocations ask for, in their order, and nothing else
-  (`section_notes`). [ProgramNotes](../verification/aeneas/ProgramNotes.lean) uses it for an executable at fixed addresses that links shared libraries
+  (`section_notes`). [ProgramNotes](../verification/aeneas/ProgramNotes.lean) uses it for an executable that links shared libraries, position-independent or not
   (`program_section`): `Asked` lists the uses of symbols and the GOT slots of each relocation, for symbols of the image and of a library. The slots have the kinds that the reference
   gives the types (`slot_kinds`).
   [LibraryNotes](../verification/aeneas/LibraryNotes.lean) does the same for a shared library (`library_section`, `Exports`), with the slots for thread-local variables of its own
-  ([OwnSlots](../verification/aeneas/OwnSlots.lean)), and
+  ([OwnSlots](../verification/aeneas/OwnSlots.lean)). [OwnLoads](../verification/aeneas/OwnLoads.lean) says when an image needs a slot for an address of its own (`own_load`), given what
+  `classify_gotpcrel_for` says about the instruction, which `classify_exact` describes in a translation of its own.
   [FileNotes](../verification/aeneas/FileNotes.lean) puts the sections of a file together (`file_notes`).
-  Not covered: position-independent executables; GOT loads of a shared library for symbols of its own, if the linker may change their code; the general-dynamic access that Bald
+  Not covered: position-independent executables with absolute symbols; which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
   rewrites for a library's variable (`slot_kinds` leaves it out); names without a definition; IFUNCs of the image; `-z nocopyreloc`; and what the parser of
   `.eh_frame` asks for, which `file_notes` takes as an assumption.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller

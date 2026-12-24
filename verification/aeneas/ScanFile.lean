@@ -46,7 +46,7 @@ structure Placed (x : X86) (cx : FileCx) (places : ScanTargets) (rows : Relocati
   relocations : bald_input_types.ObjectFile.relas_for cx.obj i = ok (.Ok rows)
   bytes : X86.Insts.Bald_reloc_scan_loopRelocScanU8.section x cx i rows = ok (.Ok text)
 
-theorem section_scan (x : X86) (fixed_ : Fixed x) (symbols absolute : Bool)
+theorem section_scan (x : X86) (first_ : x.options.initial_exec = none) (symbols absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false false symbols false absolute = ok x.classes)
     (cx : FileCx) (closed : Closed cx) (pic : cx.common.pic = false) (plain : cx.has_ifuncs = false)
     (once : cx.common.all_errors = false) (places : ScanTargets)
@@ -101,7 +101,7 @@ theorem section_scan (x : X86) (fixed_ : Fixed x) (symbols absolute : Bool)
         (fun _ _ _ k h => by omega) x text a ⟨rfl,rfl,rfl⟩
       subst sy sb
       exact ⟨b,by rw [run,ss],stay,fun _ => rfl⟩
-    · obtain ⟨b,run,within⟩ := section_slots x fixed_ symbols absolute table text cx closed pic i rows head at_.header alloc_
+    · obtain ⟨b,run,within⟩ := section_slots x first_ symbols absolute table text cx closed pic i rows head at_.header alloc_
         ⟨small.1,small.2⟩ room (accepted alloc_) a space space' once
       exact ⟨b,run,within,fun h => absurd h none_⟩
   have copied : ((head.sh_size != 0#u64) || decide (alloc.vec.Vec.len b.absolute = alloc.vec.Vec.len a.absolute)) = true := by
@@ -115,7 +115,7 @@ theorem section_scan (x : X86) (fixed_ : Fixed x) (symbols absolute : Bool)
 
 /-- In a static link at fixed addresses, Bald scans a file whose loaded
 relocations the reference accepts without an error, and asks for no GOT slot. -/
-theorem file_slots (x : X86) (fixed_ : Fixed x) (symbols absolute : Bool)
+theorem file_slots (x : X86) (first_ : x.options.initial_exec = none) (symbols absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false false symbols false absolute = ok x.classes)
     (cx : FileCx) (closed : Closed cx) (pic : cx.common.pic = false) (plain : cx.has_ifuncs = false)
     (once : cx.common.all_errors = false) (places : ScanTargets)
@@ -151,7 +151,7 @@ theorem file_slots (x : X86) (fixed_ : Fixed x) (symbols absolute : Bool)
     have next := total_succ rows i.val
     have most := total_mono rows (show i.val + 1 ≤ last.val by omega)
     obtain ⟨place,head,sec,filled,accepted⟩ := placed i low lt
-    obtain ⟨b,run,g,w,n⟩ := section_scan x fixed_ symbols absolute table cx closed pic plain once places (rows i.val) (text i.val) i place head sec
+    obtain ⟨b,run,g,w,n⟩ := section_scan x first_ symbols absolute table cx closed pic plain once places (rows i.val) (text i.val) i place head sec
       ⟨by omega,small.2 i.val lt⟩ (room i.val lt) filled accepted a (by omega) (by omega)
     obtain ⟨j,vj,step⟩ := range_next i last lt
     obtain ⟨c,rest,done_⟩ := ih j b (by omega) (by omega) ⟨g.trans got,by rw [vj]; omega,by rw [vj]; omega⟩

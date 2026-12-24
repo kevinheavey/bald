@@ -1,4 +1,4 @@
-import FileNotes
+import SlotCalls
 open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_reloc_scan_x86_64.bald_reloc_scan
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false
@@ -77,20 +77,20 @@ theorem own_thread (l : Held m s t) (thread : Scan.Static.Local s.cx.obj s.si) (
     simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok]
   all_goals (rename_i h; revert type_; rw [h]; exact fun x => absurd x (by decide))
 
-theorem own_address (l : Held m s t) (text : X86Section) (a : Demands) (room : a.got.val.length < Std.Usize.max) (type_ : s.rtype.val ∈ kept) :
+theorem own_address (target : Full.got_target s = ok t) (text : X86Section) (a : Demands) (room : a.got.val.length < Std.Usize.max) (type_ : s.rtype.val ∈ kept) :
     ∃ v, v.val = a.got.val ++ [ownSlot t s.rtype.val] ∧ X86.record_got_need m s text a = ok (.Ok 0#usize,{a with got := v}) := by
   obtain ⟨v,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec a.got (GotEntry.Addr t) (by scalar_tac))
   refine ⟨v,by simp only [ownSlot,type_,ite_true]; simpa using is,?_⟩
   simp only [kept,List.mem_cons,List.not_mem_nil,or_false] at type_
   unfold X86.record_got_need
   rcases type_ with h | h | h | h
-  · rw [show s.rtype = 3#u32 from UScalar.eq_of_val_eq h]; simp only [l.target,push,bind_ok,bind_tc_ok]; rfl
-  · rw [show s.rtype = 27#u32 from UScalar.eq_of_val_eq h]; simp only [l.target,push,bind_ok,bind_tc_ok]; rfl
-  · rw [show s.rtype = 28#u32 from UScalar.eq_of_val_eq h]; simp only [l.target,push,bind_ok,bind_tc_ok]; rfl
-  · rw [show s.rtype = 30#u32 from UScalar.eq_of_val_eq h]; simp only [l.target,push,bind_ok,bind_tc_ok]; rfl
+  · rw [show s.rtype = 3#u32 from UScalar.eq_of_val_eq h]; simp only [target,push,bind_ok,bind_tc_ok]; rfl
+  · rw [show s.rtype = 27#u32 from UScalar.eq_of_val_eq h]; simp only [target,push,bind_ok,bind_tc_ok]; rfl
+  · rw [show s.rtype = 28#u32 from UScalar.eq_of_val_eq h]; simp only [target,push,bind_ok,bind_tc_ok]; rfl
+  · rw [show s.rtype = 30#u32 from UScalar.eq_of_val_eq h]; simp only [target,push,bind_ok,bind_tc_ok]; rfl
 
 /-- The full path asks for the slot alone. -/
-theorem own_full (l : Held m s t) (text : X86Section) (a : Demands) (id : bald_input_types.SectionRelocationId)
+theorem own_full (free : Full.interposable s = ok none) (text : X86Section) (a : Demands) (id : bald_input_types.SectionRelocationId)
     (type_ : s.rtype.val ∈ (kept ++ relaxed) ++ offsets ++ 19 :: 20 :: descriptors) : X86.full m s text a id = X86.record_got_need m s text a := by
   have no (n : Std.U32) (h : n.val ∉ (kept ++ relaxed) ++ offsets ++ 19 :: 20 :: descriptors) : s.rtype ≠ n := fun e => h (e ▸ type_)
   have shared : Full.shared s = ok s.cx.shared := rfl
@@ -121,7 +121,7 @@ theorem own_full (l : Held m s t) (text : X86Section) (a : Demands) (id : bald_i
       | (rename_i h; exact absurd h (no _ (by decide)))
   have pc : ¬s.rtype = bald_elf_types.R_X86_64_PC64 := no _ (by simp only [bald_elf_types.R_X86_64_PC64]; decide)
   unfold X86.full
-  simp only [shared,reject,leaves,weak,l.free,pc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,Bool.false_eq_true,
+  simp only [shared,reject,leaves,weak,free,pc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,Bool.false_eq_true,
     ite_false,ite_true,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame]
   split
   · split

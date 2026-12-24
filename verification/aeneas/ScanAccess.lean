@@ -71,7 +71,7 @@ theorem four (r : bald_elf_abi.Rela) (h : (row r).addend = minusFour) : r.r_adde
   exact (IScalar.eq_equiv_bv_eq _ _).mpr this
 
 /-- In a static link Bald records no demand for an access that the reference rewrites. -/
-theorem access (self : X86) (fixed_ : Fixed self) (s : Full) (text : X86Section)
+theorem access (self : X86) (first_ : self.options.initial_exec = none) (s : Full) (text : X86Section)
     (out : bald_reloc_scan_loop.demands.Demands) (shared : s.cx.shared = false) (wide : s.cx.obj.elf32 = false)
     (even : s.flags.val % 2 = 0) (same : s.rtype.val = (row s.rela).code) (own : Local s.cx.obj s.si)
     (inside : (row s.rela).offset ≤ text.bytes.val.length) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
@@ -90,7 +90,7 @@ theorem access (self : X86) (fixed_ : Fixed self) (s : Full) (text : X86Section)
   have none_ := interposable s even
   have thread := thread_local s own
   unfold X86.scan_tls_need
-  simp only [Full.shared,shared,none_,thread,fixed_.own,core.option.Option.is_some_and,core.option.Option.is_some,Option.isSome_none,
+  simp only [Full.shared,shared,none_,thread,first_,core.option.Option.is_some_and,core.option.Option.is_some,Option.isSome_none,
     core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok]
   unfold Single at single
   rw [← same] at single

@@ -12,8 +12,8 @@ open bald_reloc_scan_loop.demands (Demands)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 theorem Grows.none {a : Demands} {k n : Nat} (h : Honest a) (room : Room a (n + k)) : Grows [] [] k a a := by
-  obtain ⟨g,u,w,n,r⟩ := room
-  exact ⟨h,by simp,by simp,by omega,by omega,by omega,by omega,by omega⟩
+  obtain ⟨g,u,w,n,r,c⟩ := room
+  exact ⟨h,by simp,by simp,by omega,by omega,by omega,by omega,by omega,by omega⟩
 
 theorem Grows.trans {u v : List (Id × ImportKind)} {p q : List GotEntry} {k l : Nat} {a b c : Demands} (x : Grows u p k a b) (y : Grows v q l b c) :
     Grows (u ++ v) (p ++ q) l a c where
@@ -117,8 +117,8 @@ theorem file_notes (x : X86) (cx : FileCx) (plain : cx.has_ifuncs = false) (once
   suffices go : ∀ k, ∀ (i : Std.Usize) a, first.val ≤ i.val → i.val + k = last.val → Honest a → Room a (total rows last.val - total rows i.val) →
       ∃ b, scan_sections_loop1 (target (σ := σ)) cx ⟨i,last⟩ x cx.file cx.shared cx.has_ifuncs places a = ok (x,b,none) ∧
         Grows ((List.range' i.val k).flatMap fun i => whole (rows i) (uses i)) ((List.range' i.val k).flatMap fun i => whole (rows i) (new i)) 0 a b by
-    obtain ⟨g0,u0,w0,n0,r0⟩ := room
-    obtain ⟨c,run,grows⟩ := go (last.val - first.val) first out (Nat.le_refl _) (by omega) honest ⟨by omega,by omega,by omega,by omega,by omega⟩
+    obtain ⟨g0,u0,w0,n0,r0,c0⟩ := room
+    obtain ⟨c,run,grows⟩ := go (last.val - first.val) first out (Nat.le_refl _) (by omega) honest ⟨by omega,by omega,by omega,by omega,by omega,by omega⟩
     refine ⟨c,?_,grows⟩
     unfold scan_sections
     simp only [a,indices,b,once,run,uncurry,Bool.false_eq_true,ite_false,bind_ok,bind_tc_ok]

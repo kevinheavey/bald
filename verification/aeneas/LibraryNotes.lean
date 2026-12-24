@@ -1,4 +1,4 @@
-import OwnSlots
+import FileNotes
 open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_reloc_scan_x86_64.bald_reloc_scan LinkReference.TlsLower
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false
@@ -61,6 +61,10 @@ inductive Exports (cx : FileCx) (text : X86Section) (r : bald_elf_abi.Rela) : Li
   /-- A slot for a symbol of the library's own: an access to a thread-local variable, or a GOT reference that the linker cannot change. -/
   | held {t} : Home cx (row r).symbol → Target cx r t → (row r).code ∈ kept ++ offsets ++ 19 :: 20 :: descriptors →
       ((row r).code ∉ kept → ∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n) → Exports cx text r [] [ownSlot t (row r).code]
+  /-- A load through the GOT of an address of the library's own. `f` is what its instruction allows the linker to do. -/
+  | load {s t x f} : Home cx (row r).symbol → Read cx r s t → s.cx.obj.symbols.val[s.si.val]? = some x → (row r).code ∈ kept ++ relaxed →
+      bald_x86_got_relax.classify_gotpcrel_for s.rtype text.bytes r.r_offset r.r_addend text.executable cx.common.lld = ok f →
+        Exports cx text r [] (gotSlots true s x f t (row r).code)
   /-- A word that the loader fills, or a call through a PLT entry. -/
   | address {g} : Names cx r g → Shared cx g → (row r).code ∈ [1,4,31] → Exports cx text r [(g,if (row r).code = 1 then .AbsRef else .PltCall)] []
   /-- A distance that only GNU mode leaves to the loader. -/
@@ -92,9 +96,9 @@ theorem shared_bits (c : Std.U8) (n : Nat) (absolute : Bool) (is : c.val = Scan.
     exact ⟨by rw [is]; exact (all n h _).1,by rw [masked,is]; exact (all n h _).2⟩
 
 /-- The scan notes what `Exports` says. -/
-theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (absolute : Bool)
+theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (keep : x.options.keep_slots = false) (absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false true true false absolute = ok x.classes)
-    (cx : FileCx) (dso : Dso cx) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
+    (cx : FileCx) (dso : Dso cx) (none_ : cx.common.has_ifuncs = false) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
     (small : shndx.val < 2^32 ∧ count rows < 2^32) (i : Std.Usize) (r : bald_elf_abi.Rela) (lt : i.val < count rows)
     {uses new} (asked : Exports cx text r uses new) : Ready x cx shndx text rows i r uses new 0#usize := by
   obtain ⟨table_,built,looks⟩ := Scan.Classes.every_table false true true absolute
@@ -106,6 +110,7 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     | own _ h => exact .inl h
     | address _ _ h => exact .inl (by revert h; generalize (row r).code = n; revert n; decide)
     | distance _ _ h => exact .inr (.inl h)
+    | load _ _ _ h _ => exact .inr (.inr (by revert h; generalize (row r).code = n; revert n; decide))
     | held _ _ h => exact .inr (.inr (by revert h; generalize (row r).code = n; revert n; decide))
     | slot _ _ h => exact .inr (.inr (by revert h; generalize (row r).code = n; revert n; decide))
   obtain ⟨c,cls,is⟩ := known x cx.obj r (by
@@ -117,12 +122,17 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
   obtain ⟨low,high,bits⟩ := shared_bits c _ absolute is
   have low_ : i.val < 2^32 := by omega
   let z : Site := ⟨cx,shndx,rows,i,r,true⟩
-  refine ⟨⟨c,cls,.inr ⟨some_bits x cx c (bits legal).2,fun a honest r1 r2 r3 => ?_⟩⟩,by cases asked <;> simp,.inl rfl⟩
+  refine ⟨⟨c,cls,.inr ⟨some_bits x cx c (bits legal).2,fun a honest r1 r2 r3 _ => ?_⟩⟩,?_,.inl rfl⟩
+  swap
+  · cases asked with
+    | load => exact gotSlots_few _ _ _ _ _ _
+    | _ => simp
   have weak : weak_without_plt z text = ok false := by
     unfold weak_without_plt
     simp only [Site.shared,z,dso.shared,dso.pic,bind_ok,bind_tc_ok,ite_true]
     repeat' split
     all_goals rfl
+  have noted : Noted c z a a := by unfold Noted; rw [local_call_same a z dso.direct,ite_self]
   cases asked with
   | own home type_ =>
     refine ⟨a,?_,Notes.none honest⟩
@@ -145,16 +155,24 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     obtain ⟨f1,f2⟩ := high wide.1
     obtain ⟨id,run,_⟩ := site_full at_ own c f1 f2 (by rw [vt]; exact wide.2) ⟨small.1,low_⟩ text a
     have need := run (.inl (by rw [cxs]; exact dso.shared))
-    rw [own_full l text a id (by rw [vt]; exact wide.2)] at need
+    rw [own_full l.free text a id (by rw [vt]; exact wide.2)] at need
     obtain ⟨v,is,slot⟩ : ∃ v, v.val = a.got.val ++ [ownSlot _ s.rtype.val] ∧ X86.record_got_need x s text a = ok (.Ok 0#usize,{a with got := v}) := by
       by_cases k : (row r).code ∈ kept
-      · exact own_address l text a r1 (by rw [vt]; exact k)
+      · exact own_address l.target text a r1 (by rw [vt]; exact k)
       · refine own_thread l (by rw [cxs]; exact thread k _ vs) text a r1 ?_
         rw [vt]
         rw [List.append_assoc] at type_
         exact (List.mem_append.mp type_).resolve_left k
     rw [vt] at is
-    exact ⟨{a with got := v},need.trans slot,honest,by simp,is,by simp,by simp,rfl,rfl⟩
+    exact ⟨{a with got := v},need.trans slot,honest,by simp,is,by simp,by simp,⟨rfl,rfl⟩,Nat.le_succ _⟩
+  | load home read at_ type_ use =>
+    obtain ⟨f1,f2⟩ := high (by revert type_; generalize (row r).code = n; revert n; decide)
+    have code_ := read.code
+    obtain ⟨b,run,notes⟩ := got_site (m := x) (z := z) read (home_free dso.known read home) own none_ keep (pic := true)
+      (by rw [show z.cx.shared = true from dso.shared,Bool.or_true]) c f1 f2 at_ text (by rw [code_]; exact type_)
+      (by rw [read.row,read.file]; exact use) ⟨small.1,low_⟩ a honest r1
+    rw [code_] at notes
+    exact ⟨b,run,notes⟩
   | address names bound type_ =>
     obtain ⟨s,at_,l,vt,vs,gi,cxs,_,_,_,j⟩ := reads_shared dso bound z rfl names
     have m : (row r).code ∈ ownTypes ++ distances ∧ (row r).code ≠ 0 := by revert type_; generalize (row r).code = n; revert n; decide
@@ -163,7 +181,7 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     obtain ⟨id,rid⟩ := site_id shndx i small.1 low_
     obtain ⟨b,run,adds⟩ := exported_need x.options l c (by rw [vt]; exact k1) (by rw [vt]; exact type_) text id a honest (by omega)
     refine ⟨b,?_,by rw [vt] at adds; exact adds_notes adds (by simp)⟩
-    exact (need_site x z at_ dso.direct weak j c k2 a rid).trans run
+    exact (need_site x z at_ weak j c k2 noted rid).trans run
   | @distance g names bound type_ gnu stays =>
     obtain ⟨s,at_,l,vt,vs,gi,cxs,_,_,_,j⟩ := reads_shared dso bound z rfl names
     have m : (row r).code ≠ 0 := by revert type_; generalize (row r).code = n; revert n; decide
@@ -180,7 +198,7 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     rw [ite_eq_left w] at need
     obtain ⟨b,run,sites,is,adds⟩ := need
     have n := adds_notes adds (by simp)
-    exact ⟨b,(need_site x z at_ dso.direct weak j c k2 a rid).trans run,n.honest,n.uses,n.got,n.grown,by rw [adds.rest]; simp [is],n.consumed⟩
+    exact ⟨b,(need_site x z at_ weak j c k2 noted rid).trans run,n.honest,n.uses,n.got,n.grown,by rw [adds.rest]; simp [is],n.consumed,n.calls⟩
   | slot names bound type_ read thread =>
     obtain ⟨s,at_,l,vt,vs,gi,cxs,_,fx,i',_⟩ := reads_shared dso bound z rfl names
     obtain ⟨f1,f2⟩ := high (by revert type_; generalize (row r).code = n; revert n; decide)
@@ -194,9 +212,9 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
 
 /-- **A loaded section of a shared library.** The scan accepts it, and asks the loader for exactly the uses of symbols and the GOT slots that `Exports`
 gives its relocations, in their order. -/
-theorem library_section (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (absolute : Bool)
+theorem library_section (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (keep : x.options.keep_slots = false) (absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false true true false absolute = ok x.classes)
-    (cx : FileCx) (dso : Dso cx) (once : cx.common.all_errors = false) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
+    (cx : FileCx) (dso : Dso cx) (none_ : cx.common.has_ifuncs = false) (once : cx.common.all_errors = false) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
     (head : bald_elf_abi.Shdr) (is : cx.obj.sections.val[shndx.val]? = some head) (loaded : head.sh_flags &&& 2#u64 ≠ 0#u64)
     (small : shndx.val < 2^32 ∧ count rows < 2^32) (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry)
     (asked : ∀ (i : Std.Usize) r, Relocations.get rows i = ok (some r) → Exports cx text r (uses i.val) (new i.val))
@@ -208,7 +226,7 @@ theorem library_section (x : X86) (own : x.options.initial_exec = none) (ifuncs 
     by_contra over
     have := (past rows i over).symm.trans here
     simp at this
-  exact exports_ready x own ifuncs absolute table cx dso shndx text rows small i r lt (asked i r here)
+  exact exports_ready x own ifuncs keep absolute table cx dso none_ shndx text rows small i r lt (asked i r here)
 
 #print axioms library_section
 end Scan.Loop

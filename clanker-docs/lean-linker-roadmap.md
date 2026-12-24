@@ -1145,9 +1145,9 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
 **Next**
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
-- `program_section` and `library_section` say what a section of an executable at fixed addresses and of a shared library
-  [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. Next: GOT loads of a shared library for symbols of its own,
-  where the linker may change the code (`classify_exact` in [GotForms](../verification/aeneas/GotForms.lean) says when), then position-independent executables, weak names, and copies and dynamic relocations of symbols that the image defines itself.
+- `program_section` and `library_section` say what a section of an executable and of a shared library
+  [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. Next: position-independent executables
+  with absolute symbols. Then weak names, and copies and dynamic relocations of symbols that the image defines itself.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
   is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in

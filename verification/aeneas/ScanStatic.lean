@@ -51,7 +51,6 @@ structure Program (cx : bald_reloc_scan_loop.FileCx) : Prop where
   wide : cx.obj.elf32 = false
   known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length
   named : ∀ g ∈ cx.globals.val, g.val < cx.common.resolution.globals.val.length
-  direct : cx.common.gnu_hidden_calls = false
 
 /-- No other module takes over the symbol with this place, so its global does not have the flag 1. -/
 def Home (cx : bald_reloc_scan_loop.FileCx) (n : Nat) : Prop := ∀ (si : Std.Usize) g, si.val = n →
@@ -62,6 +61,7 @@ symbol or defines one, so no global has the flags 1 and 8 for that. -/
 structure Closed (cx : bald_reloc_scan_loop.FileCx) : Prop extends Program cx where
   fixed : ∀ f ∈ cx.global_flags.val, f.val % 2 = 0
   own : ∀ f ∈ cx.global_flags.val, f &&& 8#u8 = 0#u8
+  direct : cx.common.gnu_hidden_calls = false
 
 theorem Closed.home {cx : bald_reloc_scan_loop.FileCx} (closed : Closed cx) (n : Nat) : Home cx n :=
   fun _ _ _ _ f is => closed.fixed f (List.mem_of_getElem? is)
@@ -108,12 +108,12 @@ theorem Home.even {cx : bald_reloc_scan_loop.FileCx} {n : Nat} (home : Home cx n
   rw [UScalar.cast_val_eq,← is]
   exact Nat.mod_eq_of_lt (by have := u.hBounds; have : u.val < 2^32 := this; scalar_tac)
 
-theorem flags (cx : bald_reloc_scan_loop.FileCx) (known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length) (g : Option bald_input_types.GlobalId)
-    (own : ∀ x, g = some x → x ∈ cx.globals.val) (home : ∀ x, g = some x → ∀ f, cx.global_flags.val[x.val]? = some f → f.val % 2 = 0) : ∃ f : Std.U8,
-    core.option.Option.map_or scan_tls_call.closure.Insts.CoreOpsFunctionFnOnceTupleGlobalIdU8 g 0#u8 cx.global_flags = ok f ∧
-      f.val % 2 = 0 := by
+/-- What holds of the flags of every global that is named, and of none, holds of the flags that the scan reads. -/
+theorem flag_of (cx : bald_reloc_scan_loop.FileCx) (known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length) (g : Option bald_input_types.GlobalId)
+    (own : ∀ x, g = some x → x ∈ cx.globals.val) (P : Std.U8 → Prop) (zero : P 0#u8) (home : ∀ x, g = some x → ∀ f, cx.global_flags.val[x.val]? = some f → P f) :
+    ∃ f : Std.U8, core.option.Option.map_or scan_tls_call.closure.Insts.CoreOpsFunctionFnOnceTupleGlobalIdU8 g 0#u8 cx.global_flags = ok f ∧ P f := by
   cases g with
-  | none => exact ⟨0#u8,rfl,rfl⟩
+  | none => exact ⟨0#u8,rfl,zero⟩
   | some x =>
     have lt := known x (own x rfl)
     have same : (UScalar.cast .Usize x : Std.Usize).val = x.val := by
@@ -125,6 +125,12 @@ theorem flags (cx : bald_reloc_scan_loop.FileCx) (known : ∀ g ∈ cx.globals.v
     obtain ⟨b,run,is⟩ := Straight.result (Slice.index_usize_spec cx.global_flags (UScalar.cast .Usize x) (by rw [same]; exact lt))
     rw [run,is]
     simp only [same]
+
+theorem flags (cx : bald_reloc_scan_loop.FileCx) (known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length) (g : Option bald_input_types.GlobalId)
+    (own : ∀ x, g = some x → x ∈ cx.globals.val) (home : ∀ x, g = some x → ∀ f, cx.global_flags.val[x.val]? = some f → f.val % 2 = 0) : ∃ f : Std.U8,
+    core.option.Option.map_or scan_tls_call.closure.Insts.CoreOpsFunctionFnOnceTupleGlobalIdU8 g 0#u8 cx.global_flags = ok f ∧
+      f.val % 2 = 0 := by
+  exact flag_of cx known g own (fun f => f.val % 2 = 0) rfl home
 
 /-- This symbol is the function that resolves thread-local accesses. -/
 def Resolver (obj : bald_input_types.ObjectFile) (n : Nat) : Prop := ∃ s, obj.symbols.val[n]? = some s ∧

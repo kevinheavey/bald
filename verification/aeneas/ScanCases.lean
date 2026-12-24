@@ -234,5 +234,11 @@ def ImportLoop := match (bald_reloc_scan_loop.scan_relocations false X86.Insts.B
     (.Full (Slice.from [row 0#u64 2 0#i64] (by simp; scalar_tac))) true (text false) demands).match with
   | .ok (.Ok _,_,_,d) => kinds (ok (.Ok 0#usize,d))
   | _ => none
+/-- The slots of `add x@GOTPCREL(%rip),%rax` and of the same `mov` in a shared library that defines `x` -/
+def ScanOwn := [0x03#u8,0x8b#u8].map fun op => match (X86.site linker 9#u8
+    ⟨{ file with shared := true, globals := Slice.from [0#u32] (by simp; scalar_tac), global_flags := Slice.from [6#u8] (by simp; scalar_tac) },1#usize,.Full (Slice.new _),0#usize,row 3#u64 42 (-4)#i64,true⟩
+    ⟨bytes [0x48#u8,op,0x05#u8,0#u8,0#u8,0#u8,0#u8],true,false⟩ demands).match with
+  | .ok (.Ok _,d) => some d.got.val.length
+  | _ => none
 
 end ScanCases
