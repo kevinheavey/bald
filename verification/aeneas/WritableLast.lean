@@ -148,7 +148,7 @@ theorem key_side (total : Total σ) (s : OutputSection) (sides : Sides s) (sound
       unfold num border; omega
 
 /-- **A loaded section after a writable one is writable too.** -/
-theorem sorted (total : Total σ) (secs : Slice OutputSection) (order out : Slice OutputSectionId)
+theorem written_last (total : Total σ) (secs : Slice OutputSection) (order out : Slice OutputSectionId)
     (ready : ∀ i ∈ order.val, ∃ s, secs.val[i.val]? = some s ∧ Ranked s ∧ Sound s ∧ Usual s)
     (named : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → s.flags &&& 1#u64 ≠ 0#u64 → Named s)
     (sides : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → Sides s)
@@ -182,7 +182,7 @@ theorem sorted (total : Total σ) (secs : Slice OutputSection) (order out : Slic
   simp only [decide_eq_true_eq] at le
   omega
 
-#print axioms sorted
+#print axioms written_last
 
 /-! # The ranks -/
 

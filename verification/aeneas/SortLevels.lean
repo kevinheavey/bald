@@ -264,7 +264,7 @@ theorem key_tells (total : Total σ) (s : OutputSection) (sides : Sides s) (band
         split <;> simp only [shore] <;> omega
 
 /-- **Sections of a level need the same permissions, and data in the file precedes zero-filled memory.** -/
-theorem sorted (total : Total σ) (secs : Slice OutputSection) (order out : Slice OutputSectionId)
+theorem by_level (total : Total σ) (secs : Slice OutputSection) (order out : Slice OutputSectionId)
     (ready : ∀ i ∈ order.val, ∃ s, secs.val[i.val]? = some s ∧ Ranked s ∧ Sound s ∧ Usual s)
     (named : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → s.flags &&& 1#u64 ≠ 0#u64 → Named s)
     (sides : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → Sides s ∧ Ranges s ∧ Fair s)
@@ -308,7 +308,7 @@ theorem sorted (total : Total σ) (secs : Slice OutputSection) (order out : Slic
     have := (x.dry w).mp z
     rw [← e]; omega
 
-#print axioms sorted
+#print axioms by_level
 
 /-! # Phases -/
 
