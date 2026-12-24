@@ -343,7 +343,10 @@ pub(super) fn run<'a>(
                 .then(|| (arch, bald_elf_code_fill::traps(layout.relocation.lld, &section.name)));
             let range = span.range();
             let jobs = &request.plan.jobs[range.clone()];
-            par.iter(jobs).enumerate().for_each_par(|par, (index, job)| {
+            let lengths = jobs.iter().map(|job| job.output.end() - job.output.start());
+            let grain =
+                bald_output_policy::output::PRODUCTION.reused_copy_grain(section.flags & SHF_ALLOC != 0, lengths);
+            par.iter(jobs).with_max_len(grain).enumerate().for_each_par(|par, (index, job)| {
                 prefetch_job_source::<true>(writer.context.files, jobs, index);
                 let gap = request.plan.job_gaps[range.start + index];
                 // SAFETY: validate_jobs and validate_reused_gaps proved the

@@ -1031,7 +1031,7 @@ bald-output-patch-windows = { path = "crates/bald-output-patch-windows", version
 bald-output-patch-write = { path = "crates/bald-output-patch-write", version = "4.0.0" }
 bald-output-plt = { path = "crates/bald-output-plt", version = "20.0.0" }
 bald-output-plt-ppc64 = { path = "crates/bald-output-plt-ppc64", version = "20.0.0" }
-bald-output-policy = { path = "crates/bald-output-policy", version = "3.1.0" }
+bald-output-policy = { path = "crates/bald-output-policy", version = "3.2.0" }
 bald-output-populate = { path = "crates/bald-output-populate", version = "5.0.0" }
 bald-output-prepare = { path = "crates/bald-output-prepare", version = "6.0.0" }
 bald-output-prepare-ranges = { path = "crates/bald-output-prepare-ranges", version = "1.0.0" }

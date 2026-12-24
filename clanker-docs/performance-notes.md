@@ -7033,6 +7033,39 @@ output, which is also the program at `target/<profile>/<name>`: patching
 it in place would change that program during a build, leave it broken if
 the link died, and be refused while it runs.
 
+### Neighbouring heavy debug sections over an old output (2026-12-24)
+
+Helix (60 commits up to its main of 2026-11-30, at Cargo's output paths)
+was the first Rust program whose default links lost to `--no-incremental`:
+10.71 s against 9.54 s. 45 of them fell back to a full link, and the same
+work took either about 155 or about 185 ms. A profile of the replay showed
+one worker applying relocations for 35 ms while the others waited: the
+writer over a reused output shared a section's jobs by count, and Helix's
+largest `.debug_info` jobs lie side by side. `run_fresh` had a guard for
+that. A debug section with a job of 128 KiB or more is now shared one job
+at a time (`reused_copy_grain`), in the comparing writer too.
+
+Paired series, old and new totals of the default links:
+
+| series | old | new | `write` of its fallbacks, mean |
+|---|---:|---:|---:|
+| Helix, 60 | 10.87 s | 9.83 s | -20.5 ms |
+| rust-analyzer, 100 | 15.63 s | 15.87 s | -1.0 ms |
+| ruff, 100 | 4.06 s | 3.94 s | -1.3 ms |
+| CMake, 53 | 4.22 s | 4.29 s | +1.0 ms |
+| llama.cpp, 60 | 4.03 s | 4.05 s | +0.3 ms |
+
+Only Helix's changes; the others' medians are level, and rust-analyzer's
+total moved with three stalls of 33-60 ms outside `write`.
+
+Tried on Helix and not kept:
+
+- **Resting after three refusals instead of five**: 1.043 of the time. It
+  lost 13 of 14 re-placements.
+- **A fresh file instead of the kept copy for a fallback**: a third to a
+  fifth of the page faults, but ruff 93 ms against 87 and rust-analyzer 218
+  against 203 (forced fallbacks).
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

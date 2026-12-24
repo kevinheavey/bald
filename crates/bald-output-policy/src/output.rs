@@ -145,6 +145,19 @@ impl OutputPolicy {
         largest_file_bytes >= self.fine_copy_grain_min_file_bytes
     }
 
+    /// The most neighbouring jobs of one output section, given what each
+    /// writes, that one task takes when they are written over an old output.
+    /// Rayon halves a section's jobs by count: Helix's ten largest
+    /// `.debug_info` jobs lie side by side among thousands of small ones, and
+    /// one task that got them all kept the other workers waiting for 30 ms.
+    /// Loaded sections keep to counting: they have hundreds of thousands of
+    /// jobs of a few hundred bytes.
+    #[inline]
+    pub fn reused_copy_grain(self, loaded: bool, mut lengths: impl Iterator<Item = usize>) -> usize {
+        const HEAVY: usize = 128 << 10;
+        if !loaded && lengths.any(|bytes| bytes >= HEAVY) { 1 } else { usize::MAX }
+    }
+
     /// Split a single retained section only when it is large enough to leave
     /// the rest of the pool idle. Several chunks per worker absorb mmap fault
     /// and writeback skew; the floor prevents scheduler overhead from turning
@@ -242,6 +255,10 @@ mod tests {
         assert_eq!(PRODUCTION.large_section_copy_chunk(4 << 20, || 1), None);
         assert_eq!(PRODUCTION.large_section_copy_chunk(64 << 20, || 8), Some(1 << 20));
         assert_eq!(PRODUCTION.large_section_copy_chunk(256 << 20, || 8), Some(4 << 20));
+        let heavy = [100, 128 << 10, 200];
+        assert_eq!(PRODUCTION.reused_copy_grain(false, heavy.into_iter()), 1);
+        assert_eq!(PRODUCTION.reused_copy_grain(true, heavy.into_iter()), usize::MAX);
+        assert_eq!(PRODUCTION.reused_copy_grain(false, [100, (128 << 10) - 1].into_iter()), usize::MAX);
         assert_eq!(PRODUCTION.partial_writers(12), None);
         assert_eq!(PRODUCTION.partial_writers(13), cfg!(target_os = "linux").then_some(8));
     }
