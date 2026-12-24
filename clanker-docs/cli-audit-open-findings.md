@@ -21,16 +21,8 @@ not only a fix.
   contradict each other.
 - GNU `--subsystem=:6.2` is refused; GNU ld reads the missing number as 0.
   Left: Windows does not run an image of subsystem 0, and ld.lld refuses it.
-- ld.lld `--rpath` with no value is an error; LLD only warns.
-- GNU `-Trodata-segment=3` fails with an internal error about program-header
-  counts; GNU ld warns and links.
-- GNU `-N -pie` is refused even with a script whose `PHDRS` places the headers.
-- A few bad ARM/AArch64 values (`--target2=bogus`) are refused where GNU ld
-  complains and links.
 - Mach-O `-dyld_env =x` is refused. Left: a variable without a name does
   nothing.
-- `-T` script plus a `-b binary` input under `-r` is refused; GNU ld writes
-  the raw bytes.
 
 ## Behaviour that differs silently
 
@@ -39,31 +31,14 @@ not only a fix.
   `--global-base`, `--table-base` and `--lto-O`; refuses `--threads` above
   4096. Mach-O also accepts unknown `-mllvm` options without bitcode. Left:
   no build passes these, and without bitcode Bald loads no LLVM to ask.
-- `--use-blx` does nothing.
-- ld.lld mode accepts GNU-only `-m` emulation names.
 - GNU PE mode accepts ELF-only options without a warning; MinGW GNU ld refuses
   them. Left: refusing would break links that work now.
-- The automatic driver reads Mach-O `-undefined <unknown value>` as GNU `-u`.
-  Left: no linker accepts such a value, and the known ones work.
-- ld.lld mode places `.text` before read-only data by default; LLD 23 puts
-  read-only data first. ld.lld mode never emits `.relro_padding`, adds no
-  linker `.comment` when the inputs have none, and keeps an empty script
-  `.bss` that LLD removes.
-- GNU `-N` layouts place `.data` slightly differently from GNU ld (0x4002c0
-  against 0x4002a8 in one fixture).
-- GNU `-q` drops an empty `.note.GNU-stack`.
-- ld.lld mode accepts `/DISCARD/ : { *(*) }`; LLD refuses it.
-  It does not warn about `-z force-ibt` on AArch64.
-- GNU mode accepts a positional
-  script whose `OUTPUT_ARCH` is another machine; GNU ld refuses it.
 - wasm-ld mode reads only a shared library's interface, so it accepts a damaged
   data section or initializer there; wasm-ld refuses the file. Left: nothing
   of those parts reaches the output.
 - Mach-O: a `.tbd` without `targets`, `archs` or `tbd-version`, and one with
   duplicate keys, is accepted; ld64.lld refuses it. Left: only a hand-made
   file is like that.
-- `-r --orphan-handling=error` lists fewer orphans than the references (same
-  exit status). `--print-gc-sections -r` does not list rela sections.
 - SPARC64's maximum page size differs from LLD's.
 
 ## Build-system integration
@@ -73,28 +48,65 @@ not only a fix.
 
 ## Diagnostics: wording, order and completeness
 
-- Multi-line errors get the `bald:` prefix on their first line only.
-- Several GNU warnings are worded differently: RWX segment, not-in-segment,
-  textrel, `--warn-common` (and its "overriding smaller common" detail),
-  cet-report, orphan, multiple definitions. Prefix order differs too.
 - GNU's "DSO missing from command line" is missing, and a failed link does not
   add "needed by ... not found" to an undefined reference of an object.
-- Under `--error-limit`, warnings promoted by `--fatal-warnings` do not count
-  toward the limit.
-- Only the first missing input is reported (GNU). A code
-  comment says this is deliberate.
-- `-y` misses trace lines with `--wrap` or an unused `--as-needed` library.
 - Mach-O: no "cannot export hidden symbol" warning for a symbol of a
   `-hidden-l` library (the symbol stays hidden, as with ld64.lld); the
   `-application_extension` warning names only the install name; a
   wrong-architecture `-bundle_loader` is an error, where ld64.lld says
   nothing. Left: no output differs in the first two, and the error is the
   more useful answer in the last.
-- lld-link `/time`, `/summary`, `/verbose`, ld.lld `--verbose` and some
-  `--help`/`--version` combinations differ in wording or stream. Left for
-  lld-link: these are for people to read.
-- GNU `-V` lists no emulations, `-t` does not list implicit scripts such as
-  `libc.so`, and `--print-sysroot` ignores a later `--sysroot`.
+- lld-link `/time`, `/summary` and `/verbose` differ in wording or stream.
+  Left: these are for people to read.
+
+## Differences kept in the ELF drivers
+
+Checked again against GNU ld 2.44 and LLD 23, and left for the reason given.
+
+Links:
+
+- `--target2=bogus` stays an error: GNU ld complains and then links with an
+  arbitrary relocation.
+- A `-T` script with only `-b binary` inputs under `-r` stays an error: GNU ld
+  writes the inputs' raw bytes, which no later link can read as an object.
+- `--use-blx` changes nothing. It only lets GNU ld use `blx` on ARMv5 and
+  later; Bald's interworking thunks are correct without it.
+- ld.lld mode accepts the GNU `-m` names (`shlelf`, `m68kelf`,
+  `armelf_linux`) of targets that LLD lacks but Bald links.
+- ld.lld mode accepts `/DISCARD/ : { *(*) }`, which many GNU scripts use. LLD
+  refuses it because the pattern matches its own `.shstrtab`.
+- ld.lld mode does not warn about `-z force-ibt` on AArch64, where it has no
+  effect.
+- GNU mode accepts a positional script whose `OUTPUT_ARCH` is another
+  machine. GNU ld's "cannot represent machine" comes from being built for one
+  target, and Bald is not.
+- The automatic driver reads `-undefined bogus` as GNU's `-u bogus`, as it has
+  not yet seen that the inputs are Mach-O. The link then fails and names
+  `bogus`.
+
+Layout:
+
+- ld.lld mode places `.text` before read-only data, as GNU ld does, and has no
+  `.relro_padding`: both would need a second default section order. It adds no
+  `.comment` when no input has one; that section only names the linker.
+- GNU `-q` drops an empty `.note.GNU-stack`. `PT_GNU_STACK` has its flags.
+
+Reports:
+
+- Undefined symbols, duplicates, `--warn-common`, text relocations,
+  `-z cet-report` and orphans have Bald's own wording. Only the first line of
+  an error has the prefix. The names, places and exit status agree.
+- GNU mode reports only the first missing input. The link fails either way.
+- `-r --orphan-handling=error` does not list `.group` sections, or LLD's
+  `.symtab`, `.strtab` and `.shstrtab`. A group's members are orphans too, so
+  the exit status is the same.
+- `--print-gc-sections -r` in ld.lld mode omits `.eh_frame` and its
+  relocations, and `-y` with `--wrap` omits LLD's `<internal>` references.
+- Warnings that `--fatal-warnings` promotes do not count toward
+  `--error-limit`.
+- ld.lld `--verbose`, `--help` with `--version`, GNU `-V` without the list of
+  emulations, `-t` without implicit scripts, and `--print-sysroot`, which
+  prints the sysroot given before it, serve people rather than build tools.
 
 ## Decided: left as they are
 
