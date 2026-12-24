@@ -193,7 +193,8 @@ fn read_records<const EXPORTS: bool>(
         };
         if let Some(closes) = closes {
             // An untagged `---` is TAPI v1. `--- !tapi-tbd-v2` / `-v3` name
-            // theirs; a bare `--- !tapi-tbd` has it in `tbd-version:` below.
+            // theirs; a bare `--- !tapi-tbd` is version 4 whatever its
+            // `tbd-version:` says, as TAPI reads it.
             let mut tbd_version = if line.contains("!tapi-tbd") { 4 } else { 1 };
             if let Some(v) = line.split("!tapi-tbd-v").nth(1)
                 && let Ok(n) = v.trim().parse::<u32>()
@@ -253,7 +254,7 @@ fn read_records<const EXPORTS: bool>(
                 }
             }
             if let Some(v) = trimmed.strip_prefix("tbd-version:") {
-                document.tbd_version = tbd_unquote(v).parse().ok().context("invalid tbd-version")?;
+                tbd_unquote(v).parse::<u32>().ok().context("invalid tbd-version")?;
             }
             if let Some(v) = trimmed.strip_prefix("targets:").or_else(|| trimmed.strip_prefix("archs:")) {
                 document.live &= policy.matches(v, doc_index);

@@ -246,13 +246,12 @@ pub fn as_json_with_policy(
     let documents = documents(text)?;
     ensure!(!documents.is_empty(), "text stub has no documents");
     let mut libraries = Vec::new();
-    for (index, (node, initial_version)) in documents.into_iter().enumerate() {
+    for (index, (node, format)) in documents.into_iter().enumerate() {
         ensure!(matches!(node.as_ref(), Node::Mapping(_)), "text stub expected document mapping");
-        let format = node
-            .get("tbd-version")
-            .map(|n| n.scalar()?.parse::<u32>().context("invalid tbd-version"))
-            .transpose()?
-            .unwrap_or(initial_version);
+        // As TAPI, which takes any number here, the tag alone says the format.
+        if let Some(version) = node.get("tbd-version") {
+            version.scalar()?.parse::<u32>().context("invalid tbd-version")?;
+        }
         node.validate_keys(format, Ok(Section::Root))?;
         let selected = targets(&node)?;
         let install = node.get("install-name").context("text stub has no install-name")?.scalar()?;
