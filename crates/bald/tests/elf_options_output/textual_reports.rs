@@ -453,3 +453,39 @@ fn a_refused_layout_still_writes_the_gnu_dependency_rule() {
         }
     }
 }
+
+/// ld64.lld's map lists a stub under the dylib it calls into, and the pointer
+/// the stub loads as the linker's own.
+#[test]
+fn macho_map_attributes_stubs_to_their_dylib() {
+    skip_unless!(available("clang"), "skipping: no clang");
+    let case = Case::new();
+    let common = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib"];
+    for (name, text) in
+        [("l", ".globl _l\n_l: ret\n"), ("k", ".globl _k\n_k: ret\n"), ("u", ".globl _u\n_u: b _k\n b _l\n")]
+    {
+        case.write(&format!("{name}.s"), text);
+        let (source, object) = (format!("{name}.s"), format!("{name}.o"));
+        command_in("clang", &case.dir)
+            .args(["-target", "arm64-apple-macos13", "-c", &source, "-o", &object])
+            .checked_output();
+    }
+    let link = |args: &[&str]| {
+        command_in(bald_bfd_executable(), &case.dir)
+            .args(["-flavor", "darwin"])
+            .args(common)
+            .args(args)
+            .checked_output();
+    };
+    link(&["l.o", "-install_name", "l.dylib", "-o", "l.dylib"]);
+    link(&["k.o", "-install_name", "k.dylib", "-o", "k.dylib"]);
+    link(&["u.o", "k.dylib", "l.dylib", "-o", "u.dylib", "-map", "u.map"]);
+    let map = case.read("u.map");
+    let owners = |symbol: &str| -> Vec<&str> {
+        let rows = map.lines().filter(|line| line.ends_with(symbol));
+        rows.map(|line| &line[line.find('[').unwrap()..=line.find(']').unwrap()]).collect()
+    };
+    let listed = |file: &str| map.lines().find(|line| line.ends_with(file)).unwrap().split(']').next().unwrap();
+    assert_eq!(owners(" _k")[0], format!("{}]", listed("k.dylib")), "{map}");
+    assert_eq!(owners(" _l")[0], format!("{}]", listed("l.dylib")), "{map}");
+}

@@ -1,11 +1,11 @@
 use bald_macho_core::{Arch, MachoPlacements, OutSec};
 use bald_macho_dylib::MachoDylib;
-use bald_macho_ids::{AtomId, OutputSectionId};
+use bald_macho_ids::{AtomId, DylibOrdinal, OutputSectionId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
 use bald_macho_names::{NameId, NameTable};
 use rayon::prelude::*;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use std::path::Path;
 
 /// A symbol's address, size, file and name.
@@ -16,6 +16,8 @@ pub struct MapInputs<'a> {
     pub arch: Arch,
     pub objects: &'a [MachoObject<'a>],
     pub dylibs: &'a [MachoDylib],
+    /// The dylib each import is bound to, in `dylibs`' order.
+    pub import_ordinals: &'a FxHashMap<NameId, DylibOrdinal>,
     pub out_secs: &'a [OutSec],
     pub sec_order: &'a [OutputSectionId],
     pub placements: &'a MachoPlacements,
@@ -41,6 +43,7 @@ pub fn render_map(par: &bald_par::Par, inputs: &MapInputs<'_>) -> String {
         arch,
         objects,
         dylibs,
+        import_ordinals,
         out_secs,
         sec_order,
         placements,
@@ -192,53 +195,46 @@ pub fn render_map(par: &bald_par::Par, inputs: &MapInputs<'_>) -> String {
             String::from_utf8_lossy(&names[symbol.name]).into_owned(),
         ));
     }
-    // The first dylib that exports each imported name.
-    let mut owners: HashMap<&[u8], Option<usize>> = [stub_names, got_names, local_got_names, tlvp_names]
-        .into_iter()
-        .flatten()
-        .map(|&name| (&names[name], None))
-        .collect();
-    for (index, dylib) in dylibs.iter().enumerate() {
-        for symbol in &dylib.exports {
-            if let Some(owner) = owners.get_mut(symbol.as_slice()) {
-                owner.get_or_insert(objects.len() + index + 1);
-            }
-        }
-    }
-    let owner = |name: NameId| owners.get(&names[name]).copied().flatten().unwrap_or(0);
+    // As in ld64.lld, a stub is its import's dylib's, and the pointers are
+    // the linker's.
+    let stub_owner = |name: NameId| {
+        let ordinal = import_ordinals.get(&name).and_then(|ordinal| usize::try_from(ordinal.raw()).ok());
+        ordinal.filter(|ordinal| (1..=dylibs.len()).contains(ordinal)).map_or(0, |ordinal| objects.len() + ordinal)
+    };
     for section in out_secs {
-        let (slots, prefix, width): (Vec<NameId>, &str, u64) =
-            match bald_macho_types::SectionKind::of(&section.sectname) {
-                bald_macho_types::SectionKind::Stubs => (stub_names.to_vec(), "", u64::from(section.reserved2).max(1)),
-                bald_macho_types::SectionKind::Got => {
-                    (got_names.iter().chain(local_got_names).copied().collect(), "non-lazy-pointer-to-local: ", 8)
-                }
-                bald_macho_types::SectionKind::ThreadPtrs => (tlvp_names.to_vec(), "thread-local-pointer: ", 8),
-                bald_macho_types::SectionKind::UnwindInfo if section.extent.visible() != 0 => {
-                    others.push((section.addr, section.extent.visible(), 0, "compact unwind info".into()));
-                    continue;
-                }
-                bald_macho_types::SectionKind::StubHelper if section.extent.visible() != 0 => {
-                    others.push((section.addr, section.extent.visible(), 0, "stub helper".into()));
-                    continue;
-                }
-                bald_macho_types::SectionKind::CompactUnwind
-                | bald_macho_types::SectionKind::EhFrame
-                | bald_macho_types::SectionKind::ObjcImageInfo
-                | bald_macho_types::SectionKind::ModInitFunc
-                | bald_macho_types::SectionKind::ModTermFunc
-                | bald_macho_types::SectionKind::InitOffsets
-                | bald_macho_types::SectionKind::CgProfile
-                | bald_macho_types::SectionKind::StubHelper
-                | bald_macho_types::SectionKind::ObjcStubs
-                | bald_macho_types::SectionKind::UnwindInfo
-                | bald_macho_types::SectionKind::Other => continue,
-            };
+        let kind = bald_macho_types::SectionKind::of(&section.sectname);
+        let stubs = matches!(kind, bald_macho_types::SectionKind::Stubs);
+        let (slots, prefix, width): (Vec<NameId>, &str, u64) = match kind {
+            bald_macho_types::SectionKind::Stubs => (stub_names.to_vec(), "", u64::from(section.reserved2).max(1)),
+            bald_macho_types::SectionKind::Got => {
+                (got_names.iter().chain(local_got_names).copied().collect(), "non-lazy-pointer-to-local: ", 8)
+            }
+            bald_macho_types::SectionKind::ThreadPtrs => (tlvp_names.to_vec(), "thread-local-pointer: ", 8),
+            bald_macho_types::SectionKind::UnwindInfo if section.extent.visible() != 0 => {
+                others.push((section.addr, section.extent.visible(), 0, "compact unwind info".into()));
+                continue;
+            }
+            bald_macho_types::SectionKind::StubHelper if section.extent.visible() != 0 => {
+                others.push((section.addr, section.extent.visible(), 0, "stub helper".into()));
+                continue;
+            }
+            bald_macho_types::SectionKind::CompactUnwind
+            | bald_macho_types::SectionKind::EhFrame
+            | bald_macho_types::SectionKind::ObjcImageInfo
+            | bald_macho_types::SectionKind::ModInitFunc
+            | bald_macho_types::SectionKind::ModTermFunc
+            | bald_macho_types::SectionKind::InitOffsets
+            | bald_macho_types::SectionKind::CgProfile
+            | bald_macho_types::SectionKind::StubHelper
+            | bald_macho_types::SectionKind::ObjcStubs
+            | bald_macho_types::SectionKind::UnwindInfo
+            | bald_macho_types::SectionKind::Other => continue,
+        };
         for (index, name) in slots.into_iter().enumerate() {
             others.push((
                 section.addr + index as u64 * width,
                 width,
-                owner(name),
+                if stubs { stub_owner(name) } else { 0 },
                 format!("{prefix}{}", String::from_utf8_lossy(&names[name])),
             ));
         }

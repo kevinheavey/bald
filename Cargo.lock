@@ -13930,6 +13930,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
  "tempfile",
 ]
 

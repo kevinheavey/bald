@@ -80,9 +80,6 @@ not only a fix.
   invalid, which is when a reproducer is wanted. Needs a restructure.
 - Mach-O `-dependency_info` uses absolute paths and is not written when the
   link fails.
-- Mach-O map files list stubs under `[  0]` instead of their dylib (the
-  dylib's export list is emptied before the map is written), and list dylibs
-  after objects instead of in command-line order.
 - ld64.lld `-object_path_lto` names ThinLTO objects `DIR/0.o`, where ld64.lld
   writes `DIR/<task>.arm64.lto.o`.
 - `--print-dylib-search` drops lines silently when stdout fails.
@@ -125,6 +122,8 @@ leave it.
   one. Make and Ninja read both spellings of a path as the same file. LLD's
   unescaped target names two targets, and its rule misses an edit to a member
   that the archive's own file does not show.
+- Mach-O map files list all objects and then all dylibs, where ld64.lld keeps
+  command-line order. Only the numbers differ, and each names the right file.
 
 ## Policy questions
 
