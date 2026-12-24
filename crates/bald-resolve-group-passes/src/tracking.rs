@@ -2,7 +2,8 @@ use super::{GroupPasses, dense::DensePasses};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_resolve_extract_types::ExtractionInput;
-use bald_resolve_group_growing::GrowingPasses;
+use bald_resolve_group_growing::eager::collect_where;
+use bald_resolve_group_growing::{EagerName, GrowingPasses};
 use bald_resolve_group_queries as queries;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_scan_order::Visit;
@@ -39,18 +40,21 @@ impl<'link> GroupTracking<'link> {
             self.0 = Mode::Inactive;
             return;
         }
-        let mut base = GroupPasses::default();
         self.0 = if lazy.is_partitioned() {
-            base.seed(par, files, lazy.order(), &[], Some(keys), rename);
             if lazy.filters_definitions() && lazy.name_key_bound() >= 1 << 17 {
-                Mode::Growing(Box::new(GrowingPasses::new(par, keys, base.eager, roots, lazy)))
+                let keep = |name: &EagerName<'_>| lazy.may_query(name.confirm);
+                let eager = collect_where(par, files, lazy.order(), Some(keys), rename, &keep);
+                Mode::Growing(Box::new(GrowingPasses::new(par, keys, eager, roots, lazy)))
             } else {
-                let names = queries::collect(par, files, lazy, keys, rename);
-                let mut dense = DensePasses::new(par, keys, names, base.eager, roots);
+                let names = queries::collect(par, files, lazy, keys, rename).number();
+                let keep = |name: &EagerName<'_>| names.find(name.confirm, name.bytes).is_some();
+                let eager = collect_where(par, files, lazy.order(), Some(keys), rename, &keep);
+                let mut dense = DensePasses::new(par, keys, names, eager, roots);
                 dense.prepare(par, files, rename);
                 Mode::Dense(Box::new(dense))
             }
         } else {
+            let mut base = GroupPasses::default();
             base.seed(par, files, lazy.order(), roots, None, rename);
             Mode::All(base)
         };

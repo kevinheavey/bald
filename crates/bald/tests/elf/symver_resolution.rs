@@ -47,7 +47,7 @@ fn definition(t: &mut TestDir, name: &str, binding: &str, version: &str, value: 
 
 #[test]
 fn gc_follows_version_aliases_and_their_transitive_references() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let implementation = t.object(
         "implementation.s",
         ".section .text.impl,\"ax\",@progbits\n.globl impl\n.type impl,@function\n\
@@ -146,7 +146,7 @@ fn hidden_version_alias_stays_local_under_interposition() {
 
 #[test]
 fn version_alias_cannot_hide_a_tls_type_mismatch() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let version = definition(&mut t, "version.s", "globl", "@@V1", 42);
     let reference = t.object("tls.s", ".text\n.globl _start\n_start: mov foo@tpoff,%eax\n.type foo,@tls_object\n");
     let (_, result) = link(&t, &[&reference, &version], &[]);
@@ -231,7 +231,7 @@ fn explicit_and_default_definitions_of_one_version_obey_gnu_precedence() {
 
 #[test]
 fn plain_definitions_before_and_after_a_weak_default_bind_in_order() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let default = definition(&mut t, "default.s", "weak", "@@V1", 42);
     for explicit_binding in ["globl", "weak"] {
         let explicit = definition(&mut t, "explicit.s", explicit_binding, "@V1", 7);
@@ -267,7 +267,7 @@ fn plain_definitions_before_and_after_a_weak_default_bind_in_order() {
 
 #[test]
 fn lld_keeps_explicit_and_default_definitions_independent() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let linker = bald_as(t.dir.path(), "ld.lld");
     let default = definition(&mut t, "default.s", "globl", "@@V1", 42);
     let explicit = definition(&mut t, "explicit.s", "globl", "@V1", 7);
@@ -281,7 +281,7 @@ fn lld_keeps_explicit_and_default_definitions_independent() {
 
 #[test]
 fn muldefs_allows_two_default_versions_and_keeps_input_order() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let first = definition(&mut t, "first.s", "globl", "@@V1", 42);
     let second = definition(&mut t, "second.s", "globl", "@@V2", 7);
     let start = entry(&mut t, false);

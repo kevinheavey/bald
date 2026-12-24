@@ -57,10 +57,10 @@ before the first resolver starts.
 
 ## Executing the reference writer's resolvers
 
-The [reference link command](link-dynamic.md#gnu-indirect-functions)
-also admits groups with an external C startup ABI or a supplied host
-scope. The [adapter](../verification/LinkReferenceDynamicResolverExecution.lean)
-takes the reference layout and checked application relocations, runs
+[`SystemLinkRunMain resolves`](link-dynamic.md#gnu-indirect-functions)
+runs the resolvers of a planned link and its libraries, also with
+an external C library or a supplied host scope. The [adapter](../verification/LinkReferenceDynamicResolverExecution.lean)
+takes the file and its checked relocations, runs
 the eager installer, and rebuilds the same group using its computed
 answers. Host relocations, external startup words and the three
 loader-owned GOT words have unknown live values. Accesses to those
@@ -68,14 +68,14 @@ ranges fail. Ordinary host data starts at the supplied mapped bytes.
 
 * [Execution proofs](../verification/LinkReferenceDynamicResolverExecutionProofs.lean)
   give the actual eager prefix, the selected resolver's instruction
-  path and the RAX used in its stored value. `localSlot` starts from a
-  writer slot. `namedSlot` uses the selected versioned symbol and also
+  path and the RAX used in its stored value. `irelativeSlot` starts from an
+  IRELATIVE relocation. `namedSlot` uses the selected versioned symbol and also
   handles deferred sites. A hit uses the first call's target.
 * [Demand proofs](../verification/LinkReferenceDynamicResolverDemandProofs.lean)
   show that the slot cache and the byte contents of **all** relocation
   sites agree with the reference loader after every successful history.
   A cache miss retains the resolver's other effects. Cache hits leave
-  the entire session unchanged. With `--bind-not`, `uncachedAt`
+  the entire session unchanged. With `--uncached`, `uncachedAt`
   recovers an instruction path for each occurrence, even at a repeated
   site. The next resolver receives the preceding execution's final
   memory. `noInstalls` keeps every relocation word at its startup

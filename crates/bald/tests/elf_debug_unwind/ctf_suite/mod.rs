@@ -185,7 +185,7 @@ fn check_directory(test: &str, run: impl FnOnce(&Path) -> Result<()>) {
     let work = work.canonicalize().unwrap();
     match run(&work) {
         Ok(()) => {}
-        Err(Failure::Unavailable(reason)) => eprintln!("skipping CTF {test}: {reason}"),
+        Err(Failure::Unavailable(reason)) => eprintln!("skipping: CTF {test}: {reason}"),
         Err(Failure::Check(error)) => {
             if location.is_none() {
                 let _ = temp.keep();

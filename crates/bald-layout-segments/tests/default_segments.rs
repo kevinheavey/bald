@@ -1,6 +1,6 @@
 //! The default layout has its own loop. It must group like the one for scripts and placed sections.
 use bald_args_elf::Magic;
-use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
+use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_segments::build_load_segments;
 use bald_test_support_output_section::section;
@@ -45,4 +45,32 @@ fn an_option_that_places_no_section_changes_no_load() {
         }
     }
     assert_eq!(groups, (0..=4).collect());
+}
+
+#[test]
+fn an_empty_section_of_code_makes_no_data_executable() {
+    let code = |size| section(b".text", SHF_ALLOC | SHF_EXECINSTR, SHT_PROGBITS, size, 1, 0);
+    let order: Vec<_> = (0..3).map(OutputSectionId::from_u32).collect();
+    // GNU ld merges the three for -z noseparate-code, -n and -N.
+    for (magic, writable) in [(Magic::Normal, 0), (Magic::NMagic, SHF_WRITE), (Magic::OMagic, SHF_WRITE)] {
+        let flags = |size| {
+            let constant = section(b".rodata", SHF_ALLOC, SHT_PROGBITS, 8, 8, 0);
+            let data = section(b".own", SHF_ALLOC | writable, SHT_PROGBITS, 8, 8, 0);
+            let (segments, _) = build_load_segments(
+                &bald_args_diagnostics::Diagnostics::default(),
+                &[constant, code(size), data],
+                &order,
+                (magic, Arch::Aarch64, false),
+                false,
+                0x1000,
+                &[],
+                (false, false, false),
+                (false, None, true, 0x400000),
+            );
+            assert_eq!(segments.len(), 1, "{magic:?}");
+            segments[0].flags
+        };
+        let readable = if writable == 0 { PF_R } else { PF_R | PF_W };
+        assert_eq!((flags(0), flags(4)), (readable, readable | PF_X), "{magic:?}");
+    }
 }

@@ -5,40 +5,88 @@ use bald_pe_definition::parse_module_definition;
 use bald_pe_definition_types::ModuleDefinition;
 use bald_pe_export_request::ExportRequest;
 
-fn commands(data: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+/// The pieces GNU ld cuts a `.drectve` section into: each option, or text
+/// that is none, up to the next option, line or NUL.
+fn pieces(data: &[u8]) -> impl Iterator<Item = &[u8]> {
     let mut offset = 0;
     std::iter::from_fn(move || {
-        loop {
-            while offset < data.len() && (data[offset].is_ascii_whitespace() || data[offset] == 0) {
-                offset += 1;
-            }
-            if offset == data.len() {
-                return None;
-            }
-            let start = offset;
+        while offset < data.len() && (data[offset].is_ascii_whitespace() || data[offset] == 0) {
             offset += 1;
-            while offset < data.len()
-                && data[offset] != 0
-                && data[offset] != b'\n'
-                && !(data[offset] == b'-' && data[offset - 1].is_ascii_whitespace())
-            {
-                offset += 1;
-            }
-            let end = offset;
-            if data.get(offset) == Some(&0) {
-                offset += 1;
-            }
-            if data[start] != b'-' {
-                continue;
-            }
-            let text = &data[start + 1..end];
-            let key_end = text.iter().position(|b| !b.is_ascii_alphabetic()).unwrap_or(text.len());
-            if !matches!(text.get(key_end), Some(b':' | b' ')) {
-                continue;
-            }
-            return Some((&text[..key_end], text[key_end + 1..].trim_ascii()));
         }
+        if offset == data.len() {
+            return None;
+        }
+        let start = offset;
+        offset += 1;
+        loop {
+            match memchr::memchr3(b'-', b'\n', 0, &data[offset..]) {
+                None => offset = data.len(),
+                Some(next) => {
+                    offset += next;
+                    if data[offset] == b'-' && !data[offset - 1].is_ascii_whitespace() {
+                        offset += 1;
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+        Some(&data[start..offset])
     })
+}
+
+/// A piece's option name and value, if GNU ld could read it as an option.
+fn command(piece: &[u8]) -> Option<(&[u8], &[u8])> {
+    let text = piece.strip_prefix(b"-")?;
+    let key_end = text.iter().position(|b| !b.is_ascii_alphabetic() && *b != b'-').unwrap_or(text.len());
+    matches!(text.get(key_end), Some(b':' | b' ')).then(|| (&text[..key_end], text[key_end + 1..].trim_ascii()))
+}
+
+fn commands(data: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    pieces(data).filter_map(command)
+}
+
+/// Report each piece of the object's `.drectve` sections that GNU ld warns
+/// about: one that is none of its options, or whose value it cannot parse.
+pub fn unrecognized(object: &CoffObject<'_>, mut report: impl FnMut(&[u8])) {
+    for piece in object.raw_directives().flat_map(pieces) {
+        if !command(piece).is_some_and(|(key, value)| accepted(&object.name, key, value)) {
+            report(piece);
+        }
+    }
+}
+
+/// Whether GNU ld's DEF grammar takes `value` after the option `key`.
+fn accepted(object: &str, key: &[u8], value: &[u8]) -> bool {
+    let parses = |statement: &[u8]| {
+        parse_module_definition(object, &[statement, value, b"\n"].concat(), true)
+            .map_or_else(|error| bald_pe_definition::invalid_export_ordinal(&error), |_| true)
+    };
+    match key {
+        b"export" => {
+            bald_pe_definition::simple_gnu_export(object, value).is_some_and(|export| export.is_ok())
+                || parses(b"EXPORTS\n")
+        }
+        b"stack" => parses(b"STACKSIZE "),
+        b"heap" => parses(b"HEAPSIZE "),
+        b"aligncomm" => value.iter().rposition(|&byte| byte == b',').is_some_and(|comma| {
+            let log2 = std::str::from_utf8(value[comma + 1..].trim_ascii()).unwrap_or_default();
+            let (number, rest) = bald_args_spelling::numbers::strtoul(log2);
+            !value[..comma].trim_ascii().is_empty() && number.is_some() && rest.is_empty()
+        }),
+        b"exclude-symbols" => {
+            !value.is_empty()
+                && !value.starts_with(b",")
+                && !value.ends_with(b",")
+                && memchr::memmem::find(value, b",,").is_none()
+        }
+        // SECTIONS: a name, which cannot start with a dot, and its attributes.
+        b"attr" => {
+            let name = value.iter().position(u8::is_ascii_whitespace).map(|end| &value[..end]);
+            name.is_some_and(|name| !name.starts_with(b".") && !name.contains(&b','))
+        }
+        _ => false,
+    }
 }
 
 /// GNU's parser retains exports emitted before a corrupt attribute tail.

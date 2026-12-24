@@ -107,6 +107,10 @@ impl<'a> NativeSymbols<'a> {
         self.definitions.get(name).is_some_and(|definition| keep_commons || definition.rank != RANK_COMMON)
     }
 
+    fn provides(&self, name: &[u8]) -> bool {
+        self.defines(name, true) || self.dynamic.contains(name)
+    }
+
     /// Native COMMON names still eligible for a GNU shared-library rescan.
     pub fn common_definitions(&self) -> impl Iterator<Item = &'a [u8]> {
         self.definitions
@@ -490,7 +494,8 @@ fn settle(
             if definition.rank != rank || rank == RANK_COMMON {
                 return definition.rank > rank;
             }
-            definition.position.before(claimed[claim].position)
+            // One input holds both only after a mixed `ld -r`; its native part goes first, as for COMDAT groups.
+            !claimed[claim].position.before(definition.position)
         });
         let winner = if native_wins {
             Winner::Native
@@ -651,6 +656,12 @@ pub fn build_resolutions<'a>(
                 .iter()
                 .enumerate()
                 .map(|(index, symbol)| {
+                    // GNU ld leaves a discarded member that the kept group lacks undefined; GCC then keeps this copy.
+                    let lost = !options.lld && options.comdats.is_some_and(|groups| groups.ir_lost(claim, index));
+                    let name = lookup_name(&symbol.name, options.lld);
+                    if lost && !file.probed() && !winners.contains_key(name) && !native.provides(name) {
+                        return LDPR_UNDEF;
+                    }
                     let at = (claim, index, file.excluded);
                     resolve_one(symbol, at, claimed, &winners, native, options, &visibility)
                 })
@@ -709,7 +720,8 @@ fn resolve_one(
         LDPK_UNDEF | LDPK_WEAKUNDEF => match winner {
             Some(Winner::Native) => LDPR_RESOLVED_EXEC,
             Some(Winner::Dynamic) => LDPR_RESOLVED_DYN,
-            None if native.redefined.contains(lookup) => LDPR_RESOLVED_EXEC,
+            // A weak `__real_` may stay undefined; codegen must not reach it PC-relatively.
+            None if symbol.kind == LDPK_UNDEF && native.redefined.contains(lookup) => LDPR_RESOLVED_EXEC,
             Some(Winner::Ir(owner, _)) if claimed[owner].id.owner != claimed[claim].id.owner => LDPR_RESOLVED_EXEC,
             Some(Winner::Ir(..)) => LDPR_RESOLVED_IR,
             None if native.definitions.contains_key(lookup) => LDPR_RESOLVED_EXEC,

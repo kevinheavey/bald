@@ -19,6 +19,26 @@ private def parts (b : ByteArray) (kind : Nat) : List (List Nat × Nat × Nat) :
       some (View.text b (names+number b p 4),number b (p+16) 8,number b (p+32) 8)
     else none
 
+/-- Rust's compiler reads the metadata of a library from a section that no loader maps. It has
+to be there, as in the inputs. -/
+def metadata (x : Image) (b : ByteArray) : Result Unit := do
+  let name := ".rustc"
+  let own := x.plan.link.source.files.toList.flatMap fun f => (f.sections.toList.filter fun d =>
+    d.name == name && !d.alloc && d.size != 0)
+  if own.isEmpty then return
+  let start := number b 40 8
+  let names := number b (start+64*number b 62 2+24) 8
+  let some p := (List.range (number b 60 2)).findSome? fun i =>
+    let p := start+64*i
+    if start != 0 && View.text b (names+number b p 4) == letters name then some p else none | throw s!"missing ({name})"
+  let first := number b (p+24) 8
+  let mut at_ := 0
+  for d in own do
+    at_ := alignUp at_ d.align
+    require (d.data.size == d.size && (b.extract (first+at_) (first+at_+d.size)).data == d.data.data &&
+      at_+d.size ≤ number b (p+32) 8) s!"changed contents of ({name})"
+    at_ := at_+d.size
+
 /-- The bounds of the relocations that a program without a dynamic section applies itself. -/
 def startup (b : ByteArray) : Result (Option (Nat × Nat)) := do
   let headers := (List.range (number b 56 2)).map fun i => number b (number b 32 8+56*i) 4

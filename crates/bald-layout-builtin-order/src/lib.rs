@@ -11,29 +11,32 @@ pub fn sort<const LLD: bool>(
     insert_relro_now: Option<bool>,
     machine: u16,
 ) {
-    if !LLD && let Some(now) = insert_relro_now {
-        let arch = bald_elf_types::Arch::from_machine(machine);
-        order.sort_by_key(|&id| {
-            let section = &outsecs[id];
-            let key = key_for::<LLD>(section, machine);
-            let statement =
-                arch.and_then(|arch| bald_layout_insert_contract::bounds::orphan_host(section, arch)).map_or_else(
-                    || {
-                        bald_layout_insert_contract::target_order(
-                            arch.unwrap_or(bald_elf_types::Arch::X86_64),
-                            Some(now),
-                            &section.name,
-                            section.flags,
-                            section.sh_type,
-                        )
-                    },
-                    |host| bald_layout_insert_contract::default_order(host, section.flags, section.sh_type),
-                );
-            (section.flags & SHF_ALLOC == 0, statement, key)
-        });
-    } else {
-        order.sort_by_key(|&id| key_for::<LLD>(&outsecs[id], machine));
+    match insert_relro_now {
+        Some(now) if !LLD => sort_inserted(outsecs, order, now, machine),
+        _ => order.sort_by_key(|&id| key_for::<LLD>(&outsecs[id.index()], machine)),
     }
+}
+
+fn sort_inserted(outsecs: &[OutputSection], order: &mut [OutputSectionId], now: bool, machine: u16) {
+    let arch = bald_elf_types::Arch::from_machine(machine);
+    order.sort_by_key(|&id| {
+        let section = &outsecs[id];
+        let key = key_for::<false>(section, machine);
+        let statement =
+            arch.and_then(|arch| bald_layout_insert_contract::bounds::orphan_host(section, arch)).map_or_else(
+                || {
+                    bald_layout_insert_contract::target_order(
+                        arch.unwrap_or(bald_elf_types::Arch::X86_64),
+                        Some(now),
+                        &section.name,
+                        section.flags,
+                        section.sh_type,
+                    )
+                },
+                |host| bald_layout_insert_contract::default_order(host, section.flags, section.sh_type),
+            );
+        (section.flags & SHF_ALLOC == 0, statement, key)
+    });
 }
 
 /// Rank of `.eh_frame` and its neighbours in the read-only data.
@@ -49,42 +52,47 @@ fn key<const LLD: bool>(s: &OutputSection) -> (u32, bool, u8) {
     {
         return (rank, nobits, tie);
     }
-    let gnu_nobits_orphan = !LLD
-        && nobits
-        && s.flags & (SHF_ALLOC | SHF_TLS) == SHF_ALLOC
-        && !bald_layout_default_names::named_by_default_script(&s.name);
-    let rank = if gnu_nobits_orphan {
-        40
-    } else if LLD && s.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE {
-        match s.sh_type {
-            bald_elf_types::SHT_PREINIT_ARRAY => 31,
-            bald_elf_types::SHT_INIT_ARRAY => 32,
-            bald_elf_types::SHT_FINI_ARRAY => 33,
-            _ => u32::from(s.rank),
-        }
-    } else {
-        u32::from(s.rank)
-    };
-    let tie = if gnu_nobits_orphan {
+    if !LLD && gnu_nobits_orphan(s) {
         // GNU anchors all non-TLS NOBITS orphans after default .bss, then
         // preserves encounter order across read-only and writable orphans.
-        1
-    } else if !LLD && s.flags & SHF_ALLOC == 0 {
-        bald_gnu_default_order::nonalloc_tie(&s.name)
-    } else if !LLD && rank == 27 {
-        match s.name.as_ref() {
-            b".rodata" => 0,
-            b".rodata1" => 2,
-            b".sdata2" => 3,
-            b".sbss2" => 4,
-            b".ARM.extab" => 5,
-            b".ARM.exidx" => 6,
-            _ => 1,
-        }
-    } else {
-        abi_tie_rank::<LLD>(s)
+        return (40, nobits, 1);
+    }
+    let rank = if LLD { lld_rank(s) } else { u32::from(s.rank) };
+    (rank, nobits, if LLD { abi_tie_rank::<true>(s) } else { gnu_tie(s, rank) })
+}
+
+fn gnu_nobits_orphan(s: &OutputSection) -> bool {
+    s.sh_type == SHT_NOBITS
+        && s.flags & (SHF_ALLOC | SHF_TLS) == SHF_ALLOC
+        && !bald_layout_default_names::named_by_default_script(&s.name)
+}
+
+fn lld_rank(s: &OutputSection) -> u32 {
+    let array = match s.sh_type {
+        bald_elf_types::SHT_PREINIT_ARRAY => 31,
+        bald_elf_types::SHT_INIT_ARRAY => 32,
+        bald_elf_types::SHT_FINI_ARRAY => 33,
+        _ => return u32::from(s.rank),
     };
-    (rank, nobits, tie)
+    if s.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE { array } else { u32::from(s.rank) }
+}
+
+fn gnu_tie(s: &OutputSection, rank: u32) -> u8 {
+    if s.flags & SHF_ALLOC == 0 {
+        return bald_gnu_default_order::nonalloc_tie(&s.name);
+    }
+    if rank != 27 {
+        return abi_tie_rank::<false>(s);
+    }
+    match s.name.as_ref() {
+        b".rodata" => 0,
+        b".rodata1" => 2,
+        b".sdata2" => 3,
+        b".sbss2" => 4,
+        b".ARM.extab" => 5,
+        b".ARM.exidx" => 6,
+        _ => 1,
+    }
 }
 
 /// The read-only unwind tables' order. GNU ld 2.44's default script lists
@@ -124,6 +132,9 @@ fn abi_tie_rank<const LLD: bool>(section: &OutputSection) -> u8 {
         b".got" => 1,
         b".got2" => 2,
         b".toc" => 3,
+        // glibc's dladdr takes a function's address for a descriptor's only
+        // where that is above `.dynamic`.
+        b".opd" if !LLD => 4,
         // lld makes its build ID, memtag, package and property notes after
         // every input section, in that order. Input package notes retain
         // their input order; the property note is last, so a
@@ -134,11 +145,15 @@ fn abi_tie_rank<const LLD: bool>(section: &OutputSection) -> u8 {
     }
 }
 
+fn ifunc_slots(name: &[u8]) -> bool {
+    matches!(name, b".igot" | b".igot.plt")
+}
+
 fn key_for<const LLD: bool>(section: &OutputSection, machine: u16) -> (u32, bool, u8) {
     let (rank, nobits, mut tie) = key::<LLD>(section);
     // Small-PIC loads address resolver slots from Page(.got) with an
     // unsigned displacement: even a multi-page .igot must follow .got.
-    if machine == bald_elf_types::EM_AARCH64 && rank == 34 && matches!(section.name.as_ref(), b".igot" | b".igot.plt") {
+    if machine == bald_elf_types::EM_AARCH64 && rank == 34 && ifunc_slots(&section.name) {
         tie = 2;
     }
     (bald_layout_default_names::small_rank(&section.name, machine, LLD, rank), nobits, tie)
@@ -178,15 +193,16 @@ pub fn sort_lld(
 ) {
     let wax = !headerless
         && order.iter().any(|&id| {
-            sections[id].flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR) == SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR
+            sections[id.index()].flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR)
+                == SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR
         });
-    let tail = order.iter().any(|&id| sections[id].is_nobits() && relro(&sections[id]));
+    let tail = order.iter().any(|&id| sections[id.index()].is_nobits() && relro(&sections[id.index()]));
     if !wax && !tail {
         sort::<true>(sections, order, None, machine);
         return;
     }
     let key = |id: OutputSectionId| {
-        let section = &sections[id];
+        let section = &sections[id.index()];
         let mut key = key_for::<true>(section, machine);
         if wax && section.flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR) == SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR {
             key.0 = 27 * 4;
@@ -197,7 +213,7 @@ pub fn sort_lld(
         order.sort_by_key(|&id| key(id));
     } else {
         order.sort_by_key(|&id| {
-            let section = &sections[id];
+            let section = &sections[id.index()];
             let key = key(id);
             if section.flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR) == SHF_ALLOC | SHF_WRITE && relro(section) {
                 (30 * 4, section.is_nobits(), key)
@@ -210,7 +226,7 @@ pub fn sort_lld(
 
 /// Place read-only bytes with the headers before an execute-only LOAD.
 pub fn sort_execute_only(sections: &[OutputSection], order: &mut [OutputSectionId]) {
-    if !order.iter().any(|&id| sections[id].perm_for(true) == bald_elf_types::PF_X) {
+    if !order.iter().any(|&id| sections[id.index()].perm_for(true) == bald_elf_types::PF_X) {
         return;
     }
     sort_read_only_first(sections, order);
@@ -237,7 +253,7 @@ pub fn sort_headerless(sections: &[OutputSection], order: &mut [OutputSectionId]
 /// must not discover the unwind tables through a later alias of the RX page.
 pub fn sort_read_only_first(sections: &[OutputSection], order: &mut [OutputSectionId]) {
     order.sort_by_key(|&id| {
-        let flags = sections[id].flags;
+        let flags = sections[id.index()].flags;
         if flags & SHF_ALLOC == 0 {
             3
         } else if flags & SHF_WRITE != 0 {

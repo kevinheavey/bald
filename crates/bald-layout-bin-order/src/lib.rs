@@ -1,10 +1,10 @@
 pub mod ppc64;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use bald_binary_read::FixedRecord;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_arithmetic::align_up_pow2 as align_up;
+use bald_arithmetic::offsets;
 use bald_call_graph_types::NamedCallGraphEdge;
 use bald_elf_types::{SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_REL, SHT_RELA};
 use bald_input_types::{FileRef, InputSectionId};
@@ -37,8 +37,8 @@ pub fn place_first(
     placements: &mut [&mut [Placement]],
     outsecs: &mut [OutputSection],
     incremental: bool,
-) {
-    place(par, wanted, PlacementOrder::First, files, deletions, (placements, outsecs), incremental);
+) -> Result<()> {
+    place(par, wanted, PlacementOrder::First, files, deletions, (placements, outsecs), incremental)
 }
 
 /// Ordinary placements in file and section order. The caller chooses
@@ -82,8 +82,8 @@ pub fn place_last(
     placements: &mut [&mut [Placement]],
     outsecs: &mut [OutputSection],
     incremental: bool,
-) {
-    place(par, wanted, PlacementOrder::Last, files, deletions, (placements, outsecs), incremental);
+) -> Result<()> {
+    place(par, wanted, PlacementOrder::Last, files, deletions, (placements, outsecs), incremental)
 }
 
 /// Order LLD constructor arrays while retaining numeric priority precedence.
@@ -95,8 +95,8 @@ pub fn place_arrays(
     placements: &mut [&mut [Placement]],
     outsecs: &mut [OutputSection],
     incremental: bool,
-) {
-    place(par, wanted, PlacementOrder::Arrays, files, deletions, (placements, outsecs), incremental);
+) -> Result<()> {
+    place(par, wanted, PlacementOrder::Arrays, files, deletions, (placements, outsecs), incremental)
 }
 
 /// Inputs worth sharing between workers.
@@ -110,7 +110,7 @@ fn place(
     deletions: &Deletions,
     (placements, outsecs): (&mut [&mut [Placement]], &mut [OutputSection]),
     incremental: bool,
-) {
+) -> Result<()> {
     let first = !matches!(order, PlacementOrder::Last);
     let arrays = matches!(order, PlacementOrder::Arrays);
     const NONE: u32 = u32::MAX;
@@ -137,7 +137,7 @@ fn place(
         touched[*slot as usize].1.push(section);
     }
     if touched.is_empty() {
-        return;
+        return Ok(());
     }
     // Every other contribution to those sections: one pass over the
     // placements, taken only for a link that asked for this.
@@ -183,22 +183,29 @@ fn place(
         let slot_name = incremental.then_some(&*output.name);
         // Reading the headers is the slow part; the offsets just add up.
         let geometry = |&section: &InputSectionId| input_geometry(files, deletions, section, slot_name);
-        let geometry: Vec<(u64, u64)> = if inputs.len() < PARALLEL {
+        let mut geometry: Vec<(u64, u64)> = if inputs.len() < PARALLEL {
             inputs.iter().map(geometry).collect()
         } else {
             par.iter(&inputs).with_min_len(PARALLEL / 8).map(geometry).collect()
         };
-        output.size = 0;
-        for (section, (advance, align)) in inputs.into_iter().zip(geometry) {
-            let offset = align_up(output.size, align);
+        output.size = assign(&mut geometry, &output.name)?;
+        for (section, (offset, _)) in inputs.into_iter().zip(geometry) {
             placements[section.file().index()][section.section().index()].offset = offset;
-            output.size = offset + advance;
         }
     }
+    Ok(())
 }
 
-/// How far `section` advances its output, and its alignment. `slots` is as
-/// for [`lay_out`].
+/// Give inputs offsets in this order from how far each advances the output
+/// section and its alignment: [`offsets::assign`], naming the output section that is too large.
+pub fn assign(geometry: &mut [(u64, u64)], output: &[u8]) -> Result<u64> {
+    offsets::assign(geometry).map_err(|e| anyhow!("{}: {e}", String::from_utf8_lossy(output)))
+}
+
+/// How far `section` advances its output, and its alignment. `slots` is the
+/// output section's name in an --incremental link: its code sections then
+/// advance by their slot, as the first layout gave them, so a later patch's
+/// slot tail is still theirs alone.
 fn input_geometry(
     files: &[FileRef],
     deletions: &Deletions,
@@ -225,39 +232,34 @@ pub fn lay_out_reordered(
     output: &mut OutputSection,
     inputs: &[(u64, InputSectionId)],
     incremental: bool,
-) {
+) -> Result<()> {
     use rayon::iter::{IndexedParallelIterator, ParallelIterator};
     let slots = incremental.then_some(&*output.name);
-    let geometry: Vec<(u64, u64)> = (par.iter(inputs).with_min_len(1024))
+    let mut geometry: Vec<(u64, u64)> = (par.iter(inputs).with_min_len(1024))
         .map(|&(_, section)| input_geometry(files, deletions, section, slots))
         .collect();
-    output.size = 0;
-    for (&(_, section), (advance, align)) in inputs.iter().zip(geometry) {
-        let offset = align_up(output.size, align);
+    output.size = assign(&mut geometry, &output.name)?;
+    for (&(_, section), (offset, _)) in inputs.iter().zip(geometry) {
         placements[section.file().index()][section.section().index()].offset = offset;
-        output.size = offset + advance;
     }
+    Ok(())
 }
 
-/// Lay `sections` out back to back in this order, returning the total size.
-/// `slots` is the output section's name in an --incremental link: its code
-/// sections then advance by their slot, as the first layout gave them, so
-/// a later patch's slot tail is still theirs alone.
+/// Lay the inputs of `output` out back to back in this order. None of them
+/// gets a slot in an --incremental link.
 pub fn lay_out(
     files: &[FileRef],
     deletions: &Deletions,
     placements: &mut [&mut [Placement]],
-    sections: impl IntoIterator<Item = InputSectionId>,
-    slots: Option<&[u8]>,
-) -> u64 {
-    let mut size = 0u64;
-    for section in sections {
-        let (advance, align) = input_geometry(files, deletions, section, slots);
-        size = align_up(size, align);
-        placements[section.file().index()][section.section().index()].offset = size;
-        size += advance;
+    output: &mut OutputSection,
+    inputs: &[InputSectionId],
+) -> Result<()> {
+    let mut geometry: Vec<_> = inputs.iter().map(|&section| input_geometry(files, deletions, section, None)).collect();
+    output.size = assign(&mut geometry, &output.name)?;
+    for (section, (offset, _)) in inputs.iter().zip(geometry) {
+        placements[section.file().index()][section.section().index()].offset = offset;
     }
-    size
+    Ok(())
 }
 
 /// How far an --incremental layout advances past a section of `size` bytes
@@ -295,7 +297,7 @@ pub fn collect_call_graph(
     files: &[FileRef],
     resolution: &Resolution,
     profile_sort: bool,
-    text_edges: &[NamedCallGraphEdge],
+    (text_edges, warn_missing): (&[NamedCallGraphEdge], Option<&[bald_dynamic::SharedObject]>),
     folded: &FxHashMap<InputSectionId, InputSectionId>,
     placements: &[&mut [Placement]],
 ) -> Result<Vec<CallGraphEdge>> {
@@ -348,9 +350,27 @@ pub fn collect_call_graph(
         // The last symbol of a name wins, as in lld.
         named_sections.extend(found);
     }
+    // lld looks up a callee only once the caller has a section, and warns
+    // about each name it cannot place.
+    let lookup = |name: &[u8]| {
+        let section = named_sections.get(name).copied();
+        if let Some(dsos) = warn_missing
+            && section.is_none_or(|input| output(folded.get(&input).copied().unwrap_or(input)).is_none())
+        {
+            bald_symbol_order_warnings::warn(
+                diagnostics,
+                (files, dsos, placements),
+                resolution,
+                (name, section.is_some(), true),
+                "call-graph ordering file",
+            );
+        }
+        section
+    };
     for edge in text_edges {
-        let lookup = |name: &[u8]| named_sections.get(name).copied();
-        if let (Some(from), Some(to)) = (lookup(edge.caller.as_bytes()), lookup(edge.callee.as_bytes())) {
+        if let Some(from) = lookup(edge.caller.as_bytes())
+            && let Some(to) = lookup(edge.callee.as_bytes())
+        {
             add(from, to, edge.weight);
         }
     }

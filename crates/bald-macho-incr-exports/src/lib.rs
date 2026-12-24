@@ -25,6 +25,8 @@ pub struct Request<'a> {
     pub aliases: &'a [(String, String)],
     pub base: u64,
     pub weak_defines: bool,
+    /// Dyld binds every reference to an export by flat lookup.
+    pub flat: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,8 +197,13 @@ pub fn rewrite(
             {
                 return Err(format!("alias {} would lose its weak export", String::from_utf8_lossy(name)));
             }
+            // An unchanged object's references go straight to a name the image
+            // does not export, and through a slot bound by name to one it does.
+            if request.flat && old.is_some() != new.is_some() && keeps_binds(request, name) {
+                return Err(format!("{} changes how flat lookup binds it", String::from_utf8_lossy(name)));
+            }
             ExportBinding::of(old)
-                .check(ExportBinding::of(new), name, request.weak_defines, || keeps_weak_binds(request, name))?;
+                .check(ExportBinding::of(new), name, request.weak_defines, || keeps_binds(request, name))?;
             Ok((old != new).then_some((name, old, new)))
         })
         .collect();
@@ -241,10 +248,10 @@ pub fn rewrite(
     Ok(Some(Rewritten { trie: bald_macho_dyld::encode_exports_slotted(par, exports), weak, overrides }))
 }
 
-/// Whether the image binds something to the weak definition `name` that the
+/// Whether the image binds something to the definition `name` that the
 /// patch does not write: a slot, or a pointer in an unchanged object. One
 /// with a weak copy of its own, which lost, is not among the users.
-fn keeps_weak_binds(request: &Request<'_>, name: &[u8]) -> bool {
+fn keeps_binds(request: &Request<'_>, name: &[u8]) -> bool {
     let (state, mini) = (request.state, request.mini);
     if state.local_got().any(|(used, _)| used.as_bytes() == name) {
         return true;
@@ -353,19 +360,43 @@ fn terminal_is_bounded_and_has_a_known_kind() {
     assert_eq!(node(&[2, 6, 7, 0], 0), Some((Some(Terminal::new(ExportKind::Absolute, true, 7)), 3)));
 }
 
+/// The edge that starts at `at`: its label, its child, and where it ends.
+fn edge(trie: &[u8], at: usize) -> Option<(&[u8], usize, usize)> {
+    let rest = trie.get(at..)?;
+    let end = rest.iter().position(|&byte| byte == 0)?;
+    let mut cursor = at + end + 1;
+    let child = usize::try_from(uleb(trie, &mut cursor)?).ok()?;
+    Some((&rest[..end], child, cursor))
+}
+
 /// Each edge of the node whose edges start at `at`: its label and child.
 fn edges<'a>(trie: &'a [u8], at: usize, mut visit: impl FnMut(&'a [u8], usize) -> Option<()>) -> Option<()> {
     let count = *trie.get(at)?;
     let mut cursor = at + 1;
     for _ in 0..count {
-        let rest = trie.get(cursor..)?;
-        let end = rest.iter().position(|&byte| byte == 0)?;
-        let label = &rest[..end];
-        cursor += end + 1;
-        let child = usize::try_from(uleb(trie, &mut cursor)?).ok()?;
+        let (label, child, next) = edge(trie, cursor)?;
+        cursor = next;
         visit(label, child)?;
     }
     Some(())
+}
+
+/// The first of the edges at `at` whose label starts `rest`: the label's
+/// length and the child. All edges must be well formed, including those
+/// after the match.
+fn matching_edge(trie: &[u8], at: usize, rest: &[u8]) -> Option<Option<(usize, usize)>> {
+    let mut left = *trie.get(at)?;
+    let mut cursor = at + 1;
+    let mut found = None;
+    while left > 0 {
+        let (label, child, next) = edge(trie, cursor)?;
+        if found.is_none() && !label.is_empty() && rest.starts_with(label) {
+            found = Some((label.len(), child));
+        }
+        cursor = next;
+        left -= 1;
+    }
+    Some(found)
 }
 
 /// `name`'s entry in `trie`: `None` if the trie is malformed.
@@ -373,25 +404,17 @@ fn lookup(trie: &[u8], name: &[u8]) -> Option<Option<Terminal>> {
     if trie.is_empty() {
         return Some(None);
     }
-    let (mut at, mut rest) = (0, name);
+    let (mut at, mut read) = (0, 0);
     loop {
         let (entry, edges_at) = node(trie, at)?;
-        if rest.is_empty() {
+        if read == name.len() {
             return Some(entry);
         }
         // Labels are never empty, so each step consumes some of the name.
-        let mut next = None;
-        edges(trie, edges_at, |label, child| {
-            if next.is_none() && !label.is_empty() && rest.starts_with(label) {
-                next = Some((label, child));
-            }
-            // Validate all edges, including those after the first match.
-            Some(())
-        })?;
-        let Some((label, child)) = next else {
+        let Some((length, child)) = matching_edge(trie, edges_at, &name[read..])? else {
             return Some(None);
         };
-        rest = &rest[label.len()..];
+        read += length;
         at = child;
     }
 }
@@ -483,6 +506,48 @@ fn walk(trie: &[u8], mut stack: Vec<(usize, Vec<u8>)>, out: &mut Entries, limit:
     Some(())
 }
 
+/// A private-extern definition an export pattern names, which a full link
+/// warns it cannot export: a patch, which replays the cached link's
+/// warnings, would stay silent about it.
+pub fn hidden_export(
+    exported: Option<&[bald_symbol_pattern::bytes::BytePattern]>,
+    objects: &[bald_macho_input::MachoObject<'_>],
+) -> Option<String> {
+    let patterns = bald_symbol_pattern::bytes::PatternSet::new(exported?);
+    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(
+        |(object, symbol)| {
+            let defined = symbol.is_defined_sect() || symbol.is_absolute();
+            let name = object.sym_name(symbol);
+            (!symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext() && defined && patterns.matches(name))
+                .then(|| String::from_utf8_lossy(name).into_owned())
+        },
+    )
+}
+
+/// An `-alias` name a changed object defines, or refers to with no record of
+/// it: the record drops an alias when its target's object is patched, so a
+/// patch would miss the duplicate, or bind the reference to a library's name.
+pub fn unrecorded_alias<'a>(
+    aliases: &'a [(String, String)],
+    state: &StateView<'_>,
+    objects: &[bald_macho_input::MachoObject<'_>],
+) -> Option<&'a str> {
+    let aliases: FxHashSet<&str> = aliases.iter().map(|(_, alias)| alias.as_str()).collect();
+    if aliases.is_empty() {
+        return None;
+    }
+    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(
+        |(object, symbol)| {
+            if symbol.is_stab() || !symbol.is_ext() {
+                return None;
+            }
+            let &alias = aliases.get(std::str::from_utf8(object.sym_name(symbol)).ok()?)?;
+            let defined = symbol.is_defined_sect() || symbol.is_absolute() || symbol.is_common();
+            (defined || state.global(alias).is_none()).then_some(alias)
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -497,6 +562,3 @@ fn coalescing_transitions() {
     }
     assert!(Weak.check(Strong, b"x", true, || true).is_err());
 }
-
-#[cfg(kani)]
-mod proofs;

@@ -6,7 +6,7 @@ use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn the_option_is_reported_as_ignored() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "nw.s",
         ".weak wk\n.globl _start\n_start: movq wk@GOTPCREL(%rip), %rax\nret\n.section .note.GNU-stack,\"\",@progbits\n",

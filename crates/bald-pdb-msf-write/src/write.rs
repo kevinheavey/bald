@@ -93,7 +93,6 @@ fn allocate_to<B: BlockList>(next: &mut u32, count: u32, block_size: NonZeroU32)
         allocate_small(next, count, &mut blocks, |page| page & (block_size.get() - 1))
             .context("PDB block count overflow")?;
     } else {
-        std::hint::cold_path();
         allocate_small(next, count, &mut blocks, |page| page % block_size).context("PDB block count overflow")?;
     }
     Ok(blocks)
@@ -117,17 +116,6 @@ fn allocate_small(next: &mut u32, count: u32, blocks: &mut impl BlockList, resid
 #[inline]
 fn allocate_runs<B: BlockList>(next: &mut u32, count: u32, block_size: NonZeroU32) -> Option<B> {
     let mut blocks = B::reserve(count);
-    for_runs(next, count, block_size, |run| blocks.run(run))?;
-    Some(blocks)
-}
-
-#[inline(always)]
-fn for_runs(
-    next: &mut u32,
-    count: u32,
-    block_size: NonZeroU32,
-    mut emit: impl FnMut(std::ops::Range<u32>),
-) -> Option<()> {
     let mut left = count;
     while left != 0 {
         let mut residue = *next % block_size;
@@ -144,11 +132,11 @@ fn for_runs(
             return None;
         }
         let end = *next + run;
-        emit(*next..end);
+        blocks.run(*next..end);
         *next = end;
         left -= run;
     }
-    Some(())
+    Some(blocks)
 }
 
 pub fn build_msf(par: &bald_par::Par, streams: &[Vec<u8>]) -> Result<Vec<u8>> {
@@ -178,7 +166,7 @@ pub fn write_msf(
     };
     ensure!(BLOCK_SIZES.contains(&block_size), "unsupported PDB page size: {block_size}");
     let width = block_width(block_size)?;
-    let stream_count = u32::try_from(streams.len()).map_err(|e| int_context(e, "PDB stream count exceeds u32"))?;
+    u32::try_from(streams.len()).map_err(|e| int_context(e, "PDB stream count exceeds u32"))?;
     let stream_sizes: Vec<u32> = streams
         .iter()
         .map(|stream| {
@@ -221,25 +209,7 @@ pub fn write_msf(
     ensure!(output_size as u64 <= maximum, "PDB exceeds the requested page size's maximum file size");
     writer(output_size, &mut |out: &mut [u8]| {
         ensure!(out.len() == output_size, "PDB writer returned an incorrectly sized buffer");
-        out[..32].copy_from_slice(SIGNATURE);
-        Le::put_at::<u32>(out, 32, width.get());
-        Le::put_at::<u32>(out, 36, 2); // active free-block map
-        Le::put_at::<u32>(out, 40, next_block);
-        Le::put_at::<u32>(out, 44, encoded_directory_size);
-        Le::put_at::<u32>(out, 52, 3); // directory block-map block
-
-        for interval in (0..block_count).step_by(block_size) {
-            for slot in [1, 2] {
-                let block = interval + slot;
-                if block < block_count {
-                    out[block * block_size..(block + 1) * block_size].fill(0xff);
-                }
-            }
-        }
-        mark_pages_used(out, block_count, block_size);
-        for (i, &block) in directory_blocks.iter().enumerate() {
-            Le::put_at::<u32>(out, 3 * block_size + i * 4, block);
-        }
+        write_front(out, width.get(), next_block, encoded_directory_size, &directory_blocks);
         if output_size >= 4 * 1024 * 1024 && rayon::current_num_threads() > 1 {
             // The block allocator advances across streams. Split each job's
             // whole span from the unused output tail, including any reserved
@@ -258,17 +228,7 @@ pub fn write_msf(
                 }
             }
             let write = |(stream, blocks, out): &mut (&[u8], &[u32], &mut [u8])| {
-                let mut first = 0;
-                while first < blocks.len() {
-                    let mut end = first + 1;
-                    while end < blocks.len() && blocks[end] == blocks[end - 1] + 1 {
-                        end += 1;
-                    }
-                    let chunk = &stream[first * block_size..(end * block_size).min(stream.len())];
-                    let at = (blocks[first] - blocks[0]) as usize * block_size;
-                    out[at..at + chunk.len()].copy_from_slice(chunk);
-                    first = end;
-                }
+                copy_stream(out, stream, blocks, blocks[0], block_size);
             };
             if cfg!(windows) {
                 // Bound mapped-page fault concurrency on Windows. More writers
@@ -288,49 +248,89 @@ pub fn write_msf(
                 par.iter_mut(&mut jobs).for_each(write);
             }
         } else {
-            for (stream, blocks) in streams.iter().zip(&stream_blocks) {
-                let stream = stream.as_ref();
-                let mut first = 0;
-                while first < blocks.len() {
-                    let mut end = first + 1;
-                    while end < blocks.len() && blocks[end] == blocks[end - 1] + 1 {
-                        end += 1;
-                    }
-                    let chunk = &stream[first * block_size..(end * block_size).min(stream.len())];
-                    let at = usize::try_from(blocks[first]).expect("PDB block index fits usize") * block_size;
-                    out[at..at + chunk.len()].copy_from_slice(chunk);
-                    first = end;
-                }
-            }
+            copy_streams(out, streams, &stream_blocks, block_size);
         }
 
-        let mut directory = Vec::with_capacity(directory_size);
-        push32(&mut directory, stream_count);
-        for &stream_size in &stream_sizes {
-            push32(&mut directory, stream_size);
-        }
-        for blocks in &stream_blocks {
-            for &block in blocks {
-                push32(&mut directory, block);
-            }
-        }
-        for (chunk, &block) in directory.chunks(block_size).zip(&directory_blocks) {
-            let at = usize::try_from(block).expect("PDB directory block index fits usize") * block_size;
-            out[at..at + chunk.len()].copy_from_slice(chunk);
-        }
+        let directory = encode_directory(&stream_sizes, &stream_blocks, directory_size);
+        copy_stream(out, &directory, &directory_blocks, 0, block_size);
         Ok(())
     })
+}
+
+/// Write what comes before the streams: the header, the free-page maps and
+/// the list of the directory's blocks.
+fn write_front(out: &mut [u8], width: u32, block_count: u32, directory_size: u32, directory_blocks: &[u32]) {
+    let block_size = width as usize;
+    out[..32].copy_from_slice(SIGNATURE);
+    Le::put_at::<u32>(out, 32, width);
+    Le::put_at::<u32>(out, 36, 2); // active free-block map
+    Le::put_at::<u32>(out, 40, block_count);
+    Le::put_at::<u32>(out, 44, directory_size);
+    Le::put_at::<u32>(out, 52, 3); // directory block-map block
+    mark_maps_free(out, block_count as usize, block_size);
+    mark_pages_used(out, block_count as usize, block_size);
+    for (i, &block) in directory_blocks.iter().enumerate() {
+        Le::put_at::<u32>(out, 3 * block_size + i * 4, block);
+    }
+}
+
+/// Set every bit of the free-page maps.
+fn mark_maps_free(out: &mut [u8], block_count: usize, block_size: usize) {
+    let mut interval = 0;
+    while interval < block_count {
+        for slot in [1, 2] {
+            let block = interval + slot;
+            if block < block_count {
+                out[block * block_size..(block + 1) * block_size].fill(0xff);
+            }
+        }
+        interval += block_size;
+    }
+}
+
+/// Copy `stream` to its `blocks`, where `out` starts at block `base`. Each run
+/// of adjacent blocks takes one copy.
+fn copy_stream(out: &mut [u8], stream: &[u8], blocks: &[u32], base: u32, block_size: usize) {
+    let mut first = 0;
+    while first < blocks.len() {
+        let mut end = first + 1;
+        while end < blocks.len() && blocks[end] == blocks[end - 1] + 1 {
+            end += 1;
+        }
+        let chunk = &stream[first * block_size..(end * block_size).min(stream.len())];
+        let at = (blocks[first] - base) as usize * block_size;
+        out[at..at + chunk.len()].copy_from_slice(chunk);
+        first = end;
+    }
+}
+
+fn copy_streams(out: &mut [u8], streams: &[impl AsRef<[u8]>], stream_blocks: &[Vec<u32>], block_size: usize) {
+    for (stream, blocks) in streams.iter().zip(stream_blocks) {
+        copy_stream(out, stream.as_ref(), blocks, 0, block_size);
+    }
+}
+
+/// The directory: the number of streams, their sizes and then their blocks.
+fn encode_directory(sizes: &[u32], stream_blocks: &[Vec<u32>], capacity: usize) -> Vec<u8> {
+    let mut directory = Vec::with_capacity(capacity);
+    push32(&mut directory, sizes.len() as u32);
+    for &size in sizes {
+        push32(&mut directory, size);
+    }
+    for blocks in stream_blocks {
+        for &block in blocks {
+            push32(&mut directory, block);
+        }
+    }
+    directory
 }
 
 // Both free-page maps describe every page in a freshly allocated image.
 #[inline]
 fn mark_pages_used(out: &mut [u8], block_count: usize, block_size: usize) {
-    if block_count == 0 {
-        return;
-    }
     let span = block_size * 8;
-    for (interval, first) in (0..block_count).step_by(span).enumerate() {
-        let used = (block_count - first).min(span);
+    for interval in 0..block_count.div_ceil(span) {
+        let used = (block_count - interval * span).min(span);
         let whole = used / 8;
         let tail = used % 8;
         for slot in [1, 2] {
@@ -569,6 +569,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

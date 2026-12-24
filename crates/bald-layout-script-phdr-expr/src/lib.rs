@@ -4,6 +4,7 @@ use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 use bald_script_relro_types::RelroAdjustment;
 use bald_script_sections::Sections;
+use rustc_hash::FxHashMap;
 use std::cell::{Cell, RefCell};
 
 /// A script owns the deduplication state for its missing-region warnings.
@@ -54,6 +55,8 @@ fn evaluate_for<const PARTIAL: bool, const FLAGS: bool>(
         dot_used: Cell::new(false),
         script,
         region_depth: Cell::new(0),
+        region_deepest: Cell::new(0),
+        region_values: RefCell::default(),
         region_error: RefCell::new(None),
     };
     let result = eval_phase(expression, &phase);
@@ -118,6 +121,8 @@ enum Evaluation {
     PartialFlags,
 }
 
+const REGION_LEVELS: usize = 256;
+
 struct Phase<'a> {
     layout: &'a dyn Env,
     evaluation: Evaluation,
@@ -126,6 +131,11 @@ struct Phase<'a> {
     dot_used: Cell<bool>,
     script: Option<ScriptContext<'a>>,
     region_depth: Cell<usize>,
+    /// The deepest nesting since the current region query began.
+    region_deepest: Cell<usize>,
+    /// Known fields, as (region, whether its LENGTH), and how many nested
+    /// queries each took, itself included.
+    region_values: RefCell<FxHashMap<(usize, bool), (u64, usize)>>,
     region_error: RefCell<Option<bald_error_core::Error>>,
 }
 impl Phase<'_> {
@@ -134,20 +144,33 @@ impl Phase<'_> {
         let source = self.script?.source;
         let canonical =
             source.aliases().iter().find(|(alias, _)| alias == name).map_or(name, |(_, target)| target.as_bytes());
-        let region = source.regions().iter().find(|region| region.name == canonical)?;
+        let index = source.regions().iter().position(|region| region.name == canonical)?;
+        let region = &source.regions()[index];
         let depth = self.region_depth.get();
-        if depth >= 256 {
+        if let Some(&(value, nested)) = self.region_values.borrow().get(&(index, length))
+            && depth + nested <= REGION_LEVELS
+        {
+            self.region_deepest.set(self.region_deepest.get().max(depth + nested));
+            return Some(value);
+        }
+        if depth >= REGION_LEVELS {
             *self.region_error.borrow_mut() = Some(bald_error::message(
                 bald_error_core::ErrorKind::InvalidInput,
-                "PHDRS region dependency exceeds 256 levels",
+                format!("PHDRS region dependency exceeds {REGION_LEVELS} levels"),
             ));
             return None;
         }
         self.region_depth.set(depth + 1);
+        let outer = self.region_deepest.replace(depth + 1);
         let result = eval_phase(if length { &region.length } else { &region.origin }, self);
         self.region_depth.set(depth);
+        let deepest = self.region_deepest.get();
+        self.region_deepest.set(outer.max(deepest));
         match result {
-            Ok(value) => Some(value),
+            Ok(value) => {
+                self.region_values.borrow_mut().insert((index, length), (value, deepest - depth));
+                Some(value)
+            }
             Err(error) => {
                 self.region_error.borrow_mut().get_or_insert(error);
                 None
@@ -544,6 +567,30 @@ mod partial_tests {
             (name == b"FLASH").then_some((0x800000, 65536))
         }
     }
+    /// An unoptimized build needs more than a test thread's 2 MiB for all levels.
+    #[test]
+    fn region_chains_that_read_each_region_twice() {
+        std::thread::Builder::new().stack_size(16 << 20).spawn(check_region_chains).unwrap().join().unwrap();
+    }
+    fn check_region_chains() {
+        use bald_script_decls::MemoryRegion;
+        let read = |index: usize| Expr::Origin(format!("r{index}").into());
+        let sum = |a, b| Expr::Bin(bald_script_operators::BinOp::Or, Box::new(a), Box::new(b));
+        let regions = (0..300)
+            .map(|index| {
+                let origin = if index == 0 { Expr::Num(5) } else { sum(read(index - 1), read(index - 1)) };
+                MemoryRegion { origin, ..MemoryRegion::implicit(format!("r{index}").into()) }
+            })
+            .collect();
+        let source = Sections::from_parsed(vec![], vec![], vec![], regions, vec![], vec![]);
+        let script = Some(ScriptContext { source: &source, warnings: None });
+        let value = |expression| evaluate::<true>(&expression, &Inputs(true), ElfClass::Elf64, script);
+        assert_eq!(value(read(REGION_LEVELS - 1)).unwrap(), 5);
+        assert!(value(read(REGION_LEVELS)).is_err());
+        // The nested one was already read, by itself.
+        assert!(value(sum(read(REGION_LEVELS - 1), read(REGION_LEVELS))).is_err());
+        assert_eq!(value(sum(read(40), read(REGION_LEVELS - 1))).unwrap(), 5);
+    }
     #[test]
     fn flags_are_checked_even_without_a_program_header_table() {
         for (text, gnu, lld) in [
@@ -586,6 +633,8 @@ mod member_decisions {
             dot_used: Cell::new(false),
             script: None,
             region_depth: Cell::new(0),
+            region_deepest: Cell::new(0),
+            region_values: RefCell::default(),
             region_error: RefCell::new(None),
         };
         for query in Query::ALL {

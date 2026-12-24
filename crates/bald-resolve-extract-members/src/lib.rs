@@ -11,6 +11,7 @@ use bald_resolve_extract_shadows::DsoShadows;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_types::{name_confirm, name_hash};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
 /// Every lazy member's symbols, resolved against the extraction table in
 /// symbol order. Undefined names are resolved after --wrap renaming. A large
@@ -23,6 +24,12 @@ pub struct ResolvedMembers<'r, 'link, 'table> {
     /// `entries` once [`ResolvedMembers::publish`] moved them to the link.
     published: Option<&'table [Option<EntryRef<'table>>]>,
     on_demand: Option<OnDemand<'r, 'link, 'table>>,
+}
+
+/// The rows of an eager [`ResolvedMembers`], without what it borrows.
+pub struct Rows<'table> {
+    entries: Vec<Option<EntryRef<'table>>>,
+    published: Option<&'table [Option<EntryRef<'table>>]>,
 }
 
 struct OnDemand<'r, 'link, 'table> {
@@ -136,6 +143,23 @@ impl<'table> ResolvedMembers<'_, '_, 'table> {
     }
 }
 impl<'link, 'table> ResolvedMembers<'_, 'link, 'table> {
+    /// `None` if members are resolved on demand.
+    pub fn into_rows(self) -> Option<Rows<'table>> {
+        self.is_eager().then_some(Rows { entries: self.entries, published: self.published })
+    }
+    /// Whether the same members of one link resolved to `rows`.
+    pub fn same_rows(&self, par: &bald_par::Par, rows: &Rows<'table>) -> bool {
+        let (mine, other) =
+            (self.published.unwrap_or(&self.entries), rows.published.unwrap_or(rows.entries.as_slice()));
+        self.is_eager() && mine.len() == other.len() && {
+            const ROWS: usize = 1 << 14;
+            par.chunks(mine, ROWS).zip(par.chunks(other, ROWS)).all(|(mine, other)| mine == other)
+        }
+    }
+    /// Whether every member was resolved up front.
+    pub fn is_eager(&self) -> bool {
+        self.on_demand.is_none()
+    }
     /// Publish eager rows for the link (`bald_resolve_name_keys`), resolved
     /// from `lazy_metadata` against a table of `key_bound`; on-demand ones are partial.
     pub fn publish(

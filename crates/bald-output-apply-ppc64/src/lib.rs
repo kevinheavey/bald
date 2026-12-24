@@ -168,6 +168,14 @@ impl Section<'_, '_> {
         };
         Ok((value as i64).wrapping_add(rela.r_addend))
     }
+    /// The GOT slot at `offset`, or its copy in this section's TOC.
+    #[inline]
+    fn slot_address(&self, offset: u64) -> i64 {
+        (match self.layout.ppc64_tocs {
+            Some(tocs) => tocs.slot(tocs.plan.group(self.job.section), self.layout.got_addr, offset),
+            None => self.layout.got_addr.wrapping_add(offset),
+        }) as i64
+    }
     fn slot(&self, sym: SymbolId, kind: fn(GotTarget) -> GotEntry) -> Result<i64> {
         if self.layout.symbol_flags[self.job.section.file().index()][sym.index()]
             & bald_input_types::symbol_flags::DISCARDED
@@ -178,7 +186,7 @@ impl Section<'_, '_> {
         let target = got_target(self.obj, self.resolution, InputSymbolId::new(self.job.section.file(), sym))?;
         let entry = kind(target);
         if let Some(offset) = self.layout.got.get(&entry) {
-            return Ok((self.layout.got_addr + offset) as i64);
+            return Ok(self.slot_address(*offset));
         }
         if matches!(entry, GotEntry::Addr(_))
             && let Some(slot) = bald_output_apply_routing::ifunc_address_slot(
@@ -190,7 +198,7 @@ impl Section<'_, '_> {
         {
             return Ok(slot as i64);
         }
-        Ok((self.layout.got_addr + self.layout.got.offset_of(entry)?) as i64)
+        Ok(self.slot_address(self.layout.got.offset_of(entry)?))
     }
     fn inline_plt_slot(&self, sym: SymbolId) -> Result<i64> {
         if let Some(global) = self.global(sym)
@@ -208,7 +216,7 @@ impl Section<'_, '_> {
             return self.slot(sym, GotEntry::Addr);
         }
         let target = got_target(self.obj, self.resolution, InputSymbolId::new(self.job.section.file(), sym))?;
-        Ok((self.layout.got_addr + self.layout.got.address_offset(target, addend)?) as i64)
+        Ok(self.slot_address(self.layout.got.address_offset(target, addend)?))
     }
     fn tls_offset_slot<const TP: bool>(&self, sym: SymbolId, addend: i64) -> Result<i64> {
         let target = got_target(self.obj, self.resolution, InputSymbolId::new(self.job.section.file(), sym))?;
@@ -222,10 +230,10 @@ impl Section<'_, '_> {
         } else {
             self.layout.got.dtpoff_offset(target, addend)?
         };
-        Ok(self.layout.got_addr.wrapping_add(offset) as i64)
+        Ok(self.slot_address(offset))
     }
     fn tld_slot(&self) -> Result<i64> {
-        Ok((self.layout.got_addr + self.layout.got.offset_of(GotEntry::TlsLdIndex)?) as i64)
+        Ok(self.slot_address(self.layout.got.offset_of(GotEntry::TlsLdIndex)?))
     }
 }
 pub fn apply_section<'link>(
@@ -259,7 +267,10 @@ fn apply_in<'link, A: Abi>(
         obj,
         resolution,
         layout,
-        toc: layout.ppc64_toc as i64,
+        toc: match layout.ppc64_tocs {
+            Some(tocs) => tocs.pointers[tocs.plan.group(job.section)],
+            None => layout.ppc64_toc,
+        } as i64,
         tp: layout.tp_addr as i64,
         dtp: (layout.tls_vaddr + DTP_OFFSET) as i64,
         calls: Calls::new(
@@ -278,7 +289,9 @@ fn apply_in<'link, A: Abi>(
             }),
             A::V1,
         )
-        .with_files(layout.files),
+        .with_files(layout.files)
+        .with_tocs(layout.ppc64_tocs)
+        .from_section(job.section),
     };
     let mut has_markers: Option<bool> = None;
     let mut has_ie_markers = None;

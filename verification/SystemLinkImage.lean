@@ -174,6 +174,8 @@ def entries : Array Entry := x.plan.actions.map x.entry
 def explicit : Array Entry := x.entries.filter fun e => !x.packed e
 def compact : List Nat := Relr.Refinement.production x.machine.word ((x.entries.filter x.packed).map (·.site)).toList
 def jumps : Array Entry := x.plan.jumps.map x.entry
+/-- All of them by the place that they write. -/
+def sites : HashMap Nat Entry := (x.entries++x.jumps).foldl (fun m e => m.insert e.site e) {}
 
 /-- The value of a dynamic symbol. -/
 def value (r : Row) : Nat :=
@@ -249,7 +251,25 @@ end Image
 def features (p : Plan) : Nat :=
   p.link.source.files.foldl (fun n f => n &&& f.features) 3 ||| p.options.forced
 
-private def packCopies (p : Plan) : Array (Bool × Nat) × Nat × Nat := Id.run do
+/-- The input files as the rules for merging properties see them, without those that the linker makes up. -/
+def marked (p : Plan) : List LinkResolve.Object :=
+  (p.link.source.files.toList.filter fun f => f.bytes.size != 0).map fun f => ⟨[],[],[],some 0,[],f.markers,[],[],{}⟩
+
+/-- The GNU properties of the output, in the order of the ABI: the largest stack request, the instruction
+sets that any file needs, those that all files name, and the processor features. -/
+def properties (p : Plan) : LinkProperty.Rows :=
+  let os := marked p
+  LinkProperty.kinds.filterMap fun k =>
+    if LinkProperty.featureKinds.contains k then
+      if p.machine.property == some (k % 2^32) && features p != 0 then some (k,features p) else none
+    else
+      let v := LinkProperty.value k os
+      if p.machine.word == 8 && LinkProperty.retain k os v then some (k,v) else none
+
+/-- The size of a property with its padding. -/
+def propertySize (m : Machine) (k : Nat) : Nat := 8 + if LinkProperty.width k == 0 then 0 else m.word
+
+def packCopies (p : Plan) : Array (Bool × Nat) × Nat × Nat := Id.run do
   let mut out := #[]
   let mut rw := 0
   let mut ro := 0
@@ -280,8 +300,8 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   let lead := fun name kind stride size order => generated name kind 2 w size stride .headers order
   let guarded := if o.relro then Region.sealed else Region.data
   (o.interp.map fun s => #[generated ".interp" 1 2 1 (s.utf8ByteSize+1) 0 .headers 0]).getD #[] ++
-  when (features p != 0) (lead propertyName 7 0 (24+w) 1) ++
-  (o.buildId.map fun n => #[generated ".note.gnu.build-id" 7 2 4 (16+alignUp n 4) 0 .headers 1]).getD #[] ++
+  when (!(properties p).isEmpty) (lead propertyName 7 0 (16+((properties p).map fun r => propertySize m r.1).sum) 1) ++
+  (o.buildId.map fun n => #[generated ".note.gnu.build-id" 7 2 4 (16+n) 0 .headers 1]).getD #[] ++
   when (o.gnuHash && !o.static) (lead ".gnu.hash" 0x6ffffff6 0 (t.gnu m).size 2) ++
   when (o.sysvHash && !o.static) (lead ".hash" 5 m.hashWord (t.sysv m).size 2) ++
   when (!o.static) (lead ".dynsym" 11 m.format.symbol (m.format.symbol*t.rows.size) 3) ++
@@ -312,14 +332,14 @@ private def countFrames (p : Plan) : Nat :=
       | .error _ => n
     else n
 
-private def assemble (p : Plan) (t : Tables) (l : Layout) (offsets : Array (Bool × Nat)) : Image :=
+def assemble (p : Plan) (t : Tables) (l : Layout) (offsets : Array (Bool × Nat)) : Image :=
   let number := fun (ks : Array Key) => (ks.zipIdx.foldl (fun m (k,i) => m.insert k i) {} : HashMap Key Nat)
   {plan := p, tables := t, layout := l, callAt := number p.calls, resolverAt := number p.resolvers, copyOffsets := offsets}
 
 /-- Moving the data can change the number of packed words, and whether an
 address is odd and has to stay in the explicit table. Repeat until the
 tables fit, padding the packed one with empty bitmaps. -/
-private def settle (p : Plan) (t : Tables) (inputs : Array OutputSection) : Nat → Nat → Nat → Nat → Result Image
+def settle (p : Plan) (t : Tables) (inputs : Array OutputSection) : Nat → Nat → Nat → Nat → Result Image
   | 0, _, _, _ => .error "relocation tables did not settle"
   | fuel+1, relr, explicit, tags => do
     let (offsets,rw,ro) := packCopies p
@@ -338,5 +358,24 @@ private def settle (p : Plan) (t : Tables) (inputs : Array OutputSection) : Nat 
 def Image.build (p : Plan) : Result Image := do
   let t ← SystemLink.tables p
   settle p t (← if p.options.script.isSome then pure #[] else collect p) 32 0 p.actions.size 1
+
+private theorem settle_plan {p : Plan} {t : Tables} {inputs : Array OutputSection} {fuel relr explicit tags : Nat} {x : Image}
+    (ok : settle p t inputs fuel relr explicit tags = .ok x) : x.plan = p := by
+  induction fuel generalizing relr explicit tags with
+  | zero => cases ok
+  | succ fuel ih =>
+    unfold settle at ok
+    simp only at ok
+    split at ok <;> obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok <;> simp only [pure_bind] at ok <;> split at ok
+    · cases ok; rfl
+    · exact ih ok
+    · cases ok; rfl
+    · exact ih ok
+
+/-- An image is about the plan that it was made for. -/
+theorem Image.build_plan {p : Plan} {x : Image} (ok : Image.build p = .ok x) : x.plan = p := by
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  dsimp only at ok
+  split at ok <;> obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok <;> exact settle_plan ok
 
 end SystemLink

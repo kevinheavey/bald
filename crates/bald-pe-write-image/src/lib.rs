@@ -164,6 +164,7 @@ pub fn write_imports(
             let file_offset =
                 text_section.file_off.checked_add(offset).context("PE import-thunk file offset overflows u64")?;
             let thunk_size = if prepared.arm64 { 12 } else { 6 };
+            anyhow::ensure!(offset + thunk_size as u64 <= text_section.size, "import thunk is outside its section");
             let range = output_range(file.len(), file_offset, thunk_size, "import thunk")?;
             let thunk_rva = text_section.rva.checked_add(offset).context("PE import-thunk RVA overflows u64")?;
             let slot_rva =

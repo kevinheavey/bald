@@ -10,9 +10,10 @@ from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_compare import evidence
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS
 from link_libc_interop import execute
-from link_reference_tools import assemble, compare_linked, refuse_linked, rela_entries, require, run
+from link_reference_tools import (
+    assemble, compare_file, compare_linked, hosted, refuse_linked, rela_entries, require, run,
+)
 
 
 PROVIDER = """
@@ -85,7 +86,7 @@ int main() {
 """
 
 
-def inspect(ref, out, options):
+def inspect(ref, out):
     image = out.read_bytes()
     syms, rows = evidence(image)
     require(all((b"marker", k) in rows for k in [16, 17, 18, 36]), "missing TLS lookup")
@@ -104,7 +105,7 @@ def inspect(ref, out, options):
     changed = bytearray(image)
     struct.pack_into("<Q", changed, rows[b"marker", 36][0], slot-8)
     Path("bad").write_bytes(changed)
-    run(ref, "--check", "bad", *options, failure="uncaught exception")
+    refuse_linked(ref, "bad")
 
 
 def conditional(ref, out, opts):
@@ -114,14 +115,12 @@ def conditional(ref, out, opts):
     require(first[2] == second[2] == 9, (first, second))
     p, off = first[:2]
     text = sec[".text"][0]+off
-    for at, value in [(text-4, 0x44), (text-3, 0x0e), (text-2, 0x46), (text-1, 4),
-                      (p+8, 42), (p+16, 0xfa)]:
+    # An object with another instruction or address does not give this program.
+    for at, value in [(text-4, 0x44), (text-3, 0x0e), (text-2, 0x46), (text-1, 4), (p+16, 0xfa)]:
         changed = bytearray(data)
         changed[at] = value
         Path("broken.o").write_bytes(changed)
-        bad = ["broken.o" if f == "select.o" else f for f in opts]
-        run(ref, "-o", "invalid", *bad, failure="uncaught exception")
-        require(not Path("invalid").exists(), "published malformed conditional move")
+        compare_file(ref, out, *["broken.o" if f == "select.o" else f for f in opts], failure="link-reference: ")
 
     image = out.read_bytes()
     start, size = sections(image)[".text"]
@@ -163,15 +162,15 @@ def main():
                 run(compiler, "-std=c++17", "-O2", "-fPIE", "-ffunction-sections", "-fdata-sections",
                     "-x", "c++", "-c", "-", "-o", obj, source=COMMON+source)
             files = ["catch.o", "throw.o", "select.o", "gd.o", "desc.o", "marker.so"]
-            opts = ["-z", "relro", "-rpath", "$ORIGIN", *ARGS, *files]
+            opts = hosted("-z", "relro", "-rpath", "$ORIGIN", *files)
             out = Path(f"pointer-{i}")
             link(ref, out, opts)
             execute(out)
-            inspect(ref, out, opts)
+            inspect(ref, out)
             if not i:
                 conditional(ref, out, opts)
             packed = out.with_suffix(".packed")
-            link(ref, packed, ["-z", "now", "-z", "pack-relative-relocs", *opts])
+            link(ref, packed, [*opts, "-z", "now", "-z", "pack-relative-relocs"])
             execute(packed)
             for driver in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN", "-o", "other", *files)

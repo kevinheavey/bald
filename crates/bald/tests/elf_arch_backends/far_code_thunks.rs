@@ -17,7 +17,7 @@ const BTI_NOTE: &str = ".section .note.gnu.property,\"a\"\n.p2align 3\n.word 4, 
 /// runs and exits 42 under `qemu-aarch64 -cpu max`.
 #[test]
 fn aarch64_bti_veneer_to_a_far_plt_entry_links_and_runs() {
-    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc unavailable");
     let d = &scratch_dir();
     let triple = "aarch64-linux-gnu";
     let note = assemble(d, triple, "note", BTI_NOTE);
@@ -70,7 +70,7 @@ fn aarch64_bti_veneer_to_a_far_plt_entry_links_and_runs() {
 /// exiting 42 under qemu-aarch64.
 #[test]
 fn lld_static_far_call_with_init_array_end_links_and_runs() {
-    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc unavailable");
     let d = &scratch_dir();
     let obj = assemble(
         d,
@@ -99,7 +99,7 @@ fn lld_static_far_call_with_init_array_end_links_and_runs() {
 /// does, and the link succeeds with each pad branching to its target.
 #[test]
 fn aarch64_bti_pad_for_a_target_deep_in_its_section_follows_the_section() {
-    skip_unless!(available("llvm-mc") && available("llvm-objdump"), "skip: llvm-mc or llvm-objdump unavailable");
+    skip_unless!(available("llvm-mc") && available("llvm-objdump"), "skipping: llvm-mc or llvm-objdump unavailable");
     let d = &scratch_dir();
     let main = assemble(
         d,
@@ -143,7 +143,7 @@ fn aarch64_bti_pad_for_a_target_deep_in_its_section_follows_the_section() {
 /// exits 16 under qemu-arm.
 #[test]
 fn gnu_far_veneer_to_a_script_thumb_address_enters_thumb() {
-    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc unavailable");
     let d = &scratch_dir();
     let triple = "armv7a-linux-gnueabihf";
     let main = assemble(

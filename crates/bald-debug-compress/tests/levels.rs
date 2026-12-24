@@ -118,7 +118,7 @@ fn available(tool: &str) -> bool {
             true
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("skipping independent decoder: {tool} unavailable");
+            eprintln!("skipping: independent decoder: {tool} unavailable");
             false
         }
         Err(error) => panic!("cannot run {tool}: {error}"),

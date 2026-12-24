@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn a_nobits_orphan_load_address_is_aligned() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n.text\n_start: mov $60,%eax; xor %edi,%edi; syscall\n.data\n.quad 1\n\

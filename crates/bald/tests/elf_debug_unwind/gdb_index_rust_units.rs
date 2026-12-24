@@ -11,6 +11,7 @@ use std::process::Command;
 fn debugger(image: &Path, renamed: bool, mixed: bool) {
     let gdb = std::env::var_os("BALD_TEST_GDB").unwrap_or_else(|| "gdb".into());
     if !Command::new(&gdb).arg("--version").output().is_ok_and(|out| out.status.success()) {
+        eprintln!("skipping: gdb is not available");
         return;
     }
     let mut command = Command::new(gdb);
@@ -91,7 +92,7 @@ fn dump(object: &Path, name: &str) -> Vec<u8> {
 
 #[test]
 fn rust_names_cover_types_functions_statics_and_debug_string_only_edits() {
-    let Some(mut t) = TestDir::with_tools_quiet(&["clang", "rustc"]) else { return };
+    let Some(mut t) = TestDir::with_tools(&["clang", "rustc"]) else { return };
     let c = t.compile(
         "indexed.c",
         "struct Indexed { long value; }; struct Indexed indexed = {42};",

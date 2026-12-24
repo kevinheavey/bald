@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_lto_selection::weak::Selection;
 use bald_pe_lto_support::symbols::Bindings;
 
@@ -36,7 +36,6 @@ fn bindings(position: usize) -> Bindings {
         weak: vec![[b"hook".to_vec()].into_iter().collect()],
         weak_winners: [(b"hook".to_vec(), 0)].into_iter().collect(),
         strong: Default::default(),
-        strong_positions: Default::default(),
         definition_positions: [(b"hook".to_vec(), position)].into_iter().collect(),
     }
 }
@@ -68,6 +67,39 @@ fn a_losing_alias_leaves_a_public_target() {
     assert_eq!((object.symbols[2].storage_class, object.symbols[2].section_number), (IMAGE_SYM_CLASS_EXTERNAL, 0));
     assert_eq!((object.symbols[4].storage_class, object.symbols[4].section_number), (IMAGE_SYM_CLASS_EXTERNAL, 1));
     assert!(object.selected_comdats.iter().all(|selected| *selected != Some(false)));
+}
+
+/// A class's `??_E` is an alias of its COMDAT `??_G`. Where the native `??_G`
+/// wins, bitcode's `??_E` goes with its own, so the native one has to stay.
+#[test]
+fn a_native_alias_stays_where_every_bitcode_copy_is_dropped() {
+    let bytes = weak_object(b"target");
+    for (left, class) in [(&[false][..], IMAGE_SYM_CLASS_WEAK_EXTERNAL), (&[false, true], IMAGE_SYM_CLASS_EXTERNAL)] {
+        let mut object = CoffObject::parse("object.obj", &bytes).unwrap();
+        let mut selection = Selection::default();
+        selection.select(&[&object], &bindings(3), &[0]);
+        selection.restore(&[&object], left.iter().map(|&kept| (b"hook".as_slice(), kept)));
+        selection.apply(&mut object);
+        assert_eq!(object.symbols[2].storage_class, class, "{left:?}");
+    }
+}
+
+/// A bitcode common is neither weak nor strong, but still stands between two
+/// native defaults, which would otherwise meet before the LTO object.
+#[test]
+fn an_ir_common_between_native_weak_defaults_prevents_a_false_duplicate() {
+    let bytes = [weak_object(b".weak.1"), weak_object(b".weak.2")];
+    let objects =
+        [CoffObject::parse("first.obj", &bytes[0]).unwrap(), CoffObject::parse("second.obj", &bytes[1]).unwrap()];
+    for (position, duplicates) in [(3, 0), (9, 1)] {
+        let mut common = bindings(position);
+        common.weak[0].clear();
+        common.weak_winners.clear();
+        let mut selection = Selection::default();
+        assert!(selection.select(&[&objects[0], &objects[1]], &common, &[0, 4]).is_empty());
+        assert_eq!(selection.duplicates.len(), duplicates);
+        assert!(selection.has_losers());
+    }
 }
 
 #[test]

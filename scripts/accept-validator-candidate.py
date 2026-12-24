@@ -12,9 +12,10 @@ import zipfile
 from script_support import load_script, save_json
 
 candidate = load_script("verify-validator-candidate.py")
-THEOREM_JOBS = ("relr-theorem (static)", "relr-theorem (dynamic)", "relr-theorem (formats)",
-                "relr-theorem (machines)")
-LINUX_JOBS = ("release", "validation", "histories", "differential", "candidate")
+THEOREM_JOBS = tuple(f"relr-theorem ({suite})" for suite in (
+    "static", "dynamic", "formats pe", "formats wasm macho", "machines"))
+LINUX_JOBS = ("release", "validation", "validation-cargo", "histories-cargo", "histories-native", "histories-pe",
+              "differential", "candidate")
 
 
 def linux_report(run):

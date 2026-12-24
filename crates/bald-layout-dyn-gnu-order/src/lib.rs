@@ -9,19 +9,14 @@
 use bald_elf_hash::{GnuHashShape, elf_hash_cstr, gnu_hash_cstr};
 use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_types::{CopyAlias, DynStringOffset, DynamicSymbolHash, DynsymMap};
-#[cfg(not(all(test, kani)))]
 use bald_par::Par;
 use bald_parallel_write::SharedMut;
-#[cfg(not(all(test, kani)))]
 use rayon::prelude::*;
-#[cfg(all(test, kani))]
-use serial::{Collect, Par};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(test)]
 mod lookup;
-#[cfg(all(test, kani))]
-mod serial;
+pub mod suffixes;
 
 /// The positional tables over `.dynsym`, which index `i` reaches as
 /// `dynsyms[i - 1]` for its first `dynsyms.len()` symbols and as an alias
@@ -167,7 +162,7 @@ fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
     prefix_groups(&mut cursors, groups, &mut group_ends);
     let grouped = bytemuck::allocation::zeroed_vec::<AtomicU32>(buckets.len());
     (par.chunks(buckets, RUN).zip(&mut cursors).enumerate()).for_each(|(index, (run, cursor))| {
-        scatter_run(run, cursor, shift, index * RUN, |slot, position| {
+        scatter_run(run, cursor, shift, index * RUN, &mut |slot, position| {
             grouped[slot].store(position, Ordering::Relaxed);
         });
     });
@@ -202,7 +197,7 @@ fn group_counts(run: &[u32], shift: u32, groups: usize) -> Vec<u32> {
 }
 
 #[inline(always)]
-fn scatter_run(run: &[u32], cursor: &mut [u32], shift: u32, start: usize, mut write: impl FnMut(usize, u32)) {
+fn scatter_run(run: &[u32], cursor: &mut [u32], shift: u32, start: usize, write: &mut impl FnMut(usize, u32)) {
     for (offset, &bucket) in run.iter().enumerate() {
         let slot = &mut cursor[(bucket >> shift) as usize];
         write(*slot as usize, (start + offset) as u32);
@@ -241,7 +236,7 @@ fn fine_order(positions: &mut [u32], buckets: &[u32], group: usize, shift: u32) 
     }
 }
 
-#[cfg(all(test, not(kani)))]
+#[cfg(test)]
 mod tests {
     #[test]
     fn permutation_preserves_prefixes_suffixes_and_chunk_boundaries() {
@@ -289,6 +284,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

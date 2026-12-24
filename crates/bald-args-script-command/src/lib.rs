@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_args_script::{LinkerScriptState, ScriptInputMode, apply_linker_script};
 use bald_args_state::{
     CommonState, DefaultScript, ElfDynamicState, ElfLinkState, InputState, ParseState, PrintRequest, ScriptState,
+    require_anchors,
 };
 
 pub struct State<'state, 'arg> {
@@ -14,17 +15,35 @@ pub struct State<'state, 'arg> {
 
 pub fn apply(mut state: State<'_, '_>, path: &str, default: bool) -> Result<()> {
     if default {
-        let path = path.to_owned();
-        match &mut state.script.default_script {
-            Some(current) if state.common.mode.lld() => {
-                current.superseded.push(std::mem::replace(&mut current.path, path));
-            }
-            current => *current = Some(DefaultScript { path, superseded: Vec::new() }),
-        }
+        DefaultScript::choose(&mut state.script.default_script, path.to_owned(), state.common.mode.lld());
         return Ok(());
     }
     state.script.explicit_script = true;
+    if !state.common.mode.lld() {
+        if state.script.script_names.iter().any(|name| name == path) {
+            return Err(repeated(path));
+        }
+        state.script.script_names.push(path.to_owned());
+    }
     apply_now::<false>(&mut state, path)
+}
+
+/// GNU ld refuses to read a `-T` script again, also as an input file.
+pub fn check_repeated_inputs(state: &ParseState<'_>) -> Result<()> {
+    let names = &state.script.script_names;
+    if names.is_empty() {
+        return Ok(());
+    }
+    let positional = state.input.inputs.iter().filter(|input| input.direct).filter_map(|input| input.kind.file_path());
+    match positional.into_iter().find(|path| names.iter().any(|name| name == path)) {
+        Some(path) => Err(repeated(path)),
+        None => Ok(()),
+    }
+}
+
+#[cold]
+fn repeated(path: &str) -> anyhow::Error {
+    bald_error::invalid_invocation(format!("linker script file '{path}' appears multiple times"))
 }
 
 pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
@@ -164,9 +183,8 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
                 Vec::new(),
             )
         });
-        sections.inserts.retain(|insert| insert.anchor().is_some());
         // A directive-only replacement also removes the built-in insertion anchors.
-        sections.pending_inserts |= !sections.inserts.is_empty();
+        require_anchors(&mut sections.inserts, &mut sections.pending_inserts, |insert| insert.anchor().is_some());
     }
     if !state.common.mode.lld()
         && let Some(script) = &state.script.script_sections

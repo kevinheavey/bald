@@ -69,14 +69,16 @@ the same initial file. The result survives every chunk size and allowed
 schedule of the [store model](../verification/RelrStore.lean). Even with
 different initial padding, every fully covered range agrees byte for byte.
 
-## Public entries that outlive a moved body
+## Calls that name the old place of a moved body
 
 [LinkLayoutThunk](../verification/LinkLayoutThunk.lean) checks an E8
 opcode and displacement, an absolute function pointer and signed
-PC-relative data for each caller. All three must denote one public
-address. All callers of the same body must agree on that address.
-When the entry is pinned, the checker reads the E9 opcode and signed
-displacement at the entry and proves that this single jump reaches
+PC-relative data for each caller. Both kinds of data must hold one public
+address, which is that of the body or the one that the call names. All
+callers of the same body must agree on it. A patch that moves a function
+writes its new address over the pointers and leaves a jump for the calls.
+When a call names the jump, the checker reads the E9 opcode and signed
+displacement there and proves that this single jump reaches
 the moved body. The placement witness supplies file offsets, virtual
 addresses and body locations. The checker does not infer instruction
 boundaries, prove general instruction execution or handle chained thunks.
@@ -96,10 +98,10 @@ and independently emits the fresh placement. Its two-probe manifest
 supplies symbol addresses and PT_LOAD mappings from the Python reader.
 
 For shared 32- and 64-bit fields the Lean semantics match the ordinary static cases of Rust
-[apply](../crates/bald-elf-replace-reloc/src/lib.rs) checked by the
-[existing Kani harness](../crates/bald-elf-replace-reloc/tests/ordinary_fields.rs).
+[apply](../crates/bald-elf-replace-reloc/src/lib.rs), as
+[LinkRepairRefines](../verification/aeneas/LinkRepairRefines.lean) proves.
 The native replacement writer declines byte and halfword fields.
-Those harnesses and native checks are separate evidence. The minimality
+The native checks are separate evidence. The minimality
 theorem concerns Lean's writer. Rust may conservatively rewrite more
 fields. This model assumes the caller supplies all live fields and
 correct physical mappings. It does not certify unrepresented padding,

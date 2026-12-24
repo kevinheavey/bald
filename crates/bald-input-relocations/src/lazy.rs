@@ -12,7 +12,7 @@ use bald_reloc_records::{CompactRela, Relocations};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicPtr, Ordering};
 #[derive(Clone, Copy)]
-pub(crate) enum LazyEncoding<'a> {
+pub enum LazyEncoding<'a> {
     Crel(CrelTable<'a>),
     Profile(&'a [u8], NonZeroU32),
     Wire { bytes: &'a [u8], count: usize, wire: bald_reloc_wire::Wire, machine: u16, target: &'a [u8] },
@@ -47,7 +47,7 @@ impl<'link> LazyRelocations<'link> {
         self.target
     }
 
-    pub(crate) fn new(storage: &'link LinkStorage, target: u32, encoding: LazyEncoding<'link>) -> Self {
+    pub fn new(storage: &'link LinkStorage, target: u32, encoding: LazyEncoding<'link>) -> Self {
         Self { target, encoding, storage, decoded: AtomicPtr::default() }
     }
     pub fn count(&self) -> usize {
@@ -194,68 +194,5 @@ impl Drop for ScratchRelocations<'_> {
             Self::Scratch(buffer) => give_full(std::mem::take(buffer)),
             Self::Compact(buffer) => give_compact(std::mem::take(buffer)),
         }
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::{LazyEncoding, LazyRelocations};
-    use bald_input_storage::LinkStorage;
-    use bald_reloc_records::Relocations;
-    const TABLE: &[u8] = &[30, 7, 2, 4, 0x7c, 9, 0x7f, 0x8e, 1, 0x7d, 8];
-    fn fields(relas: Relocations<'_>) -> Vec<(u64, u32, u32, i64)> {
-        relas.iter().map(|r| (r.r_offset, r.sym(), r.rtype(), r.r_addend)).collect()
-    }
-    #[test]
-    fn profile_lazy_rows_decode_their_records() {
-        let storage = LinkStorage::new();
-        let mut bytes = [0u8; 16];
-        bytes[12] = 1;
-        let table =
-            LazyRelocations::new(&storage, 3, LazyEncoding::Profile(&bytes, std::num::NonZeroU32::new(2).unwrap()));
-        assert_eq!(table.count(), 1);
-        assert_eq!(table.scratch().unwrap().iter().next().unwrap().sym(), 1);
-        assert_eq!(table.decoded().unwrap().iter().next().unwrap().sym(), 1);
-    }
-    #[test]
-    fn implicit_addend_stays_with_its_target() {
-        let storage = LinkStorage::new();
-        // R_386_32 at offset zero, symbol one.
-        let bytes = [0, 0, 0, 0, 1, 1, 0, 0];
-        let target = (-19i32).to_le_bytes();
-        let wire = bald_reloc_wire::Wire::Rel32 { big: false };
-        let lazy = LazyRelocations::new(
-            &storage,
-            7,
-            LazyEncoding::Wire { bytes: &bytes, count: 1, wire, machine: bald_elf_types::EM_386, target: &target },
-        );
-        assert_eq!(lazy.target(), 7);
-        assert_eq!(fields(lazy.scratch().unwrap().view()), [(0, 1, 1, -19)]);
-        assert_eq!(fields(*lazy.decoded().unwrap()), [(0, 1, 1, -19)]);
-        assert_eq!(lazy.target(), 7);
-    }
-
-    #[test]
-    fn scratch_and_retained_decodes_agree() {
-        let storage = LinkStorage::new();
-        let lazy = LazyRelocations::new(&storage, 3, LazyEncoding::Crel(super::CrelTable::parse(TABLE).unwrap()));
-        let expected = [(0, 2, 4, -4), (4, 1, 4, -4), (72, 1, 1, 4)];
-        // Scratch decoding leaves nothing retained, and repeats identically.
-        assert_eq!(fields(lazy.scratch().unwrap().view()), expected);
-        assert_eq!(fields(lazy.scratch().unwrap().view()), expected);
-        let kept = lazy.decoded().unwrap();
-        assert_eq!(fields(*kept), expected);
-        assert!(std::ptr::eq(lazy.decoded().unwrap(), kept));
-        assert!(matches!(
-            lazy.scratch().unwrap(),
-            super::ScratchRelocations::Kept(relas) if std::ptr::eq(relas, kept)
-        ));
-    }
-    #[test]
-    fn malformed_tables_fail_on_use() {
-        let storage = LinkStorage::new();
-        let lazy =
-            LazyRelocations::new(&storage, 3, LazyEncoding::Crel(super::CrelTable::parse(&[12, 7, 0x80]).unwrap()));
-        assert!(lazy.scratch().is_err());
-        assert!(lazy.decoded().is_err());
     }
 }

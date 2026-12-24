@@ -16,7 +16,7 @@ python3 scripts/verify-static-link-core.py --linker target/debug/bald-elf
 python3 scripts/verify-static-link-core.py --check-image ./program start.o first.o second.o
 ```
 
-The first command runs the Kani proofs and native layout test, builds the
+The first command runs the Kani proof and native layout test, builds the
 linker, and checks the complete links. It needs Kani 0.68.0 installed with
 `cargo kani setup`. The second runs the complete links against an existing binary.
 The third reads an existing ELF executable and the direct objects in their
@@ -44,29 +44,16 @@ also check the requested text and data bases.
 
 ## Symbolic guarantees
 
-Eight Kani harnesses check three production boundaries.
+Lean proves the first two of these boundaries for all inputs, and one Kani harness checks the third.
 
-* **From ELF records to a relocated caller.** One 16-byte caller and two
-  providers define a two-name problem. The providers have opposite strong
-  and weak definitions, different symbol-row orders and different string
-  tables. Kani varies the caller's symbol indices, all six contribution
-  orders, both winners, provider sizes from 1 to 16, alignments of 1, 2, 4
-  or 8, and every in-bounds symbol offset. It also varies the 64-bit
-  segment base (8-byte aligned with 64 bytes available), pointer addend and
-  initial caller bytes. The harness invokes Bald's ELF symbol and RELA
-  readers, ordinary definition selector, patch-segment allocation
-  cursor and x86-64 replacement writer. An independent calculation using
-  section lengths and binding order checks the entire caller, including
-  bytes outside the fields. Reachability checks exercise both forward and
-  backward calls. The fixture supplies the ordinary section headers'
-  geometry and groups the two one-byte names by their actual bytes in each
-  file's string table. Entering a diagnostic path fails the proof.
-* **Field writes and range decisions.** Six harnesses call the replacement
-  writer for arbitrary 64-bit symbol and section addresses and signed
-  addends. Each compares the success decision and every byte of a 12-byte
-  destination with arithmetic performed in 128 bits and reduced to the
-  ABI width. All four starting offsets from zero through three fit the
-  selected field. Rejected numeric overflows preserve the entire destination.
+* **From ELF records to a relocated caller.**
+  [link_agrees](link-reference.md#from-translated-rust-to-loaded-bytes) runs the translated symbol and
+  RELA readers, definition selector and x86-64 replacement writer on the definitions of a name in load
+  order. The writer returns the bytes that the loader reads from the linked image.
+  [SpanFront](../verification/aeneas/SpanFront.lean) covers the cursor that places the contributions.
+* **Field writes and range decisions.** [writer](../verification/aeneas/LinkRepairRefines.lean) gives
+  the success decision and every byte of the destination, for any address, addend, offset and buffer.
+  A refusal preserves the entire destination.
 * **From program headers back to file offsets.** For a two-LOAD image the
   patch segment encoder, ELF segment record reader and address lookup run
   together. Kani checks every serialized program-header field, then queries

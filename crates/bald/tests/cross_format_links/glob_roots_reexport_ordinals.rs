@@ -215,7 +215,7 @@ fn pe_optional_include_follows_export_and_alternatename_roots() {
             );
         }
         let Some(mut reference) = pe_command(&images[0]) else {
-            eprintln!("skipping PE runtime check: no wine; constructor pointers were checked");
+            eprintln!("skipping: PE runtime check: no wine; constructor pointers were checked");
             continue;
         };
         let expected = String::from_utf8_lossy(&reference.output().unwrap().stdout).replace('\r', "");

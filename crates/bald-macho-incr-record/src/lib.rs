@@ -66,10 +66,14 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             objects.first().is_some_and(|object| object.cputype == bald_macho_types::CPU_TYPE_ARM64),
         ),
     };
+    let mut flat = FxHashSet::default();
     for (object_index, object) in objects.iter().enumerate() {
         // Changed-object lookup is by name. A repeated input would otherwise
         // replace just one of its contributions and certify the stale others.
-        if !names.insert(object.name.as_str()) {
+        // Different members of an archive may share a name: the lookup
+        // refuses an edit to one of those, and other objects patch.
+        let member = object.name.ends_with(')') && object.name.contains('(');
+        if !names.insert((object.name.as_str(), if member { object.data.as_ptr() as usize } else { 0 })) {
             return None;
         }
         let mut atoms = Vec::new();
@@ -107,11 +111,20 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             if link.imports.objc_stub.contains_key(&name) {
                 return None;
             }
-            ((link.globals.contains_key(&name)
+            let resolved = link.globals.contains_key(&name)
                 || link.import_ordinal.contains_key(&name)
-                || link.imports.names.contains(&name))
-                && seen.insert(name))
-            .then(|| name_string(link, name))
+                || link.imports.names.contains(&name);
+            // `-undefined dynamic_lookup` lets dead code name what nothing
+            // defines. An archive member that comes to define it would load.
+            let unresolved = !resolved
+                && link.dead_strip
+                && object.symbols[symbol_index].is_undef()
+                && !bald_macho_names::unreported_undefined(link.names.get(name))
+                && !link.names.get(name).starts_with(b"_objc_msgSend$");
+            if unresolved {
+                flat.insert(name);
+            }
+            ((resolved || unresolved) && seen.insert(name)).then(|| name_string(link, name))
         });
         let selector_refs = bald_macho_incr_refs::slots::selectors(
             objects,
@@ -155,6 +168,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                     (name_string(link, name), hidden)
                 })
                 .collect(),
+            tentative: bald_macho_incr_refs::commons::declared(object),
         });
     }
     // Codegen may remove an IR declaration while its source still determines
@@ -238,11 +252,30 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
         };
         cursor[index] = slots.iter().map(|&slot| slot - section.addr + width).max().unwrap_or(0);
     }
-    let imports = bald_macho_incr_refs::slots::imports(
+    // Dead definitions that left the globals still satisfy their references.
+    for (object_index, object) in objects.iter().enumerate().take(if flat.is_empty() { 0 } else { usize::MAX }) {
+        for (symbol_index, symbol) in object.symbols.iter().enumerate() {
+            if !symbol.is_stab() && symbol.is_ext() && !symbol.is_undef() {
+                flat.remove(&link.object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index)));
+            }
+        }
+    }
+    let mut imports = bald_macho_incr_refs::slots::imports(
         source,
         &cursor,
         states.iter().flat_map(|object| object.selector_refs.values()),
     )?;
+    imports.extend(flat.into_iter().map(|name| bald_macho_incr_state::ImportState {
+        name: name_string(link, name),
+        kind: bald_macho_incr_state::ImportKind::Ordinary {
+            ordinal: i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP),
+            weak: link.weak_imports.contains(&name),
+            weak_definition: false,
+            stub: None,
+        },
+        got: None,
+        tlv: None,
+    }));
     let sections = (link.sections.iter().zip(cursor))
         .map(|(section, cursor)| SectionState {
             segname: section.segname.clone(),

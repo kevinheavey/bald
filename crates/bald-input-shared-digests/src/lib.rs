@@ -114,10 +114,9 @@ impl Store {
 /// `$XDG_CACHE_HOME/bald` (or `~/.cache/bald`), private to this user,
 /// made if missing.
 fn directory() -> Option<PathBuf> {
-    let root = bald_env::get(bald_env::Var::XdgCacheHome)
-        .filter(|root| !root.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| bald_env::get(bald_env::Var::Home).map(|home| PathBuf::from(home).join(".cache")))?;
+    let root = bald_env::get(bald_env::Var::XdgCacheHome).filter(|root| !root.is_empty()).map(PathBuf::from).or_else(
+        || bald_env::get(bald_env::Var::Home).and_then(|home| bald_default_cache::home_cache(home.as_ref())),
+    )?;
     let directory = root.join("bald");
     if std::fs::symlink_metadata(&directory).is_err() {
         std::fs::create_dir_all(&root).ok()?;

@@ -513,16 +513,14 @@ pub fn add_defsym_assignments(
             assigns.push((name.clone(), bald_args_defsym_lex::command_line(expr, lld)));
         }
     }
-    let mut assigned: Vec<Vec<u8>> = (sections.iter())
-        .flat_map(|sections| sections.symbols())
-        .map(|(name, _, _)| name.to_vec())
-        .chain(assigns.iter().map(|(name, _)| name.as_bytes().to_vec()))
-        .collect();
-    while let Some(at) = (aliases.iter()).position(|(_, target)| assigned.iter().any(|name| name == target.as_bytes()))
-    {
-        let (name, target) = aliases.remove(at);
-        assigned.push(name.as_bytes().to_vec());
-        assigns.push((name, Expr::Sym(target.into())));
+    if !aliases.is_empty() {
+        let assigned: Vec<_> = (sections.iter())
+            .flat_map(|sections| sections.symbols())
+            .map(|(name, _, _)| name.to_vec())
+            .chain(assigns.iter().map(|(name, _)| name.as_bytes().to_vec()))
+            .collect();
+        let moved = bald_args_script_aliases::take_assigned_aliases(aliases, assigned);
+        assigns.extend(moved.into_iter().map(|(name, target)| (name, Expr::Sym(target.into()))));
     }
     let assigns = (assigns.into_iter())
         .map(|(name, expr)| Assign {

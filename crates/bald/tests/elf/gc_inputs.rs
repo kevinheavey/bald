@@ -414,7 +414,7 @@ fn cyclic_response_files_are_rejected_without_crashing() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("response-file nesting exceeds 2000 levels"), "unexpected diagnostic: {stderr}");
+    assert!(stderr.contains("includes itself"), "unexpected diagnostic: {stderr}");
 }
 
 #[test]
@@ -560,6 +560,24 @@ fn bad_relocation_offsets_targets_and_alignments_are_rejected() {
             out.status
         );
     }
+}
+
+#[test]
+fn an_address_in_an_empty_section_is_rejected() {
+    // This once wrote a dynamic relocation for the word after the section,
+    // which belongs to whatever follows it.
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let source = ".section .data.empty,\"aw\"\n.reloc 0, KIND, x\n.data\n.globl word\nword: .quad 1\n";
+    let mut link = |kind: &str| {
+        let obj = t.compile(&format!("{kind}.s"), &source.replace("KIND", kind), &[]);
+        bald_ld().args(["-shared", "-o"]).arg(t.path("out.so")).arg(&obj).output().unwrap()
+    };
+    let bad = link("R_X86_64_64");
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(!bad.status.success() && stderr.contains("relocation of an address in empty section"), "{stderr}");
+    // A relocation that only names its symbol changes nothing.
+    let marker = link("R_X86_64_NONE");
+    assert!(marker.status.success(), "{}", String::from_utf8_lossy(&marker.stderr));
 }
 
 #[test]

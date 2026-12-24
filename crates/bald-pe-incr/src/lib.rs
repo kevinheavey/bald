@@ -317,7 +317,8 @@ fn once<'d, D: AsRef<[u8]>>(
         Err(reason) => return Err(Miss::proof(reason, cold)),
     }
     given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));
-    let new_references = pull::new_references(par, &state, &objects);
+    let new_references =
+        pull::new_references(par, &state, &objects).map_err(|reason| Miss::proof(reason, cold.clone()))?;
     // A selection the frontend proved (`selection_proven`) is the full
     // link's, member for member: it pulls nothing new, and no library's
     // first definer of a new reference is a member the image lacks, or it
@@ -361,12 +362,9 @@ fn once<'d, D: AsRef<[u8]>>(
         }
         phase("pe-replace-pull");
     }
-    let retiring = match pull::drop::dropped(par, &state, &objects, |key| {
-        bald_pe_incr_pseudo_live::lifecycle::managed(&state, key)
-    }) {
-        Ok(retiring) => retiring,
-        Err(reason) => return Err(Miss::proof(reason, cold)),
-    };
+    let managed = |key| bald_pe_incr_pseudo_live::lifecycle::managed(&state, key);
+    let retiring = bald_pe_incr_drop::dropped(par, &state, &objects, managed)
+        .map_err(|reason| Miss::proof(reason, cold.clone()))?;
     state.vacated = pull::vacated(&state, &objects, &given_up);
     bald_pe_incr_adopt::adopt(&mut state, &objects, free);
     let definers = pull::definers(&objects, &given_up);
@@ -397,7 +395,7 @@ fn once<'d, D: AsRef<[u8]>>(
     if needs_guid_order && state.objects.len() > known && !selection_proven {
         return Err(Miss::proof("a new object changes the build ID a full link hashes".into(), cold));
     }
-    bald_pe_incr_pull_source::keeps_lto(&state, &objects)?;
+    bald_pe_incr_pull_source::keeps_linker_names(&state, &objects)?;
     let mut binding_plan =
         bald_pe_incr_absolute::plan::build(&mut state, &objects, source.cache, &mut image, &headers)?;
     bald_pe_incr_selection_order::prepare(
@@ -516,6 +514,9 @@ fn finish(
     let mut private = bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut layouts = Vec::with_capacity(objects.len());
     let mut root_values = tables.absolute.replay.clone();
+    // An object's first edit retires the names it drops before layout: so may an export's provider go.
+    root_values
+        .extend(state.roots.iter().flat_map(|roots| tables.retired.iter().filter(|&&key| roots.value_cell(key))));
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
     // Placement keeps each `$` section a reflow does not in its suffix order
     // (`bald_pe_incr_suffix_order`), among the sections of the objects it
@@ -712,8 +713,8 @@ fn finish(
     let exports = bald_pe_incr_export_patch::rewrite(&mut state, headers, &mut image)?;
     let headers = exports.as_ref().and_then(|e| e.headers.as_ref()).unwrap_or(headers);
     phase("pe-replace-roots");
-    let overlay =
-        bald_pe_incr_symtab::prepare(par, &state, headers, &objects, &layouts, image.base(), state.guard.is_some())?;
+    let moved_labels = state.guard.is_some() || pseudo.is_some();
+    let overlay = bald_pe_incr_symtab::prepare(par, &state, headers, &objects, &layouts, image.base(), moved_labels)?;
     let numbers = bald_pe_incr_pdb::section_numbers(&state, headers);
     phase("pe-replace-place");
     let mut code = bald_pe_incr_refs::CodeReferences::default();
@@ -760,6 +761,14 @@ fn finish(
     bald_pe_incr_directories::pdata::rewrite(&mut state, headers, &mut image, &removed, &pdata)?;
     bald_pe_incr_directories::relocs::rewrite(par, headers, &mut image, &removed, &bases)?;
     let mut debug_bindings = tables.absolute.debug_bindings(&imported);
+    // Names added below are the PDB's alone.
+    use bald_pe_incr_symtab::Plan;
+    match &overlay {
+        Plan::Fixed { .. } if debug_bindings.is_empty() => phase("pe-symbols-fixed"),
+        Plan::Absent => (),
+        Plan::Fixed { .. } | Plan::Rebuild(_) => phase("pe-symbols-refresh"),
+    }
+    bald_pe_incr_symtab::apply(overlay, &state, headers, &objects, &layouts, &debug_bindings, &mut image)?;
     if pdb.is_some() && state.pseudo.is_some() {
         let publics = bald_pe_incr_pseudo_live::definitions::publics(&state, &objects);
         debug_bindings.to_mut().extend(publics.values);
@@ -778,23 +787,12 @@ fn finish(
             tables.retired.extend(moved.map(|i| name_key(object.symbol_name(&object.symbols[i]))));
         }
     }
-    use bald_pe_incr_symtab::Plan;
-    match &overlay {
-        Plan::Fixed { .. } if debug_bindings.is_empty() => phase("pe-symbols-fixed"),
-        Plan::Absent => (),
-        Plan::Fixed { .. } | Plan::Rebuild(_) => phase("pe-symbols-refresh"),
-    }
-    bald_pe_incr_symtab::apply(overlay, &state, headers, &objects, &layouts, &debug_bindings, &mut image)?;
     phase("pe-replace-tables");
-    if state.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
-        state.symbol_shapes.resize(state.objects.len(), [0; 16]);
-    }
+    let (policy, shapes) = (&mut state.symtab_policy, &mut state.symbol_shapes);
+    bald_pe_incr_symbol_policy::refresh(policy, shapes, state.objects.len(), &objects, name_key)?;
     for ((index, object), layout) in objects.iter().zip(&layouts) {
         state.objects[*index].digest = bald_pe_write_plan::coff_content_digest(object);
         (state.objects[*index].discarded_comdats, state.objects[*index].contents_comdats) = layout.comdats;
-        if state.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
-            state.symbol_shapes[*index] = bald_pe_incr_symbol_policy::symbol_shape(object);
-        }
     }
     let sections = bald_pe_incr_directories::relocs::changed_sections(headers, &image);
     let pdb = pdb

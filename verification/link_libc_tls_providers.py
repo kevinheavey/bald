@@ -8,7 +8,7 @@ import tempfile
 
 from link_dynamic_objects import link
 from link_dynamic_tls_compare import evidence
-from link_libc import ARGS, exercise
+from link_libc import exercise
 from link_libc_tls_imports import build
 from link_reference_frame_audit import without_sections
 from link_reference_tls import tls_header
@@ -17,7 +17,6 @@ from link_reference_tools import at, compare_file, compare_linked, execute, refu
 
 LIBS = ["x.so", "y.so"]
 OBJS = ["local.o", "main.o", "general.o", "desc.o"]
-OPTS = ["-rpath", "$ORIGIN", *ARGS]
 
 
 def provider(ref, name, decl):

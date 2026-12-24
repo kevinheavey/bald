@@ -334,6 +334,53 @@ fn flat_namespace_thread_pointers_name_their_variable() {
     assert!(slots.contains("_tv") && !slots.contains("LOCAL"), "{dump}");
 }
 
+/// A flat image with no undefined symbol says so in its header: a patch that
+/// added the first import left the flag set.
+#[test]
+fn a_patch_that_imports_from_a_flat_image_clears_its_noundefs_flag() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    std::fs::write(
+        t.path("ext.tbd"),
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/x/ext.dylib'\nexports:\n  \
+         - targets: [ arm64-macos ]\n    symbols: [ _ext, dyld_stub_binder ]\n...\n",
+    )
+    .unwrap();
+    let library = t.path("ext.tbd");
+    let flags = |path| std::fs::read(t.path(path)).unwrap()[24] & 1;
+    for (source, noundefs) in
+        [("long f(void) { return 1; }\n", 1), ("long ext(void);\nlong f(void) { return ext() + 1; }\n", 0)]
+    {
+        let object = t.compile(&["clang", "-target", "arm64-apple-macos11"], "a.c", source, &["-O1"]);
+        let log = link_with(&t, &[&object, &library], &["-flat_namespace"], false);
+        assert!(noundefs == 1 || log.contains("patch-link:"), "{log}");
+        link_with(&t, &[&object, &library], &["-flat_namespace"], true);
+        assert_eq!((flags("out"), flags("fresh/out")), (noundefs, noundefs), "{log}");
+    }
+}
+
+/// Flat lookup binds references to a dylib's own exports by name. An edit
+/// that exports a function, or hides one, changes how an unchanged caller
+/// reaches it.
+#[test]
+fn flat_exports_an_edit_adds_or_hides_rebind_unchanged_callers() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let target = ["clang", "-target", "arm64-apple-macos11"];
+    let caller = t.compile(&target, "caller.c", "long f(void);\nlong g(void) { return f() + 1; }\n", &["-O1"]);
+    for (visibility, bound) in [("hidden", false), ("default", true), ("hidden", false)] {
+        let source = format!("__attribute__((visibility(\"{visibility}\"))) long f(void) {{ return 1; }}\n");
+        let callee = t.compile(&target, "callee.c", &source, &["-O1"]);
+        let options = ["-flat_namespace", "-undefined", "dynamic_lookup", "-fixup_chains"];
+        let log = link_with(&t, &[&caller, &callee], &options, false);
+        let image = std::fs::read(t.path("out")).unwrap();
+        let imports = bald_test_support_macho::image::chained_imports(&image);
+        assert_eq!(imports.iter().any(|(name, _)| name == "_f"), bound, "{visibility}: {imports:?} {log}");
+    }
+}
+
 /// An old local absolute symbol names no object, so a patch could not drop
 /// it: each one added another copy, and one the source lost stayed.
 #[test]
@@ -367,4 +414,43 @@ fn objects_gaining_debug_information_list_their_commons() {
         let commons = |path| symbols(&t, path).iter().filter(|s| s.n_type == N_GSYM && s.name == "_gc").count();
         assert_eq!(commons("out"), commons("fresh/out"), "{flags:?}");
     }
+}
+
+/// An object `-r` wrote brings the debug-map groups of the objects it holds.
+/// A patch dropped only a group named by the changed object's own path, so it
+/// kept those beside the new ones: dsymutil read the stale copies.
+#[test]
+fn patches_replace_the_debug_maps_an_object_forwards() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let compile = |name: &str, source: &str| {
+        t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &["-g", "-O1"])
+    };
+    let main = compile("m.c", "int fa(int), fb(int);\nint fm(int x) { return fa(x) + fb(x); }\n");
+    let second = compile("b.c", "int fb(int x) { return x * 3; }\n");
+    let partial = t.path("r.o");
+    let maps = |path| -> Vec<(u8, String, u64)> {
+        (symbols(&t, path).into_iter())
+            .filter(|symbol| [0x24, 0x66].contains(&symbol.n_type) && !symbol.name.is_empty())
+            .map(|symbol| (symbol.n_type, symbol.name, if symbol.n_type == 0x24 { 0 } else { symbol.n_value }))
+            .collect()
+    };
+    for source in ["int fa(int x) { return x; }\n", "int fc(void) { return 2; }\nint fa(int x) { return x + 1; }\n"] {
+        let first = compile("a.c", source);
+        let output = (bald_test_support_macho::macho::link_command().args(["-r", "-o"]))
+            .args([&partial, &first, &second])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        link(&t, &[&main, &partial], false);
+        link(&t, &[&main, &partial], true);
+        assert_eq!(maps("out"), maps("fresh/out"));
+        assert_eq!(maps("out").iter().filter(|(kind, ..)| *kind == 0x66).count(), 3, "{:?}", maps("out"));
+    }
+    // Without the object, its groups go too.
+    let whole = compile("c.c", "int fa(int x) { return x; }\nint fb(int x) { return x; }\n");
+    link(&t, &[&main, &whole], false);
+    link(&t, &[&main, &whole], true);
+    assert_eq!(maps("out"), maps("fresh/out"));
 }

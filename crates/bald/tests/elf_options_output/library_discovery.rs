@@ -38,6 +38,33 @@ fn a34_libsearch_02_gnu_refuses_an_archive_without_an_index() {
     assert!(stderr.contains("archive has no index"), "{stderr}");
 }
 
+/// GNU ld (`bfd_slurp_armap`) also accepts an a.out-era BSD index, whose name
+/// stands in the member header rather than after a `#1/12` one.
+#[test]
+fn gnu_mode_accepts_a_bsd_index_named_in_its_header() {
+    let dir = scratch_dir();
+    objects(&dir);
+    let foo = std::fs::read(dir.join("foo.o")).unwrap();
+    let header = |name: &str, size| format!("{name:<16}{:<12}{:<6}{:<6}{:<8}{size:<10}`\n", 0, 0, 0, 644);
+    // One entry: the name at 0 of the strings, the member after 24 bytes of index.
+    let words = [8u32, 0, 8 + 60 + 24, 8].map(u32::to_le_bytes).concat();
+    let index = [&words[..], &b"foo\0\0\0\0\0"[..]].concat();
+    let archive = [
+        &b"!<arch>\n"[..],
+        header("__.SYMDEF", index.len()).as_bytes(),
+        &index,
+        header("foo.o/", foo.len()).as_bytes(),
+        &foo,
+    ]
+    .concat();
+    std::fs::write(dir.join("libfoo.a"), archive).unwrap();
+    for args in [&["libfoo.a"][..], &["--whole-archive", "libfoo.a"]] {
+        let out = link(&dir, "ld", &[&["start.o", "-o", "out"][..], args].concat());
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(1), "{args:?}");
+    }
+}
+
 /// `-nostdlib` makes both GNU ld ("Only search library
 /// directories explicitly specified on the command line. Library directories
 /// specified in linker scripts (including linker scripts specified on the

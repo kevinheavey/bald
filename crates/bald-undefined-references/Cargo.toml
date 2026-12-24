@@ -9,19 +9,21 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-par.workspace = true
-gimli.workspace = true
-bald-output-debug-relocs.workspace = true
-bald-eh-frame-policy.workspace = true
-bald-resolve-types.workspace = true
-bald-eh-frame-live.workspace = true
-rayon.workspace = true
-rustc-hash.workspace = true
+anyhow.workspace = true
+bald-error.workspace = true
+bald-source-lines.workspace = true
 bald-elf-types.workspace = true
+bald-elf-amdgpu.workspace = true
+bald-elf-ppc32.workspace = true
+bald-elf-ppc64.workspace = true
+bald-elf-ppc64-abi.workspace = true
+bald-elf-sparc64.workspace = true
+bald-elf-loongarch.workspace = true
+bald-elf-s390x.workspace = true
+bald-elf-sh4.workspace = true
+bald-elf-m68k.workspace = true
 bald-input-types.workspace = true
-bald-layout-bin-names.workspace = true
-bald-layout-script-flags.workspace = true
-bald-script-sections.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

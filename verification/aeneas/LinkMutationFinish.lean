@@ -6,14 +6,14 @@ namespace LinkPatch.Mutation.Commit
 open Aeneas.Control
 
 def finish (c : Code) : Option Unit := do
-  let s ← machine.path c {env := terminal} 72 79 (checked "_342" 80 89)
-  s.check [("_342",.stamped),("_60",.dirty)] [.closed,.timestamp]
-  let good ← machine.path c s 80 88 (.jump 251)
-  let ok ← machine.path c good 251 251 .ret
+  let s ← machine.path c {env := terminal} 87 94 (checked "_364" 95 104)
+  s.check [("_364",.stamped),("_82",.dirty)] [.closed,.timestamp]
+  let good ← machine.path c s 95 103 (.jump 266)
+  let ok ← machine.path c good 266 266 .ret
   ok.check [("_0",.success)] [.closed,.timestamp]
-  let bad ← machine.path c s 89 92 (.jump 142)
-  let next ← machine.path c bad 142 143 (.jump 245)
-  let err ← machine.path c next 245 251 .ret
+  let bad ← machine.path c s 104 107 (.jump 157)
+  let next ← machine.path c bad 157 158 (.jump 260)
+  let err ← machine.path c next 260 266 .ret
   err.check [("_0",.failStamp)] [.closed,.timestamp]
 
 set_option maxRecDepth 32768 in

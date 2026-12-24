@@ -97,7 +97,7 @@ fn tst_tunables_enable_secure() {
     let ld = loader(&image);
     skip_unless!(
         listing(&ld, "").contains("glibc.rtld.enable_secure:"),
-        "skipping simulated secure startup: loader has no enable_secure tunable"
+        "skipping: simulated secure startup: loader has no enable_secure tunable"
     );
     for (input, expect_secure, expect_check) in [
         ("glibc.rtld.enable_secure=1:glibc.malloc.check=2", "1\n", 0),
@@ -136,7 +136,7 @@ int main(void) {
     let ld = loader(&image);
     skip_unless!(
         listing(&ld, "").contains("glibc.rtld.enable_secure:"),
-        "skipping simulated secure environment: loader has no enable_secure tunable"
+        "skipping: simulated secure environment: loader has no enable_secure tunable"
     );
     let run = |value| {
         let output = Command::new(&image)
@@ -202,7 +202,7 @@ enum StackSource {
 
 fn stack_policy(source: StackSource, static_link: bool, option: &str) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static GNU_STACK policy: static glibc development files unavailable");
+        eprintln!("skipping: static GNU_STACK policy: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -236,7 +236,7 @@ fn stack_policy(source: StackSource, static_link: bool, option: &str) {
     let sys = if static_link { PathBuf::from("/lib64/ld-linux-x86-64.so.2") } else { loader(&exe) };
     let supported = listing(&sys, "").contains("glibc.rtld.execstack:");
     if !supported && !option.is_empty() {
-        eprintln!("skipping executable stack tunable: loader lacks glibc.rtld.execstack");
+        eprintln!("skipping: executable stack tunable: loader lacks glibc.rtld.execstack");
         return;
     }
     let output = Command::new(exe).env_clear().env("GLIBC_TUNABLES", option).output().unwrap();
@@ -335,7 +335,7 @@ int main(void) {
     let ld = loader(&image);
     skip_unless!(
         listing(&ld, "").contains("glibc.mem.decorate_maps:"),
-        "skipping mapping decoration: loader lacks glibc.mem.decorate_maps"
+        "skipping: mapping decoration: loader lacks glibc.mem.decorate_maps"
     );
     let run = |enabled| {
         let out = Command::new(&image)
@@ -399,7 +399,7 @@ int main(void) {printf("%lu %lu\n", (unsigned long)(uintptr_t)&main, (unsigned l
     );
     let ld = loader(&image);
     if tunable_mode && !listing(&ld, "").contains("glibc.cpu.prefer_map_32bit_exec:") {
-        eprintln!("skipping low address hint: loader lacks the mapping tunable");
+        eprintln!("skipping: low address hint: loader lacks the mapping tunable");
         return;
     }
     let mut child = Command::new(image);
@@ -465,7 +465,7 @@ int main(void) {
 
 fn secure_environment(static_link: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping secure static environment: static glibc development files unavailable");
+        eprintln!("skipping: secure static environment: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -473,7 +473,7 @@ fn secure_environment(static_link: bool) {
     let ld = loader(&host);
     skip_unless!(
         listing(&ld, "").contains("glibc.rtld.enable_secure:"),
-        "skipping secure environment: loader lacks glibc.rtld.enable_secure"
+        "skipping: secure environment: loader lacks glibc.rtld.enable_secure"
     );
     let filtered = [
         "GLIBC_TUNABLES",
@@ -539,7 +539,7 @@ fn tst_env_setuid_tunables() {
     let ld = loader(&image);
     skip_unless!(
         listing(&ld, "").contains("glibc.rtld.enable_secure:"),
-        "skipping secure tunable parsing: loader lacks glibc.rtld.enable_secure"
+        "skipping: secure tunable parsing: loader lacks glibc.rtld.enable_secure"
     );
     for sample in [
         "glibc.malloc.check=2:glibc.malloc.mmap_threshold=4096",
@@ -595,7 +595,7 @@ int main(void) {
     );
     skip_unless!(
         listing(&loader(&image), "").contains("glibc.rtld.enable_secure:"),
-        "skipping secure dlopen search: loader lacks glibc.rtld.enable_secure"
+        "skipping: secure dlopen search: loader lacks glibc.rtld.enable_secure"
     );
     for (mode, expected) in [("0", &b"accessible\n"[..]), ("1", &b"blocked\n"[..])] {
         let output = Command::new(&image)

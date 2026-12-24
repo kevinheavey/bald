@@ -8,6 +8,7 @@ mod information;
 pub mod operand;
 pub mod ordering;
 pub mod pe_sizes;
+mod precedence;
 pub mod scope;
 
 /// GCC's wrapper is an ignored plugin argument in ld.lld mode, including
@@ -102,7 +103,6 @@ pub struct ParseState<'arg> {
     pub input_stack: Vec<SavedInputState>,
 }
 #[derive(Clone, Copy)]
-#[cfg_attr(kani, derive(PartialEq, Eq))]
 pub struct SavedInputState {
     as_needed: bool,
     copy_needed: bool,
@@ -226,6 +226,8 @@ pub struct CommonState<'arg> {
     /// has parsed and checked, as lld does.
     pub deferred_print: Option<PrintRequest>,
     pub llvm_grammar: bool,
+    /// The program is `ld64.lld`, not an `ld` that was given Mach-O options.
+    pub lld_macho: bool,
     pub cross_driver_options: bool,
     pub gold_or_mold: bool,
     pub gold: bool,
@@ -253,7 +255,7 @@ pub struct ElfLayoutState {
     pub eh_frame_hdr_explicit: bool,
     pub named_address_error: Option<anyhow::Error>,
     /// LLD validates only the last short address for each section.
-    short_address_errors: Option<Box<[Option<InvalidSectionAddress>; 3]>>,
+    short_address_errors: [Option<InvalidSectionAddress>; 3],
 }
 pub struct ElfLinkState {
     /// Explicit LLD codegen level, checked after all -plugin-opt=O aliases.
@@ -384,24 +386,28 @@ impl ElfLayoutState {
         lld: bool,
     ) -> Result<(), InvalidSectionAddress> {
         let index = section as usize;
-        let address = match address {
-            Ok(value) => value,
-            Err(error) if lld => {
-                self.short_address_errors.get_or_insert_with(Default::default)[index] = Some(error);
-                return Ok(());
+        match address {
+            Ok(address) => {
+                self.short_address_errors[index] = None;
+                self.args.control.short_segment_starts[index] = Some(address);
+                self.store_section_start((section.name().into(), address));
+                Ok(())
             }
-            Err(error) => return Err(error),
-        };
-        if let Some(errors) = &mut self.short_address_errors {
-            errors[index] = None;
+            Err(error) if lld => {
+                self.short_address_errors[index] = Some(error);
+                Ok(())
+            }
+            Err(error) => Err(error),
         }
-        self.args.control.short_segment_starts[index] = Some(address);
-        self.store_section_start((section.name().into(), address));
-        Ok(())
     }
 
     pub fn check_short_section_starts(&mut self) -> Result<(), InvalidSectionAddress> {
-        self.short_address_errors.take().and_then(|errors| (*errors).into_iter().flatten().next()).map_or(Ok(()), Err)
+        let errors = &mut self.short_address_errors;
+        let (text, data, bss) = (errors[0].take(), errors[1].take(), errors[2].take());
+        match text.or(data).or(bss) {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     pub fn set_section_start(&mut self, request: (String, u64), lld: bool) {
@@ -415,10 +421,10 @@ impl ElfLayoutState {
     }
 
     fn store_section_start(&mut self, request: (String, u64)) {
-        if let Some(existing) = self.args.section_start.iter_mut().find(|(name, _)| *name == request.0) {
-            existing.1 = request.1;
-        } else {
-            self.args.section_start.push(request);
+        let starts = &mut self.args.section_start;
+        match starts.iter().position(|(name, _)| *name == request.0) {
+            Some(at) => starts[at].1 = request.1,
+            None => starts.push(request),
         }
     }
 }
@@ -465,6 +471,30 @@ pub struct DefaultScript {
 /// The --remap-inputs rules for a script's own files.
 pub struct FileRemap(pub bald_args_elf::InputRemap);
 
+impl DefaultScript {
+    /// Record `--default-script`. The last one wins, and GNU ld forgets the others.
+    pub fn choose(slot: &mut Option<Self>, path: String, lld: bool) {
+        let mut superseded = Vec::new();
+        if let Some(earlier) = slot.take()
+            && lld
+        {
+            superseded = earlier.superseded;
+            superseded.push(earlier.path);
+        }
+        *slot = Some(Self { path, superseded });
+    }
+}
+
+/// Apply the INSERT commands of GNU ld once a script has replaced the built-in
+/// layout. Those that name an output section must find it in the scripts, and
+/// the others had their place in that layout.
+pub fn require_anchors<T>(inserts: &mut Vec<T>, pending: &mut bool, named: impl FnMut(&T) -> bool) {
+    inserts.retain(named);
+    if !inserts.is_empty() {
+        *pending = true;
+    }
+}
+
 #[derive(Default)]
 pub struct ScriptState {
     /// Replayed explicit scripts known not to open any INPUT/GROUP files.
@@ -472,6 +502,8 @@ pub struct ScriptState {
     pub file_remap: Option<FileRemap>,
     pub default_script: Option<DefaultScript>,
     pub explicit_script: bool,
+    /// The names GNU-mode `-T` options gave, none of which may come again.
+    pub script_names: Vec<String>,
     pub script_sections: Option<bald_script_sections::Sections>,
     pub script_targets: Vec<String>,
     pub target_output: Option<(usize, bool)>,
@@ -498,23 +530,20 @@ pub struct ScriptState {
 impl ParseState<'_> {
     /// -e wins over script ENTRY; replacing GNU scripts otherwise prefer start.
     pub fn take_script_entry(&mut self) {
-        if self.common.args.entry.explicit() {
-            return;
-        }
-        if let Some(entry) = self.script.script_entry.take() {
-            // GNU reads its built-in ENTRY after a command script that only augments the layout.
-            if !self.common.mode.lld()
-                && !self.script.search_dirs.1
-                && self.script.script_sections.as_ref().and_then(|sc| sc.insert()).is_some_and(|i| i.anchor().is_some())
-            {
-                return;
-            }
-            self.common.args.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
-        } else if !self.common.mode.lld()
-            && (self.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none())
-        {
-            self.common.args.entry = bald_args_common::EntryPoint::ScriptFallback;
-        }
+        let layout = match &self.script.script_sections {
+            None => precedence::Layout::Builtin,
+            Some(sections) => match sections.insert() {
+                Some(insert) => precedence::Layout::Augmented { named: insert.anchor().is_some() },
+                None => precedence::Layout::Replaced,
+            },
+        };
+        precedence::entry(
+            &mut self.common.args.entry,
+            self.script.script_entry.take().map(|name| name.into_bytes()),
+            layout,
+            self.script.search_dirs.1,
+            self.common.mode.lld(),
+        );
     }
 
     pub fn finish_output_format(&mut self) -> anyhow::Result<()> {
@@ -527,13 +556,7 @@ impl ParseState<'_> {
             raw = Some(RawFormat::Binary);
         }
         targets.retain(|name| RawFormat::from_name(name).is_none());
-        // Both frontends take only the first raw/native script OUTPUT_FORMAT.
-        let mut first = None;
-        for event in &self.script.format_events {
-            let keep = bald_script_clause_policy::Repeated::OutputFormat.keep(self.common.mode.lld());
-            let _discarded = keep.offer(&mut first, event);
-        }
-        if let Some(event) = first {
+        if let Some(event) = precedence::script_format(&self.script.format_events, self.common.mode.lld()) {
             let big = self.optimization.args.big_endian;
             let text = event.format.selected_text(big).map_err(|error| error.into_anyhow())?;
             raw = RawFormat::from_name(text);
@@ -546,12 +569,8 @@ impl ParseState<'_> {
         if self.common.mode.lld() && raw.is_some_and(|format| format != RawFormat::Binary) {
             anyhow::bail!("unknown output format");
         }
-        // GNU --oformat replaces the script; LLD's ELF spelling leaves script binary active.
-        if !self.optimization.args.oformat_explicit
-            || self.common.mode.lld() && self.optimization.args.oformat.is_none() && raw.is_some()
-        {
-            self.optimization.args.oformat = raw;
-        }
+        let option = self.optimization.args.oformat_explicit.then_some(self.optimization.args.oformat);
+        self.optimization.args.oformat = precedence::raw_format(option, raw, self.common.mode.lld());
         if self.optimization.args.oformat.is_none() || self.common.mode.lld() {
             return Ok(());
         }
@@ -596,6 +615,7 @@ impl Default for CommonState<'_> {
             print_version: false,
             deferred_print: None,
             llvm_grammar: false,
+            lld_macho: false,
             cross_driver_options: true,
             gold_or_mold: false,
             gold: false,
@@ -618,7 +638,7 @@ impl Default for ElfLayoutState {
             lld_nmagic: false,
             eh_frame_hdr_explicit: false,
             named_address_error: None,
-            short_address_errors: None,
+            short_address_errors: Default::default(),
         }
     }
 }

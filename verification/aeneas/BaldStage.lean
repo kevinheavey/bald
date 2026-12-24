@@ -79,6 +79,8 @@ structure Sections where
 structure Addresses where
   outputs : List bald_layout_merge_types.OutputSection
   segments : List bald_layout_placement.Segment
+  /-- ImageLayout::load_align: the alignment that program headers state, or 1 without pages. -/
+  page : Nat
   tls : Option bald_layout_placement.Segment
   /-- The extent of .eh_frame_hdr. -/
   index : Option bald_layout_placement.Segment
@@ -116,7 +118,9 @@ structure SameSection (h : bald_elf_abi.Shdr) (s : Relr.Elf.Objects.Section) : P
 structure SameSymbol (u : bald_input_types.ObjectFile (σ := σ)) (i : Nat) (x : bald_elf_abi.Sym)
     (s : Relr.Elf.Objects.Symbol) : Prop where
   spelling : text u.strtab x.st_name.val = s.name
-  sect : ∃ n k, n.val = i ∧ u.sym_shndx n = .ok k ∧ index x k.val = s.sect
+  /-- Bald turns large COMMON symbols into ordinary ones. -/
+  sect : ∃ n k, n.val = i ∧ u.sym_shndx n = .ok k ∧
+    index x k.val = if s.sect = LinkIndex.inputLargeCommon then LinkIndex.inputCommon else s.sect
   info : x.st_info.val = s.info
   other : x.st_other.val = s.other
   value : x.st_value.val = s.value
@@ -127,15 +131,18 @@ def SameRow (b : ByteArray) (r : bald_elf_abi.Rela) (p : Nat) : Prop :=
   r.r_offset.val = number b p 8 ∧ r.r_info.val = number b (p+8) 8 ∧
     r.r_addend.bv.toNat = number b (p+16) 8
 
-/-- Bald and the reference read the same object. -/
-structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
+/-- Bald and the reference read the same sections, symbols and names. -/
+structure ReadsTables (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
   read : Relr.Elf.Objects.readInfoAs 8 1 b = .ok f
   bytes : bytesOf u.file.data = b
   sections : List.Forall₂ SameSection u.file.sections.val f.sections.toList
-  /-- Names and alignments of sections. The reference reads them where it needs them. -/
+  /-- Names, if the file has a table of them, and alignments of sections. The
+  reference reads them where it needs them.
+  Like GNU ld, Bald repairs an alignment that is not a power of two, and the
+  reference refuses it. -/
   headers : ∀ i h, u.file.sections.val[i]? = some h →
-    h.sh_addralign.val = number b (number b 40 8 + 64*i + 48) 8 ∧
-    ∀ t, f.sections[Relr.Elf.Objects.sectionNames b]? = some t →
+    (∀ a, a = number b (number b 40 8 + 64*i + 48) 8 → (a = 0 ∨ ∃ k, a = 2^k) → h.sh_addralign.val = a) ∧
+    ∀ t, f.sections[Relr.Elf.Objects.sectionNames b]? = some t → t.kind = 3 →
       ∀ n, Relr.Elf.Objects.nameAt b t (number b (number b 40 8 + 64*i) 4) = .ok n →
         text u.file.shstrtab h.sh_name.val = n
   symbols : u.file.symbols.val.length = f.symbols.size ∧
@@ -143,22 +150,49 @@ structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) 
   /-- Locals come first. Neither parser requires it, but the reference
   checks it before it uses an object. -/
   globals : orderedBindings f = true → ∀ i s, f.symbols[i]? = some s → (s.binding = 0 ↔ i < u.file.first_global.val)
-  relocations : ∀ s ∈ f.sections.toList, List.Forall₂ (SameRow b) (u.rows s.index) (rowOffsets f s)
+
+/-- Bald and the reference read the same object. -/
+structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop extends ReadsTables u b f where
+  /-- The rows of loaded sections. The reference first expands CREL tables into
+  RELA records at the end of the file. -/
+  relocations : ∀ c g, StaticRelocations.expand b f = .ok (c,g) → ∀ s ∈ g.sections.toList,
+    s.flags &&& 2 ≠ 0 → s.flags &&& 0x800 = 0 → List.Forall₂ (SameRow c) (u.rows s.index) (rowOffsets g s)
+
+/-- How Bald looks a name up. The keys of the hash are random for each link,
+and the route picks one of 16 shards. -/
+structure Lookup where
+  hash : List Nat → Nat
+  route : List Nat → Nat
+
+/-- The parsed form of one section group. The parser takes the hash of a
+signature from the table of global names, so an unnamed section symbol among
+them would give another one. The reference refuses such an object. -/
+structure SameGroup (look : Lookup) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo)
+    (g : bald_input_types.ComdatGroup) (s : Relr.Elf.Objects.Section) : Prop where
+  comdat : g.comdat = (number b s.start 4 % 2 == 1)
+  members : g.members.val.map (fun m => (show Aeneas.Std.U32 from m).val) =
+    (List.range (s.size/4 - 1)).map fun j => number b (s.start+4+j*4) 4
+  signature : orderedBindings f = true → ∀ sym n, f.symbols[s.info]? = some sym → groupName b f sym = .ok n →
+    g.confirm.val = look.hash n ∧ g.sig_len.val = n.length ∧ g.shard.val = look.route n
+
+/-- The tables that the parser prepares for binding. -/
+structure Indexed (look : Lookup) (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
+  shards : ∀ n, look.route n < 16
+  /-- Length, shard and hash of each global name. -/
+  metas : List.Forall₂ (fun m s => m.len.val = s.name.length ∧ m.c.val = look.hash s.name ∧ m.h.val % 16 = look.route s.name)
+    u.file.gsym_meta.val (f.symbols.toList.drop u.file.first_global.val)
+  groups : List.Forall₂ (SameGroup look b f) u.file.comdat_groups.val
+    (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size))
+  /-- Each shard lists its groups in the order of the file. -/
+  order : ∀ sh < 16, ∃ start stop, u.file.comdat_offsets.val[sh]? = some start ∧ u.file.comdat_offsets.val[sh+1]? = some stop ∧
+    start.val ≤ stop.val ∧ stop.val ≤ u.file.comdat_order.val.length ∧
+    ((u.file.comdat_order.val.take stop.val).drop start.val).map (fun g => (show Aeneas.Std.U32 from g).val) =
+      (List.range u.file.comdat_groups.val.length).filter fun k =>
+        (u.file.comdat_groups.val[k]?).any fun g => g.shard.val == sh
 
 /-! ## The two sets of files -/
 
-/-- What the reference does to an input before it links it. The finishing
-stage applies --wrap and --exclude-libs and marks the place of debug
-information with local symbols. Then versioned names, packed relocations
-and TLS accesses get their plain form. -/
-inductive Prepared (o : LinkFinish.Options) (old : ByteArray) : ByteArray → Prop
-  | edited {path hide s t new} : (o.object path hide old).run s = .ok (new,t) → Prepared o old (new.getD old)
-  | expanded {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      StaticRelocations.expand b f = .ok x → Prepared o old x.1
-  | relaxed {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      TlsLower.lower b f = .ok x → Prepared o old x.1
-  | renamed {b f spelt new} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      StaticVersion.rewrite spelt b f = .ok new → Prepared o old new
+open LinkReference.Equivalence (Prepared Contents)
 
 /-- The file that the request holds for each object of Bald. -/
 structure Match where
@@ -170,11 +204,6 @@ structure Match where
 
 /-- The number of a section in the reference, also the ID of its part. -/
 def Match.section (m : Match) (file sec : Nat) : Nat := sec + LinkIndex.stride * m.slots.getD file 0
-
-/-- All files of a request. Those of the last archives may stay unused. -/
-def Contents (d : Demand) (files : List ByteArray) : Prop :=
-  ∃ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms ∧
-    files = d.request.regular ++ ms
 
 /-- Bald and the reference link the same objects. -/
 structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Match)
@@ -188,6 +217,44 @@ structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Matc
   /-- The files that the command names itself keep their order. -/
   ordered : (m.slots.filter (d.named.contains ·)).Pairwise (· < ·)
   note : m.note.isSome = x.finish.buildId.isSome
+  /-- The object with the note holds nothing else, and the ID is still zero. -/
+  identity : ∀ files : List ByteArray, Contents d files → ∀ n, m.note = some n → ∃ b id, files[n]? = some b ∧
+    x.finish.buildId = some id ∧ LinkFinish.noteReads b id.size = true
+
+/-- The object that the reference selects for a file of Bald. -/
+def Match.object (m : Match) (i : LinkResolve.Input) (file : Nat) : Option LinkResolve.Object :=
+  m.slots[file]?.bind fun n => (LinkResolve.select i).find? fun o => o.fileSlot == some n
+
+/-- A file that takes part in the choice between groups. -/
+def Grouped (m : Match) (i : LinkResolve.Input) (a : Nat) : Prop :=
+  ∃ x, m.object i a = some x ∧ (x.groups ≠ [] ∨ x.linkonce.entries ≠ [])
+
+/-- Both files have a weak definition of one name, or both have groups. -/
+def Rival (m : Match) (i : LinkResolve.Input) (a b : Nat) : Prop :=
+  (Grouped m i a ∧ Grouped m i b) ∨
+    ∃ x y, m.object i a = some x ∧ m.object i b = some y ∧ ∃ d ∈ x.defs, ∃ e ∈ y.defs, d.key = e.key ∧
+      d.weak = true ∧ e.weak = true
+
+/-- The place of a file of Bald among the objects that the reference selects. -/
+def Match.turn (m : Match) (i : LinkResolve.Input) (file : Nat) : Nat :=
+  ((LinkResolve.select i).map LinkResolve.Object.fileSlot).idxOf (m.slots[file]?)
+
+/-- Bald puts its files in the order of the command, and the first copy
+of a weak definition or COMDAT group wins. An archive member can load
+earlier than that order says. Then its origin holds a rank. Bald leaves
+the ranks out if they cannot change a winner. -/
+structure InOrder (m : Match) (i : LinkResolve.Input) (origins : List bald_input_origin.Origin) : Prop where
+  length : origins.length = m.slots.length
+  /-- Two files that compete for a name or a group. -/
+  pairs : ∀ a b x y, a < b → origins[a]? = some x → origins[b]? = some y → Rival m i a b →
+    ∃ late, bald_input_origin.Origin.loaded_before y x = .ok late ∧ (late = true ↔ m.turn i b < m.turn i a)
+  /-- Ranks on extracted members alone say nothing about a file that the
+  command names, so no such file with groups can follow a member with groups. -/
+  eager : (∀ x ∈ origins, ∀ n, bald_input_origin.Origin.impl.extraction_order x = .ok n → n.val = 0 →
+      ∀ k, bald_input_origin.Origin.load_order x = .ok k → k.val = 0) →
+    ∀ a b x y n k, a < b → Grouped m i a → Grouped m i b → origins[a]? = some x → origins[b]? = some y →
+      bald_input_origin.Origin.impl.extraction_order x = .ok n → bald_input_origin.Origin.impl.extraction_order y = .ok k →
+      n.val ≠ 0 → k.val ≠ 0
 
 /-- One symbol in both numberings. A marked file has one more local
 symbol at the front. -/

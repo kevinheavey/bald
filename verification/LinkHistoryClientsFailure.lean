@@ -4,7 +4,7 @@ import LinkHistoryClientsProofs
 a specific *incumbent* affected by the proposed change. The old files
 and a working recipe for that same consumer are still available. -/
 namespace LinkHistoryClients
-open LinkDelta.Dynamic
+open LinkDelta.Planned
 variable {α : Type} {p : Policy α} {s t : Directory α} {e : Change α} {why : String}
 
 private theorem failed {rs : List (Recipe α)} {fs}

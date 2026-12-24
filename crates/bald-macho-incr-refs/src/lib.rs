@@ -305,11 +305,13 @@ pub fn public_entries<'a>(
 ) -> FxHashMap<&'a [u8], u64> {
     let mut result: FxHashMap<&[u8], u64> = thunks.map(|(name, at)| (names.get(name), at)).collect();
     if !result.is_empty() {
+        let aliases = aliases.iter().map(|(real, alias)| (real.as_bytes(), alias.as_bytes())).collect();
+        let aliases = bald_macho_aliases::forward(aliases);
         loop {
             let before = result.len();
-            for (real, alias) in aliases {
-                if let Some(&at) = result.get(real.as_bytes()) {
-                    result.insert(alias.as_bytes(), at);
+            for &(real, alias) in &aliases {
+                if let Some(&at) = result.get(real) {
+                    result.insert(alias, at);
                 }
             }
             if result.len() == before {

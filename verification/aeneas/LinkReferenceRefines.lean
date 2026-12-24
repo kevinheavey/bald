@@ -155,7 +155,7 @@ def Use.operand (u : Use) : Operand :=
 /-- Missing weak symbols have no symbol ID. The caller supplies the
 static ABI target directly, so no arbitrary table row is read. -/
 def weakTarget : Target :=
-  ⟨0#u64,0#u64,false,none,none,true,false,false,false,false,none⟩
+  ⟨0#u64,0#u64,false,none,none,none,true,false,false,false,false,none,none⟩
 
 def resolveM (p : Inputs) (ds : List Defn) (target : InputSymbolId → Result Target)
     (weakUndef : Bool) :

@@ -324,3 +324,50 @@ test hides the rest:
 MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-ignore-leaks -Zmiri-disable-isolation" \
   cargo +nightly miri test -p <crate> --tests -- --exact <test>
 ```
+
+## Sanitizer and Miri audit, December 2026
+
+**Fixed.** Each has a regression test, or an existing test that fails under Miri
+without the fix.
+
+- Dynamic-table writers (byte order, relocation sort, APS2) took whole output
+  sections, although an input section named `.rela.dyn` or `.dynsym` follows the
+  linker's table there and is copied by another thread. s390x links came out
+  with that input's bytes swapped. They stop at `linker_contents` now.
+- The GOT writer borrowed all of `.got` beside the thread that clears the lazy
+  TLSDESC slot. No wrong output is known.
+- ICF's mapped target table and the version-script memo stored atomics through
+  `MmapMut::as_ptr`, which comes from a `&[u8]`. Use `MmapRaw` for a mapping that
+  is written while shared.
+- A second full-LTO link in one process called libLTO's freed code generator:
+  the shared `LTOContext` keeps its diagnostic handler. Each generator now has
+  its own context.
+- LLVM reads the symbol table its own producer wrote without checking it.
+  `bald-llvm-irsymtab-check` must run before LLVM opens a bitcode input.
+- After the parent has returned, a build may rewrite an input in place (rustc,
+  llvm-mc and cp do) while the child still has it mapped. The SIGBUS now ends the
+  child quietly. Before the parent returns, such a rewrite still ends the link:
+  see "a safe wrapper for read-only file mappings" above.
+- A plugin's fatal message ended the process with `exit`, which destroyed LLVM's
+  globals under its other backend threads: about one failing ThinLTO link in
+  eight lost its plugin host to a crash. `abandon` runs no exit handlers.
+
+**How to repeat it.** Three things hide bugs or break the runtime, so change them
+in a scratch worktree, never here:
+
+- `bald`'s global allocator: use `std::alloc::System`.
+- `mold-mimalloc-sys`'s `override` feature: remove it from every `Cargo.toml`. It
+  replaces `malloc`, and ASan crashes at startup.
+- `bald-arena-core`: neighbours in an arena are all addressable. Pad
+  `rounded_valid_arena_size` and poison the padding with
+  `__asan_poison_memory_region`; unpoison a mapping before it is unmapped.
+
+Build with `-Zsanitizer=address` or `thread`, `-Zbuild-std` and `--target`. Cargo
+gives build scripts the same C flags as the target, so instrument C through a
+compiler wrapper that looks at `OUT_DIR`. Set `log_path`: the forked child's
+stderr is `/dev/null` once the parent has returned. The end-to-end tests run
+unchanged with the sanitized binary in place of `target/<profile>/bald` (build it
+with `test-hooks`, from the same commit: some tests decode Bald's caches with their
+own copy of the code). ThreadSanitizer reports races wholly inside `libLLVM.so`,
+which is not instrumented: `ManagedStatic` and the remove-on-signal list
+synchronize with atomics it cannot see.

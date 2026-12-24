@@ -3,6 +3,7 @@
 use anyhow::Result;
 use bald_cardinality::Cardinality;
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
+use bald_layout_bin_merge_shard::{ExactMerge, HashedMerge, ShardInputs, merge_shard};
 use bald_merge_starts::FragStarts;
 use hashbrown::HashTable;
 use rayon::prelude::*;
@@ -17,8 +18,8 @@ use bald_layout_bin_classify::PreClass;
 use bald_layout_bin_merge_core::{
     DEDUP_OWNED, DedupEntry, DedupScans, ExactResult, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, MergeInputId,
     OrderedFrag, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanSec, ScannedSections, ScannedSectionsAny,
-    dedup_fragment_slice, dedup_fragment_slice_long,
 };
+use bald_layout_bin_merge_names::kept::{kept_positions, pick};
 use bald_layout_bin_merge_names::{MergeMetadata, MergeNameId, MergeNames, merge_names, same_name};
 use bald_layout_bin_merge_scan::{MergePipeline, scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
 use bald_layout_bin_names::OrphanNaming;
@@ -58,6 +59,23 @@ fn retain_scans<'link>(scanned: &ScannedSectionsAny<'link>) -> RetainedScans<'li
     }
 }
 
+/// The new position of the first kept member of each kept input's class.
+/// `classes` has the representative of each input.
+fn first_kept(classes: &[MergeInputId], keep: &[usize]) -> Vec<MergeInputId> {
+    let mut first = vec![None; classes.len()];
+    let mut kept = Vec::with_capacity(keep.len());
+    for new in 0..keep.len() {
+        let class = classes[keep[new]].index();
+        let id = match first[class] {
+            Some(id) => id,
+            None => MergeInputId::from_usize_unchecked(new),
+        };
+        first[class] = Some(id);
+        kept.push(id);
+    }
+    kept
+}
+
 /// `scanned` restricted to `keep` (ascending positions in its inputs). A
 /// whole-section alias whose representative was dropped moves to the first
 /// kept member of its class.
@@ -65,21 +83,8 @@ fn subset_scans<'link, const OFFSETS: usize>(
     scanned: ScannedSections<'link, OFFSETS>,
     keep: &[usize],
 ) -> ScannedSections<'link, OFFSETS> {
-    // The new position of each class's first kept member; a class's
-    // representative precedes its other members.
-    let mut first = vec![None; scanned.representatives.len()];
-    let representatives = MergeInputId::range(keep.len())
-        .zip(keep)
-        .map(|(new, &old)| {
-            let class = scanned.representatives[old].index();
-            *first[class].get_or_insert(new)
-        })
-        .collect();
-    ScannedSections {
-        sections: keep.iter().map(|&old| scanned.sections[old]).collect(),
-        representatives,
-        estimates: None,
-    }
+    let representatives = first_kept(&scanned.representatives, keep);
+    ScannedSections { sections: pick(&scanned.sections, keep), representatives, estimates: None }
 }
 
 #[test]
@@ -112,19 +117,7 @@ impl<'link> Prescanned<'link> {
         drop(dedup);
         if let Some(scans) = scans {
             // Removal only (ICF folds): reuse the scans in input order.
-            let mut keep = Vec::with_capacity(inputs.len());
-            let mut at = 0;
-            for input in inputs {
-                while at < merge_inputs.len() && merge_inputs[at] != *input {
-                    at += 1;
-                }
-                if at == merge_inputs.len() {
-                    break;
-                }
-                keep.push(at);
-                at += 1;
-            }
-            if keep.len() == inputs.len() {
+            if let Some(keep) = kept_positions(&merge_inputs, inputs) {
                 let scanned = match scans {
                     RetainedScans::Small(scans) => ScannedSectionsAny::Small(subset_scans(scans, &keep)),
                     RetainedScans::Large(scans) => ScannedSectionsAny::Large(subset_scans(scans, &keep)),
@@ -189,8 +182,7 @@ fn prescan_merge_inputs<'link>(
     pre: &PreClass,
     merge_inputs: Vec<InputSectionId>,
 ) -> Result<Prescanned<'link>> {
-    let cached = cache_session.is_enabled() || cache_session.read().is_enabled();
-    if let Some(dedup) = prescan_grouped(par, storage, cached, files, &merge_inputs, pre.naming)? {
+    if let Some(dedup) = prescan_grouped(par, storage, files, &merge_inputs, pre.naming)? {
         return Ok(Prescanned { merge_inputs, dedup, scans: None });
     }
     let scanned =
@@ -259,26 +251,23 @@ pub fn prescan_merge_with<'link>(
     }
 }
 
-/// The most merge input the grouped scan takes.
-const GROUPED_MAX_BYTES: u64 = 512 << 20;
-/// The most it takes where the relink cache would keep each section's
-/// fragment hashes for the next link to reuse. Below this the grouped scan
-/// from scratch beats the reuse (ruff, 55 MB: a full relink's layout 25 ->
-/// 17 ms); rust-analyzer's 244 MB came out even and typst's ~500 MB lost
-/// (layout +27 ms a full relink).
-const CACHED_GROUPED_MAX_BYTES: u64 = 128 << 20;
+/// The most merge input the grouped scan takes. Its 32-byte record per
+/// fragment costs more than it saves past this: level with the per-section
+/// route on rust-analyzer (232 MB), 13% slower on typst's whole link (520
+/// MB) and 6-12% on parts of it from 177 MB up; 7-9% faster on ruff (52
+/// MB). With the relink cache on, the per-section route also reuses each
+/// section's fragment hashes, and this bound came out the same.
+const GROUPED_MAX_BYTES: u64 = 128 << 20;
 
 /// The grouped route (`bald_layout_bin_merge_grouped`) for a giant link the
 /// per-section route would dedup by 128-bit hash: the same output, scanned
 /// and deduplicated a group of sections at a time. `None` where the
 /// per-section route runs instead.
 ///
-/// With the relink cache on, only below [`CACHED_GROUPED_MAX_BYTES`]; the
-/// cache then keeps no merge scans of the link.
+/// The relink cache keeps no merge scans of such a link.
 fn prescan_grouped<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
-    cached: bool,
     files: &[FileRef<'link>],
     merge_inputs: &[InputSectionId],
     naming: OrphanNaming,
@@ -288,8 +277,7 @@ fn prescan_grouped<'link>(
         return Ok(None);
     }
     let bytes: u64 = merge_inputs.iter().map(|s| files[s.file().index()].sections[s.section().index()].sh_size).sum();
-    // Per-fragment records cost 32 bytes each; past this they cost more than they save.
-    if bytes >= if cached { CACHED_GROUPED_MAX_BYTES } else { GROUPED_MAX_BYTES } {
+    if bytes >= GROUPED_MAX_BYTES {
         return Ok(None);
     }
     let mbind = files.iter().any(|file| file.section_features.has_gnu_mbind());
@@ -316,7 +304,10 @@ fn prescan_grouped<'link>(
         name_alloc: _,
         representative_bytes,
         sec_ni,
-    } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| grouped.fragments(si))?;
+    } = {
+        let fragments: Vec<usize> = (0..n).map(|si| grouped.fragments(si)).collect();
+        merge_names(par, storage, files, merge_inputs, naming, &representatives, &fragments)?
+    };
     let representative_frags: usize = representative_frags_by_name.iter().sum();
     let many_merge_frags = representative_frags >= 65_536;
     let unique_heavy = many_merge_frags && representative_bytes >= representative_frags as u64 * 96;
@@ -508,8 +499,10 @@ fn expand_table<'link, T, const OFFSETS: usize>(
     expand: impl Fn(OrderedFrag, &T) -> MergeFrag,
 ) -> &'link mut [MergeFrag] {
     assert_eq!(scan.order.len(), results.len());
-    let slots = storage.with_arena(|arena| arena.slice_zeroed::<MergeFrag>(results.len()));
-    for (slot, fragment) in slots.iter_mut().zip(scan.in_order()) {
+    let slots = storage.slice_zeroed::<MergeFrag>(results.len());
+    let mut fragments = scan.in_order();
+    for slot in slots.iter_mut() {
+        let Some(fragment) = fragments.next() else { break };
         *slot = expand(fragment, &results[fragment.record]);
     }
     slots
@@ -578,7 +571,7 @@ pub enum PreDedup<'link> {
 }
 
 impl PreDedup<'_> {
-    /// Deduplicated bytes over every output name, before fragment GC.
+    /// Deduplicated bytes over every output name.
     pub fn merged_bytes(&self) -> u64 {
         let shards = match self {
             Self::Small(pd) => &pd.shards,
@@ -605,6 +598,26 @@ fn initialized_results<T: bytemuck::Zeroable + Send>(par: &bald_par::Par, count:
     }
 }
 
+/// One fragment table per representative, in input order: the table of each
+/// input, and the representative that owns each table.
+#[expect(clippy::needless_range_loop, reason = "the Lean proof reads the loop by index")]
+fn number_tables(representatives: &[MergeInputId]) -> (Vec<FragTableId>, Vec<MergeInputId>) {
+    let mut table_of: Vec<FragTableId> = Vec::with_capacity(representatives.len());
+    let mut owners = Vec::new();
+    for input in 0..representatives.len() {
+        let representative = representatives[input];
+        let table = if representative.index() == input {
+            let table = FragTableId(owners.len() as u32);
+            owners.push(representative);
+            table
+        } else {
+            table_of[representative.index()]
+        };
+        table_of.push(table);
+    }
+    (table_of, owners)
+}
+
 /// Phase 2 of SHF_MERGE dedup, minus anything that needs the outsec table:
 /// group merge inputs by canonical output name, then dedup fragments
 /// sharded by hash — each shard walks its pre-bucketed slice of every
@@ -621,7 +634,6 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
 ) -> Result<PreDedupN<'link, OFFSETS>> {
     const { assert!(OFFSETS == SHARDS + 1) }
     let DedupScans { sections: scanned, representatives, estimates: scan_estimates, hashed2 } = scans;
-    let nsec = merge_inputs.len();
     let MergeNames {
         sec_align,
         merge_data,
@@ -632,20 +644,11 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         name_alloc,
         representative_bytes,
         sec_ni,
-    } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].frags.len())?;
-    // Allocate one fragment table per representative, preserving input order.
-    let mut frag_table_of = Vec::with_capacity(nsec);
-    let mut frag_table_sections = Vec::new();
-    for (si, &representative) in representatives.iter().enumerate() {
-        let table = if representative.index() == si {
-            let table = FragTableId(frag_table_sections.len() as u32);
-            frag_table_sections.push(representative);
-            table
-        } else {
-            frag_table_of[representative.index()]
-        };
-        frag_table_of.push(table);
-    }
+    } = {
+        let fragments: Vec<usize> = scanned.iter().map(|scan| scan.frags.len()).collect();
+        merge_names(par, storage, files, merge_inputs, naming, &representatives, &fragments)?
+    };
+    let (frag_table_of, frag_table_sections) = number_tables(&representatives);
     let nnames = names.len();
     let representative_frags: usize = representative_frags_by_name.iter().sum();
     // Debug-heavy links are usually about 20-30% distinct fragments, but long
@@ -746,52 +749,27 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
             let mut aligns = vec![1u64; nnames];
             let mut writes = many_merge_frags
                 .then(|| initial_table_capacity.iter().map(|&n| Vec::with_capacity(n)).collect::<Vec<_>>());
-            {
-                // Tables are created in first-representative order. Aliases have
-                // no fragments to deduplicate; do not revisit them in every shard.
-                for (table_id, &section) in frag_table_sections.iter().enumerate() {
-                    let si = section.index();
-                    let scan = &scanned[si];
-                    let own = (scan.shard(sh), scan.long);
-                    if own.0.is_empty() {
-                        continue;
-                    }
-                    let ni = sec_ni[si];
-                    let align = sec_align[si];
-                    aligns[ni.index()] = aligns[ni.index()].max(align);
-                    let data = merge_data[si];
-                    let local = &mut local[ni.index()];
-                    let output = writes.as_mut().map(|w| &mut w[ni.index()]);
-                    let start = result_start[table_id] + scan.offsets[sh] as usize;
-                    let range = start..start + own.0.len();
-                    if long_compare {
-                        let results = &results[range];
-                        let table = &mut long_tables[ni.index()];
-                        match (align == 1, hashed2) {
-                            (true, true) => dedup_fragment_slice_long::<false, true>(
-                                own, data, table, results, align, local, output,
-                            ),
-                            (true, false) => dedup_fragment_slice_long::<false, false>(
-                                own, data, table, results, align, local, output,
-                            ),
-                            (false, true) => {
-                                dedup_fragment_slice_long::<true, true>(own, data, table, results, align, local, output)
-                            }
-                            (false, false) => dedup_fragment_slice_long::<true, false>(
-                                own, data, table, results, align, local, output,
-                            ),
-                        }
-                    } else {
-                        let fragments = &exact[range];
-                        let table = &mut tables[ni.index()];
-                        if align == 1 {
-                            dedup_fragment_slice::<false>(own, data, table, fragments, align, local, output);
-                        } else {
-                            dedup_fragment_slice::<true>(own, data, table, fragments, align, local, output);
-                        }
-                    }
-                }
+            let inputs = ShardInputs {
+                tables: &frag_table_sections,
+                starts: &result_start,
+                scans: &scanned,
+                names: &sec_ni,
+                aligns: &sec_align,
             };
+            if long_compare {
+                let mut merge = HashedMerge {
+                    tables: &mut long_tables,
+                    data: &merge_data,
+                    results: &results,
+                    writes: writes.as_mut(),
+                    hashed2,
+                };
+                merge_shard(sh, inputs, &mut local, &mut aligns, &mut merge);
+            } else {
+                let mut merge =
+                    ExactMerge { tables: &mut tables, data: &merge_data, results: &exact, writes: writes.as_mut() };
+                merge_shard(sh, inputs, &mut local, &mut aligns, &mut merge);
+            }
             ShardDedup { sizes: local, aligns, writes }
         })
         .collect();
@@ -853,7 +831,8 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_layout_bin_merge_core::{FragScan, LongFrag, ORDER_LONG, order_entry};
+    use bald_layout_bin_merge_core::{FragScan, ORDER_LONG, order_entry};
+    use bald_layout_bin_merge_core::{LongFrag, dedup_fragment_slice};
 
     /// The scan of fragments given by shard and length.
     fn scan<'link, const OFFSETS: usize>(

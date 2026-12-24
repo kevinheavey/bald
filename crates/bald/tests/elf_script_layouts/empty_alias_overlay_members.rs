@@ -102,3 +102,29 @@ fn gnu_empty_later_overlay_member_symbols_are_at_the_overlay_address() {
     }
     assert!(failures.is_empty(), "an empty overlay member starts at the overlay's VMA: {failures:#?}");
 }
+
+/// An overlay whose first member is empty loads where it runs, even after a
+/// section with `AT>`. Taking that section's load region put the overlay on
+/// top of the `.bar` that follows it in flash, and the link was refused.
+#[test]
+fn gnu_overlay_with_an_empty_lead_ignores_the_previous_load_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object =
+        t.object("o.s", ".section .a,\"aw\"\n.quad 5\n.section .b,\"aw\"\n.quad 5,6\n.section .bar,\"a\"\n.quad 6\n");
+    t.write(
+        "overlay.ld",
+        "MEMORY { ram : ORIGIN = 0x1000, LENGTH = 0x1000 flash : ORIGIN = 0x8000, LENGTH = 0x4000 }\n\
+         SECTIONS { .data : { QUAD(1) } > ram AT> flash\n\
+         OVERLAY : { .o1 { *(.none) } .o2 { *(.a) } .o3 { *(.b) } } > ram\n\
+         .bar : { *(.bar) } > flash\n\
+         o2_load = LOADADDR(.o2); o3_load = LOADADDR(.o3); }\n",
+    );
+    let ld = bald_link(&t, "ld.bfd");
+    let object = object.to_str().unwrap();
+    let out = link(&t, &ld, &["-T", "overlay.ld", "-e", "0", object, "-o", "overlay.elf"]);
+    assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
+    let symbols = nm_values(&t.path("overlay.elf"));
+    let value = |name: &str| symbols.iter().find(|s| s.0 == name).map(|s| s.1);
+    // GNU ld 2.44.
+    assert_eq!((value("o2_load"), value("o3_load")), (Some(0x1008), Some(0x1010)), "{symbols:x?}");
+}

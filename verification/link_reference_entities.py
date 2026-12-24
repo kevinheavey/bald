@@ -224,10 +224,10 @@ def zero_limits(ref):
             run(ref, mode, "overlap", fixed)
             run(ref, mode, "overlap", strings, failure=reason)
         if case == "whole":
-            # Both input sections still consist entirely of zeros.
+            # Equal bytes may share an address whatever their entry size.
             narrow = assemble("narrow", asm.replace('"aM",@progbits,4', '"aM",@progbits,2'))
             for mode in ["--audit", "--audit-stripped"]:
-                run(ref, mode, "overlap", narrow, failure="observed bytes")
+                run(ref, mode, "overlap", narrow)
 
 
 def relative(ref, producers):

@@ -12,9 +12,9 @@ def image : Code := ⟨fn_open,data_fn_open⟩
 
 def wrapper (c : Code) : Option Unit := do
   let start : State V := {env :=
-    [("_1",.par),("_2",.path),("_3",.plan),("_4",.tx),("_5",.mode),("_6",.cache)]}
-  let opened ← machine.path c start 0 2 (checked "_8" 3 9)
-  opened.check [("_8",.opened)] [.open]
+    [("_1",.par),("_2",.path),("_3",.plan),("_4",.tx),("_5",.mode),("_6",.cache),("_7",.proved)]}
+  let opened ← machine.path c start 0 2 (checked "_9" 3 9)
+  opened.check [("_9",.opened)] [.open]
   let err ← machine.path c opened 9 13 .ret
   err.check [("_0",.failure)] [.open]
   let ok ← machine.path c opened 3 6 (.jump 13)

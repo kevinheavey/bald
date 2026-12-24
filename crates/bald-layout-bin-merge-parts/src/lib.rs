@@ -53,11 +53,11 @@ impl<const SHARDS: usize> Part<SHARDS> {
 }
 
 /// Scan the parts of `strings` (which end with a NUL, at most 4 GiB of
-/// them): `scan` pushes each fragment of a part's range.
+/// them): `scan` pushes each fragment of a part's range, and returns the part.
 pub fn scan<const SHARDS: usize>(
     par: &Par,
     strings: &[u8],
-    scan: impl Fn(&mut Part<SHARDS>) + Sync,
+    scan: impl Fn(Part<SHARDS>) -> Part<SHARDS> + Sync,
 ) -> Vec<Part<SHARDS>> {
     scan_parts(par, cut(strings, PART), scan)
 }
@@ -65,17 +65,91 @@ pub fn scan<const SHARDS: usize>(
 fn scan_parts<const SHARDS: usize>(
     par: &Par,
     parts: Vec<Range<usize>>,
-    scan: impl Fn(&mut Part<SHARDS>) + Sync,
+    scan: impl Fn(Part<SHARDS>) -> Part<SHARDS> + Sync,
 ) -> Vec<Part<SHARDS>> {
     par.into_iter(parts)
         .with_max_len(1)
         .map(|range| {
-            let fragments = Vec::with_capacity(range.len() / 32);
-            let mut part = Part { range, fragments, counts: [0; SHARDS] };
-            scan(&mut part);
-            part
+            let fragments = Vec::with_capacity((range.end - range.start) / 32);
+            scan(Part { range, fragments, counts: [0; SHARDS] })
         })
         .collect()
+}
+
+/// Takes a part's records: `at` counts those that a shard already has from this part.
+/// The loop below does not name the slices, so that Aeneas can translate it.
+trait Runs {
+    fn put(&mut self, shard: usize, at: usize, record: FragScan);
+}
+
+/// One run of every shard's records.
+struct PartRuns<'a>(Vec<&'a mut [FragScan]>);
+
+impl Runs for PartRuns<'_> {
+    #[inline(always)]
+    fn put(&mut self, shard: usize, at: usize, record: FragScan) {
+        self.0[shard][at] = record;
+    }
+}
+
+/// Describe a part's fragments in `runs` and `order`, and return its long ones.
+#[inline(always)]
+fn fill<const SHARDS: usize, R: Runs>(part: &Part<SHARDS>, runs: &mut R, order: &mut [u16]) -> Vec<LongFrag> {
+    let mut filled = [0usize; SHARDS];
+    let mut long = Vec::new();
+    let mut in_off = part.range.start as u32;
+    let mut staged = part.fragments.iter();
+    for entry in order.iter_mut() {
+        let Some(&FragStage { h, h2, len }) = staged.next() else { break };
+        let shard = shard_of::<SHARDS>(h);
+        *entry = order_entry(shard, len);
+        runs.put(shard, filled[shard], FragScan::new(h, h2, in_off, len));
+        filled[shard] += 1;
+        if len >= u32::from(ORDER_LONG) {
+            long.push(LongFrag { in_off, len });
+        }
+        in_off += len;
+    }
+    long
+}
+
+/// [`fill`] for every part at once. Cut `frags` by shard and each shard by
+/// part, and `order` by part, all in order and by the parts' counts: each
+/// part owns one run of every shard, and one run of the order.
+/// The Lean proofs have a model of this function (`fill_all` in `MergeDeal`).
+fn fill_all<const SHARDS: usize>(
+    par: &Par,
+    parts: &[Part<SHARDS>],
+    frags: &mut [FragScan],
+    order: &mut [u16],
+) -> Vec<Vec<LongFrag>> {
+    let mut runs: Vec<PartRuns<'_>> = parts.iter().map(|_| PartRuns(Vec::with_capacity(SHARDS))).collect();
+    let mut rest = frags;
+    for shard in 0..SHARDS {
+        for (part, runs) in parts.iter().zip(&mut runs) {
+            let (run, after) = std::mem::take(&mut rest).split_at_mut(part.counts[shard] as usize);
+            runs.0.push(run);
+            rest = after;
+        }
+    }
+    let mut rest = order;
+    let jobs: Vec<_> = (parts.iter().zip(runs))
+        .map(|(part, runs)| {
+            let (order, after) = std::mem::take(&mut rest).split_at_mut(part.fragments.len());
+            rest = after;
+            (part, runs, order)
+        })
+        .collect();
+    (par.into_iter(jobs).with_max_len(1)).map(|(part, mut runs, order)| fill(part, &mut runs, order)).collect()
+}
+
+/// How many fragments of all parts are in this shard.
+fn in_shard<const SHARDS: usize>(parts: &[Part<SHARDS>], shard: usize) -> u32 {
+    let mut count = 0;
+    for part in parts {
+        count += part.counts[shard];
+    }
+    count
 }
 
 /// The section's fragments grouped by shard, each shard's in input order, as
@@ -88,49 +162,17 @@ pub fn bucket<'link, const SHARDS: usize, const OFFSETS: usize>(
     const { assert!(OFFSETS == SHARDS + 1) }
     let mut offsets = [0u32; OFFSETS];
     for shard in 0..SHARDS {
-        offsets[shard + 1] = offsets[shard] + parts.iter().map(|part| part.counts[shard]).sum::<u32>();
+        offsets[shard + 1] = offsets[shard] + in_shard(parts, shard);
     }
     let total = offsets[SHARDS] as usize;
-    let (frags, order) =
-        storage.with_arena(|arena| (arena.slice_zeroed::<FragScan>(total), arena.slice_zeroed::<u16>(total)));
-    // Each part owns one run of every shard, and one run of the order.
-    let mut runs: Vec<Vec<&mut [FragScan]>> = parts.iter().map(|_| Vec::with_capacity(SHARDS)).collect();
-    let mut rest = &mut *frags;
-    for shard in 0..SHARDS {
-        for (part, runs) in parts.iter().zip(&mut runs) {
-            let (run, after) = std::mem::take(&mut rest).split_at_mut(part.counts[shard] as usize);
-            runs.push(run);
-            rest = after;
-        }
+    let frags = storage.slice_zeroed::<FragScan>(total);
+    let order = storage.slice_zeroed::<u16>(total);
+    let by_part = fill_all(par, parts, frags, order);
+    let mut long = Vec::new();
+    for part in &by_part {
+        long.extend_from_slice(part);
     }
-    let mut rest = &mut *order;
-    let jobs: Vec<_> = (parts.iter().zip(runs))
-        .map(|(part, runs)| {
-            let (order, after) = std::mem::take(&mut rest).split_at_mut(part.fragments.len());
-            rest = after;
-            (part, runs, order)
-        })
-        .collect();
-    let long: Vec<Vec<LongFrag>> = (par.into_iter(jobs).with_max_len(1))
-        .map(|(part, mut runs, order)| {
-            let mut filled = [0usize; SHARDS];
-            let mut long = Vec::new();
-            let mut in_off = part.range.start as u32;
-            for (entry, &FragStage { h, h2, len }) in order.iter_mut().zip(&part.fragments) {
-                let shard = shard_of::<SHARDS>(h);
-                *entry = order_entry(shard, len);
-                runs[shard][filled[shard]] = FragScan::new(h, h2, in_off, len);
-                filled[shard] += 1;
-                if len >= u32::from(ORDER_LONG) {
-                    long.push(LongFrag { in_off, len });
-                }
-                in_off += len;
-            }
-            long
-        })
-        .collect();
-    let (offsets, long) = storage.with_arena(|arena| (&*arena.boxed(offsets), &*arena.copy_slice(&long.concat())));
-    ScanSec { frags, offsets, order, long }
+    ScanSec { frags, offsets: storage.boxed(offsets), order, long: storage.copy_slice(&long) }
 }
 
 /// Whether a cached scan's tables agree: the shards partition the records,
@@ -192,11 +234,12 @@ mod tests {
     }
 
     /// Any scanner of whole strings will do; this one's hash spreads shards.
-    fn scan_range(data: &[u8], part: &mut Part<32>) {
+    fn scan_range(data: &[u8], mut part: Part<32>) -> Part<32> {
         for string in data[part.range()].split_inclusive(|&byte| byte == 0) {
             let h = string.iter().fold(7u64, |h, &byte| (h ^ u64::from(byte)).wrapping_mul(0x9e37_79b9_7f4a_7c15));
             part.push(FragStage { h, h2: !h, len: string.len() as u32 });
         }
+        part
     }
 
     #[test]

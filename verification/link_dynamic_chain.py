@@ -10,7 +10,7 @@ from link_dynamic_code import build
 from link_dynamic_objects import compile_c
 from link_dynamic_scope import execute, library
 from link_libc import INTERP
-from link_reference_tools import assemble, run
+from link_reference_tools import assemble, compare_file, same_run
 
 
 START = """
@@ -52,29 +52,32 @@ def chain(tool, ref, d, variant, *, data=False, now=False, answer="answer.o", ex
     d.mkdir()
     flags = ["-z", "now" if now else "lazy"]
     deps = []
+    outputs = {}
     if data:
-        build(tool, ref, d/DATA, flags+library(DATA, variant+"-data.o"))
+        outputs[d/DATA] = library(DATA, variant+"-data.o")
+        build(tool, ref, d/DATA, flags+outputs[d/DATA])
         deps.append(d/DATA)
     # A caller passing an object pointer must import the data itself.
     # The other cases load the address in the leaf instead.
     direct = variant.startswith("forward")
     leaf_deps = [] if direct else deps
-    build(tool, ref, d/LEAF, flags+library(LEAF, answer, *leaf_deps))
+    outputs[d/LEAF] = library(LEAF, answer, *leaf_deps)
+    build(tool, ref, d/LEAF, flags+outputs[d/LEAF])
     deps = [d/LEAF, *deps]
     wrapper_deps = deps if direct else [d/LEAF]
-    runtime = ["--runtime", *leaf_deps] if leaf_deps and tool == ref else []
-    build(tool, ref, d/WRAPPER, flags+library(WRAPPER, variant+".o", *wrapper_deps)+runtime)
+    outputs[d/WRAPPER] = library(WRAPPER, variant+".o", *wrapper_deps)
+    build(tool, ref, d/WRAPPER, flags+outputs[d/WRAPPER])
     inputs = PIE+["start.o", d/WRAPPER]
-    opts = [*inputs, "--runtime", *deps] if tool == ref else ["-rpath-link", d, *inputs]
-    build(tool, ref, d/"app", flags+opts)
+    outputs[d/"app"] = ["-rpath-link", d, *inputs]
+    build(tool, ref, d/"app", flags+outputs[d/"app"])
+    for path, args in outputs.items():
+        compare_file(ref, path, *flags, *args)
     execute(d/"app", expected)
-    return [*inputs, "--runtime", *deps], [d/WRAPPER, *reversed(deps)]
+    return ["-rpath-link", d, *inputs], [d/WRAPPER, *reversed(deps)]
 
 
 def check(ref, args, alt, files, failure=None):
-    pair = [*args, "--against", *files]
-    run(ref, "--compare-scope", alt/"app", *pair)
-    run(ref, "--compare-exit", alt/"app", "42", *pair, failure=failure)
+    same_run(ref, alt/"app", 42, args, files, failure=failure)
 
 
 def forwarded(ref, tools, clang):
@@ -109,24 +112,20 @@ def long_runs(ref, tools):
     for tag, tool in tools:
         alt = Path(tag+"-loop")
         _, files = chain(tool, ref, alt, "plt", now=True, answer=loop("shorter", 800))
-        params = [*args, "--against", *files]
-        cmd = [ref, "--compare-exit", alt/"app", "42"]
-        run(*cmd, *params, failure="instruction budget exhausted")
-        run(*cmd, "--max-steps", str(2*n+10), *params, failure="instruction budget exhausted")
-        run(*cmd, "--max-steps", str(2*n+11), *params)
-        run(*cmd, "--until-exit", *params)
-    run(ref, "--compare-exit", "unused", "42", "--max-steps", "bad", failure="expected an instruction limit")
+        for steps in (1024, 2*n+10):
+            same_run(ref, alt/"app", 42, args, files, f"--max-steps={steps}", failure="instruction budget exhausted")
+        same_run(ref, alt/"app", 42, args, files, f"--max-steps={2*n+11}")
+        same_run(ref, alt/"app", 42, args, files)
+        same_run(ref, alt/"app", 42, args, files, "--max-steps=bad", failure="expected an instruction limit")
     wrong = Path("bad-loop")
     _, files = chain(ref, ref, wrong, "plt", answer=loop("changed-loop", 3200, 298))
-    run(ref, "--compare-exit", wrong/"app", "42", "--until-exit", *args,
-        "--against", *files, failure="event 3 (return values 42 and 298)")
+    same_run(ref, wrong/"app", 42, args, files, failure="event 3 (return values 42 and 298)")
     # The right run has an unsupported instruction while the left one
     # still needs more steps. Only a budget failure can trigger a retry.
     obj = assemble("unsupported", ANSWER.replace("mov $42,%eax", "ud2"))
     broken = wrong/"broken"
     build(ref, ref, broken, library(LEAF, obj))
-    run(ref, "--compare-exit", wrong/"app", "42", "--until-exit", *args,
-        "--against", wrong/WRAPPER, broken, failure="unsupported or incomplete execution")
+    same_run(ref, wrong/"app", 42, args, [wrong/WRAPPER, broken], failure="unsupported or incomplete execution")
 
 
 def test(ref, tools, clang):

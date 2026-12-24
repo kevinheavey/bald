@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-diagnostics.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-file-name.workspace = true
 bald-alloc-pages.workspace = true
@@ -16,6 +17,9 @@ bald-wasm-incr-snapshot.workspace = true
 bald-ar.workspace = true
 bald-wasm-inputs.workspace = true
 bald-wasm-object.workspace = true
+bald-wasm-output-kind.workspace = true
+bald-error.workspace = true
+bald-error-core.workspace = true
 bald-wasm-lto.workspace = true
 bald-wasm-dso.workspace = true
 bald-wasm-archive.workspace = true

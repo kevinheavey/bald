@@ -173,7 +173,7 @@ fn clang_tls_section_relative_relocations_match_lld() {
 /// Verify both the encoded instruction and its executed result.
 #[test]
 fn arm64_high_section_relative_addends_are_byte_offsets() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (offset, addend) in [(0x5120, 1), (0x5fff, 2), (0x6000, 3), (0x2ff8, 0x10), (0x2000, 0xff0)] {
         let expected = (offset + addend) >> 12;
         let object = t.cc_target(
@@ -245,7 +245,7 @@ fn arm64_page_relocations_preserve_addends_and_vector_scale() {
 /// not be mistaken for a zero addend or included in the addend respectively.
 #[test]
 fn arm64_branch_addends_reach_adjusted_bodies() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (kind, instruction, bits) in [("jump", "b", 28), ("cond", "b.eq", 21), ("test", "tbz w0,#3,", 16)] {
         for (far, padding) in [(false, 0), (true, 1u32 << (bits - 1))] {
             if far && bits == 28 {
@@ -290,7 +290,7 @@ fn arm64_branch_addends_reach_adjusted_bodies() {
 
 #[test]
 fn arm64_shared_veneers_keep_each_adjusted_target() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let code = t.cc_target(
         "aarch64-pc-windows-msvc",
         "shared_addends.s",
@@ -439,7 +439,7 @@ fn arm64_range_thunks_sit_next_to_their_branches() {
 
 #[test]
 fn arm64_effective_targets_cross_both_branch_limits_after_edits() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (bits, instruction) in [(16u32, "tbz w0,#3,"), (21, "b.eq")] {
         let limit = 1i64 << (bits - 1);
         for backwards in [false, true] {
@@ -729,7 +729,7 @@ fn mixed_coff_machines_are_rejected() {
 
 #[test]
 fn delayed_imports_preserve_arm64_integer_vector_and_indirect_result_arguments() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let provider = t.cc_arm64(
         "delay-provider.c",
         "int sum(void){return 0;} int mixed(void){return 0;} int aggregate(void){return 0;}",
@@ -1039,7 +1039,7 @@ fn arm64ec_range_thunks_keep_a_padded_range_start() {
 
 #[test]
 fn arm64_branch_addends_reserve_thunks() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // The largest positive immediate fits the field by itself; adding
     // target's final position puts the destination just outside reach.
     for (instruction, bits, kind) in [(0x9400_0000u32, 26, 3u16), (0x5400_0000, 19, 15), (0x3600_0000, 14, 16)] {
@@ -1199,6 +1199,7 @@ fn arm64ec_code_map_counts_rdata_merged_into_text() {
 fn arm64ec_delay_load_helper_may_be_defined_by_its_ec_name() {
     let Some(t) = P::with_tools() else { return };
     if !has("llvm-lib") {
+        eprintln!("skipping: llvm-lib is not available");
         return;
     }
     let config = std::fs::read_to_string(
@@ -1240,6 +1241,7 @@ fn arm64ec_delay_load_helper_may_be_defined_by_its_ec_name() {
 fn arm64ec_library_with_both_bodies_of_a_function_provides_one() {
     let Some(t) = P::with_tools() else { return };
     if !has("llvm-lib") {
+        eprintln!("skipping: llvm-lib is not available");
         return;
     }
     let main = t.assemble("main", "x86_64-windows", ".globl start\nstart:\n call f\n ret\n");
@@ -1301,6 +1303,7 @@ const ICALL_HELPER: &str = ".section .text,\"xr\",discard,\"#__icall_helper_arm6
 fn arm64ec_branches_reach_past_import_thunks() {
     let Some(t) = P::with_tools() else { return };
     if !has("llvm-lib") {
+        eprintln!("skipping: llvm-lib is not available");
         return;
     }
     let config = arm64ec_config(&t);
@@ -1341,6 +1344,7 @@ fn arm64ec_branches_reach_past_import_thunks() {
 fn arm64ec_check_thunks_reach_a_far_aliased_helper() {
     let Some(t) = P::with_tools() else { return };
     if !has("llvm-lib") {
+        eprintln!("skipping: llvm-lib is not available");
         return;
     }
     let config = arm64ec_config(&t);
@@ -1361,6 +1365,7 @@ fn arm64ec_check_thunks_reach_a_far_aliased_helper() {
 fn arm64ec_guard_iat_table_lists_the_entries_x64_code_reads() {
     let Some(t) = P::with_tools() else { return };
     if !has("llvm-lib") {
+        eprintln!("skipping: llvm-lib is not available");
         return;
     }
     let config = arm64ec_config(&t);
@@ -1401,6 +1406,7 @@ fn arm64ec_guard_iat_table_lists_the_entries_x64_code_reads() {
 fn arm64ec_text_may_be_merged_into_another_section() {
     let Some(t) = P::with_tools() else { return };
     if !has("llvm-lib") {
+        eprintln!("skipping: llvm-lib is not available");
         return;
     }
     let config = arm64ec_config(&t);
@@ -1426,7 +1432,7 @@ fn arm64ec_text_may_be_merged_into_another_section() {
 /// growth room between it and its target. `/debug` turns one on.
 #[test]
 fn arm64_incremental_layout_keeps_adr_targets_in_reach() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (section, filler) in [(".data", 600_000), (".text$z,\"xr\"", 1_048_000)] {
         let object = t.cc_target(
             "aarch64-pc-windows-msvc",

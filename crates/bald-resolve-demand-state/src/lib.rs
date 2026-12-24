@@ -1,6 +1,7 @@
 pub mod candidates;
 pub mod catalog;
 pub mod definers;
+pub mod definitions;
 pub mod hits;
 
 use bald_dso_definitions::DsoSym;

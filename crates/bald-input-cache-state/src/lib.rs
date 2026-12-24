@@ -295,6 +295,18 @@ pub fn output_restored(cache: CacheRead<'_>, output: &Path) -> bool {
     })
 }
 
+/// Whether `file`, the output as a patch staged it, is still the image the
+/// cache describes. The proof looked at the output by name: another link may
+/// since have renamed its own there, or rewritten the same inode. Asked once
+/// the file is staged, where no other link finds it by name; staging moves its
+/// ctime, so size and mtime decide, as for a restored output.
+pub fn holds_loaded_output(cache: CacheRead<'_>, file: &std::fs::File) -> bool {
+    cache.loaded().is_some_and(|loaded| {
+        bald_input_cache_io::stat_file(file)
+            .is_some_and(|now| (now.size, now.mtime_ns) == (loaded.out_size, loaded.out_mtime_ns))
+    })
+}
+
 /// Record the released output's content seal, captured at `output`.
 pub fn record_published_seal(cache: CacheCommit<'_>, seal: Option<(PathBuf, CacheOutputIdentity)>) {
     if let Some(session) = cache.0 {
@@ -520,6 +532,19 @@ pub fn note_input_with_size<'link>(
         };
         session.recording.notes.with(|notes| notes.push(note));
     }
+}
+
+/// Keep the content hashes a caller took of the inputs noted so far, in the
+/// order of [`CacheRead::recorded_inputs`], for the notes without one.
+pub fn note_content_hashes(cache: CacheRecorder<'_>, hashes: &[Option<u64>]) {
+    let Some(session) = cache.0 else { return };
+    session.recording.notes.with(|notes| {
+        for (note, hash) in notes.iter_mut().zip(hashes) {
+            if let Some(hash) = hash.filter(|_| note.content_hash.is_none()) {
+                note.content_hash = bald_input_copy_hash::Digest::Known(hash);
+            }
+        }
+    });
 }
 
 fn miss_name(path: &Path) -> String {
@@ -946,6 +971,7 @@ pub fn open_for_output<'link>(
         CacheMode::Path(path) => path.clone(),
         CacheMode::Default => bald_default_cache::default_cache_path(output)?,
     };
+    bald_input_cache_io::link_begins();
     // Where a default cache goes (or one named after it, beside the name a
     // build uses for a linked output), first made here.
     bald_default_cache::prepare_cache_directory(&path, output);

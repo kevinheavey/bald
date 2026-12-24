@@ -43,7 +43,7 @@ pub fn driver(t: &TestDir, program: &str) -> Command {
 pub fn link_image(t: &TestDir, name: &str, args: &[&str], envs: &[(&str, &str)]) -> Vec<u8> {
     let image = t.path(name);
     output_ok(bald_ld().envs(envs.iter().copied()).args(args).arg("-o").arg(&image).args(&t.objects), "bald");
-    std::fs::read(image).unwrap()
+    bald_test_support_incremental::read_output(image).unwrap()
 }
 
 /// Assert that a finished command succeeded, showing its stderr if not.

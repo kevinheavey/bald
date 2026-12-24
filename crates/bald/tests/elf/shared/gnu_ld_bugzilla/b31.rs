@@ -163,7 +163,7 @@ fn pr_26262_weak_definition_does_not_replace_ir_definition() {
 /// Checks both links succeed, keep the named function and collect the rest.
 #[test]
 fn pr_26265_relocatable_gc_sections_rooted_by_init_or_fini() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "a.s",
@@ -301,7 +301,7 @@ fn pr_26314_lto_as_needed_library_shares_its_variable() {
 /// Checks those sections carry no SHF_WRITE and the NOLOAD ones are NOBITS.
 #[test]
 fn pr_26378_script_data_sections_are_not_writable() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = ".section .text.foo,\"ax\",@progbits\n.global foo\n.type foo,%function\nfoo:\n ret\n";
     let object = native_asm(&t, "a.s", source);
     t.write("a.ld", "SECTIONS {\n .plt (NOLOAD) : { BYTE(0) }\n .text.foo (NOLOAD) : { BYTE(0) }\n}\n");

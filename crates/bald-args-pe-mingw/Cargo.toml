@@ -4,12 +4,13 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "32.0.0"
+version = "37.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bald-args-pe.workspace = true
 bald-args-state.workspace = true
 
 [lints]

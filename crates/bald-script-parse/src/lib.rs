@@ -145,8 +145,10 @@ fn parse_with_inner(
     }
     {
         let mut parser = Parser { src: text, pos: 0, st: &mut state, load, include_eof: false, output_address: false };
-        if let Err(error) = parser.script_into(&mut acc) {
-            return Err(error.at_if_missing(parser.pos));
+        let parsed = parser.script_into(&mut acc);
+        // Text swallowed by an unclosed comment may fail as something else.
+        if let Err(error) = parser.st.lex_error.take().map_or(parsed, Err) {
+            return Err(error.in_text(text, parser.pos).at_if_missing(parser.pos));
         }
     }
     // An inherited namespace must not turn an empty/INPUT-only script into

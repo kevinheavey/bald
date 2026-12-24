@@ -55,7 +55,7 @@ fn drive_tunable(t: &TestDir, case: &str, static_driver: bool, tunable: &str) {
 
 fn tls_models(mode: &str) {
     if mode != "-pie" && !glibc_static_available() {
-        eprintln!("skipping static TLS model check: static glibc development files unavailable");
+        eprintln!("skipping: static TLS model check: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -199,7 +199,7 @@ symbol_cases! {
 
 fn two_modules(static_driver: bool) {
     if static_driver && !glibc_static_available() {
-        eprintln!("skipping tst-tls9-static: static glibc development files unavailable");
+        eprintln!("skipping: tst-tls9-static: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -465,7 +465,7 @@ fn tls_symbols(module: &str, definition: bool) -> String {
 fn tls_aligned_static(external: bool) {
     skip_unless!(
         glibc_static_available(),
-        "skipping static TLS alignment check: static glibc development files unavailable"
+        "skipping: static TLS alignment check: static glibc development files unavailable"
     );
     let mut t = TestDir::new();
     let mut source = String::from("#include <stdint.h>\n#include <stdio.h>\n");
@@ -1048,7 +1048,7 @@ int main(void) {
         |image: &Path| Command::new(image).env("GLIBC_TUNABLES", "glibc.rtld.optional_static_tls=0").output().unwrap();
     let out = run(&image);
     if out.status.code() == Some(77) {
-        eprintln!("skipping AMX TLS descriptor check: kernel tile permission unavailable");
+        eprintln!("skipping: AMX TLS descriptor check: kernel tile permission unavailable");
         return;
     }
     // Keeping the tiles across the descriptor's slow path is the loader's

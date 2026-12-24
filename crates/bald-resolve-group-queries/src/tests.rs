@@ -75,13 +75,12 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
         .collect();
     let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let rename = |name: &[u8]| (name == b"wrap_me").then_some(b"__wrap_wrap_me".as_slice());
-    let queries = bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename));
+    let queries = bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename).number());
     let full: FxHashSet<_> =
         bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &rename))
-            .into_iter()
-            .map(|(name, _)| name)
+            .names()
             .collect();
-    assert_eq!(full, queries.iter().map(|&(name, _)| name).collect());
+    assert_eq!(full, queries.names().collect());
     for name in [
         b"helper".as_slice(),
         b"backward",
@@ -93,24 +92,18 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
         b"raw_need",
         b"wrap_need",
     ] {
-        assert!(
-            queries.find(name_confirm(keys, name), |&(prior, _)| prior == name).is_some(),
-            "missing {}",
-            String::from_utf8_lossy(name)
-        );
+        assert!(queries.find(name_confirm(keys, name), name).is_some(), "missing {}", String::from_utf8_lossy(name));
     }
     for name in [b"application".as_slice(), b"irrelevant", b"root", b"extra"] {
-        assert!(!queries.find(name_confirm(keys, name), |&(prior, _)| prior == name).is_some());
+        assert!(!queries.find(name_confirm(keys, name), name).is_some());
     }
     // Summaries without cached metadata retain the same closure.
-    let cached: FxHashSet<_> = queries.into_iter().map(|(name, _)| name).collect();
+    let cached: FxHashSet<_> = queries.names().collect();
     for file in &mut files {
         file.metadata = &[];
     }
-    let fallback: FxHashSet<_> = bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename))
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
+    let fallback: FxHashSet<_> =
+        bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename).number()).names().collect();
     assert_eq!(cached, fallback);
     // Equal ranks confined to one archive do not make a group. Without
     // any repeated rank across archives no group pass can grow.
@@ -167,16 +160,13 @@ fn large_parallel_frontier_matches_depth_first_closure() {
     let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_meta));
     let original: FxHashSet<_> =
         bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &|_| None))
-            .into_iter()
-            .map(|(name, _)| name)
+            .names()
             .collect();
     assert_eq!(original.len(), 5001);
     for workers in [1, 4] {
         bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
-            let result: FxHashSet<_> = bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &|_| None))
-                .into_iter()
-                .map(|(name, _)| name)
-                .collect();
+            let result: FxHashSet<_> =
+                bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &|_| None)).names().collect();
             assert_eq!(original, result);
         });
     }
@@ -227,15 +217,42 @@ fn renamed_tracking_names_do_not_skip_chained_wrap_provider_discovery() {
         _ => None,
     };
     for queries in [
-        bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename)),
-        bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &rename)),
+        bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename).number()),
+        bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &rename).number()),
     ] {
         for name in [b"__wrap_foo".as_slice(), b"__wrap___wrap_foo", b"deep_need"] {
             assert!(
-                queries.find(name_confirm(keys, name), |&(prior, _)| prior == name).is_some(),
+                queries.find(name_confirm(keys, name), name).is_some(),
                 "missing {}",
                 String::from_utf8_lossy(name)
             );
         }
+    }
+}
+
+#[test]
+fn entering_batches_in_parallel_finds_the_names_one_by_one_would() {
+    let context = NameHashContext::default();
+    let keys = context.keys();
+    let spelled: Vec<String> = (0..5000).map(|i| format!("n{}", i * 7919 % 3001)).collect();
+    let named: Vec<Vec<_>> = spelled
+        .chunks(13)
+        .map(|names| names.iter().map(|name| hashed(keys, name.as_bytes(), None)).collect())
+        .collect();
+    for workers in [1, 4] {
+        bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
+            let (mut together, mut single) = (QueryNames::new(), QueryNames::new());
+            for batch in named.chunks(100) {
+                let expected: Vec<_> =
+                    batch.iter().flatten().filter(|name| single.insert(name.0, name.1)).copied().collect();
+                assert_eq!(together.enter_all(par, batch), expected);
+            }
+            let together = together.number();
+            assert_eq!(together.len(), 3001);
+            let numbers: FxHashSet<_> =
+                named.iter().flatten().map(|name| together.find(name.1, name.0).unwrap()).collect();
+            assert_eq!(numbers, (0..3001).collect());
+            assert_eq!(together.find(name_confirm(keys, b"absent"), b"absent"), None);
+        });
     }
 }

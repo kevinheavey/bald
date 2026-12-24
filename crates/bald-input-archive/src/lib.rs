@@ -385,6 +385,12 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
                 continue;
             }
         }
+        // GNU ld also takes the name in the header itself; LLD sees a member.
+        if !context.lld() && (name_field.starts_with(b"__.SYMDEF ") || name_field.starts_with(b"__.SYMDEF/")) {
+            has_index = true;
+            pos = next_inline_member(data, body_start, size, archive_name)?;
+            continue;
+        }
         if name_field.starts_with(b"// ") {
             long_names = member_body(data, body_start, size, archive_name)?;
             pos = next_inline_member(data, body_start, size, archive_name)?;
@@ -458,7 +464,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
             // member lands in the null-link ledger — thin members are real
             // files that can change independently of the archive's header.
             let member_path = archive_parent.join(bald_script_text::native_path(raw_name).map_err(|e| anyhow!(e))?);
-            let opened = match nested_origin(&hdr[..16]) {
+            let opened = match bald_ar::nested_origin(&hdr[..16]) {
                 Some(origin) => nested_member(par, context, &member_path, origin, archive_name, position),
                 None => { bald_input_load::mmap_archive_member(par, context, &member_path, Some(size), position) }
                     .map(|(data, _)| data),
@@ -539,15 +545,6 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
         inline_member_bytes
     };
     Ok(ExpandedArchive { members, member_bytes, member_spans: spans, index })
-}
-
-/// A thin archive's reference to a member of a nested regular archive,
-/// `/<long-name offset>:<origin>`: the origin is that member's header offset
-/// in the archive the long name names (bfd's `_bfd_get_elt_at_filepos`).
-fn nested_origin(field: &[u8]) -> Option<usize> {
-    let rest = field.strip_prefix(b"/")?;
-    let colon = rest.iter().position(|&b| b == b':')?;
-    (colon > 0 && rest[..colon].iter().all(u8::is_ascii_digit)).then(|| dec_field(&rest[colon + 1..]))?
 }
 
 fn nested_member<'link>(

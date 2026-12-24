@@ -143,7 +143,7 @@ fn decode_rows<'k, V: Send>(
     let first = pieces.next();
     std::thread::scope(|scope| {
         for (piece, (slots, hashes)) in pieces {
-            scope.spawn(move || fill(piece, slots, hashes));
+            bald_execution::threads::spawn_scoped(scope, move || fill(piece, slots, hashes));
         }
         if let Some((piece, (slots, hashes))) = first {
             fill(piece, slots, hashes);
@@ -273,7 +273,11 @@ impl<'k, V: Send + Sync> Index<'k, V> {
                     let first = work.remove(0);
                     let others: Vec<_> = work
                         .into_iter()
-                        .map(|shards| scope.spawn(move || shards.into_iter().map(fill).collect::<Vec<_>>()))
+                        .map(|shards| {
+                            bald_execution::threads::spawn_scoped(scope, move || {
+                                shards.into_iter().map(fill).collect::<Vec<_>>()
+                            })
+                        })
                         .collect();
                     let mut parts: Vec<_> = first.into_iter().map(fill).collect();
                     for other in others {

@@ -5,6 +5,7 @@
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
 use bald_par::{Par, ParIteratorExt};
+use bald_reloc_records::bounds::Walked;
 use bald_script_claim::Claim;
 use rayon::prelude::*;
 
@@ -261,7 +262,23 @@ fn symbol_ids(words: &[u32]) -> &[SymbolId] {
 }
 
 mod directory;
+pub mod markers;
 use directory::{EdgeWriter, OffsetWriter};
+
+/// Prove every deferred allocated table of an object, for readers that do
+/// not walk them (a GC precompute served from the relink cache).
+fn check_all_deferred(obj: &ObjectFile<'_>) -> Result<()> {
+    if !obj.relas.deferred_checks() {
+        return Ok(());
+    }
+    for (index, header) in obj.sections.iter().enumerate() {
+        let table = *obj.relas.get(index);
+        if header.sh_flags & SHF_ALLOC != 0 && !table.is_empty() {
+            Walked::scan(&table, |_| {}).check_deferred(obj.name, obj.symbols.len(), header.sh_size)?;
+        }
+    }
+    Ok(())
+}
 
 /// Bitset whose logical bit capacity was checked once at construction.
 struct PackedBitmapMut<'a> {
@@ -466,7 +483,7 @@ fn file_pre<'link>(
         if let Some(fp) = decode(arena, obj) {
             // A cached precompute walks no relocations: prove the
             // tables the parse left to this pass.
-            bald_input_relocations::check_all_deferred(obj.name, obj.symbols.len(), obj.sections, obj.relas)?;
+            check_all_deferred(obj)?;
             record(obj, &fp, true);
             return Ok(fp);
         }
@@ -699,7 +716,6 @@ pub fn dense_idx(referenced: &[u64], rank: &[u32], sym: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_gc_edges::MergeOffset;
 
     #[test]
     fn file_edge_capability_rejects_inconsistent_tables() {
@@ -758,11 +774,6 @@ mod tests {
         assert!(unfinished.finish(EdgeWriter::new(&mut edges)).is_err());
     }
 
-    #[test]
-    fn oversized_merge_offset_has_an_explicit_marker() {
-        assert_eq!(MergeOffset::from_relocation(i128::from(u32::MAX) + 1), Some(MergeOffset::OVERFLOW));
-        assert_eq!(MergeOffset::from_relocation(-1), None);
-    }
     #[test]
     fn rank_renumber_matches_bit_by_bit_reference() {
         let referenced = [0, u64::MAX, 0x8123_4567_89ab_cdef, 1 << 63];

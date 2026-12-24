@@ -1,6 +1,6 @@
 use crate::{BinOptions, MergePreparation};
 use anyhow::Result;
-use bald_elf_types::{SHF_MERGE, SHT_NOBITS};
+use bald_elf_types::SHF_MERGE;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId};
 use bald_layout_bin_chunks::{PackedClass, SecClass};
@@ -102,7 +102,7 @@ pub(super) fn bin<'link>(
     let mut placed_flags = 0;
     let mut fold_chunks = |scripted: bool| -> Result<()> {
         let mut hinted = bald_layout_bin_hinted::HintedSections::new();
-        let mut sec_cache = [(0usize, 0usize, OutputSectionId::from_u32(0)); SEC_CACHE_SLOTS];
+        let mut sec_cache = [(0usize, 0usize, OutputSectionId::from_u32(0), (0u64, 0u32)); SEC_CACHE_SLOTS];
         for (fi, fb) in file_bins.iter().enumerate() {
             let chunks = fb.chunks.as_slice();
             let places = storage.with_arena(|arena| arena.slice_zeroed::<(OutputSectionId, u64)>(chunks.len()));
@@ -120,7 +120,10 @@ pub(super) fn bin<'link>(
                     outsecs.get_script_sec(name, c.first_flags, sh_type, command)
                 } else if (e.0, e.1) == key && {
                     let previous = &outsecs.secs[e.2];
-                    if !scripted && opts.mode.lld() {
+                    if scripted {
+                        // An orphan's flags and type choose its section or change that section's type.
+                        e.3 == (c.first_flags, sh_type)
+                    } else if opts.mode.lld() {
                         previous.sh_type == sh_type
                     } else {
                         bald_layout_section_init::same_class(
@@ -128,8 +131,8 @@ pub(super) fn bin<'link>(
                             previous.sh_type,
                             c.first_flags,
                             sh_type,
-                            opts.mode.lld(),
-                        ) || script.is_none() && !opts.mode.lld() && bald_layout_section_init::default_statement(name)
+                            false,
+                        ) || bald_layout_section_init::default_statement(name)
                     }
                 } {
                     e.2
@@ -145,7 +148,7 @@ pub(super) fn bin<'link>(
                         }
                         None => outsecs.get_sec_for(name, c.first_flags, sh_type, opts.mode.lld()),
                     };
-                    *e = (key.0, key.1, idx);
+                    *e = (key.0, key.1, idx, (c.first_flags, sh_type));
                     idx
                 };
                 let osec = &mut outsecs.secs[idx];
@@ -155,14 +158,9 @@ pub(super) fn bin<'link>(
                 osec.inputs.add_ordinary();
                 placed_flags |= c.wx;
                 osec.flags |= c.wx & !SHF_MERGE;
-                if osec.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS {
-                    osec.sh_type = sh_type;
-                }
-                osec.align = osec.align.max(c.align.get());
-                let (offset, end) =
-                    bald_layout_bin_serial::place(osec.size, c.align, c.size).map_err(anyhow::Error::msg)?;
+                let offset =
+                    bald_layout_bin_serial::append(osec, sh_type, c.align, c.size).map_err(anyhow::Error::msg)?;
                 places[ci] = (idx, offset);
-                osec.size = end;
             }
             chunk_places.push(places);
             has_eh_frame |= fb.has_eh_frame;
@@ -350,7 +348,7 @@ pub(super) fn bin<'link>(
                 SecClass::EhFrame => Placement { out_sec: EH_FRAME_SEC, offset: 0 },
                 SecClass::Normal { chunk, rel } => {
                     let (idx, base) = places[chunk.index()];
-                    Placement { out_sec: idx.into(), offset: base + rel as u64 }
+                    Placement { out_sec: idx.into(), offset: base + rel }
                 }
             };
             let rewrite = |slot: &mut PackedClass| *slot = bytemuck::cast(placement(slot.get()));

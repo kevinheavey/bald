@@ -1,0 +1,64 @@
+import InputParse
+
+/-! Section and symbol tables at the limits of the format. -/
+open Aeneas Aeneas.Std Result bald_input_parse
+namespace ObjectTableCases
+
+instance : Foreign Unit := by constructor <;> exact Unit
+
+def value {α : Type} (r : Result α) : Option α := match r.match with | .ok a => some a | _ => none
+
+/-- The null section, whose sh_link can hold the index of the names. -/
+def null : bald_binary_read.FixedRecordTable 64#usize :=
+  ⟨(Array.make 64#usize ((List.range 64).map fun i => if i = 40 then 5#u8 else if i = 44 then 9#u8 else 0#u8)).to_slice,1#usize⟩
+
+def named (encoded : Std.U16) : Option Nat := (value (bald_elf64_view.section_name_index null encoded)).map (·.val)
+
+def NamesIndex := [named 0xffff#u16,named 7#u16]
+
+def Companion := [value (bald_elf64_view.select_symtab_companion (some 3#usize) none 3#usize),
+  value (bald_elf64_view.select_symtab_companion (some 3#usize) none 4#usize)]
+
+def section_ (align : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,0#u64,0#u32,0#u32,align,0#u64⟩
+
+def Repaired : Option (List Nat) :=
+  (value (bald_input_scan.normalize_section_alignments (σ := Unit) ()
+    (Array.make 3#usize [section_ 12#u64,section_ 16#u64,section_ 0#u64]).to_slice)).map fun s => s.val.map (·.sh_addralign.val)
+
+def large (shndx : Std.U16) : Option Bool :=
+  value (bald_input_parse_tables.SymbolRules.large_common
+    { first_global := 1#usize, strtab := (Std.Array.empty Std.U8).to_slice, shndx_ext := (Std.Array.empty Std.U32).to_slice,
+      sections := 1#usize, machine := 62#u16, merge_sections := (Std.Array.empty Std.U64).to_slice }
+    ⟨0#u32,0#u8,0#u8,shndx,0#u64,0#u64⟩)
+
+def LargeCommon := [large 0xff02#u16,large 0xfff2#u16]
+
+open bald_input_parse_groups
+
+/-- Every name is two bytes long. Nothing else that a case needs is arbitrary. -/
+instance : Calls Unit := by
+  constructor <;> intros <;>
+    first
+    | exact ok ((Array.make 2#usize [65#u8,66#u8]).to_slice,0#u64,0#u64)
+    | exact ok 0#u32
+    | exact fail .undef
+
+def group (shard : Std.U8) : bald_input_types.ComdatGroup := ⟨0#u64,.from [] (by simp),0#u32,shard,true⟩
+
+/-- Four groups in three shards. -/
+def GroupOrder : Option (List Nat × List Nat) :=
+  (value (by_shard (σ := Unit) () (Array.make 4#usize [group 3#u8,group 0#u8,group 3#u8,group 1#u8]).to_slice)).map
+    fun (order,offsets) => (order.val.map (·.val),offsets.val.map (·.val))
+
+def GlobalRow : Option Nat :=
+  (value (global_row (σ := Unit) () (Std.Array.empty Std.U8).to_slice ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩)).map (·.len.val)
+
+/-- An object with three sections has members 1 and 2. -/
+def MissingMember := [value (missing_member (Array.make 2#usize [1#u32,2#u32]).to_slice 3#usize),
+  value (missing_member (Array.make 1#usize [3#u32]).to_slice 3#usize)]
+
+def CopiedWords : Option (List Nat) :=
+  (value (copy_words (Array.make 8#usize [1#u8,0#u8,0#u8,0#u8,2#u8,1#u8,0#u8,0#u8]).to_slice
+    (Array.make 3#usize [7#u32,8#u32,9#u32]).to_slice)).map fun s => s.val.map (·.val)
+
+end ObjectTableCases

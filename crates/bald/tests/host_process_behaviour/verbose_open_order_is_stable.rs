@@ -5,7 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn verbose_reports_are_identical_across_links() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     for index in 0..8 {
         t.compile(
             &format!("t{index}.s"),

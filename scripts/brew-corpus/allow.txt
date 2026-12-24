@@ -1,0 +1,41 @@
+# Homebrew: API, formula files, bottles
+formulae.brew.sh
+ghcr.io
+pkg-containers.githubusercontent.com
+raw.githubusercontent.com
+# GitHub release and archive downloads
+github.com
+codeload.github.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
+# GNU and SourceForge redirect to mirrors
+ftpmirror.gnu.org
+ftp.gnu.org
+mirrors.kernel.org
+.dl.sourceforge.net
+downloads.sourceforge.net
+# Language registries
+index.crates.io
+static.crates.io
+crates.io
+proxy.golang.org
+sum.golang.org
+storage.googleapis.com
+registry.npmjs.org
+pypi.org
+files.pythonhosted.org
+# Gems that `brew test` installs
+rubygems.org
+index.rubygems.org
+cpan.metacpan.org
+# Haskell, OCaml and D packages
+hackage.haskell.org
+hackage-origin.haskell.org
+downloads.haskell.org
+opam.ocaml.org
+code.dlang.org
+gitlab.com
+# Toolchains and models that tests download
+dl.google.com
+mise-versions.jdx.dev
+us.aws.cdn.hf.co

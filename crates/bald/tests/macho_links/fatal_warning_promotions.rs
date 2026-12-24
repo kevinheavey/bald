@@ -63,6 +63,61 @@ fn unsafe_dylibs_obey_fatal_warnings() {
     }
 }
 
+/// A text stub's private re-export stays in it as a document of its own,
+/// whose flag is its own too: neither takes the other's.
+#[test]
+fn unsafe_libraries_within_a_stub_obey_fatal_warnings() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let base = dylib("arm64");
+    let inner = "/usr/lib/system/libinner.dylib";
+    for (outer_unsafe, inner_unsafe) in [(false, false), (false, true), (true, false), (true, true)] {
+        let yaml = |name: &str, not_safe: bool, more: &str| {
+            let flags = if not_safe { "flags: [ not_app_extension_safe ]\n" } else { "" };
+            format!(
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n{flags}install-name: {name}\n{more}exports:\n  \
+                 - targets: [ arm64-macos ]\n    symbols: [ _in{} ]\n",
+                name.len()
+            )
+        };
+        let more = format!("reexported-libraries:\n  - targets: [ arm64-macos ]\n    libraries: [ {inner} ]\n");
+        t.write(
+            "outer.tbd",
+            &format!("{}{}...\n", yaml("/usr/lib/libouter.dylib", outer_unsafe, &more), yaml(inner, inner_unsafe, "")),
+        );
+        let json = |name: &str, not_safe: bool, more: &str| {
+            let attributes = if not_safe { "\"not_app_extension_safe\"" } else { "" };
+            format!(
+                "{{\"target_info\": [{{\"target\": \"arm64-macos\"}}], \"install_names\": [{{\"name\": \"{name}\"}}], \
+                 {more}\"flags\": [{{\"attributes\": [{attributes}]}}]}}"
+            )
+        };
+        let more = format!("\"reexported_libraries\": [{{\"names\": [\"{inner}\"]}}], ");
+        t.write(
+            "outer.json.tbd",
+            &format!(
+                "{{\"tapi_tbd_version\": 5, \"main_library\": {}, \"libraries\": [{}]}}",
+                json("/usr/lib/libouter.dylib", outer_unsafe, &more),
+                json(inner, inner_unsafe, "")
+            ),
+        );
+        for library in ["outer.tbd", "outer.json.tbd"] {
+            let args = [&base[..], &["-application_extension", library]].concat();
+            for linker in linkers(&t) {
+                let (success, stderr) = link(&t, &linker, &args);
+                assert!(success, "{linker:?} {library}:\n{stderr}");
+                let warnings = usize::from(outer_unsafe) + usize::from(inner_unsafe);
+                assert_eq!(
+                    stderr.matches("unsafe dylib").count(),
+                    warnings,
+                    "{linker:?} {library} {outer_unsafe} {inner_unsafe}:\n{stderr}"
+                );
+                let (success, stderr) = link(&t, &linker, &[&args[..], &["-fatal_warnings"]].concat());
+                assert_eq!(success, warnings == 0, "{linker:?} {library}:\n{stderr}");
+            }
+        }
+    }
+}
+
 #[test]
 fn invalid_directive_versions_obey_fatal_warnings() {
     let Some(t) = macho_tools().then(AsmLinks::new) else { return };

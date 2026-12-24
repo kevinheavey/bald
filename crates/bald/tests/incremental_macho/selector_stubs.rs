@@ -78,6 +78,110 @@ fn a_selector_a_patch_adds_leaves_the_others_and_keeps_its_symbol() {
     }
 }
 
+/// New selectors' references go in front of the others, so the section starts
+/// lower. The edited object's own reference went down with it, onto a new one.
+#[test]
+fn selectors_a_patch_adds_leave_the_edited_objects_own_reference() {
+    skip_unless!(have_tools());
+    for (arch, call) in [("arm64", "bl"), ("x86_64", "callq")] {
+        let tmp = bald_test_support_incremental::fixture();
+        let dir = tmp.path();
+        let compile = |name: &str, body: &str| {
+            let triple = format!("{arch}-apple-macos14");
+            bald_test_support_incremental::compile_asm(dir, &triple, name, body);
+        };
+        let stub = format!(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ {arch}-macos ]\ninstall-name: '/usr/lib/libobjc.A.dylib'\n\
+             exports:\n  - targets: [ {arch}-macos ]\n    symbols: [ _objc_msgSend ]\n...\n"
+        );
+        std::fs::write(dir.join("objc.tbd"), stub).unwrap();
+        let cell = |name: &str| {
+            format!(
+                ".section __TEXT,__objc_methname,cstring_literals\nl_{name}: .asciz \"{name}\"\n\
+                 .section __DATA,__objc_selrefs,literal_pointers,no_dead_strip\n.p2align 3\n.quad l_{name}\n"
+            )
+        };
+        compile(
+            "first",
+            &format!(".text\n.globl _first\n_first: {call} \"_objc_msgSend$first\"\nret\n{}", cell("other")),
+        );
+        let mut names = vec!["first", "other", "own"];
+        for added in [&[][..], &["second"], &["third", "fourth"]] {
+            names.extend(added);
+            let calls: String = (names[3..].iter()).map(|name| format!("{call} \"_objc_msgSend${name}\"\n")).collect();
+            compile("edit", &format!(".text\n.globl _edit\n.p2align 4\n_edit: {calls}ret\n{}", cell("own")));
+            let mut command = Command::new(bald_executable());
+            command
+                .current_dir(dir)
+                .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                .args(bald_test_support_incremental::dylib_args(arch, "14", "/selectors.dylib"))
+                // For objdump to read the references.
+                .arg("-no_fixup_chains")
+                .args(["first.o", "edit.o", "objc.tbd", "-o", "out"])
+                .env("BALD_CACHE", bald_test_support_incremental::cache(dir, false));
+            let log = bald_test_support_incremental::checked(&mut command);
+            assert_eq!(log.contains("patch-link:"), !added.is_empty(), "{arch}, {added:?}: {log}");
+            let references = objdump(&["--macho", "--section=__DATA,__objc_selrefs"], &dir.join("out"));
+            let mut found: Vec<&str> = (references.lines())
+                .filter(|line| line.contains("__TEXT:"))
+                .filter_map(|line| line.rsplit(':').next())
+                .collect();
+            let mut wanted = names.clone();
+            found.sort_unstable();
+            wanted.sort_unstable();
+            assert_eq!(found, wanted, "{arch}, {added:?}: {references}");
+            // dyld slides every one of them.
+            let rebases = objdump(&["--macho", "--rebase"], &dir.join("out"));
+            let slid = rebases.lines().filter(|line| line.contains("__objc_selrefs")).count();
+            assert_eq!(slid, wanted.len(), "{arch}, {added:?}: {rebases}");
+        }
+    }
+}
+
+/// An object's selector references are one atom, named after the first. One
+/// that lost some took its old place and left the others behind it, without
+/// their fixups, where the runtime registers every selector it finds.
+#[test]
+fn selector_references_an_edit_drops_do_not_stay() {
+    skip_unless!(have_tools());
+    for arch in ["arm64", "x86_64"] {
+        let tmp = bald_test_support_incremental::fixture();
+        let dir = tmp.path();
+        let compile = |object: &str, names: &[&str]| {
+            let mut source = format!(".text\n.globl _{object}\n_{object}: ret\n");
+            for name in names {
+                source.push_str(&format!(
+                    ".section __TEXT,__objc_methname,cstring_literals\nl_{name}: .asciz \"{name}\"\n"
+                ));
+            }
+            source.push_str(".section __DATA,__objc_selrefs,literal_pointers,no_dead_strip\n.p2align 3\n");
+            for name in names {
+                source.push_str(&format!("_{object}_{name}: .quad l_{name}\n"));
+            }
+            source.push_str(".subsections_via_symbols\n");
+            bald_test_support_incremental::compile_asm(dir, &format!("{arch}-apple-macos14"), object, &source);
+        };
+        // It holds both names, so that the edit drops neither string.
+        compile("other", &["kept", "dropped"]);
+        for names in [&["kept", "dropped"][..], &["kept"]] {
+            compile("edit", names);
+            let mut command = Command::new(bald_executable());
+            command
+                .current_dir(dir)
+                .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                .args(bald_test_support_incremental::dylib_args(arch, "14", "/selectors.dylib"))
+                // For objdump to read the references.
+                .arg("-no_fixup_chains")
+                .args(["other.o", "edit.o", "-o", "out"])
+                .env("BALD_CACHE", bald_test_support_incremental::cache(dir, false));
+            bald_test_support_incremental::checked(&mut command);
+            let references = objdump(&["--macho", "--section=__DATA,__objc_selrefs"], &dir.join("out"));
+            let cells = references.lines().filter(|line| line.starts_with("0000")).count();
+            assert_eq!(cells, 2 + names.len(), "{arch}: {references}");
+        }
+    }
+}
+
 /// The full link merges every image-info record into the first object's. A
 /// patch of that object must not put its own record back, nor need a full link
 /// where the records agree.

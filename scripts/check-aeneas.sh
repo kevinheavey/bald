@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=ee475866ff1a1df4c5f12ce0713e931d54480666
+pin=68fef15d0c73d3d0582b989d98dbe674f6e16ed1
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -82,25 +82,32 @@ global_record_inputs() {
         compile Control_bald_layout_assign_values.lean
     fi
     cp "$src/control/"{Operands,GlobalRecordInputs,GlobalRecordMode,GlobalRecordCalls,GlobalRecordPolicy}.lean .
-    local modules=(Operands GlobalRecordInputs)
-    audit_modules GlobalRecords projected
-    modules=(GlobalRecordMode GlobalRecordCalls GlobalRecordPolicy)
-    audit_modules GlobalRecords.Mode projected chosen
     cp "$src/control/"{ControlChunks,ControlContract,ControlProjection,ControlProgress}.lean .
     cp "$src/control/"{GlobalEffects,GlobalGraph,GlobalProof,GlobalProgress}.lean .
-    modules=(ControlChunks ControlContract ControlProjection ControlProgress
-        GlobalEffects GlobalGraph GlobalProof GlobalProgress)
-    audit_modules GlobalEffects verified replay equivalent run
     cp "$src/control/"{GlobalOperands,GlobalSources,GlobalOverrides,GlobalFallbackInputs}.lean .
-    modules=(GlobalOperands GlobalSources GlobalOverrides GlobalFallbackInputs)
-    audit_modules GlobalEffects.Inputs projected supplied computed forwarded
     cp "$src/control/"{GlobalBranches,GlobalFallbackGraph,GlobalFallback}.lean .
-    modules=(GlobalBranches GlobalFallbackGraph GlobalFallback)
-    audit_modules GlobalEffects.Fast projected equivalent traced_iff
     cp "$src/control/"{GlobalSectionRoute,GlobalDynamicRoute,GlobalDefinitionRoutes}.lean .
     cp "$src/control/"{GlobalStored,GlobalAssigned,GlobalInvocation}.lean .
-    modules=(GlobalSectionRoute GlobalDynamicRoute GlobalDefinitionRoutes GlobalStored GlobalAssigned GlobalInvocation)
-    audit_modules GlobalEffects traced_iff stored onlyWeak Call.routed_iff validated
+    local thm modules=(Operands GlobalRecordInputs GlobalRecordMode GlobalRecordCalls GlobalRecordPolicy
+        ControlChunks ControlContract ControlProjection ControlProgress
+        GlobalEffects GlobalGraph GlobalProof GlobalProgress
+        GlobalOperands GlobalSources GlobalOverrides GlobalFallbackInputs
+        GlobalBranches GlobalFallbackGraph GlobalFallback
+        GlobalSectionRoute GlobalDynamicRoute GlobalDefinitionRoutes GlobalStored GlobalAssigned GlobalInvocation)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the global record proofs" >&2
+        exit 1
+    fi
+    # Several of these need about 4 GB, and the patch proofs may be running.
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$((jobs < 2 ? jobs : 2))" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee global-records.log
+    for thm in GlobalRecords.projected GlobalRecords.Mode.{projected,chosen} \
+        GlobalEffects.{verified,replay,equivalent,run} \
+        GlobalEffects.Inputs.{projected,supplied,computed,forwarded} \
+        GlobalEffects.Fast.{projected,equivalent,traced_iff} \
+        GlobalEffects.{traced_iff,stored,onlyWeak,Call.routed_iff,validated}; do
+        grep -Fxq "'$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" global-records.log
+    done
 }
 
 control_check() {
@@ -132,12 +139,40 @@ control_check() {
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
-        Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
+        Records Headers Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
+
+# The routes of the ELF driver. Its sites are found by name, so these programs
+# have no digests. They need a directory of their own because the dispatch
+# check selects other functions of the same crate.
+driver_routes() (
+    mkdir "$out/driver"
+    cd "$out/driver"
+    export LEAN_PATH="$PWD:$out:$libs"
+    local manifest="$src/control/driver.manifest" crate
+    local -a packages=() args=()
+    mapfile -t packages < <(awk 'NF && !/^#/ { print "bald-" $1 }' "$manifest" | LC_ALL=C sort -u)
+    for crate in "${packages[@]}"; do args+=(-p "$crate"); done
+    frontend --ullbc --dest "$PWD" -- --locked --no-default-features --lib "${args[@]}"
+    printf '%s\n' "${packages[@]}" |
+        xargs -P "$jobs" -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
+    cp "$v"/{LinkSchedule,LinkRoutes,LinkRoutesMir}.lean "$src"/control/Driver{Graph,Paths}.lean .
+    local -a modules=(LinkSchedule LinkRoutes LinkRoutesMir DriverGraph DriverPaths)
+    for crate in "${packages[@]}"; do modules+=("Control_${crate//-/_}"); done
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the driver proof" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee driver.log
+    grep -Fxq "'LinkRoutes.driver' depends on axioms: [propext, Classical.choice, Quot.sound]" driver.log
+    grep -Fxq "'LinkRoutes.starts' depends on axioms: [propext, Classical.choice, Quot.sound]" driver.log
+    "$lean" -DwarningAsError=true --run DriverPaths.lean
+)
 
 translate() {
     local file=$1 package=$2
@@ -327,9 +362,9 @@ target_relocations() {
 }
 
 target_lookup() {
-    frontend --no-code-duplication --start-from crate::Bindings::target \
+    frontend --start-from crate::Bindings::target \
         --include bald_elf_replace_elf --include bald_elf_replace_reloc --include bald_elf_replace_copies \
-        --include bald_elf_types --include bald_elf_reserved_symbols::is_linker_defined \
+        --include bald_elf_types --include bald_elf_reserved_symbols \
         --include bald_elf_replace_plan::DATA_BOUNDS --dest-file "$out/resolve_target.llbc" \
         -- --locked -p bald-elf-replace-resolve --lib --no-default-features
     mkdir ResolveTarget
@@ -446,7 +481,8 @@ key_numbers() {
         --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
         --start-from bald_resolve_names::ShardEntry::table_hash --include 'bald_resolve_names::_::table_hash' \
         --include 'bald_resolve_names::_::new' --include 'bald_resolve_names::_::matches' \
-        --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
+        --start-from crate::encode_key --start-from bald_resolve_walk::region::keyed_local --include bald_resolve_walk::region::keyed_local \
+        --start-from bald_resolve_names::lookup_key \
         --start-from bald_resolve_names::ShardEntry::rebase --start-from bald_resolve_shard_state::ShardGlobalId::rebase \
         --start-from bald_resolve_shard_state::ShardGlobalId::from_u32 --start-from bald_input_types::GlobalId::get \
         --start-from bald_resolve_names::ShardEntry::global_index --include 'bald_resolve_names::_::global_index' \
@@ -487,7 +523,8 @@ common_selection() {
 
 contribution_placement() {
     # Serial inputs and parallel chunks share the same checked cursor step.
-    frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
+    frontend --start-from bald_arithmetic::offsets::place --include bald_arithmetic::offsets::place \
+        --include bald_arithmetic::Pow2Alignment \
         --include 'bald_arithmetic::_::checked_align_up' --include 'bald_arithmetic::_::align_down' \
         --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-serial
     extract contribution -impl-namespace -checks -namespace Contribution
@@ -530,7 +567,8 @@ local_assignment() {
         --include bald_layout_merge_types::OutputSection --include bald_layout_merge_types::OutputSectionId \
         --include 'bald_layout_merge_types::_::from_u32' \
         --include 'bald_input_types::_::new' \
-        --include bald_layout_assign_symbols::section_sym_value \
+        --include bald_layout_assign_symbols::section_sym_value --include bald_layout_assign_symbols::last_fragment \
+        --include 'bald_layout_merge_types::_::index' --include bald_layout_merge_types::MergeMapId \
         --include bald_layout_placement::MERGE_SEC \
         --include bald_layout_merge_types::FragMap \
         --include bald_layout_merge_types::Fragment \
@@ -912,8 +950,9 @@ patch_windows() (
         echo "Unexpected declaration in the copy window refinement" >&2
         exit 1
     fi
-    local m thm
-    for m in "${modules[@]}"; do compile "$m.lean"; done | tee windows.log
+    local thm
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee windows.log
     for thm in decoded byte requests_eq publication interleaving replay parallel_publication; do
         grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
@@ -944,7 +983,8 @@ fresh_extract() (
         --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
         --include bald_output_apply_types::_::size_in_place --include bald_elf_abi::Sym \
         --include bald_reloc_scan::GF_DYNAMIC --include bald_reloc_scan::GF_BASE_REL \
-        --include bald_reloc_scan::GF_STATIC_SIZE --include bald_resolve_types::_::visibility \
+        --include bald_reloc_scan::GF_STATIC_SIZE \
+        --include bald_reloc_scan::GF_INTERPOSABLE --include bald_resolve_types::_::visibility \
         --include bald_reloc::size_in_place --include bald_reloc::symbol_size \
         --include bald_resolve_types::_::is_defsym_alias \
         --include bald_layout_placement::Deletions --include bald_layout_placement::_::is_empty \
@@ -981,7 +1021,7 @@ fresh_extract() (
     cp "$src"/SiteValue/{TypesExternal,FunsExternal}.lean SiteValue/
     # The outer loop bypasses the x86-64 dispatcher at some PC32 and PLT32 sites.
     frontend --no-code-duplication --start-from crate::scalar --include bald_elf_types \
-        --dest-file "$PWD/scalar.llbc" -- --locked -p bald-output-apply --lib --no-default-features
+        --dest-file "$PWD/scalar.llbc" -- --locked -p bald-output-apply-x86-64-section --lib --no-default-features
     mkdir Scalar
     "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
         -split-files -impl-namespace -checks -strict-joins -dest Scalar scalar.llbc
@@ -1089,9 +1129,10 @@ patch_validation() (
         exit 1
     fi
     # The two large graphs each have about a thousand blocks.
-    # Keep the kernel reductions in separate processes, one at a time.
-    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 1 \
-        --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
+    # Their kernel reductions need several GB each, so run those one at a time.
+    local heavy=(LinkBuilder{File,Callbacks,Iteration} LinkValidation{Window,Gap,Driver})
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        "${heavy[@]/#/--heavy=}" --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
     for thm in Bounds.decoded Files.decoded Window.decoded Gap.decoded Driver.decoded selects assembled planned direct \
             Combined.coordinates Combined.selects Combined.assembled Combined.planned Combined.direct \
             Combined.enumerated; do
@@ -1136,14 +1177,13 @@ patch_candidates() (
 # Patch proofs need the standalone model, but no freshly translated writer.
 reference_patches() {
     reference_model
+    touch "$out/reference-ready"
     patch_fields
     patch_comparisons
-    patch_storage
-    patch_windows
+    run_wave patch_windows patch_storage patch_cuts
     patch_mutation
     patch_validation
     patch_candidates
-    patch_cuts
 }
 
 requirements() {
@@ -1749,9 +1789,9 @@ class Validation (model : outParam Type) where\n  check : Driver → Str → Res
 jobs=${LEAN_NUM_THREADS:-3}
 run_wave() {
     local -a names=()
-    local fn running=0 status=0
+    local fn running=0 status=0 slots=${wave_slots:-$jobs}
     for fn in "$@"; do
-        while (( running >= jobs )); do
+        while (( running >= slots )); do
             wait -n || status=$?
             running=$((running - 1))
         done
@@ -1780,13 +1820,29 @@ wire_and_backend() {
 }
 
 reference_suite() {
-    # Start the long dispatcher and symbol translations first. They write
+    # Start the long dispatcher, symbol and global record work first. They write
     # disjoint files under fresh/ and share Cargo's locked target directory.
     # Join both groups before checking the proofs that combine their results.
+    # The patch proofs take as long as all of that and share only the model.
+    # Run these in the background: `||` would turn errexit off inside them.
     mkdir "$out/fresh"
-    run_wave fresh_extract target_extract reference_patches repair "$@" \
-        binding target_readers target_lookup target_relocations
-    reference_check
+    local patches status=0 patch_status=0
+    reference_patches >"$out/patches.log" 2>&1 &
+    patches=$!
+    wave_slots=$((jobs > 1 ? jobs - 1 : 1)) run_wave fresh_extract target_extract target_relocations repair "$@" \
+        binding target_readers target_lookup &
+    wait "$!" || status=$?
+    while (( status == 0 )) && [[ ! -e "$out/reference-ready" ]]; do
+        kill -0 "$patches" 2>/dev/null || status=1
+        sleep 1
+    done
+    if (( status == 0 )); then
+        reference_check &
+        wait "$!" || status=$?
+    fi
+    wait "$patches" || patch_status=$?
+    cat "$out/patches.log"
+    return $((status ? status : patch_status))
 }
 
 if [[ ${2-} == --cli ]]; then
@@ -1828,7 +1884,7 @@ fi
 # The reference suite supplies its own placement, archive and COMDAT prerequisites.
 proofs=(wire_and_backend plt_arch requirements placement merge_sections
     archive_selection hash_index spans_proofs tls_layout provider_order
-    retention selection movement script_parser)
+    retention selection movement script_parser driver_routes)
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"
 else

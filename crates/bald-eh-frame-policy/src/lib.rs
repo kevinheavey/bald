@@ -398,7 +398,9 @@ pub fn partial_deletions(
 /// GNU loader-supported absolute CFI pointer encodings.
 #[inline]
 pub fn absolute_cfi(machine: u16, rtype: u32) -> bool {
-    use bald_elf_types::{EM_386, EM_AARCH64, EM_ARM, EM_LOONGARCH, EM_PPC64, EM_RISCV, EM_S390, EM_X86_64};
+    use bald_elf_types::{
+        EM_68K, EM_386, EM_AARCH64, EM_ARM, EM_LOONGARCH, EM_PPC64, EM_RISCV, EM_S390, EM_SH, EM_X86_64,
+    };
     match machine {
         EM_X86_64 => rtype == bald_elf_types::R_X86_64_64,
         EM_386 => rtype == bald_elf_types::R_386_32,
@@ -408,6 +410,8 @@ pub fn absolute_cfi(machine: u16, rtype: u32) -> bool {
         EM_LOONGARCH => rtype == bald_elf_loongarch::R_LARCH_64,
         EM_PPC64 => rtype == bald_elf_ppc64_abi::R_PPC64_ADDR64,
         EM_S390 => rtype == bald_elf_types::R_390_64,
+        EM_68K => rtype == bald_elf_m68k::R_68K_32,
+        EM_SH => rtype == bald_elf_sh4::R_SH_DIR32,
         _ => false,
     }
 }

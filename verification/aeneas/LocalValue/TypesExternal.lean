@@ -26,7 +26,6 @@ structure bald_section_class.features.NameFlags where token : Nat
 structure bald_section_class.features.SectionFeatures where token : Nat
 structure bald_performance_policy.merge.MergePolicy where token : Nat
 structure bald_layout_placement.SectionDels where token : Nat
-structure bald_layout_merge_types.MergeMapId where token : Nat
 structure bald_parallel_write.SeededOnce (S : Type) (T : Type) where token : Nat
 structure bald_merge_radix.PreparedOffsetMap where token : Nat
 structure bald_layout_merge_types.LazyFrags where token : Nat

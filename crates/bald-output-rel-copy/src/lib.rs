@@ -243,7 +243,9 @@ pub fn copy(
             }
         }
     }
-    bald_elf_code_fill::fill_gaps_for(arch, lld, out, code, offsets)
+    // `.init` fragments run into each other's padding once linked.
+    let traps = |section: usize| bald_elf_code_fill::traps(lld, &outsecs[section].name);
+    bald_elf_code_fill::fill_gaps_for(arch, lld, traps, out, code, offsets)
         .context("executable alignment fill exceeds the relocatable output")
 }
 

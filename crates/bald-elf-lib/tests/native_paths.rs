@@ -27,7 +27,7 @@ fn a_non_utf8_input_path_is_an_input() {
     let Ok(status) =
         Command::new(compiler()).args(["-c", "--target=x86_64-linux-gnu"]).arg(&source).arg("-o").arg(&object).status()
     else {
-        eprintln!("skipping the successful link: no clang");
+        eprintln!("skipping: the successful link: no clang");
         return;
     };
     assert!(status.success());
@@ -35,7 +35,7 @@ fn a_non_utf8_input_path_is_an_input() {
     // macOS's APFS rejects names that are not UTF-8.
     if let Err(error) = std::fs::rename(&object, &native) {
         assert_eq!(error.raw_os_error(), Some(libc_eilseq()), "{error}");
-        eprintln!("skipping the successful link: this filesystem rejects non-UTF-8 names");
+        eprintln!("skipping: the successful link: this filesystem rejects non-UTF-8 names");
         return;
     }
     link([native.as_os_str(), OsStr::new("-o"), output.as_os_str()], &LinkOptions::default()).unwrap();

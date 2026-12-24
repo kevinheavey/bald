@@ -35,7 +35,7 @@ fn object(root: &Path, format: &str) -> Option<PathBuf> {
     match compiled {
         Ok(result) if result.status.success() => Some(output),
         other => {
-            eprintln!("skipping {format}: compiler target unavailable: {other:?}");
+            eprintln!("skipping: {format}: compiler target unavailable: {other:?}");
             None
         }
     }

@@ -2,8 +2,11 @@ import SystemLinkCompareMoved
 import SystemLinkCompareStatic
 import SystemLinkCompareNear
 import SystemLinkCompareFold
+import SystemLinkCompareStarts
+import SystemLinkCompareOrder
 import LinkReferenceCfa
 import LinkTlsForms
+import CoreLinkTasks
 
 /-! Compare an x86-64 file that another linker made with the plan of our own link
 of the same inputs. Placement, the PLT and the GOT can differ, and so can the
@@ -75,6 +78,30 @@ def whole {d : Contribution} (loose : Array (Loose d)) (base : Nat) (w : Nat × 
 /-- Whether the loader binds all functions at once. -/
 abbrev eager (v : View) : Bool := v.eager
 
+/-- The bits of DT_FLAGS_1 and DT_FLAGS that change what the loader does with the
+whole file. NOW is left to `eager`. Nothing can unload or reopen a program, so NODELETE and
+NOOPEN only count for a shared object. -/
+def manners (shared : Bool) (tags : List (Nat × Nat)) : List Nat × Bool :=
+  let more := (tags.lookup 0x6ffffffb).getD 0
+  let kept := (if shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000,0x08000000]
+  (kept.filter fun bit => more &&& bit == bit,(tags.lookup 30).getD 0 &&& 1 == 1)
+
+/-- The pages that the loader makes read-only once it is done, as their start and end.
+It only protects whole pages, of 4096 bytes on x86-64. -/
+def shielded (v : View) : Option (Nat × Nat) :=
+  (v.segments.find? (·.kind == 0x6474e552)).map fun s =>
+    (s.vaddr/4096*4096,(s.vaddr+s.memsz)/4096*4096)
+
+/-- Linkers can be built to protect nothing unless the command asks for it. GNU ld can drop
+the header for protection that PHDRS in a script lists, even then. -/
+def hardened (x : Image) (v : View) : Bool :=
+  x.plan.options.relro && (x.plan.options.protect && x.plan.options.script.isNone || (shielded v).isSome)
+
+def shields (v : View) (a n : Nat) : Bool := (shielded v).any fun (p,q) => p ≤ a && a+n ≤ q
+
+/-- No byte of the span becomes read-only. -/
+def open_ (v : View) (a n : Nat) : Bool := (shielded v).all fun (p,q) => q ≤ p || a+n ≤ p || q ≤ a
+
 /-- What the loader writes, as addresses and sizes. -/
 abbrev writes (v : View) (b : ByteArray) : List (Nat × Nat) := v.writes b
 
@@ -89,6 +116,22 @@ def inTemplate (v : View) (d : Contribution) (base : Nat) : Prop :=
 
 instance (v d base) : Decidable (inTemplate v d base) := by unfold inTemplate; infer_instance
 
+/-- Whether `f` holds below `n`. A list of the numbers would be built first. -/
+def allBelow (n : Nat) (f : Nat → Bool) : Bool := (List.range n).all f
+
+@[specialize] def allBelowDirect (n : Nat) (f : Nat → Bool) : Bool := go n 0 where
+  @[specialize] go : Nat → Nat → Bool
+  | 0, _ => true
+  | k+1, i => f i && go k (i+1)
+
+theorem go_eq (f : Nat → Bool) (k i : Nat) : allBelowDirect.go f k i = (List.range' i k).all f := by
+  induction k generalizing i with
+  | zero => rfl
+  | succ k ih => rw [allBelowDirect.go,ih,List.range'_succ,List.all_cons]
+
+@[csimp] theorem all_below : @allBelow = @allBelowDirect := by
+  funext n f
+  rw [allBelow,allBelowDirect,go_eq,List.range_eq_range']
 /-- An input section at an address of the other file. -/
 structure Contents (x : Image) (v : View) (b : ByteArray) where
   atom : Nat
@@ -100,7 +143,7 @@ structure Contents (x : Image) (v : View) (b : ByteArray) where
     if d.size = 0 then True
     else if d.zero then d.tls = true ∨ v.zeros b base d.size = true ∧ v.allows (Contribution.needs d) base d.size = true
     else v.allows (Contribution.needs d) base d.size = true ∧ ∃ p ∈ v.offset b base d.size,
-      (List.range d.size).all (fun q => bytes b (p+q) == bytes d.data q || touched loose q) = true
+      allBelow d.size (fun q => bytes b (p+q) == bytes d.data q || touched loose q) = true
   thread : (origin x atom).tls = true → (origin x atom).size ≠ 0 → inTemplate v (origin x atom) base
   /-- The loader only writes whole fields of the section. -/
   kept : let d := (origin x atom)
@@ -206,6 +249,8 @@ structure Context where
   records : Option (HashSet Nat)
   /-- The processor features that all inputs share, found once. -/
   features : {n : Nat // n = SystemLink.features x.plan}
+  /-- How Bald sorts the files, to try that order instead of our own. -/
+  ranks : Array Nat
 
 /-- Look only at the writes nearby. -/
 def Context.still (c : Context) (a n flags : Nat) : Option (PLift (Fixed c.v (SystemLink.Compare.writes c.v c.b) a n flags)) :=
@@ -343,23 +388,28 @@ inductive Step (c : Context) where
 def noRule := "unsupported "
 
 /-- Name the place of an error, and keep `noRule` in front. -/
-private def within (place : String) (r : Result α) : Result α :=
+private def within (place : Unit → String) (r : Result α) : Result α :=
   r.mapError fun e => match e.dropPrefix? noRule with
-    | some what => s!"{noRule}{what} in {place}"
-    | none => s!"{place}: {e}"
+    | some what => s!"{noRule}{what} in {place ()}"
+    | none => s!"{place ()}: {e}"
 
 private def describe (c : Context) (k : Key) : String := s!"`{c.x.plan.label k}'"
 
 private def mergeable (d : Contribution) : Bool := d.flags &&& 0x10 != 0
+
+/-- The size of the string at `first`, with its end. Its characters have `step` bytes. This only
+looks as far as the string goes, as there can be thousands of references to a big section. -/
+private def stringSize (data : ByteArray) (first step : Nat) : Option Nat := Id.run do
+  for i in [0:(data.size-first)/step] do
+    if (List.range step).all fun j => data[first+i*step+j]? == some 0 then return some (step*(i+1))
+  return none
 
 /-- Linkers join equal strings and constants, so compare the contents. -/
 private def Context.same (c : Context) (d : Contribution) (off a : Nat) : Bool := (do
   let step := max d.stride 1
   let first := off/step*step
   let a := a-(off-first)
-  let size ← if d.flags &&& 0x20 == 0 then some step else
-    ((List.range ((d.size-first)/step)).find? fun i =>
-      (List.range step).all fun j => d.data.data[first+i*step+j]? == some 0).map fun n => step*(n+1)
+  let size ← if d.flags &&& 0x20 == 0 then some step else stringSize d.data first step
   let p ← c.near a size
   guard (c.fixed a size 4)
   return (c.b.extract p (p+size)).data == (d.data.extract first (first+size)).data).getD false
@@ -379,18 +429,18 @@ private def Context.enter (c : Context) (atom off a : Nat) (taken : Bool) : Step
 private def Context.shared (c : Context) : Bool := c.x.plan.options.kind == .shared
 
 /-- What the loader finds for this word is right. If the link has already chosen a
-definition, that must be the first one that the loader sees. -/
+definition, that must be the first one that the loader sees, or a protected one, which it takes in any case. -/
 private def Context.finds (c : Context) (k : Key) (site : Nat) : Bool :=
   let first := !c.shared || (c.v.tags.lookup 16).isSome || (c.v.tags.lookup 30).getD 0 &&& 2 != 0
-  c.x.plan.dynamic k || first && match c.v.sites[site]? with
-    | some e => (c.v.symbol c.b e.row).any (·.defined)
+  c.x.plan.dynamic k || match c.v.sites[site]? with
+    | some e => (c.v.symbol c.b e.row).any (·.defined) && (first || (c.v.attributes c.b e.row).any (·.2.1 % 4 == 3))
     | none => false
 
 /-- `a` is where a direct reference to the symbol leads, less the addend. If it is
 only for a call, the program does not see the address. -/
 def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Bool := true) : Result (Step c) := do
   let p := c.x.plan
-  let differs := s!"reference to {describe c k} differs"
+  let differs := fun (_ : Unit) => s!"reference to {describe c k} differs"
   let published := fun (_ : Unit) => (c.rows.getD (c.x.wantedSymbol k).name []).any fun i =>
     (c.v.symbol c.b i).any fun s => s.value == a && a != 0 && s.version == (c.x.wantedSymbol k).version
   match p.place k with
@@ -404,37 +454,45 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
       -- the end of its instruction.
       let addend := if p.kind k == 3 then max 0 addend else 0
       let at_ := (off+addend).toNat
-      require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) differs
+      require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) (differs ())
       return .settled
     if c.indirect k then
       let site ← c.entry a taken
       if let some start := c.resolver site then return c.enter i off start false
       if h : c.finds k site ∧ Bound c.x c.v c.b .address k 0 site then return .bound ⟨a,.address,k,0,site,h.2⟩
-      throw differs
+      throw (differs ())
     let (to,place) := (((a : Int)+addend) % 2^64,(off : Int)+addend)
     if (origin c.x i).code && 0 ≤ place && place < d.size then return c.enter i place.toNat to.toNat taken
-    require (off ≤ a) differs
+    require (off ≤ a) (differs ())
     return .section_ i (a-off)
   | .shared l i =>
-    require (published ()) differs
+    require (published ()) (differs ())
     let lib := p.link.source.libraries[l]!
     let s := lib.symbols[i]!
     if p.function k then
       -- The PLT entry stands for the function in every module.
       let site ← c.entry a taken
       if h : Bound c.x c.v c.b .address k 0 site then return .bound ⟨a,.address,k,0,site,h⟩
-      throw differs
+      throw (differs ())
     -- The loader copies the variable here, perhaps by another of its names.
     let some e := c.v.sites[a]? | throw s!"missing copy of {describe c k}"
-    let some copied := c.v.symbol c.b e.row | throw differs
+    let some copied := c.v.symbol c.b e.row | throw (differs ())
+    -- LLD can ask by a short name of a longer variable, which loses the rest.
+    let rest := c.x.tables.rows.any fun r => match r.source with
+      | .copy n => p.copies[n]!.library == l && p.copies[n]!.value == s.value && r.size > c.v.written c.b e
+      | _ => false
+    require (!rest) s!"incomplete copy of {describe c k}"
     require (c.v.machine.request e.code == some .copy && copied.value == a && c.v.allows 6 a (c.v.written c.b e) &&
       lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == copied.name && t.size == c.v.written c.b e &&
         copied.version == t.version.map fun v => (letters lib.soname,letters v))
       s!"invalid copy of {describe c k}"
+    let constant := lib.readonly.any fun (first,stop) => first ≤ s.value && s.value < stop
+    require (if constant then !hardened c.x c.v || shields c.v a (c.v.written c.b e) else open_ c.v a (c.v.written c.b e))
+      s!"different protection of the copy of {describe c k}"
     return .settled
-  | .absolute n => require (a == n) differs; return .settled
-  -- Without a loader, a missing optional symbol is a null pointer.
-  | .missing => require (!p.options.static || a == 0) differs; return .settled
+  | .absolute n => require (a == n) (differs ()); return .settled
+  -- A missing optional symbol is a null pointer, unless the loader may find it.
+  | .missing => require (a == 0 || p.dynamic k && !p.options.static) (differs ()); return .settled
   | .layout _ => return .edge (p.label k) a
 
 /-- The word at `site` holds the address of the symbol after loading. -/
@@ -447,7 +505,10 @@ def Context.word (c : Context) (field site : Nat) (k : Key) (addend : Int) : Res
       let some i := c.atoms[(f,n)]? | throw s!"{describe c k} is in a discarded section"
       return c.enter i off start false
   match c.v.word c.b site with
-  | some (.moved n) => c.direct k (less n) addend
+  | some (.moved n) =>
+    -- The start of the file is not a null pointer.
+    require (!(c.x.plan.place k matches .missing)) s!"reference to {describe c k} differs"
+    c.direct k (less n) addend
   | some (.fixed n) =>
     match c.x.plan.place k with
     | .missing =>
@@ -504,8 +565,12 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
   match rule.value with
   | .address =>
     if rule.width == 8 then return (own,← c.word a a k r.addend)
-    let n := if rule.fit == .signed then displacement c.b p rule.width else (number c.b p rule.width : Int)
-    return (own,← c.direct k ((n-r.addend) % 2^64).toNat r.addend)
+    let step := fun (n : Int) => c.direct k ((n-r.addend) % 2^64).toNat r.addend
+    let signed := displacement c.b p rule.width
+    if rule.fit == .signed then return (own,← step signed)
+    match step (number c.b p rule.width) with
+    | .ok s => return (own,s)
+    | .error e => if rule.fit == .either then return (own,← step signed) else throw e
   | .relative =>
     let s := relative ()
     -- Assemblers also use this form for calls.
@@ -527,6 +592,8 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     let load := old 1 % 64/8*8+5 == old 1 && (r.code != 9 || old 3/8 == 9 && !store)
     if r.offset ≥ 2 && [9,41,42,43].contains r.code && r.addend == -4 then
       if old 2 == 0x8b && load && new 2 == 0x8d && new 1 == old 1 then
+        -- In a file that can be anywhere, no distance leads to a null pointer.
+        require (c.v.kind == 2 || !(c.x.plan.place k matches .missing)) s!"reference to {describe c k} differs"
         return ((r.offset-2,6),← c.direct k (relative ()) 0)
       if old 2 == 0xff && old 1 == 0x15 && new 2 == 0x67 && new 1 == 0xe8 then
         return ((r.offset-2,6),← c.branch a (relative ()) k)
@@ -553,7 +620,10 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     | .fromTable => return (own,← c.direct k s r.addend)
     | .branchFromTable => return (own,← c.branch a s k r.addend)
     | _ => return (own,← c.word a s k 0)
-  | .size => return (own,.settled)
+  | .size =>
+    if c.v.sites.contains a then throw s!"{noRule}size of {describe c k}, which the loader fills in"
+    require ((number c.b p rule.width : Int) == (c.x.size k+r.addend) % 2^(8*rule.width)) s!"size of {describe c k} differs"
+    return (own,.settled)
   | _ => throw s!"unsupported relocation type {r.code}"
 
 private def need (p : Prop) [Decidable p] (what : String) : Result (PLift p) := CoreLink.need p what
@@ -629,7 +699,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
   let before := fun n => if n ≤ r.offset then old (r.offset-n) n else []
   let field := base+r.offset
   let far := fun q => ((base+q+4 : Nat)+displacement c.b (p+q) 4) % 2^64 |>.toNat
-  let differs := s!"thread-local reference to {describe c k} differs"
+  let differs := fun (_ : Unit) => s!"thread-local reference to {describe c k} differs"
   -- The value in the immediate of a replacement, if the rest is there.
   let value := fun (f : Form) =>
     let at_ := r.offset-f.back
@@ -643,7 +713,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
     y.offset == r.offset+delta && codes.contains y.code && c.x.plan.label (c.x.plan.link.key file y.symbol) == "__tls_get_addr"
   let single := fun (form : Option Form) => do
     let some f := form | throw "unsupported thread-local instruction"
-    let some t := value f | throw differs
+    let some t := value f | throw (differs ())
     return (r.offset-f.back,f.code.length,(tp : Int)+t)
   let rest := r.addend+4
   match r.code with
@@ -656,13 +726,13 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
     if let some t := value f then return {out with steps := #[← c.own k ((tp : Int)+t) 0]}
     -- Add the word in the GOT to the thread pointer.
     let add := {f with code := loadTP ++ [0x48,0x03,0x05,0,0,0,0] ++ f.code.drop 16}
-    let some _ := value add | throw differs
+    let some _ := value add | throw (differs ())
     return {out with steps := #[← c.thread field (far (r.offset-f.back+12)) k 0]}
   | 20 =>
     if kept 3 then
       let site := far r.offset
-      let some m := c.v.word c.b site | throw differs
-      require ((m == .module 0 || !c.shared && m == .fixed 1) && c.v.word c.b (site+8) == some (.fixed 0)) differs
+      let some m := c.v.word c.b site | throw (differs ())
+      require ((m == .module 0 || !c.shared && m == .fixed 1) && c.v.word c.b (site+8) == some (.fixed 0)) (differs ())
       return {first := r.offset, count := 4, module := some start}
     let after := old (r.offset+4) (min 15 (d.size-(r.offset+4)))
     for (form,at_) in [(ldForm (before 3) after,tp),(subForm 0 (before 3) after,tp),(subForm (tp-start) (before 3) after,start)] do
@@ -670,7 +740,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
       if (value f).isNone then continue
       require (called callee.delta callee.codes && !c.shared) "unsupported thread-local call"
       return {first := r.offset-f.back, count := f.code.length, module := some at_, pair := true}
-    throw differs
+    throw (differs ())
   | 22 | 44 | 50 =>
     let (n,form) := match r.code with
       | 22 => (3,ieForm (before 3))
@@ -687,8 +757,8 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
       let out : Access c := {first := r.offset, count := 4, descriptor := some true}
       if h : c.finds k site ∧ Bound c.x c.v c.b .descriptor k rest site then
         return {out with steps := #[.bound ⟨field,.descriptor,k,rest,site,h.2⟩]}
-      let some e := c.v.sites[site]? | throw differs
-      require (c.v.machine.request e.code == some .descriptor && e.row == 0) differs
+      let some e := c.v.sites[site]? | throw (differs ())
+      require (c.v.machine.request e.code == some .descriptor && e.row == 0) (differs ())
       if base_ then return {out with module := some (start+e.addend)}
       return {out with steps := #[← c.own k (start+e.addend) rest]}
     -- A load of the offset has the same operands.
@@ -724,7 +794,7 @@ private def threadCode (n : Nat) : Bool := [17,18,19,20,21,22,23,34,35,44,45,47,
 def Context.atom (c : Context) (i base : Nat) : Result (Array (Step c) × Contents c.x c.v c.b) := do
   let a := c.x.plan.atoms[i]!
   let d := origin c.x i
-  let named := s!"{(c.x.plan.link.source.files[a.file]!).path}:({a.data.name})"
+  let named := fun (_ : Unit) => s!"{(c.x.plan.link.source.files[a.file]!).path}:({a.data.name})"
   within named do
     let mut steps := #[]
     let mut loose : Array (Loose (origin c.x i)) := #[]
@@ -830,7 +900,7 @@ def Context.unwind (c : Context) (i base : Nat) : Result (Array (Step c) × Arra
     let first ← Frames.instructions a.data.data cie encoding record.start
     if size == 0 then continue
     let code := (((base+off : Nat) : Int)+subject.addend).toNat
-    let (more,frame) ← within s!"unwind information at offset {code-base} of {(c.x.plan.link.source.files[a.file]!).path}:({c.x.plan.atoms[i]!.data.name})" do
+    let (more,frame) ← within (fun _ => s!"unwind information at offset {code-base} of {(c.x.plan.link.source.files[a.file]!).path}:({c.x.plan.atoms[i]!.data.name})") do
       let hit : PLift (c.table.size ≠ 0 ∧ Unwind.lookup c.table code = (code,(Unwind.lookup c.table code).2)) ← need _ "missing frame"
       let next : PLift (alone c.table code size = true) ← need _ "another frame starts in the function"
       have alone := alone_spec c.sorted (by rw [hit.down.2]) next.down
@@ -866,9 +936,9 @@ private def Context.framed (c : Context) (i off : Nat) : Bool :=
 /-- Where the section starts that a reference leads to, and whether the
 reference goes through a relay. A function can also start with a jump of its own. -/
 private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (SystemLink.Compare.writes c.v c.b)) : Result (Nat × Bool) := do
-  let differs := s!"reference to a place outside ({c.x.plan.atoms[e.atom]!.data.name})"
+  let differs := fun (_ : Unit) => s!"reference to a place outside ({c.x.plan.atoms[e.atom]!.data.name})"
   let some ⟨r,_⟩ := e.relay | do
-    require (!e.forced && e.off ≤ e.at_) differs
+    require (!e.forced && e.off ≤ e.at_) (differs ())
     return (e.at_-e.off,false)
   let d := origin c.x e.atom
   let here := if e.off ≤ e.at_ then some (e.at_-e.off) else none
@@ -881,7 +951,7 @@ private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (
     else if c.framed e.atom e.off && row e.at_ != row r.body then row r.body
     else !here.any (c.resembles e.atom · e.off)
   if !relayed then return (here.getD 0,false)
-  let some base := there | throw differs
+  let some base := there | throw (differs ())
   if e.taken && c.features.val &&& 1 == 1 then require r.guarded "missing ENDBR64 at the old address of a function"
   let _ ← c.covered r.start false
   return (base,true)
@@ -908,6 +978,21 @@ private def Context.pieces (c : Context) (symbol : String) (s : OutputSection) (
     require (idle (next.2-from_) ((List.range (next.2-from_)).map fun n => bytes c.b (p+n))) s!"different code in {symbol}"
   return s.pieces.toList.map fun (i,off) => (i,at_+off)
 
+/-- The pieces of a section that starts at `at_`. -/
+private def Context.arranged (c : Context) (s : OutputSection) (at_ : Nat) : Array (Nat × Nat) :=
+  (if c.ranks.isEmpty then s.pieces else rearranged c.x.plan c.ranks s).map fun (i,off) => (i,at_+off)
+
+/-- The same for pieces that a name leads to. -/
+private def Context.resorted (c : Context) (found : List (Nat × Nat)) : List (Nat × Nat) :=
+  match found with
+  | [] | [_] => found
+  | (i,base)::_ => ((do
+    guard !c.ranks.isEmpty
+    let s ← c.x.layout.sections.find? (·.pieces.any (·.1 == i))
+    let (_,off) ← s.pieces.find? (·.1 == i)
+    guard (off ≤ base && s.pieces.size == found.length)
+    return (c.arranged s (base-off)).toList) : Option _).getD found
+
 /-- In a static program, no tag leads to all of a function with several pieces. -/
 private def Context.joined (c : Context) (i base : Nat) : Result (List (Nat × Nat)) := do
   if c.startup.isNone || ![".init",".fini"].contains (origin c.x i).name then return [(i,base)]
@@ -929,7 +1014,7 @@ private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Ste
     if let some known := r.edges[name]? then
       require (known == a) s!"two addresses for `{name}'"
       return (r,[])
-    let sections ← edge c.x c.v name a c.startup.isSome
+    let sections := c.resorted (← edge c.x c.v name a c.startup.isSome)
     -- `arrange` finds the order of a table later.
     let later := c.freedom.shuffles && (tableStart name).isSome && sections.length > 1
     return ({r with edges := r.edges.insert name a},if later then [] else sections)
@@ -953,20 +1038,47 @@ private def Context.notes (c : Context) (r : Report c.x c.v c.b c.table) (steps 
     next := found ++ next
   return (r,next)
 
-/-- Follow sections until there are no new ones. Each is compared once. -/
+/-- A section that agrees, with its unwind records, and what they refer to. -/
+private structure Met (c : Context) where
+  contents : Contents c.x c.v c.b
+  frames : Array (Frame c.x c.v c.b c.table)
+  steps : Array (Step c)
+
+private def Context.meet (c : Context) (at_ : Nat × Nat) : Result (Met c) := do
+  let (steps,contents) ← c.atom at_.1 at_.2
+  let (more,frames) ← c.unwind at_.1 at_.2
+  return ⟨contents,frames,steps ++ more⟩
+
+/-- Note the place of each section, and keep those that are new. -/
+private def Context.place (c : Context) (sections : HashMap Nat Nat) (at_ : List (Nat × Nat)) :
+    Result (HashMap Nat Nat × Array (Nat × Nat)) := do
+  let mut sections := sections
+  let mut fresh := #[]
+  for (i,base) in at_ do
+    match sections[i]? with
+    | some old =>
+      require (old == base) s!"two addresses for {(c.x.plan.link.source.files[c.x.plan.atoms[i]!.file]!).path}:({c.x.plan.atoms[i]!.data.name})"
+    | none =>
+      sections := sections.insert i base
+      fresh := fresh.push (i,base)
+  return (sections,fresh)
+
+/-- Follow sections until there are no new ones. Each is compared once. Comparing one does not depend
+on the others, so many are compared at a time. More would keep too many references in memory. -/
 private def follow (c : Context) : Nat → List (Nat × Nat) → Report c.x c.v c.b c.table → Result (Report c.x c.v c.b c.table)
   | _, [], r => .ok r
   | 0, _, _ => .error "too many references"
-  | fuel+1, (i,base)::rest, r => do
-    if let some old := r.sections[i]? then
-      require (old == base) s!"two addresses for {(c.x.plan.link.source.files[c.x.plan.atoms[i]!.file]!).path}:({c.x.plan.atoms[i]!.data.name})"
-      return ← follow c fuel rest r
-    let (steps,contents) ← c.atom i base
-    let (more,frames) ← c.unwind i base
-    let r := {r with sections := r.sections.insert i base, contents := r.contents.push contents
-                     frames := r.frames ++ frames}
-    let (r,next) ← c.notes r (steps ++ more) rest
-    follow c fuel next r
+  | fuel+1, next, r => do
+    let (sections,fresh) ← c.place r.sections (next.take 8192)
+    let mut r := {r with sections}
+    let mut rest := next.drop 8192
+    for part in ← CoreLink.separately (·.mapM c.meet) (CoreLink.chunks 128 fresh) do
+      for m in part do
+        r := {r with contents := r.contents.push m.contents, frames := r.frames ++ m.frames}
+        let (more,found) ← c.notes r m.steps rest
+        r := more
+        rest := found
+    follow c fuel rest r
 
 /-- Find an order in which the pieces fill a table from `p` to `stop`. -/
 private def Context.arrange (c : Context) (r : Report c.x c.v c.b c.table) (stop : Nat) :
@@ -1030,6 +1142,10 @@ private def Context.copies (c : Context) : Result Unit := do
           require (s.value == copied.value && bytes c.b (p+4) % 16 == t.kind && number c.b (p+16) 8 == t.size)
             s!"`{t.name}' is not the copied variable"
           require (s.version.isSome || index.all fun p => number c.b p 2 == 1) s!"different version of `{t.name}'"
+        for i in c.rows.getD (letters t.name) [] do
+          let some s := (c.v.symbol c.b i).filter fun s => s.defined && s.value == copied.value && s.version.isSome | continue
+          require (lib.symbols.any fun u => u.defined && u.value == home.value && u.name == t.name && s.version == version u.version)
+            s!"different version of `{t.name}'"
 
 /-- Places that the loader knows without following a reference. -/
 private def Context.seeds (c : Context) : Result (Array (Step c)) := do
@@ -1046,6 +1162,8 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
         else if a < off then none else some (.section_ i (a-off))
     | _ => none
   let section_ := fun (at_ : Nat) ((i,off) : Nat × Nat) => (.section_ i (at_+off) : Step c)
+  -- The loader only looks for the definitions that a relocation asks for.
+  let asked : HashSet Nat := c.v.sites.fold (fun s _ e => s.insert e.row) {}
   for (k,row) in x.tables.rowOf.toList do
     let want := x.wantedSymbol k
     let raw := fun i => (c.v.tags.lookup 6).bind fun t => c.v.offset c.b (t+24*i) 24
@@ -1054,7 +1172,7 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
       let weak := fun n : Nat => n == 2
       for i in c.rows.getD want.name [] do
         -- With a copy of the variable in this file, the loader always finds a definition.
-        if !want.defined && (c.v.symbol c.b i).any fun s => !s.defined && s.version == want.version then
+        if !want.defined && asked.contains i && (c.v.symbol c.b i).any fun s => !s.defined && s.version == want.version then
           require ((raw i).any fun p => weak (bytes c.b (p+4)/16) == weak x.tables.rows[row]!.binding)
             s!"different binding of {describe c k}"
           let index := (c.v.tags.lookup 0x6ffffff0).bind fun t => c.v.offset c.b (t+2*i) 2
@@ -1077,6 +1195,7 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     -- The symbol can describe just the jump that a moved function has left.
     let size := number c.b (p+16) 8
     let relay := size != own.size && own.kind == 2 && (relayAt c.b c.still s.value).any (·.size == size)
+    require (bytes c.b (p+4)/16 == own.binding) s!"different binding of {describe c k}"
     require ((kind == own.kind || c.indirect k && kind == 10) && bytes c.b (p+5) % 4 == own.visibility % 4 && (size == own.size || relay || !plain && size == 0))
       s!"different type or size of {describe c k}"
     if let .inside f n off := x.plan.place k then
@@ -1086,8 +1205,12 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     out := out ++ if plain then (start k s.value true relay).toArray else #[]
     if x.plan.place k matches .layout _ || !plain then out := out.push (← c.direct k s.value 0)
   if x.plan.options.kind != .shared then
-    if let some k := x.plan.link.source.index[x.plan.options.entry.getD "_start"]? then
-      out := out ++ (start k c.v.start false false).toArray
+    let entry := x.plan.link.source.index[x.plan.options.entry.getD "_start"]?
+    if let some k := entry then out := out ++ (start k c.v.start false false).toArray
+    -- Without a definition of that name, GNU ld starts the program at the first code.
+    if !x.plan.options.lazy && entry.all (x.plan.place · matches .missing) then
+      if let some s := x.layout.sections.find? (·.name == ".text") then
+        if let some piece := s.pieces.find? fun (i,_) => (origin x i).size != 0 then out := out.push (section_ c.v.start piece)
   -- The code of a static program leads to these.
   if c.startup.isSome then return out
   for (name,tag,size) in [(".preinit_array",32,33),(".init_array",25,27),(".fini_array",26,28)] do
@@ -1095,7 +1218,7 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     let some at_ := c.v.tags.lookup tag | throw s!"missing {name}"
     require (c.v.tags.lookup size == some (x.layout.size name)) s!"{name} has a different size"
     let s := x.layout.sections[x.layout.at_[name]!]!
-    out := out ++ s.pieces.map (section_ at_)
+    out := out ++ (c.arranged s at_).map (section_ 0)
   for (name,tag,symbol) in [(".init",12,x.plan.options.init),(".fini",13,x.plan.options.fini)] do
     require ((x.dynamic.lookup tag).isSome == (c.v.tags.lookup tag).isSome) s!"missing or unexpected {symbol}"
     let some i := x.layout.at_[name]? | continue
@@ -1112,12 +1235,12 @@ private def ends (p : Nat → Bool) : Nat → Nat → Option Nat
   | fuel+1, i => if p i then some i else ends p fuel (i+1)
 
 /-- The number of dynamic symbols that the loader can find, from the hash
-table that it searches. Section headers may be gone. -/
-private def count (v : View) (b : ByteArray) : Nat := (do
+table that it searches. Section headers may be gone. A file has no room for more than `b.size` of anything. -/
+private def count (v : View) (b : ByteArray) : Nat := (Option.filter (· ≤ b.size) do
   let word := fun a => (v.offset b a 4).map fun p => number b p 4
   if let some table := v.tags.lookup 4 then return ← word (table+4)
   let table ← v.tags.lookup 0x6ffffef5
-  let buckets ← word table
+  let buckets ← (word table).filter (· ≤ b.size)
   let first ← word (table+4)
   let start := table+16+8*(← word (table+8))
   let last ← (List.range buckets).foldlM (fun m i => return max m (← word (start+4*i))) 0
@@ -1171,6 +1294,9 @@ private def Context.whole (c : Context) : Result Unit := do
   require (theirs 15 == path false && theirs 29 == path true) "dynamic search paths differ"
   let symbolic := fun (ts : List (Nat × Nat)) => (ts.lookup 16).isSome || (ts.lookup 30).getD 0 &&& 2 == 2
   require (symbolic own == symbolic c.v.tags) "symbolic binding differs"
+  -- Only a loader binds functions.
+  require (c.v.tags.isEmpty || o.now == eager c.v) "functions are bound at a different time"
+  require (manners c.x.plan.shared own == manners c.x.plan.shared c.v.tags) "different loader flags"
   -- PHDRS in a script can leave out the header that points to them.
   let listed := c.x.layout.segments.any (·.kind == 0x6474e553)
   require ((← promised c.v c.b) == if listed then c.features.val else 0) "different GNU properties"
@@ -1188,6 +1314,35 @@ def Report.spans {table : Array Unwind.Row} (r : Report x v b table) (thread : B
     -- Folded functions leave one jump.
     (r.moved.toList.map fun (_,m) => (m.relay.start,m.relay.size,x.plan.atoms.size)).eraseDups ++ own
   own.mergeSort fun s t => s.1 ≤ t.1
+
+/-- The pages of our own file that become read-only. -/
+def sealed (x : Image) : Option (Nat × Nat) :=
+  (x.layout.segments.find? (·.kind == 0x6474e552)).map fun s => (s.addr/4096*4096,(s.addr+s.memsz)/4096*4096)
+
+/-- After startup the program can write what it can write in our file. If the file has
+any protection, it can write nothing else. -/
+def Kept (v : View) (s : Contents x v b) : Prop :=
+  let d := origin x s.atom
+  let a := x.layout.atoms[s.atom]!
+  d.size = 0 ∨ !d.writes ∨ d.zero && d.tls ∨
+    (((sealed x).all fun (p,q) => q ≤ a || a+d.size ≤ p) = true → open_ v s.base d.size) ∧
+      (hardened x v = true → ((sealed x).any fun (p,q) => p ≤ a && a+d.size ≤ q) = true → shields v s.base d.size)
+
+instance (v : View) (s : Contents x v b) : Decidable (Kept v s) := by unfold Kept; infer_instance
+
+/-- Calls that bind on first use need their words of the GOT to stay writable. -/
+def callSlot (v : View) (a : Nat) : Bool :=
+  !eager v && (v.tags.lookup 23).any fun _ => (v.sites[a]?).any fun e => v.machine.request e.code == some .jump
+
+/-- The loader protects the tables that it filled in, as well as the sections. -/
+structure Protected {x : Image} {b : ByteArray} {table : Array Unwind.Row} (v : View) (r : Report x v b table) : Prop where
+  sections : ∀ s ∈ r.contents.toList, Kept v s
+  /-- Words that only the loader writes. -/
+  words : hardened x v = true → ∀ w ∈ r.references.toList, w.use = .address → w.field ≠ w.site →
+    (if callSlot v w.site then open_ v w.site 8 else shields v w.site 8) = true
+  dynamic : hardened x v = true → ∀ s ∈ v.segments, s.kind = 2 → shields v s.vaddr s.memsz = true
+  /-- A file that asked for no protection has none. -/
+  absent : x.plan.options.relro = false → shielded v = none
 
 /-- Sections that the program needs although nothing refers to them. Notes and
 retained sections are for other programs. -/
@@ -1207,10 +1362,16 @@ def shareable (x : Image) (folding : Option Folding) (i : Nat) : Bool :=
 /-- The kernel and startup code read the program headers. A header has one place in memory
 and in the file, and PT_PHDR is the table itself, where LLD can leave space for headers that it
 drops. The loader makes whole pages read-only, so GNU ld can round PT_GNU_RELRO up past the end of
-its segment. Those pages are there, and hold no data that has to stay writable. The stack is
-executable if and only if ours is, but GNU ld follows notes in the objects: one can ask for an
-executable stack, and if one has no note, there may be no header. -/
+its segment. Those pages are there, and hold no data that has to stay writable. Memory is
+writable and executable at once, or cannot be read, only if some of ours is. The stack is
+executable if and only if ours is. If an object has no note about it, GNU ld can also make it
+executable, or leave out the header. LLD ignores the notes. -/
 private def Context.headers (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
+  let ours := fun (p : Nat → Bool) => c.x.layout.segments.any fun s => s.kind == 1 && p s.flags
+  for (s,f,_) in c.v.access do
+    if s.kind == 1 && s.memsz != 0 then
+      require (f &&& 3 != 3 || ours (· &&& 3 == 3)) "a segment is writable and executable"
+      require (f &&& 4 != 0 || ours (· &&& 4 == 0)) "a segment cannot be read"
   for s in c.v.segments do
     if s.filesz != 0 && [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind then
       require (c.v.offset c.b s.vaddr s.filesz == some s.offset) "inconsistent program headers"
@@ -1228,11 +1389,12 @@ private def Context.headers (c : Context) (r : Report c.x c.v c.b c.table) : Res
           if let some base := r.sections[i]? then
             require (base+(origin c.x i).size ≤ first || stop ≤ base) "writable data in the RELRO segment"
   let files := c.x.plan.link.source.files.toList.filter (!·.path.startsWith "<")
+  let silent := fun (f : ObjectFile) => !f.sections.any (·.name == ".note.GNU-stack")
   for s in c.x.layout.segments do
     if s.kind == 0x6474e551 then
       let same := match c.v.access.find? (·.1.kind == s.kind) with
-        | some (_,f,_) => f &&& 1 == s.flags &&& 1 || f &&& 1 == 1 && files.any (·.execStack)
-        | none => files.any fun f => !f.sections.any (·.name == ".note.GNU-stack")
+        | some (_,f,_) => f &&& 1 == s.flags &&& 1 || f &&& 1 == 1 && !c.x.plan.options.lazy && files.any silent
+        | none => files.any silent
       require same "inconsistent program headers"
 
 structure Agreement (x : Image) (b : ByteArray) (folding : Option Folding) where
@@ -1241,6 +1403,7 @@ structure Agreement (x : Image) (b : ByteArray) (folding : Option Folding) where
   read : View.read b x.machine startup = .ok view
   table : Array Unwind.Row
   report : Report x view b table
+  guarded : Protected view report
   /-- A private section is known only by its references. If they led into
   another section, the two would overlap. -/
   apart : Compare.apart (shareable x folding) report.spans = true
@@ -1285,7 +1448,7 @@ private def Context.find (c : Context) (fuel : Nat) (r : Report c.x c.v c.b c.ta
         if let .ok r := follow c fuel [(i,at_)] r then return r
   throw s!"{c.x.plan.link.source.files[a.file]!.path}:({d.name}) has to be kept, but is not in the file"
 
-def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreement x b freedom.folds) := do
+private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Array Nat) : Result (Agreement x b freedom.folds) := do
   require (x.machine == .x86) "comparisons need an x86-64 file"
   let startup ← startup b
   match seen : View.read b x.machine startup with
@@ -1318,7 +1481,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let sorted ← need _ "unsorted search table"
     let spans := ((writes v b).mergeSort fun s t => s.1 ≤ t.1).toArray
     let ordered ← need _ "overlapping relocations"
-    let c : Context := ⟨freedom,x,v,b,atoms,rows,spans,ordered.down,fun w hw => by simpa [spans] using hw,table,sorted.down,frames,startup,records,⟨_,rfl⟩⟩
+    let c : Context := ⟨freedom,x,v,b,atoms,rows,spans,ordered.down,fun w hw => by simpa [spans] using hw,table,sorted.down,frames,startup,records,⟨_,rfl⟩,ranks⟩
     c.whole
     let seeds ← c.seeds
     -- Each frame record can name its header once more, and two symbols each output section.
@@ -1332,12 +1495,14 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
       let before := grown.edges.size
       grown ← follow c fuel (ranges x grown.edges.toArray) grown
       if grown.edges.size == before then break
-    let r := grown
+    let r ← follow c fuel (walked x grown.sections) grown
     require (!r.sections.isEmpty) "nothing to start from"
     let r : Report x v b table ← (required x).foldlM (fun r i => if r.sections.contains i then pure r else c.find fuel r i) r
     names x v b (count v b)
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
+    let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"
     c.headers r
+    started x b r.sections
     for (i,base) in r.sections.toList do
       if !Frames.named (origin x i) then continue
       -- The startup files have a symbol here. Records of files before them do not count.
@@ -1347,7 +1512,10 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
       require (r.frames.all fun f => x.plan.atoms[f.atom]!.file ≤ file || base ≤ f.at_) "the program does not register all unwind records"
     c.resolvers r
     c.copies
-    edges x r.edges (startup.getD (0,0)) (r.contents.map fun s => (s.base,origin x s.atom))
+    let spots := r.contents.map fun s => (s.base,origin x s.atom)
+    edges x r.edges (startup.getD (0,0)) spots
+    exported v b (count v b) spots
+    metadata x b
     let index : HashMap Nat Nat := r.contents.zipIdx.foldl (fun m (s,i) => m.insert s.atom i) {}
     let r : Report x v b table := {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
     let landed ← need (∀ m ∈ r.moved.toList, m.2.lands r.contents = true) "an old address leads elsewhere"
@@ -1363,12 +1531,28 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let apart ← need (apart (shareable x freedom.folds) (Report.spans r) = true) "sections overlap"
     if let some f := freedom.folds then f.distinct x r.spans
     let kept ← CoreLink.needAll (required x) (fun i => r.contents.any (·.atom == i) = true) fun _ => "a section that has to be kept is missing"
-    return ⟨v,startup,seen,_,r,apart.down,threads.down,kept.down,landed.down,(known.getD · 0),single.down⟩
+    let sections ← need (∀ s ∈ r.contents.toList, Kept v s) "different protection of a section after startup"
+    let words ← need (hardened x v = true → ∀ w ∈ r.references.toList, w.use = .address → w.field ≠ w.site →
+      (if callSlot v w.site then open_ v w.site 8 else shields v w.site 8) = true) "a word of the GOT is not protected"
+    let dynamic ← need (hardened x v = true → ∀ s ∈ v.segments, s.kind = 2 → shields v s.vaddr s.memsz = true)
+      "the dynamic section is not protected"
+    return ⟨v,startup,seen,_,r,⟨sections.down,words.down,dynamic.down,absent.down⟩,apart.down,threads.down,kept.down,landed.down,(known.getD · 0),single.down⟩
 
 /-- Two loaders find the same definition for each name, library and version. -/
 def Agree (w v : View) (own b : ByteArray) (c d : View.Choice) : Prop :=
   ∀ i j s t, w.symbol own i = some s → v.symbol b j = some t → s.name = t.name → s.version = t.version →
     c.find i = d.find j ∧ c.module i = d.module j ∧ c.block i = d.block j ∧ c.thread i = d.thread j
+
+/-- Compare a file with the plan. In LLD's mode, sections of archive members may also have Bald's order. -/
+def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreement x b freedom.folds) :=
+  match compared x b freedom #[] with
+  | .ok a => .ok a
+  | .error e =>
+    let ranks := Bald.ranks x.plan
+    if ranks.isEmpty || e.startsWith "unsupported" then .error e else
+      match compared x b freedom ranks with
+      | .ok a => .ok a
+      | .error other => .error (if other.startsWith "unsupported" || other == e then other else s!"{e}, or with Bald's order of archive members: {other}")
 
 /-- Whatever the loader chooses, a reference followed in the other file has
 the same value as a word of ours that stands for the same symbol. -/

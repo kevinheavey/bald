@@ -45,7 +45,7 @@ pub fn place(
     incremental: bool,
 ) -> Result<()> {
     if plans.is_empty() {
-        bald_layout_bin_order::place_first(par, wanted, files, deletions, placements, outsecs, incremental);
+        bald_layout_bin_order::place_first(par, wanted, files, deletions, placements, outsecs, incremental)?;
         return Ok(());
     }
     let ranks: FxHashMap<_, _> = wanted.iter().copied().enumerate().map(|(i, s)| (s, i)).collect();
@@ -55,7 +55,7 @@ pub fn place(
         placements[fi][si].out_sec.output_section().is_some_and(|out| movable(&files[fi], si, &outsecs[out]))
     })?;
     let orphans = bald_layout_bin_order::ranked_orphans(wanted, placements, plans.iter().map(|plan| plan.out_sec));
-    bald_layout_bin_order::place_first(par, &orphans, files, deletions, placements, outsecs, incremental);
+    bald_layout_bin_order::place_first(par, &orphans, files, deletions, placements, outsecs, incremental)?;
     let positions: FxHashMap<_, _> = plans.iter().flat_map(ScriptSecPlan::input_positions).collect();
     // The report must describe the constrained order, not the requested rank.
     wanted.sort_by_key(|id| {

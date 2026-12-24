@@ -133,7 +133,8 @@ fn plugin_kind(path: &Path) -> Option<bool> {
 }
 
 /// An `--incremental` link's compiler cache beside its relink cache, unless
-/// the command line names one (see `bald_lto_cache_dir`): ThinLTO's for
+/// the command line names one, which then keeps apart the modules of options
+/// that LLVM's cache key omits (see `bald_lto_cache_dir`): ThinLTO's for
 /// LLVM's plugin, and for GCC's (`gcc`, its `lto-wrapper` proxy) GCC 15's
 /// `-flto-incremental`. Index-only and emitting links keep their options.
 pub fn thinlto_cache(
@@ -145,15 +146,29 @@ pub fn thinlto_cache(
     if let Some(wrapper) = gcc {
         return gcc::incremental_cache(cache, wrapper);
     }
+    if let Some(at) = options.iter().rposition(|option| option.starts_with("cache-dir=")) {
+        let named = options.remove(at); // As the plugin does, the last one.
+        options.retain(|option| !option.starts_with("cache-dir="));
+        let directory = named.strip_prefix("cache-dir=").unwrap_or_default();
+        if directory.is_empty() {
+            return Ok(());
+        }
+        // Without its own directory such a link would read stale modules: it compiles all of them.
+        if let Some(directory) = options::cache_namespace(directory.into(), options)
+            && let Some(directory) = directory.to_str()
+        {
+            options.push(format!("cache-dir={directory}"));
+        }
+        return Ok(());
+    }
     let wants = bald_input_cache_state::incremental_enabled(cache)
         && !options.iter().any(|option| {
-            option.starts_with("cache-dir=")
-                || option.starts_with("thinlto-index-only")
+            option.starts_with("thinlto-index-only")
                 || matches!(option.as_str(), "emit-llvm" | "emit-asm" | "save-temps")
                 // A cached module skips the backend and so writes none of its
                 // temporaries, DWARF objects or remarks: options for those
                 // must see every module compiled.
-                || options::reports_modules(option)
+                || bald_lto_cache_dir::reports_modules(option)
                 || matches!(
                     bald_lto_control::Control::parse(option),
                     Some(

@@ -10,7 +10,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 /// local symbol in read-only section"). A loaded input still gets its own.
 #[test]
 fn an_unloaded_note_in_a_loaded_output_needs_no_runtime_relocation() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: ret\nprobe: nop\n\

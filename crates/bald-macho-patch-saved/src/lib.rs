@@ -4,6 +4,7 @@
 use bald_macho_patch_snapshot::{FileRecord, MemberKind, MemberRecord, ObjectRecord, SectionRecord, Snapshot};
 
 type SavedMember = (String, u64, Vec<(u64, u64)>);
+type Log = Vec<(usize, Vec<SavedMember>)>;
 
 /// Recoverable edits belong to one snapshot. Consuming the trial to
 /// sign or rename the snapshot relinquishes the right to restore it.
@@ -16,7 +17,7 @@ type SavedMember = (String, u64, Vec<(u64, u64)>);
 /// ```
 pub struct Saved<'a> {
     snapshot: &'a mut Snapshot,
-    files: Vec<(usize, Vec<SavedMember>)>,
+    files: Log,
 }
 
 /// Only fields captured by the log are writable. Neither the file order
@@ -78,36 +79,64 @@ impl<'a> Saved<'a> {
 
     pub fn edit(&mut self, index: usize) -> Edit<'_, FileRecord> {
         let file = &mut self.snapshot.files[index];
-        let sections = |member: &MemberRecord| match &member.kind {
-            MemberKind::Linked(object) => {
-                object.sections.iter().map(|section| (section.content, section.windows)).collect()
-            }
-            MemberKind::Unlinked { .. } => Vec::new(),
-        };
-        let members =
-            file.members.iter().map(|member| (member.name.clone(), member.content, sections(member))).collect();
-        self.files.push((index, members));
+        self.files.push((index, saved(&file.members)));
         Edit(file)
     }
 
-    /// Restore in reverse order, including repeated edits of one file.
     pub fn restore(self) {
-        let snapshot = self.snapshot;
-        for (index, members) in self.files.into_iter().rev() {
-            for (member, (name, content, sections)) in snapshot.files[index].members.iter_mut().zip(members) {
-                (member.name, member.content) = (name, content);
-                if let MemberKind::Linked(object) = &mut member.kind {
-                    for (section, (content, windows)) in object.sections.iter_mut().zip(sections) {
-                        (section.content, section.windows) = (content, windows);
-                    }
-                }
-            }
+        undo(&mut self.snapshot.files, self.files);
+    }
+}
+
+/// Restore in reverse order, including repeated edits of one file.
+fn undo(files: &mut [FileRecord], mut log: Log) {
+    while let Some((index, members)) = log.pop() {
+        put_back(&mut files[index].members, members);
+    }
+}
+
+/// What an edit of a file may change of its members.
+fn saved(members: &[MemberRecord]) -> Vec<SavedMember> {
+    let mut rows = Vec::with_capacity(members.len());
+    while rows.len() < members.len() {
+        let member = &members[rows.len()];
+        let sections = match &member.kind {
+            MemberKind::Linked(object) => hashes(&object.sections),
+            MemberKind::Unlinked { .. } => Vec::new(),
+        };
+        rows.push((member.name.clone(), member.content, sections));
+    }
+    rows
+}
+
+fn hashes(sections: &[SectionRecord]) -> Vec<(u64, u64)> {
+    let mut rows = Vec::with_capacity(sections.len());
+    while rows.len() < sections.len() {
+        let section = &sections[rows.len()];
+        rows.push((section.content, section.windows));
+    }
+    rows
+}
+
+/// Undo an edit. The rows are those of `members` from [`saved`].
+fn put_back(members: &mut [MemberRecord], mut rows: Vec<SavedMember>) {
+    while let Some((name, content, sections)) = rows.pop() {
+        let member = &mut members[rows.len()];
+        member.name = name;
+        member.content = content;
+        if let MemberKind::Linked(object) = &mut member.kind {
+            put_hashes(&mut object.sections, &sections);
         }
     }
 }
 
-#[cfg(kani)]
-mod proofs;
+fn put_hashes(sections: &mut [SectionRecord], rows: &[(u64, u64)]) {
+    let mut index = 0;
+    while index < rows.len() {
+        (sections[index].content, sections[index].windows) = rows[index];
+        index += 1;
+    }
+}
 
 #[cfg(test)]
 mod history;

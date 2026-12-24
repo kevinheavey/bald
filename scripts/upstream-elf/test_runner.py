@@ -70,25 +70,21 @@ class RunnerTests(unittest.TestCase):
         linker.write_text('#!/bin/sh\n[ "$1" = --no-incremental ] || exit 17\nshift\nexec ld.lld "$@"\n')
         linker.chmod(0o755)
         validator = self.root / "validator"
-        cases = [(0, "verified", "verified"), (1, "contradiction", "contradiction"),
-                 (2, "unsupported", "unsupported"), (2, "invalid_input", "error"),
-                 (3, "missing_or_invalid_evidence", "error"), (2, "verified", "error")]
+        cases = [(0, "Compared 1", "", "verified"), (1, "", "link-reference: example", "contradiction"),
+                 (2, "", "link-reference: example", "unsupported"), (0, "", "", "error"),
+                 (3, "", "link-reference: example", "error"), (1, "Compared 1", "", "error")]
         names = [f"out-{i}" for i in range(len(cases))]
         self.env.update(validation.environment(validator, self.root, names), UPSTREAM_LINKER=str(linker))
-        for name, (code, status, _) in zip(names, cases):
-            data = json.dumps({"schema": "bald.validate.v1", "mode": "invocation", "planned_links": 1,
-                               "exit_code": code, "status": status, "first_failure": "example",
-                               "verified_links": int(status == "verified"), "counts": {}})
-            validator.write_text('#!/bin/sh\n[ "$1 $2 $3 $4" = "--json --invocation '
-                                 f'{linker} --no-incremental" ] || exit 17\n'
-                                 f"echo '{data}'\nexit {code}\n")
+        for name, (code, out, err, _) in zip(names, cases):
+            validator.write_text(f'#!/bin/sh\n[ "$1 $2 $3" = "{self.root / name} --flavor=ld.lld --no-incremental" ] || exit 17\n'
+                                 f"echo '{out}'\necho '{err}' >&2\nexit {code}\n")
             validator.chmod(0o755)
             self.link(name)
         self.link("probe")
         records = runner.verify_programs(self.root, self.log, names, linker)
         self.assertIsNone(records["probe"][1])
         results = validation.check_records(records, names)
-        self.assertEqual([results[n]["status"] for n in names], [c[2] for c in cases])
+        self.assertEqual([results[n]["status"] for n in names], [c[3] for c in cases])
 
     def test_mutations_on_real_bald_output(self):
         linker = Path(os.environ.get("UPSTREAM_TEST_BALD", "target/debug/bald-elf")).resolve()

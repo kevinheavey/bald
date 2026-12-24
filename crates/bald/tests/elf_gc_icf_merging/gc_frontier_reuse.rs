@@ -8,7 +8,7 @@ use std::process::Command;
 
 #[test]
 fn wide_and_deep_gc_frontiers_keep_cycles_and_discard_unreachable_nodes() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::from(
         ".section .text.start,\"ax\",@progbits\n.globl _start\n\
          _start: mov $42,%edi\nmov $60,%eax\nsyscall\n",
@@ -74,7 +74,7 @@ fn wide_and_deep_gc_frontiers_keep_cycles_and_discard_unreachable_nodes() {
 
 #[test]
 fn an_edge_from_a_dead_section_does_not_suppress_a_live_sections_edge() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "shared-edge.s",
         ".section .text.dead,\"ax\",@progbits\n.globl dead\n\

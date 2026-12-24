@@ -54,7 +54,7 @@ def defaultSites (d : Domain) :=
   d.cells.filterMap fun c =>
     if (Machine.resolver d c.site).isSome then some c.site else none
 
-variable {j : Job} {main : Option Nat} {root : Mixed.Image} {ctx : Extended.Context}
+variable {j : Extended.Object} {main : Option Nat} {root : Mixed.Image} {ctx : Extended.Context}
 
 def requests (d : Domain) (sites : List Nat) :=
   if sites.isEmpty then defaultSites d else sites

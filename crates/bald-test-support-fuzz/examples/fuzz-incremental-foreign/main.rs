@@ -17,6 +17,7 @@ use anyhow::{Context, Result, bail};
 use bald_test_support_fuzz::{
     Case, Rng, checked, ensure_candidate, finding, interrupt, root, run, semantic_native, which,
 };
+use bald_test_support_fuzz_jobs::nothing_checked;
 use model::Program;
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
@@ -346,8 +347,7 @@ fn case(c: &Case, rng: &mut Rng, tools: &Tools) -> Result<()> {
 fn main() {
     let tools = Tools::probe();
     if tools.formats.is_empty() {
-        println!("skipping incremental-foreign: needs clang with node for Wasm, or uv and llvm-nm for Mach-O");
-        return;
+        nothing_checked("needs clang with node for Wasm, or uv and llvm-nm for Mach-O");
     }
     semantic_native("incremental-foreign", &["clang"], |c, rng| case(c, rng, &tools));
 }
@@ -382,6 +382,7 @@ fn edits_keep_programs_well_formed() {
 #[test]
 fn edited_sources_compile() {
     if which("clang").is_none() {
+        eprintln!("skipping: needs clang");
         return;
     }
     let dir = tempfile::tempdir().unwrap();

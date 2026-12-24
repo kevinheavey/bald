@@ -11,10 +11,11 @@
 //! those would be settled when popped (`QueueEntry::settled`), as lld
 //! resolves a member's own definitions before fetching for its undefined
 //! names.
+pub mod lists;
 use anyhow::Result;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_resolve_extract_chosen::{Chosen, MemberSymbols};
-use bald_resolve_extract_queue::{Cause, QueueEntry};
+use bald_resolve_extract_queue::{Cause, QueueEntry, defines};
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -177,18 +178,12 @@ fn split<'table>(
     out: &mut Chunk<'table>,
 ) -> bool {
     for (index, (symbol, &entry)) in symbols.iter().zip(resolved).enumerate() {
-        let state = match symbol {
-            LazySym::Common(_) => Definition::Common,
-            LazySym::Def(_) => Definition::Weak,
-            LazySym::StrongDef(_) => Definition::Real,
-            LazySym::StrongUndef(_) => {
-                if let Some(entry) = entry {
-                    let local = metadata.get(index).is_some_and(|meta| meta.flags & GsymMeta::LOCAL_REFERENCE != 0);
-                    out.references.push(Reference { entry, common: false, local });
-                }
-                continue;
+        let Some(state) = defines(symbol) else {
+            if let (LazySym::StrongUndef(_), Some(entry)) = (symbol, entry) {
+                let local = metadata.get(index).is_some_and(|meta| meta.flags & GsymMeta::LOCAL_REFERENCE != 0);
+                out.references.push(Reference { entry, common: false, local });
             }
-            LazySym::WeakUndef(_) => continue,
+            continue;
         };
         match entry {
             Some(entry) => out.definitions.push((entry, state)),
@@ -207,6 +202,7 @@ fn split<'table>(
 #[expect(clippy::too_many_arguments, reason = "append_references' arguments, and the split symbols")]
 pub fn append<'link, 'table, const LLD: bool, R>(
     walks: Option<&Walks<'table>>,
+    listed: Option<&[u32]>,
     lazy: &LazyTable,
     chosen: &Chosen,
     symbols: MemberSymbols<'_, 'link, 'table>,
@@ -220,9 +216,24 @@ where
 {
     let split = walks.filter(|_| LLD && !want_why).and_then(|walks| walks.member(member));
     let Some((definitions, references)) = split else {
-        return bald_resolve_extract_symbols::append_references::<LLD, _>(
-            lazy, chosen, symbols, rename, want_why, member, live, entries, causes,
-        );
+        use bald_resolve_extract_symbols::append_rows;
+        let resolved = symbols.2;
+        return match listed.filter(|_| !LLD) {
+            Some(listed) => {
+                let rows = listed.iter().enumerate().map(|(at, &row)| {
+                    if let Some(&ahead) = listed.get(at + 8)
+                        && let Some(entry) = resolved[ahead as usize]
+                    {
+                        entry.prefetch(lazy);
+                    }
+                    row as usize
+                });
+                append_rows::<LLD, _>(lazy, chosen, symbols, rows, rename, want_why, member, live, entries, causes)
+            }
+            None => bald_resolve_extract_symbols::append_references::<LLD, _>(
+                lazy, chosen, symbols, rename, want_why, member, live, entries, causes,
+            ),
+        };
     };
     for &(entry, state) in definitions {
         entry.raise_definition(lazy, state);
@@ -244,21 +255,10 @@ where
             });
             continue;
         }
-        // A shared library's definition does not satisfy a hidden reference.
-        let unmet = entry.definition_state(lazy) == Definition::None
-            || (reference.local && entry.regular_state(lazy) == Definition::None);
-        if !unmet {
+        if !entry.unmet(lazy, || reference.local) {
             continue;
         }
-        let provider = lazy.pick(entry, member);
-        if live[provider.index()] {
-            continue;
-        }
-        entries.push(QueueEntry {
-            blocked: lazy.order().blocks(provider.index(), member),
-            local: reference.local,
-            ..QueueEntry::picked(entry, provider)
-        });
+        entries.extend(QueueEntry::from_member(lazy, entry, member, live, reference.local));
     }
     Ok(())
 }

@@ -372,9 +372,16 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
     // dylib plus the image's own LC_ID_DYLIB.
     const MAXPATHLEN: u64 = 1024;
     let headerpad = {
-        // ld64 reserves 32 bytes even when nothing asks for it.
+        // Apple's ld reserves 32 bytes even when nothing asks for it, and in
+        // practice up to 8 more per dependent dylib. A later codesign adds its
+        // command to an unsigned image. Homebrew lengthens install names of
+        // images that Xcode linked without any padding option.
         const DEFAULT_HEADERPAD: u64 = 32;
-        let explicit = opts.headerpad.unwrap_or(DEFAULT_HEADERPAD);
+        const PAD_PER_DYLIB: u64 = 8;
+        let explicit = opts.headerpad.unwrap_or_else(|| {
+            let signature = if opts.header.no_code_signature { u64::from(LINKEDIT_DATA_CMD_SIZE) } else { 0 };
+            DEFAULT_HEADERPAD + signature + PAD_PER_DYLIB * dylibs.len() as u64
+        });
         let max = if opts.headerpad_max {
             let names = u64::try_from(dylibs.len())
                 .map_err(|e| int_context(e, "Mach-O dependency count exceeds u64"))?

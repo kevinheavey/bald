@@ -30,7 +30,7 @@ const AT_ONCE: u64 = 4 << 20;
 
 type Digest = [u8; 20];
 /// A file's size, modification time, inode, device and change time.
-type Identity = [u64; 5];
+pub type Identity = [u64; 5];
 
 /// The map of the last link, as its record has it.
 pub enum Map {
@@ -44,7 +44,7 @@ pub enum Map {
 /// Follows no link: one put in the map's place names another file. An edit
 /// of the same size within a clock tick of the link shows in none of these,
 /// but only maps that take longer than that to write are told by them alone.
-fn identity(map: &Path) -> Option<Identity> {
+pub fn identity(map: &Path) -> Option<Identity> {
     if !std::fs::symlink_metadata(map).ok()?.is_file() {
         return None;
     }
@@ -164,6 +164,23 @@ pub fn record(par: &Par, cache: CacheRead<'_>, generation: Generation, output: &
         && let Some(digest) = output_digest(par, output)
     {
         save(path, generation, digest, map, COPY_LIMIT);
+    }
+}
+
+/// [`record`] once the build is released. A map that is not the file it was
+/// before the release, whose [`identity`] is `written`, is another tool's.
+pub fn record_released(
+    par: &Par,
+    cache: CacheRead<'_>,
+    generation: Generation,
+    (output, map): (&Path, &Path),
+    written: Option<Identity>,
+) {
+    record(par, cache, generation, output, map);
+    if (written.is_none() || identity(map) != written)
+        && let Some(cache) = cache.cache_path()
+    {
+        let _ = std::fs::remove_file(record_path(cache));
     }
 }
 
@@ -330,6 +347,29 @@ mod tests {
             std::fs::rename(&map, root.join("moved")).unwrap();
             std::os::unix::fs::symlink("moved", &map).unwrap();
         });
+    }
+
+    /// The build may change the map between its release and the record: that
+    /// is not the map the link wrote.
+    #[test]
+    fn a_map_changed_since_the_release_is_not_recorded() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let (out, map) = (root.join("out"), root.join("map"));
+        std::fs::write(&out, b"image").unwrap();
+        for change in [None, Some("another tool's map\n")] {
+            link(root, 1000);
+            let written = identity(&map);
+            if let Some(change) = change {
+                std::fs::write(&map, change).unwrap();
+            }
+            with_cache(root, |handles| {
+                let cache = handles.recorder().read();
+                let generation = Generation(cache.loaded().unwrap().generation);
+                par(|par| record_released(par, cache, generation, (&out, &map), written));
+            });
+            assert_eq!(found(root).is_some(), change.is_none());
+        }
     }
 
     /// A small record is written at publication, before the link has

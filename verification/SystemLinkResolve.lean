@@ -2,6 +2,7 @@ import SystemLinkTidy
 import SystemLinkScriptSelect
 import CoreLinkTable
 import CoreLinkSearch
+import CoreLinkSplit
 
 /-! Choose the files that take part and one owner for each global name.
 The core keeps the table of names and searches the archives. This module
@@ -16,6 +17,8 @@ inductive Input where
   | archive (members : Array ObjectFile) (whole : Bool)
   | shared (file : SharedFile) (asNeeded : Bool)
   | group (items : List Input)
+  /-- A library that is not in the command, but which other libraries need. -/
+  | behind (file : SharedFile)
   deriving Inhabited
 
 inductive Owner where
@@ -57,6 +60,8 @@ structure Resolved where
   globals : Array Global := #[]
   index : HashMap String Nat := {}
   libraries : Array SharedFile := #[]
+  /-- Libraries that the output does not need, but whose names a program exports. -/
+  outside : List SharedFile := []
   deriving Inhabited
 
 /-- `name@VERSION` refers to one version. An undefined `name@@VERSION`
@@ -159,7 +164,7 @@ def SharedFile.summary (supplied : HashSet String) (lib : SharedFile) : Summary 
   for i in [:lib.symbols.size] do
     let s := lib.symbols[i]!
     if !s.defined then
-      if s.binding != 2 then demands := demands.push ⟨s.name,i,true,false⟩
+      if s.binding != 2 then demands := demands.push ⟨s.wanted,i,true,false⟩
     else
       if !s.hidden && !supplied.contains s.name then offers := offers.push ⟨s.name,i,.shared⟩
       if let some v := s.version then offers := offers.push ⟨s.name ++ "@" ++ v,i,.shared⟩
@@ -175,6 +180,7 @@ def Input.pools (supplied : HashSet String) : Input → List (List Candidate)
   | .shared lib asNeeded => [[.shared lib (!asNeeded) (lib.summary supplied)]]
   | .archive members whole => [members.toList.map fun f => .object f whole (f.summary {})]
   | .group items => go items
+  | .behind _ => []
 where go : List Input → List (List Candidate)
   | [] => []
   | x::xs => x.pools supplied ++ go xs
@@ -213,33 +219,46 @@ def wants (c : Choosing) : Candidate → Bool
 
 /-- Take the table out, so that nothing else holds it and it can change in
 place. A copy for each file would make a large link quadratic. -/
-@[noinline] private def split (c : Choosing) : Table Claim × Choosing := (c.table,{c with table := {}})
+@[noinline] def split (c : Choosing) : Table Claim × Choosing := (c.table,{c with table := {}})
+theorem split_exact (c : Choosing) : split c = (c.table,{c with table := {}}) := rfl
+
+/-- Groups compete by signature. The first one stays, and the members of the
+others are dropped. -/
+def compete (seen : HashSet String) (groups : List Comdat) : HashSet String × HashSet Nat :=
+  groups.foldl (init := (seen,({} : HashSet Nat))) fun (seen,dropped) (g : Comdat) =>
+    if seen.contains g.signature then (seen,dropped.insertMany g.members) else (seen.insert g.signature,dropped)
+
+/-- The e_flags with this file. One without code can leave them at zero. -/
+def joined (c : Choosing) (file : ObjectFile) : Result (Option Nat) :=
+  if file.sections.any fun s => s.code && s.size != 0 then
+    label file.path (some <$> c.machine.joinFlags (c.flags.getD file.flags) file.flags)
+  else .ok c.flags
 
 /-- Let a file into the link. -/
 def load (c : Choosing) : Candidate → Result Choosing
   | .object file _ summary => do
     require (file.machine == c.machine) s!"{file.path}: expected a file for {c.machine.describe}, found {file.machine.describe}"
-    let file ← Tidy.run file
-    -- A file without code can leave the flags at zero.
-    let flags ← if file.sections.any fun s => s.code && s.size != 0 then
-        label file.path (some <$> c.machine.joinFlags (c.flags.getD file.flags) file.flags)
-      else pure c.flags
-    let mut comdats := c.comdats
-    let mut dropped : HashSet Nat := {}
-    for g in file.comdats do
-      if comdats.contains g.signature then dropped := dropped.insertMany g.members
-      else comdats := comdats.insert g.signature
+    let tidy ← Tidy.run file
+    let flags ← c.joined tidy
+    let (comdats,dropped) := compete c.comdats tidy.comdats
     let (table,c) := c.split
     let table ← table.add (Claim.join c.multiple) (if dropped.isEmpty then summary else file.summary dropped)
     return {c with table, flags, comdats, order := c.order.push (.object c.files.size)
-                   files := c.files.push file, dropped := c.dropped.push dropped}
+                   files := c.files.push tidy, dropped := c.dropped.push dropped}
   | .shared lib _ summary => do
     require (lib.machine == c.machine) s!"{lib.path}: expected a file for {c.machine.describe}, found {lib.machine.describe}"
     let (table,c) := c.split
     return {c with table := ← table.add (Claim.join c.multiple) summary, order := c.order.push (.shared c.libraries.size)
                    libraries := c.libraries.push lib}
 
-def search : Search Choosing Candidate := ⟨wants,load⟩
+/-- GNU ld also loads an archive member that initializes a tentative
+definition. A weak definition or a function does not count. -/
+def initializes (c : Choosing) : Candidate → Bool
+  | .object f _ s => s.offers.any fun o => o.claim == .regular false && f.symbols[o.symbol]!.kind != 2 &&
+    ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common ..)
+  | .shared .. => false
+
+def search : Search Choosing Candidate := ⟨fun c x => c.initializes x || c.wants x,load⟩
 
 /-- The owner of a name, and whether its definition is weak. -/
 def owner (c : Choosing) (name : String) : Owner × Bool :=
@@ -254,6 +273,34 @@ def owner (c : Choosing) (name : String) : Owner × Bool :=
 
 end Choosing
 
+/-- What one mention of a name says. -/
+structure Note where
+  name : String
+  /-- An object needs a definition. -/
+  strong : Bool := false
+  regular : Bool := false
+  wanted : Bool := false
+  variant : Bool := false
+  visibility : Nat := 0
+
+def Note.apply (n : Note) (g : Global) : Global :=
+  {g with strong := g.strong || n.strong, regular := g.regular || n.regular, wanted := g.wanted || n.wanted
+          variant := g.variant || n.variant, visibility := strict g.visibility n.visibility}
+
+/-- A symbol of an object, with the name that it is numbered by first. An
+undefined one asks for its name. A definition that stays also restricts the
+visibility of its other names. -/
+def InputSymbol.notes (m : Machine) (file : ObjectFile) (dropped : HashSet Nat) (s : InputSymbol) : List Note :=
+  if s.binding == 0 then [] else
+    let undefined := s.location == .undefined
+    let answers := if undefined then [referenceName s.name] else definedNames s.name
+    ⟨answers.headD s.name,undefined && s.binding != 2,true,false,m.variant s.other,s.visibility⟩ ::
+      if file.loses dropped s then [] else (answers.drop 1).map fun name => {name, visibility := s.visibility}
+
+/-- The names that a library cannot do without. -/
+def SharedFile.notes (l : SharedFile) : List Note :=
+  (l.symbols.toList.filter fun s => !s.defined && s.binding != 2).map fun s => {name := s.wanted, wanted := true}
+
 namespace Resolved
 
 def intern (c : Choosing) (r : Resolved) (name : String) (f : Global → Global) : Resolved × Nat :=
@@ -264,39 +311,36 @@ def intern (c : Choosing) (r : Resolved) (name : String) (f : Global → Global)
     let (owner,weak) := c.owner name
     ({r with globals := r.globals.push (f {name,owner,weak}), index := r.index.insert name i},i)
 
+def note (c : Choosing) (r : Resolved) (n : Note) : Resolved × Nat := r.intern c n.name n.apply
+
 /-- Number the names that the files mention, and note how. -/
 def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
   -- Functions that change a row must not hold `r`, or it would be copied.
-  let machine := c.machine
   let mut r : Resolved := {machine := c.machine, flags := c.flags, files := c.files, dropped := c.dropped, libraries := c.libraries}
-  for name in roots do r := (r.intern c name fun g => {g with strong := true}).1
+  for n in roots.map fun name => ({name, strong := true} : Note) do r := (r.note c n).1
   for loaded in c.order do
     match loaded with
     | .script => pure ()
-    | .shared l =>
-      for s in c.libraries[l]!.symbols do
-        if !s.defined && s.binding != 2 then r := (r.intern c s.name fun g => {g with wanted := true}).1
+    | .shared l => for n in c.libraries[l]!.notes do r := (r.note c n).1
     | .object f =>
       let file := c.files[f]!
       let mut names := #[none]
-      for s in file.symbols.toSubarray 1 do
-        if s.binding == 0 then
-          names := names.push none
-          continue
-        let undefined := s.location == .undefined
-        let see := fun (g : Global) => {g with
-          regular := true, visibility := strict g.visibility s.visibility
-          strong := g.strong || (undefined && s.binding != 2)
-          variant := g.variant || machine.variant s.other}
-        let answers := if undefined then [referenceName s.name] else definedNames s.name
-        let (r',k) := r.intern c (answers.headD s.name) see
-        r := r'
-        names := names.push (some k)
-        if !file.loses c.dropped[f]! s then
-          for name in answers.drop 1 do
-            r := (r.intern c name fun g => {g with visibility := strict g.visibility s.visibility}).1
+      for i in [1:file.symbols.size] do
+        match file.symbols[i]!.notes c.machine file c.dropped[f]! with
+        | [] => names := names.push none
+        | n::ns =>
+          let (r',k) := r.note c n
+          r := r'
+          names := names.push (some k)
+          for n in ns do r := (r.note c n).1
       r := {r with names := r.names.push names}
   return r
+
+/-- Whether an object or the script defines the name. -/
+def _root_.SystemLink.Global.own (g : Global) : Bool :=
+  match g.owner with
+  | .regular .. | .common .. | .layout _ => true
+  | _ => false
 
 /-- Turn a missing name into one that the layout supplies. -/
 def reserve (names : List String) (sections : HashSet String) (g : Global) : Global :=
@@ -305,22 +349,83 @@ def reserve (names : List String) (sections : HashSet String) (g : Global) : Glo
     {g with owner := .layout true, visibility := strict g.visibility 2}
   else g
 
-/-- References that a library leaves open must be satisfied in this
-link. A library with a dependency outside the link is not checked,
-since that dependency can define the name. LLD uses the same rule. -/
-def complete (r : Resolved) (ignored : List String := []) : Result Unit := do
-  for lib in r.libraries do
-    if !lib.needed.all fun n => r.libraries.any (·.soname == n) then continue
-    for s in lib.symbols do
-      if s.defined || s.binding == 2 || ignored.contains s.name then continue
-      if let some k := r.index[s.name]? then
-        require (r.globals[k]!.owner != .undefined) s!"{lib.path}: undefined reference to `{s.name}'"
+/-- The libraries among the inputs. -/
+def shareds : List Input → List SharedFile
+  | [] => []
+  | .shared lib _::rest | .behind lib::rest => lib::shareds rest
+  | .group items::rest => shareds items ++ shareds rest
+  | _::rest => shareds rest
 
-/-- Whether an object or the script defines the name. -/
-def Global.own (g : Global) : Bool :=
-  match g.owner with
-  | .regular .. | .common .. | .layout _ => true
-  | _ => false
+/-- Inputs which the link leaves out, but which one of its libraries loads
+when the program starts, directly or through others. -/
+def indirect (r : Resolved) (inputs : List Input) : List SharedFile :=
+  let rest := (shareds inputs).filter fun l => !r.libraries.any (·.soname == l.soname)
+  rest.foldl (init := []) fun found _ =>
+    let loaded := r.libraries.toList ++ found
+    rest.filter fun l => loaded.any (·.needed.contains l.soname)
+
+/-- The libraries that count although the link leaves them out. For GNU ld, those are the ones that the program loads through others,
+and for LLD all that the command names. -/
+def around (r : Resolved) (lld : Bool) (inputs : List Input) : List SharedFile :=
+  if lld then (shareds inputs).filter fun l => !r.libraries.any (·.soname == l.soname) else r.indirect inputs
+
+def surround (r : Resolved) (lld : Bool) (inputs : List Input) : Resolved := {r with outside := r.around lld inputs}
+
+/-- References that a library leaves open must be satisfied by this link
+or by what is around it. A library with a dependency that is not at hand
+is not checked, since that dependency can define the name. LLD uses the same rule for every library of
+the command, even if the link leaves it out. A library behind others can have an old version of a name without a version. -/
+def complete (r : Resolved) (lld : Bool) (inputs : List Input) (ignored : List String := []) : Result Unit :=
+  let others := r.around lld inputs
+  let known := r.libraries.toList ++ others
+  let offers := fun (old : Bool) (l : SharedFile) => (l.symbols.filter (·.defined)).toList.flatMap fun s =>
+    if s.hidden && !old then [s.wanted] else [s.name,s.wanted]
+  let later : HashSet String := .ofList (r.libraries.toList.flatMap (offers false) ++ others.flatMap (offers !lld))
+  let missing := (known.filter fun lib => lib.needed.all fun n => known.any (·.soname == n)).flatMap fun lib =>
+    (lib.symbols.toList.filter fun s => !(s.defined || s.binding == 2 || ignored.contains s.name || later.contains s.wanted ||
+      (r.index[s.wanted]?).any (r.globals[·]!.own) || layoutNames.contains s.name)).map (lib,·)
+  match missing with
+  | [] => .ok ()
+  | (lib,s)::_ => .error s!"{lib.path}: undefined reference to `{s.wanted}'"
+
+/-- The name by which a reference finds this definition. -/
+def _root_.SystemLink.SharedSymbol.request (s : SharedSymbol) : String :=
+  match s.version with
+  | some v => if s.hidden then s!"{s.name}@{v}" else s.name
+  | none => s.name
+
+/-- An earlier library than `l` has a symbol of this name and version, so the loader finds that one. -/
+def shadowed (r : Resolved) (l : Nat) (s : SharedSymbol) : Bool :=
+  (r.libraries.toList.take l).any fun lib => lib.symbols.any fun x => x.defined && x.name == s.name && x.version == s.version
+
+/-- GNU ld refuses a name that is thread-local in one definition and not in another, even if a
+library has the one that loses. -/
+def consistent (r : Resolved) : Result Unit := do
+  for lib in r.libraries do
+    for s in lib.symbols do
+      if !s.defined || s.hidden then continue
+      let some k := r.index[s.name]? | continue
+      let thread := match r.globals[k]!.owner with
+        | .shared l i => r.libraries[l]!.symbols[i]!.kind == 6
+        | .regular f i => r.files[f]!.symbols[i]!.kind == 6
+        | .common .. => false
+        | _ => s.kind == 6
+      require ((s.kind == 6) == thread) s!"{lib.path}: {s.name} is thread-local in one definition and not in another"
+
+/-- Library variables can have several names of different sizes, and the loader copies as much as
+the name in the request covers. The longest name of each variable that the program uses. -/
+def longest (r : Resolved) : List String := Id.run do
+  let mut best : Array (HashMap Nat SharedSymbol) := #[]
+  for lib in r.libraries do
+    let mut table : HashMap Nat SharedSymbol := {}
+    for s in lib.symbols do
+      if s.defined && s.kind ≤ 1 && (table[s.value]?).all (·.size < s.size) then table := table.insert s.value s
+    best := best.push table
+  return r.globals.toList.filterMap fun g => match g.owner with
+    | .shared l i =>
+      let s := r.libraries[l]!.symbols[i]!
+      (best[l]![s.value]?).bind fun t => if s.kind ≤ 1 && s.size < t.size then some t.request else none
+    | _ => none
 
 /-- Hide the definitions that a version script makes local. For a name
 with a version, only the node of that version counts, as in GNU ld. -/
@@ -337,7 +442,7 @@ def localize (r : Resolved) (o : Options) : Result Resolved := do
         require (rule.hidden || defined.contains (ofLetters name))
           s!"version script names {ofLetters name}, which is not defined"
   return {r with globals := r.globals.map fun g =>
-    if !Global.own g then g else
+    if !g.own then g else
       let written := match g.owner with
         | .regular f i => (r.files[f]!.symbols[i]!).name
         | _ => g.name
@@ -352,6 +457,27 @@ def identifier (s : String) : Bool :=
   | c::cs =>
     let first := fun (c : Char) => c.isAlpha || c == '_'
     first c && cs.all fun c => first c || c.isDigit
+
+/-- Most section names start with a dot, so look at the first character before listing them all. -/
+def identifierFast (s : String) : Bool :=
+  let c := String.Pos.Raw.get s 0
+  if c.isAlpha || c == '_' then identifier s else false
+
+@[csimp] theorem identifier_fast : identifier = identifierFast := by
+  funext s
+  unfold identifierFast
+  dsimp only
+  split
+  · rfl
+  · rename_i no
+    cases h : s.toList with
+    | nil => simp [identifier,h]
+    | cons c cs =>
+      have : String.Pos.Raw.get s 0 = c := by simp [String.Pos.Raw.get,String.Pos.Raw.utf8GetAux,h]
+      rw [this] at no
+      simp only [identifier,h]
+      simp [Bool.not_eq_true] at no ⊢
+      simp [no]
 
 /-- Names with a value even when the script does not define them. -/
 def scriptNames : List String :=
@@ -432,7 +558,8 @@ def begin_ : Result Choosing := do
   return {machine := q.machine, table, multiple := q.multiple, order := #[.script]}
 
 def collect (c : Choosing) : Resolved :=
-  q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)
+  let r := q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)
+  r.longest.foldl (fun r n => (r.intern c n id).1) r
 
 /-- Give the layout the names that are left, and find the PROVIDE
 assignments that are needed. -/

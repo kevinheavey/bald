@@ -16,6 +16,7 @@ bald-section-hints.workspace = true
 bald-input-policy.workspace = true
 bald-elf-section-contracts.workspace = true
 bald-layout-input-placement.workspace = true
+bald-script-claim.workspace = true
 bald-merge-eligibility.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-bin-chunks.workspace = true

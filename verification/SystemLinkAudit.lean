@@ -163,8 +163,8 @@ private def parse (b : ByteArray) (machine : Machine) (startup : Option (Nat × 
       let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
       defs number b ss strings p n
     | _, _, _ => throw "incomplete version tags"
-  -- The loader does not need them.
-  require (f.sections b+f.section_*f.sectionCount b ≤ b.size) "truncated section headers"
+  -- The loader does not need them. Without a table, no first header holds a large count.
+  require (f.sections b == 0 || f.sections b+f.section_*f.sectionCount b ≤ b.size) "truncated section headers"
   let interp := (ss.find? (·.kind == 3)).map fun s => (List.range s.filesz).map fun i => bytes b (s.offset+i)
   return {machine, kind := number b 16 2, start := number b 24 w, segments := ss, access, physical, tags := ts, interp, entries
           sites := {}, versions, optional, own}
@@ -363,7 +363,8 @@ def exidx : List Nat :=
     (s.vaddr+8*i+raw+if raw < 2^30 then 0 else v.machine.space-2^31) % v.machine.space)
 
 /-- The table for unwinding: the address of `.eh_frame`, then rows with
-absolute addresses. Entries are 4-byte offsets from the table. -/
+absolute addresses. Entries are 4-byte offsets from the table. LLD leaves space behind them
+if it drops rows for the same address, and the unwinder only reads as many as the count says. -/
 def unwind : Option (Nat × Array Unwind.Row) := do
   let s ← v.segments.find? (·.kind == 0x6474e550)
   let p ← v.offset b s.vaddr s.filesz
@@ -371,7 +372,7 @@ def unwind : Option (Nat × Array Unwind.Row) := do
   let number := v.machine.read
   let far := fun (base q : Nat) => (base+number b q 4+if number b q 4 < 2^31 then 0 else space-2^32) % space
   -- Version 1, a PC-relative pointer, a 4-byte count and offsets from the table.
-  if s.filesz < 12 || Elf.number b p 4 != 0x3b031b01 || s.filesz != 12+8*number b (p+8) 4 then none
+  if s.filesz < 12 || Elf.number b p 4 != 0x3b031b01 || s.filesz < 12+8*number b (p+8) 4 then none
   return (far (s.vaddr+4) (p+4),(Array.range (number b (p+8) 4)).map fun i =>
     (far s.vaddr (p+12+8*i),far s.vaddr (p+16+8*i)))
 
@@ -442,6 +443,22 @@ def constant : List (Nat × Nat) :=
     if c.writes || c.zero || c.size == 0 then none else some (x.layout.atoms[i]!,c.size)) ++
   ((List.range (x.plan.calls.size+x.plan.resolvers.size)).map fun n => (x.stub n,x.machine.stubSize)) ++
   if x.plan.calls.isEmpty then [] else [(x.plt.start,x.machine.lazySize x.plan.calls.size)]
+
+/-- Zero-filled sections, which the program finds empty. Thread-local ones are only a size. -/
+def cleared : List (Nat × Nat) :=
+  (List.range x.plan.atoms.size).filterMap fun i =>
+    let c := x.plan.atoms[i]!.data
+    if c.zero && !c.tls && c.size != 0 then some (x.layout.atoms[i]!,c.size) else none
+
+/-- The definitions that other modules can see, besides copies. -/
+def exports : HashSet Key := HashSet.ofList (exported x.plan.options x.plan.link)
+
+/-- The row is one of these exports or a copy. -/
+def publishes (exports : HashSet Key) (row : Row) : Bool :=
+  match row.source with
+  | .key k => exports.contains k
+  | .copy i => i < x.plan.copies.size
+  | .none => false
 
 /-- Fields in other sections and the words of the GOT. The loader writes all of one, or
 leaves it alone. -/
@@ -568,6 +585,7 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   start : v.start = x.entryPoint
   interp : v.interp = x.plan.options.interp.map fun s => (s.toUTF8.push 0).toList.map UInt8.toNat
   /-- Different contents never share memory. -/
+  headers : v.segments = v.access.map (·.1)
   apart : CoreLink.Layout.separate 0 x.spans = true
   /-- Input bits outside relocated fields are copied, and zero-filled
   storage starts out as zero. -/
@@ -578,6 +596,9 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
     else if c.zero || c.size == 0 then v.zeros b a c.size = true
     else ∃ p ∈ v.offset b a c.size,
       (clear x.machine (b.extract p (p+c.size)) c.relocs.toList).data = (clear x.machine c.data c.relocs.toList).data
+  /-- Symbols of a section count from where it is. -/
+  located : ∀ i ∈ List.range x.plan.atoms.size, let a := x.plan.atoms[i]!
+    x.layout.located[(a.file,a.data.index)]? = some x.layout.atoms[i]!
   /-- Contents have at least the access and alignment that they ask for. -/
   access : ∀ i ∈ List.range x.plan.atoms.size,
     let c := x.plan.atoms[i]!.data
@@ -620,6 +641,12 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   thread : ∀ t ∈ v.template, x.layout.template = t.1 ∧
     x.layout.thread = x.machine.threadPointer t.1 t.2.2.1 t.2.2.2 ∧
     x.layout.block = t.1+x.machine.blockBias ∧ t.1 % t.2.2.2 = 0
+  /-- Symbols of a thread-local section count from its place in the template, whose stored part
+  has all initialized ones. -/
+  threadLocal : ∀ i ∈ List.range x.plan.atoms.size, let a := x.plan.atoms[i]!
+    a.data.tls = true → a.data.size ≠ 0 → x.layout.located[(a.file,a.data.index)]? = some x.layout.atoms[i]! ∧
+      ∀ t ∈ v.template, t.1 ≤ x.layout.atoms[i]! ∧
+        x.layout.atoms[i]!+a.data.size ≤ t.1+if a.data.zero then t.2.2.1 else t.2.1
   /-- Address words in the inputs mean the same after loading. Read-only
   storage can only say that a weak name was absent from the link. -/
   words : ∀ f ∈ x.fields.toList, f.rule.pointer x.machine.word = true →
@@ -661,6 +688,8 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   own writable place. -/
   planned : ∀ e ∈ (x.entries ++ x.jumps).toList, v.sites[e.site]? = some e
   once : v.entries.length = x.entries.size+x.jumps.size ∧ v.sites.size = v.entries.length
+  /-- It performs no others. -/
+  accounted : ∀ e ∈ v.entries, x.sites[e.site]? = some e
   writable : ∀ e ∈ v.entries, v.allows 2 e.site (v.written b e) = true
   /-- Each loader-bound name asks for its own library and version. -/
   symbols : ∀ r ∈ x.tables.rowOf.toList, v.symbol b r.2 = some (x.wantedSymbol r.1)
@@ -669,6 +698,8 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   /-- The loader looks up nothing that is bound inside the file. A copy names the variable
   that the file itself then defines. -/
   lookups : ∀ e ∈ v.entries, e.row = 0 ∨ v.machine.request e.code = some .copy ∨ x.asked.contains e.row = true
+  /-- The loader takes row zero for the file itself. -/
+  numbered : ∀ r ∈ x.tables.rowOf.toList, r.2 ≠ 0
   owners : ∀ g ∈ x.plan.link.source.globals.toList, g.honest x.plan.link.source
   needed : (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
     x.plan.link.source.libraries.toList.map fun l => some (letters l.soname)
@@ -678,6 +709,13 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   directory : v.tags = x.dynamic.dropLast
   constant : ∀ s ∈ x.constant, ∀ w ∈ v.writes b, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1
   quiet : ∀ s ∈ x.variables, v.sites[s.1]? = none → ∀ w ∈ v.writes b, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1
+  cleared : ∀ s ∈ x.cleared, ∀ w ∈ v.writes b, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1
+  /-- An import is weak if no object needs it, and has no restricted visibility. -/
+  imports : ∀ r ∈ x.tables.rowOf.toList, (x.wantedSymbol r.1).defined = false → let row := x.tables.rows[r.2]!
+    row.binding = (if x.plan.link.source.globals[r.1]!.strong then 1 else 2) ∧ row.visibility = 0
+  /-- The file publishes its exports and copies of library data, and defines nothing else. -/
+  exports : (∀ k ∈ exported x.plan.options x.plan.link, (x.tables.rowOf[k]?).isSome = true) ∧
+    ∀ row ∈ x.tables.rows.toList, row.defined = true → x.publishes x.exports row = true
   /-- Each PLT entry has the code that jumps through its slot. -/
   stubs : ∀ n ∈ List.range (x.plan.calls.size+x.plan.resolvers.size),
     (x.machine = .x86 → CoreLink.Patch.Fit.within .signed 32 ((x.jumpSlot n : Int)-(x.stub n+10)) = true) ∧ ∃ p ∈ v.offset b (x.stub n) x.machine.stubSize,
@@ -709,8 +747,10 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let kind ← need _ "kind"
     let start ← need _ "entry point"
     let interp ← need _ "interpreter"
+    let headers ← need _ "program header"
     let apart ← need _ "overlap"
     let copied ← need _ "contents"
+    let located ← need _ "section address"
     let access ← need _ "permission"
     let physical ← need _ "load address"
     let script ← need _ "placement script"
@@ -723,6 +763,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let anchors ← need _ "reference"
     let stream ← need _ "unwind record"
     let thread ← need _ "thread pointer"
+    let threadLocal ← need _ "thread-local section"
     let words ← need _ "address"
     let narrow ← need _ "short address"
     let near ← need _ "distance"
@@ -735,11 +776,14 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let jumps ← need _ "PLT"
     let planned ← need _ "dynamic relocation"
     let once ← need _ "relocation count"
+    let sites := x.sites
+    let accounted ← need (∀ e ∈ v.entries, sites[e.site]? = some e) "loader request"
     let writable ← need _ "relocation site"
     let symbols ← need _ "dynamic symbol"
     let attributes ← need _ "symbol attribute"
     let asked := x.asked
     let lookups ← need (∀ e ∈ v.entries, e.row = 0 ∨ v.machine.request e.code = some .copy ∨ asked.contains e.row = true) "symbol lookup"
+    let numbered ← need _ "dynamic symbol number"
     let owners ← need _ "definition"
     let needed ← need _ "library list"
     let hashed ← need _ "hash table"
@@ -749,14 +793,21 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
       "relocation in constant data"
     let quiet ← need (∀ s ∈ x.variables, v.sites[s.1]? = none → ∀ w ∈ Compare.beside writes s.1 s.2,
       w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1) "neighbour of a relocation"
+    let cleared ← need (∀ s ∈ x.cleared, ∀ w ∈ Compare.beside writes s.1 s.2, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1)
+      "relocation in zero-filled storage"
+    let imports ← need _ "import"
+    let public_ := x.exports
+    let exports ← need ((∀ k ∈ exported x.plan.options x.plan.link, (x.tables.rowOf[k]?).isSome = true) ∧
+      ∀ row ∈ x.tables.rows.toList, row.defined = true → x.publishes public_ row = true) "export"
     let stubs ← need _ "PLT entry"
     let reach ← need _ "PLT distance"
     let resolver ← need _ "lazy binding"
     let alone ← need _ "startup relocation"
-    return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
-      anchors.down,stream.down,thread.down,
-      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,attributes.down,lookups.down,owners.down,
+    return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,headers.down,apart.down,copied.down,located.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
+      anchors.down,stream.down,thread.down,threadLocal.down,
+      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,accounted.down,writable.down,symbols.down,attributes.down,lookups.down,numbered.down,owners.down,
       needed.down,hashed.down,directory.down,fun s hs => (View.read_sound seen).1.beside (constant.down s hs),
-      fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),stubs.down,reach.down,resolver.down,alone.down⟩⟩
+      fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),
+      fun s hs => (View.read_sound seen).1.beside (cleared.down s hs),imports.down,exports.down,stubs.down,reach.down,resolver.down,alone.down⟩⟩
 
 end SystemLink

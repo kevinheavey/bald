@@ -794,7 +794,7 @@ int main(void) {
 fn tst_dl_iter_static() {
     skip_unless!(
         bald_test_support_base::elf_libc::glibc_static_available(),
-        "skipping static dl_iterate_phdr: static glibc development files unavailable"
+        "skipping: static dl_iterate_phdr: static glibc development files unavailable"
     );
     let mut t = TestDir::new();
     let object = t.obj(

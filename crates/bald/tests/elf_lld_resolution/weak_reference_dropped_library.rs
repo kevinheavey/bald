@@ -12,7 +12,7 @@ use std::process::Command;
 
 #[test]
 fn a_weak_reference_to_a_dropped_library_stays_undefined() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.obj("a.c", "int foo(void) { return 1; }\n", &["-fPIC"]);
     let b = t.obj("b.c", "int foo(void) { return 2; }\n", &["-fPIC"]);
     let map = t.write("b.map", "V1 { global: foo; };\n");

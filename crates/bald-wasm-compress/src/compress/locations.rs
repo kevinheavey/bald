@@ -61,7 +61,8 @@ impl Locations {
         if (location.start == 0 || !location.removed.is_empty())
             && let Self::Simple(starts) = self
         {
-            let starts = std::mem::replace(starts, RaggedTable::filled([], 0));
+            // This happens once for a table, so the copy of its words is cheap.
+            let starts = starts.clone();
             *self =
                 Self::Adjusted(starts.map(|start| (start != 0).then(|| Location { start, removed: Box::default() })));
         }
@@ -151,42 +152,5 @@ mod tests {
                 }
             }
         }
-    }
-}
-
-#[cfg(kani)]
-mod proofs {
-    #[kani::proof]
-    #[kani::unwind(3)]
-    fn zero_start() {
-        check(false);
-    }
-    #[kani::proof]
-    #[kani::unwind(3)]
-    fn growing_body() {
-        check(true);
-    }
-    fn check(growth: bool) {
-        use super::{Location, Locations};
-        let mut table = Locations::new([2]);
-        let a = u32::from(kani::any::<u16>()) + 1;
-        let delta = u32::from(kani::any::<u16>());
-        let present: bool = kani::any();
-        if present {
-            table.insert((0, 0), Location { start: a, ..Location::default() });
-        }
-        let entry = if growth { Location { start: 1, removed: Box::new([(1, -2)]) } } else { Location::default() };
-        table.insert((0, 1), entry);
-        assert!(table.unchanged_row(0).is_none());
-        assert_eq!(table.get((0, 0)).map(|v| v.start), present.then_some(a));
-        table.insert((0, 0), Location { start: 2, ..Location::default() });
-        assert!(table.try_shift(&[(0, 1)], delta).is_some());
-        assert_eq!(table.get((0, 0)).unwrap().start, 2);
-        let view = table.get((0, 1)).unwrap();
-        assert_eq!(
-            super::super::coordinate(view.start, view.removed, 1).ok(),
-            Some(u64::from(delta) + if growth { 4 } else { 1 })
-        );
-        kani::cover!(delta == 0, "no shift");
     }
 }

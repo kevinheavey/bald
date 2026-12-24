@@ -1,11 +1,13 @@
 """Shared ELF64 fixture and inspection helpers for reference linker tests."""
 
 from contextlib import chdir
+import itertools
 from pathlib import Path
 import re
 import shlex
 import struct
 import subprocess
+import tempfile
 
 
 # The directory and command that made each linked file, and the file compared last.
@@ -33,6 +35,25 @@ def run(*args, source=None, failure=None, timeout=60):
     return p.stdout
 
 
+def same_run(ref, app, status, args, files, *options, failure=None):
+    """Interpret a program from another linker beside the Lean linker's own link of `args`. Its libraries
+    are the shared objects of `args` and of its -rpath-link directories, and the program's own are `files`."""
+    command = [str(a) for a in args]
+    own = [a for a in command if a.endswith(".so")]
+    for option, folder in zip(command, command[1:]):
+        if option == "-rpath-link":
+            own += [p for p in map(str, sorted(Path(folder).glob("*.so"))) if p not in own]
+    now = "NOW" in subprocess.run(["readelf", "-dW", app], text=True, capture_output=True, check=True).stdout
+    paths = [f"-rpath-link={Path(p).parent}" for p in own]
+    return run(Path(ref).with_name("SystemLinkRunMain"), str(status), app, *(f"--with={p}" for p in own), *(f"--against={p}" for p in files),
+               *options, *paths, *command, "-z", "now" if now else "lazy", failure=failure)
+
+
+def static_link(ref):
+    """The linker command for a static file. `LinkReferenceMain` then only audits."""
+    return Path(ref).with_name("LinkReferenceLinker"), "-static"
+
+
 def driver_arguments(*driver):
     """The arguments that a compiler driver passes to its linker."""
     p = subprocess.run([*driver, "-###"], text=True, capture_output=True)
@@ -43,6 +64,25 @@ def driver_arguments(*driver):
     require(len(rows) == 1, (driver, p.stderr))
     # GCC's own wrapper takes this one.
     return [a for a in rows[0][1:] if not a.startswith("-fuse-ld=")]
+
+
+def hosted(*args):
+    """The arguments for linking a program with glibc, as a compiler driver passes them.
+
+    `args` keep their order. They start with lazy binding and end before the driver's libraries, which
+    only become dependencies if something needs them."""
+    given = ["-z", "lazy", "--no-as-needed", *args, "--as-needed"]
+    full = driver_arguments("g++", "-pie", *(x for a in given for x in ("-Xlinker", str(a))))
+    if "-plugin" in full:
+        del full[full.index("-plugin")+1]
+    return [a for a in full if not a.startswith("-plugin")]
+
+
+def versioned(name):
+    """The option that gives each export without a version of its own this one."""
+    script = Path.cwd()/f"{name}.map"
+    script.write_text(f"{name} {{ global: *; }};\n")
+    return f"--version-script={script}"
 
 
 def original(path):
@@ -82,18 +122,9 @@ def unwind_linked(reference, path, *options, failure=None):
 def compare_linked(reference, path, refuse=False):
     """Compare a file with the plan for the command that made it.
 
-    If no command made it, it is a changed copy of the closest file that has one.
-    The older dynamic command takes options that no linker has. Its files are
-    compared when it writes them, and its `--check` reads the changed copies."""
+    If no command made it, it is a changed copy of the closest file that has one."""
     path = Path(path).resolve()
     folder, command = linked_by(path)
-    if Path(command[0]).name == "LinkReferenceDynamicMain":
-        if refuse:
-            i = command.index("-o")
-            args = [*command[1:i], "--check", path, *command[i+2:]]
-            p = subprocess.run([command[0], *args], cwd=folder, text=True, capture_output=True, timeout=300)
-            require(p.returncode == 1 and "uncaught exception" in p.stderr, (path, command, p))
-        return
     args = linker_arguments(command)
     tool = Path(reference).with_name("LinkReferenceCompare")
     p = subprocess.run([tool, path, *args], cwd=folder, text=True, capture_output=True, timeout=300)
@@ -111,13 +142,54 @@ def refuse_linked(reference, path):
     compare_linked(reference, path, refuse=True)
 
 
-def compare_file(reference, path, *args, failure=None):
-    """Compare a file with the plan of the linker command for the same arguments.
+def verdicts(tool, path, good, copies, args, timeout=300):
+    """What `LinkReferenceCompare` finds wrong with each changed copy of a file, or None if it accepts one.
 
-    The old dynamic command, which other tests in these scripts still use,
-    takes a few options that no linker has. They do not affect the comparison.
-    """
+    It plans the link once for all of them, which takes much longer than a comparison. It also has to
+    accept the good data: a wrong command or a changed input would otherwise refuse every copy."""
+    path = Path(path)
+    with tempfile.TemporaryDirectory(prefix=path.name+"-", dir=path.parent) as folder:
+        names = []
+        for n, data in enumerate(itertools.chain([good], copies)):
+            names.append(Path(folder)/str(n))
+            names[-1].write_bytes(data)
+        out = run(tool, "--each", *names, "--", *args, timeout=timeout)
+    rows = [row.partition(" ") for row in out.splitlines()]
+    require(len(rows) == len(names) and all(word in ("same", "refused") for word, _, _ in rows), (path, args, out))
+    require(rows[0][0] == "same", (path, args, "the good file", rows[0]))
+    return [text if word == "refused" else None for word, _, text in rows[1:]]
+
+
+def refuse_copies(tool, path, good, copies, args, reasons=None):
+    """Check that the comparison refuses every changed copy, and for the given reasons."""
+    copies = list(copies)
+    found = verdicts(tool, path, good, copies, args)
+    accepted = [n for n, text in enumerate(found) if text is None]
+    require(not accepted, (path, "accepted changed copies", accepted, args))
+    for n, (text, reason) in enumerate(zip(found, reasons or [""]*len(copies), strict=True)):
+        require(reason in text, (path, n, reason, text, args))
+
+
+def refuse_flips(reference, path, args, positions, reasons=None):
+    """Check that `LinkReferenceCompare` refuses a file after a change to the lowest bit of any of these bytes."""
+    data = Path(path).read_bytes()
+    copies = []
+    for p in positions:
+        copies.append(bytearray(data))
+        copies[-1][p] ^= 1
+    refuse_copies(Path(reference).with_name("LinkReferenceCompare"), path, data, copies, args, reasons)
+
+
+def compare_file(reference, path, *args, failure=None):
+    """Compare a file with the plan of the linker command for the same arguments."""
     return run(Path(reference).with_name("LinkReferenceCompare"), path, *args, failure=failure)
+
+
+def check_link(reference, path, *args, failure=None):
+    """Check a file with the comparison, or with the audit of LinkReferenceMain if that links here."""
+    if Path(reference).name == "LinkReferenceLinker":
+        return compare_file(reference, path, *args, failure=failure)
+    return run(reference, "--check", path, *args, failure=failure)
 
 
 def assemble(name, source):

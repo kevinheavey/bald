@@ -1,32 +1,4 @@
 # Additional Kani proofs outside scripts/kani-compositions.tsv.
 # Use the full harness name and the exact number of reachable goals.
-# Earlier GNU ordering proofs also require every explicit witness.
-[bald-layout-dyn-gnu-order]
-"lookup::reordered_exports_resolve_to_original_definitions" = 3
-"lookup::colliding_exports_resolve_to_original_definitions" = 3
-
-[bald-validate-pie]
-unbiased_addend_iff_loaded_address_is_correct = 1
-relr_bitmap_emits_exactly_the_advertised_slots = 2
-
-[bald-args-pe-options]
-mingw_version_components_survive_a_later_subsystem_name = 2
-relocation_conflict_precedes_incompatible_ordering_requests = 2
-
-[bald-pe-incr-gaps]
-"proofs::aligned_allocation_accounts_for_padding_growth_and_remainder" = 4
-
-[bald-eh-frame-read]
-"proofs::signed_data_alignment_agrees_in_scan_and_replacement" = 1
-
-[bald-eh-frame-rewrite]
-"cie_proofs::conversion_preserves_signed_data_alignment" = 1
-
-[bald-pe-driver-lld-options]
-"proofs::padding_respects_each_objects_compile_flags" = 6
-
-[bald-args-state]
-file_requests_conflict_by_kind_and_only_read_the_active_winner = 4
-
-[bald-args-last-wins]
-forwarded_assignment_only_replaces_a_translated_base_when_claimed_and_matching = 3
+# Every other harness must satisfy all its covers. One that has unreachable
+# covers for a good reason is listed as [satisfied, total].

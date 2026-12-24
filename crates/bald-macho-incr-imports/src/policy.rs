@@ -27,15 +27,11 @@ pub fn rewrite(
         return Ok(Vec::new());
     }
     let flat = u32::from_le_bytes(image.head[24..28].try_into().unwrap_or_default()) & 0x80 == 0;
-    let mut strong_names = Vec::new();
     for (index, import) in state.imports().enumerate() {
-        let (delta, strong_delta) = deltas.get(&index).copied().unwrap_or_default();
-        if !flat && import.ordinal() == -3 && i64::from(state.strong_import_users(index)) + strong_delta > 0 {
-            strong_names.push(import.name.to_owned());
-        }
         let Some(usage) = optional.get_mut(&import.ordinal()) else {
             continue;
         };
+        let (delta, strong_delta) = deltas.get(&index).copied().unwrap_or_default();
         usage.0 |= i64::from(state.import_users(index)) + delta > 0;
         usage.1 |= i64::from(state.strong_import_users(index)) + strong_delta > 0;
     }
@@ -51,54 +47,27 @@ pub fn rewrite(
             usage.1 |= !weak;
         }
     }
-    if !strong_names.is_empty() {
-        strong_names.retain(|name| {
-            if let Some(ordinal) = source.2.get(name) {
-                if let Some(usage) = optional.get_mut(ordinal) {
-                    usage.1 = true;
-                }
-                false
-            } else {
-                true
-            }
-        });
-        strong_names.sort_unstable();
-        strong_names.dedup();
-        if !strong_names.is_empty() {
-            for ordinal in crate::providers(par, source.0, image, source.1, &strong_names)?.values() {
-                if let Some(usage) = optional.get_mut(ordinal) {
-                    usage.1 = true;
-                }
-            }
-        }
-    }
-    if flat {
-        let declarations = bald_macho_incr_import_declarations::flat(state, mini);
-        let mut names = Vec::new();
-        for (name, &weak) in &declarations {
-            if let Some(provider) = source.2.get(name) {
-                if let Some(usage) = optional.get_mut(provider) {
-                    usage.0 = true;
-                    usage.1 |= !weak;
-                }
-            } else {
-                names.push(name.clone());
-            }
-        }
-        if !names.is_empty() {
-            let providers = crate::providers(par, source.0, image, source.1, &names)?;
-            for (name, weak) in declarations {
-                if let Some(usage) = providers.get(&name).and_then(|ordinal| optional.get_mut(ordinal)) {
-                    usage.0 = true;
-                    usage.1 |= !weak;
-                }
-            }
-        }
+    // A weak definition's bind names no library in either namespace, nor does
+    // any bind in a flat one. A library with only weak uses is still used.
+    let special = |ordinal| ordinal == -3 || flat && ordinal == -2;
+    let declarations = bald_macho_incr_import_declarations::remaining(state, mini, |ordinal| {
+        special(ordinal) || optional.contains_key(&ordinal)
+    });
+    let unknown: Vec<String> = (declarations.iter())
+        .filter(|(name, (ordinal, _))| special(*ordinal) && !source.2.contains_key(*name))
+        .map(|(name, _)| name.clone())
+        .collect();
+    let providers = if unknown.is_empty() {
+        FxHashMap::default()
     } else {
-        for (&ordinal, usage) in &mut optional {
-            if !usage.0 {
-                usage.0 = bald_macho_incr_import_declarations::library(state, mini, ordinal).after();
-            }
+        crate::providers(par, source.0, image, source.1, &unknown)?
+    };
+    for (name, &(ordinal, weak)) in &declarations {
+        let provider =
+            if special(ordinal) { source.2.get(name).or_else(|| providers.get(name)) } else { Some(&ordinal) };
+        if let Some(usage) = provider.and_then(|ordinal| optional.get_mut(ordinal)) {
+            usage.0 = true;
+            usage.1 |= !weak;
         }
     }
     for (ordinal, at, command) in image.dylib_commands() {

@@ -1,0 +1,84 @@
+//! The first of many shared libraries that defines a name, as
+//! `bald_dynamic::first_definition` finds it by asking each in turn. Enough
+//! names in enough libraries are answered from an index instead.
+#![forbid(unsafe_code)]
+pub mod mention;
+use bald_dso_definitions::{DsoSym, name_hash};
+use bald_dynamic::{SharedObject, first_definition};
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+
+/// Asking fewer times than this costs less than considering an index.
+const MIN_PROBES: usize = 1 << 21;
+/// Adding a key to the index costs about as much as asking this many libraries.
+const PROBES_PER_KEY: usize = 8;
+
+pub struct FirstDefinitions<'a, 'link> {
+    dsos: Vec<&'a SharedObject<'link>>,
+    /// Each run of libraries' keys, with the first library that has each.
+    index: Option<Vec<FxHashMap<&'a [u8], u32>>>,
+}
+
+impl<'a, 'link> FirstDefinitions<'a, 'link> {
+    /// For about `names` questions about `dsos`.
+    pub fn new(par: &bald_par::Par, dsos: Vec<&'a SharedObject<'link>>, names: usize) -> Self {
+        let probes = names.saturating_mul(dsos.len());
+        let indexed = probes >= MIN_PROBES
+            && par.iter(&dsos).map(|dso| dso.defs.len()).sum::<usize>().saturating_mul(PROBES_PER_KEY) < probes;
+        let index = indexed.then(|| {
+            // A lookup asks each run, so a wide pool does not get one each.
+            let run = dsos.len().div_ceil(rayon::current_num_threads().min(8));
+            par.chunks(&dsos, run)
+                .enumerate()
+                .map(|(at, dsos)| {
+                    let mut first = FxHashMap::default();
+                    for (index, dso) in (at * run..).zip(dsos) {
+                        for &key in dso.defs.keys() {
+                            first.entry(key).or_insert(index as u32);
+                        }
+                    }
+                    first
+                })
+                .collect()
+        });
+        Self { dsos, index }
+    }
+
+    fn key(index: &[FxHashMap<&[u8], u32>], name: &[u8]) -> Option<usize> {
+        index.iter().find_map(|first| first.get(name)).map(|&at| at as usize)
+    }
+
+    /// Whether any library has the key `name`.
+    pub fn has_key(&self, name: &[u8]) -> bool {
+        match &self.index {
+            Some(index) => Self::key(index, name).is_some(),
+            None => {
+                let hash = name_hash(name);
+                self.dsos.iter().any(|dso| dso.defs.contains_key_hashed(name, hash))
+            }
+        }
+    }
+
+    /// The first library that defines `name`, by its place, and the definition.
+    pub fn get(&self, name: &[u8]) -> Option<(usize, &'link DsoSym<'link>)> {
+        match &self.index {
+            // A default version (`name@@V`) is not a key.
+            Some(index) if !name.windows(2).any(|pair| pair == b"@@") => {
+                let at = Self::key(index, name)?;
+                Some((at, *self.dsos[at].definition(name)?))
+            }
+            _ => first_definition(self.dsos.iter().copied().enumerate(), name),
+        }
+    }
+
+    /// The libraries, in order.
+    pub fn libraries(&self) -> impl Iterator<Item = &'a SharedObject<'link>> + '_ {
+        self.dsos.iter().copied()
+    }
+
+    /// Whether the index answers, so that a question costs the same however
+    /// many libraries there are.
+    pub fn is_indexed(&self) -> bool {
+        self.index.is_some()
+    }
+}

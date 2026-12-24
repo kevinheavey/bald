@@ -456,6 +456,26 @@ pub fn move_empty_loads_off_shared_pages(headers: &mut [bald_elf_abi::Phdr], pag
     }
 }
 
+/// Which empty LOADs keep an image from loading: the kernel and glibc take the
+/// first LOAD for the start of the image, and glibc wants ascending addresses.
+/// An image whose other LOADs do not ascend is for no such loader.
+#[cold]
+pub fn trips_loaders(headers: &[bald_elf_abi::Phdr]) -> Vec<bool> {
+    let filled = |header: &&bald_elf_abi::Phdr| header.p_type == PT_LOAD && header.p_memsz != 0;
+    let ascending = headers.iter().filter(filled).is_sorted_by_key(|header| header.p_vaddr);
+    let trips = |(index, header): (usize, &bald_elf_abi::Phdr)| {
+        let (before, after) = headers.split_at(index);
+        ascending
+            && header.p_type == PT_LOAD
+            && header.p_memsz == 0
+            && after.iter().find(filled).is_some_and(|next| {
+                before.iter().rfind(filled).is_none_or(|last| last.p_vaddr > header.p_vaddr)
+                    || next.p_vaddr < header.p_vaddr
+            })
+    };
+    headers.iter().enumerate().map(trips).collect()
+}
+
 /// A placed NOBITS section has no file range to retag as a note.
 struct FileBacked<'a>(&'a mut u32);
 impl<'a> FileBacked<'a> {
@@ -519,14 +539,23 @@ pub fn gnu_segment_checks(
 /// An empty `.bss` gives a read-only segment no write permission. Memory up to
 /// it, past the file's bytes, would have to be zeroed, which loaders cannot do
 /// there: they refuse the image. The segment ends at its other members.
-pub fn without_empty_tail<'a>(outsecs: &[OutputSection], mut sections: &'a [usize]) -> &'a [usize] {
+/// Under `moved`, the segment is loaded elsewhere than it runs (`AT>`). Padding
+/// up to any empty section would then go over what is loaded next, which took
+/// no notice of it.
+/// Gives the members left and, if that dropped any, where their memory ends.
+pub fn without_empty_tail<'a>(outsecs: &[OutputSection], all: &'a [usize], moved: bool) -> (&'a [usize], Option<u64>) {
+    let mut sections = all;
     while let [rest @ .., last] = sections
         && outsecs[*last].size == 0
-        && outsecs[*last].is_nobits()
+        && (moved || outsecs[*last].is_nobits())
     {
         sections = rest;
     }
-    sections
+    let end = (sections.len() != all.len()).then(|| {
+        let loaded = sections.iter().map(|&index| &outsecs[index]).filter(|o| o.flags & SHF_TLS == 0 || !o.is_nobits());
+        loaded.map(|o| o.addr + o.size).max().unwrap_or(0)
+    });
+    (sections, end)
 }
 
 /// The load address of an LLD-mode LOAD at `vaddr` that `.tbss` leads. Loading
@@ -571,4 +600,17 @@ fn has_input_bytes(plan: &ScriptSecPlan) -> bool {
             || matches!(item, ScriptItem::DynamicRelocations { size, .. } if *size > 0)
             || matches!(item, ScriptItem::Data { size, .. } if *size > 0)
     })
+}
+/// Where a LOAD whose first member is `first` has the bytes of `member`, by load address.
+#[inline(always)]
+pub fn member_offset(first: &OutputSection, member: &OutputSection) -> u64 {
+    first.offset.get().wrapping_add(member.lma.get().wrapping_sub(first.lma.get()))
+}
+/// The file offset at which the LOAD of these `members` maps `section`, which is in no segment itself (`:NONE`) but
+/// lies below bytes the LOAD goes on to.
+#[cold]
+pub fn inside_load(outputs: &[OutputSection], members: &[usize], section: usize) -> Option<u64> {
+    let (first, section) = (&outputs[*members.first()?], &outputs[section]);
+    let last = members.iter().map(|&m| &outputs[m]).rfind(|o| o.size != 0 && !o.is_nobits())?;
+    (section.size != 0 && first.lma <= section.lma && section.lma < last.lma).then(|| member_offset(first, section))
 }

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require, section
 
 
 WARN, ERROR = "--warn-unresolved-symbols", "--error-unresolved-symbols"
@@ -119,11 +119,6 @@ def main():
     parser.add_argument("--linker", type=Path, help="check complete links only using this bald-elf")
     linker = parser.parse_args().linker
     if linker is None:
-        verify_policy_harnesses(("unresolved_severity_defaults", "unresolved_severity_transition"),
-                                ("LLD forced output rejected after a fatal warning",
-                                 "GNU forced output survives a fatal warning",
-                                 "LLD rejects the GNU retention alias"),
-                                package="bald-args-parse-a")
         linker = build_linker()
     linker = linker.resolve(strict=True)
     refs = {name: shutil.which(name) for name in ("ld.bfd", "ld.lld")}

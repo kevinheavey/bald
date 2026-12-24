@@ -93,6 +93,7 @@ fn exit_code(t: &P, tag: &str) -> Option<i32> {
 #[test]
 fn repartitioned_rlib_units_patch_as_a_full_link_selects_them() {
     if !tools() || !has("llvm-ar") {
+        eprintln!("skipping: needs the COFF tools and llvm-ar");
         return;
     }
     for pdb in [true, false] {
@@ -181,6 +182,7 @@ fn initialized(name: &str, value: u32, calls: Option<&str>, digit: Option<u32>) 
 #[test]
 fn units_selected_in_another_order_across_rlibs_keep_initializer_order() {
     if !tools() || !has("llvm-ar") {
+        eprintln!("skipping: needs the COFF tools and llvm-ar");
         return;
     }
     for (pdb, initializers) in [(true, true), (false, true), (true, false), (false, false)] {
@@ -253,6 +255,7 @@ fn across_rlibs(pdb: bool, initializers: bool) {
 #[test]
 fn units_the_reorder_moved_nothing_across_patch_without_selecting_again() {
     if !tools() || !has("llvm-ar") {
+        eprintln!("skipping: needs the COFF tools and llvm-ar");
         return;
     }
     let t = P::new();

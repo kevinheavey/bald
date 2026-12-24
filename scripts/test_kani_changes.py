@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from kani import CRATE_SECONDS, MUTATION_SECONDS, verify_with_loop_bounds
+from kani import CRATE_SECONDS, MUTATION_SECONDS
 
 
 selector = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
@@ -250,22 +250,13 @@ class Selection(unittest.TestCase):
                 jobs = selector["matrix"](selection, cases)["include"]
             self.assertEqual([j["targets"] for j in jobs], ["dev", "X1 X1.width Y2 Y3"])
 
-    def test_mutation_estimate_includes_serial_work_and_the_slower_worker(self):
-        cases = {**self.cases, "heavy": self.case("heavy", "base", "bald-args-parse-b")}
-        times = {"bald-args-parse-b": 100, "client": 80, "outside": 50, "other": 20}
+    def test_mutation_estimate_follows_the_slower_worker(self):
+        cases = {**self.cases, "heavy": self.case("heavy", "base", "heavy")}
+        times = {"heavy": 100, "client": 80, "outside": 50, "other": 20}
         plan = selector["mutation_plan"]
         with patch.dict(MUTATION_SECONDS, times):
-            self.assertEqual(plan(cases, 1)[0], 360)
-            self.assertEqual(plan(cases, 2), (200, [["heavy"], ["X1", "X1.width", "Y2"]]))
-
-    def test_original_packing_can_keep_both_workers_busy(self):
-        cases = {**self.cases, "A": self.case("A", "base", "bald-args-parse-b"),
-                 "B": self.case("B", "base", "bald-pdb-msf")}
-        # The two exclusive groups fit on one runner. Splitting them
-        # leaves A on the same runner as the longest shared group.
-        times = {"bald-args-parse-b": 30, "bald-pdb-msf": 40, "client": 10, "outside": 20, "other": 50}
-        with patch.dict(MUTATION_SECONDS, times):
-            self.assertEqual(selector["mutation_plan"](cases, 2), (140, [["Y2", "X1.width", "X1"], ["B", "A"]]))
+            self.assertEqual(plan(cases, 1)[0], 200)
+            self.assertEqual(plan(cases, 2), (200, [["heavy", "Y2"], ["X1", "X1.width"]]))
 
     def test_large_batches_shift_runners_toward_the_slower_kind(self):
         cases = {str(i): self.case(str(i), "base", f"proof-{i}") for i in range(54)}
@@ -336,85 +327,6 @@ class PushBatch(unittest.TestCase):
             self.assertEqual(paths(root, base), ["merged", "new name", "old name", "temporary"])
             for unknown in ("", "bad", "0" * 40, side, git("rev-parse", "HEAD")):
                 self.assertIsNone(paths(root, unknown))
-
-
-class LoopBounds(unittest.TestCase):
-    def verify(self, reports, outputs, *, parallel=True, expected=None):
-        listing = "".join(f"Checking harness {name}...\n{report}" for name, report in reports)
-        n = len(reports)
-        listing += f"Complete - {n} successfully verified harnesses, 0 failures, {n} total.\n"
-        runs = [SimpleNamespace(returncode=0, stdout=log) for log in [listing, *outputs]]
-        with patch("subprocess.run", side_effect=runs) as invoke, \
-                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            status = verify_with_loop_bounds(["cargo", "kani"], {}, expected=expected or {},
-                                             cbmc_args=("--arrays-uf-never",), parallel=parallel)
-        self.assertNotIn("--jobs", invoke.call_args_list[0].args[0])
-        return status, [call.args[0] for call in invoke.call_args_list[1:]]
-
-    def test_parallel_groups_share_only_compatible_bounds(self):
-        loop = "Loop expand.1:\n  file lib.rs line 1 function memcmp\n"
-        reports = [("lookup::reordered_exports_resolve_to_original_definitions", loop),
-                   ("entry", ""),
-                   ("lookup::colliding_exports_resolve_to_original_definitions", loop.replace(".1", ".2"))]
-        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
-        pair = "Complete - 2 successfully verified harnesses, 0 failures, 2 total."
-        status, (shared, plain) = self.verify(reports, [pair, complete])
-        self.assertEqual(status, 0)
-        self.assertEqual(shared, ["cargo", "kani", "--exact", "--jobs", "2", "--output-format=terse",
-                                  "--harness", reports[0][0], "--harness", reports[2][0], "--no-assertion-reach-checks",
-                                  "-Z", "unstable-options",
-                                  "--cbmc-args", "--arrays-uf-never", "--unwindset", "expand.1:2,expand.2:2"])
-        self.assertEqual(plain[-2:], ["--harness", "entry"])
-        self.assertNotIn("--cbmc-args", plain)
-        for incomplete in (complete, "out of memory\n" + pair):
-            self.assertNotEqual(self.verify(reports, [incomplete])[0], 0)
-
-    def test_joined_operand_keeps_reach_checks_and_default_byte_bound(self):
-        loop = ("Loop outer.0:\n  file pattern.rs line 1 function <CharSearcher as Searcher>::next_match\n"
-                "Loop word.0:\n  file memchr.rs line 1 function core::slice::memchr::memchr_aligned::runtime\n"
-                "Loop inner.0:\n  file memchr.rs line 2 function core::slice::memchr::memchr_naive\n")
-        joined = "joined_operand_is_returned_once_before_any_following_input"
-        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
-        status, (bounded, plain) = self.verify([(joined, loop), ("another", loop)], [complete, complete])
-        self.assertEqual(status, 0)
-        self.assertEqual(bounded[-2:], ["--unwindset", "outer.0:2,word.0:2"])
-        self.assertNotIn("--no-assertion-reach-checks", bounded)
-        self.assertNotIn("--unwindset", plain)
-
-    def test_bound_would_override_another_binarys_default(self):
-        loop = "Loop expand.1:\n  file lib.rs line 1 function memcmp\n"
-        other = loop.replace(".1", ".2") + loop.replace("memcmp", "different")
-        reports = [("lookup::reordered_exports_resolve_to_original_definitions", loop),
-                   ("lookup::colliding_exports_resolve_to_original_definitions", other)]
-        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
-        status, commands = self.verify(reports, [complete, complete])
-        self.assertEqual(status, 0)
-        self.assertEqual([cmd[-1] for cmd in commands], ["expand.1:2", "expand.2:2"])
-
-    def test_serial_runs_stay_separate_and_parallel_lookups_keep_required_covers(self):
-        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
-        reports = [("a", ""), ("b", "")]
-        status, commands = self.verify(reports, [complete, complete], parallel=False)
-        self.assertEqual(status, 0)
-        self.assertEqual(commands, [["cargo", "kani", "--exact", "--harness", name] for name, _ in reports])
-        reports = [("lookup::reordered_exports_resolve_to_original_definitions", ""),
-                   ("lookup::colliding_exports_resolve_to_original_definitions", "")]
-        expected = {name: 3 for name, _ in reports}
-        with patch("kani.verify", side_effect=[0, 1]) as checked:
-            status, commands = self.verify(reports, [], expected=expected, parallel=False)
-        self.assertNotEqual(status, 0)
-        self.assertEqual(commands, [])
-        self.assertEqual(checked.call_count, 2)
-        for (name, _), call in zip(reports, checked.call_args_list, strict=True):
-            self.assertNotIn("--jobs", call.args[0])
-            self.assertEqual(call.args[3], {name: 3})
-        with patch("kani.verify", return_value=1) as checked:
-            status, commands = self.verify(reports, [], expected=expected)
-        self.assertNotEqual(status, 0)
-        self.assertEqual(commands, [])
-        checked.assert_called_once()
-        self.assertIn("--no-assertion-reach-checks", checked.call_args.args[0])
-        self.assertEqual(checked.call_args.args[3], expected)
 
 
 if __name__ == "__main__":

@@ -11,17 +11,46 @@ private def provided (x : Image) (name : List Nat) (version : Option (List Nat �
   x.plan.link.source.libraries.any fun l => l.symbols.any fun s => s.defined && letters s.name == name &&
     version.all fun (library,v) => letters l.soname == library && s.version.any (letters · == v)
 
+/-- The same without a list of characters for each name of each library. -/
+private def spelled (s text : String) (exact : Bool) : Bool := exact && s == text
+private theorem spelled_eq (s : String) (name : List Nat) :
+    spelled s (ofLetters name) (letters (ofLetters name) == name) = (letters s == name) := by
+  rw [Bool.eq_iff_iff]
+  simp only [spelled,Bool.and_eq_true,beq_iff_eq]
+  constructor
+  · rintro ⟨h,rfl⟩; exact h
+  · intro h
+    have back : ofLetters name = s := by
+      apply String.toList_injective
+      rw [← h]
+      simp only [ofLetters,letters,String.toList_ofList,List.map_map]
+      exact (List.map_congr_left fun c _ => Char.ofNat_toNat c).trans (List.map_id _)
+    exact ⟨by rw [back,h],back.symm⟩
+private def providedDirect (x : Image) (name : List Nat) (version : Option (List Nat × List Nat)) : Bool :=
+  let text := ofLetters name
+  let exact := letters text == name
+  x.plan.link.source.libraries.any fun l => l.symbols.any fun s => s.defined && spelled s.name text exact &&
+    version.all fun (library,v) => letters l.soname == library && s.version.any (letters · == v)
+@[csimp] private theorem provided_direct : @provided = @providedDirect := by
+  funext x name version
+  simp only [provided,providedDirect,spelled_eq]
+
 /-- Every name that the file defines is one that the link exports. Every
 name that it asks for is one of ours, optional, or there. Without the last rule an old
 request could stop the program. `n` counts the dynamic symbols. -/
 def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
   let exports : HashSet (List Nat) := x.tables.rows.foldl (fun m r => m.insert (letters r.name)) {}
+  let mine : HashSet (List Nat × Option (List Nat × Bool)) := x.tables.rowOf.toList.foldl (init := {}) fun m (k,_) =>
+    let s := x.wantedSymbol k
+    if s.defined then m.insert (s.name,s.tag) else m
   let show_ := fun (l : List Nat) => String.ofList (l.map Char.ofNat)
   let mut asked : HashSet Nat := {}
+  let mut defined : HashMap (List Nat × Option (List Nat × List Nat)) Nat := {}
   for e in v.entries do if e.row != 0 then asked := asked.insert e.row
   for i in [1:n] do
     let some s := v.symbol b i | throw "invalid dynamic symbol"
     if s.defined then
+      defined := defined.insert (s.name,s.version) s.value
       -- GNU ld also exports its own symbols, which have no type, and
       -- an absolute one for each version that the file defines.
       let name := show_ s.name
@@ -29,11 +58,14 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
       let made := ((v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24).any fun p =>
         own && bytes b (p+4) % 16 == 0 || v.own.any (·.2 == s.name) && number b (p+6) 2 == 0xfff1
       -- It also exports symbols of sections that are not in memory, such as Rust's metadata.
+      -- This looks through all inputs, so only do it for a name that nothing else explains.
       let unloaded := fun (_ : Unit) => x.plan.link.source.files.any fun f => f.symbols.any fun s =>
         s.name == name && s.binding != 0 && match s.location with
           | .inside j => f.sections[j]!.flags &&& 2 == 0
           | _ => false
-      require (made || exports.contains s.name || unloaded ()) s!"unexpected export `{show_ s.name}'"
+      -- A copied variable can have more names in the library.
+      let copy := !x.plan.copies.isEmpty && exports.contains s.name && s.tag.isNone
+      require (mine.contains (s.name,s.tag) || made || copy || unloaded ()) s!"unexpected export `{show_ s.name}'"
       continue
     if !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"
@@ -42,6 +74,17 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
   let tagged : HashSet (List Nat) := x.tables.rows.foldl (fun m r => r.tag.elim m fun (t,_) => m.insert (letters t)) {}
   for (_,name) in v.own do
     require (tagged.contains name || x.plan.options.versions.nodes.any (·.name == name)) s!"unexpected version {show_ name}"
+  -- The library reaches a copied variable by any of its names. GNU ld leaves out
+  -- weak ones that the program does not use, such as `_environ` next to `__environ`.
+  let mut storage : HashMap Nat (Option Nat) := {}
+  for r in x.tables.rows do
+    let .copy i := r.source | continue
+    let version := r.version.map fun (l,name) => (letters x.plan.link.source.libraries[l]!.soname,letters name)
+    -- LLD leaves out the versions of the other names.
+    let place := (defined.get? (letters r.name,version)).or (defined.get? (letters r.name,none))
+    if place.isNone && r.binding == 2 then continue
+    storage := storage.insertIfNew i place
+    require (place.isSome && storage[i]? == some place) s!"missing copy of `{r.name}'"
   for (_,library,version) in v.versions do
     let known := x.tables.rows.any (fun r => r.version.any fun (l,name) =>
         letters x.plan.link.source.libraries[l]!.soname == library && letters name == version) ||
@@ -96,6 +139,15 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
   | _ => pure ()
   return []
 
+/-- The startup files of GCC walk these tables between symbols of their own, even if they are
+empty. So if one piece is there, all are, with the distances that they have in our link. -/
+def walked (x : Image) (sections : HashMap Nat Nat) : List (Nat × Nat) :=
+  [".tm_clone_table",".ctors",".dtors",".jcr"].flatMap fun name =>
+    let pieces := (piecesOf x name).1
+    match pieces.findSome? fun (i,off) => (sections[i]?).map (·,off) with
+    | some (base,off) => if off ≤ base then pieces.map fun (i,o) => (i,base-off+o) else []
+    | none => []
+
 /-- Names that only say what lies before or after them, once all sections and their addresses are known. `startup` are the bounds of the relocations that a static program applies itself. -/
 def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (sections : Array (Nat × Contribution)) : Result Unit := do
   let empty := (arrays.filter fun a => !x.layout.has s!".{a.1}_array").map fun a => s!"__{a.1}_array"
@@ -119,5 +171,13 @@ def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (secti
       for (base,d) in sections do
         if d.size == 0 then continue
         require ((!before d || base+d.size ≤ a) && (!after d || a ≤ base)) s!"`{name}' leaves out a section"
+
+/-- A program can export the names of its own limits, which a library can use. They must not cut
+through a variable. An incremental link can have added some behind the end. -/
+def exported (v : View) (b : ByteArray) (n : Nat) (sections : Array (Nat × Contribution)) : Result Unit := do
+  for s in (List.range n).filterMap (v.symbol b) do
+    let some name := ["_edata","__bss_start","_end"].find? (letters · == s.name) | continue
+    require (!s.defined || sections.all fun (base,d) => !d.writes || d.tls || s.value ≤ base || base+d.size ≤ s.value)
+      s!"exported `{name}' cuts through a section"
 
 end SystemLink.Compare

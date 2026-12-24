@@ -2043,7 +2043,7 @@ fn lldmingw_takes_lld_link_mingw_options() {
 /// GNU auto-export includes absolute definitions, with DATA import members.
 #[test]
 fn gnu_auto_exports_include_absolute_definitions() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (target, machine, reference, prefix) in [
         ("x86_64-w64-windows-gnu", "i386pep", "x86_64-w64-mingw32-ld", ""),
         ("i686-w64-windows-gnu", "i386pe", "i686-w64-mingw32-ld", "_"),

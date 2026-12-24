@@ -153,7 +153,7 @@ fn a34_scriptrun_02_lld_static_separate_code_aligns_pt_tls() {
 /// `ro=0 rw=1`.
 #[test]
 fn a34_scriptrun_03_lld_dropped_only_if_ro_symbol_stays_weak_undefined() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(
         dir.join("oif.ld"),
         "SECTIONS { .oif : ONLY_IF_RO { oif_ro = .; KEEP(*(.oif)) } .oif : ONLY_IF_RW { oif_rw = .; KEEP(*(.oif)) } } INSERT AFTER .data;\n",
@@ -272,7 +272,7 @@ int main(void) {
 /// `DATA_SEGMENT_RELRO_END`); the program prints `al_ok=1`.
 #[test]
 fn a34_scriptrun_05_gnu_pie_insert_before_data_with_inner_align_settles() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(
         dir.join("al.ld"),
         "SECTIONS { .alsec : { . = ALIGN(64); al_sym = .; LONG(0) } } INSERT BEFORE .data;\n",
@@ -330,7 +330,7 @@ fn a34_scriptrun_06_lld_insert_keeps_tbss_after_tdata() {
 /// `QUAD(ADDR(.reg)) == start_rs0`).
 #[test]
 fn a34_scriptrun_07_gnu_insert_data_command_reads_forward_addr_of_removed_section() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(
         dir.join("dq.ld"),
         "SECTIONS { .dcmd ALIGN(8) : { dc_start = .; QUAD(ADDR(.reg) - start_rs0) QUAD(SIZEOF(.reg)) QUAD(ADDR(.reg)) } } INSERT BEFORE .rodata;\n\

@@ -101,7 +101,7 @@ theorem room (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
   have found : a.outputs[(g.place p.block.id).1]? = some a.outputs[(g.place p.block.id).1] :=
     List.getElem?_eq_getElem (length ▸ n)
   obtain ⟨flags,type,size,al⟩ := same _ _ _ here found
-  exact ⟨_,found,size ▸ inside,offset,al ▸ align,fun h => flags ▸ type ▸ kind h⟩
+  exact ⟨_,found,le_trans inside size,offset,al ▸ align,fun h => flags ▸ type ▸ kind h⟩
 
 theorem Room.base {all p o} (r : Room a g all p o) :
     g.base a p = ⟨p.block.id,o.addr.val + (g.place p.block.id).2,coordinate p (o.offset.val + (g.place p.block.id).2)⟩ := by
@@ -112,37 +112,31 @@ private theorem aligned {x y n k : Nat} (big : x % max 1 k = 0) (div : n ∣ max
     (x + y) % n = 0 :=
   Nat.mod_eq_zero_of_dvd (Nat.dvd_add (Nat.dvd_trans div (Nat.dvd_of_mod_eq_zero big)) (Nat.dvd_of_mod_eq_zero small))
 
-/-- A part of the code lies in a load with its permissions. -/
-theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
+/-- A segment that loads an output section loads each of its parts. -/
+theorem houses (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
     (placed : Addressed d raw m s a t g) {p q : Part} (mem : p ∈ (g.cut t).parts)
     (size : q.size = p.size) (alignment : q.alignment = p.alignment) (zero : q.zeroFill = p.zeroFill)
-    (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p))
-    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.segments, program h ∈ ps) : Placement ps q (g.base a p) := by
-  obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ mem)
-  obtain ⟨start,low⟩ := placed.aligned p mem o r.here
+    (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p)) (live : 0 < p.size)
+    {o} (here : a.outputs[(g.place p.block.id).1]? = some o) {h} (load : h ∈ a.loads) (carries : Carries o h) :
+    Houses q (g.base a p) h := by
+  obtain ⟨o',r⟩ := room arranged merged placed (List.mem_append_left _ mem)
+  obtain rfl := Option.some.inj (here.symm.trans r.here)
+  obtain ⟨start,low⟩ := placed.aligned p mem _ r.here
   have fit := aligned start r.align r.offset
   have inside := r.inside
   rw [r.base]
-  unfold Placement
-  split
-  · rename_i empty
-    have : p.size = 0 := size ▸ empty
-    exact ⟨by simp [coordinate,this],by dsimp only; omega,by rw [alignment]; exact fit⟩
-  rename_i live
-  have live : 0 < p.size := by omega
-  obtain ⟨h,seg,carries⟩ := placed.carried p mem live o r.here
   obtain ⟨access_,kind⟩ := r.kind live
   have start := carries.start
-  refine ⟨program h,loaded h seg,rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
+  refine ⟨(List.mem_map.mp load).elim fun _ x => x.2 ▸ rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
   · rw [flags,access_]
     exact carries.flags
-  · dsimp only [program]
+  · dsimp only
     omega
   rw [zero,size]
   split
   · rename_i bss
     obtain ⟨after,room_,clean⟩ := carries.zero (kind.mp bss)
-    refine ⟨?_,?_,?_⟩ <;> dsimp only [program,LinkReference.Program.ZeroAt]
+    refine ⟨?_,?_,?_⟩ <;> dsimp only [LinkReference.Program.ZeroAt]
     · omega
     · omega
     · rcases clean with rw_ | none | far
@@ -152,11 +146,31 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
   · rename_i data
     obtain ⟨back,file⟩ := carries.stored fun nobits => data (kind.mpr nobits)
     refine ⟨?_,?_⟩
-    · dsimp only [program]
+    · dsimp only
       omega
-    · simp only [coordinate,size,program]
+    · simp only [coordinate,size]
       rw [ite_eq_right (by omega),ite_eq_right (by omega)]
       omega
+
+/-- A part of the code lies in a load with its permissions. -/
+theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
+    (placed : Addressed d raw m s a t g) {p q : Part} (mem : p ∈ (g.cut t).parts)
+    (size : q.size = p.size) (alignment : q.alignment = p.alignment) (zero : q.zeroFill = p.zeroFill)
+    (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p))
+    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.loads, h ∈ ps) : Placement ps q (g.base a p) := by
+  obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ mem)
+  unfold Placement
+  split
+  · rename_i empty
+    have : p.size = 0 := size ▸ empty
+    obtain ⟨start,low⟩ := placed.aligned p mem o r.here
+    have fit := aligned start r.align r.offset
+    have inside := r.inside
+    rw [r.base]
+    exact ⟨by simp [coordinate,this],by dsimp only; omega,by rw [alignment]; exact fit⟩
+  · have live : 0 < p.size := by omega
+    obtain ⟨h,seg,carries⟩ := placed.carried p mem live o r.here
+    exact ⟨h,loaded h seg,houses arranged merged placed mem size alignment zero flags live r.here seg carries⟩
 
 /-- Parts that are clear of each other have different addresses. -/
 theorem apart (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
@@ -206,28 +220,25 @@ theorem shared (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
   obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ left)
   obtain ⟨o',r'⟩ := room arranged merged placed (List.mem_append_left _ right)
   obtain rfl : o = o' := Option.some.inj (r.here.symm.trans (same ▸ r'.here))
-  simp only [Sharing.sharedAt,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,Bool.or_eq_true] at ok ⊢
-  obtain ⟨⟨⟨⟨⟨rel,flags⟩,lo⟩,hi⟩,_⟩,step⟩ := ok
-  have related := rel
-  simp only [Sharing.related,Sharing.eligible,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at related
-  have live : 0 < p.size := by
-    have : 0 < p'.size := by grind
-    rwa [sp.size] at this
-  have live' : 0 < q.size := by
-    have : 0 < q'.size := by grind
-    rwa [sq.size] at this
-  have stride : p'.stride = q'.stride := by grind
+  have live {x : Part} (h : Sharing.eligible x = true) : 0 < x.size := by
+    simp only [Sharing.eligible,Bool.and_eq_true,decide_eq_true_eq] at h
+    exact h.1.1.1.1.2
   rw [r.base,r'.base]
-  have np : p.size ≠ 0 := by omega
-  have nq : q.size ≠ 0 := by omega
-  simp only [coordinate,np,nq,ite_false]
-  refine ⟨⟨⟨⟨⟨rel,?_⟩,by omega⟩,by omega⟩,by omega⟩,?_⟩
-  · rcases flags with eq | zero
-    · exact .inl eq
-    · refine .inr ?_
-      obtain ⟨x,size,addr,_,z,z'⟩ := zero
-      exact ⟨x,size,by dsimp only at addr ⊢; omega,by dsimp only at addr ⊢; omega,z,z'⟩
-  · rw [← stride] at step ⊢
+  simp only [Sharing.sharedAt,Bool.or_eq_true] at ok ⊢
+  rcases ok with ok | ok
+  · simp only [Sharing.compatible,Sharing.related,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at ok ⊢
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,called⟩,stride⟩,flags⟩,lo⟩,hi⟩,_⟩,step⟩ := ok
+    have np : p.size ≠ 0 := sp.size ▸ Nat.ne_of_gt (live left)
+    have nq : q.size ≠ 0 := sq.size ▸ Nat.ne_of_gt (live right)
+    simp only [coordinate,np,nq,ite_false]
+    refine .inl ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,called⟩,stride⟩,flags⟩,by omega⟩,by omega⟩,by omega⟩,?_⟩
+    rw [← stride] at step ⊢
     rw [Nat.add_mod,step,← Nat.add_mod]
+  · obtain ⟨addr,_,size,left,right,bytes⟩ := of_decide_eq_true ok
+    have np : p.size ≠ 0 := sp.size ▸ Nat.ne_of_gt (live left)
+    have nq : q.size ≠ 0 := sq.size ▸ Nat.ne_of_gt (live right)
+    simp only [coordinate,np,nq,ite_false]
+    dsimp only at addr
+    exact .inr (decide_eq_true ⟨by dsimp only; omega,by dsimp only; omega,size,left,right,bytes⟩)
 
 end BaldStage

@@ -1,17 +1,18 @@
 # Final link snapshots
 
-Freeze one Linux x86-64 ELF link for the test-time validator. The Rust
+Freeze one Linux x86-64 ELF link so that [the Lean checker](../../clanker-docs/link-capture.md) can judge it later. The Rust
 harness records the final linker's actual path, SHA-256 digest, working
 directory, arguments, compiler protocol variables, every input lookup
 including missing candidates, and the linked image. The lookup list includes
-response files and external thin archive members. Preserve the printed
+response files, external thin archive members and, for a program linked in GNU
+ld's mode, the [libraries behind other libraries](../../clanker-docs/system-link.md#libraries-behind-others). Preserve the printed
 manifest digest separately from the directory.
 
 ```sh
-cargo build --locked -p bald-validate
+scripts/build-link-checkers.sh target/lean-checkers
 cargo build --locked --profile ci-test -p bald-validate-capture --example link_snapshot
 snapshot=$PWD/target/ci-test/examples/link_snapshot
-validator=$PWD/target/debug/bald-validate
+validator=$PWD/target/lean-checkers/LinkReferenceCaptureMain
 ld=$PWD/target/debug/bald-elf
 
 # Run in a test directory with the intended input files already present.
@@ -95,7 +96,8 @@ establish who supplied it or the behavior of the linker binary. Raw
 filenames and response files are limited to the supported UTF-8 syntax.
 Implicit, unresolved search paths, unknown switches and LTO plugins block
 capture. The supported options are enumerated in
-[the invocation parser](../bald-validate-invocation/src/options.rs).
+[the invocation parser](../bald-validate-invocation/src/options.rs). The
+recorder only finds the lookups. It does not judge whether a checker supports the options.
 
 Replay checks the manifest, all requested blobs and the exact search
 sequence using the snapshot alone. Every lookup needs a `sha256` field.
@@ -105,9 +107,8 @@ same path two different digests or make a previously missing file appear.
 Replay leaves `..` intact because a symlink can change its meaning.
 The driver digest identifies the original binary. Replay never runs it
 or opens any original input.
-`link_snapshot replay` reports capture integrity only. It also reports
-any output switches supported only for inventory. Use
-`bald-validate --replay-capture` for the separate semantic verdict.
+`link_snapshot replay` reports capture integrity only. Use
+`LinkReferenceCaptureMain --replay-capture` for the verdict on the output.
 
 ## Rooted reproductions
 
@@ -124,16 +125,3 @@ The supported sysroot profile assumes direct directory ancestry. Symlinks
 that change script ancestry need external evidence. Cases with conflicting
 relative script sysroots and replay roots, or the GCC plugin prefix combined
 with `--chroot`, remain unsupported.
-
-For hosted links with explicit shared objects the validator checks the
-literal runtime path and the requested `DT_RUNPATH` or `DT_RPATH` tag.
-Use `-rpath` or `--rpath` with nonempty arguments. LLD preserves repetitions
-and empty components within an argument, including a trailing colon.
-LLD accepts `-rpath-link` and `--rpath-link` without searching for indirect
-dependencies or adding those paths to the runtime string. GNU's indirect
-dependency search remains unsupported. The GNU profile supports an initial
-colon-separated list of nonempty entries followed by single paths,
-suppressing duplicates on addition. The last `--enable-new-dtags`
-or `--disable-new-dtags` controls the tag, defaulting to `DT_RUNPATH`.
-This checks the loader contract recorded in the file. Library availability
-and environment overrides at execution remain outside it.

@@ -4,15 +4,18 @@ import argparse
 from contextlib import chdir
 from pathlib import Path
 import shutil
+import struct
 import tempfile
 
-from link_dynamic import damaged, sections
+from link_dynamic import sections
 from link_dynamic_code import build
 from link_dynamic_copy_alias import aliases
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_libc import INTERP
-from link_reference_tools import assemble, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, at, hosted, named_sections, refuse_flips, rela_entries, require, run, symbol_name, symbols,
+)
 
 
 LIB = "values.so"
@@ -56,15 +59,15 @@ def inspect(app, expected, version=None):
     rows = [(pos, site, idx, a, symbol_name(data, table, idx, True))
             for pos, site, k, idx, a in rela_entries(data, table, ".rela.dyn") if k == 5]
     require(len(rows) == len(expected) and {r[-1] for r in rows} == set(expected), rows)
-    lo, length = table[".bss"]
     for _, site, _, addend, name in rows:
         size, align = expected[name]
         require(addend == 0 and site % align == 0, rows)
         if version:
             text = run("readelf", "-Wr", app)
             require(name.decode()+"@"+version in text, text)
-        # Only the reference layout guarantees sh_offset == sh_addr.
         if app.parent.name.startswith("lean"):
+            [header] = named_sections(data, ".dynbss")
+            lo, _, length = struct.unpack_from("<QQQ", data, header+16)
             require(lo <= site and site+size <= lo+length, rows)
     return rows
 
@@ -83,18 +86,18 @@ def copy_pie(ref, tools):
         execute(d/"app")
         inspect(d/"app", {b"count": (4, 4)})
         if tool == ref:
-            client = [*PIE, "--glibc", "simple.o", d/LIB]
+            client = hosted("-rpath", "$ORIGIN", "simple.o", d/LIB)
             link(ref, d/"client", client)
             execute(d/"client")
             inspect(d/"client", {b"count": (4, 4)})
-            run(ref, "--repair", d/"app", "-o", d/"fixed", *client)
+            run(ref, "--repair", d/"client", "-o", d/"fixed", *client)
             require((d/"client").read_bytes() == (d/"fixed").read_bytes(), "repair differs")
             execute(d/"fixed")
     compile_c("gcc", "protected.o", '__attribute__((visibility("protected"))) int count=42;')
     assemble("zero", ".data\n.globl count\n.type count,@object\ncount: .long 42")
-    for tag in ["protected", "zero"]:
+    for tag, reason in [("protected", "cannot copy protected count"), ("zero", "cannot copy count")]:
         link(ref, tag+".so", ["-shared", "-soname", LIB, tag+".o"])
-        run(ref, "-o", "invalid", *PIE, "start.o", tag+".so", failure="sized, preemptible COPY source")
+        run(ref, "-o", "invalid", *PIE, "start.o", tag+".so", failure=reason)
 
 
 def copies(ref, tools):
@@ -112,7 +115,7 @@ def copies(ref, tools):
             files = ["use.o", "more.o", d/LIB]
             if tool == ref:
                 extra = ["-z", "pack-relative-relocs"] if mode == "now" else []
-                args = [*opts, *extra, "--dynamic-linker", INTERP, "--glibc", *files]
+                args = hosted(*opts, *extra, *files)
                 link(ref, app, args)
             else:
                 (d/"ld").symlink_to(Path(shutil.which(tool)).resolve())
@@ -122,15 +125,15 @@ def copies(ref, tools):
             execute(app)
             rows = inspect(app, {b"item": (24, 64), b"extra": (4, 4)}, "CNT_1")
             if tool == ref:
-                table = sections(app.read_bytes())
+                data = app.read_bytes()
+                table = sections(data)
+                flips = [at(data, symbols(app)["main"][0])]
                 for pos, _, index, _, _ in rows:
-                    for delta in (0, 8, 12, 16):
-                        damaged(ref, app, args, ".rela.dyn", pos-table[".rela.dyn"][0]+delta,
-                                "uncaught exception")
-                    for delta in (8, 16):
-                        damaged(ref, app, args, ".dynsym", 24*index+delta, "uncaught exception")
-                    damaged(ref, app, args, ".gnu.version", 2*index, "uncaught exception")
-                damaged(ref, app, args, ".text", 50, "uncaught exception")
+                    # A COPY relocation has no use for its addend.
+                    flips += [pos+delta for delta in (0, 8, 12)]
+                    flips += [table[".dynsym"][0]+24*index+delta for delta in (8, 16)]
+                    flips.append(table[".gnu.version"][0]+2*index)
+                refuse_flips(ref, app, args, flips)
 
 
 def main():

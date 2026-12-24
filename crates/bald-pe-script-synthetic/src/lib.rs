@@ -53,7 +53,9 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
     // Remove only contributions actually claimed by a script. Orphan tables
     // retain their built-in placement.
     for (ti, &(name, id, _, size, _)) in tables.iter().enumerate() {
-        matched[ti] = script.commands().iter().filter_map(Command::output).any(|o| {
+        matched[ti] = script.commands().iter().zip(&p.script_outputs).any(|(command, id)| {
+            // `ONLY_IF_RO` and `ONLY_IF_RW` skip an output and what it names.
+            let Some(o) = command.output().filter(|_| id.is_some()) else { return false };
             o.body.iter().any(|b| matches!(b, SecCommand::Input(spec) if spec.matches("<linker>".into(), name, 0)))
         });
         if matched[ti] {
@@ -84,7 +86,7 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
         }) {
             continue;
         }
-        let id = id.expect("output description");
+        let Some(id) = id else { continue };
         let mut old_values = values.clone();
         let old_size = p.outsecs[id.index()].size;
         let mut old_cursor = 0;
@@ -213,6 +215,12 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
                 *off = shift(*off)?;
             }
             for (off, _) in &mut p.common_spans {
+                *off = shift(*off)?;
+            }
+        }
+        for (out, off) in p.script_commons.iter_mut().filter_map(|common| common.elsewhere.as_mut()) {
+            if *out == id {
+                p.outsecs[id.index()].chars |= 0x80000000;
                 *off = shift(*off)?;
             }
         }

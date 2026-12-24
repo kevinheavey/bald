@@ -13,12 +13,12 @@ struct Fixture {
 impl Fixture {
     fn new(bits: u32) -> Option<Self> {
         if !available("clang") || !available(readelf()) {
-            eprintln!("skip: clang or readelf unavailable");
+            eprintln!("skipping: clang or readelf unavailable");
             return None;
         }
         let t = Self { dir: tempfile::tempdir().unwrap(), bits };
         if !t.compiler("probe", ".text\nret\n").status.success() {
-            eprintln!("skip: clang RV{bits} assembler unavailable");
+            eprintln!("skipping: clang RV{bits} assembler unavailable");
             return None;
         }
         Some(t)

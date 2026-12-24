@@ -8,6 +8,7 @@ use bald_resolve_extract_chosen::Chosen;
 use bald_resolve_extract_drain::DrainState;
 use bald_resolve_extract_members::ResolvedMembers;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract};
+use bald_resolve_extract_walks::lists::MemberLists;
 use bald_resolve_extract_worklist::Worklist;
 use std::{
     cell::Cell,
@@ -18,13 +19,14 @@ use std::{
 /// worker that parsed it (`bald_resolve_extract::OnParsed`).
 type OnParsed<'a, 'link> = dyn Fn(&bald_par::Par, usize, &'link ObjectFile<'link>) + Sync + 'a;
 /// The early parses of a drain, and where it reports what it extracts.
-pub struct Pipeline<'a, 'link> {
+pub struct Pipeline<'a, 'link, 'table> {
     pub pre: Option<&'a PreParsed<'link>>,
     pub parsed_scheduled: &'a [AtomicBool],
     pub archive_bytes: usize,
     pub on_parsed: Option<&'a OnParsed<'a, 'link>>,
     pub why: Option<&'a mut Vec<WhyExtract<'link>>>,
     pub chosen: &'a mut Chosen<'link>,
+    pub definitions: Option<&'a MemberLists<'table>>,
 }
 #[expect(clippy::too_many_arguments, reason = "the drain's inputs, and the Par its parses run in")]
 pub fn drain_with_pipeline<'link, 'table, T, R>(
@@ -34,14 +36,14 @@ pub fn drain_with_pipeline<'link, 'table, T, R>(
     resolved: &ResolvedMembers<'_, 'link, 'table>,
     rename: &R,
     want_why: bool,
-    pipeline: Pipeline<'_, 'link>,
+    pipeline: Pipeline<'_, 'link, 'table>,
     worklist: &mut Worklist<'link, 'table>,
 ) -> Result<()>
 where
     T: ExtractionInput<'link>,
     R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
 {
-    let Pipeline { pre, parsed_scheduled, archive_bytes, on_parsed, why, chosen } = pipeline;
+    let Pipeline { pre, parsed_scheduled, archive_bytes, on_parsed, why, chosen, definitions } = pipeline;
     match pre {
         Some(parsed) => par.scope(|par, scope| {
             let spawned = Cell::new(false);
@@ -77,9 +79,19 @@ where
                     }
                 }
             }
-            drain(par, files, resolved, rename, want_why, (why, chosen), worklist, &spawned, schedule)
+            drain(par, files, resolved, rename, want_why, (why, chosen, definitions), worklist, &spawned, schedule)
         }),
-        None => drain(par, files, resolved, rename, want_why, (why, chosen), worklist, &Cell::new(false), |_, _, _| {}),
+        None => drain(
+            par,
+            files,
+            resolved,
+            rename,
+            want_why,
+            (why, chosen, definitions),
+            worklist,
+            &Cell::new(false),
+            |_, _, _| {},
+        ),
     }
 }
 #[expect(clippy::too_many_arguments, reason = "the drain keeps its tables, reporting and pool choice explicit")]
@@ -89,7 +101,11 @@ fn drain<'link, 'table, T, R, S>(
     resolved: &ResolvedMembers<'_, 'link, 'table>,
     rename: &R,
     want_why: bool,
-    (mut why, chosen): (Option<&mut Vec<WhyExtract<'link>>>, &mut Chosen<'link>),
+    (mut why, chosen, definitions): (
+        Option<&mut Vec<WhyExtract<'link>>>,
+        &mut Chosen<'link>,
+        Option<&MemberLists<'table>>,
+    ),
     worklist: &mut Worklist<'link, 'table>,
     own_pool: &Cell<bool>,
     spawn: S,
@@ -112,6 +128,11 @@ where
     };
     let mut on_extract = |member: usize, cause: Option<bald_resolve_extract_queue::Cause<'link>>| {
         worklist.order.push(member);
+        if let Some((_, bald_resolve_extract_types::WhyReferrer::File(file))) = cause
+            && worklist.drawing.last() != Some(&file.index())
+        {
+            worklist.drawing.push(file.index());
+        }
         if let Some(records) = why.as_deref_mut()
             && let Some((symbol, referrer)) = cause
         {
@@ -153,6 +174,7 @@ where
             chosen,
             own_pool,
             read_definitions: &worklist.read_definitions,
+            definitions,
         },
         on_extract,
     );

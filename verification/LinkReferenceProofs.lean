@@ -82,10 +82,16 @@ import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
+import LinkReferenceArchives
+import LinkReferenceStages
 import LinkReferenceEquivalence
+import LinkReferenceNoted
+import LinkReferenceTargets
+import LinkFinishRead
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
+import LinkResolveVisit
 import LinkReferenceUpgrade
 import LinkReferenceCommon
 import LinkReferenceStrippedProofs
@@ -102,6 +108,8 @@ import LinkReferenceArchPropertyProofs
 import LinkReferenceNoteProofs
 import LinkReferenceExtended
 import LinkReferenceEntityRows
+import LinkReferenceEntityCuts
+import LinkReferencePartSites
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -340,6 +348,7 @@ run_cmd do
       ``Entities.expanded, ``Entities.same_files, ``Entities.winner, ``Entities.selected, ``Entities.moved, ``Entities.read,
       ``Entities.literal_byte, ``Entities.original, ``Entities.target_entry, ``Entities.relocated,
       ``Entities.unchanged, ``Entities.packed_cases, ``Entities.unmarked_layout, ``Entities.resolved,
+      ``LinkObjects.parse_shape, ``Entities.divides_cuts, ``Entities.entry_unique, ``Entities.entry_sites, ``Entities.entry_eligible,
       ``Entities.link_correct, ``Entities.check_iff, ``Entities.checked_image, ``Entities.unmarked_apart, ``Entities.audited,
       ``SectionBounds.Absent.roundtrip, ``SectionBounds.Absent.decoded,
       ``SectionBounds.Absent.missing, ``SectionBounds.Absent.undefined,
@@ -354,7 +363,7 @@ run_cmd do
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
       ``placed_apart, ``Intervals.separated, ``apart_exact, ``LinkLayout.checkFields_iff, ``LinkLayout.sorted_decision,
       ``Sharing.placed_sharing, ``Sharing.containsFields_iff,
-      ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.zero_bytes, ``Sharing.physical_field, ``Sharing.loaded,
+      ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.same_bytes, ``Sharing.physical_field, ``Sharing.loaded,
       ``Sharing.merged_bytes, ``Sharing.normalized, ``Sharing.agrees, ``Sharing.audited,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique,
       ``Winning.found, ``symbol_address, ``local_address, ``local_origin, ``local_winner, ``section_target, ``retains_target,
@@ -461,14 +470,14 @@ run_cmd do
       ``Mapping.physical, ``Tls.Audit.physical,
       ``Packing.ScriptOrphans.remaining, ``Packing.ScriptOrphans.common,
       ``LinkScriptCommon.largest, ``LinkScriptCommon.from_file,
-      ``Sequence.Mixed.search_trace, ``Sequence.Mixed.finish_exact, ``Sequence.mixed_exact,
+      ``Sequence.Mixed.search_trace, ``Sequence.Mixed.finish_exact, ``Sequence.Mixed.finish_fits, ``Sequence.stage_passes, ``Sequence.command_links, ``Sequence.mixed_exact,
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``selected_member_slot, ``inspected_inputs, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
-      ``Equivalence.reference_equivalent, ``Named.Placed.loads,
-      ``Equivalence.audited, ``Equivalence.audited_runtime,
+      ``Equivalence.reference_equivalent, ``Equivalence.noted, ``Equivalence.Asks.note, ``Named.Placed.loads,
+      ``Equivalence.audited, ``Equivalence.audited_runtime, ``Targets.ordinary, ``Targets.runtime, ``Targets.note_sites, ``Targets.note_unnamed,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact,
-      ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,
+      ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.Readable.read, ``LinkFinish.identified, ``LinkFinish.Extends.stamped, ``LinkFinish.note_list, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,
       ``LinkEdit.encode_sound, ``LinkRelocatable.link_complete, ``LinkIdentical.fold_equivalent,
       ``LinkIdentical.Equivalent.behavior] do
     for ax in ← Lean.collectAxioms name do

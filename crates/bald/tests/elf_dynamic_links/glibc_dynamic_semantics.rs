@@ -59,7 +59,7 @@ fn riscv64_canonical_plt_ifunc_address_matches_got_reference() {
 /// make an unlisted name interposable again).
 #[test]
 fn dynamic_list_still_binds_unlisted_symbols_under_bsymbolic_non_weak() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.obj(
         "lib.c",
         "#include <stdio.h>\n\
@@ -101,7 +101,7 @@ fn dynamic_list_still_binds_unlisted_symbols_under_bsymbolic_non_weak() {
 /// a warning).
 #[test]
 fn executable_exports_default_version_referenced_by_dso_with_missing_needed() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     std::fs::create_dir_all(t.path("hid")).unwrap();
     t.write("sv", "V1 { global: foo; };\nV2 { global: foo; } V1;\n");
     let b = t.obj(

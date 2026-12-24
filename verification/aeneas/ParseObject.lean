@@ -1,0 +1,132 @@
+import ParseNames
+
+/-! The whole parser: what object_file returns about the sections, symbols
+and names of an x86-64 object. -/
+open Aeneas Aeneas.Std Result ParseRun LinkBytes
+namespace bald_input_parse
+open Relr.Elf (number)
+open bald_elf_abi (Shdr Sym)
+open bald_input_parse_tables
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+/-- The tables of a parsed object. `hs` holds the headers before the parser
+repairs their alignments. -/
+structure ObjectOf (d : Slice Std.U8) (hs : Headers) (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ))
+    (u : bald_input_types.ObjectFile (σ := σ)) : Prop where
+  headers : HeadersOf d hs
+  repaired : List.Forall₂ (fun x y => y = x ∨ Repaired x y) hs.sections.val u.sections.val
+  seen : Seen u.sections.val u.sections.val.length scan
+  tables : SymbolsOf d u.sections.val scan t
+  data : u.data = d
+  shstrtab : u.shstrtab = hs.shstrtab
+  symbols : u.symbols = t.symbols
+  strtab : u.strtab = t.strtab
+  shndx_ext : u.shndx_ext = t.shndx_ext
+  first_global : u.first_global = t.first_global
+
+theorem same_kind {x y : Shdr} (h : y = x ∨ Repaired x y) :
+    y.sh_name = x.sh_name ∧ y.sh_type = x.sh_type ∧ y.sh_flags = x.sh_flags ∧ y.sh_offset = x.sh_offset ∧
+      y.sh_size = x.sh_size ∧ y.sh_link = x.sh_link ∧ y.sh_info = x.sh_info ∧ y.sh_entsize = x.sh_entsize := by
+  rcases h with rfl | h
+  · exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  · unfold Repaired at h
+    subst h
+    exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+set_option maxHeartbeats 1000000 in
+theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {u}
+    (gnu : options.lld = false) (plain : Plain (bytes d.val))
+    (sections : ∀ hs, HeadersOf d hs → OneExtra hs.sections.val ∧
+      ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ d.val.length)
+    (h : object_file (σ := σ) par storage nm d options = ok (.Ok (some u))) :
+    ∃ hs scan t, ObjectOf d hs scan t u ∧
+      ∃ keys cache hs' key lookup, lookup_cache cache hs' t key = ok lookup ∧ Metas keys t lookup options.prehashed_globals u.gsym_meta := by
+  unfold object_file at h
+  peel h with b _b
+  skip h with _b
+  peel h with so _so
+  peel h with nhc _n
+  peel h with keys _k
+  peel h with r parse
+  pass h with hs e
+  subst e
+  have headers := headers_ok layouts plain parse
+  obtain ⟨one,fits⟩ := sections hs headers
+  peel h with probe _p
+  peel h with r scan_
+  obtain ⟨r,hs'⟩ := r
+  pass h with walk e
+  subst e
+  cases walk with
+  | Lto => cases same h
+  | Unaligned => cases same h
+  | Object scan =>
+    obtain ⟨⟨l,eq,repaired⟩,seen,_⟩ := scan_ok one scan_
+    subst eq
+    replace h := (tested h).resolve_left fun ⟨yes,_⟩ => by rw [gnu] at yes; cases yes
+    obtain ⟨_,h⟩ := h
+    peel h with r tables
+    pass h with t e
+    subst e
+    rw [gnu] at tables
+    have size : 64 ≤ d.val.length := by
+      have := headers.sections.fits
+      have : hs.sections.val.length ≠ 0 := by rw [headers.count]; exact plain.count
+      omega
+    have tables := tables_ok layouts (by
+      dsimp only
+      rw [headers.ehdr.machine,field_field _ _ _ _ _ (by omega),← LinkFields.number_unsigned _ _ _ (by omega)]
+      exact plain.machine) (by
+      intro y mem kind
+      obtain ⟨j,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+      have lt' : j < hs.sections.val.length := by rw [repaired.length_eq]; exact lt
+      have same_ := same_kind ((List.forall₂_iff_get.mp repaired).2 j lt' lt)
+      simp only [List.get_eq_getElem] at same_
+      dsimp only at kind ⊢
+      rw [same_.2.1] at kind
+      rw [same_.2.2.2.2.1,headers.data]
+      exact fits _ (List.getElem_mem lt') kind) seen tables
+    peel h with slim _s
+    peel h with r _r
+    pass h with v e
+    peel h with r _r
+    pass h with p e
+    peel h with sf _f
+    peel h with i1 _i
+    peel h with r _r
+    pass h with dec e
+    peel h with key _k
+    peel h with cr _c
+    peel h with lookup found
+    peel h with on _o
+    peel h with lens _l
+    peel h with cached _c
+    peel h with meta_ named
+    peel h with codes _v
+    peel h with sigs _s
+    peel h with r _r
+    pass h with ct e
+    peel h with r _r
+    pass h with c e
+    peel h with i2 _i
+    peel h with n0 _n
+    peel h with n1 _n
+    peel h with n2 _n
+    peel h with n3 _n
+    peel h with n4 _n
+    peel h with cb _b
+    peel h with rec _r
+    peel h with i3 _i
+    peel h with o _o
+    peel h with nn _n
+    peel h with o1 _o
+    peel h with s1 _s
+    peel h with s2 _s
+    peel h with t1 _t
+    peel h with s3 _s
+    peel h with t2 _t
+    peel h with s4 _s
+    cases same h
+    exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,_,_,_,_,_,found,metas_ok named⟩
+
+end bald_input_parse

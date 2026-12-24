@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-resolve-name-keys.workspace = true
 bald-wrap-rename.workspace = true
+bald-resolve-extract-replay.workspace = true
 bald-resolve-extract-seed-inputs.workspace = true
 bald-resolve-script-opening.workspace = true
 bald-error.workspace = true
@@ -19,6 +20,7 @@ bald-resolve-extract-shadows.workspace = true
 bald-resolve-extract-expressions.workspace = true
 bald-script-name.workspace = true
 bald-resolve-extract-held.workspace = true
+bald-resolve-extract-walks.workspace = true
 bald-resolve-extract-worklist.workspace = true
 bald-resolve-queries.workspace = true
 bald-resolve-extract-members.workspace = true

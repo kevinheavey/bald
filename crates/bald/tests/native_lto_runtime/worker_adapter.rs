@@ -275,10 +275,16 @@ fn mixed_native_resolution_keeps_winners_and_restores_optimization() {
         assert!(String::from_utf8_lossy(&warm.stderr).contains("null-link"), "{warm:?}");
         let duplicate = compile("duplicate", "int helper(int n){return n+2;}", "-flto=thin");
         let failed = command(&[&caller, &helper, &duplicate], &path("duplicate-out"), true).output().unwrap();
-        assert!(
-            !failed.status.success() && String::from_utf8_lossy(&failed.stderr).contains("duplicate LLVM symbol"),
-            "{failed:?}"
-        );
+        // Mach-O links name both files.
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        let named =
+            [&helper, &duplicate].iter().all(|file| stderr.contains(&format!("\n>>> defined in {}", file.display())));
+        let expected = if macho {
+            stderr.contains("duplicate symbol: _helper") && named
+        } else {
+            stderr.contains("duplicate LLVM symbol")
+        };
+        assert!(!failed.status.success() && expected, "{failed:?}");
         #[cfg(unix)]
         {
             // A discovered helper that cannot load (one built for another

@@ -1,0 +1,52 @@
+import OutputApplyX8664Section
+
+/-! x86-64 instructions that the applier rewrites, with the bytes around them. -/
+open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply_x86_64_section.bald_output_apply_x86_64
+namespace X86ApplyCases
+
+/-- Up to 24 bytes, whose field is at offset 4. -/
+def section_ (l : List Nat) : Slice Std.U8 := .from ((l.take 24).map fun n => ⟨BitVec.ofNat 8 n⟩) (by simp; scalar_tac)
+def shown (s : Slice Std.U8) : List Nat := s.val.map (·.val)
+
+def relaxed (kind : bald_x86_got_relax.GotUse) (after : Bool) (l : List Nat) (target : Std.I64) : Option (Bool × List Nat) :=
+  match (got.relax (section_ l) 4#usize (9#u32, kind) (false, false) (103#u8, after) (target, (-4)#i64, 0#i64)).match with
+  | .ok (done, s) => some (done, shown s)
+  | _ => none
+
+def threaded (form : bald_reloc_scan.GdForm) (slot : Bool) : Option (List Nat) :=
+  match (tls.write_general_dynamic (section_ (List.replicate 24 0xcc)) 4#usize false (form, slot)).match with
+  | .ok s => some (shown s)
+  | _ => none
+
+/-- `call *f@GOTPCREL(%rip)` with the padding behind it. -/
+def ApplyCall : Option (Bool × List Nat) := relaxed .RelaxCallToDirect true [0x90, 0x90, 0xff, 0x15, 0, 0, 0, 0] 0x104#i64
+
+/-- Out of reach, it stays a load. -/
+def ApplyFar : Option (Bool × List Nat) := relaxed .RelaxMovToLea false [0x90, 0x48, 0x8b, 0x05, 0, 0, 0, 0] 0x100000000#i64
+
+/-- An imported variable's offset is added from its slot. -/
+def ApplySlot : Option (List Nat) := (threaded .Small true).map (·.take 12)
+
+/-- The NOP after a large-model access leaves its field alone. -/
+def ApplyLarge : Option (List Nat) := (threaded .Large false).map (·.drop 13)
+
+/-- Four bytes from offset 2 fit in six bytes, and from offset 3 they do not. -/
+def ApplyFits : Option (List Bool) :=
+  match (row.fits (section_ (List.replicate 6 0)) 2#usize 4#usize).match, (row.fits (section_ (List.replicate 6 0)) 3#usize 4#usize).match with
+  | .ok a, .ok b => some [a, b]
+  | _, _ => none
+
+/-- `je` becomes `jne`. -/
+def ApplyFlip : Option (List Nat) :=
+  match (row.invert (section_ [0x0f, 0x84, 0, 0, 0, 0]) 2#u64).match with
+  | .ok (.Ok _, s) => some (shown s)
+  | _ => none
+
+/-- A target 4 GiB away is refused. -/
+def ApplyReach : Option Bool :=
+  match (scalar.write (section_ (List.replicate 8 0)) 4#usize 0x100000000#i64 0#i64 0#i64).match with
+  | .ok (.Err _, _) => some true
+  | .ok (.Ok _, _) => some false
+  | _ => none
+
+end X86ApplyCases

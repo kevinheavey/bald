@@ -6,10 +6,14 @@ from pathlib import Path
 import struct
 import tempfile
 
+from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS, TRACE, exercise
+from link_libc import TRACE, exercise
+from link_libc_throw import refuse_changes
 from link_reference_frame_audit import without_sections
-from link_reference_tools import assemble, at, compare_linked, refuse_linked, require, run
+from link_reference_tools import (
+    assemble, at, compare_linked, hosted, refuse_linked, require, run, symbol_name,
+)
 
 
 def word(data, p):
@@ -37,13 +41,13 @@ def directory(data):
 
 
 def main_pc(data):
-    entry = struct.unpack_from("<Q", data, 24)[0]
-    start = at(data, entry)
-    p = data.index(b"\x48\x8d\x3d", start, start+36)+3
-    return entry+(p-start)+4+signed(data, p)
+    sec = sections(data)
+    start, size = sec[".symtab"]
+    [row] = [start+24*i for i in range(size//24) if symbol_name(data, sec, i, False) == b"main"]
+    return struct.unpack_from("<Q", data, row+8)[0]
 
 
-def compare(ref, out, args, stdout=b""):
+def compare(ref, out, stdout=b""):
     for path in (out, Path("no-sections")):
         if path != out:
             path.write_bytes(without_sections(out.read_bytes()))
@@ -52,15 +56,16 @@ def compare(ref, out, args, stdout=b""):
         exercise(path, stdout)
 
 
-def mutations(ref, out, args):
+def mutations(ref, out):
     data = out.read_bytes()
-    hdr, head, rows = directory(data)
+    _, head, rows = directory(data)
     main = main_pc(data)
     key, fde, cie = rows[main]
 
-    def reject(bad, why="uncaught exception"):
-        Path("changed").write_bytes(without_sections(bad))
-        refuse_linked(ref, "changed")
+    copies = []
+
+    def reject(bad):
+        copies.append(without_sections(bad))
 
     for p in (head, head+8, key, key+4, cie+18, fde+4, fde+8,
               fde+12, fde+16, at(data, main)):
@@ -76,13 +81,13 @@ def mutations(ref, out, args):
             for offset, value in [(0, 0x43), (2, 15)]:
                 bad = bytearray(data)
                 bad[pos+offset] = value
-                reject(bad, "unmatched candidate frame")
+                reject(bad)
 
     # A perfectly decodable CFA change at the original PC.
     rule = data.index(b"\x0e\x10", fde+17, fde+word(data, fde)+4)
     bad = bytearray(data)
     bad[rule+1] = 24
-    reject(bad, "different runtime CFA program")
+    reject(bad)
 
     # Move the index and FDE together. They still describe the same
     # range as each other, but miss the start of the original function.
@@ -97,7 +102,7 @@ def mutations(ref, out, args):
                main+i+5+signed(data, start+i+1) in rows]
     bad = bytearray(data)
     struct.pack_into("<i", bad, start+field, -field-4)
-    reject(bad, "changed runtime control transfer")
+    reject(bad)
 
     for pc, (_, q, _) in rows.items():
         a = at(data, pc)
@@ -107,6 +112,7 @@ def mutations(ref, out, args):
                 bad = bytearray(data)
                 bad[pos] ^= 1
                 reject(bad)
+    refuse_changes(ref, out, without_sections(data), copies)
     return len(rows), key, fde
 
 
@@ -140,14 +146,14 @@ twin:
 """))
     run("gcc", "-O2", "-fPIE", "-fasynchronous-unwind-tables", "-c", "-x", "c", "-",
         "-o", "main.o", source="int first(void), second(void); int main(void) {return first()+second();}")
-    args = [*ARGS, "main.o", *objects]
+    args = hosted("main.o", *objects)
     link(ref, "lean", args)
     exercise(Path("lean"), b"")
     for _, driver in tools:
         # Reverse the two objects so input order cannot resolve the tie.
         run("gcc", driver, "-pie", "-o", "twins", "main.o", *reversed(objects))
         other = Path("twins")
-        compare(ref, other, args)
+        compare(ref, other)
         labels = {name: int(pc, 16) for pc, _, name in (
             line.split() for line in run("nm", "--defined-only", other).splitlines())}
         bad = bytearray(other.read_bytes())
@@ -182,20 +188,20 @@ def main():
                 "-c", "-x", "c", "-", "-o", *files,
                 source=TRACE+"\nint unused(void) { return 99; }\n")
             gc = ["--gc-sections"]
-            options = [*gc, "-z", "now", *ARGS, *files]
+            options = hosted(*gc, "-z", "now", *files)
             out = Path(f"ref-{i}")
             link(ref, out, options)
-            compare(ref, out, options)
+            compare(ref, out)
             evidence = set()
             if not i:
-                evidence.add(mutations(ref, out, options))
+                evidence.add(mutations(ref, out))
             for name, driver in tools:
                 other = Path(f"{name}-{i}")
                 run("gcc", driver, "-pie", "-Wl,--gc-sections,-z,pack-relative-relocs",
                     "-o", other, *files)
-                compare(ref, other, options)
+                compare(ref, other)
                 if not i:
-                    evidence.add(mutations(ref, other, options))
+                    evidence.add(mutations(ref, other))
             if not i:
                 require(len(evidence) >= 2, "missing independent frame placements")
     print("Independent PIE unwind lookup, caller rules, GC, PLT and control transfer checks passed")

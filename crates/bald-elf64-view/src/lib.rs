@@ -9,7 +9,6 @@
 
 pub mod own_tables;
 pub mod runs_on;
-pub mod uncopied;
 
 use std::fmt;
 use std::ops::Range;
@@ -269,6 +268,28 @@ pub fn section_name_index(headers: FixedRecordTable<'_, ELF64_SECTION_HEADER_SIZ
     }
 }
 
+/// The string table that this section holds. Section zero stands for no table.
+#[inline(always)]
+fn section_name_table<'a>(
+    data: &'a [u8],
+    headers: FixedRecordTable<'_, ELF64_SECTION_HEADER_SIZE>,
+    index: usize,
+) -> Result<&'a [u8], Error> {
+    if index == 0 {
+        return Ok(bald_binary_read::nul_strings::EMPTY_NAMES);
+    }
+    let record = headers.get(index).ok_or(Error::SectionNameIndexOutOfBounds { index, count: headers.len() })?;
+    let header = SectionHeader::new(record);
+    if header.section_type() != SHT_STRTAB {
+        return Err(Error::SectionNameTableNotStringTable(header.section_type()));
+    }
+    let names = &data[header.file_range(data.len()).ok_or(Error::SectionNameTableOutOfBounds)?];
+    if !bald_binary_read::nul_strings::nul_bounded(names) {
+        return Err(Error::InvalidSectionNameTable);
+    }
+    Ok(names)
+}
+
 /// A checked ELF64 little-endian header and its section-name table.
 #[derive(Clone, Copy)]
 pub struct Elf64View<'a> {
@@ -311,28 +332,8 @@ impl<'a> Elf64View<'a> {
             return Err(Error::SectionHeadersOutOfBounds);
         }
         let section_headers = section_records(data, shoff, encoded_count)?;
-        let section_count = section_headers.len();
-        let section_name_index = section_name_index(section_headers, header.u16_le::<0x3e>());
-        let section_names = if section_name_index == 0 {
-            &b"\0"[..]
-        } else {
-            let name_header = SectionHeader::new(
-                section_headers
-                    .get(section_name_index)
-                    .ok_or(Error::SectionNameIndexOutOfBounds { index: section_name_index, count: section_count })?,
-            );
-            if name_header.section_type() != SHT_STRTAB {
-                return Err(Error::SectionNameTableNotStringTable(name_header.section_type()));
-            }
-            let section_names = name_header
-                .file_range(data.len())
-                .map(|range| &data[range])
-                .ok_or(Error::SectionNameTableOutOfBounds)?;
-            if section_names.first() != Some(&0) || section_names.last() != Some(&0) {
-                return Err(Error::InvalidSectionNameTable);
-            }
-            section_names
-        };
+        let name_index = section_name_index(section_headers, header.u16_le::<0x3e>());
+        let section_names = section_name_table(data, section_headers, name_index)?;
 
         Ok(Self {
             section_headers,

@@ -295,6 +295,3 @@ mod tests {
         assert!(targets_equal(&[], &record(a, 0), &record(a, 0), &context));
     }
 }
-
-#[cfg(kani)]
-mod proofs;

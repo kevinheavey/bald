@@ -11,10 +11,8 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_tls_indirect import build
 from link_dynamic_tls_mixed import library, reference
-from link_libc import ARGS
 from link_reference_tools import (
-    at, compare_file, compare_linked, execute, refuse_linked, rela_entries, require, run,
-    symbol_name,
+    at, compare_file, compare_linked, execute, hosted, refuse_linked, rela_entries, require, run, symbol_name,
 )
 
 
@@ -73,7 +71,7 @@ def application(ref, cc, tool, driver):
         if direct and cc != "gcc":
             flags.append("-fdirect-access-external-data")
         build(cc, "app.o", flags, APP)
-        out, opts = reference(ref, f"original-{Path(tool).name}-{direct}", *ARGS, "app.o", "state.so", "math.so")
+        out, opts = reference(ref, f"original-{Path(tool).name}-{direct}", *hosted("app.o", "state.so", "math.so"))
         execute(out, 42)
         provider(tool, "math.o")
         link(driver, "app.o", peers)
@@ -128,7 +126,7 @@ def competition(ref, tool, driver):
     peers = ["peer/first.so", "peer/second.so"]
     for name in ["first", "second"]:
         run(tool, "-shared", "-soname", name+".so", name+".o", "-o", "peer/"+name+".so")
-    _, opts = reference(ref, f"pick-{Path(tool).name}", *ARGS, "both.o", "first.so", "second.so")
+    _, opts = reference(ref, f"pick-{Path(tool).name}", *hosted("both.o", "first.so", "second.so"))
     link(driver, "both.o", peers)
     compare_linked(ref, "peer/app")
     run(tool, "-shared", "-soname", "first.so", "single.o", "-o", peers[0])
@@ -161,8 +159,8 @@ def indirect_objects(ref, cc):
 def indirect(ref, tool, driver):
     # The direct providers and the two second-level libraries are all
     # independently linked. Discover the latter through the relay.
-    files = ["state.so", "relay.so", "--runtime", "left.so", "right.so"]
-    out, opts = reference(ref, f"relay-{Path(tool).name}", *ARGS, "relay-main.o", *files)
+    files = ["-rpath-link", ".", "state.so", "relay.so"]
+    out, opts = reference(ref, f"relay-{Path(tool).name}", *hosted("relay-main.o", *files))
     execute(out, 42)
     soname = f"consumer-{Path(tool).name}.so"
     _, shared = reference(ref, soname, "-shared", "-soname", soname, "-z", "now",

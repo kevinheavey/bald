@@ -78,7 +78,7 @@ fn proved(loaded: &Loaded<'_>, changes: &ForeignChanges, elf: &ElfArgs) -> Optio
         }
         for input in &changes.files {
             let entry = loaded.index.get(input.cache_path.as_bytes())?;
-            same_interface(entry.patch, input.data)?;
+            same_interface(entry.patch(), input.data)?;
         }
     }
     Some(())

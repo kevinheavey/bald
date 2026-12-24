@@ -7,10 +7,11 @@ use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_export as export;
 use bald_pe_export_request::{AssignedExport, ExportNumbering, ExportRequest, collect_exports};
+use bald_pe_names::prefixes::Prefixes;
 use bald_pe_write_plan::Placement;
 
 use bald_pe_write_types::{
-    StdcallExports, find_mangle_bytes as find_mangle, kill_at_bytes as kill_at, lld_decorated, msvc_decorated,
+    StdcallExports, find_mangle_by, find_mangle_bytes, kill_at_bytes as kill_at, lld_decorated, msvc_decorated,
     undecorate_export_bytes as undecorate_export,
 };
 
@@ -622,6 +623,7 @@ fn decorate_targets<const I386: bool>(
         .chain(slots.iter().map(|s| s.as_slice()))
         .collect();
     let exact: rustc_hash::FxHashSet<&[u8]> = defined.iter().copied().collect();
+    let mut decorated = None;
     for request in requests {
         // On i386 only a decorated name names its symbol as written:
         // lld-link's (an `@` or a leading `?`), or GNU ld's fastcall
@@ -648,7 +650,7 @@ fn decorate_targets<const I386: bool>(
         if exact.contains(symbol.as_bytes()) {
             if !stdcall.msvc
                 && let Some((_, target)) = aliases.iter().find(|(from, _)| *from == symbol.as_bytes())
-                && find_mangle(&symbol, i386, true, std::iter::once(*target)).is_some()
+                && find_mangle_bytes(&symbol, i386, true, std::iter::once(*target)).is_some()
             {
                 request.renames.get_or_insert_default().mangled_from = Some(symbol);
                 request.set_local_target(BString::from(*target));
@@ -658,10 +660,14 @@ fn decorate_targets<const I386: bool>(
             continue;
         }
         let mangled = (stdcall.msvc || stdcall.fixup)
-            .then(|| find_mangle(&symbol, i386, !stdcall.msvc, defined.iter().copied()))
+            .then(|| {
+                let decorated = decorated
+                    .get_or_insert_with(|| Prefixes::new((0..defined.len()).filter(|&at| defined[at].contains(&b'@'))));
+                find_mangle_by(&symbol, i386, !stdcall.msvc, |prefix| decorated.first(prefix, |at| defined[at]))
+            })
             .flatten();
         if let Some(mangled) = mangled {
-            request.set_local_target(BString::from(mangled));
+            request.set_local_target(BString::from(defined[mangled]));
             request.renames.get_or_insert_default().mangled_from = Some(symbol);
         } else if i386 {
             // Undefined, or a symbol only the image defines (`___ImageBase`).

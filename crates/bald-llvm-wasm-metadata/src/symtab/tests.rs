@@ -119,10 +119,16 @@ fn strings_out_of_bounds_are_found() {
         table
     };
     let strings = b"abcd";
-    assert!(strings_in_bounds(&table(0, 2, 0, 3), strings));
-    assert!(!strings_in_bounds(&table(3, 2, 0, 3), strings));
-    assert!(!strings_in_bounds(&table(0, 0x9090, 0, 3), strings));
-    assert!(!strings_in_bounds(&table(0, 2, 1, 3), strings));
-    assert!(strings_in_bounds(&table(0, 2, u32::MAX, 3), strings));
-    assert!(!strings_in_bounds(&table(0, 2, 0, 4), strings));
+    assert!(is_sound(&table(0, 2, 0, 3), strings));
+    assert!(!is_sound(&table(3, 2, 0, 3), strings));
+    assert!(!is_sound(&table(0, 0x9090, 0, 3), strings));
+    assert!(!is_sound(&table(0, 2, 1, 3), strings));
+    assert!(is_sound(&table(0, 2, u32::MAX, 3), strings));
+    assert!(!is_sound(&table(0, 2, 0, 4), strings));
+    // A symbol's uncommon entry is missing.
+    let mut short = table(0, 2, 0, 3);
+    put(&mut short, 40, 0);
+    assert!(is_sound(&short, strings));
+    put(&mut short, 108, 1 << 10 | 1 << 2);
+    assert!(!is_sound(&short, strings));
 }

@@ -10,7 +10,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn a_dot_one_below_the_next_section_is_an_address() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "dot.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.p2align 3\n.globl table\ntable: .quad 1, 2, 3\n",

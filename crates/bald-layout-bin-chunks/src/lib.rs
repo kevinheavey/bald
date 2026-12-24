@@ -25,16 +25,15 @@ pub enum SecClass {
     /// `.riscv.attributes`: consumed into one synthetic merged section.
     RiscvAttrs,
     /// Placed in the file-local chunk `chunk` at `rel` bytes past its base.
-    /// `rel` is u32: one file's sections of one output name summing past
-    /// 4GiB is rejected at pack time.
     Normal {
         chunk: ChunkId,
-        rel: u32,
+        rel: u64,
     },
 }
 
 /// A `SecClass` in the 12 bytes its per-section tables store: the tag and
 /// the chunk share one word, so a chunk index is limited to `u32::MAX - 5`.
+/// The offset has two words, since a `u64` would align the table to 8.
 /// All-zero bytes are `Dropped`, so a fresh zeroed table already drops every
 /// section and only the sections a file keeps touch memory. Twelve bytes,
 /// aligned to 4, are a placement's: binning rewrites a file's table into
@@ -43,8 +42,8 @@ pub enum SecClass {
 #[repr(C)]
 pub struct PackedClass {
     code: u32,
-    rel: u32,
-    spare: u32,
+    low: u32,
+    high: u32,
 }
 
 impl PackedClass {
@@ -54,9 +53,9 @@ impl PackedClass {
 
     #[inline]
     pub fn new(class: SecClass) -> Self {
-        let (code, rel) = match class {
+        let (code, rel): (u32, u64) = match class {
             SecClass::Dropped => (0, 0),
-            SecClass::Merge(id) => (1, id.get()),
+            SecClass::Merge(id) => (1, u64::from(id.get())),
             SecClass::EhFrame => (2, 0),
             SecClass::Property => (3, 0),
             SecClass::RiscvAttrs => (4, 0),
@@ -65,18 +64,21 @@ impl PackedClass {
                 (chunk.get() + Self::NORMAL, rel)
             }
         };
-        Self { code, rel, spare: 0 }
+        Self { code, low: rel as u32, high: (rel >> 32) as u32 }
     }
 
     #[inline]
     pub fn get(self) -> SecClass {
         match self.code {
             0 => SecClass::Dropped,
-            1 => SecClass::Merge(FileMergeId::from_u32(self.rel)),
+            1 => SecClass::Merge(FileMergeId::from_u32(self.low)),
             2 => SecClass::EhFrame,
             3 => SecClass::Property,
             4 => SecClass::RiscvAttrs,
-            code => SecClass::Normal { chunk: ChunkId::from_u32(code - Self::NORMAL), rel: self.rel },
+            code => SecClass::Normal {
+                chunk: ChunkId::from_u32(code - Self::NORMAL),
+                rel: u64::from(self.high) << 32 | u64::from(self.low),
+            },
         }
     }
 }
@@ -115,6 +117,9 @@ pub struct Chunk<'link> {
     pub align: bald_arithmetic::Pow2Alignment,
     /// On a name's first run, its latest run if that is another one.
     latest: Option<std::num::NonZeroU32>,
+    /// It follows another run of its name. Lookups must only find the first
+    /// run, the one that knows the latest.
+    continued: bool,
 }
 
 impl<'link> Chunk<'link> {
@@ -130,13 +135,21 @@ impl<'link> Chunk<'link> {
         align: bald_arithmetic::Pow2Alignment,
     ) -> Self {
         let (name, sh_type) = section.parts();
-        Self { name, rank, first_flags, wx, sh_type, size, align, latest: None }
+        Self { name, rank, first_flags, wx, sh_type, size, align, latest: None, continued: false }
     }
 
     /// The run that follows this one from a section aligned to `align`.
     #[inline]
     pub fn next_run(&self, align: bald_arithmetic::Pow2Alignment) -> Self {
-        Self { size: 0, align, latest: None, ..*self }
+        Self { size: 0, align, latest: None, continued: true, ..*self }
+    }
+
+    /// Put a section at the end of this run and return its offset in the run.
+    #[inline(always)]
+    pub fn reserve(&mut self, align: bald_arithmetic::Pow2Alignment, advance: u64) -> Result<u64, &'static str> {
+        let start = align.checked_align_up(self.size).ok_or("input section alignment overflows u64")?;
+        self.size = start.checked_add(advance).ok_or("input section size overflows u64")?;
+        Ok(start)
     }
 
     #[inline]
@@ -155,6 +168,24 @@ impl<'link> Chunk<'link> {
     pub fn sh_type(&self) -> u32 {
         self.sh_type
     }
+}
+
+/// The latest run of the name whose first run is `first`, and the run that
+/// has to follow it if a section aligned to `align` is too strict for it.
+#[inline(always)]
+pub fn choose_run<'link>(
+    runs: &[Chunk<'link>],
+    first: usize,
+    align: bald_arithmetic::Pow2Alignment,
+) -> (usize, Option<Chunk<'link>>) {
+    // Aeneas can match a copied field, not one inside the slice.
+    let latest = runs[first].latest;
+    let latest = match latest {
+        Some(latest) => latest.get() as usize,
+        None => first,
+    };
+    let run = &runs[latest];
+    (latest, if align.get() > run.align.get() { Some(run.next_run(align)) } else { None })
 }
 
 /// Keep the usual handful of output chunks inline. Only files with more
@@ -176,17 +207,23 @@ impl<'link> Chunks<'link> {
         &mut self.0
     }
 
-    /// The run that takes the next section of the name whose first run is `first`.
-    #[inline(always)]
-    pub fn latest(&self, first: usize) -> usize {
-        self.0[first].latest.map_or(first, |latest| latest.get() as usize)
-    }
-
     /// Start another run of `first`'s name.
     pub fn continue_run(&mut self, first: usize, run: Chunk<'link>) -> usize {
         let index = self.push(run);
-        self.0[first].latest = u32::try_from(index).ok().and_then(std::num::NonZeroU32::new);
+        self.as_mut_slice()[first].latest = match u32::try_from(index) {
+            Ok(index) => std::num::NonZeroU32::new(index),
+            Err(_) => None,
+        };
         index
+    }
+
+    /// The run for a section aligned to `align` of the name whose first run is `first`.
+    #[inline(always)]
+    pub fn run_for(&mut self, first: usize, align: bald_arithmetic::Pow2Alignment) -> usize {
+        match choose_run(self.as_slice(), first, align) {
+            (_, Some(run)) => self.continue_run(first, run),
+            (latest, None) => latest,
+        }
     }
 
     pub fn push(&mut self, c: Chunk<'link>) -> usize {

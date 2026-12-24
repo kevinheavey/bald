@@ -1,14 +1,13 @@
 import Operands
 import Control_bald_layout_assign_sections
-import Control_bald_output_patch
+import Control_bald_output_program_headers
 import DynHeadersRust
 
-/-! Read the arguments to the three Vec::extend calls in the LLD branch
-and the four in the GNU branch. The leaves stand for initialized groups
-of headers. Multiplicities, offsets, the prefix and spare entries are
-kept separate from the order of these groups. -/
+/-! Read the row that each call in segment_rows adds to the table, first
+to last. The leaves are the functions that build one row or one kind of row.
+How many rows each adds and what they hold is kept separate from their order. -/
 open Observe Aeneas.Control.Data Relr.Dynamic.Headers
-open Control_bald_output_patch Control_bald_layout_assign_sections
+open Control_bald_output_program_headers Control_bald_layout_assign_sections
 
 namespace HeaderOrder
 
@@ -24,44 +23,75 @@ def takeArg (e : Groups) : Arg → Option (List String)
     return vs
   | _ => none
 
-def iterator (e : Groups) : Rhs → Option (List String)
-  | .use a => takeArg e a
-  | .call "core::option::{impl core::iter::traits::collect::IntoIterator<T, core::option::IntoIter<T>> for core::option::Option<T>}::into_iter" [a] =>
-    takeArg e a
-  | .call "core::iter::traits::iterator::Iterator::chain" [a,b] => do
-    return (← takeArg e a) ++ (← takeArg e b)
-  | .call "bald_layout_mbind::segments" _ => some ["mbind"]
-  | .other "&two-phase-mut _110" => some ["phdrs"]
+/-- A function that builds the one row it is named after. -/
+def row : String → Option String
+  | "bald_output_program_headers::table_row" => some "phdr"
+  | "bald_output_program_headers::interp_row" => some "interp"
+  | "bald_output_program_headers::dynamic_row" => some "dynamic"
+  | "bald_output_program_headers::property_row" => some "property"
+  | "bald_output_program_headers::eh_frame_row" => some "eh_frame"
+  | "bald_output_program_headers::sframe_row" => some "sframe"
+  | "bald_output_program_headers::tls_row" => some "tls"
+  | "bald_output_program_headers::relro_row" => some "relro"
+  | "bald_output_program_headers::exidx_row" => some "exidx"
   | _ => none
 
-def leaves : Groups :=
-  [("_256",["tls"]),("_193",["dynamic"]),("_187",["relro"]),("_236",["eh_frame"]),
-   ("_246",["sframe"]),("_274",["stack"]),("_280",["openbsd"]),("_221",["property"]),
-   ("_232",["notes"]),("_259",["exidx"]),("_267",["riscv"])]
+/-- A function that adds every row of its kind. -/
+def kind : String → Option String
+  | "bald_output_program_headers::push_riscv" => some "riscv"
+  | "bald_output_program_headers::push_loads" => some "load"
+  | "bald_output_program_headers::push_stack" => some "stack"
+  | "bald_output_program_headers::push_openbsd" => some "openbsd"
+  | "bald_output_program_headers::push_notes" => some "notes"
+  | "bald_output_program_headers::push_mbind" => some "mbind"
+  | _ => none
+
+/-- What `?` yields when the row function succeeds. -/
+def passed (p : String) := "(" ++ p ++ " as variant core::ops::control_flow::ControlFlow::Continue)._0"
+
+def value (e : Groups) : Rhs → Option (List String)
+  | .use a => takeArg e a
+  | .other "&two-phase-mut (*_12)" => some ["rows"]
+  | .other "&(*_1)" => some ["layout"]
+  | .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" [a] =>
+    takeArg e a
+  | .call name [a] => do
+    guard ((← takeArg e a) == ["layout"])
+    return [← row name]
+  | _ => none
+
+/-- The blocks of the two linkers' paths that lead to a complete table. -/
+def path (lld : Bool) : List Nat :=
+  List.range' 6 11 ++ (if lld then [] else [17,18]) ++ List.range' 19 18 ++
+    if lld then List.range' 37 15 else List.range' 52 15
 
 def groups (t : Table) (lld : Bool) : Option (List String) := do
-  let mut e := leaves
+  let mut e : Groups := []
   let mut result := []
-  for pc in List.range' (if lld then 176 else 205) 14 do
+  for pc in path lld do
     for w in (← t.row? pc) do
       match w.value with
-      | .call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend" [dst,src] =>
-        guard ((← takeArg e dst) == ["phdrs"])
+      | .call "bald_output_program_headers::push" [dst,layout,src] =>
+        guard ((← takeArg e dst) == ["rows"] && (← takeArg e layout) == ["layout"])
         result := result ++ (← takeArg e src)
+      | .call name [dst,layout] =>
+        guard ((← takeArg e dst) == ["rows"] && (← takeArg e layout) == ["layout"])
+        result := result ++ [← kind name]
       | rhs =>
-        let next := e
-        e := match iterator e rhs with
-          | some value => (w.place,value) :: next
-          | none => (w.place,[]) :: next
+        let v := (value e rhs).getD []
+        e := (w.place,v) :: (passed w.place,v) :: e
   return result
 
 def order : Bool → List String
-  | true => ["tls","dynamic","relro","eh_frame","sframe","stack","openbsd",
+  | true => ["phdr","interp","load","tls","dynamic","relro","eh_frame","sframe","stack","openbsd",
               "property","notes","exidx","riscv"]
-  | false => ["dynamic","notes","tls","property","eh_frame","sframe","exidx",
-               "stack","openbsd","mbind","relro"]
+  | false => ["phdr","interp","riscv","load","dynamic","notes","tls","property","eh_frame","sframe",
+               "exidx","stack","openbsd","mbind","relro"]
 
-def group (f : Features) : String → List Nat
+def group (f : Features) (n : Nat) : String → List Nat
+  | "phdr" => opt (advertise f) 6
+  | "interp" => opt (interpreter f) 3
+  | "load" => List.replicate n 1
   | "tls" => opt f.tls 7
   | "dynamic" => opt f.dynamic 2
   | "relro" => opt f.relro 1685382482
@@ -77,17 +107,16 @@ def group (f : Features) : String → List Nat
   | _ => []
 
 def emitted (f : Features) (n : Nat) (ls : List String) :=
-  initial f ++ (if f.lld then [] else group f "riscv") ++ List.replicate n 1 ++
-  ls.flatMap (group f) ++ opt f.pgste 1879048192 ++ List.replicate f.spare 0
+  ls.flatMap (group f n) ++ opt f.pgste 1879048192 ++ List.replicate f.spare 0
 
-theorem readGroups (lld : Bool) : groups data_fn_headers lld = some (order lld) := by
+theorem readGroups (lld : Bool) : groups data_fn_rows lld = some (order lld) := by
   cases lld <;> decide +kernel
 
 theorem emission (f : Features) (n : Nat) :
-    (groups data_fn_headers f.lld).map (emitted f n) = some (ordered f n) := by
+    (groups data_fn_rows f.lld).map (emitted f n) = some (ordered f n) := by
   rw [readGroups]
   cases h : f.lld <;>
-    simp [emitted,ordered,beforeTls,afterTls,h,order,group,List.append_assoc]
+    simp [emitted,ordered,beforeTls,afterTls,initial,h,order,group,List.append_assoc]
 
 /- The addends come from the successful reservation path. The contents
 of each group are inputs, including the result of the visibility tests. -/
@@ -103,27 +132,27 @@ def flag (p : String) := Rhs.cast .u64 (.move p .bool)
 def copy64 (p : String) := Rhs.use (.copy p .u64)
 
 def steps : List Step := [
-  ⟨363,"stack",flag "_625","_624","_627","_622"⟩,
-  ⟨363,"pgste",flag "_629","_628","_630","_621"⟩,
-  ⟨363,"nobtcfi",flag "_632","_631","_633","_620"⟩,
-  ⟨363,"wxneeded",flag "_635","_634","_636","_619"⟩,
-  ⟨363,"riscv",copy64 "_602","_637","_638","_618"⟩,
-  ⟨363,"tls",flag "_640","_639","_641","_617"⟩,
-  ⟨364,"eh_frame",flag "_643","_642","_645","_616"⟩,
-  ⟨365,"notes",.cast .u64 (.move "_647" .usize),"_646","_649","_615"⟩,
-  ⟨369,"property",flag "_651","_650","_662","_614"⟩,
-  ⟨370,"sframe",flag "_664","_663","_666","_613"⟩,
-  ⟨370,"relro",flag "_668","_667","_669","_612"⟩,
-  ⟨377,"exidx",flag "_671","_670","_680","_611"⟩,
-  ⟨379,"dynamic",flag "_682","_681","_687","_610"⟩,
-  ⟨380,"interp",flag "_689","_688","_691","_609"⟩,
-  ⟨380,"phdr",flag "_693","_692","_694","_608"⟩]
+  ⟨364,"stack",flag "_629","_628","_631","_626"⟩,
+  ⟨364,"pgste",flag "_633","_632","_634","_625"⟩,
+  ⟨364,"nobtcfi",flag "_636","_635","_637","_624"⟩,
+  ⟨364,"wxneeded",flag "_639","_638","_640","_623"⟩,
+  ⟨364,"riscv",copy64 "_606","_641","_642","_622"⟩,
+  ⟨364,"tls",flag "_644","_643","_645","_621"⟩,
+  ⟨365,"eh_frame",flag "_647","_646","_649","_620"⟩,
+  ⟨366,"notes",.cast .u64 (.move "_651" .usize),"_650","_653","_619"⟩,
+  ⟨370,"property",flag "_655","_654","_666","_618"⟩,
+  ⟨371,"sframe",flag "_668","_667","_670","_617"⟩,
+  ⟨371,"relro",flag "_672","_671","_673","_616"⟩,
+  ⟨378,"exidx",flag "_675","_674","_684","_615"⟩,
+  ⟨380,"dynamic",flag "_686","_685","_691","_614"⟩,
+  ⟨381,"interp",flag "_693","_692","_695","_613"⟩,
+  ⟨381,"phdr",flag "_697","_696","_698","_612"⟩]
 
 def addends (t : Table) (prev : String) : List Step → Option (List String)
   | [] => do
-    guard (writes t [(380,"_699",copy64 "(*_7.image).spare_program_headers"),
-      (380,"_700",copy64 prev),
-      (380,"_698",.call "core::num::{u64}::checked_add" [.move "_699" .u64,.move "_700" .u64])])
+    guard (writes t [(381,"_703",copy64 "(*_7.image).spare_program_headers"),
+      (381,"_704",copy64 prev),
+      (381,"_702",.call "core::num::{u64}::checked_add" [.move "_703" .u64,.move "_704" .u64])])
     return ["spare"]
   | x::xs => do
     guard (writes t [(x.pc,x.term,x.source),
@@ -132,13 +161,13 @@ def addends (t : Table) (prev : String) : List Step → Option (List String)
     return x.input :: (← addends t x.out xs)
 
 def sumInputs (t : Table) : Option (List String) := do
-  guard (writes t [(362,"_623",copy64 "_495"),
-    (363,"_629",.use (.copy "(*_7.image).s390_pgste" .bool)),
-    (363,"_632",.use (.copy "(*_7.image).openbsd_nobtcfi" .bool)),
-    (363,"_635",.use (.copy "(*_7.image).openbsd_wxneeded" .bool)),
-    (363,"_640",.use (.copy "_508" .bool)),
-    (370,"_668",.use (.copy "_559" .bool)), (380,"_693",.use (.copy "_596" .bool))])
-  return "mbind" :: (← addends t "_623" steps)
+  guard (writes t [(363,"_627",copy64 "_495"),
+    (364,"_633",.use (.copy "(*_7.image).s390_pgste" .bool)),
+    (364,"_636",.use (.copy "(*_7.image).openbsd_nobtcfi" .bool)),
+    (364,"_639",.use (.copy "(*_7.image).openbsd_wxneeded" .bool)),
+    (364,"_644",.use (.copy "_508" .bool)),
+    (371,"_672",.use (.copy "_563" .bool)), (381,"_697",.use (.copy "_600" .bool))])
+  return "mbind" :: (← addends t "_627" steps)
 
 def contribution (f : Features) : String → Nat
   | "pgste" => bit f.pgste
@@ -147,7 +176,7 @@ def contribution (f : Features) : String → Nat
   | "phdr" => bit (advertise f)
   | "interp" => bit (interpreter f)
   | "spare" => f.spare
-  | k => (group f k).length
+  | k => (group f 0 k).length
 
 theorem inputs : sumInputs data_fn_prepare = some
     ["mbind","stack","pgste","nobtcfi","wxneeded","riscv","tls","eh_frame",

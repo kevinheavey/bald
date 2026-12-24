@@ -189,6 +189,18 @@ pub fn project(
         return Ok(None);
     };
     let active = groups.active;
+    // The table is laid out from its objects' own entries, and cleared: a
+    // copy kept for another object is none of them.
+    if let Some(row) = groups.previous.iter().find(|row| {
+        group(&row.name).is_some_and(|id| active.contains(id))
+            && row.definitions.iter().any(|(key, _)| state.stand_ins.binary_search_by_key(key, |entry| entry.0).is_ok())
+    }) {
+        return Err(format!(
+            "ordered table {} holds a COMDAT copy that stands for another object's",
+            String::from_utf8_lossy(namespace(&row.name))
+        )
+        .into());
+    }
     let mut rows: [Vec<PendingRow>; 2] = std::array::from_fn(|_| Vec::new());
     let mut shapes = Vec::new();
     let mut reshaped = FxHashSet::default();
@@ -240,6 +252,11 @@ pub fn project(
                 name: name.to_vec(),
                 definitions: Vec::new(),
             });
+        }
+        for section in bald_pe_incr_refs::policy::private_uses(object, |section| targets[section].is_some()) {
+            if let Some((id, at)) = targets[section] {
+                rows[id.index()][at].definitions.push((bald_pe_incr_ordered_state::private_use_key(*oi as u32), 0));
+            }
         }
         for symbol in &object.symbols {
             if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
@@ -349,7 +366,8 @@ pub fn project(
                 // input order (GNU's `.xdata`, `.pdata`): the table it laid
                 // out says which.
                 let mut laid: Vec<&Row> = old.clone();
-                laid.sort_unstable_by_key(|row| (row.offset, row.len != 0));
+                // Empty rows at one offset say nothing of their order.
+                laid.sort_unstable_by(|a, b| (a.offset, a.len != 0, &a.name).cmp(&(b.offset, b.len != 0, &b.name)));
                 if laid.windows(2).all(|pair| pair[0].name <= pair[1].name) {
                     table_rows.sort_by(|a, b| (&a.name, a.owner, a.ordinal).cmp(&(&b.name, b.owner, b.ordinal)));
                 } else {

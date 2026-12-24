@@ -118,11 +118,12 @@ def Stands (k : Key) (t : Nat) : Prop :=
 
 instance (k t) : Decidable (s.Stands k t) := by unfold Stands; infer_instance
 
-/-- After loading, the word at `a` is the address of the symbol plus the addend. -/
+/-- After loading, the word at `a` is the address of the symbol plus the addend. Relocations for the GOT have no addend. -/
 def Points (a : Nat) (k : Key) (addend : Int) : Prop :=
   match s.view.sites[a]? with
   | some e =>
     (s.view.machine.request e.code = some .pointer ∧ x.plan.dynamic k = true ∧ s.Named e.row k ∧ (e.addend : Int) = addend % 2^64) ∨
+    (s.view.machine.request e.code = some .slot ∧ addend = 0 ∧ x.plan.dynamic k = true ∧ s.Named e.row k) ∨
     (s.view.machine.request e.code = some .relative ∧ e.addend < 2^64 ∧ s.Stands k (((e.addend : Int)-addend) % 2^64).toNat)
   | none => x.plan.options.kind.pic = false ∧ ∃ p ∈ s.view.offset b a 8, s.Quiet a 8 ∧
       s.Stands k (((number b p 8 : Int)-addend) % 2^64).toNat
@@ -208,8 +209,13 @@ theorem Points.loaded {a : Nat} {k : Key} {addend : Int} (h : s.Points a k adden
   next e hit =>
     obtain ⟨mem,eq⟩ := s.read.listed hit
     have eight := View.written_eight s.usual
-    rcases h with ⟨kind,dynamic,named,add⟩ | ⟨kind,small,stands⟩
+    rcases h with ⟨kind,dynamic,named,add⟩ | ⟨kind,rfl,dynamic,named⟩ | ⟨kind,small,stands⟩
     · have word : s.view.word b a = some (.found e.row e.addend) := by simp [View.word,hit,kind]
+      have value := View.relocated_word (l := l) s.usual s.read.apart mem (eq ▸ word) (eq ▸ hit) history
+        (eq ▸ ready hit (by simp [kind]) (by simp [View.written,kind,Machine.written,eight]))
+      rw [shift,← eq,value,View.Word.eval,ok.found k _ dynamic named]
+      omega
+    · have word : s.view.word b a = some (.found e.row 0) := by simp [View.word,hit,kind]
       have value := View.relocated_word (l := l) s.usual s.read.apart mem (eq ▸ word) (eq ▸ hit) history
         (eq ▸ ready hit (by simp [kind]) (by simp [View.written,kind,Machine.written,eight]))
       rw [shift,← eq,value,View.Word.eval,ok.found k _ dynamic named]
@@ -225,6 +231,14 @@ theorem Points.loaded {a : Nat} {k : Key} {addend : Int} (h : s.Points a k adden
     have small := View.number_small b p 8
     rw [this,stands.found ok,ok.fixed still]
     omega
+
+/-- Two words that stand for one symbol hold the same address, such as the type that a function throws and the one
+that a handler catches. -/
+theorem Points.agree {a c : Nat} {k : Key} {addend : Int} (h : s.Points a k addend) (h' : s.Points c k addend) (ok : s.Meets l address) :
+    peek 8 (s.mem l history) a = peek 8 (s.mem l history) c := by
+  have := h.loaded (history := history) ok
+  have := h'.loaded (history := history) ok
+  omega
 
 end Sight
 end SystemLink

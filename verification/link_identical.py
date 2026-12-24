@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from link_output import debug, relocation_values, table, warnings
-from link_reference_tools import require, run, static_producers
+from link_reference_tools import require, run, static_link, static_producers
 
 
 # Each comparison of function addresses adds a power of two to the exit status
@@ -78,7 +78,7 @@ def write(sources):
 
 def link(ref, out, *args):
     Path(out).unlink(missing_ok=True)
-    text = run(ref, "-o", out, *args)
+    text = run(*static_link(ref), "-o", out, *args)
     run(ref, "--check", out, *args)
     return text
 
@@ -131,9 +131,9 @@ def static(ref, bald):
             require(where["leaf1"] != where["leaf2"] and where["h1"] != where["h2"], where)
     link(ref, "wrapped", "--icf=all", "--defsym=unusual=5", *inputs)
     require(status("wrapped") == 0, "absolute symbol")
-    run(ref, "-o", "bad", "-r", "--icf=all", *inputs, failure="may not be used together")
+    run(*static_link(ref), "-o", "bad", "-r", "--icf=all", *inputs, failure="may not be used together")
     Path("x.ld").write_text("SECTIONS { .text : { *(.text*) } }\n")
-    run(ref, "-o", "bad", "-T", "x.ld", "--icf=all", *inputs, failure="unsupported with --icf")
+    run(*static_link(ref), "-o", "bad", "-T", "x.ld", "--icf=all", *inputs, failure="unsupported with --icf")
 
 
 # Assembler programs that a careless fold would break.

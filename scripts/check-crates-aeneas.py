@@ -6,11 +6,14 @@ Usage: scripts/check-crates-aeneas.py [--format F] PATH_TO_BUILT_AENEAS_FORK [CR
 scripts/crates-aeneas.toml lists each crate's extraction roots and Lean
 modules. Charon reads the crates through Cargo, so the source is the shipped
 one, in two builds: with overflow checks and debug assertions, and with
-neither. Where both translate to the same Lean code, Lean checks it once. Each edit in scripts/crates-aeneas-mutations.tsv is applied to a
-copy of its crate, must change the named observation as predicted and must
-leave the named theorem without a proof. With --format, the catalog is
-scripts/crates-aeneas-F.toml and the edits are in its own mutation file.
---shard I/N checks one of N parts of a catalog, with about as many edits in each.
+neither. Where both translate to the same Lean code, Lean checks it once.
+Proof modules that import no translation are compiled once for all crates.
+Each edit in scripts/crates-aeneas-mutations.tsv is applied to a copy of its
+crate, must change the named observation as predicted and must leave the named
+theorem without a proof. The proofs that this theorem does not rest on are
+skipped there. With --format, the catalog is scripts/crates-aeneas-F.toml and
+the edits are in its own mutation file.
+--shard I/N checks one of N parts of a catalog, which should take about as long.
 
 With --try, CRATE is one crate of the workspace and the other names are its
 functions. The script only translates them and lists what Aeneas rejects:
@@ -24,18 +27,22 @@ import csv
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "verification/aeneas"
 REFERENCE = ROOT / "verification"
+PROCESSES = 4
 # What parallel operations do, and lemmas about them, for entries with `parallel = true`.
 PARALLEL = ["ParModel", "ParLaws"]
+CHAIN = ROOT / "scripts/aeneas-chain.lean"
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
@@ -55,14 +62,26 @@ def catalog(form):
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {mutations.name}")
     for i, (name, crate) in enumerate(crates.items()):
-        crate["models"] = models
+        # An entry can replace a shared model, or leave the item arbitrary.
+        own = models | crate.get("models", {})
+        crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels"} != {"roots", "cases", "modules"}:
+        # The proofs of a used crate import those of the crates it uses itself.
+        crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
-        for module, theorems in crate["modules"].items():
+        there = {module for other in crate["uses"] for module in crates[other]["modules"]} | {
+            generated_name(other) for other in [name, *crate["uses"]]} | {*PARALLEL}
+        for j, (module, theorems) in enumerate(crate["modules"].items()):
+            if late := set(list(crate["modules"])[j:]) & set(imports(SRC / f"{module}.lean")):
+                raise ValueError(f"{name} lists {module} before {sorted(late)}, which it imports")
+            # Another crate's entry would compile it only if both are in the same shard.
+            if absent := {other for other in imports(SRC / f"{module}.lean")
+                          if (SRC / f"{other}.lean").exists()} - {*crate["modules"], *there}:
+                raise ValueError(f"{name} does not list {sorted(absent)}, which {module} imports")
             lines = (SRC / f"{module}.lean").read_text().splitlines()
             for theorem in theorems:
                 if f"#print axioms {theorem}" not in lines or not any(
@@ -77,13 +96,44 @@ def catalog(form):
     return crates, rows
 
 
-def shard(crates, rows, index, count):
-    """Part `index` of `count`: each crate, largest first, goes to the lightest part."""
-    weights = {name: 1 + sum(row["crate"] == name for row in rows) for name in crates}
-    parts = [set() for _ in range(count)]
-    for name in sorted(crates, key=lambda name: -weights[name]):
-        min(parts, key=lambda part: sum(weights[other] for other in part)).add(name)
-    return parts[index - 1]
+def compile_references(crates, out):
+    if modules := references(crates):
+        subprocess.run([sys.executable, ROOT / "scripts/compile-lean.py", "--deps", *modules], cwd=REFERENCE,
+                       env={**os.environ, "LEAN_PATH": str(out)}, check=True)
+
+
+def shard(crates, rows, index, parts):
+    """Part `index` of the crates. `parts` has the seconds of each part, from which later
+    catalogs of the same job continue."""
+    def size(path):
+        return path.stat().st_size / 1_000_000
+    # Fitted to a run of 135 crates. Edits read the modules of verification/, which CI keeps compiled.
+    proofs = {name: 550 * sum(size(SRC / f"{module}.lean") for module in crate["modules"])
+              for name, crate in crates.items()}
+    edits = {name: sum(row["crate"] == name for row in rows)
+             * (7 + 10 * sum(size(REFERENCE / f"{module}.lean") for module in references([crate])))
+             for name, crate in crates.items()}
+    # A few have slow proofs, and an entry gives the time of all.
+    edits |= {name: max(crate["seconds"] - proofs[name], 0) for name, crate in crates.items() if "seconds" in crate}
+    linked = {used for crate in crates.values() for used in crate["uses"]}
+    chosen, proved = set(), [set() for _ in parts]
+
+    def needs(i, name):
+        # A part also proves the crates that its own ones use.
+        return sum(proofs[used] for used in {name, *crates[name]["uses"]} - proved[i])
+
+    def rank(name):
+        uses = max((proofs[used] for used in crates[name]["uses"]), default=proofs[name] if name in linked else 0)
+        return -uses, -proofs[name] - edits[name]
+    # Crates that use the same large one come first, and stay together unless the parts get
+    # very uneven. The others then even out the parts, largest first.
+    for name in sorted(crates, key=rank):
+        i = min(range(len(parts)), key=lambda i: parts[i] + 6 * needs(i, name))
+        parts[i] += needs(i, name) + edits[name]
+        proved[i] |= {name, *crates[name]["uses"]}
+        if i == index - 1:
+            chosen.add(name)
+    return chosen
 
 
 def shard_number(text):
@@ -99,7 +149,13 @@ def source_crate(row):
 
 
 def imports(path):
-    return re.findall(r"^import\s+(\w+)", path.read_text(), re.M)
+    return re.findall(r"^(?:public |meta )*import\s+(?:all\s+)?(\w+)", path.read_text(), re.M)
+
+
+def header(path):
+    """The full names of all modules that a file imports."""
+    lines = re.match(r"(?:(?:module|(?:public |meta )*import .*|--.*|)\n)*", path.read_text())[0]
+    return re.findall(r"^(?:public |meta )*import\s+(?:all\s+)?(\S+)", lines, re.M)
 
 
 def references(crates):
@@ -135,6 +191,42 @@ def dependencies(target, modules):
     return [name for name in modules if name in needed]
 
 
+def reads_code(module, generated, known):
+    """Whether a proof module imports a translation, directly or through another one."""
+    if module not in known:
+        path = SRC / f"{module}.lean"
+        known[module] = module in generated or path.exists() and any(
+            [reads_code(name, generated, known) for name in imports(path)])
+    return known[module]
+
+
+def late_calls(text, types, functions):
+    """Give foreign functions a class of their own, before their first use, if
+    their signatures name translated types. Those follow the class for foreign types."""
+    axioms = {name: re.search(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)", text) for name in functions}
+    declared = set(re.findall(r"^(?:structure|inductive|def) ([\w.]+)", text, re.M))
+    if not all(axioms.values()) or not any(
+            word in declared for match in axioms.values() for word in re.findall(r"[\w.]+", match[1])):
+        return None
+    for match in axioms.values():
+        # Its documentation and attributes start after a blank line.
+        start = text.rindex("\n\n", 0, text.index(match[0]) + 1)
+        text = text[:start + 1] + text[text.index(match[0]) + len(match[0]):]
+    names = "|".join(map(re.escape, functions))
+    code = re.sub(r"/--.*?-/", lambda doc: " " * len(doc[0]), text, flags=re.S)
+    use = re.search(rf"(?<![\w.])(?:{names})(?![\w.])", code)
+    if not use:
+        raise ValueError("no use of the foreign functions")
+    at = text.rindex("\n\n", 0, use.start()) + 2
+    calls = [re.sub(r"[\w.]+", lambda word: f"Foreign.type{types.index(word[0])}" if word[0] in types else word[0],
+                    match[1].rstrip()) for match in axioms.values()]
+    fields = "".join(f"  function{i} :{call}\n" for i, call in enumerate(calls))
+    bodies = "".join(f"def {name} :{call} :=\n  ForeignCalls.function{i}\n\n"
+                     for i, (name, call) in enumerate(zip(functions, calls)))
+    return (f"{text[:at]}class ForeignCalls (model : outParam Type) [Foreign model] where\n{fields}"
+            f"variable [ForeignCalls σ]\n\n{bodies}{text[at:]}")
+
+
 def bind_foreign(path, types, functions):
     """Make undeclared foreign types and functions arbitrary parameters of the translation."""
     if not types and not functions:
@@ -153,11 +245,15 @@ def bind_foreign(path, types, functions):
         for i, name in enumerate(types):
             signature = re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", f"type{i}", signature)
         return signature
+    # Without foreign types, one class can stand at the first use.
+    calls = late_calls(text, types, functions) if types else None
+    if calls:
+        text, functions = calls, []
     for i, name in enumerate(functions):
         # A signature ends at the blank line before the next declaration.
-        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:\s*((?:.+\n)+)",
-                              lambda match: fields.append(f"  function{i} : {own(match[1])}")
-                              or f"\ndef {name} : {match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
+        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)",
+                              lambda match: fields.append(f"  function{i} :{own(match[1])}")
+                              or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:
             raise ValueError(f"expected one undeclared function {name} in {path.name}")
     parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)
@@ -166,20 +262,82 @@ def bind_foreign(path, types, functions):
         start = re.search(r"^namespace .*\n", text, re.M).end()
     else:
         # The signatures can name the crate's own types, which come earlier.
-        start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} : ") for name in functions)) + 1
+        start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} :") for name in functions)) + 1
     path.write_text(f"{text[:start]}{parameters}\n{text[start:]}")
+
+
+def bind_rest(path, models):
+    """Make every foreign item without a model an arbitrary parameter. The types that the
+    signatures name move to the front, so one class can hold all of the functions."""
+    text = path.read_text()
+    start = re.search(r"^namespace .*\n", text, re.M).end()
+    blocks = re.split(r"\n(?=/-- )", text[start:text.rindex("\nend ")])
+    end = text[text.rindex("\nend "):]
+    word = re.compile(r"[\w«»'][\w.«»']*")
+    declared = re.compile(r"^(axiom|def|abbrev|structure|inductive)\s+([\w.«»']+)(.*)", re.M | re.S)
+    names, words, fields, types, functions = {}, [], {}, [], []
+    for i, block in enumerate(blocks):
+        found = declared.search(block)
+        kind, name, rest = found.groups() if found else ("", "", "")
+        names[name] = i
+        # The name of a field or argument is not a use.
+        words.append(set(word.findall(re.sub(r"[\w«»']+\s*:(?!=)", ":", rest))))
+        if kind == "axiom" and name not in models:
+            rest = re.sub(r"\bType _", "Type", rest).strip()
+            item = types if re.search(r":\s+Type$", rest) else functions
+            field = f"{'type' if item is types else 'function'}{len(item)}"
+            item.append(f"  {field} {rest}\n")
+            fields[i] = name, field, item is types
+    if not fields:
+        return
+    front, todo = set(), [i for i, (_, _, is_type) in fields.items() if is_type]
+    for i, (name, _, is_type) in fields.items():
+        if not is_type:
+            todo += [names[other] for other in words[i] if other in names and other != name]
+    while todo:
+        i = todo.pop()
+        if i in front:
+            continue
+        if i in fields and not fields[i][2]:
+            raise ValueError(f"a signature in {path.name} needs {fields[i][0]}")
+        front.add(i)
+        todo += [names[other] for other in words[i] if other in names and names[other] != i]
+    # Longest names first, since a class cannot see the abbreviations for its own types.
+    own = sorted(((name, field) for name, field, is_type in fields.values() if is_type), key=lambda pair: -len(pair[0]))
+    for name, field in own:
+        types = [re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", field, line) for line in types]
+    for i, (name, field, is_type) in fields.items():
+        blocks[i] = (f"abbrev {name} := Foreign.{field}\n" if is_type
+                     else f"def {name} := @Calls.{field} σ _ _\n")
+    foreign = ("class Foreign (model : outParam Type) where\n" + "".join(types)
+               + "variable {σ : Type} [Foreign σ]\n")
+    calls = ("class Calls (model : outParam Type) [Foreign model] where\n" + "".join(functions)
+             + "variable [Calls σ]\n")
+    order = ([foreign] + [blocks[i] for i in sorted(front)] + [calls]
+             + [block for i, block in enumerate(blocks) if i not in front])
+    path.write_text(text[:start] + "\n".join(order) + end)
 
 
 def bind_models(path, models):
     """Define foreign items by the catalog's models. The body `fail` is for
-    a function that no proved call reaches."""
+    a function that no proved call reaches. One that starts with `: TYPE := `
+    replaces the declared type after its binders."""
     text = path.read_text()
 
     def define(match):
         name, signature = match[1], match[2].replace("Type _", "Type")
+        # Lean cannot infer an implicit type that the rest does not mention, such as an allocator.
+        for binder in re.findall(r"\{\w+ : Type\} ?", signature):
+            if len(re.findall(rf"\b{re.split(r'[{ ]', binder)[1]}\b", signature)) == 1:
+                signature = signature.replace(binder, "")
         if name not in models:
             raise ValueError(f"no model of {name} in {path.name}")
         body = "by intros; exact fail .undef" if models[name] == "fail" else models[name]
+        if body.startswith(": "):
+            # Aeneas prints a function type before an arrow without its parentheses.
+            binders = re.match(r"(?:\s*(?:\{[^}]*\}|\([^)]*\)))*", signature)[0]
+            own, body = body[2:].split(" := ", 1)
+            signature = f"{binders} : {own}"
         kind = "abbrev" if signature.rstrip().endswith(": Type") else "def"
         return f"{kind} {name}{signature.rstrip()} :=\n  {body}\n\n"
     text = re.sub(r"^axiom\s+([\w.]+)(.*?)\n\n", define, text, flags=re.M | re.S)
@@ -187,6 +345,16 @@ def bind_models(path, models):
     text = re.sub(r"(^structure anyhow\.__private\.not\.Bool .*\n  not : Self → Result) Bool$",
                   r"\1 _root_.Bool", text, flags=re.M)
     path.write_text(text.replace("\nnamespace ", "\nset_option linter.style.nameCheck false\n\nnamespace ", 1))
+
+
+def bind_zeroed(path, types):
+    """Give structures that Rust can allocate zeroed their value of zeros, for models of the allocation."""
+    text = path.read_text()
+    for name in types:
+        text, count = re.subn(rf"(\nstructure {re.escape(name)} where\n(?:.+\n)+)", r"\1deriving Inhabited\n", text)
+        if count != 1:
+            raise ValueError(f"expected one structure {name} in {path.name}")
+    path.write_text(text)
 
 
 def bind_parallel(path):
@@ -215,11 +383,57 @@ def bind_parallel(path):
     path.write_text(text.replace("public import Aeneas\n", "public import Aeneas\npublic import ParModel\n", 1))
 
 
-class Shared:
-    """Lean's verdicts, by the code that it read."""
+def locked(lock):
+    """The packages of a lock file: by name and version, each with its source and checksum first."""
+    return {re.match(r'name = "(.*)"\nversion = "(.*)"', block).groups(): block.partition("\ndependencies = ")
+            for block in lock.rstrip("\n").split("\n\n[[package]]\n")[1:]}
 
-    def __init__(self):
+
+def workspace(package):
+    """A manifest and lock file for one crate of the workspace and all that it can depend on."""
+    manifest, lock = (ROOT / "Cargo.toml").read_text(), (ROOT / "Cargo.lock").read_text()
+    packages, versions = locked(lock), {}
+    for name, version in packages:
+        versions.setdefault(name, []).append(version)
+    kept, todo = set(), [(package, version) for version in versions[package]]
+    while todo:
+        if (found := todo.pop()) not in kept:
+            kept.add(found)
+            for name, version in re.findall(r'^ "([^ "]+)(?: ([^ "]+))?', packages[found][2], re.M):
+                todo.append((name, version or versions[name][0]))
+    lock = "\n\n[[package]]\n".join([lock.partition("\n\n[[package]]\n")[0], *(
+        "".join(block) for found, block in packages.items() if found in kept)]) + "\n"
+    names = {name for name, _ in kept}
+    manifest, count = re.subn(r"^members = .*$", f'members = ["crates/{package}"]', manifest, flags=re.M)
+    if count != 1:
+        raise ValueError("expected one line with the members of the workspace")
+
+    def used(match):
+        # Cargo warns of unused dependencies of the workspace, and of patches for them.
+        def wanted(line):
+            name = re.match(r"([\w-]+) = ", line)
+            renamed = re.search(r'\bpackage = "(.*?)"', line)
+            return not name or (renamed or name)[1] in names
+        return "\n".join(filter(wanted, match[0].split("\n")))
+    return re.sub(r"^\[(?:patch\.crates-io|workspace\.dependencies)\]\n(?:(?!\[).*\n)*", used, manifest, flags=re.M), lock
+
+
+class Shared:
+    """Lean's verdicts, by the code that it read, and the proof modules that read no translation."""
+
+    def __init__(self, out, crates={}):
         self.lock, self.verdicts = threading.Lock(), {}
+        # Jobs wait for each other, so this limits the processes and not the threads.
+        self.slots = threading.Semaphore(PROCESSES)
+        self.generated, self.known = {generated_name(name) for name in crates}, {}
+        self.listed = {module for crate in crates.values() for module in crate["modules"]}
+        # Crates whose translation and proofs are also compiled one by one, for others to import.
+        self.compiled = {used for crate in crates.values() for used in crate["uses"]}
+        self.modules = out / "modules"
+        self.modules.mkdir(exist_ok=True)
+
+    def reads_code(self, module):
+        return reads_code(module, self.generated, self.known)
 
     def verdict(self, code, check):
         """The future verdict on `code`, and whether this call ran `check` to get it."""
@@ -237,21 +451,24 @@ class Shared:
 class Mode:
     """One overflow setting, with its own view of the workspace and Cargo cache."""
 
-    def __init__(self, checks, tools, out, reference, shared=None):
+    def __init__(self, checks, tools, out, reference, shared=None, home=None):
         self.checks, self.tools, self.reference = checks, tools, reference
         # The code of each translated crate, once its proofs are checked.
-        self.shared, self.clean = shared or Shared(), {}
+        self.shared, self.clean = shared or Shared(out), {}
         self.out = out / ("checked" if checks else "unchecked")
-        self.tree = self.out / "tree"
-        (self.tree / "crates").mkdir(parents=True)
+        # Catalogs that run in turn share a tree and what Cargo compiled from it.
+        home = (home or out) / self.out.name
+        self.tree = home / "tree"
         # Cargo joins these paths without resolving them. Only a crate
         # under mutation is a real copy.
-        for entry in ROOT.iterdir():
-            if entry.name not in {"crates", "target", ".git"}:
-                (self.tree / entry.name).symlink_to(entry)
-        for entry in (ROOT / "crates").iterdir():
-            (self.tree / "crates" / entry.name).symlink_to(entry)
-        base = Path(tools["cargo_target"]) if tools["cargo_target"] else self.out
+        if not self.tree.exists():
+            (self.tree / "crates").mkdir(parents=True)
+            for entry in ROOT.iterdir():
+                if entry.name not in {"crates", "target", ".git", "Cargo.toml", "Cargo.lock"}:
+                    (self.tree / entry.name).symlink_to(entry)
+            for entry in (ROOT / "crates").iterdir():
+                (self.tree / "crates" / entry.name).symlink_to(entry)
+        base = Path(tools["cargo_target"]) if tools["cargo_target"] else home
         flag = str(checks).lower()
         self.env = dict(
             os.environ, RUSTUP_TOOLCHAIN=TOOLCHAIN, RUSTFLAGS="-Zalways-encode-mir -Zno-codegen",
@@ -259,21 +476,31 @@ class Mode:
             CARGO_PROFILE_DEV_OVERFLOW_CHECKS=flag, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=flag,
         )
         self.env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+        self.unused = {}
+        # The crates that need a Lean process for each file.
+        self.alone = {}
+        # How Cargo compiled each crate, and the edited copies that are still being compiled.
+        self.commands, self.compiling = {}, []
+
+    def execute(self, cwd, *cmd, **env):
+        with self.shared.slots:
+            return subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def run(self, cwd, *cmd, **env):
-        done = subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        done = self.execute(cwd, *cmd, **env)
         if done.returncode:
             raise ValueError(f"{Path(cmd[0]).name} failed in {cwd}\n{done.stdout}")
         return done.stdout
 
     def path(self, cwd, crate):
         used = "".join(f"{self.out / name / 'clean'}:" for name in crate["uses"])
-        return f"{cwd}:{used}{self.reference}:{self.tools['libs']}"
+        return f"{cwd}:{used}{self.shared.modules}:{self.reference}:{self.tools['libs']}"
 
-    def extract(self, name, crate, cwd):
-        """Run Charon, which reads the shared source tree."""
-        cwd.mkdir(parents=True)
+    def extract(self, name, crate, cwd, tree=None):
+        """Run Charon on the shared source tree through Cargo, or on `tree` with the
+        command that Cargo used, which is faster."""
+        cwd.mkdir(parents=True, exist_ok=True)
         stem = name.replace("-", "_")
         flags = [part for root in crate["roots"] for part in ("--start-from", root)]
         flags += [part for path in crate.get("include", []) for part in ("--include", path)]
@@ -289,18 +516,44 @@ class Mode:
             flags += [part for owner in ("bald_layout_merge_types", "aho_corasick::util::primitives", "aho_corasick::util::search")
                       for trait in ("Index", "IndexMut") for part in (
                           "--exclude", f"{owner}::{{impl core::ops::index::{trait}<_> for _}}")]
-        self.run(self.tree, self.tools["charon"], "cargo", "--preset=aeneas", "--sysroot", "default",
-                 "--no-doc-comments", *flags, "--dest-file", cwd / f"{stem}.llbc", "--", "--locked",
-                 "-p", f"bald-{name}", "--lib", "--no-default-features")
+        flags = ["--preset=aeneas", "--sysroot", "default", "--no-doc-comments", *flags, "--dest-file", cwd / f"{stem}.llbc"]
+        if tree:
+            env, command = self.commands[name]
+            self.run(tree, self.tools["charon"], "rustc", *flags, "--", *command, **env)
+            return
+        # Charon runs Cargo twice, which takes a second each to read the whole workspace.
+        manifest, lock = workspace(f"bald-{name}")
+        (self.tree / "Cargo.toml").write_text(manifest)
+        (self.tree / "Cargo.lock").write_text(lock)
+        log = self.run(self.tree, self.tools["charon"], "cargo", *flags, "--", "-vv",
+                       "-p", f"bald-{name}", "--lib", "--no-default-features")
+        # Cargo leaves out packages that only unused features need. Nothing else may change.
+        packages = locked(lock)
+        for found, (block, *_) in locked((self.tree / "Cargo.lock").read_text()).items():
+            if found not in packages or packages[found][0] != block:
+                raise ValueError(f"Cargo.lock is out of date for {found[0]}, a dependency of {name}")
+        # Cargo prints the variables, Charon's driver, rustc and its arguments.
+        calls = [call for call in re.findall(r"^ *Running `(.*)`$", re.sub(r"\x1b\[\d*m", "", log), re.M)
+                 if f"--crate-name bald_{stem} " in call]
+        words = shlex.split(calls[-1])
+        start = next(i for i, word in enumerate(words) if "=" not in word.partition("/")[0])
+        self.commands[name] = dict(word.split("=", 1) for word in words[:start]), words[start + 2:]
 
     def translate(self, name, crate, cwd):
         stem = name.replace("-", "_")
         self.run(cwd, self.tools["aeneas"], "-backend", "lean", "-all-computable", "-no-progress-bar",
                  "-sequential", "-abort-on-error", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc")
         module = generated_name(name)
+        # Aeneas leaves a short axiom on the line of its attribute.
+        path = cwd / f"{module}.lean"
+        path.write_text(re.sub(r"^(@\[.*\]) axiom ", r"\1\naxiom ", path.read_text(), flags=re.M))
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
+        if crate.get("zeroed"):
+            bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
+        if crate.get("arbitrary"):
+            bind_rest(cwd / f"{module}.lean", crate["models"])
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"])
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):
@@ -308,67 +561,175 @@ class Mode:
         # Lean also reads this checkout's proofs, and the translations of the crates that this one uses.
         return (cwd / f"{module}.lean").read_text(), tuple(self.clean[used].result() for used in crate["uses"])
 
-    def lean(self, cwd, crate, module, output=True):
-        extra = ["-o", f"{module}.olean"] if output else []
-        return self.run(cwd, self.tools["lean"], "-DwarningAsError=true", *extra, f"{module}.lean",
+    def lean(self, cwd, crate, module):
+        return self.run(cwd, self.tools["lean"], "-DwarningAsError=true", "-o", f"{module}.olean", f"{module}.lean",
                         LEAN_PATH=self.path(cwd, crate))
 
+    def copy(self, cwd, module):
+        text = (SRC / f"{module}.lean").read_text()
+        if FORBIDDEN.search(text):
+            raise ValueError(f"unexpected declaration in {module}")
+        (cwd / f"{module}.lean").write_text(text)
+
     def prove(self, cwd, crate, modules):
+        def check(cwd, module):
+            self.copy(cwd, module)
+            return self.lean(cwd, crate, module)
+
+        def once(module):
+            # Another crate may list the modules that this one imports.
+            self.prove(cwd, crate, [name for name in imports(SRC / f"{module}.lean") if name in self.shared.listed])
+            return check(self.shared.modules, module)
+
         report = ""
         for module in modules:
-            text = (SRC / f"{module}.lean").read_text()
-            if FORBIDDEN.search(text):
-                raise ValueError(f"unexpected declaration in {module}")
-            (cwd / f"{module}.lean").write_text(text)
-            report += self.lean(cwd, crate, module)
+            if self.shared.reads_code(module):
+                report += check(cwd, module)
+            else:
+                report += self.shared.verdict(module, lambda: once(module))[0].result()
         return report
+
+    def compile_chain(self):
+        (self.shared.modules / "AeneasChain.lean").write_text(CHAIN.read_text())
+        self.lean(self.shared.modules, {"uses": []}, "AeneasChain")
+
+    def together(self, cwd, crate, files, theorems=None):
+        """Check these files of `cwd` in one process, which imports Aeneas once."""
+        self.shared.verdict("AeneasChain", self.compile_chain)[0].result()
+        names = [file.rstrip("?~") for file in files]
+        needed = dict.fromkeys(name for file in names if not file.endswith("!")
+                               for name in header(cwd / f"{file}.lean") if name not in names)
+        needed.update(dict.fromkeys(file[:-1] for file in names if file.endswith("!")))
+        quoted = lambda words: "".join(f' "{word}"' for word in words)
+        report = "" if theorems is None else f" #unused{quoted(theorems)}"
+        (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
+                                        + f"#check_files{quoted(files)}{report}\n")
+        done = self.execute(cwd, self.tools["lean"], "Chain.lean", LEAN_PATH=self.path(cwd, crate))
+        return done.returncode, done.stdout
+
+    def apart(self, cwd, crate, files):
+        """The same with a process for each file, which also leaves the compiled modules."""
+        report = ""
+        for file in files:
+            name = file.rstrip("?~")
+            done = self.execute(cwd, self.tools["lean"], f"-DwarningAsError={str(not file.endswith('~')).lower()}",
+                                *([] if file.endswith("?") else ["-o", f"{name}.olean"]), f"{name}.lean",
+                                LEAN_PATH=self.path(cwd, crate))
+            report += done.stdout
+            if done.returncode:
+                return done.returncode, f"{report}error: stopped at {name}\n"
+        return 0, report
+
+    def skip_unused(self, cwd, module, unused):
+        """Write a proof module without the proofs of unused theorems. Return the lines of the latter."""
+        lines, skipped = (SRC / f"{module}.lean").read_text().split("\n"), set()
+        ranges = sorted(set(unused.get(module, [])))
+        for i, (first, last) in reversed(list(enumerate(ranges))):
+            lines.insert(first - 1, "set_option debug.byAsSorry true in")
+            # The options before it move a declaration down.
+            skipped |= set(range(first + i, last + i + 2))
+        (cwd / f"{module}.lean").write_text("\n".join(lines))
+        return skipped
 
     def observe(self, cwd, crate, guards):
         text = (SRC / f"{crate['cases']}.lean").read_text()
         (cwd / "Observe.lean").write_text(f"{text}\nopen {crate['cases']}\n{guards}")
-        self.lean(cwd, crate, "Observe", output=False)
 
-    def baseline(self, name, crate, rows, pool):
+    def baseline(self, name, crate, rows, edited, pool):
         """Translate a crate as shipped. The returned job checks its proofs."""
         cwd = self.out / name / "clean"
+        self.finish_compiling(name)
         self.extract(name, crate, cwd)
         # Jobs wait only for ones that were submitted, and so started, before them.
-        self.clean[name] = pool.submit(self.settle, name, crate, rows, cwd)
+        self.clean[name] = pool.submit(self.settle, name, crate, rows, edited, cwd)
         return self.clean[name]
 
-    def settle(self, name, crate, rows, cwd):
+    def summary(self, start, ran):
+        """The end of a log line. The times include waiting for a processor, or for the other mode."""
+        return f"(overflow checks {self.checks}{'' if ran else ', same code'}) {time.monotonic() - start:.0f} s"
+
+    def settle(self, name, crate, rows, edited, cwd):
+        start = time.monotonic()
         code = self.translate(name, crate, cwd)
-        verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, cwd))
-        proved = verdict.result()
+        verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, edited, cwd))
+        proved, self.unused[name], self.alone[name] = verdict.result()
         if not ran:
             # Crates that use this one import its modules from here.
             for path in proved.iterdir():
                 if not (cwd / path.name).exists():
                     os.link(path, cwd / path.name)
-        print(f"Proved {name} (overflow checks {self.checks}{'' if ran else ', same code'})", flush=True)
+        apart = f", one process for each file: {self.alone[name]}" if self.alone[name] else ""
+        print(f"Proved {name} {self.summary(start, ran)}{apart}", flush=True)
         return code
 
-    def accept(self, name, crate, rows, cwd):
-        """Check the proofs of a crate as shipped. Return the directory of its compiled modules."""
-        self.lean(cwd, crate, generated_name(name))
+    def accept(self, name, crate, rows, edited, cwd):
+        """Check the proofs of a crate as shipped. Return the directory of its compiled
+        modules, the theorems that each edited one does not use, and whether its files
+        need a Lean process each."""
+        generated = generated_name(name)
         self.observe(cwd, crate, "".join(f"#guard {row['case']} == {row['clean']}\n" for row in rows))
-        report = self.prove(cwd, crate, crate["modules"])
+        own = [module for module in crate["modules"] if self.shared.reads_code(module)]
+        report = self.prove(cwd, crate, [module for module in crate["modules"] if module not in own])
+        for module in own:
+            self.copy(cwd, module)
+        unused = {f"{row['module']}:{row['theorem']}": {} for row in rows if edited}
+        files = [generated, "Observe?", *own]
+        # A few proofs fail next to files that they do not import, or need them compiled.
+        # Edits are only judged in one process if that accepts the crate as shipped.
+        code, found = self.together(cwd, crate, files, unused)
+        # The first error that a file on its own does not have.
+        alone = code and next(iter(re.findall(r"^(?!Chain\.lean).*\.lean:.*\berror: .*$", found, re.M)), "no error")
+        if code or name in self.shared.compiled:
+            # The proofs of another crate import these modules, or the user keeps them.
+            code, separate = self.apart(cwd, crate, files)
+            if alone:
+                found = separate
+            if alone and not code:
+                code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)
+                found += lines
+            if code:
+                raise ValueError(f"the proofs of {name} failed\n{found if alone else separate}")
+        report += found
+        for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
+            unused[theorem].setdefault(module, []).append((int(first), int(last)))
         for module, theorems in crate["modules"].items():
             for theorem in theorems:
                 # Reports carry the namespace. Names are unique in a crate.
                 lines = re.findall(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' (.*)$", report, re.M)
                 if len(lines) != 1 or not AXIOMS.fullmatch(lines[0]):
                     raise ValueError(f"missing or unexpected axiom report for {module}.{theorem}: {lines}")
-        return cwd
+        return cwd, unused, alone
+
+    def finish_compiling(self, name):
+        """Wait for the edited copies that read the compiled `name`, which Cargo is about to replace."""
+        for user, done in self.compiling:
+            if any(f"/bald-{name}/" in part for part in self.commands[user][1]):
+                done.wait()
 
     def mutate(self, name, crate, row, pool):
         """Translate an edited crate. The returned job gives the future verdict on its proofs."""
-        cwd = self.out / name / row["case"]
-        copy = self.tree / "crates" / source_crate(row)
+        cwd, source, file = self.out / name / row["case"], source_crate(row), row["file"].rpartition(":")[2]
+        if source == source_crate({**row, "file": file}):
+            done = threading.Event()
+            self.compiling.append((name, done))
+
+            def job():
+                try:
+                    tree = cwd / "tree"
+                    shutil.copytree(ROOT / "crates" / source, tree / "crates" / source)
+                    path = tree / "crates" / source / file
+                    path.write_text(path.read_text().replace(row["before"], row["after"]))
+                    self.extract(name, crate, cwd, tree)
+                finally:
+                    done.set()
+                return self.judge(name, crate, row, cwd)
+            return pool.submit(job)
+        self.finish_compiling(source.removeprefix("bald-"))
+        copy = self.tree / "crates" / source
         if copy.is_symlink():
             copy.unlink()
             shutil.copytree(ROOT / "crates" / copy.name, copy)
-        path = copy / row["file"].rpartition(":")[2]
+        path = copy / file
         original = path.read_text()
         path.write_text(original.replace(row["before"], row["after"]))
         try:
@@ -379,34 +740,41 @@ class Mode:
         return pool.submit(self.judge, name, crate, row, cwd)
 
     def judge(self, name, crate, row, cwd):
+        start = time.monotonic()
         code = self.translate(name, crate, cwd)
         verdict, ran = self.shared.verdict((name, row["case"], code), lambda: self.reject(name, crate, row, cwd))
 
         def show(verdict):
             if not verdict.exception():
-                print(f"Rejected {row['case']} in {row['module']}.{row['theorem']} "
-                      f"(overflow checks {self.checks}{'' if ran else ', same code'})", flush=True)
+                print(f"Rejected {row['case']} in {row['module']}.{row['theorem']} {self.summary(start, ran)}", flush=True)
         verdict.add_done_callback(show)
         # The other mode may still be checking this code. Leave this worker free until then.
         return verdict
 
     def reject(self, name, crate, row, cwd):
         """Check that an edit breaks its theorem."""
-        self.lean(cwd, crate, generated_name(name))
         case, module, theorem = row["case"], row["module"], row["theorem"]
         self.observe(cwd, crate, f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n")
-        self.prove(cwd, crate, dependencies(module, list(crate["modules"])))
-        text = (SRC / f"{module}.lean").read_text()
-        (cwd / f"{module}.lean").write_text(text)
-        done = subprocess.run([self.tools["lean"], f"{module}.lean"], cwd=cwd, text=True, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, env={**self.env, "LEAN_PATH": self.path(cwd, crate)})
+        # The job for the crate as shipped was submitted before this one.
+        self.clean[name].result()
+        unused = self.unused[name][f"{module}:{theorem}"]
+        used = list(filter(self.shared.reads_code, dependencies(module, list(crate["modules"]))))
+        for other in used:
+            self.skip_unused(cwd, other, unused)
+        skipped = self.skip_unused(cwd, module, unused)
+        # A skipped proof leaves hypotheses, tactics and `termination_by` unused. The
+        # proofs of the crate as shipped were already checked without warnings.
+        check = self.apart if self.alone[name] else self.together
+        code, report = check(cwd, crate, [generated_name(name), "Observe?", *(f"{file}~" for file in [*used, module])])
         # Lean fills a failed step with sorryAx and lists a lemma that it
         # gave up on by name, so this also covers a failure in a lemma that
         # the theorem rests on.
-        report = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", done.stdout, re.M)
-        lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
-        if done.returncode <= 0 or not lost:
-            raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
+        axioms = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", report, re.M)
+        lost = axioms and set(re.split(r",\s*", axioms[1])) - {"propext", "Classical.choice", "Quot.sound"}
+        # An edited proof can also find a skipped theorem, which is no failure.
+        errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", report, re.M)}
+        if code <= 0 or f"error: stopped at {module}\n" not in report or not lost or errors <= skipped:
+            raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{report}")
 
 
 def attempt(found, out, name, crate):
@@ -460,9 +828,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("fork", type=Path, nargs="?")
     parser.add_argument("crates", nargs="*")
-    parser.add_argument("--format", choices=FORMATS, help="use the catalog of this format")
+    parser.add_argument("--format", action="append", choices=["shared", *FORMATS],
+                        help="use the catalog of this format; repeat it to share one build of the workspace")
     parser.add_argument("--shard", type=shard_number, metavar="I/N", help="check part I of N of the catalog")
-    parser.add_argument("--check", action="store_true", help="validate the catalogs without running the tools")
+    parser.add_argument("--references", action="store_true",
+                        help="only compile the modules of verification/ that the proofs of all catalogs import")
+    parser.add_argument("--check", action="store_true", help="validate the catalogs (all without --format) and run no tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
     parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
@@ -470,6 +841,8 @@ def main():
                         help="with --try, also translate the bodies of these items of other crates")
     parser.add_argument("--labels", action="store_true",
                         help="with --try, share the code after nested conditions instead of copying it")
+    parser.add_argument("--opaque", action="append", default=[], metavar="PATTERN",
+                        help="with --try, leave out the definitions of these items")
     args = parser.parse_args()
     if args.attempt:
         if not args.fork or len(args.crates) < 2:
@@ -479,47 +852,70 @@ def main():
         out.mkdir(parents=True, exist_ok=not args.keep)
         try:
             worked = attempt(tools(args.fork), out.resolve(), name.removeprefix("bald-"),
-                             {"roots": roots, "include": args.include, "labels": args.labels})
+                             {"roots": roots, "include": args.include, "opaque": args.opaque,
+                              "labels": args.labels})
         except ValueError as error:
             sys.exit(str(error))
         finally:
             if not args.keep:
                 shutil.rmtree(out)
         sys.exit(not worked)
-    crates, rows = catalog(args.format)
+    if args.references:
+        crates = [crate for form in [None, *FORMATS] for crate in catalog(form)[0].values()]
+        with tempfile.TemporaryDirectory() as temp:
+            compile_references(crates, Path(temp))
+        return
+    formats = list(dict.fromkeys(args.format or (["shared", *FORMATS] if args.check else ["shared"])))
+    catalogs = [catalog(None if name == "shared" else name) for name in formats]
     if args.check:
         return
     if not args.fork:
         parser.error("the path to a built Aeneas fork is required")
-    if unknown := set(args.crates) - set(crates):
-        parser.error(f"unknown crates {sorted(unknown)}")
+    if args.crates and len(catalogs) > 1:
+        parser.error("name crates of one catalog at a time")
     if args.shard and args.crates:
         parser.error("--shard selects the crates itself")
-    wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
-    # The proofs of a wanted crate import those of the crates it uses.
-    needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
-    selected = {name: crate for name, crate in crates.items() if name in needed}
+    if unknown := set(args.crates) - set(catalogs[0][0]):
+        parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
+    parts = [0] * args.shard[1] if args.shard else []
 
-    def run(out):
+    def run_all(home):
+        failed = False
+        for name, (crates, rows) in zip(formats, catalogs):
+            out = home / name
+            out.mkdir()
+            failed |= run(home, out, crates, rows)
+        return failed
+
+    def run(home, out, crates, rows):
+        wanted = shard(crates, rows, args.shard[0], parts) if args.shard else set(args.crates or crates)
+        # The proofs of a wanted crate import those of the crates it uses.
+        needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
+        selected = {name: crate for name, crate in crates.items() if name in needed}
         # The reference's definitions do not depend on a translation.
         reference = out / "reference"
         reference.mkdir()
-        if modules := references(selected.values()):
-            subprocess.run([sys.executable, ROOT / "scripts/compile-lean.py", "--deps", *modules], cwd=REFERENCE,
-                           env={**os.environ, "LEAN_PATH": str(reference)}, check=True)
+        compile_references(selected.values(), reference)
+        shared = Shared(out, crates)
+        if args.keep:
+            shared.compiled = set(crates)
         if any(crate.get("parallel") for crate in selected.values()):
-            Mode(True, found, out / "parallel", reference).prove(reference, {"uses": []}, PARALLEL)
-
-        shared = Shared()
+            Mode(True, found, out / "parallel", reference, shared, home).prove(out, {"uses": []}, PARALLEL)
 
         def check(checks, workers):
-            mode, proofs, edits = Mode(checks, found, out, reference, shared), [], []
+            mode, proofs, edits = Mode(checks, found, out, reference, shared, home), [], []
+            if checks:
+                # These do not wait for a translation.
+                proofs += [workers.submit(mode.prove, out, crate, [
+                    module for module in crate["modules"] if not shared.reads_code(module)]) for crate in selected.values()]
             for name, crate in selected.items():
                 cases = [row for row in rows if row["crate"] == name]
-                proofs.append(mode.baseline(name, crate, cases, workers))
-                if not args.clean_only and name in wanted:
-                    edits += [mode.mutate(name, crate, row, workers) for row in cases]
+                edited = not args.clean_only and name in wanted
+                proofs.append(mode.baseline(name, crate, cases, edited, workers))
+                if edited:
+                    # After an edit in a dependency, Cargo leaves the edited one compiled.
+                    edits += [mode.mutate(name, crate, row, workers) for row in sorted(cases, key=lambda row: ":" in row["file"])]
                 # Stop early after a failure.
                 for job in proofs + edits:
                     if job.done():
@@ -528,7 +924,7 @@ def main():
                 job.result()
             for job in edits:
                 job.result().result()
-        with ThreadPoolExecutor(max_workers=4) as workers, ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=32) as workers, ThreadPoolExecutor(max_workers=2) as pool:
             jobs = [pool.submit(check, checks, workers) for checks in (True, False)]
         for error in filter(None, (job.exception() for job in jobs)):
             if not isinstance(error, ValueError):
@@ -538,9 +934,9 @@ def main():
 
     if args.keep:
         args.keep.mkdir(parents=True)
-        sys.exit(run(args.keep.resolve()))
+        sys.exit(run_all(args.keep.resolve()))
     with tempfile.TemporaryDirectory() as temp:
-        sys.exit(run(Path(temp)))
+        sys.exit(run_all(Path(temp)))
 
 
 if __name__ == "__main__":

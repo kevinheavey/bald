@@ -38,9 +38,29 @@ as does a program when its dylib changed.
 | Bald opened its output while it held a lease on it | SIGIO ended the link without a message, about once in thousands | `opening_a_file_while_it_is_checked_does_not_end_the_process` |
 | A weak definition became strong, and lookups of the weak one stayed | The image's flags no longer named weak definitions, which dyld's weak lookup needs | `a_definition_weak_no_longer_leaves_no_weak_lookups` |
 | A patch left zeros in the slack of `__eh_frame` | Debuggers that walk the section missed later functions | `frames_walk_through_slack_and_moved_functions_keep_one_fde` |
+| Of two archive members with one name, the one the link left out was recorded as the linked one | Editing the unused member put its code in the image | `archive_members_of_one_name_are_patched_apart` |
+| A definition moved from an object before an archive to one after it, and a patch did not ask the archive for it | The image lacked the member a full link loads | `a_definition_moved_past_an_archive_selects_its_member` |
+| A weak or tentative copy that a later strong definition beat was edited, and a patch looked only at the winner | The image kept or lacked a member a full link leaves out or loads | `copies_that_lost_decide_what_archives_load` |
+| With `-undefined dynamic_lookup`, dead code used a name nothing defined, and an archive member came to define it | The image lacked the member a full link loads | `a_member_that_defines_a_name_only_dead_code_uses_is_loaded` |
+| A variable became a function, and a patch left a branch where the variable was | Other objects read an instruction as data | `a_variable_that_becomes_a_function_leaves_no_thunk` |
+| Off macOS, two links of one output at once both checked its file, and the second patched it over the first | An edit applied twice, in an image later links called up to date | `an_output_another_link_is_patching_is_left_alone` |
+| A patch that recounted a library's users missed weak uses of weak definitions, whose binds name no library, and uses in dropped code | A library the image can do without became required, or the reverse | `weak_uses_of_weak_definitions_keep_a_library_optional` |
+| Under `-flat_namespace`, full links and patches credited a library's exports to an earlier library that re-exports it | A library with only weak uses was required | `a_flat_link_credits_a_library_over_its_reexporter` |
+| A patch bound a new import to a library whose stub reaches, through a private one, a stub that inlines the public library | The import was lost with an optional library that does not define it | `a_public_library_inlined_two_stubs_down_is_bound_by_name` |
 
 The lease is taken in links of every format, and another program that opened the
 output at that moment could end the link too.
+
+These histories name every member differently, never change what kind of symbol
+a name is, and run one link at a time, so other fuzzers found the last six.
+Members are told apart by where their bytes lie in the archive. If the link took
+several members of one name, an edit to one of them that changes more than plain
+bytes still links in full; edits to other objects patch.
+
+A Mach-O link now claims (`flock`) an output that it is about to patch, reuse or
+call up to date. A link that finds the file claimed leaves it alone and writes a
+new one. Links of other formats take no claim: an ELF patch refuses a file that
+another process has open, and has a short gap between that check and its first write.
 
 The image checker found the weak definition and the runtime checker the
 frames. The comparison with a fresh link found the selectors.

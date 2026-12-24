@@ -38,7 +38,7 @@ use bald_output_apply_util::riscv::read_uleb128;
 use bald_ragged_table::dense::DenseRange;
 use bald_resolve_types::Resolution;
 use bald_riscv_encoding::{
-    fits_branch, is_pcrel_hi20, padding_alignment, patch_hi20 as set_hi20, patch_lo12_i as set_lo12_i,
+    AbsolutePairs, fits_branch, is_pcrel_hi20, padding_alignment, patch_hi20 as set_hi20, patch_lo12_i as set_lo12_i,
     patch_lo12_s as set_lo12_s, set_branch, set_jal, set_rvc_branch, set_rvc_jump,
 };
 use rustc_hash::FxHashMap;
@@ -234,12 +234,11 @@ pub fn apply_section<'link, const BE: bool>(
     let set_rs1 = |insn: u32, reg: u8| (insn & !(0x1f << 15)) | ((reg as u32) << 15);
     let rv64 = !layout.arch.is_32bit();
     let pic = layout.shared || layout.pie;
-    let lui_instead = |t: i64, p: i64| -> bool {
-        rv64 && !pic
-            && !layout.lld
-            && i32::try_from(t.wrapping_sub(p).wrapping_add(0x800)).is_err()
-            && i32::try_from(t.wrapping_add(0x800)).is_ok()
+    let undefined_weak = |sym: u32| {
+        layout.undefined_weak(obj, resolution, InputSymbolId::new(job.section.file(), SymbolId::from_u32(sym)))
     };
+    let absolute = AbsolutePairs { rv64, pic, lld: layout.lld };
+    let lui_instead = |sym: u32, addend, t, p| absolute.takes(t, addend, p, || undefined_weak(sym));
     let symbol_flags = &layout.symbol_flags[job.section.file().index()];
     let unallocated = obj.sections[section.index()].sh_flags & SHF_ALLOC == 0;
     let tls_base = |sym: u32| tls::tls_base(layout, unallocated, symbol_flags[sym as usize]) as i64;
@@ -433,7 +432,7 @@ pub fn apply_section<'link, const BE: bool>(
             R_RISCV_PCREL_HI20 if deleted => sa(rela.sym(), rela.r_addend)?.wrapping_sub(gp),
             R_RISCV_PCREL_HI20 => {
                 let t = pcrel_target(rela.sym(), rela.r_addend)?;
-                t.wrapping_sub(if lui_instead(t, p) { 0 } else { p })
+                t.wrapping_sub(if lui_instead(rela.sym(), rela.r_addend, t, p) { 0 } else { p })
             }
             R_RISCV_GOT_HI20 => slot_of(rela.sym(), GotEntry::Addr)?
                 .wrapping_add(if layout.lld { rela.r_addend } else { 0 })
@@ -546,13 +545,8 @@ pub fn apply_section<'link, const BE: bool>(
         }
         let p = (job.addr + mapped.0) as i64;
         let err = |what: &str| {
-            anyhow::anyhow!(
-                "{}: riscv relocation {} against `{}` {}",
-                obj.name,
-                rtype,
-                obj.sym_display_name(SymbolId::from_u32(rela.sym()).index()),
-                what
-            )
+            let (place, symbol) = ((section.index(), rela.r_offset), SymbolId::from_u32(rela.sym()).index());
+            bald_output_apply_errors::located_reloc_err(obj, place, rtype, symbol, what)
         };
         // Low parts read the value from the paired high relocation (looked up
         // by the label symbol's original offset); everything else uses S + A.
@@ -680,7 +674,7 @@ pub fn apply_section<'link, const BE: bool>(
             R_RISCV_PCREL_HI20 if deleted => {}
             R_RISCV_PCREL_HI20 => {
                 let t = pcrel_target(rela.sym(), rela.r_addend)?;
-                let insn = if lui_instead(t, p) {
+                let insn = if lui_instead(rela.sym(), rela.r_addend, t, p) {
                     // auipc rd -> lui rd
                     set_hi20((read32(dst, off) & !0x7f) | 0x37, t)
                 } else {
@@ -736,11 +730,7 @@ pub fn apply_section<'link, const BE: bool>(
                     Le::put_at::<u32>(dst, off, set_jal(0x6f | (rd << 7), v)); // jal rd, target
                 } else if v.wrapping_add(p) == 0
                     && i32::try_from(v.wrapping_add(0x800)).is_err()
-                    && layout.undefined_weak(
-                        obj,
-                        resolution,
-                        InputSymbolId::new(job.section.file(), SymbolId::from_u32(rela.sym())),
-                    )
+                    && undefined_weak(rela.sym())
                 {
                     // A call to an undefined weak function out of the
                     // auipc's reach: GNU ld's `jalr rd, 0(zero)`, which

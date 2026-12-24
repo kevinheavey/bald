@@ -41,8 +41,50 @@ pub fn max_page_size(
             diagnostics.warn(format_args!("address of `text-segment' isn't multiple of maximum page size"));
         }
     }
+    if !args.elf.linking.ld_lld && args.elf.layout.magic == bald_args_elf::Magic::Normal && arch.is_x86_family() {
+        // Only the built-in scripts read these: `rodata-segment` where code
+        // has its own pages.
+        let control = &args.elf.layout.control;
+        let builtin = !args.elf.output_kind.is_relocatable()
+            && args.elf.script.script_sections.as_ref().is_none_or(|script| script.insert().is_some());
+        let separate = control.builtin_separate_code(arch, args.elf.optimization.execute_only);
+        let rodata = control.rodata_segment.filter(|_| separate != bald_layout_control::SeparateCode::Off);
+        for (name, address) in [("rodata", rodata), ("ldata", control.ldata_segment)] {
+            if builtin && page != 0 && address.is_some_and(|address| address % page != 0) {
+                diagnostics.warn(format_args!("address of `{name}-segment' isn't multiple of maximum page size"));
+            }
+        }
+    }
     page
 }
+/// Options the reference linker refuses or ignores together with this
+/// target, these inputs or each other.
+pub fn check_combinations(
+    args: &LinkArgs<'_, '_>,
+    arch: Arch,
+    dsos: &[bald_dynamic::SharedObject<'_>],
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+) -> anyhow::Result<()> {
+    check_apply_dynamic_relocs(args, arch)?;
+    if args.elf.linking.ld_lld {
+        if args.elf.optimization.execute_only && !args.elf.layout.rosegment {
+            anyhow::bail!("--execute-only and --no-rosegment cannot be used together");
+        }
+        return Ok(());
+    }
+    // Nothing would load the library: a raw image has no dynamic section to
+    // name it. GNU ld cannot read one for such an output either.
+    if args.elf.optimization.oformat.is_some()
+        && let Some(dso) = dsos.first()
+    {
+        anyhow::bail!("{}: a raw --oformat image cannot link against a shared library", dso.name);
+    }
+    if args.elf.linking.z_flags.cet.retpoline_plt && !arch.is_x86_family() {
+        diagnostics.warn(format_args!("-z retpolineplt ignored"));
+    }
+    Ok(())
+}
+
 /// PT_INTERP: an explicit path, no path after `--no-dynamic-linker`, or the
 /// target's glibc loader inferred as GCC does, rather than GNU ld's defaults.
 pub fn dynamic_linker<'a>(args: &'a LinkArgs<'_, '_>, arch: Arch, e_flags: u32) -> &'a str {
@@ -151,7 +193,7 @@ pub fn gnu_default_conflict(
     Some(format!("i386 architecture of input file `{name}' is incompatible with i386:x86-64 output"))
 }
 /// `--[no-]apply-dynamic-relocs` the target's loader cannot honour.
-pub fn check_apply_dynamic_relocs(args: &LinkArgs<'_, '_>, arch: Arch) -> anyhow::Result<()> {
+fn check_apply_dynamic_relocs(args: &LinkArgs<'_, '_>, arch: Arch) -> anyhow::Result<()> {
     // A REL target keeps its addends in the relocated places, so there is
     // nothing to leave out; mold refuses the request there too.
     // SH writes RELA, but glibc's SH loader still reads in-place addends.

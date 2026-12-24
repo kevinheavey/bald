@@ -4,11 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "18.0.0"
+version = "20.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-undefined-references.workspace = true
 anyhow.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true

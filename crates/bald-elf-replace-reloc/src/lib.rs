@@ -22,6 +22,9 @@ pub struct Target {
     pub got: Option<u64>,
     /// An import's `.dynsym` index.
     pub import: Option<u32>,
+    /// The address an executable that is not position-independent gives an
+    /// import: its procedure linkage entry, which every pointer to it holds.
+    pub canonical: Option<u64>,
     /// An undefined weak reference: zero, and never relaxed.
     pub weak_undefined: bool,
     /// A function some object defines, which may move behind a jump.
@@ -37,6 +40,38 @@ pub struct Target {
     /// RISC-V's far jump needs a register, which a caller in the function's
     /// own object may know the function to leave alone.
     pub body: Option<u64>,
+    /// For a function that moved: its body, which every reference but a
+    /// call is to ([`Pointers`]).
+    pub pointer: Option<u64>,
+}
+
+impl Target {
+    /// The target of a reference that is a call or jump, if `calls`.
+    #[inline]
+    #[must_use]
+    pub fn referred(self, calls: impl FnOnce() -> bool) -> Self {
+        match self.pointer.filter(|_| !calls()) {
+            Some(address) => Self { address, ..self },
+            None => self,
+        }
+    }
+}
+
+/// Where the program points to the functions patches moved. A moved
+/// function leaves a jump at its entry for the calls the patch does not
+/// change. A pointer to it is to the function: a program may read the code
+/// through one. So all pointers change with each move, those of the
+/// objects the patch leaves alone where they are.
+#[derive(Default)]
+pub struct Pointers {
+    /// What a pointer to each function with a jump at its entry holds.
+    pub bodies: rustc_hash::FxHashMap<Vec<u8>, u64>,
+    /// The fields that change in what the patch leaves alone, by their
+    /// places in the file.
+    pub fields: Vec<(u64, Vec<u8>)>,
+    /// The words the loader relocates among them, by their addresses, and
+    /// what each points to.
+    pub words: Vec<(u64, u64)>,
 }
 
 /// A relocation (its type, offset and addend) with what its symbol
@@ -240,8 +275,9 @@ pub fn absolute64(
         return Ok(None);
     }
     if let Some(index) = target.import {
-        if !pie {
-            return Err("an absolute reference to an import needs a copy relocation".into());
+        if let Some(address) = target.canonical.filter(|_| !pie) {
+            write64(section, at, address.wrapping_add_signed(addend))?;
+            return Ok(None);
         }
         write64(section, at, addend as u64)?;
         return Ok(Some(Dynamic::Symbolic(index, addend)));
@@ -287,9 +323,11 @@ pub fn apply(
             Ok(None)
         }
         R_X86_64_32 | R_X86_64_32S => {
-            if target.import.is_some() {
-                return Err("an absolute import reference needs a canonical PLT address".into());
-            }
+            let s = match (target.import, target.canonical) {
+                (Some(_), Some(address)) if !context.pie => address as i64,
+                (Some(_), _) => return Err("an absolute import reference needs a canonical PLT address".into()),
+                (None, _) => s,
+            };
             if context.pie && !target.absolute {
                 return Err("a 32-bit absolute relocation in a position-independent image".into());
             }

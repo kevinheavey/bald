@@ -190,7 +190,7 @@ else:
             input,
         );
         if result.is_null() {
-            eprintln!("skipping benchmark timing: process exit events unavailable");
+            eprintln!("skipping: benchmark timing: process exit events unavailable");
             return None;
         }
         Some(result)

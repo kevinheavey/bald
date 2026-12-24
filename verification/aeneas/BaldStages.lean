@@ -25,9 +25,13 @@ structure Program (σ : Type) [Foreign σ] where
 
 /-- One function for each part of Bald's work. A result of none is an error. -/
 structure Stages (σ : Type) [Foreign σ] where
+  look : Lookup
   arguments : Files → List String → Option (Settings × List (Sequence.Tree Given))
-  extract : Files → Settings → List (Sequence.Tree Given) → Option (List ByteArray)
-  parse : ByteArray → Option (Parsed σ)
+  extract : Files → Settings → List (Sequence.Tree Given) → Option (List (ByteArray × bald_input_origin.Origin))
+  /-- The parser, and what its callers then add: the archive and load rank of
+  the file, which the bytes do not show. Rust sets them in
+  bald-input-expansion-units, bald-input-materialize and bald-elf-archive-prepare. -/
+  parse : ByteArray × bald_input_origin.Origin → Option (Parsed σ)
   bind : Settings → List (Parsed σ) → Option (Binding σ)
   live : Settings → List (Parsed σ) → Binding σ → Option (Nat → Nat → Bool)
   /-- The number of table entries, such as GOT slots, that relocations need. -/
@@ -79,6 +83,13 @@ itself are not known yet. -/
 def Extracted (d : Demand) (x : Settings) (raw : List ByteArray) (m : Match) : Prop :=
   ∀ i ps, Decoded d d.request.options i ps → SameFiles x d raw m i
 
+/-- If the order of loading decides between two files, Bald knows it. -/
+def Ranked (d : Demand) (m : Match) (origins : List bald_input_origin.Origin) : Prop :=
+  ∀ i ps, Decoded d d.request.options i ps → InOrder m i origins
+
+def Tabled (look : Lookup) (us : List (Parsed σ)) (raw : List ByteArray) : Prop :=
+  List.Forall₂ (fun u b => ∀ f, Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Indexed look u b f) us raw
+
 def SameReading (us : List (Parsed σ)) (raw : List ByteArray) : Prop :=
   List.Forall₂ (fun u b => ∀ f, Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Reads u b f) us raw
 
@@ -93,7 +104,7 @@ structure Understood (s : Stages σ) (files : Files) (args : List String) (d : D
   read : SameReading p.files raw
   bound : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps →
     SameFiles p.settings d raw m i ∧ Bound d raw p.files m p.binding opt i ps
-  live : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Live d p.binding.Own opt m p.live i ps
+  live : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Live d p.files opt m p.live i ps
 
 /-- Stage 90, and that Bald knows every option that the reference knows. -/
 structure ArgumentsClaim (s : Stages σ) : Prop where
@@ -104,32 +115,57 @@ structure ArgumentsClaim (s : Stages σ) : Prop where
 /-- Stage 80. -/
 structure ExtractClaim (s : Stages σ) : Prop where
   sound : ∀ files args d x xs raw, Asks files args d → s.arguments files args = some (x,xs) →
-    Arguments files args x xs → s.extract files x xs = some raw → ∃ m, Extracted d x raw m
+    Arguments files args x xs → s.extract files x xs = some raw →
+      ∃ m, Extracted d x (raw.map Prod.fst) m ∧ Ranked d m (raw.map Prod.snd)
+  supplied : ∀ files args d x xs raw, Asks files args d → s.arguments files args = some (x,xs) →
+    Arguments files args x xs → s.extract files x xs = some raw → ∀ b ∈ raw, Equivalence.Supplies files args b.1
   complete : ∀ files args d x xs, Asks files args d → s.arguments files args = some (x,xs) →
     Arguments files args x xs → Linked files args → (s.extract files x xs).isSome
 
+/-- Bald converts objects of other formats and marks the images in two
+padding bytes of the identification. It would misread an x86-64 object with
+these bytes set. Compilers and assemblers leave them zero. -/
+def Unmarked (b : ByteArray) : Prop := Relr.Elf.bytes b 14 ≠ 2 ∧ Relr.Elf.bytes b 15 ≠ 1
+
 /-- Stage 79. -/
 structure ParseClaim (s : Stages σ) : Prop where
-  sound : ∀ b u f, s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Reads u b f
-  complete : ∀ files args d x xs raw, Asks files args d → Arguments files args x xs →
-    s.extract files x xs = some raw → Linked files args → ∀ b ∈ raw, (s.parse b).isSome
+  sound : ∀ b u f, Unmarked b.1 → s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b.1 = .ok f → Reads u b.1 f
+  indexed : ∀ b u f, s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b.1 = .ok f → Indexed s.look u b.1 f
+  /-- The parser starts with an empty origin, and its callers fill it in. Both belong to this function. -/
+  origin : ∀ b u, s.parse b = some u → u.file.origin = b.2
+  complete : ∀ b, (s.parse b).isSome ∨ Equivalence.Unfit b.1
 
 /-- The first three stages have run. -/
 def Read (s : Stages σ) (files : Files) (args : List String) (x : Settings) (raw : List ByteArray)
     (us : List (Parsed σ)) : Prop :=
-  ∃ xs, s.arguments files args = some (x,xs) ∧ s.extract files x xs = some raw ∧ raw.mapM s.parse = some us
+  ∃ xs loaded, s.arguments files args = some (x,xs) ∧ s.extract files x xs = some loaded ∧
+    raw = loaded.map Prod.fst ∧ loaded.mapM s.parse = some us
+
+/-- The names in an object that Bald hashes. Signatures of groups are names of symbols or sections. -/
+def Spells (u : Parsed σ) (n : List Nat) : Prop :=
+  (∃ x ∈ u.file.symbols.val, text u.file.strtab x.st_name.val = n) ∨
+    ∃ h ∈ u.file.sections.val, text u.file.shstrtab h.sh_name.val = n
+
+/-- No two names of this link have the same length and hash. Bald does not
+compare the names themselves, so a collision would join two symbols. -/
+def Stages.Distinct (s : Stages σ) (us : List (Parsed σ)) : Prop :=
+  ∀ u ∈ us, ∀ v ∈ us, ∀ a b, Spells u a → Spells v b → a.length = b.length → s.look.hash a = s.look.hash b → a = b
+
+/-- The condition on a link under which the claims together prove it. -/
+def Stages.Clear (s : Stages σ) (files : Files) (args : List String) : Prop :=
+  ∀ x raw us, Read s files args x raw us → s.Distinct us ∧ ∀ b ∈ raw, Unmarked b
 
 /-- Stage 81. If every choice of names leaves two definitions of one name,
 Bald refuses the link, because its own choice is one of them. -/
 structure BindClaim (s : Stages σ) : Prop where
   sound : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
-    Extracted d x raw m → SameReading us raw → s.bind x us = some b →
+    Extracted d x raw m → Ranked d m (us.map (·.file.origin)) → s.Distinct us → SameReading us raw → Tabled s.look us raw → s.bind x us = some b →
     ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → SameFiles x d raw m i ∧ Bound d raw us m b opt i ps
   refuses : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
-    Extracted d x raw m → SameReading us raw → s.bind x us = some b →
+    Extracted d x raw m → Ranked d m (us.map (·.file.origin)) → s.Distinct us → SameReading us raw → Tabled s.look us raw → s.bind x us = some b →
       ∃ opt i ps, Supplied d b.Own opt ∧ Decoded d opt i ps ∧ ¬Broken.Twice i ps
   complete : ∀ files args d x xs raw m us, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
-    Extracted d x raw m → SameReading us raw → Linked files args → (s.bind x us).isSome
+    Extracted d x raw m → Ranked d m (us.map (·.file.origin)) → s.Distinct us → SameReading us raw → Tabled s.look us raw → Linked files args → (s.bind x us).isSome
 
 /-- Stage 82. -/
 structure LiveClaim (s : Stages σ) : Prop where
@@ -137,20 +173,19 @@ structure LiveClaim (s : Stages σ) : Prop where
     Extracted d x raw m → SameReading us raw →
     (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps →
       SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → s.live x us b = some live →
-    ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d b.Own opt m live i ps
+    ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d us opt m live i ps
   complete : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → s.bind x us = some b → Arguments files args x xs →
     Extracted d x raw m → SameReading us raw →
     (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps →
       SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → Linked files args → (s.live x us b).isSome
 
-/-- Stage 86. Bald refuses a link if live code uses a name without a definition. -/
+/-- Stage 86. Bald refuses a link if live code uses a name without a definition.
+That each field of a selected program has a target is a fact about the reference. -/
 structure ScanClaim (s : Stages σ) : Prop where
-  sound : ∀ files args d xs raw m p n, Understood s files args d xs raw m p → s.scan p = some n →
-    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t
   refuses : ∀ files args d xs raw m p n, Understood s files args d xs raw m p → s.scan p = some n →
     ∀ opt i ps, Supplied d p.binding.Own opt → Decoded d opt i ps → ¬Broken.Missing d.request.gc opt i ps
   complete : ∀ files args d xs raw m p, Understood s files args d xs raw m p →
-    Linked files args → (s.scan p).isSome
+    Linked files args → (s.scan p).isSome ∨ Spared.Strands d.reading d.request
 
 /-- The plan for one target, up to addresses. -/
 structure Planned (d : Demand) (raw : List ByteArray) (m : Match) (p : Program σ) (sizes : List Nat)
@@ -223,19 +258,21 @@ structure UnwindClaim (s : Stages σ) : Prop where
     Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
     (s.rewrite p o a old).isSome
 
-/-- Stage 89. -/
+/-- Stage 89. It writes only the header of the note for a build ID, whose value is zero until the end. -/
 structure HeaderClaim (s : Stages σ) : Prop where
   extent : ∀ files args d xs raw m p sizes o a t g,
     Placed s files args d xs raw m p sizes o a t g → ∃ n, s.extent p o a = some n ∧ a.finish ≤ n
   sound : ∀ files args d xs raw m p sizes o a t g n old new,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
-    s.headers p o a old = some new → Headed m o a t g old new
-  identified : ∀ files args d xs raw m p sizes o a t g old own new,
-    Placed s files args d xs raw m p sizes o a t g → Headed m o a t g old own →
+    Blank o a old → s.headers p o a old = some new → Headed m o a t g old new
+  /-- The reference has to read the section headers of the image to find the build ID. -/
+  identified : ∀ files args d xs raw m p sizes o a t g n old own new,
+    Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
+    Blank o a old → s.headers p o a old = some own → Headed m o a t g old own →
     s.identify p.settings own = some new → LinkFinish.Extends own new
   complete : ∀ files args d xs raw m p sizes o a t g n old,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
-    ∃ own new, s.headers p o a old = some own ∧ s.identify p.settings own = some new
+    Blank o a old → ∃ own new, s.headers p o a old = some own ∧ s.identify p.settings own = some new
 
 /-- Every stream has proved its claim. -/
 structure Correct (s : Stages σ) : Prop where

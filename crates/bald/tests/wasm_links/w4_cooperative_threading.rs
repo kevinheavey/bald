@@ -372,3 +372,33 @@ fn cooperative_threading_wasm64() {
         result.stderr
     );
 }
+
+/// Without PIC, `--unresolved-symbols=import-dynamic` still imports the
+/// address of an undefined symbol that a thread-local pointer holds. The start
+/// function stores it in the main thread's block, for which nothing calls
+/// `__wasm_init_tls`. wasm-ld leaves a null pointer there.
+#[test]
+fn main_thread_pointers_to_imported_symbols() {
+    let Some(t) = W::new() else { return };
+    let source = "\t.functype\t__wasm_get_tls_base () -> (i32)\n\t.section\t.text.get,\"\",@\n\
+                  \t.globl\tget\n\t.type\tget,@function\nget:\n\t.functype\tget () -> (i32)\n\
+                  \tcall\t__wasm_get_tls_base\n\ti32.const\tpointer@TLSREL\n\ti32.add\n\ti32.load\t0\n\
+                  \tend_function\n\t.section\t.tdata.first,\"T\",@\n\t.p2align\t2, 0x0\nfirst:\n\t.int32\t5\n\
+                  \t.size\tfirst, 4\n\t.section\t.tdata.pointer,\"T\",@\n\t.p2align\t2, 0x0\npointer:\n\
+                  \t.int32\toutside+4\n\t.size\tpointer, 4\n";
+    let cooperative = cooperative_object(&t, "coop_pointer", source, false);
+    let shared_source = "extern int outside[]; _Thread_local int first=5; _Thread_local int *pointer=outside+1; \
+                         int get(void){return (int)pointer+first-5;}";
+    let shared = t.obj("shared_pointer", shared_source, &["-matomics", "-mbulk-memory"]);
+    let imports = "(()=>{let base=-1; return {env:{__wasm_set_tls_base:v=>{base=v}, __wasm_get_tls_base:()=>base},\
+                   'GOT.mem':{outside:new WebAssembly.Global({value:'i32',mutable:true},0x3000)}}})()";
+    for (object, mode) in
+        [(cooperative, &["--cooperative-threading"][..]), (shared, &["--shared-memory", "--max-memory=1048576"])]
+    {
+        let flags =
+            [mode, &["--unresolved-symbols=import-dynamic", "--export=get", "--export=__wasm_init_tls"]].concat();
+        let out = t.link(&[object], &flags, Linker::Bald);
+        let values = execute_with(&out, "[e.get(), (e.__wasm_init_tls(0x8000), e.get())]", imports);
+        assert_eq!(values, json!([0x3004, 0x3004]), "{mode:?}");
+    }
+}

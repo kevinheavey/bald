@@ -11,10 +11,13 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 /// Resolve a global definition to its input section for GC edges.
 #[inline]
 pub fn definition_section(files: &[FileRef], def: Definition) -> Option<InputSectionId> {
-    let Definition::Section(r) = def else {
-        return None;
-    };
-    files[r.file.index()].sym_real_section(r.sym.index()).map(|section| InputSectionId::new(r.file, section))
+    if let Definition::Section(r) = def
+        && let Some(section) = files[r.file.index()].sym_real_section(r.sym.index())
+    {
+        Some(InputSectionId::new(r.file, section))
+    } else {
+        None
+    }
 }
 
 /// A COMDAT group lives or dies as a unit, as in GNU ld and lld: each
@@ -35,14 +38,17 @@ pub fn group_ring(obj: &FileRef) -> GroupRing {
     }
     let mut next = vec![u32::MAX; obj.sections.len()];
     for group in obj.comdat_groups {
-        let members = group.members;
-        for (index, member) in members.iter().enumerate() {
-            if let Some(slot) = next.get_mut(member.index()) {
-                *slot = members[(index + 1) % members.len()].get();
-            }
-        }
+        link_members(&mut next, group.members);
     }
     GroupRing(next)
+}
+
+fn link_members(next: &mut [u32], members: &[SectionId]) {
+    for (index, member) in members.iter().enumerate() {
+        if let Some(slot) = next.get_mut(member.index()) {
+            *slot = members[(index + 1) % members.len()].get();
+        }
+    }
 }
 
 /// Flat per-section liveness bitmap with atomic test-and-set marking, so
@@ -161,24 +167,34 @@ pub fn sweep_pre(
         .zip(par.iter(&pre.collectable))
         .enumerate()
         .map(|(fi, (disc, candidates))| {
-            let (mut collectable, mut swept) = (0, 0);
-            for (w, &word) in candidates.iter().enumerate() {
-                let mut bits = word;
-                collectable += word.count_ones() as usize;
-                while bits != 0 {
-                    let section_id = SectionId::from_usize_unchecked(w * 64 + bits.trailing_zeros() as usize);
-                    bits &= bits - 1;
-                    let section = InputSectionId::new(FileId::from_usize_unchecked(fi), section_id);
-                    if live.get(section) {
-                        continue;
-                    }
-                    swept += 1;
-                    disc.get_or_insert_with(|| vec![false; files[fi].sections.len()])[section_id.index()] = true;
-                }
-            }
-            (collectable, swept)
+            sweep_file(live, FileId::from_usize_unchecked(fi), files[fi].sections.len(), candidates, disc)
         })
         .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+}
+
+/// Discard the candidates of one file, given as a bitmap, that have no mark.
+fn sweep_file(
+    live: &Live,
+    file: FileId,
+    sections: usize,
+    candidates: &[u64],
+    discarded: &mut Option<Vec<bool>>,
+) -> (usize, usize) {
+    let (mut collectable, mut swept) = (0, 0);
+    for (w, &word) in candidates.iter().enumerate() {
+        let mut bits = word;
+        collectable += word.count_ones() as usize;
+        while bits != 0 {
+            let section = SectionId::from_usize_unchecked(w * 64 + bits.trailing_zeros() as usize);
+            bits &= bits - 1;
+            if live.get(InputSectionId::new(file, section)) {
+                continue;
+            }
+            swept += 1;
+            discarded.get_or_insert_with(|| vec![false; sections])[section.index()] = true;
+        }
+    }
+    (collectable, swept)
 }
 
 /// An explicit KEEP of ordinary metadata roots its allocated relocation targets.

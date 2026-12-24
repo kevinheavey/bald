@@ -3,11 +3,12 @@ use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
+use bald_pe_locations::{Locations, References, Site};
 use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_name, resolve_target};
 use bald_pe_write_prepare::Prepared;
 use bstr::BString;
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Own option-root spellings separately from the mutable output-section plan.
 /// Only /FORCE needs to retain these additional absolute-zero definitions.
@@ -49,32 +50,31 @@ pub fn report<'a>(
     }
     let scan = (force, lld_link, mingw);
     // Like lld-link, report every missing name, not just the first.
-    let mut errors = Vec::new();
-    let unresolved = unresolved(par, objects, prepared, symbols, (imports, library_imports), scan);
-    for (name, object) in unresolved {
-        let message =
-            bald_pe_names::undefined_symbol(name, Some(&objects[object].name), prepared.i386, gnu && prepared.demangle);
-        if !force {
-            errors.push(message);
-            continue;
-        }
-        warnings.push(message.into());
+    let missing = unresolved(par, objects, prepared, symbols, (imports, library_imports), scan);
+    if !force {
+        return if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(failure(par, objects, prepared, missing, gnu, (error_limit, mingw_spelling)))
+        };
+    }
+    let uses = uses(par, objects, prepared, &missing, gnu);
+    let messages = messages(objects, prepared, &missing, &uses);
+    for (((name, object), uses), text) in missing.into_iter().zip(uses).zip(messages) {
+        // Anti-dependencies and symbol table entries are uses without a place.
+        let users: String = std::iter::once(&object)
+            .chain(uses.objects().iter().filter(|&&user| user != object))
+            .map(|&user| format!("{}\n", objects[user].name))
+            .collect();
+        warnings.push(bald_pe_warning::Warning::Undefined {
+            symbol: String::from_utf8_lossy(name).into_owned(),
+            users,
+            text,
+        });
         // Keep missing names separate: every u64, including MAX, is a valid absolute.
         symbols.unresolved.insert(name);
         // GNU BFD binds a missing relocation to the source output section.
         symbols.absolutes.insert(name, if gnu { u64::MAX } else { 0 });
-    }
-    if !errors.is_empty() {
-        // lld-link stops after its error limit with a note naming the option.
-        if error_limit != 0 && errors.len() > error_limit {
-            errors.truncate(error_limit);
-            errors.push(if mingw_spelling {
-                "too many errors emitted, stopping now (use --error-limit=0 to see all errors)".to_owned()
-            } else {
-                "too many errors emitted, stopping now (use /errorlimit:0 to see all errors)".to_owned()
-            });
-        }
-        return Err(bald_error::resolution(errors.join("\n")));
     }
     if force {
         // These undefined references originate in options, so an object's
@@ -85,14 +85,147 @@ pub fn report<'a>(
         let mut missing: Vec<_> = missing.into_iter().collect();
         missing.sort_unstable();
         for name in missing {
-            warnings.push(
-                bald_pe_names::undefined_symbol(name, Some("<root>"), prepared.i386, gnu && prepared.demangle).into(),
-            );
+            warnings
+                .push(bald_pe_names::undefined_symbol(name, "\n>>> referenced by <root>", prepared.spelling).into());
             symbols.unresolved.insert(name);
             symbols.absolutes.insert(name, 0);
         }
     }
     Ok(())
+}
+
+/// The error a GNU link fails with when `failed`, which applying its
+/// relocations returned, is an undefined name: one for every name live
+/// sections refer to and nothing defines, not only the first.
+#[cold]
+pub fn explain<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    prepared: &Prepared<'a>,
+    (symbols, imports): (&Symbols<'a>, &ImportAddresses),
+    (mingw, error_limit): (bool, (usize, bool)),
+    failed: anyhow::Error,
+) -> anyhow::Error {
+    if bald_error::category_in(&failed) != Some(bald_error_core::ErrorKind::SymbolResolution) {
+        return failed;
+    }
+    let found: Vec<Vec<&[u8]>> = par
+        .iter(objects)
+        .enumerate()
+        .map(|(object_index, object)| {
+            let placements = &prepared.placements[object_index];
+            let context = RelocTargetContext {
+                objects,
+                local_rvas: &symbols.local_rvas[object_index],
+                placements,
+                ..symbols.name_context(prepared, imports)
+            };
+            let live = |&section: &usize| {
+                !placements[section].dropped() && !placements[section].folded && !object.is_kept_dwarf(section)
+            };
+            (0..placements.len())
+                .filter(live)
+                .flat_map(|section| object.relocs(section))
+                .filter_map(|reloc| Some((reloc, object.symbols.get(reloc.symbol.index())?)))
+                .filter(|(reloc, symbol)| {
+                    symbol.section_number == 0
+                        && !(mingw && bald_pe_resolve_target::absent_symbol(object, symbol, placements))
+                        && resolve_target(object, symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err()
+                })
+                .map(|(_, symbol)| object.symbol_name(symbol))
+                .collect()
+        })
+        .collect();
+    let mut seen = FxHashSet::default();
+    let missing: Vec<_> = (found.into_iter().enumerate())
+        .flat_map(|(object, names)| names.into_iter().map(move |name| (name, object)))
+        .filter(|&(name, _)| seen.insert(name))
+        .collect();
+    if missing.is_empty() { failed } else { failure(par, objects, prepared, missing, true, error_limit) }
+}
+
+/// The error for undefined names, each with an object that names it.
+#[cold]
+fn failure<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    prepared: &Prepared<'a>,
+    mut missing: Vec<(&'a [u8], usize)>,
+    gnu: bool,
+    error_limit: (usize, bool),
+) -> anyhow::Error {
+    // One past the limit, so that `failure` still says there are more.
+    if error_limit.0 != 0 {
+        missing.truncate(error_limit.0.saturating_add(1));
+    }
+    let uses = uses(par, objects, prepared, &missing, gnu);
+    bald_pe_locations::failure(messages(objects, prepared, &missing, &uses), error_limit)
+}
+
+/// Where each undefined name is used.
+#[cold]
+fn uses<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    prepared: &Prepared<'a>,
+    missing: &[(&'a [u8], usize)],
+    gnu: bool,
+) -> Vec<References> {
+    let wanted: FxHashMap<&[u8], usize> = missing.iter().enumerate().map(|(at, &(name, _))| (name, at)).collect();
+    let found: Vec<FxHashMap<usize, References>> = par
+        .iter(objects)
+        .enumerate()
+        .map(|(object_index, object)| {
+            let named: FxHashMap<usize, usize> = (object.symbols.iter().enumerate())
+                .filter(|(_, symbol)| symbol.section_number == 0)
+                .filter_map(|(index, symbol)| Some((index, *wanted.get(object.symbol_name(symbol))?)))
+                .collect();
+            let mut references: FxHashMap<usize, References> = FxHashMap::default();
+            if named.is_empty() {
+                return references;
+            }
+            for (section, placement) in prepared.placements[object_index].iter().enumerate() {
+                // GNU ld says nothing of what it collected.
+                if placement.dropped() && (gnu || !placement.collected())
+                    || object.section_name_at(section).starts_with(b".debug")
+                {
+                    continue;
+                }
+                for reloc in object.relocs(section) {
+                    if let Some(&at) = named.get(&reloc.symbol.index()) {
+                        let site = Site { section, offset: reloc.virtual_address };
+                        references.entry(at).or_default().push(object_index, site);
+                    }
+                }
+            }
+            references
+        })
+        .collect();
+    let mut references: Vec<References> = missing.iter().map(|_| References::default()).collect();
+    for object in found {
+        for (at, uses) in object {
+            references[at].append(uses);
+        }
+    }
+    references
+}
+
+/// What to say about each undefined name, given its uses.
+#[cold]
+fn messages<'a>(
+    objects: &'a [CoffObject<'a>],
+    prepared: &Prepared<'a>,
+    missing: &[(&'a [u8], usize)],
+    uses: &[References],
+) -> Vec<String> {
+    let spelling = prepared.spelling;
+    let locations = Locations::new(objects, spelling);
+    (missing.iter().zip(uses))
+        .map(|(&(name, object), references)| {
+            let uses = locations.referenced_by(references, &objects[object].name);
+            bald_pe_names::undefined_symbol(name, &uses, spelling)
+        })
+        .collect()
 }
 
 /// Each unresolved target with the first object referencing it, in input

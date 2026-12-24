@@ -399,6 +399,9 @@ pub struct State {
     pub lex_warnings: Vec<String>,
     /// Active INCLUDE nesting, shared by nested parsers.
     pub include_depth: usize,
+    /// INCLUDEd files read so far. Files that each include the next one twice
+    /// are read 2^depth times.
+    pub included: usize,
     /// The `TARGET` in force for the files INPUT and GROUP name next.
     pub input_target: InputTarget,
     /// The last `ENTRY(symbol)`, at top level or inside SECTIONS, where GNU
@@ -549,11 +552,27 @@ impl<'a> Parser<'a> {
         let n = rest.len().min(24);
         let near = String::from_utf8_lossy(&rest[..n]);
         let near = near.split('\n').next().unwrap_or("");
-        if near.is_empty() {
+        if rest.trim_ascii().is_empty() {
             format!("at line {line}, at end of script")
+        } else if near.is_empty() {
+            format!("at line {line}, at end of line")
         } else {
             format!("at line {line}, near `{near}`")
         }
+    }
+
+    /// The error for `command`, which starts at `start` and names no command.
+    pub fn unknown_command(&mut self, command: &str, start: usize) -> bald_error::Diagnostic {
+        self.pos = start;
+        format!("unknown script command `{command}` {}", self.here()).into()
+    }
+
+    /// The text of `range` after as many line breaks as come before it, for
+    /// its own parser to count lines from the script's start.
+    pub fn on_its_lines(&self, range: std::ops::Range<usize>) -> Vec<u8> {
+        let mut text: Vec<u8> = self.src[..range.start].iter().copied().filter(|&byte| byte == b'\n').collect();
+        text.extend_from_slice(&self.src[range]);
+        text
     }
 
     /// A pattern-mode word: a filename glob, a section glob, or a keyword.
@@ -877,7 +896,11 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         let s = &self.src[start..self.pos];
-        self.expect("\"")?;
+        if self.pos == self.src.len() {
+            self.pos = start - 1;
+            return Err(self.expected("a closing `\"`"));
+        }
+        self.pos += 1;
         Ok(s)
     }
 }

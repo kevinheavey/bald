@@ -180,3 +180,43 @@ fn absolute_tls_offsets_stay_the_same_in_both_symbol_tables() {
         }
     }
 }
+
+/// LLD 23 refuses an object that defines the GOT base ("cannot redefine linker
+/// defined symbol '_GLOBAL_OFFSET_TABLE_'"). GNU ld allows it in a
+/// position-dependent executable; it makes the GOT and `.dynamic` of a PIE or
+/// library first and calls either base symbol a multiple definition.
+#[test]
+fn an_object_cannot_redefine_the_linkers_table_bases() {
+    bald_test_support_host_tools::skip_unless!(cfg!(target_arch = "x86_64") && available("clang"));
+    let t = TestDir::new();
+    let definition = |file: &str, name: &str, bind: &str| {
+        object(&t, file, &format!("{START}.data\n.{bind} {name}\n{name}: .quad 1\n"))
+    };
+    let got = definition("g.s", "_GLOBAL_OFFSET_TABLE_", "globl");
+    let weak = definition("w.s", "_GLOBAL_OFFSET_TABLE_", "weak");
+    let dynamic = definition("d.s", "_DYNAMIC", "globl");
+    let toc = definition("t.s", ".TOC.", "globl");
+    for flags in [&[][..], &["-pie"], &["-shared"]] {
+        for (path, name) in [(&got, "g.o"), (&weak, "w.o")] {
+            let wanted = format!("{name} cannot redefine linker defined symbol '_GLOBAL_OFFSET_TABLE_'");
+            failure(&link(&t, true, &[path], flags), &wanted);
+        }
+        success(&link(&t, true, &[&dynamic], flags));
+        success(&link(&t, false, &[&weak], flags));
+        for lld in [false, true] {
+            success(&link(&t, lld, &[&toc], flags));
+        }
+        for (path, name) in [(&got, "_GLOBAL_OFFSET_TABLE_"), (&dynamic, "_DYNAMIC")] {
+            let out = link(&t, false, &[path], flags);
+            if flags.is_empty() {
+                success(&out);
+            } else {
+                failure(&out, &format!("multiple definition of `{name}'"));
+                success(&link(&t, false, &[path], &[flags[0], "-z", "muldefs"]));
+            }
+        }
+    }
+    for lld in [false, true] {
+        success(&link(&t, lld, &[&got], &["-r"]));
+    }
+}

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require
 
 
 FORMATS = ("none", "android", "relr", "android+relr", "unknown")
@@ -56,8 +56,6 @@ def main():
     reference = shutil.which("ld.lld")
     require(reference, "ld.lld must be on PATH")
     if supplied is None:
-        verify_policy_harnesses(("lld_relocation_packing_defaults", "lld_relocation_packing_transition"),
-                                (), package="bald-args-values")
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

@@ -20,7 +20,7 @@ const OBJECT: &str = ".section .text,\"ax\"\n.globl _start\n_start: .long 0\n\
 .section .data,\"aw\"\n.long 0x44\n.section .note.GNU-stack,\"\",@progbits\n";
 
 fn fixture() -> Option<(TestDir, PathBuf)> {
-    let mut t = TestDir::x86_64_quiet()?;
+    let mut t = TestDir::x86_64()?;
     let object = t.object("o.s", OBJECT);
     Some((t, object))
 }
@@ -213,6 +213,7 @@ fn orphans_do_not_follow_sections_that_only_reserve_space() {
 #[test]
 fn riscv_code_padding_is_zeros() {
     if !elf_x86_64_host() || Command::new("riscv64-linux-gnu-as").arg("--version").output().is_err() {
+        eprintln!("skipping: needs riscv64-linux-gnu-as and an x86-64 host");
         return;
     }
     let t = TestDir::new();

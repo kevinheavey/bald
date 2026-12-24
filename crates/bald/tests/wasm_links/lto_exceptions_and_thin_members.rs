@@ -120,6 +120,31 @@ fn thin_archive_bitcode_chooses_the_lto_release() {
     }
 }
 
+/// LLVM 23 gives the functions of a module identifiers that an older
+/// release's bitcode lacks. Leaving out such a module's copy of an inline
+/// function, which another object defines first, writes its summary again.
+#[test]
+fn older_bitcode_loses_its_copy_of_an_inline_function() {
+    skip_unless!(lto_helper());
+    let Some(t) = W::new() else { return };
+    let Some(newer) = clang_at_least(crate::harness::clang_major() + 1) else { return };
+    let twice = "template<class T> __attribute__((noinline)) T twice(T x){ return x * 2; }\n";
+    let first =
+        format!("{twice}extern \"C\" int other(int); extern \"C\" int run(int x){{ return twice(x) + other(x); }}");
+    let second = format!("{twice}extern \"C\" int other(int x){{ return twice(x) + 1; }}");
+    for mode in ["-flto", "-flto=thin"] {
+        let flags = ["--target=wasm32-unknown-unknown", "-O1", mode];
+        let first = t.compile_with(&newer, "inline_first.cpp", &first, &flags);
+        let second = t.compile("inline_second.cpp", &second, &flags);
+        for objects in [[&first, &second], [&second, &first]] {
+            for linker in [BALD, LLD] {
+                let out = t.link(&objects, &["--export=run"], linker);
+                assert_eq!(execute_with(&out, "e.run(10)", "{}"), 41, "{linker:?} {mode}");
+            }
+        }
+    }
+}
+
 /// An explicit `-mllvm -relocation-model` decides LTO's code model, as in
 /// wasm-ld: a partial link made PIC with it can go into a shared library.
 #[test]

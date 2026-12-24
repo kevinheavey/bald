@@ -14,7 +14,7 @@ import struct
 import subprocess
 import tempfile
 
-from link_reference_tools import require, run
+from link_reference_tools import require, run, verdicts
 from system_link import Bench, CXX, SORT, START, WORK, compile_all, programs
 from system_link_scripts import ASSIGN, KINDS, SEGMENTS, SPAN, VALUES, default, like_gnu
 
@@ -99,27 +99,37 @@ class Image:
 class Damage:
     """One good file, and changed copies that the comparison must reject."""
 
-    copies = ThreadPoolExecutor(4)
+    pool = ThreadPoolExecutor(4)
     results = []
+    made = []
+    tool = None
 
     def __init__(self, check, path, args, who):
         self.image, self.check, self.args, self.who, self.path = Image(path), check, args, who, path
         check(path, args)
+        self.waiting = []
+        self.made.append(self)
 
     def reject(self, what, changes, reason="link-reference: "):
         data = bytearray(self.image.data)
         for at, new in changes:
             data[at:at+len(new)] = new
         require(data != self.image.data, (self.who, what, "no damage"))
-        self.results.append(self.copies.submit(self.rejected, len(self.results), what, data, reason))
+        self.waiting.append((what, data, reason))
+        if len(self.waiting) == 16:
+            self.submit()
 
-    def rejected(self, number, what, data, reason):
-        bad = self.path.with_name(f"{self.path.name}.{number}")
-        bad.write_bytes(data)
-        p = subprocess.run(self.check(bad, self.args, command=True), text=True, capture_output=True, timeout=180)
-        bad.unlink()
-        require(p.returncode == 1 and reason in p.stderr and "unsupported" not in p.stderr,
-                (str(self.path), what, reason, p.returncode, p.stdout, p.stderr))
+    def submit(self):
+        """Compare the copies so far with one plan."""
+        if self.waiting:
+            self.results.append(self.pool.submit(self.rejected, self.waiting))
+            self.waiting = []
+
+    def rejected(self, copies):
+        found = verdicts(self.tool, self.path, self.image.data, [data for _, data, _ in copies], self.check(None, self.args, command=True))
+        for (what, _, reason), text in zip(copies, found, strict=True):
+            require(text is not None and reason in text and "unsupported" not in text, (str(self.path), what, reason, text))
+        return len(copies)
 
     def flip(self, what, at, reason="link-reference: "):
         self.reject(what, [(at, bytes([self.image.data[at] ^ 1]))], reason)
@@ -243,6 +253,10 @@ def glibc(who, bench, check, where):
     d.reject("size of thread-local storage", [(tls+40, struct.pack("<Q", i.word(tls+40)+64))])
     d.reject("entry point", [(24, struct.pack("<Q", i.value("main")))])
     code = next(p for p in i.headers if struct.unpack_from("<II", i.data, p) == (1, 5))
+    data = next(p for p in i.headers if struct.unpack_from("<II", i.data, p) == (1, 6))
+    d.reject("executable data", [(data+4, b"\x07")], "a segment is writable and executable")
+    meta = next(p for p in i.headers if struct.unpack_from("<II", i.data, p) == (1, 4))
+    d.reject("unreadable segment", [(meta+4, b"\x01")])
     d.reject("writable code", [(code+4, b"\x07")], "unmapped or writable code")
 
     # The whole of puts and stdio after the collection of unused sections.
@@ -555,12 +569,18 @@ def stacks(who, bench, check, where):
         run(bench.linkers[who], *args)
         check(out, args)
         i = Image(out)
+        if "x" in note:
+            Damage(check, out, args, who).flip("no executable stack for an object that asks", i.header(0x6474e551)+4, "program headers")
+            # An option wins over the notes.
+            run(bench.linkers[who], *args, "-z", "noexecstack")
+            check(out, args, failure="program headers")
+            check(out, [*args, "-z", "noexecstack"])
         if "x" in note or not any(i.word(p, 4) == 0x6474e551 for p in i.headers):
             continue
         d = Damage(check, out, args, who)
         at = i.header(0x6474e551)
-        d.flip("executable stack without a note that asks", at+4, "program headers")
         if note:
+            d.flip("executable stack without a note that asks", at+4, "program headers")
             d.reject("no header for the stack", [(at, bytes(4))], "program headers")
 
 
@@ -613,7 +633,7 @@ def main():
     parser.add_argument("--only", default="", help="run the cases with this text in their name")
     options = parser.parse_args()
     bench = Bench(str(options.reference.resolve()), str(options.bald.resolve()))
-    tool = options.reference.resolve().with_name("LinkReferenceCompare")
+    tool = Damage.tool = options.reference.resolve().with_name("LinkReferenceCompare")
 
     def program(where, who, cc, sources, flags, ld, script=None):
         ours = bench
@@ -627,8 +647,8 @@ def main():
 
     def checker(who):
         def check(path, args, failure=None, command=False):
-            line = [tool, path, *args, *flavor(who)]
-            return line if command else run(*line, failure=failure, timeout=180)
+            line = [*args, *flavor(who)]
+            return line if command else run(tool, path, *line, failure=failure, timeout=180)
         return check
 
     cases = [(name, program, case, ()) for name, *case, _ in programs(options.clang) if "static" in name]
@@ -650,9 +670,10 @@ def main():
                     jobs.append(pool.submit(f, who, bench, checker(who), *extra, where))
         for job in jobs:
             job.result()
-        for result in Damage.results:
-            result.result()
-    print(f"compared {len(jobs)} static programs or groups, and rejected {len(Damage.results)} damaged files")
+        for damage in Damage.made:
+            damage.submit()
+        damaged = sum(result.result() for result in Damage.results)
+    print(f"compared {len(jobs)} static programs or groups, and rejected {damaged} damaged files")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-undefined-references.workspace = true
 bald-eh-field.workspace = true
 bald-eh-frame-policy.workspace = true
 bald-got-types.workspace = true

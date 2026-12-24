@@ -85,6 +85,46 @@ fn folded_functions_and_strings_keep_the_strictest_live_alignment() {
     }
 }
 
+/// Functions that fold keep the alignment of each, also when their sections
+/// are equally aligned and only the offsets there tell which needs more, or
+/// when the more aligned section holds the less aligned function.
+#[test]
+fn folded_functions_of_equally_aligned_sections_keep_the_strictest_alignment() {
+    skip_unless!(have_tools());
+    let t = Md::new();
+    for arch in ["arm64", "x86_64"] {
+        let (ret, body) = if arch == "arm64" { ("ret", "mov w0,#42\nret") } else { ("nop;nop;nop;ret", "nop;hlt;ret") };
+        // Each function's name, the alignment of its section and its own.
+        let object = |name: &str, section: u32, own: u32| {
+            t.compile(
+                &["clang", "-target", &format!("{arch}-apple-macos11")],
+                &format!("{arch}_{name}_{section}_{own}.s"),
+                &format!(
+                    ".text\n.p2align {section}\n.globl _start_{name}\n.private_extern _{name}\n_start_{name}: {ret}\n\
+                     .p2align {own}\n_{name}:\n{body}\n.subsections_via_symbols\n"
+                ),
+                &[],
+            )
+        };
+        for (low, high) in [((5, 2), (5, 5)), ((5, 3), (5, 4)), ((5, 2), (4, 4)), ((3, 3), (5, 2))] {
+            let objects = [object("low", low.0, low.1), object("high", high.0, high.1)];
+            for reverse in [false, true] {
+                let mut inputs = [objects[0].as_path(), &objects[1]];
+                if reverse {
+                    inputs.reverse();
+                }
+                for mode in ["--icf=all", "-O1"] {
+                    let image = t.link_ok(&inputs, &["-dylib", mode, "-u", "_low", "-u", "_high"]);
+                    let address = sym_addr(&image, "_high");
+                    let what = format!("{arch} {low:?} {high:?} {mode} reverse={reverse}");
+                    assert_eq!(address, sym_addr(&image, "_low"), "{what}: functions did not fold");
+                    assert_eq!(address % (1 << low.1.max(high.1)), 0, "{what}: alignment lost at {address:#x}");
+                }
+            }
+        }
+    }
+}
+
 /// Read the address an ARM64 ADRP/ADD pair actually computes.
 fn icf_address(image: &Path, symbol: &str) -> u64 {
     let address = sym_addr(image, symbol);
@@ -147,7 +187,7 @@ fn icf_relocation_targets_follow_overridden_weak_definitions() {
 
 #[test]
 fn icf_relocation_addends_are_constants_rather_than_atom_ids() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     // Addends 1 and 2 happen to name the two identical leading code atoms
     // when misread as section ordinals. They must remain distinct values.
     let mut source = String::from(".text\n.globl _p,_q\n_p:\nmov w0,#11\nret\n_q:\nmov w0,#11\nret\n");
@@ -172,7 +212,7 @@ fn icf_relocation_addends_are_constants_rather_than_atom_ids() {
 
 #[test]
 fn icf_relocation_absolute_symbols_compare_by_value() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let objects: Vec<_> = [("a", 11), ("b", 42), ("c", 11)]
         .into_iter()
         .map(|(name, value)| {
@@ -927,7 +967,7 @@ fn make_section_relative(path: &Path, name: &[u8], field: u64) {
 /// the functions holding them must not fold.
 #[test]
 fn icf_section_relative_pointers_compare_their_target_offsets() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = |name: &str, pad: usize| {
         let pad = "mov x0, #77\nret\n".repeat(pad);
         let path = t.compile(

@@ -26,6 +26,7 @@ pub fn link<'a>(
         }
     }
     check_position_independence(opts, objects, active, defs)?;
+    check_segments(opts, objects, active, &features)?;
     let plan = bald_wasm_partial_plan::plan(opts, objects, active, defs, features)?;
     let placed = if opts.record_patch {
         use bald_wasm_incr_snapshot::record::{Spot, place_mapped};
@@ -71,6 +72,28 @@ pub fn link<'a>(
         bald_wasm_output::output::Linked::new(bald_wasm_partial_emit::emit(par, opts, active, roots, plan)?);
     linked.placed = placed;
     Ok(linked)
+}
+
+/// wasm-ld checks the features TLS needs, and, unless `-O0` is given, that
+/// strings end in a null, for `-r` as for a final link.
+fn check_segments(
+    opts: &Options,
+    objects: &[Object<'_>],
+    active: &[bool],
+    features: &std::collections::BTreeSet<String>,
+) -> Result<()> {
+    let mut tls = false;
+    for (object, _) in objects.iter().zip(active).filter(|(_, active)| **active) {
+        for (di, data) in object.data.iter().enumerate().filter(|(_, data)| !data.discarded) {
+            tls |= data.tls;
+            ensure!(
+                opts.module.optimize == 0 || !object.mergeable(di) || data.bytes.last() == Some(&0),
+                "unterminated mergeable string in {}",
+                member(&object.name)
+            );
+        }
+    }
+    if tls { bald_wasm_features::features::check_tls(opts, features) } else { Ok(()) }
 }
 
 /// As in wasm-ld, `-r --shared` admits no absolute table index or memory

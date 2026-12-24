@@ -124,9 +124,9 @@ impl Proof {
         // so (rebuilt Debug libraries run to hundreds of MiB) cost more than
         // the patch's own preparation.
         let retained = (!request.retry_archive_selection).then(|| bald_relink_artifact::load(par, cache)).flatten();
-        let map_files: Vec<_> = request.map_files().collect();
+        let map_files: Vec<_> = request.map_files().map(Path::to_path_buf).collect();
         let restorable = |path: &Path| {
-            map_files.contains(&path)
+            map_files.iter().any(|map| map == path)
                 || std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
         };
         let maps = if let Some(data) =
@@ -135,7 +135,8 @@ impl Proof {
             sealed = true;
             data
         } else if intact {
-            let captured = capture(&requested, cache.cache_path()?, &map_files).unwrap_or_default();
+            let optional = request.optional_outputs();
+            let captured = capture(&requested, cache.cache_path()?, &map_files, &optional).unwrap_or_default();
             if output_proof(&requested)? != current {
                 return None;
             }
@@ -176,6 +177,21 @@ impl Proof {
             SideOutputProof::Captured
         };
         Some(Self { status, sides, maps, args_hash, rewritten: false })
+    }
+
+    fn save(&self, cache: CacheRead<'_>) -> bool {
+        proof_path(cache).is_some_and(|path| save_bytes(&path, &self.sides.proof()).is_some())
+    }
+
+    /// Bring the side outputs up to the image's time, as a full link does:
+    /// a build system links for ever if its PDB is older than an input. An
+    /// import library keeps its time, for what links against it, while its
+    /// contents hold. Whether any changed.
+    fn renew(&mut self, request: &LinkRequest<'_, '_>) -> Option<bool> {
+        let image = bald_output_stat::stat_output(request.output())?.identity.mtime_ns;
+        let implib = request.options.out_implib.clone().or_else(|| request.default_implib());
+        let mut outputs = request.cache_side_outputs().into_iter().filter(|path| Some(path) != implib.as_ref());
+        outputs.try_fold(false, |renewed, path| Some(self.sides.renew(&path, image)? || renewed))
     }
 
     /// Stage side outputs from the verified generation before publication.
@@ -259,7 +275,8 @@ impl PublishedArtifacts<'_, '_, '_> {
             && (matches!(proof.status, SideOutputProof::Empty)
                 || matches!(update, Update::Null) && matches!(proof.status, SideOutputProof::Sealed))
         {
-            return (true, None);
+            let renewed = proof.renew(request);
+            return (renewed.is_some_and(|renewed| !renewed || proof.save(cache)), None);
         }
         let mut valid = true;
         if let SideOutputProof::Restore(restore) = &proof.status {
@@ -282,9 +299,10 @@ impl PublishedArtifacts<'_, '_, '_> {
                 }
             }
         }
+        let renewed = proof.renew(request);
         // A failed refresh must not publish identities captured before replay
         // (which may legitimately describe a then-missing map).
-        if !valid {
+        if !valid || renewed.is_none() {
             return (false, None);
         }
         // Replacing image bytes does not change untouched side identities.
@@ -292,8 +310,9 @@ impl PublishedArtifacts<'_, '_, '_> {
         if matches!(proof.status, SideOutputProof::Restore(_) | SideOutputProof::Reseal)
             || matches!(update, Update::Pdb)
             || proof.rewritten
+            || renewed == Some(true)
         {
-            valid = proof_path(cache).is_some_and(|p| save_bytes(&p, &proof.sides.proof()).is_some());
+            valid = proof.save(cache);
         }
         let pending = (valid && !proof.maps.is_empty())
             .then(|| {
@@ -337,16 +356,23 @@ pub fn forget(context: &bald_input_load::InputContext<'_>) {
     bald_relink_artifact::forget(context);
 }
 
+/// The file at `path`, less its change time: publication renames it.
+fn written(path: &Path) -> Option<[u64; 4]> {
+    let (_, id) = bald_input_cache_io::stat_path(path)?;
+    Some([id.size, id.mtime_ns, id.inode, id.device])
+}
+
 /// Capture the full link's maps and side identities once its outputs are
 /// committed. That waits for the build's release: hashing every input for
 /// the manifest took Debug clang's link 0.17 s. The manifest still reads
 /// the bytes this link mapped, so an input rebuilt since cannot pass for
-/// what was linked.
+/// what was linked, and a side output deleted or changed since the link
+/// wrote it is not this link's: it leaves no proof.
 pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_>, request: &LinkRequest<'_, '_>) {
     if !context.cache_read().is_enabled() {
         return;
     }
-    let paths = request.cache_side_outputs();
+    let (paths, optional) = (request.cache_side_outputs(), request.optional_outputs());
     if paths.is_empty() {
         return;
     }
@@ -361,19 +387,20 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
     let maps: Vec<_> = request.map_files().map(Path::to_path_buf).collect();
     let args_hash = bald_input_cache_state::args_identity(cache.read()).map(|a| a.args_hash());
     let cache_path = cache.cache_path().map(Path::to_path_buf);
+    let before: Vec<_> = paths.iter().map(|path| written(&request.output_transaction.resolve(path))).collect();
     // Deferred jobs run only after a commit, before the cache consumes the
     // input notes the manifest is made of.
     context.defer_before_cache(move |par, context| {
         let record = || -> Option<()> {
-            let manifest = bald_relink_artifact::input_manifest(par, context.cache_read());
+            let manifest = bald_relink_artifact::record_manifest(par, context);
             let proof = output_proof(&paths)?;
+            if !paths.iter().map(|path| written(path)).eq(before) {
+                return None;
+            }
             let payload = args_hash.and_then(|args| {
                 cache_path
                     .as_deref()
-                    .and_then(|base| {
-                        let maps: Vec<&Path> = maps.iter().map(PathBuf::as_path).collect();
-                        capture(&paths, base, &maps)
-                    })
+                    .and_then(|base| capture(&paths, base, &maps, &optional))
                     .and_then(|m| encode(&m, args))
             });
             if output_proof(&paths)? != proof {

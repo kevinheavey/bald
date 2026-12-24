@@ -45,7 +45,8 @@ impl<'input> NativeInput<'input> {
 
     pub fn metadata(&self, session: &Session) -> Result<&ModuleMetadata> {
         if self.metadata.get().is_none() {
-            let metadata = Module::parse_metadata(&session.lib, self.bytes)?.metadata();
+            let mut metadata = Module::parse_metadata(&session.lib, self.bytes)?.metadata();
+            order_references(&mut metadata.symbols, self.bytes);
             // Metadata access is single-threaded, just like the owning session.
             let _ = self.metadata.set(metadata);
         }
@@ -102,6 +103,26 @@ impl<'input> NativeInput<'input> {
         }
         Ok(())
     }
+}
+
+/// libLTO lists a module's references in hash order. Archive members load in
+/// the order references ask for them, so take the module's own order, as LLD
+/// does, from the bitcode's symbol table. Definitions stay ahead of them.
+fn order_references(symbols: &mut [(Vec<u8>, u32)], bytes: &[u8]) {
+    let undefined = |flags: u32| {
+        matches!(flags & LTO_SYMBOL_DEFINITION_MASK, LTO_SYMBOL_DEFINITION_UNDEFINED | LTO_SYMBOL_DEFINITION_WEAKUNDEF)
+    };
+    if symbols.iter().filter(|(_, flags)| undefined(*flags)).nth(1).is_none() {
+        return;
+    }
+    let Some(table) = bald_llvm_irsymtab::linker_symbols(bytes) else { return };
+    let mut places = std::collections::HashMap::with_capacity(table.len());
+    for (place, (name, _)) in table.into_iter().enumerate() {
+        places.entry(name).or_insert(place + 1);
+    }
+    symbols.sort_by_cached_key(|(name, flags)| {
+        if undefined(*flags) { places.get(name.as_slice()).copied().unwrap_or(usize::MAX) } else { 0 }
+    });
 }
 
 /// A single selected set of native bitcode inputs.

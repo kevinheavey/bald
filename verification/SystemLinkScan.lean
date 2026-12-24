@@ -1,4 +1,5 @@
 import SystemLinkLive
+import CoreLinkLoop
 
 /-! Decide how each reference is satisfied: by a fixed address, a GOT
 or PLT entry, a copy of library data or a relocation left to the loader.
@@ -57,19 +58,29 @@ structure Copy where
 
 /-- Whether an option names the symbol for export. -/
 def listed (o : Options) (name : String) : Bool :=
-  o.patterns.any (·.test (letters (splitVersion name).1))
+  -- Convert the name once, and only if there is something to compare it with.
+  !o.patterns.isEmpty &&
+    let name := letters (splitVersion name).1
+    o.patterns.any (·.test name)
 
-/-- Library symbols that the executable has to publish, whether to
-satisfy a reference or to take the place of a library definition. A version
-kept for old programs is neither. -/
-def mentioned (r : Resolved) : HashSet String :=
-  r.libraries.foldl (fun set l => l.symbols.foldl (fun set s =>
-    if s.defined && s.hidden then set else set.insert s.name) set) {}
+/-- The names that a library symbol has for a program. A program publishes its definition of such a name, whether to
+satisfy a reference or to take the place of the library's definition. A version
+kept for old programs only stands for the same version here. LLD also looks for the default version by both names. -/
+def SharedSymbol.mentions (lld : Bool) (s : SharedSymbol) : List String :=
+  if s.defined && !s.hidden then if lld then [s.name,s.wanted] else [s.name] else [s.wanted]
+
+/-- A library around the program knows this name. -/
+def Resolved.Known (r : Resolved) (lld : Bool) (n : String) : Prop :=
+  ∃ lib, (lib ∈ r.libraries ∨ lib ∈ r.outside) ∧ ∃ s ∈ lib.symbols, n ∈ s.mentions lld
+
+/-- All such names. -/
+def mentioned (lld : Bool) (r : Resolved) : HashSet String :=
+  .ofList ((r.libraries.toList ++ r.outside).flatMap fun l => l.symbols.toList.flatMap (·.mentions lld))
 
 /-- Regular definitions in the dynamic symbol table. -/
 def exported (o : Options) (l : Linkage) : List Key :=
   if o.static then [] else
-  let used := mentioned l.source
+  let used := mentioned o.lazy l.source
   (List.range l.source.globals.size).filter fun k =>
     let g := l.source.globals[k]!
     (g.visibility == 0 || g.visibility == 3) &&
@@ -77,10 +88,12 @@ def exported (o : Options) (l : Linkage) : List Key :=
         | .inside .. | .absolute _ | .layout _ => true
         | _ => false) &&
       -- `x@@V` has one row, under its plain name.
-      (!g.name.contains '@' || match l.definition k with
+      (!CoreLink.Split.has g.name '@' || match l.definition k with
         | some (_,s) => s.name == g.name
         | none => true) &&
-      (o.kind == .shared || o.exportDynamic || used.contains (splitVersion g.name).1 ||
+      (o.kind == .shared || o.exportDynamic || used.contains g.name ||
+        -- For GNU ld, `x@@V` also answers to `x@V`.
+        !o.lazy && ((l.definition k).any fun (_,s) => (definedNames s.name).any used.contains) ||
         o.exportData && !((l.definition k).any fun (_,s) => s.kind == 2 || s.kind == 10) || listed o g.name)
 
 structure Plan where
@@ -165,7 +178,7 @@ def threadLocal (k : Key) : Bool :=
 /-- What a reference adds to the plan. Reading a plan and changing it are
 separate steps, so that its tables can grow in place: one copy for each
 relocation would make a large link quadratic. -/
-private inductive Need where
+inductive Need where
   | slot (s : Slot) (k : Key)
   | call (k : Key)
   /-- Every use of a local indirect function refers to its PLT entry. -/
@@ -174,7 +187,7 @@ private inductive Need where
   | copy (c : Copy)
   | field (a : Action)
 
-private def addSlot (s : Slot) (k : Key) : Plan :=
+def addSlot (s : Slot) (k : Key) : Plan :=
   let k := if s == .module then 0 else k
   if p.slotAt.contains (s,k) then p else
     let word := p.words
@@ -185,13 +198,13 @@ private def addSlot (s : Slot) (k : Key) : Plan :=
 Otherwise SPARC uses a GOT entry, as the loader calls resolvers wrongly for a distance. -/
 def distant (k : Key) : Bool := p.machine.distant && p.canonical.contains k
 
-private def addCall (k : Key) : Plan :=
+def addCall (k : Key) : Plan :=
   if p.calls.contains k then p else {p with calls := p.calls.push k}
 
-private def addResolver (k : Key) : Plan :=
+def addResolver (k : Key) : Plan :=
   if !p.indirect k || p.resolvers.contains k then p else {p with resolvers := p.resolvers.push k}
 
-private def add : Need → Plan
+def add : Need → Plan
   | .slot s k => p.addSlot s k
   | .call k => p.addCall k
   | .resolver k => p.addResolver k
@@ -201,7 +214,7 @@ private def add : Need → Plan
     {p with copyAt := p.copyAt.insert (c.library,c.value) i, copies := p.copies.push c}
   | .field a => {p with fields := p.fields.push a}
 
-private def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
+def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
   let lib := p.link.source.libraries[l]!
   let s := lib.symbols[i]!
   if p.copyAt.contains (l,s.value) then return []
@@ -212,71 +225,71 @@ private def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
   -- Library sections align their data. Without its section, the address
   -- itself bounds the alignment that its users can rely on.
   let align := (List.range 7).foldl (fun a n => if s.value % 2^n == 0 then 2^n else a) 1
+  let longest := (same.filter fun x => x.size > s.size).foldl (init := k) fun best x =>
+    match p.link.source.index[x.request]? with
+    | some j => match p.link.source.globals[j]!.owner with
+      | .shared m n => if m == l && lib.symbols[n]!.value == s.value && lib.symbols[n]!.size > ((p.libraryRow best).map (·.size)).getD 0
+          then j else best
+      | _ => best
+    | none => best
   let c : Copy := {library := l, value := s.value, size := same.foldl (fun n x => max n x.size) 0, align
-                   readonly := lib.readonly.any fun (a,b) => a ≤ s.value && s.value < b, key := k}
+                   readonly := lib.readonly.any fun (a,b) => a ≤ s.value && s.value < b, key := longest}
   return [.copy c]
 
 /-- Code or read-only data holds the address of a name bound by the
 loader. Give it a fixed address inside the executable. -/
-private def fix (what : String) (k : Key) : Result (List Need) := do
-  require (!p.shared) s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
+def fix (what : Unit → String) (k : Key) : Result (List Need) := do
+  require (!p.shared) s!"{what ()} cannot refer to {p.label k}, recompile with -fPIC"
   match p.place k with
   | .shared l i =>
     let kind := p.link.source.libraries[l]!.symbols[i]!.kind
-    require (kind != 10 || !p.machine.distant) s!"{what} cannot hold the address of the indirect function {p.label k}, recompile with -fPIC"
+    require (kind != 10 || !p.machine.distant) s!"{what ()} cannot hold the address of the indirect function {p.label k}, recompile with -fPIC"
     if kind == 2 || kind == 10 then return [.call k,.canonical k]
     p.needCopy l i k
   | _ =>
-    require (!p.options.kind.pic) s!"{what} cannot refer to undefined {p.label k}, recompile with -fPIC"
+    require (!p.options.kind.pic) s!"{what ()} cannot refer to undefined {p.label k}, recompile with -fPIC"
     return []
 
-private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) := do
-  if p.machine.marker r.code then return []
-  let file := p.link.source.files[a.file]!
-  let some rule := p.machine.rule r.code | throw s!"{file.path}: unsupported relocation type {r.code} in {a.data.name}"
-  let k := p.link.key a.file r.symbol
-  let what := s!"{file.path}: relocation type {r.code} in {a.data.name}"
-  require (r.offset+rule.width ≤ a.data.size) s!"{what} is outside the section"
+/-- The symbol of a relocation is one that the output has. -/
+def checkTarget (file : ObjectFile) (what : Unit → String) (k : Key) : Result Unit := do
   let place := p.place k
   if p.link.isGlobal k then
     let g := p.link.source.globals[k]!
     if place == .missing then
-      require (!g.strong || (p.shared && !p.options.defs && g.visibility == 0))
+      -- Another file can supply a plain name later, but a version comes from a library of this link.
+      require (!(p.shared && g.name.contains '@') && (!g.strong || (p.shared && !p.options.defs && g.visibility == 0)))
         s!"{file.path}: undefined reference to `{g.name}'"
     if let .shared l _ := place then
       require (g.visibility == 0) s!"{file.path}: hidden symbol {g.name} is defined in {p.link.source.libraries[l]!.path}"
   if let .inside f n _ := place then
     require (!p.link.source.dropped[f]!.contains n && p.link.source.files[f]!.sections[n]!.alloc)
-      s!"{what} refers to {p.label k} in a discarded section"
-  if place != .missing && rule.value != .size && rule.value.slot != some .module then
-    require (rule.value.tls == p.threadLocal k) s!"{what} disagrees about whether {p.label k} is thread-local"
+      s!"{what ()} refers to {p.label k} in a discarded section"
+
+/-- What a relocation needs that has no GOT entry. -/
+def direct (atom : Nat) (a : Atom) (r : Reloc) (rule : Rule) (what : Unit → String) (k : Key) : Result (List Need) := do
   let dynamic := p.dynamic k
-  if let some s := rule.value.slot then
-    if let .slotAddress _ := rule.value then
-      require (!p.options.kind.pic) s!"{what} is not position-independent, recompile with -fPIC"
-    return [.resolver k,.slot s k]
-  if rule.value == .difference then
-    -- Both labels must move together or not at all. The second is local.
-    require (!dynamic && p.moves k == p.moves (p.link.key a.file (r.less.getD 0)))
-      s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
-    let some j := r.less | throw s!"{what} lacks its second label"
-    if let .inside f n _ := p.place (p.link.key a.file j) then
-      require (!p.link.source.dropped[f]!.contains n) s!"{what} refers to a discarded section"
-    return []
   let own := Need.resolver k
   match rule.value with
+  | .difference =>
+    -- Both labels must move together or not at all. The second is local.
+    require (!dynamic && p.moves k == p.moves (p.link.key a.file (r.less.getD 0)))
+      s!"{what ()} cannot refer to {p.label k}, recompile with -fPIC"
+    let some j := r.less | throw s!"{what ()} lacks its second label"
+    if let .inside f n _ := p.place (p.link.key a.file j) then
+      require (!p.link.source.dropped[f]!.contains n) s!"{what ()} refers to a discarded section"
+    return []
   | .branch | .branchFromTable => return if dynamic then [own,.call k] else [own]
   | .tableRelative => return [own]
   | .size =>
-    require (!(dynamic && p.shared)) s!"{what} needs the size of {p.label k} at run time"
+    require (!(dynamic && p.shared)) s!"{what ()} needs the size of {p.label k} at run time"
     return [own]
   | .templateOffset | .threadOffset =>
-    require (!dynamic) s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
-    require (rule.value == .templateOffset || !p.shared) s!"{what} is not allowed in a shared object"
+    require (!dynamic) s!"{what ()} cannot refer to {p.label k}, recompile with -fPIC"
+    require (rule.value == .templateOffset || !p.shared) s!"{what ()} is not allowed in a shared object"
     return [own]
   | .relative | .fromTable | .pageRelative _ | .pageOffset | .pageRest _ =>
     if dynamic then return own :: (← p.fix what k)
-    require (!p.options.kind.pic || p.moves k) s!"{what} cannot refer to the fixed address of {p.label k}"
+    require (!p.options.kind.pic || p.moves k) s!"{what ()} cannot refer to the fixed address of {p.label k}"
     return [own]
   | .address =>
     let field := fun (request : LoaderRequest) (symbol : Option Key) (addend : Amount) =>
@@ -284,13 +297,30 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) 
     if dynamic then
       if rule.pointer p.machine.word && a.data.writes then return field .pointer (some k) (.constant r.addend)
       -- The address of a PLT entry or copy still moves with the image.
-      require (!p.options.kind.pic) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
+      require (!p.options.kind.pic) s!"{what ()} cannot hold the address of {p.label k}, recompile with -fPIC"
       return own :: (← p.fix what k)
     if !p.moves k then return [own]
-    require (rule.pointer p.machine.word) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
-    require a.data.writes s!"{what} needs a run-time relocation in read-only storage"
+    require (rule.pointer p.machine.word) s!"{what ()} cannot hold the address of {p.label k}, recompile with -fPIC"
+    require a.data.writes s!"{what ()} needs a run-time relocation in read-only storage"
     return field .relative none (.address k r.addend)
-  | _ => throw s!"{what} is not supported here"
+  | _ => throw s!"{what ()} is not supported here"
+
+def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) := do
+  if p.machine.marker r.code then return []
+  let file := p.link.source.files[a.file]!
+  let some rule := p.machine.rule r.code | throw s!"{file.path}: unsupported relocation type {r.code} in {a.data.name}"
+  let k := p.link.key a.file r.symbol
+  let what := fun (_ : Unit) => s!"{file.path}: relocation type {r.code} in {a.data.name}"
+  require (r.offset+rule.width ≤ a.data.size) s!"{what ()} is outside the section"
+  p.checkTarget file what k
+  require (p.place k == .missing || rule.value == .size || rule.value.slot == some .module || rule.value.tls == p.threadLocal k)
+    s!"{what ()} disagrees about whether {p.label k} is thread-local"
+  match rule.value.slot with
+  | some s =>
+    if let .slotAddress _ := rule.value then
+      require (!p.options.kind.pic) s!"{what ()} is not position-independent, recompile with -fPIC"
+    return [.resolver k,.slot s k]
+  | none => p.direct atom a r rule what k
 
 def scan (options : Options) (link : Linkage) (atoms : Array Atom) : Result Plan := do
   let mut p : Plan := {options, link, atoms}
@@ -302,6 +332,45 @@ def scan (options : Options) (link : Linkage) (atoms : Array Atom) : Result Plan
       let needs ← p.relocation i a r
       p := needs.foldl add p
   return p
+
+private theorem add_same (p : Plan) (n : Need) :
+    (p.add n).options = p.options ∧ (p.add n).link = p.link ∧ (p.add n).atoms = p.atoms := by
+  cases n <;> simp only [add,addSlot,addCall,addResolver] <;> repeat' split
+  all_goals first | exact ⟨rfl,rfl,rfl⟩ | simp
+
+private theorem adds_same (ns : List Need) (p : Plan) :
+    (ns.foldl add p).options = p.options ∧ (ns.foldl add p).link = p.link ∧ (ns.foldl add p).atoms = p.atoms := by
+  induction ns generalizing p with
+  | nil => exact ⟨rfl,rfl,rfl⟩
+  | cons n ns ih =>
+    obtain ⟨a,b,c⟩ := ih (p.add n)
+    obtain ⟨d,e,f⟩ := add_same p n
+    exact ⟨a.trans d,b.trans e,c.trans f⟩
+
+/-- A plan is about the link and the sections that it was made for. -/
+theorem scan_same {o : Options} {l : Linkage} {atoms : Array Atom} {p : Plan} (ok : scan o l atoms = .ok p) :
+    p.options = o ∧ p.link = l ∧ p.atoms = atoms := by
+  let Same := fun (p : Plan) => p.options = o ∧ p.link = l ∧ p.atoms = atoms
+  unfold scan at ok
+  obtain ⟨q,first,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨r,second,ok⟩ := CoreLink.bind_ok.mp ok
+  cases ok
+  have q_ : Same q := by
+    refine CoreLink.loop_ok (P := fun _ p => Same p) first ⟨rfl,rfl,rfl⟩ fun _ k _ p s _ h ok => ?_
+    cases ok
+    obtain ⟨a,b,c⟩ := add_same p (.resolver k)
+    exact ⟨_,rfl,a.trans h.1,b.trans h.2.1,c.trans h.2.2⟩
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range'] at second
+  refine CoreLink.loop_ok (P := fun _ p => Same p) second q_ fun _ i _ p s _ h ok => ?_
+  obtain ⟨t,inner,ok⟩ := CoreLink.bind_ok.mp ok
+  cases ok
+  refine ⟨_,rfl,?_⟩
+  rw [← Array.forIn_toList] at inner
+  refine CoreLink.loop_ok (P := fun _ p => Same p) inner h fun _ r _ p s _ h ok => ?_
+  obtain ⟨ns,_,ok⟩ := CoreLink.bind_ok.mp ok
+  cases ok
+  obtain ⟨a,b,c⟩ := adds_same ns p
+  exact ⟨_,rfl,a.trans h.1,b.trans h.2.1,c.trans h.2.2⟩
 
 /-- The words that the linker stores in a GOT entry, and the
 relocations which complete it at run time. Thread-local storage of the
@@ -335,7 +404,7 @@ def resolutions : Array Action :=
 loaders do not expect them there. -/
 def lateResolvers : Bool := ![.power,.loongarch,.arm,.sh,.sparc,.ppc32].contains p.machine || p.options.static
 
-/-- Everything in the main relocation table, relative ones first. -/
+/-- Everything in the main relocation table: relative ones first, and those that can run a resolver last. -/
 def actions : Array Action :=
   let table := p.slots.flatMap fun (s,k,n) => (p.entry s k n).2.toArray
   let copies := p.copies.mapIdx fun i c => Action.mk (.copy i) .copy (some c.key) .zero
@@ -344,7 +413,9 @@ def actions : Array Action :=
     if p.distant k then Action.mk (.jump i) .jump (some k) (.entry i)
     else ⟨.jump i,if p.machine.distant then .slot else .jump,some k,.zero⟩
   let all := if p.machine.eager then all ++ calls else all
-  all.filter (·.request == .relative) ++ all.filter (·.request != .relative) ++
+  -- A resolver can read data that the loader has to fill first.
+  let resolves := fun (a : Action) => a.symbol.any fun k => p.kind k == 10
+  all.filter (·.request == .relative) ++ all.filter (fun a => a.request != .relative && !resolves a) ++ all.filter resolves ++
     if p.lateResolvers then #[] else p.resolutions
 
 /-- The PLT relocations follow the entries. Indirect functions come

@@ -52,7 +52,7 @@ enum Comparison {
 
 fn features(static_link: bool, comparison: Comparison) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static CPU features: static glibc development files unavailable");
+        eprintln!("skipping: static CPU features: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -220,7 +220,7 @@ int main(int argc,char **argv) {
 
 fn ifunc_isa(static_link: bool, mask: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static IFUNC CPU selection: static glibc development files unavailable");
+        eprintln!("skipping: static IFUNC CPU selection: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();

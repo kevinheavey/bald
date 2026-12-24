@@ -11,6 +11,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_test_support_fuzz::{Rng, checked, root, run, symlink, which};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use serde_json::Value;
 
@@ -309,8 +310,7 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
     };
     for tool in tools {
         if which(tool).is_none() {
-            println!("skipping: {tool} not found");
-            return Ok(true);
+            nothing_checked(format!("{tool} not found"));
         }
     }
     let budget = positional.first().map(|s| s.parse::<f64>()).transpose()?.unwrap_or_default();

@@ -64,7 +64,7 @@ The following recipes supplement the [mutation catalog](../scripts/kani-mutation
 and [composition catalog](../scripts/kani-compositions.tsv). Each edit is
 independent. Use `cargo kani -Z stubbing -p PACKAGE --harness NAME` on a
 clean copy of the frozen revision and again with that change. Select
-`--tests` for the automatic image base, X17 and X19. The catalog
+`--tests` for the automatic image base and X19. The catalog
 runner selects the appropriate target for its own cases.
 
 The [Mach-O stub proof](../verification/aeneas/MachoStubReach.lean) covers
@@ -79,7 +79,7 @@ outcomes.
 | 50faaf81b1 | `StubPages` and `StubDelta` in the [Lean mutations](../scripts/crates-aeneas-macho-mutations.tsv) | Convert addresses to signed integers before subtracting them |
 | 9680acd6bd | `automatic_bases_fit_their_field_for_any_start` | Remove the low 32-bit mask on i386 |
 | 2564c840a7 | `BracketInnerLib` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Allocate an ordinal for GNU `StartLib` inside an existing group |
-| 3cfb355188 | `X17` | Consider only the current edits when deciding whether a name is still wanted |
+| 3cfb355188 | [holds_exact](../verification/aeneas/RecordedUses.lean) | Consider only the current edits when deciding whether a name is still wanted |
 | 260df97560 | `backward_branch_survives_group_insertion` | Return after the first scan regardless of the group's own bytes exceeding slack. This differs from the separate X19 mutation |
 | 0d301371cf | `PE2.direct` | Suppress direct routing when a thunk is reserved |
 | bf9fbee8c1 | `growth_preserves_start_kind_and_overflow_index_or_declines` | Allow shifted index 32767 |
@@ -98,7 +98,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 559efca463 | Partial | X44 checks that two symbolic file expansions give the same stored arguments as a fresh pass under the final quoting policy |
 | c0e4723029 | Partial | X46–X47 compare placement to whole-name ordering and recover every byte after the first separator |
 | b2a5fe632e | Partial | X45 checks progress and the committed bytes of a short-page write. This is a related fault injection at the copy boundary. The public transition now rejects unaligned limits |
-| 51df698201 | Partial | The X48 mutation removes the search through other unchanged objects. A surviving call then fails to keep its target live |
+| 51df698201 | Partial | The [walk proof](../verification/aeneas/BrokenChain.lean) rejects removing the search through other unchanged objects. A surviving call then fails to keep its target live |
 | 9e2f8c0545 | Partial | The X49 mutation forgets the last shortened call. Alignment refuses a layout it could have repaired |
 | bb6c12a072 | Partial | The X50 mutation trusts the small pre-growth span. The planner discards a branch that will need a thunk |
 | e124118346 | Partial | The X51 mutation considers only pending references. A strong undefined signature then fails to extract its provider |
@@ -111,9 +111,9 @@ and an expected assertion failure. All bounds below are part of the result.
 | a61b38dd22 | Partial | X92–X93 catch the reader rejecting valid GNU v4 records and the rewriter treating the two layout bytes as alignment factors |
 | 451cbb9252 | Gap | X95–X96 catch placing the PIC stack after data and omitting heap alignment when only a reference requests it |
 | 5a250810ee | Gap | X97 detects a merged intermediate boundary taking the reserved slot for LLD's final CANTUNWIND row |
-| 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99 checks that only the sections consumed by a successful plan are dropped |
+| 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99, now the [SframeRetired](../verification/aeneas/SframeRetired.lean) proof, checks that only the sections consumed by a successful plan are dropped |
 | 146c135559 | Partial | X101 detects the old unaligned Mach-O string table after both indirect symbols and a caller-supplied reservation |
-| 91d7ea35ce | Gap | X102–X103 catch the explicit maximum PE function padding count collapsing to the default at parse time or when the driver selects the amount |
+| 91d7ea35ce | Gap | [PePadding](../verification/aeneas/PePadding.lean) and [PeFunctionPadding](../verification/aeneas/PeFunctionPadding.lean) catch the explicit maximum PE function padding count collapsing to the default at parse time or when the driver selects the amount |
 | e32095b596 | Partial | A native test catches a temporary guard changing attributes on a source name that may have been reused after rename |
 | 2469b071d4 | Gap | X107 catches a second removal after rollback when the failed link used a redirected output |
 | cd85b67fd4 | Gap | X108 detects eager Wasm symbol lookups on type indices that may exceed the symbol count |
@@ -122,7 +122,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 418de39cda | Gap | X111 catches rollback of modified bytes even when metadata and change time match |
 | 615b1e9e73 | Gap | X112 detects stale TLS section alignments in encoded ELF headers after placement |
 | f55c37a1f0 | Gap | X113 detects reserved growth bytes published as Mach-O section contents |
-| 0c7bf76617 | Gap | X114 catches dropping explicit SECTIONS directives under GNU defaults |
+| 0c7bf76617 | Gap | [PeDefinitions](../verification/aeneas/PeDefinitions.lean) catches dropping explicit SECTIONS directives under GNU defaults |
 | 92c0e6498b | Gap | X115 detects a PE SECTION sentinel counting the relocation section twice |
 | 5f974a8855 | Gap | X116 detects GNU garbage collection losing an ordinary object definition requested with `-u` |
 | 1e58cda0e2 | Partial | X117 detects loss of the LLVMgold index list option for a regular partition |
@@ -130,7 +130,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | deb69eaf69 | Gap | X119 detects a Wasm definition moving twice when new and old positions coincide |
 | 009ce8d0cf | Gap | X120 detects a mismatched memory width accepted during a lazy Wasm member scan |
 | 8d9e175e04 | Gap | X121 catches Gold sending a separate `-R` file operand to the runtime search path |
-| b4938e5a51 | Gap | X122 catches a GNU section ASSERT that adds the section base to the location counter twice |
+| b4938e5a51 | Gap | X122, now the [SectionAssert](../verification/aeneas/SectionAssert.lean) proof, catches a GNU section ASSERT that adds the section base to the location counter twice |
 | 415742323c | Gap | X123 catches growth of a Mach-O unwind table beyond its advertised size |
 | 3e0677519c | Gap | X124 detects a missing Natvis dependency note when hashing the file failed |
 | af3803d1dc | Gap | X125 detects a DSO reference keeping a hidden GNU IR definition externally visible |
@@ -179,7 +179,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 11362691e1 | Partial | X196 catches an explicit Wasm table displacing the implicit call target at index zero |
 | cfa78535b3 | Gap | X197 catches stale debug ranges when an unchanged object regains a live section |
 | 9f55df78a7 | Partial | X198 catches dropping an unchanged caller when a rebuilt archive is absent from the link list |
-| bc8e614b99 | Gap | X213 catches splitting MinGW LLD names at colons by checking all output ranges in order |
+| bc8e614b99 | Gap | [PeExclusions](../verification/aeneas/PeExclusions.lean) catches splitting MinGW LLD names at colons for operands of any length |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
@@ -238,8 +238,9 @@ temporary crates without changing the checkout.
 
 ## Corrections to the original sample
 
-[X209 and X210](kani-compositions.md#revisiting-the-final-five-entries)
-verify the current page-size and map-output policies. Accepting invalid
+[X209](kani-compositions.md#revisiting-the-final-five-entries) and
+[MapDispatch](../verification/aeneas/MapDispatch.lean) verify the current
+page-size and map-output policies. Accepting invalid
 page sizes would introduce a new bug. Treating GNU map-file failures as
 nonfatal would reinstate behavior superseded by the reference linker.
 Neither is the selected historical fault.
@@ -289,7 +290,7 @@ Neither is the selected historical fault.
 | [08d6f0a876](https://github.com/kevinheavey/bald/commit/08d6f0a87675589e3619546d3aafe32977048def) | Discard unrooted script frames before marking debug sections | GC closure checks do not observe the order of the frame sweep and debug marking |
 | [66351526a3](https://github.com/kevinheavey/bald/commit/66351526a3a5204820b3af65c35775d0d7cb7d81) | Relocating growing COFF sections preserves order between lower and higher suffixes | The fits proof handles a run in isolation and omits the final placement across all namespaces |
 | [caca613ff7](https://github.com/kevinheavey/bald/commit/caca613ff7c44af678b803439934a4395635d856) | Ordered private PE code contributions survive re-placement | Ordered row geometry alone cannot establish survival after reflow |
-| [68283788d6](https://github.com/kevinheavey/bald/commit/68283788d672190b7dfd7c97d4342ba4e8eba53a) | Replace an absent ELF owner with a strong definition or the earliest selected weak provider | `unique_owner_step_agrees_with_full_link_binding` checks `select_owner` but not elect ordering weak candidates |
+| [68283788d6](https://github.com/kevinheavey/bald/commit/68283788d672190b7dfd7c97d4342ba4e8eba53a) | Replace an absent ELF owner with a strong definition or the earliest selected weak provider | `CopyOwners.owner_exact` (Lean) covers `select_owner` but not elect ordering weak candidates |
 | [6c57e443a3](https://github.com/kevinheavey/bald/commit/6c57e443a3ed0799d00e4e90229244866520b616) | Rescuing a section below a changed root must preserve its live descendants | `a_relaid_entry_keeps_the_weak_call_to_the_moved_callee` substitutes the rescue verdict and misses `Reach::walk` propagation |
 | [462e3a84cc](https://github.com/kevinheavey/bald/commit/462e3a84ccdce1cfb4890de2b3cebc4b247d3f48) | Lazy ELF patches must preserve every supported CREL relocation field | CREL decoding proofs omit build collecting the preserved byte ranges |
 

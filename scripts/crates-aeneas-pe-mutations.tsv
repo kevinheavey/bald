@@ -83,3 +83,72 @@ UnwindHandler	pe-incr-unwinds	src/lib.rs	1 << 20	1 << 21	some [(16, some 64, fal
 HandOrdinary	pe-lto-support	src/lib.rs	if thin.index_only.enabled() {	if !thin.index_only.enabled() {	[some (false, none, true), some (true, some 7, true)]	[some (true, some 7, true), some (false, none, true)]	IndexingOnly	adapter_exact
 HandObject	pe-lto-support	src/lib.rs	options.native_object = thin.native_object.clone();	options.native_object = options.native_object.take();	[some (false, none, true), some (true, some 7, true)]	[some (false, none, true), some (true, none, true)]	IndexingOnly	adapter_exact
 HandQuestion	pe-lto-support	src/lib.rs	is_some_and(|thin| thin.index_only.enabled())	is_some_and(|thin| !thin.index_only.enabled())	[some false, some true]	[some true, some false]	IndexingOnly	index_only_exact
+PDB1	pdb-msf-write	src/write.rs	if residue == 0 { 1 } else { block_size.get() - residue + 1 }	if residue == 0 { 1 } else { block_size.get() - residue + 2 }	some (some (some 510, some 528, 17), 529)	some (some (some 510, some 527, 17), 528)	PageRuns	allocate_exact
+PDB1Small	pdb-msf-write	src/write.rs	blocks.page(*next);	blocks.page(next.saturating_add(1));	some (some (some 511, some 515, 3), 516)	some (some (some 512, some 516, 3), 516)	PageRuns	allocate_exact
+FormatDirectory	pdb-msf-write	src/write.rs	if directory_blocks > block_size as u64 / 4 {	if directory_blocks > block_size as u64 / 2 {	some (some 8192)	some (some 4096)	PageFormat	format_exact
+FormatPairs	pdb-msf-write	src/write.rs	4 + payload + 2 * extra_fpm_pairs	4 + payload + extra_fpm_pairs	some (some 8192)	some (some 4096)	PageFormat	format_exact
+FormatAbsent	pdb-msf-write	src/write.rs	size >= u32::MAX as usize	size > u32::MAX as usize	some none	some (some 8192)	PageFormat	format_exact
+MapTail	pdb-msf-write	src/write.rs	u8::MAX << tail	u8::MAX >> tail	some [(3, 0), (4, 252), (6, 0), (7, 252)]	some [(3, 0), (4, 63), (6, 0), (7, 63)]	PageMaps	marks_exact
+MapSecond	pdb-msf-write	src/write.rs	(interval * block_size + slot) * block_size	(interval * block_size + slot + slot / 2) * block_size	some [(3, 0), (6, 0)]	some [(3, 0), (9, 0)]	PageMaps	marks_exact
+MapInterval	pdb-msf-write	src/write.rs	(block_count - interval * span).min(span)	block_count.min(span)	some [(3, 0), (4, 0), (5, 0), (6, 0), (7, 0), (8, 0), (12, 254), (15, 254)]	some [(3, 0), (4, 0), (5, 0), (6, 0), (7, 0), (8, 0), (12, 0), (13, 0), (14, 0), (15, 0), (16, 0), (17, 0)]	PageMaps	marks_exact
+PE3	pe-pseudo-reloc	src/lib.rs	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	(some (some true, [7, 255, 15, 0, 64, 9], [(8196, 3)]), some (some false, [7, 255, 255, 255, 255, 9], []))	(some (some false, [7, 255, 255, 255, 255, 9], []), some (some true, [7, 255, 15, 0, 64, 9], [(8196, 3)]))	PseudoField	narrow_exact
+PE3Emit	pe-pseudo-reloc	src/lib.rs	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	some (some true, [7, 255, 15, 0, 64, 9], [(8196, 3)])	some (some true, [7, 255, 15, 0, 64, 9], [(4096, 3)])	PseudoField	narrow_exact
+PseudoAbsolute	pe-pseudo-reloc	src/lib.rs	if input.target_absolute	if input.target_absolute && input.target_rva == 0	some (some false, [7, 255, 255, 255, 255, 9], [])	some (some true, [7, 255, 15, 0, 64, 9], [(8196, 3)])	PseudoField	narrow_exact
+WidthEdge	pe-write-validate	src/lib.rs	if value > u64::from(u32::MAX) {	if value > u64::from(u32::MAX) + 1 {	some (some 4294967296)	some none	HeaderWidths	wide_exact
+WidthMachine	pe-write-validate	src/lib.rs	if opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {	if opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_I386 {	(some (some 4294967297), some none)	(some none, some (some 4294967297))	HeaderWidths	wide_exact
+WidthField	pe-write-validate	src/lib.rs	("/STACK commit", opts.stack_commit)	("/STACK commit", opts.stack_reserve)	some (some 4294967298)	some (some 4294967297)	HeaderWidths	wide_exact
+HeaderStack	pe-write-headers	src/lib.rs	put32(file, opt + 76, narrow(image.stack_commit)?);	put32(file, opt + 76, narrow(image.stack_reserve)?);	some [11, 12, 13, 14]	some [11, 11, 13, 14]	HeaderParts	memory_run
+HeaderHeap	pe-write-headers	src/lib.rs	put64(file, opt + 88, image.heap_reserve);	put64(file, opt + 88, image.heap_commit);	some [11, 12, 13, 14]	some [11, 12, 14, 14]	HeaderParts	memory_run
+HeaderVersion	pe-write-headers	src/lib.rs	put16(file, opt + 48, image.subsystem_version.0);	put16(file, opt + 48, image.version.0);	some [6, 1, 2, 3, 10, 4, 3]	some [6, 1, 2, 3, 2, 4, 3]	HeaderFields	options_run
+HeaderFlags	pe-write-headers	src/lib.rs	if image.nx_compat { 0x0100 }	if image.nx_compat { 0x0200 }	some [34, 320]	some [34, 576]	HeaderFields	options_run
+HeaderReloc	pe-write-headers	src/lib.rs	put_directory(file, dd + 5 * 8, encoded.reloc);	put_directory(file, dd + 4 * 8, encoded.reloc);	some [18446744073709551615, 20480, 12]	some [51539628032, 4294967295, 4294967295]	HeaderParts	directories_run
+HeaderPlace	pe-write-headers	src/lib.rs	stub.len().next_multiple_of(8)	stub.len().next_multiple_of(16)	some [72, 17744]	some [80, 0]	HeaderEncode	offset_run
+FlagsSize	pe-write-headers	src/lib.rs	size as usize >= offset + 2	size as usize >= offset	some (true, [])	some (false, [(55, 1), (56, 2)])	LoadFlags	flags_exact
+FlagsPlace	pe-write-headers	src/lib.rs	if pe32 { 0x36 } else { 0x4e }	if pe32 { 0x36 } else { 0x4c }	some (false, [(79, 1), (80, 2)])	some (false, [(77, 1), (78, 2)])	LoadFlags	flags_exact
+IndexStale	codeview-reindex	src/lib.rs	scratch[..words].fill(0);	scratch[..words / 2].fill(0);	some true	some false	IndexCheck	check_exact
+IndexRange	codeview-reindex	src/lib.rs	if at >= count {	if at > count {	some false	some true	IndexCheck	check_exact
+IndexWord	codeview-reindex	src/lib.rs	1u32 << (at % 32)	1u32 << (at % 31)	some true	some false	IndexCheck	check_exact
+RefSpace	codeview-reindex	src/lib.rs	mapping[usize::from(r.space == Space::Id)]	mapping[usize::from(r.space == Space::Type)]	some (some [4105, 4103])	some none	ReferenceRewrite	rewrite_exact
+RefTwice	codeview-reindex	src/lib.rs	bald_binary_read::read_u32_le(record, at)	bald_binary_read::read_u32_le(out, at)	some (some [4097, 4096])	some (some [4105, 4096])	ReferenceRewrite	rewrite_exact
+RefGone	codeview-reindex	src/lib.rs	return Err("baseline dependency disappeared");	continue;	some none	some (some [4096, 4097])	ReferenceRewrite	rewrite_exact
+OrderedAlign	pe-incr-ordered-state	src/lib.rs	|| alignment > 8192	|| alignment > 16384	some none	some (some 1)	OrderedDecode	finish_run
+OrderedSum	pe-incr-ordered-state	src/lib.rs	offset.checked_add(len).is_none()	offset.checked_add(len >> 1).is_none()	some none	some (some 1)	OrderedDecode	finish_run
+OrderedKind	pe-incr-ordered-state	src/lib.rs	|| group(&name) != Some(id)	|| group(&name) == Some(id)	some none	some (some 1)	OrderedDecode	finish_run
+OrderedEnd	pe-incr-ordered-state	src/lib.rs	c.is_done().then_some(rows)	Some(rows)	some none	some (some 1)	OrderedDecode	rows_run
+OrderedCount	pe-incr-ordered-state	src/lib.rs	for _ in 0..c.count::<48>()? {	for _ in 0..c.count::<64>()? {	some (some 1)	some none	OrderedDecode	decode_exact
+OrderedTwice	pe-incr-ordered-state	src/lib.rs	all(|w| w[0].0 < w[1].0)	all(|w| w[0].0 <= w[1].0)	some none	some (some 1)	OrderedRows	checked_run
+OrderedField	pe-incr-ordered-state	src/lib.rs	[row.owner, row.ordinal, row.output, row.alignment]	[row.ordinal, row.owner, row.output, row.alignment]	some [1, 0, 0, 0, 2, 0, 0, 0]	some [2, 0, 0, 0, 1, 0, 0, 0]	OrderedRows	encode_exact
+TakePad	pe-incr-gaps	src/lib.rs	let start = base.next_multiple_of(align);	let start = base;	some (none, [(8, 16)], 0)	some (some (16, 8), [], 0)	GapTake	take_exact
+TakeRest	pe-incr-gaps	src/lib.rs	off: start + capacity - rva	off: base + capacity - rva	some (some (16, 16), [(32, 16)], 1)	some (some (16, 16), [(24, 16)], 1)	GapTake	take_exact
+TakeGrow	pe-incr-gaps	src/lib.rs	{ size / 4 }	{ size / 2 }	some (some (0, 320), [(320, 80)], 1)	some (some (0, 384), [(384, 16)], 1)	GapTake	take_exact
+TakeSmall	pe-incr-gaps	src/lib.rs	if size < 256	if size <= 256	some (some (0, 320), [(320, 80)], 1)	some (some (0, 256), [(256, 144)], 1)	GapTake	take_exact
+TakeExact	pe-incr-gaps	src/lib.rs	if start + capacity < end {	if start + capacity <= end {	some (some (0, 32), [], 0)	some (some (0, 32), [(32, 0)], 1)	GapTake	take_exact
+CopyRun	pdb-msf-write	src/write.rs	blocks[end] == blocks[end - 1] + 1	blocks[end] > blocks[end - 1]	some [1, 2, 0, 0, 3, 4, 5, 0, 0, 0]	some [1, 2, 3, 4, 5, 0, 0, 0, 0, 0]	MsfCopy	stream_run
+CopyFirst	pdb-msf-write	src/write.rs	chunk = &stream[first * block_size..	chunk = &stream[first..	some [1, 2, 0, 0, 3, 4, 5, 0, 0, 0]	some [1, 2, 0, 0, 2, 3, 4, 5, 0, 0]	MsfCopy	stream_run
+FrontList	pdb-msf-write	src/write.rs	3 * block_size + i * 4, block	3 * block_size + i * 2, block	some [4, 0, 0, 0, 5, 0, 0, 0]	some [4, 0, 5, 0, 0, 0, 0, 0]	MsfFront	front_exact
+FrontFree	pdb-msf-write	src/write.rs	interval += block_size;	interval += 8 * block_size;	some [255, 255]	some [0, 0]	MsfFront	front_exact
+DirectorySizes	pdb-msf-write	src/write.rs	push32(&mut directory, size);	push32(&mut directory, size.div_ceil(512));	some [2, 700, 0, 4, 5]	some [2, 2, 0, 4, 5]	MsfCopy	directory_run
+ReadPages	pdb-msf	src/msf.rs	let mut at = 4 + streams_count * 4;	let mut at = 8 + streams_count * 4;	some (some [some (514, [4, 5]), some (0, [])])	some none	MsfRead	streams_exact
+ReadLimit	pdb-msf	src/msf.rs	(block as usize) < blocks	(block as usize) <= blocks	some none	some (some [some (1, [7])])	MsfRead	read_back
+ReadTail	pdb-msf	src/msf.rs	at == directory.len()	at <= directory.len()	some none	some (some [some (1, [4])])	MsfRead	read_back
+GatherPlace	pdb-msf	src/msf.rs	let at = page as usize * block_size;	let at = page as usize * block_size - (size - left);	some [17, 17, 18, 19]	some [17, 17, 17, 17]	MsfRead	gather_exact
+ReadWord	pdb-msf	codeview-types:src/lib.rs	bald_binary_read::read_u32_le(b, at)	bald_binary_read::read_u32_le(b, at + 1)	some (some [some (514, [4, 5]), some (0, [])])	some none	MsfRead	streams_exact
+ReadClaims	pdb-msf	src/msf.rs	let mut unclaimed = blocks;	let mut unclaimed = blocks / 7;	some (some [some (514, [4, 5]), some (0, [])])	some none	MsfRead	streams_exact
+PE1	pe-reloc-field	src/lib.rs	let value = target as i64 - site as i64 - 4 -	let value = target as i64 - site as i64 - 5 -	some (4091, [])	some (4090, [])	PeRelocData	write_relative32
+RelocAddress	pe-reloc-field	src/lib.rs	if value < (1i64 << 32) {	if value <= (1i64 << 32) {	none	some (0, [3])	PeRelocData	write_address32
+RelocNegative	pe-reloc-field	src/lib.rs	i128::from(input.target_rva as i64) - i128::from(input.image_base) +	i128::from(input.target_rva) - i128::from(input.image_base) +	some (16, [])	none	PeRelocData	absolute_rva32
+RelocHigh	pe-reloc-field	src/arm64.rs	offset.saturating_add(u64::from((orig >> 10) & 0xfff)) >> 12;	offset >> 12;	some (2432698368, [])	some (2432697344, [])	PeRelocArm	patch_high
+RelocAccess	pe-reloc-field	src/arm64.rs	if offset & ((1u64 << scale) - 1) != 0 {	if offset & ((1u64 << (scale - 1)) - 1) != 0 {	none	some (4181721088, [])	PeRelocArm	patch_access
+RelocBranch	pe-reloc-field	src/arm64.rs	return 0;	return 4;	some (1409318912, [])	some (1409318944, [])	PeRelocArm	branch_addend
+RelocConstant	pe-reloc-field	src/arm64.rs	let value = target >> shift << shift;	let value = target;	some (3531866115, [])	some (3531892899, [])	PeRelocArm	patch_constant
+NullJump	pe-reloc-field	src/forced.rs	opcode == 0xe8 || opcode == 0xe9	opcode == 0xe8 || opcode == 0xea	some true	some false	PeRelocForced	null_call
+ForcedRva	pe-reloc-field	src/forced.rs	IMAGE_REL_ARM64_ADDR32NB => 0u64.wrapping_sub(input.image_base),	IMAGE_REL_ARM64_ADDR32NB => to_null(input, 0),	some 4294963200	some 4294963180	PeRelocForced	apply_unresolved
+DebugAbsolute	pe-reloc-field	src/debug.rs	input.target_rva.wrapping_sub(input.image_base)	input.target_rva	some 8192	some 12288	PeRelocDebug	apply_debug
+ClearedSection	pe-reloc-field	pe-output-field:src/discarded.rs	10 => base_relocs.push((site_rva, BASED_LOW))	10 => base_relocs.push((site_rva, BASED_LOW + 1))	some (305397760, [2])	some (305397760, [3])	PeRelocDiscarded	clear_follows
+ClearedRange	pe-reloc-field	pe-output-field:src/discarded.rs	width >= 4 {	width > 4 {	some (1, [])	some (0, [])	PeRelocDiscarded	clear_follows
+GnuByte	pe-reloc-field	src/gnu.rs	if width == 1 && !fixed && !relative	if width == 1 && fixed && !relative	none	some (16, [])	PeRelocGnu	gnu_follows
+GnuReach	pe-reloc-field	src/gnu.rs	if relative { limit / 2 } else { limit }	if relative { limit / 1 } else { limit }	none	some (128, [])	PeRelocGnu	gnu_follows
+ThunkRange	pe-reloc-field	pe-output-field:src/thunk.rs	(target_rva & 0xfff) as u32	(target_rva & 0xff8) as u32	some [2952790032, 2432717328, 3592356352]	some [2952790032, 2432713232, 3592356352]	PeRelocThunk	range_follows
+ThunkAbsolute	pe-reloc-field	pe-output-field:src/thunk.rs	(value >> 16) << 5	(value >> 15) << 5	some [3532312336, 4070721168, 3592356352]	some [3532312336, 4070870288, 3592356352]	PeRelocThunk	absolute_follows
+ThunkJump	pe-reloc-field	pe-output-field:src/thunk.rs	i128::from(distance) - 5;	i128::from(distance) - 4;	some [233, 11, 0, 0, 0]	some [233, 12, 0, 0, 0]	PeRelocThunk	jump_follows
+BranchFar	pe-reloc-field	pe-output-field:src/lib.rs	(-limit..limit).contains(&value)	(-limit..=limit).contains(&value)	some false	some true	PeRelocArm	branch_fits

@@ -11,7 +11,7 @@ from link_reference_tools import require, run
 
 
 def proposal(root, row, stale):
-    tag, route, path, *runtime = row.split()
+    _, _, tag, route, path, *runtime = row.split()
     snap = Path(path)
     work = root / snap.name
     (work / "inputs").mkdir(parents=True)
@@ -35,11 +35,11 @@ def proposal(root, row, stale):
     return " ".join([tag, route, str(work), *runtime])
 
 
-def check(p, tool, root, records, stale, reasons, tls):
+def check(p, tool, root, records, stale, reasons):
     images = root / "images"
     images.mkdir()
     commands = [proposal(root, row, i in stale) for i, row in enumerate(records)]
-    result = subprocess.run([tool, images, *(["--tls"] if tls else [])],
+    result = subprocess.run([tool, images],
                             input="\n".join(commands)+"\n", capture_output=True, text=True, timeout=300)
     require(result.returncode == 0, result.stderr)
     active = root / "installed"
@@ -47,7 +47,7 @@ def check(p, tool, root, records, stale, reasons, tls):
     recovered = set()
     with chdir(active):
         for i, (row, report) in enumerate(zip(records, result.stdout.splitlines(), strict=True)):
-            snap = Path(row.split()[2])
+            snap = Path(row.split()[4])
             image = images / str(i)
             route, key, *detail = report.split()
             if snap not in p.destinations:
@@ -61,14 +61,14 @@ def check(p, tool, root, records, stale, reasons, tls):
                 # A fresh link in this tree must use the *installed* providers,
                 # which can differ from both original versions of a library.
                 for src in (snap / "inputs").iterdir():
-                    if src.suffix in (".o", ".map"):
+                    if src.suffix in (".o", ".map") or src.name.startswith("ld-linux"):
                         shutil.copyfile(src, src.name)
                 run(*p.commands[snap])
                 Path("new").replace("fresh")
                 require(image.read_bytes() == Path("fresh").read_bytes(), (i, "stale fallback"))
                 recovered.add(i)
             else:
-                expected = out if row.split()[1] == "null" else snap / "warm"
+                expected = out if row.split()[3] == "null" else snap / "warm"
                 require(route == "native" and image.read_bytes() == expected.read_bytes(), (i, report))
             image.replace(out)
             if not dst:
@@ -78,24 +78,23 @@ def check(p, tool, root, records, stale, reasons, tls):
 
 
 def history(p, tool, family):
-    tls = family == "tls"
     with tempfile.TemporaryDirectory(dir=p.root) as temp:
-        check(p, tool, Path(temp), p.records, set(), {}, tls)
+        check(p, tool, Path(temp), p.records, set(), {})
     # Follow each recovery with a real consumer. Exercise stale unused
     # data, a store through overlapping names, the full 64-bit return value
     # and an edited TLS initializer.
     length, stale, reasons = {
-        "ordinary": (14, {5, 12}, {5: "changed caller instructions",
+        "ordinary": (14, {5, 12}, {5: "main.o:(.text): changed caller instructions",
                                     6: "wrong replacement predecessor",
-                                    12: "exported function bodies differ"}),
-        "scalars": (8, {4}, {4: "different data payload", 6: "wrong in-place predecessor"}),
-        "mutable": (14, {4, 12}, {4: "exported function bodies differ",
+                                    12: "main.o:(.text): changed caller instructions"}),
+        "scalars": (8, {4}, {4: "main.o:(.data): changed contents", 6: "wrong in-place predecessor"}),
+        "mutable": (14, {4, 12}, {4: "main.o:(.text): changed caller instructions",
                                    6: "wrong in-place predecessor",
                                    8: "wrong in-place predecessor",
-                                   12: "different data payload"}),
-        "tls": (9, {4}, {4: "different TLS symbols or template"}),
+                                   12: "main.o:(.data): changed contents"}),
+        "tls": (9, {4}, {4: "main.o:(.tdata): changed contents"}),
     }[family]
     with tempfile.TemporaryDirectory(dir=p.root) as temp:
-        check(p, tool, Path(temp), p.records[:length], stale, reasons, tls)
+        check(p, tool, Path(temp), p.records[:length], stale, reasons)
     print(f"Replayed {len(p.records)} {family} proposals and {length} recovery steps, "
           f"including {len(reasons)} sparse repairs")

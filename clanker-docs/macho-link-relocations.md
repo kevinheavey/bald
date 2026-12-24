@@ -44,7 +44,66 @@ image, or can be replaced by dyld. Thread-local loads work the same way.
 These take the `Context` as given. That it matches the layout is for the
 linker's own proof.
 
-## Not covered
+## Bald's own code
+
+[Aeneas](aeneas.md#crates-against-the-reference-linkers) translates
+[`bald-macho-reloc-field`](../crates/bald-macho-reloc-field/src/lib.rs), which computes and
+writes the fields, [`bald-macho-reloc-target`](../crates/bald-macho-reloc-target/src/lib.rs),
+which finds the address of a target, and the iterator of `bald-macho-read` that joins
+records. Lean proves them against the definitions above, with and without overflow checks.
+`bald-macho-reloc` passes the relocations of a section to them and turns a refusal
+into its message.
+
+| Theorem | Rust | Meaning |
+| --- | --- | --- |
+| [`pairs_exact`](../verification/aeneas/MachoRelocPairs.lean) | `paired_relocations` | For any table that `fold` accepts, the iterator gives the same fixups in the same order |
+| [`instruction_symbol`](../verification/aeneas/MachoRelocArm64.lean) | `arm64::apply` | Every instruction type and POINTER_TO_GOT is `apply`, with a cell or relaxed. A call may go to a thunk instead |
+| [`pointer_symbol`, `pointer_section`](../verification/aeneas/MachoRelocSigned.lean) | `arm64::apply` | UNSIGNED and AUTHENTICATED_POINTER. The field holds the address, and dyld's tables have the rest |
+| [`relative_symbol`, `relative_section`](../verification/aeneas/MachoRelocX64Aim.lean) | `x86_64::apply` | Every PC-relative type, also with an immediate after the field, and `movq` relaxed to `leaq` |
+| [`absolute_symbol`, `absolute_section`](../verification/aeneas/MachoRelocX64Aim.lean) | `x86_64::apply` | UNSIGNED |
+| [`arm64_selector`, `x64_selector`](../verification/aeneas/MachoRelocSelector.lean) | both | A call of `_objc_msgSend$...` is a call of a symbol at its stub, which is how the reference defines it |
+| [`difference_symbol`, `difference_section`](../verification/aeneas/MachoRelocDifference.lean) | `difference::store` | A SUBTRACTOR and its UNSIGNED, on both architectures |
+| [`symbol_is`](../verification/aeneas/MachoTargets.lean) | `reloc_target` | A symbol's address is that of the definition that the reference's `home` finds, and Bald refuses a symbol without one |
+| [`section_is`, `start_is`, `literal_is`, `own_is`, `ends_symbols`](../verification/aeneas/MachoTargets.lean) | `bald-macho-reloc-target` | Where a section went and was, when a place in a divided section is refused, and that an unwind record names its own file's copy |
+
+Both sides refuse the same relocations, unless a point below says otherwise. The theorems
+assume what other code ensures:
+
+- Addresses are below 2^62. The reader has checked that a field is in its section and that
+  a record has a legal shape.
+- An instruction is one that its relocation type is for. Neither Bald nor LLD checks all of its opcode.
+- Bald's answers about a symbol are the reference's `Context` (`Symbol` and `Section` in
+  [MachoRelocNames](../verification/aeneas/MachoRelocNames.lean)). `MachoTargets` proves that
+  for the address of S. Cells and stubs are lookups in hash maps.
+- `collect_pointers` in `bald-macho-link-util` refuses a pointer of four bytes in an image that slides, and a
+  signed pointer to a constant. `tls::check` refuses an ordinary reference to a thread-local
+  variable, and the offsets in descriptors are written afterwards.
+
+Bald differs from the reference here, on purpose:
+
+- A GOT or thread-local load with an addend and no cell computes S + A, like LLD.
+  The reference refuses it.
+- `l_str - . + n` can name a string by its distance from the field or from the
+  symbol before it, and the object does not say which. Bald looks for another string only if both readings
+  leave the symbol's own (`value_retargeted`).
+
+These parts have no theorem:
+
+- The loops in `apply_relocs_arm64` and `apply_relocs_x86_64` call Bald's lookups through
+  hash maps, build messages and write thunks through a raw pointer.
+- `symbol_plus`, which finds another string of the object, uses an index that threads
+  build on demand. `within_is` covers its test for the symbol's own string.
+- `dtrace` follows a rule about names, and `arm::apply` is for 32-bit ARM. The reference has neither.
+  [MachoBranch](../verification/aeneas/MachoBranch.lean) covers the ARM branches.
+
+The proofs found three faults, which are fixed:
+
+- A difference from a section to a string looked for the string without taking off
+  the section's address in the object file, and could reach another string.
+- An ADDEND before a pointer was ignored when choosing its string, and was missing from a dyld bind.
+- A signed pointer to an absolute symbol stayed unsigned without an error.
+
+## Not covered by the reference
 
 - **32-bit ARM.** Bald links armv7, but the Lean linker's types are for
   64-bit files.

@@ -48,7 +48,7 @@ def std_fixture(work, env):
     manifest = work / "Cargo.toml"
     manifest.write_text('[workspace]\n[package]\nname = "validator-std"\nversion = "0.1.0"\nedition = "2024"\n')
     (work / "src").mkdir()
-    shutil.copyfile(ROOT / "crates/bald-validate/tests/fixtures/validator-std.rs", work / "src/main.rs")
+    shutil.copyfile(ROOT / "scripts/fixtures/validator-std.rs", work / "src/main.rs")
     subprocess.run(["cargo", "generate-lockfile", "--offline", "--manifest-path", str(manifest)],
                    cwd=ROOT, env=env, check=True, timeout=60)
     return manifest
@@ -99,8 +99,8 @@ def rust_main_controls(args, pin):
                if start <= at < start + entry["size"] and kind == 2 and addend == -4 and symbols[sym]["type"] == 2]
     field, = targets
     return stale_objects(args, manifest, [
-        ("entry opcode", row, text["offset"] + start, "unrelocated byte"),
-        ("entry pointer", row, field, "expected target"),
+        ("entry opcode", row, text["offset"] + start, "changed caller instructions"),
+        ("entry pointer", row, field, "contradiction: "),
     ])
 
 

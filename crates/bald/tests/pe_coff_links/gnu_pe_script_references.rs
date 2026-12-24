@@ -27,7 +27,7 @@ fn names(image: &std::path::Path) -> Vec<String> {
 /// --gc-sections, and loads its archive member.
 #[test]
 fn script_expressions_refer_to_functions() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let start = t.assemble("start", GNU, ".text\n.globl start\nstart: leaq v(%rip), %rax\nret\n");
     let foo = t.assemble("foo", GNU, ".section .text$foo,\"x\"\n.globl foo\nfoo: movl $42, %eax\nret\n");
     t.llvm_ar("libfoo.a", &[&foo]);
@@ -50,7 +50,7 @@ fn script_expressions_refer_to_functions() {
 
 #[test]
 fn keep_names_archive_members_under_gc() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let start = t.assemble("start", GNU, ".text\n.globl start\nstart: ret\n");
     let kept = t.assemble("kept", GNU, ".section .foo,\"w\"\n.long 5\n");
     t.llvm_ar("libkept.a", &[&kept]);
@@ -67,7 +67,7 @@ fn keep_names_archive_members_under_gc() {
 
 #[test]
 fn an_empty_section_still_moves_dot_to_its_address() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let data = t.assemble("data", GNU, ".data\n.globl foo\nfoo: .long 1, 2\n");
     let script = format!("SECTIONS {{ {HEAD} .data BLOCK(__section_alignment__) : {{ *(.data) }} }}");
     let script = write_fixture(t.path("data.ld"), script);
@@ -78,7 +78,7 @@ fn an_empty_section_still_moves_dot_to_its_address() {
 
 #[test]
 fn only_if_constraints_choose_a_section() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let start = t.assemble("start", GNU, ".text\n.globl start\nstart: ret\n");
     let exe = t.path("only.exe");
     for (outputs, expected) in [([".roset", ".rwset"], [".roset", ".rwset"]), ([".set", ".set"], [".set", ".set"])] {
@@ -98,11 +98,10 @@ fn only_if_constraints_choose_a_section() {
     }
 }
 
-/// An image has one place for common symbols: a script that needs two is
-/// refused, and a pattern for a file without any takes none.
+/// A pattern for a file without any common symbols takes none.
 #[test]
 fn commons_go_where_their_own_file_does() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let start = t.assemble("start", GNU, ".text\n.globl start\nstart: leaq cx(%rip), %rax\nret\n");
     let first = t.assemble("first", GNU, ".comm cx,16,3\n");
     let second = t.assemble("second", GNU, ".comm cy,16,3\n");
@@ -121,13 +120,14 @@ fn commons_go_where_their_own_file_does() {
         run(&mut link(pattern, &[&first]));
         assert!(names(&exe).iter().any(|name| name == expected), "{pattern}: {:?}", names(&exe));
     }
-    let error = run_err(&mut link("*first.obj", &[&first, &second]));
-    assert!(error.contains("different output sections"), "{error}");
+    run(&mut link("*first.obj", &[&first, &second]));
+    let both = names(&exe);
+    assert!([".fast", ".bss"].iter().all(|wanted| both.iter().any(|name| name == wanted)), "{both:?}");
 }
 
 #[test]
 fn just_symbols_is_refused() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let start = t.assemble("start", GNU, ".text\n.globl start\nstart: ret\n");
     let mut command = bald("start", &t.path("just.exe"));
     let error = run_err(command.arg("--just-symbols").args([&start, &start]));

@@ -2,14 +2,17 @@
 
 //! The GC mark closure: ordinary edges drained by work stealing, then the
 //! conditional FDE edges re-applied until nothing changes.
+pub mod targets;
+
 use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
 use bald_gc_pre::GcPre;
 use bald_gc_state::{GroupRing, Live};
-use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, expand_live_dependents, live_dependents};
+use bald_gc_unwind::chase::{Rounds, Waiting, chase_waiting, follow_group, follow_shared, settle, waiting_records};
+use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Marks, expand_live_dependents};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_par::Scope;
 use bald_parallel_write::prefetch_read;
-use rayon::iter::ParallelIterator;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
 /// A resolved global edge target. Zero means unresolved; non-zero words pack
 /// an [`InputSectionId`] plus one so the hot table stays one `u64` per entry.
@@ -99,7 +102,9 @@ impl<'a, 'link> GcGraphView<'a, 'link> {
         let (Some(&lo), Some(&hi)) = (graph.offsets().get(input), graph.offsets().get(input + 1)) else {
             return;
         };
-        if let Some(edge) = graph.edges().get(lo as usize..hi as usize).and_then(|edges| edges.first()) {
+        if let Some(edges) = graph.edges().get(lo as usize..hi as usize)
+            && let Some(edge) = edges.first()
+        {
             prefetch_read(edge);
         }
     }
@@ -158,6 +163,27 @@ fn chase(
     }
 }
 
+/// Expand each section of a batch, and add what that newly marks to `found`.
+#[inline]
+fn expand_batch(
+    graph: GcGraphView<'_, '_>,
+    live: &Live,
+    batch: &[InputSectionId],
+    mut found: Vec<InputSectionId>,
+) -> Vec<InputSectionId> {
+    // Prefetch each section's edge bounds before its first edge.
+    for (index, &section) in batch.iter().enumerate() {
+        if let Some(&ahead) = batch.get(index + 8) {
+            graph.prefetch_offsets(ahead);
+        }
+        if let Some(&ahead) = batch.get(index + 4) {
+            graph.prefetch_edges(ahead);
+        }
+        expand_pre(graph, live, section, &mut found);
+    }
+    found
+}
+
 /// Drain a worklist to its fixpoint over the compact edges.
 pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSectionId>) {
     // Work-stealing traversal, no global rounds: level-synchronous rounds
@@ -177,23 +203,9 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
         live: &'sc Live,
         batch: Vec<InputSectionId>,
     ) {
-        chase(
-            batch,
-            &mut |batch, mut found| {
-                // Prefetch each section's edge bounds before its first edge.
-                for (index, &section) in batch.iter().enumerate() {
-                    if let Some(&ahead) = batch.get(index + 8) {
-                        graph.prefetch_offsets(ahead);
-                    }
-                    if let Some(&ahead) = batch.get(index + 4) {
-                        graph.prefetch_edges(ahead);
-                    }
-                    expand_pre(graph, live, section, &mut found);
-                }
-                found
-            },
-            &mut |tail| sc.spawn(move |_, sc| go(sc, graph, live, tail)),
-        );
+        chase(batch, &mut |batch, found| expand_batch(graph, live, batch, found), &mut |tail| {
+            sc.spawn(move |_, sc| go(sc, graph, live, tail))
+        });
     }
     let seed = std::mem::take(worklist);
     par.scope(|_, sc| {
@@ -208,21 +220,43 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
 /// successful activation can still leave the ordinary worklist empty.
 #[inline]
 pub fn activate_group(graph: GcGraphView<'_, '_>, live: &Live, group: &ArmedFdeGroup) -> (Vec<InputSectionId>, bool) {
-    expand_live_dependents(
-        group,
-        |func| live.get(func),
-        |source, target| live.mark_from(target, source),
-        |target, out| expand_pre(graph, live, target, out),
-    )
+    expand_live_dependents(group, &mut Activation { graph, live })
+}
+
+/// Atomic marks, whose new sections are expanded at once.
+struct Activation<'a, 'g, 'l> {
+    graph: GcGraphView<'g, 'l>,
+    live: &'a Live,
+}
+
+impl Marks for Activation<'_, '_, '_> {
+    #[inline]
+    fn live(&self, section: InputSectionId) -> bool {
+        self.live.get(section)
+    }
+    #[inline]
+    fn mark(&mut self, source: InputSectionId, target: InputSectionId) -> bool {
+        self.live.mark_from(target, source)
+    }
+    #[inline]
+    fn expand(&mut self, section: InputSectionId, found: &mut Vec<InputSectionId>) {
+        expand_pre(self.graph, self.live, section, found);
+    }
 }
 
 // Multiple groups enqueue the newly marked dependents themselves.
 // This path defers all ordinary expansion until after the join.
-fn activate_groups(par: &bald_par::Par, live: &Live, groups: &[ArmedFdeGroup]) -> Vec<InputSectionId> {
+fn activate_groups(
+    par: &bald_par::Par,
+    graph: GcGraphView<'_, '_>,
+    live: &Live,
+    groups: &[ArmedFdeGroup],
+) -> Vec<InputSectionId> {
     par.iter(groups)
         .flat_map_iter(|group| {
-            let marked = |&(source, target): &(InputSectionId, InputSectionId)| live.mark_from(target, source);
-            live_dependents(group, |func| live.get(func)).filter(marked).map(|(_, target)| target)
+            let mut found = Vec::new();
+            follow_group(group, &mut found, &mut Activation { graph, live });
+            found
         })
         .collect()
 }
@@ -236,20 +270,65 @@ pub fn fde_fixpoint(
     fdes: &ArmedFdes,
     worklist: &mut Vec<InputSectionId>,
 ) {
-    loop {
+    let shared = fdes.groups.len() - usize::from(fdes.start_stop);
+    let done = vec![false; fdes.groups[shared..].iter().map(|group| group.lsdas.len()).sum()];
+    settle(&mut Conditional { par, graph, live, fdes, shared, done, worklist });
+}
+
+/// The conditional edges of a link, with atomic marks.
+struct Conditional<'a, 'g, 'l> {
+    par: &'a bald_par::Par,
+    graph: GcGraphView<'g, 'l>,
+    live: &'a Live,
+    fdes: &'a ArmedFdes,
+    /// How many groups come before the `__start_`/`__stop_` one.
+    shared: usize,
+    /// See [`chase_waiting`].
+    done: Vec<bool>,
+    worklist: &'a mut Vec<InputSectionId>,
+}
+
+impl Rounds for Conditional<'_, '_, '_> {
+    fn pass(&mut self) -> bool {
+        let (groups, shared) = self.fdes.groups.split_at(self.shared);
         // Atomic marking makes the closure independent of scan order.
         let mut activated = false;
-        let found: Vec<InputSectionId> = if let [group] = fdes.groups.as_slice() {
-            let (found, changed) = activate_group(graph, live, group);
+        let mut found: Vec<InputSectionId> = if let [group] = groups {
+            let (found, changed) = activate_group(self.graph, self.live, group);
             activated = changed;
             found
         } else {
-            activate_groups(par, live, &fdes.groups)
+            activate_groups(self.par, self.graph, self.live, groups)
         };
-        if found.is_empty() && !activated {
-            break;
+        for group in shared {
+            follow_shared(group, &mut self.done, &mut found, &mut Activation { graph: self.graph, live: self.live });
         }
-        worklist.extend(found);
-        drain_pre(par, graph, live, worklist);
+        let changed = activated || !found.is_empty();
+        self.worklist.extend(found);
+        changed
+    }
+
+    fn drain(&mut self) {
+        drain_pre(self.par, self.graph, self.live, self.worklist);
+    }
+
+    /// From a drained worklist, visit each FDE once more: the edges still
+    /// waiting are looked up as their functions come alive.
+    #[cold]
+    fn finish(&mut self) {
+        let marks = &mut Activation { graph: self.graph, live: self.live };
+        let mut waiting: Vec<Waiting> = self
+            .par
+            .iter(&self.fdes.groups)
+            .enumerate()
+            .flat_map_iter(|(at, group)| waiting_records(group, at as u32, marks))
+            .collect();
+        self.par.sort_unstable(&mut waiting);
+        let (groups, shared) = self.fdes.groups.split_at(self.shared);
+        self.worklist.extend(activate_groups(self.par, self.graph, self.live, groups));
+        for group in shared {
+            follow_shared(group, &mut self.done, self.worklist, marks);
+        }
+        chase_waiting(&self.fdes.groups, self.shared, &waiting, &mut self.done, self.worklist, marks);
     }
 }

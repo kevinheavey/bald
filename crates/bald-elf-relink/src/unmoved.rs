@@ -51,8 +51,8 @@ impl<'c> Replaced<'c> {
         self.cache.cache_path().map(bald_elf_replace_state::beside)
     }
 
-    /// Whether the state records the object of the stable name `key`;
-    /// `None` if there is no state.
+    /// Whether the state records the object of the stable name `key`, or
+    /// copies of it an earlier object has too; `None` if there is no state.
     fn records(&self, key: &str) -> Option<bool> {
         let read = || {
             let (loaded, state) = self.cache.loaded().zip(self.state())?;
@@ -60,7 +60,7 @@ impl<'c> Replaced<'c> {
             Some(bald_elf_replace_state::State::read_for_image(&state, identity.0, identity.1, identity.2))
         };
         let state = self.state.get_or_init(read).as_ref()?.as_ref().ok()?.as_ref()?;
-        Some(state.objects.iter().any(|object| object.key == key))
+        Some(state.objects.iter().any(|object| object.key == key) || bald_elf_replace_old::behind(state, key))
     }
 
     /// Whether the changed input `check`, of `data`, is an object one laid

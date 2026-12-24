@@ -207,7 +207,7 @@ fn archive_members_load_where_wasm_ld_loads_them() {
     ];
     let adapter = lto_adapter();
     if adapter.is_none() {
-        eprintln!("skipping the bitcode case: the native LTO adapter is not built");
+        eprintln!("skipping: the bitcode case: the native LTO adapter is not built");
     }
     if adapter.is_some() {
         cases.push((all(), vec![bitcode, archive("lto", &[&c, &d]), b.clone()]));

@@ -29,30 +29,37 @@ impl CoarseMount {
             return None;
         }
         let script =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/coarse-time-mount.py").canonicalize().ok()?;
-        let dirs = tempfile::tempdir().ok()?;
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/coarse-time-mount.py").canonicalize().unwrap();
+        let dirs = tempfile::tempdir().unwrap();
         let (source, mountpoint) = (dirs.path().join("source"), dirs.path().join("mount"));
-        std::fs::create_dir(&source).ok()?;
-        std::fs::create_dir(&mountpoint).ok()?;
+        std::fs::create_dir(&source).unwrap();
+        std::fs::create_dir(&mountpoint).unwrap();
         // /proc reports the kernel path, resolving a symlinked TMPDIR.
-        let mountpoint = mountpoint.canonicalize().ok()?;
+        let mountpoint = mountpoint.canonicalize().unwrap();
+        let log = dirs.path().join("mount.log");
         let child = bald_test_support_python::uv()
             .args(["run", "--quiet", "--managed-python", "--script"])
             .arg(script)
             .args([&source, &mountpoint])
             .args(options)
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(std::fs::File::create(&log).unwrap())
             .spawn();
-        let Ok(child) = child else {
-            eprintln!("skipping: uv is unavailable");
-            return None;
+        let child = match child {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!("skipping: the coarse-time FUSE mount needs uv: {error}");
+                return None;
+            }
         };
         let mut mount = Self { child, mountpoint, _dirs: dirs };
         let deadline = Instant::now() + Duration::from_secs(120);
         while !mount.mounted() {
-            if Instant::now() > deadline || mount.child.try_wait().ok().flatten().is_some() {
-                eprintln!("skipping: the coarse-time FUSE mount did not come up");
+            let exited = mount.child.try_wait().unwrap();
+            if exited.is_some() || Instant::now() > deadline {
+                let ending = exited.map_or("no mount in two minutes".to_owned(), |status| status.to_string());
+                let log = String::from_utf8_lossy(&std::fs::read(&log).unwrap()).trim().replace('\n', "; ");
+                eprintln!("skipping: the coarse-time FUSE mount did not come up ({ending}): {log}");
                 return None;
             }
             std::thread::sleep(Duration::from_millis(50));

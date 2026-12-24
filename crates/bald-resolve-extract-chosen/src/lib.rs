@@ -54,6 +54,10 @@ pub struct Chosen<'link> {
     /// Per input: the pass of its group that keeps an --as-needed library, as
     /// far as is known (0 for all others). Empty without any in a group.
     pub library_passes: Vec<Option<u32>>,
+    /// The inputs whose references drew members in, draining in scan order.
+    pub drawing: Vec<usize>,
+    /// The --as-needed libraries whose references the archives answered.
+    pub followed: Vec<usize>,
     /// A drain had finished when references that an --as-needed library
     /// might have answered were released to the archives.
     pub released_late: bool,
@@ -539,6 +543,15 @@ impl<'tracking> Chosen<'tracking> {
                 extracted[position] = member;
             }
         }
+    }
+
+    /// Whether a walk set up as `self` starts as the one that ended as
+    /// `walked` did, given that nothing but the active shared libraries
+    /// changed in between: these alone follow them, and no walk alters them.
+    pub fn starts_as(&self, walked: &Self) -> bool {
+        self.library_passes == walked.library_passes
+            && self.group_shadows == walked.group_shadows
+            && self.shared_commons.same_providers(&walked.shared_commons, self.map_walk.commons())
     }
 
     pub fn start_drain(&mut self, queued: usize) {

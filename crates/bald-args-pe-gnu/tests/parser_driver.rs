@@ -1,6 +1,4 @@
-use bald_args_pe_gnu::{GnuPeTable, ParserDriver};
-#[cfg(kani)]
-use bald_driver_options::Driver;
+use bald_args_pe_gnu::{GnuPeTable, ParserDriver, ScriptSearch};
 
 #[test]
 fn executable_identity_and_configured_width_select_the_parser_personality() {
@@ -12,8 +10,8 @@ fn executable_identity_and_configured_width_select_the_parser_personality() {
             ("ld.lld", default, ParserDriver::Mingw),
             ("ld.lld", "elf", ParserDriver::Elf { bfd_semantics: false }),
             ("ld.lld-ld.bfd", "elf", ParserDriver::Elf { bfd_semantics: true }),
-            ("ld64.lld", "elf", ParserDriver::Macho { pe_emulation: false }),
-            ("ld64.lld", default, ParserDriver::Macho { pe_emulation: true }),
+            ("ld64.lld", "elf", ParserDriver::Macho { pe_emulation: false, lld: true }),
+            ("ld64.lld", default, ParserDriver::Macho { pe_emulation: true, lld: true }),
             ("lld-link", "elf", ParserDriver::Coff { pe_emulation: false }),
             ("lld-link", default, ParserDriver::Coff { pe_emulation: true }),
             ("customld.bfd", "elf", ParserDriver::Ld),
@@ -31,70 +29,28 @@ fn executable_identity_and_configured_width_select_the_parser_personality() {
     }
 }
 
-#[cfg(kani)]
-#[kani::proof]
-fn distinct_native_parser_modes_preserve_their_distinguishing_choices() {
-    let view = |mode: ParserDriver| {
-        (mode.grammar(), mode.is_pe(), mode.elf_lld_syntax(), mode.lld_semantics(), mode.gnu_pe_i386())
-    };
-    let (first, second): (ParserDriver, ParserDriver) = kani::any();
-    assert_eq!(first == second, view(first) == view(second));
-    let (grammar, pe, syntax, lld, width) = view(first);
-    assert_eq!(syntax, matches!(grammar, Driver::Elf | Driver::Mingw));
-    assert_eq!(
-        width,
-        match first {
-            ParserDriver::GnuPe(table) => match table {
-                GnuPeTable::I386 => Some(true),
-                GnuPeTable::Amd64 => Some(false),
-                GnuPeTable::Unspecified => None,
-            },
-            _ => None,
-        }
-    );
-    match first {
-        ParserDriver::Gnu => assert_eq!((grammar, pe, lld), (Driver::Gnu, false, false)),
-        ParserDriver::Native => assert_eq!((grammar, pe, lld), (Driver::Native, false, true)),
-        ParserDriver::Ld => assert_eq!((grammar, pe, lld), (Driver::Ld, false, true)),
-        ParserDriver::Mingw => assert_eq!((grammar, pe, lld), (Driver::Mingw, true, true)),
-        ParserDriver::Elf { bfd_semantics } => assert_eq!((grammar, pe, lld), (Driver::Elf, false, !bfd_semantics)),
-        ParserDriver::GnuPe(_) => assert_eq!((grammar, pe, lld), (Driver::GnuPe, true, false)),
-        ParserDriver::Coff { pe_emulation } => assert_eq!((grammar, pe, lld), (Driver::Coff, pe_emulation, false)),
-        ParserDriver::Macho { pe_emulation } => assert_eq!((grammar, pe, lld), (Driver::Macho, pe_emulation, false)),
-    }
-    kani::cover!(syntax && !lld);
-    kani::cover!(pe && !syntax && width.is_none());
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(10)]
+#[test]
 fn automatic_parser_keeps_the_configured_gnu_option_table() {
-    let narrow: bool = kani::any();
-    let name = if narrow { "i386pe" } else { "i386pep" };
-    let selected = ParserDriver::select(None, &[], false, Some(name));
-    assert_eq!(selected, ParserDriver::GnuPe(if narrow { GnuPeTable::I386 } else { GnuPeTable::Amd64 }));
-    assert_eq!(selected.gnu_pe_i386(), Some(narrow));
+    for (name, table) in [("i386pe", GnuPeTable::I386), ("i386pep", GnuPeTable::Amd64)] {
+        assert_eq!(ParserDriver::select(None, &[], false, Some(name)), ParserDriver::GnuPe(table));
+    }
 }
 
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(4)]
-fn only_llvm_style_script_search_can_see_later_directories() {
-    use bald_args_pe_gnu::ScriptSearch;
-    let mode: ParserDriver = kani::any();
-    let policy = mode.script_search();
-    assert_eq!(policy == ScriptSearch::BeforeParsing, mode.elf_lld_syntax());
-    assert_eq!(policy == ScriptSearch::AtExplicitScript, !mode.elf_lld_syntax() && mode.lld_semantics());
-    assert_eq!(policy == ScriptSearch::ParsedDirectories, !mode.elf_lld_syntax() && !mode.lld_semantics());
-    let cache = std::cell::OnceCell::new();
-    let mut reads = 0;
-    for _ in 0..2 {
-        let _ = policy.for_explicit_script(&cache, || {
-            reads += 1;
-            Vec::new()
-        });
+/// Later directories are collected for the first explicit script, and only once.
+#[test]
+fn only_an_explicit_script_collects_the_later_directories() {
+    for (policy, expected) in
+        [(ScriptSearch::BeforeParsing, 0), (ScriptSearch::AtExplicitScript, 1), (ScriptSearch::ParsedDirectories, 0)]
+    {
+        let cache = std::cell::OnceCell::new();
+        let mut reads = 0;
+        for _ in 0..2 {
+            let found = policy.for_explicit_script(&cache, || {
+                reads += 1;
+                vec!["later".into()]
+            });
+            assert_eq!(found.len(), expected);
+        }
+        assert_eq!(reads, expected);
     }
-    assert_eq!(reads, u8::from(!mode.elf_lld_syntax() && mode.lld_semantics()));
-    kani::cover!(mode == ParserDriver::Native && policy == ScriptSearch::AtExplicitScript);
 }

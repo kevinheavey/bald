@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_input_storage::{ArenaAlloc, LinkStorage, par_collect_ok};
-use bald_input_types::{COMDAT_BYTES_UNKNOWN, ComdatGroupId, FileId, FileRef, SectionId};
+use bald_input_types::{COMDAT_BYTES_UNKNOWN, ComdatGroup, ComdatGroupId, FileId, FileRef, SectionId};
 use bald_par::Par;
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::{NSHARDS, same_name};
@@ -51,40 +51,16 @@ pub fn dedup_comdats<'link, R: Send>(
         // avoids rehashing while faulting in half the pages. The loser list
         // reserves the full bound: untouched capacity costs no faults.
         let cap: usize = files.iter().map(|o| (o.comdat_offsets[sh + 1] - o.comdat_offsets[sh]) as usize).sum();
-        let mut table: hashbrown::HashTable<(u64, u32), ArenaAlloc> =
-            hashbrown::HashTable::with_capacity_in(cap / 2, ArenaAlloc::new(storage));
+        let mut seen = Signatures(hashbrown::HashTable::with_capacity_in(cap / 2, ArenaAlloc::new(storage)));
         let mut lost = Vec::with_capacity(cap);
-        let mut ahead = prefetch.then(|| Lookahead::new(prefetch_files, sh));
-        for ordinal in 0..files.len() {
-            let fi = read_order.as_ref().map_or(ordinal, |order| order[ordinal]);
-            let obj = files[fi];
-            let file = FileId::from_usize_unchecked(fi);
-            let (order, offsets) = (obj.comdat_order, obj.comdat_offsets);
-            for &gi in &order[offsets[sh] as usize..offsets[sh + 1] as usize] {
-                if let Some(ahead) = &mut ahead {
-                    ahead.step();
-                }
-                let g = &obj.comdat_groups[gi.index()];
-                if !g.comdat {
-                    continue;
-                }
-                match table.entry(g.confirm, |e| same_name(e.0, e.1 as usize, g.confirm, g.sig_len as usize), |e| e.0) {
-                    hashbrown::hash_table::Entry::Occupied(_) => {
-                        let bytes = obj.comdat_bytes.get(gi.index()).copied().unwrap_or(COMDAT_BYTES_UNKNOWN);
-                        lost.push(LostGroup { file, bytes, members: g.members });
-                    }
-                    hashbrown::hash_table::Entry::Vacant(v) => {
-                        v.insert((g.confirm, g.sig_len));
-                    }
-                }
-            }
-        }
+        let mut ahead = Ahead(prefetch.then(|| Lookahead::new(prefetch_files, sh)));
+        walk_shard(files, read_order.as_deref().unwrap_or(&[]), sh, &mut seen, &mut ahead, &mut lost);
         if read_order.is_some() {
             lost.sort_unstable_by_key(|group| group.file);
         }
         lost
     };
-    let mut losers: Vec<Vec<LostGroup<'link>>> = (0..NSHARDS).map(|_| Vec::new()).collect();
+    let mut losers: Vec<Vec<LostGroup>> = (0..NSHARDS).map(|_| Vec::new()).collect();
     let mut other = None;
     par.in_place_scope_fifo(|_, scope| {
         for (sh, lost) in losers.iter_mut().enumerate() {
@@ -97,12 +73,83 @@ pub fn dedup_comdats<'link, R: Send>(
     (discards(par, storage, files, &losers, lld), beside)
 }
 
+/// The signatures that one shard has seen: keyed hash and length.
+struct Signatures(hashbrown::HashTable<(u64, u32), ArenaAlloc>);
+
+impl Signatures {
+    /// Whether an earlier call had this signature. Remember it otherwise.
+    #[inline(always)]
+    fn repeats(&mut self, confirm: u64, len: u32) -> bool {
+        match self.0.entry(confirm, |e| same_name(e.0, e.1 as usize, confirm, len as usize), |e| e.0) {
+            hashbrown::hash_table::Entry::Occupied(_) => true,
+            hashbrown::hash_table::Entry::Vacant(v) => {
+                v.insert((confirm, len));
+                false
+            }
+        }
+    }
+}
+
+/// The groups of one shard that lose. The first group of a signature wins,
+/// and files are visited in the order that they were loaded, which is their
+/// own order if `read_order` is empty.
+#[inline(always)]
+fn walk_shard(
+    files: &[FileRef<'_>],
+    read_order: &[usize],
+    sh: usize,
+    seen: &mut Signatures,
+    ahead: &mut Ahead<'_, '_>,
+    lost: &mut Vec<LostGroup>,
+) {
+    for ordinal in 0..files.len() {
+        let fi = visited(read_order, ordinal);
+        walk_file(files, fi, sh, seen, ahead, lost);
+    }
+}
+
+/// The file at this place of the walk.
+#[inline(always)]
+fn visited(read_order: &[usize], ordinal: usize) -> usize {
+    if read_order.is_empty() { ordinal } else { read_order[ordinal] }
+}
+
+/// The same for one file.
+#[inline(always)]
+fn walk_file(
+    files: &[FileRef<'_>],
+    fi: usize,
+    sh: usize,
+    seen: &mut Signatures,
+    ahead: &mut Ahead<'_, '_>,
+    lost: &mut Vec<LostGroup>,
+) {
+    let (obj, file) = (files[fi], FileId::from_usize_unchecked(fi));
+    for at in obj.comdat_offsets[sh] as usize..obj.comdat_offsets[sh + 1] as usize {
+        ahead.step();
+        visit(obj, obj.comdat_order[at], file, seen, lost);
+    }
+}
+
+/// The same for one group.
+#[inline(always)]
+fn visit(obj: FileRef<'_>, group: ComdatGroupId, file: FileId, seen: &mut Signatures, lost: &mut Vec<LostGroup>) {
+    let g = &obj.comdat_groups[group.index()];
+    if g.comdat && seen.repeats(g.confirm, g.sig_len) {
+        let bytes = match obj.comdat_bytes.get(group.index()) {
+            Some(&bytes) => bytes,
+            None => COMDAT_BYTES_UNKNOWN,
+        };
+        lost.push(LostGroup { file, bytes, group });
+    }
+}
+
 /// The masks of the losing groups' members, filled per file.
 fn discards<'link>(
     par: &Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
-    losers: &[Vec<LostGroup<'link>>],
+    losers: &[Vec<LostGroup>],
     lld: bool,
 ) -> Result<Discards> {
     // Every shard's losers are already in file order, so a file finds its own
@@ -111,19 +158,10 @@ fn discards<'link>(
         par,
         par.iter(files).enumerate().map(|(fi, obj)| -> Result<_> {
             let file = FileId::from_usize_unchecked(fi);
-            let mut mask: Option<Vec<bool>> = None;
-            let mut dropped = Some(0u64);
-            for shard in losers {
-                let start = shard.partition_point(|lost| lost.file < file);
-                for lost in shard[start..].iter().take_while(|lost| lost.file == file) {
-                    dropped = dropped.filter(|_| lost.bytes != COMDAT_BYTES_UNKNOWN).map(|d| d + u64::from(lost.bytes));
-                    let mask = mask.get_or_insert_with(|| vec![false; obj.sections.len()]);
-                    if !mark_members(mask, lost.members) {
-                        bail!("{}: group member section index out of range", obj.name);
-                    }
-                }
+            match file_mask(losers, file, obj.comdat_groups, obj.sections.len()) {
+                Some(filled) => Ok(filled),
+                None => bail!("{}: group member section index out of range", obj.name),
             }
-            Ok((mask, dropped))
         }),
     )?;
     let (masks, mut dropped): (Vec<_>, Vec<_>) = filled.into_iter().unzip();
@@ -135,6 +173,58 @@ fn discards<'link>(
     }
     let masks = drop_link_order_dependents(par, files, dedup_linkonce(par, storage, files, masks, lld), &mut dropped);
     Ok(Discards { masks, dropped_bytes: dropped })
+}
+
+/// One file's mask, absent if it lost nothing, and the copied bytes that it
+/// drops. Fails if a group lists a section that the file does not have.
+#[inline(always)]
+fn file_mask(
+    losers: &[Vec<LostGroup>],
+    file: FileId,
+    groups: &[ComdatGroup<'_>],
+    sections: usize,
+) -> Option<(Option<Vec<bool>>, Option<u64>)> {
+    let mut mask: Option<Vec<bool>> = None;
+    let mut dropped = Some(0u64);
+    for shard in losers {
+        // A shard's losers are in file order.
+        let mut at = shard.partition_point(|lost| lost.file < file);
+        while let Some(lost) = lost_by(shard, at, file) {
+            dropped = add_bytes(dropped, lost.bytes);
+            if !mark_group(&mut mask, sections, groups, lost.group) {
+                return None;
+            }
+            at += 1;
+        }
+    }
+    Some((mask, dropped))
+}
+
+/// Mark one losing group. The file's first one allocates its mask.
+#[inline(always)]
+fn mark_group(mask: &mut Option<Vec<bool>>, sections: usize, groups: &[ComdatGroup<'_>], group: ComdatGroupId) -> bool {
+    if mask.is_none() {
+        *mask = Some(vec![false; sections]);
+    }
+    match mask {
+        Some(mask) => mark_members(mask, groups[group.index()].members),
+        None => true,
+    }
+}
+
+/// The loser at this position, if it belongs to the file.
+#[inline(always)]
+fn lost_by(shard: &[LostGroup], at: usize, file: FileId) -> Option<LostGroup> {
+    if at < shard.len() && shard[at].file == file { Some(shard[at]) } else { None }
+}
+
+/// The bytes that a file drops so far, if they are known for every group.
+#[inline(always)]
+fn add_bytes(dropped: Option<u64>, bytes: u32) -> Option<u64> {
+    match dropped {
+        Some(sum) if bytes != COMDAT_BYTES_UNKNOWN => Some(sum + u64::from(bytes)),
+        _ => None,
+    }
 }
 
 /// Accumulate one losing group in this file's section mask. Stop at
@@ -220,6 +310,18 @@ struct Lookahead<'a, 'link> {
     rest: &'link [ComdatGroupId],
 }
 
+/// The cursor, if this link runs one. It only fetches memory early.
+struct Ahead<'a, 'link>(Option<Lookahead<'a, 'link>>);
+
+impl Ahead<'_, '_> {
+    #[inline(always)]
+    fn step(&mut self) {
+        if let Some(ahead) = &mut self.0 {
+            ahead.step();
+        }
+    }
+}
+
 impl<'a, 'link> Lookahead<'a, 'link> {
     fn new(files: &'a [FileRef<'link>], shard: usize) -> Self {
         let mut ahead = Self { files, shard, file: usize::MAX, rest: &[] };
@@ -274,11 +376,11 @@ impl<'a, 'link> Lookahead<'a, 'link> {
 }
 
 #[derive(Clone, Copy)]
-struct LostGroup<'link> {
+struct LostGroup {
     file: FileId,
-    /// The group's parse-time copied bytes (fits beside `file`).
+    /// The group's parse-time copied bytes.
     bytes: u32,
-    members: &'link [SectionId],
+    group: ComdatGroupId,
 }
 
 #[derive(Clone, Copy)]

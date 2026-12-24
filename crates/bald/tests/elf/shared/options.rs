@@ -240,7 +240,7 @@ fn bstatic_bdynamic_selects_archive_vs_shared() {
 
 #[test]
 fn gc_version_script_keeps_exports_and_references_but_drops_local_dead_code() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "gc-exports.c",
         r#"

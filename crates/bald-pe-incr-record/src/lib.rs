@@ -1,8 +1,8 @@
 pub mod fallback;
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, Symbol};
 use bald_par::ParIteratorExt;
-use bald_pe_incr_model::{ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
+use bald_pe_incr_model::{ObjectDetail, ObjectOrigin, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_record_types::Inputs;
 use bald_pe_incr_referenced::fx;
 use bald_pe_incr_state::state::{State, name_key};
@@ -83,7 +83,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
     };
     let member = |def: &Def| {
-        (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| o.origin.archive_name_len() != 0))
+        (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| ObjectOrigin::of(o).on_demand()))
     };
     // The last field's bits: 1 an ANY COMDAT leader, 2 inert, 4 offered by no archive.
     type Named = (u128, Resolved, Users, Option<u32>, u8);
@@ -242,6 +242,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     let symtab_policy = bald_pe_incr_symbol_policy::record(
         par,
         inputs.symtab_policy,
+        inputs.objects,
         inputs.definitions,
         name_key,
         order
@@ -281,7 +282,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         .map_par(|par, (oi, (object, ranges))| {
             let invariants = &invariants[oi];
             ObjectState {
-                origin: bald_pe_incr_model::ObjectOrigin::of(object),
+                origin: ObjectOrigin::of(object),
                 name: object.name.clone(),
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
@@ -322,6 +323,23 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     } else {
         Vec::new()
     };
+    // As the export writer decides it: then every new name is an export.
+    let mut new_names = bald_pe_incr_export_state::NewNames::new(
+        inputs.options.export_all_symbols
+            || (inputs.options.auto_export_all
+                && inputs.options.exports.is_empty()
+                && (inputs.objects.iter())
+                    .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none())),
+        (inputs.objects.iter().filter_map(|o| o.lto_summary.as_deref()).flatten())
+            .filter(|name| !inputs.definitions.contains_key(name))
+            .map(|name| name_key(name)),
+    );
+    new_names.undefined = !inputs.unresolved.is_empty();
+    if inputs.options.gnu_ld {
+        new_names = new_names.by_type(inputs.objects, name_key);
+    }
+    let kept_aliases = kept_aliases(par, inputs);
+    let exporters = exporters(par, inputs, &refs, new_names.exports_all, &kept_aliases);
     let merges = merges(par, inputs);
     if !inputs.options.auto_import
         && let Some(session) = &inputs.options.replan
@@ -423,18 +441,8 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             pairs.dedup();
             pairs
         }),
-        // As the export writer decides it: then every new name is an export.
-        new_names: bald_pe_incr_export_state::NewNames::new(
-            inputs.options.export_all_symbols
-                || (inputs.options.auto_export_all
-                    && inputs.options.exports.is_empty()
-                    && (inputs.objects.iter()).all(|o| {
-                        o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none()
-                    })),
-            (inputs.objects.iter().filter_map(|o| o.lto_summary.as_deref()).flatten())
-                .filter(|name| !inputs.definitions.contains_key(name))
-                .map(|name| name_key(name)),
-        ),
+        new_names,
+        keeps_dwarf: inputs.options.keep_dwarf,
         exports: Some(Box::new(bald_pe_incr_export_state::Exports::record(
             inputs.objects,
             bald_pe_incr_export_state::Link {
@@ -464,13 +472,13 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         shadowed: Vec::new(),
         section_keys: Default::default(),
         selection_dependencies: Default::default(),
-        kept_aliases: kept_aliases(par, inputs),
+        exporters,
+        kept_aliases,
         local_imports: local_imports(par, inputs),
         weak_defaults,
         missing_entry: (!inputs.entry.is_empty() && !inputs.definitions.contains_key(inputs.entry.as_bytes()))
             .then(|| name_key(inputs.entry.as_bytes())),
         chain_names: chain_names(inputs),
-        exporters: exporters(inputs, &refs),
         // As `codeview_guid_and_digests` mixes them.
         guid_imports: bald_pe_guid_policy::records(inputs.guid_imports, inputs.options),
         guid_imports_updated: false,
@@ -508,7 +516,8 @@ type Users = (u32, u32);
 const FEW: u32 = 16;
 const MANY: u32 = u32::MAX;
 /// (object, name key), sorted, for each weak alias an object gives a name
-/// the link resolved to another object, an archive member, all the same.
+/// the link resolved to another object, an archive member, or an import all
+/// the same.
 fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)> {
     let mut kept: Vec<(u32, u128)> = par
         .iter(inputs.objects)
@@ -517,9 +526,14 @@ fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)
             (0..object.symbols.len()).filter_map(move |index| {
                 object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
                 let name = object.symbol_name(&object.symbols[index]);
-                let definer = inputs.definitions.get(name)?.source_object()?;
-                (definer != oi && inputs.objects.get(definer)?.origin.archive_name_len() != 0)
-                    .then(|| (oi as u32, bald_pe_incr_state::state::name_key(name)))
+                let loaded = match inputs.definitions.get(name).and_then(|def| def.source_object()) {
+                    Some(definer) => definer != oi && ObjectOrigin::of(inputs.objects.get(definer)?).on_demand(),
+                    None => {
+                        inputs.import_thunks.contains_key(name)
+                            || name.strip_prefix(b"__imp_").is_some_and(|name| inputs.import_slots.contains_key(name))
+                    }
+                };
+                loaded.then(|| (oi as u32, bald_pe_incr_state::state::name_key(name)))
             })
         })
         .collect();
@@ -612,31 +626,36 @@ fn chain_bits<'o>(object: &'o CoffObject<'_>, names: &FxHashSet<&[u8]>) -> impl 
     bits.into_iter()
 }
 
-/// Each archive member with export directives, the names it defines, and
-/// the other objects that refer to them (`State::exporters`).
-fn exporters(inputs: &Inputs<'_, '_>, refs: &[(u64, u32)]) -> Vec<bald_pe_incr_state::state::Exporter> {
-    (inputs.objects.iter().enumerate())
-        .filter(|(_, object)| {
-            object.origin.archive_name_len() != 0
-                && object.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_some()
-        })
+/// Each object loaded on demand that exports names (`all` do, or by directive), what it
+/// defines, and the other objects that refer to that but `weak`ly, which loads none.
+fn exporters(
+    par: &bald_par::Par,
+    inputs: &Inputs<'_, '_>,
+    refs: &[(u64, u32)],
+    all: bool,
+    weak: &[(u32, u128)],
+) -> Vec<bald_pe_incr_state::state::Exporter> {
+    let exports = |object: &CoffObject<'_>| {
+        all || object.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_some()
+    };
+    par.iter(inputs.objects)
+        .enumerate()
+        .filter(|(_, object)| ObjectOrigin::of(object).on_demand() && exports(object))
         .map(|(oi, object)| {
-            let names: Vec<&[u8]> = (object.symbols.iter())
-                .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-                .map(|s| object.symbol_name(s))
-                .collect();
-            let mut users: Vec<u32> = (names.iter())
-                .flat_map(|name| {
-                    let hash = fx(name);
-                    let start = refs.partition_point(|r| r.0 < hash);
-                    refs[start..].iter().take_while(move |r| r.0 == hash)
-                })
-                .map(|r| r.1)
-                .filter(|&user| user != u32::MAX && user as usize != oi)
-                .collect();
+            let defined = |s: &&Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
+            let (mut users, mut keys) = (Vec::new(), Vec::new());
+            for name in object.symbols.iter().filter(defined).map(|s| object.symbol_name(s)) {
+                let (hash, key) = (fx(name), name_key(name));
+                let start = refs.partition_point(|r| r.0 < hash);
+                users.extend(
+                    (refs[start..].iter().take_while(|r| r.0 == hash).map(|r| r.1))
+                        .filter(|&user| user != u32::MAX && user as usize != oi)
+                        .filter(|&user| weak.binary_search(&(user, key)).is_err()),
+                );
+                keys.push(key);
+            }
             users.sort_unstable();
             users.dedup();
-            let keys = names.into_iter().map(name_key).collect();
             (oi as u32, keys, Some(users))
         })
         .collect()
@@ -871,16 +890,16 @@ fn untyped(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<u128> {
     keys
 }
 
-/// The COMDATs some copy of which selects by size or contents: a copy
-/// selected as ANY then merges into that selection (`bald_pe_comdat`).
+/// The COMDATs some copy of which selects by size or contents, even one a larger
+/// displaced: an ANY copy then merges into that selection (`bald_pe_comdat`).
 fn content_comdats(par: &bald_par::Par, comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u128> {
+    use bald_pe_comdat::Comdat;
     let mut keys: Vec<u128> = par
         .iter(comdats)
         .flat_map_iter(|roles| {
             roles.iter().filter_map(|role| match role {
-                Some(bald_pe_comdat::Comdat::Leader { key, selection }) if selection.content_sensitive() => {
-                    Some(name_key(key))
-                }
+                Some(Comdat::Leader { key, selection }) if selection.content_sensitive() => Some(name_key(key)),
+                Some(Comdat::LocalOnly { key }) => Some(name_key(key)),
                 _ => None,
             })
         })

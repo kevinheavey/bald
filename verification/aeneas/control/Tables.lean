@@ -2,6 +2,7 @@ import Decision
 import Control_bald_elf_replace_elf
 import Control_bald_elf_replace_image
 import Control_bald_elf_replace_relr
+import Control_bald_elf_replace_stage
 import Control_bald_elf_replace_tables
 
 /-! Check the production callers around the functional proofs in
@@ -80,7 +81,7 @@ private def codec : IO Unit := do
     (fun b => b 0) [(7, "Table}::rewrite", true), (50, "::without_table", false)]
     { entry := 4, stop := [7, 50] } [4]
 
-open Control_bald_elf_replace_tables in
+open Control_bald_elf_replace_stage Control_bald_elf_replace_tables in
 private def replacement : IO Unit := do
   require fn_eqTags [(0, "::vaddr"), (1, "::used"), (2, "::eq")]
   require fn_sparse [(8, ".rela_dyn"), (8, "::DT_RELA)"), (11, "::DT_RELASZ"),
@@ -96,31 +97,40 @@ private def replacement : IO Unit := do
   require fn_sparse [(36, "::filter"), (37, "::collect"), (39, "::partition"),
     (42, "panic.-"), (43, "panic.+"), (45, "::min"), (48, "::zip"),
     (53, "RangeFrom"), (55, "::enumerate"), (60, "::rev"), (62, "RangeFrom"),
-    (115, "panic.+"), (71, "start: const 0usize, end: const 0usize"), (74, "panic.*")]
+    (117, "panic.+"), (71, "start: const 0usize, end: const 0usize"), (76, "panic.*")]
   require fn_donor [(1, "::binary_search"), (2, "::is_err")]
   require fn_live [(0, "move _5 < move _6")]
   require fn_keep [(0, ".offset"), (1, "~(move _4)")]
   require fn_writeSlot [(0, "::offset"), (1, "panic.*"), (1, "panic.+"), (1, "::encode"), (3, "::put")]
   require fn_writeTail [(0, "::encode")]
-  for (entry, pc, put, done) in [(51,52,117,53), (58,59,115,60)] do
+  for (entry, pc, put, done) in [(51,52,119,53), (58,59,117,60)] do
     sequences "zip and append" fn_sparse 1 (fun b => [(pc, arm (b 0) "Some" "None")])
       (fun b => if b 0 then ["put"] else [])
       [(put, "::call_mut", "put")] { entry, stop := [done], iteration := true } [pc]
   sequences "fill from tail" fn_sparse 3
-    (fun b => [(68, arm (b 0) "Some" "None"), (99, residual (b 1)), (102, residual (b 2))])
+    (fun b => [(68, arm (b 0) "Some" "None"), (101, residual (b 1)), (104, residual (b 2))])
     (fun b => if !b 0 then ["suffix"] else if b 1 then ["next"]
       else ["next", "read"] ++ if b 2 then [] else ["put"])
-    [(69, "::filter_map", "suffix"), (97, "::next", "next"), (100, "::call", "read"),
-     (103, "::call_mut", "put")] { entry := 67, stop := [69], iteration := true } [68,99,102]
-  check "staged writes precede admission" fn_sparse [["merge", "encode", "write", "capacity"]]
-    [(71, "::splice", "merge"), (77, "::collect", "encode"), (79, "::put", "write"),
-     (80, "::with_used", "capacity")] [] { entry := 69 }
+    [(69, "::filter_map", "suffix"), (99, "::next", "next"), (102, "::call", "read"),
+     (105, "::call_mut", "put")] { entry := 67, stop := [69], iteration := true } [68,101,104]
+  check "staged writes precede admission" fn_sparse [["merge", "resolvers last", "encode", "write", "capacity"]]
+    [(71, "::splice", "merge"), (74, "::resolvers_last", "resolvers last"), (79, "::collect", "encode"), (81, "::put", "write"),
+     (82, "::with_used", "capacity")] [] { entry := 69 }
   sequences "caller fallback" fn_update 2
     (fun b => [(19, bit (b 0)), (24, arm (b 0 && b 1) "Some" "*")])
     (fun b => (if b 0 then ["attempt"] else []) ++ if b 0 && b 1 then ["accept"] else ["undo"])
     [(21, "::in_place", "attempt"), (25, "::used", "accept"), (157, "::truncate", "undo")]
     { entry := 19, stop := [25, 157] } [19, 24]
-  require fn_update [(301, "::new"), (322, "::prefix")]
+  require fn_update [(293, "::resolvers_last"), (303, "::new"), (324, "::prefix")]
+  -- The stages of a full link's sorter, for the image's own symbols.
+  require fn_stage [(5, ".kind"), (5, "== const 1044u32"), (7, ".kind"), (7, ".relative"),
+    (9, ".irelative"), (13, "!= const 0u32"), (14, "::defines_ifunc")]
+  require fn_resolversLast [(0, "::sort_by_key")]
+  decisions "record stage" fn_stage 5
+    (fun b => [(7, bit (b 0)), (9, bit (b 1)), (11, bit (b 2)), (13, bit (b 3)), (15, bit (b 4))])
+    (fun b => if b 0 then 0 else if b 1 || b 2 then 3 else if b 3 && b 4 then 2 else 1)
+    [(8, "::Relative", 0), (12, "::Irelative", 3), (16, "::Ifunc", 2), (19, "::Ordinary", 1)]
+    { entry := 7 } [7, 9, 11, 13, 15]
   check "stable partition" fn_order [["sort", "search"]]
     [(0, "::sort_by_key", "sort"), (1, "::partition_point", "search")]
   require fn_key [(0, ".kind"), (0, "!=")]

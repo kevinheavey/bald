@@ -29,6 +29,9 @@ pub fn exclusions(p: &mut Parser<'_>) -> Result<Vec<FilePattern>> {
     loop {
         p.skip_ws();
         if p.eat(")") {
+            if exclude.is_empty() && !p.st.lld {
+                return Err("EXCLUDE_FILE expects a file name".into());
+            }
             return Ok(exclude);
         }
         if !p.eat(",") {

@@ -20,7 +20,7 @@ impl std::fmt::Display for StyleError {
 
 impl std::error::Error for StyleError {}
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub enum Selection {
     #[default]
     Disabled,
@@ -41,7 +41,10 @@ impl Selection {
         *self = match request {
             Request::Disable => Self::Disabled,
             Request::DefaultStyle => Self::Selected(BuildId::Hash(BuildIdHash::Sha1)),
-            Request::Style(style) => parse_build_id(style, lld).unwrap_or_else(Self::Invalid),
+            Request::Style(style) => match parse_build_id(style, lld) {
+                Ok(selection) => selection,
+                Err(error) => Self::Invalid(error),
+            },
         };
     }
 
@@ -56,56 +59,63 @@ impl Selection {
 
 /// Parse `--build-id=<style>` and whether GNU must warn and omit the note.
 fn parse_build_id(style: &str, lld: bool) -> Result<Selection, StyleError> {
-    let value = match style {
+    if let Some(digits) = style.strip_prefix("0x") {
+        return match hex_bytes(digits.as_bytes(), lld) {
+            Some(bytes) => Ok(Selection::Selected(BuildId::Hex(bytes))),
+            None if lld => Err(StyleError::InvalidHex(style.into())),
+            None => Ok(Selection::IgnoredStyle),
+        };
+    }
+    let hash = match style {
         "none" => return Ok(Selection::Disabled),
-        // GNU's `xx` is a 128-bit XXH3 of the output; any 16-byte digest of
-        // Bald's (different) output serves, so it takes MD5's.
-        "md5" => Selection::Selected(BuildId::Hash(BuildIdHash::Md5)),
-        "xx" if !lld => Selection::Selected(BuildId::Hash(BuildIdHash::Md5)),
         "uuid" => {
             let mut bytes = Box::new([0; 16]);
             getrandom::fill(&mut bytes[..]).map_err(StyleError::Entropy)?;
-            Selection::Selected(BuildId::Uuid(bytes))
+            return Ok(Selection::Selected(BuildId::Uuid(bytes)));
         }
-        s if s.starts_with("0x") => {
-            let hex = &s[2..];
-            let stripped;
-            let hex = if !lld && hex.contains(['-', ':']) {
-                let mut digits = String::with_capacity(hex.len());
-                for byte in hex.bytes() {
-                    if matches!(byte, b'-' | b':') {
-                        if !digits.len().is_multiple_of(2) {
-                            return Ok(Selection::IgnoredStyle);
-                        }
-                    } else {
-                        digits.push(char::from(byte));
-                    }
-                }
-                stripped = digits;
-                stripped.as_str()
-            } else {
-                hex
-            };
-            if (!lld && (hex.is_empty() || !hex.len().is_multiple_of(2))) || !hex.bytes().all(|b| b.is_ascii_hexdigit())
-            {
-                if !lld {
-                    return Ok(Selection::IgnoredStyle);
-                }
-                return Err(StyleError::InvalidHex(s.into()));
-            }
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..(i + 2).min(hex.len())], 16).unwrap())
-                .collect();
-            Selection::Selected(BuildId::Hex(bytes))
-        }
+        "md5" => BuildIdHash::Md5,
+        // GNU's `xx` is a 128-bit XXH3 of the output; any 16-byte digest of
+        // Bald's (different) output serves, so it takes MD5's.
+        "xx" if !lld => BuildIdHash::Md5,
         // lld's lengths: its `tree` is sha1, and `fast` an 8-byte hash.
-        "sha1" | "tree" => Selection::Selected(BuildId::Hash(BuildIdHash::Sha1)),
-        "fast" => Selection::Selected(BuildId::Hash(BuildIdHash::Fast)),
+        "sha1" | "tree" => BuildIdHash::Sha1,
+        "fast" => BuildIdHash::Fast,
         // As mold: a real SHA-256 of the output.
-        "sha256" => Selection::Selected(BuildId::Hash(BuildIdHash::Sha256)),
+        "sha256" => BuildIdHash::Sha256,
         _ if !lld => return Ok(Selection::IgnoredStyle),
         other => return Err(StyleError::Unknown(other.into())),
     };
-    Ok(value)
+    Ok(Selection::Selected(BuildId::Hash(hash)))
+}
+
+/// The bytes that hexadecimal digits spell. GNU ld skips `-` and `:` between
+/// whole bytes and wants at least one byte. LLD reads a last digit alone.
+fn hex_bytes(digits: &[u8], lld: bool) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(digits.len().div_ceil(2));
+    let mut high = None;
+    for &digit in digits {
+        if !lld && high.is_none() && (digit == b'-' || digit == b':') {
+            continue;
+        }
+        let value = match digit {
+            b'0'..=b'9' => digit - b'0',
+            b'a'..=b'f' => digit - b'a' + 10,
+            b'A'..=b'F' => digit - b'A' + 10,
+            _ => return None,
+        };
+        match high {
+            None => high = Some(value),
+            Some(first) => {
+                bytes.push(first << 4 | value);
+                high = None;
+            }
+        }
+    }
+    match high {
+        Some(last) if lld => bytes.push(last),
+        Some(_) => return None,
+        None if !lld && bytes.is_empty() => return None,
+        None => {}
+    }
+    Some(bytes)
 }

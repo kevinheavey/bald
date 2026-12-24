@@ -74,12 +74,11 @@ pub(crate) const DEFAULT_CASE: Case = Case {
 
 impl Case {
     pub(crate) fn run(&self) {
-        static GCC_VERSION: Once<Option<u32>> = Once::new();
-        let Some(version) = *GCC_VERSION.get_or_init(gcc_version) else {
+        let Some(Compiler { version, .. }) = compiler() else {
             eprintln!("skipping: {}: native GCC with liblto_plugin.so is required", self.name);
             return;
         };
-        if version < self.min_gcc {
+        if *version < self.min_gcc {
             eprintln!("skipping: {}: requires GCC {}, found GCC {version}", self.name, self.min_gcc);
             return;
         }
@@ -128,7 +127,7 @@ impl Case {
         let mut inputs: Vec<_> = objects.iter().map(String::as_str).collect();
         match self.action {
             Action::ArchiveLink => {
-                self.ok(command(dir, "gcc-ar").args(["rcs", "libinputs.a"]).args(&inputs[1..]));
+                self.ok(command(dir, &format!("gcc-ar{}", suffix())).args(["rcs", "libinputs.a"]).args(&inputs[1..]));
                 inputs.splice(1.., ["libinputs.a"]);
             }
             Action::IncrementalLink if words(flags).any(|flag| flag == "-fuse-linker-plugin") => {
@@ -248,7 +247,7 @@ fn words(flags: &str) -> impl Iterator<Item = &str> {
 
 fn gcc(dir: &Path) -> Command {
     // Preserve the C dialect of fixtures written before GCC defaulted to C23.
-    let mut command = command(dir, "gcc");
+    let mut command = command(dir, &format!("gcc{}", suffix()));
     command.arg("-std=gnu17");
     command
 }
@@ -259,8 +258,32 @@ fn command(dir: &Path, program: &str) -> Command {
     command
 }
 
-fn gcc_version() -> Option<u32> {
-    let output = match Command::new("gcc").arg("-print-file-name=liblto_plugin.so").output() {
+/// The compiler the cases use: the newest GCC here, which need not be the
+/// host's default. Most cases come from releases newer than Ubuntu 24.04's.
+struct Compiler {
+    /// What its programs add to their names, such as `-14`.
+    suffix: String,
+    version: u32,
+}
+
+fn compiler() -> &'static Option<Compiler> {
+    static COMPILER: Once<Option<Compiler>> = Once::new();
+    COMPILER.get_or_init(|| {
+        let versioned = (14..=17).rev().map(|major| format!("-{major}"));
+        let suffixes = std::iter::once(String::new()).chain(versioned);
+        // The plain name wins when it is as new as any.
+        let found = suffixes.filter_map(|suffix| Some(Compiler { version: gcc_version(&suffix)?, suffix }));
+        found.reduce(|best, next| if next.version > best.version { next } else { best })
+    })
+}
+
+fn suffix() -> &'static str {
+    compiler().as_ref().map_or("", |compiler| &compiler.suffix)
+}
+
+fn gcc_version(suffix: &str) -> Option<u32> {
+    let gcc = format!("gcc{suffix}");
+    let output = match Command::new(&gcc).arg("-print-file-name=liblto_plugin.so").output() {
         Ok(output) => output,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
         Err(error) => panic!("query GCC's LTO plugin: {error}"),
@@ -270,7 +293,7 @@ fn gcc_version() -> Option<u32> {
     if !plugin.is_absolute() || !plugin.is_file() {
         return None;
     }
-    let version = Command::new("gcc").arg("-dumpversion").output().expect("query GCC version");
+    let version = Command::new(&gcc).arg("-dumpversion").output().expect("query GCC version");
     assert!(version.status.success(), "gcc -dumpversion failed: {version:?}");
     Some(String::from_utf8(version.stdout).unwrap().trim().split('.').next().unwrap().parse().unwrap())
 }

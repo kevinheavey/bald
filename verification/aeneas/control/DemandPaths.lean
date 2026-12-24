@@ -72,39 +72,39 @@ private def provided (t : Aeneas.Control.Data.Table) : Bool :=
     (64,"_49",.call "bald_elf_replace_object::{bald_elf_replace_object::Object<'a>}::symbol_name"
       [.move "_50" .other,.move "_51" .usize])] &&
   put 73 "_69" "_70" "_71" "_72" "_73" "_75" "_76" "_85" "_74" &&
-  put 212 "_250" "_251" "_252" "_253" "_254" "_256" "_257" "_266" "_255"
+  put 231 "_269" "_270" "_271" "_272" "_273" "_275" "_276" "_285" "_274"
 
 private def definition (t : Aeneas.Control.Data.Table) : Bool :=
   writes t [
-    (2,"_24",.use (.move "_4.defined" .other)),(44,"_633",.use (.move "_24" .other)),
-    (45,"_634",.use (.move "_632" .other)),(46,"_637",.other "&mut _634"),
-    (123,"_638",.use (.move "(_635 as variant core::option::Option::Some)._0.0" .other)),
-    (123,"_644",.use (.copy "(_635 as variant core::option::Option::Some)._0.1.3" .u64)),
-    (149,"_710",.use (.copy "_691.address" .u64)),(149,"_706",.use (.copy "_709.0" .u64)),
-    (149,"_714",.other "&two-phase-mut _631"),(149,"_715",.use (.move "_638" .other)),
-    (149,"_717",.use (.copy "_706" .u64)),(149,"_720",.use (.copy "_644" .u64)),
-    (149,"_713",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::insert"
-      [.move "_714" .other,.move "_715" .other,.move "_716" .other]),
-    (51,"_726",.other "&two-phase-mut (*_8).defined"),(51,"_727",.use (.move "_631" .other))] &&
-  fieldArgs t 149 "_716" "bald_elf_replace_copies::entry::Pinned" ==
-    some [.move "_717" .u64,.move "_718" .u64,.move "_719" .bool,.move "_720" .u64,
-          .move "_721" .bool,.move "_722" .other,.move "_724" .bool]
+    (2,"_24",.use (.move "_4.defined" .other)),(47,"_640",.use (.move "_24" .other)),
+    (48,"_641",.use (.move "_639" .other)),(49,"_644",.other "&mut _641"),
+    (127,"_645",.use (.move "(_642 as variant core::option::Option::Some)._0.0" .other)),
+    (127,"_651",.use (.copy "(_642 as variant core::option::Option::Some)._0.1.3" .u64)),
+    (153,"_717",.use (.copy "_698.address" .u64)),(153,"_713",.use (.copy "_716.0" .u64)),
+    (153,"_721",.other "&two-phase-mut _638"),(153,"_722",.use (.move "_645" .other)),
+    (153,"_724",.use (.copy "_713" .u64)),(153,"_727",.use (.copy "_651" .u64)),
+    (153,"_720",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::insert"
+      [.move "_721" .other,.move "_722" .other,.move "_723" .other]),
+    (54,"_733",.other "&two-phase-mut (*_8).defined"),(54,"_734",.use (.move "_638" .other))] &&
+  fieldArgs t 153 "_723" "bald_elf_replace_copies::entry::Pinned" ==
+    some [.move "_724" .u64,.move "_725" .u64,.move "_726" .bool,.move "_727" .u64,
+          .move "_728" .bool,.move "_729" .other,.move "_731" .bool]
 
 open Control_bald_elf_replace_plan in
 private def publish : IO Unit := do
   rejectChanges Control_bald_elf_replace_plan_definitions.data_fn_provided provided [
-    (77,"_85",.use (.copy "(*_30).value" .u64)),(216,"_266",.use (.copy "(*_30).value" .u64)),
+    (77,"_85",.use (.copy "(*_30).value" .u64)),(235,"_285",.use (.copy "(*_30).value" .u64)),
     (64,"_51",.use (.copy "_42" .usize))]
-  require fn_layout [(43,"::default"),(44,"::into_iter"),(46,"::next"),(51,"::push"),
-    (124,"::get"),(125,"::copied"),(126,"::flatten"),(141,"::publish"),(149,"::insert")]
+  require fn_layout [(46,"::default"),(47,"::into_iter"),(49,"::next"),(54,"::push"),
+    (128,"::get"),(129,"::copied"),(130,"::flatten"),(145,"::publish"),(153,"::insert")]
   sequences "placed definition" fn_layout 2
-    (fun b => [(47,arm (b 0) "Some" "None"),(127,arm (b 1) "Some" "*")])
+    (fun b => [(50,arm (b 0) "Some" "None"),(131,arm (b 1) "Some" "*")])
     (fun b => if b 0 then (if b 1 then [1,2] else []) else [3])
-    [(141,"::publish",1),(149,"::insert",2),(51,"::push",3)]
-    {entry := 47,stop := [46,51]} [47,127]
+    [(145,"::publish",1),(153,"::insert",2),(54,"::push",3)]
+    {entry := 50,stop := [49,54]} [50,131]
   rejectChanges data_fn_layout definition [
-    (149,"_720",.use (.copy "_707" .u64)),(149,"_720",.use (.copy "_706" .u64)),
-    (149,"_715",.use (.move "_638.0" .other))]
+    (153,"_727",.use (.copy "_714" .u64)),(153,"_727",.use (.copy "_713" .u64)),
+    (153,"_722",.use (.move "_645.0" .other))]
 
 open Control_bald_elf_replace_image in
 private def previous : IO Unit := do
@@ -137,11 +137,11 @@ private def sizes : IO Unit := do
     (184,"&_287.9"),(184,"&(*_179)"),(185,"::map"),(186,"::collect"),
     (187,"::globals"),(188,"::new"),(189,"::call"),(190,"::into_iter"),
     (192,"::next"),(194,"::is_empty"),(200,"Movement::Addresses"),
-    (201,"Refused::Moves"),(229,"&_287"),(284,"&_287"),(290,"&_287")]
+    (201,"Refused::Moves"),(229,"&_287"),(289,"&_287"),(295,"&_287")]
   require fn_applyFields [(490,"apply::apply::{promoted_const}"),(490,"::eq"),
-    (497,"Result::Err"),(500,"&(*_274)")]
+    (497,"Result::Err"),(500,"&(*_286)")]
   let some (some block) := fn_applyFields[492]? | throw (IO.userError "missing SIZE arms")
-  unless block.exit == .switch (.value "copy (*_274).kind") [("32u32",493),("33u32",493)] (some 494) do
+  unless block.exit == .switch (.value "copy (*_286).kind") [("32u32",493),("33u32",493)] (some 494) do
     throw (IO.userError "SIZE relocation switch changed")
   decisions "first SIZE" fn_applyFields 2
     (fun b => [(489,bit (b 0)),(491,"true"),(492,arm (b 1) "32u32" "*"),
@@ -162,7 +162,7 @@ open Control_bald_elf_replace in
 private def successful : IO Unit := do
   let events : List (Site Nat) := [(181,".size_relocations",0),(187,"::globals",1),
     (194,"::is_empty",2),(200,"Movement::Addresses",3),(229,"::call",4),
-    (257,"::resolve",5),(284,"::call",6),(290,"::apply",7),(427,"Result::Ok",8)]
+    (262,"::resolve",5),(289,"::call",6),(295,"::apply",7),(443,"Result::Ok",8)]
   for flag in [false,true] do
     let r : Region := {choices := [[(181,bit flag),(183,"true")]]}
     validate fn_planPatch r events []

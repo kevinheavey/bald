@@ -13,7 +13,7 @@ fn check_coff(machine: &str, triple: &str) {
     let readobj = llvm_tool("LLVM_READOBJ", "llvm-readobj");
     let lib = llvm_tool("LLVM_LIB", "llvm-lib");
     if ![OsStr::new("clang"), &objdump, &readobj, &lib].into_iter().all(available) {
-        eprintln!("skipping COFF relocation verification: requires clang, llvm-lib, llvm-readobj and llvm-objdump");
+        eprintln!("skipping: COFF relocation verification: requires clang, llvm-lib, llvm-readobj and llvm-objdump");
         return;
     }
     let temporary = tempfile::tempdir().unwrap();

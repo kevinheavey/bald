@@ -2,7 +2,7 @@
 pub mod weak;
 use anyhow::{Result, bail};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
 use bald_llvm_lto_bridge::Probe;
 use bald_pe_comdat::{Comdat, lto_roles};
 use bald_pe_comdat_select::select_comdats;
@@ -150,6 +150,29 @@ impl Selection {
             select_comdats(par, &objects, &roles, self.mingw, force)
         }?;
         self.duplicates.extend(warnings);
+        if self.weak.has_losers() {
+            let aliases = probes.iter().enumerate().flat_map(|(i, probe)| {
+                let (object, kept) = (&objects[inverse[native.len() + i]], &kept[inverse[native.len() + i]]);
+                let rejected = &rejected;
+                (object.symbols.iter().enumerate()).filter_map(move |(index, symbol)| {
+                    let name = object.symbol_name(symbol);
+                    let kept = if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+                        let (target, _) = object.weak_external(SymbolId::from_usize_unchecked(index))?;
+                        let section = object.symbols.get(target.index())?.section_number;
+                        section <= 0 || kept[section as usize - 1]
+                    } else if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0 {
+                        kept[symbol.section_number as usize - 1]
+                    } else {
+                        return None;
+                    };
+                    let gone = |(module, lost): &(usize, Vec<u8>)| {
+                        *module == probe.module && lost.strip_prefix(b"\0") == Some(name)
+                    };
+                    (!rejected.iter().any(gone)).then_some((name, kept))
+                })
+            });
+            self.weak.restore(native, aliases);
+        }
         self.native.clear();
         for (i, object) in native.iter().enumerate() {
             self.native.entry(object.data.as_ptr() as usize).or_default().push_back(

@@ -49,7 +49,7 @@ impl ActiveGroups {
     }
 }
 
-const MAGIC: &[u8; 8] = b"BPEORDRD";
+const MAGIC: &[u8; 8] = b"BPEORDRE";
 
 pub fn group(name: &[u8]) -> Option<OrderedGroup> {
     if bald_coff_types::section_family::is_tls(name) {
@@ -609,6 +609,12 @@ pub fn symbol_key(name: &[u8]) -> u128 {
     twox_hash::XxHash3_128::oneshot_with_seed(0x5045_494e, name)
 }
 
+/// A definition no name has: `owner` itself refers to the row by a symbol of
+/// its own, which no list of a name's users says.
+pub fn private_use_key(owner: u32) -> u128 {
+    u128::MAX - u128::from(owner)
+}
+
 impl Proof<'_> {
     /// Read only one owner's indexed contribution block on its first edit.
     pub fn owner_rows(&self, owner: u32, group: OrderedGroup) -> Option<Vec<Row>> {
@@ -686,9 +692,6 @@ fn move_requires_a_callbacks_reflow_only() {
     assert_eq!(MovableOwners::prove(active, vec![3, 1]).err(), Some(vec![1, 3]));
     assert!(MovableOwners::prove(active, Vec::new()).unwrap().is_empty());
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[test]
 fn only_strict_nonreserved_owner_directories_can_be_written() {

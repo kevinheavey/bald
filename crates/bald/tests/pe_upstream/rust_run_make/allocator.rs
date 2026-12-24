@@ -7,7 +7,7 @@ use super::support::{Case, MSVC, NO_CORE, has_target, target_libdir};
 #[test]
 fn no_alloc_shim() {
     if !has_target(MSVC) {
-        eprintln!("requires {MSVC}");
+        eprintln!("skipping: requires {MSVC}");
         return;
     }
     let case = Case::new(MSVC);

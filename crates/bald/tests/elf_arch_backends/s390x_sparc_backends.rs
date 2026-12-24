@@ -23,7 +23,7 @@ impl Fixture {
 
     fn for_target(target: &'static str, emulation: &'static str) -> Option<Self> {
         if !available("clang") || !available(readelf()) {
-            eprintln!("skip: clang or readelf unavailable");
+            eprintln!("skipping: clang or readelf unavailable");
             return None;
         }
         let t = Self(tempfile::tempdir().unwrap(), target, emulation);
@@ -35,7 +35,7 @@ impl Fixture {
             .output()
             .unwrap();
         if !out.status.success() {
-            eprintln!("skip: clang {target} assembler unavailable");
+            eprintln!("skipping: clang {target} assembler unavailable");
             return None;
         }
         bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), t.path("ld")).unwrap();

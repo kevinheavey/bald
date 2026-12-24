@@ -95,22 +95,8 @@ pub(crate) fn addends<'a>(
                 .ok_or_else(|| anyhow::anyhow!("REL target outside file"))?
                 .get(start..start + width as usize)
                 .ok_or_else(|| anyhow::anyhow!("REL field outside section"))?;
-            let mut value = [0; 8];
-            value[..field.len()].copy_from_slice(field);
             let big = data.get(bald_elf_types::EI_TRANSCODED_MSB) == Some(&2) || data.get(5) == Some(&2);
-            let instruction = machine == 183 && (263..=299).contains(&row.rtype());
-            let raw = if big && !instruction {
-                value.rotate_right(8 - field.len());
-                u64::from_be_bytes(value)
-            } else {
-                u64::from_le_bytes(value)
-            };
-            row.r_addend = if machine == 183 {
-                bald_reloc_wire::implicit::aarch64(row.rtype(), raw)
-            } else {
-                let value = ((raw << (64 - width * 8)) as i64) >> (64 - width * 8);
-                if machine == 22 && matches!(row.rtype(), 17 | 19) { value << 1 } else { value }
-            };
+            row.r_addend = bald_reloc_wire::implicit::addend(machine, row.rtype(), field, big);
         }
     }
     Ok((Relocations::Full(storage.retain(rows).as_slice()), maximum))

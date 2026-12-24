@@ -1,6 +1,6 @@
 pub mod gnu_text;
 pub mod merges;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use bald_arithmetic::Pow2Alignment;
 use bald_elf_section_contracts::{Contract, ContractOptions, FileContracts, NameKind, contract};
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE};
@@ -8,10 +8,10 @@ use bald_input_policy::warnings::Sections as WarningSections;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId, ObjectFile, SectionId};
 use bald_layout_bin_active_set::{ActiveSet, PLACE_OVERFLOW, PreSec};
-use bald_layout_bin_chunks::lookup::ChunkLookup;
+use bald_layout_bin_chunks::lookup::{ChunkLookup, Input, Refused};
 use bald_layout_bin_chunks::names::{NameKey, NameLookup};
-use bald_layout_bin_chunks::{Chunk, Chunks, PackedClass, SecClass};
 use bald_layout_bin_chunks::{ChunkId, FileMergeId};
+use bald_layout_bin_chunks::{Chunks, PackedClass, SecClass};
 use bald_layout_bin_names::{
     DebugOutput, OrphanNaming, SectionDisposition, classified_name, decompressed_debug_name, incremental_pad_eligible,
     incremental_slot, is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, scripted_orphan_name,
@@ -30,12 +30,22 @@ pub fn dropped_final_metadata(obj: &ObjectFile<'_>, index: usize, lld: bool) -> 
     Ok(bald_elf_section_contracts::empty_arm_exidx(obj, index) || excluded_final_metadata(obj, index, lld)?)
 }
 
-/// Final links consume AArch64 tag membership and cannot retain metadata
-/// whose SHF_EXCLUDE anchor is removed. Partial links keep both inputs.
+/// AArch64 `.memtag.globals.static`, whose records name the globals its object
+/// reaches by tagged addresses. Final links consume it. Partial links drop it,
+/// as LLD does: merged records would claim that inputs which reach a global
+/// untagged agreed to tag it, and their accesses would fault. Every object can
+/// access an untagged global.
+#[inline(always)]
+pub fn memtag_membership(obj: &ObjectFile<'_>, index: usize) -> bool {
+    obj.sections[index].sh_type == 0x7000_0007 && obj.e_machine == bald_elf_types::EM_AARCH64
+}
+
+/// Final links also cannot retain metadata whose SHF_EXCLUDE anchor is
+/// removed; partial links keep both inputs.
 #[inline(always)]
 fn excluded_final_metadata(obj: &ObjectFile<'_>, index: usize, lld: bool) -> Result<bool> {
     let section = &obj.sections[index];
-    if section.sh_type == 0x7000_0007 && obj.e_machine == bald_elf_types::EM_AARCH64 {
+    if memtag_membership(obj, index) {
         return Ok(true);
     }
     if section.sh_flags & SHF_LINK_ORDER == 0 {
@@ -69,12 +79,12 @@ fn invalid_link_order(obj: &ObjectFile<'_>, index: usize) -> anyhow::Error {
 /// Where a script sends a section; ld's `/DISCARD/` takes its link-order sections too.
 #[inline(always)]
 pub fn script_placement<'a, const COMMON: bool>(
-    script: Option<&'a bald_script_sections::Sections>,
+    claims: &mut Option<bald_script_claim::FileClaims<'a, '_>>,
     obj: &ObjectFile<'_>,
     index: usize,
     name: &[u8],
 ) -> Result<Option<Place<'a>>> {
-    bald_layout_input_placement::place::<COMMON>(script, obj, index, name)
+    bald_layout_input_placement::place::<COMMON>(claims, obj, index, name)
 }
 
 /// Replacing scripts control priority ordering. INSERT and LLD OVERWRITE
@@ -226,6 +236,7 @@ fn prepass_file<'link, const COMMON: bool>(
     let mut onames: Vec<(&'link [u8], ContribRank)> = Vec::new();
     let mut oname_lookup = NameLookup::default();
     let mut script_names = rustc_hash::FxHashMap::default();
+    let mut claims = bald_layout_input_placement::claims(script, obj);
     let ahead_on = prefetch_ahead();
     // Script names do not live for the link; those links validate later.
     let mut contracts = (naming.lld && script.is_none()).then(FileContracts::default);
@@ -234,6 +245,8 @@ fn prepass_file<'link, const COMMON: bool>(
         relocatable: naming.relocatable,
         keep_text_prefix: naming.keep_text_prefix,
         merge_sections: naming.merge_sections,
+        // Only stricter: a disagreement here leaves the verdict to `validate_lld`.
+        unique: false,
     };
     // Parse-time hints decide ordinary sections without their headers.
     let hints = (naming.lld && script.is_none() && !naming.relocatable && obj.place_hints.len() == obj.sections.len())
@@ -322,7 +335,14 @@ fn prepass_file<'link, const COMMON: bool>(
             link_order_secs.push(SectionId::from_usize_unchecked(shndx));
             continue;
         }
-        let class = match walk.decide::<COMMON>(obj, shndx, &mut stack_exec, &mut script_names, &mut warning_secs)? {
+        let class = match walk.decide::<COMMON>(
+            obj,
+            shndx,
+            &mut claims,
+            &mut stack_exec,
+            &mut script_names,
+            &mut warning_secs,
+        )? {
             Decision::Skip => continue,
             Decision::Merge => PreSec::Merge,
             Decision::Property => PreSec::Property,
@@ -383,15 +403,23 @@ struct Walk<'script, 'link> {
     fragment: Option<&'script bald_script_sections::Sections>,
 }
 
-/// ld.lld places an orphan in an INSERTed or OVERWRITE_SECTIONS description
-/// of its output name, so its strings merge in that description's body, not
-/// the built-in one.
+/// Both linkers place an orphan in an INSERTed (LLD: or OVERWRITE_SECTIONS)
+/// description of its output name, so its strings merge in that description's
+/// body, not the built-in one. Inputs that GNU ld's default script names join
+/// its own statement.
 #[inline]
 pub fn inserted_host(lld: bool, script: Option<&bald_script_sections::Sections>, in_name: &[u8]) -> bool {
-    lld && script.is_some_and(|script| {
-        script
-            .output(bald_layout_bin_names::output_name(in_name))
-            .is_some_and(|output| script.insert().is_some() || output.overwrite_orphan)
+    script.is_some_and(|script| {
+        if lld {
+            script
+                .output(bald_layout_bin_names::output_name(in_name))
+                .is_some_and(|output| script.insert().is_some() || output.overwrite_orphan)
+        } else {
+            script.insert().is_some()
+                && !script.default_precedes
+                && !bald_layout_default_names::named_by_default_script(in_name)
+                && script.output(in_name).is_some()
+        }
     })
 }
 
@@ -401,6 +429,7 @@ impl<'script, 'link> Walk<'script, 'link> {
         self,
         obj: &ObjectFile<'link>,
         shndx: usize,
+        claims: &mut Option<bald_script_claim::FileClaims<'script, '_>>,
         stack_exec: &mut bool,
         script_names: &mut rustc_hash::FxHashMap<&'script [u8], &'link [u8]>,
         warning_secs: &mut Vec<(SectionId, LinkWarning<'link>)>,
@@ -424,7 +453,7 @@ impl<'script, 'link> Walk<'script, 'link> {
         // outranks every special case below it, and a section a spec claims
         // is placed whole rather than merge-deduplicated (see the serial
         // walk for why).
-        let placed = script_placement::<COMMON>(script, obj, shndx, in_name)?;
+        let placed = script_placement::<COMMON>(claims, obj, shndx, in_name)?;
         if placed == Some(Place::Discard) {
             // What a property note says of its object's code stays true.
             return Ok(if is_gnu_property_section(in_name) { Decision::Property } else { Decision::Skip });
@@ -688,6 +717,7 @@ fn classify_file_impl<'link, const COMMON: bool>(
 ) -> Result<&'link mut FileBin<'link>> {
     let Packing { storage, script, fragment, deletions, incremental } = *packing;
     let (classes, fb) = allocate_bin(storage, obj.sections.len(), None);
+    let mut claims = bald_layout_input_placement::claims(script, obj);
     let mut script_names = rustc_hash::FxHashMap::default();
     // Few sections per file merge or are special: lists of exactly those,
     // not section-count buffers, which spread a file's pages out.
@@ -707,7 +737,8 @@ fn classify_file_impl<'link, const COMMON: bool>(
             }
             continue;
         }
-        let decision = walk.decide::<COMMON>(obj, shndx, &mut fb.stack_exec, &mut script_names, &mut warning_secs)?;
+        let decision =
+            walk.decide::<COMMON>(obj, shndx, &mut claims, &mut fb.stack_exec, &mut script_names, &mut warning_secs)?;
         let (name, rank) = match decision {
             Decision::Skip => continue,
             Decision::Merge => {
@@ -784,64 +815,26 @@ fn pack_section<'link>(
         lookup.lld() && rank.spec().is_none(),
     );
     let private = if lookup.lld() { bald_layout_bin_chunks::PRIVATE_FLAGS } else { 0 };
-    let wx = || {
-        shdr.sh_flags
-            & (SHF_ALLOC
-                | SHF_WRITE
-                | SHF_EXECINSTR
-                | SHF_TLS
-                | SHF_MERGE
-                | private
-                | if obj.e_machine == bald_elf_types::EM_X86_64 { 0x1000_0000 } else { 0 })
+    let wx = shdr.sh_flags
+        & (SHF_ALLOC
+            | SHF_WRITE
+            | SHF_EXECINSTR
+            | SHF_TLS
+            | SHF_MERGE
+            | private
+            | if obj.e_machine == bald_elf_types::EM_X86_64 { 0x1000_0000 } else { 0 });
+    let advance = if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
+        incremental_slot(sec_size)
+    } else {
+        sec_size
     };
-    let advance = || {
-        if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
-            incremental_slot(sec_size)
-        } else {
-            sec_size
-        }
-    };
-    let packed = |ci: usize, rel| {
-        if ci >= PackedClass::MAX_CHUNKS {
-            return Err(bald_error::unsupported(format!(
-                "{}: too many distinct output sections in one object",
-                obj.name
-            )));
-        }
-        Ok(PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(ci), rel }))
-    };
-    let first = match lookup.find(chunks, folded, rank, shdr.sh_flags) {
-        Some(ci) => ci,
-        None if let Some(ci) = lookup.find_default(chunks, folded, rank, shdr.sh_flags) => ci,
-        None => {
-            // Offset zero satisfies every alignment. Seed the chunk once.
-            let ci = chunks.push(Chunk::first(folded, rank, shdr.sh_flags, wx(), advance(), align));
-            lookup.inserted(chunks, ci, shndx + 1, obj.sections.len());
-            return packed(ci, 0);
-        }
-    };
-    let mut ci = chunks.latest(first);
-    if align > chunks.as_slice()[ci].align {
-        let run = chunks.as_slice()[ci].next_run(align);
-        ci = chunks.continue_run(first, run);
+    let input = Input { section: folded, rank, flags: shdr.sh_flags, wx, align, advance };
+    let (chunk, rel) = lookup.place(chunks, input, shndx + 1, obj.sections.len()).map_err(|refused| match refused {
+        Refused::Tls(chunk) => bald_elf_section_contracts::tls_mismatch(chunks.as_slice()[chunk].name()),
+        Refused::Overflow(reason) => anyhow::Error::msg(reason),
+    })?;
+    if chunk >= PackedClass::MAX_CHUNKS {
+        return Err(bald_error::unsupported(format!("{}: too many distinct output sections in one object", obj.name)));
     }
-    let c = &mut chunks.as_mut_slice()[ci];
-    // The first contributor already supplied these bits for this file.
-    if c.first_flags != shdr.sh_flags {
-        if (c.first_flags ^ shdr.sh_flags) & SHF_TLS != 0 {
-            return Err(bald_elf_section_contracts::tls_mismatch(c.name()));
-        }
-        c.wx |= wx();
-    }
-    lookup.merge_type(c, folded);
-    let start = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
-    if start > u32::MAX as u64 {
-        return Err(bald_error::unsupported(format!(
-            "{}: sections named {} exceed 4GiB in one object",
-            obj.name,
-            String::from_utf8_lossy(c.name())
-        )));
-    }
-    c.size = start.checked_add(advance()).context("input section size overflows u64")?;
-    packed(ci, start as u32)
+    Ok(PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(chunk), rel }))
 }

@@ -259,8 +259,11 @@ pub fn patch(
     let policy = (request.hidden_archives, request.no_inits, request.dylibs.platform);
     let parse = |changed: &[Changed]| bald_macho_incr_changed::parse(par, changed, policy, &image.head);
     let parsed = parse(&changed)?;
-    if let Some(name) = bald_macho_incr_changed::hidden_export(request.symbols.exported, &parsed) {
+    if let Some(name) = bald_macho_incr_exports::hidden_export(request.symbols.exported, &parsed) {
         return Err(format!("{name} is exported but hidden, which a full link warns about").into());
+    }
+    if let Some(name) = bald_macho_incr_exports::unrecorded_alias(request.symbols.aliases, &state, &parsed) {
+        return Err(format!("a changed object names the alias {name}").into());
     }
     let required: Vec<_> = roots.required().chain(entry_target).chain(init_target).collect();
     // A name the link must define (an alias target, an exported name) that
@@ -736,6 +739,7 @@ pub fn patch(
             aliases: request.symbols.aliases,
             base: image.base(),
             weak_defines: header_flags & 0x8000 != 0,
+            flat: crate::coalescing::flat(request, &image),
         },
         state.has_weak_dylib_exports.then_some(&weak_names as &dyn Fn() -> _),
     )?

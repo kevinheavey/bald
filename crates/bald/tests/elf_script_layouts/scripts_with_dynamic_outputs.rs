@@ -400,8 +400,8 @@ fn gnu_discarded_relr_falls_back_to_rela() {
 
 /// A script's outputs hold the image's relative words, whose records depend
 /// on where those outputs land. The first layout counts them on word
-/// boundaries: only an output that misses one needs a second, which would
-/// also repeat every warning the first gave.
+/// boundaries: only an output that misses one needs a second. Either way
+/// each warning is given once.
 #[test]
 fn packed_relocations_under_a_script_lay_out_twice_only_off_a_word_boundary() {
     let case = BinCase::assembled(
@@ -425,9 +425,49 @@ fn packed_relocations_under_a_script_lay_out_twice_only_off_a_word_boundary() {
             let stderr = String::from_utf8_lossy(&out.stderr);
             assert!(out.status.success(), "{linker} {start}: {stderr}");
             let relative = case.reloc_types("out").iter().filter(|kind| *kind == "R_X86_64_RELATIVE").count();
+            assert_eq!(stderr.matches("missing").count(), 1, "{linker} {start}: {stderr}");
             if aligned {
-                assert_eq!(stderr.matches("missing").count(), 1, "{linker} {start}: {stderr}");
                 assert_eq!(relative, 0, "{linker} {start}: both words fit in .relr.dyn");
+            }
+        }
+    }
+}
+
+/// Relaxation and packed relocations may lay a link out several times. Only
+/// the layout that is kept reports its warnings.
+#[test]
+fn repeated_layouts_give_each_warning_once() {
+    let script = "SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } .dynamic : { *(.dynamic) } \
+                  .rela.dyn : { *(.rela.dyn) } .relr.dyn : { *(.relr.dyn) } \
+                  .data 0x3004 : { *(.data) } .odd : { *(.odd) } }\n";
+    for (assembler, emulation, word) in
+        [("aarch64-linux-gnu-as", "aarch64linux", ".xword"), ("loongarch64-linux-gnu-as", "elf64loongarch", ".dword")]
+    {
+        if std::process::Command::new(assembler).arg("--version").output().is_err() {
+            eprintln!("skipping: {emulation}: no {assembler}");
+            continue;
+        }
+        let case = BinCase::new();
+        case.write("t.ld", script);
+        case.write(
+            "a.s",
+            &format!(
+                ".text\n.globl f\nf: nop\n.data\n.balign 8\n{word} f\n{word} f\n\
+                 .section .odd,\"aw\"\n.byte 1\n.section orph,\"a\"\n.byte 1\n"
+            ),
+        );
+        case.tool(assembler, &["a.s", "-o", "a.o"]);
+        for linker in ["ld", "ld.lld"] {
+            for relocations in ["nopack-relative-relocs", "pack-relative-relocs"] {
+                let flags = ["-m", emulation, "-pie", "-z", relocations, "a.o", "-T", "t.ld"];
+                let warns = ["-e", "missing", "--orphan-handling=warn", "-o", "out"];
+                let out = case.run(linker, &[&flags[..], &warns[..]].concat());
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert!(out.status.success(), "{linker} {emulation} {relocations}: {stderr}");
+                for warning in ["entry symbol missing", "orphan section `orph'"] {
+                    let count = stderr.matches(warning).count();
+                    assert_eq!(count, 1, "{linker} {emulation} {relocations} {warning}: {stderr}");
+                }
             }
         }
     }

@@ -1,23 +1,10 @@
-//! Live and discarded relocation references used by undefined-symbol diagnostics.
-use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE};
-use bald_input_types::{FileRef, GlobalId};
-use rayon::prelude::*;
+//! Where a place in an object file is, as GNU ld and ld.lld write it in
+//! their diagnostics: its source line, function or section, and object.
+use bald_input_types::{FileRef, GlobalId, ObjectFile};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod lines;
 mod symbols;
-
-pub struct Inputs<'a, 'link> {
-    pub files: &'a [FileRef<'link>],
-    pub file_globals: &'a [&'link mut [GlobalId]],
-    pub globals: &'a [bald_resolve_types::Global<'link>],
-    pub discarded: &'a [Option<Vec<bool>>],
-    pub candidate: &'a [u8],
-    pub script: Option<&'a bald_script_sections::Sections>,
-    pub ld_lld: bool,
-    pub need_dead: bool,
-    pub debug: bald_layout_bin_names::DebugOutput,
-}
 
 /// Where an undefined symbol is referenced, as ld.lld lists it: the first
 /// three (file, section, offset) sites in input order and how many in all.
@@ -38,6 +25,65 @@ impl Locations {
     }
 }
 
+/// A place as lld writes it: the line table's file and line, else the
+/// STT_FILE name (getSrcMsg), then after `indent` the object and enclosing
+/// symbol, or the section and offset when none encloses it (getObjMsg).
+fn lld_place(
+    (files, lines): (&[FileRef<'_>], &lines::LineCache),
+    site: (usize, usize, u64),
+    symbol: impl Fn(&[u8]) -> String,
+    indent: &str,
+) -> String {
+    let (file, section, offset) = site;
+    let object = &files[file];
+    let (archive, member) = object.source().encoded_parts();
+    let name = member.unwrap_or(archive);
+    let symbols = lines.symbols(files, file);
+    let place = match symbols.enclosing(section, offset) {
+        Some(index) => symbol(object.sym_name(&object.symbols[index])),
+        None => {
+            let section_name = String::from_utf8_lossy(object.section_name(&object.sections[section]));
+            format!("{section_name}+0x{offset:x}")
+        }
+    };
+    let mut text = String::new();
+    if let Some(found) = lines.find(files, site) {
+        text.push_str(&format!("{}:{}", found.name, found.line));
+        if let Some(full) = found.full.filter(|full| *full != found.name) {
+            text.push_str(&format!(" ({full}:{})", found.line));
+        }
+        text.push_str(indent);
+    } else if let Some(source) =
+        symbols.source.map(|index| object.sym_name(&object.symbols[index])).filter(|name| !name.is_empty())
+    {
+        text.push_str(&format!("{}{indent}", String::from_utf8_lossy(source)));
+    }
+    text.push_str(&format!("{name}:({place})"));
+    if member.is_some() {
+        text.push_str(&format!(" in archive {archive}"));
+    }
+    text
+}
+
+/// `>>> defined at` for symbol `index` of `files[file]`, as lld's
+/// reportDuplicate has it, or `>>> defined in` its object when no section
+/// holds it.
+#[cold]
+pub fn lld_definition(
+    (files, lines): (&[FileRef<'_>], &lines::LineCache),
+    (file, index): (usize, usize),
+    symbol: impl Fn(&[u8]) -> String,
+) -> String {
+    let object = &files[file];
+    match object.sym_real_section(index) {
+        Some(section) => {
+            let site = (file, section.index(), object.symbols[index].st_value);
+            format!(">>> defined at {}", lld_place((files, lines), site, symbol, "\n>>>            "))
+        }
+        None => format!(">>> defined in {}", object.name),
+    }
+}
+
 /// `>>> referenced by` lines for `locations`, as lld's reportUndefinedSymbol
 /// writes them: each site's file and enclosing symbol (getObjMsg), or the
 /// section and offset when none encloses it, then the remainder's count.
@@ -47,39 +93,9 @@ pub fn lld_references(
     symbol: impl Fn(&[u8]) -> String,
 ) -> String {
     let mut text = String::new();
-    for &(file, section, offset) in &locations.sites {
-        let object = &files[file];
-        let (archive, member) = object.source().encoded_parts();
-        let name = member.unwrap_or(archive);
-        let name = name.rsplit('/').next().unwrap_or(name);
-        let symbols = lines.symbols(files, file);
-        let place = match symbols.enclosing(section, offset) {
-            Some(index) => symbol(object.sym_name(&object.symbols[index])),
-            None => {
-                let section_name = String::from_utf8_lossy(object.section_name(&object.sections[section]));
-                format!("{section_name}+0x{offset:x}")
-            }
-        };
-        // getSrcMsg: the line table's file and line, else the STT_FILE name;
-        // then the object.
+    for &site in &locations.sites {
         text.push_str("\n>>> referenced by ");
-        if let Some(found) = lines.find(files, (file, section, offset)) {
-            text.push_str(&format!("{}:{}", found.name, found.line));
-            if let Some(full) = found.full.filter(|full| *full != found.name) {
-                text.push_str(&format!(" ({full}:{})", found.line));
-            }
-            text.push_str("\n>>>               ");
-        } else {
-            if let Some(source) =
-                symbols.source.map(|index| object.sym_name(&object.symbols[index])).filter(|name| !name.is_empty())
-            {
-                text.push_str(&format!("{}\n>>>               ", String::from_utf8_lossy(source)));
-            }
-        }
-        text.push_str(&format!("{name}:({place})"));
-        if member.is_some() {
-            text.push_str(&format!(" in archive {archive}"));
-        }
+        text.push_str(&lld_place((files, lines), site, &symbol, "\n>>>               "));
     }
     if locations.count > locations.sites.len() {
         text.push_str(&format!("\n>>> referenced {} more times", locations.count - locations.sites.len()));
@@ -161,151 +177,65 @@ fn gnu_place(object: &FileRef<'_>, source: Option<usize>, section: usize, offset
     format!("{prefix}({section_name}+0x{offset:x})")
 }
 
-pub type References = (FxHashMap<GlobalId, usize>, FxHashSet<GlobalId>, FxHashMap<GlobalId, Locations>);
-
-pub fn collect(par: &bald_par::Par, inputs: Inputs<'_, '_>) -> References {
-    // Discarded references only excuse a hidden or protected candidate, and
-    // only non-allocated sections (debug information above all) hold most
-    // relocations of a debug link. Skip those unless one can matter.
-    let need_dead = inputs.need_dead;
-    let has_discarded = inputs.discarded.iter().any(Option::is_some);
-    let noload = inputs.script.filter(|script| bald_layout_script_flags::may_discard_relocations(script));
-    // ld.lld never reports a symbol named only by an R_*_NONE (type 0 on
-    // every machine), such as ARM exidx's `__aeabi_unwind_cpp_pr0` marker.
-    let skip_none = inputs.ld_lld;
-    let target_discarded = |target: bald_input_types::InputSectionId| {
-        inputs
-            .discarded
-            .get(target.file().index())
-            .and_then(Option::as_ref)
-            .is_some_and(|mask| mask.get(target.section().index()).copied().unwrap_or(false))
-    };
-    type PerFile = (Vec<(GlobalId, usize, u64)>, Vec<GlobalId>);
-    let per_file: Vec<PerFile> = {
-        par.iter(inputs.files)
-            .enumerate()
-            .map(|(file_index, object)| {
-                let (mut live, mut dead_refs) = (Vec::new(), Vec::new());
-                // A file whose symbol table names no candidate can't reference one.
-                if !inputs.file_globals[file_index].iter().any(|global| inputs.candidate[global.index()] != 0) {
-                    return (live, dead_refs);
-                }
-                for section in 0..object.sections.len() {
-                    let sh = &object.sections[section];
-                    let stripped = sh.sh_flags & SHF_ALLOC == 0
-                        && !bald_layout_bin_names::name_irrelevant_type(sh.sh_type)
-                        && matches!(
-                            bald_layout_bin_names::section_disposition(
-                                sh,
-                                object.section_name(sh),
-                                inputs.debug,
-                                inputs.ld_lld
-                            ),
-                            bald_layout_bin_names::SectionDisposition::Dropped
-                        );
-                    let unallocated = stripped
-                        || sh.sh_flags & SHF_EXCLUDE != 0
-                        || (inputs.ld_lld && sh.sh_flags & SHF_ALLOC == 0)
-                        || noload.is_some_and(|script| {
-                            bald_layout_script_flags::input_relocations_discarded(
-                                script,
-                                object.origin.source(object.name),
-                                object.section_name(sh),
-                                sh.sh_flags,
-                            )
-                        });
-                    if unallocated && !need_dead {
-                        continue;
-                    }
-                    let dead = unallocated || inputs.discarded[file_index].as_ref().is_some_and(|mask| mask[section]);
-                    let Ok(relocations) = object.relas_for(section) else {
-                        continue;
-                    };
-                    let dead = dead
-                        || has_discarded && {
-                            let name = object.section_name(sh);
-                            if name != b".eh_frame" && !name.starts_with(b".eh_frame.") {
-                                false
-                            } else {
-                                let ranges =
-                                    bald_eh_frame_live::collected_ranges(object, section, relocations, |symbol| {
-                                        bald_eh_frame_policy::section_target_from(
-                                            inputs.files,
-                                            inputs.globals,
-                                            inputs.file_globals,
-                                            bald_input_types::FileId::from_usize_unchecked(file_index),
-                                            symbol as u32,
-                                        )
-                                        .is_some_and(|(target, _)| target_discarded(target))
-                                    });
-                                object
-                                    .section_bytes(section)
-                                    .is_ok_and(|bytes| bald_eh_frame_live::all_records_dead(bytes, &ranges))
-                            }
-                        };
-                    let mut lld_dead = None;
-                    for relocation in relocations {
-                        let symbol = bald_input_types::SymbolId::from_u32(relocation.sym()).index();
-                        if symbol >= object.first_global
-                            && !(skip_none && relocation.rtype() == 0)
-                            && let Some(&global) = inputs.file_globals[file_index].get(symbol - object.first_global)
-                            && match inputs.candidate[global.index()] {
-                                0 => false,
-                                1 => true,
-                                _ => !object.symbols[symbol].is_undef(),
-                            }
-                        {
-                            let dead_record = inputs.ld_lld && !dead && {
-                                let name = object.section_name(sh);
-                                if name == b".eh_frame" || name.starts_with(b".eh_frame.") {
-                                    let ranges = lld_dead.get_or_insert_with(|| {
-                                        bald_eh_frame_live::dead_ranges(object, section, relocations, |symbol| {
-                                            bald_eh_frame_policy::dead_target(
-                                                inputs.files,
-                                                inputs.globals,
-                                                inputs.file_globals,
-                                                bald_input_types::FileId::from_usize_unchecked(file_index),
-                                                symbol as u32,
-                                                true,
-                                                target_discarded,
-                                            )
-                                        })
-                                    });
-                                    let offset = relocation.r_offset;
-                                    let at = ranges.partition_point(|range| range.end <= offset);
-                                    ranges.get(at).is_some_and(|range| range.contains(&offset))
-                                } else {
-                                    false
-                                }
-                            };
-                            if dead || dead_record {
-                                dead_refs.push(global);
-                            } else {
-                                live.push((global, section, relocation.r_offset));
-                            }
-                        }
-                    }
-                }
-                (live, dead_refs)
-            })
-            .collect()
-    };
-    // Each referenced candidate's first referencing file.
-    let mut referenced: FxHashMap<GlobalId, usize> = FxHashMap::default();
-    let mut discarded_references: FxHashSet<GlobalId> = FxHashSet::default();
-    let mut locations: FxHashMap<GlobalId, Locations> = FxHashMap::default();
-    for (file, (live, dead_refs)) in per_file.into_iter().enumerate() {
-        for (global, section, offset) in live {
-            referenced.entry(global).or_insert(file);
-            // In input order, as single-threaded lld and GNU ld list them:
-            // lld three references, GNU ld five, then names a sixth.
-            let entry = locations.entry(global).or_default();
-            if entry.sites.len() < if inputs.ld_lld { 3 } else { 6 } {
-                entry.sites.push((file, section, offset));
-            }
-            entry.count += 1;
-        }
-        discarded_references.extend(dead_refs);
+/// `error`, which starts with `object`'s name, about the relocation at
+/// `offset` in `section`: with the section and offset after the name, as
+/// `objdump -r` lists it (GNU ld PR 10957).
+#[cold]
+#[inline(never)]
+pub fn at_relocation(object: &ObjectFile<'_>, section: usize, offset: u64, error: anyhow::Error) -> anyhow::Error {
+    let text = format!("{error:#}");
+    let Some(rest) = text.strip_prefix(object.name).and_then(|rest| rest.strip_prefix(": ")) else { return error };
+    let name = object.sections.get(section).map_or(&b""[..], |header| object.section_name(header));
+    let text = format!("{}:({}+{offset:#x}): {rest}", object.name, String::from_utf8_lossy(name));
+    match bald_error::category_in(&error) {
+        Some(kind) => bald_error::message(kind, text).into(),
+        None => anyhow::Error::msg(text),
     }
-    (referenced, discarded_references, locations)
+}
+
+/// [`at_relocation`], then the source line and function, for an error that
+/// ends the link.
+#[cold]
+#[inline(never)]
+pub fn failed_relocation(object: &ObjectFile<'_>, section: usize, offset: u64, error: anyhow::Error) -> anyhow::Error {
+    let error = at_relocation(object, section, offset, error);
+    let lines = lines::LineCache::default();
+    let symbols = lines.symbols(&[object], 0);
+    let known = symbols.source.is_some() || symbols.enclosing(section, offset).is_some();
+    if !known && lines.find(&[object], (0, section, offset)).is_none() {
+        return error;
+    }
+    let mut site = Locations::default();
+    site.push((0, section, offset), 1);
+    let place = lld_references(&[object], (&site, &lines), |name| String::from_utf8_lossy(name).into_owned());
+    match bald_error::category_in(&error) {
+        Some(kind) => bald_error::message(kind, format!("{error:#}{place}")).into(),
+        None => anyhow::Error::msg(format!("{error:#}{place}")),
+    }
+}
+
+/// Where the inputs refer to the `wanted` symbols, outside the sections
+/// `(file, section)` that are `dropped`: the first `limit` places of each.
+#[cold]
+pub fn references(
+    files: &[FileRef<'_>],
+    file_globals: &[&mut [GlobalId]],
+    wanted: &FxHashSet<GlobalId>,
+    dropped: impl Fn(usize, usize) -> bool,
+    limit: usize,
+) -> anyhow::Result<FxHashMap<GlobalId, Locations>> {
+    let mut sites = FxHashMap::<_, Locations>::default();
+    for (index, file) in files.iter().enumerate() {
+        for section in (0..file.sections.len()).filter(|&section| !dropped(index, section)) {
+            for rela in file.relas_for(section)? {
+                if let Some(at) = (rela.sym() as usize).checked_sub(file.first_global)
+                    && let Some(&id) = file_globals[index].get(at)
+                    && wanted.contains(&id)
+                {
+                    sites.entry(id).or_default().push((index, section, rela.r_offset), limit);
+                }
+            }
+        }
+    }
+    Ok(sites)
 }

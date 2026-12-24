@@ -1,13 +1,26 @@
-"""Compile the selected proof modules from verification/ into a fresh LEAN_PATH."""
+"""Compile the selected proof modules from verification/ into a fresh LEAN_PATH.
+
+Lean checks every module each time, unless BALD_LEAN_MODULES names a directory. Compiled
+modules are then kept there by the content of their source and of all that it imports.
+Only use this where something else checks the same modules without it.
+
+If BALD_LEAN_OBJECTS names a directory, the object files of the executables are kept
+there by the content of their C code, which seldom changes.
+
+Files without a use in three days are removed from both directories. Each run that adds
+files appends their number to a file beside the directory, with the suffix .added."""
 
 import argparse
+import hashlib
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import cache
 from graphlib import TopologicalSorter
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import time
 
 
 # A concurrent Cargo build ends first, so use its CPU as well. More workers than
@@ -17,17 +30,102 @@ WORKERS = min(os.cpu_count() or 4, 4)
 OPTIMIZED = {"CoreLinkSha"}
 
 
+OPTIONS = ["-DwarningAsError=true"]
+
+
 def compile_module(name, out, native):
-    args = ["lean", "-DwarningAsError=true", "-o", out / f"{name}.olean"]
+    args = ["lean", *OPTIONS, "-o", out / f"{name}.olean"]
     if native:
         args.extend(["-c", out / f"{name}.c"])
     subprocess.run([*args, f"{name}.lean"], check=True)
 
 
-def compile_object(name, out, level):
-    source = out / f"{name}.c"
-    level = max(level, 2) if name in OPTIMIZED else level
-    subprocess.run(["leanc", f"-O{level}", "-c", source, "-o", source.with_suffix(".o")], check=True)
+class Kept:
+    """Files from earlier runs, by a key that covers all that they depend on."""
+
+    def __init__(self, variable, kind):
+        self.directory, self.kind, self.found, self.added = None, kind, 0, 0
+        if os.environ.get(variable):
+            self.directory = Path(os.environ[variable]).resolve()
+            self.directory.mkdir(parents=True, exist_ok=True)
+            self.compiler = subprocess.check_output(["lean", "--version"]) + subprocess.check_output(["uname", "-m"])
+
+    def make(self, target, key, command):
+        kept = self.directory / f"{key}{target.suffix}"
+        if kept.exists():
+            shutil.copyfile(kept, target)
+            kept.touch()
+            self.found += 1
+            return
+        command()
+        # A reader must not see half of a file.
+        partial = self.directory / f"{target.stem}.{os.getpid()}"
+        shutil.copyfile(target, partial)
+        partial.replace(kept)
+        self.added += 1
+
+    def finish(self):
+        if self.directory:
+            for path in self.directory.iterdir():
+                if path.stat().st_mtime < time.time() - 3 * 24 * 3600:
+                    path.unlink()
+            if self.added:
+                with self.directory.with_suffix(".added").open("a") as file:
+                    print(self.added, file=file)
+            print(f"Compiled {self.added} {self.kind}, and found {self.found} from earlier runs", flush=True)
+
+
+# Code that runs while Lean compiles a module can read files. `local_imports` does not
+# read the other forms of import.
+UNKNOWN = re.compile(rb"\belab(?:_rules)?\b|_elab\b|include_(?:str|bin)\b|\brun_(?:cmd|elab|meta)\b|#eval"
+                     rb"|^\s*(?:(?:public|private|meta)\s+)+import\b|^\s*import\s+(?:all\b|\S+[ \t]+[^\s-])", re.M)
+
+
+class Modules(Kept):
+    """Compiled modules, by their source, all that they import, the compiler and its options."""
+
+    def __init__(self):
+        super().__init__("BALD_LEAN_MODULES", "modules")
+        self.keys = {}
+
+    def key(self, name):
+        """None if the module, or one that it imports, can depend on something else."""
+        if name not in self.keys:
+            source = Path(f"{name}.lean").read_bytes()
+            others = [self.key(other) for other in sorted(local_imports(name)) if Path(f"{other}.lean").is_file()]
+            known = None not in others and not UNKNOWN.search(source)
+            self.keys[name] = hashlib.sha256(b"\0".join(
+                [self.compiler, *map(str.encode, [*OPTIONS, name, *others]), source])).hexdigest() if known else None
+        return self.keys[name]
+
+    def compile(self, name, out, native, key):
+        def command():
+            compile_module(name, out, native)
+        # The C code of a program's module is not kept.
+        if key and not native:
+            self.make(out / f"{name}.olean", key, command)
+        else:
+            command()
+
+
+class Objects(Kept):
+    """Object files of generated C code, by its content, the compiler and its options."""
+
+    def __init__(self):
+        super().__init__("BALD_LEAN_OBJECTS", "object files")
+
+    def compile(self, name, out, level):
+        source = out / f"{name}.c"
+        target = source.with_suffix(".o")
+        level = max(level, 2) if name in OPTIMIZED else level
+
+        def command():
+            subprocess.run(["leanc", f"-O{level}", "-c", source, "-o", target], check=True)
+        if not self.directory:
+            command()
+            return
+        self.make(target, hashlib.sha256(b"\0".join(
+            [self.compiler, str(level).encode(), source.read_bytes()])).hexdigest(), command)
 
 
 def local_imports(name):
@@ -76,6 +174,7 @@ def build(modules, executables, dependencies=False, level=0):
         objects = [out / f"{n}.o" for n in sorted(closure(name))]
         subprocess.run(["leanc", "-o", out / name, *objects], check=True)
 
+    objects, compiled = Objects(), Modules()
     ready = []
     # Other modules need only the .olean, so Clang runs when no module is ready.
     sources = []
@@ -89,9 +188,10 @@ def build(modules, executables, dependencies=False, level=0):
             while (ready or sources) and len(running) < WORKERS:
                 if ready:
                     name = ready.pop(0)
-                    running[pool.submit(compile_module, name, out, name in native)] = name
+                    key = compiled.key(name) if compiled.directory else None
+                    running[pool.submit(compiled.compile, name, out, name in native, key)] = name
                 else:
-                    running[pool.submit(compile_object, sources.pop(0), out, level)] = None
+                    running[pool.submit(objects.compile, sources.pop(0), out, level)] = None
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for task in done:
                 task.result()
@@ -100,6 +200,8 @@ def build(modules, executables, dependencies=False, level=0):
                     if name in native:
                         sources.append(name)
 
+    objects.finish()
+    compiled.finish()
     link_workers = min(os.cpu_count() or 4, 4)
     with ThreadPoolExecutor(link_workers) as pool:
         list(pool.map(link_executable, dict.fromkeys(executables)))

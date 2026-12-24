@@ -3,13 +3,10 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{DebugCompress, HashStyle, OrphanHandling, Unresolved};
 use bald_args_state::ElfLayoutState;
 use bald_args_state::{PrintRequest, ZOptions};
-use bald_elf_types::{
-    DF_1_GLOBAL, DF_1_INITFIRST, DF_1_INTERPOSE, DF_1_LOADFLTR, DF_1_NODEFLIB, DF_1_NODELETE, DF_1_NODUMP, DF_1_NOOPEN,
-    DF_1_ORIGIN, DF_ORIGIN,
-};
 use bald_error::implementation::{literal, message as msg, missing_message as missing_msg};
 use bald_layout_control::{InvalidSectionAddress, SeparateCode};
 use std::path::{Path, PathBuf};
+
 /// Consume the next option value, retaining the flag in missing-value errors.
 #[inline]
 pub fn required_value<'arg>(argv: &mut impl Iterator<Item = &'arg str>, flag: &str) -> Result<&'arg str> {
@@ -100,6 +97,13 @@ pub fn handle_z(diagnostics: &Diagnostics, kw: &str, z: &mut ZOptions, lld: bool
 }
 /// Let the driver defer ignored GNU options until all warning-policy flags settle.
 pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored: impl FnMut(&str)) -> Result<()> {
+    if let Some((switch, on)) = bald_args_z_switches::Switch::parse(kw, lld) {
+        switch.set(z, on);
+        return Ok(());
+    }
+    if bald_args_z_loader::request(kw, z, lld).map_err(|_| msg(format!("-z '{kw}': bad value")))? {
+        return Ok(());
+    }
     let number = |text| {
         if lld {
             bald_args_spelling::numbers::llvm_unsigned(text, 0)
@@ -112,19 +116,13 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         "max-page-size" | "common-page-size" | "stack-size" if lld => {
             return Err(msg(format!("invalid {kw}: ")));
         }
-        "memory-seal" | "nomemory-seal" if !lld => z.flags.memory_seal = Some(kw == "memory-seal"),
-        // The last of these and `-z nognustack` wins, as in ld.lld.
-        "execstack" | "noexecstack" => {
-            z.execstack = Some(kw == "execstack");
-            z.flags.nognustack = false;
+        "start-stop-visibility" | "memtag-mode" if lld => {
+            return Err(msg(format!("unknown -z {kw}= value: ")));
         }
-        // Executable only when an input's .note.GNU-stack asks — bald's
-        // default decision — but asked for, so not worth a warning. As in
-        // mold, it outlasts a later `-z noexecstack` and yields to
-        // `-z execstack`.
-        "execstack-if-needed" => z.flags.execstack_if_needed = true,
-        "dynamic-undefined-weak" => z.flags.symbols.dynamic_undefined_weak = Some(true),
-        "nodynamic-undefined-weak" => z.flags.symbols.dynamic_undefined_weak = Some(false),
+        "dead-reloc-in-nonalloc" if lld => {
+            return Err(literal("-z dead-reloc-in-nonalloc: expected <section_glob>=<value>"));
+        }
+        "memory-seal" | "nomemory-seal" if !lld => z.flags.memory_seal = Some(kw == "memory-seal"),
         s if s.starts_with("start-stop-visibility=") => {
             z.flags.symbols.start_stop_visibility = Some(match &s["start-stop-visibility=".len()..] {
                 "default" => 0,
@@ -136,32 +134,15 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
                 }
             })
         }
-        "start-stop-gc" => z.flags.symbols.start_stop_gc = true,
-        "nostart-stop-gc" => z.flags.symbols.start_stop_gc = false,
-        "relro" | "norelro" => {
-            z.relro = kw == "relro";
-            z.relro_explicit = true;
-        }
-        "now" => z.now = true,
-        "pack-relative-relocs" => z.pack_relative_relocs = true,
-        "nopack-relative-relocs" => z.pack_relative_relocs = false,
         // glibc would rewrite the marked entries into indirect branches.
         "mark-plt" if z.flags.cet.retpoline_plt => {
             return Err(literal("-z mark-plt may not be used with -z retpolineplt"));
         }
         "mark-plt" => z.mark_plt = true,
         "nomark-plt" => z.mark_plt = false,
-        "lazy" => z.now = false,
         "defs" => z.unresolved.set_defs(),
         "undefs" => z.unresolved.set_undefs(),
         "muldefs" => z.multiple_definitions.allow_from_z(lld),
-        "copyreloc" if lld => z.flags.no_copy_reloc = false,
-        "nocopyreloc" => z.flags.no_copy_reloc = true,
-        // Dynamic relocations are already combined, with RELATIVE entries
-        // first; leaving them unsorted would only make the loader slower.
-        "combreloc" | "nocombreloc" => z.flags.no_combreloc = kw == "nocombreloc",
-        "nosectionheader" => z.no_section_headers = true,
-        "sectionheader" => z.no_section_headers = false,
         s if s.starts_with("max-page-size=") => {
             let v = number(&s["max-page-size=".len()..]).ok_or_else(|| msg(format!("-z '{s}': bad value")))?;
             // Any power of two, as in GNU ld: glibc's tests ask for 0x100 to
@@ -171,11 +152,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             }
             z.max_page_size = (v != 0).then_some(v);
         }
-        "global" => z.flags.dt_flags_1 |= DF_1_GLOBAL,
-        // DF_1_GLOBAUDIT: DT_AUDIT applies to every object the process loads.
-        "globalaudit" => z.flags.dt_flags_1 |= 0x0100_0000,
-        // DF_GNU_1_UNIQUE: the loader loads this object at most once.
-        "unique" => z.flags.gnu_flags_1 |= 1,
         s if s.starts_with("call-nop=") => {
             let value = &s["call-nop=".len()..];
             z.flags.call_nop = match value {
@@ -198,27 +174,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         "noreloc-overflow" => z.flags.no_reloc_overflow = true,
         "common" | "nocommon" => z.flags.common_type = Some(kw == "common"),
         "unique-symbol" | "nounique-symbol" => z.flags.unique_locals = kw == "unique-symbol",
-        "nounique" => z.flags.gnu_flags_1 &= !1,
-        "initfirst" => z.flags.dt_flags_1 |= DF_1_INITFIRST,
-        "interpose" => z.flags.dt_flags_1 |= DF_1_INTERPOSE,
-        "loadfltr" => z.flags.dt_flags_1 |= DF_1_LOADFLTR,
-        "nodefaultlib" => z.flags.dt_flags_1 |= DF_1_NODEFLIB,
-        "nodelete" => z.flags.dt_flags_1 |= DF_1_NODELETE,
-        "nodlopen" => z.flags.dt_flags_1 |= DF_1_NOOPEN,
-        "nodump" => z.flags.dt_flags_1 |= DF_1_NODUMP,
-        // ld sets the old flag as well: a loader that predates DT_FLAGS_1
-        // still has to know it must expand $ORIGIN.
-        "origin" => {
-            z.flags.dt_flags_1 |= DF_1_ORIGIN;
-            z.flags.dt_flags |= DF_ORIGIN;
-        }
-        s if s.starts_with("stack-size=") => {
-            z.flags.stack_size = Some(
-                number(&s["stack-size=".len()..])
-                    .filter(|value| lld || *value <= i64::MAX as u64)
-                    .ok_or_else(|| msg(format!("-z '{s}': bad value")))?,
-            );
-        }
         "ibt" | "force-ibt" => {
             // lld refuses a forced IBT mark over a PLT without landing pads.
             if z.flags.cet.retpoline_plt {
@@ -334,25 +289,14 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             }
         }
         "norewrite-endbr" => z.flags.cet.rewrite_endbr = false,
-        "text" => z.flags.notext = Some(false),
-        "notext" | "textoff" => z.flags.notext = Some(true),
         "rodynamic" => z.flags.rodynamic = true,
         "separate-loadable-segments" => z.separate_code = Some(SeparateCode::Loadable),
         "separate-code" => z.separate_code = Some(SeparateCode::Code),
         "noseparate-code" => z.separate_code = Some(SeparateCode::Off),
-        "keep-text-section-prefix" => z.keep_text_section_prefix = true,
-        "nokeep-text-section-prefix" => z.keep_text_section_prefix = false,
         // These change segment permissions/layout, synthesized GNU properties,
         // GC roots, or dynamic-symbol policy. None is safe to consume as a
         // compatibility no-op.
         "execute-only" => ignored(kw),
-        // lld's dynamic relocation format: bald writes the target's own,
-        // which the link checks this against once the target is known.
-        "rel" => z.flags.dynamic_rela = Some(false),
-        "rela" => z.flags.dynamic_rela = Some(true),
-        // lld's: no PT_GNU_STACK header at all; the loader's default
-        // stack (executable on some old kernels) applies.
-        "nognustack" => z.flags.nognustack = true,
         // lld's tombstone for a dead reference from a non-allocated section.
         s if s.starts_with("dead-reloc-in-nonalloc=") => {
             let rule = &s["dead-reloc-in-nonalloc=".len()..];
@@ -372,8 +316,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             }
             z.flags.common_page_size = (v != 0).then_some(v);
         }
-        // Scan for '=' only after matching the fixed keywords. Otherwise
-        // Kani unwinds the search on every remaining -z pair.
         // lld checks these values strictly. GNU ld warns and ignores them.
         s if lld && matches!(s.split_once('=').map_or(s, |(key, _)| key), "pauth-report" | "execute-only-report") => {
             let (key, value) = s.split_once('=').unwrap_or((s, ""));
@@ -427,9 +369,11 @@ pub fn lld_ignores_z(kw: &str) -> bool {
             | "report-relative-reloc"
             | "rewrite-endbr"
             | "norewrite-endbr"
-    ) || ["call-nop=", "isa-level-report=", "lam-report=", "lam-u48-report=", "lam-u57-report="]
-        .iter()
-        .any(|prefix| kw.starts_with(prefix))
+    ) || kw.starts_with("call-nop=")
+        || kw.starts_with("isa-level-report=")
+        || kw.starts_with("lam-report=")
+        || kw.starts_with("lam-u48-report=")
+        || kw.starts_with("lam-u57-report=")
 }
 /// The `=none|warning|error` of `-z bti-report`, `-z gcs-report` or `-z
 /// gcs-report-dynamic`; GNU ld reads the bare option as `=warning`.
@@ -620,6 +564,18 @@ pub fn parse_remap_bytes_for(rule: &[u8], lld: bool) -> Result<(Vec<u8>, PathBuf
     let path = PathBuf::from(std::str::from_utf8(to)?);
     Ok((from.to_vec(), path))
 }
+/// GNU ld's PE driver reads the `-Ttext-segment` address, but does not use it.
+pub fn check_text_segment(address: Option<&str>) -> Result<()> {
+    let address = address.ok_or_else(|| literal("-Ttext-segment requires an argument"))?;
+    parse_section_address(address, false).map(drop).map_err(|_| literal("invalid address for -Ttext-segment"))
+}
+/// Bald sizes its stub groups itself, but refuses a size GNU ld cannot read.
+pub fn check_stub_group_size(text: &str, lld: bool) -> Result<()> {
+    if !lld && bald_args_spelling::numbers::gnu_unsigned(text).is_none() {
+        return Err(msg(format!("--stub-group-size: invalid number `{text}'")));
+    }
+    Ok(())
+}
 pub fn parse_hash_style(style: &str) -> Result<HashStyle> {
     Ok(match style {
         "sysv" => HashStyle::Sysv,
@@ -656,15 +612,21 @@ pub fn parse_section_start(spec: &str, lld: bool) -> Result<(String, u64)> {
     };
     Ok((name.to_string(), parse_section_address(addr, lld)?))
 }
+/// Whether a minus sign comes first, and what follows either sign.
+fn signed(text: &str) -> (bool, &str) {
+    if let Some(rest) = text.strip_prefix('-') {
+        return (true, rest);
+    }
+    if let Some(rest) = text.strip_prefix('+') {
+        return (false, rest);
+    }
+    (false, text)
+}
 /// Hexadecimal section/segment addresses. GNU also takes leading ASCII space, a
 /// sign, `0X`, and "" as 0. GNU strtoul returns u64::MAX on overflow for either sign.
 pub fn parse_section_address(text: &str, lld: bool) -> Result<u64, InvalidSectionAddress> {
     let body = if lld { text } else { text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']) };
-    let (negative, body) = match (lld, body.as_bytes().first()) {
-        (false, Some(b'-')) => (true, &body[1..]),
-        (false, Some(b'+')) => (false, &body[1..]),
-        _ => (false, body),
-    };
+    let (negative, body) = if lld { (false, body) } else { signed(body) };
     let hex = body.strip_prefix("0x").or_else(|| if lld { None } else { body.strip_prefix("0X") }).unwrap_or(body);
     if !lld && text.is_empty() {
         return Ok(0);
@@ -881,7 +843,8 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
 
 const HELP: &str = include_str!("help-summary.txt");
 const DETAILED_HELP: &str = include_str!("help.txt");
-// libtool looks for this line in the help of compatible linker drivers.
+// libtool looks for this line in `$LD --help`, and builds no shared libraries
+// without it. It also looks for `no-whole-archive`.
 const SUPPORTED_TARGETS: &str = "elf64-x86-64 elf32-x86-64 elf32-i386 elf64-littleaarch64 elf64-bigaarch64 elf32-littlearm elf32-bigarm elf64-littleriscv elf64-bigriscv elf32-littleriscv elf32-bigriscv elf64-loongarch elf32-loongarch elf64-powerpcle elf64-powerpc elf32-powerpc elf64-s390 elf64-sparc elf32-m68k elf32-sh-linux elf32-shbig-linux elf64-amdgpu";
 
 /// Includes GNU compatibility for Meson and libtool detection.
@@ -890,7 +853,7 @@ pub const VERSION: &str = concat!("bald ", env!("CARGO_PKG_VERSION"), " (compati
 /// The stdout response to an informational option.
 pub fn print_text(request: PrintRequest) -> String {
     let text = match request {
-        PrintRequest::Help => return HELP.to_string(),
+        PrintRequest::Help => format!("{HELP}\nbald: supported targets: {SUPPORTED_TARGETS}"),
         PrintRequest::DetailedHelp => format!("{DETAILED_HELP}\nbald: supported targets: {SUPPORTED_TARGETS}"),
         PrintRequest::Version => return bald_args_gnu_defaults::version(false),
         PrintRequest::TargetHelp => "See --help-all for target-specific options.".to_string(),

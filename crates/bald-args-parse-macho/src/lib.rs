@@ -8,7 +8,7 @@ mod more;
 mod operands;
 
 use anyhow::{Result, bail};
-use bald_args_macho::{MachoArgs, UndefinedTreatment};
+use bald_args_macho::MachoArgs;
 use bald_args_state::{CommonState, ElfLinkState};
 use bald_args_values::{fnv1a, parse_deployment_version, parse_macho_platform, parse_prot};
 use bald_driver_options::macho_arity as arity;
@@ -23,13 +23,12 @@ pub struct State<'state, 'arg> {
 }
 
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut state: State<'_, '_>) -> Result<bool> {
+    let common = &mut *state.common;
+    if bald_args_macho_switches::take(arg, argv, state.macho, &mut common.icf, &mut common.deferred_print)? {
+        return Ok(true);
+    }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
-        "-help" if state.macho.uses_macho_options() => {
-            state.common.deferred_print = Some(bald_args_state::PrintRequest::Help);
-        }
-        "--call-graph-profile-sort" if state.macho.ld64_syntax => state.macho.no_call_graph_profile_sort = false,
-        "--no-call-graph-profile-sort" if state.macho.ld64_syntax => state.macho.no_call_graph_profile_sort = true,
         // Mach-O flags beginning with `-m` must be claimed here, ahead of
         // the generic `-m<emulation>` prefix rule.
         // Obsolete: ld64 reads and ignores the treatment.
@@ -96,14 +95,14 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         "-E" | "--export-dynamic" | "-export-dynamic" => state.elf_link.args.export_dynamic = true,
         "--no-export-dynamic" => state.elf_link.args.export_dynamic = false,
         "-syslibroot" => state.macho.syslibroot.push(PathBuf::from(next("-syslibroot")?)),
-        "-objc_stubs_small" => state.macho.objc_stubs_small = true,
-        "-objc_stubs_fast" => state.macho.objc_stubs_small = false,
-        "-dead_strip" => state.macho.dead_strip = true,
-        "-demangle" => state.macho.demangle = true,
-        "-keep_private_externs" => state.macho.keep_private_externs = true,
         // Driver defaults that bald already follows. Imports are bound at
         // load time, none lazily.
-        "-dynamic" | "-no_dead_strip_inits_and_terms" | "-bind_at_load" => {}
+        "-dynamic" | "-bind_at_load" => {}
+        "-no_dead_strip_inits_and_terms" => state.macho.warnings.push(
+            "option -no_dead_strip_inits_and_terms is deprecated and unnecessary: \
+             initializers and terminators are never dead stripped"
+                .into(),
+        ),
         // How a common symbol meets a dylib's definition: the object's
         // common is used, as ld64's default (`ignore_dylibs`) has it.
         "-commons" => {
@@ -114,28 +113,17 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
                 other => bail!("-commons: unknown treatment {other}"),
             }
         }
-        // ld64 deduplicates identical unobservable functions at -O1 and
-        // above; clang passes -no_deduplicate at -O0.
-        "-no_deduplicate" | "--icf=none" => {
-            if arg == "--icf=none" {
-                state.macho.warnings.retain(|warning| !warning.starts_with(more::UNKNOWN_ICF));
-            }
-            state.macho.deduplicate = Some(false);
-            state.common.icf = bald_args_state::IcfRequest::Mode(bald_args_common::IcfArg::None);
-        }
-        "-deduplicate" => state.macho.deduplicate = Some(true),
         s if s.len() == 3 && s.starts_with("-O") && s.as_bytes()[2].is_ascii_digit() => {
             state.macho.optimize = s.as_bytes()[2] - b'0';
         }
         // clang 21 passes its own level on (`-Os`, `-Oz`, `-Ofast`, `-Og`).
         // Apple's ld takes any spelling, and every one but `-O0` deduplicates.
+        // A bare `-O` has no value there, but ld64.lld reads one, which the shared handler does.
+        "-O" if common.lld_macho => return Ok(false),
         s if s.starts_with("-O") && s != "-ObjC" && state.macho.uses_macho_options() => state.macho.optimize = 1,
-        // The library resolver already searches all file types per directory.
-        "-search_paths_first" => state.macho.search_dylibs_first = false,
         // Room reserved after the load commands, so install_name_tool can
         // rewrite an install name to a longer path in place.
         "-headerpad" => state.macho.headerpad = Some(hex_size(arg, next(arg)?)?),
-        "-headerpad_max_install_names" => state.macho.headerpad_max = true,
         // ld64.lld consumes this compatibility argument without loading it.
         "-lto_library" => {
             next(arg)?;
@@ -152,34 +140,9 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         }
         "-cache_path_lto" => state.macho.lto_cache = Some(PathBuf::from(next(arg)?)),
         "-final_output" => state.macho.final_output = Some(next(arg)?.to_owned()),
-        // Diagnostics: these ask the linker to report more, not to build
-        // anything different. -arch_multiple only prefixes diagnostics with
-        // the architecture.
+        // Only prefixes diagnostics with the architecture.
         "-arch_multiple" => {}
-        "-warn_duplicate_libraries" => state.macho.warn_duplicate_libraries = true,
-        "-no_warn_duplicate_libraries" => state.macho.warn_duplicate_libraries = false,
-        "-warn_unused_dylibs" => state.macho.warn_unused_dylibs = true,
-        "-no_warn_unused_dylibs" => state.macho.warn_unused_dylibs = false,
         "-print_statistics" => state.common.args.stats = true,
-        // Namespace and undefined-symbol treatment are independent. The
-        // last namespace option wins without changing the error policy.
-        "-twolevel_namespace" => state.macho.flat_namespace = false,
-        "-flat_namespace" => state.macho.flat_namespace = true,
-        // `-undefined`: `error` (the default), `dynamic_lookup` (bind at runtime
-        // by flat lookup, as Python C extensions are linked), or
-        // `suppress`/`warning`, both "do not fail", which ld64 accepts only with
-        // -flat_namespace.
-        "-undefined" | "--undefined-treatment" => match next(arg)? {
-            "error" => state.macho.undefined = UndefinedTreatment::Error,
-            "dynamic_lookup" => state.macho.undefined = UndefinedTreatment::DynamicLookup,
-            "suppress" => state.macho.undefined = UndefinedTreatment::Suppress,
-            "warning" => state.macho.undefined = UndefinedTreatment::Warning,
-            other => {
-                // ld64.lld falls back to the default rather than keep an earlier treatment.
-                state.macho.warnings.push(format!("unknown -undefined TREATMENT '{other}', defaulting to 'error'"));
-                state.macho.undefined = UndefinedTreatment::Error;
-            }
-        },
         "-no_exported_symbols" => {
             if state.macho.exported_symbols.as_ref().is_some_and(|names| !names.is_empty()) {
                 bail!("cannot use both -exported_symbol* and -no_exported_symbols");
@@ -270,9 +233,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         // with an architecture and/or the object it came from
         // (`arm64:foo.o:_main`); bald keys on the symbol alone.
         "-order_file" => state.common.orders.macho_order(next(arg)?),
-        "-no_fixup_chains" => state.macho.fixup_chains = Some(false),
-        "-fixup_chains" => state.macho.fixup_chains = Some(true),
-        "-ignore_optimization_hints" => state.macho.ignore_optimization_hints = true,
         "-rpath" | "--rpath" => state.common.args.rpath.push(next(arg)?.to_string()),
         // One name at a time, the same lists as the `_list` files.
         "-exported_symbol" => {
@@ -322,13 +282,8 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
                 _ => bail!("-thread_count: expected a positive count, got {value}"),
             }
         }
-        "-adhoc_codesign" => state.macho.no_adhoc_codesign = Some(false),
-        "-no_adhoc_codesign" => state.macho.no_adhoc_codesign = Some(true),
         "-pagezero_size" => state.macho.pagezero_size = Some(hex_size(arg, next(arg)?)?),
         // A.B.C.D.E, packed 24.10.10.10.10 bits as LC_SOURCE_VERSION holds it.
-        "-add_source_version" => state.macho.source_version_command = Some(true),
-        "-no_source_version" => state.macho.source_version_command = Some(false),
-        "-version_load_command" => state.macho.version_load_command = true,
         "-source_version" => {
             let value = next(arg)?;
             let parts: Vec<&str> = value.split('.').collect();
@@ -348,24 +303,16 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             }
             state.macho.source_version = packed;
         }
-        "-no_compact_unwind" => state.macho.no_compact_unwind = true,
         "-why_live" => state.macho.why_live.push(next(arg)?.to_string()),
-        "-application_extension" => state.macho.app_extension_safe = true,
-        "-no_application_extension" => state.macho.app_extension_safe = false,
-        "-mark_dead_strippable_dylib" => state.macho.dead_strippable_dylib = true,
         "-stack_size" => state.macho.stack_size = Some(hex_size(arg, next(arg)?)?),
         "-umbrella" => state.macho.umbrella = Some(next(arg)?.to_string()),
-        "-search_dylibs_first" => state.macho.search_dylibs_first = true,
         "-add_empty_section" => {
             let [segment, section] = required_operands::<{ arity::ADD_EMPTY_SECTION }>(argv, arg)?;
             state.macho.empty_sections.push((segment.to_owned(), section.to_owned()));
         }
         "-oso_prefix" => state.macho.oso_prefix = Some(next(arg)?.to_string()),
-        "-no_uuid" => state.macho.no_uuid = true,
         "-U" => state.macho.dynamic_lookup.push(next(arg)?.to_string()),
-        "-dead_strip_dylibs" => state.macho.dead_strip_dylibs = true,
         "-bundle_loader" => state.macho.bundle_loader = Some(PathBuf::from(next(arg)?)),
-        "-no_function_starts" => state.macho.no_function_starts = Some(true),
         _ => {
             if more::handle(arg, argv, &mut state)? {
                 return Ok(true);

@@ -64,7 +64,7 @@ fn variant_calling_conventions_merge_references_and_definitions_into_dynsym_and_
 
 #[test]
 fn repeated_untyped_references_keep_a_later_variant_calling_convention() {
-    let Some(t) = TestDir::with_tools_quiet(&["clang"]) else { return };
+    let Some(t) = TestDir::with_tools(&["clang"]) else { return };
     for (triple, directive, call, attribute, tag) in [
         ("aarch64-linux-gnu", ".variant_pcs", "bl foo", "VARIANT_PCS", "AARCH64_VARIANT_PCS"),
         ("riscv64-linux-gnu", ".variant_cc", "call foo@plt", "VARIANT_CC", "RISCV_VARIANT_CC"),

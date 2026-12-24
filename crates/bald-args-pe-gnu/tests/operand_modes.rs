@@ -54,7 +54,7 @@ fn undefined_distinguishes_native_lookahead_from_gnu_and_macho() {
         (ParserDriver::Native, "--undefined-treatment"),
         (ParserDriver::Ld, "--undefined"),
         (ParserDriver::Gnu, "--undefined"),
-        (ParserDriver::Macho { pe_emulation: false }, "-undefined"),
+        (ParserDriver::Macho { pe_emulation: false, lld: true }, "-undefined"),
         (ParserDriver::Elf { bfd_semantics: true }, "-undefined"),
     ] {
         let mut argv = ArgumentCursor::new(["warning", "-pie"].into_iter(), driver.elf_lld_syntax());

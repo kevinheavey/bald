@@ -11,9 +11,9 @@ import struct
 import tempfile
 
 from link_dynamic import sections
-from link_reference_tools import require, run, symbols
+from link_reference_tools import refuse_copies, require, run, symbols
 from system_link import Bench
-from system_link_compare import address
+from system_link_compare import address, followed
 
 MAIN = """
 #include <stdio.h>
@@ -58,19 +58,16 @@ def frame(data, code):
     raise AssertionError("no unwind record")
 
 
-def damages(check, out, args, bad):
+def damages(tool, out, args):
     good = out.read_bytes()
     names, table = symbols(str(out)), sections(good)
-    count = 0
+    copies = []
 
     def reject(spot, value, size=1):
-        nonlocal count
         data = bytearray(good)
         data[spot:spot+size] = value.to_bytes(size, "little")
         require(data != good, (out, spot, "no damage"))
-        bad.write_bytes(data)
-        check(bad, args, failure="link-reference: ")
-        count += 1
+        copies.append(data)
 
     def flip(spot):
         reject(spot, good[spot] ^ 1)
@@ -108,7 +105,8 @@ def damages(check, out, args, bad):
             reject(p, end-ends[end], 8)
             seen.add(end)
     require(len(seen) == 2, (out, "no reference to the end of a table"))
-    return count
+    refuse_copies(tool, out, good, copies, args)
+    return len(copies)
 
 
 def main():
@@ -120,7 +118,7 @@ def main():
     tool = options.reference.resolve().with_name("LinkReferenceCompare")
 
     def check(path, args, failure=None):
-        return run(tool, path, *args, failure=failure)
+        return followed(tool, path, args, failure)
 
     def compile_(cc, source, out, *flags):
         run(cc, "-O1", "-ffunction-sections", *flags, "-xc++" if cc == "g++" else "-xc", "-c", "-", "-o", str(out), source=source)
@@ -137,7 +135,7 @@ def main():
                 run(out)
                 check(out, args)
             if kind == "-static":
-                count = damages(check, out, args, where/"bad")
+                count = damages(tool, out, args)
             for extra in LEFT.values():
                 compile_("gcc", MAIN+extra, obj, *flags)
                 run(linker, *args)

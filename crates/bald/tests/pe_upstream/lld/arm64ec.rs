@@ -638,3 +638,174 @@ fn arm64ec_auto_imports_and_exports() {
         assert!(dump.contains(expected), "{expected}\n{dump}");
     }
 }
+
+/// Clang aliases `#callee` to `callee` in an object that only takes the
+/// address, and to `#callee$exit_thunk` in one that calls the function. The
+/// call uses the exit thunk in either order: an ARM64EC branch cannot reach
+/// x64 code. lld-link 23 takes the first alias, and branches into it.
+#[test]
+fn calls_use_the_exit_thunk_when_another_object_takes_the_address_first() {
+    let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    let alias = ".weak_anti_dep callee\n.set callee, \"#callee\"\n.weak_anti_dep \"#callee\"\n";
+    let address = format!("{alias}.set \"#callee\", callee\n.data\n.globl pointer\npointer:\n .xword callee\n");
+    let call = format!(
+        "{alias}.set \"#callee\", \"#callee$exit_thunk\"\n.text\n.globl \"#caller\"\n.p2align 2\n\"#caller\":\n \
+         bl \"#callee\"\n ret\n.section .wowthk$aa,\"xr\",discard,\"#callee$exit_thunk\"\n\
+         .globl \"#callee$exit_thunk\"\n.p2align 2\n\"#callee$exit_thunk\":\n adrp x11, callee\n \
+         add x11, x11, :lo12:callee\n brk #0x77\n"
+    );
+    for (name, text) in [("address.s", address), ("call.s", call), ("x64.s", ".globl callee\ncallee:\n retq\n".into())]
+    {
+        std::fs::write(test.path(name), text).unwrap();
+    }
+    test.assemble("-triple=arm64ec-windows", "address.s", "address.obj");
+    test.assemble("-triple=arm64ec-windows", "call.s", "call.obj");
+    test.assemble("-triple=x86_64-windows", "x64.s", "x64.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    let common = ["x64.obj", "loadconfig-arm64ec.obj", "-include:#caller", "-include:pointer"];
+    for objects in [["address.obj", "call.obj"], ["call.obj", "address.obj"]] {
+        test.link(&[&["-out:out.dll", "-machine:arm64ec", "-dll", "-noentry"][..], &objects, &common].concat());
+        let code = normalized(&mut test, &["llvm-objdump", "-d", "--no-show-raw-insn", "out.dll"]);
+        let after = |what: &str| code.lines().skip_while(|line| !line.contains(what)).take(4).collect::<String>();
+        let target = code.lines().find_map(|line| line.split_once(" bl 0x")).expect("no call").1;
+        let target = target.split(' ').next().unwrap();
+        assert!(after(&format!("{target}:")).contains("brk #0x77"), "{objects:?}\n{code}");
+    }
+}
+
+/// Functions whose entry thunks differ stay apart, so their equal unwind rows
+/// do too: folding the rows would leave one function without any.
+#[test]
+fn functions_with_distinct_entry_thunks_keep_their_unwind_rows() {
+    let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    let mut source = String::new();
+    for (name, immediate) in [("first", 1), ("second", 2)] {
+        source += &format!(
+            ".section .text,\"xr\",discard,\"#{name}\"\n.globl \"#{name}\"\n.p2align 2\n.seh_proc \"#{name}\"\n\
+             \"#{name}\":\n stp x29, x30, [sp, #-16]!\n .seh_save_fplr_x 16\n .seh_endprologue\n nop\n \
+             .seh_startepilogue\n ldp x29, x30, [sp], #16\n .seh_save_fplr_x 16\n .seh_endepilogue\n ret\n\
+             .seh_endproc\n.section .wowthk$aa,\"xr\",discard,\"thunk_{name}\"\n.globl thunk_{name}\n.p2align 2\n\
+             thunk_{name}:\n mov w0, #{immediate}\n ret\n\
+             .section .hybmp$x,\"yi\"\n.symidx \"#{name}\"\n.symidx thunk_{name}\n.word 1\n"
+        );
+    }
+    std::fs::write(test.path("functions.s"), source).unwrap();
+    test.assemble("-triple=arm64ec-windows", "functions.s", "functions.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    let mut sizes = Vec::new();
+    for folding in ["-opt:noicf", "-opt:icf"] {
+        test.link(&[
+            "-out:out.dll",
+            "-machine:arm64ec",
+            "-dll",
+            "-noentry",
+            "functions.obj",
+            "loadconfig-arm64ec.obj",
+            "-include:#first",
+            "-include:#second",
+            "-opt:ref",
+            folding,
+        ]);
+        let config = normalized(&mut test, &["llvm-readobj", "--coff-load-config", "out.dll"]);
+        let size = config.lines().find_map(|line| line.strip_prefix("ExtraRFETableSize: ")).expect("no table");
+        sizes.push(size.to_owned());
+    }
+    assert_eq!(sizes, ["0x10", "0x10"]);
+}
+
+/// arm64ec-delayimport.test's objects and libraries.
+fn delay_import_inputs() -> Option<Case> {
+    let mut test = Case::start("COFF/arm64ec-delayimport.test", &["aarch64", "x86"], &[])?;
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
+    test.assemble("-triple=arm64ec-windows", "helper-mangled.s", "helper.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test.lib"]);
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test2.def", "-out:test2.lib"]);
+    Some(test)
+}
+
+const EC_DLL: [&str; 5] = ["-out:out.dll", "-machine:arm64ec", "-dll", "-noentry", "loadconfig-arm64ec.obj"];
+
+/// `-merge:.data=.text` puts the delay-load address table in the code
+/// section, where it must not share its place with the x64 import thunks.
+#[test]
+fn delay_load_tables_merged_into_code_stay_apart_from_thunks() {
+    let Some(mut test) = delay_import_inputs() else { return };
+    let caller = ".globl caller\ncaller:\n callq func\n callq func2\n retq\n .p2align 4, 0x90\n";
+    std::fs::write(test.path("caller.s"), caller).unwrap();
+    test.assemble("-triple=x86_64-windows", "caller.s", "caller.obj");
+    let inputs = ["test.obj", "helper.obj", "caller.obj", "test.lib", "test2.lib", "-delayload:test.dll"];
+    test.link(&[&EC_DLL[..], &inputs, &["-merge:.data=.text"]].concat());
+    let code = normalized(&mut test, &["llvm-objdump", "-d", "--no-show-raw-insn", "out.dll"]);
+    let calls: Vec<&str> = code.lines().filter_map(|line| line.split_once(": callq 0x")).map(|(_, to)| to).collect();
+    for call in &calls[..2] {
+        let thunk = format!("{}: jmpq *", call.split(' ').next().unwrap());
+        assert!(code.contains(&thunk), "{thunk}\n{code}");
+    }
+}
+
+/// The section holds an empty x64 contribution on the page after the
+/// ARM64EC code, which a PDB records.
+#[test]
+fn empty_x64_code_is_inside_the_section_of_a_debug_link() {
+    let Some(mut test) = delay_import_inputs() else { return };
+    let source = ".section .test,\"r\"\n.rva \"#func\"\n.text\n.section .wowthk$aa,\"xr\",discard,exit\n\
+                  .globl exit\nexit:\n ret\n.section .test,\"r\"\n.rva exit\n\
+                  .text\n.globl __icall_helper_arm64ec\n__icall_helper_arm64ec:\n ret\n";
+    std::fs::write(test.path("user.s"), source).unwrap();
+    let source = ".text\n.section .text,\"xr\",discard,unused\n.globl unused\nunused:\n retq\n";
+    std::fs::write(test.path("x64.s"), source).unwrap();
+    test.assemble("-triple=arm64ec-windows", "user.s", "user.obj");
+    test.assemble("-triple=x86_64-windows", "x64.s", "x64.obj");
+    let inputs = ["user.obj", "helper.obj", "x64.obj", "test.lib", "-debug", "-pdb:out.pdb", "-opt:ref"];
+    test.link(&[&EC_DLL[..], &inputs].concat());
+    let headers = normalized(&mut test, &["llvm-readobj", "--sections", "out.dll"]);
+    let text = headers.lines().skip_while(|line| !line.starts_with("Name: .text")).nth(1).unwrap();
+    let size = u32::from_str_radix(text.strip_prefix("VirtualSize: 0x").unwrap(), 16).unwrap();
+    assert!(size >= 0x1000, "{headers}");
+}
+
+/// An exported inline function a library offers too takes the selection of
+/// members another pass, which must load the import the first pass did.
+#[test]
+fn an_exported_function_a_library_offers_keeps_the_imports() {
+    let Some(mut test) = delay_import_inputs() else { return };
+    let inline = ".section .drectve,\"yni\"\n.ascii \" /EXPORT:#inl,EXPORTAS,inl\"\n\
+                  .section .text,\"xr\",discard,\"#inl\"\n.globl \"#inl\"\n\"#inl\":\n ret\n\
+                  .weak_anti_dep inl\n.set inl, \"#inl\"\n";
+    let user = ".text\n.globl \"#user\"\n\"#user\":\n b \"#func\"\n.weak_anti_dep func\n.set func, \"#func\"\n\
+                .weak_anti_dep \"#func\"\n.set \"#func\", \"#func$exit_thunk\"\n\
+                .section .wowthk$aa,\"xr\",discard,\"#func$exit_thunk\"\n.globl \"#func$exit_thunk\"\n\
+                \"#func$exit_thunk\":\n adrp x10, func\n ret\n\
+                .text\n.globl __icall_helper_arm64ec\n__icall_helper_arm64ec:\n ret\n";
+    std::fs::write(test.path("inline.s"), inline).unwrap();
+    std::fs::write(test.path("user.s"), format!("{inline}{user}")).unwrap();
+    test.assemble("-triple=arm64ec-windows", "inline.s", "inline.obj");
+    test.assemble("-triple=arm64ec-windows", "user.s", "user.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:inline.lib", "inline.obj"]);
+    test.link(&[&EC_DLL[..], &["user.obj", "inline.lib", "test.lib"]].concat());
+    let imports = normalized(&mut test, &["llvm-readobj", "--coff-imports", "out.dll"]);
+    assert!(imports.contains("Symbol: func"), "{imports}");
+}
+
+/// x64 code a library offers reaches an ARM64EC function of the library that
+/// no other input names.
+#[test]
+fn x64_members_fetch_arm64ec_functions() {
+    let Some(mut test) = delay_import_inputs() else { return };
+    let source = ".text\n.globl \"#func\"\n\"#func\":\n mov w0, #7\n ret\n.weak_anti_dep func\n.set func, \"#func\"\n";
+    std::fs::write(test.path("callee.s"), source).unwrap();
+    std::fs::write(test.path("caller.s"), ".globl caller\ncaller:\n jmp func\n").unwrap();
+    test.assemble("-triple=arm64ec-windows", "callee.s", "callee.obj");
+    test.assemble("-triple=x86_64-windows", "caller.s", "caller.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:both.lib", "callee.obj", "caller.obj"]);
+    test.link(&[&EC_DLL[..], &["-include:caller", "both.lib", "helper.obj"]].concat());
+    let code = normalized(&mut test, &["llvm-objdump", "-d", "--no-show-raw-insn", "out.dll"]);
+    assert!(code.contains("mov w0, #0x7"), "{code}");
+}

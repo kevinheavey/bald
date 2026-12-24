@@ -1,27 +1,11 @@
 import CoreLink
+import PeLinkMachine
 
 /-! What a COFF object or import library member says, as the linker sees
 it. Readers produce these values. Numbers keep their COFF meaning, and
 flags the linker does not know are kept as found. -/
 namespace PeLink
 open CoreLink
-
-inductive Machine where
-  | i386 | x64 | arm64
-  deriving DecidableEq, Repr, Inhabited
-
-/-- Bytes in a pointer. -/
-def Machine.width : Machine → Nat
-  | .i386 => 4
-  | .x64 | .arm64 => 8
-
-def Machine.name : Machine → String
-  | .i386 => "i386"
-  | .x64 => "x64"
-  | .arm64 => "ARM64"
-
-/-- The symbol of a C function or variable. Those of i386 start with an underscore. -/
-def Machine.decorate (m : Machine) (name : String) : String := if m = .i386 then "_" ++ name else name
 
 /-- `kind` is IMAGE_REL_*, whose meaning depends on the machine. `target`
 is a position in `ObjectFile.symbols`. IMAGE_REL_*_PAIR records are

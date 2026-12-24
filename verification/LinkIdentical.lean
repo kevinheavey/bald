@@ -130,18 +130,8 @@ def referenced (v : Std.HashMap Key Content) : Std.HashSet Key :=
     | .code g _ => if r.direct then acc else acc.insert g
     | .other _ => acc
 
-/-- The compiler's list of symbols with a significant address, if the file has
-a valid one. Its indices refer to the symbol table of the original file. -/
-def addressTable (b : ByteArray) : Option (Array Nat) := do
-  let sh := number b 40 8
-  let n := Objects.sectionCount b
-  let i ← (List.range n).find? fun i => number b (sh+64*i+4) 4 == 0x6fff4c03
-  let p := sh+64*i
-  let link := number b (p+40) 4
-  guard (link != 0 && link < n && number b (sh+64*link+4) 4 == 2)
-  let start := number b (p+24) 8
-  let stop := start+number b (p+32) 8
-  guard (stop ≤ b.size)
+/-- The numbers from `start` to `stop`, each in as many bytes as it needs. -/
+def indices (b : ByteArray) (start stop : Nat) : Option (Array Nat) := do
   let mut out := #[]
   let mut value := 0
   let mut shift := 0
@@ -155,6 +145,20 @@ def addressTable (b : ByteArray) : Option (Array Nat) := do
     else shift := shift+7
   guard (shift == 0)
   return out
+
+/-- The compiler's list of symbols with a significant address, if the file has
+a valid one. Its indices refer to the symbol table of the original file. -/
+def addressTable (b : ByteArray) : Option (Array Nat) := do
+  let sh := number b 40 8
+  let n := Objects.sectionCount b
+  let i ← (List.range n).find? fun i => number b (sh+64*i+4) 4 == 0x6fff4c03
+  let p := sh+64*i
+  let link := number b (p+40) 4
+  guard (link != 0 && link < n && number b (sh+64*link+4) 4 == 2)
+  let start := number b (p+24) 8
+  let stop := start+number b (p+32) 8
+  guard (stop ≤ b.size)
+  indices b start stop
 
 /-- Sections which the compiler does not declare free of address comparisons.
 Without a table that is every section with a symbol. -/

@@ -24,6 +24,7 @@ fn row() -> MachoDylib {
             current_version: 0x40506,
             reexported: true,
             allowable_clients: true,
+            app_extension_unsafe: true,
         }],
         allowable_clients: vec!["AllowedClient".into()],
         parent_umbrella: Some("System".into()),
@@ -43,6 +44,7 @@ fn rows_preserve_versions_weak_tls_ownership_and_clients() {
     assert_eq!(parsed.weak_exports, expected.weak_exports);
     assert_eq!(parsed.thread_local_exports, expected.thread_local_exports);
     assert!(parsed.inlined[0].reexported && parsed.inlined[0].allowable_clients);
+    assert!(parsed.inlined[0].app_extension_unsafe);
     assert_eq!(parsed.parent_umbrella.as_deref(), Some("System"));
     assert_eq!(parsed.inlined[0].exports, 3..5);
     assert_eq!(parsed.inlined[0].weak_exports, 1..2);

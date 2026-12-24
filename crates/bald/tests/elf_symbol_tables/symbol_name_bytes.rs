@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 #[test]
 fn local_and_global_names_keep_boundary_lengths_and_terminators() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::from(".text\n.globl _start\n_start: mov $42,%edi\nmov $60,%eax\nsyscall\n.data\n");
     let mut expected = Vec::new();
     for length in (1..=80).chain([127, 128, 129, 255, 256, 257, 8191, 8192, 8193]) {

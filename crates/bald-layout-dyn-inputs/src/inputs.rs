@@ -78,17 +78,17 @@ pub fn collect(
     let mut ifunc_aliases = FxHashMap::default();
     let mut direct_ifuncs = rustc_hash::FxHashSet::default();
     let pic = scan_options.pie || shared;
-    // In x86-64 PIC output a PC-relative address makes the `.iplt` stub the
-    // IFUNC's only address: GOT slots and data words share it (GNU ld gives
-    // them the resolver's answer, so `&f` compared unequal).
+    // In PIC output a PC-relative address makes the `.iplt` stub the IFUNC's
+    // only address: GOT slots and data words share it (GNU ld gives them the
+    // resolver's answer, so `&f` compared unequal).
     let gnu_canonical = !lld
-        && (scan_options.arch == bald_elf_types::Arch::Ppc64V1
-            || scan_options.arch.is_riscv()
-            || !pic && scan_options.arch.is_aarch64()
-            || pic && scan_options.arch.is_x86_64());
+        && (arch == bald_elf_types::Arch::Ppc64V1
+            || arch.is_riscv()
+            || arch.is_aarch64()
+            || pic && (arch.is_x86_64() || arch.is_arm() || arch.is_ppc64() || arch == bald_elf_types::Arch::Ppc32));
     // ELFv1 direct references keep descriptors; data-only words retain resolver values.
     let descriptor_direct = !pic && scan_options.arch == bald_elf_types::Arch::Ppc64V1;
-    let separate_direct = !pic && (!lld && scan_options.arch == bald_elf_types::Arch::X86_64 || descriptor_direct);
+    let separate_direct = !pic && (!lld && scan_options.arch.is_x86_64() || descriptor_direct);
     let has_ifuncs = files.iter().any(|file| file.symbol_features.has_ifunc());
     let mut largest_got: &[bald_got_key::GotEntry] = &[];
     let mut largest_deferred = false;
@@ -240,6 +240,11 @@ pub fn collect(
     }
     if !iplt.canonical.is_empty() {
         bald_layout_ifunc_aliases::canonicalize(files, resolution, &mut iplt, &mut global_flags, lld);
+        if !lld && arch != bald_elf_types::Arch::Ppc64V1 {
+            // The export and the words follow a stub that code names.
+            let IpltTable { canonical, resolver_words, .. } = &mut iplt;
+            resolver_words.retain(|target| !canonical.contains(target));
+        }
     }
     if separate_direct {
         bald_layout_ifunc_aliases::retain_direct(&mut iplt, direct_ifuncs);

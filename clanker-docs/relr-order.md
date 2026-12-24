@@ -17,6 +17,9 @@ implementation as specified by `RustOrder.Stable`, the following hold.
   slice equals R and the suffix equals T. The split is exactly the length
   of R. Symbol index does not affect this count. Packing an implicit
   addend into RELR is a separate decision with a stricter predicate.
+  The rows reach `Ordered::new` with those that run a resolver last
+  (`resolvers_last`, [runtime relocation order](dyn-order.md)), which the
+  partition keeps. The theorem takes that input order as given.
 * [`RustOrder.wire`](../verification/RelrOrderMirWire.lean) decodes the
   resulting bytes and recovers R followed by T. Splitting the byte stream
   at 24 times the prefix count and decoding the halves separately recovers

@@ -124,29 +124,29 @@ output-dyn-relocs writePieRelative1Once write_pie_relative::{impl * for *::{clos
 output-dyn-relocs writePieRelative6Once write_pie_relative::{impl * for *::{closure#6}<*>}::call_once
 output-dyn +writeDynamic bald_output_dyn::write_dynamic
 output-dyn writeDynamic12_0Once write_dynamic::{closure#12}::{impl * for *::{closure}<*>}::call_once
-output-dyn writeDynamic21_0Mut write_dynamic::{closure#21}::{impl * for *::{closure}<*>}::call_mut
-output-dyn writeDynamic21_0Once write_dynamic::{closure#21}::{impl * for *::{closure}<*>}::call_once
+output-dyn writeDynamic22_0Mut write_dynamic::{closure#22}::{impl * for *::{closure}<*>}::call_mut
+output-dyn writeDynamic22_0Once write_dynamic::{closure#22}::{impl * for *::{closure}<*>}::call_once
 output-dyn writeConst write_dynamic::{closure#4}::{promoted_const}
 output-dyn writeDynamic12Ref write_dynamic::{impl * for *::{closure#12}<*>}::call
-output-dyn writeDynamic16Mut write_dynamic::{impl * for *::{closure#16}<*>}::call_mut
-output-dyn writeDynamic18Mut write_dynamic::{impl * for *::{closure#18}<*>}::call_mut
+output-dyn writeDynamic17Mut write_dynamic::{impl * for *::{closure#17}<*>}::call_mut
+output-dyn writeDynamic19Mut write_dynamic::{impl * for *::{closure#19}<*>}::call_mut
 output-dyn writeDynamic12Mut write_dynamic::{impl * for *::{closure#12}<*>}::call_mut
 output-dyn writeDynamic4Once write_dynamic::{impl * for *::{closure#4}<*>}::call_once
-output-dyn writeDynamic21Once write_dynamic::{impl * for *::{closure#21}<*>}::call_once
-output-dyn writeDynamic16Once write_dynamic::{impl * for *::{closure#16}<*>}::call_once
-output-dyn writeDynamic18Once write_dynamic::{impl * for *::{closure#18}<*>}::call_once
+output-dyn writeDynamic22Once write_dynamic::{impl * for *::{closure#22}<*>}::call_once
+output-dyn writeDynamic17Once write_dynamic::{impl * for *::{closure#17}<*>}::call_once
+output-dyn writeDynamic19Once write_dynamic::{impl * for *::{closure#19}<*>}::call_once
 output-dyn writeDynamic9Once write_dynamic::{impl * for *::{closure#9}<*>}::call_once
 output-dyn writeDynamic7Once write_dynamic::{impl * for *::{closure#7}<*>}::call_once
 output-dyn writeDynamic8Once write_dynamic::{impl * for *::{closure#8}<*>}::call_once
-output-dyn writeDynamic22Once write_dynamic::{impl * for *::{closure#22}<*>}::call_once
-output-dyn writeDynamic13Once write_dynamic::{impl * for *::{closure#13}<*>}::call_once
-output-dyn writeDynamic17Once write_dynamic::{impl * for *::{closure#17}<*>}::call_once
 output-dyn writeDynamic23Once write_dynamic::{impl * for *::{closure#23}<*>}::call_once
-output-dyn writeDynamic20Once write_dynamic::{impl * for *::{closure#20}<*>}::call_once
+output-dyn writeDynamic13Once write_dynamic::{impl * for *::{closure#13}<*>}::call_once
+output-dyn writeDynamic18Once write_dynamic::{impl * for *::{closure#18}<*>}::call_once
+output-dyn writeDynamic24Once write_dynamic::{impl * for *::{closure#24}<*>}::call_once
+output-dyn writeDynamic21Once write_dynamic::{impl * for *::{closure#21}<*>}::call_once
 output-dyn writeDynamic5Once write_dynamic::{impl * for *::{closure#5}<*>}::call_once
 output-dyn writeDynamic15Once write_dynamic::{impl * for *::{closure#15}<*>}::call_once
 output-dyn writeDynamic1Once write_dynamic::{impl * for *::{closure#1}<*>}::call_once
-output-dyn writeDynamic19Once write_dynamic::{impl * for *::{closure#19}<*>}::call_once
+output-dyn writeDynamic20Once write_dynamic::{impl * for *::{closure#20}<*>}::call_once
 output-dyn writeDynamic10Once write_dynamic::{impl * for *::{closure#10}<*>}::call_once
 output-dyn writeDynamic3Once write_dynamic::{impl * for *::{closure#3}<*>}::call_once
 output-dyn writeDynamic14Once write_dynamic::{impl * for *::{closure#14}<*>}::call_once
@@ -155,6 +155,7 @@ output-dyn writeDynamic6Once write_dynamic::{impl * for *::{closure#6}<*>}::call
 output-dyn writeDynamic11Once write_dynamic::{impl * for *::{closure#11}<*>}::call_once
 output-dyn writeDynamic2Once write_dynamic::{impl * for *::{closure#2}<*>}::call_once
 output-dyn writeDynamic12Once write_dynamic::{impl * for *::{closure#12}<*>}::call_once
+output-dyn writeDynamic16Once write_dynamic::{impl * for *::{closure#16}<*>}::call_once
 output-record-copy +checkEnd coverage::check_end
 output-record-copy +expected coverage::expected_end
 dso-selection-policy +selectProvider bald_dso_selection_policy::selected_metadata

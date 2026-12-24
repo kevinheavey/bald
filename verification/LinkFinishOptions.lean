@@ -36,6 +36,8 @@ structure Options where
   icf : Option Bool := none
   keepUnique : List Name := []
   printFolds : Bool := false
+  /-- Forget what only the writer of a file needs from the inputs. A comparison writes nothing. -/
+  loadedOnly : Bool := false
 
 def hexBytes (s : String) : ResultOf ByteArray := do
   let digits := s.toList.filter fun c => c != '-' && c != ':'
@@ -60,8 +62,11 @@ def readBuildId (style : String) : ResultOf (Option BuildId) :=
   | "fast" => return some .fast
   | "uuid" => return some .uuid
   | _ =>
-    if style.startsWith "0x" || style.startsWith "0X" then return some (.bytes (← hexBytes (style.drop 2).toString))
+    if style.startsWith "0x" then return some (.bytes (← hexBytes (style.drop 2).toString))
     else throw s!"unknown --build-id style {style}"
+
+/-- GNU ld and LLD accept `0x` but not `0X`. -/
+example : (readBuildId "0xAB").isOk ∧ !(readBuildId "0XAB").isOk := by decide +kernel
 
 def compression (style : String) : ResultOf Bool :=
   match style with

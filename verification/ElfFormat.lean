@@ -54,6 +54,33 @@ def space : Nat := 2^(8*f.word)
 /-- An unsigned number read as a signed one of the size of an address. -/
 def signed (v : Nat) : Int := if v < 2^(8*f.word-1) then v else (v : Int)-2^(8*f.word)
 
+/-! Compiled code parses a literal of 2^32 or more from its text at each use.
+A constant of its own is made only once. -/
+@[noinline] def sign64 : Nat := 9223372036854775807
+@[noinline] def space64 : Int := 18446744073709551616
+@[noinline] def space32 : Int := 4294967296
+@[noinline] def count32 : Nat := 4294967296
+
+/-- The usual sizes without their powers of two, which take most of the time. -/
+def signedDirect (f : Format) (v : Nat) : Int :=
+  if f.word = 8 then if v ≤ sign64 then v else (v : Int)-space64
+  else if f.word = 4 then if v ≤ 2147483647 then v else (v : Int)-space32
+  else if v < 2^(8*f.word-1) then v else (v : Int)-2^(8*f.word)
+
+@[csimp] theorem signed_direct : signed = signedDirect := by
+  funext f v
+  change (if v < 2^(8*f.word-1) then (v : Int) else (v : Int)-2^(8*f.word)) =
+    if f.word = 8 then if v ≤ 9223372036854775807 then (v : Int) else (v : Int)-18446744073709551616
+    else if f.word = 4 then if v ≤ 2147483647 then (v : Int) else (v : Int)-4294967296
+    else if v < 2^(8*f.word-1) then (v : Int) else (v : Int)-2^(8*f.word)
+  by_cases wide : f.word = 8
+  · simp only [wide,ite_true]
+    split <;> split <;> omega
+  · by_cases narrow : f.word = 4
+    · simp only [narrow,Nat.reduceEqDiff,ite_false,ite_true]
+      split <;> split <;> omega
+    · simp only [wide,narrow,ite_false]
+
 /-! ## The sizes and places of ELF records -/
 
 /-- The first seven bytes of the identification. -/
@@ -73,6 +100,9 @@ def flagsField : Nat := 24+3*f.word
 
 /-- The two halves of r_info: the symbol and the type. -/
 def info (v : Nat) : Nat × Nat := if f.word == 4 then (v/256,v%256) else (v/2^32,v%2^32)
+def infoDirect (f : Format) (v : Nat) : Nat × Nat :=
+  if f.word == 4 then (v/256,v%256) else (v/count32,v%count32)
+@[csimp] theorem info_direct : info = infoDirect := rfl
 def joinInfo (symbol code : Nat) : Nat := symbol*(if f.word == 4 then 256 else 2^32)+code
 
 /-- Compression headers have a gap only if addresses have eight bytes. -/
@@ -85,10 +115,10 @@ def programs (b : ByteArray) : Nat × Nat := (f.address b (24+f.word),f.number b
 def sections (b : ByteArray) : Nat := f.address b f.tableField
 
 /-- The number of section headers. A count that does not fit its field is in
-the first of them. -/
+the first of them, and a file without a table has none. -/
 def sectionCount (b : ByteArray) : Nat :=
   let n := f.number b (f.header-4) 2
-  if n == 0 then f.address b (f.sections b+8+3*f.word) else n
+  if n == 0 && f.sections b != 0 then f.address b (f.sections b+8+3*f.word) else n
 
 def sectionNames (b : ByteArray) : Nat :=
   let n := f.number b (f.header-2) 2
@@ -192,6 +222,18 @@ def readInfo (kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except Stri
           pure (0x100000000+raw)
     return (⟨← Objects.nameAt b strings name,sect,info,other,value,size⟩ : Objects.Symbol)
   return ⟨sections,st.index,symbols⟩
+
+/-- A file that can be read has the kind and the machine that the reader asked for. -/
+theorem readInfo_kind {f : Format} {kind machine tables : Nat} {b : ByteArray} {i : Objects.FileInfo}
+    (ok : f.readInfo kind machine b tables = .ok i) : f.number b 16 2 = kind ∧ f.number b 18 2 = machine := by
+  unfold readInfo at ok
+  dsimp only at ok
+  generalize hc : (b.size ≥ f.header && _ && _ && _ && _ && _ && _ : Bool) = c at ok
+  cases c with
+  | false => cases ok
+  | true =>
+    simp only [Bool.and_eq_true,beq_iff_eq] at hc
+    exact ⟨hc.1.1.1.1.2,hc.1.1.1.2⟩
 
 end Format
 end Relr.Elf

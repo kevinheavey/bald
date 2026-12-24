@@ -91,6 +91,7 @@ impl<'a, 'link> ContentLayout<'a, 'link> {
                 outsecs: &layout.sections.outsecs,
                 sections,
                 resolvers: &layout.synthetic.iplt_resolvers,
+                table: &layout.synthetic.iplt,
                 pic: layout.image.pie || layout.dynamic.shared,
                 got_base: if layout.target.arch.is_ppc64() {
                     layout.synthetic.ppc64_toc.wrapping_sub(0x8000)

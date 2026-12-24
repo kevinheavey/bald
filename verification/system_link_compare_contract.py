@@ -13,11 +13,12 @@ import os
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 
 from link_dynamic import sections
-from link_reference_tools import require, run
+from link_reference_tools import require, run, verdicts
 from system_link import Bench, compile_all
 
 STACK = '\n.section .note.GNU-stack,"",@progbits\n'
@@ -275,6 +276,15 @@ class Case:
                     # copy can go by any name of its variable, and those are often neighbors.
                     spots += [(p, 8), (p+8, 1 if kind not in (6, 7) else 2)] + ([(p+12, 64 if kind == 5 else 1)] if kind not in (8, 37) else []) + \
                         ([(p+16, 1)] if kind not in (5, 6, 7, 16) else [])
+        if ".relr.dyn" in table:
+            # The table starts with the address of a pointer.
+            at, _ = table[".relr.dyn"]
+            pointer, = struct.unpack_from("<Q", good, at)
+            header, count = struct.unpack_from("<Q", good, 32)[0], struct.unpack_from("<H", good, 56)[0]
+            parts = [struct.unpack_from("<QQQQ", good, header+56*i+8) for i in range(count)
+                     if struct.unpack_from("<I", good, header+56*i)[0] == 1]
+            offset, address = next((o, a) for o, a, _, size in parts if a <= pointer < a+size)
+            spots += [(at, 8), (pointer-address+offset, 1)]
         names, _ = table[".dynsym"]
         rows = table[".dynsym"][1]//24
         versions = table.get(".gnu.version")
@@ -297,22 +307,19 @@ class Case:
                 if versions and info >> 4 == 1 and (section or good[versions[0]+2*i] > 1):
                     spots.append((versions[0]+2*i, 1))
 
-        def reject(n):
-            spot, bit = spots[n]
+        def change(spot, bit):
             bad = bytearray(good)
             bad[spot] ^= bit
-            path = out.with_name(f"{out.name}-bad{n}")
-            path.write_bytes(bad)
-            try:
-                self.check(path, args, failure="link-reference: ")
-                return None
-            except AssertionError:
+            return bad
+
+        def accepted(some):
+            found = verdicts(self.tool, out, good, (change(*x) for x in some), args)
+            return [x for x, reason in zip(some, found, strict=True) if reason is None]
+        # There are thousands of these.
+        for some in self.pool.map(accepted, [spots[i:i+32] for i in range(0, len(spots), 32)]):
+            for spot, bit in some:
                 part = next((n for n, (a, size) in table.items() if a <= spot < a+size), "?")
-                return f"{out.name} {part}+{spot-table.get(part, (0, 0))[0]:#x} ({bit})"
-            finally:
-                path.unlink()
-        # Each run takes a fraction of a second, but there are thousands.
-        self.accepted += filter(None, self.pool.map(reject, range(len(spots))))
+                self.accepted.append(f"{out.name} {part}+{spot-table.get(part, (0, 0))[0]:#x} ({bit})")
         self.damaged += len(spots)
 
 
@@ -458,6 +465,103 @@ def sections_(c):
     c.link("many", "gcc", obj, "-Wl,--gc-sections", execute=True, damage=False)
 
 
+# The size of a symbol, an address with 16 bits and an empty table that GCC's startup files walk.
+FIELDS = """.globl _start
+_start: ret
+.long shared@size+4
+.quad shared@size-2
+.word small-107
+lea .tm_clone_table(%rip),%rdi
+lea __TMC_END__(%rip),%rax
+ret
+.section .tm_clone_table,"aw",@progbits
+"""
+OTHERS = """.globl shared,small,__TMC_END__
+.comm shared,24,16
+small = 7
+.hidden __TMC_END__
+.section .tm_clone_table,"aw",@progbits
+__TMC_END__:
+"""
+HOOK = """.weak {0}
+.hidden {0}
+.globl main
+main: mov {0}@GOTPCREL(%rip),%rcx
+xor %eax,%eax
+or saved(%rip),%rcx
+setne %al
+ret
+"""
+SAVED = """.weak {0}
+.hidden {0}
+.globl saved
+.hidden saved
+.data
+.p2align 3
+saved: .quad {0}
+"""
+LIMITS = "int stored = 1, empty[9]; int main(void) { return stored+empty[8]-1; }"
+
+
+def fields(c):
+    """Fields that no loader needs, and that only the code around them uses."""
+    objs = [str(c.where/"use.o"), str(c.where/"other.o")]
+    for obj, text in zip(objs, (FIELDS, OTHERS)):
+        run("as", "-o", obj, source=text+STACK)
+    for tag, linker in c.bench.linkers.items():
+        out, args = c.where/tag, ["-static", *objs, "-o", str(c.where/tag)]
+        flavor = ["--flavor=ld.lld"] if tag in ("lld", "bald") else []
+        run(linker, *args)
+        c.check(out, flavor+args)
+        good = out.read_bytes()
+        at = good.index(struct.pack("<BIqh", 0xc3, 28, 22, -100))
+        for spot, reason in ((1, "size of `shared' differs"), (5, "size of `shared' differs"), (13, "reference to `small' differs"),
+                             (18, "two addresses for"), (25, "two addresses for")):
+            bad = bytearray(good)
+            # Eight bytes away, in the same segment.
+            bad[at+spot] ^= 8
+            c.where.joinpath("bad").write_bytes(bad)
+            c.check(c.where/"bad", flavor+args, failure=reason)
+        c.files, c.damaged = c.files+1, c.damaged+5
+
+
+def nulls(c):
+    """The start of a movable file is not a null pointer, neither in code nor in data."""
+    for name, text in (("main", HOOK), ("data", SAVED)):
+        for which in ("hook", "__ehdr_start"):
+            run("as", "-o", str(c.where/f"{name}-{which}.o"), source=text.format(which)+STACK)
+    good, code, data = ([str(c.where/f"main-{a}.o"), str(c.where/f"data-{b}.o")] for a, b in
+                        (("hook", "hook"), ("__ehdr_start", "hook"), ("hook", "__ehdr_start")))
+    c.link("hook", "gcc", "-pie", *good, execute=True, damage=False)
+    for name, objs in (("code", code), ("data", data)):
+        for tag, linker in c.bench.linkers.items():
+            out = c.where/f"{tag}-{name}"
+            run(linker, *c.bench.argv("gcc", "-pie", *objs, "-o", str(out)))
+            require(subprocess.run([out]).returncode == 1, (tag, name, "the start of the file is a null pointer"))
+            args = c.bench.argv("gcc", "-pie", *good, "-o", str(out))
+            c.check(out, ["--flavor=ld.lld", *args] if tag in ("lld", "bald") else args, failure="reference to `hook' differs")
+            c.damaged += 1
+
+
+def limits(c):
+    """GNU ld exports the limits of a program for its libraries."""
+    obj = c.compile("obj", LIMITS, "-O0", "-fPIE")
+    for tag, out in c.link("limits", "gcc", "-pie", "-rdynamic", obj, execute=True, damage=False).items():
+        args = c.bench.argv("gcc", "-pie", "-rdynamic", obj, "-o", str(out))
+        good = out.read_bytes()
+        (names, size), (text, _) = (sections(good)[n] for n in (".dynsym", ".dynstr"))
+        inside = next(int(row.split()[0], 16)+4 for row in run("nm", str(out)).splitlines() if row.endswith(" empty"))
+        for p in range(names, names+size, 24):
+            name = good[text+struct.unpack_from("<I", good, p)[0]:].split(b"\0")[0].decode()
+            if name in ("_edata", "__bss_start", "_end"):
+                bad = bytearray(good)
+                struct.pack_into("<Q", bad, p+8, inside)
+                c.where.joinpath("bad").write_bytes(bad)
+                c.check(c.where/"bad", ["--flavor=ld.lld", *args] if tag in ("lld", "bald") else args,
+                        failure=f"exported `{name}' cuts through a section")
+                c.damaged += 1
+
+
 RECORD = f"""#!{sys.executable}
 import json, os, shutil, sys
 from pathlib import Path
@@ -491,13 +595,22 @@ def rust(c):
         at = args.index("-o")
         driver = ["gcc", *args[:at], *args[at+2:]]
         outs = c.link(kind+".so", *driver, damage=kind == "cdylib")
+        if kind == "dylib":
+            for tag, out in outs.items():
+                bad = bytearray(out.read_bytes())
+                at, size = sections(bad)[".rustc"]
+                bad[at+size//2] ^= 1
+                (folder/"bad").write_bytes(bad)
+                c.check(folder/"bad", (["--flavor=ld.lld"] if tag in ("lld", "bald") else [])+c.bench.argv(*driver, "-o", str(out)),
+                        failure="changed contents of (.rustc)")
+                c.damaged += 1
         if kind == "cdylib":
             for tag, out in outs.items():
                 run("gcc", user, str(out), f"-Wl,-rpath,{c.where}", "-o", str(c.where/f"use-{tag}"))
                 run(c.where/f"use-{tag}")
 
 
-CASES = [versions, exports, copies, resolvers, wrapping, hooks, commons, binding, cxx, tracing, models, aliases, sections_, rust]
+CASES = [versions, exports, copies, resolvers, wrapping, hooks, commons, binding, cxx, tracing, models, aliases, sections_, fields, nulls, limits, rust]
 
 
 def main():

@@ -1,7 +1,7 @@
 import LinkReferenceDynamicFixups
 import LinkReferenceOrigin
 import LinkReferenceDynamicRuntimeAbiProofs
-import LinkReferenceDynamicRuntimeCode
+import LinkReferenceDynamicRuntimeAbi
 
 /-! A conditional GOT load cannot be relaxed to an unconditional
 LEA. Preserve the condition, the destination register and the full
@@ -44,33 +44,3 @@ theorem conditionalOperand {b : ByteArray} {s : Objects.Section} {row rex modrm 
     split at ok <;> cases ok
 
 end LinkReference.Dynamic
-
-namespace LinkReference.Dynamic.RuntimeCompare
-open Relr.Dynamic.Runtime (Call)
-open Relr.Store (File)
-
-/-- An adjacent pair of complementary CMOVs can select into a single
-register without a branch. Both instructions preserve the zero flag. -/
-def chooseType (a b : TypeUse) (mem : File) (bias : Nat) (p : Position)
-    (zf : Bool) (previous : Nat) : Option Nat := do
-  guard (a.offset+8 == b.offset && a.rex == b.rex && a.modrm == b.modrm)
-  let v ← a.write mem bias p zf previous
-  b.write mem bias p zf v
-
-theorem selectedType {x : Subject} {image : ByteArray} {s : Scan x image} {ref : Bool}
-    (t : Schedule s) (calls : List Call) (bias : Nat) {address : Import → Nat}
-    (bindings : Bindings s (t.mem calls) bias address) {a b : TypeUse} {p : Position}
-    (caller : Caller s ref p)
-    (one : a ∈ typeUses x) (two : b ∈ typeUses x)
-    (left : covers p.label a.offset 4 = true) (right : covers p.label b.offset 4 = true)
-    (adjacent : a.offset+8 = b.offset) (prefixEq : a.rex = b.rex) (dest : a.modrm = b.modrm)
-    {zero : Bool} (first : a.whenZero = some zero) (second : b.whenZero = some (!zero))
-    (zf : Bool) (previous : Nat) :
-    chooseType a b (t.mem calls) bias p zf previous =
-      some (address (typeImport (if zero = zf then a.name else b.name))) := by
-  have installed := caller.2.2.2.1
-  have l := (conditionalType t calls bias bindings (installed a one left).2 first zf previous).2
-  have r := fun v => (conditionalType t calls bias bindings (installed b two right).2 second zf v).2
-  cases zero <;> cases zf <;> simp [chooseType,guard,adjacent,prefixEq,dest,l,r]
-
-end LinkReference.Dynamic.RuntimeCompare

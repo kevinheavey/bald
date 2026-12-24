@@ -15,8 +15,10 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{
     BASE_ADDR, Deletions, LldSegments, Paging, SegmentRules, ehdr_size, header_segment, phdr_size,
 };
+use bald_layout_script_bounds::{Bound, target_symbols};
 use bald_layout_script_order::fed_sections;
 use bald_layout_script_pass as script;
+use bald_layout_script_state::ObjSym;
 use bald_layout_script_types::{EhFrames, OutSecs};
 use bald_layout_segments::{
     build_load_segments, has_phdr_header, has_property_header, has_tls_sections_in, validate_elf_program_header_count,
@@ -240,7 +242,7 @@ pub fn prepare<'link>(
     } = shape;
     bald_layout_script_input_order::own::append_copy_storage(
         opts.lld && by_name.contains_key(b".dynbss".as_slice()),
-        &outsecs,
+        &mut outsecs,
         &mut script_plans,
         opts.script,
     );
@@ -353,7 +355,8 @@ pub fn prepare<'link>(
             Some(sc) if !sc.default_precedes => sc.makes_relro() || lld_relro.is_some(),
             _ => dyn_info.is_some() || !opts.image.headerless,
         };
-    let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, opts.script, opts.section_start);
+    let anchored = (opts.script, script_anchors.as_slice());
+    let note_groups = bald_layout_note_groups::note_groups(&outsecs, &order, anchored, opts.section_start);
     let note_runs: Vec<_> =
         (note_groups.iter()).map(|&(first, last, align)| (order[first], order[last], align)).collect();
     let relro_phdr = !opts.image.headerless
@@ -395,16 +398,15 @@ pub fn prepare<'link>(
     for &id in opts.script.map_or(&[][..], |_| &resolution.start_stop_defined) {
         let name = resolution.globals[id.index()].name();
         if let Some(&section) = bald_resolve_types::start_stop_target(name).and_then(|target| by_name.get(target)) {
-            let bound = if name.starts_with(b"__start_") {
-                bald_layout_script_bounds::Bound::Start(section)
-            } else {
-                bald_layout_script_bounds::Bound::Stop(section)
-            };
-            script_objsyms.entry(name.to_vec()).or_insert(bald_layout_script_state::ObjSym::Bound(bound, true));
+            let bound = if name.starts_with(b"__start_") { Bound::Start(section) } else { Bound::Stop(section) };
+            script_objsyms.entry(name.to_vec()).or_insert(ObjSym::Bound(bound, true));
         }
     }
+    for (name, bound) in target_symbols(&outsecs, base, opts.script, arch, (has_tls, dyn_info.is_some(), shared, pic)) {
+        script_objsyms.entry(name).or_insert(ObjSym::Bound(bound, false));
+    }
     for symbol in script_objsyms.values_mut() {
-        if let bald_layout_script_state::ObjSym::Sec { input, val, off, .. } = symbol {
+        if let ObjSym::Sec { input, val, off, .. } = symbol {
             // The script moves the copy ICF kept, not the folded one.
             if folded.contains(input)
                 && let Some(fold) = folds.iter().find(|fold| fold.removed() == *input)
@@ -448,17 +450,16 @@ pub fn prepare<'link>(
         } else {
             got_sec
         };
-        bald_layout_script_state::add_backend_symbols(
+        bald_layout_script_imports::add_backend_symbols(
             resolution,
-            got_base,
+            (got_base, got.ppc32_base),
             dyn_info.as_ref().map(|dynamic| dynamic.layout.dynamic_sec),
+            got_sec.filter(|_| arch.is_ppc64()).and_then(|got| {
+                let toc_output = by_name.contains_key(b".toc".as_slice());
+                bald_layout_script_imports::toc_symbol(resolution, got, (opts.lld, toc_output))
+            }),
             &mut script_objsyms,
         );
-        if let Some(bald_layout_script_state::ObjSym::Output(_, offset)) =
-            script_objsyms.get_mut(b"_GLOBAL_OFFSET_TABLE_".as_slice())
-        {
-            *offset += got.ppc32_base;
-        }
     }
     bald_script_object_values::add_common_symbols(
         opts.script,
@@ -670,7 +671,7 @@ pub fn prepare<'link>(
                 ld_relro: opts.image.headerless
                     && !opts.lld
                     && opts.relro
-                    && bald_layout_builtin_segments::has_ld_relro(&outsecs, opts.now),
+                    && bald_layout_builtin_reuse::has_ld_relro(&outsecs, opts.now),
                 relro_enabled,
                 join_loads: !opts.image.incremental.enabled(),
             },
@@ -816,8 +817,10 @@ pub fn prepare<'link>(
             }
         }
     }
-    // An `.eh_frame` without records exists for the code that names a place in it.
-    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0) {
+    // An `.eh_frame` without records stays only for code that names a place in it.
+    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0)
+        && bald_layout_unwind::referenced(files, &placements)?
+    {
         named.resize(outsecs.len(), false);
         named[eh.index()] = true;
     }
@@ -848,6 +851,7 @@ pub fn prepare<'link>(
         layout: PreparedLayout {
             sections: SectionLayout {
                 debug_twins: Default::default(),
+                arm_states: Default::default(),
                 icf_folded: Default::default(),
                 common_sec,
                 outsecs,
@@ -876,6 +880,7 @@ pub fn prepare<'link>(
             synthetic: SyntheticLayout {
                 // Final symbol values supply these addresses in finish.
                 ppc64_toc: 0,
+                ppc64_tocs: None,
                 ppc64_save_restore: None,
                 got_addr_off_global: Vec::new(),
                 iplt_resolvers: Vec::new(),

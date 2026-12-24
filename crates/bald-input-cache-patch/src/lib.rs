@@ -341,12 +341,10 @@ pub fn rejects_ordinary_geometry(loaded: &bald_input_cache_format::Loaded<'_>, p
     if view.machine() != bald_elf_types::EM_X86_64 || view.section_count() > 64 {
         return false;
     }
-    let Some(entry) =
-        loaded.index.get(path.as_bytes()).filter(|entry| entry.patch.len() <= 1024 && entry.patch_intact())
-    else {
+    let Some(entry) = loaded.index.get(path.as_bytes()).filter(|entry| entry.unchecked_patch().len() <= 1024) else {
         return false;
     };
-    let Some(old) = decode_patch_blob(entry.patch) else {
+    let Some(old) = decode_patch_blob(entry.patch()) else {
         return false;
     };
     if old.arch != Arch::X86_64 || old.sechash.len() != view.section_count() {
@@ -612,10 +610,9 @@ pub fn build_patch_file(
         };
         bald_elf_code_fill::code_fill(fp.arch, fill, tail_at as u64);
         // Trap-only slot slack, like NOP slack, contains no thunk to protect.
-        if matches!(fp.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86)
-            && tail.iter().all(|&b| b == 0xcc)
-        {
-            fill.fill(0xcc);
+        let trap = if fp.arch.is_x86_family() { 0xcc } else { 0 };
+        if tail.iter().all(|&b| b == trap) {
+            fill.fill(trap);
         }
         if tail != fill {
             protected_tails.push(bald_input_patch_spans::ProtectedTail {

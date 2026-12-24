@@ -4,7 +4,7 @@ import LinkHistoryLookupSignature
 order. The delta and virtual address need not be the same on both
 sides. Module numbers are the ones assigned by this consumer. -/
 namespace LinkHistoryLookup
-open LinkDelta.Dynamic
+open LinkDelta.Planned
 open Relr.Dynamic Relr.Dynamic.Tls
 
 def Signed (l r : Files) (dst : Nat) :=

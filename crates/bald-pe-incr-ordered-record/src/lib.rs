@@ -103,6 +103,12 @@ pub fn record(
                             .push((bald_pe_incr_ordered_state::symbol_key(object.symbol_name(symbol)), symbol.value));
                     }
                 }
+                for section in bald_pe_incr_refs::policy::private_uses(object, |section| targets[section].is_some()) {
+                    if let Some((id, at)) = targets[section] {
+                        let key = bald_pe_incr_ordered_state::private_use_key(oi as u32);
+                        capture.rows[id][at].definitions.push((key, 0));
+                    }
+                }
                 let mut ordinals = std::collections::BTreeMap::<&[u8], usize>::new();
                 let mut bytes: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
                 for (si, header) in object.sections.iter().enumerate() {

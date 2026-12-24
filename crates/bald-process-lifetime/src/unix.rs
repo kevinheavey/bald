@@ -1,7 +1,11 @@
 //! Process control for one-shot links and their children.
 
+use bald_par::Mutex;
 use nix::libc;
 use nix::unistd::{ForkResult, fork};
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// End the process without running exit handlers or flushing copied buffers.
 /// Safe to call in a child between fork and exec, and after discarding the
@@ -29,6 +33,48 @@ pub fn reraise(signal: libc::c_int) {
     unsafe { libc::raise(signal) };
 }
 
+/// Whether the caller was told of the finished link; see [`outlive_link`].
+static OUTLIVED: AtomicBool = AtomicBool::new(false);
+
+/// The caller has its output, and what this process still does is for a later
+/// link. The build may now rewrite an input this process has mapped, and
+/// reading past the new end raises SIGBUS: from here on, [`end_by`] it is a
+/// quiet exit instead of a core dump.
+pub fn outlive_link() {
+    OUTLIVED.store(true, Ordering::Relaxed);
+}
+
+/// Die of the signal being handled, once its cleanup is done.
+pub fn end_by(signal: libc::c_int) {
+    if signal == libc::SIGBUS && OUTLIVED.load(Ordering::Relaxed) {
+        exit_now(1);
+    }
+    reraise(signal);
+}
+
+/// Directories [`abandon`] removes.
+static STAGED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Have [`abandon`] remove `directory`, whose removal is otherwise left to an
+/// exit handler.
+pub fn stage_directory(directory: PathBuf) {
+    STAGED.with(|staged| staged.push(directory));
+}
+
+/// End a failed process while a plugin's threads may still be running. `exit`
+/// would destroy the plugin's globals under them (LLVM's backend threads then
+/// crash), so only what Bald itself has left to do is done: remove the staged
+/// directories and flush the output.
+pub fn abandon(status: libc::c_int) -> ! {
+    for directory in STAGED.with(std::mem::take) {
+        let _ = std::fs::remove_dir_all(directory);
+    }
+    let _ = std::io::stdout().flush();
+    // SAFETY: flushing every C stream has no preconditions.
+    unsafe { libc::fflush(std::ptr::null_mut()) };
+    exit_now(status)
+}
+
 /// Fork a worker whose status the parent can collect. A build tool may
 /// have left SIGCHLD ignored, causing the kernel to reap the child itself.
 ///
@@ -43,4 +89,15 @@ pub unsafe fn fork_reapable() -> Option<ForkResult> {
     }
     // SAFETY: the caller guarantees the pre-thread fork boundary above.
     unsafe { fork() }.ok()
+}
+
+/// Let a write past `RLIMIT_FSIZE` fail with `EFBIG`, which the link reports
+/// and cleans up after, instead of killing the process with SIGXFSZ. A
+/// handler and not `SIG_IGN`: a program the link starts gets the default back.
+pub fn report_file_size_limit() {
+    extern "C" fn nothing(_: libc::c_int) {}
+    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
+    let action = SigAction::new(SigHandler::Handler(nothing), SaFlags::SA_RESTART, SigSet::empty());
+    // SAFETY: the handler does nothing, so it is async-signal-safe.
+    let _ = unsafe { sigaction(Signal::SIGXFSZ, &action) };
 }

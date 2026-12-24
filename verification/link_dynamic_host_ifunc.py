@@ -2,12 +2,12 @@
 
 from pathlib import Path
 
-from link_dynamic import damaged
-from link_dynamic_host_scope import SUPPLY, USE, executable
+from link_dynamic import sections
+from link_dynamic_host_scope import SUPPLY, USE, executable, opens
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_dynamic_resolvers import trace
-from link_reference_tools import require, run
+from link_reference_tools import refuse_flips, rela_entries, require, run
 
 
 PLUGIN = """
@@ -48,25 +48,22 @@ def plugins(ref, tools, clang):
             for mode in ["lazy", "now"]:
                 args = ["-z", mode, *flags]
                 link(ref, out, args)
-                run(ref, "--check", out, "--host", app, *args)
-                run(ref, "--check", out, "--host", other, *args, "--runtime", "supply.so")
-                trace(ref, out, args, failure="missing host relocation snapshot")
-                for options in [["--host", app, *args], ["--host", other, *args, "--runtime", "supply.so"]]:
-                    results = trace(ref, out, options)
+                trace(ref, args, failure="missing strong import")
+                for host, libs in [(app, []), (other, ["supply.so"])]:
+                    opens(ref, host, args, *libs, indirect=True)
+                    results = trace(ref, args, *libs, host=host)
                     require(results and all(v == w for _, _, _, v, w in results), results)
                 rows = run("readelf", "-Wr", out)
                 require(("IRELATIVE" in rows) == local and "count" in rows and "answer" in rows, rows)
                 for host in [app, other]:
                     execute(host, env=env)
-                fixed = Path("fixed.so")
-                run(ref, "--repair", out, "-o", fixed, "--host", app, *args)
-                require(fixed.read_bytes() == out.read_bytes(), "changed plugin bytes")
-                fixed.unlink()
-                for bad in [missing, wrong]:
-                    run(ref, "--repair", out, "-o", fixed, "--host", bad, *args, failure="uncaught exception")
-                    require(not fixed.exists(), "invalid repaired plugin")
-                damaged(ref, out, ["--host", app, *args], ".rela.dyn", 12, "uncaught exception")
-                run(ref, "-o", fixed, "-z", "defs", *args, failure="unresolved import")
+                absent = "unresolved application call" if (mode, call) == ("lazy", "-fplt") else "missing strong import"
+                for bad, reason in [(missing, absent), (wrong, "incompatible host definition")]:
+                    opens(ref, bad, args, indirect=True, failure=reason)
+                data = out.read_bytes()
+                named = [row[0]+12 for row in rela_entries(data, sections(data), ".rela.dyn") if row[3]]
+                refuse_flips(ref, out, args, named)
+                run(ref, "-o", "strict.so", "-z", "defs", *args, failure="undefined reference")
                 out.unlink()
 
         # Compare the call paths of independent linkers with a resolver
@@ -80,9 +77,8 @@ def plugins(ref, tools, clang):
     # The host itself can supply a resolver to an ordinary plugin.
     resolver = executable("resolver", extra=INDIRECT)
     compile_c("gcc", "plugin.o", USE)
-    args = ["--host", resolver, *flags]
-    link(ref, out, args)
-    rows = trace(ref, out, args)
+    link(ref, out, flags)
+    rows = trace(ref, flags, host=resolver)
     require(len(rows) == 1 and rows[0][2] >= 1 << 45, rows)
     execute(resolver, env=env)
 
@@ -92,7 +88,6 @@ def plugins(ref, tools, clang):
     host = executable("runtime-word", extra=SUPPLY+"long *setting = &count;")
     source = "extern long *setting;\n"+PLUGIN.replace("count ? impl", "*setting ? impl")
     compile_c("gcc", "plugin.o", source)
-    args = ["--host", host, *flags]
-    link(ref, out, args)
+    link(ref, out, flags)
     execute(host, env=env)
-    trace(ref, out, args, failure="incomplete eager resolver execution")
+    trace(ref, flags, host=host, failure="incomplete eager resolver execution")

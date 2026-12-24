@@ -223,6 +223,14 @@ pub fn hash2_finish(data: &[u8], len: usize, mut u0: u64, mut u1: u64) -> u64 {
     fold_mul(fold_mul(u0 ^ x ^ HASH2_BLOCK, u1 ^ y ^ HASH2_WORD) ^ len as u64, HASH2_FINAL)
 }
 
+/// The first fragment hash of arbitrary bytes.
+#[inline]
+pub fn merge_hash(data: &[u8]) -> u64 {
+    let mut h = FxHasher::default();
+    h.write(data);
+    h.finish()
+}
+
 /// The second fragment hash of arbitrary bytes.
 pub fn merge_hash2(data: &[u8]) -> u64 {
     let (mut u0, mut u1) = (HASH2_SEED1, HASH2_SEED2);
@@ -287,6 +295,14 @@ impl<'link> DedupEntry<'link> {
     fn bytes(&self) -> &[u8] {
         self.frag.get()
     }
+
+    /// Equal bytes are interchangeable only when the existing placement
+    /// satisfies the input section's alignment. The shard base is aligned to
+    /// the output section's maximum alignment, so the shard-local test is exact.
+    #[inline(always)]
+    fn serves(&self, frag: &[u8], mask: u64) -> bool {
+        self.frag.len() as usize == frag.len() && u64::from(self.out) & mask == 0 && self.bytes() == frag
+    }
 }
 
 /// Hashbrown asks for an entry hasher only when a table outgrows its fragment
@@ -295,9 +311,7 @@ impl<'link> DedupEntry<'link> {
 #[cold]
 #[inline(never)]
 fn rehash_dedup_entry(e: &DedupEntry<'_>) -> u64 {
-    let mut h = FxHasher::default();
-    h.write(e.bytes());
-    h.finish()
+    merge_hash(e.bytes())
 }
 
 /// Set in a dedup result when the fragment owns its output bytes; the other
@@ -323,9 +337,10 @@ impl ExactResult {
     }
 }
 
+/// The result word of a fragment. A shard above 2 GiB gives wrong words here:
+/// `dedup_frags` refuses it once all its fragments are placed.
 #[inline(always)]
 pub fn dedup_result(out: u64, owned: bool) -> u32 {
-    debug_assert!(out < u64::from(DEDUP_OWNED));
     out as u32 | if owned { DEDUP_OWNED } else { 0 }
 }
 
@@ -342,6 +357,67 @@ fn fragment_align<const CHECK_ALIGN: bool>(align: u64) -> u64 {
     }
 }
 
+/// Takes the unique fragments of a section, in output order. The loops below
+/// give positions, so that Aeneas can translate them.
+trait Sink {
+    fn push(&mut self, start: u32, len: u32, out: u32);
+}
+
+/// A name's write stream spans many input sections. Only combine records
+/// produced by one call: those sources are proven to belong to the same
+/// validated `data` mapping, whereas two unrelated mappings may happen to
+/// be adjacent in the virtual address space.
+struct WriteSink<'a, 'link> {
+    data: &'link [u8],
+    first: usize,
+    writes: Option<&'a mut Vec<MergeWrite<'link>>>,
+}
+
+impl<'a, 'link> WriteSink<'a, 'link> {
+    #[inline(always)]
+    fn new(data: &'link [u8], writes: Option<&'a mut Vec<MergeWrite<'link>>>) -> Self {
+        Self { data, first: writes.as_ref().map_or(0, |writes| writes.len()), writes }
+    }
+}
+
+impl Sink for WriteSink<'_, '_> {
+    #[inline(always)]
+    fn push(&mut self, start: u32, len: u32, out: u32) {
+        if let Some(writes) = self.writes.as_mut() {
+            let write = MergeWrite::new(&self.data[start as usize..][..len as usize], out);
+            write.push_coalesced(writes, self.first, self.data);
+        }
+    }
+}
+
+/// A table that compares bytes, as the loop below sees it.
+trait ExactTable {
+    /// The output offset of an entry with the bytes `frag`, which start at
+    /// `start` in the section, and no bit of `mask` in its offset, or of a new
+    /// one at `fresh`. Says whether it is new.
+    fn place(&mut self, hash: u64, start: u32, frag: &[u8], mask: u64, fresh: u32) -> (u32, bool);
+}
+
+/// Each `CHECK_ALIGN` has its own type, and so its own copy of the probe:
+/// one that both loops share is not inlined, and took 65% longer.
+struct ByteTable<'a, 'link, const CHECK_ALIGN: bool> {
+    table: &'a mut HashTable<DedupEntry<'link>>,
+    data: &'link [u8],
+}
+
+impl<const CHECK_ALIGN: bool> ExactTable for ByteTable<'_, '_, CHECK_ALIGN> {
+    #[inline(always)]
+    fn place(&mut self, hash: u64, start: u32, frag: &[u8], mask: u64, fresh: u32) -> (u32, bool) {
+        match self.table.entry(hash, |e| e.serves(frag, mask), rehash_dedup_entry) {
+            hashbrown::hash_table::Entry::Occupied(o) => (o.get().out, false),
+            hashbrown::hash_table::Entry::Vacant(vac) => {
+                vac.insert(DedupEntry::new(&self.data[start as usize..][..frag.len()], fresh));
+                (fresh, true)
+            }
+        }
+    }
+}
+
 /// Deduplicate one content-shard slice. Alignment one is overwhelmingly
 /// common (`.debug_str` / `.debug_line_str`), so select that variant once per
 /// section rather than testing every hash-table candidate and every new
@@ -349,20 +425,30 @@ fn fragment_align<const CHECK_ALIGN: bool>(align: u64) -> u64 {
 /// pools which share a canonical output section.
 #[inline(never)]
 pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
-    (own, long): (&[FragScan], &[LongFrag]),
+    own: (&[FragScan], &[LongFrag]),
     data: &'link [u8],
     table: &mut HashTable<DedupEntry<'link>>,
     output: &[ExactResult],
     align: u64,
     local: &mut u64,
-    mut writes: Option<&mut Vec<MergeWrite<'link>>>,
+    writes: Option<&mut Vec<MergeWrite<'link>>>,
+) {
+    let mut sink = WriteSink::new(data, writes);
+    let mut table = ByteTable::<CHECK_ALIGN> { table, data };
+    dedup_exact::<_, _, CHECK_ALIGN>(own, data, &mut table, output, align, local, &mut sink);
+}
+
+#[inline(always)]
+fn dedup_exact<T: ExactTable, S: Sink, const CHECK_ALIGN: bool>(
+    (own, long): (&[FragScan], &[LongFrag]),
+    data: &[u8],
+    table: &mut T,
+    output: &[ExactResult],
+    align: u64,
+    local: &mut u64,
+    sink: &mut S,
 ) {
     let align = fragment_align::<CHECK_ALIGN>(align);
-    // A name's write stream spans many input sections. Only combine records
-    // produced by this call: those sources are proven to belong to the same
-    // validated `data` mapping, whereas two unrelated mappings may happen to
-    // be adjacent in the virtual address space.
-    let first_write = writes.as_ref().map_or(0, |writes| writes.len());
     // Empty C strings are by far the most repeated fragment, and they all
     // route to one shard: remember the last one-byte fragment to skip the probe.
     let mut last_byte: Option<(u8, u32)> = None;
@@ -377,35 +463,16 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
             slot.set(out, false);
             continue;
         }
-        let (out, owned) = match table.entry(
-            h,
-            |e| {
-                e.frag.len() == len
-                    // Equal bytes are interchangeable only when the existing
-                    // placement satisfies this input section's alignment.
-                    // The shard base is aligned to the output section's
-                    // maximum alignment, so the shard-local test is exact.
-                    && (!CHECK_ALIGN || (e.out as u64) & (align - 1) == 0)
-                    && e.bytes() == frag
-            },
-            rehash_dedup_entry,
-        ) {
-            hashbrown::hash_table::Entry::Occupied(o) => (o.get().out as u64, false),
-            hashbrown::hash_table::Entry::Vacant(vac) => {
-                let o = align_up(*local, align);
-                *local = o + len as u64;
-                vac.insert(DedupEntry::new(frag, o as u32));
-                if let Some(writes) = writes.as_mut() {
-                    let write = MergeWrite::new(frag, o as u32);
-                    write.push_coalesced(writes, first_write, data);
-                }
-                (o, true)
-            }
-        };
-        if len == 1 {
-            last_byte = Some((frag[0], out as u32));
+        let fresh = align_up(*local, align);
+        let (out, owned) = table.place(h, in_off, frag, align - 1, fresh as u32);
+        if owned {
+            *local = fresh + len as u64;
+            sink.push(in_off, len, out);
         }
-        slot.set(out as u32, owned);
+        if len == 1 {
+            last_byte = Some((frag[0], out));
+        }
+        slot.set(out, owned);
     }
 }
 
@@ -418,39 +485,64 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
 /// and also discards that loop's retained PGO data.
 #[inline(never)]
 pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool, const SCAN_H2: bool>(
-    (own, long): (&[FragScan], &[LongFrag]),
+    own: (&[FragScan], &[LongFrag]),
     data: &'link [u8],
-    table: &mut long_table::Table<'link>,
+    table: &mut long_table::Table,
     output: &[AtomicU32],
     align: u64,
     local: &mut u64,
-    mut writes: Option<&mut Vec<MergeWrite<'link>>>,
+    writes: Option<&mut Vec<MergeWrite<'link>>>,
+) {
+    let mut sink = WriteSink::new(data, writes);
+    dedup_hashed::<_, CHECK_ALIGN, SCAN_H2>(own, data, table, output, align, local, &mut sink);
+}
+
+#[inline(always)]
+fn dedup_hashed<S: Sink, const CHECK_ALIGN: bool, const SCAN_H2: bool>(
+    (own, long): (&[FragScan], &[LongFrag]),
+    data: &[u8],
+    table: &mut long_table::Table,
+    output: &[AtomicU32],
+    align: u64,
+    local: &mut u64,
+    sink: &mut S,
 ) {
     let align = fragment_align::<CHECK_ALIGN>(align);
-    let first_write = writes.as_ref().map_or(0, |writes| writes.len());
     assert_eq!(own.len(), output.len());
     for (index, (scan, slot)) in own.iter().zip(output).enumerate() {
         if let Some(next) = own.get(index + 8) {
-            table.prefetch(next.h);
-            #[cfg(target_arch = "x86_64")]
-            if !SCAN_H2 {
-                let start = next.in_off as usize;
-                bald_parallel_write::prefetch_read_at(data, start);
-                if next.short_len() > 64 {
-                    bald_parallel_write::prefetch_read_at(data, start + 64);
-                }
-            }
+            prefetch_fragment::<SCAN_H2>(table, next, data);
         }
         let len = scan.len(long);
         let frag = &data[scan.in_off as usize..][..len as usize];
         let id = if SCAN_H2 { scan.id() } else { FragScan::identity(merge_hash2(frag), len) };
         let (out, owned) = table.get_or_insert::<CHECK_ALIGN>((scan.h, id), frag, align, local);
-        if owned && let Some(writes) = writes.as_mut() {
-            let write = MergeWrite::new(frag, out as u32);
-            write.push_coalesced(writes, first_write, data);
+        if owned {
+            sink.push(scan.in_off, len, out as u32);
         }
-        slot.store(dedup_result(out, owned), Relaxed);
+        publish(slot, dedup_result(out, owned));
     }
+}
+
+/// The join of the shards comes before any result is read.
+#[inline(always)]
+fn publish(slot: &AtomicU32, result: u32) {
+    slot.store(result, Relaxed);
+}
+
+#[inline(always)]
+fn prefetch_fragment<const SCAN_H2: bool>(table: &long_table::Table, next: &FragScan, data: &[u8]) {
+    table.prefetch(next.h);
+    #[cfg(target_arch = "x86_64")]
+    if !SCAN_H2 {
+        let start = next.in_off as usize;
+        bald_parallel_write::prefetch_read_at(data, start);
+        if next.short_len() > 64 {
+            bald_parallel_write::prefetch_read_at(data, start + 64);
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = data;
 }
 
 /// One merge section's scan result.
@@ -498,24 +590,41 @@ impl<'link, const OFFSETS: usize> ScanSec<'link, OFFSETS> {
 
     /// Every fragment in input order. They lie end to end from offset zero.
     #[inline]
-    pub fn in_order(self) -> impl ExactSizeIterator<Item = OrderedFrag> + use<'link, OFFSETS> {
-        let mut next = *self.offsets;
-        let mut long = self.long.iter();
-        let mut in_off = 0u32;
-        self.order.iter().map(move |&entry| {
-            let shard = usize::from(entry & ((1 << ORDER_SHARD_BITS) - 1));
-            let record = next[shard] as usize;
-            next[shard] += 1;
-            let short = entry >> ORDER_SHARD_BITS;
-            let len = if short == ORDER_LONG {
-                long.next().expect("a long merge fragment is not listed").len
-            } else {
-                u32::from(short)
-            };
-            let fragment = OrderedFrag { shard, record, in_off, len };
-            in_off += len;
-            fragment
-        })
+    pub fn in_order(self) -> InOrder<'link, OFFSETS> {
+        InOrder { next: *self.offsets, long: self.long, taken: 0, in_off: 0, order: self.order.iter() }
+    }
+}
+
+/// [`ScanSec::in_order`].
+pub struct InOrder<'link, const OFFSETS: usize> {
+    /// The next record of each shard.
+    next: [u32; OFFSETS],
+    long: &'link [LongFrag],
+    taken: usize,
+    in_off: u32,
+    order: std::slice::Iter<'link, u16>,
+}
+
+#[inline(always)]
+fn ordered_len(long: &[LongFrag], taken: usize, short: u16) -> (u32, usize) {
+    if short == ORDER_LONG { (long[taken].len, taken + 1) } else { (u32::from(short), taken) }
+}
+
+impl<const OFFSETS: usize> Iterator for InOrder<'_, OFFSETS> {
+    type Item = OrderedFrag;
+
+    #[inline]
+    fn next(&mut self) -> Option<OrderedFrag> {
+        let entry = *self.order.next()?;
+        let shard = usize::from(entry & ((1 << ORDER_SHARD_BITS) - 1));
+        let record = self.next[shard] as usize;
+        self.next[shard] += 1;
+        let short = entry >> ORDER_SHARD_BITS;
+        let (len, taken) = ordered_len(self.long, self.taken, short);
+        self.taken = taken;
+        let fragment = OrderedFrag { shard, record, in_off: self.in_off, len };
+        self.in_off += len;
+        Some(fragment)
     }
 }
 

@@ -39,7 +39,7 @@ place anything where the other linker did.
    It finds inputs that were already wrong.
 4. **Symbols.** Every row is a definition of the inputs or a name that linkers define, and none is missing.
 5. **Section headers, their names and unused space.**
-6. **Build ID.** Bald's is computed again, as [`bald-validate-build-id`](../crates/bald-validate-build-id/README.md) specifies.
+6. **Build ID.** Bald's is computed again.
    Those of GNU ld and LLD need the right length only, since their hashes are their own. Without a style, LLD 18 writes 8 bytes and LLD 23 writes 20.
    Other notes, such as those of Firefox and Crashpad, are compared with the inputs.
 7. **Separate debug file.** The program names it with its checksum. Its headers mirror the program, and
@@ -63,10 +63,6 @@ what it would find in the inputs. `Report.held` states this for the bytes of eve
    or undefined (LLD). The stack note follows the linker too: without one in every input, GNU ld asks for an executable stack.
 
 `-S`, `-x` and `-X` work. `-r` with `--strip-all`, `--gc-sections`, `--icf`, `-shared`, `-pie`, a build ID or a map is unsupported.
-
-Bald as `ld.lld` differs from LLD when two members that need each other both define a weak name. LLD keeps the
-definition of the member that it read first, and Bald the one that comes first in the archives.
-The checker reports this as wrong.
 
 ## Records of `--emit-relocs`
 
@@ -104,13 +100,27 @@ Both have to reject a changed instruction, and `LinkReferenceCompare` the object
 This trusts the saved objects. [`bald-validate-lto`](../crates/bald-validate-lto/README.md) checks that the linker told
 the compiler the right definitions to use.
 
+## Folded functions
+
+With `--icf`, equal functions and constants can share an address. The Lean linker plans without folding, so that any
+choice of the other linker can be right, and these rules change:
+
+- Sections may share an address if nothing writes to them, they have one size, and each has its own contents there. This
+  includes its references, so two functions that call different ones cannot share. Whether the program can compare their
+  addresses is up to [the comparison](system-link.md#comparing-other-linkers).
+- Every name stays in the symbol table. Only Bald as GNU ld drops local ones, except for those of one of the functions.
+- Debug information can call a folded function gone, except in line tables, as LLD does. One at each address has to stay.
+- Only one of the functions has records of `--emit-relocs`, and they name what that function names. LLD also keeps the records of
+  the unwind records that it drops, at the start of the table.
+- The map can list one of them.
+
 ## What is not checked
 
 - Program headers and `.eh_frame`, which [streams 68 to 70](lean-linker-roadmap.md) check.
 - Line programs, types and location lists, beyond their bytes and relocated fields. The compiler wrote those.
 - The spelling of C++ and Rust names in a map, which are compared by address.
 - Lines of a GNU ld map about its linker script, and rows for empty sections.
-- `--icf`, `--gdb-index`, 64-bit DWARF and compression other than zlib, which are unsupported.
+- `--gdb-index`, 64-bit DWARF and compression other than zlib, which are unsupported.
 - The Lean linker's own files. [Its writer](link-output.md) has theorems about these parts.
 
 ## Tests
@@ -119,6 +129,8 @@ the compiler the right definitions to use.
 with GNU ld, LLD and Bald, as PIE, fixed and static programs, and accepts them all. For `-r`, it adds 60 random
 projects with archives, and a program with all that it needs from `libc.a`. For `--emit-relocs`, it links libraries and C++ programs too, and changes the first and last byte of
 each field of every record. It then damages files in every way that the
-tests of `bald-validate-build-id` and `bald-validate-debug` do, and changes every seventh byte of a small
-program outside its loaded headers, padding and unwind table, and every fifth byte of small objects from `-r`. Each one has to fail with status 1.
+tests of the [removed Rust validator](translation-validation.md) did, and changes every seventh byte of a small
+program outside its loaded headers, padding and unwind table, every bit of its section headers, and every fifth byte of small
+objects from `-r`. Each one has to fail with status 1. Three changes to section headers do no harm, and `harmless` in the test skips them:
+an alignment of 0 instead of 1, the name, place or write permission of an empty section, and a size that differs by zeros at the end.
 `scripts/check-relr-proof.sh --dynamic` runs it and the test of link-time optimization, which needs a Bald with the `lto` feature.

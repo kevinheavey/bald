@@ -158,13 +158,14 @@ pub fn adopt<'a>(
         }
     };
     if let Some(at) = at {
-        changed[at].old = whole(&changed[at].object)?;
+        let takes = std::mem::take(&mut changed[at].old.takes);
+        changed[at].old = Old { takes, ..whole(&changed[at].object)? };
         return Ok(());
     }
     let object = Object::parse_in(par, data, copies)?;
     let old = whole(&object)?;
     let hash = bald_input_fingerprint::probe_hash(data);
-    changed.push(Changed { key, rekey: None, hash, object, old });
+    changed.push(Changed { key, hash, object, old });
     if changed.len() > MOST_OBJECTS {
         return Err(format!("an edit that lays more than {MOST_OBJECTS} objects out again needs a full link"));
     }

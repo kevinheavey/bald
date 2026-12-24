@@ -85,20 +85,15 @@ pub fn finish(state: &mut ParseState<'_>, pe_gnu: bool, program: Option<&OsStr>)
         && !state.macho.ld64_syntax
         && !matches!(bald_args_spelling::program::name(program), Some("bald-macho" | "bald-pe"))
     {
-        let dirs = if state.common.information.no_standard_libraries {
-            Vec::new()
+        text = if state.common.mode.relocatable() {
+            bald_args_gnu_defaults::verbose_relocatable(format)
         } else {
-            bald_args_gnu_defaults::search_dirs(arch)
-        };
-        text = bald_args_gnu_defaults::verbose_with_bind_now(
-            format,
-            arch,
-            state.common.args.image_base.unwrap_or_else(|| {
+            let base = state.common.args.image_base.unwrap_or_else(|| {
                 if state.common.mode.shared() || state.common.mode.pie() { 0 } else { arch.default_image_base() }
-            }),
-            &dirs,
-            state.elf_link.z.now,
-        );
+            });
+            let information = &state.common.information;
+            bald_args_gnu_defaults::verbose_with_bind_now(format, arch, base, information, state.elf_link.z.now)
+        };
     }
     // GNU ld prints the format after the verbose script, then links any inputs.
     if state.common.information.print_output_format {

@@ -7,11 +7,15 @@
 //! copy of the output, as large as the binary together or larger; a day's
 //! work on a large program left tens of gigabytes of them.
 //!
+//! Newer cargos keep the hash in the directory instead
+//! (`build/<package>/<hash>/out/<name>`), each with its cache in
+//! `<hash>/.<name>.bald-cache.d`: the other hashes are then its siblings.
+//!
 //! After a link of such a binary, the caches of the same name with other
 //! hashes go, but for the few used last (a test binary and a benchmark of
 //! the crate are built in turn with it) and any used within the hour. The
 //! old binaries are cargo's, and stay.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// The other hashes' caches kept whatever their age.
@@ -19,11 +23,14 @@ const KEPT: usize = 3;
 /// A cache used this recently is kept too.
 const RECENT: Duration = Duration::from_secs(60 * 60);
 
+/// Whether `hash` is one as cargo writes them.
+fn is_hash(hash: &str) -> bool {
+    hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 /// `<name>` and `<hash>` of a file name cargo gave a binary.
 fn parts(name: &str) -> Option<(&str, &str)> {
-    let (stem, hash) = name.rsplit_once('-')?;
-    let hexadecimal = hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    (!stem.is_empty() && hexadecimal).then_some((stem, hash))
+    name.rsplit_once('-').filter(|(stem, hash)| !stem.is_empty() && is_hash(hash))
 }
 
 /// Remove what the links of `output`'s other hashes kept beside them, if
@@ -34,8 +41,13 @@ pub fn sweep(output: &Path, cache: &Path) {
 
 fn sweep_at(output: &Path, cache: &Path, now: SystemTime) -> Option<()> {
     let name = output.file_name()?.to_str()?;
+    let default = bald_default_cache::default_cache_path(output).as_deref() == Some(cache);
+    // The default cache is above `out/` only in a unit's directory.
+    if default && cache.ancestors().nth(2) != output.parent() {
+        return sweep_units(name, cache.ancestors().nth(2)?, now);
+    }
     let (stem, hash) = parts(name)?;
-    if bald_default_cache::default_cache_path(output).as_deref() == Some(cache) {
+    if default {
         return sweep_directories(cache.parent()?, stem, hash, now);
     }
     let directory = output.parent().filter(|_| cache.parent() == output.parent())?;
@@ -81,18 +93,41 @@ fn sweep_directories(cache_directory: &Path, stem: &str, hash: &str, now: System
         let written = std::fs::symlink_metadata(cache).ok().filter(|m| m.is_file())?.modified().ok()?;
         Some((written, entry))
     };
-    let mut caches: Vec<(SystemTime, String)> = (std::fs::read_dir(directory).ok()?)
+    let caches = (std::fs::read_dir(directory).ok()?)
         .filter_map(Result::ok)
         .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.starts_with(&prefix)))
         .filter_map(other)
+        .map(|(written, entry)| (written, directory.join(entry)))
         .collect();
+    remove_unused(caches, now);
+    Some(())
+}
+
+/// [`sweep_at`] for `name` in `unit`, `build/<package>/<hash>`: the caches
+/// of the same binary in the package's other units.
+fn sweep_units(name: &str, unit: &Path, now: SystemTime) -> Option<()> {
+    let hash = unit.file_name()?.to_str().filter(|hash| is_hash(hash))?;
+    let other = |entry: std::fs::DirEntry| {
+        let other = entry.file_name().into_string().ok().filter(|other| is_hash(other) && other != hash)?;
+        // (A name may carry its unit's hash too.)
+        let binary = name.replace(hash, &other);
+        let directory = entry.path().join(bald_default_cache::cache_directory_name(binary.as_ref()));
+        let cache = std::fs::symlink_metadata(directory.join(format!("{binary}.bald-cache"))).ok()?;
+        Some((cache.is_file().then_some(cache)?.modified().ok()?, directory))
+    };
+    remove_unused(std::fs::read_dir(unit.parent()?).ok()?.filter_map(|entry| other(entry.ok()?)).collect(), now);
+    Some(())
+}
+
+/// Remove the cache directories, each with when its cache was last written,
+/// but for the [`KEPT`] last used and the [`RECENT`].
+fn remove_unused(mut caches: Vec<(SystemTime, PathBuf)>, now: SystemTime) {
     caches.sort_unstable_by(|a, b| b.cmp(a));
-    for (written, cache) in caches.into_iter().skip(KEPT) {
+    for (written, directory) in caches.into_iter().skip(KEPT) {
         if now.duration_since(written).is_ok_and(|age| age > RECENT) {
-            let _ = std::fs::remove_dir_all(directory.join(cache));
+            let _ = std::fs::remove_dir_all(directory);
         }
     }
-    Some(())
 }
 
 #[test]
@@ -118,6 +153,50 @@ fn default_caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
     for n in 1..=6 {
         assert!(at(&format!("tool-{}", hash(n))).exists());
         assert_eq!(at(&format!(".tool-{}.bald-cache.d", hash(n))).exists(), n > 3, "{n}");
+    }
+}
+
+#[test]
+fn caches_in_other_cargo_units_go_but_the_last_used_and_the_recent() {
+    let target = tempfile::tempdir().unwrap();
+    std::fs::write(target.path().join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
+    let now = SystemTime::now();
+    // A unit's binary with a cache last written `minutes` ago.
+    let link = |package: &str, unit: &str, name: &str, minutes: u64| {
+        let output = target.path().join("debug/build").join(package).join(unit).join("out").join(name);
+        std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+        std::fs::write(&output, b"x").unwrap();
+        let cache = bald_default_cache::default_cache_path(&output).unwrap();
+        assert_eq!(cache.ancestors().nth(2) == output.ancestors().nth(2), is_hash(unit), "in the unit");
+        std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        std::fs::write(cache.with_extension("bald-cache.output"), b"x").unwrap();
+        let file = std::fs::File::create(&cache).unwrap();
+        file.set_modified(now - Duration::from_secs(60 * minutes)).unwrap();
+        (output, cache)
+    };
+    let hash = |n: u64| format!("{n:016x}");
+    for name in [|_: &str| "tool".to_owned(), |hash: &str| format!("tests-{hash}")] {
+        let links: Vec<_> = (1..=6).map(|n| link("tool", &hash(n), &name(&hash(n)), 60 * (10 - n))).collect();
+        let kept = [
+            link("tool", &hash(1), "helper", 6000),
+            link("other", &hash(1), &name(&hash(1)), 6000),
+            link("tool", "not-a-unit", &name(&hash(1)), 6000),
+        ];
+        let (output, cache) = link("tool", &hash(9), &name(&hash(9)), 0);
+        sweep_at(&output, &cache, now);
+        for (n, (output, cache)) in (1..).zip(&links) {
+            assert!(output.exists(), "the binaries are cargo's");
+            assert_eq!(cache.parent().unwrap().exists(), n > 3, "{n}");
+        }
+        assert!(cache.exists() && kept.iter().all(|(_, cache)| cache.exists()));
+        // Four more used within the hour all stay, and the older ones go.
+        let recent: Vec<_> = (11..=14).map(|n| link("tool", &hash(n), &name(&hash(n)), 30)).collect();
+        sweep_at(&output, &cache, now);
+        assert!(recent.iter().all(|(_, cache)| cache.exists()));
+        assert!(links.iter().all(|(_, cache)| !cache.exists()));
+        for (_, cache) in &recent {
+            std::fs::remove_dir_all(cache.parent().unwrap()).unwrap();
+        }
     }
 }
 

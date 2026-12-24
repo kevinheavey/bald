@@ -195,6 +195,30 @@ void _start(void) {{ exit(used(41)); }}"
     assert!(secs.contains(".preinit_array"), ".preinit_array was collected");
 }
 
+/// Both ld and ld.lld keep an unloaded SHF_GNU_RETAIN section and the code that it refers to. Without
+/// the flag ld drops both.
+#[test]
+fn gc_keeps_what_a_retained_unloaded_section_refers_to() {
+    skip_unless!(x86_64_host());
+    for (flags, retained) in [("R", true), ("", false)] {
+        let mut t = TestDir::new();
+        t.add_source(
+            "m.s",
+            &format!(
+                ".section .text._start,\"ax\",@progbits\n.globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n\
+                 .section .text.kept,\"ax\",@progbits\nkept: ret\n.section .meta,\"{flags}\",@progbits\n.quad kept\n"
+            ),
+        );
+        for flavor in ["ld.bfd", "ld.lld"] {
+            let exe = t.link_ok(&["-flavor", flavor, "--gc-sections"]);
+            assert_eq!(run(&exe).status.code(), Some(0));
+            assert_eq!(readelf_stdout(&["-sW"], &exe).contains(" kept"), retained, "{flavor} {flags}");
+            let kept = readelf_stdout(&["-SW"], &exe).contains(".meta");
+            assert_eq!(kept, retained || flavor == "ld.lld", "{flavor} {flags}");
+        }
+    }
+}
+
 /// SHF_LINK_ORDER metadata (`__patchable_function_entries` and the like)
 /// lives exactly as long as the section it describes, as in lld: a dead
 /// function's entry goes, a live one's stays even with nothing referring to
@@ -913,7 +937,7 @@ void _start(void) {{ exit(sum_a() - sum_b() + sum_c() - 131); }}"
 #[test]
 fn icf_deep_chains_converge_without_losing_valid_folds() {
     use std::fmt::Write as _;
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let depth = 64;
     let mut source = String::from(
         ".section .text._start,\"ax\",@progbits\n.globl _start\n_start:\n\

@@ -425,7 +425,7 @@ pub fn aligned_slice<'link, T: bytemuck::Pod>(
     match bytemuck::try_cast_slice(bytes) {
         Ok(s) => Ok(s),
         // Misaligned: copy this range into an aligned buffer and cast that.
-        Err(_) => Ok(bytemuck::cast_slice(storage.with_arena(|arena| arena.aligned_copy(bytes)))),
+        Err(_) => Ok(bytemuck::cast_slice(storage.aligned_copy(bytes))),
     }
 }
 
@@ -446,6 +446,21 @@ pub fn split_default_version(name: &[u8]) -> Option<(&[u8], &[u8])> {
 #[inline]
 pub fn is_eh_frame_section(name: &[u8]) -> bool {
     name == b".eh_frame" || name.starts_with(b".eh_frame.")
+}
+
+/// The bytes that a file has for a section (none for SHT_NOBITS).
+///
+/// No offset/size validation here: the parser's section walk already
+/// proved every non-NULL, non-NOBITS section's `sh_offset + sh_size`
+/// range lies within the file, and this runs several times per section
+/// over a link.
+#[inline(always)]
+fn stored<'link>(data: &'link [u8], shdr: &Shdr) -> &'link [u8] {
+    if matches!(shdr.sh_type, SHT_NOBITS | SHT_NULL) {
+        return &[];
+    }
+    let start = shdr.sh_offset as usize;
+    &data[start..start + shdr.sh_size as usize]
 }
 
 impl<'link> ObjectFile<'link> {
@@ -490,17 +505,35 @@ impl<'link> ObjectFile<'link> {
         let off = (shdr as *const Shdr as usize).wrapping_sub(self.sections.as_ptr() as usize);
         let idx = off / std::mem::size_of::<Shdr>();
         if off.is_multiple_of(std::mem::size_of::<Shdr>()) && idx < self.sec_name_lens.len() {
-            let start = shdr.sh_name as usize;
-            let len = self.sec_name_lens[idx].get();
-            // In bounds by construction for an eagerly measured length. A
-            // lazy entry deliberately takes the cold bounded fallback below.
-            if let Some(len) = len
-                && start.checked_add(len).is_some_and(|end| end <= self.shstrtab.len())
-            {
-                return &self.shstrtab[start..start + len];
-            }
+            return self.name_with(shdr.sh_name, self.sec_name_lens[idx]);
         }
         c_str(self.shstrtab, shdr.sh_name)
+    }
+
+    /// As [`Self::section_name`], for the header at `index`.
+    #[inline]
+    pub fn section_name_at(&self, index: usize) -> &'link [u8] {
+        let start = self.sections[index].sh_name;
+        if index < self.sec_name_lens.len() {
+            self.name_with(start, self.sec_name_lens[index])
+        } else {
+            c_str(self.shstrtab, start)
+        }
+    }
+
+    #[inline]
+    fn name_with(&self, start: u32, length: SectionNameLength) -> &'link [u8] {
+        let from = start as usize;
+        // In bounds by construction for an eagerly measured length. A
+        // lazy entry deliberately takes the cold bounded fallback below.
+        if let Some(len) = length.get()
+            && let Some(end) = from.checked_add(len)
+            && end <= self.shstrtab.len()
+        {
+            &self.shstrtab[from..end]
+        } else {
+            c_str(self.shstrtab, start)
+        }
     }
 
     /// An untyped label in a TLS section denotes TLS, too. Undefined
@@ -627,15 +660,7 @@ impl<'link> ObjectFile<'link> {
         let Some(shdr) = self.sections.get(idx) else {
             bail!("{}: section index {idx} out of range", self.name);
         };
-        if matches!(shdr.sh_type, SHT_NOBITS | SHT_NULL) {
-            return Ok(&[]);
-        }
-        // No offset/size validation here: the parser's section walk already
-        // proved every non-NULL, non-NOBITS section's `sh_offset + sh_size`
-        // range lies within the file, and this runs several times per section
-        // over a link.
-        let start = shdr.sh_offset as usize;
-        Ok(&self.data[start..start + shdr.sh_size as usize])
+        Ok(stored(self.data, shdr))
     }
 
     /// Output-relevant (size, alignment) of section `idx`: the decompressed

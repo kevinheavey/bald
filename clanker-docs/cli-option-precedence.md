@@ -62,7 +62,7 @@ The same failure occurs across drivers. Given `--symbol-ordering-file=missing --
 
 On COFF an invalid stack or heap size still takes priority over the ordering conflict. An explicit `/order` takes its list from `@file`. On Mach-O, a new `-order_file` starts a fresh list. An empty path clears it. Bald also implements the older `-sectorder` which appends to that list. Pinned ld64.lld consumes those three operands but ignores the contents. The [Mach-O survey](../scripts/verify-macho-compound-operands.py) preserves that deliberate difference.
 
-The [Kani harness](../crates/bald-args-state/tests/ordering.rs) compares the production selector with two independent records of the latest path. Each of three positions can be absent, a symbol list or a graph. The last path is empty. Sorting can be on or off. After taking the selected request there must be nothing left to read. All four coverage goals were reachable. This checks selection within the stated bound. File access and ordering in the image are checked separately.
+[A Lean proof](../verification/aeneas/OrderRequests.lean) compares the production selector with the last path of each kind, for any number of requests and any paths. After taking the selected request there is nothing left to read. File access and ordering in the image are checked separately.
 
 The [parser regressions](../crates/bald-args/tests/arguments/order_inputs.rs) check file names, contents, conflicts and whether a discarded graph changes the fingerprint. The [link comparison](../scripts/verify-cli-ordering.py) compiles two x86-64 functions that return different constants. It finds both constants in the image and checks which function comes first. Checking the exit code alone would miss a linker that accepted the option and kept the original function order.
 
@@ -92,7 +92,7 @@ The [public parser test](../crates/bald-args/tests/arguments/last_wins.rs) runs 
 
 It checks the fixture list against the three spelling inventories and the production policy. A new destination present in both needs a fixture. This cannot catch a missing policy entry. The [forwarding tests](../crates/bald-args/tests/arguments/mingw_forwarded.rs) also check input ownership, unrelated errors, translated values and the set of auxiliary inputs.
 
-The [bounded Kani check](../crates/bald-args-last-wins/tests/precedence.rs) begins with a failed MinGW image base. A COFF handler then sees a base or an alignment and can accept, reject or decline the word. The check compares the identity and order of every remaining error. The handler verdict is symbolic. Actual number conversion is covered by the real links. The existing conflict proof still runs on the original harness. Resolving the map name after ordering conflicts avoids evaluating file naming on this error path.
+[A Lean proof](../verification/aeneas/CliDeferredRefines.lean) covers any run of options under any of the grammars: an error survives exactly if its option does not occur again, and the first survivor is reported. A COFF handler that declines a word changes nothing. Actual number conversion is covered by the real links. The existing conflict proof still runs on the original harness. Resolving the map name after ordering conflicts avoids evaluating file naming on this error path.
 
 Those tests exercise Bald's policy. There are intentional differences from the reference. For example, Bald reads a numeric MinGW `-O` as a hint for incremental linking while LLVM MinGW ignores arbitrary joined text. The [edge survey](../scripts/verify-cli-edge-values.py) checks individual values against the references. Its thread-count exceptions now cover only counts above Bald's 4,096-worker limit. They used to allow any rejection on some spellings.
 
@@ -121,8 +121,8 @@ On Linux, run large link surveys under the repository’s child subreaper. Bald 
 cargo build --locked --profile ci-test -p bald
 cargo test --locked -p 'bald-args*' -p bald-driver-options -p bald-response -p bald-wasm-args
 cargo test --locked --profile ci-test -p bald --test pe_coff_links -- xlink lld_mingw_driver order_file
-cargo kani --tests -p bald-args-state --harness file_requests_conflict_by_kind_and_only_read_the_active_winner
-cargo kani --tests -Z stubbing -p bald-args-last-wins --harness forwarded_assignment_only_replaces_a_translated_base_when_claimed_and_matching
+scripts/check-crates-aeneas.py --format args ~/aeneas args-state
+scripts/check-aeneas.sh ~/aeneas --cli
 export BALD_REFERENCE_GNU_LD="$(command -v ld.bfd)"
 export BALD_REFERENCE_MINGW_LD="$(command -v x86_64-w64-mingw32-ld)"
 python3 scripts/test-subreaper.py python3 scripts/verify-cli-edge-values.py --linker target/ci-test/bald --jobs 2

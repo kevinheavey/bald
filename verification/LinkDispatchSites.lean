@@ -17,7 +17,7 @@ def modeLabels : Labels := ⟨
    (27, "::and_then", .publishOnOk),
    (30, "OutputTransaction::discard(", .discard),
    (41, " = commit_patch(", .commitPatch),
-   (47, "::Some(move _81)", .success),
+   (47, "::Some(move _85)", .success),
    (53, "::None", .decline),
    (80, "::None", .decline)],
   [(0, "0", .full),
@@ -42,12 +42,12 @@ def completeLabels : Labels := ⟨
    (27, "::None", .decline),
    (29, " = run(", .replace),
    (32, "::Some(move _50)", .success),
-   (41, "complete_fast_relink_mode(", .mode),
-   (44, "::recover(", .recover),
-   (45, "::None", .decline),
-   (46, "::and_then", .andThen),
-   (47, "::Some(move _72)", .propagate),
-   (90, "::apply(", .lazy)],
+   (46, "complete_fast_relink_mode(", .mode),
+   (49, "::recover(", .recover),
+   (50, "::None", .decline),
+   (51, "::and_then", .andThen),
+   (52, "::Some(move _77)", .propagate),
+   (96, "::apply(", .lazy)],
   [(0, "1", .hasLazy),
    (0, "0", .noLazy),
    (4, "0", .ok),
@@ -56,21 +56,21 @@ def completeLabels : Labels := ⟨
    (28, "0", .noReplace),
    (30, "0", .ok),
    (30, "1", .err),
-   (42, "1", .some),
-   (42, "0", .none)]⟩
+   (47, "1", .some),
+   (47, "0", .none)]⟩
 
 def postLabels : Labels := ⟨
-  [(24, "::context::<", .requireMap),
-   (28, " = replay(", .replay),
-   (29, "::from_residual(", .failure),
-   (32, "::from_residual(", .failure),
-   (35, "::Ok(const ())", .success)],
+  [(22, "::context::<", .requireMap),
+   (26, " = replay(", .replay),
+   (27, "::from_residual(", .failure),
+   (31, "::from_residual(", .failure),
+   (34, "::Ok(const ())", .success)],
   [(21, "0", .noMap),
    (21, "1", .mapFile),
-   (26, "0", .ok),
-   (26, "1", .err),
-   (31, "0", .ok),
-   (31, "1", .err)]⟩
+   (24, "0", .ok),
+   (24, "1", .err),
+   (29, "0", .ok),
+   (29, "1", .err)]⟩
 
 def innerLabels : Labels := ⟨
   [(28, "FastRelinkCheck::PrecreatedPostPool", .precreated),
@@ -111,7 +111,7 @@ def expandedLabels : Labels := ⟨
 def outerLabels : Labels := ⟨
   [(14, " = link_inner", .inner),
    (15, "::with_kind(", .classify),
-   (37, "_0 = move _26;", .propagate)],
+   (39, "_0 = move _26;", .propagate)],
   []⟩
 
 def fastLabels : Labels := ⟨

@@ -120,32 +120,27 @@ pub(super) fn sources<'a>(
     Sources { data, paths: bald_par::Once::new() }
 }
 
+/// Collect the file names of the regular archives `data` nests: the link
+/// records their members as this archive's.
+pub(super) fn nested<'a>(data: &'a [u8], names: &mut FxHashSet<&'a [u8]>) {
+    let _ = bald_ar::thin_members(data, |path, nested| {
+        names.extend(path.rsplit(|&b| b == b'/').next().filter(|_| nested));
+    });
+}
+
 /// Thin members have external bodies. Only ordered names affect expansion;
 /// member size fields and the unused symbol index may follow external edits.
+/// None with a nested archive, whose members a name does not tell apart.
 pub(super) fn blob(data: &[u8]) -> Option<Vec<u8>> {
-    data.strip_prefix(bald_ar::THIN_MAGIC)?;
-    let mut at = 8;
-    let mut long = &[][..];
     let mut names = Vec::new();
-    while at < data.len() {
-        let h = bald_ar::Header::at(data, at).ok()?;
-        let size = bald_ar::decimal_field(h.size_field())?;
-        let field = h.name_field();
-        if field.starts_with(b"//") {
-            long = bald_ar::member_body(data, h.body_start(), size)?;
-            at = bald_ar::next_member(h.body_start(), size)?;
-        } else if field.starts_with(b"/ ") || field.starts_with(b"/SYM64/") {
-            bald_ar::member_body(data, h.body_start(), size)?;
-            at = bald_ar::next_member(h.body_start(), size)?;
-        } else {
-            let name = bald_ar::gnu_member_name(field, long)?;
-            if name.is_empty() || name.contains(&0) {
-                return None;
-            }
-            names.extend_from_slice(&(name.len() as u64).to_le_bytes());
-            names.extend_from_slice(name);
-            at = h.body_start();
-        }
+    let mut plain = true;
+    bald_ar::thin_members(data, |name, nested| {
+        plain &= !nested && !name.is_empty() && !name.contains(&0);
+        names.extend_from_slice(&(name.len() as u64).to_le_bytes());
+        names.extend_from_slice(name);
+    })?;
+    if !plain {
+        return None;
     }
     let mut bytes = b"BELFTHIN".to_vec();
     bytes.extend_from_slice(&bald_input_fingerprint::probe_hash(&names).to_le_bytes());
@@ -162,7 +157,7 @@ pub(super) fn build(
         return None;
     }
     let entry = loaded.index.get(c.cache_path.as_bytes())?;
-    if !entry.patch_intact() || entry.patch != blob(&data)? {
+    if entry.patch() != blob(&data)? {
         return None;
     }
     Some(bald_input_cache_patch::PatchFile {
@@ -180,7 +175,7 @@ pub(super) fn build(
         note: c.fields,
         entry_mtime_off: bald_input_cache_format::CacheEntryRecord::mtime_field_offset(entry.entry_off)?,
         new_chash: hash,
-        new_patch_check: bald_input_cache_check::blob_check(entry.patch),
+        new_patch_check: bald_input_cache_check::blob_check(entry.patch()),
         additional_checks: Vec::new(),
         key_renames: Vec::new(),
         verified_time: time,

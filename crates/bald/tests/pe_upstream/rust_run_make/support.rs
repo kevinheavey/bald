@@ -137,7 +137,7 @@ pub fn gnu_tools() -> bool {
     if has_target(GNU) && has(GCC) {
         return true;
     }
-    eprintln!("requires {GNU} and {GCC}");
+    eprintln!("skipping: requires {GNU} and {GCC}");
     false
 }
 
@@ -149,7 +149,7 @@ pub fn msvc_std_target(target: &str) -> bool {
     if has_target(target) && (cfg!(all(windows, target_env = "msvc")) || std::env::var_os("LIB").is_some()) {
         return true;
     }
-    eprintln!("requires {target} and the MSVC SDK");
+    eprintln!("skipping: requires {target} and the MSVC SDK");
     false
 }
 

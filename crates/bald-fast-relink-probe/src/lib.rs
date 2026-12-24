@@ -2,7 +2,9 @@ use bald_args_common::{Input, InputKind};
 use bald_fast_relink_cache::{
     fast_relink, fast_relink_declining, fast_relink_with_routes, foreign_relink, null_relink, replace_relink,
 };
-use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict, ForeignVerdict, NullUpdatePlan};
+use bald_fast_relink_plan::{
+    CacheRenamePlan, FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict, NullUpdatePlan,
+};
 use bald_input_cache_state::{CacheRead, CacheRecorder};
 use bald_layout_bin_names::is_crt_list_file;
 use bald_script_sections::{Command, InputSpec, SecCommand, Sections};
@@ -146,21 +148,43 @@ pub fn renames_are_name_free(verdict: &FastVerdict, root: Option<&std::path::Pat
         FastVerdict::Patch(plan) => plan.cache.rename.as_ref(),
         FastVerdict::Full(_) => None,
     };
-    rename.is_none_or(|rename| {
-        rename.renamed.iter().all(|(old, path)| {
-            if is_crt_list_file(old) || is_crt_list_file(path) {
-                return false;
-            }
-            let mut head = [0u8; 18];
-            std::fs::File::open(bald_chroot::resolve(root, std::path::Path::new(path)))
-                .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut head))
-                .is_ok_and(|()| {
-                    let elf_rel = match head[5] {
-                        1 => u16::from_le_bytes([head[16], head[17]]),
-                        _ => u16::from_be_bytes([head[16], head[17]]),
-                    } == 1;
-                    head.starts_with(b"!<arch>\n") || (head.starts_with(b"\x7fELF") && elf_rel)
-                })
-        })
+    rename.is_none_or(|rename| all_name_free(rename, root))
+}
+
+fn all_name_free(rename: &CacheRenamePlan, root: Option<&std::path::Path>) -> bool {
+    rename.renamed.iter().all(|(old, path)| rename_is_name_free(old, path, root))
+}
+
+/// [`renames_are_name_free`] for the changes that a re-placing patch is made of, which it works out
+/// itself. rustc renames its codegen units by the hundred: those are objects by their names.
+pub fn changes_are_name_free(changes: &ForeignChanges, root: Option<&std::path::Path>) -> bool {
+    let unit = |path: &str| path.ends_with(".rcgu.o");
+    changes.cache.rename.as_ref().is_none_or(|rename| {
+        (rename.renamed.iter()).all(|(old, path)| unit(old) && unit(path) || rename_is_name_free(old, path, root))
     })
+}
+
+/// Whether the direct input `old`, now `path`, is one whose name cannot reach the output (see
+/// [`renames_are_name_free`]).
+fn rename_is_name_free(old: &str, path: &str, root: Option<&std::path::Path>) -> bool {
+    if is_crt_list_file(old) || is_crt_list_file(path) {
+        return false;
+    }
+    first_bytes(path, root).is_some_and(|head| object_or_archive(&head))
+}
+
+fn first_bytes(path: &str, root: Option<&std::path::Path>) -> Option<[u8; 18]> {
+    let mut head = [0u8; 18];
+    let mut file = std::fs::File::open(bald_chroot::resolve(root, std::path::Path::new(path))).ok()?;
+    std::io::Read::read_exact(&mut file, &mut head).ok()?;
+    Some(head)
+}
+
+/// Whether a file that starts with `head` is a relocatable ELF object or a regular archive.
+fn object_or_archive(head: &[u8; 18]) -> bool {
+    let kind = match head[5] {
+        1 => u16::from_le_bytes([head[16], head[17]]),
+        _ => u16::from_be_bytes([head[16], head[17]]),
+    };
+    head.starts_with(b"!<arch>\n") || (head.starts_with(b"\x7fELF") && kind == 1)
 }

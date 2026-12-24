@@ -45,14 +45,14 @@ def controls(root, records, tool, leaf, library, pie, patch, refusal):
     def corrupt(step, entry, error):
         tamper(step, entry, flipped((step / entry).read_bytes()), error)
 
-    corrupt(pie, "obs-unit-0", "different client driver inputs")
+    corrupt(pie, "obs-unit-0", "dynamic input bytes differ from driver snapshots")
     last = len(list(pie.glob("obs-unit-*"))) - 1
     corrupt(pie, f"obs-unit-{last}", "different glibc inputs")
-    corrupt(pie, "inputs/lib3.so", "stale dependency snapshot")
-    corrupt(library, "inputs/lib3.so", "stale dependency snapshot")
+    corrupt(pie, "inputs/lib3.so", "stale input DSO or runtime snapshot")
+    corrupt(library, "inputs/lib3.so", "stale input DSO or runtime snapshot")
     trace = (pie / "observed").read_bytes()
     tamper(pie, "observed", trace.replace(b"selected main.o", b"selected lost.o"),
-           "different client driver trace")
+           "unrecognized dynamic call sequence")
 
     original = (library / "warm").read_bytes()
     trial = root / "wrong-order"
@@ -65,18 +65,17 @@ def controls(root, records, tool, leaf, library, pie, patch, refusal):
         changed = exchanged(original, section)
         (trial / "lib1.so").write_bytes(changed)
         execute(app, status, data)
-        tamper(library, "warm", changed, "different startup callbacks")
+        tamper(library, "warm", changed, "changed caller instructions")
     offset = sections(original)[".tdata"][0]
-    tamper(library, "warm", flipped(original, offset), "different executable TLS template")
+    tamper(library, "warm", flipped(original, offset), "changed contents")
     corrupt(patch, "obs-patch-before", "wrong in-place predecessor")
     corrupt(patch, "warm", "different native publication")
-    corrupt(refusal, "before", "inconsistent rollback")
+    corrupt(refusal, "before", "inconsistent dynamic refusal or rollback")
     print(f"Rejected {count} stale, reordered or corrupt client records.")
 
 
 def descriptor(ref, directory, image):
-    # A valid relocation pair still requires the descriptor to be
-    # placed in the register used by the indirect resolver call.
+    # A linker that keeps the descriptor also keeps the register that the input loads it into.
     data = bytearray(image.objects[0])
     sec = sections(data)
     table = next(s for s in sec if s.startswith(".rela.text.") and s.endswith(".add"))
@@ -85,7 +84,7 @@ def descriptor(ref, directory, image):
     require(data[field-3:field] == b"\x48\x8d\x05", "expected TLSDESC LEA")
     data[field-1] = 0x35
     with chdir(directory):
-        Path("bad.o").write_bytes(data)
-        run(ref, "-o", "invalid", *image.options.argv(1), "bad.o", "lib3.so",
-            failure="invalid private TLS instruction sequence")
-        require(not Path("invalid").exists(), "published a malformed private descriptor")
+        Path("other.o").write_bytes(data)
+        for link in (ref, "ld.bfd"):
+            run(link, "-o", "other", *image.options.argv(1), "other.o", "lib3.so")
+            require(Path("other").read_bytes().count(b"\x48\x8d\x35") == 1, (link, "changed register"))

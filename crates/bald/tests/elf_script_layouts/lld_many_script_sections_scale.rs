@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn twenty_thousand_data_only_descriptions_link_quickly() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let mut script = String::from("SECTIONS { .text : { *(.text*) }");
     for index in 0..20_000 {

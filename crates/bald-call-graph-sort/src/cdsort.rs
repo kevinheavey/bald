@@ -37,19 +37,13 @@ struct Chain {
     /// Computed on first use, cleared when the chain grows.
     frequency_cost: Cell<Option<f64>>,
     nodes: Vec<usize>,
-    /// Adjacent chains and the edge to each, in the order they were linked.
+    /// Adjacent chains and the edge to each, one per chain, in no useful order.
     edges: Vec<(usize, usize)>,
 }
 
 impl Chain {
     fn edge(&self, other: usize) -> Option<usize> {
         self.edges.iter().find(|e| e.0 == other).map(|e| e.1)
-    }
-
-    fn remove_edge(&mut self, other: usize) {
-        if let Some(at) = self.edges.iter().position(|e| e.0 == other) {
-            self.edges.remove(at);
-        }
     }
 }
 
@@ -70,9 +64,18 @@ const NO_GAIN: Gain = Gain { score: -1.0, kind: MergeType::XY };
 struct ChainEdge {
     src: usize,
     dst: usize,
+    /// Where the edge sits in `src`'s and `dst`'s lists, until they are one.
+    at: (usize, usize),
     jumps: Vec<usize>,
     gain: Gain,
     queued: Option<Key>,
+}
+
+impl ChainEdge {
+    /// The edge's place in `chain`'s list.
+    fn at(&mut self, chain: usize) -> &mut usize {
+        if self.src == chain { &mut self.at.0 } else { &mut self.at.1 }
+    }
 }
 
 /// The queue's order: the highest gain first, then the lower source and
@@ -114,6 +117,9 @@ struct CdSort {
     jumps: Vec<Jump>,
     chains: Vec<Chain>,
     edges: Vec<ChainEdge>,
+    /// Scratch: the edge to each chain while a high-degree chain is linked
+    /// or merged, else `usize::MAX`. Empty until one is.
+    edge_for: Vec<usize>,
     total_samples: u64,
     far_distance_factor: f64,
     distance_factors: [Cell<Option<f64>>; 128],
@@ -229,9 +235,10 @@ impl CdSort {
                 if indexed {
                     edge_for[succ] = edges.len();
                 }
+                let at = (chains[pred].edges.len(), chains[succ].edges.len());
                 chains[pred].edges.push((succ, edges.len()));
                 chains[succ].edges.push((pred, edges.len()));
-                edges.push(ChainEdge { src: pred, dst: succ, jumps: vec![jump], gain: NO_GAIN, queued: None });
+                edges.push(ChainEdge { src: pred, dst: succ, at, jumps: vec![jump], gain: NO_GAIN, queued: None });
             }
             if indexed {
                 for &(succ, _) in &chains[pred].edges {
@@ -245,6 +252,7 @@ impl CdSort {
             jumps,
             chains,
             edges,
+            edge_for,
             total_samples,
             far_distance_factor: bald_libm::pow(distance, -DISTANCE_POWER),
             distance_factors: [const { Cell::new(None) }; 128],
@@ -415,30 +423,65 @@ impl CdSort {
         chain.id = nodes[0] as u64;
         chain.nodes = nodes;
         let from_edges = std::mem::take(&mut self.chains[from].edges);
+        // As in `new`: a scan of `into`'s list per edge is quadratic for a hub.
+        let indexed = from_edges.len() >= 16;
+        if indexed {
+            self.edge_for.resize(self.chains.len(), usize::MAX);
+            for &(other, edge) in &self.chains[into].edges {
+                self.edge_for[other] = edge;
+            }
+        }
         for (dst_chain, dst_edge) in from_edges {
             let target = if dst_chain == from { into } else { dst_chain };
-            match self.chains[into].edge(target) {
+            let existing = if indexed {
+                (self.edge_for[target] != usize::MAX).then_some(self.edge_for[target])
+            } else {
+                self.chains[into].edge(target)
+            };
+            let at = *self.edges[dst_edge].at(dst_chain);
+            match existing {
                 None => {
+                    if indexed {
+                        self.edge_for[target] = dst_edge;
+                    }
+                    if dst_chain != from {
+                        self.chains[dst_chain].edges[at].0 = into;
+                    }
+                    let len = self.chains[into].edges.len();
                     let e = &mut self.edges[dst_edge];
+                    if dst_chain != into {
+                        *e.at(from) = len;
+                        self.chains[into].edges.push((target, dst_edge));
+                    }
                     if e.src == from {
                         e.src = into;
                     }
                     if e.dst == from {
                         e.dst = into;
                     }
-                    self.chains[into].edges.push((target, dst_edge));
-                    if dst_chain != into && dst_chain != from {
-                        self.chains[dst_chain].edges.push((into, dst_edge));
-                    }
                 }
                 Some(current) => {
                     let moved = std::mem::take(&mut self.edges[dst_edge].jumps);
                     self.edges[current].jumps.extend(moved);
+                    if dst_chain != from {
+                        self.unlink(dst_chain, at);
+                    }
                 }
             }
-            if dst_chain != from {
-                self.chains[dst_chain].remove_edge(from);
+        }
+        if indexed {
+            self.edge_for[from] = usize::MAX;
+            for &(other, _) in &self.chains[into].edges {
+                self.edge_for[other] = usize::MAX;
             }
+        }
+    }
+
+    /// Drop the entry at `at` of `chain`'s list; the last one takes its place.
+    fn unlink(&mut self, chain: usize, at: usize) {
+        self.chains[chain].edges.swap_remove(at);
+        if let Some(&(_, moved)) = self.chains[chain].edges.get(at) {
+            *self.edges[moved].at(chain) = at;
         }
     }
 

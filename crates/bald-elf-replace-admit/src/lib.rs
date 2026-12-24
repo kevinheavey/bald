@@ -34,11 +34,12 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     // A shared library whose own references bind through the loader, as
     // they do by default: `-Bsymbolic` and a dynamic list bind some of
     // them directly, which the image does not show.
-    let shared = elf.output_kind == OutputKind::Shared;
+    let kind = elf.output_kind;
+    let shared = kind == OutputKind::Shared;
     if shared && (elf.dynamic.bsymbolic != Bsymbolic::Off || elf.dynamic.dynamic_list.is_some()) {
         return Some("a shared library that binds symbolically is not re-placed");
     }
-    if !matches!(elf.output_kind, OutputKind::Executable | OutputKind::Pie | OutputKind::Shared)
+    if !matches!(kind, OutputKind::Executable | OutputKind::Pie | OutputKind::Shared)
         || elf.script.script_sections.is_some()
         || !elf.dynamic.wrap.is_empty()
         || elf.optimization.emit_relocs
@@ -53,6 +54,10 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     }
     if elf.linking.retain_symbols.is_some() {
         return Some("re-placement requires an unfiltered global symbol table");
+    }
+    // The numbers count over all the objects' locals.
+    if elf.linking.z_flags.unique_locals {
+        return Some("-z unique-symbol is not re-placed");
     }
     // The report reads every placed code section's flags, new ones included.
     if elf.linking.z_flags.cet.execute_only_report != bald_args_elf::CetReport::None {
@@ -92,9 +97,11 @@ pub fn incremental(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, fil
         || !elf.layout.eh_frame_hdr
         || !files.iter().any(unwinds)
     {
+        // The data of 32-bit and big-endian objects is their ELF64 image, whose
+        // code is as it was: little-endian on AArch64 and RISC-V in any object.
         let runs_on = || {
-            matches!(arch, Arch::Aarch64 | Arch::X86_64 | Arch::Riscv64)
-                && par.iter(files).any(|file| !file.big_endian && bald_elf64_view::runs_on::any(file.data))
+            (arch.is_aarch64() || arch.is_x86_64() || arch.is_riscv())
+                && par.iter(files).any(|file| bald_elf64_view::runs_on::any(file.data))
         };
         if reach::short_of_slots(par, arch, files) || runs_on() { Incremental::Replace } else { Incremental::Slots }
     } else {

@@ -12,8 +12,10 @@ from link_dynamic import damaged, sections
 from link_dynamic_needed import needed
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS, INTERP, exercise
-from link_reference_tools import compare_linked, execute, rela_entries, require, run, symbol_name
+from link_libc import INTERP, exercise
+from link_reference_tools import (
+    compare_file, compare_linked, execute, hosted, rela_entries, require, run, symbol_name, versioned,
+)
 
 
 # The array is large enough to distinguish a COPY from an ordinary GOT word.
@@ -32,10 +34,10 @@ assert lib.answer() == 44
 
 def library(ref, cc, name, body, *args, version=None):
     build(cc, name+".o", [], body)
-    opts = ["--version", version] if version else []
+    opts = [versioned(version)] if version else []
     path = ["-rpath", "$ORIGIN"] if args else []
     link(ref, name+".so", [*path, "-shared", "-soname", name+".so", *opts,
-                           name+".o", *args])
+                           name+".o", *args, "--as-needed", INTERP])
 
 
 def reference(ref, stem, *opts):
@@ -68,11 +70,11 @@ def regular(ref, bald, cc):
             label = f"{mode}-{order}"
             now = ["-z", "now" if order else "lazy"]
             inputs = ["--as-needed", "app.o", "unused.so", *libs]
-            out, args = reference(ref, "app-"+label, *now, *ARGS, "main.o", *inputs)
+            out, args = reference(ref, "app-"+label, *hosted(*now, "main.o", *inputs))
             exercise(out, b"")
             native(ref, bald, args, ["main.o", "app.o", *libs])
-            expected = ["libc.so.6", *libs] + (["ld-linux-x86-64.so.2"] if mode else [])
-            require(needed(out) == expected, (out, needed(out)))
+            loader = ["ld-linux-x86-64.so.2"] if mode else []
+            require(needed(out) == [*libs, "libc.so.6", *loader], (out, needed(out)))
             require("MATH_1" in run("readelf", "-V", out), "lost ordinary version")
             image = out.read_bytes()
             sec = sections(image)
@@ -82,14 +84,15 @@ def regular(ref, bald, cc):
             require(kind == (6 if mode else 5), rows)
             if not mode:
                 size, = struct.unpack_from("<Q", image, sec[".dynsym"][0]+24*idx+16)
-                require(size == 20 and sec[".bss"][1] >= size, size)
-            damaged(ref, out, args, ".rela.dyn", p+12-sec[".rela.dyn"][0], "uncaught exception")
-            damaged(ref, out, args, ".gnu.version", 2*idx, "uncaught exception")
-            run(ref, "--check", out, *args[:-2], *libs[::-1], failure="uncaught exception")
+                require(size == 20 and sec[".dynbss"][1] >= size, size)
+            damaged(ref, out, args, ".rela.dyn", p+12-sec[".rela.dyn"][0], "link-reference: ")
+            damaged(ref, out, args, ".gnu.version", 2*idx, "link-reference: ")
+            reverse = hosted(*now, "main.o", *inputs[:3], *libs[::-1])
+            compare_file(ref, out, *args[:2], *reverse, failure="link-reference: different libraries")
             if mode:
                 client, options = reference(ref, "client-"+label+".so", *now, "-shared", "-soname",
-                                            "client.so", *inputs)
-                require(needed(client) == expected[1:], needed(client))
+                                            "client.so", *inputs, INTERP)
+                require(needed(client) == [*libs, *loader], needed(client))
                 run(sys.executable, "-c", LOAD, client)
                 for tool in ["ld.bfd"] + ([bald] if bald else []):
                     run(tool, "-o", "other.so", "--eh-frame-hdr", "-shared", "-soname", "client.so",
@@ -107,13 +110,13 @@ def competition(ref, bald, cc):
         int main(void) {return token + value() + tag();}
         """)
     for i, order in enumerate([["first.so", "second.so"], ["second.so", "first.so"]]):
-        out, opts = reference(ref, "pick-"+str(i), *ARGS, "--as-needed", "both.o", *order)
-        require(needed(out)[1:3] == order, needed(out))
+        out, opts = reference(ref, "pick-"+str(i), *hosted("--as-needed", "both.o", *order))
+        require(needed(out)[:2] == order, needed(out))
         execute(out, 42+i)
         native(ref, bald, opts, ["both.o", *order], 42+i)
     library(ref, cc, "conflict", "int token=37;")
-    run(ref, "-o", "bad", *ARGS, "both.o", "first.so", "second.so", "conflict.so",
-        failure="conflicting TLS and ordinary names")
+    run(ref, "-o", "bad", *hosted("both.o", "conflict.so", "second.so", "first.so"),
+        failure="token is thread-local in one definition and not in another")
 
 
 def functions(ref, bald, cc):
@@ -125,8 +128,8 @@ def functions(ref, bald, cc):
         int answer(void) {return add(get());}
         """)
     files = ["wrap.o", "math.so", "getter.so"]
-    out, opts = reference(ref, "functions", *ARGS, "--as-needed", "main.o", *files)
-    require(needed(out) == ["libc.so.6", *files[1:]], needed(out))
+    out, opts = reference(ref, "functions", *hosted("--as-needed", "main.o", *files))
+    require(needed(out) == [*files[1:], "libc.so.6"], needed(out))
     exercise(out, b"")
     native(ref, bald, opts, ["main.o", *files])
     lib, opts = reference(ref, "functions.so", "-shared", "-soname", "functions.so",
@@ -148,15 +151,16 @@ def chain(ref, bald, cc):
         int main(void){return calc()+state;}
         """)
     files = ["root.o", "outer.so", "state.so"]
-    out, opts = reference(ref, "chain", *ARGS, *files, "--runtime", "inner.so")
-    require(needed(out) == ["libc.so.6", "outer.so", "state.so"], needed(out))
+    out, opts = reference(ref, "chain", *hosted("-rpath-link", ".", *files))
+    require(needed(out) == ["outer.so", "state.so", "libc.so.6"], needed(out))
     exercise(out, b"")
     native(ref, bald, opts, files)
     compare_linked(ref, "other")
-    run(ref, "-o", "missing", *ARGS, *files, failure="uncaught exception")
-    library(ref, cc, "wrong", "int more(void){return 9;}")
-    run(ref, "--check", out, "-rpath", "$ORIGIN", *ARGS, *files, "--runtime", "wrong.so",
-        failure="uncaught exception")
+    # The library that outer.so needs is there, but does not define its function.
+    build(cc, "wrong.o", [], "int less(void){return 9;}")
+    link(ref, "wrong.so", ["-shared", "-soname", "inner.so", "wrong.o"])
+    run(ref, "-o", "missing", *hosted(*files, "wrong.so"), failure="outer.so: undefined reference to `more@NEXT_1'")
+    require(not Path("missing").exists(), "published a program without a function")
 
 
 def owner(ref, bald, cc):
@@ -168,23 +172,18 @@ def owner(ref, bald, cc):
         int answer(void) { return own + more(); }
         """, "inner.so")
     files = ["main.o", "owner.so"]
-    out, opts = reference(ref, "owned", *ARGS, "--as-needed", *files, "--runtime", "inner.so")
-    require(needed(out) == ["libc.so.6", "owner.so"], needed(out))
+    out, opts = reference(ref, "owned", *hosted("-rpath-link", ".", "--as-needed", *files))
+    require(needed(out) == ["owner.so", "libc.so.6"], needed(out))
     exercise(out, b"")
     native(ref, bald, opts, files)
     compare_linked(ref, "other")
     # A later command-line copy of the DT_NEEDED edge is available
     # for runtime lookup, without becoming a second direct dependency.
-    again, _ = reference(ref, "retained", *ARGS, "--as-needed", *files, "inner.so")
+    again, _ = reference(ref, "retained", *hosted("--as-needed", *files, "inner.so"))
     require(needed(again) == needed(out), "indirect dependency became direct")
     exercise(again, b"")
-    run(ref, "--check", out, *opts[:-2], failure="uncaught exception")
-    run(ref, "--check", out, *opts[:-1], "wrong.so", failure="uncaught exception")
-    # The same SONAME and version with an object instead of a function
-    # cannot satisfy the provider's PLT slot.
-    build(cc, "object.o", [], "int more=12;")
-    link(ref, "fake.so", ["-shared", "-soname", "inner.so", "--version", "NEXT_1", "object.o"])
-    run(ref, "--check", out, *opts[:-1], "fake.so", failure="uncaught exception")
+    run(ref, "-o", "missing", *hosted(*files, "wrong.so", INTERP),
+        failure="owner.so: undefined reference to `more@NEXT_1'")
 
 
 def copies(ref, bald, cc):
@@ -211,8 +210,8 @@ def copies(ref, bald, cc):
             """)
         inputs = ["copy.o", lib]
         for gc in [[], ["--gc-sections"]]:
-            out, opts = reference(ref, f"copy-{len(gc)}-{lib}", *gc, *ARGS, "--as-needed", *inputs)
-            require(needed(out) == ["libc.so.6", lib], needed(out))
+            out, opts = reference(ref, f"copy-{len(gc)}-{lib}", *hosted(*gc, "--as-needed", *inputs))
+            require(needed(out) == [lib, "libc.so.6"], needed(out))
             exercise(out, b"")
             image = out.read_bytes()
             sec = sections(image)
@@ -220,14 +219,14 @@ def copies(ref, bald, cc):
                                            if symbol_name(image, sec, r[3], True) == b"values"]
             size, = struct.unpack_from("<Q", image, sec[".dynsym"][0]+24*idx+16)
             require((kind, size, addend) == (5, 20, 0), (kind, size, addend))
-            damaged(ref, out, opts, ".dynsym", 24*idx+16, "uncaught exception")
+            damaged(ref, out, opts, ".dynsym", 24*idx+16, "link-reference: ")
             flags = ["-Wl,--gc-sections"] if gc else []
             native(ref, bald, opts, [*flags, *inputs])
 
     # A sole ordinary data reference retains a library with PT_TLS.
     build(cc, "only.o", direct, "extern int values[5]; int main(void){return 37+values[4];}")
-    out, opts = reference(ref, "only", *ARGS, "only.o", "--as-needed", "pair.so")
-    require(needed(out) == ["libc.so.6", "pair.so"], needed(out))
+    out, opts = reference(ref, "only", *hosted("only.o", "--as-needed", "pair.so"))
+    require(needed(out) == ["pair.so", "libc.so.6"], needed(out))
     exercise(out, b"")
     native(ref, bald, opts, ["only.o", "pair.so"])
     image = bytearray(Path("pair.so").read_bytes())
@@ -237,8 +236,7 @@ def copies(ref, bald, cc):
     for size in (0, 1 << 63):
         struct.pack_into("<Q", image, sec[".dynsym"][0]+24*idx+16, size)
         Path("broken.so").write_bytes(image)
-        run(ref, "-o", "invalid-copy", *ARGS, "only.o", "--as-needed", "broken.so",
-            failure="uncaught exception")
+        run(ref, "-o", "invalid-copy", *hosted("only.o", "--as-needed", "broken.so"), failure="link-reference: ")
         require(not Path("invalid-copy").exists(), "published a malformed COPY source")
 
     # Keep the language certificate on the COPY path even without
@@ -251,10 +249,10 @@ def copies(ref, bald, cc):
             catch (int n) { return n + 37; }
         }
         """)
-    out, opts = reference(ref, "throw-copy", "--gc-sections", *ARGS, "throw.o", "math.so")
+    out, opts = reference(ref, "throw-copy", *hosted("--gc-sections", "throw.o", "math.so"))
     exercise(out, b"")
     require("R_X86_64_COPY" in run("readelf", "-Wr", out), "missing exception input copy")
-    damaged(ref, out, opts, ".gcc_except_table", 0, "uncaught exception")
+    damaged(ref, out, opts, ".gcc_except_table", 0, "link-reference: ")
     native(ref, bald, opts, ["-Wl,--gc-sections", "throw.o", "math.so", "-lstdc++"])
 
 

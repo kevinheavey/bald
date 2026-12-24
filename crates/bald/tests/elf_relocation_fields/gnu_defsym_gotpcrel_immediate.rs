@@ -9,7 +9,7 @@ use std::process::Command;
 
 #[test]
 fn a_defsym_constant_got_load_becomes_an_immediate_as_in_gnu_ld() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "g.s",
         ".text\n.globl _start\n_start:\n  movabs $target, %rdx\n  mov target@GOTPCREL(%rip), %rax\n  \

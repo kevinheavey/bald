@@ -54,9 +54,9 @@ structure Result (α : Type) where
   refused : Nat := 0
   withheld : Nat := 0
 
-private def command (ui : Interface α) (prior : Result α)
+private def command (ui : Interface α) (alone_ : Bool) (prior : Result α)
     (action : String) (dir : FilePath) (e : Call) : IO (Result α) := do
-  let s := prior.current
+  let s := if alone_ then alone prior.current else prior.current
   let d ← IO.ofExcept (ui.parse s e)
   unless e.dst == d.recipe.dst do throw (IO.userError "different destination")
   let file ← if d.kind.warm || !d.kind.success then pure ByteArray.empty
@@ -67,7 +67,7 @@ private def command (ui : Interface α) (prior : Result α)
     let before ← IO.FS.readBinFile (dir / "before")
     let after ← IO.FS.readBinFile (dir / "warm")
     IO.ofExcept (d.refusal before after)
-    return {prior with refused := prior.refused+1}
+    return {prior with current := s, refused := prior.refused+1}
   let some plan := p | throw (IO.userError "missing native plan")
   let change : Change α := ⟨d.recipe,d.kind,plan⟩
   if action == "withhold" then
@@ -88,7 +88,8 @@ private def command (ui : Interface α) (prior : Result α)
     fast := prior.fast+d.kind.warm.toNat
     checked := prior.checked+affected}
 
-def play (ui : Interface α) : IO Unit := do
+/-- With `alone_`, a new output does not have to fit the programs that are installed already. -/
+def play (ui : Interface α) (alone_ : Bool := false) : IO Unit := do
   let stdin ← IO.getStdin
   let mut result : Result α := {}
   repeat
@@ -98,7 +99,7 @@ def play (ui : Interface α) : IO Unit := do
       | throw (IO.userError "incomplete client invocation")
     let dir := FilePath.mk root
     try
-      result ← command ui result action dir (← entry dir path tag route keys)
+      result ← command ui alone_ result action dir (← entry dir path tag route keys)
       ui.report result.current
     catch err => throw (IO.userError s!"{dir}: {err}")
   IO.println (s!"Compared {result.accepted} publications ({result.fast} fast), " ++

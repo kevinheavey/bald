@@ -195,7 +195,7 @@ impl Fixture {
             self.tools.driver.clone()
         };
         if !available(&driver) {
-            eprintln!("skipping {name}: install {driver}");
+            eprintln!("skipping: {name}: install {driver}");
             return None;
         }
         let dir = self.dir.dir.path();
@@ -242,11 +242,14 @@ impl Fixture {
 
     pub fn execute(&self, image: &Path, args: &[&str]) -> Option<Output> {
         let Some(mut command) = pe_command(image) else {
-            eprintln!("skipping execution of {}: install Wine or run on Windows", image.display());
+            eprintln!("skipping: execution of {}: install Wine or run on Windows", image.display());
             return None;
         };
         if self.tools.target == TARGET_X86 && !cfg!(windows) && !self.wine_runs_pe32() {
-            eprintln!("skipping PE32 execution of {}: this Wine runner could not launch a PE32 probe", image.display());
+            eprintln!(
+                "skipping: PE32 execution of {}: this Wine runner could not launch a PE32 probe",
+                image.display()
+            );
             return None;
         }
         let (out, timed_out) = output_with_timeout(
@@ -282,7 +285,7 @@ impl Fixture {
             return false;
         }
         let (major, minor) = version;
-        eprintln!("skipping execution: Wine {major}.{minor} lacks {feature} (Wine {}.{})", release.0, release.1);
+        eprintln!("skipping: execution: Wine {major}.{minor} lacks {feature} (Wine {}.{})", release.0, release.1);
         true
     }
 

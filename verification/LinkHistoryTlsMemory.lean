@@ -1,10 +1,9 @@
-import LinkHistoryTlsCalls
+import DynTlsElf
 
-/-! Compare the contents reached by an actual TLS operand after
-arbitrary changes in each process. Only the selected thread's writes
-to this module need to agree, in module-relative coordinates. -/
+/-! The contents of a thread-local variable in two processes that each made changes of their own. Only the
+writes of the thread itself to this module have to agree, by their place in its block. -/
 namespace LinkHistoryTls
-open LinkReference.Dynamic Relr.Dynamic.Tls Relr.Store
+open Relr.Dynamic.Tls Relr.Store
 
 def relative (x : Block) (cs : List Change) : List Write :=
   (cs.filter fun c => c.owner.key == x.key).map fun c => ⟨c.offset,c.data⟩
@@ -73,27 +72,5 @@ theorem memory_eq (f g : File) (us vs : List Change)
   apply replay_at
   have h := (initialized left a f).trans (same.trans (initialized right b g).symm)
   exact equal_at h lt
-
-def Values (m n : Library) (off : Nat) :=
-  ∀ {xs ys : List Block} {s t : Nat} (f g : File) (us vs : List Change),
-    layout xs → layout ys → m.block s ∈ xs → n.block t ∈ ys →
-    (∀ c ∈ us, admitted xs c) → (∀ c ∈ vs, admitted ys c) →
-    relative (m.block s) us = relative (n.block t) vs →
-    ∀ width, off+width ≤ (m.block s).init.length →
-      read (memory f xs us) ((m.block s).base+off) width =
-        read (memory g ys vs) ((n.block t).base+off) width
-
-theorem Consumers.values {x y : TlsUse.Image} {ref file : ByteArray} {u : TlsUse.Use}
-    (c : Consumers x y ref file) (used : u ∈ x.sites) :
-    ∃ w m n, Winner x u w m ∧ Winner y u w n ∧
-      Reaches c.left u m w.value ∧ Reaches c.right u n w.value ∧ Values m n w.value := by
-  obtain ⟨w,m,n,one,two,related,a,b⟩ := c.access used
-  refine ⟨w,m,n,one,two,a,b,?_⟩
-  intro xs ys s t f g us vs left right lm rn l r paired width bound
-  apply List.ext_getElem (by simp)
-  intro i hi _
-  rw [read_at,read_at,Nat.add_assoc,Nat.add_assoc]
-  rw [read_length] at hi
-  exact memory_eq f g us vs left right lm rn l r related.2.2.2 paired (by omega)
 
 end LinkHistoryTls

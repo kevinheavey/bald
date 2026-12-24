@@ -1,6 +1,6 @@
 pub enum Preparation {
     Mapped(std::fs::File, memmap2::MmapMut),
-    Worker(std::thread::JoinHandle<(std::fs::File, memmap2::MmapMut)>),
+    Worker(crate::Preparing),
 }
 
 impl Preparation {

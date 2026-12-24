@@ -6,7 +6,7 @@
 //! that serial teardown can run beside it instead of before it.
 
 pub mod pages;
-use memmap2::MmapMut;
+use memmap2::{Mmap, MmapMut};
 use pages::FilePages;
 use rayon::prelude::*;
 use std::ops::Range;
@@ -42,6 +42,15 @@ impl FinishedImage {
         self.replace_parts(&[bytes], mapped)
     }
 
+    /// Empty the file and make it `len` zeros, which take no space where the
+    /// file system has holes, for a caller that writes the few other bytes.
+    pub fn into_zeros(self, len: u64) -> std::io::Result<std::fs::File> {
+        drop(self.map);
+        self.file.set_len(0)?;
+        self.file.set_len(len)?;
+        Ok(self.file)
+    }
+
     /// As [`Self::replace_with`] for an ordered sequence of disjoint batches.
     pub fn replace_parts(
         mut self,
@@ -68,7 +77,13 @@ impl FinishedImage {
 /// holds the file's write count, so the owner must be joined (or dropped,
 /// which joins) before the output is reported complete: a build that then
 /// executes the output would otherwise see ETXTBSY.
-pub struct PendingUnmap(Option<std::thread::JoinHandle<()>>);
+pub struct PendingUnmap(Option<Running>);
+
+enum Running {
+    /// An unmap, done already where no thread could be made.
+    Unmap(bald_execution::threads::Join<'static, ()>),
+    Thread(std::thread::JoinHandle<()>),
+}
 
 impl PendingUnmap {
     /// Wait until the mapping is gone.
@@ -77,11 +92,13 @@ impl PendingUnmap {
     }
 
     fn wait(&mut self) {
-        if let Some(handle) = self.0.take() {
-            // The thread only issues advice and unmaps; a panic there leaves
-            // nothing to recover, and the mapping is gone either way.
-            let _ = handle.join();
-        }
+        // The thread only issues advice and unmaps; a panic there leaves
+        // nothing to recover, and the mapping is gone either way.
+        let _ = match self.0.take() {
+            Some(Running::Unmap(unmap)) => unmap.join(),
+            Some(Running::Thread(thread)) => thread.join(),
+            None => Ok(()),
+        };
     }
 }
 
@@ -91,10 +108,19 @@ impl Drop for PendingUnmap {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg_attr(not(target_os = "linux"), expect(unused_variables, reason = "only Linux discards ahead of the unmap"))]
 fn discard_owned(map: &MmapMut, start: usize, len: usize) {
     // SAFETY: both teardown paths own the whole mapping exclusively, with
     // no live byte views. The disjoint chunks are within its length.
+    #[cfg(target_os = "linux")]
+    let _ = unsafe { map.unchecked_advise_range(memmap2::UncheckedAdvice::DontNeed, start, len) };
+}
+
+#[cfg_attr(not(target_os = "linux"), expect(unused_variables, reason = "only Linux discards ahead of the unmap"))]
+fn discard_read_only(map: &Mmap, start: usize, len: usize) {
+    // SAFETY: the background teardown owns the whole mapping, of a shared
+    // file, with no live byte views; the chunks are within its length.
+    #[cfg(target_os = "linux")]
     let _ = unsafe { map.unchecked_advise_range(memmap2::UncheckedAdvice::DontNeed, start, len) };
 }
 
@@ -102,25 +128,30 @@ fn discard_owned(map: &MmapMut, start: usize, len: usize) {
 /// chunks first: each chunk holds the process's mmap lock only for reading,
 /// so another thread can map the finished file between chunks.
 pub fn discard_in_background(map: MmapMut) -> PendingUnmap {
+    unmap_in_background(map, |map| map.len(), discard_owned)
+}
+
+/// As [`discard_in_background`], for a mapping the finished output was read
+/// through. Left to exit, it would hold the output open: a relink right after
+/// could not take its lease, and would link in full instead of patching.
+pub fn unmap_read_only_in_background(map: Mmap) -> PendingUnmap {
+    unmap_in_background(map, |map| map.len(), discard_read_only)
+}
+
+fn unmap_in_background<T: Send + 'static>(map: T, len: fn(&T) -> usize, discard: fn(&T, usize, usize)) -> PendingUnmap {
     if bald_execution::embedded() {
         drop(map);
         return PendingUnmap(None);
     }
-    let handle = std::thread::spawn(move || {
-        #[cfg(target_os = "linux")]
-        {
-            const CHUNK: usize = 64 << 20;
-            let len = map.len();
-            let mut offset = 0;
-            while offset < len {
-                let bytes = CHUNK.min(len - offset);
-                discard_owned(&map, offset, bytes);
-                offset += bytes;
-            }
+    let unmap = bald_execution::threads::spawn(move || {
+        const CHUNK: usize = 64 << 20;
+        let len = len(&map);
+        for offset in (0..len).step_by(CHUNK) {
+            discard(&map, offset, CHUNK.min(len - offset));
         }
         drop(map);
     });
-    PendingUnmap(Some(handle))
+    PendingUnmap(Some(Running::Unmap(unmap)))
 }
 
 static DEFERRED: bald_par::Mutex<Vec<PendingUnmap>> = bald_par::Mutex::new(Vec::new());
@@ -135,7 +166,7 @@ pub fn defer_until_exit(pending: PendingUnmap) {
 /// Keep a teardown thread running until [`join_deferred`], as
 /// [`defer_until_exit`] does an unmap.
 pub fn defer_thread_until_exit(thread: std::thread::JoinHandle<()>) {
-    defer_until_exit(PendingUnmap(Some(thread)));
+    defer_until_exit(PendingUnmap(Some(Running::Thread(thread))));
 }
 
 /// Join `pending` now, or with [`defer`] leave it for [`join_deferred`].

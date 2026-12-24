@@ -7,7 +7,7 @@ use rayon::prelude::*;
 
 use bald_elf_abi::Sym;
 use bald_input_types::{InputSectionId, InputSymbolId, ObjectFile, SectionId};
-use bald_layout_merge_types::{FragMap, OutputSection};
+use bald_layout_merge_types::{FragMap, MergeFrag, OutputSection};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
 use bald_parallel_write::{prefetch_ahead, runs};
 use bald_resolve_types::Global;
@@ -146,13 +146,13 @@ where
 {
     const CCHUNK: usize = 4096;
     let len = if order.is_empty() { records.len() } else { order.len() };
-    let chunks = SymbolChunks::<_, _, CCHUNK> { records, order, local };
-    let counts: Vec<_> = par.into_iter(0..len.div_ceil(CCHUNK)).map(|c| chunks.count(c)).collect();
+    let chunks = SymbolChunks { records, order, local };
+    let counts: Vec<_> = par.into_iter(0..len.div_ceil(CCHUNK)).map(|c| chunks.count::<CCHUNK>(c)).collect();
     // Keep both groups in input order. A run yields the symbol and its origin
     // together, so an origin cannot be written to a different position.
     let offsets = symbol_starts(&counts);
     let n_locals = offsets[counts.len()];
-    let groups = par.into_iter(0..counts.len() * 2).map(|i| chunks.run(i, &counts, &split));
+    let groups = par.into_iter(0..counts.len() * 2).map(|i| chunks.run::<_, _, CCHUNK>(i, &counts, &split));
     let offset = |i: usize| offsets[i];
     let pairs = runs::ordered(groups, &offset);
     let (syms, origins) =
@@ -176,38 +176,29 @@ pub fn section_sym_value(
     }
     let (shndx, p) = match placed {
         Some((x, p)) => (x.index(), p),
-        _ => {
-            // Copied to a local: `sym` is a packed ELF record, so the field
-            // cannot be borrowed (which formatting would do).
-            let shndx = sym.st_shndx;
-            return Err(unsupported_section_index(shndx));
-        }
+        _ => return Err(unsupported_section_index(sym.st_shndx)),
     };
     if p.out_sec == MERGE_SEC {
         let fm = &merge[p.merge_map().index()];
-        // Every non-empty mergeable input starts with a fragment at offset
-        // zero. Section symbols name that offset, so answer the overwhelmingly
-        // common zero value directly and keep the fragment radix lazy until a
-        // caller actually needs an arbitrary offset.
+        let base = outsecs[fm.outsec.index()].addr;
+        // Every non-empty mergeable input starts with a fragment at offset zero, which section symbols
+        // name. Answer this common value directly: other offsets can need the lazy fragment radix.
         if sym.st_value == 0
             && let Some(f) = fm.first_fragment()
             && f.in_off == 0
             && f.len != 0
         {
-            return Ok(outsecs[fm.outsec].addr + f.out_off as u64);
+            return Ok(base + f.out_off as u64);
         }
-        // A named symbol can point inside a tiny merge section. A direct walk
-        // is cheaper than allocating a radix solely to choose between one or
-        // a handful of fragments.
+        // A named symbol can point inside a tiny merge section. A direct walk is cheaper than
+        // allocating a radix solely to choose between one or a handful of fragments.
         if bald_performance_policy::merge::PRODUCTION.direct_fragment_search(fm.fragment_count())
-            && let Some(f) = fm.fragments().iter().rev().find(|f| f.in_off as u64 <= sym.st_value)
+            && let Some((f, delta)) = last_fragment(fm.fragments(), sym.st_value)
+            && (delta < f.len as u64 || (delta == f.len as u64 && sym.st_value == obj.sections[shndx].sh_size))
         {
-            let delta = sym.st_value - f.in_off as u64;
-            if delta < f.len as u64 || (delta == f.len as u64 && sym.st_value == obj.sections[shndx].sh_size) {
-                return Ok(outsecs[fm.outsec].addr + f.out_off as u64 + delta);
-            }
+            return Ok(base + f.out_off as u64 + delta);
         }
-        return fm.map_addr(outsecs, sym.st_value);
+        return Ok(base + fm.map_offset(sym.st_value)?);
     }
     if p.out_sec == DROPPED || p.out_sec == EH_FRAME_SEC {
         return Err(discarded_section(obj, shndx));
@@ -224,41 +215,115 @@ pub fn section_sym_value(
     Ok(if obj.elf32 { value as u32 as u64 } else { value })
 }
 
+/// The last fragment that starts at or before `value`, and how far `value` lies past its start.
+fn last_fragment(frags: &[MergeFrag], value: u64) -> Option<(MergeFrag, u64)> {
+    let mut left = frags.len();
+    while left > 0 {
+        left -= 1;
+        let start = frags[left].in_off as u64;
+        if start <= value {
+            return Some((frags[left], value - start));
+        }
+    }
+    None
+}
+
 // Both passes must traverse exactly the same selected records.
-struct SymbolChunks<'a, T, L, const N: usize> {
+struct SymbolChunks<'a, T, L> {
     records: &'a [Option<T>],
     order: &'a [usize],
     local: L,
 }
 
-impl<T: Copy, L: Fn(&T) -> bool, const N: usize> SymbolChunks<'_, T, L, N> {
+impl<T: Copy, L: Fn(&T) -> bool> SymbolChunks<'_, T, L> {
+    /// The positions of chunk `c` of `N` positions.
     #[inline(always)]
-    fn entries(&self, c: usize) -> impl Iterator<Item = &T> {
+    fn positions<const N: usize>(&self, c: usize) -> std::ops::Range<usize> {
         let len = if self.order.is_empty() { self.records.len() } else { self.order.len() };
-        (c * N..((c + 1) * N).min(len))
-            .filter_map(move |p| self.records[if self.order.is_empty() { p } else { self.order[p] }].as_ref())
+        c * N..((c + 1) * N).min(len)
+    }
+
+    /// The record at position `p`, if it was not skipped.
+    #[inline(always)]
+    fn record(&self, p: usize) -> Option<&T> {
+        self.records[if self.order.is_empty() { p } else { self.order[p] }].as_ref()
+    }
+
+    /// How many records and how many local ones are at position `p`.
+    #[inline(always)]
+    fn tally(&self, p: usize) -> (usize, usize) {
+        match self.record(p) {
+            Some(row) => (1, usize::from((self.local)(row))),
+            None => (0, 0),
+        }
     }
 
     #[inline(always)]
-    fn count(&self, c: usize) -> (usize, usize) {
-        self.entries(c).fold((0, 0), |(present, locals), row| (present + 1, locals + usize::from((self.local)(row))))
+    fn count<const N: usize>(&self, c: usize) -> (usize, usize) {
+        let (mut present, mut locals) = (0, 0);
+        for p in self.positions::<N>(c) {
+            let (record, local) = self.tally(p);
+            present += record;
+            locals += local;
+        }
+        (present, locals)
+    }
+
+    /// The record at position `p`, if it is in the group `local` or `whole`
+    /// admits both groups.
+    #[inline(always)]
+    fn chosen(&self, p: usize, whole: bool, local: bool) -> Option<T> {
+        match self.record(p) {
+            Some(row) if whole || (self.local)(row) == local => Some(*row),
+            _ => None,
+        }
+    }
+
+    /// The next record of a run, moving `start` past it.
+    #[inline(always)]
+    fn take(&self, start: &mut usize, end: usize, whole: bool, local: bool) -> T {
+        while *start < end {
+            let p = *start;
+            *start += 1;
+            if let Some(row) = self.chosen(p, whole, local) {
+                return row;
+            }
+        }
+        panic!("symbol classification changed")
     }
 
     #[inline(always)]
-    fn run<S, O>(
+    fn run<S, O, const N: usize>(
         &self,
         i: usize,
         counts: &[(usize, usize)],
         split: impl Fn(T, bool) -> (S, O),
     ) -> impl ExactSizeIterator<Item = (S, O)> {
+        let Run { chunk, local, size, whole } = Run::of(i, counts);
+        let std::ops::Range { mut start, end } = self.positions::<N>(chunk);
+        (0..size).map(move |_| split(self.take(&mut start, end, whole, local), local))
+    }
+}
+
+/// One group of one chunk. The local groups of all chunks come first.
+struct Run {
+    chunk: usize,
+    local: bool,
+    size: usize,
+    /// All records of the chunk are in this group. Only mixed chunks need a
+    /// second classification. Empty runs do not read the source, and uniform
+    /// chunks only walk it once here.
+    whole: bool,
+}
+
+impl Run {
+    #[inline(always)]
+    fn of(i: usize, counts: &[(usize, usize)]) -> Self {
         let local = i < counts.len();
-        let c = if local { i } else { i - counts.len() };
-        let (present, locals) = counts[c];
+        let chunk = if local { i } else { i - counts.len() };
+        let (present, locals) = counts[chunk];
         let size = if local { locals } else { present - locals };
-        // Only mixed chunks need a second classification. Empty runs do
-        // not read the source, and uniform chunks only walk it once here.
-        let mut entries = self.entries(c).filter(move |row| size == present || (self.local)(row) == local);
-        (0..size).map(move |_| split(*entries.next().expect("symbol classification changed"), local))
+        Self { chunk, local, size, whole: size == present }
     }
 }
 
@@ -275,6 +340,3 @@ fn symbol_starts(counts: &[(usize, usize)]) -> Vec<usize> {
     }
     offsets
 }
-
-#[cfg(kani)]
-mod proofs;

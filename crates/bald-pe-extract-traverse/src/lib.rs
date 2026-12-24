@@ -393,10 +393,10 @@ pub fn extract<'a>(
             )?;
             PreparedWalk::Gnu(g, reads)
         } else {
-            let known = &*names;
             if *arm64ec {
-                bald_pe_library_index::index_ec_libraries(par, archives, library_indexes, |name| known.lookup(name));
+                bald_pe_library_index::index_ec_libraries(par, archives, library_indexes, names);
             } else {
+                let known = &*names;
                 bald_pe_library_index::index_libraries(par, archives, library_indexes, exports.i386, |name| {
                     known.lookup(name)
                 });
@@ -419,16 +419,25 @@ pub fn extract<'a>(
                     parsed
                 })
                 .collect();
-            // LTO output stands in for bitcode read in place, so it defines
-            // nothing ahead; weak names apply only where they are read.
+            // LTO output defines what bitcode defined before its members were
+            // chosen: one output's reference to a name another defines (a
+            // regular LTO module's, to an inline function a ThinLTO module
+            // keeps) fetches nothing. Weak names apply only where they are read.
             let lto_output: Vec<bool> = (0..eager_count).map(|i| lto.is_generated(datas[slots[i]])).collect();
             let weak: rustc_hash::FxHashSet<usize> = (0..eager_count)
                 .filter(|&i| lto_output[i])
                 .flat_map(|i| summaries[i].weak_ids.get().into_iter().flatten().copied())
                 .chain(weak_defined.iter().copied())
                 .collect();
+            // An import an earlier pass loaded is loaded again: were its
+            // names defined ahead, an ARM64EC one's `f` would keep its
+            // library from offering `#f`.
+            let loaded: rustc_hash::FxHashSet<usize> =
+                (import_ids[eager_imports.len()..].iter()).flat_map(|&(public, slot)| [public, slot]).collect();
+            let ahead = |id: &usize| !archive_claims.contains(id) && !weak.contains(id) && !loaded.contains(id);
             let defined: Vec<usize> = (eager.defined.iter().copied())
-                .filter(|id| !archive_claims.contains(id) && !weak.contains(id))
+                .filter(ahead)
+                .chain((0..eager_count).filter(|&i| lto_output[i]).flat_map(|i| summaries[i].defined.iter().copied()))
                 .chain(retained.iter().flat_map(|(_, parsed)| {
                     let symbols = &parsed.symbols;
                     symbols.defined.iter().chain(symbols.additional_defined()).copied()

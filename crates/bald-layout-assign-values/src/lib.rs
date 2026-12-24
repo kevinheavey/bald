@@ -58,6 +58,10 @@ pub struct GlobalResolveContext<'a, 'link> {
     linker_aliases: &'a [(&'a [u8], &'a [u8])],
     start_stop_renamed: &'a [(&'a [u8], &'a [u8])],
     alias_targets: FxHashMap<&'a [u8], (u64, u8)>,
+    /// Where each alias chain ends: at a script symbol, for a value, or at
+    /// an alias target, for a type.
+    value_ends: FxHashMap<&'a [u8], &'a [u8]>,
+    type_ends: FxHashMap<&'a [u8], &'a [u8]>,
     headers: bald_elf_reserved_symbols::headers::Policy,
     script_metadata: Option<Box<FxHashMap<GlobalId, (u8, u64)>>>,
     script_thumb: Option<Box<FxHashSet<GlobalId>>>,
@@ -128,6 +132,8 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             linker_aliases: policy.linker_aliases,
             start_stop_renamed: policy.start_stop_renamed,
             alias_targets: FxHashMap::default(),
+            value_ends: FxHashMap::default(),
+            type_ends: FxHashMap::default(),
             files,
             layout,
             symbols,
@@ -143,6 +149,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         resolution: &Resolution<'link>,
         bulk: Option<&[CopyRelocation]>,
     ) -> Result<()> {
+        self.value_ends = bald_layout_symbol_range::alias_ends(self.linker_aliases, |name| {
+            self.symbols.script_syms.contains_key(name)
+        });
         for &(_, target) in self.linker_aliases {
             let Some(index) = resolution.lookup_idx(target) else {
                 continue;
@@ -181,22 +190,15 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             (self.alias_targets).insert(target, (copy_value.resolved_value(), sym_type));
         }
+        if !self.alias_targets.is_empty() {
+            self.type_ends =
+                bald_layout_symbol_range::alias_ends(self.linker_aliases, |name| self.alias_targets.contains_key(name));
+        }
         Ok(())
     }
-    fn alias_type<'n>(&self, mut name: &'n [u8]) -> u8
-    where
-        'a: 'n,
-    {
-        for _ in 0..=self.linker_aliases.len() {
-            if let Some(&(_, sym_type)) = self.alias_targets.get(name) {
-                return sym_type;
-            }
-            match self.linker_aliases.iter().find(|(alias, _)| *alias == name) {
-                Some(&(_, target)) => name = target,
-                None => break,
-            }
-        }
-        STT_NOTYPE
+    fn alias_type(&self, name: &[u8]) -> u8 {
+        let end = self.type_ends.get(name).copied().unwrap_or(name);
+        self.alias_targets.get(end).map_or(STT_NOTYPE, |&(_, sym_type)| sym_type)
     }
     fn linker_value(&self, mut name: &'a [u8]) -> Result<u64> {
         if let Some(at) = name.iter().position(|&byte| byte == b'@') {
@@ -205,18 +207,13 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             name = &name[..at];
         }
-        for _ in 0..=self.linker_aliases.len() {
-            if let Some(&value) = self.symbols.script_syms.get(name) {
-                anyhow::ensure!(
-                    !(self.lld && name == b"_GLOBAL_OFFSET_TABLE_"),
-                    "cannot redefine linker defined symbol '_GLOBAL_OFFSET_TABLE_'"
-                );
-                return Ok(value);
-            }
-            match self.linker_aliases.iter().find(|(alias, _)| *alias == name) {
-                Some(&(_, target)) => name = target,
-                None => break,
-            }
+        name = self.value_ends.get(name).copied().unwrap_or(name);
+        if let Some(&value) = self.symbols.script_syms.get(name) {
+            anyhow::ensure!(
+                !(self.lld && name == b"_GLOBAL_OFFSET_TABLE_"),
+                "cannot redefine linker defined symbol '_GLOBAL_OFFSET_TABLE_'"
+            );
+            return Ok(value);
         }
         if let Some(&(value, _)) = self.alias_targets.get(name) {
             return Ok(value);
@@ -346,11 +343,11 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             &self.layout.sections.outsecs,
             &self.symbols.by_name,
             name,
-            // ld.lld defines a missing array's bounds at the start of .text,
-            // within reach of PC-relative references, else at the headers.
+            // ld.lld puts a missing array's bounds at .text, in PC-relative reach, else at the headers.
             match self.symbols.by_name.get(b".text".as_slice()) {
                 Some(text) if self.lld => self.layout.sections.outsecs[*text].addr,
                 _ if self.lld => self.headers.address.unwrap_or(self.layout.image.base),
+                _ if name == b".data" => self.prep.data_start,
                 _ => self.layout.image.base,
             },
             self.gnu_arrays.then_some((self.prep.image_end, self.prep.empty_statement_dots[0])),
@@ -369,6 +366,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     }
     pub fn layout(&self) -> &'a PreparedLayout<'link> {
         self.layout
+    }
+    /// Whether undefined symbols can count on `.dynsym`: a GNU script may discard it.
+    fn has_dynsym(&self, info: &bald_layout_types::DynInfo) -> bool {
+        self.lld
+            || self.prep.emit_relocs
+            || self.layout.sections.outsecs[info.layout.dynsym_sec].sh_type == bald_elf_types::SHT_DYNSYM
     }
     fn unused_discarded_copy(&self, index: usize, global: &Global<'_>) -> bool {
         let ordinary = matches!(global.strong_ref(), None | Some(StrongReference::File(_)));
@@ -631,18 +634,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     return self.resolve_general(global_index, (global, assigned));
                 }
                 *assigned = SymbolValue::ZERO;
+                // GNU ld lists one only when an output .dynsym imports it.
+                let dynamic = self.layout.dyn_info.as_ref().filter(|info| self.has_dynsym(info));
+                let imported = dynamic.is_some_and(|info| info.metadata.dynsym_map.get(id).is_some());
                 // TLS-use bits record ordinary declarations too; a pure -u
                 // root has neither that input provenance nor a lost copy.
-                if (!self.lld
-                    && !self.shared
-                    && global.strong_ref().is_none()
-                    // GNU ld lists one in a static executable never, and in
-                    // a non-PIE dynamic one only when .dynsym imports it.
-                    && self.layout.dyn_info.as_ref().is_none_or(|info| {
-                        info.layout.dt_flags_1 & bald_elf_types::DF_1_PIE == 0
-                            && info.metadata.dynsym_map.get(GlobalId::from_usize_unchecked(global_index)).is_none()
-                    })
-                    && !self.prep.emit_relocs)
+                if (!self.lld && global.strong_ref().is_none() && !imported && !self.prep.emit_relocs)
                     || (!self.lld
                         && global.strong_ref().is_some()
                         && (global.strong_ref() != Some(StrongReference::Forced)
@@ -710,8 +707,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 if let Some(dynamic) = &self.layout.dyn_info {
                     let global_id = GlobalId::from_usize_unchecked(global_index);
                     listed = (!self.lld && global.strong_ref() == Some(StrongReference::Forced))
-                        || dynamic.metadata.dynsym_map.get(global_id).is_some()
-                        || self.relocation_needed.get(global_index).copied() == Some(true);
+                        || self.has_dynsym(dynamic)
+                            && (dynamic.metadata.dynsym_map.get(global_id).is_some()
+                                || self.relocation_needed.get(global_index).copied() == Some(true));
                     if let Some(address) = dynamic.plt_addr(outsecs, global_id) {
                         canonical = !dynamic.metadata.shared && dynamic.metadata.canonical_plts.contains(&global_id);
                         if canonical

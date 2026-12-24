@@ -13,3 +13,11 @@ fn gnu_toc_sort_is_enabled_by_default_and_the_last_option_wins() {
         assert_eq!(args.elf.layout.control.no_toc_sort, disabled);
     }
 }
+
+#[test]
+fn gnu_no_multi_toc_keeps_one_toc() {
+    for (flags, one) in [(vec!["input.o"], false), (vec!["--no-multi-toc", "input.o"], true)] {
+        let ControlFlow::Continue(args) = crate::support::driver("ld", flags).unwrap() else { panic!("no link") };
+        assert_eq!(args.elf.layout.control.no_multi_toc, one);
+    }
+}

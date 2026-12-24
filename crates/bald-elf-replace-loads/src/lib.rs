@@ -42,7 +42,7 @@ pub fn stands<'a>(
     // named anything.
     let named = |c: &Changed<'_>| {
         let recorded = |entry: &bald_input_cache_format::EntryView<'_>| {
-            entry.meta.iter().any(|meta| meta.len as usize == name.len() && meta.h == hash)
+            entry.meta().iter().any(|meta| meta.len as usize == name.len() && meta.h == hash)
         };
         c.old.globals.contains_key(name)
             || match placed(&c.key) {

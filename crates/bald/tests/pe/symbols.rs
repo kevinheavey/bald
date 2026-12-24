@@ -151,7 +151,7 @@ fn absolute_definitions_take_precedence_over_fallback_aliases() {
 
 #[test]
 fn include_accepts_fallback_aliases_to_absolute_symbols() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for weak in [false, true] {
         for value in [0, 42] {
             let alias = if weak { ".weak chosen\n.set chosen, fallback\n" } else { "" };

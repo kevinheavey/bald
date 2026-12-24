@@ -31,6 +31,14 @@ pub fn shape(object: &MachoObject<'_>, mut active: impl FnMut(&[u8]) -> bool) ->
     if found { hash.finish().max(1) } else { 0 }
 }
 
+/// The names `object` declares tentatively, sorted.
+pub fn declared(object: &MachoObject<'_>) -> Vec<String> {
+    let declared = object.symbols.iter().filter(|symbol| !symbol.is_stab() && symbol.is_common());
+    let mut names: Vec<_> = declared.map(|symbol| bald_macho_names::lossy_string(object.sym_name(symbol))).collect();
+    names.sort_unstable();
+    names
+}
+
 fn local_absolute(symbol: &Nlist64) -> bool {
     symbol.is_absolute() && !symbol.is_ext() && !symbol.is_stab()
 }

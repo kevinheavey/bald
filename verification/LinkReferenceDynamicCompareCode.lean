@@ -1,4 +1,4 @@
-import LinkReferenceDynamicIndependent
+import LinkReferenceDynamicCompareGot
 
 /-! Compare functions reached from the same ET_REL caller when the
 providers have also been relinked. Compare the exact visible definition
@@ -53,8 +53,6 @@ def locate (os : List Dso) (s : Relr.Dynamic.Symbol) :
         throw "short function read"
     throw "expected a sized function definition"
 
-def fields (j : Job) := (j.fixups.indirect.map Access.offset) ++ j.calls.map Reference.offset
-
 /-- The program's own code: where it is, and the calls and loads through the PLT and GOT that
 its inputs ask for. It says nothing about how the files were made. -/
 class Caller (src : Source) (files : List Source) where
@@ -66,23 +64,6 @@ class Caller (src : Source) (files : List Source) where
   entry : Except String (Nat × Nat)
   /-- Whether the operand belongs to a call instruction of this position and size. -/
   calls : (pc size : Nat) → Op → Bool
-
-def atCall (pc size : Nat) : Operand → Bool
-  | .inl a => match a.operand with
-    | .call => size == 6 && a.offset == pc+2
-    | _ => false
-  | .inr r => size == 5 && r.offset == pc+1
-
-instance (j : Job) (b : ByteArray) : Caller (j.root b) j.libraries where
-  Op := Operand
-  operands := Compare.operands j
-  locate o code := callerAt j o code (fields j)
-  decode o code base op := Compare.decode j o code base op
-  entry := do
-    let some (_,start) := j.startup | throw "expected a PIE entry point"
-    let some p := j.pieces.find? (·.label == ".text") | throw "missing caller"
-    return (p.content.length,start)
-  calls := atCall
 
 variable {src : Source} {files : List Source} [c : Caller src files]
 
@@ -106,20 +87,5 @@ structure Twin {src dst : Source} {files others : List Source} [Caller src files
   values : List Function
   first : observe left = .ok values
   second : observe right = .ok values
-
-structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile)
-    extends Independent j b libs where
-  values : List Function
-  lean : observe left = .ok values
-  alternate : observe right = .ok values
-
-def compare (j : Job) (other : ByteArray) (libs : List InputFile) :
-    Except String (Agreement j other libs) := do
-  let pair ← independent j other libs
-  match l : observe pair.left, r : observe pair.right with
-  | .error e,_ | _,.error e => throw e
-  | .ok xs,.ok ys =>
-    if eq : xs = ys then return ⟨pair,xs,l,eq.symm ▸ r⟩
-    throw "selected functions differ"
 
 end LinkReference.Dynamic.Compare.Code

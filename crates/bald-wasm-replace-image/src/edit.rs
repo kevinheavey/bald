@@ -174,8 +174,14 @@ pub fn append_data(
     }
     let mut tail = Vec::new();
     for (address, contents) in segments {
-        tail.extend([0, 0x41]);
-        super::I32Const::address(*address).write_leb(&mut tail);
+        // The offset is an `i64.const` in a memory with 64-bit addresses.
+        if image.memory64 {
+            tail.extend([0, 0x42]);
+            bald_binary_write::write_sleb128(&mut tail, *address as i64);
+        } else {
+            tail.extend([0, 0x41]);
+            super::I32Const::address(*address).write_leb(&mut tail);
+        }
         tail.push(0x0b);
         leb(&mut tail, contents.len() as u64);
         tail.extend(contents);

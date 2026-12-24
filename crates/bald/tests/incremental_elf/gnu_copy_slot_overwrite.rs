@@ -10,7 +10,7 @@ use std::process::Command;
 
 #[test]
 fn relinking_over_an_output_with_a_copy_slot_past_its_end_works() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.obj("a.c", "int a8k __attribute__((aligned(8192))) = 10;\n", &["-fPIC"]);
     let library = t.path("liba.so");
     Command::new(bald_executable())

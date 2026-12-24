@@ -8,7 +8,7 @@ use std::process::Command;
 
 #[test]
 fn retain_symbols_file_matches_complete_local_names() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "locals.s",
         ".text\n.globl _start, drop_global\n\

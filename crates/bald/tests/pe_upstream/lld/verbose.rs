@@ -73,8 +73,8 @@ fn verbose_reports_what_folding_covers() {
     let Some(mut test) = Case::start("COFF/icf-executable.s", &["x86"], &[]) else { return };
     test.exec(&["llvm-mc", "-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
     let log = report(&mut test, &["-entry:main", "%t.obj", "-out:%t.exe", "-verbose"]);
-    // Its leader is local; Bald names the section by its external symbol.
-    assert_line(&log, "bald: selected section ", ":(.text) defining main");
+    // Its leader is local, and names it as in lld-link.
+    assert_line(&log, "bald: selected section ", ":(.text) defining internal");
     assert_line(&log, "bald:   removing identical section ", ":(.text) defining f2");
 
     let Some(mut test) = Case::start("COFF/icf-local.test", &[], &[]) else { return };

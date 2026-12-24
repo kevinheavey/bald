@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
 fn ldconfig() -> Option<Command> {
     let binary = ["/usr/sbin/ldconfig", "/sbin/ldconfig"].into_iter().find(|file| Path::new(file).is_file());
     if binary.is_none() {
-        eprintln!("skipping ldconfig case: ldconfig unavailable");
+        eprintln!("skipping: ldconfig case: ldconfig unavailable");
     }
     binary.map(|file| {
         let mut command = Command::new(file);
@@ -83,7 +83,7 @@ fn tst_ldconfig_x() {
 fn tst_ldconfig_p() {
     let Some(mut cmd) = ldconfig() else { return };
     let cache = "/etc/ld.so.cache";
-    skip_unless!(Path::new(cache).is_file(), "skipping ldconfig -p: system cache unavailable");
+    skip_unless!(Path::new(cache).is_file(), "skipping: ldconfig -p: system cache unavailable");
     let out = cmd.args(["-p", "-C", cache]).checked_as("print system cache");
     let listing = String::from_utf8(out.stdout).unwrap();
     let mut lines = listing.lines();
@@ -145,7 +145,7 @@ impl Root {
                     || stderr.contains("cannot change root")
             })
         {
-            eprintln!("skipping loader cache case: unprivileged chroot unavailable");
+            eprintln!("skipping: loader cache case: unprivileged chroot unavailable");
             return None;
         }
         assert_eq!(Self::check(probe), "missing");
@@ -343,7 +343,7 @@ int main(int argc, char **argv) {
 fn tst_dlopen_tlsmodid_container() {
     let Some(mut root) = Root::new() else { return };
     let tool = Path::new("/usr/bin/iconv");
-    skip_unless!(tool.is_file(), "skipping container TLS module ID check: iconv unavailable");
+    skip_unless!(tool.is_file(), "skipping: container TLS module ID check: iconv unavailable");
     fs::copy(tool, root.root.join("iconv")).unwrap();
     root_program(
         &mut root,
@@ -401,10 +401,10 @@ fn tst_preload_pthread_libc() {
 
 #[test]
 fn tst_pldd() {
-    skip_unless!(Path::new("/usr/bin/pldd").is_file(), "skipping pldd case: pldd unavailable");
+    skip_unless!(Path::new("/usr/bin/pldd").is_file(), "skipping: pldd case: pldd unavailable");
     let scope = fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").unwrap_or_default();
     if matches!(scope.trim().parse::<u8>(), Ok(2..)) {
-        eprintln!("skipping pldd case: ptrace of a child is disabled");
+        eprintln!("skipping: pldd case: ptrace of a child is disabled");
         return;
     }
     let mut t = TestDir::new();
@@ -450,7 +450,7 @@ int main(void) {
     let out = Command::new("timeout").arg("20s").arg(executable).env_clear().output().unwrap();
     let diagnostic = String::from_utf8_lossy(&out.stderr);
     if !out.status.success() && diagnostic.contains("Operation not permitted") {
-        eprintln!("skipping pldd case: ptrace of the test child unavailable");
+        eprintln!("skipping: pldd case: ptrace of the test child unavailable");
         return;
     }
     assert!(out.status.success(), "pldd: {diagnostic}");

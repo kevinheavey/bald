@@ -71,9 +71,9 @@ pub struct Image<'a> {
     /// dynamically): `globals` then answers for those too.
     localized: Option<Localized<'a>>,
     /// The names of functions patches have moved, each with its pinned
-    /// address, where a jump to its body is. `.symtab` names the body;
-    /// `globals` answers with the address everything refers to.
-    pub pinned: FxHashMap<Vec<u8>, u64>,
+    /// address, where a jump to its body is, and the body's. `.symtab` and
+    /// pointers name the body; `globals` answers with the address calls do.
+    pub pinned: FxHashMap<Vec<u8>, (u64, u64)>,
     imported: RaceOnce<FxHashSet<&'a [u8]>>,
     /// What the image's link folded, if it folded identical sections.
     pub folds: Option<std::sync::Arc<bald_elf_replace_folds::Folds>>,
@@ -301,7 +301,7 @@ impl<'a> Image<'a> {
         self.add_folded(names, &mut found);
         self.add_localized(par, names, &mut found);
         for (name, symbol) in found.iter_mut().filter(|_| !self.pinned.is_empty()) {
-            if let (Some(symbol), Some(&address)) = (symbol.as_mut(), self.pinned.get(name)) {
+            if let (Some(symbol), Some(&(address, _))) = (symbol.as_mut(), self.pinned.get(name)) {
                 symbol.value = address;
             }
         }
@@ -500,15 +500,15 @@ impl<'a> Image<'a> {
         };
         let count = symbols.len() / bald_elf_replace_elf::SYMBOL_SIZE;
         // By the table the loader reads, where the image has one: each
-        // definition by its name, and the imports among the entries before
-        // the first that table hashes. A shared library's exports are a
-        // hundred thousand, and a patch asks this half a dozen times.
+        // definition by its name, as an import with a canonical linkage
+        // entry, and other imports before the first that table hashes. A
+        // library exports a hundred thousand; a patch asks this often.
         let hash = self.elf.find(b".gnu.hash").and_then(|index| self.elf.bytes(index));
-        let quick: Option<Vec<usize>> = hash.and_then(|hash| match DEFINED {
-            true => (names.iter().map(|name| bald_elf_replace_elf::hashed(hash, symbols, strings, name).ok()))
-                .collect::<Option<Vec<_>>>()
-                .map(|found| found.into_iter().flatten().collect()),
-            false => bald_elf_replace_elf::u32_at(hash, 4).map(|first| (1..count.min(first as usize)).collect()),
+        let quick: Option<Vec<usize>> = hash.and_then(|hash| {
+            let first = if DEFINED { 1 } else { bald_elf_replace_elf::u32_at(hash, 4)? as usize };
+            let hashed = names.iter().filter(|_| DEFINED || !self.pie);
+            let named = hashed.map(|name| bald_elf_replace_elf::hashed(hash, symbols, strings, name).ok());
+            Some((1..count.min(first)).chain(named.collect::<Option<Vec<_>>>()?.into_iter().flatten()).collect())
         });
         let mut by_index = FxHashMap::default();
         for index in quick.unwrap_or_else(|| (1..count).collect()) {

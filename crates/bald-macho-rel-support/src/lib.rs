@@ -98,10 +98,11 @@ fn stab<const N_DESC: u16>(n_type: u8, n_strx: u32, n_sect: u8, n_value: u64) ->
 /// Append a debug map, as ld64 does: stabs name each ORIGINAL object
 /// (`N_OSO`) and its source (`N_SO`), with an `N_FUN` pair per function
 /// giving where it landed HERE, for `dsymutil` to follow back to the objects'
-/// DWARF. An input with stabs but no DWARF (an ld64 -r output) has its own
-/// map carried over, moved to the new addresses (`translate` maps an input
-/// address of object `oi`). They go first in the table, where ld64 puts them,
-/// since stabs count as local symbols.
+/// DWARF. An input with stabs (a -r output) has its own map carried over,
+/// moved to the new addresses (`translate` maps an input address of object
+/// `oi`), as the final link does: a map to that input would confuse equal
+/// names of static functions. They go first in the table, where ld64 puts
+/// them, since stabs count as local symbols.
 pub fn append_debug_map(
     objects: &[MachoObject],
     strtab: &mut Strtab,
@@ -111,10 +112,11 @@ pub fn append_debug_map(
 ) -> Result<()> {
     let mut oso_paths = bald_macho_debug::OsoPathResolver::default();
     for (oi, obj) in objects.iter().enumerate() {
+        if obj.symbols.iter().any(Nlist64::is_stab) {
+            forward_stabs(obj, strtab, syms, |value| translate(oi, value))?;
+            continue;
+        }
         if !obj.sections.iter().any(|s| s.in_segment(bald_macho_types::Segment::Dwarf)) {
-            if obj.symbols.iter().any(Nlist64::is_stab) {
-                forward_stabs(obj, strtab, syms, |value| translate(oi, value))?;
-            }
             continue;
         }
         // Where the compile unit says it came from; the object's own path is
@@ -136,7 +138,7 @@ pub fn append_debug_map(
         // ld64 uses to detect a stale object; 0 disables that check, which is
         // what keeps the output reproducible.
         let oso =
-            oso_paths.resolve(&obj.name).with_context(|| format!("cannot resolve debug object path {}", obj.name))?;
+            oso_paths.resolve_object(obj).with_context(|| format!("cannot resolve debug object path {}", obj.name))?;
         syms.push(stab::<1>(N_OSO, strtab.intern(&oso)?, obj.cpusubtype as u8, oso_paths.timestamp(&obj.name, obj)?));
 
         // One entry per defined symbol, mapping it to where it landed. A

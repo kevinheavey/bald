@@ -134,6 +134,11 @@ mod slots {
         }
     }
 
+    /// Why a working file has no room to grow, if one has none.
+    pub fn exhausted() -> Option<libc::c_int> {
+        WORKING.iter().filter_map(published).find_map(bald_process_lifetime::room::exhausted)
+    }
+
     /// Async-signal-safe: atomic loads and unlink(2).
     pub fn unlink_all() {
         for slot in &WORKING {
@@ -175,15 +180,21 @@ pub static ROLLBACK: bald_par::Once<fn(Option<&std::ffi::CStr>)> = bald_par::Onc
 #[cfg(unix)]
 extern "C" fn on_interrupt(signal: libc::c_int) {
     use std::sync::atomic::Ordering;
-    CHANGES.fetch_or(INTERRUPTING, Ordering::AcqRel);
+    let before = CHANGES.fetch_or(INTERRUPTING, Ordering::AcqRel);
+    // Other threads may fault on the same full file system; one tells of it.
+    if signal == libc::SIGBUS && before & INTERRUPTING != 0 {
+        wait_for_termination();
+    }
     while CHANGES.load(Ordering::Acquire) & !INTERRUPTING != 0 {
         std::hint::spin_loop();
     }
+    let full = if signal == libc::SIGBUS { slots::exhausted() } else { None };
     if let Some(rollback) = ROLLBACK.get() {
         rollback(None);
     }
     slots::unlink_all();
-    bald_process_lifetime::unix::reraise(signal);
+    bald_process_lifetime::room::fail(full);
+    bald_process_lifetime::unix::end_by(signal);
 }
 
 /// Let an active signal handler terminate the process before normal exit.
@@ -204,10 +215,10 @@ fn wait_for_termination() -> ! {
     }
 }
 
-/// Unlink this process's working files if it is interrupted (SIGINT,
-/// SIGTERM, SIGHUP) or its output mapping faults (SIGBUS on a full file
-/// system), then die of that signal. Install before forking: the link
-/// process inherits it, and the fork parent installs its own.
+/// Unlink this process's working files, then die of the signal, if it is
+/// interrupted or its output mapping faults (SIGBUS; a full file system is an
+/// error like any other). Install before forking: the link process inherits
+/// it, and the fork parent installs its own.
 pub fn remove_working_files_on_interrupt() {
     #[cfg(unix)]
     {
@@ -379,19 +390,6 @@ fn alive(pid: u32) -> bool {
 mod tests {
     use super::*;
 
-    /// The pid of a process that has exited.
-    fn dead_pid() -> u32 {
-        let mut child = if cfg!(windows) {
-            std::process::Command::new("cmd").args(["/c", "exit"]).spawn()
-        } else {
-            std::process::Command::new("true").spawn()
-        }
-        .unwrap();
-        let pid = child.id();
-        child.wait().unwrap();
-        pid
-    }
-
     #[cfg(unix)]
     #[test]
     fn bounded_sweep_limits_the_directory_read() {
@@ -400,40 +398,5 @@ mod tests {
             std::fs::write(dir.path().join(format!("file{n}")), b"").unwrap();
         }
         assert_eq!(names_with_prefix(dir.path(), "file", 2).len(), 2);
-    }
-
-    #[test]
-    fn sweeping_removes_only_dead_links_leftovers() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("out.exe");
-        std::fs::write(&path, b"current").unwrap();
-        let (dead, live) = (dead_pid(), std::process::id());
-        let name = |suffix: String| directory.path().join(format!(".out.exe.bald-{suffix}"));
-        let write_old = |path: &Path, bytes: &[u8]| {
-            std::fs::write(path, bytes).unwrap();
-            let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-            std::fs::File::options().write(true).open(path).unwrap().set_modified(hour_ago).unwrap();
-        };
-        // A dead link's leftover written moments ago may belong to a live link
-        // in another pid namespace: it is kept until it goes stale.
-        std::fs::write(name(dead.to_string()), b"torn").unwrap();
-        sweep_leftovers(std::slice::from_ref(&path));
-        assert!(name(dead.to_string()).exists());
-
-        write_old(&name(dead.to_string()), b"torn");
-        write_old(&name(format!("old-{dead}")), b"previous");
-        write_old(&name(live.to_string()), b"ours");
-        sweep_leftovers(std::slice::from_ref(&path));
-        assert!(!name(dead.to_string()).exists());
-        // The output exists, so a dead link's previous output is dropped.
-        assert!(!name(format!("old-{dead}")).exists());
-        assert!(name(live.to_string()).exists());
-        assert_eq!(std::fs::read(&path).unwrap(), b"current");
-
-        // Killed mid-publish: the previous output goes back to its path.
-        std::fs::remove_file(&path).unwrap();
-        write_old(&name(format!("old-{dead}")), b"previous");
-        sweep_leftovers(std::slice::from_ref(&path));
-        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
     }
 }

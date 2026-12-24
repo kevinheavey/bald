@@ -1,0 +1,24 @@
+[package]
+name = "bald-resolve-walk"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-undefined-references.workspace = true
+bald-args-diagnostics.workspace = true
+bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-resolve-binding.workspace = true
+bald-resolve-occ.workspace = true
+bald-resolve-names.workspace = true
+bald-resolve-shard-state.workspace = true
+bald-resolve-types.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

@@ -1,8 +1,8 @@
 use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE, SHF_EXECINSTR, SHF_GROUP, SHF_TLS, SHF_WRITE, SHT_NOTE, SHT_PROGBITS};
-use bald_gnu_section_policy::array_type;
+use bald_gnu_section_policy::{array_type, nonallocated_output_type};
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_section_init::{compatible, empty_section, same_class};
+use bald_layout_section_init::{compatible, empty_section, lld, same_class};
 use bald_script_claim::Claim;
 use bald_script_expr::{AssignId, DataCommandId};
 use rustc_hash::FxHashMap;
@@ -332,6 +332,13 @@ pub struct ReplayOut {
 }
 /// Output-name bindings used by binning and script expressions.
 pub type SectionNames = hashbrown::HashMap<Box<[u8]>, OutputSectionId, rustc_hash::FxBuildHasher>;
+/// The flags that a section starts with when its first input names it.
+const NAMED_FLAGS: u64 = SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR | SHF_TLS | SHF_EXCLUDE | 0x1000_0000;
+/// What a name is bound to, after binding it to `added` if it was free.
+#[inline(always)]
+fn bound_or(names: &mut SectionNames, name: &[u8], added: OutputSectionId) -> OutputSectionId {
+    *names.entry_ref(name).or_insert(added)
+}
 #[derive(Clone, Default)]
 pub struct OutSecs {
     /// Appended GNU descriptions have identities separate from default outputs.
@@ -391,13 +398,11 @@ impl OutSecs {
     }
     /// Keep COMDAT output members distinct under -r, retaining SHF_GROUP.
     pub fn add_unique(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
-        self.secs.push(empty_section(
-            name,
-            flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR | SHF_TLS | SHF_EXCLUDE | 0x1000_0000 | SHF_GROUP),
-            sh_type,
-        ));
-        self.secs.last_mut().unwrap().inputs.set_unique();
-        OutputSectionId::from_usize_unchecked(self.secs.len() - 1)
+        let id = OutputSectionId::from_usize_unchecked(self.secs.len());
+        let mut section = empty_section(name, flags & (NAMED_FLAGS | SHF_GROUP), sh_type);
+        section.inputs.set_unique();
+        self.secs.push(section);
+        id
     }
     /// Another output section of `name` (SHF_LINK_ORDER sections under -r,
     /// one per section they describe): the first takes the name binding.
@@ -417,7 +422,41 @@ impl OutSecs {
         if self.append_descriptions {
             return self.get_default_sec(name, flags, sh_type);
         }
-        self.get_or_add::<false>(name, flags, sh_type, lld)
+        if lld {
+            return self.get_lld_sec(name, flags, sh_type);
+        }
+        self.get_or_add::<false>(name, flags, sh_type)
+    }
+    /// LLD keeps one output section per name, whose type gives way to
+    /// PROGBITS when its inputs' types differ.
+    #[inline(always)]
+    fn get_lld_sec(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
+        // Ordinary tables favor read-only hits; wide tables amortize entries.
+        if self.by_name.len() < 256
+            && let Some(index) = self.primary_section(name)
+            && lld::first(&mut self.secs[index.index()], sh_type)
+        {
+            return index;
+        }
+        self.add_lld_sec(name, flags, sh_type)
+    }
+    #[inline(always)]
+    fn add_lld_sec(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
+        let (index, added) = self.bound_or_added(name, flags, sh_type);
+        if !added {
+            lld::later(&mut self.secs[index.index()], sh_type);
+        }
+        index
+    }
+    /// The section bound to this name, and whether this had to add it.
+    #[inline(always)]
+    fn bound_or_added(&mut self, name: &[u8], flags: u64, sh_type: u32) -> (OutputSectionId, bool) {
+        let added = OutputSectionId::from_usize_unchecked(self.secs.len());
+        let index = bound_or(&mut self.by_name, name, added);
+        if index == added {
+            self.secs.push(empty_section(name, flags & NAMED_FLAGS, sh_type));
+        }
+        (index, index == added)
     }
     #[inline(always)]
     pub fn get_default_sec(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
@@ -431,52 +470,33 @@ impl OutSecs {
             *self.by_name.get_mut(name).unwrap() = index;
             return index;
         }
-        self.get_or_add::<true>(name, flags, sh_type, false)
+        self.get_or_add::<true>(name, flags, sh_type)
     }
     #[inline(always)]
-    fn get_or_add<const DEFAULT: bool>(&mut self, name: &[u8], flags: u64, sh_type: u32, lld: bool) -> OutputSectionId {
+    fn get_or_add<const DEFAULT: bool>(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
         // Legacy .ctors folded into .init_array inherit its array type.
-        let sh_type = if lld { sh_type } else { array_type(name, sh_type) };
+        let sh_type = array_type(name, sh_type);
         // Ordinary tables favor read-only hits; wide tables amortize entries.
         if self.by_name.len() < 256
             && let Some(index) = self.primary_section(name)
-            && (self.secs[index].script_index().is_some()
-                || if lld {
-                    (self.secs[index].sh_type == SHT_NOTE) == (sh_type == SHT_NOTE)
-                } else {
-                    compatible(self.secs[index].flags, self.secs[index].sh_type, flags, sh_type)
-                        || DEFAULT && bald_layout_section_init::default_statement(name)
-                })
+            && (self.secs[index.index()].script_index().is_some()
+                || compatible(self.secs[index.index()].flags, self.secs[index.index()].sh_type, flags, sh_type)
+                || DEFAULT && bald_layout_section_init::default_statement(name))
         {
-            if lld && self.secs[index].script_index().is_none() && self.secs[index].sh_type != sh_type {
-                self.secs[index].sh_type = SHT_PROGBITS;
-            }
             return index;
         }
-        let index = match self.by_name.entry_ref(name) {
-            hashbrown::hash_map::EntryRef::Occupied(entry) => *entry.get(),
-            hashbrown::hash_map::EntryRef::Vacant(entry) => {
-                let index = OutputSectionId::from_usize_unchecked(self.secs.len());
-                self.secs.push(empty_section(
-                    name,
-                    flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR | SHF_TLS | SHF_EXCLUDE | 0x1000_0000),
-                    sh_type,
-                ));
-                entry.insert(index);
-                return index;
-            }
-        };
-        if !lld
-            && self.secs[index].script_index().is_none()
+        let (index, added) = self.bound_or_added(name, flags, sh_type);
+        if added {
+            return index;
+        }
+        if self.secs[index.index()].script_index().is_none()
             && !(DEFAULT && bald_layout_section_init::default_statement(name))
-            && !compatible(self.secs[index].flags, self.secs[index].sh_type, flags, sh_type)
+            && !compatible(self.secs[index.index()].flags, self.secs[index.index()].sh_type, flags, sh_type)
         {
             return self.orphan_class(name, flags, sh_type);
         }
-        if lld && self.secs[index].script_index().is_none() && self.secs[index].sh_type != sh_type
-            || !DEFAULT && (self.secs[index].sh_type == SHT_NOTE) != (sh_type == SHT_NOTE)
-        {
-            self.secs[index].sh_type = SHT_PROGBITS;
+        if !DEFAULT && (self.secs[index.index()].sh_type == SHT_NOTE) != (sh_type == SHT_NOTE) {
+            self.secs[index.index()].sh_type = SHT_PROGBITS;
         }
         index
     }
@@ -792,22 +812,25 @@ pub fn update_output_size(
     }
     // GNU's empty backend descriptions retain their name-derived contract
     // when a dot marker explicitly keeps the header, even without a payload.
+    let writable = if description.readonly { !SHF_WRITE } else { u64::MAX };
     if size == 0
         && !relocatable
         && !description.nonalloc
-        && matches!(output.name.as_ref(), b".hash" | b".data.rel.ro" | b".tbss" | b".dynbss")
+        && let Some((flags, kind)) = bald_gnu_section_policy::empty_backend(&output.name)
     {
-        output.flags = SHF_ALLOC
-            | if description.readonly { 0 } else { SHF_WRITE }
-            | if output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 };
-        output.sh_type = description.sh_type.unwrap_or(match output.name.as_ref() {
-            b".hash" => bald_elf_types::SHT_HASH,
-            b".tbss" | b".dynbss" => bald_elf_types::SHT_NOBITS,
-            _ => bald_elf_types::SHT_PROGBITS,
-        });
-        if description.noload {
-            output.sh_type = bald_elf_types::SHT_NOBITS;
-        }
+        output.flags = flags & writable;
+        output.sh_type =
+            if description.noload { bald_elf_types::SHT_NOBITS } else { description.sh_type.unwrap_or(kind) };
+        return;
+    }
+    let space = || bald_gnu_section_policy::partial_space(&output.name, output.flags);
+    if relocatable
+        && !script.lld
+        && !description.nonalloc
+        && !description.noload
+        && let Some((flags, kind)) = space()
+    {
+        (output.flags, output.sh_type) = (flags & writable, description.sh_type.unwrap_or(kind));
         return;
     }
     // LLD keeps the write permission it inherited from the section before:
@@ -816,13 +839,11 @@ pub fn update_output_size(
         | if !script.lld && output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 }
         | if size == 0 || description.nonalloc { 0 } else { bald_elf_types::SHF_ALLOC };
     // The declared READONLY type still applies (GNU ld PR 30875).
-    if description.readonly {
-        output.flags &= !SHF_WRITE;
-    }
+    output.flags &= writable;
     if size == 0 && !description.nonalloc {
         let named = bald_gnu_section_policy::name_flags(&output.name, script.lld, false);
         if named != 0 {
-            output.flags = named & if description.readonly { !SHF_WRITE } else { u64::MAX };
+            output.flags = named & writable;
         }
     }
     output.sh_type = if (relocatable || size == 0) && output.name.starts_with(b".note") {
@@ -871,24 +892,6 @@ pub fn restore_script_only_note_type(plan: &ScriptSecPlan, output: &mut OutputSe
     }
     false
 }
-/// INFO-like descriptions use the default type implied by the output name.
-pub fn nonallocated_output_type(name: &[u8]) -> u32 {
-    array_type(
-        name,
-        if name == b".rela" || name.starts_with(b".rela.") {
-            bald_elf_types::SHT_RELA
-        } else if name == b".rel" || name.starts_with(b".rel.") {
-            bald_elf_types::SHT_REL
-        } else {
-            bald_elf_types::SHT_PROGBITS
-        },
-    )
-}
-/// Rebuilt attributes have no allocation flags of their own; scripts add storage.
-pub fn backend_flags(name: &[u8], flags: u64) -> u64 {
-    if matches!(name, b".riscv.attributes" | b".ARM.attributes" | b".gnu.attributes") { 0 } else { flags }
-}
-
 /// GNU partial links retain named array types and clear their NOLOAD bytes.
 #[cold]
 pub fn partial_noload_array(plan: &mut ScriptSecPlan, output: &mut OutputSection) {

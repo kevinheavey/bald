@@ -18,7 +18,11 @@ ARM64 with lld-link's. Wine runs all but ARM64's. They have
 - PDBs, control-flow guard tables, `/merge`, `/order`, `/opt:ref` and fixed images.
 
 A patch that moves code is compared by what the program prints, its exports,
-its resources and its PDB's records. Other links must match byte for byte.
+its resources and its PDB's records: types written out, and each address and
+line as the place in an object file that it stands for. An image with a PDB is
+also compared by its parts, each relocated field by the place it refers to; that
+is all there is for ARM64, so its links always write a PDB. Other links must
+match byte for byte, patches in place included.
 
 About a quarter of the links are patches. Most of the rest are full links because
 the edit changed the arguments or could change what the archives supply.
@@ -35,10 +39,14 @@ runs leave them out.
 | A patch gave the thread-local template only the alignment of the changed files | Windows could misalign each thread's copy | `patches_keep_the_tls_alignment_of_a_full_link` |
 | Under GNU ld's rules, Bald did not search a library past a member that defines a name weakly | The program got another definition than with GNU ld | `members_with_weak_definitions_do_not_end_the_archive_search` |
 | A patch dropped or repeated i386 frame data that name another object's code | The PDB differed from a full link's | `i386_patches_keep_the_frame_data_of_overridden_functions` |
+| A patch moved a function that overrides a weak one, whose object's debug records also name it | The PDB gave the procedure and its lines the address of the jump left behind | `records_of_an_overridden_weak_function_follow_the_moved_one` |
 
 The checker of inputs found the alignment and the library search. The comparison with a fresh link had missed them, since
 the programs ran all the same, and a fresh link searched wrongly too. This checker also sees where a moved function's jump leads and that pointers to it stay
 equal. CI runs a few edits with it on all five targets, in the `histories-pe` job.
+
+Until 2026-12-23 the addresses in PDBs were not compared, and nothing at all
+looked at ARM64 code after a patch that moved some.
 
 The image checker refused none of Bald's images. The first three bugs left a well-formed image,
 which the comparison with a fresh link caught and the checker cannot. Short runs
@@ -66,3 +74,31 @@ the last three bugs. After the fixes, 8 seeds of 300 edits for each target found
 
 They ran on four cores. The first run stopped a seed at its first difference.
 The delay-load bug was found and fixed before it, while the generator was being extended.
+
+## Edits of single features
+
+On 2026-12-23 another search changed small assembly files that each use one feature,
+and compared every cached image, import library, symbol table and PDB with a fresh link's.
+It covered lld-link for x64, i386 and ARM64, and both MinGW command lines.
+Each patch below was wrong, and its test failed before the fix.
+
+| Bug | Now | Test in `incremental_pe` |
+| --- | --- | --- |
+| Weak references kept or missed an import or an archive member that went or came | Followed | `weak_bindings` |
+| A global in an empty section stayed listed at its old address too | Followed | `empty_section_symbols` |
+| So did a local label at the end of a section, or an edit of the next object dropped it | Followed | `empty_section_symbols` |
+| A name moved to a section that the image drops stayed in the symbol table | Followed | `empty_section_symbols` |
+| A DLL that exports every name kept one its archive member had lost | Full link | `dropped_member_exports` |
+| The image lacked the DWARF of the first object to have any | Full link | `gained_dwarf` |
+| Laying out a grouped table again lost the value of a COMDAT kept for other objects | Full link | `kept_comdat_children` |
+| The import library kept `DATA` for a variable that became a function | Full link | `export_kinds` |
+| With GNU ld's rules, so it did for a label that gained a function type | Full link | `export_kinds` |
+| The symbol table and the PDB kept the old end of a resized pseudo-relocation table | Followed | `pseudo_labels` |
+
+These always link in full, so no patch of them can be wrong: `/opt:ref`, `/opt:icf`, `/order`,
+`/brepro`, `/release`, ARM64EC, ARM64X and images with DWARF.
+
+Two differences are left alone, since neither changes what the image does:
+
+- An output section that a patch empties stays in the image, so the warning about multiple sections of one name repeats.
+- The PDB can keep an `<auto-import>` module that nothing uses any more.

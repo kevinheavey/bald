@@ -1,0 +1,32 @@
+[package]
+name = "bald-ppc64-toc-plan"
+version = "1.0.0"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-elf-ppc64.workspace = true
+bald-elf-types.workspace = true
+bald-error.workspace = true
+bald-got-key.workspace = true
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-layout-bin-types.workspace = true
+bald-layout-merge-types.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-types.workspace = true
+bald-par.workspace = true
+bald-ppc64-calls.workspace = true
+bald-ppc64-tocs.workspace = true
+bald-reloc.workspace = true
+bald-resolve-types.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

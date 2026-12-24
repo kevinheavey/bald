@@ -5,7 +5,7 @@ pub mod edit;
 
 use bald_wasm_replace_check::indices::{FunctionIndex, TableSlot};
 use bald_wasm_room::{Section, uleb};
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 
 fn u32_at(bytes: &[u8], at: &mut usize) -> Option<u32> {
     u32::try_from(uleb(bytes, at)?).ok()
@@ -101,6 +101,8 @@ pub struct Image<'a> {
     pub export_names: hashbrown::HashSet<&'a str>,
     /// The table's limits (flags, minimum, maximum), when it has one.
     pub limits: Option<(u8, u32, Option<u32>)>,
+    /// Whether the memory has 64-bit addresses.
+    pub memory64: bool,
     /// The one element segment's base and length.
     pub elements: Option<(u32, u32)>,
     /// Globals by name; None for a name several have (one is local to an input).
@@ -123,6 +125,44 @@ impl<'a> Image<'a> {
     }
     pub fn body(&self, index: BodyIndex) -> Option<(usize, usize)> {
         self.bodies.get(index.0 as usize).copied()
+    }
+    /// Where body `index` starts among CODE's contents, as debug information
+    /// counts, and how long it is: a patch's own (`placed`), else the image's.
+    pub fn code_offset(&self, placed: &HashMap<u32, (usize, usize)>, index: BodyIndex) -> Option<(u64, u64)> {
+        let (at, span) = placed.get(&index.0).copied().or_else(|| self.body(index))?;
+        Some(((at - self.section::<10>()?.payload) as u64, span as u64))
+    }
+    pub fn body_bytes(&self, index: BodyIndex) -> Option<&'a [u8]> {
+        self.body(index).map(|(at, len)| &self.bytes[at..at + len])
+    }
+    /// The names of the functions `wanted`, by index, from the name section.
+    pub fn function_names(&self, wanted: &HashSet<u32>) -> Option<HashMap<u32, &'a [u8]>> {
+        let named = |s: &Section| bald_wasm_room::custom_name(self.bytes, *s).filter(|(n, _)| *n == b"name");
+        let (end, mut at) = self.sections.iter().filter(|s| s.id == 0).find_map(|s| Some((s.end, named(s)?.1)))?;
+        while at < end {
+            let id = self.bytes[at];
+            at += 1;
+            let len = uleb(self.bytes, &mut at)? as usize;
+            if id == 1 {
+                let count = uleb(self.bytes, &mut at)?;
+                let mut entry = || {
+                    let index = u32_at(self.bytes, &mut at)?;
+                    let len = uleb(self.bytes, &mut at)? as usize;
+                    at += len;
+                    Some((index, self.bytes.get(at - len..at)?))
+                };
+                let mut names = HashMap::new();
+                for _ in 0..count {
+                    let (index, name) = entry()?;
+                    if wanted.contains(&index) {
+                        names.insert(index, name);
+                    }
+                }
+                return Some(names);
+            }
+            at += len;
+        }
+        None
     }
     pub fn body_type(&self, index: BodyIndex) -> Option<u32> {
         self.function_types.get(index.0 as usize).copied()
@@ -175,6 +215,7 @@ impl<'a> Image<'a> {
             exports: Default::default(),
             export_names: Default::default(),
             limits: None,
+            memory64: false,
             elements: None,
             globals: HashMap::new(),
             segments: Vec::new(),
@@ -233,6 +274,10 @@ impl<'a> Image<'a> {
                         };
                         image.limits = Some((flags, min, max));
                     }
+                }
+                5 => {
+                    let count = u32_at(payload, &mut at).ok_or_else(|| unreadable("memory"))?;
+                    image.memory64 = count != 0 && *payload.get(at).ok_or_else(|| unreadable("memory"))? & 4 != 0;
                 }
                 7 => {
                     for _ in 0..u32_at(payload, &mut at).ok_or_else(|| unreadable("exports"))? {

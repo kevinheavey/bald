@@ -57,7 +57,7 @@ pub fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, key: u12
         if bald_pe_write_reloc::section_relative(state.machine, r.rtype) {
             return false;
         }
-        let input = bald_pe_write_reloc::RelocInput {
+        let input = bald_pe_reloc_field::RelocInput {
             target_absolute: absolute,
             machine: state.machine,
             field: r.virtual_address as usize,
@@ -68,7 +68,7 @@ pub fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, key: u12
             site_rva: start + u64::from(r.virtual_address),
             image_base: state.image_base,
         };
-        if bald_pe_write_reloc::apply_reloc(&mut bytes, input, &mut bases).is_err() {
+        if bald_pe_write_reloc::apply_reloc(&mut bytes, &input, &mut bases).is_err() {
             return false;
         }
     }

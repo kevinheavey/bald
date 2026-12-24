@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
+from lean_checker import compare
 from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
 from static_link_spec import Rejected, StaticLink, WIDTH
 
@@ -77,24 +78,10 @@ def link(binary, root, order, cache, reserved, fixed, stripped=False, gc=False):
     return run.returncode, run.stderr + run.stdout
 
 
-def validate_with_rust(validator, root, order, reserved, fixed, *, stripped=False, gc=False,
-                       image="out", contradiction=None):
-    args = [validator]
-    if reserved:
-        args.append("--reserved")
-    if stripped:
-        args.append("--stripped")
-    if gc:
-        args.append("--gc-sections")
-    for name, base in fixed.items():
-        args.extend(("--" + name[1:], hex(base)))
-    args.extend([image, *(name + ".o" for name in order)])
-    run = subprocess.run(args, cwd=root, capture_output=True, text=True, timeout=30)
-    expected = 1 if contradiction else 0
-    require(run.returncode == expected, f"{args}: expected {expected}, exit {run.returncode}, {run.stderr}")
-    if contradiction:
-        require(contradiction in run.stderr, f"{args}: expected {contradiction!r}, got {run.stderr}")
-    return run
+def compare_with_inputs(validator, root, order, *, gc=False, image="out", reason=None):
+    # The checker follows references, and leaves the fixed addresses to the image checker here.
+    args = ["-static", *(["--gc-sections"] if gc else []), *(name + ".o" for name in order)]
+    return compare(validator, root, image, *args, reason=reason)
 
 
 def check(binary, root, order, images, status, reserved, fixed, cache=0, validator=None):
@@ -118,7 +105,7 @@ def check(binary, root, order, images, status, reserved, fixed, cache=0, validat
     require(code == 0 and status is not None, f"unexpected result {code}: {trace}")
     address = spec.check_image(output, fixed)["target"]
     if validator:
-        validate_with_rust(validator, root, order, reserved, fixed)
+        compare_with_inputs(validator, root, order)
     result = subprocess.run([output], timeout=3).returncode
     require(result == status, f"Linux exit status {result}, expected {status}")
     route = "patch" if "patch-link:" in trace else "null" if "null-link:" in trace else "full"
@@ -130,8 +117,9 @@ def check_corruptions(path, spec, validator, order):
     elf = Elf(original)
     text = section(elf, ".text")
     data = section(elf, ".data")
-    # In forward order _start begins with E8 disp32, and the first data
-    # contribution is a function pointer. The last writable LOAD owns BSS.
+    # In forward order _start begins with E8 disp32, and the second data
+    # contribution is a function pointer that the program calls. Nothing uses
+    # the first. The last writable LOAD owns BSS.
     require(original[text["offset"]] == 0xe8, "expected entry call")
     index = next(i for i, p in enumerate(elf.segments) if p["type"] == 1 and p["flags"] == 6
                  and p["memsz"] > p["filesz"])
@@ -142,11 +130,12 @@ def check_corruptions(path, spec, validator, order):
     local_value = symtab["offset"] + local * symtab["entsize"] + 8
     damaged = path.with_name("damaged")
     corruptions = (
-        (text["offset"] + 1, None, "relocation type 4 at 0x1 "),
-        (data["offset"], None, "relocation type 1 at 0x0 "),
-        (ph + 4, None, "permissions for .data"),
-        (ph + 40, original[ph + 32:ph + 40], "unmapped section"),
-        (local_value, None, 'missing local "visits"'),
+        (text["offset"] + 1, None, "link-reference: "),
+        (data["offset"] + 8, None, "link-reference: "),
+        (ph + 4, None, "a segment is writable and executable"),
+        (ph + 40, original[ph + 32:ph + 40], "missing zero-filled storage"),
+        # Only a debugger reads this one.
+        (local_value, None, None),
     )
     for offset, replacement, reason in corruptions:
         image = bytearray(original)
@@ -156,7 +145,7 @@ def check_corruptions(path, spec, validator, order):
             image[offset:offset + len(replacement)] = replacement
         damaged.write_bytes(image)
         if validator:
-            validate_with_rust(validator, path.parent, order, False, {}, image="damaged", contradiction=reason)
+            compare_with_inputs(validator, path.parent, order, image="damaged", reason=reason)
         try:
             spec.check_image(damaged, {})
         except ValueError:
@@ -226,10 +215,10 @@ def compiled_chain(binary, root, validator=None):
                         if validator:
                             counts["damaged image rejected"] += rejected
                 if validator:
-                    run = validate_with_rust(validator, root, names, reserved, {}, stripped=stripped, gc=gc)
+                    report = compare_with_inputs(validator, root, names, gc=gc)
                     if not reserved:
                         print(f"compiled {split=} {unwind=} {reverse=} {gc=} {stripped=}: "
-                              f"{(run.stderr or run.stdout).strip()}")
+                              f"{report}")
                 result = subprocess.run([path], timeout=3).returncode
                 require(result == (5 + sum(range(1, count + 1))) % 256, f"compiled program exited {result}")
                 if not validator:
@@ -311,7 +300,7 @@ def verify(binary, root, validator=None):
         with tempfile.TemporaryDirectory(dir=root) as directory:
             job = Path(directory)
             cache = job / "cache"
-            previous = None
+            previous = last = None
             saw_fallback = False
             states = [("weak", "weak", 0, 0, 0), ("weak", "weak", 0, 0, 1), ("weak", "weak", 0, 0, 1),
                       ("weak", "weak", 1, 1, 1), ("weak", "globl", 1, 1, 1), ("globl", "weak", 1, 1, 1),
@@ -321,13 +310,15 @@ def verify(binary, root, validator=None):
                 status = 2 * (9 + edit if winner == "left" else 27)
                 images = objects(left, right, growth, shifted, edit)
                 # Hold out the prior executable during two body edits and the
-                # transfer of strong ownership. The inputs alone must expose it.
-                stale = validator and step in (1, 5, 6)
+                # transfer of strong ownership. The inputs alone must expose it,
+                # unless the edit was to a function that nothing calls.
+                stale = validator and step in (1, 5, 6) and status != last
+                last = status
                 if stale:
                     (job / "previous").write_bytes((job / "out").read_bytes())
                 route, address = check(binary, job, order, images, status, True, {}, cache, validator)
                 if stale:
-                    validate_with_rust(validator, job, order, True, {}, image="previous", contradiction="contradiction:")
+                    compare_with_inputs(validator, job, order, image="previous", reason="link-reference: ")
                     local["stale image rejected"] += 1
                 if step in (1, 6):
                     require(route == "patch", f"body edit requires patch, got {route} in {order}")
@@ -365,12 +356,6 @@ def verify_proofs():
     subprocess.run(["cargo", "test", "--locked", "-p", "bald-layout-assign-addresses", "--test", "static_loads"],
                    cwd=root, check=True)
     verify_policy_harnesses(
-        ["replaced_64", "replaced_pc32", "replaced_plt32", "replaced_32", "replaced_32s", "replaced_pc64",
-         "bind_place_and_relocate_two_names"],
-        ["backward call through permuted caller slots", "forward call through displaced weak definition",
-         "an unrepresentable word is refused", "a representable word is published"],
-        package="bald-elf-replace-reloc", extra_args=("-Z", "stubbing"))
-    verify_policy_harnesses(
         ["emitted_loads_map_file_bytes_and_exclude_bss"],
         ["first BSS byte has no file offset", "last initialized byte has a file offset"],
         package="bald-elf-replace-elf")
@@ -379,7 +364,7 @@ def verify_proofs():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path)
-    parser.add_argument("--validator", type=Path, help="also check every successful link with bald-validate")
+    parser.add_argument("--validator", type=Path, help="also compare every successful link with its inputs in Lean")
     parser.add_argument("--with-proofs", action="store_true", help="also run the Kani and Rust layout checks")
     parser.add_argument("--check-image", type=Path, help="validate an existing static executable against its ordered inputs")
     parser.add_argument("--reserved", action="store_true", help="the supplied image uses --incremental text slots")

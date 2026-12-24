@@ -61,10 +61,10 @@ def cargo_identity(dep, libs, env, bootstrap_macros):
 
 
 def helper_edit(source):
-    marker = 'env!("CARGO_PKG_VERSION")'
-    require(source.count(marker) == 1 and "edited_version" not in source, "unexpected version definition")
-    return (source.replace(marker, "edited_version()")
-            + '\n#[inline(never)]\nfn edited_version() -> &\'static str { env!("CARGO_PKG_VERSION") }\n')
+    """Call a new function from main. Nothing else may change, so that the count of functions does."""
+    changed, count = re.subn(r"(?m)^(fn main\([^)]*\)[^{]*\{)$", r"\1\n    edited_helper();", source)
+    require(count == 1 and "edited_helper" not in source, "unexpected main function")
+    return changed + "\n#[inline(never)]\nfn edited_helper() {\n    unsafe { std::arch::asm!(\"\") }\n}\n"
 
 
 def prepare(args, original):
@@ -265,7 +265,7 @@ def check_function_edit(direction, before, after, *, expect_fallback=False):
 
     def count(stage):
         row = stage["validation"]
-        match = re.search(r"(\d+) unwind records,", row["diagnostic"])
+        match = re.search(r"and (\d+) frames", row["diagnostic"])
         require(row["status"] == "verified" and match, "missing validated unwind count")
         return int(match[1])
 
@@ -395,7 +395,7 @@ def publish(args, original, prepared, label, previous):
     return stage
 
 
-def stale_control(args, previous, current, *, after=None):
+def stale_control(args, previous, current):
     # Re-pin the current inputs against the preceding output. Use another
     # directory and never modify a hard-linked blob or the real manifest.
     before = json.loads((previous / "manifest.json").read_bytes())
@@ -421,34 +421,7 @@ def stale_control(args, previous, current, *, after=None):
         manifest = stale / "manifest.json"
         save_json(manifest, now)
         cleanup.callback(manifest.unlink)
-        return survey.replay(current.name + "-stale", stale, sha256_file(manifest), args, after=after)
-
-
-def baseline(args, stages, label, *, growing=False):
-    # Structural edits release text slots and can resize the unwind index.
-    # A growing version string releases its previous read-only slot.
-    # A replaced self-link dependency can leave an old merged atom.
-    if label not in ("leaf", "dependency", "restart"):
-        return None
-    # A full link is independent of all retired storage. Supplying cold
-    # slots here could justify stale bytes even after the layout was reset.
-    if label == "restart" and stages[STAGES.index("restart")]["route"] != "null-link":
-        return None
-    if label != "leaf" and stages[STAGES.index("dependency")]["route"] == "startup":
-        return None
-    cold = args.work / "cold", stages[STAGES.index("cold")]["pin"]
-    if growing and stages[STAGES.index("leaf")]["route"] == "replace-link":
-        return cold
-    if args.package != "bald" or label not in ("dependency", "restart"):
-        return None
-    if stages[STAGES.index("dependency")]["route"] != "replace-link":
-        return None
-    # A full leaf changes the original slot and table geometry. Only its
-    # sealed output can justify the following dependency replacement.
-    leaf = stages[STAGES.index("leaf")]
-    if leaf["route"] == "startup":
-        return args.work / "leaf", leaf["pin"]
-    return cold
+        return survey.replay(current.name + "-stale", stale, sha256_file(manifest), args)
 
 
 def history(args):
@@ -549,22 +522,17 @@ def run_stages(args):
             check_publication(report, stage, manifest, previous_manifest)
             previous_manifest = manifest
             save_json(check, report)
-        growing = initial.get("grow_leaf") or initial.get("edit_function")
-        after = baseline(args, report["stages"], label, growing=growing)
         # Require a second stale control when a structural fallback is
-        # followed by an archive edit. The new baseline is the full leaf.
+        # followed by an archive edit.
         control_required = args.stale_controls or args.expect_function_fallback
         run_stale = control_required and label in ("leaf", "dependency")
-        stale_prior = after
-        if run_stale and label == "dependency" and stage["route"] == "startup":
-            stale_prior = baseline(args, report["stages"], "leaf", growing=growing)
 
         if run_stale and getattr(args, "runs", 0) == 0:
             from concurrent.futures import ThreadPoolExecutor
 
             with ThreadPoolExecutor(max_workers=2) as pool:
-                row_fut = pool.submit(survey.replay, label, directory, stage["pin"], args, after=after)
-                ctrl_fut = pool.submit(stale_control, args, previous, directory, after=stale_prior)
+                row_fut = pool.submit(survey.replay, label, directory, stage["pin"], args)
+                ctrl_fut = pool.submit(stale_control, args, previous, directory)
                 row = row_fut.result()
                 ctrl_result = None
                 ctrl_exc = None
@@ -573,7 +541,7 @@ def run_stages(args):
                 except Exception as exc:
                     ctrl_exc = exc
         else:
-            row = survey.replay(label, directory, stage["pin"], args, after=after)
+            row = survey.replay(label, directory, stage["pin"], args)
             ctrl_result = None
             ctrl_exc = None
         require(sha256_file(args.validator) == report["validator_sha256"], "validator changed during replay")
@@ -590,7 +558,7 @@ def run_stages(args):
                 raise ctrl_exc
             control = stage["stale"] = (
                 ctrl_result if ctrl_result is not None
-                else stale_control(args, previous, directory, after=stale_prior)
+                else stale_control(args, previous, directory)
             )
             require(sha256_file(args.validator) == report["validator_sha256"], "validator changed during control")
             if check:

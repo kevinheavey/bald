@@ -26,7 +26,7 @@ fn short_imports(archive: &Path) -> Vec<(String, String)> {
 /// the `/out:` file name with its extension replaced by `.dll`.
 #[test]
 fn a34_implib_01_definition_only_import_library_names_the_definitions_dll() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     std::fs::write(t.path("q.def"), "LIBRARY zz.dll\nEXPORTS\n f1\n").unwrap();
     bald_lld_link_ok(&t, &["/def:q.def", "/machine:x64", "/out:other.lib"]);
     assert_eq!(short_imports(&t.path("other.lib")), [("f1".to_owned(), "zz.dll".to_owned())], "LIBRARY zz.dll");
@@ -41,7 +41,7 @@ fn a34_implib_01_definition_only_import_library_names_the_definitions_dll() {
 /// `DATA` keyword does not enter into it.
 #[test]
 fn a34_implib_02_lld_output_def_marks_data_by_section_not_keyword() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("x.c", "int fn(void){return 1;}\nint var1 = 5;\n");
     std::fs::write(t.path("x.def"), "EXPORTS\n var1\n fn DATA\n").unwrap();
     let object = object.display().to_string();
@@ -55,7 +55,7 @@ fn a34_implib_02_lld_output_def_marks_data_by_section_not_keyword() {
 /// its modification time is kept.
 #[test]
 fn a34_implib_07_incremental_relink_keeps_an_unchanged_import_library() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("a.c", "__declspec(dllexport) int f1(int x){return x+1;}\n");
     let object = object.display().to_string();
     let args = ["/dll", "/noentry", "/debug", &object, "/out:x.dll"];
@@ -65,4 +65,33 @@ fn a34_implib_07_incremental_relink_keeps_an_unchanged_import_library() {
     bald_lld_link_ok(&t, &args);
     let after = std::fs::metadata(t.path("x.lib")).unwrap().modified().unwrap();
     assert_eq!(before, after, "the unchanged import library was rewritten");
+}
+
+/// LLD's MinGW driver keeps an unchanged import library too, with or without
+/// debug information: Ninja then need not link the DLL's users again.
+#[test]
+fn ld_lld_keeps_an_unchanged_mingw_import_library() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |value: u32| {
+        crate::support::cc_for(
+            &t,
+            "x86_64-w64-mingw32",
+            "a.c",
+            &format!("__declspec(dllexport) int f1(int x){{return x+{value};}}\n"),
+            &[],
+        )
+    };
+    let link = |value| {
+        let output = crate::support::bald_command(&t, "ld.lld")
+            .args(["-m", "i386pep", "-shared", "-e", "f1", "--out-implib", "x.lib", "-o", "x.dll"])
+            .arg(object(value))
+            .current_dir(t.path("."))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        std::fs::metadata(t.path("x.lib")).unwrap().modified().unwrap()
+    };
+    let before = link(1);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(before, link(2), "the unchanged import library was rewritten");
 }

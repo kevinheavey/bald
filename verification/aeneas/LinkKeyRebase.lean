@@ -44,7 +44,7 @@ def publish (t : Table) (o : Occurrence) : Result Std.U32 := do
   let n ← match o.source with
     | .keyed k => do
         let encoded ← encode_key k
-        keyed_local encoded o.base t.bases t.words
+        bald_resolve_walk.region.keyed_local encoded o.base t.bases t.words
     | .mapped e => ok e.global_index
   rebase n o.base
 
@@ -73,7 +73,7 @@ theorem agreement {t : Table} {o : Occurrence} {id : Std.U32} (number : Numbered
     obtain ⟨n,sub,hn,_⟩ := returned (UScalar.sub_spec (x := id) (y := base) le)
     have sum : base.val + n.val = id.val := by rw [hn]; exact Nat.add_sub_of_le le
     refine ⟨?_,get⟩
-    simp only [publish,tagged,bind_ok,keyed_local,mark,lift,untagged k small,hit,sub,rebased sum]
+    simp only [publish,tagged,bind_ok,bald_resolve_walk.region.keyed_local,mark,lift,untagged k small,hit,sub,rebased sum]
   · change base.val + e.global_index.val = id.val at number
     have other := add ((Nat.add_comm ..).trans number)
     simp [publish,rebased number,lookup,ShardEntry.impl.rebase,other,ShardEntry.impl.global_index]

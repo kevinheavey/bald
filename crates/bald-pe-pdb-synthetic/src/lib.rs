@@ -121,6 +121,10 @@ pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
                 .map(|&(offset, size)| Chunk { group: Some(Group::Common), ..Chunk::new(rva(out) + offset, size) }),
         );
     }
+    chunks.extend(prepared.script_commons.iter().filter_map(|common| {
+        let (out, offset) = common.elsewhere?;
+        Some(Chunk { group: Some(Group::Common), ..Chunk::new(rva(out) + offset, common.size) })
+    }));
     if let Some((out, offset, len)) = prepared.runtime_pseudo_reloc
         && len != 0
     {

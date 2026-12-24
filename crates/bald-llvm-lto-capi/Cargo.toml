@@ -4,21 +4,24 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "7.0.0"
+version = "8.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-llvm-irsymtab-check.workspace = true
 bald-par.workspace = true
 bald-execution.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 bald-dynamic-library.workspace = true
+bald-llvm-assembly-symbols.workspace = true
 bald-llvm-lto-core.workspace = true
 bald-llvm-lto-types.workspace = true
 bald-sha256.workspace = true
 
 [dev-dependencies]
+bald-llvm-irsymtab = { path = "../bald-llvm-irsymtab" }
 tempfile.workspace = true
 
 [lints]

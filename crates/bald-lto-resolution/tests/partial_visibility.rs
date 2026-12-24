@@ -5,7 +5,7 @@ use bald_input_name::NameHashContext;
 use bald_input_types::LazySym;
 use bald_lto_abi::{
     LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPR_PREEMPTED_REG, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY_EXP,
-    LDPR_RESOLVED_DYN,
+    LDPR_RESOLVED_DYN, LDPR_UNDEF,
 };
 use bald_lto_comdat::{IrInput, Place, Selection};
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, ResolutionOptions, build_resolutions};
@@ -81,6 +81,7 @@ fn gnu_tls_placeholder_provenance_excludes_discarded_comdat_definitions() {
     )
     .unwrap();
     assert_eq!(answers.rows()[0].1, [LDPR_PREVAILING_DEF_IRONLY_EXP]);
-    assert_eq!(answers.rows()[1].1, [LDPR_PREEMPTED_REG]);
+    // No kept input defines it, so GNU ld answers UNDEF rather than PREEMPTED.
+    assert_eq!(answers.rows()[1].1, [LDPR_UNDEF]);
     assert_eq!(answers.plugin_definitions, [b"kept".to_vec()]);
 }

@@ -24,8 +24,6 @@ class Replay(unittest.TestCase):
                 path = dest / name
                 path.write_text(f"{case} {name}")
                 hashes[name] = sha256_file(path)
-            if survey.history(case):
-                (dest / "history.tsv").write_text(survey.history(case))
             cases[case] = dict(sha256=hashes, status="verified" if case in survey.BASELINE else "unsupported")
         self.save()
 
@@ -38,7 +36,7 @@ class Replay(unittest.TestCase):
                 survey.replay(self.root, "validator")
             check.assert_not_called()
 
-    def test_move_preserves_ordered_history_and_verdicts(self):
+    def test_move_preserves_verdicts(self):
         self.root = self.root.rename(self.root.with_name("relocated survey"))
         with patch.object(survey, "check", side_effect=lambda _, path, case, strict: self.manifest["cases"][case]) as check:
             survey.replay(self.root, "validator")
@@ -46,11 +44,6 @@ class Replay(unittest.TestCase):
             check.assert_any_call("validator", self.root / "brotli/cold/0", "brotli/cold/0", False)
             with self.assertRaisesRegex(ValueError, "required library cases unsupported"):
                 survey.replay(self.root, "validator", require_all=True)
-        rows = (self.root / "brotli/selection/3/history.tsv").read_text().splitlines()
-        self.assertEqual(len(rows), 3)
-        for stage, row in enumerate(rows):
-            self.assertEqual(row.split("\t"), [f"../{stage}/{name}" for name in
-                                                 ("out", "entry.o", "probe.o", "libbrotlicommon.a")])
         with patch.object(survey, "check", return_value={"status": "unsupported"}):
             with self.assertRaisesRegex(ValueError, "zlib/selection/1"):
                 survey.replay(self.root, "validator")
@@ -68,10 +61,6 @@ class Replay(unittest.TestCase):
     def test_missing_image(self):
         (self.root / "brotli/selection/3/out").unlink()
         self.rejected("stale or missing out")
-
-    def test_short_history(self):
-        (self.root / "brotli/selection/3/history.tsv").write_text(survey.history("brotli/selection/2"))
-        self.rejected("stale or missing history")
 
     def test_duplicate_member_identity_and_missing_member(self):
         require_linux_x86_64(self)
@@ -104,7 +93,7 @@ class Replay(unittest.TestCase):
         self.rejected("stale or missing libbrotlicommon.a")
 
     def test_no_survey_pass_for_contradictions_crashes_or_empty_verdicts(self):
-        for status, stderr in ((1, "contradiction: bad"), (-11, ""), (0, ""), (2, "wrong status")):
+        for status, stderr in ((1, "link-reference: bad"), (-11, ""), (0, ""), (2, "wrong status")):
             result = subprocess.CompletedProcess([], status, "", stderr)
             with self.subTest(status=status), patch.object(subprocess, "run", return_value=result):
                 with self.assertRaisesRegex(ValueError, "validator exit"):

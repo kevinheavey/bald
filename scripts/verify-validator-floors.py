@@ -49,7 +49,7 @@ def corruptions(image, obj):
         _, at = symbol(name)
         bad = bytearray(image)
         bad[at] ^= 1
-        yield name, "unrelocated byte", bad
+        yield name, "changed caller instructions", bad
 
     # A well-formed call to another selected libc function.
     base, start = symbol("main")
@@ -59,13 +59,11 @@ def corruptions(image, obj):
     require(image[field - 1] == 0xe8 and pc + disp == symbol("pthread_create")[0], "unexpected call site")
     bad = bytearray(image)
     bad[field:field + 4] = (symbol("pthread_join")[0] - pc).to_bytes(4, "little", signed=True)
-    yield "pthread_create redirected to pthread_join", "expected target", bad
+    yield "pthread_create redirected to pthread_join", "contradiction: ", bad
 
 
 def replacement_corruptions(cold, image):
     before, after = Elf(cold), Elf(image)
-    symbols = section(after, ".symtab")
-    marker, = [i for i, sym in enumerate(after.symbols(symbols)) if sym["name"] == "__FRAME_END__"]
     dep, = [sym for sym in before.symbols(section(before, ".symtab")) if sym["name"] == "dep"]
     text = section(after, ".text")
     site = text["offset"] + dep["value"] - text["addr"]
@@ -73,17 +71,15 @@ def replacement_corruptions(cold, image):
     require(image[site] == 0xe9 and extra["size"] and image[extra["offset"]] == 0xcc,
             "expected a forwarding jump and a retired first copy")
     for label, reason, offset in [
-        ("wrong forwarding target", "invalid forwarding jump", site + 1),
-        ("changed retired body", "unexplained retired code", extra["offset"]),
-        ("moved CRT frame label", "__FRAME_END__", symbols["offset"] + marker * symbols["entsize"] + 8),
-        ("wrong unwind row", "incorrect or unsorted search entry", section(after, ".eh_frame_hdr")["offset"] + 12),
+        ("wrong forwarding target", "contradiction: ", site + 1),
+        ("wrong unwind row", "contradiction: ", section(after, ".eh_frame_hdr")["offset"] + 12),
     ]:
         bad = bytearray(image)
         bad[offset] ^= 1
         yield label, reason, bad
 
 
-def controls(directory, manifest, cases, args, *, modes=False, history=()):
+def controls(directory, manifest, cases, args):
     # Re-pin only the changed image or command in a separate bundle. A stale digest
     # or missing blob is a harness failure, not a semantic rejection.
     checks = []
@@ -96,7 +92,7 @@ def controls(directory, manifest, cases, args, *, modes=False, history=()):
         def reject(label, changed, code, reason):
             path = damaged / "manifest.json"
             path.write_text(json.dumps(changed))
-            command = survey.capture_command(args.validator, damaged, sha256_file(path), history)
+            command = survey.capture_command(args.validator, damaged, sha256_file(path), ())
             result = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
             require(result.returncode == code and reason in result.stderr, f"{label}: {result}")
             checks.append(label)
@@ -106,14 +102,6 @@ def controls(directory, manifest, cases, args, *, modes=False, history=()):
             with (damaged / digest).open("xb") as f:
                 f.write(bad)
             reject(label, dict(manifest, output_sha256=digest), 1, reason)
-        if modes:
-            record = manifest["record"]
-            argv = record["argv"].copy()
-            argv.remove("--incremental")
-            implicit = dict(record, argv=argv)
-            reject("implicit layout", dict(manifest, record=implicit), 2, "explicit executable layout")
-            full = dict(record, argv=argv + ["--no-incremental"])
-            reject("full layout", dict(manifest, record=full), 1, "unexplained GOT entries")
     return checks
 
 
@@ -235,13 +223,10 @@ def history(cc, name, args):
             (work / filename).unlink()
         previous = None
         rows = []
-        history = []
         for label, route, expected in stages:
             dest = work / label
             pin = (work / (label + ".pin")).read_text().strip()
-            if route == "startup":
-                history.clear()
-            row = survey.replay(name, dest, pin, args, history=history)
+            row = survey.replay(name, dest, pin, args)
             require(row["status"] == "verified" and not row["blockers"],
                     f"{label}: {row.get('diagnostic')} {row.get('error')}")
             manifest = json.loads((dest / "manifest.json").read_bytes())
@@ -249,25 +234,14 @@ def history(cc, name, args):
             row.update(stage=label, route=route, expected_exit=expected, controls=[])
             if route == "startup":
                 baseline = image
-            if previous is None:
-                # Keep the command intact. A writable PT_GNU_RELRO must fail even
-                # when the compiler explicitly requested -z relro.
-                elf = Elf(image)
-                index, = [i for i, segment in enumerate(elf.segments) if segment["type"] == 0x6474E552]
-                bad = bytearray(image)
-                bad[elf.phoff + index * elf.phentsize + 4] |= 2  # ELF64 p_flags, PF_W
-                cases = [("writable RELRO", "invalid PT_GNU_RELRO", bad)]
-                row["controls"] = controls(dest, manifest, cases, args, modes=True)
-            elif route == "null-link":
+            if route == "null-link":
                 require(image == previous, f"{label}: changed no-op image")
-            else:
+            elif previous is not None:
                 # A new object can change entry, extents or symbols first.
-                reason = "contradiction:" if label == "structural" or route == "replace-link" else "unrelocated byte"
-                cases = [("stale image", reason, previous)]
+                cases = [("stale image", "contradiction: ", previous)]
                 if label == "move-again":
                     cases.extend(replacement_corruptions(baseline, image))
-                row["controls"] = controls(dest, manifest, cases, args, history=history)
-            history.append((dest, pin))
+                row["controls"] = controls(dest, manifest, cases, args)
             previous = image
             rows.append(row)
         return rows

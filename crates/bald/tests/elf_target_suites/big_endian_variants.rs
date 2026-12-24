@@ -453,7 +453,7 @@ impl Variant {
     fn usable(&self) -> bool {
         let ok = available(self.cc[0]) && available(self.objdump) && available(self.qemu_le) && available(readelf());
         if !ok {
-            eprintln!("skipping {}: compiler, objdump or qemu missing", self.name);
+            eprintln!("skipping: {}: compiler, objdump or qemu missing", self.name);
         }
         ok
     }

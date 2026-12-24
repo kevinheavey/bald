@@ -15,5 +15,9 @@ bald-wasm-replace-facts.workspace = true
 bald-wasm-replace-state.workspace = true
 hashbrown.workspace = true
 
+[dev-dependencies]
+bald-wasm-binary.workspace = true
+bald-wasm-parse.workspace = true
+
 [lints]
 workspace = true

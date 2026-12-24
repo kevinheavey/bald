@@ -2,12 +2,10 @@
 use bald_lto::{InputFdPolicy, LtoPlugin};
 use std::process::Command;
 
-#[test]
-fn independent_plugin_abi_descriptors_and_failure_cleanup() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("probe.c");
+fn build_probe(dir: &std::path::Path) -> std::path::PathBuf {
+    let source = dir.join("probe.c");
     std::fs::write(&source, include_str!("probe.c")).unwrap();
-    let library = dir.path().join("probe.so");
+    let library = dir.join("probe.so");
     assert!(
         Command::new("cc")
             .args(["-shared", "-fPIC", "-Wall", "-Werror"])
@@ -18,6 +16,40 @@ fn independent_plugin_abi_descriptors_and_failure_cleanup() {
             .unwrap()
             .success()
     );
+    library
+}
+
+/// `exit` would run the plugin's destructors while its other threads still use
+/// what they destroy: LLVM's ThinLTO threads crashed after a backend error.
+#[test]
+fn a_fatal_message_ends_the_process_without_the_plugins_destructors() {
+    const CHILD: &str = "BALD_TEST_FATAL_PROBE";
+    if let Some(library) = std::env::var_os(CHILD) {
+        let options = ["mode=12".to_owned(), "generated.o".to_owned()];
+        let kind = bald_lto_abi::OutputKind::Relocatable;
+        let policy = InputFdPolicy::RetainThroughFinish;
+        let mut plugin = LtoPlugin::load(library.to_str().unwrap(), &options, "out", kind, policy, &[], None).unwrap();
+        let _ = plugin.claim("a.o", b"BC\xc0\xdebytes");
+        unreachable!("a fatal message returned");
+    }
+    if cfg!(all(target_env = "musl", target_feature = "crt-static")) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .env(CHILD, build_probe(dir.path()))
+        .args(["--exact", "a_fatal_message_ends_the_process_without_the_plugins_destructors", "--nocapture"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("bald: error: fatal during claim"), "{stderr}");
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+}
+
+#[test]
+fn independent_plugin_abi_descriptors_and_failure_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = build_probe(dir.path());
     let bytes = b"BC\xc0\xdearbitrary mapped member bytes";
     let fd_count = || std::fs::read_dir("/proc/self/fd").unwrap().count();
     // glibc unloads this probe on the last close. musl may keep it resident.

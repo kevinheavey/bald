@@ -56,6 +56,7 @@ pub fn bin_core<'link>(
             opts.mode.relocatable(),
             opts.keep_text_section_prefix,
             opts.mode.merge_sections(),
+            opts.orphan_policy.unique(),
             diagnostics,
         )?;
     }

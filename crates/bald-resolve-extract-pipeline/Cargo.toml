@@ -21,6 +21,7 @@ bald-resolve-extract-members.workspace = true
 bald-resolve-extract-queue.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-resolve-extract-unordered.workspace = true
+bald-resolve-extract-walks.workspace = true
 bald-resolve-extract-worklist.workspace = true
 
 [lints]

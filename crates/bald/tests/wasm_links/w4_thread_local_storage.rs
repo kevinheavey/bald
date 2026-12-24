@@ -242,7 +242,7 @@ value:
 fn tls_features() {
     let Some(t) = W::new() else { return };
     let featureless = t.asm("tls_featureless", TLS_FEATURE_SOURCE);
-    for mode in [&[][..], &["--pie"], &["--shared"]] {
+    for mode in [&[][..], &["--pie"], &["--shared"], &["-r"]] {
         for linker in LINKERS {
             let flags = [mode, &["--export-all"]].concat();
             let failed =

@@ -1,7 +1,103 @@
 case	crate	file	before	after	clean	mutant	module	theorem
 HeaderRows	elf-replace-eh	src/lib.rs	    par.sort_unstable(table.as_mut_slice());	    let _ = par;	some [5, 0, 0, 0, 108, 0, 0, 0, 9, 0, 0, 0, 100, 0, 0, 0]	some [9, 0, 0, 0, 100, 0, 0, 0, 5, 0, 0, 0, 108, 0, 0, 0]	EhHeaderSort	header_sorted
+HeaderBase	elf-replace-eh	src/lib.rs	address.checked_add(4)?	address.checked_add(0)?	some [96, 0, 0, 0]	some [100, 0, 0, 0]	EhRows	header_exact
+RowEmpty	elf-replace-eh	src/lib.rs	if range_of(data, fde)? != 0 {	if range_of(data, fde)? != 1 {	[(9, 100)]	[(0, 108)]	EhRows	rows_collected
+CieDistance	elf-replace-eh	src/lib.rs	.ok()?.checked_add(4)	.ok()?.checked_add(8)	some 16	some 20	EhRows	cie_pointer_exact
+MoveDown	elf-replace-eh	src/lib.rs	from.wrapping_sub(to) as i64	to.wrapping_sub(from) as i64	some [14, 0, 0, 0]	some [6, 0, 0, 0]	EhMove	records_moved
+MoveZero	elf-replace-eh	src/lib.rs	(lsda || delta == 0)	(lsda || delta != 0)	none	some [0, 0, 0, 0]	EhMove	records_moved
+RangeEmpty	elf-replace-eh	src/lib.rs	store(data, fde.range, fde.encoding, 0)	store(data, fde.begin, fde.encoding, 0)	[1, 0, 0, 0]	[0, 0, 2, 0]	EhMove	range_emptied
+SelectPlace	elf-replace-eh	src/lib.rs	rela.offset - start as u64 + at as u64	rela.offset + at as u64	[14]	[30]	EhSelect	select_exact
+SelectLive	elf-replace-eh	src/lib.rs	if !live(function) {	if live(function) {	[2]	[1]	EhSelect	select_exact
+ParseFields	elf-replace-eh	src/lib.rs	let mut after = range + w;	let mut after = begin + w;	some (8, 12, some 17)	some (8, 12, some 13)	EhParse	parse_exact
+ParseShort	elf-replace-eh	src/lib.rs	if end - begin < 2 * w {	if end - begin < w {	none	some (8, 12, none)	EhParse	parse_exact
 SameLength	pe-incr-selection	src/lib.rs	a.len() == b.len() && par.chunks(a, PIECE)	a.len() >= b.len() && par.chunks(a, PIECE)	some false	some true	ImageSame	same_exact
 MemberCount	elf-replace-state	src/lib.rs	write(&(members.len() as u64).to_le_bytes());	write(&(members.len() as u64 + 1).to_le_bytes());	[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	[2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	MemberTrailer	write_exact
 MemberLength	elf-replace-state	src/lib.rs	write(&(bytes.len() as u64).to_le_bytes());	write(&(bytes.len() as u64 + 8).to_le_bytes());	[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	[1, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 7, 9]	MemberTrailer	write_exact
 MemberUnknown	elf-replace-state	src/lib.rs	return Some(false);	return Some(true);	(some false, [])	(some true, [])	MemberTrailer	read_exact
 MemberTail	elf-replace-state	src/lib.rs	r.0.is_empty().then_some(true)	Some(true)	(none, [])	(some true, [])	MemberTrailer	read_sound
+PairCarry	riscv-encoding	src/lib.rs	((value + 0x800) >> 12)	((value + 0x7ff) >> 12)	some 4096	some 0	RiscvBranch	pair_reaches
+ThunkLink	elf-replace-reloc-riscv64	src/code.rs	set_jal(0x0000_006f	set_jal(0x0000_00ef	some (4207, 0)	some (4335, 0)	RiscvPatchCode	thunk_jumps
+ThunkReach	elf-replace-reloc-riscv64	src/code.rs	(-(1 << 20)..(1 << 20))	(-(1 << 21)..(1 << 21))	some (1576471, 917607)	some (2148008047, 0)	RiscvPatchCode	thunk_jumps
+ThunkHalf	elf-replace-reloc-riscv64	src/code.rs	distance & 1 == 0	distance & 3 == 0	some (2097263, 0)	none	RiscvPatchCode	thunk_jumps
+StubEdge	elf-replace-reloc-riscv64	src/code.rs	distance.checked_add(0x800)?	distance.checked_add(0x7ff)?	none	some (2147487255, 2148417027)	RiscvPatchCode	stub_calls
+EntryOffset	elf-replace-reloc-riscv64	src/code.rs	word(8) != 0x000e_0367	word(8) & 0xf_ffff != 0x000e_0367	none	some 4096	RiscvPatchCode	entry_slot_exact
+EntrySign	elf-replace-reloc-riscv64	src/code.rs	word(4) as i32 >> 20	word(4) >> 20	some 8184	some 12280	RiscvPatchCode	entry_slot_exact
+AdrKept	aarch64-encoding	src/lib.rs	(instruction & 0x9f00_001f) |	(instruction & 0x9f00_001e) |	some 1	some 0	AdrField	patch_adr_field
+BranchFrom	elf-replace-reloc-aarch64	src/code.rs	at.wrapping_add(thunk_size(guarded) - 4)	at.wrapping_add(thunk_size(guarded) & 3)	[3573752927, 335545343]	[3573752927, 335545344]	ArmPatchCode	thunk_jumps
+BranchReach	elf-replace-reloc-aarch64	src/code.rs	(-(1 << 27)..(1 << 27))	(-(1 << 28)..(1 << 28))	[]	[369098752]	ArmPatchCode	thunk_jumps
+SlotAdd	elf-replace-reloc-aarch64	src/code.rs	0x9100_0210 | (low << 10)	0x9100_0210 | ((low >> 3) << 10)	[3489660944, 4181724689, 2432721424, 3592356384]	[3489660944, 4181724689, 2432699920, 3592356384]	ArmPatchCode	stub_calls
+SlotAlign	elf-replace-reloc-aarch64	src/code.rs	slot & 7 != 0	slot & 3 != 0	[]	[3489660944, 4181721617, 2432700944, 3592356384]	ArmPatchCode	stub_calls
+StubPages	elf-replace-reloc-aarch64	src/code.rs	(-(1 << 20)..(1 << 20))	(-(1 << 21)..(1 << 21))	[]	[2424307728, 4181721617, 2432696848, 3592356384]	ArmPatchCode	stub_calls
+BackwardMember	elf-replace-reach	src/archive.rs	positions[i] <= positions[j]	positions[i] <= positions[j] || i != j	[0, 1, 1, 0]	[1, 1, 1, 1]	ArchiveSelect	select_exact
+PassedMember	elf-replace-reach	src/archive.rs	return Some(false);	return Some(true);	[0, 1, 1, 0]	[1, 1, 1, 0]	ArchiveSelect	select_exact
+SameArchive	elf-replace-reach	src/archive.rs	positions[i] <= positions[j]	positions[i] < positions[j]	[1, 1, 1, 1]	[0, 1, 1, 0]	ArchiveSelect	select_exact
+MissingProvider	elf-replace-reach	src/archive.rs	let j = provider(i, k)?;	let Some(j) = provider(i, k) else { continue };	[9, 1, 0, 1]	[1, 1, 0, 1]	ArchiveSelect	select_exact
+LocalRow	elf-replace-reach	src/input.rs	ask(local(symbol.shndx as usize)?);	ask(local(index)?);	some [5]	some [0]	ReachRows	edge_exact
+WeakRow	elf-replace-reach	src/input.rs	symbol.shndx != 0 {	symbol.shndx == 0 {	some []	none	ReachRows	edge_exact
+StrongRow	elf-replace-reach	src/input.rs	symbol.binding() != STB_WEAK || symbol	symbol	none	some []	ReachRows	edge_exact
+WeakLater	elf-replace-reach	src/archive/ordered.rs	(_, Binding::Weak) => Some(self)	(_, Binding::Weak) => Some(incoming)	some 1	some 2	ReachRows	winner_exact
+StrongTwice	elf-replace-reach	src/archive/ordered.rs	(Binding::Strong, Binding::Strong) => None	(Binding::Strong, Binding::Strong) => Some(self)	none	some 1	ReachRows	winner_exact
+RowsTied	elf-replace-unwind	src/lib.rs	added[placed] < row	added[placed].0 < row.0	some [4, 4, 50, 4, 100, 8, 101, 12, 102]	some [4, 4, 100, 4, 50, 8, 101, 12, 102]	FdeTable	merged_exact
+RowsMerged	elf-replace-unwind	src/lib.rs	gone[went] == index	gone[went] > index	some [3, 4, 100, 9, 50, 12, 102]	some [3, 8, 101, 9, 50, 12, 102]	FdeTable	merged_exact
+RowsRetired	elf-replace-unwind	src/lib.rs	.wrapping_sub(start) < size	.wrapping_sub(start) <= size	some (0, 2)	some (0, 3)	FdeTable	retired_exact
+RowsOnce	elf-replace-unwind	src/lib.rs	gone.sort_unstable();	gone.dedup();	some [0, 2]	some [2, 0, 2]	FdeTable	retirement_exact
+TakenJoin	elf-replace-spans	src/lib.rs	if at > span.last {	if at >= span.last {	[(8, 0)]	[(4, 0), (8, 4)]	TakenSpans	push_good
+TakenTop	elf-replace-spans	src/lib.rs	self.greatest_last.max(span.last)	span.last	some true	some false	TakenSpans	push_good
+TakenPoint	elf-replace-spans	src/lib.rs	at - start < size)	at - start <= size)	some false	some true	TakenSpans	meets_exact
+OverlapEnd	elf-replace-spans	src/lib.rs	a.first <= b.last && b.first <= a.last	a.first < b.last && b.first <= a.last	some true	some false	TakenSpans	overlap_exact
+OwnerWeak	elf-replace-copies	src/lib.rs	bald_elf_types::STB_WEAK => Ok(previous)	bald_elf_types::STB_WEAK => Ok(None)	some (some 3)	some none	CopyOwners	owner_exact
+OwnerStrong	elf-replace-copies	src/lib.rs	STB_GLOBAL if previous.is_none()	STB_GLOBAL if previous.is_none() || object > 0	none	some (some 4)	CopyOwners	owner_exact
+PublishMoved	elf-replace-copies	src/entry.rs	if p.shared { 0 } else { p.room }	p.room	some (30, 40, some (10, 0))	some (30, 40, some (10, 20))	CopyOwners	publish_exact
+PublishAfresh	elf-replace-copies	src/entry.rs	!goes && !afresh	!(goes && afresh)	some (30, 40, none)	some (10, 20, none)	CopyOwners	publish_exact
+CopyExchange	elf-replace-elf	src/copies.rs	src.start < prior.end && prior.start < src.end	src.start < prior.end && prior.start < src.start	[3, 4, 1, 2]	[1, 2, 1, 2]	CopyPlan	copied
+CopyTruncated	elf-replace-elf	src/copies.rs	    src.end > length	    src.end > length + 1	[3, 4, 2]	[]	CopyPlan	copied
+CopyRange	elf-replace-elf	src/copies.rs	(end <= limit)	(end < limit)	some (2, 4)	none	CopyPlan	within_exact
+CopyInPlace	elf-replace-elf	src/lib.rs	(from.0 != to.0 || !self.copies.is_empty())	from.0 != to.0	some 2	some 1	CopyPlan	queued
+RoomTouching	elf-replace-first	src/lib.rs	start.saturating_sub(other) < size	start.saturating_sub(other) <= size	some true	some false	ReservedRoom	room_exact
+RoomFileAlias	elf-replace-first	src/lib.rs	s.kind != SHT_NOBITS && overlaps(	s.kind == SHT_NOBITS && overlaps(	some false	some true	ReservedRoom	room_exact
+RoomFilePart	elf-replace-first	src/lib.rs	s.filesz.min(s.memsz)	s.filesz.max(s.memsz)	some false	some true	ReservedRoom	room_exact
+RowLoser	elf-replace-symtab	src/definition.rs	let Some(value) = pin(name) else { return Ok(None) };	let value = pin(name).unwrap_or(base);	[]	[258, 5, 256, 9]	DefinitionRows	located
+RowMoved	elf-replace-symtab	src/definition.rs	            if value != body {	            if value == body {	[258, 5, 128, 9]	[128, 5, 128, 5]	DefinitionRows	rows_exact
+JumpStub	elf-replace-arch	src/lib.rs	at.wrapping_add(6)	at.wrapping_add(8)	[255, 37, 250, 31, 0, 0, 204, 204]	[255, 37, 248, 31, 0, 0, 204, 204]	PatchJumps	stub_exact
+JumpThunk	elf-replace-arch	src/lib.rs	Machine::X86_64 if guarded => 9,	Machine::X86_64 if guarded => 5,	[243, 15, 30, 250, 233, 247, 15, 0, 0]	[243, 15, 30, 250, 233, 251, 15, 0, 0]	PatchJumps	thunk_exact
+JumpEntry	elf-replace-arch	src/lib.rs	at.wrapping_add((jump + 6) as u64)	at.wrapping_add((jump + 2) as u64)	some 4122	some 4118	PatchJumps	entry_slot_exact
+HiddenKind	elf-incr-endbr	src/transitions.rs	|| old_call == new_call && old_index == new_index {	|| old_index == new_index {	some true	some false	HiddenCall	changed_exact
+ChainCaller	elf-replace-imports-kept	src/rescue.rs	if owner == u32::MAX || other == key {	if owner == u32::MAX || other != key {	some true	some false	BrokenChain	walk_exact
+ChainDuplicate	elf-replace-imports-kept	src/rescue.rs	while let Some(section @ (_, owner, at)) = self.pending.pop() {	if let Some(section @ (_, owner, at)) = self.pending.pop() {	some 3	none	BrokenChain	next_exact
+ChainOwner	elf-replace-imports-kept	src/rescue.rs	self.pending.push(caller);	self.pending.push((caller.0, 0, caller.2));	[(2, 2, 5)]	[(2, 0, 5)]	BrokenChain	walk_exact
+UseRetained	elf-replace-imports-kept	src/lib.rs	self.holds(name) || named()	(self.current)(name) || named()	some true	some false	RecordedUses	holds_exact
+MemberRetired	elf-replace-population	src/selection/membership.rs	(true, false) => Self::Retire,	(true, false) => Self::Add,	some 1	some 0	ArchiveEdits	between_exact
+MemberUnbound	elf-replace-population	src/selection/membership.rs	Change::Retire => Some(WeakBinding::Undefined),	Change::Retire => None,	some true	some false	ArchiveEdits	weak_history
+MemberPlaces	elf-replace-population	elf-replace-reach:src/archive.rs	count += usize::from(live);	count += 1;	[some 0, none, some 1]	[some 0, none, some 2]	SelectedMembers	positions_exact
+MemberWeak	elf-replace-population	elf-replace-reach:src/input.rs	(0, Binding::Weak) => External::WeakReference,	(0, Binding::Weak) => External::Demand,	some 1	some 0	SymbolDemand	external_exact
+RevisionWhole	input-cache-check	src/lib.rs	&(!value).to_le_bytes());	&value.to_le_bytes());	some (some 5)	none	RevisionStamp	revision_reads_back
+RevisionDamaged	input-cache-check	src/lib.rs	to_le_bytes() == inverse	to_le_bytes() != inverse	none	some (some 5)	RevisionStamp	damaged_byte_is_rejected
+StampChurn	input-cache-format	src/recorded.rs	strict.get() == churn	strict.get() != churn	none	some 5	CommandStamp	stamp_belongs_to_recorded_command
+StampCommand	input-cache-format	src/recorded.rs	Some(hash) == strict	Some(hash) == strict || strict.is_some()	none	some 5	CommandStamp	stamp_belongs_to_recorded_command
+PUB5	input-cache-format	src/lib.rs	stamp: rd_u32(entry, ENTRY_STAMP)?,	stamp: rd_u32(entry, ENTRY_NSYMS)?,	some (some (some (3, 5)))	some (some (some (4, 5)))	CacheRows	entry_read
+EntryStamp	input-cache-format	src/lib.rs	(entry, ENTRY_STAMP, self.stamp)	(entry, ENTRY_STAMP, self.first_global)	some (some (some (3, 5)))	some (some (some (5, 5)))	CacheEncode	entry_written
+EntryPatch	input-cache-format	src/lib.rs	(entry, ENTRY_PATCH_CHECK, patch)	(entry, ENTRY_PATCH_CHECK, patch & names)	some (some (some (3, 5)))	some (some (some (3, 0)))	CacheSeal	seal_exact
+EntryPath	input-cache-format	src/lib.rs	if entry_key_check(data, offset, path)? != rd_u32(data, offset + ENTRY_KEY_CHECK)? {	if entry_key_check(data, offset, path)? != entry_key_check(data, offset, path)? {	some (some none)	some (some (some (3, 5)))	CacheFound	row_exact
+PatchDamaged	input-cache-format	src/lib.rs	self.patch_check == blob_check(self.patch)	self.patch_check != blob_check(self.patch)	some false	some true	CacheStage	opened
+NotesDamaged	input-cache-format	src/lib.rs	(Some(notes), Some(check)) if check == blob_check(notes) => notes,	(Some(notes), Some(check)) if check == blob_check(notes) || check == 0 => notes,	some []	some [0, 3]	CacheStage	notes_exact
+TablesKeys	input-cache-format	input-cache-check:src/lib.rs	chain(names ^ keys, tables)	chain(names & keys, tables)	some 3072	some 0	CacheChecks	tables_exact
+HeaderKind	input-cache-format	src/lib.rs	build_id_kind: data[HEADER_BUILD_ID_KIND],	build_id_kind: data[HEADER_INCREMENTAL],	some (some (0, 2))	some (some (0, 0))	CacheHead	header_read
+HeaderKeys	input-cache-format	src/lib.rs	&data[HEADER_LEN..ENTRIES_OFFSET]	&data[HEADER_LEN..HEADER_LEN + 8]	some none	some (some (0, 2))	CacheChecks	header_exact
+KeysWritten	input-cache-format	src/lib.rs	HEADER_LEN + i * 8, *key	HEADER_LEN + i * 4, *key	some 8	some 0	CacheKeys	keys_exact
+DigestKind	input-cache-format	cache-output-identity:src/lib.rs	(Self::encode(digest) == *field).then_some(digest)	Some(digest)	some none	some (some false)	CacheDigest	digest_read
+NoteRead	input-cache-format	input-cache-notes:src/lib.rs	stamp: rd_u32(self.data, record_offset + 4)?,	stamp: rd_u32(self.data, record_offset + 8)?,	some (some (3, 4, 148))	some (some (4, 4, 148))	NotesRead	note_exact
+NoteWritten	input-cache-format	input-cache-notes:src/lib.rs	(data, offset + 4, note.time.stamp)	(data, offset, note.time.stamp)	some (some (3, 4, 148))	some (some (0, 4, 148))	NotesWrite	notes_written
+NotesShort	input-cache-format	input-cache-notes:src/lib.rs	if minimum_payload > data.len() - NOTES_HEADER_LEN {	if minimum_payload >= data.len() - NOTES_HEADER_LEN {	some (true, false)	some (false, false)	NotesRead	open_exact
+LookupStamp	input-cache-lookup	src/lib.rs	&& e.stamp == key.stamp	&& e.stamp != key.stamp	(some true, some false)	(some false, some true)	CacheLookup	belongs_exact
+LookupNames	input-cache-lookup	src/lib.rs	saturating_add(meta.len as usize) < strtab_len	saturating_add(meta.len as usize) <= strtab_len	(some true, some false)	(some true, some true)	CacheLookup	bounds_exact
+GcTable	cache-gc-codec	src/lib.rs	off.checked_add(count.checked_mul(width)?)	off.checked_add(count.checked_add(width)?)	some (some [1, 2, 3, 4, 5, 6, 7, 8], 9)	some (some [1, 2, 3, 4, 5, 6], 7)	CacheGc	gc_read
+PatchCounts	input-cache-types	src/patch_header.rs	dynsym_slot_count: rd_u32(header, 44)?	dynsym_slot_count: rd_u32(header, 32)?	some (some (7, 9, false, true))	some (some (7, 7, false, true))	PatchHead	header_decoded
+PatchFlags	input-cache-types	src/patch_header.rs	bytes[25] = self.has_dynsym as u8 |	bytes[25] = self.incremental as u8 & 0 |	some (some (7, 9, false, true))	some (some (7, 9, false, false))	PatchHead	header_encoded
+RelinkCommandAny	fast-relink-cache	src/manifest.rs	if recorded.strict() == Some(args_hash) {	if recorded.strict().is_some() {	some false	some true	RelinkRecord	command_known
+RelinkShortRead	fast-relink-cache	fast-relink-inspect:src/lib.rs	CandidateKind::SameSize if len != check.size => Contents::Moving,	CandidateKind::SameSize if len > check.size => Contents::Moving,	some false	some true	RelinkRecord	contents_known
+RelinkStamp	fast-relink-cache	src/stat_sweep.rs	&& time == check.time() {	&& time.mtime_ns == check.mtime_ns {	some false	some true	RelinkRecord	input_known
+RelinkOutputSize	fast-relink-cache	input-cache-io:src/lib.rs	same_file && (identity.size, identity.mtime_ns) == (loaded.out_size, loaded.out_mtime_ns)	same_file && identity.mtime_ns == loaded.out_mtime_ns	some false	some true	RelinkRecord	output_known
+RelinkUnproved	elf-relink	elf-replace-admit:src/lib.rs	Miss::PatchProofFailed | Miss::FoldingInputsChanged => Some(Self::Small),	Miss::PatchProofFailed | Miss::FoldingInputsChanged | Miss::InputProofFailed => Some(Self::Small),	some false	some true	RelinkOptions	misses_known
+RelinkLibrary	elf-relink	fast-relink-probe:src/lib.rs	(head.starts_with(b"\x7fELF") && kind == 1)	(head.starts_with(b"\x7fELF") && kind != 0)	[some true, some false]	[some true, some true]	RelinkOptions	object_known
+RelinkZeroStamp	input-name	src/lib.rs	((mixed >> 32) as u32).max(1)	(mixed >> 32) as u32	some false	some true	RelinkStamp	stamp_settled
+RelinkDeplibs	elf64-uncopied	src/lib.rs	| SHT_LLVM_CALL_GRAPH_PROFILE	| SHT_LLVM_CALL_GRAPH_PROFILE | bald_elf_types::SHT_LLVM_DEPENDENT_LIBRARIES	some false	some true	RelinkSections	patched_exact

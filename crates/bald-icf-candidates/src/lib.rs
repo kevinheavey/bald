@@ -438,8 +438,9 @@ pub struct RelocationContext<'a> {
 pub struct GlobalTargets {
     /// Fresh anonymous pages for large tables: the allocator may hand back
     /// reused memory and zero all of it on one thread first, while only the
-    /// entries candidates reference are ever touched.
-    mapped: Option<memmap2::MmapMut>,
+    /// entries candidates reference are ever touched. Raw, since the words
+    /// are written through shared references: `MmapMut` lends `&[u8]`.
+    mapped: Option<memmap2::MmapRaw>,
     words: Vec<AtomicU64>,
 }
 
@@ -467,9 +468,10 @@ impl GlobalTargets {
         {
             // Huge pages: a handful of faults instead of one per 4 KiB page
             // taken by every worker at once. Advice only; failure is fine.
-            #[cfg(target_os = "linux")]
+            // Miri has no such advice.
+            #[cfg(all(target_os = "linux", not(miri)))]
             let _ = mapped.advise(memmap2::Advice::HugePage);
-            return Self { mapped: Some(mapped), words: Vec::new() };
+            return Self { mapped: Some(mapped.into()), words: Vec::new() };
         }
         Self { mapped: None, words: (0..len).map(|_| AtomicU64::new(0)).collect() }
     }
@@ -482,7 +484,7 @@ impl GlobalTargets {
             // u64's size, alignment and bit validity (checked above), and
             // all access goes through the atomics.
             Some(mapped) => unsafe {
-                std::slice::from_raw_parts(mapped.as_ptr().cast::<AtomicU64>(), mapped.len() / 8)
+                std::slice::from_raw_parts(mapped.as_mut_ptr().cast::<AtomicU64>(), mapped.len() / 8)
             },
             None => &self.words,
         }

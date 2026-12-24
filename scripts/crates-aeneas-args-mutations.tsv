@@ -1,12 +1,7 @@
 case	crate	file	before	after	clean	mutant	module	theorem
-ModeForgets	args-output-mode	src/lib.rs	(_, OutputKind::Pie) => Self::Pie { was_shared },	(_, OutputKind::Pie) => Self::Pie { was_shared: false },	some (1, true, 0)	some (1, false, 0)	OutputMode	gnu_request
-ModeConflict	args-output-mode	src/lib.rs	(OutputKind::Relocatable, OutputKind::Pie) | (OutputKind::Pie, OutputKind::Relocatable) => {	(OutputKind::Relocatable, OutputKind::Pie) => {	some (1, false, 1)	some (3, false, 0)	OutputMode	gnu_history
-ModeClears	args-output-mode	src/lib.rs	OutputKind::Pie | OutputKind::Executable => requests.pie = kind.is_pie(),	OutputKind::Pie | OutputKind::Executable => requests.pie |= kind.is_pie(),	some (0, false, 0)	some (1, false, 0)	OutputMode	lld_history
-ModePending	args-output-mode	src/lib.rs	if self.lld() && !macho && self.shared() && self.pie() {	if self.lld() && !macho && self.shared() && self.pie() && self.relocatable() {	some (9, true, 0)	some (2, true, 0)	OutputMode	lld_resolves
 PolicyDefs	args-unresolved	src/lib.rs	Unresolved::Default if self.defs() => ObjectPolicy::Defs,	Unresolved::Default if self.defs() => ObjectPolicy::Inherit,	some (true, true)	some (false, true)	UnresolvedPolicy	switched
 PolicyLeft	args-unresolved	src/lib.rs	self.libraries = Preference::Ignore;	self.libraries = Preference::Report;	some (true, false)	some (true, true)	UnresolvedPolicy	checked
 PolicyLibraries	args-unresolved	args-elf:src/lib.rs	(Self::IgnoreInObjectFiles, true) => Self::IgnoreAll,	(Self::IgnoreInObjectFiles, true) => Self::IgnoreInSharedLibs,	some (false, false)	some (true, false)	UnresolvedPolicy	checked
-DuplicateLong	args-common	src/lib.rs	if *self != Self::LldMuldefs {	if *self == Self::LldMuldefs {	some true	some false	DuplicatePolicy	history
 EntryEmpty	args-common	src/lib.rs	if lld && symbol.is_empty() {	if lld && !symbol.is_empty() {	(some true, some true)	(some false, some true)	EntryName	cli
 ReportStream	args-common	src/lib.rs	"-" => Self::DefaultStream,	"--" => Self::DefaultStream,	some (true, true, none)	some (true, false, some 1)	ReportPaths	gc_operand
 TraceEmpty	args-common	src/side_output.rs	self.0 = if name.is_empty() { Destination::BesideImage }	self.0 = if !name.is_empty() { Destination::BesideImage }	some true	some false	ReportPaths	last_name
@@ -36,3 +31,134 @@ ReadOnce	native-argv	src/lib.rs	self.consumed += 1;	self.consumed += 2;	some ([4
 NulPath	native-argv	src/lib.rs	bytes.contains(&0)	bytes.contains(&1)	none	some ([255, 0], 1)	NativeHex	payload_exact
 ReferenceName	native-argv	src/response.rs	hex.strip_prefix("40")	hex.strip_prefix("")	some [255]	some [64, 255]	NativeLine	reference_exact
 HeaderPlace	native-argv	src/lib.rs	"-run" | "--run" => 1	"-run" | "--run" => 0	some [4, 27, 1, 30]	some [27, 4, 1, 30]	NativeLine	line_exact
+EntryNative	args-pe	src/entry.rs	Self::NamedAfterOmission if native_msvc	Self::NamedAfterOmission if !native_msvc	(some (true, true), some (false, true))	(some (false, true), some (true, true))	PeEntry	entry_exact
+EntryMissing	args-pe	src/entry.rs	Self::MissingName { .. } => Self::MissingName { omitted: true },	Self::MissingName { .. } => Self::MissingName { omitted: false },	some (true, false)	some (false, false)	PeEntry	entry_exact
+EmulationTable	args-pe	src/lib.rs	"--enable-extra-pep-debug" => true,	"--enable-extra-pep-debug" => false,	(some (some 24), some none)	(some none, some (some 24))	PeEmulation	known_exact
+EmulationSide	args-pe	src/lib.rs	let first = if invalid_on_i386 {	let first = if !invalid_on_i386 {	(some none, some (some 21))	(some (some 21), some none)	PeEmulation	first_refused
+OutputName	args-pe	src/lib.rs	boundary.filter(|&at| is(path[at], b'.'))	boundary.filter(|&at| !is(path[at], b'.'))	some [97, 46, 98, 47, 120, 46, 108, 105, 98]	some [97, 46, 98, 46, 108, 105, 98]	PeOutputName	name_exact
+HeaderChoice	args-pe	src/lib.rs	"allowbind" => &mut self.allow_bind,	"allowbind" => &mut self.allow_isolation,	some (some (true, false))	some (some (false, true))	PeProtection	choice_exact
+ExclusionDriver	args-parse-pe	src/lib.rs	if lld { &[','] }	if !lld { &[','] }	(some (some (3, 1)), some (some (1, 3)))	(some (some (1, 3)), some (some (3, 1)))	PeExclusions	names_exact
+ExclusionTrim	args-parse-pe	src/lib.rs	list.trim_start_matches(separators)	list.trim_start_matches(',')	some (some (2, 1))	some (some (0, 5))	PeExclusions	names_exact
+ExclusionLast	args-parse-pe	src/lib.rs	unwrap_or((list, ""))	unwrap_or(("", list))	some (some (3, 0))	some (some (0, 3))	PeExclusions	names_exact
+SwitchRelocations	args-pe-gnu	src/lib.rs	pe.fixed = false;	pe.fixed = true;	some (false, some true, false)	some (true, some true, false)	PeHeaderSwitch	chain_exact
+SwitchBind	args-pe-gnu	src/lib.rs	pe.header.allow_bind = arg != "--no-bind"	pe.header.allow_bind = arg == "--no-bind"	(some (false, none, false), some (false, none, true))	(some (false, none, true), some (false, none, false))	PeHeaderSwitch	single_exact
+ScriptSearchMode	args-pe-gnu	src/lib.rs	Self::Native | Self::Ld => ScriptSearch::AtExplicitScript	Self::Native | Self::Ld => ScriptSearch::ParsedDirectories	some 1	some 2	PeParserMode	script_policy
+EmulationWidth	args-pe-gnu	src/lib.rs	Emulation::I386Pe => GnuPeTable::I386	Emulation::I386Pe => GnuPeTable::Amd64	some (some true)	some (some false)	PeParserMode	configured_table
+ConflictLimit	args-pe-conflicts	src/lib.rs	if limit == 1	if limit == 2	(some (true, 75, false), some (true, 2, true))	(some (true, 1, true), some (true, 75, false))	PeConflicts	report_exact
+ConflictHint	args-pe-conflicts	src/lib.rs	let hint = if mingw {	let hint = if !mingw {	(some (true, 77, false), some (true, 75, false))	(some (true, 75, false), some (true, 77, false))	PeConflicts	report_exact
+ImageExtension	args-pe-defaults	src/lib.rs	(true, _) => "dll",	(true, _) => "exe",	some [120, 46, 100, 108, 108]	some [120, 46, 101, 120, 101]	PeDefaults	image_exact
+LibraryRefused	args-pe-defaults	src/lib.rs	!pe.no_implib	pe.no_implib	some false	some true	PeDefaults	library_exact
+AutoImportNo	args-pe-mingw	src/lib.rs	eq_ignore_ascii_case("no") => Ok(false)	eq_ignore_ascii_case("no") => Ok(true)	some (some false)	some (some true)	PeAutoImport	switch_exact
+AutoImportSlot	args-pe-mingw	src/lib.rs	"auto-import" => pe.auto_import =	"auto-import" => pe.allow_duplicate_weak =	some (some true)	some none	PeAutoImport	switch_exact
+ModeDefault	args-pe-mingw	args-pe:src/lib.rs	self.auto_import.get_or_insert(true)	self.auto_import.get_or_insert(false)	some (some true)	some (some false)	PeAutoImport	last_request
+IgnoredWinmd	args-pe-compat	src/lib.rs	name == "winmd" => value.eq_ignore_ascii_case("no")	name == "winmd" => !value.eq_ignore_ascii_case("no")	(some true, some false)	(some false, some false)	PeIgnored	ignored_exact
+PluginEmpty	args-pe-compat	src/lib.rs	option.starts_with("thinlto-index-only=")	option.starts_with("thinlto-index-only==")	some (some true)	some none	PePluginOption	index_dropped
+PluginValue	args-pe-compat	src/lib.rs	| "dwo_dir" => value.is_some()	| "dwo_dir" => value.is_none()	(some (some false), some none)	(some none, some (some false))	PePluginOption	plugin_exact
+XlinkJoined	args-pe-compat	src/lib.rs	if operand.is_empty() {	if !operand.is_empty() {	some (some 2)	some (some 0)	PeXlink	joined_exact
+XlinkWord	args-pe-compat	src/lib.rs	("Xlink" | "delayload"	("delayload"	(some (some 6), some (some 4))	(some none, some none)	PeXlink	separate_exact
+IndexCleared	args-pe-compat	src/lib.rs	thin.index_only.request(list)	thin.index_only.request(list.or(Some(Path::new(""))))	some (some (some 1))	some (some none)	PeIndexList	last_list
+PaddingLargest	args-pe-values	src/lib.rs	Some(n) => FunctionPadding::Bytes(n),	Some(u32::MAX) => FunctionPadding::MachineDefault, Some(n) => FunctionPadding::Bytes(n),	(some (true, some 4294967295), some (false, none))	(some (true, none), some (false, none))	PePadding	padding_exact
+SwitchSlot	args-pe-values	src/lib.rs	pe.header.nx_compat = boolean	pe.header.high_entropy_va = boolean	some (true, false)	some (false, true)	PeSwitch	switch_exact
+VersionKept	args-pe-values	src/mingw.rs	pe.header.subsystem_version = pe.header.mingw_subsystem_version;	pe.header.subsystem_version = (6, 0);	some (8, 12)	some (6, 12)	PeVersions	history_exact
+DllShared	args-pe-options	src/pe.rs	mode.set_platform_shared::<true>()	mode.set_platform_shared::<false>()	some (true, true, false)	some (false, true, false)	PeDll	dll_selected
+NoBind	pe-driver-lld-options	src/lib.rs	if !pe_args.header.allow_bind	if pe_args.header.allow_bind	some 2560	some 512	PeCharacteristics	dll_exact
+PaddingBytes	pe-driver-lld-options	src/lib.rs	FunctionPadding::Bytes(bytes) => bytes,	FunctionPadding::Bytes(bytes) => if bytes == u32::MAX { 6 } else { bytes },	some [4294967295]	some [6]	PeFunctionPadding	padding_exact
+PaddingMark	pe-driver-lld-options	src/lib.rs	HOT_PATCH: u32 = 1 << 14	HOT_PATCH: u32 = 1 << 13	some [6]	some [11]	PeFunctionPadding	padding_exact
+DefinitionOrigins	pe-driver-load	src/lib.rs	gnu && origin == DefinitionOrigin::Positional	gnu && origin == DefinitionOrigin::DefOption	some ["option"]	some ["positional"]	PeDefinitions	directives_exact
+BaseFront	args-pe-values	src/lib.rs	Ok((number(reserve)?, if WITH_COMMIT	Ok((number(if WITH_COMMIT { reserve } else { value })?, if WITH_COMMIT	some (some 16)	some none	PeBase	base_exact
+OrderLast	args-state	src/ordering.rs	None | Some(OrderFile::Symbols(_)) => OrderFile::Symbols(path.into()),	None => OrderFile::Symbols(path.into()),	some (some (false, [98]))	some none	OrderRequests	history
+OrderUnsorted	args-state	src/ordering.rs	Some(OrderFile::CallGraph(_)) if !sort.enabled() => None,	Some(OrderFile::CallGraph(_)) if sort.enabled() => None,	some none	some (some (true, [97]))	OrderRequests	history
+SizeFirst	args-state	src/pe_sizes.rs	self.stack.take().or(self.heap.take())	self.heap.take().or(self.stack.take())	some (some 1)	some (some 2)	SizeErrors	winners
+EntryAugmented	args-state	src/precedence.rs	if !lld && !replaced && matches!	if !lld && replaced && matches!	some (0, 3, 3)	some (3, 0, 3)	ScriptPrecedence	entry_exact
+FormatOption	args-state	src/precedence.rs	Some(None) if lld => script,	Some(None) if !lld => script,	some (none, some 1)	some (some 1, none)	ScriptPrecedence	raw_exact
+StartShort	args-state	src/lib.rs	&& self.args.control.short_segment_starts[section as usize].is_some()	&& self.args.control.short_segment_starts[section as usize].is_none()	(some ([1], none), some ([2], none))	(some ([2], none), some ([2], none))	SectionStarts	addresses
+StartNamed	args-state	src/lib.rs	Some(at) => starts[at].1 = request.1,	Some(_) => starts.push(request),	some ([3, 2], none)	some ([1, 2, 3], none)	SectionStarts	addresses
+AddressNegative	args-values	src/lib.rs	Ok(value) => return Ok(if negative { value.wrapping_neg() } else { value }),	Ok(value) => return Ok(if negative { !value } else { value }),	some (none, some 1)	some (none, some 0)	SectionAddress	parsed
+AddressOverflow	args-values	src/lib.rs	Err(_) if !lld => return Ok(u64::MAX),	Err(_) if !lld => return Ok(0),	some (none, some 18446744073709551615)	some (none, some 0)	SectionAddress	parsed
+AddressSpace	args-values	src/lib.rs	|| if lld { None } else { body.strip_prefix("0X") }	|| if lld { None } else { body.strip_prefix("0x") }	some (none, some 16)	some (none, none)	SectionAddress	parsed
+SwitchCombine	args-z-switches	src/lib.rs	"nocombreloc" => (Self::CombineRelocs, false),	"nocombreloc" => (Self::CombineRelocs, true),	some true	some false	OptionSwitch	words
+SwitchRela	args-z-switches	src/lib.rs	z.flags.dynamic_rela = Some(!on)	z.flags.dynamic_rela = Some(on)	some (some true)	some (some false)	OptionSwitch	one
+SwitchCopy	args-z-switches	src/lib.rs	"copyreloc" if lld =>	"copyreloc" if !lld =>	(some false, none)	(none, some false)	OptionSwitch	words
+SwitchRelro	args-z-switches	src/lib.rs	z.relro_explicit = true;	z.relro_explicit = on;	some true	some false	OptionSwitch	one
+SwitchStack	args-z-switches	src/lib.rs	"noexecstack" => (Self::ExecutableStack, false),	"noexecstack" => (Self::ExecutableStack, true),	some (some false, false)	some (some true, false)	OptionSwitch	words
+PackLast	args-elf-formats	src/relocation_packing.rs	other if lld => Self::Invalid(other.to_owned()),	other if lld => Self::Invalid(if matches!(self, Self::Invalid(_)) { "bad" } else { other }.to_owned()),	some (none, 7)	some (none, 3)	PackingMode	history
+PackBoth	args-elf-formats	src/relocation_packing.rs	matches!(self, Self::Android | Self::AndroidRelr)	matches!(self, Self::Android)	some (some (true, true, false), 0)	some (some (true, false, false), 0)	PackingMode	history
+StartRepaired	args-state	src/lib.rs	self.short_address_errors[index] = None;	let _ = self.short_address_errors[index].is_some();	some ([1], none)	some ([1], some [98, 97, 100])	SectionStarts	addresses
+FormatFirst	args-state	script-clause-policy:src/lib.rs	Keep::First if slot.is_some() => Some(value),	Keep::First if slot.is_none() => Some(value),	some (some 1)	some none	ScriptPrecedence	first_format
+OrderConflict	args-state	src/ordering.rs	None | Some(OrderFile::CallGraph(_)) =>	None | Some(OrderFile::CallGraph(_) | OrderFile::Symbols(_)) =>	some none	some (some (true, [98]))	OrderRequests	history
+PackStrict	args-elf-formats	src/relocation_packing.rs	"relr" => Self::Relr,	"relr" => Self::AndroidRelr,	some (some (true, false, false), 0)	some (some (true, true, false), 0)	PackingMode	history
+PackGlibc	args-elf-formats	src/relocation_packing.rs	Self::Relr | Self::AndroidRelr | Self::Glibc)	Self::Relr | Self::AndroidRelr)	some (some (true, false, true), 0)	some (some (false, false, true), 0)	PackingMode	history
+TermWhole	args-diagnostics	src/terminal.rs	b"kitty"	b"kitti"	some true	some false	TermNames	colors
+TermLast	args-diagnostics	src/terminal.rs	b"linux"	b"lynx"	some true	some false	TermNames	colors
+TermPrefix	args-diagnostics	src/terminal.rs	starts_with(b"vt100")	ends_with(b"vt100")	some true	some false	TermNames	colors
+TermSuffix	args-diagnostics	src/terminal.rs	ends_with(b"color")	starts_with(b"color")	some true	some false	TermNames	colors
+BuildIdOdd	args-build-id	src/lib.rs	Some(last) if lld => bytes.push(last),	Some(last) if lld && last > 15 => bytes.push(last),	(some (2, [171, 12]), some (1, []))	(some (5, [48, 120, 97, 98, 99]), some (1, []))	BuildIdHex	lld_hex
+BuildIdSplit	args-build-id	src/lib.rs	if !lld && high.is_none() && (	if !lld && (	some (1, [])	some (2, [171])	BuildIdHex	gnu_hex
+BuildIdNoBytes	args-build-id	src/lib.rs	None if !lld && bytes.is_empty()	None if lld && bytes.is_empty()	(some (1, []), some (2, []))	(some (2, []), some (5, [48, 120]))	BuildIdHex	gnu_hex
+BuildIdSeparated	args-build-id	src/lib.rs	digit == b'-' || digit == b':'	digit == b'-' || digit == b'.'	(some (2, [171, 205]), some (5, [48, 120, 97, 98, 58, 99, 100]))	(some (1, []), some (5, [48, 120, 97, 98, 58, 99, 100]))	BuildIdHex	gnu_hex
+BuildIdXx	args-build-id	src/lib.rs	"xx" if !lld	"xx" if lld	some (16, [])	some (1, [])	BuildIdStyle	replaced
+BuildIdUnknown	args-build-id	src/lib.rs	_ if !lld =>	_ if lld =>	(some (1, []), some (4, [98, 97, 100]))	(some (4, [98, 97, 100]), some (1, []))	BuildIdStyle	replaced
+BuildIdRandom	args-build-id	src/lib.rs	Err(error) => Self::Invalid(error),	Err(error) if matches!(error, StyleError::Entropy(_)) => Self::IgnoredStyle, Err(error) => Self::Invalid(error),	some (6, [])	some (1, [])	BuildIdStyle	random
+ColorConsumed	args-diagnostics	src/lib.rs	operand = at != last &&	operand = at == last &&	some 1	some 0	ColorChoice	color_choice
+ColorSeparator	args-diagnostics	src/lib.rs	} else if arg == "--" {	} else if arg == "---" {	some 1	some 0	ColorChoice	color_choice
+ColorUnknown	args-diagnostics	src/lib.rs	.unwrap_or(ColorMode::Auto)	.unwrap_or(ColorMode::Never)	some 2	some 0	ColorChoice	color_choice
+ColorSpelling	args-diagnostics	src/lib.rs	arg.strip_prefix("-color-diagnostics=")	arg.strip_prefix("-colour-diagnostics=")	some 0	some 2	ColorChoice	color_choice
+ColorShown	args-diagnostics	src/lib.rs	Self::Never => false,	Self::Never => detect(),	some false	some true	ColorChoice	color_shown
+ErrorsFit	args-diagnostics	src/input_errors.rs	if remaining == 1 {	if remaining == 2 {	some (some (false, 2))	some (some (true, 0))	InputErrors	finish_exact
+ErrorsPast	args-diagnostics	src/input_errors.rs	return Terminal::LimitAfter(pending);	return Terminal::LimitAfter(next);	some (some (true, 1))	some (some (true, 2))	InputErrors	finish_early
+DonorsMixed	args-diagnostics	src/input_errors.rs	*at <= self.position	*at < self.position	some (some (false, 3))	none	InputErrors	rejected
+DonorsEarly	args-diagnostics	src/input_errors.rs	|result| result.err()), limit, report)	|result| result.err()), limit.wrapping_add(1), report)	some (some (true, 0))	none	InputErrors	rejected
+DefaultScripts	args-state	src/lib.rs	superseded = earlier.superseded;	superseded = Vec::new();	some (some (3, [1, 2]))	some (some (3, [2]))	ScriptHistory	default_scripts
+InsertAnchors	args-state	src/lib.rs	if !inserts.is_empty() {	if inserts.is_empty() {	some ([1], true)	some ([1], false)	ScriptHistory	anchors
+ZipperedOrder	args-macho	src/lib.rs	if new == MACOS {	if new != MACOS {	some ((1, 20, 21), some (6, 30, 31))	some ((6, 30, 31), some (1, 20, 21))	PlatformVersions	history
+ZipperedLast	args-macho	src/lib.rs	old.0 == version.0	old.0 != version.0	some ((1, 20, 21), some (6, 50, 51))	none	PlatformVersions	history
+ZipperedSdk	args-macho	src/lib.rs	if self.variant.is_some() && self.sdk_version.is_some() {	if self.variant.is_some() && self.sdk_version.is_none() {	none	some ((1, 20, 21), some (6, 30, 31))	PlatformVersions	history
+OtherPlatform	args-macho	src/lib.rs	old == MACOS && new == CATALYST	old == MACOS	none	some ((1, 20, 21), some (2, 40, 41))	PlatformVersions	history
+LegacyAfter	args-macho	src/lib.rs	if self.source != PlatformSource::Explicit {	if self.source != PlatformSource::Legacy {	some ((1, 20, 21), none)	none	PlatformVersions	history
+LegacySdk	args-macho	src/lib.rs	self.sdk_version.unwrap_or(minos)	minos	some ((2, 60, 9), none)	some ((2, 60, 60), none)	PlatformVersions	history
+SegmentOrder	args-macho	src/obsolete.rs	| "-Y" => 1,	| "-Y" => 2,	some (some 1)	some (some 2)	IgnoredOperands	operands
+SectionOrder	args-macho	src/obsolete.rs	"-seg_page_size" => 2,	"-seg_page_size" => 1,	some (some 2)	some (some 1)	IgnoredOperands	operands
+GnuShort	args-macho	src/obsolete.rs	"-M" | "-Y" | "-X")	"-M" | "-X")	[some (some 1), some none]	[some (some 1), some (some 1)]	IgnoredOperands	operands
+SectionObject	args-macho	src/option_policy.rs	"-sectobjectsymbols" => (2,	"-sectobjectsymbols" => (1,	some (some 2)	some (some 1)	IgnoredOperands	operands
+OctalLinker	lld-lto-options	src/wasm.rs	llvm_unsigned(value, 0)	llvm_unsigned(value, 10)	some (some 8)	some (some 10)	WorkerCounts	linker_exact
+LinkerLimit	lld-lto-options	src/wasm.rs	if workers > LIMIT {	if workers >= LIMIT {	[some (some 16), some (some 1000000)]	[some (some 1000000), some (some 1000000)]	WorkerCounts	linker_exact
+LinkerZero	lld-lto-options	src/wasm.rs	.filter(|&n| n != 0)	.filter(|&n| n != 1)	some (some 2000000)	some (some 0)	WorkerCounts	linker_exact
+DecimalJobs	lld-lto-options	src/wasm.rs	self.jobs.or(self.threads)	self.jobs.or(None)	some (3, 10)	some (0, 0)	WorkerCounts	backend_exact
+OwnJobs	lld-lto-options	src/wasm.rs	self.jobs.or(self.threads)	self.threads.or(self.jobs)	some (3, 3)	some (5, 0)	WorkerCounts	backend_exact
+EmptyJobs	lld-lto-options	src/wasm.rs	"" => Ok(Jobs::BackendDefault)	"" => Ok(Jobs::Inherit)	some (1, 0)	some (0, 0)	WorkerCounts	backend_exact
+SignedJobs	lld-lto-options	src/lib.rs	if text.starts_with('+')	if text.starts_with('-')	some (5, 0)	some (3, 1)	WorkerCounts	backend_exact
+PartitionBits	lld-lto-options	src/lib.rs	(n as u32).min(MAX_LTO_PARTITIONS)	(n as u32).max(MAX_LTO_PARTITIONS)	[some (some 1), some (some 1024)]	[some (some 1024), some (some 4294967295)]	WorkerCounts	partitions_exact
+ZeroPartitions	lld-lto-options	src/wasm.rs	invalid_jobs: jobs.err() }	invalid_jobs: None }	some 1	some 2	WorkerCounts	backend_exact
+TreatmentFirst	macho-driver-ld64	src/lib.rs	let treatment = args.undefined_treatment_error();	let treatment: Option<&'static str> = None;	some 55	some 52	Ld64Checks	namespace_exact
+FlatNamespace	macho-driver-ld64	args-macho:src/lib.rs	if self.flat_namespace { None }	if !self.flat_namespace { None }	some 0	some 55	Ld64Checks	namespace_exact
+EmptyList	macho-driver-ld64	src/lib.rs	is_some_and(|list| !list.is_empty())	is_some_and(|list| list.is_empty())	[some 0, some 52]	[some 52, some 0]	Ld64Checks	namespace_exact
+FirstPath	macho-driver-ld64	src/lib.rs	seen.as_slice() == bytes.as_ref()	seen.as_slice() != bytes.as_ref()	some ([[98], [97], [99]], [[98], [97]])	some ([[98], [98]], [[97], [99], [97]])	Ld64Checks	rpaths_exact
+PartialArchives	args-parse-a	args-plain:src/link_mode.rs	if !output.lld() && !context.macho && !context.gnu_pe {	if output.lld() && !context.macho && !context.gnu_pe {	some (false, true, false)	some (false, false, false)	LinkContract	contract
+SharedHistory	args-parse-a	args-output-mode:src/lib.rs	(_, OutputKind::Relocatable) => Self::Relocatable { was_shared },	(_, OutputKind::Relocatable) => Self::Relocatable { was_shared: false },	some (false, true, true)	some (false, true, false)	LinkContract	contract
+LeadingArchive	args-parse-a	args-plain:src/link_mode.rs	settings.static_mode |= !output.lld() && context.first;	settings.static_mode |= context.first;	some (false, true, false)	some (true, true, false)	OutputPlatform	settle_exact
+ScopeSearch	args-parse-a	args-state:src/lib.rs	self.link_static = saved.link_static;	self.link_static |= saved.link_static;	some false	some true	LinkContract	contract
+PartialOverride	args-parse-a	args-common:src/lib.rs	input.link_static = true;	input.link_static = false;	some [true]	some [false]	LinkContract	contract
+QuietKeeps	args-parse-a	src/unresolved_action.rs	if !context.lld && !context.ld64 {	if context.lld && !context.ld64 {	some (some (true, false, true, false))	some (some (false, true, true, false))	LinkContract	contract
+BeginFatal	args-parse-a	src/unresolved_action.rs	effects.begin_fatal = !context.lld && !*fatal_warnings;	effects.begin_fatal = !context.lld;	some (some (false, true, false, false))	some (some (false, true, false, true))	DiagnosticEffects	effects_exact
+RetentionAlias	args-parse-a	src/unresolved_action.rs	if !context.lld || flag == "--noinhibit-exec"	if context.lld || flag == "--noinhibit-exec"	some none	some (some (true, false, false, false))	DiagnosticEffects	spellings
+ForcedWarning	args-parse-a	args-elf:src/lib.rs	if lld && self == Self::ReportOnly { Self::Warn }	if lld && self == Self::ReportOnly { Self::Fail }	some true	some false	LinkContract	contract
+ForcedOutput	args-parse-a	args-diagnostics:src/lib.rs	fatal && count != 0 && !gnu_force_output	fatal && (count != 0 || !gnu_force_output)	some false	some true	LinkContract	contract
+DylibPie	args-parse-a	args-output-mode:src/lib.rs	if self.lld() && !macho && self.shared()	if self.lld() && (macho || self.shared())	some true	some false	OutputPlatform	resolved
+MachoPartial	args-parse-a	args-output-mode:src/lib.rs	        p.requests.relocatable = false;	        p.requests.relocatable |= false;	some false	some true	OutputPlatform	platform_changes
+CurrentAlias	args-parse-macho	src/dylib_versions.rs	fields.current = Some(Operand { option, value });	fields.compatibility = Some(Operand { option, value });	some (some (false, true))	some (some (true, false))	DylibVersions	taken
+MissingKept	args-parse-macho	src/dylib_versions.rs	(None, _) => self.0 = Err(option),	(None, _) => {}	some none	some (some (false, false))	DylibVersions	taken
+PlatformFirst	args-parse-macho	src/dylib_versions.rs	if selected && let Some(message)	if !selected && let Some(message)	some 1	some 2	DylibVersions	recognized
+DriverProbe	args-parse-macho	src/dylib_versions.rs	driver != Driver::Native	driver == Driver::Native	some 1	some 0	DylibVersions	recognized
+KnownMacho	args-parse-macho	src/dylib_versions.rs	Some(InputFormat::Macho) => Self::Macho,	Some(InputFormat::Macho) => Self::Options,	some 2	some 0	DylibVersions	recognized
+TwoLevel	args-parse-macho	args-macho-switches:src/lib.rs	macho.flat_namespace = false	macho.flat_namespace = true	some ((false, true, false, false), false, false, false)	some ((true, true, false, false), false, false, false)	MachoRequests	independent
+UnsafeExtension	args-parse-macho	args-macho-switches:src/lib.rs	macho.app_extension_safe = false	macho.app_extension_safe = true	some ((true, false, false, false), false, false, false)	some ((true, true, false, false), false, false, false)	MachoRequests	independent
+StripDylibs	args-parse-macho	args-macho-switches:src/lib.rs	macho.dead_strip_dylibs = true	macho.dead_strip = true	some ((true, true, false, true), false, false, false)	some ((true, true, true, false), false, false, false)	MachoRequests	independent
+KeepCopies	args-parse-macho	args-macho-switches:src/lib.rs	IcfRequest::Mode(IcfArg::None)	IcfRequest::Mode(IcfArg::Safe)	some ((true, true, false, false), true, false, false)	some ((true, true, false, false), false, false, false)	MachoRequests	independent
+UndefinedWarning	args-parse-macho	args-macho-switches:src/lib.rs	"warning" => UndefinedTreatment::Warning,	"warning" => UndefinedTreatment::Suppress,	some ((true, true, false, false), false, false, true)	some ((true, true, false, false), false, false, false)	MachoRequests	independent
+HelpScope	args-parse-macho	args-macho-switches:src/lib.rs	"-help" if macho.uses_macho_options()	"-help" if !macho.uses_macho_options()	some ((true, true, false, false), false, true, false)	some ((true, true, false, false), false, false, false)	MachoRequests	help_exact
+OldOrigin	args-parse-b	args-z-loader:src/lib.rs	flags.dt_flags |= DF_ORIGIN;	flags.dt_flags |= DF_ORIGIN << 1;	some (128, 1)	some (128, 2)	LoaderFlags	history
+ReloadAgain	args-parse-b	args-z-loader:src/lib.rs	flags.gnu_flags_1 &= !1	flags.gnu_flags_1 &= 1	some 0	some 1	LoaderFlags	history
+HeaderOmitted	args-parse-b	args-z-loader:src/lib.rs	"nognustack" => flags.nognustack = true	"nognustack" => flags.nognustack = false	some true	some false	LoaderFlags	history
+NegativeSize	args-parse-b	args-z-loader:src/lib.rs	size <= i64::MAX as u64	size <= i64::MAX as u64 + 1	none	some true	LoaderFlags	size_exact
+FilterIgnored	args-parse-b	args-values:src/lib.rs	| "loadfltr"	| "loadfilter"	some true	some false	LoaderFlags	ignored
+InputsDecide	args-parse-b	args-z-loader:src/lib.rs	z.flags.execstack_if_needed && z.execstack == Some(false)	z.flags.execstack_if_needed && z.execstack == Some(true)	some none	some (some false)	LoaderFlags	stack_choice

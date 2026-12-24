@@ -20,7 +20,8 @@ pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeO
         return Ok(());
     }
     // A script can put data after the commons it does not name.
-    if let Some(out) = prepared.common_out.filter(|&out| prepared.script_outputs.contains(&Some(out))) {
+    let commons = prepared.script_commons.iter().filter_map(|common| Some(common.elsewhere?.0));
+    for out in commons.chain(prepared.common_out).filter(|&out| prepared.script_outputs.contains(&Some(out))) {
         prepared.outsecs[out.index()].initialized_size = None;
     }
     let mut membership = vec![0u8; prepared.outsecs.len()];
@@ -107,7 +108,10 @@ pub fn layout<'a>(
         let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
         bald_pe_gnu_symbols::define_all(par, &mut symbols, objects, prepared, &imports, opts);
         let program = walk::run::<false>(prepared, objects, opts, &symbols, result.headers_size)?;
-        let mut changed = false;
+        let mut changed = !program.grown.is_empty();
+        for id in program.grown {
+            prepared.outsecs[id.index()].align = prepared.sect_align;
+        }
         for (kind, id, off, size) in program.tables {
             match kind {
                 0 => {
@@ -135,7 +139,12 @@ pub fn layout<'a>(
         }
         if program.commons.iter().any(Option::is_some) {
             prepared.common_spans.clear();
-            for (common, off) in prepared.script_commons.iter().zip(program.commons) {
+            for (common, off) in prepared.script_commons.iter_mut().zip(program.commons) {
+                if let Some((_, old)) = &mut common.elsewhere {
+                    let off = off.unwrap_or(*old);
+                    changed |= std::mem::replace(old, off) != off;
+                    continue;
+                }
                 let off = off.context("PE script left a common symbol unplaced")?;
                 changed |= prepared.common_place.insert(common.name, off) != Some(off);
                 prepared.common_spans.push((off, common.size));
@@ -149,6 +158,10 @@ pub fn layout<'a>(
                 thunk.off = off;
             }
         }
+        if let Some(base) = program.import_thunks {
+            changed |= prepared.thunk_base != base;
+            prepared.thunk_base = base;
+        }
         for (id, (size, alignment)) in program.sizes {
             changed |= prepared.outsecs[id.index()].align != alignment;
             prepared.outsecs[id.index()].align = alignment;
@@ -161,7 +174,11 @@ pub fn layout<'a>(
             let kept = prepared.order.contains(&id);
             if !kept {
                 // `ADDR` and the section's own dot read it.
-                prepared.outsecs[id.index()].rva = address.saturating_sub(opts.image.base);
+                let section = &mut prepared.outsecs[id.index()];
+                section.rva = address.saturating_sub(opts.image.base);
+                if section.align >= prepared.sect_align {
+                    section.rva = section.rva.next_multiple_of(prepared.sect_align);
+                }
             }
             kept
         });
@@ -234,6 +251,7 @@ pub fn write(
         return Ok(());
     }
     let program = walk::run::<true>(prepared, objects, opts, symbols, headers)?;
+    ensure!(program.grown.is_empty(), "PE script sections grew after layout");
     for (out, offset, bytes) in program.data {
         let out = &prepared.outsecs[out.index()];
         if out.raw_size() == 0 {

@@ -1055,6 +1055,105 @@ fn scripts_read_object_symbols_with_extended_section_indices() {
     }
 }
 
+/// GNU ld's `-r` types an output section that only assigns symbols by its
+/// name. As plain writable data a `.tbss` split the thread-local storage of
+/// the final link: Bald refused it, and GNU ld could write a broken program.
+#[test]
+fn partial_scripts_type_symbol_only_sections_by_their_names() {
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
+    let data = t.object("data.s", ".data\n.long 1\n");
+    let bald = bald_bfd_executable();
+    let shell = |t: &TestDir, linker: &Path, name: &str, body: &str| {
+        let script = t.write("shell.ld", format!("SECTIONS {{ {name} : {{ {body} }} }}\n"));
+        let output = t.path("shell.o");
+        run_script(Command::new(linker).arg("-r"), &script, &[&data], &output);
+        output
+    };
+    for name in [
+        ".tbss",
+        ".tbss.x",
+        ".tdata",
+        ".data.x",
+        ".bss.x",
+        ".noinit",
+        ".lbss",
+        ".ldata",
+        ".init_array",
+        ".init_array.5",
+        ".text.x",
+        ".rodata",
+        ".foo",
+        ".note.x",
+    ] {
+        for body in ["mark = .;", ". += 4;"] {
+            let [expected, observed] = [Path::new(&ld), bald.as_path()].map(|linker| {
+                let table = readelf_ok(&["-SW"], &shell(&t, linker, name, body));
+                let line = table.lines().find_map(|line| line.split_once(&format!("] {name} "))).unwrap().1;
+                let words: Vec<_> = line.split_whitespace().map(str::to_owned).collect();
+                (words[0].clone(), words[5].clone())
+            });
+            assert_eq!(expected, observed, "{name} {{ {body} }}");
+        }
+    }
+    let user = t.object(
+        "user.s",
+        ".section .tdata,\"awT\"\n.globl set\nset: .long 7\n.section .tbss,\"awT\",@nobits\n.globl zero\nzero: .skip 80\n\
+         .text\n.globl _start\n_start: mov $60,%eax\nmov $42,%edi\nsyscall\n",
+    );
+    for linker in [PathBuf::from(ld), bald.clone()] {
+        for (name, body) in [(".tbss", "mark = .;"), (".tbss.x", ". += 8;"), (".tdata", ". += 8;")] {
+            let partial = shell(&t, &bald, name, body);
+            let executable = t.path("tls.out");
+            Command::new(&linker).arg("-o").arg(&executable).args([&partial, &user]).checked_output();
+            assert_eq!(Command::new(&executable).status().unwrap().code(), Some(42), "{name} {{ {body} }}");
+        }
+    }
+}
+
+/// GNU ld gives an orphan to the first description of its name that holds its
+/// class, or only assigns symbols. Under `-r` Bald chose the one an earlier
+/// input had fed, so constructors changed order; and it skipped the latter.
+#[test]
+fn orphans_join_the_first_description_open_to_them() {
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
+    let mut object = |tag: u8, extra: &str| {
+        let source = format!(
+            ".section .init_array,\"aw\",@init_array\n.quad {tag}\n\
+             .section .init_array.200,\"aw\",@init_array\n.quad {tag}2\n{extra}"
+        );
+        t.object(&format!("orphan{tag}.s"), &source)
+    };
+    let (first, second) = (object(1, ".globl _start\n.text\n_start: ret\n"), object(2, ""));
+    let bald = bald_bfd_executable();
+    for body in [
+        "{ *orphan2.o(.init_array .init_array.*) } .init_array : { *(.init_array.*) }",
+        "{ *orphan2.o(.init_array) } .init_array : { *orphan1.o(.init_array.*) }",
+        "{ mark = .; } .init_array : { *orphan1.o(.init_array.*) }",
+        "{ *orphan1.o(.init_array.*) } .init_array : { mark = .; }",
+        "{ *(.none) } .init_array : { *orphan1.o(.init_array.*) }",
+    ] {
+        let script = t.write("orphans.ld", format!("SECTIONS {{ .init_array : {body} }}\n"));
+        for args in [&["-r"][..], &[]] {
+            let [expected, observed] = [Path::new(&ld), bald.as_path()].map(|linker| {
+                let output = t.path("orphans.out");
+                run_script(Command::new(linker).args(args), &script, &[&first, &second], &output);
+                let bytes = std::fs::read(&output).unwrap();
+                let table = readelf_ok(&["-SW"], &output);
+                let sections = table.lines().filter_map(|line| line.split_once("] .init_array "));
+                sections
+                    .map(|(_, line)| {
+                        let field = |at| line.split_whitespace().nth(at).unwrap();
+                        let [offset, size] = [2, 3].map(|at| usize::from_str_radix(field(at), 16).unwrap());
+                        bytes[offset..][..size].iter().step_by(8).copied().collect::<Vec<u8>>()
+                    })
+                    .filter(|entries| !entries.is_empty())
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(expected, observed, "{args:?} {body}");
+        }
+    }
+}
+
 fn check_common_script(script: &str, reads_common: bool, partial: bool) {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let target = if reads_common { "result" } else { "datum" };
@@ -1564,6 +1663,34 @@ fn partial_scripts_write_data_and_fill_in_nonallocated_sections() {
         run_script(Command::new(linker).arg("-r"), &script, &[&object], &output);
         let bytes = readelf_ok(&["-x", ".debug_info"], &output);
         assert!(bytes.contains("aa116565 65bb"), "{bytes}");
+    }
+}
+
+/// `INPUT_SECTION_FLAGS(SHF_EXECINSTR) *(*)` took common symbols, which it does
+/// not match, into the read-only code segment.
+#[test]
+fn flagged_wildcards_do_not_take_leftover_commons() {
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
+    let object = t.object(
+        "wild-common.s",
+        ".text\n.globl _start\n_start: movl $5, datum(%rip)\nmovl $60, %eax\nmovl datum(%rip), %edi\nsyscall\n\
+         .comm datum,8,8\n.data\n.quad 1\n",
+    );
+    for bss in ["", ".bss : { *(.bss) }", ".bss : { *(.bss COMMON) }"] {
+        let script = t.write(
+            "wild-common.ld",
+            format!(
+                "ENTRY(_start) PHDRS {{ code PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }} SECTIONS {{ . = 0x400000;
+                 .code : {{ INPUT_SECTION_FLAGS(SHF_EXECINSTR) *(*) }} :code . = 0x500000;
+                 .init : {{ INPUT_SECTION_FLAGS(SHF_WRITE) *(*) }} :data {bss} }}"
+            ),
+        );
+        for linker in [PathBuf::from(ld), bald_bfd_executable()] {
+            let output = script_output(&mut Command::new(linker), &script, &[&object]);
+            assert!(symbol_value(&output, "datum").unwrap() >= 0x500000, "{bss}");
+            assert_eq!(contents(&output, ".init"), 1u64.to_le_bytes(), "{bss}");
+            assert_eq!(Command::new(&output).status().unwrap().code(), Some(5), "{bss}");
+        }
     }
 }
 
@@ -8404,6 +8531,7 @@ fn gnu_copy_of_a_top_level_dot_symbol_is_not_relocated() {
 fn lld_header_table_holds_the_settled_headers() {
     let Some(t) = TestDir::x86_64() else { return };
     if !available("clang") {
+        eprintln!("skipping: clang is not available");
         return;
     }
     let source = ".globl _start\n.text\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 6\n.data\n.quad 8\n";
@@ -9024,6 +9152,7 @@ fn lld_empty_linker_made_section_does_not_stretch_its_load() {
 fn lld_orphan_region_skips_discarded_empty_descriptions() {
     let Some(t) = TestDir::x86_64() else { return };
     if !available("clang") {
+        eprintln!("skipping: clang is not available");
         return;
     }
     let source = "\t.syntax unified\n\t.thumb\n\t.section .Reset,\"ax\",%progbits\n\t.globl Reset\n\

@@ -366,7 +366,9 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     &mut self.loads,
                     region,
                     output.overlay.is_some() && output.overlay == self.overlay.group,
-                )?;
+                )?
+                // GNU's overlay with an empty lead does not take the AT> of the section before it.
+                .filter(|_| inputs.lld || output.overlay.is_none() || at.is_some() || output.lma_region.is_some());
                 self.empty.load_addresses.insert(output.name.to_vec(), load.unwrap_or(body_dot));
                 let section = SectionRef::Name(output.name.clone());
                 let owner = self
@@ -578,7 +580,10 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             }
         }
         if let Some(Command::Output(output)) = cmd.and_then(|index| script.commands().get(index)) {
-            if let Some(expression) = &output.align {
+            // The first pass has no value for a later symbol, and alignment only grows.
+            if let Some(expression) =
+                output.align.as_ref().filter(|e| inputs.lld || !inputs.reads_later(e, &self.symbols))
+            {
                 declared_align = output_alignment(self.eval(expression, self.dot)?, inputs.lld)?;
             }
             let inputs_placed = self.plan(section).is_some_and(|plan| plan.places_input(inputs.linker_made));
@@ -888,6 +893,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             (padding, proposed.lma),
         );
         self.current_region = vma_region;
+        bald_layout_script_empty::warn_unallocated(script, outsec, output, declared.is_some());
         let spends = vma_region.filter(|_| !removed); // Its address (`ALIGN(32)`) may be in the last region.
         self.region_checks.assigned(&mut self.regions, spends, outsec, script.lld, overlay_group.is_some())?;
         if leads {

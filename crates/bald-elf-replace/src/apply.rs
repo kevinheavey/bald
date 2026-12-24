@@ -91,10 +91,12 @@ pub fn apply(
         }
         Ok(())
     };
-    // Code nothing runs any more traps, as the full link's padding does.
+    // Code nothing runs any more traps, as the full link's padding does, and
+    // data nothing reads is zero: a full link would not write what it held.
     for &(start, size, executable) in &plan.freed {
-        if executable {
-            put(writes, start, &vec![machine.trap(); usize::try_from(size).unwrap_or(0)])?;
+        if executable || bald_elf_replace_own::clears(&image.elf, start, size) {
+            let fill = if executable { machine.trap() } else { 0 };
+            put(writes, start, &vec![fill; usize::try_from(size).unwrap_or(0)])?;
         }
     }
     let mut dynamics = Vec::new();
@@ -138,13 +140,17 @@ pub fn apply(
                 put(writes, address, &vec![0; size])?;
                 continue;
             }
-            let mut bytes = (object.elf.bytes(i)).ok_or("a section is malformed")?.to_vec();
+            let original = (object.elf.bytes(i)).ok_or("a section is malformed")?;
+            let mut bytes = original.to_vec();
             let executable = section.flags & SHF_EXECINSTR != 0;
             written.push((address, section.size));
             let relocated = dynamics.len();
             let relocations = object.applied_relocations_of(par, i, image.tls_calls);
             let resolve = |rela: &Rela| {
-                rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
+                let (fields, target) =
+                    rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())?;
+                let calls = || machine.only_calls(rela.kind, executable, original, rela.offset);
+                Ok((fields, target.referred(calls)))
             };
             let arch = match machine {
                 Machine::X86_64 => bald_elf_types::Arch::X86_64,
@@ -339,6 +345,9 @@ pub fn record(
             })
             .map(|(i, s)| (object.symbol_name(i), s.binding() == bald_elf_types::STB_WEAK)),
     );
+    // (One it took over since is its own.)
+    let ahead: Vec<Vec<u8>> =
+        changed.old.ahead.iter().filter(|name| !plan.defined[k].contains_key(*name)).cloned().collect();
     bald_elf_replace_state::Object {
         tls_shape: bald_elf_replace_tls::shape(object),
         tls_uses: plan.thread_uses.get(k).map_or_else(|| bald_elf_replace_tls::uses(Vec::new()), |uses| uses.0),
@@ -380,6 +389,8 @@ pub fn record(
             .filter(|name| !plan.defined[k].contains_key(*name))
             .map(<[u8]>::to_vec)
             .collect(),
+        behind: if ahead.is_empty() { Vec::new() } else { changed.old.behind.clone() },
+        ahead,
         gnu_calls: (!plan.gnu_calls[k].is_empty()).then(|| Box::new(plan.gnu_calls[k].clone())),
         owner: u32::MAX,
     }

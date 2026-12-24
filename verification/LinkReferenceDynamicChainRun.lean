@@ -89,18 +89,4 @@ def certifyTwin {src dst : Source} {files others : List Source} [Program src fil
       throw "different call trace or exit status"
     throw "expected an executed imported call"
 
-structure AgreementAt (j : Job) (b : ByteArray) (libs : List InputFile) (status fuel : Nat)
-    extends Scope.Agreement j b libs, Twin left right status fuel
-
-abbrev Agreement (j : Job) (b : ByteArray) (libs : List InputFile) (status : Nat) :=
-  AgreementAt j b libs status defaultFuel
-
-def certify {j : Job} {b : ByteArray} {libs : List InputFile} (a : Scope.Agreement j b libs) (status fuel : Nat) :
-    Except String (AgreementAt j b libs status fuel) :=
-  return ⟨a,← certifyTwin a.left a.right status fuel⟩
-
-def compare (j : Job) (other : ByteArray) (libs : List InputFile) (status : Nat) :
-    Except String (Agreement j other libs status) := do
-  certify (← Scope.compare j other libs) status defaultFuel
-
 end LinkReference.Dynamic.Compare.Chain

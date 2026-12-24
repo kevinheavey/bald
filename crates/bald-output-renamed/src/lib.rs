@@ -217,7 +217,11 @@ fn copy(from: &Path, to: &Path, expected: MetadataIdentity) -> bool {
     }
     created.complete = destination.set_len(expected.size).is_ok()
         && same(&source)
-        && source.metadata().is_ok_and(|metadata| destination.set_permissions(metadata.permissions()).is_ok());
+        && source.metadata().is_ok_and(|metadata| {
+            // The time too: the patch knows the image it was proved for by it.
+            destination.set_permissions(metadata.permissions()).is_ok()
+                && metadata.modified().is_ok_and(|time| destination.set_modified(time).is_ok())
+        });
     created.complete
 }
 

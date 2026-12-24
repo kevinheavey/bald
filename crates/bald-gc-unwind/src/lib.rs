@@ -1,3 +1,8 @@
+pub mod chase;
+pub mod late;
+pub mod roots;
+
+use bald_elf_abi::Shdr;
 use bald_elf_types::SHF_LINK_ORDER;
 use bald_gc_pre::GcPre;
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId, SymbolId};
@@ -19,6 +24,9 @@ pub struct ArmedFdeGroup {
 #[derive(Default)]
 pub struct ArmedFdes {
     pub groups: Vec<ArmedFdeGroup>,
+    /// Whether the last group is the `__start_`/`__stop_` one, where all
+    /// referrers of a marker name the same range of sections.
+    pub start_stop: bool,
 }
 
 /// Every mode arms an FDE's LSDA and personality conditionally, as GNU ld
@@ -52,7 +60,7 @@ where
     };
     let groups: Vec<ArmedFdeGroup> =
         { par.iter(&pre.fde_groups).map(|&group| arm_group(group.file(), pre.group_fdes(group))).collect() };
-    ArmedFdes { groups }
+    ArmedFdes { groups, start_stop: false }
 }
 
 /// SHF_LINK_ORDER sections (`__patchable_function_entries`, 32-bit ARM's
@@ -71,77 +79,98 @@ pub fn append_link_order_edges(par: &bald_par::Par, files: &[FileRef], out: &mut
 }
 
 fn link_order_group(fi: usize, obj: FileRef<'_>) -> Option<ArmedFdeGroup> {
-    const SHT_ARM_EXIDX: u32 = 0x7000_0001;
     if !obj.may_have_link_order && obj.e_machine != bald_elf_types::EM_ARM {
         return None;
     }
-    let file = FileId::from_usize_unchecked(fi);
     // A bounded hint avoids a second section walk and the first
     // few vector growth steps without reserving for unrelated sections.
-    let dependents = if obj.may_have_link_order { obj.sections.len().min(16) } else { 0 };
-    let mut group = ArmedFdeGroup { fdes: Vec::with_capacity(dependents), lsdas: Vec::with_capacity(dependents) };
+    let room = if obj.may_have_link_order { obj.sections.len().min(16) } else { 0 };
+    let mut group = ArmedFdeGroup { fdes: Vec::with_capacity(room), lsdas: Vec::with_capacity(room) };
+    let file = FileId::from_usize_unchecked(fi);
     // Off ARM, a dependent is a link-order section, which parse listed.
-    let listed = obj.e_machine != bald_elf_types::EM_ARM && !obj.link_order_sections.is_empty();
-    let candidates: Box<dyn Iterator<Item = usize>> = if listed {
-        Box::new(obj.link_order_sections.iter().map(|&index| index as usize))
+    if obj.e_machine != bald_elf_types::EM_ARM && !obj.link_order_sections.is_empty() {
+        group.add_listed(file, obj.sections, obj.link_order_sections);
     } else {
-        Box::new(0..obj.sections.len())
-    };
-    for index in candidates {
-        let section = &obj.sections[index];
-        let dependent = section.sh_flags & SHF_LINK_ORDER != 0 || section.sh_type == SHT_ARM_EXIDX;
-        if !dependent {
-            continue;
-        }
-        let link = section.sh_link as usize;
-        if link == 0 || link >= obj.sections.len() {
-            continue;
-        }
-        let func = InputSectionId::new(file, SectionId::from_usize_unchecked(link));
-        // Consecutive dependents of one section activate together. One
-        // trigger avoids repeating the same liveness test and allocation.
-        if let Some(last) = group.fdes.last_mut()
-            && last.func == func
-        {
-            last.lsda_len += 1;
-        } else {
-            group.fdes.push(Fde { func, lsda_start: group.lsdas.len() as u32, lsda_len: 1 });
-        }
-        group.lsdas.push(InputSectionId::new(file, SectionId::from_usize_unchecked(index)));
+        group.add_all(file, obj.sections);
     }
     (!group.fdes.is_empty()).then_some(group)
 }
 
-/// Conditional dependents of live functions; dead sources need no LSDA walk.
-/// Each with the live section it depends on.
-pub fn live_dependents<'a>(
-    group: &'a ArmedFdeGroup,
-    live: impl Fn(InputSectionId) -> bool + 'a,
-) -> impl Iterator<Item = (InputSectionId, InputSectionId)> + 'a {
-    group.fdes.iter().filter(move |fde| live(fde.func)).flat_map(move |fde| {
-        let start = fde.lsda_start as usize;
-        group.lsdas[start..start + fde.lsda_len as usize].iter().map(move |&dependent| (fde.func, dependent))
-    })
+impl ArmedFdeGroup {
+    fn add_listed(&mut self, file: FileId, sections: &[Shdr], indices: &[u32]) {
+        for &index in indices {
+            self.add_section(file, sections, index as usize);
+        }
+    }
+
+    fn add_all(&mut self, file: FileId, sections: &[Shdr]) {
+        for index in 0..sections.len() {
+            self.add_section(file, sections, index);
+        }
+    }
+
+    /// Keep this section alive with the one that it describes, if there is one.
+    #[inline]
+    fn add_section(&mut self, file: FileId, sections: &[Shdr], index: usize) {
+        const SHT_ARM_EXIDX: u32 = 0x7000_0001;
+        let section = &sections[index];
+        if section.sh_flags & SHF_LINK_ORDER == 0 && section.sh_type != SHT_ARM_EXIDX {
+            return;
+        }
+        let link = section.sh_link as usize;
+        if link == 0 || link >= sections.len() {
+            return;
+        }
+        let owner = InputSectionId::new(file, SectionId::from_usize_unchecked(link));
+        self.add(owner, InputSectionId::new(file, SectionId::from_usize_unchecked(index)));
+    }
+
+    /// Keep `dependent` alive with `func`.
+    #[inline]
+    fn add(&mut self, func: InputSectionId, dependent: InputSectionId) {
+        // Consecutive dependents of one section activate together. One
+        // trigger avoids repeating the same liveness test and allocation.
+        if let Some(last) = self.fdes.last_mut()
+            && last.func == func
+        {
+            last.lsda_len += 1;
+        } else {
+            self.fdes.push(Fde { func, lsda_start: self.lsdas.len() as u32, lsda_len: 1 });
+        }
+        self.lsdas.push(dependent);
+    }
+}
+
+/// The sections that stay alive with the function of `fde`, a member of `group`.
+#[inline]
+fn dependents<'a>(group: &'a ArmedFdeGroup, fde: &Fde) -> &'a [InputSectionId] {
+    let start = fde.lsda_start as usize;
+    &group.lsdas[start..start + fde.lsda_len as usize]
+}
+
+/// The live sections of a link, as [`expand_live_dependents`] reads and extends them.
+pub trait Marks {
+    fn live(&self, section: InputSectionId) -> bool;
+    /// Mark `target`, which `source` keeps. Returns whether it is newly marked.
+    fn mark(&mut self, source: InputSectionId, target: InputSectionId) -> bool;
+    /// Mark what the newly marked `section` refers to, adding it to `found`.
+    fn expand(&mut self, section: InputSectionId, found: &mut Vec<InputSectionId>);
 }
 
 /// Expand a serial group's newly activated sources immediately. The flag
 /// retains another fixpoint round even when a source has no ordinary edges.
-pub fn expand_live_dependents(
-    group: &ArmedFdeGroup,
-    live: impl Fn(InputSectionId) -> bool,
-    mark: impl Fn(InputSectionId, InputSectionId) -> bool,
-    mut expand: impl FnMut(InputSectionId, &mut Vec<InputSectionId>),
-) -> (Vec<InputSectionId>, bool) {
+pub fn expand_live_dependents(group: &ArmedFdeGroup, marks: &mut impl Marks) -> (Vec<InputSectionId>, bool) {
     let mut found = Vec::new();
     let mut changed = false;
-    for (source, target) in live_dependents(group, live) {
-        if mark(source, target) {
-            changed = true;
-            expand(target, &mut found);
+    for fde in &group.fdes {
+        if marks.live(fde.func) {
+            for &target in dependents(group, fde) {
+                if marks.mark(fde.func, target) {
+                    changed = true;
+                    marks.expand(target, &mut found);
+                }
+            }
         }
     }
     (found, changed)
 }
-
-#[cfg(kani)]
-mod proofs;

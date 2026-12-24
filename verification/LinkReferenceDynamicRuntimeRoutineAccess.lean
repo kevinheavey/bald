@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeCrt
+import LinkReferenceDynamicTlsUse
 
 /-! Decode the straight-line prefix of a private startup function.
 Only a complete instruction sequence backed by checked relocations can
@@ -148,7 +149,7 @@ def sites (s : View) (p n : Nat) := (decoded s p n).sites.reverse
 
 def traps (s : View) (p n : Nat) := (decoded s p n).traps.reverse
 
-def trap (s : View) (p n : Nat) : Nat → Option Trap :=
+@[macro_inline] def trap (s : View) (p n : Nat) : Nat → Option Trap :=
   let guards := traps s p n
   fun i => guards.find? fun a => a.start+2 ≤ i && i < a.start+6
 
@@ -245,11 +246,11 @@ def requests (s : View) (p n : Nat) :=
 def Operation.covers (a : Operation) (i : Nat) :=
   a.site.start ≤ i && i < a.site.stop
 
-def access (s : View) (p n : Nat) : Nat → Option Operation :=
+@[macro_inline] def access (s : View) (p n : Nat) : Nat → Option Operation :=
   let ops := operations s p n
   fun i => ops.find? (·.covers i)
 
-def plain (s : View) (p n : Nat) : Nat → Nat ⊕ Trap :=
+@[macro_inline] def plain (s : View) (p n : Nat) : Nat → Nat ⊕ Trap :=
   let edge := trap s p n
   fun i => match edge i with
   | some t => .inr t
@@ -257,7 +258,7 @@ def plain (s : View) (p n : Nat) : Nat → Nat ⊕ Trap :=
 
 abbrev Token := (Nat ⊕ Trap) ⊕ (Nat × Nat × PrivateTls.Form × Binding)
 
-def token (s : View) (p n : Nat) : Nat → Token :=
+@[macro_inline] def token (s : View) (p n : Nat) : Nat → Token :=
   let atByte := access s p n
   let other := plain s p n
   fun i => match atByte i with

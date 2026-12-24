@@ -2,7 +2,7 @@ use bald_elf_loongarch as la;
 use bald_elf_types::Arch;
 
 /// Fill executable padding with the target's GNU default: multi-byte no-ops
-/// on x86-64 (so objtool stays synchronized), two-byte ones on i386, zeros on ARM, AArch64 and RISC-V.
+/// on x86-64 (so objtool stays synchronized), two-byte ones on i386, zeros on ARM and RISC-V.
 ///
 /// `at` is `dst`'s file offset (or any position with its alignment): no-ops
 /// start on an instruction boundary, and bytes before the first boundary and
@@ -64,6 +64,9 @@ pub fn code_fill_for(arch: Arch, lld: bool, dst: &mut [u8], at: u64) {
         // no-op would sit after Thumb code too, and in a relocatable armeb
         // (BE32) object its bytes would also be in the wrong order.
         Arch::Arm | Arch::ArmBe => dst.fill(if lld { 0xd4 } else { 0 }),
+        // GNU ld's own scripts fill with no-ops, for zero is an undefined
+        // instruction; instructions are little-endian on either variant.
+        Arch::Aarch64 | Arch::Aarch64Be if !lld => fill_instructions(dst, at, bald_aarch64_encoding::NOP.to_le_bytes()),
         Arch::Aarch64 | Arch::Aarch64Be | Arch::Amdgpu => dst.fill(0),
         // RISC-V padding is zeros too: GNU ld's default and its scripts give
         // no fill pattern, and BFD's RISC-V fill is zeros, as is ld.lld's.
@@ -90,9 +93,7 @@ pub fn code_fill_for(arch: Arch, lld: bool, dst: &mut [u8], at: u64) {
             };
             let (_, dst) = unaligned_lead(dst, at, 4);
             let (chunks, tail) = dst.as_chunks_mut::<4>();
-            for c in chunks {
-                *c = nop;
-            }
+            chunks.fill(nop);
             tail.fill(0);
         }
         // LLD deliberately uses 0707, a no-op on s390x: glibc joins
@@ -145,12 +146,14 @@ fn unaligned_lead(dst: &mut [u8], at: u64, width: u64) -> (&mut [u8], &mut [u8])
 /// in any order (an input may be placed before one copied earlier);
 /// `offsets` are the sections' file offsets. `None` if a gap is out of range.
 pub(crate) fn fill_gaps(arch: Arch, out: &mut [u8], contents: Vec<(usize, u64, u64)>, offsets: &[u64]) -> Option<()> {
-    fill_gaps_for(arch, false, out, contents, offsets)
+    fill_gaps_for(arch, false, |_| false, out, contents, offsets)
 }
 
+/// `traps` tells which output sections take trap padding (see [`traps`]).
 pub fn fill_gaps_for(
     arch: Arch,
     lld: bool,
+    traps: impl Fn(usize) -> bool,
     out: &mut [u8],
     mut contents: Vec<(usize, u64, u64)>,
     offsets: &[u64],
@@ -169,7 +172,7 @@ pub fn fill_gaps_for(
             if loongarch_nop {
                 fill_pattern(gap, la::NOP.to_le_bytes());
             } else {
-                code_fill_for(arch, lld, gap, at);
+                code_fill_for(arch, traps(section), gap, at);
             }
         }
         reached = (section, at.max(end));
@@ -184,12 +187,16 @@ mod tests {
 
     #[test]
     fn no_ops_start_on_an_instruction_boundary_and_partial_ones_are_zeroed() {
-        let mut gap = [0xff; 6];
-        code_fill(Arch::Aarch64, &mut gap, 0x100b6);
-        assert_eq!(gap, [0; 6]);
-        let mut gap = [0xff; 6];
-        code_fill(Arch::Aarch64, &mut gap, 0x100b8);
-        assert_eq!(gap, [0; 6]);
+        for arch in [Arch::Aarch64, Arch::Aarch64Be] {
+            let mut gap = [0xff; 6];
+            code_fill(arch, &mut gap, 0x100b6);
+            assert_eq!(gap, [0, 0, 0x1f, 0x20, 0x03, 0xd5]);
+            let mut gap = [0xff; 6];
+            code_fill(arch, &mut gap, 0x100b8);
+            assert_eq!(gap, [0x1f, 0x20, 0x03, 0xd5, 0, 0]);
+            code_fill_for(arch, true, &mut gap, 0x100b8);
+            assert_eq!(gap, [0; 6]);
+        }
         for arch in [Arch::Arm, Arch::ArmBe] {
             let mut gap = [0xff; 6];
             code_fill(arch, &mut gap, 0x100b6);
@@ -237,7 +244,7 @@ mod tests {
     fn lld_relocatable_loongarch_uses_nops_without_zeroing_partial_edges() {
         for arch in [Arch::LoongArch64, Arch::LoongArch32] {
             let mut out = [0xaa; 12];
-            assert_eq!(fill_gaps_for(arch, true, &mut out, vec![(0, 8, 12), (0, 0, 3)], &[0]), Some(()));
+            assert_eq!(fill_gaps_for(arch, true, |_| true, &mut out, vec![(0, 8, 12), (0, 0, 3)], &[0]), Some(()));
             assert_eq!(&out[3..8], &[0x00, 0x00, 0x40, 0x03, 0x00]);
             assert_eq!(&out[..3], &[0xaa; 3]);
             assert_eq!(&out[8..], &[0xaa; 4]);
@@ -249,7 +256,7 @@ mod tests {
         // The second input is copied first: no-ops must not start from 0.
         let mut out = [0xaa; 16];
         assert_eq!(fill_gaps(Arch::Aarch64, &mut out, vec![(0, 8, 12), (0, 0, 2)], &[0]), Some(()));
-        assert_eq!(out[..8], [0xaa, 0xaa, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(out[..8], [0xaa, 0xaa, 0, 0, 0x1f, 0x20, 0x03, 0xd5]);
         assert_eq!(out[8..], [0xaa; 8]);
     }
 }

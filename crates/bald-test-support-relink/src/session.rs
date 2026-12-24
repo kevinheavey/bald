@@ -7,6 +7,7 @@
 //! the program prints.
 
 use bald_test_support_verdict::Verdict;
+use bald_test_support_verdict::failure::{Failure, of_duplicate};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -64,6 +65,8 @@ impl Spec<'_> {
 #[derive(Debug, Default)]
 pub struct LinkRun {
     ok: bool,
+    /// How the linker run that failed did, if one did.
+    failure: Option<Failure>,
     /// Commands and diagnostics, for the repro notes.
     pub(crate) log: String,
     /// One verdict per linker run.
@@ -99,11 +102,13 @@ impl LinkRun {
                 self.log.push_str(&format!("$ {command:?}\n{stderr}"));
                 self.ok = output.status.success();
                 if !self.ok {
+                    self.failure = Some(Failure::of(output.status.code(), &stderr));
                     self.log.push_str(&format!("{}\n", output.status));
                 }
-                self.verdicts.push(verdict(&stderr));
+                self.verdicts.push(Verdict::reported(&stderr));
             }
             Err(e) => {
+                self.failure = Some(Failure::Broke(e.clone()));
                 self.log.push_str(&format!("$ {command:?}\n{e}\n"));
                 self.ok = false;
             }
@@ -111,20 +116,18 @@ impl LinkRun {
     }
 }
 
-/// The relink path a `--stats` diagnostic reports.
-fn verdict(stderr: &str) -> Verdict {
-    // ELF's re-placing patch reports its own phase.
-    if stderr.contains("replace-link") {
-        return Verdict::Replace;
-    }
-    if stderr.contains("patch-link") {
-        // PE's re-placing patch reports its own phase when it succeeds.
-        if stderr.contains(" pe-replace:") { Verdict::Replace } else { Verdict::Patch }
-    } else if stderr.contains("null-link") {
-        Verdict::Null
-    } else {
-        Verdict::Full
-    }
+/// The names whose definitions clash: several strong ones, which a unit's
+/// return to an earlier version can give a program, or several weak ones
+/// where `weak_clash`. The linker is to refuse such a program, unless it
+/// leaves some of them in an archive.
+fn clashes(program: &Program, weak_clash: bool) -> Vec<&str> {
+    let funcs = program.units.iter().flat_map(|unit| &unit.funcs).map(|f| (f.name.as_str(), f.weak));
+    let globals = program.units.iter().flat_map(|unit| &unit.globals).map(|g| (g.name.as_str(), g.weak));
+    let mut names: Vec<_> = funcs.chain(globals).filter(|(_, weak)| weak_clash || !weak).collect();
+    names.sort_unstable();
+    let mut clashes: Vec<&str> = names.windows(2).filter(|pair| pair[0] == pair[1]).map(|pair| pair[0].0).collect();
+    clashes.dedup();
+    clashes
 }
 
 /// The result of comparing one pair of outputs. A format's `compare` is
@@ -197,6 +200,15 @@ pub trait Format: Sync {
     fn run(&self, _out: &Path) -> Option<Result<String, String>> {
         None
     }
+    /// Whether two weak definitions of a name clash as strong ones do.
+    fn weak_clash(&self) -> bool {
+        false
+    }
+    /// What stands in for running a program that matches in behaviour only,
+    /// where `run` cannot. With nothing, such a match is a failure.
+    fn unrun(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 pub fn bytes_equal(live: &Path, scratch: &Path) -> Result<(), String> {
@@ -228,6 +240,8 @@ struct Version {
 pub enum Tallied {
     Verdict(Verdict),
     Invalid,
+    /// Its match was in behaviour only, and this host cannot run it.
+    Unrun,
 }
 
 pub type Tally = BTreeMap<Tallied, usize>;
@@ -247,6 +261,8 @@ struct Session<'f> {
     compiles: u32,
     /// The live output matches the scratch one in behaviour only.
     diverged: bool,
+    /// The outputs of the latest live link that succeeded.
+    live_outputs: Vec<String>,
     log: Vec<String>,
     /// The latest links' commands and diagnostics.
     last_notes: String,
@@ -281,6 +297,7 @@ impl<'f> Session<'f> {
             duplicates: BTreeMap::new(),
             compiles: 0,
             diverged: false,
+            live_outputs: Vec::new(),
             log: Vec::new(),
             last_notes: String::new(),
             tally: Tally::new(),
@@ -528,14 +545,30 @@ impl<'f> Session<'f> {
         };
         self.format.write_aux(&spec)?;
         let (live_dir, scratch_dir) = (self.path("live"), self.path("scratch"));
+        // While the outputs differ from a scratch link's, a null link's are
+        // compared with what it found.
+        let found = self.diverged.then(|| self.live_outputs.iter().map(|name| std::fs::read(live_dir.join(name)).ok()));
+        let found: Option<Vec<_>> = found.map(Iterator::collect);
         let live = self.format.link(&spec, &live_dir, true);
         let scratch = self.format.link(&spec, &scratch_dir, false);
         let notes = format!("live:\n{}\nscratch:\n{}", live.log, scratch.log);
         self.last_notes.clone_from(&notes);
+        for (which, link) in [("live", &live), ("scratch", &scratch)] {
+            if let Some(Failure::Broke(how)) = &link.failure {
+                return Err(format!("the {which} link broke: {how}\n{notes}"));
+            }
+        }
         if live.ok != scratch.ok {
             return Err(format!("live link ok={} but scratch ok={}\n{notes}", live.ok, scratch.ok));
         }
-        if !live.ok {
+        if let (Some(Failure::Refused(a)), Some(Failure::Refused(b))) = (&live.failure, &scratch.failure) {
+            if a != b {
+                return Err(format!("the live link refuses with {a:?}, the scratch link with {b:?}\n{notes}"));
+            }
+            let clashes = clashes(&self.program, self.format.weak_clash());
+            if let Some(error) = a.iter().find(|error| !of_duplicate(error, &clashes)) {
+                return Err(format!("both links refuse a program that should link: {error}\n{notes}"));
+            }
             return Ok(Some(notes));
         }
         for verdict in &live.verdicts {
@@ -554,6 +587,17 @@ impl<'f> Session<'f> {
         // A link that rests (`BALD_INTERNAL_REPLACE_SPACING=eager`) is made as one no
         // patch is asked of: its bytes are not an `--incremental` link's.
         let diverged = self.diverged || live.log.contains("incremental link resting");
+        if let Some(found) = found
+            && live.verdicts.iter().all(|v| *v == Verdict::Null)
+            && live.outputs == self.live_outputs
+        {
+            for (name, found) in live.outputs.iter().zip(found) {
+                if std::fs::read(live_dir.join(name)).ok() != found {
+                    return Err(format!("a null link changed {name}\n{notes}"));
+                }
+            }
+        }
+        self.live_outputs.clone_from(&live.outputs);
         let mut behaviour = false;
         for name in &live.outputs {
             let same = self
@@ -597,6 +641,12 @@ impl<'f> Session<'f> {
                     return Err(format!("the live program printed {out:?}, the scratch one {other:?}\n{notes}"));
                 }
             },
+            None if behaviour => {
+                if self.format.unrun().is_none() {
+                    return Err(format!("nothing ran or checked a program that matches in behaviour only\n{notes}"));
+                }
+                *self.tally.entry(Tallied::Unrun).or_default() += 1;
+            }
             _ => {}
         }
         Ok(None)
@@ -614,8 +664,8 @@ impl<'f> Session<'f> {
             let text = self.edit(edit)?;
             self.log.push(format!("step {step}: {edit:?}: {text}"));
             if self.check()?.is_some() {
-                // Both links refused the edit: the generator made an
-                // invalid program. Undo it and carry on.
+                // Both links refused the edit, rightly: it made an invalid
+                // program. Undo it and carry on.
                 *self.tally.entry(Tallied::Invalid).or_default() += 1;
                 self.log.push(format!("step {step}: invalid, undone"));
                 (self.program, self.config) = snapshot;

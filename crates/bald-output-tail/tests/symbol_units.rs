@@ -1,7 +1,8 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHN_XINDEX, STT_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_output_tail::{SymbolTablePlan, TailLayout, TailMode, TailRequest, section_names, write_tail};
+use bald_output_section_headers::{TailLayout, section_names};
+use bald_output_tail::{SymbolTablePlan, TailMode, TailRequest, write_tail};
 use bald_test_support_output_section::section;
 
 fn render(arch: Arch, entries: &[(Sym, &[u8])], extended: bool, reused: bool, tail: &mut [u8]) -> anyhow::Result<()> {

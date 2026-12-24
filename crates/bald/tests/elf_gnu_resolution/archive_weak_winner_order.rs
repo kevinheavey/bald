@@ -101,7 +101,7 @@ fn weak_archive_winners_survive_materialization_and_member_edits() {
 
 #[test]
 fn one_global_object_keeps_self_relocations_and_metadata() {
-    let Some(t) = TestDir::with_tools_quiet(&["as", "ld"]) else { return };
+    let Some(t) = TestDir::with_tools(&["as", "ld"]) else { return };
     assemble(
         &t,
         "start",

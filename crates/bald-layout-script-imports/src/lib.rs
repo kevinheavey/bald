@@ -251,3 +251,40 @@ pub fn reads_headers(
 ) -> bool {
     sc.default_precedes || sc.lld && sc.reads_headers_size()
 }
+
+/// Backend symbols follow their storage while a script's addresses converge.
+/// `ppc32_base` is where `_GLOBAL_OFFSET_TABLE_` points into a PowerPC32 GOT.
+#[cold]
+pub fn add_backend_symbols(
+    resolution: &Resolution<'_>,
+    (got_base, ppc32_base): (Option<OutputSectionId>, u64),
+    dynamic: Option<OutputSectionId>,
+    toc: Option<ObjSym>,
+    symbols: &mut FxHashMap<Vec<u8>, ObjSym>,
+) {
+    for (name, symbol) in [
+        (b"_GLOBAL_OFFSET_TABLE_".as_slice(), got_base.map(|section| ObjSym::Output(section, ppc32_base))),
+        (b"_DYNAMIC".as_slice(), dynamic.map(|section| ObjSym::Output(section, 0))),
+        (b".TOC.".as_slice(), toc),
+    ] {
+        if let Some(symbol) = symbol
+            && resolution.lookup(name).is_none_or(|global| matches!(global.def, Definition::LinkerDefined))
+        {
+            symbols.insert(name.to_vec(), symbol);
+        }
+    }
+}
+
+/// PowerPC64's `.TOC.` for a script's expressions. LLD always defines it, at
+/// the GOT; GNU ld only for a reference. A `.toc` output can start GNU's TOC
+/// too, which a script expression does not see yet.
+pub fn toc_symbol(
+    resolution: &Resolution<'_>,
+    got: OutputSectionId,
+    (lld, toc_output): (bool, bool),
+) -> Option<ObjSym> {
+    if lld {
+        return Some(ObjSym::Output(got, 0x8000));
+    }
+    (resolution.lookup(b".TOC.").is_some() && !toc_output).then_some(ObjSym::Toc(got))
+}

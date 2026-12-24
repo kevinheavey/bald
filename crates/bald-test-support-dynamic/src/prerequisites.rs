@@ -7,7 +7,7 @@ pub fn runtime_host(available: impl FnOnce() -> bool, missing: &str) -> bool {
         return false;
     }
     if !available() {
-        eprintln!("{missing}");
+        bald_test_support_base::print_skip(missing);
         return false;
     }
     true

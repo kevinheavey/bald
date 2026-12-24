@@ -134,17 +134,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.pe.no_default_libraries = true;
             state.common.information.no_standard_libraries = true;
         }
-        // GNU ld and lld keep one discard mode, so either undoes an earlier -x; ld64's -X does nothing.
-        "-X" | "--discard-locals" | "-discard-locals" => {
-            state.common.args.temporaries = bald_args_common::Temporaries::None;
-            state.common.args.discard_locals &= state.macho.ld64_syntax;
-        }
-        "--discard-none" => {
-            state.common.args.temporaries = bald_args_common::Temporaries::All;
-            state.common.args.discard_locals = false;
-        }
-        // -x keeps static globals, discards ordinary locals; every backend reads it once the format is known.
-        "-x" | "--discard-all" | "-discard-all" => state.common.args.discard_locals = true,
         "-m" => emulation(&mut state, next("-m")?),
         s if s.starts_with("-m") && s.len() > 2 => {
             if state.common.llvm_grammar || !bald_driver_options::scan::gnu_cpu_hint(s) {
@@ -200,10 +189,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_link.set_plugin(path.to_string(), lld);
         }
         "--sysroot" => linking.sysroot = Some(PathBuf::from(next(arg)?)),
-        "-dynamic-linker" | "--dynamic-linker" => {
-            layout.dynamic_linker = next(arg)?.to_string();
-            layout.dynamic_linker_given = true;
-        }
         "--relax" => optimization.relax = true,
         "--no-relax" => optimization.relax = false,
         "--relax-gp" => optimization.relax_gp = true,

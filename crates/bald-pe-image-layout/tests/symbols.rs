@@ -39,6 +39,7 @@ fn replacing_an_input_definition_invalidates_cached_pdb_publics() {
     let out = bald_pe_write_plan::Placement::default().out;
     let mut symbols = Symbols {
         unresolved: FxHashSet::default(),
+        null_weak: Default::default(),
         local_import_publics: Vec::new(),
         alias_publics: Vec::new(),
         absolutes: FxHashMap::default(),
@@ -54,4 +55,78 @@ fn replacing_an_input_definition_invalidates_cached_pdb_publics() {
     symbols.replace_definition(b"input", Def::synthetic(3, out));
     assert!(symbols.public_sources.is_none());
     assert_eq!(symbols.definitions.get(b"input").unwrap().rva, 3);
+}
+
+fn resolve<'a>(
+    base: &[(&'a [u8], u64)],
+    constants: &[(&'a [u8], u64)],
+    alternate: &[(&'a [u8], &'a [u8])],
+    resolve: impl FnOnce(&mut NameMap<'a, Def>, &mut FxHashMap<&'a [u8], u64>),
+) -> Vec<(Option<u64>, Option<u64>)> {
+    let out = bald_pe_write_plan::Placement::default().out;
+    let base = base.iter().map(|&(name, rva)| (name, Def::synthetic(rva, out))).collect::<Vec<_>>();
+    let mut definitions = bald_test_support_par::par(|par| NameMap::from_groups(par, &[base], |_, _| {}));
+    let mut absolutes = constants.iter().copied().collect();
+    resolve(&mut definitions, &mut absolutes);
+    let result = |name| (definitions.get(name).map(|definition| definition.rva), absolutes.get(name).copied());
+    alternate.iter().map(|&(name, _)| result(name)).collect()
+}
+
+/// A name with several fallbacks takes the one that resolves first, pass after pass.
+#[test]
+fn long_alias_chains_resolve_as_repeated_passes_would() {
+    let names: Vec<_> = (0..40).map(|i| format!("n{i}").into_bytes()).collect();
+    let mut state = 1u32;
+    let mut random = |below: usize| {
+        state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+        (state >> 16) as usize % below
+    };
+    for _ in 0..300 {
+        let mut alternate: Vec<(&[u8], &[u8])> = Vec::new();
+        // Mostly chains listed from their far end, which take many passes.
+        for at in 3..names.len() {
+            alternate.push((&names[at], &names[if random(6) == 0 { random(names.len()) } else { at - 1 - random(2) }]));
+        }
+        for _ in 0..10 {
+            alternate.push((&names[random(names.len())], &names[random(names.len())]));
+        }
+        alternate.reverse();
+        let base = [(names[0].as_slice(), 1), (&names[1], 2)];
+        let constants = [(names[2].as_slice(), 3)];
+        let expected = resolve(&base, &constants, &alternate, |definitions, absolutes| {
+            loop {
+                let mut changed = false;
+                for &(name, fallback) in &alternate {
+                    if definitions.contains_key(name) || absolutes.contains_key(name) {
+                        continue;
+                    }
+                    if let Some(definition) = definitions.get(fallback).copied() {
+                        definitions.insert(name, definition);
+                        changed = true;
+                    } else if let Some(&value) = absolutes.get(fallback) {
+                        absolutes.insert(name, value);
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+        });
+        let resolved = resolve(&base, &constants, &alternate, |definitions, absolutes| {
+            resolve_absolute_aliases(definitions, absolutes, &[], &alternate, &FxHashMap::default());
+        });
+        assert_eq!(resolved, expected);
+    }
+}
+
+#[test]
+fn an_alias_chain_listed_from_its_far_end_resolves() {
+    let names: Vec<_> = (0..=100_000).map(|i| format!("n{i}").into_bytes()).collect();
+    let alternate: Vec<_> = names.windows(2).map(|pair| (pair[0].as_slice(), pair[1].as_slice())).collect();
+    let end = [(names[100_000].as_slice(), 7)];
+    let resolved = resolve(&end, &[], &alternate, |definitions, absolutes| {
+        resolve_absolute_aliases(definitions, absolutes, &[], &alternate, &FxHashMap::default());
+    });
+    assert!(resolved.iter().all(|&resolved| resolved == (Some(7), None)));
 }

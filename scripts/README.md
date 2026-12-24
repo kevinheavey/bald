@@ -30,7 +30,7 @@ Each script's `--help` (or docstring) has its options.
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
 | Run the checks AGENTS.md requires before a commit | `scripts/check-before-commit.sh [--test TARGET] [-p CRATE]` | The seven `check-*.py` scripts, then workspace clippy (any warning fails), stopping at the first failure. `--test` adds a `crates/bald/tests` target and `-p` a crate's tests, both in the `ci-test` profile. Rerun after rebasing: two changes that pass alone can together put a crate over its size limit. |
 | Free disk held by superseded builds | `uv run --script scripts/clean-stale-builds.py [--delete] -- cargo test --profile ci-test --workspace --no-run` | Cargo keeps every build of a crate in `target/<profile>/build/<package>/<hash>/` and never removes old ones; a long session can leave tens of GB. Runs the given Cargo command with JSON output and reports, or with `--delete` removes, the units in its profiles that it did not use and that were not built in the last `--keep-hours` (default 24). Skips a profile while another Cargo process holds its lock. A unit another command needs is rebuilt when that command next runs. |
-| Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report). `--full` adds differential, fuzz, soak, self-host and corpus runs. |
+| Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report); `BALD_SKIP_ALLOWLIST=FILE` makes a skip that no line of FILE matches an error. `--full` adds differential, fuzz, soak, self-host and corpus runs. |
 | Check ELF relinks with production defaults | `cargo test --locked -p bald --test incremental_elf -- --ignored production_defaults::` | Linux x86-64. The workspace CI linker shard runs these separately. Compiler subprocesses clear both test overrides, `BALD_CACHE` and `BALD_INCREMENTAL`. The tests check layout selection, cache reuse and output through adaptive backoff. |
 | Run the [Rust compiler corpus](#generated-rust-compiler-corpus) | `cargo test -p bald --test compiler_corpus -- --corpus FILE` | Lists and replays individual GCC and LLVM tests from a verified local bundle. Use `--list` without the bundle. |
 | Run [compiler execution tests](#compiler-execution-tests) | `uv run --script scripts/difftest-compiler-corpus.py WORK` | Runs 24 GCC C++ compatibility and four LLVM MultiSource programs through six ELF link configurations with the pinned LLD and Bald. Supports offline reruns and individual cases. |
@@ -92,7 +92,7 @@ Each script's `--help` (or docstring) has its options.
 | RAD Linker's PE/COFF suite | `cargo test --locked -p bald --test pe_rad` | Builds COFF fixtures in Rust and tests Bald directly. The `kernel32` loader check runs on x86-64 Windows and on x86-64 hosts with Wine on `PATH`. [Historical C suite results under Wine](rad-wine.md). |
 | Read Bald debug output with RAD | `cargo test --locked -p bald-test-support-drivers --test rad_reader rad_reads_elf -- --ignored` | Set `BALD_RAD_BINARY`, `BALD_RAD_READER`, and `BALD_RAD_WORK`. Select `rad_reads_pdb` for PE. The [RAD debugger compatibility workflow](../.github/workflows/deep-rad.yml) checks ELF on Linux and PDB on Windows. |
 | LLD's lit suite | `scripts/difftest-lld-lit.py run --suite llvm-project/lld/test --work DIR`, then `report --work DIR` | Needs `llvm-23-tools`. |
-| Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | Checks ELF, Mach-O and PE outputs (`elf_verify.py`, `macho_verify.py`, `pe_verify.py`). `BALD_VERIFY_MACHO_LEAN=DIR` adds the proven Mach-O checkers. `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
+| Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | Checks ELF, Mach-O and PE outputs (`elf_verify.py`, `macho_verify.py`, `pe_verify.py`), and ELF outputs against their inputs (`elf_inputs.py`). `BALD_VERIFY_MACHO_LEAN=DIR` adds the proven Mach-O checkers. `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
 | Build the Rust correctness drivers | `cargo build --locked --profile ci-test -p bald-test-support-fuzz --examples` | The Rust driver names below refer to executables under `target/ci-test/examples/`. Run one with `--help` for its arguments. |
 | Fuzz symbol resolution | `fuzz-symbolized-elf`, `fuzz-symbolized-pe`, `fuzz-symbolized-macho` | Compares outputs by what each relocated word resolves to, so different layouts compare equal. |
 | Fuzz PE semantics | `fuzz-gc-semantic-pe`, `fuzz-icf-semantic-pe`, `fuzz-init-order-pe`, `fuzz-tls-semantic-pe`, `fuzz-unwind-semantic-pe` | Compare bald with the pinned lld-link on x64 and ARM64 and, for initializers and TLS, with GNU ld 2.44 on MinGW x64 (`BALD_REFERENCE_MINGW_LD`). Models of GC, initializer order and TLS are checked against the reference first; images run under `pe-emulate.py`. C++ exception tables are compared symbolically off Windows; `--native` on Windows links the MSVC runtime and runs them. |
@@ -111,7 +111,7 @@ Each script's `--help` (or docstring) has its options.
 | Check PE relocations | `scripts/verify-coff-relocs.py IMAGE MAP [ARCHIVE...]` | Link with `/lldmap:MAP /demangle:no`. |
 | Check relink crash recovery at every cache-write byte prefix | `BALD_TEST_LINKER=/path/to/bald cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes positional_cache_write_prefixes -- --ignored --nocapture` | Linux x86-64, dynamically linked Bald, `cc`, and COFF-capable Clang. Compares recovered ELF and PE/PDB outputs with clean links. |
 | Check the ELF mapped-commit threshold and crash recovery | `BALD_TEST_LINKER=/path/to/bald cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes elf_mapped_commit_boundary -- --ignored --nocapture` | Build with `cargo build --locked --profile ci-test --no-default-features -p bald -p bald-fast-relink-commit --features bald-fast-relink-commit/mapped-crash-test`. On Linux x86-64 with `cc`, checks the 63-file positional control and every byte prefix of three selected stores in a 64-file mapped commit. |
-| Validate ELF publications during cache commits | `TMPDIR=/dev/shm BALD_TEST_LINKER=/path/to/bald BALD_INTERNAL_TEST_VALIDATOR=/path/to/bald-validate cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes -- --ignored elf_ --nocapture` | Use the mapped-test build above and an executable non-OverlayFS temporary directory. Checks readers at each traced store, interrupted images, short writes, ENOSPC from `/dev/full`, restart and subsequent edits. |
+| Validate ELF publications during cache commits | `TMPDIR=/dev/shm BALD_TEST_LINKER=/path/to/bald BALD_INTERNAL_TEST_VALIDATOR=/path/to/LinkReferenceCompare cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes -- --ignored elf_ --nocapture` | Use the mapped-test build above, the checker from `scripts/build-link-checkers.sh` and an executable non-OverlayFS temporary directory. Checks readers at each traced store, interrupted images, short writes, ENOSPC from `/dev/full`, restart and subsequent edits. |
 | Check relinks against full links | `cargo test --locked -p bald-test-support-relink --test riscv_relaxation -- --ignored --nocapture`, `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture` | Set `BALD_TEST_LINKER` to an absolute Bald path to override Cargo’s build. Set `BALD_RISCV_RELINK_FIRST_SEED`, `BALD_RISCV_RELINK_SEEDS`, and `BALD_RISCV_RELINK_CASES` to select cases. From a re-placed RISC-V image until the next full link, the test compares what the image and a scratch link print under `qemu-riscv64` rather than their bytes. The WebAssembly test uses the corresponding `BALD_WASM_RELINK_*` variables and accepts `BALD_WASM_RELINK_DIRECTORY` to keep outputs. Half its cases name units like rustc's codegen units (`*.rcgu.o`, always `--incremental`) so Bald re-places them; a re-placed image, until the next full link, must match the scratch link's imports, exports, target features, producers and function names (it may also name the dead functions it keeps) and `run()` result rather than its bytes. |
 | Check output determinism | `cargo test --release -p bald --test determinism -- --nocapture` | `BALD_DETERMINISM_LONG=1` for the long run, `BALD_DETERMINISM_KEEP=1` keeps case directories. |
 | Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_` and `macho_relink_fuzz`; WebAssembly's are `--test incremental_relinks wasm_relink_fuzzing`) | See [Relink fuzzing](#relink-fuzzing). |
@@ -624,6 +624,24 @@ skip census for tests that passed after reporting a missing dependency.
 Use `uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip`
 after a focused run that requires every dependency.
 
+## Skips in CI
+
+A test or script that lacks what it needs prints `skipping: REASON`.
+`scripts/check-skip-messages.py` refuses other wordings and early returns that
+say nothing, because the census finds skips by that marker. A script that
+checked nothing at all exits 77, and `scripts/test-all.sh` ends by naming those
+stages.
+
+`.github/skips/` holds one file per CI job that names the skips its host cannot
+avoid, one regular expression per line with the reason above it. Another skip
+fails the job: install the missing tool, or add a line that says why the host
+cannot have it. macOS jobs only list their skips.
+
+An `#[ignore]` test or a fuzzer runs only where something names it.
+`scripts/check-test-runners.py` wants a row for each in
+`scripts/expectations/test-runners.tsv`: the script or workflow that runs it,
+or `manual:` and the reason.
+
 ## Compact cloud benchmark snapshot
 
 Run `bash scripts/setup-cloud-bench.sh --bench` on demand, including after
@@ -710,6 +728,17 @@ after each links through the relink cache into `live/` and with
 program must run, except for some PE and Mach-O patches that match only in
 behaviour.
 
+A match in behaviour only counts when the program ran, or when something else
+compared what the outputs mean; the summary counts the steps nothing ran as
+`Unrun`. Without a PDB, PE images are compared only by running them, so where
+Wine cannot run them every link writes one: its section contributions name the
+parts of both images, and each relocated field, export, import, exception row,
+symbol address and line must refer to the same part.
+
+A linker that panics, dies of a signal, hangs or fails without an error is a
+finding even when the scratch link fails the same way. So is a refusal by both,
+unless its errors are about a function or variable that the edit defined twice.
+
 The test suite runs a few short seeds per format. The environment turns that
 into a long run:
 
@@ -730,6 +759,12 @@ into a long run:
 BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 \
   cargo test --profile ci-test -p bald --test elf_relink_fuzz -- --nocapture
 ```
+
+`--test elf_relink_fuzz_copies` relinks C++ programs whose objects share
+inline functions, classes and variables, for x86-64, AArch64 and RISC-V. The
+copies differ, so the program prints whose the link kept. It takes the
+variables up to `SECONDS`, and `KEEP`; with `STEPS` it prints how many edits
+were patched and why the others were not.
 
 The Mach-O tests, in `crates/bald-test-support-relink-macho`, cover arm64 and
 x86-64, plain C, C++ and units linked into a dylib. The C++ programs add
@@ -1108,6 +1143,17 @@ add or replace a rival, or `NAME=` to drop one. Each Bald arm's outcome
 (patch, re-place or full, with Bald's reasons) comes from `--stats`. After
 each step, every arm's binary runs the series' check command, and the run
 fails if their outputs differ.
+
+In a Cargo series each arm's output goes where Cargo puts the binary, under
+a target directory of the arm's own, and has Cargo's life: deleted before
+each link, hard-linked to `target/<profile>/` after it, and at a new path
+when a dependency's version changes the unit's hash. An arm starts there
+with no output and no cache. The summary counts those links and the ones
+that follow them, and gives what each arm's outputs and the caches beside
+them take on disk at the end. `--fixed-output` links every step to one
+path, over the previous output, as every run before 2026-12-23 did: do not
+compare times between the two. CMake keeps its outputs, so its series
+always runs that way.
 
 ```sh
 scripts/bench-incremental-series.py --series ruff-2026-12 --directory "$work/ruff-series" \

@@ -16,17 +16,18 @@ theorem pc32Body (i : ApplyInput) (s : Buffer) (a base off : Std.U64)
     (branches : i.branch_routes = none) :
     basic.apply false s i .PcRelative32 =
       respond s .range (relative32 s i.off a i.addend base off) := by
-  have fallback := noPlt i present nodyn
-  obtain ⟨row, get⟩ := present
-  have file :
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice GlobalId))
-        i.resolution.file_globals (UScalar.cast .Usize i.job.section.file) = ok row := by
-    simp at get
-    simp [alloc.vec.Vec.index_usize,get]
+  have here : basic.loader_fills i = ok false := by
+    simp only [basic.loader_fills, shared, Bool.false_eq_true, ↓reduceIte]
+  have target : basic.branch_target i = ok i.symbol := by
+    simp only [basic.branch_target, noPlt i present nodyn, noPreemption i _ static,
+      core.option.Option.unwrap_or, ite_self, lift, bind_ok]
+  have straight : basic.threaded_jump i i.symbol = ok none := by
+    simp only [basic.threaded_jump, branches, core.option.Try.branch,
+      core.option.FromResidual.from_residual, ite_self, lift, bind_ok]
+  rw [value] at target straight
   obtain ⟨r,checked,_⟩ := returns (Fresh.relative a i.addend base off)
-  simp only [basic.apply, shared, Bool.false_eq_true, ↓reduceIte, fallback,
-    core.option.Option.unwrap_or, ite_self, bind_ok, InputSectionId.impl.file, FileId.impl.index,
-    file, static, noPreemption, branches, value, place, relative32, checked]
+  simp only [basic.apply, here, target, straight, Bool.false_eq_true, ↓reduceIte, bind_ok,
+    place, relative32, checked]
   cases r with
   | Ok _ => simp [respond32]
   | Err _ => simp [rangeError,core.result.Result.Insts.CoreOpsTry.branch,

@@ -5,12 +5,13 @@ use anyhow::Result;
 use bald_resolve_extract_chosen::{Chosen, MemberSymbols, later_provider};
 use bald_resolve_extract_queue::{Cause, QueueEntry, ReadDefinition};
 use bald_resolve_extract_speculate::{drain_pool, speculate};
-use bald_resolve_extract_symbols::{raise_and_record_definitions, raise_definitions};
+use bald_resolve_extract_symbols::{raise_and_record_definitions, raise_and_record_listed, raise_definitions};
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_extract_waiting::scan::Waiting;
+use bald_resolve_extract_walks::lists::MemberLists;
 use bald_resolve_lazy_buffers::seen::DefinitionSet;
 use bald_resolve_lazy_providers::MemberIndex;
-use bald_resolve_lazy_table::{Definition, LazyTable};
+use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
 use bald_resolve_scan_order::Visit;
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
@@ -28,6 +29,8 @@ pub struct DrainState<'s, 'link, 'table> {
     pub own_pool: &'s Cell<bool>,
     /// LLD definition events, ordered by the point where each input is read.
     pub read_definitions: &'s [ReadDefinition<'table>],
+    /// The members' definitions, where GNU ld's order may be walked again.
+    pub definitions: Option<&'s MemberLists<'table>>,
 }
 /// Drain the queue. `members(index)` returns a lazy member's symbols (None
 /// for anything that is not a lazy summary); `on_extract(member, cause)`
@@ -228,7 +231,7 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]>,
     E: FnMut(usize, Option<Cause<'link>>),
 {
-    let (lazy, read_definitions) = (state.lazy, state.read_definitions);
+    let (lazy, read_definitions, listed) = (state.lazy, state.read_definitions, state.definitions);
     let DrainState { chosen, queue, causes, live, .. } = state;
     let order = lazy.order();
     let mut pending = Waiting::default();
@@ -311,7 +314,7 @@ where
             live,
             position,
             on_extract,
-            (Some(&mut defined.1), None),
+            (Some((&mut defined.1, listed)), None),
         )?;
         let Some(extracted) = extracted else {
             continue;
@@ -380,6 +383,8 @@ fn pass_over(lazy: &LazyTable, chosen: &mut Chosen<'_>, passed: &mut BTreeSet<u1
         chosen.group_passes.allows(visit);
     }
 }
+/// Where the ordered GNU walk records a member's definitions, and their list.
+type Recorded<'s, 'table> = Option<(&'s mut DefinitionSet, Option<&'s MemberLists<'table>>)>;
 /// Decide the reference at `position`, and return the member it extracts.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn serial_step<'a, 'link, 'table, const LLD: bool, M, R, E>(
@@ -393,7 +398,7 @@ pub(crate) fn serial_step<'a, 'link, 'table, const LLD: bool, M, R, E>(
     live: &mut [bool],
     position: usize,
     on_extract: &mut E,
-    (record_definitions, walks): (Option<&mut DefinitionSet>, Option<&bald_resolve_extract_walks::Walks<'table>>),
+    (record_definitions, walks): (Recorded<'_, 'table>, Option<&bald_resolve_extract_walks::Walks<'table>>),
 ) -> Result<Option<usize>>
 where
     'link: 'a,
@@ -427,20 +432,17 @@ where
             }
             return none;
         }
-        entry.member
-    } else if entry.settled(lazy) {
-        return none;
+        entry.member.map(MemberIndex::index).filter(|&member| !live[member])
     } else {
-        entry.member
+        entry.wanted(lazy, live)
     };
     let Some(member) = member else {
         return none;
     };
-    let member = member.index();
     // Draining in lld's order, a name defined since settles the reference:
     // no provider needs a claim.
     let claims = !LLD;
-    if live[member] || (claims && !chosen.admits(lazy, &entry, member)) {
+    if claims && !chosen.admits(lazy, &entry, member) {
         return none;
     }
     live[member] = true;
@@ -453,6 +455,8 @@ where
     let cause = chosen.extraction_cause(lazy, member, members, (queue, causes), position);
     on_extract(member, cause);
     if let Some(symbols) = members(member) {
+        let listed = record_definitions.as_ref().and_then(|(_, listed)| listed.as_ref()?.member(member));
+        let references = listed.map(|(_, references)| references);
         if claims {
             chosen.note_lld_definitions(member, symbols);
             if record_definitions.is_none() {
@@ -460,11 +464,11 @@ where
             }
         }
         if !LLD {
-            if let Some(recorded) = record_definitions {
+            if let Some((recorded, _)) = record_definitions {
                 let order = lazy.order();
                 let archive = order.archive_start(member);
                 let claim = chosen.ordered_claim(lazy, &entry, member);
-                raise_and_record_definitions(lazy, symbols, |definition, state| {
+                let record = |definition: EntryRef<'_>, state| {
                     let key = definition.key();
                     let duplicate = definition.dup();
                     if definition.multi() || (duplicate && state == Definition::Weak) {
@@ -474,7 +478,11 @@ where
                     if duplicate {
                         chosen.walked.insert((key, archive));
                     }
-                })?;
+                };
+                match listed {
+                    Some((definitions, _)) => raise_and_record_listed(lazy, definitions, record),
+                    None => raise_and_record_definitions(lazy, symbols, record)?,
+                }
             } else {
                 raise_definitions(lazy, symbols)?;
             }
@@ -483,7 +491,7 @@ where
             chosen.shared_commons.selected((member, chosen.visit), symbols.0, symbols.1, symbols.2);
         }
         let (append, why) = (bald_resolve_extract_walks::append::<LLD, _>, (rename, want_why));
-        append(walks, lazy, chosen, symbols, why, member, live, (queue, causes))?;
+        append(walks, references, lazy, chosen, symbols, why, member, live, (queue, causes))?;
     }
     Ok(Some(member))
 }

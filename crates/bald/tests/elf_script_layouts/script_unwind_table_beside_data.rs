@@ -16,7 +16,7 @@ fn source(name: &str) -> String {
 /// so nothing could unwind. GNU ld 2.44 and LLD 23 keep both functions' FDEs.
 #[test]
 fn the_unwind_table_keeps_its_place_beside_data() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.object("first.s", &source("_start"));
     t.object("second.s", &source("second"));
     for body in [

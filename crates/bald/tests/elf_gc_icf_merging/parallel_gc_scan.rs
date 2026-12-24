@@ -51,7 +51,7 @@ fn link(t: &TestDir, personality: &str, threads: &str, output: &str) -> Vec<u8> 
 
 #[test]
 fn parallel_gc_scan_matches_one_worker() {
-    let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(t) = TestDir::with_tools(&["gcc"]) else { return };
     t.write("big.s", source());
     command_in("gcc", t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     for personality in ["gnu", "lld"] {

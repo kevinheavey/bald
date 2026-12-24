@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 bald-error-core.workspace = true
+bald-input-file-name.workspace = true
 bald-macho-input.workspace = true
 bald-macho-load-types.workspace = true
 bald-macho-types.workspace = true

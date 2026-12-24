@@ -367,7 +367,7 @@ fn cross_inputs(suite: &mut Suite<'_>) -> Result<()> {
     if probe.status.success() {
         suite.link_case("ilp32", &args(&["-m", "elf_i386", "-r"], [object(work, "ilp32")]), None, &[], None)?;
     } else {
-        println!("SKIP ilp32: GCC -m32 unavailable");
+        println!("skipping: ilp32: GCC -m32 unavailable");
     }
     for (compiler, linker, emulation) in [
         ("s390x-linux-gnu-gcc", "s390x-linux-gnu-ld", "elf64_s390"),
@@ -375,18 +375,18 @@ fn cross_inputs(suite: &mut Suite<'_>) -> Result<()> {
         ("powerpc64-linux-gnu-gcc", "powerpc64-linux-gnu-ld", "elf64ppc"),
     ] {
         let Some(cc) = executable(OsStr::new(compiler)) else {
-            println!("SKIP {emulation}: {compiler} unavailable");
+            println!("skipping: {emulation}: {compiler} unavailable");
             continue;
         };
         let path = object(work, emulation);
         let probe =
             run(Command::new(cc).args(["-gctf", "-c"]).input_output(work.join("all.c"), &path), super::LINK_TIMEOUT)?;
         if !probe.status.success() {
-            println!("SKIP {emulation}: compiler does not support -gctf");
+            println!("skipping: {emulation}: compiler does not support -gctf");
             continue;
         }
         let Some(reference) = executable(OsStr::new(linker)) else {
-            println!("SKIP {emulation}: matching GNU cross linker unavailable");
+            println!("skipping: {emulation}: matching GNU cross linker unavailable");
             continue;
         };
         suite.link_case(emulation, &args(&["-m", emulation, "-r"], [path]), None, &[], Some(&reference))?;

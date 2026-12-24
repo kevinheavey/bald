@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os, random, subprocess, sys, shutil, tempfile
 from pathlib import Path
 from incremental_elf_oracle import Mismatch, compare_execution, compare_images
+from script_support import nothing_checked
 
 BALD = os.environ.get(
     "BALD",
@@ -38,7 +39,9 @@ def func(name, call=None, nops=6, rng=random):
     return f"int {name}(int x) {{ int a = x + 3; {inner}{callpart} return a; }}\n"
 
 def run(cmd, cwd, env=None):
-    e = dict(os.environ)
+    # On a busy host, bald gives up patching a while after slow patches, and
+    # with it the room for them, which the scratch link still leaves.
+    e = {"BALD_INTERNAL_REPLACE_SPACING": "0", **os.environ}
     if env:
         e.update(env)
     return subprocess.run(cmd, cwd=cwd, env=e, capture_output=True, text=True, timeout=60)
@@ -308,7 +311,7 @@ class ArchiveExe(DirectLink):
         return [0 if self.rng.random() < 0.5 else 1]
 
 
-def elf_x86_64_host():
+def require_elf_x86_64_host():
     """The ladder is x86-64 Linux ELF by construction — `_start` exits through
     a raw `syscall` with %eax/%edi, and the targets link against a Linux libc.
 
@@ -323,16 +326,11 @@ def elf_x86_64_host():
         f.write("int probe(void){ return 0; }\n")
     r = subprocess.run(["cc", "-c", "p.c", "-o", "p.o"], cwd=d, capture_output=True)
     if r.returncode != 0:
-        print("skipping: no working cc")
-        print("skipping: this is a loud skip, not a pass: the patch ladder was NOT soaked")
-        return False
+        nothing_checked("no working cc")
     hdr = open(os.path.join(d, "p.o"), "rb").read(20)
     # e_machine is a halfword at 18; EM_X86_64 is 62.
     if hdr[:4] != b"\x7fELF" or int.from_bytes(hdr[18:20], "little") != 62:
-        print(f"skipping: cc does not emit x86-64 ELF on this host ({sys.platform})")
-        print("skipping: this is a loud skip, not a pass: the patch ladder was NOT soaked")
-        return False
-    return True
+        nothing_checked(f"cc does not emit x86-64 ELF on this host ({sys.platform})")
 
 
 def aarch64_clang():
@@ -345,11 +343,11 @@ def aarch64_clang():
     r = subprocess.run(["clang", "-target", "aarch64-linux-gnu", "-c",
                         "p.c", "-o", "p.o"], cwd=d, capture_output=True)
     if r.returncode != 0:
-        print("skipping aarch64 incremental soak: clang cross-target unavailable")
+        print("skipping: aarch64 incremental soak: clang cross-target unavailable")
         return False
     hdr = open(os.path.join(d, "p.o"), "rb").read(20)
     if hdr[:4] != b"\x7fELF" or int.from_bytes(hdr[18:20], "little") != 183:
-        print("skipping aarch64 incremental soak: clang did not emit AArch64 ELF")
+        print("skipping: aarch64 incremental soak: clang did not emit AArch64 ELF")
         return False
     return True
 
@@ -363,8 +361,7 @@ def run_target(target):
 
 def main():
     global ROOT
-    if not elf_x86_64_host():
-        return 0
+    require_elf_x86_64_host()
     ROOT = tempfile.mkdtemp(prefix="bald-soak-")
     master = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 58)
     targets = [

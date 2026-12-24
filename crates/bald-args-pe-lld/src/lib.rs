@@ -19,6 +19,8 @@ pub fn unmatched_coff_input(word: &str, diagnostics: &Diagnostics) -> Result<boo
     Ok(false)
 }
 
+/// Read `options` as lld-link's. The command line's own options keep their
+/// syntax: for ld.lld a later `-Map x` is no `/map`.
 pub fn forward_options(
     options: impl AsRef<[String]>,
     state: &mut ParseState<'_>,
@@ -26,6 +28,7 @@ pub fn forward_options(
     flags: &mut slash::Flags,
 ) -> Result<()> {
     let mut options = options.as_ref().iter().map(String::as_str);
+    let lld_link = state.pe.lld_link;
     while let Some(option) = options.next() {
         if option.starts_with(['-', '/']) && !slash::is_nested_absolute_path(option) {
             if bald_args_coff_error_limit::handle(option, true, state, diagnostics) {
@@ -52,6 +55,7 @@ pub fn forward_options(
         }
         state.input.push_file(option.to_owned());
     }
+    state.pe.lld_link = lld_link;
     Ok(())
 }
 
@@ -65,7 +69,9 @@ pub fn finish_xlink(
     if options.is_empty() {
         return Ok(());
     }
-    bald_args_pe_compat::mingw_guard(&mut state.pe, |warning| diagnostics.warn(format_args!("{warning}")));
+    bald_args_pe_compat::mingw_guard(&mut state.pe, |warning| {
+        diagnostics.mingw_driver_warning(format_args!("{warning}"));
+    });
     state.pe.mingw_guard = (None, None);
     // The MinGW driver implicitly adds /DEBUG:DWARF, adjusted by -s/-S.
     state.pe.debug_dwarf = !state.common.args.strip_all && !state.common.args.strip_debug;
@@ -108,7 +114,9 @@ impl BuildId {
             Self::Enabled => true,
             Self::Disabled => false,
             Self::Style(style) => {
-                diagnostics.warn(format_args!("unsupported build id hashing: {style}, using default hashing."));
+                diagnostics.mingw_driver_warning(format_args!(
+                    "unsupported build id hashing: {style}, using default hashing."
+                ));
                 true
             }
         }

@@ -4,6 +4,30 @@
 
 [models]
 "alloc.vec.Vec.as_mut_slice" = "fun v => ok (v.deref, fun s => ⟨s⟩)"
+"I16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun i => if h : -2^15 ≤ i.val ∧ i.val < 2^15 then ok (.Ok (.ofIntCore i.val h)) else ok (.Err ())"
+"U16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun i => if h : 0 ≤ i.val ∧ i.val < 2^16 then ok (.Ok (.ofNatCore i.val.toNat (by change i.val.toNat < 2^16; omega))) else ok (.Err ())"
+# Rust reads the whole range before it writes. Only ranges with a start and an exclusive end are used.
+"core.slice.Slice.copy_within" = """
+fun s r at_ => do
+    let first ← opsrangeRangeBoundsRUsizeInst.start_bound r
+    let last ← opsrangeRangeBoundsRUsizeInst.end_bound r
+    match first, last with
+    | .Included lo, .Excluded hi =>
+      if lo ≤ hi ∧ hi ≤ s.len ∧ at_.val + (hi.val - lo.val) ≤ s.len.val then
+        ok (.from (s.val.setSlice! at_.val (s.val.slice lo.val hi.val)) (by simp))
+      else fail .panic
+    | _, _ => fail .undef"""
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+# elf-replace-arch: only x86-64 is proved there.
+"bald_elf_replace_reloc_aarch64.code.STUB_SIZE" = "fail .undef"
+"bald_elf_replace_reloc_aarch64.code.stub" = "fail"
+"bald_elf_replace_reloc_aarch64.code.thunk_size" = "fail"
+"bald_elf_replace_reloc_aarch64.code.thunk" = "fail"
+"bald_elf_replace_reloc_riscv64.code.STUB_SIZE" = "fail .undef"
+"bald_elf_replace_reloc_riscv64.code.THUNK_SIZE" = "fail .undef"
+"bald_elf_replace_reloc_riscv64.code.stub" = "fail"
+"bald_elf_replace_reloc_riscv64.code.thunk" = "fail"
+"bald_elf_replace_reloc_riscv64.code.entry_slot" = "fail"
 
 [pe-incr-selection]
 roots = ["crate::same"]
@@ -12,13 +36,174 @@ cases = "ImageSameCases"
 modules = { Straight = [], ImageSame = ["same_exact"] }
 
 [elf-replace-eh]
-roots = ["crate::header"]
-include = ["bald_elf_replace_elf::_", "bald_eh_frame_read::augmentation::Cie"]
+roots = ["crate::header", "crate::move_records", "crate::empty", "crate::select_fdes", "crate::parse_fde"]
+include = ["bald_elf_replace_elf::_", "bald_binary_read::_", "bald_eh_frame_read::augmentation::Cie"]
 parallel = true
 cases = "EhHeaderSortCases"
-modules = { Straight = [], EhHeaderSort = ["header_sorted", "header_refused"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MessageText = [], EhHeaderSort = ["header_sorted", "header_refused"], RelativeWord = [], EhField = [], EhMove = ["records_moved", "targets_kept", "range_emptied"], EhRows = ["rows_collected", "header_exact", "cie_pointer_exact"], EhSelect = ["within_ok", "select_exact", "selection"], EhParse = ["parse_exact", "table_apart"] }
 
 [elf-replace-state]
 roots = ["crate::write_members", "crate::read_members"]
 cases = "MemberTrailerCases"
 modules = { Straight = [], MemberTrailer = ["write_exact", "read_exact", "read_sound"] }
+
+[riscv-encoding]
+roots = ["crate::fits_branch", "crate::set_branch", "crate::set_jal", "crate::set_rvc_branch", "crate::set_rvc_jump", "crate::patch_hi20", "crate::patch_lo12_i", "crate::patch_lo12_s", "crate::stubs_reach"]
+cases = "RiscvCases"
+modules = { Straight = [], RiscvBranch = ["set_jal_field", "pair_reaches"] }
+
+[elf-replace-reloc-riscv64]
+uses = ["riscv-encoding"]
+include = ["bald_riscv_encoding::_"]
+roots = ["crate::code::stub", "crate::code::thunk", "crate::code::entry_slot"]
+cases = "RiscvPatchCases"
+modules = { StubBytes = [], LeFields = [], CodeRun = [], RiscvRun = [], MessageText = [], WordBytes = [], RiscvPatchCode = ["stub_calls", "thunk_jumps", "entry_slot_exact"] }
+
+[aarch64-encoding]
+roots = ["crate::patch_adr", "crate::adr_immediate", "crate::thunk::xo_words", "crate::thunk::xo_size"]
+cases = "AdrCases"
+modules = { Straight = [], AdrField = ["patch_adr_field"] }
+
+[elf-replace-reloc-aarch64]
+uses = ["aarch64-encoding"]
+include = ["bald_aarch64_encoding::_"]
+roots = ["crate::code::stub", "crate::code::thunk"]
+cases = "ArmPatchCases"
+modules = { StubBytes = [], LeFields = [], CodeRun = [], ArmRun = [], MessageText = [], WordBytes = [], ArmPatchCode = ["thunk_jumps", "stub_calls"] }
+
+[elf-replace-reach]
+include = ["bald_elf_replace_elf::_", "bald_elf_types::_", "bald_gc_edges::walk::Stack"]
+roots = ["crate::archive::select", "crate::input::edge", "crate::archive::ordered::Definition::with"]
+cases = "RelinkReachCases"
+modules = { Straight = [], ArchiveSelect = ["loaded_scan", "select_exact"], ReachRows = ["edge_exact", "winner_exact"] }
+
+[elf-replace-unwind]
+roots = ["crate::merge_table", "crate::retired_rows", "crate::Remaining::after_retirement"]
+cases = "FdeTableCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], RelativeWord = [], FdeTable = ["merged_exact", "retirement_exact", "retired_exact", "kept_live"] }
+
+[elf-replace-spans]
+roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets"]
+cases = "TakenSpansCases"
+modules = { Straight = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"] }
+
+[elf-replace-copies]
+roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
+cases = "CopyOwnersCases"
+modules = { Straight = [], CopyOwners = ["owner_exact", "publish_exact"] }
+
+[elf-replace-elf]
+roots = ["crate::Writes::copy", "crate::copies::within", "crate::copies::needs_original", "crate::copies::Copies::plan", "crate::copies::Copies::store"]
+cases = "CopyPlanCases"
+modules = { Straight = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"] }
+
+[elf-replace-first]
+roots = ["crate::checked_room"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_spans::cursor::_"]
+cases = "ReservedRoomCases"
+modules = { Straight = [], IteratorStream = [], IteratorIndex = [], ReservedRoom = ["room_exact"] }
+
+[elf-replace-symtab]
+roots = ["crate::definition::locate", "crate::definition::Definition::rows"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_"]
+cases = "DefinitionRowsCases"
+modules = { Straight = [], DefinitionRows = ["located", "rows_exact"] }
+
+[elf-replace-arch]
+roots = ["crate::Machine::stub", "crate::Machine::thunk", "crate::Machine::entry_slot", "crate::Machine::thunk_size", "crate::Machine::stub_size"]
+cases = "PatchJumpsCases"
+modules = { Straight = [], StubBytes = [], PatchJumps = ["stub_exact", "thunk_exact", "entry_slot_exact"] }
+
+[elf-incr-endbr]
+roots = ["crate::transitions::hidden_call_changed"]
+include = ["bald_elf_types::_", "bald_binary_read::_", "bald_elf_incr_endbr_codec::_"]
+cases = "HiddenCallCases"
+modules = { Straight = [], StubBytes = [], HiddenCall = ["changed_exact"] }
+
+[elf-replace-imports-kept]
+roots = ["crate::rescue::walk", "crate::record_uses", "crate::retained_uses", "crate::Uses::holds", "crate::Uses::wanted"]
+include = ["bald_elf_replace_state::Object"]
+cases = "BrokenChainCases"
+modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], RecordedUses = ["recorded", "retained", "holds_exact"] }
+
+[elf-replace-population]
+roots = ["crate::selection::membership::weak_change", "crate::selection::membership::Change::between", "bald_elf_replace_reach::archive::SelectedOwner::positions", "bald_elf_replace_reach::archive::SelectedOwner::index", "bald_elf_replace_reach::input::external"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_reach::archive::SelectedOwner", "bald_elf_replace_reach::archive::_::positions", "bald_elf_replace_reach::archive::_::index", "bald_elf_replace_reach::archive::ordered::Binding", "bald_elf_replace_reach::input::External", "bald_elf_replace_reach::input::external", "bald_elf_replace_plan::WeakBinding"]
+cases = "SelectedMembersCases"
+modules = { Straight = [], ArchiveEdits = ["between_exact", "weak_history"], SelectedMembers = ["positions_exact", "compacted"], SymbolDemand = ["external_exact"] }
+
+[input-cache-check]
+roots = ["crate::revision_bytes", "crate::read_revision"]
+cases = "RevisionStampCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], RevisionStamp = ["revision_reads_back", "damaged_byte_is_rejected"] }
+
+[input-cache-lookup]
+roots = ["crate::belongs", "crate::names_in_bounds"]
+include = ["bald_input_cache_format::Key", "bald_input_cache_format::EntryView", "bald_input_cache_format::Checked", "bald_input_cache_format::CachedTables"]
+arbitrary = true
+cases = "CacheLookupCases"
+modules = { Straight = [], CacheLookup = ["belongs_exact", "bounds_exact"] }
+
+[input-cache-format]
+uses = ["input-cache-check"]
+roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictChurn::for_command", "crate::_::decode_prefix", "crate::_::encode_prefix", "crate::_::decode_at", "crate::_::encode_at", "crate::_::seal_at", "crate::sealed_notes", "crate::_::notes_check_patch", "crate::row_at", "crate::_::tables_intact", "crate::_::patch_intact", "bald_input_cache_notes::_::decode", "bald_input_cache_notes::_::next_note", "bald_input_cache_notes::_::next_path", "bald_input_cache_notes::_::is_finished", "bald_input_cache_notes::cache_notes_encoded_len", "bald_input_cache_notes::encode_cache_notes"]
+include = ["bald_input_cache_check::_", "bald_input_cache_notes::_", "bald_cache_output_identity::_", "bald_binary_read::_", "bald_input_name::NH_KEY_WORDS", "bald_input_name::NH_CHUNK_WORDS", "bald_input_name::NameHashKeys", "bald_input_name::_::words"]
+arbitrary = true
+cases = "CacheStageCases"
+modules = { CommandStamp = ["stamp_belongs_to_recorded_command"], CacheImage = [], CacheClaims = ["reads_back", "damaged"], CacheFields = [], CacheWrites = [], CacheRows = ["entry_read"], CacheChecks = ["tables_exact", "header_exact"], CacheFound = ["key_exact", "row_exact"], CacheEncode = ["entry_written"], CacheDigest = ["digest_written", "digest_read"], CacheHead = ["header_read"], CacheKeys = ["output_exact", "keys_exact"], CacheHeadEncode = ["header_written"], CacheSeal = ["seal_exact"], CacheWritten = ["sealed_image"], CacheStage = ["notes_exact", "opened", "written_opens"], NotesImage = ["notes_unique"], NotesRead = ["note_exact", "path_exact", "open_exact", "notes_read", "notes_said"], NotesWrite = ["notes_written", "length_exact"] }
+
+[input-cache-format.models]
+"core.str.error.Utf8Error" = "Unit"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.ne" = "fun x y => cmpPartialEqInst.ne (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+"core.option.Option.unwrap_or_else" = "fun x f => match x with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"P.Insts.CoreOpsFunctionFnOnceTupleNonZeroT.call_once" = ": (core.num.nonzero.NonZero T Clause0_NonZeroInner → Result T) → core.num.nonzero.NonZero T Clause0_NonZeroInner → Result T := fun f x => f x"
+
+[cache-gc-codec]
+uses = ["input-cache-check", "input-cache-format"]
+roots = ["crate::_::decode", "crate::_::encode_plan", "crate::_::encode_into"]
+include = ["bald_binary_read::_"]
+opaque = ["crate::aligned"]
+arbitrary = true
+cases = "CacheGcCases"
+modules = { CacheGc = ["layout_unique", "gc_written", "gc_read"] }
+
+[input-cache-types]
+uses = ["input-cache-check", "input-cache-format"]
+roots = ["crate::patch_header::_::decode", "crate::patch_header::_::encode"]
+include = ["bald_binary_read::_", "bald_input_types::SectionId", "bald_input_types::_::from_u32", "bald_input_types::_::get"]
+cases = "PatchHeadCases"
+modules = { PatchHead = ["stores_unique", "header_decoded", "header_encoded"] }
+
+# When a patch may be tried (RelinkAllowed). What these read of the filesystem stays arbitrary.
+[fast-relink-cache]
+roots = ["crate::manifest::CommandMatch::check", "crate::prove_output", "crate::stat_sweep::file_verdict", "bald_fast_relink_inspect::contents"]
+include = ["bald_fast_relink_inspect::contents", "bald_fast_relink_inspect::Contents", "bald_input_cache_format::Loaded", "bald_input_cache_format::recorded::RecordedCommand", "bald_input_cache_format::recorded::_::strict", "bald_input_cache_format::recorded::_::rename", "bald_fast_relink_plan::input::_::time", "bald_input_name::NoteTime", "bald_input_name::_::eq", "bald_input_cache_io::is_loaded_output", "bald_input_cache_io::output_digest::matches_cached", "bald_input_cache_io::output_digest::matches"]
+opaque = ["crate::stat_sweep::is_macho", "bald_input_cache_io::output_digest::holds"]
+arbitrary = true
+cases = "RelinkRecordCases"
+modules = { Straight = [], ParseRun = [], RelinkRecord = ["command_known", "output_known", "digest_known", "input_known", "contents_known"], RelinkJoin = ["swept_same", "read_same", "command_same", "output_kept"] }
+
+[fast-relink-cache.models]
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+
+# The options, names and refusals that let a patch be tried.
+[elf-relink]
+roots = ["crate::declined", "bald_elf_replace_admit::refusal", "bald_elf_replace_admit::_::for_miss", "bald_fast_relink_probe::changes_are_name_free", "bald_fast_relink_probe::all_name_free"]
+include = ["bald_elf_replace_admit::refusal", "bald_elf_replace_admit::Inspection", "bald_elf_replace_admit::_::for_miss", "bald_fast_relink_probe::changes_are_name_free", "bald_fast_relink_probe::all_name_free", "bald_fast_relink_probe::rename_is_name_free", "bald_fast_relink_probe::object_or_archive", "bald_args_elf::_::eq", "bald_args_elf::_::is_relocatable", "bald_args_common::_::eq"]
+opaque = ["crate::gdb::changed"]
+arbitrary = true
+cases = "RelinkOptionsCases"
+modules = { Straight = [], StubBytes = [], ParseRun = [], RelinkOptions = ["refusal_known", "declined_known", "names_known", "changes_known", "misses_known", "object_known"] }
+
+[input-name]
+roots = ["crate::fold_stamp"]
+cases = "RelinkStampCases"
+modules = { Straight = [], ParseRun = [], RelinkStamp = ["stamp_settled"] }
+
+[elf64-uncopied]
+roots = ["crate::patched"]
+include = ["bald_elf_types::_"]
+cases = "RelinkSectionsCases"
+modules = { Straight = [], ParseRun = [], RelinkSections = ["patched_exact"] }

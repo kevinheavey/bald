@@ -299,6 +299,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 if driver == Driver::Gnu {
                     bald_args_native::elf_output::check_gnu_filtees(&state).map_err(bald_error::invalid_invocation)?;
                 }
+                if state.macho.selected_platform_error(state.common.mode.relocatable()).is_some() {
+                    bald_args_native::macho_platform::infer(&mut state)?;
+                }
                 if let Some(message) = state.macho.selected_platform_error(state.common.mode.relocatable()) {
                     bail!(message);
                 }
@@ -371,6 +374,12 @@ fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<
     for glob in &state.elf_dynamic.args.undefined_glob {
         check("--undefined-glob", glob.as_bytes(), true)?;
     }
+    for glob in &state.pe.include_glob {
+        check("/includeglob", glob.as_bytes(), true)?;
+        // LLD unescapes a name too, so it cannot end in half an escape.
+        let escapes = glob.bytes().rev().take_while(|&byte| byte == b'\\').count();
+        anyhow::ensure!(escapes % 2 == 0, "/includeglob: invalid glob pattern, stray '\\'");
+    }
     for glob in diagnostics.backrefs_exclude_globs() {
         check("--warn-backrefs-exclude", glob.as_bytes(), true)?;
     }
@@ -391,7 +400,7 @@ struct FinalizedOptions {
 
 fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedOptions> {
     bald_args_lto::validate_elf(state)?;
-    if state.common.mode.lld() {
+    if state.common.mode.lld() || state.pe.lld_link {
         check_lld_globs(diagnostics, state)?;
     }
     let selection = std::mem::take(&mut state.elf_layout.build_id);
@@ -646,7 +655,9 @@ fn finish_parse<'arg>(
         bail!("option {option} is not supported by bald: {why}");
     }
     let warn = |warning: &str| diagnostics.warn(format_args!("{warning}"));
-    bald_args_pe_compat::mingw_guard(&mut state.pe, warn);
+    bald_args_pe_compat::mingw_guard(&mut state.pe, |warning| {
+        diagnostics.mingw_driver_warning(format_args!("{warning}"));
+    });
     let bp = &state.optimization.args.balanced_order;
     if (bp.startup || bp.startup_compression) && bp.traces.is_none() {
         bail!("startup section ordering requires --irpgo-profile");
@@ -678,6 +689,12 @@ fn finish_parse<'arg>(
     {
         RejectedElfInputs::mode_error(rejected, state, pe_gnu);
         return Err(error);
+    }
+    if pe_gnu && !state.common.mode.lld() && !state.pe.lld_link {
+        bald_args_native::elf_output::check_gnu_filtees(&state).map_err(bald_error::invalid_invocation)?;
+        if state.optimization.args.big_endian == Some(true) {
+            warn("could not find any targets that match endianness requirement");
+        }
     }
     let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
     bald_args_incremental::finish(&mut state, incremental);
@@ -725,6 +742,8 @@ fn finish_parse<'arg>(
 
     let no_section_headers = elf_link.z.no_section_headers;
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
+    // LLD's MinGW driver passes it on as -force:multiple, which warns.
+    pe.force_multiple |= allow_multiple_def && matches!(driver, bald_args_pe_gnu::ParserDriver::Mingw);
     let lld = common.mode.lld();
     let aux_hash = common.aux_hash;
     let common = bald_args_common::CommonArgs {

@@ -12,6 +12,17 @@ inductive Model where
   | gd | ie | desc
   deriving DecidableEq, Repr
 
+/-- GNU ld can place descriptors in DT_JMPREL. The reference emits
+them in DT_RELA. Both contain the same 16-byte request. -/
+def RowsAt (m : Model) (p i : Nat) (plt : Bool) (rs : List Record) :=
+  match m with
+  | .gd => Record.mk p 16 i 0 false ∈ rs ∧ Record.mk (p+8) 17 i 0 false ∈ rs
+  | .ie => Record.mk p 18 i 0 false ∈ rs
+  | .desc => Record.mk p 36 i 0 plt ∈ rs
+
+instance (m p i plt rs) : Decidable (RowsAt m p i plt rs) := by
+  cases m <;> unfold RowsAt <;> infer_instance
+
 structure Slot where
   name : Name
   model : Model
@@ -88,9 +99,6 @@ def decode (b : ByteArray) (f : FileInfo) (text : Section) (r : Record)
   let after := Relr.Store.read (bytes b) (text.start+u.field+4) n
   return {u with before,after}
 
-def rows (b : ByteArray) (t : Section) :=
-  (List.range (t.size/24)).map fun i => record b (t.start+24*i) false
-
 /-- Require a one-to-one match against every input row. A GD use
 consumes a direct or indirect call and a descriptor its call marker. -/
 def uses (b : ByteArray) (f : FileInfo) (text : Section) (rs : List Record) (resolver : Nat) :
@@ -102,7 +110,6 @@ def uses (b : ByteArray) (f : FileInfo) (text : Section) (rs : List Record) (res
     "overlapping TLS instructions"
   return us
 
-def names (us : List Use) := (us.map (·.slot.name)).eraseDups
 def slots (us : List Use) := (us.map Use.slot).eraseDups
 def bytesFor (ss : List Slot) := (ss.map Slot.width).sum
 def offsetOf (us : List Use) (s : Slot) := bytesFor ((slots us).take ((slots us).idxOf s))
@@ -110,33 +117,6 @@ def offsetOf (us : List Use) (s : Slot) := bytesFor ((slots us).take ((slots us)
 def resolverName := ascii "__tls_get_addr"
 def loader := ascii "ld-linux-x86-64.so.2"
 def service : Import := ⟨resolverName,2,loader,some (ascii "GLIBC_2.3")⟩
-
-def indexOf (imports : List Import) (n : Name) := (imports.map Import.name).idxOf n+1
-
-/-- Both imports and preemptible regular definitions use named dynamic
-relocations. The symbol writer puts the null entry before these lists. -/
-def symbolIndex (j : Job) (n : Name) :=
-  ((j.imports.map Import.name) ++ j.exports.map (·.name)).idxOf n + 1
-
-def Slot.relas (s : Slot) (us : List Use) (j : Job) (base : Nat) : List Rela :=
-  let i := symbolIndex j s.name
-  let p := base + offsetOf us s
-  match s.model with
-  | .gd => [⟨".got",p,16,i,0⟩,⟨".got",p+8,17,i,0⟩]
-  | .ie => [⟨".got",p,18,i,0⟩]
-  | .desc => [⟨".got",p,36,i,0⟩]
-
-def first (j : Job) := 8*(j.fixups.slots.length+j.fixups.anchors.length)
-
-def relocations (j : Job) (us : List Use) :=
-  (slots us).flatMap (·.relas us j (first j))
-
-def Use.call (u : Use) (helper : Nat) : Reference := ⟨u.field+8,helper,".text",2^64-4⟩
-
-def Use.access (u : Use) (helper : Nat) : Access := ⟨u.field+8,helper,.call⟩
-
-def isConsumer (f : FileInfo) :=
-  f.symbols.any fun s => s.kind == 6 && s.sect == 0 && s.binding != 0
 
 /-- Both a public definition in a shared object and a declaration in
 another input can refer to the same interposable TLS symbol. A PIE's

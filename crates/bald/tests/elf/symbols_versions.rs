@@ -104,7 +104,7 @@ fn allow_multiple_definition() {
 
 #[test]
 fn repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main =
         t.object("cycle-main.s", ".text\n.globl _start\n_start: call foo\n mov %eax,%edi\n mov $60,%eax\n syscall\n");
     let foo = t.object("cycle-foo.s", ".text\n.globl foo\nfoo: call bar\n ret\n");
@@ -988,7 +988,7 @@ fn copy_aliases_stay_with_their_provider_across_many_imports() {
 }
 
 fn check_defsym_order(options: &[&str], expected: i32, partial: bool) {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "ordered.s",
         ".text\n.globl _start\n_start: mov $result,%edi\n mov $60,%eax\n syscall\n.globl target\n.set target,3\n",
@@ -1064,7 +1064,7 @@ fn octal_defsym_values_reach_the_running_program() {
 
 #[test]
 fn overwritten_undefined_defsym_targets_are_still_errors() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("undefined.s", ".text\n.globl _start\n_start: ret\n");
     let (_, output) = t.link(&["--defsym=result=missing", "--defsym=result=2"]);
     assert!(!output.status.success());
@@ -2968,7 +2968,7 @@ x: .long 9\n";
 
 #[test]
 fn ld_lld_weak_archive_definitions_follow_reference_extraction() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let helper = t.object("helper.s", ".data\n.weak x\nx: .long 42\n.text\n.globl helper\nhelper: ret\n");
     let reader = t.object(
         "reader.s",
@@ -3031,18 +3031,18 @@ fn static_reference_pair(t: &TestDir) -> (PathBuf, PathBuf) {
     (gnu, exe)
 }
 
-/// ld.lld does not count an R_*_NONE as a reference that makes an undefined
-/// symbol an error (ARM exidx names `__aeabi_unwind_cpp_pr0` this way); GNU
-/// ld does, and any other relocation to the name still does in both.
+/// An R_*_NONE is a reference that makes an undefined symbol an error, in GNU
+/// ld and in LLD 23, which excepts ARM alone (its exidx names
+/// `__aeabi_unwind_cpp_pr0` this way). LLD 18 excepted every machine.
 #[test]
-fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+fn undefined_symbols_named_only_by_r_none_are_errors_but_on_arm_in_ld_lld() {
+    let Some(mut t) = TestDir::x86_64() else { return };
     let start = ".globl _start\n_start: ret\n.globl nosuch\n.reloc ., R_X86_64_NONE, nosuch\n";
     let none = t.object("none.s", start);
     let abs = t.object("abs.s", &format!("{start}.reloc ., R_X86_64_64, nosuch\n"));
     let bald_lld = stage_lld(&t);
     for (linker, object, ok) in
-        [(&bald_lld, &none, true), (&bald_lld, &abs, false), (&bald_bfd_executable(), &none, false)]
+        [(&bald_lld, &none, false), (&bald_lld, &abs, false), (&bald_bfd_executable(), &none, false)]
     {
         let out = Command::new(linker).args(["-static", "-o"]).arg(t.path("out")).arg(object).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -3054,6 +3054,18 @@ fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
             assert!(reported, "{stderr}");
         }
     }
+    if !bald_test_support_base::elf_tools::available("clang") {
+        eprintln!("skipping: the ARM case requires clang");
+        return;
+    }
+    let arm = t.path("arm.o");
+    let source = t.write("arm.s", ".globl _start\n_start: bx lr\n.reloc ., R_ARM_NONE, nosuch\n");
+    let mut clang = Command::new("clang");
+    output_ok(clang.args(["--target=armv7-linux-gnueabihf", "-c", "-o"]).arg(&arm).arg(&source), "arm object");
+    output_ok(
+        Command::new(&bald_lld).args(["-m", "armelf_linux_eabi", "-static", "-o"]).arg(t.path("out")).arg(&arm),
+        "ld.lld on ARM",
+    );
 }
 
 /// Only a strong data definition with file contents takes a name over from
@@ -3062,7 +3074,7 @@ fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
 /// or `.bss` definition leaves the library out, as GNU ld does.
 #[test]
 fn as_needed_libraries_answer_a_common_only_with_strong_data() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let start = t.object("start.s", ".globl _start\n_start: ret\n.comm cvar,4,4\n");
     for (name, source, needed) in [
         ("libdata.so", ".data\n.globl cvar\n.type cvar,@object\ncvar: .long 7\n", true),

@@ -9,6 +9,7 @@ use bald_layout_types::GlobalSet;
 use bald_output_apply_types::RelocationLayout;
 use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::{Definition, Resolution};
+use std::ops::Range;
 
 /// True for GLOB_DAT, or an unapplied base-relative slot not packed in RELR.
 /// The loader supplies the slot without reading its current contents.
@@ -94,10 +95,16 @@ pub fn write(
     let section_size =
         usize::try_from(output_section.size.checked_sub(prefix).context("GOT begins past its output section")?)
             .map_err(|e| int_context(e, "GOT output size exceeds usize"))?;
+    // The slots of ppc64's later TOCs are in the sections that follow.
+    let section_size = match layout.got.entries.last().filter(|_| layout.ppc64_tocs.is_some()) {
+        Some(&(entry, offset)) => section_size.max((offset + entry.size(word as u64)) as usize),
+        None => section_size,
+    };
     let section_end = section_start.checked_add(section_size).context("GOT output range overflows usize")?;
     if section_end > output.len() {
         bail!("GOT output range exceeds the image");
     }
+    let section = || section_start..section_end;
     // Shared all-import GOTs use GLOB_DAT and avoid per-slot membership lookups.
     if layout.arch == Arch::X86_64
         && layout.shared
@@ -105,7 +112,7 @@ pub fn write(
         && layout.unapplied.is_some_and(|places| places.apply_relative && places.glob_dat.len() == layout.got.entries.len())
         && layout.got.entries.iter().all(|(entry, _)| matches!(entry,
             GotEntry::Addr(GotTarget::Global(global)) if layout.global_flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0))
-        && write_addresses(&mut output[section_start..section_end], &layout.got.entries, |_| Ok(0))?
+        && write_addresses(output, section(), &layout.got.entries, |_| Ok(0))?
     {
         return Ok(());
     }
@@ -152,22 +159,14 @@ pub fn write(
         let entries = &layout.got.entries;
         let zeroed = if let Some((GotEntry::Addr(GotTarget::Local(file, _)), _)) = entries.first() {
             let first_global = layout.files[file.index()].first_global;
-            zero_tagged_addresses(
-                &mut output[section_start..section_end],
-                entries,
-                tags.symbols(),
-                |target, origin| local_origin_matches(target, origin, *file, first_global),
-            )?
+            zero_tagged_addresses(output, section(), entries, tags.symbols(), |target, origin| {
+                local_origin_matches(target, origin, *file, first_global)
+            })?
         } else {
-            zero_tagged_addresses(
-                &mut output[section_start..section_end],
-                entries,
-                tags.symbols(),
-                |target, origin| {
-                    let GotTarget::Global(global) = target else { return false };
-                    selected_origin_matches(resolution.globals[global.index()].def, origin)
-                },
-            )?
+            zero_tagged_addresses(output, section(), entries, tags.symbols(), |target, origin| {
+                let GotTarget::Global(global) = target else { return false };
+                selected_origin_matches(resolution.globals[global.index()].def, origin)
+            })?
         };
         if zeroed {
             return Ok(());
@@ -178,18 +177,17 @@ pub fn write(
         && let Some((first, count)) = layout.got.thread_offset_span(|target| layout.shared || loader_bound(target))
     {
         // Preserve the generic writer's no-write behavior, including reused bytes.
-        address_slots(&mut output[section_start..section_end], first, count)?;
+        address_slots(output, section(), first, count)?;
         return Ok(());
     }
     let imports = layout.unapplied.map(|unapplied| GlobalSet::from_slice(unapplied.glob_dat, resolution.globals.len()));
     // Fixed-width ordinary slots need one range check, including local targets.
     // Reserved ABI words above remain outside the entries' contiguous span.
     if word == 8 && !big && layout.got.entries.len() >= 64 {
-        let slots = &mut output[section_start..section_end];
         let written = if memtag.is_none() && layout.unapplied.is_none() {
-            write_addresses(slots, &layout.got.entries, target_value)?
+            write_addresses(output, section(), &layout.got.entries, target_value)?
         } else {
-            write_addresses(slots, &layout.got.entries, |target| {
+            write_addresses(output, section(), &layout.got.entries, |target| {
                 if tagged_size(target).is_some()
                     || imports.as_ref().is_some_and(|imports| loader_fills(layout, imports, target))
                 {
@@ -307,7 +305,8 @@ pub fn write(
 /// Ordinary contiguous address slots need one range check and fixed LE words.
 #[inline]
 fn write_addresses(
-    output: &mut [u8],
+    output: &mut ImageMut<'_>,
+    section: Range<usize>,
     entries: &[(GotEntry, u64)],
     value: impl Fn(GotTarget) -> Result<u64>,
 ) -> Result<bool> {
@@ -319,7 +318,7 @@ fn write_addresses(
     }) {
         return Ok(false);
     }
-    let slots = address_slots(output, first, entries.len())?;
+    let slots = address_slots(output, section, first, entries.len())?;
     for (&(entry, _), slot) in entries.iter().zip(slots.as_chunks_mut::<8>().0) {
         let GotEntry::Addr(target) = entry else { unreachable!() };
         slot.copy_from_slice(&value(target)?.to_le_bytes());
@@ -329,16 +328,28 @@ fn write_addresses(
 
 #[cfg(test)]
 mod tests;
-fn address_slots(output: &mut [u8], first: u64, count: usize) -> Result<&mut [u8]> {
-    let start = usize::try_from(first).map_err(|e| int_context(e, "GOT entry offset exceeds usize"))?;
+/// The entries' bytes alone: the dynamic writer clears the lazy TLSDESC
+/// resolver's slot in the same section while this one runs.
+fn address_slots<'a>(
+    output: &'a mut ImageMut<'_>,
+    section: Range<usize>,
+    first: u64,
+    count: usize,
+) -> Result<&'a mut [u8]> {
+    let first = usize::try_from(first).map_err(|e| int_context(e, "GOT entry offset exceeds usize"))?;
+    let start = section.start.checked_add(first).context("GOT entry range overflows usize")?;
     let end =
         count.checked_mul(8).and_then(|bytes| start.checked_add(bytes)).context("GOT entry range overflows usize")?;
-    output.get_mut(start..end).context("GOT entry range exceeds its output section")
+    if end > section.end {
+        bail!("GOT entry range exceeds its output section");
+    }
+    output.get_mut(start..end).context("GOT entry range exceeds the image")
 }
 /// All identities and offsets must match before the output is changed.
 #[inline]
 fn zero_tagged_addresses(
-    output: &mut [u8],
+    output: &mut ImageMut<'_>,
+    section: Range<usize>,
     entries: &[(GotEntry, u64)],
     origins: &[InputSymbolId],
     matches_origin: impl Fn(GotTarget, InputSymbolId) -> bool,
@@ -355,7 +366,7 @@ fn zero_tagged_addresses(
     }) {
         return Ok(false);
     }
-    address_slots(output, first, entries.len())?.fill(0);
+    address_slots(output, section, first, entries.len())?.fill(0);
     Ok(true)
 }
 

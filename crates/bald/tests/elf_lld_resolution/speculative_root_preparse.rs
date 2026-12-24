@@ -8,7 +8,7 @@ use std::process::Command;
 
 #[test]
 fn speculative_root_parse_errors_only_matter_for_selected_members() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut first_source = ".text\n.globl foo\nfoo: call baz\n ret\n".to_owned();
     // A partitioned archive namespace exercises the ordered/preparse route.
     for index in 0..16_384 {
@@ -59,7 +59,7 @@ fn speculative_root_parse_errors_only_matter_for_selected_members() {
 
 #[test]
 fn cached_member_references_match_the_ordinary_engine_across_buckets() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let entry = t.object("start.s", ".text\n.globl _start\n_start: jmp f0\n");
     // At least 64 members give the one-pass map multiple buckets. Alternate
     // hidden and ordinary references and leave a second provider unloaded.

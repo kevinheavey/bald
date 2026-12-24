@@ -118,6 +118,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
         || !opts.export_if_defined.is_empty();
     let mut lazy_symbol_order = false;
     let mut referenced = Vec::new();
+    let mut waiting_stubs = bald_wasm_archive_lto::stubs::Waiting::new(&stubs);
     let (mut weak_stubs, mut stub_requests) = (HashSet::new(), Vec::new());
     let record_lazy_data = !lazy.is_empty() && opts.import_dynamic() && !opts.pic();
     let mut weak_data = Vec::new();
@@ -154,6 +155,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let mut unselected: Vec<(usize, usize)> = Vec::new();
     let mut selected_for = vec![None; lazy.len()];
     let mut wraps = opts.wrap.resolve();
+    let mut globals = wrap::Globals::new(&opts.wrap);
     // Where the last replay met each bitcode file (Order::bitcode_met).
     let mut met_bitcode = Vec::new();
     let resolved = scoped(par, parse_pool.map(|pool| &**pool), |parallel| {
@@ -199,7 +201,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 break (defs, variants, duplicate_warnings, HashSet::new());
             }
             for (i, o) in objects.iter().enumerate().skip(processed).filter(|(i, _)| active[*i]) {
-                bald_wasm_archive_lto::stubs::inherit(&mut stubs, o);
+                bald_wasm_archive_lto::stubs::inherit(&mut stubs, &mut waiting_stubs, o);
                 let mut provider_ids = preinterned.as_ref().filter(|p| p.object == i).map(|p| p.ids.iter().copied());
                 let mut file_ids = symbol_ids.start(i);
                 for (si, s) in o.symbols.iter().enumerate() {
@@ -304,7 +306,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 queue.rebuild(&extraction, &needed);
             }
             bald_wasm_archive_lto::stubs::activate(
-                &mut stubs,
+                (&mut stubs, &mut waiting_stubs),
                 wraps.names(),
                 (&weak_stubs, &lto, &shared_definitions),
                 (&mut roots, &mut stub_requests),
@@ -397,7 +399,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 names.find(name).is_some_and(|id| extraction.first_unselected_provider(&id).is_some())
                     || lto.has_symbol(name)
                     || shared_definitions.contains_key(name)
-                    || wrap::in_objects(&objects, &active, name)
+                    || globals.contains(&objects, &active, name)
             }) {
                 for id in wrappers.decide(wraps.names(), &mut names, &mut needed, unresolved) {
                     queue.push(&extraction, id);
@@ -850,11 +852,12 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     let order = replay(&sources, active, lto, &lto.generated, None);
     bitcode_met.0.clone_from(&order.bitcode_met);
     bitcode_met.1.clone_from(&order.bitcode_suspensions);
-    let Sources { opts, names, symbols, members, bitcode_members, providers, .. } = sources;
+    let Sources { opts, names, symbols, definitions, members, bitcode_members, providers, .. } = sources;
     if !order.unselected.is_empty() {
         *unselected = order.unselected;
         return None;
     }
+    let offers = bald_wasm_load_order_types::Offers::new(&order, definitions);
     // Symbol insertion order differs from object layout order: lazy offers
     // and bitcode metadata have already inserted names before their bodies.
     // Scanning recorded most symbols' name IDs; reuse them rather than hashing
@@ -900,9 +903,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
                 continue;
             }
             let id = (recorded.get(si).copied().filter(|&id| id != usize::MAX)).or_else(|| names.find(symbol.name));
-            if let Some(member) = id.and_then(|id| providers.first_provider(id))
-                && let Some(&listed) = order.offered.get(member).filter(|&&listed| listed != usize::MAX)
-            {
+            if let Some(listed) = id.and_then(|id| offers.listed(providers.first_provider(id)?, id)) {
                 object.weak_offers.push((si, listed));
             }
         }

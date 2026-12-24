@@ -18,7 +18,6 @@ pub(super) fn apply<'a>(
     (defaults, arm64ec): (DefaultMerges, bool),
     attributes: &Overrides<'a>,
 ) -> Result<bool> {
-    let mut moved = false;
     let mut rules = BTreeMap::<&'a [u8], &'a [u8]>::new();
     // COFF processes CLI options, then defaults, then input .drectve records.
     for command_line in [true, false] {
@@ -61,9 +60,8 @@ pub(super) fn apply<'a>(
             .filter(|object| (bald_coff_types::SyntheticObject::CommandLine.is(&object.name)) == command_line)
         {
             for value in object.directive_arguments(DirectiveOption::Merge) {
-                let value = value.context("/MERGE requires source=destination")?;
-                let at = value.iter().position(|&c| c == b'=').context("/MERGE requires source=destination")?;
-                let (from, to) = (&value[..at], &value[at + 1..]);
+                let (from, to) = (value.and_then(|value| bstr::ByteSlice::split_once_str(value, "=")))
+                    .with_context(|| format!("{}: /MERGE requires source=destination", object.name))?;
                 ensure!(
                     !from.is_empty()
                         && !to.is_empty()
@@ -75,7 +73,8 @@ pub(super) fn apply<'a>(
                 );
                 ensure!(
                     !matches!(from, b".rsrc" | b".reloc") && !matches!(to, b".rsrc" | b".reloc"),
-                    "/MERGE cannot merge .rsrc or .reloc with any section"
+                    "{}: /MERGE cannot merge .rsrc or .reloc with any section",
+                    object.name
                 );
                 // As lld-link: the first destination stays, and another warns.
                 let previous = *rules.entry(from).or_insert(to);
@@ -116,9 +115,10 @@ pub(super) fn apply<'a>(
                 let first = rules.keys().find_map(|&from| {
                     let mut end = from;
                     for _ in 0..rules.len() {
-                        end = rules.get(end).copied().unwrap_or(end);
+                        let Some(&next) = rules.get(end).filter(|&&next| next != end) else { break };
+                        end = next;
                     }
-                    let chars = match from {
+                    Some(match from {
                         _ if end != target || from == b".bss" => return None,
                         b".data" => 0xc000_0040,
                         b".rdata" | b".idata" | b".didat" | b".edata" => 0x4000_0040,
@@ -128,8 +128,7 @@ pub(super) fn apply<'a>(
                             plan.contribution_order.iter().find(|contribution| contribution.1 == id)?;
                             plan.outsecs[id.index()].chars
                         }
-                    };
-                    Some(chars)
+                    })
                 });
                 let chars = standard_characteristics(target).or(first).unwrap_or(chars);
                 plan.outsecs.push(OutSec::unplaced(target, chars, 1, 0, false));
@@ -186,8 +185,9 @@ pub(super) fn apply<'a>(
         plan.deferred_merges.push(resolved.remove(at));
     }
     resolved.sort_by_key(|(from, _)| *from == b".bss");
+    let mut moves = vec![None; plan.outsecs.len()];
     for (from, to) in resolved {
-        let Some(&source) = plan.out_index.get(from) else {
+        let Some((source, _)) = plan.out_index.get(from).map(|&id| follow(&moves, id)) else {
             if defaults != DefaultMerges::None
                 && let Some(&destination) = plan.out_index.get(to)
             {
@@ -195,7 +195,7 @@ pub(super) fn apply<'a>(
             }
             continue;
         };
-        let destination = if let Some(&id) = plan.out_index.get(to) {
+        let destination = if let Some((id, _)) = plan.out_index.get(to).map(|&id| follow(&moves, id)) {
             id
         } else {
             // LLD renames an output when its destination does not exist.
@@ -225,30 +225,39 @@ pub(super) fn apply<'a>(
             target.chars = (target.chars | IMAGE_SCN_CNT_CODE)
                 & !(IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_UNINITIALIZED_DATA);
         }
-        // Every placement, once per rule: millions for a large link, in parallel.
-        moved |= par
-            .iter_mut(&mut plan.placements)
-            .map(|placements| -> Result<bool> {
-                let mut moved = false;
-                for placement in
-                    placements.iter_mut().filter(|placement| !placement.dropped() && placement.out == source)
-                {
+        moves[source.index()] = Some((destination, offset));
+        (plan.outsecs[source.index()].size, plan.outsecs[source.index()].has_raw) = (0, false);
+    }
+    if moves.iter().all(Option::is_none) {
+        return Ok(false);
+    }
+    for id in plan.out_index.values_mut() {
+        *id = follow(&moves, *id).0;
+    }
+    // Every placement, once for all rules: millions for a large link, in parallel.
+    par.iter_mut(&mut plan.placements)
+        .map(|placements| -> Result<bool> {
+            let mut moved = false;
+            for placement in placements.iter_mut().filter(|placement| !placement.dropped()) {
+                let (destination, offset) = follow(&moves, placement.out);
+                if destination != placement.out {
                     moved = true;
                     placement.out = destination;
                     placement.off = placement.off.checked_add(offset).context("merged contribution offset overflow")?;
                 }
-                Ok(moved)
-            })
-            .try_reduce(|| false, |a, b| Ok(a || b))?;
-        for id in plan.out_index.values_mut() {
-            if *id == source {
-                *id = destination;
             }
-        }
-        plan.outsecs[source.index()].size = 0;
-        plan.outsecs[source.index()].has_raw = false;
+            Ok(moved)
+        })
+        .try_reduce(|| false, |a, b| Ok(a || b))
+}
+
+/// The section that now holds what was in `id`, which cannot move again, and the offset there.
+fn follow(moves: &[Option<(OutputSectionId, u64)>], mut id: OutputSectionId) -> (OutputSectionId, u64) {
+    let mut offset = 0u64;
+    while let Some((next, by)) = moves[id.index()] {
+        (id, offset) = (next, offset.saturating_add(by));
     }
-    Ok(moved)
+    (id, offset)
 }
 
 fn directory(name: &[u8]) -> bool {

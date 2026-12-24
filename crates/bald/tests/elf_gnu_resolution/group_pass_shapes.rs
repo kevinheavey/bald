@@ -38,7 +38,7 @@ fn assembly(spec: &str, marker: &str) -> String {
 /// `ar(..;..)` an archive. The result lists the members extracted, counted
 /// through the archives, and the libraries kept.
 fn link(shape: &str) -> String {
-    let mut t = TestDir::x86_64_quiet().unwrap();
+    let mut t = TestDir::x86_64().unwrap();
     let (mut arguments, mut members, mut libraries) = (Vec::<PathBuf>::new(), 0, 0);
     for (at, token) in shape.split(' ').enumerate() {
         let inner = || token.split_once('(').unwrap().1.trim_end_matches(')');
@@ -87,7 +87,7 @@ fn link(shape: &str) -> String {
 }
 
 fn check(shapes: &[(&str, &str)]) {
-    if TestDir::x86_64_quiet().is_none() {
+    if TestDir::x86_64().is_none() {
         return;
     }
     let results: Vec<String> = shapes.iter().map(|(shape, _)| link(shape)).collect();

@@ -26,6 +26,41 @@ pub const fn is_pcrel_hi20(rtype: u32) -> bool {
     matches!(rtype, R_RISCV_PCREL_HI20 | R_RISCV_GOT_HI20 | R_RISCV_TLS_GOT_HI20 | R_RISCV_TLS_GD_HI20)
 }
 
+/// Whether a relocation's symbol is not its target but the label of the
+/// `auipc` it completes, where a record for that high part has to be.
+pub const fn names_high_part(rtype: u32) -> bool {
+    matches!(
+        rtype,
+        bald_elf_types::R_RISCV_PCREL_LO12_I
+            | bald_elf_types::R_RISCV_PCREL_LO12_S
+            | bald_elf_types::R_RISCV_TLSDESC_LOAD_LO12
+            | bald_elf_types::R_RISCV_TLSDESC_ADD_LO12
+            | bald_elf_types::R_RISCV_TLSDESC_CALL
+    )
+}
+
+/// What decides whether a `R_RISCV_PCREL_HI20` pair is written as `lui`/`%lo`.
+#[derive(Clone, Copy)]
+pub struct AbsolutePairs {
+    pub rv64: bool,
+    pub pic: bool,
+    pub lld: bool,
+}
+
+impl AbsolutePairs {
+    /// Whether the `auipc` at `place` becomes the `lui` of `target`, which
+    /// has `addend` in it. An undefined weak's 0 does not move with a PIC
+    /// image. Elsewhere GNU ld reaches any low address so; LLD refuses, but
+    /// 0 is surely right.
+    pub fn takes(self, target: i64, addend: i64, place: i64, undefined_weak: impl FnOnce() -> bool) -> bool {
+        let far = !self.pic
+            && self.rv64
+            && i32::try_from(target.wrapping_sub(place).wrapping_add(0x800)).is_err()
+            && i32::try_from(target.wrapping_add(0x800)).is_ok();
+        far && !self.lld || (far || self.pic && target == addend) && undefined_weak()
+    }
+}
+
 /// Alignment requested by a whole, in-section R_RISCV_ALIGN NOP run.
 /// Deletion offsets and lengths use u32; bound the original end before
 /// rounding the padding up, so negative addends cannot wrap the alignment.

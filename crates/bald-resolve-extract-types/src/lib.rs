@@ -3,6 +3,7 @@ pub mod expressions;
 pub mod group_input;
 pub mod input_ref;
 pub mod roots;
+pub mod without;
 
 use bald_input_types::{FileId, GsymMeta, LazyRows, LoadedFile, LtoUnit, MemberUnit, ObjectFile, RawInput};
 use std::sync::atomic::Ordering;
@@ -176,7 +177,7 @@ pub struct WhyExtract<'link> {
 }
 
 /// The origin of the undefined reference that extracted an archive member.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum WhyReferrer {
     /// A `-u NAME` option references a symbol no input does.
     CommandLine,

@@ -97,6 +97,7 @@ fn fixture() -> State<'static> {
         dependent_load_flags: None,
         fail_if_mismatch: Some(vec![(b"_ITERATOR_DEBUG_LEVEL".to_vec(), b"2".to_vec())]),
         new_names: bald_pe_incr_export_state::NewNames::new(true, [7].into_iter()),
+        keeps_dwarf: true,
         exports: None,
         shadowed: Vec::new(),
         pdata: Some((0, 24)),
@@ -199,7 +200,7 @@ fn state_round_trips() {
     assert_eq!(decoded.code, state.code);
     assert_eq!(decoded.objects[0].discarded_comdats, 0x5678);
     assert_eq!(decoded.objects[0].contents_comdats, 0x9abc);
-    assert!(decoded.new_names.exports_all && decoded.new_names.used_by_lto(7));
+    assert!(decoded.new_names.refused() && decoded.new_names.used_by_lto(7));
     assert_eq!(decoded.resolve(b"missing"), None,);
     // A patch's tail, spliced over the old one, decodes to its state.
     decoded.add(name_key(b"new"), Resolved::Address(0x40));
@@ -558,5 +559,5 @@ fn an_ambiguous_legacy_origin_requires_a_fresh_record() {
     assert_eq!(ObjectOrigin::decode(0, "plain.obj"), Some(ObjectOrigin::Loose));
     assert_eq!(ObjectOrigin::decode(ObjectOrigin::Loose as usize, name), Some(ObjectOrigin::Loose));
     assert_eq!(ObjectOrigin::decode(ObjectOrigin::ArchiveMember as usize, name), Some(ObjectOrigin::ArchiveMember));
-    assert_eq!(ObjectOrigin::decode(3, name), None);
+    assert_eq!(ObjectOrigin::decode(ObjectOrigin::LazyObject as usize, name), Some(ObjectOrigin::LazyObject));
 }

@@ -26,74 +26,74 @@ def isCopy (t : Table) := writes t [
     [.move "_4" .other,.move "_5" .other])]
 
 def aliases (t : Table) := writes t [
-  (259,"_610",.use (.copy "_2" .usize)), (259,"_609",.call globalId [.move "_610" .usize]),
-  (266,"_625",.other "&(*_1)"), (266,"_628",.other "&(*_4)"),
-  (266,"_627",.call "bald_resolve_types::{bald_resolve_types::Global<'link>}::name" [.move "_628" .other]),
-  (267,"_626",.other "&(*_627) with_metadata(read _627.metadata)"),
-  (267,"_624",.call (resolver ++ "linker_value") [.move "_625" .other,.move "_626" .other]),
-  (268,"_623",.call branch [.move "_624" .other]),
-  (270,"_631",continued "_623"), (270,"_622",.use (.copy "_631" .u64)),
-  (271,"_633",.use (.copy "_622" .u64)), (271,"_637",.other "&(*_1).script_thumb"),
-  (271,"_636",.call (option ++ "as_ref") [.move "_637" .other]), (272,"_639",.other "&_609"),
-  (272,"_635",.call (option ++ "is_some_and") [.move "_636" .other,.move "_638" .other]),
-  (273,"_634",.call "core::convert::num::{impl core::convert::From<bool> for u64}::from" [.move "_635" .bool]),
-  (274,"_632",.binary .or (.move "_633" .u64) (.move "_634" .u64)),
-  (274,"_641",.other "&(*_9).slots"), (274,"_645",.use (.copy "_609" .other)),
-  (274,"_644",.call got [.move "_645" .other]), (275,"_643",.other "&_644"), (275,"_642",.other "&(*_643)"),
-  (275,"_640",.call slots [.move "_641" .other,.move "_642" .other]),
-  (276,"_647",.use (.copy "_640" .other)), (276,"_648",.use (.copy "_632" .u64)),
-  (276,"_650",.other "&(*(*_1).layout)"), (276,"_651",.other "&(*(*_1).prep)"),
-  (276,"_646",.call (option ++ "map_or") [.move "_647" .other,.move "_648" .u64,.move "_649" .other])] &&
-  captures t 272 "_638" (general ++ "{closure#11}<") [.move "_639" .other] &&
-  captures t 276 "_649" (general ++ "{closure#12}<") [.move "_650" .other,.move "_651" .other]
+  (259,"_617",.use (.copy "_2" .usize)), (259,"_616",.call globalId [.move "_617" .usize]),
+  (266,"_632",.other "&(*_1)"), (266,"_635",.other "&(*_4)"),
+  (266,"_634",.call "bald_resolve_types::{bald_resolve_types::Global<'link>}::name" [.move "_635" .other]),
+  (267,"_633",.other "&(*_634) with_metadata(read _634.metadata)"),
+  (267,"_631",.call (resolver ++ "linker_value") [.move "_632" .other,.move "_633" .other]),
+  (268,"_630",.call branch [.move "_631" .other]),
+  (270,"_638",continued "_630"), (270,"_629",.use (.copy "_638" .u64)),
+  (271,"_640",.use (.copy "_629" .u64)), (271,"_644",.other "&(*_1).script_thumb"),
+  (271,"_643",.call (option ++ "as_ref") [.move "_644" .other]), (272,"_646",.other "&_616"),
+  (272,"_642",.call (option ++ "is_some_and") [.move "_643" .other,.move "_645" .other]),
+  (273,"_641",.call "core::convert::num::{impl core::convert::From<bool> for u64}::from" [.move "_642" .bool]),
+  (274,"_639",.binary .or (.move "_640" .u64) (.move "_641" .u64)),
+  (274,"_648",.other "&(*_9).slots"), (274,"_652",.use (.copy "_616" .other)),
+  (274,"_651",.call got [.move "_652" .other]), (275,"_650",.other "&_651"), (275,"_649",.other "&(*_650)"),
+  (275,"_647",.call slots [.move "_648" .other,.move "_649" .other]),
+  (276,"_654",.use (.copy "_647" .other)), (276,"_655",.use (.copy "_639" .u64)),
+  (276,"_657",.other "&(*(*_1).layout)"), (276,"_658",.other "&(*(*_1).prep)"),
+  (276,"_653",.call (option ++ "map_or") [.move "_654" .other,.move "_655" .u64,.move "_656" .other])] &&
+  captures t 272 "_645" (general ++ "{closure#12}<") [.move "_646" .other] &&
+  captures t 276 "_656" (general ++ "{closure#13}<") [.move "_657" .other,.move "_658" .other]
 
 def width (t : Table) := writes t [
-  (370,"_796",.use (.copy "_646" .u64)), (370,"_799",.use (.copy "(*(*_1).prep).1" .other)),
-  (370,"_798",.call "bald_elf_types::{bald_elf_types::Arch}::is_32bit" [.move "_799" .other]),
-  (372,"_801",.use (.copy "_646" .u64)), (372,"_800",.cast .u32 (.move "_801" .u64)),
-  (372,"_797",.call "core::convert::num::{impl core::convert::From<u32> for u64}::from" [.move "_800" .u32]),
-  (374,"_797",.use (.copy "_646" .u64)), (375,"_805",.other "&(*(*_1).prep).1"), (375,"_806",.other "&(*_838)"),
-  (375,"_804",.call "bald_elf_types::{impl core::cmp::PartialEq<bald_elf_types::Arch> for bald_elf_types::Arch}::eq"
-    [.move "_805" .other,.move "_806" .other]),
-  (377,"_803",.use (.copy "_796" .u64)), (378,"_803",.use (.copy "_797" .u64)),
-  (379,"_802",resolved "_803"), assignment 380 "_802"] &&
-  promoted t 375 "_838" "{promoted_const}"
+  (370,"_803",.use (.copy "_653" .u64)), (370,"_806",.use (.copy "(*(*_1).prep).1" .other)),
+  (370,"_805",.call "bald_elf_types::{bald_elf_types::Arch}::is_32bit" [.move "_806" .other]),
+  (372,"_808",.use (.copy "_653" .u64)), (372,"_807",.cast .u32 (.move "_808" .u64)),
+  (372,"_804",.call "core::convert::num::{impl core::convert::From<u32> for u64}::from" [.move "_807" .u32]),
+  (374,"_804",.use (.copy "_653" .u64)), (375,"_812",.other "&(*(*_1).prep).1"), (375,"_813",.other "&(*_845)"),
+  (375,"_811",.call "bald_elf_types::{impl core::cmp::PartialEq<bald_elf_types::Arch> for bald_elf_types::Arch}::eq"
+    [.move "_812" .other,.move "_813" .other]),
+  (377,"_810",.use (.copy "_803" .u64)), (378,"_810",.use (.copy "_804" .u64)),
+  (379,"_809",resolved "_810"), assignment 380 "_809"] &&
+  promoted t 375 "_845" "{promoted_const}"
 
 def plt (t : Table) := writes t [
-  (534,"_420",.other "&(*(*_1).layout).dyn_info"), (535,"_421",.other "&((*_420) as variant core::option::Option::Some)._0"),
-  (535,"_423",.use (.copy "_2" .usize)), (535,"_422",.call globalId [.move "_423" .usize]),
-  (551,"_443",.other "&(*_421)"), (551,"_446",.other "&(*_6)"), (551,"_445",.call vec [.move "_446" .other]),
-  (552,"_444",.other "&(*_445) with_metadata(read _445.metadata)"), (552,"_447",.use (.copy "_422" .other)),
-  (552,"_442",.call "bald_layout_types::{bald_layout_types::DynInfo}::plt_addr"
-    [.move "_443" .other,.move "_444" .other,.move "_447" .other]),
-  (554,"_448",.use (.copy "(_442 as variant core::option::Option::Some)._0" .u64)),
-  (572,"_469",.use (.copy "_412" .bool)), (574,"_470",.use (.bool true)), (575,"_470",.use (.bool false)),
-  (577,"_471",.use (.copy "_448" .u64)), (577,"_475",.other "&(*_421).metadata.plt_syms"),
-  (577,"_474",.call "alloc::vec::{alloc::vec::Vec<T>}::len" [.move "_475" .other]),
-  (578,"_473",.cast .u64 (.move "_474" .usize)),
-  (578,"_472",.call "bald_elf_ppc64::plt_notoc_shift" [.move "_473" .u64]),
-  (579,"_476",.binary (.add .panic) (.copy "_471" .u64) (.copy "_472" .u64)), (579,"_468",.use (.move "_476" .u64)),
-  (580,"_468",.use (.copy "_448" .u64)), (581,"_478",.use (.copy "_468" .u64)),
-  (581,"_477",resolved "_478"), assignment 582 "_477"]
+  (533,"_424",.other "&(*(*_1).layout).dyn_info"), (534,"_425",.other "&((*_424) as variant core::option::Option::Some)._0"),
+  (534,"_427",.use (.copy "_2" .usize)), (534,"_426",.call globalId [.move "_427" .usize]),
+  (554,"_450",.other "&(*_425)"), (554,"_453",.other "&(*_6)"), (554,"_452",.call vec [.move "_453" .other]),
+  (555,"_451",.other "&(*_452) with_metadata(read _452.metadata)"), (555,"_454",.use (.copy "_426" .other)),
+  (555,"_449",.call "bald_layout_types::{bald_layout_types::DynInfo}::plt_addr"
+    [.move "_450" .other,.move "_451" .other,.move "_454" .other]),
+  (557,"_455",.use (.copy "(_449 as variant core::option::Option::Some)._0" .u64)),
+  (575,"_476",.use (.copy "_416" .bool)), (577,"_477",.use (.bool true)), (578,"_477",.use (.bool false)),
+  (580,"_478",.use (.copy "_455" .u64)), (580,"_482",.other "&(*_425).metadata.plt_syms"),
+  (580,"_481",.call "alloc::vec::{alloc::vec::Vec<T>}::len" [.move "_482" .other]),
+  (581,"_480",.cast .u64 (.move "_481" .usize)),
+  (581,"_479",.call "bald_elf_ppc64::plt_notoc_shift" [.move "_480" .u64]),
+  (582,"_483",.binary (.add .panic) (.copy "_478" .u64) (.copy "_479" .u64)), (582,"_475",.use (.move "_483" .u64)),
+  (583,"_475",.use (.copy "_455" .u64)), (584,"_485",.use (.copy "_475" .u64)),
+  (584,"_484",resolved "_485"), assignment 585 "_484"]
 
 def copy (t : Table) := writes t [
-  (586,"_484",.other "&(*_421).metadata.copies"), (586,"_483",.call vec [.move "_484" .other]),
-  (587,"_482",.other "&(*_483) with_metadata(read _483.metadata)"),
-  (587,"_481",.call "core::slice::{[T]}::iter" [.move "_482" .other]),
-  (588,"_480",.other "&two-phase-mut _481"), (588,"_486",.other "&_422"),
-  (588,"_479",.call "core::slice::iter::{impl core::iter::traits::iterator::Iterator<&'a T> for core::slice::iter::Iter<'a, T>}::find"
-    [.move "_480" .other,.move "_485" .other]),
-  (590,"_487",.use (.copy "(_479 as variant core::option::Option::Some)._0" .other)),
-  (590,"_489",.use (.copy "(*_487).address" .u64)), (590,"_488",resolved "_489"), assignment 591 "_488"] &&
-  captures t 588 "_485" (general ++ "{closure#8}<") [.move "_486" .other]
+  (589,"_491",.other "&(*_425).metadata.copies"), (589,"_490",.call vec [.move "_491" .other]),
+  (590,"_489",.other "&(*_490) with_metadata(read _490.metadata)"),
+  (590,"_488",.call "core::slice::{[T]}::iter" [.move "_489" .other]),
+  (591,"_487",.other "&two-phase-mut _488"), (591,"_493",.other "&_426"),
+  (591,"_486",.call "core::slice::iter::{impl core::iter::traits::iterator::Iterator<&'a T> for core::slice::iter::Iter<'a, T>}::find"
+    [.move "_487" .other,.move "_492" .other]),
+  (593,"_494",.use (.copy "(_486 as variant core::option::Option::Some)._0" .other)),
+  (593,"_496",.use (.copy "(*_494).address" .u64)), (593,"_495",resolved "_496"), assignment 594 "_495"] &&
+  captures t 591 "_492" (general ++ "{closure#9}<") [.move "_493" .other]
 
 def edges (ps : Chunks) := ([
-  (370,Exit.jump 371), (371,flag "_798" 372 374), (372,.jump 373), (373,.jump 375), (374,.jump 375),
-  (375,.jump 376), (376,flag "_804" 377 378), (377,.jump 379), (378,.jump 379), (379,.jump 380),
-  (572,flag "_469" 573 580), (573,.switch (.variant "(*_421).metadata.arch")
-    [("bald_elf_types::Arch::Ppc64",574),("bald_elf_types::Arch::Ppc64Be",574)] (some 575)),
-  (574,.jump 576), (575,.jump 576), (576,flag "_470" 577 580), (577,.jump 578), (578,.jump 579),
-  (579,.jump 581), (580,.jump 581), (581,.jump 582)] : List (Nat × Exit)).all fun (i,e) =>
+  (370,Exit.jump 371), (371,flag "_805" 372 374), (372,.jump 373), (373,.jump 375), (374,.jump 375),
+  (375,.jump 376), (376,flag "_811" 377 378), (377,.jump 379), (378,.jump 379), (379,.jump 380),
+  (575,flag "_476" 576 583), (576,.switch (.variant "(*_425).metadata.arch")
+    [("bald_elf_types::Arch::Ppc64",577),("bald_elf_types::Arch::Ppc64Be",577)] (some 578)),
+  (577,.jump 579), (578,.jump 579), (579,flag "_477" 580 583), (580,.jump 581), (581,.jump 582),
+  (582,.jump 584), (583,.jump 584), (584,.jump 585)] : List (Nat × Exit)).all fun (i,e) =>
     (read ps i).join.map Block.exit == some e
 
 def overrides (t : Table) := aliases t && width t && plt t && copy t

@@ -47,7 +47,7 @@ fn pr_757_common_overriding_dso_definition_keeps_its_alignment() {
 /// Checks that both personalities refuse the link, also for a static PIE.
 #[test]
 fn pr_5789_pc_relative_reference_to_hidden_undefined_weak_is_refused() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "weak.s",
@@ -73,7 +73,7 @@ fn pr_5789_pc_relative_reference_to_hidden_undefined_weak_is_refused() {
 /// Checks that the library gets no interpreter, in both personalities.
 #[test]
 fn pr_16710_shared_library_ignores_dynamic_linker_as_the_references_do() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "lib.s", ".text\n.globl f\nf: ret\n");
     for lld in [false, true] {
         let linker = if lld { Command::new(personality_linker(&t, true)) } else { gnu() };
@@ -89,7 +89,7 @@ fn pr_16710_shared_library_ignores_dynamic_linker_as_the_references_do() {
 /// Checks the input's interpreter survives `-shared` in both personalities.
 #[test]
 fn shared_library_keeps_its_own_interp_input() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "lib.s", ".section .interp,\"a\"\n.asciz \"/lib/own.so\"\n.text\n.globl f\nf: ret\n");
     for lld in [false, true] {
         let linker = if lld { Command::new(personality_linker(&t, true)) } else { gnu() };
@@ -107,7 +107,7 @@ fn shared_library_keeps_its_own_interp_input() {
 /// Checks that GNU mode links it without an interpreter, as GNU ld does.
 #[test]
 fn shared_library_under_a_script_drops_dynamic_linker_in_gnu_mode() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "lib.s", ".data\n.globl foo\nfoo: .long 1\n");
     let script = t.write("lib.ld", "SECTIONS { bar : ALIGN(8) { KEEP(*(.data)) } }\n");
     let lib = t.path("lib.so");
@@ -152,7 +152,7 @@ fn pr_22126_ignored_undefined_symbol_stays_a_dynamic_import() {
 /// Checks the warning only appears while a reference is live.
 #[test]
 fn pr_31067_gnu_warning_ignores_references_removed_by_gc() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let write = native_asm(
         &t,
         "write.s",
@@ -177,7 +177,7 @@ fn pr_31067_gnu_warning_ignores_references_removed_by_gc() {
 /// Checks that the library links and exports both versions.
 #[test]
 fn pr_33665_symver_aliases_of_one_definition_are_not_duplicates() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "foo.s",

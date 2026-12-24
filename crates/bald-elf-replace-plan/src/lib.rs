@@ -1,4 +1,4 @@
-use bald_elf_replace_copies::{Incumbent, LinkOrder, ObjectIndex};
+use bald_elf_replace_copies::{Incumbent, LinkOrder, ObjectIndex, Told};
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -27,6 +27,9 @@ pub struct Old {
     pub globals: FxHashMap<Vec<u8>, Pinned>,
     /// Local image names owned by the previous placement.
     pub locals: Vec<Vec<u8>>,
+    /// Its local symbols that none of its ranges hold, by name and address:
+    /// those of constants merged with other objects'.
+    pub merged: Vec<(Vec<u8>, u64)>,
     /// Its .debug_info/.debug_aranges contributions: (section, offset, size).
     pub debug: Vec<(Vec<u8>, u64, u64)>,
     /// Unchanged objects' existing sections; patches only add sections to them.
@@ -57,6 +60,18 @@ pub struct Old {
     /// For an unchanged object: its sections the link's relaxation made
     /// shorter than a patch lays them out.
     pub shrunk: Vec<usize>,
+    /// For an object laid out whole: the signatures of its COMDAT groups
+    /// whose kept copy is an unchanged, earlier object's
+    /// (`bald_elf_replace_winners::settle`); none until that is asked.
+    pub beaten: Option<FxHashSet<Vec<u8>>>,
+    /// The names of `beaten` groups whose copy here comes before the image's
+    /// and is the same (`bald_elf_replace_state::Object::ahead`).
+    pub ahead: Vec<Vec<u8>>,
+    /// The keys of the objects that have those (`bald_elf_replace_state::Object::behind`).
+    pub behind: Vec<Vec<u8>>,
+    /// For an unchanged object: the signatures of its COMDAT groups the link
+    /// left out and keeps now, their kept copies' objects having dropped them.
+    pub takes: FxHashSet<Vec<u8>>,
 }
 impl Old {
     /// The loaded ranges a patch rewrites: an unchanged object's stay.
@@ -129,10 +144,9 @@ pub struct Options<'a> {
     /// in the link's order, for those that have thread-local data. Every
     /// object of the link that has or reads such data is among `objects`.
     pub template: Option<Vec<Option<u64>>>,
-    /// A data bound the image exports that a shared library of the link
-    /// refers to: data placed past the original ranges escapes what the
-    /// library reads of them.
-    pub library_bound: Option<&'a [u8]>,
+    /// The ends of the text, data and BSS ranges that the image exports, in
+    /// order: whatever reads them misses code or data placed past them.
+    pub exported_bounds: &'a [Vec<u8>],
     /// Some input refers to a function other than by its entry: a function
     /// that moves leaves no jump, and its users are laid out again.
     pub interior: bool,
@@ -150,6 +164,11 @@ pub const DATA_BOUNDS: [&[u8]; 9] = [
     b"__SDATA_BEGIN__",
     b"__BSS_END__",
 ];
+/// Those of [`DATA_BOUNDS`] that end a range. A patch only adds data past the
+/// image's, so the names of the starts stay right.
+pub const DATA_ENDS: [&[u8]; 6] = [b"_edata", b"edata", b"__bss_start", b"_end", b"end", b"__BSS_END__"];
+/// The names of the end of the text.
+pub const TEXT_ENDS: [&[u8]; 3] = [b"_etext", b"etext", b"__etext"];
 pub struct UnwindSection {
     pub index: usize,
     pub selected: Option<Selected>,
@@ -281,6 +300,11 @@ pub fn plan(
     let in_old = |address: u64| owned.contains(address);
     // Start with the image's winners, independent of adoption order.
     let mut kept_groups: FxHashMap<&[u8], ObjectIndex> = FxHashMap::default();
+    for (k, (object, old)) in objects.iter().enumerate().filter(|(_, (_, old))| !old.takes.is_empty()) {
+        let taken = object.groups.iter().filter(|group| group.comdat && old.takes.contains(group.signature));
+        kept_groups.extend(taken.map(|group| (group.signature, ObjectIndex(k))));
+    }
+    let told: Vec<Vec<Told<'_>>> = objects.iter().map(|(object, _)| Told::of(object)).collect();
     // Adopt competing owners and users together. Identical leaf copies
     // keep using the old address without opening the other inputs.
     let mut competing = Vec::new();
@@ -289,75 +313,61 @@ pub fn plan(
         let symbol = image.globals(par, &std::iter::once(name).collect()).remove(name).flatten()?;
         (symbol.in_section() && symbol.kind() != STT_GNU_IFUNC).then_some(symbol.value)
     };
+    let other = |name: &[u8]| image_globals.get(name).filter(|symbol| !in_old(symbol.value)).copied();
     for (k, (object, old)) in objects.iter().enumerate() {
-        let candidate = |name: &[u8], section, symbol: &bald_elf_replace_elf::Symbol| {
-            if old.was.is_none()
-                && old.present.is_none()
-                && let Some(other) = image_globals.get(name)
-                // GCC gives an inline variable's and a local static's copies
-                // STB_GNU_UNIQUE, which competes as a weak copy does.
-                && matches!(other.binding(), STB_WEAK | STB_GNU_UNIQUE)
-                && !in_old(other.value)
-                && !bald_elf_replace_copies::identical_resolved(
-                    par,
-                    object,
-                    section,
-                    symbol,
-                    other,
-                    &image.elf,
-                    (absolute, &address),
-                )
+        let candidate = |signature: &[u8], told: &Told<'_>| {
+            if old.was.is_some()
+                || old.present.is_some()
+                || old.beaten.as_ref().is_some_and(|beaten| beaten.contains(signature))
+                || told.elsewhere(other).is_none()
             {
-                competing.push(name.to_vec());
+                return;
+            }
+            for (name, section, symbol) in &told.0 {
+                if let Some(other) = image_globals.get(*name)
+                    // GCC gives an inline variable's and a local static's copies
+                    // STB_GNU_UNIQUE, which competes as a weak copy does, and a
+                    // link makes a hidden one's STB_LOCAL.
+                    && matches!(other.binding(), STB_WEAK | STB_GNU_UNIQUE | bald_elf_types::STB_LOCAL)
+                    && !in_old(other.value)
+                    && !bald_elf_replace_copies::identical_resolved(
+                        par,
+                        object,
+                        *section,
+                        symbol,
+                        other,
+                        &image.elf,
+                        (absolute, &address),
+                    )
+                {
+                    competing.push(name.to_vec());
+                }
             }
         };
-        bald_elf_replace_copies::record_groups(object, &old.globals, ObjectIndex(k), &mut kept_groups, candidate);
+        bald_elf_replace_copies::record_groups(
+            object,
+            &old.globals,
+            &told[k],
+            ObjectIndex(k),
+            &mut kept_groups,
+            candidate,
+        );
     }
     if !competing.is_empty() {
         return Err(Refused::Moves(Movement::Addresses(competing)));
     }
-    // An earlier copy takes precedence over the old owner, and among the
-    // changed objects that newly define a group, the earliest wins: the
-    // order they are listed in here is not the link's. An archive member
-    // has no command-line place: the full link's order, as the cache
-    // records it, tells two copies apart then. Keeping a copy without
-    // knowing it is the earliest would keep one a full link drops.
-    for (k, (object, old)) in objects.iter().enumerate() {
-        if old.was.is_some() || old.present.is_some() {
-            continue;
-        }
-        let here = ObjectIndex(k);
-        for group in object.groups.iter().filter(|g| g.comdat) {
-            // An object the patch leaves alone holds the group: every copy
-            // here is dropped below, whatever their order.
-            let elsewhere = !old.globals.contains_key(group.signature)
-                && image_globals.get(group.signature).is_some_and(|symbol| !in_old(symbol.value));
-            if elsewhere && !kept_groups.contains_key(group.signature) {
-                continue;
-            }
-            let owner = match kept_groups.entry(group.signature) {
-                std::collections::hash_map::Entry::Vacant(vacant) => {
-                    vacant.insert(here);
-                    continue;
-                }
-                std::collections::hash_map::Entry::Occupied(owner) => owner.into_mut(),
-            };
-            if *owner == here {
-                continue;
-            }
-            let earlier = match (options.order)(here).zip((options.order)(*owner)) {
-                Some((here, there)) => here < there,
-                None => {
-                    let recorded = (options.recorded_order)(here).zip((options.recorded_order)(*owner));
-                    let (here, there) = recorded.ok_or("unknown order of competing COMDAT copies")?;
-                    here < there
-                }
-            };
-            if earlier {
-                *owner = here;
-            }
-        }
-    }
+    // Whether an object the patch leaves alone holds a group's copy.
+    let elsewhere = |k: usize, group: usize| {
+        !told[k][group].held(&objects[k].1.globals) && told[k][group].elsewhere(other).is_some()
+    };
+    let edited = |&(_, (_, old)): &(usize, &(&Object<'_>, &Old))| old.was.is_none() && old.present.is_none();
+    let edited = objects.iter().enumerate().filter(edited).map(|(k, (object, _))| (ObjectIndex(k), *object));
+    bald_elf_replace_copies::first_copies(
+        edited,
+        &|k, group| elsewhere(k.0, group),
+        (options.order, options.recorded_order),
+        &mut kept_groups,
+    )?;
     let mut discarded_sections: Vec<Vec<bool>> = Vec::new();
     for (k, (object, old)) in objects.iter().enumerate() {
         let mut discarded = vec![false; object.elf.sections.len()];
@@ -370,17 +380,18 @@ pub fn plan(
             // group is live again by what reaches it, which has not changed.
             let grouped = object.group_of[i].is_some() && section.flags & bald_elf_types::SHF_MERGE == 0;
             let loaded = grouped && section.flags & bald_elf_types::SHF_ALLOC != 0 && section.kind != SHT_NOBITS;
-            let was = old.was.as_ref().filter(|_| loaded && section.size != 0 && !object.ignored_by_patch(i));
+            let taken = || object.group_of[i].is_some_and(|group| old.takes.contains(object.groups[group].signature));
+            let was =
+                (old.was.as_ref()).filter(|_| loaded && section.size != 0 && !object.ignored_by_patch(i) && !taken());
             was.is_some_and(|was| !was.contains_key(&i))
         };
-        for group in &object.groups {
+        for (at, group) in object.groups.iter().enumerate() {
             if !group.comdat {
                 continue;
             }
             // A signature folded into another object's twin is this object's
             // still: the fold record names it at the twin's address.
-            let elsewhere = !old.globals.contains_key(group.signature)
-                && image_globals.get(group.signature).is_some_and(|symbol| !in_old(symbol.value));
+            let elsewhere = elsewhere(k, at);
             let lost = group.members.iter().any(|&member| dropped(member));
             if lost || elsewhere || *kept_groups.entry(group.signature).or_insert(ObjectIndex(k)) != ObjectIndex(k) {
                 for &member in &group.members {
@@ -675,9 +686,16 @@ fn liveness(
             exported[section] |= options.exports.is_some_and(|added| added.contains(name));
             definers.entry(name.as_slice()).or_insert((k, section));
         }
+        // A group an unchanged object takes over is kept for its names, which
+        // objects the patch leaves alone use.
+        let taken = |i: usize| {
+            object.group_of[i].is_some_and(|group| old.takes.contains(object.groups[group].signature))
+                && old.present.as_ref().is_some_and(|present| !present.contains_key(&i))
+        };
         roots.push(
             (0..object.elf.sections.len())
-                .filter(|&i| !object.ignored_by_patch(i) && !discarded[k][i] && old.present.is_none())
+                .filter(|&i| !object.ignored_by_patch(i) && !discarded[k][i])
+                .filter(|&i| old.present.is_none() || taken(i))
                 .filter(|&i| {
                     old.gc_live.is_some()
                         || !options.gc
@@ -774,6 +792,8 @@ fn lay_out(
     let mut verify = Vec::new();
     let mut moved = vec![false; sections];
     let mut left: FxHashSet<(usize, u64)> = FxHashSet::default();
+    // Where the names are that move with what they name.
+    let movable: FxHashSet<u64> = options.unfold.iter().filter_map(|name| Some(pinned.get(name)?.address)).collect();
     for i in 0..sections {
         // What an unchanged object has in the image stays as it is.
         if let Some(&at) = old.present.as_ref().and_then(|p| p.get(&i)) {
@@ -920,7 +940,8 @@ fn lay_out(
             let apart = |&(a, v): &(u64, u64)| (a, v) == here || far(a);
             let clear = !reused.meets(pinned.address, thunk_size) && jumps.iter().all(apart);
             jumps.push((pinned.address, value));
-            (pinned.function && !options.interior && executable && pinned.room >= thunk_size && clear)
+            let jumps = pinned.function && !options.interior && !movable.contains(&pinned.address);
+            (jumps && executable && pinned.room >= thunk_size && clear)
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
                 && identity.prove(par, i, value).is_ok()
         };

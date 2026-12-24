@@ -121,7 +121,34 @@ pub fn complete<'a>(
         if !candidates.is_empty() && !shelf.others.dsos(par, &candidates)?.defined.is_empty() {
             return Err("archive and DSO providers need command-line resolution".into());
         }
-        for name in moved.iter().filter(|name| fresh.contains(*name)) {
+        // A COMDAT copy whose object drops it is the first other object's
+        // from now on, laid out where the name is.
+        let mut takes: FxHashMap<usize, FxHashSet<Vec<u8>>> = FxHashMap::default();
+        let mut pulled: Vec<usize> = Vec::new();
+        let mut inherited: FxHashSet<&[u8]> = FxHashSet::default();
+        for name in moved.iter().chain(&dropped).filter(|name| fresh.contains(*name)) {
+            if seen.incomplete.is_some() {
+                break;
+            }
+            let copies = seen.copies.get(name).map_or(&[][..], Vec::as_slice);
+            let placed = |c: &Changed<'_>| c.old.present.is_some() || c.old.was.is_some();
+            if copies.is_empty() && !changed.iter().any(placed) {
+                continue;
+            }
+            let Some(heir) = bald_elf_replace_winners::heir(par, image, shelf, &changed, (&held, copies), name) else {
+                continue;
+            };
+            inherited.insert(name);
+            if !heir.changed {
+                takes.entry(heir.index).or_default().insert(heir.signature);
+                if !pulled.contains(&heir.index) {
+                    pulled.push(heir.index);
+                }
+            } else if placed(&changed[heir.index]) {
+                changed[heir.index].old.takes.insert(heir.signature);
+            }
+        }
+        for name in moved.iter().filter(|name| fresh.contains(*name) && !inherited.contains(name.as_slice())) {
             if let Some(input) = &seen.incomplete {
                 return Err(format!("{} moves to another copy, and {input} is unreadable", lossy(name)));
             }
@@ -134,9 +161,8 @@ pub fn complete<'a>(
                 ));
             }
         }
-        let mut pulled: Vec<usize> = Vec::new();
         let state_uses = std::cell::OnceCell::new();
-        for name in dropped.iter().filter(|name| fresh.contains(*name)) {
+        for name in dropped.iter().filter(|name| fresh.contains(*name) && !inherited.contains(name.as_slice())) {
             if let Some(input) = &seen.incomplete {
                 return Err(format!("{} goes, and {input} is unreadable", lossy(name)));
             }
@@ -212,7 +238,7 @@ pub fn complete<'a>(
         let more = pulled.iter().map(|&index| held[index].data.len());
         bald_elf_replace_moves::sooner_bytes((image, loaded), "the edit", (more, &changed))?;
         for index in pulled {
-            let held = &held[index];
+            let (held, takes) = (&held[index], takes.remove(&index).unwrap_or_default());
             let key = stable(&held.key);
             if keys.contains(&key) {
                 continue;
@@ -220,18 +246,13 @@ pub fn complete<'a>(
             // Only what the image lacks is added: the rest stays where it is.
             // A member the link did not select is laid out whole.
             let object = Object::parse_in(par, held.data, &shelf.copies)?;
-            let old = match state.and_then(|s| from_state(s, &key)) {
+            let mut old = match state.and_then(|s| from_state(s, &key)) {
                 Some(old) => old,
                 None if held.selected => from_cache(par, loaded, image, state, &held.key, Some(&object), held.data)?,
                 None => Old::default(),
             };
-            changed.push(Changed {
-                key,
-                rekey: None,
-                hash: bald_input_fingerprint::probe_hash(held.data),
-                object,
-                old,
-            });
+            old.takes = takes;
+            changed.push(Changed { key, hash: bald_input_fingerprint::probe_hash(held.data), object, old });
         }
     }
 }
@@ -243,9 +264,9 @@ pub struct Bindings {
     pub imports: Vec<NewImport>,
     /// The imports an earlier patch added that the patch takes out.
     pub unimported: Vec<Vec<u8>>,
-    /// A data bound the image exports that a shared library of the link
-    /// refers to.
-    pub library_bound: Option<Vec<u8>>,
+    /// The ends of the text, data and BSS ranges that the image exports, in
+    /// order.
+    pub exported_bounds: Vec<Vec<u8>>,
 }
 /// Changes to bindings outside the rewritten objects require a full link.
 /// Returns whether no object the image holds uses one of its bound symbols,
@@ -307,9 +328,9 @@ pub fn transitions<'s>(
     }
     named.extend(undefined.iter().cloned());
     let unimported = bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, removable)?;
-    bald_elf_replace_weak::copies_still_read(par, image, changed, &|key, name| {
-        previously_named(par, shelf, key, name)
-    })?;
+    let named_before = |key: &str, name: &[u8]| previously_named(par, shelf, key, name);
+    let others = |name: &[u8]| bald_elf_replace_weak::read_directly(par, image, shelf, changed, name);
+    bald_elf_replace_weak::copies_still_read(par, image, changed, &named_before, &others)?;
     if image.dynsym.is_some() {
         for c in changed.iter().filter(|c| c.old.present.is_none()) {
             let global = |(_, s): &(usize, &bald_elf_replace_elf::Symbol)| s.binding() != STB_LOCAL && s.in_section();
@@ -425,16 +446,19 @@ pub fn transitions<'s>(
     let copied = image.copied_imports(par, &undefined.iter().map(Vec::as_slice).collect())?;
     undefined.retain(|name| !defined.contains_key(name) || copied.contains_key(name) || wanted.contains(name));
     let imports = image.imports(par, &undefined.iter().map(Vec::as_slice).collect());
-    // A shared library's reference to a data bound binds to the image's
-    // export, which a patch that moves data past the bounds leaves
-    // describing less. The libraries are read only where the image exports
-    // one.
-    let exported = image.exports(par, &bald_elf_replace_plan::DATA_BOUNDS.into_iter().collect());
-    let library_bound = if exported.is_empty() { None } else { shelf.others.bound_by_libraries(par, &exported)? };
+    // What a program exports, a library can read that the link never saw, such
+    // as a plugin. An object's own `end` has a type, the linker's none.
+    let ends = bald_elf_replace_plan::DATA_ENDS.into_iter().chain(bald_elf_replace_plan::TEXT_ENDS).collect();
+    let mut exported_bounds: Vec<_> = image.exports(par, &ends).into_iter().collect();
+    exported_bounds.retain(|name| {
+        let symbol = bounds.get(name).copied().flatten();
+        symbol.is_none_or(|symbol| symbol.kind() == bald_elf_types::STT_NOTYPE)
+    });
+    exported_bounds.sort_unstable();
     let mut queried = undefined;
     queried.extend(visible.iter().cloned());
     if queried.is_empty() {
-        return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported, library_bound });
+        return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported, exported_bounds });
     }
     let dsos = shelf.others.dsos(par, &queried)?;
     let strong = |name: &[u8]| {
@@ -534,7 +558,7 @@ pub fn transitions<'s>(
         }
     }
     imported.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Bindings { bounds_unused: unused, imports: imported, unimported, library_bound })
+    Ok(Bindings { bounds_unused: unused, imports: imported, unimported, exported_bounds })
 }
 
 /// Whether the object `key` named `name` in the cached link or as a patch
@@ -557,6 +581,6 @@ fn previously_named(
     let confirm = bald_input_name::name_confirm(shelf.keys, name);
     // `key` is the stable form, a codegen unit's session dropped.
     bald_elf_replace_old::recorded(par, shelf.loaded, key).is_some_and(|entry| {
-        entry.meta.iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
+        entry.meta().iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
     })
 }

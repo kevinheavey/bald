@@ -31,7 +31,7 @@ fn windows_binary_no_external_deps() {
 #[test]
 fn windows_ws2_32() {
     if !msvc_std() || !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires the MSVC SDK and llvm-readobj");
         return;
     }
     let case = Case::new(MSVC);

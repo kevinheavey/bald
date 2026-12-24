@@ -64,7 +64,7 @@ def check(ref, tools, cc):
                 if visibility != "default":
                     require(len(rows) == 3 and all(k == 8 for _, k, _ in rows), rows)
                     require(len({v for _, _, v in rows}) == 2, rows)
-                    damaged(ref, out, flags, ".rela.dyn", 40, "uncaught exception")
+                    damaged(ref, out, flags, ".rela.dyn", 40, "two addresses for defs.o:(.data.shared_count)")
                 else:
                     require([k % 2**32 for _, k, _ in rows] == [1, 6, 6], rows)
             else:
@@ -92,7 +92,7 @@ def check(ref, tools, cc):
         ret
     """)
     flags = ["-shared", "-soname", "merged.so", obj]
-    run(ref, "-o", "bad", *flags, "override.so", failure="requires a regular definition")
+    run(ref, "-o", "bad", *flags, "override.so", failure="hidden symbol shared_count is defined in override.so")
     require(not Path("bad").exists(), "bound a hidden reference outside its image")
     for name, tool in tools:
         out = Path(f"decl-{name}.so").resolve()

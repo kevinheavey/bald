@@ -78,7 +78,7 @@ fn force_exe_suffix_copies_the_output() {
     let image = std::fs::read(t.path("lib.so")).unwrap();
     assert_eq!(std::fs::read(t.path("lib.so.exe")).unwrap(), image);
     if !available("x86_64-w64-mingw32-as") {
-        eprintln!("skipping the MinGW half: no x86_64-w64-mingw32-as");
+        eprintln!("skipping: the MinGW half: no x86_64-w64-mingw32-as");
         return;
     }
     for name in outputs(&t) {

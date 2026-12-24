@@ -118,7 +118,7 @@ assert checked >= 65, checked
 
 #[test]
 fn shared_branch_chains_keep_interposable_calls_on_the_plt() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "shared.s",
         r#"
@@ -143,7 +143,7 @@ ret
 
 #[test]
 fn changing_a_trampoline_opcode_invalidates_warm_rewrites() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.add_source(
         "trampoline.s",
         r#"
@@ -178,7 +178,7 @@ ret
 
 #[test]
 fn basic_block_fallthrough_deletes_jumps_and_inverts_conditions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "blocks.s",
         r#"
@@ -295,7 +295,7 @@ for r in s:
 
 #[test]
 fn compiler_basic_blocks_preserve_exception_unwinding() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.write(
         "exceptions.cpp",
         r"
@@ -329,7 +329,7 @@ int main() {
 
 #[test]
 fn empty_folded_jump_blocks_keep_aliases_and_converge() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "folded.s",
         r#"
@@ -366,7 +366,7 @@ _start: call a
 
 #[test]
 fn basic_blocks_do_not_fall_through_script_data() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "gap.s",
         r#"
@@ -387,7 +387,7 @@ syscall
 
 #[test]
 fn branch_chains_across_files_are_identical_at_one_and_many_workers() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     for index in 0..32 {
         let target = if index == 31 { "answer".to_owned() } else { format!("step_{}", index + 1) };
         t.add_source(
@@ -429,7 +429,7 @@ syscall
 
 #[test]
 fn branch_chains_use_the_complete_plt32_destination() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "entries.s",
         r#"

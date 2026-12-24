@@ -70,6 +70,47 @@ The test names these cases and does not compare them for the linker that differs
   in LLD and zero in GNU ld. SECREL is an error in LLD and gives the symbol's value in
   GNU ld. The caller chooses through `Target.number` and `Target.origin`.
 
+## Bald's own code
+
+[Aeneas](aeneas.md#crates-against-the-reference-linkers) translates
+[`bald-pe-reloc-field`](../crates/bald-pe-reloc-field/src/lib.rs) and
+[`bald-pe-output-field`](../crates/bald-pe-output-field/src/lib.rs), which compute and
+write the fields. Lean proves them against the rules above, with and without
+overflow checks. `bald-pe-write-reloc` turns a refusal into its message.
+
+| Theorem | Rust | Meaning |
+| --- | --- | --- |
+| [`apply_follows`](../verification/aeneas/PeRelocApply.lean) | `apply` | For every machine, type, addend and target, moving or absolute, the field and the base relocation are the rule's. A refusal changes nothing, and Bald refuses exactly what the rule refuses |
+| [`gnu_follows`](../verification/aeneas/PeRelocGnu.lean) | `gnu::apply` | Types 0x0f to 0x14 follow the `gnu` dialect |
+| [`apply_debug`, `rva_same`](../verification/aeneas/PeRelocDebug.lean) | `debug::apply` | CodeView follows the rules, except that a section offset of a target without a section leaves the addend |
+| [`clear_follows`, `width_entry`](../verification/aeneas/PeRelocDiscarded.lean) | `discarded::clear` | For GNU ld the field of a discarded target becomes zero, or one in a DWARF range list. For LLD it stays. Its width is the rule's |
+| [`apply_unresolved`, `write_null_call`](../verification/aeneas/PeRelocForced.lean) | `forced` | The fields that Bald cuts on purpose hold the low 32 bits of the rule's value |
+| [`range_follows`, `absolute_follows`, `jump_follows`](../verification/aeneas/PeRelocThunk.lean) | `thunk` | Each instruction of a range thunk or jump is the rule applied to an instruction with an empty field |
+
+The theorems assume what the callers ensure:
+
+- The image base is a multiple of 4 KiB, addresses are below 2^62 and
+  section offsets below 4 GiB. Addresses in `jump` are below 2^63.
+- The list of base relocations is not full.
+- The caller gives an absolute symbol in CodeView no section offset.
+
+One difference remains. For an i386 debug RVA beyond 32 bits the rule wraps, while Bald
+refuses it. No PE32 image is that large.
+
+Other proofs in [Bald's catalog](aeneas.md#crates-against-the-reference-linkers) cover
+the rest: the short path of `bald-pe-image-relocations`, which applies most fields of
+x64 code, GNU ld's overflow check and its own short path for REL32, the import thunks,
+the addresses that MinGW's runtime completes, and the `.reloc` table.
+
+These parts have no theorem:
+
+- `route` and `route_absolute` in `bald-pe-range-thunks` choose a thunk and write no bytes.
+  The choice needs a theorem about layout, which one field cannot state.
+- Choosing the target of a relocation reads the symbol table through hash maps and
+  threads, which Aeneas cannot translate.
+
+## Deliberate departures
+
 Bald departs from the rules in a few places that depend on more than the type.
 A checker of Bald's files must allow for them.
 

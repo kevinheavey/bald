@@ -81,7 +81,8 @@ pub fn link(
     let adapter = &planned_opts.lto_adapter;
     let wants = opts.incremental
         && opts.lto_cache.is_none()
-        && !(adapter.index_only.enabled() || adapter.emit_llvm || adapter.emit_asm);
+        && !(adapter.index_only.enabled() || adapter.emit_llvm || adapter.emit_asm)
+        && !crate::relink::reports_modules(opts);
     if let Some(chosen) = bald_lto_cache_dir::beside(wants, cache.commit().cache_path()) {
         planned_opts.lto_cache = Some(chosen);
         planned_opts.lto_adapter.cache_policy.get_or_insert_with(|| bald_lto_cache_dir::POLICY.to_owned());
@@ -159,6 +160,7 @@ pub fn link(
             reuse.report();
         }
         bald_input_cache_store::settle_output_before_release(par, cache.commit(), done.is_some());
+        let written = opts.map.as_deref().and_then(bald_relink_artifact::map::identity);
         if let Some(completion) = done {
             let _ = bald_subprocess::notify_parent(completion);
         }
@@ -169,11 +171,16 @@ pub fn link(
         if let Some(map) = &opts.map {
             let (cache, output) = (cache.commit().read(), &opts.module.output);
             let generation = context.cache_recorder().next_generation();
-            bald_relink_artifact::map::record(par, cache, generation, output, map);
+            bald_relink_artifact::map::record_released(par, cache, generation, (output, map), written);
         }
+        let mapped: Vec<_> = cache.commit().read().with_recorded_inputs(|notes| {
+            (notes.iter().filter(|note| !note.stable))
+                .map(|note| (context.resolve(std::path::Path::new(&note.path)).into_owned(), note.size, note.time))
+                .collect()
+        });
         crate::relink::finish(par, &context, cache.commit(), diagnostics.warnings() > 0, opts, argv, dependencies);
         timer.phase("wasm-cache");
-        crate::relink::record(opts, cache.commit(), &files, placed);
+        crate::relink::record(opts, cache.commit(), &files, placed, &mapped);
         timer.phase("wasm-snapshot");
         if let Some(reuse) = &opts.replan {
             reuse.save();
@@ -204,12 +211,11 @@ fn link_impl<'a>(
         objects,
         shared_definitions,
         stubs,
+        stub_requirements,
         files: input_files,
         skipped_members,
     } = bald_wasm_load::load::run(par, inputs)?;
-    for member in skipped_members {
-        diagnostics.warn(format_args!("archive member '{member}' is neither Wasm object file nor LLVM bitcode"));
-    }
+    bald_wasm_load::load::warn_skipped(diagnostics, &skipped_members);
     *files = input_files;
     if let Some(outputs) = &opts.thin_outputs {
         let dependencies = context.dependencies();
@@ -328,6 +334,9 @@ fn link_impl<'a>(
             }
         }
     }
+    if !opts.relocatable() {
+        bald_wasm_import_names::check_library_kinds(&libraries, &objects, &defs)?;
+    }
     roots.retain(|name| !suppressed_exports.contains(name));
     // LLD checks the original declarations before wrapping redirects them,
     // after a call of another type reset the declarations met before it.
@@ -376,12 +385,17 @@ fn link_impl<'a>(
         // As in wasm-ld, a partial link holds --export to the same
         // unresolved-symbol policy as a final link.
         let mut export_errors = Vec::new();
-        for name in roots.iter().filter(|name| opts.exports.contains(name)) {
-            let defined = defs.get(name).is_some_and(|&(o, s)| !objects[o].symbols[s].undefined());
-            if defined || !opts.reports_unresolved() {
-                continue;
+        let defined = |name: &str| defs.get(name).is_some_and(|&(o, s)| !objects[o].symbols[s].undefined());
+        for name in roots.iter().filter(|name| !defined(name)) {
+            if !opts.exports.contains(name) {
+                // A stub library's dependency, as in a final link.
+                if name != "__wasm_call_dtors" {
+                    let message = format!("undefined symbol: {name}. Required by a stub library symbol");
+                    return Err(bald_error::resolution(message));
+                }
+            } else if opts.reports_unresolved() {
+                bald_wasm_select::select::missing_export(opts, diagnostics, name, &mut export_errors);
             }
-            bald_wasm_select::select::missing_export(opts, diagnostics, name, &mut export_errors);
         }
         timer.phase("wasm-partial-prepare");
         let features = features::collect_after(opts, &objects, &active, export_errors)?;
@@ -405,6 +419,7 @@ fn link_impl<'a>(
             suppressed_exports,
             timer,
             ir_references: &ir_references,
+            stub_requirements: &stub_requirements,
         },
     )?;
     let bald_wasm_gc_types::Live {

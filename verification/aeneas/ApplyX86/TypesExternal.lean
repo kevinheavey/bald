@@ -19,6 +19,7 @@ structure bald_aarch64_memtag.relocations.Tags where token : Nat
 structure bald_address_domains.Lma where token : Nat
 structure bald_address_domains.FileOffset where token : Nat
 structure bald_args_diagnostics.Diagnostics where token : Nat
+structure bald_arm_symbol_state.MappedStates where token : Nat
 structure bald_comdat_twins.index.TwinIndex where token : Nat
 structure bald_folded_sections.FoldedSections where token : Nat
 structure bald_gc_edges.parent.ParentWord where token : Nat

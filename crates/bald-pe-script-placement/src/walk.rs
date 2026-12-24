@@ -25,7 +25,11 @@ pub struct Program<'a> {
     /// ARM64 range thunks' output sections, planned offsets and new ones.
     pub thunks: Vec<((OutputSectionId, u64), u64)>,
     pub sizes: FxHashMap<OutputSectionId, (u64, u64)>,
+    /// The import thunks' offset in `.text`, after all its input.
+    pub import_thunks: Option<u64>,
     pub data: Vec<(OutputSectionId, u64, Vec<u8>)>,
+    /// Dropped sections that are no longer empty where they are now.
+    pub grown: Vec<OutputSectionId>,
 }
 pub fn run<'a, const STRICT: bool>(
     p: &Prepared<'_>,
@@ -102,6 +106,8 @@ pub fn run<'a, const STRICT: bool>(
             thunks: Vec::new(),
             tables: Vec::new(),
             sizes: FxHashMap::default(),
+            import_thunks: None,
+            grown: Vec::new(),
         };
         let mut dot = if script.default_precedes { 0 } else { opts.image.base + headers };
         let mut image_dot = opts.image.base + headers;
@@ -194,7 +200,9 @@ pub fn run<'a, const STRICT: bool>(
                         (None, Some(expr)) => Some(bald_script_expr::eval(expr, &env)?),
                         (None, None) => None,
                     };
-                    let minimum = if dropped { 1 } else { p.sect_align };
+                    // `layout` aligns a dropped section that is empty only then.
+                    let aligned = !dropped || section.align >= p.sect_align;
+                    let minimum = if aligned { p.sect_align } else { 1 };
                     let address = if repeated {
                         opts.image.base + section.rva
                     } else if let Some(value) = value {
@@ -363,10 +371,11 @@ pub fn run<'a, const STRICT: bool>(
                                         let _ = off;
                                     }
                                 }
-                                if spec.common && p.common_out == Some(id) {
+                                if spec.common {
                                     for (common, place) in p.script_commons.iter().zip(&mut program.commons) {
                                         let object = &objects[common.object];
                                         if place.is_none()
+                                            && common.section(p.common_out) == Some(id)
                                             && spec.matches_common_file(object.origin.source(&object.name))
                                         {
                                             let align = subalign.unwrap_or(common.align);
@@ -430,21 +439,30 @@ pub fn run<'a, const STRICT: bool>(
                             size += bald_pe_range_thunks::THUNK_SIZE;
                         }
                     }
-                    if p.common_out == Some(id) && last {
+                    if last {
                         for (common, place) in p.script_commons.iter().zip(&mut program.commons) {
-                            if place.is_none() {
+                            if place.is_none() && common.section(p.common_out) == Some(id) {
                                 let next = bald_pe_script_plan::environment::align(start + size, common.align)? - start;
                                 *place = Some(next);
                                 size = next + common.size;
                             }
                         }
                     }
+                    let last_thunk = p.thunk_syms.len().checked_sub(1).filter(|_| p.text_idx == Some(id));
+                    if let Some(last) = last_thunk.and_then(|last| p.thunk_offset(last)) {
+                        let base = bald_pe_script_plan::environment::align(start + size, 16)? - start;
+                        program.import_thunks = Some(base);
+                        size = base + last + p.thunk_size;
+                    }
                     if dropped {
-                        ensure!(
-                            size == 0,
-                            "PE script section {} is empty only until symbols move",
-                            String::from_utf8_lossy(&section.name)
-                        );
+                        if size != 0 {
+                            ensure!(
+                                !aligned,
+                                "PE script section {} is empty only until symbols move",
+                                String::from_utf8_lossy(&section.name)
+                            );
+                            program.grown.push(id);
+                        }
                     } else {
                         program.sizes.insert(id, (size, alignment));
                     }

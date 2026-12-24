@@ -531,28 +531,19 @@ pub struct PublicAliases<'a> {
     pub name_key: fn(&[u8]) -> u128,
 }
 
-struct PendingAlias<'a> {
-    spelling: &'a [u8],
-    address: (u16, u32),
-    target: u128,
-    fallback: bool,
-}
-impl<'a> PendingAlias<'a> {
-    fn finish(self, resolved: Option<bool>) -> PublicSymbol<'a> {
-        let (section, offset) = self.address;
-        PublicSymbol { name: self.spelling, section, offset, function: resolved.unwrap_or(self.fallback) }
-    }
-}
 impl<'a> PublicAliases<'a> {
-    /// Prefer this patch's definitions, then binary-search the old PSI address
-    /// map. Only records at the alias's address need their names checked.
+    /// Give each alias its target's public: this patch's, or else the old one
+    /// at the alias's address, found by binary search. A target whose code
+    /// moved in an earlier patch has its public at the new place, where the
+    /// alias still resolves to the jump left behind: look for it by name.
     pub fn append(self, publics: &mut Vec<PublicSymbol<'a>>, psi: &[u8], global: &[u8]) -> Result<()> {
-        let Self { symbols, name_key } = self;
-        let mut changed: rustc_hash::FxHashMap<_, _> =
-            symbols.iter().map(|(p, key)| ((*key, p.section, p.offset), None)).collect();
+        type Place = (u16, u32, bool);
+        let Self { mut symbols, name_key } = self;
+        let mut targets: rustc_hash::FxHashMap<u128, Option<Place>> =
+            symbols.iter().map(|&(_, target)| (target, None)).collect();
         for p in publics.iter() {
-            if let Some(function) = changed.get_mut(&(name_key(p.name), p.section, p.offset)) {
-                *function = Some(p.function);
+            if let Some(place) = targets.get_mut(&name_key(p.name)) {
+                *place = Some((p.section, p.offset, p.function));
             }
         }
         let map = public_map(psi)?;
@@ -561,33 +552,49 @@ impl<'a> PublicAliases<'a> {
             ensure!(u16_at(record, 2)? == 0x110e, "expected S_PUB32");
             Ok(((u16_at(record, 12)?, u32_at(record, 8)?), record))
         };
-        for (PublicSymbol { name: spelling, section, offset, function: fallback }, target) in symbols {
-            let pending = PendingAlias { spelling, address: (section, offset), target, fallback };
-            let mut resolved = changed[&(pending.target, section, offset)];
-            if resolved.is_none() {
-                let address = pending.address;
-                let (mut lo, mut hi) = (0, map.len());
-                while lo < hi {
-                    let mid = lo + (hi - lo) / 2;
-                    if record(&map[mid])?.0 < address {
-                        lo = mid + 1;
-                    } else {
-                        hi = mid;
-                    }
-                }
-                for entry in &map[lo..] {
-                    let (at, bytes) = record(entry)?;
-                    if at != address {
-                        break;
-                    }
-                    if name_key(name(bytes, 14)?) == pending.target {
-                        resolved = Some(u32_at(bytes, 4)? & 2 != 0);
-                        break;
-                    }
+        let place = |((section, offset), record): ((u16, u32), &[u8])| -> Result<Place> {
+            Ok((section, offset, u32_at(record, 4)? & 2 != 0))
+        };
+        for (alias, target) in &symbols {
+            let found = targets.get_mut(target).expect("every alias's target is listed");
+            if found.is_some() {
+                continue;
+            }
+            let address = (alias.section, alias.offset);
+            let (mut lo, mut hi) = (0, map.len());
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if record(&map[mid])?.0 < address {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
                 }
             }
-            publics.push(pending.finish(resolved));
+            for entry in &map[lo..] {
+                let old = record(entry)?;
+                if old.0 != address {
+                    break;
+                }
+                if name_key(name(old.1, 14)?) == *target {
+                    *found = Some(place(old)?);
+                    break;
+                }
+            }
         }
+        if targets.values().any(Option::is_none) {
+            for entry in map {
+                let old = record(entry)?;
+                if let Some(found @ None) = targets.get_mut(&name_key(name(old.1, 14)?)) {
+                    *found = Some(place(old)?);
+                }
+            }
+        }
+        for (alias, target) in &mut symbols {
+            if let Some((section, offset, function)) = targets[target] {
+                (alias.section, alias.offset, alias.function) = (section, offset, function);
+            }
+        }
+        publics.extend(symbols.into_iter().map(|(alias, _)| alias));
         Ok(())
     }
 }

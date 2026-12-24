@@ -138,8 +138,7 @@ pub fn fragment(
     }
     wanted.sort_by_key(|&(rank, _)| rank);
     let wanted: Vec<_> = wanted.into_iter().map(|(_, section)| section).collect();
-    bald_layout_bin_order::place_first(par, &wanted, files, deletions, placements, &mut outputs.secs, incremental);
-    Ok(())
+    bald_layout_bin_order::place_first(par, &wanted, files, deletions, placements, &mut outputs.secs, incremental)
 }
 
 pub fn fragment_plans(

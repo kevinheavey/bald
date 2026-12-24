@@ -49,9 +49,10 @@ def routeRef (present tag absent ir : Nat) : Nat :=
 def routeDef (present tag absent ir native : Nat) : Nat :=
   winner present tag absent ir native
 
-def noRef (changed native dynamic : Bool) : Nat :=
-  if changed then LDPR_RESOLVED_EXEC else if native then LDPR_RESOLVED_EXEC else
-  if dynamic then LDPR_RESOLVED_DYN else LDPR_UNDEF
+/-- A weak `__real_` reference stays undefined if nothing defines the name. -/
+def noRef (strong changed native dynamic : Bool) : Nat :=
+  let rest := if native then LDPR_RESOLVED_EXEC else if dynamic then LDPR_RESOLVED_DYN else LDPR_UNDEF
+  if strong then (if changed then LDPR_RESOLVED_EXEC else rest) else rest
 
 def irRef (foreign : Bool) : Nat :=
   if foreign then LDPR_RESOLVED_EXEC else LDPR_RESOLVED_IR

@@ -58,14 +58,14 @@ pub fn resolver<'a>(
             .flat_map_iter(|(key, entry)| {
                 // `GsymMeta::replace_flags` marks a section definition: a name
                 // every object uses is asked of the few that define it.
-                let hits: Vec<(usize, &[u8])> = (entry.meta.iter().enumerate())
+                let hits: Vec<(usize, &[u8])> = (entry.meta().iter().enumerate())
                     .filter(|(_, m)| m.flags & (1 << 20) != 0)
                     .filter_map(|(j, m)| Some((j, *hashes.get(&(m.len, m.h, m.c))?)))
                     .collect();
                 let key = String::from_utf8_lossy(key);
                 // Only the object whose definition won has an entry for it.
                 let blob = (!hits.is_empty() && !placed.contains(stable(&key).as_str()))
-                    .then(|| bald_input_cache_fingerprint::decode_patch_blob(entry.patch))
+                    .then(|| bald_input_cache_fingerprint::decode_patch_blob(entry.patch()))
                     .flatten();
                 let place = |(j, name): (usize, &[u8])| {
                     let input = SymbolId::from_u32(entry.first_global.checked_add(u32::try_from(j).ok()?)?);

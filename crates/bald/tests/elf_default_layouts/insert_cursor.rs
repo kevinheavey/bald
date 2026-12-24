@@ -47,7 +47,7 @@ fn cursor_after(address: u64, statement: &str) -> u64 {
 
 #[test]
 fn gnu_insert_cursor_and_bss_padding_follow_default_statement_positions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut cases = Vec::new();
     for anchor in [".data", ".rodata"] {
         for tail in [". = ALIGN(0x100);", ". = ALIGN(0x1000);", ". = . + 0x40;"] {

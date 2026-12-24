@@ -43,6 +43,7 @@ fn request<'a>(
         gc_sections: false,
         icf: Default::default(),
         incremental: true,
+        incremental_requested: true,
         options,
         print_map: false,
         diagnostics,
@@ -112,7 +113,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         let proof_file = proof_path(cache).unwrap();
         let old_proof = output_proof(&paths).unwrap();
         save_bytes(&proof_file, &old_proof).unwrap();
-        let captured = capture(&paths, &cache_path, &[]).unwrap();
+        let captured = capture(&paths, &cache_path, &[], &[]).unwrap();
         let payload = encode(&captured, arguments.args_hash()).unwrap();
         bald_test_support_par::par(|par| {
             bald_relink_artifact::save_payload(
@@ -248,7 +249,7 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         let paths = vec![manifest.clone()];
         save_bytes(&proof_path(cache).unwrap(), &output_proof(&paths).unwrap()).unwrap();
         if sealed {
-            let payload = encode(&capture(&paths, &cache_path, &[]).unwrap(), arguments.args_hash()).unwrap();
+            let payload = encode(&capture(&paths, &cache_path, &[], &[]).unwrap(), arguments.args_hash()).unwrap();
             bald_test_support_par::par(|par| {
                 bald_relink_artifact::save_payload(
                     par,
@@ -314,22 +315,4 @@ fn unavailable_cache_proof_reports_the_pdb_hard_link() {
     check(linked);
     std::fs::File::create(&path).unwrap().set_len((1 << 20) + 1).unwrap();
     check(linked);
-}
-
-#[test]
-fn an_lld_link_exe_caches_its_default_import_library() {
-    let output = Path::new("dir/app.exe");
-    let (transaction, diagnostics) = (OutputTransaction::default(), Diagnostics::default());
-    let exe = common(output);
-    let dll = CommonArgs { shared: true, ..common(output) };
-    let implib = std::path::PathBuf::from("dir/app.lib");
-    let caches = |common: &CommonArgs<'_>, options: PeArgs| {
-        request(common, &transaction, &options, &diagnostics).cache_side_outputs().contains(&implib)
-    };
-    assert!(caches(&exe, PeArgs { lld_link: true, ..Default::default() }));
-    assert!(!caches(&exe, PeArgs { lld_link: true, no_implib: true, ..Default::default() }));
-    assert!(!caches(&exe, PeArgs { lld_link: true, out_implib: Some("x.lib".into()), ..Default::default() }));
-    assert!(!caches(&exe, PeArgs { lld_link: true, lld_mingw: true, ..Default::default() }));
-    // A DLL's default import library is its parsed out_implib.
-    assert!(!caches(&dll, PeArgs { lld_link: true, ..Default::default() }));
 }

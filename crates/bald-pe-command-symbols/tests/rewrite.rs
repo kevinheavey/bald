@@ -91,6 +91,21 @@ fn gnu_defsym_redirects_undefined_and_defined_names_and_preserves_lld_policy() {
 }
 
 #[test]
+fn long_defsym_chains_and_cycles_rename_to_their_ends() {
+    let count = 50_000;
+    let name = |at: usize| if at == 0 { "t".to_string() } else { format!("t{at}") };
+    let chain: Vec<_> = (0..count).map(|at| (name(at), name(at + 1))).collect();
+    let cycle = |length: usize| (0..length).map(|at| (name(at), name((at + 1) % length))).collect::<Vec<_>>();
+    // A cycle of N names ends N steps past the first target.
+    for (aliases, expected) in [(chain, name(count)), (cycle(1), name(0)), (cycle(5), name(1))] {
+        let rewritten = Renames::new(&[], false, false, &aliases).rewrite(&weak_reference(false, 1).0);
+        let rewritten = rewritten.unwrap();
+        let object = CoffObject::parse("chain.obj", &rewritten).unwrap();
+        assert_eq!(object.symbol_name(&object.symbols[0]), expected.as_bytes());
+    }
+}
+
+#[test]
 fn command_aliases_compose_after_wrapping_and_keep_immediate_expression_roots() {
     let aliases = [("t".into(), "t2".into()), ("t2".into(), "t3".into())];
     let rewrites = Renames::new(&["t".into()], false, false, &aliases);

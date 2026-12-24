@@ -57,7 +57,7 @@ fn weak_metadata(path: &Path) -> (u32, Vec<String>) {
 
 #[test]
 fn new_imports_preserve_namespace_and_definition_strength() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     // Classic call stubs need dyld's binder. Give both linkers the same
     // provider without changing the value libraries' lookup positions.
     let binder = write_fixture(
@@ -179,7 +179,7 @@ fn new_imports_preserve_namespace_and_definition_strength() {
 /// selected provider's strength, even when name resolution adds no names.
 #[test]
 fn existing_flat_import_pointer_edits_keep_the_selected_definition_strength() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     for chained in [false, true] {
         for weak_first in [false, true] {
             let key = format!("{chained}-{weak_first}");
@@ -242,7 +242,7 @@ fn existing_flat_import_pointer_edits_keep_the_selected_definition_strength() {
 /// A new strong import must make an automatically optional library required.
 #[test]
 fn new_strong_import_requires_previously_optional_library() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let library = t.path("optional.tbd");
     std::fs::write(&library, format!("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '{}'\nexports:\n  - targets: [ arm64-macos ]\n    symbols: [ _anchor, _value ]\n...\n", library.display())).unwrap();
     let stable = t.cc_with(
@@ -316,7 +316,7 @@ fn new_strong_import_requires_previously_optional_library() {
 
 #[test]
 fn new_import_strength_merges_all_declarations() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let library = t.path("strength.tbd");
     std::fs::write(&library, format!("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '{}'\nexports:\n  - targets: [ arm64-macos ]\n    symbols: [ _anchor, _value ]\n...\n", library.display())).unwrap();
     for chained in [false, true] {
@@ -379,7 +379,7 @@ fn new_import_strength_merges_all_declarations() {
 /// Optional references and actual weak definitions are independent dyld policies.
 #[test]
 fn imported_weak_definitions_keep_coalescing_metadata_across_patches() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let library = t.path("weak-definition.tbd");
     std::fs::write(&library, format!("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '{}'\nexports:\n  - targets: [ arm64-macos ]\n    symbols: [ _anchor ]\n    weak-symbols: [ _value ]\n...\n", library.display())).unwrap();
     for chained in [false, true] {

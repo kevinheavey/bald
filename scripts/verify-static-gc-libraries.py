@@ -195,7 +195,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path, nargs="?")
     parser.add_argument("--cc", default="cc")
-    parser.add_argument("--survey-validator", type=Path, help="report Rust validator coverage of GNU archive histories")
+    parser.add_argument("--survey-validator", type=Path, help="compare GNU archive links with their inputs in Lean")
     snapshots = parser.add_mutually_exclusive_group()
     snapshots.add_argument("--capture", type=Path, help="save all 16 GNU cases and their ELF inventories in a new directory")
     snapshots.add_argument("--replay", type=Path, help="revalidate saved cases without linking or executing their images")

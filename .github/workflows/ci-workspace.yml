@@ -60,6 +60,8 @@ jobs:
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
       SCCACHE_SUBDIR: ${{ matrix.suite == 'workspace' && 'bald-workspace-sccache' || 'bald-sccache' }}
       TEST_SUITE: ${{ matrix.suite }}
+      # A skip that this file does not allow fails the job. macOS skips are only counted.
+      BALD_SKIP_ALLOWLIST: ${{ matrix.os == 'ubuntu-24.04' && format('.github/skips/linux-{0}.txt', matrix.suite) || '' }}
       SUITE_SHARD: ${{ matrix.shard }}
       LINKER_SHARD: ${{ matrix.suite == 'linker' && matrix.shard || '' }}
       SCCACHE_CACHE_SIZE: 1200M
@@ -71,10 +73,58 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         if: matrix.os == 'ubuntu-24.04'
         with:
+          # wine32, which runs the PE32 images.
+          i386: ${{ matrix.suite == 'linker' }}
           # The linker tests need 32-bit startup files and libstdc++. PGO tests use clang's profile runtime.
+          # A linker test without its cross compiler, emulator or debugger skips, which
+          # .github/skips/linux-linker.txt does not allow. As scripts/setup.sh installs them.
           packages: >-
-            clang llvm llvm-dev lld sccache libclang-rt-18-dev
-            ${{ matrix.suite == 'linker' && 'libc6-dev-i386 lib32stdc++-13-dev' || 'rsync' }}
+            clang llvm llvm-dev lld sccache libclang-rt-18-dev qemu-user-static
+            ${{ matrix.suite == 'linker' && 'libc6-dev-i386 lib32stdc++-13-dev llvm-18-tools
+            g++-aarch64-linux-gnu g++-riscv64-linux-gnu g++-powerpc64le-linux-gnu
+            g++-powerpc64-linux-gnu g++-powerpc-linux-gnu g++-arm-linux-gnueabihf
+            g++-s390x-linux-gnu gcc-sparc64-linux-gnu libc6-dev-sparc64-cross libstdc++6-sparc64-cross
+            g++-sh4-linux-gnu gcc-m68k-linux-gnu libc6-dev-m68k-cross g++-14-loongarch64-linux-gnu
+            g++-mingw-w64-x86-64-win32 g++-mingw-w64-i686-win32 wine wine32:i386 wine64
+            gcc-i686-linux-gnu libc6-dev-i386-cross musl-tools nasm fuse3 gdb valgrind mold locales
+            elfutils wasi-libc libclang-rt-18-dev-wasm32' || 'rsync' }}
+      - name: Name the QEMU emulators and the LoongArch GCC as the tests do
+        if: runner.os == 'Linux'
+        run: |
+          # Ubuntu's static builds are qemu-ARCH-static; many tests run qemu-ARCH.
+          for emulator in /usr/bin/qemu-*-static; do
+            name=${emulator##*/}
+            ln -s "$emulator" "/usr/local/bin/${name%-static}"
+          done
+          if [[ "$TEST_SUITE" == linker ]]; then
+            for tool in gcc g++ gcc-ar gcc-nm gcc-ranlib; do
+              ln -s "/usr/bin/loongarch64-linux-gnu-$tool-14" "/usr/local/bin/loongarch64-linux-gnu-$tool"
+            done
+          fi
+      - name: Windows targets and a locale for the linker tests
+        if: runner.os == 'Linux' && matrix.suite == 'linker'
+        run: |
+          rustup target add x86_64-pc-windows-gnu i686-pc-windows-gnu x86_64-pc-windows-msvc
+          localedef -i en_US -f UTF-8 en_US.UTF-8
+      # The pinned Ubuntu has no LLVM 23, so that follows apt.llvm.org.
+      # Shard 2 runs pe_lld_upstream, whose fixtures need LLVM 23, and elf_gcc_c_lto,
+      # most of whose cases need GCC 14.
+      - name: LLVM 23 and GCC 14
+        if: runner.os == 'Linux' && matrix.suite == 'linker' && matrix.shard == '2'
+        run: |
+          curl -fsSL --retry 3 -o /etc/apt/trusted.gpg.d/llvm.asc https://apt.llvm.org/llvm-snapshot.gpg.key
+          echo 'deb [snapshot=no] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' > /etc/apt/sources.list.d/llvm23.list
+          apt-get -qq -o APT::Update::Error-Mode=any update
+          apt-get -qq install -y clang-23 lld-23 llvm-23-dev llvm-23-tools llvm-23-linker-tools
+          echo "BALD_TEST_NEWER_LLVM=/usr/lib/llvm-23" >> "$GITHUB_ENV"
+          echo "BALD_REQUIRE_PE_LLD=1" >> "$GITHUB_ENV"
+          # Installed as usual, GCC 14's libraries without its libstdc++ would become clang++'s.
+          mkdir "$RUNNER_TEMP/gcc-14" "$RUNNER_TEMP/gcc-14-debs"
+          cd "$RUNNER_TEMP/gcc-14-debs"
+          apt-get -qq download gcc-14 gcc-14-x86-64-linux-gnu cpp-14 cpp-14-x86-64-linux-gnu libgcc-14-dev
+          for package in *.deb; do dpkg -x "$package" "$RUNNER_TEMP/gcc-14"; done
+          echo "$RUNNER_TEMP/gcc-14/usr/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/gcc-14/usr/bin/gcc-14" --version
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest

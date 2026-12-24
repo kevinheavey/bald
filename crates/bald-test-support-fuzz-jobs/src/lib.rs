@@ -1,6 +1,28 @@
 //! Parallel jobs of one correctness campaign, and finding identities.
+use std::fmt::Display;
 use std::io::{Read, Seek};
 use std::process::Command;
+
+/// The exit status of a campaign that could check nothing here, as Automake
+/// spells it: neither a pass nor a finding.
+pub const NOTHING_CHECKED: u8 = 77;
+
+/// `nothing_checked` as an error, for a campaign to end with.
+#[derive(Debug)]
+pub struct NothingChecked(pub String);
+impl Display for NothingChecked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for NothingChecked {}
+
+/// End a campaign that `reason` (a missing tool, another host) keeps from
+/// running any case.
+pub fn nothing_checked(reason: impl Display) -> ! {
+    println!("skipping: {reason}");
+    std::process::exit(NOTHING_CHECKED.into())
+}
 
 /// Seeds of job `job`: job 0 keeps the campaign's seed, so `--jobs 1` and
 /// a job's reported seed both replay. Sequential campaigns use `seed + index`
@@ -15,6 +37,8 @@ pub struct Verdict {
     pub clean: usize,
     /// Jobs that exited 1: they reported findings.
     pub found: usize,
+    /// Jobs that exited 77: no case could run on this host.
+    pub idle: usize,
     /// Jobs that failed any other way: harness errors.
     pub broken: usize,
 }
@@ -49,6 +73,7 @@ pub fn run(
         match status.code() {
             Some(0) => verdict.clean += 1,
             Some(1) => verdict.found += 1,
+            Some(code) if code == NOTHING_CHECKED.into() => verdict.idle += 1,
             _ => verdict.broken += 1,
         }
     }
@@ -93,12 +118,13 @@ mod tests {
     #[test]
     fn verdicts_count_findings_and_harness_errors() {
         use std::os::unix::fs::PermissionsExt;
-        // Each job exits with its seed's billions: 0, 1 and 2 for jobs 0, 1, 2.
+        // Each job exits with its seed's billions, except that job 3 exits 77.
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("campaign");
-        std::fs::write(&program, "#!/bin/sh\nexit $(( $2 / 1000000000 ))\n").unwrap();
+        std::fs::write(&program, "#!/bin/sh\njob=$(( $2 / 1000000000 ))\n[ $job != 3 ] || job=77\nexit $job\n")
+            .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let verdict = run(&program, 1.0, 0, &[], 3).unwrap();
-        assert_eq!(verdict, Verdict { clean: 1, found: 1, broken: 1 });
+        let verdict = run(&program, 1.0, 0, &[], 4).unwrap();
+        assert_eq!(verdict, Verdict { clean: 1, found: 1, idle: 1, broken: 1 });
     }
 }

@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeBindings
+import LinkReferenceDynamicRuntimeInitializers
 
 /-! For each symbolic callback in loader order, the two reopened
 graphs select the same function and owner through their own hashes.
@@ -7,7 +7,7 @@ namespace LinkReference.Dynamic.RuntimeCompare.Application.Initializers
 open Relr.Dynamic
 open TlsUse.Dependencies
 
-variable {x : TlsUse.Image} {a : Object}
+variable {x : TlsUse.Dependencies.Program} {a : Object}
 
 def Resolved (g : Group x a) (s : Site) (k : Binding) :=
   let os := a::g.libs
@@ -47,22 +47,22 @@ theorem installed {g : Group x a} {s : Site} {k : Binding} (ok : Resolved g s k)
   obtain ⟨ref,w,_,_,_,eq,_,_,_,_,_,c,hc,_,site,plan⟩ := ok
   exact ⟨ref,w,eq,c,hc,site,plan,fun _ sub safe mem calls => Runtime.effect safe mem calls _ (sub hc)⟩
 
-theorem sameCallbacks {x : Subject} {b : ByteArray} {p : Pair x b} (a : Agreement p) :
-    (sites a.left).length = (sites a.right).length ∧
-    ∀ (i : Nat) l, (sites a.left)[i]? = some l →
-      ∃ r k, (sites a.right)[i]? = some r ∧
-        Resolved a.left l k ∧ Resolved a.right r k := by
-  obtain ⟨length,paired⟩ := a.callbacks
+/-- Each callback of one program has a callback at the same position of the other, with the same function. -/
+theorem paired {x y : TlsUse.Dependencies.Program} {a b : Object} {l : Group x a} {r : Group y b} (same : Same l r) :
+    (sites l).length = (sites r).length ∧
+    ∀ (i : Nat) s, (sites l)[i]? = some s →
+      ∃ t k, (sites r)[i]? = some t ∧ Resolved l s k ∧ Resolved r t k := by
+  obtain ⟨length,paired⟩ := same
   refine ⟨length,?_⟩
-  intro i l first
+  intro i s first
   obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp first
-  have within : i < (sites a.right).length := length ▸ lt
-  let r := (sites a.right)[i]
-  have second : (sites a.right)[i]? = some r := List.getElem?_eq_getElem within
-  have pair : (l,r) ∈ (sites a.left).zip (sites a.right) := by
+  have within : i < (sites r).length := length ▸ lt
+  let t := (sites r)[i]
+  have second : (sites r)[i]? = some t := List.getElem?_eq_getElem within
+  have pair : (s,t) ∈ (sites l).zip (sites r) := by
     apply List.mem_iff_getElem?.mpr
     exact ⟨i,by simp [List.zip,List.getElem?_zipWith,first,second]⟩
   obtain ⟨u,hu,v,hv,eq,pl,pr⟩ := paired _ pair
-  exact ⟨r,_,second,resolved hu pl,eq.symm ▸ resolved hv pr⟩
+  exact ⟨t,_,second,resolved hu pl,eq.symm ▸ resolved hv pr⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application.Initializers

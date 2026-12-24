@@ -1,7 +1,9 @@
 //! Thread-local and ordinary data declarations of one symbol must agree,
 //! whether resolved by a definition, a shared library or left undefined.
 
-use bald_test_support_wasm_objects::{I32_RESULT, Object, PAD, Scratch, cat, name, relocate, symbols, u};
+use bald_test_support_wasm_objects::{
+    I32_RESULT, LINKERS, Linker, Object, PAD, Scratch, cat, name, relocate, symbols, u,
+};
 
 const SHARED_MEMORY: [&str; 4] =
     ["--shared", "--shared-memory", "--allow-undefined", "--extra-features=atomics,bulk-memory"];
@@ -60,5 +62,59 @@ fn native_tls_declarations_must_match_their_definitions() {
             let error = t.link_error(&objects, flags);
             assert!(error.contains("TLS"), "first {:?} {flags:?}: {error}", objects[0]);
         }
+    }
+}
+
+/// wasm-ld's `-r` drops the thread-local flag of an undefined symbol that
+/// bitcode refers to, while the code still reads the address from the GOT.
+/// Such a declaration agrees with a thread-local one.
+#[test]
+fn got_only_declarations_agree_with_thread_local_ones() {
+    let Some(t) = Scratch::new(&[], false) else { return };
+    let body = cat(&[b"\0\x23", PAD, b"\x0b"]);
+    let reader = |file: &str, function: &str, flags: u32| {
+        let object = t.object(
+            file,
+            &Object {
+                types: &[I32_RESULT],
+                imports: &[("got", 2, "GOT.mem", "value", b"\x7f\x01")],
+                functions: &[(function, 0, &body)],
+                features: &["bulk-memory", "atomics"],
+                ..Object::default()
+            },
+        );
+        symbols(&object, &[cat(&[b"\x01", &u(flags), &name("value")]), cat(&[b"\0\0\0", &name(function)])]);
+        relocate(&object, 10, &[b"\x07\x04\0"]);
+        object
+    };
+    let unflagged = reader("unflagged", "first", 0x10);
+    let flagged = reader("flagged", "second", 0x110);
+    let provider = t.object(
+        "provider",
+        &Object {
+            data: &[(Some("value"), ".tdata", 0, b"X", true)],
+            features: &["bulk-memory", "atomics"],
+            ..Object::default()
+        },
+    );
+    let shared = ["--shared", "--shared-memory", "--unresolved-symbols=import-dynamic"];
+    let library = t.link(&[provider], &[&shared[..], &["--export=value"]].concat(), "provider.so");
+    let exports = [&shared[..], &["--export=first", "--export=second"]].concat();
+    for objects in [[unflagged.clone(), flagged.clone()], [flagged, unflagged.clone()]] {
+        for linker in LINKERS {
+            t.link_with(linker, &objects, &exports, "undefined.wasm");
+            t.link_with(linker, &[&objects[..], std::slice::from_ref(&library)].concat(), &exports, "library.wasm");
+            let partial = t.link_with(linker, &objects, &["-r"], "partial.o");
+            if linker == Linker::Bald {
+                // One undefined thread-local data symbol stands for both.
+                let symbol = cat(&[b"\x01", &u(0x110), &name("value")]);
+                assert!(std::fs::read(&partial).unwrap().windows(symbol.len()).any(|window| window == symbol));
+            }
+            t.link_with(linker, &[partial, library.clone()], &exports, "chain.wasm");
+        }
+    }
+    for linker in LINKERS {
+        let flags = [&shared[..], &["--export=first"]].concat();
+        t.link_with(linker, &[unflagged.clone(), library.clone()], &flags, "one.wasm");
     }
 }

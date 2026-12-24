@@ -9,10 +9,11 @@ import tempfile
 
 from link_dynamic_needed import needed
 from link_libc import INTERP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 FORMS = {"bare": "", "at": "@V", "default": "@@V"}
+OTHERS = {"other": "@W", "other_default": "@@W"}
 PIE = ["-rpath", "$ORIGIN", "-pie", "--dynamic-linker", INTERP]
 
 
@@ -20,7 +21,7 @@ def inputs(all_definitions=False):
     forms = dict(FORMS)
     Path("versions.map").write_text("V { global: answer; };\n")
     if all_definitions:
-        forms.update(other="@W", other_default="@@W")
+        forms.update(OTHERS)
         forms.update({name+"-weak": suffix for name, suffix in forms.items()})
         Path("other.map").write_text("W { global: answer; };\n")
     for form, suffix in forms.items():
@@ -57,17 +58,17 @@ syscall
     return forms
 
 
-def observe(cmd, args, verify):
+def observe(cmd, args, ref=None):
     out = Path("app")
     out.unlink(missing_ok=True)
     result = subprocess.run([*cmd, "-o", out, *args], capture_output=True, text=True, timeout=30)
     if result.returncode:
         require(result.returncode > 0 and result.stderr, (cmd, args, result))
-        if verify:
-            require("unresolved import" in result.stderr and not out.exists(), (args, result.stderr))
+        if ref:
+            require("undefined reference to `answer" in result.stderr and not out.exists(), (args, result.stderr))
         return None
-    if verify:
-        run(*cmd, "--check", out, *args)
+    if ref:
+        compare_file(ref, out, *cmd[1:], *args)
     table = run("readelf", "-W", "--dyn-syms", out)
     exports = [r.split()[7] for r in table.splitlines() if "answer" in r and "UND" not in r]
     status = subprocess.run(["./app"], env={}, timeout=10).returncode
@@ -75,17 +76,27 @@ def observe(cmd, args, verify):
     return status, needed(out), exports
 
 
-def check(flavor, ref, bald, args, fallback=None):
-    expected = observe([flavor], args, False)
-    got = observe([ref, "--flavor", flavor], args, True)
-    require(expected == got, (flavor, args, ref, expected, got))
+def missed(flavor, request, archive, shared, order, policy):
+    """Whether GNU ld overlooks the member that has the name.
+
+    To find `x@@V` in an archive, it looks for `x@V` first, and stops if a library has that one. So
+    it refuses the program, although the member would define `x`."""
+    archive, shared = ({**FORMS, **OTHERS}[name.removesuffix("-weak")] for name in (archive, shared))
+    return (flavor == "ld.bfd" and request == "bare" and archive.startswith("@@") and shared == archive[1:]
+            and order[-1] == "archive" and not policy)
+
+
+def check(flavor, ref, bald, args, fallback=None, overlooked=False):
+    expected = observe([flavor], args)
+    got = observe([ref, "--flavor", flavor], args, ref)
+    require(got[0] == 77 and expected is None if overlooked else got == expected, (flavor, args, ref, expected, got))
     if bald:
         # Bald's GNU driver can satisfy a still-unresolved native request
         # with a backward archive extraction after the forward search.
         extended = expected
         if expected is None and fallback is not None:
-            extended = observe([flavor], fallback, False)
-        result = observe([bald, "--flavor", flavor], args, False)
+            extended = observe([flavor], fallback)
+        result = observe([bald, "--flavor", flavor], args)
         require(extended == result, (flavor, args, bald, extended, result))
     return expected
 
@@ -109,7 +120,7 @@ def orders(flavor, ref, bald, forms):
             retry.remove("caller")
             retry.insert(retry.index("archive"), "caller")
             fallback = [*flags, *(files[k] for k in retry)]
-        check(flavor, ref, bald, args, fallback)
+        check(flavor, ref, bald, args, fallback, missed(flavor, request, archive, shared, order, policy))
         count += 1
     return count
 
@@ -128,8 +139,8 @@ def main():
         count = 0
         for flavor in ["ld.bfd", "ld.lld"]:
             count += orders(flavor, ref, bald, forms)
-            for form, gc, timing in product(("bare", "default"), (False, True), ("lazy", "now")):
-                flags = ["--gc-sections"] if gc else []
+            for form, collect, timing in product(("bare", "default"), (False, True), ("lazy", "now")):
+                flags = ["--gc-sections"] if collect else []
                 args = [*flags, "-z", timing, *PIE, "main-bare.o", "--as-needed",
                         f"archive-{form}.a", f"lib-{form}.so"]
                 result = check(flavor, ref, bald, args)

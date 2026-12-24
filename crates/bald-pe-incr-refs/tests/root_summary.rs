@@ -5,6 +5,7 @@ use std::process::Command;
 #[test]
 fn cold_boundary_discovery_preserves_invariants_and_all_public_root_cases() {
     if Command::new("clang").arg("--version").output().is_err() {
+        eprintln!("skipping: clang is not available");
         return;
     }
     for target in ["i686-w64-windows-gnu", "x86_64-w64-windows-gnu", "aarch64-pc-windows-msvc"] {

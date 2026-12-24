@@ -7,12 +7,13 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, frame_index, sections
+from link_dynamic import sections
 from link_dynamic_objects import compile_c, link
 from link_dynamic_relr import PACK, decode
-from link_libc import ARGS
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, compare_linked, named_sections, refuse_linked, rela_entries, require, run
+from link_reference_tools import (
+    at, compare_linked, hosted, named_sections, refuse_flips, refuse_linked, rela_entries, require, run, symbols,
+)
 
 
 HEADER = """
@@ -104,14 +105,13 @@ def execute(path):
 def inspect(ref, path, args, packed):
     data = path.read_bytes()
     sec = sections(data)
-    frame_index(data, True)
     require("__dso_handle" not in run("readelf", "-W", "--dyn-syms", path), "exported handle")
     relocs = run("readelf", "-Wr", path)
     for name in ["__cxa_atexit@GLIBC_2.2.5", "__cxa_thread_atexit@CXXABI_1.3.7"]:
         require(name+" " in relocs, ("missing destructor registration", name))
-    start, size = sec[".data.rel.ro"]
-    require(size == 16, ("expected registration and handle", size))
-    handle = start+8
+    names = symbols(path)
+    handle, registration = names["__dso_handle"][0], names["registration"][0]
+    flips = [at(data, handle)] if packed else []
     words = {site: struct.unpack_from("<Q", data, at(data, site))[0]
              for site in decode(path, packed)}
     for p, site, kind, sym, addend in rela_entries(data, sec, ".rela.dyn"):
@@ -119,19 +119,18 @@ def inspect(ref, path, args, packed):
             require(sym == 0 and site not in words, "duplicate or symbolic relative pointer")
             words[site] = addend
             if site == handle:
-                damaged(ref, path, args, ".rela.dyn", p-sec[".rela.dyn"][0]+16, "uncaught exception")
-    require(words.get(start) == words.get(handle) == handle, ("inconsistent DSO handle", words))
-    if packed:
-        damaged(ref, path, args, ".data.rel.ro", 8, "uncaught exception")
-    text, length = sec[".text"]
+                flips.append(p+16)
+    require(words.get(registration) == words.get(handle) == handle, ("inconsistent DSO handle", words))
+    [h] = named_sections(data, ".text")
+    base, text, length = struct.unpack_from("<QQQ", data, h+16)
     # LEA into the third argument register of __cxa_{thread_,}atexit.
     sites = [p for p in range(text+3, text+length-3) if data[p-3:p] == b"\x48\x8d\x15" and
-             p+4+struct.unpack_from("<i", data, p)[0] == handle]
+             base+p-text+4+struct.unpack_from("<i", data, p)[0] == handle]
     require(len(sites) >= 3, ("missing handle arguments", sites))
-    damaged(ref, path, args, ".text", sites[0]-text, "uncaught exception")
+    refuse_flips(ref, path, args, [*flips, sites[0]])
 
 
-def compare(ref, args, clang):
+def compare(ref, clang):
     compare_linked(ref, "other")
     data = Path("other").read_bytes()
     sec = sections(data)
@@ -141,7 +140,7 @@ def compare(ref, args, clang):
     pointers = [p for p, _, target in rows if target == handle]
     require(len(pointers) >= 2, "missing self-pointer or registration")
 
-    def reject(p, message="uncaught exception"):
+    def reject(p):
         bad = bytearray(data)
         bad[p] ^= 8
         Path("changed").write_bytes(bad)
@@ -158,11 +157,8 @@ def compare(ref, args, clang):
     require(any(reg == 0x15 for _, reg in sites), "missing registration argument")
     if clang:
         require(any(reg == 5 for _, reg in sites), "missing relaxed handle load")
-    for p, reg in sites:
-        if reg == 0x15:
-            reject(p, "different runtime destructor handle")
-        else:
-            reject(p)
+    for p, _ in sites:
+        reject(p)
 
 
 def main():
@@ -185,22 +181,25 @@ def main():
         for i, files in enumerate([["gcc-local.o", "clang-objects.o", "gcc-main.o", "trace.o"],
                                    ["trace.o", "clang-main.o", "gcc-objects.o", "clang-local.o"]]):
             path = Path(f"life-{i}")
-            options = [*(PACK if i else []), "-z", ["lazy", "now"][i], "-z", "relro", *ARGS, *files]
+            options = hosted(*(PACK if i else []), "-z", ["lazy", "now"][i], "-z", "relro", *files)
             link(ref, path, options)
             inspect(ref, path, options, bool(i))
             execute(path)
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", "-pie", option, "-o", "other", *files)
                 execute(Path("other"))
-                compare(ref, options, i == 1)
+                compare(ref, i == 1)
         # With no exceptions or other relro data, create the storage
         # on demand and still pull in the C++ thread exit routine.
         for i, tool in enumerate(["g++", args.clang]):
             run(tool, "-std=c++17", "-O2", "-fPIE", "-fno-exceptions", "-x", "c++",
                 "-c", "-o", "only.o", "-", source=SINGLE)
             path = Path(f"only-{i}")
-            link(ref, path, [*ARGS, "only.o"])
-            require(sections(path.read_bytes())[".data.rel.ro"][1] == 8, "bad handle size")
+            link(ref, path, hosted("only.o"))
+            data = path.read_bytes()
+            handle = symbols(path)["__dso_handle"][0]
+            require([(kind, addend) for _, site, kind, _, addend in rela_entries(data, sections(data), ".rela.dyn")
+                     if site == handle] == [(8, handle)], "wrong DSO handle")
             proc = subprocess.run([path.resolve()], capture_output=True, timeout=10)
             require((proc.returncode, proc.stdout, proc.stderr) == (42, b"t", b""), (tool, proc))
             for driver in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
@@ -219,7 +218,7 @@ def main():
                 Path("stripped").write_bytes(bad)
                 refuse_linked(ref, "stripped")
         compile_c("gcc", "conflict.o", "void *__dso_handle;")
-        run(ref, "-o", "bad", *options, "conflict.o", failure="invalid __dso_handle declaration")
+        run(ref, "-o", "bad", *hosted(*files, "conflict.o"), failure="multiple definition of `__dso_handle'")
     print("C++ TLS retry, pthread and process destruction order, RELA and RELR handles passed")
 
 

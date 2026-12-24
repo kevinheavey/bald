@@ -35,7 +35,7 @@ fn section(image: &Path, name: &str) -> (u64, usize) {
 /// COMMON symbol there reads as zero, unlike the gaps around it.
 #[test]
 fn commons_in_a_code_section_are_zero() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "o.s",
         ".text\n.globl _start\n_start: ret\n.comm small,4,4\n.comm big,64,32\n\

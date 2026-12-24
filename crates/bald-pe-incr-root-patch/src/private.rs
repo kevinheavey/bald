@@ -19,6 +19,7 @@ fn boundary_rule(root: bald_pe_incr_roots::Root) -> Option<Boundary> {
         Action::BoundarySource { section, symbol, .. } => (section, symbol, false),
         Action::SectionBoundary { section, symbol, .. } => (section, symbol, true),
         Action::Selection
+        | Action::Described
         | Action::Conditional
         | Action::Unknown
         | Action::Alias(_)

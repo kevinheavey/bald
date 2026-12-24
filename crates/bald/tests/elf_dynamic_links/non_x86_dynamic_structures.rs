@@ -56,7 +56,7 @@ fn dynamic_relocations(image: &Path) -> Vec<(String, String)> {
 /// personalities) and `readelf -s` shows no `_DYNAMIC`.
 #[test]
 fn dynamic_outputs_list_dynamic_in_the_symbol_table() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     for (triple, tag) in [("x86_64-linux-gnu", "x86"), ("armv7a-linux-gnueabihf", "arm")] {
         assemble(dir, triple, tag, ".text\n.globl f\nf:\n nop\n");
         for flavor in ["ld", "ld.lld"] {
@@ -85,7 +85,7 @@ fn dynamic_outputs_list_dynamic_in_the_symbol_table() {
 /// OBJECT at the GOT base) even when no input names it.
 #[test]
 fn gnu_mode_arm_got_lists_the_global_offset_table_symbol() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     assemble(
         dir,
         "armv7a-linux-gnueabihf",
@@ -112,7 +112,7 @@ fn gnu_mode_arm_got_lists_the_global_offset_table_symbol() {
 /// LoongArch keep the symbolic relocation).
 #[test]
 fn gnu_mode_data_word_to_a_library_function_uses_a_canonical_plt() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     let cases = [
         ("aarch64-linux-gnu", ".xword", "ret", "R_AARCH64_ABS64"),
         ("armv7a-linux-gnueabihf", ".word", "bx lr", "R_ARM_ABS32"),
@@ -158,7 +158,7 @@ fn gnu_mode_data_word_to_a_library_function_uses_a_canonical_plt() {
 /// library compares a hidden alias (GNU ld PR 34151): Bald leaves that 0.
 #[test]
 fn sparc64_plain_calls_in_executables_give_a_canonical_address() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     let cases: [(&str, &str, &str, &[&str]); 2] = [
         ("sparc64-linux-gnu", "retl\n nop", "call lib_func\n nop", &["ld", "ld.lld"]),
         ("s390x-linux-gnu", "br %r14", "brasl %r14, lib_func@PLT", &["ld"]),
@@ -194,7 +194,7 @@ fn sparc64_plain_calls_in_executables_give_a_canonical_address() {
 /// them with `PPC64_OPT_LOCALENTRY`.
 #[test]
 fn ppc64_undefined_dynamic_symbols_keep_the_library_local_entry_bits() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     let triple = "powerpc64le-linux-gnu";
     assemble(
         dir,
@@ -220,7 +220,7 @@ fn ppc64_undefined_dynamic_symbols_keep_the_library_local_entry_bits() {
 /// and reads 0 at run time.
 #[test]
 fn lld_mode_ppc32_sda_base_is_absolute_zero() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     assemble(dir, "powerpc-linux-gnu", "a", ".text\n.globl _start\n_start:\n blr\n.data\n.long _SDA_BASE_\n");
     linked(dir, "ld.lld", &["-pie", "a.o", "-o", "a.out"]);
     let image = dir.join("a.out");
@@ -236,7 +236,7 @@ fn lld_mode_ppc32_sda_base_is_absolute_zero() {
 /// whenever an input names them.
 #[test]
 fn gnu_mode_ppc32_provides_sda2_base() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     assemble(dir, "powerpc-linux-gnu", "a", ".text\n.globl _start\n_start:\n blr\n.data\n.long _SDA2_BASE_\n");
     let out = link(dir, "ld", &["a.o", "-o", "a.out"]);
     assert!(out.status.success(), "GNU ld 2.42 provides _SDA2_BASE_: {}", String::from_utf8_lossy(&out.stderr));
@@ -249,7 +249,7 @@ fn gnu_mode_ppc32_provides_sda2_base() {
 /// 8-byte word. GNU ld 2.42 writes exactly that.
 #[test]
 fn ppc64_elfv1_non_pie_ifunc_data_word_uses_irelative() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     let triple = "powerpc64-linux-gnu";
     assemble(dir, triple, "lib", ".section .opd,\"aw\"\n.globl g\ng: .quad 0, 0, 0\n");
     assemble(
@@ -307,7 +307,7 @@ m_ifn_p:
 /// `LD_PRELOAD`) that defines the name does not change the word.
 #[test]
 fn gnu_mode_executable_undefined_weak_words_resolve_to_zero() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     let cases: [(&str, &str, &[&str]); 7] = [
         ("aarch64-linux-gnu", ".xword", &[]),
         ("riscv64-linux-gnu", ".dword", &[]),
@@ -361,7 +361,7 @@ fn gnu_mode_executable_undefined_weak_words_resolve_to_zero() {
 /// `DT_TEXTREL`.
 #[test]
 fn gnu_mode_ppc64_uncopyable_objects_become_text_relocations() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     for (triple, tag) in [("powerpc64le-linux-gnu", "le"), ("powerpc64-linux-gnu", "be")] {
         for (protected, extra) in [(true, &[][..]), (false, &["-z", "nocopyreloc"][..])] {
             let name = format!("{tag}-{protected}");

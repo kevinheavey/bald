@@ -154,7 +154,7 @@ fn pr_25527_riscv_static_pie_keeps_relative_relocations() {
 /// leaves a valid ELF executable.
 #[test]
 fn pr_25540_map_file_same_as_output() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm64(&t, "m.s", ".globl _start\n_start: ret\n");
     let exe = t.path("same.out");
     let map = format!("-Map={}", exe.display());
@@ -290,7 +290,7 @@ fn pr_25806_script_input_found_next_to_the_script() {
 /// leaves no zero-sized relocation, PLT or GOT section.
 #[test]
 fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let helper = asm64(&t, "tg.s", ".globl __tls_get_addr\n__tls_get_addr: ret\n");
     let lib = linked(t.path("libtg.so"), &["-shared"], &[&helper]);
     let object = asm64(
@@ -325,7 +325,7 @@ fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
 /// 1 (VER_NDX_GLOBAL). Checks `g` shows as "Base" in `objdump -T`.
 #[test]
 fn pr_26002_unversioned_undefined_symbol_is_global_version() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let script = t.write("a.ver", "v1 { f; };\n");
     let def = asm64(&t, "a.s", ".globl f_v1\n.symver f_v1,f@v1\nf_v1:\ng:\n");
     let lib = t.path("a.so");
@@ -368,7 +368,7 @@ fn pr_26020_arm_pie_initial_exec_tls_has_no_none_relocation() {
 /// executable. Checks both.
 #[test]
 fn pr_26047_executable_input_refused_except_for_just_symbols() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let first = asm64(&t, "ex.s", ".globl _start, sym\n_start: ret\nsym: ret\n");
     let exe = linked(t.path("exa"), &[], &[&first]);
     rejected(&ld(&[], &[&exe], &t.path("eb")));
@@ -386,7 +386,7 @@ fn pr_26047_executable_input_refused_except_for_just_symbols() {
 /// kept or the link is refused, not silently dropped.
 #[test]
 fn pr_25490_unlinked_patchable_function_entries_not_silently_dropped() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm64(
         &t,
         "pfe.s",
@@ -424,7 +424,7 @@ fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
 /// silently truncated to a 32-bit address. Checks the link is refused.
 #[test]
 fn pr_25784_i386_address_beyond_32_bits_is_rejected() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(&t, "high.s", ".text\n.globl _start\n_start: ret\n");
     let script = t.write("high.t", "SECTIONS {\n  . = 0x0fffffff80000000;\n  .text : { *(.text) }\n}\n");
     let out = ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &t.path("high"));

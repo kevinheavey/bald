@@ -834,7 +834,7 @@ impl fmt::Display for ThreadPoolBuildError {
         match &self.kind {
             ErrorKind::CurrentThreadAlreadyInPool => CURRENT_THREAD_ALREADY_IN_POOL.fmt(f),
             ErrorKind::GlobalPoolAlreadyInitialized => GLOBAL_POOL_ALREADY_INITIALIZED.fmt(f),
-            ErrorKind::IOError(e) => e.fmt(f),
+            ErrorKind::IOError(_) => f.write_str("cannot start a worker thread"),
         }
     }
 }

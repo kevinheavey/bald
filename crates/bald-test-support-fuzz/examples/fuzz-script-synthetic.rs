@@ -2,6 +2,7 @@
 //! with SECTIONS scripts that place linker-generated sections.
 use anyhow::{Context, Result, bail, ensure};
 use bald_test_support_fuzz::{Rng, checked, reference_gnu_ld, root, run, symlink, which};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use serde_json::json;
 use std::{
@@ -337,8 +338,7 @@ fn main() -> Result<ExitCode> {
     let seed = positional.get(1).map(|s| s.parse()).transpose()?.unwrap_or(0);
     for tool in ["gcc", "g++", "readelf"] {
         if which(tool).is_none() {
-            println!("skipping: {tool} required");
-            return Ok(ExitCode::SUCCESS);
+            nothing_checked(format!("{tool} not found"));
         }
     }
     ensure!(bald.is_file(), "{} missing: build bald with test-hooks first", bald.display());

@@ -18,6 +18,7 @@ bald-error.workspace = true
 bstr.workspace = true
 bald-pe-symbol-events.workspace = true
 bald-coff-types.workspace = true
+bald-pe-locations.workspace = true
 bald-pe-names.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true

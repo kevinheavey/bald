@@ -1217,7 +1217,7 @@ fn map_files_open_with_archive_members_like_gnu_ld() {
     // reference that pulled it in, and a relocatable link writes one too.
     // glibc's build reads exactly that from a `-r` link to learn which
     // members its dynamic loader needs.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let main = t.path("main.o");
     let member = t.path("fn.o");
     t.write("main.c", "int f(void);\nint g(void) { return f(); }\n");
@@ -1419,7 +1419,7 @@ fn replacing_script_without_entry_starts_at_start() {
 
 #[test]
 fn backlog_entry_and_debug_output_personalities() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("s.s", ".text\n.globl _start\n_start: ret\n");
     for (entry, want) in [("0b101", 5), ("0B101", 5), ("+5", 5), ("-5", u64::MAX - 4), (" 5", 5)] {
         let exe = t.link_ok(&["-e", entry]);
@@ -1467,7 +1467,7 @@ fn mixed_large_and_ordinary_common_use_bss_in_both_orders() {
 
 #[test]
 fn lld_noinhibit_downgrades_executable_stack_with_counted_warning() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("s.s", ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"x\",@progbits\n");
     t.add_source("second.s", ".text\nnop\n.section .note.GNU-stack,\"x\",@progbits\n");
     let driver = t.path("ld.lld");
@@ -1499,7 +1499,7 @@ fn lld_noinhibit_downgrades_executable_stack_with_counted_warning() {
 
 #[test]
 fn lld_input_errors_keep_their_order_and_limit_under_quiet() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("s.s", ".text\n.globl _start\n_start: ret\n");
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();

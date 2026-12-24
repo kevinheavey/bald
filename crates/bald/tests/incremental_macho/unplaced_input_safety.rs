@@ -154,3 +154,177 @@ fn repeated_objects_update_every_contribution() {
         }
     }
 }
+
+/// A zero-fill size near the address space's end must not wrap round into
+/// the room a patch has left, over the data that follows.
+#[test]
+fn a_huge_zerofill_size_does_not_wrap_into_the_free_room() {
+    skip_unless!(tools());
+    let t = Project::new();
+    t.compile("a", ".text\n.globl _f\n_f: ret\n.zerofill __DATA,__bss,_room,16,2\n.subsections_via_symbols\n");
+    let path = t.path().join("a.o");
+    let object = std::fs::read(&path).unwrap();
+    for incremental in [false, true] {
+        std::fs::write(&path, &object).unwrap();
+        t.agrees(&["a.o"], incremental);
+        let mut huge = object.clone();
+        // `section_64.size` follows the two 16-byte names and the address.
+        let name = huge.windows(16).position(|bytes| bytes == b"__bss\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        huge[name + 44..name + 48].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(&path, huge).unwrap();
+        let output = t.link(&["a.o"], incremental, false);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!error.contains("panicked") && !error.contains("patch-link"), "{error}");
+        if output.status.success() {
+            let bytes = std::fs::read(t.path().join("out")).unwrap();
+            assert!(section(&bytes, "__bss").unwrap().size >= u64::from(u32::MAX) << 32, "{error}");
+        }
+    }
+}
+
+/// Archive members that share a name are told apart: `ar q` appends an
+/// updated object after the one a link still takes, and CMake names members
+/// by their sources' base names.
+#[test]
+fn archive_members_of_one_name_are_patched_apart() {
+    skip_unless!(tools());
+    let function = |name: &str, value: u32| {
+        format!(".text\n.globl {name}\n.p2align 2\n{name}: mov w0, #{value}\nret\n.subsections_via_symbols\n")
+    };
+    // The second member defines the first one's function, and is left out,
+    // or its own, and both are linked.
+    for (second, linked) in [("_f", false), ("_g", true)] {
+        for incremental in [false, true] {
+            let t = Project::new();
+            let archive = |values: [u32; 2]| {
+                let mut members = Vec::new();
+                for (dir, name, value) in [("one", "_f", values[0]), ("two", second, values[1])] {
+                    std::fs::create_dir_all(t.path().join(dir)).unwrap();
+                    t.compile(&format!("{dir}/x"), &function(name, value));
+                    members.push(format!("{dir}/x.o"));
+                }
+                let _ = std::fs::remove_file(t.path().join("libx.a"));
+                let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+                success(&command.current_dir(t.path()).args(["qcs", "libx.a"]).args(members).output().unwrap());
+            };
+            let user = |start: &str| {
+                let more = if linked { "bl _g\n" } else { "" };
+                t.compile("a", &format!(".text\n.globl _a\n_a: {start}\nbl _f\n{more}ret\n"));
+            };
+            user("mov w1, #1");
+            archive([10, 20]);
+            t.agrees(&["a.o", "libx.a"], incremental);
+            for values in [[10, 21], [11, 21], [12, 22]] {
+                archive(values);
+                let stats = t.agrees(&["a.o", "libx.a"], incremental);
+                assert!(stats.contains("patch-link"), "{second} {values:?}: {stats}");
+            }
+            // Nor do they keep another object from being placed anew.
+            if incremental {
+                user("nop\nnop\nnop");
+                let output = t.link(&["a.o", "libx.a"], incremental, false);
+                success(&output);
+                let stats = String::from_utf8_lossy(&output.stderr);
+                assert!(stats.contains("patch-link"), "{second}: {stats}");
+            }
+        }
+    }
+}
+
+/// A definition that moves from an object before an archive to one after it
+/// leaves its name undefined where the archive is read, whose member then
+/// defines it.
+#[test]
+fn a_definition_moved_past_an_archive_selects_its_member() {
+    skip_unless!(tools());
+    let define = |name: &str, value: u32| {
+        format!(".globl {name}\n.weak_definition {name}\n.p2align 2\n{name}: mov w0, #{value}\nret\n")
+    };
+    let object = |body: &str| format!(".text\n{body}.subsections_via_symbols\n");
+    for incremental in [false, true] {
+        let t = Project::new();
+        t.compile("a", &object(".globl _a\n.p2align 2\n_a: bl _f\nbl _b\nbl _c\nret\n"));
+        t.compile("x", &object(&define("_f", 3)));
+        let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+        success(&command.current_dir(t.path()).args(["rcs", "libx.a", "x.o"]).output().unwrap());
+        let (b, c, f) = (define("_b", 1), define("_c", 2), define("_f", 4));
+        t.compile("b", &object(&format!("{b}{f}")));
+        t.compile("c", &object(&c));
+        for inputs in [["a.o", "b.o", "libx.a", "c.o"], ["a.o", "b.o", "c.o", "libx.a"]] {
+            t.compile("b", &object(&format!("{b}{f}")));
+            t.compile("c", &object(&c));
+            t.agrees(&inputs, incremental);
+            t.compile("b", &object(&b));
+            t.compile("c", &object(&format!("{c}{f}")));
+            if inputs[2] == "libx.a" {
+                t.agrees(&inputs, incremental);
+            } else if incremental {
+                // Still before the archive, it patches.
+                let output = t.link(&inputs, incremental, false);
+                success(&output);
+                let stats = String::from_utf8_lossy(&output.stderr);
+                assert!(stats.contains("patch-link"), "{stats}");
+            }
+        }
+    }
+}
+
+/// A reference loads the first member that defines its name, though a later
+/// strong definition then wins: what a link loads can depend on a weak or
+/// tentative copy that lost.
+#[test]
+fn copies_that_lost_decide_what_archives_load() {
+    skip_unless!(tools());
+    let object = |body: &str| format!("{body}.subsections_via_symbols\n");
+    let code = |name: &str| format!(".text\n.globl {name}\n.p2align 2\n{name}: ret\n");
+    let data = ".data\n.globl _x\n.p2align 3\n_x: .quad 1\n";
+    let weak = ".data\n.globl _x\n.weak_definition _x\n.p2align 3\n_x: .quad 2\n";
+    for copy in [weak, ".comm _x,8,3\n"] {
+        for incremental in [false, true] {
+            let t = Project::new();
+            let archive = |body: &str| {
+                t.compile("x", &object(&format!("{}{body}", code("_own"))));
+                let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+                success(&command.current_dir(t.path()).args(["rcs", "libx.a", "x.o"]).output().unwrap());
+            };
+            t.compile("a", &object(&format!("{}.data\n.p2align 3\n.quad _x\n", code("_a"))));
+            t.compile("c", &object(&format!("{}{data}", code("_c"))));
+            // The member's own copy goes: nothing loads it.
+            let inputs = ["a.o", "libx.a", "c.o"];
+            archive(copy);
+            t.agrees(&inputs, incremental);
+            archive("");
+            t.agrees(&inputs, incremental);
+            // An object's copy, which kept a member out, goes: the member
+            // then defines the name a second time.
+            let inputs = ["a.o", "b.o", "libx.a", "c.o"];
+            archive(data);
+            t.compile("b", &object(&format!("{}{copy}", code("_b"))));
+            t.agrees(&inputs, incremental);
+            t.compile("b", &object(&code("_b")));
+            for fresh in [false, true] {
+                assert!(!t.link(&inputs, incremental, fresh).status.success());
+            }
+        }
+    }
+}
+
+/// Other objects read a variable where it was. A function that takes its
+/// name leaves no branch there.
+#[test]
+fn a_variable_that_becomes_a_function_leaves_no_thunk() {
+    skip_unless!(tools());
+    let head = ".text\n.globl _b\n.p2align 2\n_b: ret\n";
+    for variable in [".globl _x\n.zerofill __DATA,__bss,_x,16,3\n", ".data\n.globl _x\n.p2align 3\n_x: .quad 1, 2\n"] {
+        let t = Project::new();
+        t.compile(
+            "a",
+            ".text\n.globl _a\n.p2align 2\n_a: adrp x0, _x@GOTPAGE\nldr x0, [x0, _x@GOTPAGEOFF]\nret\n\
+             .data\n.p2align 3\n.quad _x\n.subsections_via_symbols\n",
+        );
+        t.compile("b", &format!("{head}{variable}.subsections_via_symbols\n"));
+        t.agrees(&["a.o", "b.o"], true);
+        t.compile("b", &format!("{head}.globl _x\n.p2align 2\n_x: mov w0, #1\nret\n.subsections_via_symbols\n"));
+        t.agrees(&["a.o", "b.o"], true);
+    }
+}

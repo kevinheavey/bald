@@ -55,4 +55,61 @@ def X109 : Option (Nat × Nat) :=
   | .ok (.Ok _,address,offset) => some (address.val,offset.val)
   | _ => none
 
+/-! ## Whole layouts -/
+
+/-- RELRO protects sections with the entry size 1 here, and those with the entry size 8 are lazy. -/
+def traits (s : bald_layout_merge_types.OutputSection) : plain.Traits := ⟨s.entsize == 1#u64,s.entsize == 8#u64⟩
+
+def test : core.ops.function.Fn Unit bald_layout_merge_types.OutputSection plain.Traits :=
+  ⟨⟨⟨fun _ s => ok (traits s)⟩,fun _ s => ok (traits s,())⟩,fun _ s => ok (traits s)⟩
+
+def load (flags : Std.U32) (first last : Std.Usize) : bald_layout_placement.Segment :=
+  { flags, first, last, vaddr := 0#u64, paddr := 0#u64, offset := 0#u64, filesz := 0#u64, memsz := 0#u64, align := 0#u64 }
+
+/-- Three sections, the last two in one LOAD. The headers end at 0x10200. The
+result has the address, file offset and size of each section, then the
+address, file offset, sizes and alignment of each LOAD. -/
+def laid (a b c : bald_layout_merge_types.OutputSection) (flags : Std.U32 := 5#u32) (offset : Std.U64 := 512#u64)
+    (apart : Bool := false) : Option (List (Nat × Nat × Nat) × List (List Nat)) :=
+  match (plain.layout test (.from [a,b,c] (by scalar_tac)) (.from [0#u32,1#u32,2#u32] (by scalar_tac))
+    (.from [load flags 0#usize 0#usize,load 6#u32 1#usize 2#usize] (by scalar_tac)) 65536#u64 ⟨66048#u64,offset,none,0#u64⟩
+    { pages := ⟨4096#u64,4096#u64⟩, separate := .Code, relro := true, lazy := 24#u64, bss := some 2#usize, word := 8#u64, apart } ()).match with
+  | .ok (.Ok _,ss,gs,_) => some (ss.val.map fun s => (s.addr.val,UScalar.val (ty := .U64) s.offset,s.size.val),
+      gs.val.map fun g => [g.vaddr.val,g.offset.val,g.filesz.val,g.memsz.val,g.align.val])
+  | _ => none
+
+def text := «section» 6#u64 100#u64 16#u64 false
+def data (size : Std.U64) := «section» 3#u64 size 8#u64 false
+def bss := «section» 3#u64 13#u64 4#u64 true
+def strict : bald_layout_merge_types.OutputSection := { data 20#u64 with align := 4096#u64 }
+def wide : bald_layout_merge_types.OutputSection := { bss with align := 16384#u64 }
+def fixed (size : Std.U64) : bald_layout_merge_types.OutputSection := { data size with entsize := 1#u64 }
+def lazy (size : Std.U64) : bald_layout_merge_types.OutputSection := { data size with entsize := 8#u64 }
+
+/-- A first LOAD without the headers starts a page of the file too. -/
+def LoadApart := laid text (data 20#u64) bss (apart := true)
+/-- Both programs may share a page of the file, but a strict first section moves the file offset with it. -/
+def LoadStrict := laid text strict bss (flags := 4#u32)
+/-- Address and file offset agree modulo an alignment above the page size. -/
+def LoadWide := laid text (data 20#u64) wide (offset := 4608#u64) (apart := true)
+/-- RELRO at the end of a LOAD takes the whole page. -/
+def LoadRelro := laid text (fixed 20#u64) { bss with entsize := 1#u64 }
+/-- A lazy GOT smaller than its header has none. -/
+def LoadShort := laid text (lazy 16#u64) bss
+/-- The header of a lazy GOT ends a page. -/
+def LoadLazy := laid text (fixed 20#u64) (lazy 40#u64)
+/-- `.bss` ends on a whole word. -/
+def LoadWords := laid text (data 18#u64) bss
+/-- Only `.bss` grows. -/
+def LoadGrow := laid text (data 20#u64) bss
+/-- A LOAD has the strictest alignment of its sections. -/
+def LoadStrictest := LoadGrow
+/-- Only the first LOAD maps the headers. -/
+def LoadSecond := LoadGrow
+
+/-- Headers that no section shares get a LOAD that holds nothing else. -/
+def LoadHeader : Option (List Nat) := match (plain.header_load 65536#u64 624#u64).match with
+  | .ok h => some [h.flags.val,h.first.val,h.last.val,h.vaddr.val,h.offset.val,h.filesz.val,h.memsz.val]
+  | _ => none
+
 end SectionStepCases

@@ -158,26 +158,54 @@ pub fn rtype_name(rtype: u32) -> String {
     NAMES.get(rtype as usize).map_or_else(|| format!("R_68K_<{rtype}>"), str::to_owned)
 }
 
+/// e_flags: the CPU families other than the plain 68020 and up.
+const EF_M68K_CPU32: u32 = 0x0081_0000;
+const EF_M68K_FIDO: u32 = 0x0200_0000;
+const EF_M68K_ARCH_MASK: u32 = 0x0381_0000;
+/// The ColdFire instruction set: 1 and 2 are ISA A, 3 is A+, 4 and 5 are B,
+/// 6 and 7 are C.
+const EF_M68K_CF_ISA_MASK: u32 = 0xf;
+const EF_M68K_CF_MAC_MASK: u32 = 0x30;
+
 /// Merge the objects' e_flags. m68k-linux-gnu code (68020 and up) says 0,
-/// which GNU ld treats as "no particular variant": the output names the one
-/// variant the other inputs name (68000, CPU32 or a ColdFire ISA). bfd
-/// merges ColdFire feature sets further; inputs naming two different
-/// variants are refused here rather than given a guessed union.
+/// which GNU ld treats as "no particular variant": the output names the
+/// variant the other inputs name. As in GNU ld, CPU32 code runs on a Fido,
+/// and ColdFire variants merge into the larger instruction set and every
+/// unit used. ISA B has neither A+'s nor C's additions, and a CPU has a MAC
+/// or an EMAC, so those pairs are refused, as are different families.
 pub fn merge_eflags(flags: impl IntoIterator<Item = u32>) -> Result<u32, String> {
-    let mut merged = 0;
+    let mut merged = 0u32;
     for flag in flags {
         if flag == 0 || flag == merged {
             continue;
         }
-        if merged != 0 {
-            return Err(format!(
-                "m68k processor variants {merged:#x} and {flag:#x} in e_flags cannot be \
-                 linked together"
-            ));
+        if merged == 0 {
+            merged = flag;
+            continue;
         }
-        merged = flag;
+        let families = (merged & EF_M68K_ARCH_MASK, flag & EF_M68K_ARCH_MASK);
+        merged = match families {
+            (EF_M68K_CPU32, EF_M68K_FIDO) | (EF_M68K_FIDO, EF_M68K_CPU32) => EF_M68K_FIDO,
+            (0, 0) if coldfire_compatible(merged, flag) => {
+                let isa = (merged & EF_M68K_CF_ISA_MASK).max(flag & EF_M68K_CF_ISA_MASK);
+                (merged | flag) & !EF_M68K_CF_ISA_MASK | isa
+            }
+            _ => {
+                return Err(format!(
+                    "m68k processor variants {merged:#x} and {flag:#x} in e_flags cannot be \
+                     linked together"
+                ));
+            }
+        };
     }
     Ok(merged)
+}
+
+fn coldfire_compatible(a: u32, b: u32) -> bool {
+    let isa_b = |flags: u32| matches!(flags & EF_M68K_CF_ISA_MASK, 4 | 5);
+    let beyond_a = |flags: u32| matches!(flags & EF_M68K_CF_ISA_MASK, 3 | 6 | 7);
+    let (mac_a, mac_b) = (a & EF_M68K_CF_MAC_MASK, b & EF_M68K_CF_MAC_MASK);
+    !(isa_b(a) && beyond_a(b) || isa_b(b) && beyond_a(a)) && (mac_a == 0 || mac_b == 0 || mac_a == mac_b)
 }
 
 #[cfg(test)]
@@ -205,5 +233,13 @@ mod tests {
         assert_eq!(merge_eflags([0, 0x0100_0000]), Ok(0x0100_0000));
         assert_eq!(merge_eflags([0x0081_0000, 0, 0x0081_0000]), Ok(0x0081_0000));
         assert!(merge_eflags([0x0100_0000, 0x0081_0000]).is_err());
+        assert_eq!(merge_eflags([0x0081_0000, 0x0200_0000]), Ok(0x0200_0000));
+        // -mcpu=5206, 5208, 5307, 5407, 5475 and 54455.
+        assert_eq!(merge_eflags([0x01, 0x23, 0, 0x26]), Ok(0x26));
+        assert_eq!(merge_eflags([0x8065, 0x01]), Ok(0x8065));
+        assert_eq!(merge_eflags([0x12, 0x14]), Ok(0x14));
+        for pair in [[0x23, 0x12], [0x23, 0x14], [0x8065, 0x26], [0x14, 0x07], [0x0100_0000, 0x01]] {
+            assert!(merge_eflags(pair).is_err(), "{pair:x?}");
+        }
     }
 }

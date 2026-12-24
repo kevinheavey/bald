@@ -24,7 +24,7 @@ def numberOf (ds : List Defn) (d : Defn) : InputSymbolId :=
 def slotOf (id : InputSymbolId) := id.file.val * 2^32 + id.sym.val
 
 def translated (l : Layout) (d : Defn) : Destination :=
-  ⟨scalar (LinkPlan.target l d),scalar d.size,false,none,none,false,false,false,false,false,none⟩
+  ⟨scalar (LinkPlan.target l d),scalar d.size,false,none,none,none,false,false,false,false,false,none,none⟩
 
 def lookupAt (l : Layout) (ds : List Defn) (id : InputSymbolId) : Destination :=
   ((ds[slotOf id]?).map (translated l)).getD nullTarget

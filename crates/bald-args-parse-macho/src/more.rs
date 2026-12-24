@@ -4,6 +4,7 @@ use bald_driver_options::macho_arity as arity;
 
 use crate::State;
 use bald_args_macho::option_policy::{already, ignored, unsupported};
+use bald_args_macho_switches::UNKNOWN_ICF;
 
 pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
@@ -94,12 +95,13 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--separate-cstring-literal-sections" => macho.separate_cstring_literals = true,
         "--no-separate-cstring-literal-sections" => macho.separate_cstring_literals = false,
         "--disable_verify"
-        | "--cs-profile-generate"
         | "--pgo-warn-mismatch"
         | "--no-pgo-warn-mismatch"
         | "--warn-thin-archive-missing-members" => {}
+        "--cs-profile-generate" => macho.cs_profile = Some("--cs-profile-generate"),
         "--cs-profile-path" => {
             value(name)?;
+            macho.cs_profile = Some("--cs-profile-path");
         }
         // ld64 ignores -no_pie for arm64, warning; see the Mach-O driver.
         "-no_pie" => {
@@ -269,5 +271,3 @@ pub(crate) fn reject_misread_prefix(arg: &str, ld64_syntax: bool) -> Result<()> 
     }
     Ok(())
 }
-
-pub(crate) const UNKNOWN_ICF: &str = "unknown --icf=OPTION ";

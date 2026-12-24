@@ -189,6 +189,26 @@ pub fn check_suffix_replace(options: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// ld.lld checks a `--plugin-opt` value as it does its own option's.
+pub fn check_plugin_values(option: &String) -> Result<()> {
+    if let Some(value) = option.strip_prefix("opt-remarks-hotness-threshold=") {
+        check_value("--opt-remarks-hotness-threshold", value.to_owned())?;
+    }
+    check_suffix_replace(std::slice::from_ref(option))
+}
+
+/// ld.lld opens the list `--lto-basic-block-sections` names while it reads
+/// its options, whether or not the link has IR.
+pub fn check_block_list(options: &[String]) -> Result<()> {
+    for value in options.iter().filter_map(|option| option.strip_prefix("-basic-block-sections=")) {
+        if !matches!(value, "" | "all" | "labels" | "none") {
+            std::fs::File::open(value)
+                .map_err(|error| anyhow::anyhow!("--lto-basic-block-sections: cannot open {value}: {error}"))?;
+        }
+    }
+    Ok(())
+}
+
 /// lld checks these values as it reads the command line, with or without
 /// IR inputs to use them on; so does bald, with lld's messages. The value
 /// to pass on: a count in decimal, as lld read it, or `None` for lld's
@@ -233,7 +253,7 @@ const MAX_LTO_PARTITIONS: u32 = 1024;
 /// [`MAX_LTO_PARTITIONS`].
 pub fn lto_partitions(value: &str) -> Result<std::num::NonZeroU32> {
     const NAME: &str = "--lto-partitions";
-    let Some(count) = partition_count(value) else {
+    let Some(count) = read_partitions(value) else {
         bail!("{NAME}={value}: number expected, but got '{value}'");
     };
     let Some(count) = std::num::NonZeroU32::new(count) else {
@@ -242,7 +262,7 @@ pub fn lto_partitions(value: &str) -> Result<std::num::NonZeroU32> {
     Ok(count)
 }
 
-fn partition_count(value: &str) -> Option<u32> {
+fn read_partitions(value: &str) -> Option<u32> {
     if value.starts_with('+') {
         return None;
     }

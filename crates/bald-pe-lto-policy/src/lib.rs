@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_LNK_COMDAT, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
+use bald_pe_names::{Spelling, undefined_symbol};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 #[derive(Default)]
@@ -163,11 +164,26 @@ pub fn undefined_with_weak(
     Ok(undefined)
 }
 
+/// What to do about names nothing defines.
+pub struct Unresolved<'a> {
+    /// What the import libraries offer.
+    pub imports: &'a [bald_coff_archive::ShortImport],
+    /// The link goes on without them.
+    pub allowed: bool,
+    pub demangle: bool,
+    /// How many to report, and whether the option is spelled as in MinGW.
+    pub error_limit: (usize, bool),
+}
+
 /// Report an IR reference that code generation did not define either:
 /// inline assembly in a function can define a label, possibly a local one,
 /// that the bitcode symbol table does not list (LLD #76046 rejects it before
 /// code generation).
-pub fn undefined_after_codegen(undefined: &[(Vec<u8>, String)], generated: &[Vec<u8>]) -> Result<()> {
+pub fn undefined_after_codegen(
+    undefined: &[(Vec<u8>, String)],
+    generated: &[Vec<u8>],
+    (unresolved, machine): (&Unresolved<'_>, u16),
+) -> Result<()> {
     if undefined.is_empty() {
         return Ok(());
     }
@@ -182,13 +198,16 @@ pub fn undefined_after_codegen(undefined: &[(Vec<u8>, String)], generated: &[Vec
                 .map(|s| object.symbol_name(s).to_vec()),
         );
     }
-    match undefined.iter().find(|(name, _)| !defined.contains(name)) {
-        Some((name, object)) => {
-            let message = format!("undefined symbol `{}` referenced by {object}", String::from_utf8_lossy(name));
-            Err(bald_error::resolution(message))
-        }
-        None => Ok(()),
+    let mut missing = undefined.iter().filter(|(name, _)| !defined.contains(name)).peekable();
+    if missing.peek().is_none() {
+        return Ok(());
     }
+    let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+    let spelling = Spelling { i386, gnu: false, demangle: unresolved.demangle };
+    let messages = missing
+        .map(|(name, object)| undefined_symbol(name, &format!("\n>>> referenced by {object}"), spelling))
+        .collect();
+    Err(bald_pe_locations::failure(messages, unresolved.error_limit))
 }
 fn synthetic(name: &[u8]) -> bool {
     let name = name.strip_prefix(b"__imp_").unwrap_or(name);

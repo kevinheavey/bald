@@ -440,18 +440,25 @@ theorem default_text (s : Slice Std.U8) (tail : Option Bytes) (h : s.val = spell
   have at_ : s.val[(1#usize).val]? = some 116#u8 := by
     obtain ⟨t,e⟩ := spelled text _ _ _ rfl tail
     rw [h,e]; rfl
-  have canon : ∃ r, bald_layout_default_names.canonical_name s = ok (some r) ∧ r.val = text := by
-    unfold bald_layout_default_names.canonical_name
-    simp only [byte,at_,bind_ok,bind_tc_ok,lift,output_prefix]
-    have : (Array.to_slice bald_layout_default_names.OUTPUT.text).val = text := by unfold bald_layout_default_names.OUTPUT; rfl
-    rw [this,h,spell_under]
-    exact ⟨_,rfl,this⟩
-  obtain ⟨r,run,val⟩ := canon
-  rw [arrays]
+  have it : (Array.to_slice bald_layout_default_names.OUTPUT.text).val = text := by unfold bald_layout_default_names.OUTPUT; rfl
   have big' : decide (s.val = (Array.make 12#usize [76#u8,65#u8,82#u8,71#u8,69#u8,95#u8,67#u8,79#u8,77#u8,77#u8,79#u8,78#u8]).val) = false := decide_eq_false big
-  rw [big']
-  simp only [bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,run]
-  exact ⟨r,rfl,val⟩
+  have collected : bald_layout_default_names.collector s = ok (some .Text) := by
+    unfold bald_layout_default_names.collector
+    rw [arrays,big']
+    simp only [byte,at_,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,lift,output_prefix]
+    rw [it,h,spell_under]
+    rfl
+  have index : (IScalar.hcast .Usize (Aeneas.Std.Discriminant.read_discriminant bald_layout_default_names.Collected.Text) : Std.Usize).val = 0 := by
+    simp [Discriminant.read_discriminant,bald_layout_default_names.Collected.read_discriminant,IScalar.hcast_val_eq]
+  have head : bald_layout_default_names.COLLECTED.val[0]? = some (Array.to_slice bald_layout_default_names.OUTPUT.text) := by
+    unfold bald_layout_default_names.COLLECTED; rfl
+  obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp head
+  obtain ⟨r,run,val⟩ := Straight.result (Array.index_usize_spec bald_layout_default_names.COLLECTED _ (show _ < _ by rw [index]; exact lt))
+  simp only [collected,bind_ok,bind_tc_ok]
+  refine ⟨r,?_,?_⟩
+  · unfold bald_layout_default_names.Collected.name
+    simpa only [lift,bind_ok,bind_tc_ok] using run
+  · rw [val]; simp only [index,e,it]
 
 theorem small_none (s : Slice Std.U8) (c : Std.U8) (o : Opens s c) (h : c = 116#u8 ∨ c = 108#u8) :
     ∀ p : Bytes, p[1]? = some 103#u8 → 2 ≤ p.length → p.isPrefixOf s.val = false := by

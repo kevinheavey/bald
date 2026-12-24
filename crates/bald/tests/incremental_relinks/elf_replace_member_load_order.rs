@@ -23,7 +23,7 @@ fn patch_follows_the_archive_member_load_order_an_edit_changes() {
         [("GNU", "gcc", vec!["-B", "-fuse-ld=bfd"]), ("ld.lld", "clang", vec!["-fuse-ld=lld", "--ld-path="])]
     {
         if !available(driver) {
-            eprintln!("skipping {personality}: {driver} not available");
+            eprintln!("skipping: {personality}: {driver} not available");
             continue;
         }
         let temp = scratch(&["ld.bfd", "ld.lld"]);

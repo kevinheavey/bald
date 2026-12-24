@@ -6,7 +6,7 @@ use bald_elf_arm::{R_ARM_CALL, R_ARM_JUMP24, R_ARM_PC24, R_ARM_PLT32};
 use bald_elf_types::{R_AARCH64_CALL26, R_AARCH64_JUMP26, R_AARCH64_PLT32, SHF_EXECINSTR};
 use bald_got_key::{GotEntry, GotTarget};
 use bald_id::NonMaxU32;
-use bald_input_types::{FileId, FileRef, SymbolId, SymbolValue};
+use bald_input_types::{FileId, FileRef, InputSectionId, SymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placement};
 use bald_layout_types::{DynInfo, Layout};
@@ -23,6 +23,7 @@ pub struct VeneerLayout<'view, 'link> {
     pub symbol_flags: &'view [&'link [u8]],
     /// A 32-bit ARM link, whose thunks also change state.
     pub arm: Option<bald_elf_arm::branch::BranchContext>,
+    pub arm_states: &'view bald_arm_symbol_state::MappedStates,
     /// Resolution distinguishes defined address zero from a weak undefined call.
     pub resolution: Option<&'view Resolution<'link>>,
     /// A ppc64 link, whose calls may need a thunk at any distance too (see
@@ -320,7 +321,8 @@ pub fn file_calls(
                     continue;
                 }
                 if let Some(ppc64) = layout.ppc64 {
-                    ppc64.with_files(files).section_calls(
+                    let section = InputSectionId::from_usize_unchecked(file_idx, shndx);
+                    ppc64.with_files(files).from_section(section).section_calls(
                         file_idx,
                         obj,
                         obj.relas_for(shndx)?,
@@ -421,7 +423,7 @@ pub fn file_calls(
                             let bytes = obj.section_bytes(shndx).unwrap_or_default();
                             let at = rela.r_offset as usize;
                             let mapped = caller
-                                .then(|| bald_arm_symbol_state::mapped_thumb(files, layout.resolution, file_idx, sym))
+                                .then(|| layout.arm_states.thumb(files, layout.resolution, file_idx, sym))
                                 .flatten();
                             caller
                                 && if let Some(thumb) = mapped {

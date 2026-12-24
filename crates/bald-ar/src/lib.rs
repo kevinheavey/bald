@@ -72,6 +72,17 @@ impl<'a> Header<'a> {
         };
         Some(Member { name, data, offset, next: next_member(self.body_start, size)? })
     }
+
+    /// `regular_member` of a thin archive, which holds its index and name
+    /// table but no member's contents: a member's `data` is empty.
+    pub fn thin_member(&self, archive: &'a [u8], long_names: &mut &'a [u8]) -> Option<Member<'a>> {
+        let field = self.name_field();
+        if field.starts_with(b"//") || field.starts_with(b"/ ") || field.starts_with(b"/SYM64/") {
+            return self.regular_member(archive, long_names);
+        }
+        let name = Some(gnu_member_name(field, long_names)?);
+        Some(Member { name, data: &[], offset: self.body_start, next: self.body_start })
+    }
 }
 
 #[inline]
@@ -133,6 +144,41 @@ pub fn gnu_member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Option<&'a 
         .position(|&b| b == b'/')
         .unwrap_or_else(|| field.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1));
     Some(&field[..end])
+}
+
+/// A thin archive's reference to a member of a nested regular archive,
+/// `/<long-name offset>:<origin>`: the origin is that member's header offset
+/// in the archive the long name names (bfd's `_bfd_get_elt_at_filepos`).
+pub fn nested_origin(field: &[u8]) -> Option<usize> {
+    let rest = field.strip_prefix(b"/")?;
+    let (_, digits) = decimal_prefix(rest)?;
+    decimal_field(rest[digits..].strip_prefix(b":")?)
+}
+
+/// Give `each` a thin archive's members in order: the path of one, and
+/// whether it is a regular archive that the member is taken from. `None`
+/// when malformed, after the members before the fault.
+pub fn thin_members<'a>(data: &'a [u8], mut each: impl FnMut(&'a [u8], bool)) -> Option<()> {
+    data.strip_prefix(THIN_MAGIC)?;
+    let mut at = THIN_MAGIC.len();
+    let mut long = &[][..];
+    while at < data.len() {
+        let header = Header::at(data, at).ok()?;
+        let size = decimal_field(header.size_field())?;
+        let field = header.name_field();
+        let names = field.starts_with(b"//");
+        if names || field.starts_with(b"/ ") || field.starts_with(b"/SYM64/") {
+            let body = member_body(data, header.body_start(), size)?;
+            if names {
+                long = body;
+            }
+            at = next_member(header.body_start(), size)?;
+        } else {
+            each(gnu_member_name(field, long)?, nested_origin(field).is_some());
+            at = header.body_start();
+        }
+    }
+    Some(())
 }
 
 #[inline]

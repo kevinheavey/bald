@@ -37,10 +37,11 @@ fn spellings(driver: Driver) -> BTreeSet<String> {
         }
     }
     if !driver.llvm() {
-        for row in include_str!("../../bald-driver-options/tests/data/extension-ownership.txt")
-            .lines()
-            .filter(|s| !s.starts_with('#'))
-        {
+        let tables = [
+            include_str!("../../bald-driver-options/tests/data/extension-ownership.txt"),
+            include_str!("../../bald-driver-options/src/native.txt"),
+        ];
+        for row in tables.iter().flat_map(|table| table.lines()).filter(|s| !s.starts_with('#')) {
             result.insert(row.split_once(' ').unwrap().1.to_owned());
         }
         for row in
@@ -60,13 +61,9 @@ fn spellings(driver: Driver) -> BTreeSet<String> {
                 }
             }
         }
-        for row in include_str!("../../bald-args-spelling/src/gnu-options.txt").lines().filter(|s| !s.starts_with('#'))
-        {
-            let (name, _) = row.split_once(' ').unwrap();
+        for r in include_str!("../../bald-args-spelling/src/gnu-options.txt").lines().filter(|r| !r.starts_with('#')) {
+            let (name, _) = r.split_once(' ').unwrap();
             result.extend([format!("-{name}"), format!("--{name}")]);
-        }
-        for row in include_str!("../../bald-driver-options/src/native.txt").lines().filter(|s| !s.starts_with('#')) {
-            result.insert(row.split_once(' ').unwrap().1.to_owned());
         }
     }
     result
@@ -92,8 +89,10 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
         let lld = selected.lld_semantics();
         for spelling in spellings(driver) {
             for value in ["7", "-Lhidden", "--", "full", "old;new", "glob=7", "binary", "arm64"] {
-                let words = [spelling.as_str(), value, "section", "input.o", "next.o", "last.o"];
-                let count = Options::new(&words, driver).next().unwrap().1.len();
+                // `bald-args-plain` leaves a GNU line after -g to the handlers under test.
+                let line = ["-g", spelling.as_str(), value, "section", "input.o", "next.o", "last.o"];
+                let words = &line[usize::from(driver != Driver::Gnu)..];
+                let count = Options::new(&line[1..], driver).next().unwrap().1.len();
                 HEADS.with_borrow_mut(Vec::clear);
                 let parsed = parse_options(
                     &diagnostics,
@@ -102,18 +101,15 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
                     None,
                     None,
                     None,
-                    (&words, bald_args_parse_macho::dylib_versions::Target::Options, None),
+                    (words, bald_args_parse_macho::dylib_versions::Target::Options, None),
                 );
                 let next = HEADS.with_borrow(|heads| {
-                    heads.iter().find_map(|head| {
-                        words[1..].iter().position(|word| word.as_ptr() as usize == *head).map(|pos| pos + 1)
-                    })
+                    heads.iter().find_map(|head| line[2..].iter().position(|word| word.as_ptr() as usize == *head))
                 });
                 if let Some(at) = next {
-                    if at != count + 1 {
+                    if at != count {
                         disagreements.insert(format!(
-                            "{driver:?} lld={lld} {spelling} value={value} scanner={count}, parser={}",
-                            at - 1
+                            "{driver:?} lld={lld} {spelling} value={value} scanner={count}, parser={at}"
                         ));
                     }
                 } else if matches!(parsed, Ok(std::ops::ControlFlow::Continue(_))) {
@@ -166,7 +162,7 @@ fn driver_validation_leaves_coff_words_to_the_shared_handler() {
         (DriverMode::Mingw, Some(MingwLld)),
         (DriverMode::Elf { bfd_semantics: false }, Some(ElfLld)),
         (DriverMode::Elf { bfd_semantics: true }, None),
-        (DriverMode::Macho { pe_emulation: true }, None),
+        (DriverMode::Macho { pe_emulation: true, lld: true }, None),
         (DriverMode::Gnu, None),
         (DriverMode::Native, Some(ElfLld)),
     ] {

@@ -260,6 +260,40 @@ fn emitted_low_parts_name_their_labels_under_discard_all() {
     }
 }
 
+/// So do the other parts of a TLS descriptor's sequence, with or without
+/// `-x`: section + offset names no `R_RISCV_TLSDESC_HI20` to the next reader.
+#[test]
+fn emitted_tls_descriptor_parts_name_their_label() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = "nop\n.Ldesc: auipc a0, %tlsdesc_hi(x)\nld t0, %tlsdesc_load_lo(.Ldesc)(a0)\n\
+                  addi a0, a0, %tlsdesc_add_lo(.Ldesc)\njalr t0, 0(t0), %tlsdesc_call(.Ldesc)\n\
+                  .section .tbss,\"awT\",@nobits\n.globl x\nx: .zero 4\n";
+    let Some(object) = c.mc("riscv64", "a.s", source, &["-mattr=-relax"]) else { return };
+    for options in [&["-shared", "-q"][..], &["-shared", "-q", "-x"]] {
+        let out = c.link_ok("out", options, &[&object]);
+        let records = view("llvm-readelf", &["-rW"], &out);
+        for part in ["TLSDESC_LOAD_LO12", "TLSDESC_ADD_LO12", "TLSDESC_CALL"] {
+            let record = records.lines().find(|line| line.contains(part)).expect(part);
+            assert!(record.contains(".Ldesc + 0"), "{options:?}: {record}");
+        }
+    }
+}
+
+/// The address of an undefined weak becomes `lui`, out of reach of 0 or in a
+/// PIE: the emitted relocations are of that pair, not of an `auipc`.
+#[test]
+fn emitted_relocations_describe_an_undefined_weaks_lui() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = ".weak w\n.hidden w\n.globl _start\n_start: lla a0, w\n";
+    for (target, options) in [("riscv64", &["-Ttext=0x90000000"][..]), ("riscv64", &["-pie"]), ("riscv32", &["-pie"])] {
+        let Some(object) = c.mc(target, "a.s", source, &["-mattr=-relax"]) else { return };
+        let out = c.link_ok("out", &[&["-q", "--no-relax"], options].concat(), &[&object]);
+        let records = view("llvm-readelf", &["-rW"], &out);
+        assert!(!records.contains("PCREL"), "{target} {options:?}: {records}");
+        assert!(records.contains("R_RISCV_HI20") && records.contains("R_RISCV_LO12_I"), "{records}");
+    }
+}
+
 /// `ld.lld -r -x` drops a group's signature symbol and writes 0; GNU ld and
 /// LLD take such an object in another partial link.
 #[test]
@@ -314,5 +348,23 @@ fn a_label_in_an_empty_eh_frame_has_an_address() {
         let table = section(&out, ".eh_frame").unwrap();
         assert_ne!(table.addr, 0);
         assert_eq!(section_bytes(&out, ".data"), table.addr.to_le_bytes(), "{triple}");
+    }
+}
+
+/// The room `--incremental` leaves for edits parted 32-bit code that runs on
+/// from one section into the next, which then ran into zeros.
+#[test]
+fn incremental_riscv32_code_runs_on_into_the_next_section() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let code = ".section .text.a,\"ax\"\n.globl _start\n_start: li a0, 1\n\
+                .section .text.b,\"ax\"\n.globl next\nnext: ret\n";
+    for (triple, room) in [("riscv32", false), ("riscv64", false), ("riscv32", true)] {
+        // Code that ends in a return keeps its room.
+        let code = if room { code.replace("a0, 1\n", "a0, 1\nret\n") } else { code.to_owned() };
+        let Some(object) = c.mc(triple, "a.s", &code, &[]) else { return };
+        let out = c.link_ok("out", &["--incremental"], &[&object]);
+        let length = if room { 8 } else { 4 };
+        let apart = symbol_value(&out, "next") - symbol_value(&out, "_start");
+        assert_eq!(apart != length, room, "{triple}: {apart}");
     }
 }

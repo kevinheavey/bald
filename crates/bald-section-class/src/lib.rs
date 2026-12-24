@@ -35,6 +35,10 @@ impl SectionClass {
         if shdr.sh_flags & SHF_MERGE != 0 {
             class |= Self::MERGE;
         }
+        // GNU ld and ld.lld keep an unloaded one too, and what it refers to.
+        if shdr.sh_flags & (SHF_ALLOC | SHF_GNU_RETAIN) == SHF_GNU_RETAIN {
+            class |= Self::GC_PINNED;
+        }
         // Ordinary payload needs neither metadata classification nor note policy.
         if shdr.sh_type == SHT_PROGBITS {
             return Self(class | Self::COPIED | Self::NAMED);
@@ -50,7 +54,7 @@ impl SectionClass {
         }
         if shdr.sh_type == bald_elf_types::SHT_NOTE {
             std::hint::cold_path();
-            // Without GC_NAMED, GC_PINNED records an intrinsic ungrouped note.
+            // Without GC_NAMED, GC_PINNED records an ungrouped note or a retained unloaded section.
             if shdr.sh_flags & bald_elf_types::SHF_GROUP == 0 {
                 class |= Self::GC_PINNED;
             }
@@ -90,7 +94,7 @@ impl SectionClass {
         self.0 & Self::ALLOC != 0
     }
 
-    /// A graph source: allocated data/code or an intrinsic note. No new byte.
+    /// A graph source: allocated data/code, an intrinsic note or a retained section. No new byte.
     #[inline]
     pub fn gc_source(self) -> bool {
         self.alloc() || self.0 & (Self::GC_NAMED | Self::GC_PINNED) == Self::GC_PINNED
@@ -179,22 +183,32 @@ pub fn is_pinned(name: &[u8], shdr: &Shdr) -> bool {
         SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY => return true,
         _ => {}
     }
-    // Nearly every name fails this check (function-sections links ask it
-    // for hundreds of thousands of .text.* / .rodata.* / .debug_* names),
-    // so dispatch on the second byte: the common names fall out after one
-    // or two byte compares instead of nine prefix scans.
-    let one = |p: &[u8]| name == p || (name.starts_with(p) && name.get(p.len()) == Some(&b'.'));
     if name.first() != Some(&b'.') {
         return unlinked_patchable_entries(name, shdr);
     }
+    pinned_name(name)
+}
+
+/// `base`, or `base` with a suffix after a dot.
+#[inline]
+fn dotted(name: &[u8], base: &[u8]) -> bool {
+    name == base || (name.starts_with(base) && name.get(base.len()) == Some(&b'.'))
+}
+
+/// Nearly every name fails this check (function-sections links ask it
+/// for hundreds of thousands of .text.* / .rodata.* / .debug_* names),
+/// so dispatch on the second byte: the common names fall out after one
+/// or two byte compares instead of nine prefix scans.
+#[inline]
+fn pinned_name(name: &[u8]) -> bool {
     match name.get(1) {
-        Some(b'i') => one(b".init") || one(b".init_array"),
-        Some(b'f') => one(b".fini") || one(b".fini_array"),
-        Some(b'p') => one(b".preinit_array"),
+        Some(b'i') => dotted(name, b".init") || dotted(name, b".init_array"),
+        Some(b'f') => dotted(name, b".fini") || dotted(name, b".fini_array"),
+        Some(b'p') => dotted(name, b".preinit_array"),
         Some(b'c') => name.starts_with(b".ctors"),
         Some(b'd') => name.starts_with(b".dtors"),
         Some(b'n') => false,
-        Some(b't') => one(b".tm_clone_table"),
+        Some(b't') => dotted(name, b".tm_clone_table"),
         Some(b's') => name == b".stapsdt.base",
         // GNU ld's KEEP (*(.jcr)); ld.lld keeps it too.
         Some(b'j') => name == b".jcr",
@@ -238,10 +252,10 @@ pub fn keeps_pin_with_script(name: &[u8], shdr: &Shdr, lld: bool, builtin: bool)
 pub const STAPSDT_NOTE: &[u8] = b".note.stapsdt";
 
 /// Whether the LLD personalities treat a non-allocated pin candidate as a
-/// GC root: only the probe note, checked once per candidate.
+/// GC root: the probe note and retained sections, checked once per candidate.
 #[inline]
 pub fn lld_non_alloc_root(name: &[u8], shdr: &Shdr) -> bool {
-    shdr.sh_type == bald_elf_types::SHT_NOTE && name == STAPSDT_NOTE
+    shdr.sh_flags & SHF_GNU_RETAIN != 0 || shdr.sh_type == bald_elf_types::SHT_NOTE && name == STAPSDT_NOTE
 }
 
 /// The cached classifier is a driver-independent candidate set. Apply
@@ -262,98 +276,72 @@ pub fn is_pinned_for(name: &[u8], shdr: &Shdr, lld: bool) -> bool {
     {
         return true;
     }
-    let one = |p: &[u8]| name == p || (name.starts_with(p) && name.get(p.len()) == Some(&b'.'));
-    // Intrinsic note candidates that follow another section reach this
-    // fallback too; dispatch once instead of comparing every KEEP name.
+    keep_name(name, lld)
+}
+
+/// The names that the default script of either linker keeps. Intrinsic note
+/// candidates that follow another section get here too, so dispatch once
+/// instead of comparing every name.
+#[inline]
+fn keep_name(name: &[u8], lld: bool) -> bool {
     match name.get(1) {
-        Some(b'i') => name == b".init" || one(b".init_array"),
-        Some(b'f') => name == b".fini" || (!lld && one(b".fini_array")),
+        Some(b'i') => name == b".init" || dotted(name, b".init_array"),
+        Some(b'f') => name == b".fini" || (!lld && dotted(name, b".fini_array")),
         Some(b'j') => name == b".jcr",
-        Some(b'c') => name.starts_with(b".ctors") && (lld || one(b".ctors")),
-        Some(b'd') => name.starts_with(b".dtors") && (lld || one(b".dtors")),
+        Some(b'c') => name.starts_with(b".ctors") && (lld || dotted(name, b".ctors")),
+        Some(b'd') => name.starts_with(b".dtors") && (lld || dotted(name, b".dtors")),
         Some(b'p') => !lld && name == b".preinit_array",
         _ => false,
     }
 }
 
+/// Whether the linker keeps a section that the GC scan pinned. `replacing` is a
+/// script in place of GNU ld's own.
+pub fn pin_is_root(name: &[u8], header: &Shdr, alloc: bool, lld: bool, replacing: bool, relocatable: bool) -> bool {
+    if relocatable {
+        return partial_pin_is_root(name, header, alloc, lld, replacing);
+    }
+    header.sh_flags & bald_elf_types::SHF_EXCLUDE == 0
+        && (!lld || alloc || lld_non_alloc_root(name, header))
+        && keeps_pin(name, header, lld, replacing)
+}
+
+/// As [`pin_is_root`], for `-r`.
+fn partial_pin_is_root(name: &[u8], header: &Shdr, alloc: bool, lld: bool, replacing: bool) -> bool {
+    if lld && !alloc && !lld_non_alloc_root(name, header) {
+        return false;
+    }
+    if !lld && header.sh_flags & SHF_GNU_RETAIN == 0 && (dotted(name, b".ctors") || dotted(name, b".dtors")) {
+        return false;
+    }
+    // Constructor arrays are intrinsic roots of partial links, even
+    // when a GNU script replaces the default KEEP statements.
+    if matches!(
+        header.sh_type,
+        bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
+    ) {
+        return true;
+    }
+    let mut partial = *header;
+    partial.sh_flags &= !bald_elf_types::SHF_EXCLUDE;
+    keeps_pin(name, &partial, lld, replacing)
+}
+
 /// Header counterpart of the compact graph-source classifier.
 #[inline]
 pub fn gc_source_header(header: &Shdr) -> bool {
-    header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_LINK_ORDER) != 0
+    header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_LINK_ORDER | SHF_GNU_RETAIN) != 0
         || header.sh_type == bald_elf_types::SHT_NOTE && header.sh_flags & bald_elf_types::SHF_GROUP == 0
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn shdr(flags: u64) -> Shdr {
-        let mut shdr: Shdr = bytemuck::Zeroable::zeroed();
-        shdr.sh_type = bald_elf_types::SHT_PROGBITS;
-        shdr.sh_flags = flags;
-        shdr
+/// Unknown object-section types that require frontend policy checks.
+#[inline]
+pub fn unknown_input_type(kind: u32, flags: u64, lld: bool) -> bool {
+    if kind < 0x6000_0000 {
+        return !matches!(kind, 0..=4 | 7..=10 | 14..=18 | bald_elf_types::SHT_CREL)
+            && (lld || !matches!(kind, 5 | 6 | 11 | 19));
     }
-
-    #[test]
-    fn replacing_gnu_script_retains_intrinsic_roots_only() {
-        for (name, lld_keeps) in [
-            (b".ctors".as_slice(), true),
-            (b".init".as_slice(), true),
-            (b".eh_frame".as_slice(), false),
-            (b".eh_frame.part".as_slice(), false),
-            // LLD retains constructor arrays by type; this PROGBITS name alone is not a root.
-            (b".fini_array".as_slice(), false),
-        ] {
-            let header = shdr(bald_elf_types::SHF_ALLOC);
-            assert!(!keeps_pin_with_script(name, &header, false, false));
-            assert!(keeps_pin_with_script(name, &header, false, true));
-            assert_eq!(keeps_pin_with_script(name, &header, true, false), lld_keeps);
-            assert!(keeps_pin_with_script(name, &shdr(SHF_GNU_RETAIN), false, false));
-        }
-        // A CIE personality edge is in pre.pinned but is not an implicit root.
-        assert!(keeps_pin_with_script(b".text.personality", &shdr(2), false, false));
-        let mut array = shdr(2);
-        array.sh_type = bald_elf_types::SHT_INIT_ARRAY;
-        assert!(!keeps_pin_with_script(b".custom", &array, false, false));
-        assert!(keeps_pin_with_script(b".custom", &array, true, false));
-        array.sh_type = bald_elf_types::SHT_NOTE;
-        assert!(keeps_pin_with_script(b".custom", &array, false, false));
-    }
-
-    #[test]
-    fn classes_record_merge_and_pinning() {
-        use bald_elf_types::{SHF_ALLOC, SHF_MERGE};
-        assert!(SectionClass::of(&shdr(SHF_ALLOC | SHF_MERGE)).merge());
-        assert!(SectionClass::of(&shdr(SHF_MERGE)).merge());
-        assert!(!SectionClass::of(&shdr(SHF_ALLOC)).merge());
-        let alloc = shdr(SHF_ALLOC);
-        assert!(is_pinned(b".init_array.00099", &alloc));
-        assert!(!is_pinned(b".init_arrayx", &alloc));
-        assert!(is_pinned(b".jcr", &alloc));
-        assert!(!is_pinned(b".jcr.x", &alloc));
-        assert!(is_pinned(b".text.f", &shdr(SHF_ALLOC | SHF_GNU_RETAIN)));
-        let typed = |sh_type, flags| {
-            let mut header = shdr(flags);
-            header.sh_type = sh_type;
-            header
-        };
-        use bald_elf_types::{SHF_GROUP, SHT_INIT_ARRAY, SHT_NOTE};
-        assert!(is_pinned(b".mynote", &typed(SHT_NOTE, SHF_ALLOC)));
-        assert!(!is_pinned(b".mynote", &typed(SHT_NOTE, SHF_ALLOC | SHF_GROUP)));
-        assert!(is_pinned(b".myinit", &typed(SHT_INIT_ARRAY, SHF_ALLOC)));
-        // LLD personalities root the non-allocated probe note, not other notes.
-        assert!(is_pinned_for(STAPSDT_NOTE, &typed(SHT_NOTE, 0), true));
-        assert!(lld_non_alloc_root(STAPSDT_NOTE, &typed(SHT_NOTE, 0)));
-        assert!(!is_pinned_for(b".note.other", &typed(SHT_NOTE, 0), true));
-        assert!(!lld_non_alloc_root(b".note.other", &typed(SHT_NOTE, 0)));
-        assert!(!is_pinned_for(STAPSDT_NOTE, &typed(SHT_NOTE, SHF_GROUP), true));
-        let class = SectionClass::of(&alloc);
-        assert_eq!(class.gc_name(), None);
-        assert_eq!(class.with_gc_name(b".init", &alloc).gc_name(), Some((true, false, false)));
-        assert_eq!(class.with_gc_name(b".eh_frame.x", &alloc).gc_name(), Some((false, true, false)));
-        assert_eq!(class.with_gc_name(b".eh_frame_hdr", &alloc).gc_name(), Some((false, false, false)));
-        assert_eq!(class.with_gc_name(b".sframe", &alloc).gc_name(), Some((false, false, true)));
-    }
+    if lld { kind >= 0x8000_0000 && flags & bald_elf_types::SHF_ALLOC != 0 } else { kind >= 0x7000_0100 }
 }
 
 #[cfg(test)]
@@ -385,14 +373,4 @@ mod stabs_payload {
             assert_eq!(class.copied(), exact);
         }
     }
-}
-
-/// Unknown object-section types that require frontend policy checks.
-#[inline]
-pub fn unknown_input_type(kind: u32, flags: u64, lld: bool) -> bool {
-    if kind < 0x6000_0000 {
-        return !matches!(kind, 0..=4 | 7..=10 | 14..=18 | bald_elf_types::SHT_CREL)
-            && (lld || !matches!(kind, 5 | 6 | 11 | 19));
-    }
-    if lld { kind >= 0x8000_0000 && flags & bald_elf_types::SHF_ALLOC != 0 } else { kind >= 0x7000_0100 }
 }

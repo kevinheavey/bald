@@ -58,3 +58,47 @@ fn high_degree_reverse_and_duplicate_calls() {
     }
     assert_eq!(indices(cdsort::sort(&sizes, &edges)), [7, 8, 6, 5, 4, 3, 2, 1, 15, 14, 0, 16, 13, 12, 11, 9, 10]);
 }
+
+/// A profile where a few functions have very many callers.
+fn popular_callees(n: usize, calls: usize, mut seed: u64) -> (Vec<u64>, Vec<Edge>) {
+    let mut random = |bound: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 16) as usize % bound
+    };
+    let sizes = (0..n).map(|_| random(300) as u64).collect();
+    let edges = (0..calls)
+        .map(|_| {
+            let most = 1 + random(n);
+            let bound = 1 + random(most);
+            edge(random(n), random(bound), random(9) as u64)
+        })
+        .collect();
+    (sizes, edges)
+}
+
+#[test]
+fn popular_callees_keep_their_order() {
+    let digest = (1..=200).fold(0u64, |digest, seed| {
+        let n = 2 + seed as usize * 7 % 300;
+        let (sizes, edges) = popular_callees(n, n * 4, seed);
+        indices(cdsort::sort(&sizes, &edges))
+            .into_iter()
+            .fold(digest, |digest, node| digest.wrapping_mul(0x100_0000_01b3) ^ node as u64)
+    });
+    assert_eq!(digest, 0x9bf2_08d8_2930_30e5);
+}
+
+/// Very slow when a merge searches or shifts a hub's list once per edge.
+#[test]
+fn a_function_with_very_many_callers() {
+    let n = 60_000;
+    let sizes = vec![64; n];
+    for reverse in [false, true] {
+        let edges: Vec<_> = (1..n).map(|i| if reverse { edge(0, i, i as u64) } else { edge(i, 0, i as u64) }).collect();
+        let mut order = indices(cdsort::sort(&sizes, &edges));
+        order.sort_unstable();
+        assert!(order.into_iter().eq(0..n));
+    }
+}

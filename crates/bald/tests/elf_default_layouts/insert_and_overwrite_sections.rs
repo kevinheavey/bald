@@ -61,7 +61,7 @@ fn a34_insertrun2_01_lld_insert_header_align_below_input_alignment_keeps_symbols
 /// both programs exit 42 (12 from `.data` + 30 from `.rodata`).
 #[test]
 fn a34_insertrun2_02_lld_overwrite_sections_header_align_moves_following_sections() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["as"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["as"]) else { return };
     let obj = assemble(
         &dir,
         "ow",
@@ -95,7 +95,7 @@ fn a34_insertrun2_02_lld_overwrite_sections_header_align_moves_following_section
 /// (PIE, static) on x86-64, AArch64 and i386 run too.
 #[test]
 fn a34_insertrun2_03_lld_overwrite_sections_with_insert_fragment_links() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["as"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["as"]) else { return };
     let obj = assemble(
         &dir,
         "q",
@@ -147,7 +147,7 @@ fn a34_insertrun2_03_lld_overwrite_sections_with_insert_fragment_links() {
 /// store into `.w` print `5 13` under qemu-sparc64.
 #[test]
 fn a34_insertrun2_04_gnu_sparc64_insert_after_got_stays_writable() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let obj = llvm_mc(
         &dir,
         "sparc64-linux-gnu",

@@ -194,7 +194,7 @@ pub fn parse_record<'a>(b: &'a [u8], refs: &mut Vec<Reference>) -> Result<Record
                         add_refs(b, refs, start + 4, 1, Type)?;
                         cstring_end(b, numeric_end(b, start + 8)?)?
                     }
-                    0x150c | 0x150e | 0x150f | 0x1510 | 0x1512 => {
+                    0x150c | 0x150e | 0x150f | 0x1510 | 0x1512 | 0x1513 => {
                         add_refs(b, refs, start + 4, 1, Type)?;
                         cstring_end(b, start + 8)?
                     }
@@ -210,7 +210,8 @@ pub fn parse_record<'a>(b: &'a [u8], refs: &mut Vec<Reference>) -> Result<Record
                         add_refs(b, refs, start + 4, 1, Type)?;
                         start + 12
                     }
-                    _ => bail!("unsupported CodeView field leaf {leaf:#06x}"),
+                    // Its size is unknown: as lld-link does, copy the rest as it is.
+                    _ => break,
                 };
                 ensure!(at <= b.len(), "truncated CodeView field list");
             }

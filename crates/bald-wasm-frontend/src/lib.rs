@@ -67,10 +67,12 @@ pub fn run_impl(
     result.with_kind(ErrorKind::InvalidInput).map_err(Into::into)
 }
 
-/// Block until no other link of `output` is recording its cache, then hold
-/// the lock. A forked child inherits it and keeps it until it exits (or execs
-/// the LTO plugin host, which takes it again); the waiting parent drops its
-/// copy so that host does not wait for its own parent.
+/// Wait until no other link of `output` is recording its cache, then hold
+/// the lock. Going on without it is safe, and only loses that link's cache:
+/// what each link records is published whole. A forked child inherits it and
+/// keeps it until it exits (or execs the LTO plugin host, which takes it
+/// again); the waiting parent drops its copy so that host does not wait for
+/// its own parent.
 /// It is in the directory of the output's default cache, made if missing:
 /// nothing beside the output.
 fn recording_lock(output: &std::path::Path) -> Option<std::fs::File> {
@@ -80,6 +82,5 @@ fn recording_lock(output: &std::path::Path) -> Option<std::fs::File> {
     bald_default_cache::prepare_cache_directory(&directory.join(&name), output);
     name.push(".lock");
     let file = std::fs::File::options().create(true).truncate(false).write(true).open(directory.join(name)).ok()?;
-    file.lock().ok()?;
-    Some(file)
+    bald_teardown_marker::lock_with_patience(&file).then_some(file)
 }

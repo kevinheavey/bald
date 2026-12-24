@@ -7,7 +7,7 @@ use bald_test_support_drivers::command_in;
 
 #[test]
 fn ordering_warnings_name_their_files() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib =
         t.object("sh.s", ".globl shfn\n.type shfn,@function\nshfn: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let library = t.path("libsh.so");

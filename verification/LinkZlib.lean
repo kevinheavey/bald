@@ -1,4 +1,4 @@
-import LinkEdit
+import LinkObjects
 
 /-! The zlib container (RFC 1950) around DEFLATE (RFC 1951), as used by
 SHF_COMPRESSED sections. The reader accepts every block type and checks the
@@ -52,6 +52,12 @@ def code (lengths : Array Nat) : ResultOf Code := do
       offsets := offsets.modify n (·+1)
   return ⟨count,symbol⟩
 
+/-- Decoders refuse a code that leaves bit patterns unused. A block that needs
+one literal or distance code can give it a single bit. -/
+def full (lengths : Array Nat) (single : Bool) : Bool :=
+  lengths.foldl (fun n k => if k == 0 then n else n+2^(15-k)) 0 == 2^15 ||
+    single && lengths.all (· ≤ 1) && lengths.foldl (· + ·) 0 ≤ 1
+
 def symbol (b : ByteArray) (c : Code) : Read Nat := do
   let mut word := 0
   let mut first := 0
@@ -102,6 +108,7 @@ def dynamic (b : ByteArray) : Read (Code × Code) := do
   let mut lens := Array.replicate 19 0
   for i in [:ncode] do lens := lens.set! order[i]! (← bits b 3).toNat
   let c ← code lens
+  if !full lens false then throw "incomplete Huffman code"
   let mut all := #[]
   for _ in [:nlen+ndist] do
     if all.size ≥ nlen+ndist then break
@@ -115,7 +122,9 @@ def dynamic (b : ByteArray) : Read (Code × Code) := do
         else pure (0,11+(← bits b 7).toNat)
       all := all ++ Array.replicate n value
   if all.size != nlen+ndist || all[256]! == 0 then throw "invalid DEFLATE table"
-  return (← code (all.extract 0 nlen),← code (all.extract nlen all.size))
+  let (lits,dists) := (all.extract 0 nlen,all.extract nlen all.size)
+  if !full lits true || !full dists true then throw "incomplete Huffman code"
+  return (← code lits,← code dists)
 
 def stored (b : ByteArray) (limit : Nat) (out : ByteArray) : Read ByteArray := do
   let s ← get
@@ -151,7 +160,7 @@ def adler (b : ByteArray) : Nat := Id.run do
   return hi.toNat*65536+lo.toNat
 
 def inflate (b : ByteArray) (size : Nat) : ResultOf ByteArray := do
-  need (b.size ≥ 6 && b.get! 0 &&& 15 == 8 && (b.get! 0).toNat*256+(b.get! 1).toNat == ((b.get! 0).toNat*256+(b.get! 1).toNat)/31*31 &&
+  need (b.size ≥ 6 && b.get! 0 &&& 15 == 8 && b.get! 0 < 128 && (b.get! 0).toNat*256+(b.get! 1).toNat == ((b.get! 0).toNat*256+(b.get! 1).toNat)/31*31 &&
     b.get! 1 &&& 32 == 0) "unsupported zlib header"
   let (out,s) ← (blocks b size).run {pos := 2}
   let p := s.pos-(s.count/8).toNat
@@ -237,12 +246,23 @@ def deflate (b : ByteArray) : ResultOf ByteArray := do
   need (decide (back = b)) "compressed section does not read back"
   return z
 
+private theorem bound {α β : Type} {x : ResultOf α} {f : α → ResultOf β} {y : β} (ok : (x >>= f) = .ok y) :
+    ∃ a, x = .ok a ∧ f a = .ok y := by
+  cases x with
+  | error _ => cases ok
+  | ok a => exact ⟨a,rfl,ok⟩
+
+private theorem tested {b : Bool} {reason : String} {u : Unit} (ok : need b reason = .ok u) : b := by
+  cases b
+  · cases ok
+  · rfl
+
 theorem deflate_sound {b z : ByteArray} (ok : deflate b = .ok z) : inflate z b.size = .ok b := by
   unfold deflate at ok
-  obtain ⟨back,read,rest⟩ := LinkEdit.bind_read ok
-  obtain ⟨_,same,done⟩ := LinkEdit.bind_read rest
+  obtain ⟨back,read,rest⟩ := bound ok
+  obtain ⟨_,same,done⟩ := bound rest
   simp only [pure,Except.pure,Except.ok.injEq] at done
   subst z
-  rw [read,of_decide_eq_true (LinkEdit.checked same)]
+  rw [read,of_decide_eq_true (tested same)]
 
 end LinkZlib

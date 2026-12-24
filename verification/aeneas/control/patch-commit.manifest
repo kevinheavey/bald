@@ -5,5 +5,5 @@ output-patch +fill commit::{impl * for *::commit::{closure#1}*}::call
 output-io +stage bald_output_io::stage
 output-io +stageForPatch bald_output_io::stage_for_patch
 fast-relink +mode complete_fast_relink_mode
-fast-relink +publish complete_fast_relink_mode::{impl * for *::complete_fast_relink_mode::{closure#1}*}::call_once
-fast-relink +preserve complete_fast_relink_mode::{closure#1}::{impl *for *}::call_once
+fast-relink +publish complete_fast_relink_mode::{impl * for *::complete_fast_relink_mode::{closure#2}*}::call_once
+fast-relink +preserve complete_fast_relink_mode::{closure#2}::{impl *for *}::call_once

@@ -28,7 +28,7 @@ The native image checks use concrete objects. The ELF harness starts with the pa
 
 ```sh
 scripts/check-wasm-kind-aeneas.sh /path/to/aeneas
-cargo kani --tests -Z stubbing -p bald-args-state --harness explicit_elf_entry_overrides_script_entry_and_script_defaults --harness elf_script_entry_preserves_symbol_bytes
+scripts/check-crates-aeneas.py --format args ~/aeneas args-state
 cargo test --locked -p bald-wasm-args --test wasm_arguments
 cargo test -p bald --test elf_options_output relocatable_link_honours_an_explicit_entry
 cargo test -p bald --test macho_option_outputs the_last_entry_operand_names_the_function_in_lc_main
@@ -102,8 +102,7 @@ The cursor harness considers zero through two following raw words, with or witho
 The Linux x86-64 link survey runs GNU BFD alongside named, explicitly selected and automatic Bald invocations. It places real object files under six invalid numeric names, compares diagnostics with and without a second object, and checks separate and joined forms of `-G` and `--gpsize`. Successful links verify the ELF type and the executable exit value. The 284 small-data links and 26 Bald worker/path links passed. The latter exercise an option-looking next word, an out-of-range worker count, and UTF-8 and non-UTF-8 output paths. Automatic ELF also inherits the worker count as its ThinLTO job count. Hexadecimal `0x2` needs an explicit decimal ThinLTO override in that personality.
 
 ```sh
-cargo kani --tests -p bald-args-spelling --harness a_declined_operand_is_replayed_once_and_an_accepted_result_consumes_only_its_word
-cargo kani --tests -p bald-args-spelling --harness gnu_optional_operands_resolve_numeric_looking_words --harness an_invalid_octal_g_size_is_owned_and_cannot_become_a_positional_file
+scripts/check-aeneas.sh ~/aeneas --cli
 cargo test --locked -p bald-args-parser --lib semantic_dispatch_agrees_with_early_option_boundaries
 cargo test --locked -p bald-driver-options --test gnu_operand_roles
 cargo test --locked -p bald-args --test arguments a34_args_16
@@ -176,8 +175,7 @@ GNU PE exposes six pairs of options that set or clear independent DLL characteri
 The survey compares GNU ld 2.44 with named and automatically selected Bald drivers. It reads the six bits at offset 70 in the PE optional header and checks the DLL flag separately. For both PE32 and PE32+ EXEs and DLLs it checks defaults, all 144 ordered pairs of double-dash switches, single occurrences under both dash forms, and two histories that set or clear all six bits. The inventory check requires all spellings in these six GNU families to have an expected effect. All 2,052 links passed. These checks cover the encoded flags. Runtime loader enforcement lies beyond the CLI handoff.
 
 ```sh
-cargo kani --tests -p bald-args-pe-gnu --harness one_gnu_pe_header_request_preserves_the_other_five_choices
-cargo kani --tests -p bald-pe-driver-lld-options --harness resolved_pe_options_select_only_their_documented_header_bits
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-gnu pe-driver-lld-options
 python3 scripts/verify-pe-relocation-options.py --linker target/release/bald --gnu-ld ld.bfd
 ```
 
@@ -199,7 +197,7 @@ Eight complete single-object links produced byte-identical output before and aft
 
 
 ```sh
-cargo kani --tests -p bald-args-pe-gnu --harness distinct_native_parser_modes_preserve_their_distinguishing_choices --harness automatic_parser_keeps_the_configured_gnu_option_table
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-gnu
 cargo test --locked -p bald-args-pe-gnu --test parser_driver
 cargo test --locked -p bald-driver-options --test operand_groups --test gnu_emulation
 python3 scripts/verify-pe-image-base.py --linker target/release/bald
@@ -250,7 +248,7 @@ The survey makes 346 comparisons with BFD. It crosses explicit, seeded, disabled
 Three alternating Callgrind pairs compared optimized public parsers built from the same checkout before and after the change. Each invocation parses one command 100 times. Median guest instructions changed by +0.10% for ordinary GNU ELF, +0.12% for LLVM ELF, +0.07% for implicit x64 PE, +0.23% for a seeded i386 DLL and +0.11% for LLVM MinGW. The 64-switch DLL case changed by +0.17% and alternating PE selectors by −0.08%. These measurements cover parsing on the Cloud host.
 
 ```sh
-cargo kani --tests -p bald-args-pe --harness first_incompatible_gnu_pe_spelling_depends_on_the_selected_emulation
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe
 cargo test -p bald-args --test arguments -- pe_numeric_policies
 python3 scripts/verify-pe-image-base.py --linker target/debug/bald
 ```
@@ -277,7 +275,7 @@ python3 scripts/verify-pe-library-operands.py --linker target/debug/bald
 
 The COFF driver accepts `/dependentloadflag:<value>`. LLVM MinGW accepts joined and separate values for `--dependent-load-flag`. The last valid request wins. A final zero clears the override and keeps the object’s original two bytes. Only a nonzero override requires a usable load configuration. A bare or empty COFF value reports `/dependentloadflag: no argument specified`, including when a valid occurrence follows it.
 
-The writer harness checks PE32 and PE32+ with arbitrary contents of an 84-byte buffer, every accessible length from zero to 84, every 16-bit request, and an absent configuration or one beginning at offset three. The size word, original flags and surrounding bytes are unconstrained. A symbolic byte index checks that only the two little-endian flag bytes can change, and only when both the declared and physical sizes reach the field. The harness checks the warning reason for each other outcome. Zero normalizes to an absent request through the same standard-library type used by the parser. The link survey covers the wiring from actual argv to the writer. Changing the writer to use big endian made Kani fail the byte assertion. All three coverage probes were reached, including a physically truncated field whose declared size is sufficient.
+[LoadFlags](../verification/aeneas/LoadFlags.lean) proves in Lean, for a file of any size and a configuration at any offset, that a nonzero request changes only the two little-endian flag bytes, and only when both the declared and physical sizes reach the field. Otherwise nothing changes and the warning names the reason. Zero normalizes to an absent request through the same standard-library type used by the parser. The link survey covers the wiring from actual argv to the writer.
 
 The survey makes 822 links across pinned LLD, named Bald and automatic COFF or explicitly selected LLVM MinGW. It varies PE32 and PE32+, a missing configuration, a size one byte short, the exact field boundary, and two bytes beyond it. Thirteen option histories per fixture compare the load-directory size, both neighboring sentinel bytes, the original or overridden value, and every warning. COFF checks also exercise all eight inventoried bare and joined aliases, missing operands, 16-bit overflow, and invalid occurrences before and after valid ones. With a missing or short configuration, `/WX` rejects an active override and publishes an image after a final zero clears it. Twelve further incremental Bald links check both widths, an input edit that changes the object field, a patch write, and an unchanged link. The corrected binary preserves the edited object value when the last request is zero. On a short configuration, 72 of the links place the load request between opposing fatal flags. They cover both orders of the COFF and MinGW alias pairs, checking the severity, exit status and whether the image survives with its original field.
 
@@ -286,7 +284,7 @@ The reference first exposed an unwanted warning on a final zero and different wo
 An optimized parser benchmark ran 4,000 mixed switches per process in three alternating Callgrind pairs. The parent executed 5,077,480 guest instructions and the fix executed 5,077,477 in every pair. Three pairs of complete debug-build PE links with one pinned worker changed median guest instructions by +0.0012% when omitted, +0.0007% when set and −0.010% when cleared. Images were byte-identical across each pair. With unrestricted workers, the corresponding medians differed by +7.15%, +5.58% and −4.40%, with substantial variation even on the same binary. These Cloud samples leave parallel wall-clock performance unresolved.
 
 ```sh
-python3 scripts/kani.py bald-pe-write-headers
+scripts/check-crates-aeneas.py --format pe ~/aeneas pe-write-headers
 python3 scripts/verify-pe-dependent-load-flags.py --linker target/debug/bald
 ```
 
@@ -313,7 +311,7 @@ Kani checks the GNU PE handler's initial defaults and one transition from **ever
 
 For COFF, a second Kani proof takes every previous combination of fixed and dynamic-base state through the real slash handler. Each of its four switches changes only its own field. An ordinary test exhausts all 24 transitions through the full finalizer. It checks the exact conflict diagnostic when fixed and explicitly dynamic, and acceptance of an omitted dynamic base. A separate Kani harness calls the complete production finalizer with both ordering lists populated. It checks all six pairs of fixed and dynamic-base requests. Each pair must reject with the exact bytes of the higher-priority diagnostic, keep both relocation requests intact and retain the inferred COFF personality. One ordering symbol, one call-graph edge, an explicit EXE output and otherwise default settings bound the fixture. The unwind bound is six. Host backtraces are disabled. Formatting a dynamic diagnostic, deriving a side-output path or enumerating a directory would fail the proof. A disposable mutation that delayed the relocation check only when both ordering lists were populated failed the diagnostic-length assertion. The Kani attempt on the separate success path with both lists empty exceeded 8 GB during solver conversion. The ordinary transition test and the reference links exercise successful finalization.
 
-A third Kani harness calls the actual backend option conversion and header writer, then inspects the emitted bytes. It covers PE32 and PE32+, each with the GNU or LLVM DOS stub. Relocations-stripped, DLL, dynamic base, high entropy, NX, guard CF and no-SEH are independent symbolic choices. Other DLL-characteristic bits must survive intact. For every 32-bit RVA and size it checks the correct relocation-directory slot for the header width, including an empty directory. The buffer is 512 zeroed bytes with no sections, default alignments and no other directories. This isolates the writer from section layout and relocation construction. Loop unwinding is six. Host backtraces are disabled, and entering diagnostic formatting or error translation fails the proof. Both coverage assertions were reached. Moving the relocation directory to the adjacent slot in a disposable writer made Kani fail both the RVA assertion and the size assertion.
+[HeaderWrites](../verification/aeneas/HeaderWrites.lean) proves in Lean that if the header writer succeeds, a reader who follows the DOS header's pointer finds every option's field and data directory in its place, for PE32 and PE32+, either DOS program or the user's, and any sections. The file characteristics and DLL characteristics are exactly the requested bits. An empty optional directory leaves its bytes alone.
 
 The image survey compares GNU PE with binutils ld, LLVM MinGW with pinned ld.lld, and COFF with pinned lld-link. Its object contains an absolute pointer that requires a base relocation. It checks the presence of an actual relocation directory, four header flags, image bitness and EXE versus DLL. It also checks that a conflicting COFF command fails with the expected diagnostic and leaves no image. The 2,596 comparisons cover x86 and x86-64, single switches, all ordered pairs in each applicable vocabulary, selected three-switch histories, and explicit COFF switches forwarded through LLVM MinGW with joined or separate `--Xlink`. Both named and automatic drivers run the ordinary GNU PE and COFF cases. LLVM MinGW runs under its named and explicit personalities. The LLVM question-mark spellings run under the named and explicit COFF drivers. Where a reference lacks a Bald negative alias, the reference receives its equivalent disable spelling. High entropy on GNU PE32 is outside the successful-link matrix. A separate reference check found that Bald lost the spelling of a rejected negative option on that target. The correction is [PR #24](https://github.com/kevinheavey/bald/pull/24).
 
@@ -324,10 +322,8 @@ On verification commit 959f648bca, 40 of the 2,596 comparisons exposed the LLVM 
 ```sh
 cargo test --locked -p bald-driver-options --test coff_effects --test inventory
 cargo test --locked -p bald-args-pe-options --test relocation_policy
-cargo kani --tests -p bald-args-pe-options --harness coff_fixed_and_dynamicbase_replace_only_their_own_option
-cargo kani --tests -Z stubbing -p bald-args-pe-options --harness relocation_conflict_precedes_incompatible_ordering_requests
-cargo kani --tests -p bald-args-pe-gnu --harness gnu_pe_relocation_defaults_and_dependency_step
-cargo kani --tests -Z stubbing -p bald-pe-write-headers --harness pe_protection_options_survive_header_encoding
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-values args-pe-conflicts args-pe-gnu
+scripts/check-crates-aeneas.py --format pe ~/aeneas pe-write-headers
 python3 scripts/verify-pe-relocation-options.py --linker target/release/bald --gnu-ld ld.bfd
 ```
 
@@ -335,23 +331,23 @@ The reference GNU linker must support both i386pe and i386pep. These image compa
 
 ## Mach-O deployment targets and architecture selection
 
-The platform resolver must retain a separate minimum OS and SDK for macOS and Mac Catalyst when both are requested in one image. Kani starts from every valid empty, single-platform or paired state, with arbitrary 32-bit version words and platform IDs. It checks whether the next `-platform_version` succeeds, that macOS becomes primary in either order, that updating one platform preserves the other's values, and that a separate SDK override rules out pairing. This induction covers finite successful histories and the first rejected transition. It starts after deployment-version text has been parsed. The harness substitutes disabled host backtraces for backtrace capture.
+The platform resolver must retain a separate minimum OS and SDK for macOS and Mac Catalyst when both are requested in one image. [PlatformVersions](../verification/aeneas/PlatformVersions.lean) gives the versions after any run of `-platform_version` and the older `-<platform>_version_min` options, with arbitrary version words and platform IDs. macOS becomes primary in either order, updating one platform preserves the other's values, and a separate SDK override rules out pairing. It starts after deployment-version text has been parsed.
 
-In a disposable copy, assigning the incoming macOS version to both platforms when macOS came second failed the Kani assertion on the retained Catalyst tuple. The image survey checks every one-, two- and three-request history over four distinct version tuples. It reads every `LC_BUILD_VERSION` and its order in 1,008 arm64 and x86-64 dylibs and bundles produced by pinned ld64.lld, named Bald and automatic Bald. Another 30 links check rejected platform combinations and absence of output. With three distinct platforms, LLD reports the count and Bald reports the first incompatible pair. Apple ld64's separate SDK override policy is covered by the Bald checks. LLVM ld64.lld ignores that switch with a warning.
+In a disposable copy, assigning the incoming macOS version to both platforms when macOS came second failed the earlier Kani assertion on the retained Catalyst tuple. The image survey checks every one-, two- and three-request history over four distinct version tuples. It reads every `LC_BUILD_VERSION` and its order in 1,008 arm64 and x86-64 dylibs and bundles produced by pinned ld64.lld, named Bald and automatic Bald. Another 30 links check rejected platform combinations and absence of output. With three distinct platforms, LLD reports the count and Bald reports the first incompatible pair. Apple ld64's separate SDK override policy is covered by the Bald checks. LLVM ld64.lld ignores that switch with a warning.
 
-Two Kani harnesses call the production universal-slice selector with no subtype or any of the 2³² explicit subtype words. A three-entry FAT32 file places Haswell before baseline x86-64. A three-entry FAT64 file places baseline arm64 before arm64e. Both begin with the wrong CPU, tag the stored subtypes with capability bits and use a different payload byte for each slice. The proofs check the exact payload for the default, an explicit matching subtype and fallback to the first matching CPU for an unknown subtype. The table order, offsets and lengths are fixed. The requested capability bits are unconstrained. Formatted diagnostics fail the harness, host backtraces are disabled and the unwind bound is five. All six coverage assertions were reached. In a disposable build, comparing a stored subtype without masking its capability bits made the arm64e payload assertion fail.
+[MachoFatChoice](../verification/aeneas/MachoFatChoice.lean) proves the choice of a slice for FAT32 and FAT64 files with any number of entries. If every slice is nonempty and lies behind the index and in the file, `choose_exact` gives the first slice whose CPU and subtype match, or else the first whose CPU matches. Capability bits are ignored. `choose_reference` shows that these are the bytes that the reference linker reads. `wanted_exact` gives the subtype for a request with or without one. Comparing a stored subtype without masking its capability bits is a rejected mutation.
 
 The architecture survey covers all 16 ordered pairs of `-arch` over x86-64, Haswell, arm64 and arm64e. A universal object or archive sits between the requests. Each file contains either all four slices or only the two baselines. Across 192 links the checks read the output CPU and subtype and use a unique defined symbol to identify the selected slice. The last request controls Bald's output subtype. Bald prefers that specialized input when present and falls back to the matching baseline when absent. On these fixtures pinned ld64.lld chooses the baseline input and stamps the baseline subtype even for specialized requests.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-macho --harness explicit_platform_versions_preserve_the_last_request_for_each_allowed_platform
-cargo kani --tests -Z stubbing -p bald-macho-fat --harness fat32_prefers_the_requested_intel_subtype --harness fat64_prefers_the_requested_apple_subtype
+scripts/check-crates-aeneas.py --format args ~/aeneas args-macho
+scripts/check-crates-aeneas.py --format macho ~/aeneas macho-fat
 python3 scripts/verify-macho-platform-versions.py --linker target/release/bald
 ```
 
 ## Mach-O namespace and undefined symbols
 
-Kani checks the default Mach-O namespace and undefined treatment, then starts the production option handler with either namespace and any of the four previous treatments. A namespace switch must leave the treatment and the following word untouched. Either spelling accepted by the handler for a treatment request must consume exactly its value, replace the treatment and preserve the namespace. All choices must succeed without warnings. The default and this single-step property cover finite histories over these switches and valid treatment values. Raw driver spelling normalization is outside the harness. The harness rejects dynamic formatting on these successful paths, disables host backtraces and uses an unwind bound of 24. Both coverage probes were reached. In a disposable checkout, making `-twolevel_namespace` also reset the treatment to `error` failed precisely the assertion that the previous treatment survives.
+[MachoRequests](../verification/aeneas/MachoRequests.lean) covers any run of the namespace switches and `-undefined` requests, mixed with the extension, stripping and folding switches below. The last request of each kind counts. No switch changes another kind of request, adds a warning or touches the following words. Raw driver spelling normalization is outside the theorem.
 
 The namespace survey links arm64 dylibs with two relocations to the same symbol. One fixture supplies a definition and the other requires a runtime import. It varies the final namespace, undefined treatment, explicit `-U` exemption and fatal-warning policy. It checks the exit status, output presence, warning count, `MH_TWOLEVEL`, `MH_NOUNDEFS`, and the symbol's kind and library ordinal. In both namespaces, an unresolved dynamic import must have ordinal FE. With a flat namespace and zero imports, Bald sets `MH_NOUNDEFS` and pinned ld64.lld clears it on these fixtures.
 
@@ -359,15 +355,14 @@ The automatic driver's GNU spelling `-undefined SYMBOL` also forces an undefined
 
 The 1,896 treatment comparisons cover every history of up to two switches from the six named namespace and treatment choices, plus 36 three-switch histories. Another 432 links check which error family is reported first for incompatible namespace, version and export-list requests. Each case runs through automatic Bald, named Bald and pinned ld64.lld. LLVM sometimes emits further errors after the first one. The survey checks the first family in this matrix.
 
-A second Kani harness runs the production configuration validator over both symbol-list presences, both version presences with arbitrary 32-bit values, both namespaces, the four undefined treatments and all combinations of the shared and bundle flags. It checks acceptance and every byte of the first diagnostic, including whether the rejected treatment is named `warning` or `suppress`. For an interpolated diagnostic it passes the production format arguments to the standard formatter with a writer that records total length and the byte at an arbitrary position. Only after comparing both with the matching literal does the model return a string. Debug formatting is rejected, host backtraces are disabled and the unwind bound is five. Pinned reference links established the expected priority. The original ordering failed in Kani. With the correction Kani reported zero failures in 31,188 checks and reached all four coverage probes.
+[Ld64Checks](../verification/aeneas/Ld64Checks.lean) states which diagnostic the production configuration validator reports for any options: first a treatment that needs a flat namespace, then conflicting export lists. The dylib versions never matter there. It covers every message. Pinned reference links established the expected priority, which the original ordering failed. The same file covers the runtime search paths.
 
 On the original binary 104 of 2,328 links disagreed with the expected outcome. Object references under `-undefined warning` could produce no warning, and enabling fatal warnings could still create the image. Competing configuration errors could also hide the namespace diagnostic. The corrected binary passed all 2,328 links. Separate live-link checks exercised a dylib provider, dead stripping, a missing explicit export and replay of cached warnings. [Production fix #33](https://github.com/kevinheavey/bald/pull/33)
 
 The dylib-version argument survey now exercises malformed replacements before this validator runs. The separate [dylib-version results](#mach-o-dylib-version-replacement) cover both fields, their aliases and the information path.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness a_namespace_or_treatment_switch_preserves_the_other_request
-cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness namespace_validation_prioritizes_undefined_treatment_then_versions_then_exports
+scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-macho macho-driver-ld64
 python3 scripts/verify-macho-namespace.py --linker target/release/bald
 ```
 
@@ -469,10 +464,10 @@ The expansion harness runs the production expander from a single tagged span und
 
 [PathSpelling](../verification/aeneas/PathSpelling.lean) proves in Lean that the filename decoder returns the bytes of any encoded path. The Mach-O duplicate-removal harness then supplies every three-entry history of the native paths 80 and BF (hex). Its decoder model accepts only those two encodings and returns their exact bytes. Both bytes would produce the same replacement character under lossy UTF-8. Kani checked exact byte identity, first-occurrence order, entry count and total space reserved by the production backend. Duplicate warnings were disabled. All 31,560 checks and both coverage probes passed at bound eight. Inserting each new path at the front failed the first-occurrence assertion.
 
-A separate Mach-O writer harness covers every path length from zero through 16 and every byte string at those lengths, including all eight alignment cases. It compares the production reservation and writer against the expected command type, length, path offset, content, terminator and padding. It also checks sentinel bytes on each side of the command and the final write cursor. It selects an arbitrary output-byte index at unwind bound ten. All 31,601 checks and both coverage probes passed. Changing the writer's path-offset field from 12 to 16 failed the output-byte assertion.
+[MachoRpath](../verification/aeneas/MachoRpath.lean) covers the Mach-O writer for paths of any bytes whose command size fits 32 bits. `size_exact` gives the reserved size, and `rpath_exact` every byte of the command, the final write cursor and the unchanged bytes on each side. `rpath_reference` shows that the reference linker writes the same command. Mutations of the padding and the reservation are rejected.
 
 ```sh
-RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -Z stubbing -p bald-macho-core --harness rpath_reservation_and_writer_agree_at_every_byte_and_alignment
+scripts/check-crates-aeneas.py --format macho ~/aeneas macho-core
 ```
 
 In an uncommitted integration with main at `49cfdadb87`, 21 inventory, table-equivalence, operand-role and effect tests passed for the native and Wasm drivers.
@@ -523,7 +518,7 @@ The Kani harness starts with two parsed direct object inputs, one text and one c
 The original discrepancy was found with the reference linker. Kani independently rejected the previous resolver when the native object came first in a DLL link with an implicit output and enabled import library. The exact image-name assertion failed. Checking all five symbolic choices on that previous implementation exceeded the cloud host's memory, so the negative run fixes the five choices to that single case. The positive run on the correction keeps all five symbolic.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-pe-defaults --harness first_object_and_explicit_out_determine_pe_image_and_import_library_names
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-defaults
 cargo test --locked -p bald-args-pe-defaults
 python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald --native-operands-only
 ```
@@ -543,9 +538,9 @@ The existing PE resolver harness now checks the two fixture filenames against Ru
 The executable survey runs 440 producer cases with the named Bald driver, the automatic driver where an object supplies machine evidence, and pinned lld-link. It covers explicit output overriding definition names, implicit output, dotfiles, directory names with dots, raw filename bytes, PDB and map names, repeated and empty `/IMPLIB`, and `/NOIMPLIB` before and after an explicit library. It checks file locations, PE machine and DLL flags, the PDB signature, and that each requested map has content. In 260 cases it links a separate executable with pinned lld-link against the produced import archive and reads the exact DLL name and symbol from the consumer's PE import table. The definition-only cases run the named drivers. The 12 colliding-path cases check Bald's existing rejection before it writes files and pinned lld-link's choice to leave the image at the colliding path. Bald's previous production commit failed 168 of the 440 producer cases. On `4210753bbd` all producer and consumer checks passed.
 
 ```sh
-cargo kani --tests -p bald-args-pe --harness coff_side_output_replaces_only_the_last_dot_in_the_last_component
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe
 scripts/check-crates-aeneas.py --format pe ~/aeneas pe-definition-types
-cargo kani --tests -Z stubbing -p bald-args-pe-defaults --harness leading_dot_output_yields_the_lld_link_import_library
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-defaults
 cargo test --locked -p bald-args-pe-defaults
 python3 scripts/verify-pe-output-names.py --linker target/debug/bald
 ```
@@ -556,7 +551,7 @@ On `4210753bbd`, instruction counts measured only while the optimized production
 
 On x86-64, ELF links can produce a read/write stack, an executable stack, or no stack program header. The outcome depends on the driver, the order of `-z` keywords and the stack notes in the objects. The executable survey uses all 47 histories in its table (zero, one or two keywords and four three-keyword reversals) with 12 ordered input selections. Each object explicitly requests an executable stack, declares a non-executable stack, or lacks the note. The check reads the presence, flags and memory size of `PT_GNU_STACK` and checks the diagnostic text against the responsible inputs. GNU links name the first executable-note input in binutils and list all such inputs together in Bald's GNU mode. GNU's missing-note default depends on the binutils build. The survey probes it on the reference linker. Bald follows the upstream x86-64 default, and the Debian binutils 2.44 reference here disables it.
 
-Kani checks one transition in the production keyword-value handler from every prior combination of explicit permission, omission, conditional permission and optional 64-bit size. It then calls the ELF argument builder and checks all four fields handed to the backend. Explicit permission clears omission. A conditional request persists across explicit permission changes, defers a forced non-executable stack to the input notes, and preserves a forced executable stack. A size assignment preserves those choices. The proof uses both parsing modes, five literal keywords (`execstack`, `noexecstack`, `nognustack`, `execstack-if-needed`, and `stack-size=4096`) and executable output. The previous state is unrestricted, so the transition assertions compose across sequences of admitted keywords. The proof starts after recognition of the keyword. At unwind 24 Kani reported zero failures across 36,368 checks (2,061 unreachable) and reached all three coverage probes, without stubs. In a scratch build, deleting the builder's conditional override failed the handoff assertion for GNU `noexecstack` followed by `execstack-if-needed`.
+[LoaderFlags](../verification/aeneas/LoaderFlags.lean) covers any run of the `-z` words for the loader, over any earlier requests. [OptionSwitch](../verification/aeneas/OptionSwitch.lean) adds that explicit permission clears omission. A conditional request persists across explicit permission changes, defers a forced non-executable stack to the input notes, and preserves a forced executable stack. A size preserves those choices, and is refused exactly when it is not a number or when GNU ld would read a negative one. The theorems hold for any reader of numbers and start after recognition of the keyword. [Native tests](../crates/bald-args-parse-b/tests/loader_handoff.rs) check that the ELF argument builder hands the results to the backend.
 
 A separate test calls the production driver dispatcher 960 times. It checks the GNU and LLVM defaults, verifies that joined and separate forms leave the following positional input intact, and compares the state for admitted keywords with the verified value-handler transition. For an ignored keyword it checks the retained LLD warning or the GNU deferred diagnostic and the preservation of the preceding diagnostic and stack settings. It exhausts the two modes, five keywords, both spellings, all permission and omission combinations, and four previous size values (absent, zero, 4096 and the maximum 64-bit size).
 
@@ -565,7 +560,7 @@ When two different inputs requested an executable stack without permission, pinn
 The survey passed 5,724 links on that revision, covering both `-z KEYWORD` and `-zKEYWORD` for each nonempty history. Each GNU driver ran 1,116 cases. Pinned ld.lld, Bald as ld.lld and Bald's automatic driver each ran 1,164, including 48 combinations of error limit, warning suppression, fatal warnings, recovery and input order. The previous production commit failed 72 of the 96 diagnostic cases run against the named and automatic Bald drivers. Reference linking exposed this bug. These cases cover x86-64 executables. The partial-link checks below also cover x86-64 relocatable output. Other architectures and additional `-z` keywords remain open.
 
 ```sh
-RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -p bald-args-parse-b --harness stack_switches_preserve_precedence_through_the_elf_handoff
+scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-b
 cargo test --locked -p bald-args-parse-b --test stack_dispatch
 cargo test --locked -p bald --test elf_options lld_noinhibit_downgrades_executable_stack_with_counted_warning
 python3 scripts/verify-elf-stack-options.py --linker target/debug/bald
@@ -583,14 +578,12 @@ The partial output can convey a missing note, a non-executable note or an execut
 
 ### GNU input aggregation and warning attribution
 
-The Kani harness calls the production GNU stack aggregator for every prefix of zero to three objects. Each object independently has a missing, plain or executable stack note, may contain metadata only, and is either regular, just-symbols, COMMON storage or a linker-created COMDAT holder. The target machine ranges over every 16-bit value, the requested size over every 64-bit value, and the notes-only policy over both settings. It checks header presence, executable permission and which input to name against an independent scan of the admitted set. A positive size can create a header without input notes. An executable note on an excluded input cannot grant permission. When missing notes imply permission, GNU policy names the last qualifying input.
+[StackPolicy](../verification/aeneas/StackPolicy.lean) proves the production GNU stack aggregator for any number of inputs, every 16-bit machine value, every 64-bit stack size and both notes-only settings. Regular objects with a section table count. Just-symbols files, COMMON storage and linker-created COMDAT holders do not, so an executable note on one of them cannot grant permission. A positive size can create a header without input notes. When missing notes imply permission, GNU policy names the last qualifying input. The checker rejects three faults: naming the first such input, counting COMMON storage and forgetting a machine without executable stacks.
 
-Each object has one real section. The fixture calls production section classification and supplies a fixed thread-local hash seed for an unused archive lookup table. The runner sets checked bounds of two for scanning that section, four for scanning three inputs and 17 for other loops. Kani reported zero failures in 1,382 checks (17 unreachable) and reached all five coverage probes. Removing the production COMMON exclusion failed all three output assertions. Changing the scan to retain the first missing input previously failed the filename assertion.
-
-The native suite exercises 442,368 combinations and independently checks all 65,536 machine values. An earlier symbolic counterexample involving two COMMON inputs was specific to the proof fixture. With the same production code, oracle, symbolic inputs and bounds, placing the three objects in separate local variables passed. Restoring `array::map` followed by `each_ref` in that fixture reproduced failures in all three output assertions. The exact native regression also passed as a Kani proof with separate locals.
+The native suite exercises 442,368 combinations and independently checks all 65,536 machine values.
 
 ```sh
-python3 scripts/kani.py bald-elf-stack-policy
+scripts/check-crates-aeneas.py --format elf ~/aeneas elf-stack-policy
 cargo test --locked -p bald-elf-stack-policy
 ```
 
@@ -645,7 +638,7 @@ cargo bench --locked -p bald-wasm-features --bench collect -- 2048 4 sparse-last
 
 A reference link found that `-O2 --icf=none` folded two private functions in Bald while `-O2 -no_deduplicate` kept separate addresses. Pinned ld64.lld kept both symbols distinct with either spelling. A second reference check found that an earlier `--icf=safe_thunks` could still reject a valid x86-64 link after the user selected a different ICF mode. Bald now retains one ICF request through parsing and checks the architecture and issues its implementation warning only for the final thunk request. The existing optimization default when neither disable spelling is present is outside this comparison.
 
-The Mach-O Kani proof calls the production option handler with either disable spelling, all four prior ICF requests, any prior deduplication setting, any eight-bit optimization level, and either syntax mode. The handler must consume only the switch, disable both explicit and optimization-driven folding, clear a prior thunk request, and preserve the optimization level. It starts after argument recognition and ends before the writer. It traps unexpected diagnostic formatting and disables backtrace capture. With unwind 24, Kani reported zero failures in 37,698 checks (2,311 unreachable) and reached both coverage probes.
+In [MachoRequests](../verification/aeneas/MachoRequests.lean) either disable spelling, anywhere in a run of independent switches, turns off both explicit and optimization-driven folding and clears a prior thunk request. It leaves the optimization level alone. The theorem starts after argument recognition and ends before the writer.
 
 The Mach-O survey checks 108 links. It varies arm64 versus x86-64, the presence of `-O2`, and earlier all-fold or safe-thunk requests. The final switch is one of the two disable spellings or `--icf=all`. For every case, the reference, named Bald and explicitly selected Bald must produce the expected equality or inequality of the two private symbol addresses and leave no superseded thunk diagnostic.
 
@@ -654,8 +647,8 @@ The COFF survey checks 360 links for x86-64 executables and DLLs. It varies all 
 Kani checks the production PE functions that supply these two fields to the writer for all combinations of their boolean inputs, all three terminal-server settings and both image kinds. It checks seven optional-header bits, three file-header bits and the absence of any other bits in either contribution. It starts from resolved PE options, with the remaining fields held at their defaults. With unwind 12, all 422 checks passed (four unreachable) and both coverage probes were reached. Wiring the removable-media bit to the network setting failed the corresponding assertion.
 
 ```sh
-cargo kani --tests -p bald-pe-driver-lld-options --harness resolved_pe_options_select_only_their_documented_header_bits
-cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness explicit_icf_disable_overrides_every_prior_request
+scripts/check-crates-aeneas.py --format args ~/aeneas pe-driver-lld-options
+scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-macho
 cargo build --locked -p bald --bin bald
 python3 scripts/verify-native-fixed-aliases.py --bald target/debug/bald
 ```
@@ -676,7 +669,7 @@ Two driver harnesses compile the production `-z` handler directly. They start in
 
 On the pre-fix driver at `3e2c0c8461`, two concrete Kani runs began with both settings enabled and the target list `ForceBti, PacPlt, PauthReport`. The old warning was allowed to return so the assertions could inspect the resulting state. A final `nopac-plt` failed the PAC-flag assertion, and a final `nolrodata-after-bss` failed the layout-flag assertion. The fixed production handler passes the symbolic checks above. These counterexamples reproduce the two earlier reference-link findings.
 
-The loader-keyword Kani harness starts with arbitrary 64-bit values in each of the three flag words and either previous binding mode. For each of 14 keywords it checks the production LLD-ignore predicate against the GNU-only spelling set. For an accepted word it calls the real handler and checks the exact new bits and absence of a warning. This one-step property composes across arbitrary histories of accepted keywords. It checks that the resulting words and binding mode survive construction of the ELF arguments for executable, shared, PIE and relocatable outputs. The full parser assigns the driver's `ld_lld` field after the ELF argument builder returns. An early version of the harness incorrectly expected that assignment inside the builder. The public-parser test checks the final field. The executable survey exercises actual warning dispatch. Kani passed 36,654 checks (2,084 unreachable) at unwind 32 and reached both coverage probes.
+[LoaderFlags](../verification/aeneas/LoaderFlags.lean) also covers the loader keywords that set flags, with arbitrary earlier values in each of the three flag words. After any run of them the flag words hold the earlier bits and the ABI value of each keyword. The last of `unique` and `nounique` counts. [OptionSwitch](../verification/aeneas/OptionSwitch.lean) says the same of `now` and `lazy`. Another theorem checks the production LLD-ignore predicate against the GNU-only spellings. The full parser assigns the driver's `ld_lld` field after the ELF argument builder returns, and the public-parser test checks that field. The executable survey exercises actual warning dispatch.
 
 The [DynamicFlags](../verification/aeneas/DynamicFlags.lean) proof covers `configure_dynamic_flags` for all 23 ELF architectures, including AMDGPU and x32, both driver policies, symbolic and immediate binding, shared/PIE bits and any request bits. The global offset table has any number of entries. The theorem gives both words exactly: the immediate-binding bits in `DT_FLAGS` and `DT_FLAGS_1`, PIE, GNU's DSO-only flags, every unrelated bit and the target-specific static-TLS flag. It includes the shortcut for a table of addresses only, and takes from the table whether that shortcut applies. Dropping library-only flags from a GNU shared library is one of the edits that the proof rejects.
 
@@ -686,7 +679,7 @@ The survey passed 2,621 link invocations, including 1,041 GNU loader-flag cases,
 python3 scripts/check-elf-z-pairs.py "$llvm_source/lld/ELF/Driver.cpp"
 cargo test --locked -p bald-args --test elf_z_pairs
 cargo test --locked -p bald-args --test arguments -- last_wins
-cargo kani --tests -Z stubbing -p bald-args-parse-b --harness a_loader_keyword_changes_only_its_requested_bits
+scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-b
 python3 scripts/check-crates-aeneas.py /path/to/aeneas layout-dyn-init
 python3 scripts/verify-elf-loader-flags.py --bald target/debug/bald
 ```
@@ -715,12 +708,12 @@ The first reference mismatch came from `--major-os-version=12 --subsystem=window
 
 The parser proof starts from the state produced by a full subsystem name with any two 16-bit version components. A second name is bare, has major 8, or has version 8.3. A standalone major OS, major subsystem or minor subsystem component of 12 can precede or follow the name, or be absent. Kani runs the production numeric parser, colon splitter, setters and MinGW finalization. It checks the winning name, both subsystem components and the OS version. The name lookup accepts only the literal console name and returns its known ID. Unexpected warnings, error formatting and default output derivation fail the proof. At unwind 32, all 3,055 checks passed (121 unreachable) and both coverage probes were reached. The link survey exercises the actual lookup, argument dispatch and forwarding. Malformed operands and histories with arbitrary numbers of switches are outside this parser proof.
 
-A second proof assigns seven independent 16-bit values to the OS, image and subsystem version pairs and the subsystem ID. It runs the production header builder and writer for x86 PE32 and x86-64 PE32+, with both native and GNU layouts. It follows the DOS header pointer and checks image magic and the seven fields at their specified offsets. The fixture uses a 512-byte buffer, empty section lists and no custom DOS stub. The proof uses unwind 8. All 1,576 checks passed (36 unreachable), and the coverage probe was reached. A scratch writer that stored the subsystem minor in the image-minor slot failed exactly the assertion at offset 46. The existing protection and relocation header proof also passed all 1,630 checks with both coverage probes reached.
+[HeaderWrites](../verification/aeneas/HeaderWrites.lean) proves in Lean that the OS, image and subsystem version pairs and the subsystem ID reach their seven fields.
 
 ```sh
 cargo test --locked -p bald-args --test arguments -- next_batch50_pe pe_numeric_policies mingw_forwarded
-cargo kani --tests -Z stubbing -p bald-args-pe-options --harness mingw_version_components_survive_a_later_subsystem_name
-cargo kani --tests -Z stubbing -p bald-pe-write-headers
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-values
+scripts/check-crates-aeneas.py --format pe ~/aeneas pe-write-headers
 python3 scripts/verify-pe-version-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
 
@@ -740,16 +733,14 @@ Two GNU definition files can also produce different results in the image and in 
 
 [ModuleSizes](../verification/aeneas/ModuleSizes.lean) proves both rules in Lean: overriding any command-line sizes with any definition under either driver policy, and merging any two definition files, with every field that they have. It checks the declared and effective sizes separately.
 
-The writer harness runs the production header builder and writer on x86 PE32 and x86-64 PE32+, with GNU and native header layouts. It follows the DOS pointer and reads four consecutive fields at offset 72 from the optional header. The four values range independently over the full width of each format. The fixture uses a 512-byte image, no sections or custom DOS stub, and unwind six. All 1,806 checks passed (40 unreachable), with both probes reached.
+[HeaderWrites](../verification/aeneas/HeaderWrites.lean) proves in Lean that the four sizes reach their fields, 32 bits wide in PE32 and 64 bits in PE32+.
 
-The width validator proof uses all four arbitrary 64-bit values, valid fixed alignments, and empty input lists. It calls production validation for i386, x86-64 and ARM64. An out-of-range i386 request must reach the invalid-invocation constructor, and every in-range i386 or 64-bit-machine request must return success. The constructor stub checks the rejection condition and ends that path. Exact diagnostic text, return status and output suppression are covered by the executable survey. Modeling the complete error object exceeded the available memory. At unwind eight, 31,989 checks passed (2,013 unreachable) and all three probes were reached.
+[HeaderWidths](../verification/aeneas/HeaderWidths.lean) proves in Lean that the validator refuses the first of the four sizes that needs more than 32 bits, and only for i386. Exact diagnostic text, return status and output suppression are covered by the executable survey.
 
 The executable survey compares 1,344 results against pinned lld-link, pinned LLVM MinGW and GNU ld 2.44. It covers both widths, named and automatic COFF and GNU PE selection, and named and explicit LLVM MinGW selection. It crosses repeated options with up to three definition files, checks the inventory spellings, and compares the four fields as well as GNU's emitted size statements. Another 192 cases enumerate all 16 combinations of oversized fields. The references retain the low 32 bits on PE32. Bald's established validation rejects an oversized value, names the first offending field in reserve/commit and stack/heap order, and leaves no output. PE32+ retains all bits.
 
 ```sh
-scripts/check-crates-aeneas.py --format pe ~/aeneas pe-definition-types
-cargo kani --tests -Z stubbing -p bald-pe-write-validate --harness only_pe32_rejects_a_stack_or_heap_size_that_exceeds_its_field
-cargo kani --tests -Z stubbing -p bald-pe-write-headers --harness stack_and_heap_sizes_reach_the_four_width_specific_header_fields
+scripts/check-crates-aeneas.py --format pe ~/aeneas pe-definition-types pe-write-validate pe-write-headers
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
 
@@ -769,7 +760,7 @@ The 352 additional executable comparisons check overwritten and winning malforme
 
 ```sh
 cargo test --locked -p bald-args --test arguments -- pe_numeric_policies
-cargo kani --tests -Z stubbing -p bald-args-state --harness only_the_winning_stack_and_heap_errors_reach_llvm_diagnostics
+scripts/check-crates-aeneas.py --format args ~/aeneas args-state
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
 
@@ -790,8 +781,7 @@ The public parser regression exercises the original command and recovery by late
 The Kani harness calls the production diagnostic selector with both conflict kinds, independent stack and heap error presence, either driver hint and every 64-bit error-limit value. It checks whether a second diagnostic is present, the winning operand, and each byte of the selected literal or hint. The numeric error payloads are two distinct fixtures. Error destruction and host backtraces are stubbed. The executable comparisons exercise formatting and delivery to stderr. A separate finalizer harness checks which conflict wins when both relocation and ordering requests are incompatible. Changing the truncation condition from `limit == 1` to `limit <= 1` failed the diagnostic assertion for an unlimited invocation.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-pe-conflicts --harness coff_size_errors_respect_conflict_priority_and_the_selected_driver_limit
-cargo kani --tests -Z stubbing -p bald-args-pe-options --harness relocation_conflict_precedes_incompatible_ordering_requests
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-conflicts
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald
 ```
 
@@ -810,9 +800,8 @@ The executable suite adds 992 comparisons on x86 and x86-64, with two Bald route
 Two forwarding harnesses call the production MinGW translator. For both separate spellings, a three-byte operand starts with either option prefix, followed by a question mark and any nonzero ASCII byte. For the joined spellings, the embedded operands are fixed dash and slash fixtures and the next word can be an input or another option. Each harness checks operand consumption, the `MingwAction::Xlink` variant, the word length and an arbitrary byte position. The fixture preselects the diagnostic name and treats string formatting as unreachable. Changing the translator to rewrite a leading dash to a slash failed the byte-position assertion. The 256 forwarding comparisons exercise all four inventory spellings with direct and response-file operands. They cover a malformed option whose literal spelling appears in the diagnostic, valid limits that change the following error report, and an unknown dash option which emits a warning and permits a successful link.
 
 ```sh
-cargo kani --tests -p bald-args-parser --harness only_owned_error_limits_replace_the_winning_value_and_error
-cargo kani --tests -Z stubbing -p bald-args-pe-compat --harness mingw_xlink_forwards_the_selected_operand_verbatim --harness mingw_joined_xlink_leaves_the_following_word_unclaimed
-cargo kani --tests -Z stubbing -p bald-args-last-wins --harness forwarded_assignment_only_replaces_a_translated_base_when_claimed_and_matching
+scripts/check-aeneas.sh ~/aeneas --cli
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-compat
 cargo test --locked -p bald-args --test arguments -- pe_numeric_policies
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald
 ```
@@ -824,18 +813,18 @@ The optimized public parser was measured separately over 100 parses per process 
 
 ### Mach-O dylib-version replacement
 
-On arm64, `-dylib -current_version bad -dylib_current_version 4.5` produced an image with current version `0x00040500` in pinned ld64.lld. Bald at `8c23f08fa2` stopped at the superseded operand. The compatibility field had the same bug. The Mach-O option handler now consumes each operand immediately and borrows its value until the winners are known. A later spelling replaces only its own field. ld64 reports compatibility before current if both winners are invalid, even when their flags occur in the opposite order. An invalid namespace treatment takes priority over either. Bundles and executables diagnose dylib-only flags before interpreting their numeric text. A standalone `-help` bypasses version validation. The same word in operand position counts as a version. A missing final operand takes priority over earlier values. If help was requested, ld64 still writes the missing-argument diagnostic and exits successfully after printing help.
+On arm64, `-dylib -current_version bad -dylib_current_version 4.5` produced an image with current version `0x00040500` in pinned ld64.lld. Bald at `8c23f08fa2` stopped at the superseded operand. The compatibility field had the same bug. The Mach-O option handler now consumes each operand immediately and borrows its value until the winners are known. A later spelling replaces only its own field. ld64 reports compatibility before current if both winners are invalid, even when their flags occur in the opposite order. An invalid namespace treatment takes priority over either. Bundles and executables check the numbers and otherwise ignore the flags, as Apple's ld does (ld64.lld refuses them; the surveys check Bald alone there). A standalone `-help` bypasses version validation. The same word in operand position counts as a version. A missing final operand takes priority over earlier values. If help was requested, ld64 still writes the missing-argument diagnostic and exits successfully after printing help.
 
 The executable survey makes 868 comparisons against pinned ld64.lld, using named and automatic Bald on arm64 and x86-64. It reads both words from the emitted `LC_ID_DYLIB`, compares ordered error text and exit status, and checks help for the Mach-O deployment option. The four version spellings come from the inventory. Histories include independent fields, same-field aliases, zero and the largest packed version, sparse components, signs and component overflow, output-kind changes, help on either side of a malformed winner and a conflicting namespace treatment. The link matrix supplies `-arch` and `-platform_version`. Four additional help comparisons use the output kind alone to select Mach-O. The survey includes each missing-operand spelling both with and without help. It checks the diagnostic severity on successful help invocations as well as on failures.
 
 With a configured target, these diagnostics follow the version and namespace ordering above. The following section covers missing deployment targets.
 
-The history harness selects each field and alias independently for two consecutive version options. The first value can be malformed or `1.2.3`, and the second is `4.5`. It verifies which word each option consumes, success or failure, and both numeric fields on success. A missing-operand harness starts with an existing current version and distinguishes a missing value from an explicitly empty one for all four spellings. A help harness follows `-help` as a switch and as a consumed operand, including the word after it. The numeric summary used by the history and missing-operand harnesses has five inputs. A fourth harness checks each result against the production numeric parser. Diagnostic text, host backtraces and destruction of numeric errors are outside these harnesses. Executable comparisons check the delivered messages.
+[DylibVersions](../verification/aeneas/DylibVersions.lean) covers any number of version options in any spelling. An option takes the next word, whatever it is, and each field keeps its last request. Without a following word the option itself is remembered, and nothing after it counts. The theorems hold for any reader of version numbers. In [MachoRequests](../verification/aeneas/MachoRequests.lean), `-help` is a request for the help text once the command is known to be ld64's. Executable comparisons check the delivered messages.
 
-Changing the production collector to retain the first occurrence with `get_or_insert` instead of replacing the winner failed the assertions for link acceptance, current version and compatibility version. Both recovery and independent rejection were reachable in the unmodified history proof. The existing backend proof of namespace, version and export-list diagnostic priority also passed on the same revision. On the unchanged Mach-O option handler from `8c23f08fa2`, a separate Kani run chained `-current_version bad` and `-dylib_current_version 4.5` using ordinary error propagation. It failed the assertion that the pair succeeds and produces `0x00040500`. That replay used the independently checked numeric summary, disabled host backtraces and ignored diagnostic text and error context. The reference comparison originally identified the mismatch.
+In the earlier Kani proof, changing the production collector to retain the first occurrence with `get_or_insert` instead of replacing the winner failed the assertions for link acceptance, current version and compatibility version. On the unchanged Mach-O option handler from `8c23f08fa2`, a separate Kani run chained `-current_version bad` and `-dylib_current_version 4.5` using ordinary error propagation. It failed the assertion that the pair succeeds and produces `0x00040500`. That replay used the independently checked numeric summary, disabled host backtraces and ignored diagnostic text and error context. The reference comparison originally identified the mismatch.
 
 ```sh
-cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-parse-macho --harness dylib_version_aliases_replace_only_their_own_field_before_validation --harness only_a_missing_operand_discards_the_previous_version_requests --harness macho_help_is_scheduled_only_when_it_is_a_separate_option --harness numeric_summary_agrees_for_every_dylib_version_fixture
+scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-macho
 cargo test --locked -p bald-args --test arguments -- last_wins
 python3 scripts/verify-macho-platform-versions.py --linker target/debug/bald
 ```
@@ -846,16 +835,16 @@ On successful one-object links with stripped development binaries, the same revi
 
 ### Mach-O deployment target and diagnostic order
 
-With `-arch arm64 -dylib -current_version -help` and no platform, pinned ld64.lld reported `must specify -platform_version`. Bald at `1548ac1b59` reported the malformed version. Both failed, even with a valid object on the command line. A standalone help request succeeds. A flag at the end with no operand reports the arity error first. In an ordinary final link, the missing target then precedes namespace and dylib identity validation. The same backend check applies before cache replay when the input file selects Mach-O.
+With `-arch arm64 -dylib -current_version -help` and no platform, pinned ld64.lld reported `must specify -platform_version`. Bald at `1548ac1b59` reported the malformed version. Both failed, even with a valid object on the command line. A standalone help request succeeds. A flag at the end with no operand reports the arity error first. Next, a missing target precedes a malformed version. With valid versions, a Mach-O frontend takes a missing platform from the first loose object that states one, as Apple's ld does, and only a link without such an object reports it; the survey then compares with a reference link that states the platform. The same backend check applies before cache replay when the input file selects Mach-O.
 
 The original discrepancy came from the reference comparison. A bounded Kani replay against the previous collector failed the diagnostic assertion when the platform was absent. Moving namespace validation ahead of the platform check in the fixed collector also failed that assertion.
 
-The Kani harness selects the driver/architecture marker and the output-kind marker independently, either namespace treatment (default or suppress), presence of a successful platform assignment, and a final or relocatable output. It feeds a malformed operand through one of the four dylib-version spellings. It checks whether the actual error is the missing-platform diagnostic and whether the backend requires an explicit target. The numeric fixture has a separate proof. The formatter stub discards dynamically formatted messages, so executable comparisons check their text and order. The proof does not cover an arbitrary sequence of malformed architecture or deployment operands.
+[DylibVersions](../verification/aeneas/DylibVersions.lean) states which refusal a link reports for any options and any reader of version numbers: a missing deployment target first, then the namespace, then the versions. Executable comparisons check the text and order. The theorem does not cover malformed architecture or deployment operands.
 
-The 192 reference comparisons use arm64 and x86-64, dylibs and bundles, named and automatic dispatch, and both empty and populated input lists when the platform is absent. It compares exit status, help, ordered diagnostics and the CPU and file type of an emitted image. The one reference-only diagnostic accepted is the trailing `missing or unsupported -arch <arch>` that pinned ld64.lld prints immediately after a missing platform, even for either supported CPU. Twelve additional Bald links inspect both header fields for inferred CPU, legacy deployment syntax and a partial link with neither target selector. Eight invocations with no target or output selectors check that a missing target takes priority over a namespace conflict or a valid dylib-only value. The input-selected cases below extend this comparison to automatic invocations with a malformed winning version.
+The 180 reference comparisons use arm64 and x86-64, dylibs and bundles, named and automatic dispatch, and both empty and populated input lists when the platform is absent. It compares exit status, help, ordered diagnostics and the CPU and file type of an emitted image. Bundles whose only error is a dylib version are left to the dylib-version survey, because Bald ignores valid versions there. The one reference-only diagnostic accepted is the trailing `missing or unsupported -arch <arch>` that pinned ld64.lld prints immediately after a missing platform, even for either supported CPU. Twelve additional Bald links inspect both header fields for inferred CPU, legacy deployment syntax and a partial link with neither target selector. Eight invocations with no target or output selectors check that the named driver takes the object's platform and then reports a namespace conflict or a missing libSystem, while the automatic one reports the missing platform. The input-selected cases below extend this comparison to automatic invocations with a malformed winning version.
 
 ```sh
-cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-parse-macho --harness absent_platform_precedes_a_malformed_dylib_version
+scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-macho
 python3 scripts/verify-macho-platform-versions.py --linker target/debug/bald
 ```
 
@@ -865,13 +854,13 @@ On `d82e50df2d` versus `1548ac1b59`, eleven optimized public-parser workloads ra
 
 One parser proof starts with arbitrary prior settings for application-extension safety, marking the output dylib as dead-strippable, and stripping unused input dylibs. It applies each of the four switches to the production handler. Each switch updates its own setting and leaves the following library name for positional processing.
 
-The planner proof calls the production `strip` operation on two libraries with different use rows. The second library is live. The first may be unused, dead-strippable, autolinked, explicitly needed or re-exported, independently of the consumer’s global strip setting. The assertions check the number and order of surviving libraries and alignment with the surviving use rows. The fixture has ordinary install names, empty weak exports and an empty import-ordinal map. Weak-symbol transfer and renumbering entries in a populated map remain outside its bounds. Removing the explicit re-export exemption from the production planner made the library-count assertion fail. Both coverage probes were reachable in the unmodified proof.
+[MachoDylibKeep](../verification/aeneas/MachoDylibKeep.lean) proves the parts of the planner’s `strip` for any number of libraries. `drops_exact`: an unused library goes if stripping is on for it or it was autolinked, unless it is explicitly needed or re-exported. `keep_exact`: the others stay in order, and so do their use rows. `renumber_exact` and `aligned`: each new ordinal leads to the library that had the old one. The exemption of the system library, the transfer of weak exports and the update of the import map are plain code around these functions and have native tests only. Removing the re-export exemption is a rejected mutation.
 
 The arm64 survey builds 12 providers with every combination of `MH_APP_EXTENSION_SAFE` and `MH_DEAD_STRIPPABLE_DYLIB` in pinned ld64.lld, named Bald and automatic Bald. All three linkers consume each provider across 576 bundle and dylib links. Consumer objects either reference the provider’s symbol or have no import. The program checks the consumer’s safety bit, the exact unsafe-library warning, and the ordered load commands and install names after both orders of the safety options. The fixture sets the install name to the provider’s path. With a different install name, pinned ld64.lld names the input path in the warning and Bald names the install name. Another 144 links check explicit dependencies. All three drivers retain a needed library. When stripping is enabled or the provider is marked dead-strippable, pinned ld64.lld drops an unused re-export. Bald honors the explicit re-export with `LC_REEXPORT_DYLIB`. Six additional consumer links distinguish the special install name `/usr/lib/libSystem.B.dylib` from the one-byte variant `/usr/lib/libSystem.C.dylib`. Bald retains the exact system library for its initializers. Pinned ld64.lld drops both unused providers in this fixture.
 
 ```sh
-cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-parse-macho --harness dylib_safety_and_retention_switches_preserve_independent_requests
-cargo kani --tests -p bald-macho-dylib-plan --harness unused_dylib_removal_keeps_explicit_dependencies_and_aligned_use_rows
+scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-macho
+scripts/check-crates-aeneas.py --format macho ~/aeneas macho-dylib-plan
 python3 scripts/verify-macho-platform-versions.py --linker target/debug/bald
 ```
 
@@ -879,12 +868,12 @@ python3 scripts/verify-macho-platform-versions.py --linker target/debug/bald
 
 On production parent `d82e50df2d`, passing an arm64 Mach-O object and `-current_version bad` to the automatic driver reported a malformed version. Pinned ld64.lld and the named Bald driver both diagnosed the missing deployment target first. A second executable comparison found that remapping a Wasm object to a Mach-O object could still send the error to the Wasm driver because the retry probed the original path. The native parser now consults the parsed positional inputs and remaps on a version error, and passes recognized format evidence to diagnostic dispatch. Successful parses and parser-only callers skip this file probe.
 
-The executable survey checks 224 ordered diagnostic comparisons for all four version spellings against pinned ld64.lld. Inputs include loose objects, archives, mixed formats, remapped files and a framework request. The only normalized reference line is the exact trailing unsupported-arm64 message described above. Sixty further controls cover other formats, missing or opaque inputs, partial links, explicit COFF machine selection, binary data and Wasm dispatch. Four successful ELF links replace a malformed version with a valid winner and inspect the relocatable x86-64 ELF header.
+The executable survey checks 224 ordered diagnostic comparisons for all four version spellings against pinned ld64.lld, with its refusal of versions outside dylibs replaced by Bald's malformed-version error. Inputs include loose objects, archives, mixed formats, remapped files and a framework request. The only normalized reference line is the exact trailing unsupported-arm64 message described above. Sixty further controls cover other formats, missing or opaque inputs, partial links, explicit COFF machine selection, binary data and Wasm dispatch. Four successful ELF links replace a malformed version with a valid winner and inspect the relocatable x86-64 ELF header.
 
-The Kani fixture supplies one version operand and one positional file. It ranges over a valid and malformed winner, parser-only and linking callers, automatic or any of the four fixed frontends, native and ELF option grammars, and five detector answers (ELF, COFF, Mach-O, Wasm or unknown). The unwind bound is 32. The fixture implements the format callback, checks the positional file and rejects calls on successful parses and already selected routes. The numeric fixtures have a separate proof. Formatting, backtrace capture and error destruction are modeled. Filtering Wasm out of recognized formats made Kani fail the assertion on the published frontend. Executable comparisons check the real reader, COFF machine selection, remap application, Wasm retry and exact messages. Valid versions on an input-selected Mach-O partial link still reach the backend’s output-kind check. Proof coverage for arbitrary mixed option histories remains open.
+The last theorem of [DylibVersions](../verification/aeneas/DylibVersions.lean) covers a rejected version when the inputs choose the format. It holds for any detector: the caller learns the format that the detector found, and a Mach-O answer repeats the checks as for a Mach-O link. A format that is already known, or an explicit driver, never asks the detector. Executable comparisons check the real reader, COFF machine selection, remap application, Wasm retry and exact messages.
 
 ```sh
-cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-parse-macho --harness version_failures_preserve_the_recognized_format_for_diagnostic_dispatch
+scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-macho
 python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald
 ```
 
@@ -902,11 +891,11 @@ python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 
 Reference links against production parent `0b98fd12a5` exposed two differences. With `-dT missing.ld -dT valid.ld`, Bald’s LLD personality linked successfully. Pinned ld.lld reported the missing first file, even though it ignored malformed *contents* in a readable first file. GNU ld.bfd 2.44 discarded the earlier default in both cases. The second difference involved a single `ENTRY(late) SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;` script. Bald’s GNU driver chose `late`. GNU’s built-in entry won in the reference ELF header. An explicit CLI entry won on both drivers.
 
-The default-script harness runs the production collection and finalization code. Its history has two defaults and an optional explicit script between them. It varies the driver, presence of the earlier file, whether the explicit script replaced the layout, and an optional help or version request. The winner is readable. Stubs for checking readability and interpreting a script record the path and operation in order. The proof checks the result, the complete trace and a second finalization with no pending scripts. The default-script proof failed on the parent both for accepting the missing file and for skipping its readability check. The entry harness supplies one named insertion, an explicit script entry, optional replacement of the built-in layout and an optional CLI entry. It checks the resolved name and its source. The diagnostic aggregation stub asserts that the bounded history has just one error. The unwind bounds are four and eight respectively.
+[ScriptHistory](../verification/aeneas/ScriptHistory.lean) proves in Lean which default script wins on any command line, and that LLD keeps the earlier ones in order. A plain test then takes every combination of driver, explicit script, missing files and information request through `apply` and `finish_default` with real scripts. It checks which files are reported unreadable, in what order, and that only the winner is interpreted. On the parent, the original proof failed both for accepting the missing file and for skipping its readability check.
 
 The executable survey adds 55 paired invocations per driver. The universal binary also runs the LLD cases with an x86-64 ELF input. A separate Wasm object with the same driver name and neutral relocatable-link flags checks that the selected executable supports automatic dispatch. Two default files independently exist, contain invalid commands or are missing. A readable explicit script can precede, separate or follow them. The checks compare exit status, output presence and the ordered names in diagnostics. Successful links match `e_entry` against five distinct symbols. Controls use a late search directory, help and version requests and an augmenting script with and without a CLI entry. This evidence covers x86-64, three default-script spellings and the tested explicit-script forms.
 
-The mixed-script cases exposed a third discrepancy. When an explicit insertion after `.text` was combined with a directive-only replacement, Bald accepted an orphan `.text` as an anchor. GNU reported `.text not found for insert`. The production command adapter now schedules retained named insertions for resolution as soon as a script replaces the built-in layout. Two transition harnesses use an unwind bound of three. Each calls the production command adapter with one more insertion or directive-only replacement, from each combination of a previous replacement and zero or one prior named insertion. They compare the number, order, names and directions of retained anchors and the flag that schedules resolution. The prior insertion direction and inspected name byte are symbolic. The fixture has no CLI symbol definitions or output commands. Stubs check those preconditions at the symbol-order and section-index boundaries. Removing the scheduling assignment reproduced the missing-resolution failure on the transition from one named insertion to a directive-only replacement. Twelve paired invocations per driver exercise order and script type. The success cases check the entry symbol, and the rejection cases check the actual anchor name. General layout semantics, nested includes, and the ordering of independently malformed explicit and default scripts remain open.
+The mixed-script cases exposed a third discrepancy. When an explicit insertion after `.text` was combined with a directive-only replacement, Bald accepted an orphan `.text` as an anchor. GNU reported `.text not found for insert`. The production command adapter now schedules retained named insertions for resolution as soon as a script replaces the built-in layout. The same Lean module proves for any scripts in any order that, once one of them replaces the layout, exactly the insertions that name a section remain and wait for it. A plain test runs every history of up to three real scripts. Twelve paired invocations per driver exercise order and script type. The success cases check the entry symbol, and the rejection cases check the actual anchor name. General layout semantics, nested includes, and the ordering of independently malformed explicit and default scripts remain open.
 
 On x86-64 Linux, three alternating Callgrind pairs compared production commit `860f2d63d4` with its parent `0b98fd12a5`. The parser executable used a release build and ran 100 parses per process. The whole-link executable used the stripped development build, one thread and one small ELF object. Each pair ran on the same CPU. The repeated LLD default now reads an additional file. These are median guest instruction counts, including process startup. Bare-metal latency was not measured.
 
@@ -920,9 +909,8 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `8
 | LLD explicit layout | −0.478% | +0.123% |
 
 ```sh
-cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-script-command --harness superseded_default_scripts_are_checked_by_lld_and_only_the_winner_is_interpreted
-cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-script-command --harness directive_only_replacements_require_resolution_of_retained_gnu_insert_anchors --harness a_named_gnu_insertion_uses_anchors_from_the_selected_layout
-cargo kani --tests -Z stubbing -p bald-args-state --harness an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it
+cargo test --locked -p bald-args-script-command
+scripts/check-crates-aeneas.py --format args ~/aeneas args-state
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 
@@ -951,8 +939,8 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `3
 | Rejected executable with both options | +0.013% | −3.389% |
 
 ```sh
-scripts/check-crates-aeneas.py --format args ~/aeneas args-output-mode
-python3 scripts/kani.py bald-layout-dyn-strings
+scripts/check-aeneas.sh ~/aeneas --cli
+scripts/check-crates-aeneas.py --format elf ~/aeneas layout-dyn-strings
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 
@@ -1031,11 +1019,11 @@ On production parent `18cef5e413`, an ELF LLD invocation with `-w entry.o absent
 
 An executable check of the new routing exposed a second problem. An automatically selected Mach-O or PE backend could remove a previous image before writing any output. The runtime had cleared the ELF LLD defaults after recognizing the object and then applied GNU ld’s failed-output cleanup. Production commit `f7501e1026` keeps that cleanup out of the input-selected PE and Mach-O paths. Explicit GNU ld behavior has a separate executable control.
 
-- **Error reporting.** The Kani harness supplies eight ordered success or failure results and any machine-sized limit to the production reporter. It checks the exact visible prefix, error identity, callback order, presence of the truncation notice and the number of results the reporter consumes. Zero is unlimited. A positive limit exactly equal to the number of failures preserves the last original error. Only a further failure warrants a notice. The unwind bound is ten. The proof begins after input expansion and makes no bound on the work already done to read files.
+- **Error reporting.** [InputErrors](../verification/aeneas/InputErrors.lean) proves in Lean, for any number of results and any limit, the exact sequence of reported errors, the error that ends the link and whether it carries the truncation notice. Zero is unlimited. A positive limit exactly equal to the number of failures preserves the last original error. Only a further failure warrants a notice, and no result after it is consumed. The proof begins after input expansion and makes no bound on the work already done to read files.
 - **Driver selection.** The second harness calls the production detector with two unreadable files and one representative ELF, COFF, Mach-O or Wasm object, in each possible object position. It varies the LLD and open-target settings and whether the object is binary payload. It checks the selected format, the presence of ELF architecture evidence, the first unresolved path and the number of headers read. It models header I/O, uses the real header classifier and runs below the parallel header threshold. The unwind bound is twelve. All three coverage probes in each harness were reached.
 - **Real links.** Seventy invocations each on pinned LLVM LLD 23.1.5, named Bald and automatic Bald compare ordered stderr lines, exit status, stdout and preservation of an older image. The cases move the valid object between missing files and a missing library, vary warning suppression or promotion, repeat the error limit, and exercise two-thread runs with 15 through 21 missing files at selected boundaries. Twelve additional invocations identify the selected backend using four distinct diagnostic sequences. Six controls check previous-output behavior across the four pinned LLD drivers, system GNU ld and Bald’s GNU personality.
 
-Disabling the finite-budget cutoff in a temporary mutation failed the Kani assertion that the terminal result identifies the last visible error before the notice. The production run passed all assertions and reached the exact-budget and truncated cases. The reference survey on the parent also failed on the hidden errors under `-w`.
+The reference survey on the parent also failed on the hidden errors under `-w`.
 
 Three alternating Callgrind pairs compared stripped, no-LTO development builds of `18cef5e413` and `f7501e1026` at the same path on one CPU, with one thread, no fork and incremental linking disabled. The counts include startup.
 
@@ -1050,10 +1038,10 @@ Three alternating Callgrind pairs compared stripped, no-LTO development builds o
 
 The two error paths do more work. They reach the ELF reader, which can report both ordered failures or prove truncation by observing the second one. These measurements are guest instruction counts on small fixtures. Bare-metal elapsed time remains unmeasured.
 
-A separate phase-ordering gap remains. With `-r -pie absent.o`, pinned LLD reports the missing file and Bald reports the incompatible output modes. The bounded reporting proof starts after the inputs reach the ELF reader. It does not prove that every rejected CLI invocation reaches that reader.
+A separate phase-ordering gap remains. With `-r -pie absent.o`, pinned LLD reports the missing file and Bald reports the incompatible output modes. The reporting proof starts after the inputs reach the ELF reader. It does not prove that every rejected CLI invocation reaches that reader.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix
+scripts/check-crates-aeneas.py --format args ~/aeneas args-diagnostics
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald
 ```
@@ -1080,7 +1068,7 @@ Before the fix (`f7501e1026`), pinned LLD passed 84/84 cases. Named Bald and aut
 
 At production commit `4ed737bb28`, the ELF reader opens ordinary files, libraries and positional scripts for commands rejected by these output-mode checks. It replays script search directories and reports symbol-only inputs at their command-line positions. An invalid final format enters the same error budget ahead of those inputs. A mode conflict is reported only if input reading succeeds. This happens before symbol resolution and output creation. A long version request prints the banner and stops before reading inputs. With a positional input, a short version request prints the banner and continues to the read.
 
-The Kani harness calls the diagnostic policy that the driver uses. It covers all ten interleavings of two ordinary input results and three symbol-donor results, any success or failure at each position, both diagnostic phases and any `usize` error limit. The oracle walks the original argument positions to check every emitted error, the returned error and the truncation notice. The unwind bound is nine. All 637 Kani checks passed or were unreachable, and all three reachability checks passed. Changing the donor comparison from `at <= position` to `at < position` failed the assertion comparing the emitted error with its expected argument position. The property begins with input-read outcomes. Filesystem lookup, object parsing, and histories longer than the stated bound are outside this proof.
+The same Lean module proves the order for a rejected option: any inputs and donors in any argv order, both diagnostic phases and any error limit. The specification walks the original arguments. A mutation of the donor comparison from `at <= position` to `at < position` breaks it. The property begins with input-read outcomes. Filesystem lookup and object parsing are outside this proof.
 
 The executable check grew to 180 cases per driver. It also covers shared/PIE conflicts, relocatable output with shared output, ICF, GDB index or exported symbols, tied donor positions, sysroot-relative and positional script library searches, and short version, long version and help requests. Pinned LLVM 23.1.5, named Bald and automatic Bald each passed 180/180. Every case checks the status, stdout, ordered diagnostics and the bytes of a pre-existing output. The malformed-script comparison requires the filename and offending directive, allowing each linker's own wording.
 
@@ -1153,7 +1141,7 @@ The surveys passed 2,556 COFF and MinGW links and 184 ELF report links, includin
 Across 22 optimized small-link fixtures, three alternating Callgrind pairs per fixture compared the parent production binary with both fixes. The output bytes matched in every pair. Median instructions changed by −0.3663% for the disabled ELF file report, −0.0335% for the active file report, −0.0228% for an ordinary COFF entry, +0.0158% for a named entry following omission, and +0.0428% for repeated COFF entry and omission. The full range was −0.3663% to +0.0428%. Both builds used the same compiler and release settings with default features and LTO disabled. These measurements include process startup and do not measure large-link elapsed time.
 
 ```sh
-cargo kani --tests -p bald-args-pe --harness every_coff_entry_transition_preserves_the_winning_name_and_omission_rule
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe
 scripts/check-crates-aeneas.py --format args ~/aeneas args-common
 python3 scripts/verify-coff-entry-resolution.py --linker target/release/bald
 python3 scripts/verify-elf-gc-report.py --linker target/release/bald
@@ -1193,7 +1181,7 @@ On x86-64, `PeArgs` stayed at 1,368 bytes and the resolved `Args` at 5,320 bytes
 The first 256-object response-file comparison gave +0.3631% median instructions. Twelve more pairs gave +0.2143% comparing medians and +0.0670% comparing means. Baseline runs ranged from 2,247,320 to 2,259,693 instructions and fixed runs from 2,246,836 to 2,260,316. A three-pair 64-object probe gave +0.7591%. Two runs of the same symbolized fixed binary differed by 11,140 instructions, mostly in Rayon idle waiting, work search and deque stealing. Six single-threaded pairs on the 256-object input gave +0.0256%. These measurements leave large-link wall time open.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-pe-mingw --harness coff_auto_import_keeps_the_last_explicit_request_in_either_mingw_order
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-mingw
 cargo test --locked -p bald-args-parse-pe --test auto_import
 python3 scripts/verify-pe-auto-import.py --linker target/release/bald --gnu-ld ld.bfd
 ```
@@ -1218,7 +1206,7 @@ The twenty pinned compatibility keys account for 22 accepted forms. A separate l
 
 ```sh
 cargo test --locked -p bald-args-pe-compat --test compatibility_forms
-python3 scripts/kani.py bald-args-pe-compat
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-compat
 python3 scripts/verify-pe-output-names.py --linker target/release/bald
 ```
 
@@ -1226,13 +1214,13 @@ python3 scripts/verify-pe-output-names.py --linker target/release/bald
 
 Twelve of the sampled ld64 spellings own one word, including `-dtrace`, `-stack_addr`, `-A` and `-Y`. Six own two, including `-segaddr`, `-section_order` and `-sectobjectsymbols`. The production classifiers give up `-A` and `-Y` outside ld64 syntax so the surrounding GNU parser can interpret them. The ordinary parser inventory test also compares each claimed spelling's arity against the pinned grammar.
 
-Kani reached both dialects and verified the 18 spellings in 226 seconds. Changing the real `-sectobjectsymbols` classifier from two operands to one failed its named operand-count assertion. A first harness chose the option name through a symbolic array index. CBMC retained 18,982 verification conditions after simplification and exhausted the run's 4.75 million KiB virtual-memory allowance. Calling the same production classifiers at literal spellings while keeping the dialect symbolic left 26 conditions and completed. Both harnesses used a loop bound of 34.
+[IgnoredOperands](../verification/aeneas/IgnoredOperands.lean) gives the operand count for every word in both dialects, which also shows that no other word is ignored. Changing the real `-sectobjectsymbols` classifier from two operands to one breaks it.
 
 The arm64 dylib survey exercises both Bald dispatch paths and pinned ld64.lld 23.1.5. Filling every owned slot with `-fatal_warnings` must still produce that driver's baseline dylib and a diagnostic naming the original option, whether the input comes before or after it. Truncating at each operand position must instead name the option and report a missing argument. One additional `-fatal_warnings` after the owned slots must promote the same warning text to an error and prevent output. The three drivers passed 237 invocations, including their baselines.
 
 ```sh
 cargo test --locked -p bald-args-macho --test compatibility_operands
-cargo kani --tests -p bald-args-macho --harness ignored_macho_options_report_their_operand_span_in_each_syntax
+scripts/check-crates-aeneas.py --format args ~/aeneas args-macho
 python3 scripts/verify-cli-auto-handoff.py --native-operands-only --linker target/release/bald
 ```
 
@@ -1240,11 +1228,11 @@ python3 scripts/verify-cli-auto-handoff.py --native-operands-only --linker targe
 
 The named Wasm survey compares Bald against the pinned wasm-ld on 749 command lines with each linker. The first 243 histories vary two option or operand positions and the help, version or link phase. On Unix with LLVM 23, 506 more vary 23 TERM settings, pipe versus pseudo-terminal and eleven invocations. They check exit status, image presence, invalid mode text, undefined-symbol diagnostics and the presence of ANSI escapes. The survey accepts either the standalone linker or universal Bald and invokes the Wasm personality explicitly.
 
-Two existing production proofs were rerun against these observations. For every valid UTF-8 operand through six bytes, the first checks whether the mode is accepted and whether it enables color, with symbolic terminal and capability results. The second checks LLVM's terminal-name byte language for every byte sequence through sixteen bytes, including invalid UTF-8. Kani passed 1,132 and 662 checks respectively and reached all seven covers. The second is now [a Lean proof](../verification/aeneas/TermNames.lean) for names of any length. The terminal system calls are modeled in the mode proof. The link survey uses real pipes and pseudo-terminals.
+Two Lean proofs support these observations. [ColorChoice](../verification/aeneas/ColorChoice.lean) gives the mode for a command line of any length and says that only `auto` asks the terminal. [TermNames](../verification/aeneas/TermNames.lean) proves LLVM's terminal-name byte language for names of any length, including invalid UTF-8. The terminal system calls are outside both. The link survey uses real pipes and pseudo-terminals.
 
 ```sh
 python3 scripts/verify-wasm-diagnostic-color.py --linker target/debug/bald
-cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness wasm_color_operand_spelling_and_terminal
+scripts/check-crates-aeneas.py --format args ~/aeneas args-diagnostics
 ```
 
 ## ThinLTO index mode and the linked-module list
@@ -1274,7 +1262,8 @@ Pinned ld64.lld can publish a summary and imports while reporting that the nativ
 On this x86-64 host the sizes of `ThinLto`, LLVM adapter `Options` and Wasm `Options` stayed at 104, 256 and 1,440 bytes. Three alternating, CPU-pinned Callgrind pairs used the standalone Wasm release linker with ThinLTO enabled, one thread and incremental linking disabled. Both binaries ran from the same path. The one-object, 32-object and one-bitcode-index workloads produced byte-identical artifacts. Median guest instructions changed by +0.6502%, +0.3187% and +0.0102%. On a separate one-object symbol profile, 4,301 of the 4,420 additional instructions were under Rust startup's `pthread_getattr_np`. The inclusive cost of `bald_wasm::main` increased by 81 instructions. Three additional one-object pairs with the universal debug linker and process forking disabled changed median instructions by −0.0002% for COFF and +0.0481% for Mach-O. Mach-O counts varied by about 5% between individual runs. These measurements cover this Cloud host and these fixtures. Bare-metal elapsed time remains open.
 
 ```sh
-python3 scripts/kani.py bald-args-pe-compat bald-lto-index
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-compat
+python3 scripts/kani.py bald-lto-index
 cargo build --locked -p bald --bin bald
 python3 scripts/verify-thin-index-selection.py --linker target/debug/bald
 ```

@@ -1,8 +1,8 @@
 import CoreLinkSha
 
 /-! The digests that name a finished file: the content hash of Bald's build IDs
-and the checksum of a separate debug file. They are written for clarity from
-[the description](../crates/bald-validate-build-id/README.md), not from Bald. -/
+and the checksum of a separate debug file. Bald's hash is written for clarity from a
+description that was made for checking it, not from the code that computes it. -/
 namespace SystemLink.Debug.Hash
 
 /-! ## Bald's content hash

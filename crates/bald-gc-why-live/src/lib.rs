@@ -46,7 +46,8 @@ pub fn why_live(
     let mut add_reference = |source, target| {
         if target != source && live(source) && live(target) {
             let list = referrers.entry(target).or_default();
-            if !list.contains(&source) {
+            // Sources come nearly in order; the walk below skips what repeats.
+            if list.last() != Some(&source) {
                 list.push(source);
             }
         }
@@ -89,7 +90,9 @@ pub fn why_live(
                     if record.format() != bald_eh_frame_read::Format::Dwarf32 {
                         break;
                     }
-                    while cursor < relas.len() && relas.at(cursor).r_offset < record.offset() as u64 {
+                    // As the collector does, skip what precedes an FDE's function.
+                    let fields = if record.is_fde() { record.id_offset() + 4 } else { record.offset() };
+                    while cursor < relas.len() && relas.at(cursor).r_offset < fields as u64 {
                         cursor += 1;
                     }
                     let start = cursor;

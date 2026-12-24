@@ -18,8 +18,11 @@ impl Compiler {
     pub(super) fn inputs<'a>(&'a self, modules: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) -> Result<Inputs<'a>> {
         let modules: Vec<_> = modules
             .into_iter()
-            .map(|(identifier, bytes)| abi::ModuleInput { identifier: identifier.into(), bytes: bytes.into() })
-            .collect();
+            .map(|(identifier, bytes)| {
+                bald_llvm_irsymtab_check::check(bytes)?;
+                Ok(abi::ModuleInput { identifier: identifier.into(), bytes: bytes.into() })
+            })
+            .collect::<Result<_>>()?;
         let mut output = Output::default();
         // SAFETY: descriptors live through the call; Inputs retains the library
         // and the borrow of every bitcode buffer until LLVM releases them.
@@ -90,7 +93,10 @@ impl Inputs<'_> {
         let storage = abi::RequestStorage::new(request, resolutions);
         let mut output = Output {
             linked: super::outputs::linked_file(request.strings.linked_objects)?,
-            suppress_pgo_mismatch: request.settings.flags() & bald_lto_request::NO_PGO_WARN_MISMATCH != 0,
+            messages: super::outputs::messages::Messages {
+                suppress_pgo_mismatch: request.settings.flags() & bald_lto_request::NO_PGO_WARN_MISMATCH != 0,
+                ..Default::default()
+            },
             ..Default::default()
         };
         // SAFETY: request descriptors and buffers remain live for the call; self
@@ -98,6 +104,7 @@ impl Inputs<'_> {
         let status =
             unsafe { (self.compiler.run)(&storage.raw, self.raw.as_ptr(), output.context(), emit, super::emit_object) };
         output.check(status)?;
+        self.compiler.warnings.borrow_mut().append(&mut output.messages.warnings);
         super::outputs::save_macho_objects(request, &output.tasks)?;
         super::outputs::save_wasm_objects(request, &output.tasks, &output.names)?;
         super::outputs::save_prelink(request, &output.tasks, &output.names)?;

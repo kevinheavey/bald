@@ -4,13 +4,10 @@
 //! manifest digest separately. Replay consults only the snapshot directory.
 //! This checks input provenance and integrity, never linker output semantics.
 #![forbid(unsafe_code)]
-pub mod files;
-pub mod members;
-pub mod reduction;
 #[cfg(target_os = "linux")]
 mod watch;
 
-use bald_validate_invocation::{Invocation, inventory_with};
+use bald_validate_invocation::{Driver, Invocation, lookups};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,9 +15,8 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// The compiler protocol recorded by scripts/capture-linker-invocation.py.
 pub const COMPILER_ENV: &[&str] = &[
@@ -70,7 +66,6 @@ struct Manifest {
     driver: PathBuf,
     driver_sha256: String,
     files: Vec<Observation>,
-    unchecked: Vec<String>,
     output_sha256: String,
 }
 
@@ -174,8 +169,8 @@ fn read_generation(path: &Path, mut consume: impl FnMut(&[u8]) -> io::Result<()>
     }
 }
 
-// For ordinary path discovery before the link, ELF inputs and regular
-// archives introduce no additional paths. Retain a prefix only if it
+// For ordinary path discovery before the link, objects and regular
+// archives introduce no additional paths. Shared objects can. Retain a prefix only if it
 // contains a NUL (so it cannot be a valid response file). Keep all thin
 // archives, scripts and text intact. Always hash every byte.
 fn observe(
@@ -191,6 +186,7 @@ fn observe(
             let prefix = &chunk[..128.min(chunk.len())];
             binary = prefix_only
                 && data.is_empty()
+                && prefix.get(16) != Some(&3)
                 && prefix.contains(&0)
                 && (prefix.starts_with(b"\x7fELF") || prefix.starts_with(b"!<arch>\n"));
             data.extend_from_slice(if binary { prefix } else { chunk });
@@ -210,28 +206,10 @@ fn ordinary(
     argv: &[OsString],
     read: &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>,
 ) -> io::Result<(Invocation, Vec<PathBuf>)> {
-    ordinary_reusing(record, argv, read, None)
-}
-
-fn ordinary_reusing(
-    record: &Record,
-    argv: &[OsString],
-    read: &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>,
-    reuse: Option<&Invocation>,
-) -> io::Result<(Invocation, Vec<PathBuf>)> {
     if record.environment.iter().any(|(name, value)| !compiler_setting(name, value)) {
         return Err(invalid("unexpected environment key in compiler record"));
     }
-    let mut inputs: BTreeMap<_, _> =
-        reuse.into_iter().flat_map(|inv| &inv.inputs).map(|file| (file.path.as_os_str(), &file.bytes)).collect();
-    let link = inventory_with(&record.cwd, argv, |path| {
-        let bytes = read(path)?;
-        Ok(match inputs.remove(path.as_os_str()) {
-            Some(data) if data.as_ref() == bytes => data.clone(),
-            _ => Arc::from(bytes),
-        })
-    })
-    .map_err(io::Error::other)?;
+    let link = lookups(&record.cwd, argv, &mut *read).map_err(io::Error::other)?;
     // An unexpanded script can introduce more files than we observed.
     for input in &link.inputs {
         if !input.bytes.starts_with(b"\x7fELF")
@@ -240,6 +218,10 @@ fn ordinary_reusing(
         {
             return Err(invalid(format!("unresolved input format: {}", input.path.display())));
         }
+    }
+    if link.driver == Driver::Gnu {
+        let inputs = link.inputs.iter().map(|input| (input.path.as_path(), input.bytes.as_ref()));
+        bald_validate_needed::follow(&record.cwd, &link.expanded, inputs, read)?;
     }
     Ok((link, Vec::new()))
 }
@@ -309,7 +291,6 @@ impl Record {
             driver: driver.into(),
             driver_sha256,
             files,
-            unchecked: link.unchecked,
             output_sha256: String::new(),
         };
         Ok(Prepared {
@@ -507,14 +488,7 @@ fn blob(dir: &Path, hash: &str) -> io::Result<Vec<u8>> {
 /// keys only. Consume observations in order to distinguish missing evidence
 /// from an observed absence, and to detect added or skipped lookups.
 pub fn replay(dir: &Path, expected: &str) -> io::Result<Replay> {
-    replay_reusing(dir, expected, None)
-}
-
-/// Read and authenticate the complete snapshot, including missing lookups.
-/// Equal input bytes can share storage with an already replayed invocation.
-/// Nothing in the other invocation can replace a missing or damaged blob.
-pub fn replay_reusing(dir: &Path, expected: &str, reuse: Option<&Invocation>) -> io::Result<Replay> {
-    replay_with(dir, expected, |r, argv, read| ordinary_reusing(r, argv, read, reuse)).map(|(saved, _)| saved)
+    replay_with(dir, expected, ordinary).map(|(saved, _)| saved)
 }
 
 /// Recompute the file list and auxiliary output paths from the pinned
@@ -558,8 +532,8 @@ pub fn replay_with(
     if observations.get(invocation.output.as_path()).is_some_and(|&old| old != Some(manifest.output_sha256.as_str())) {
         return Err(invalid("inconsistent observations of output path"));
     }
-    if files.next().is_some() || invocation.unchecked != manifest.unchecked {
-        return Err(invalid("unexpected file observations or different output options"));
+    if files.next().is_some() {
+        return Err(invalid("unexpected file observations"));
     }
     Ok((
         Replay {

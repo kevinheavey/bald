@@ -11,7 +11,8 @@ from dyn_namespace import compare, inspect, simulate
 from link_dynamic import sections
 from link_dynamic_admission import dlopen, link, status
 from link_dynamic_archives import PIE, inputs
-from link_reference_tools import assemble, require, run
+from link_dynamic_host_scope import opens
+from link_reference_tools import assemble, compare_file, require, run
 
 
 FLAGS, FLAGS1 = 30, 0x6FFFFFFB
@@ -43,14 +44,16 @@ def variants(ref, bald):
         for i, tool in enumerate(commands):
             path = Path(f"combined-{flavor}-{pie}-{now}-{i}")
             run(*tool, "-o", path, *args)
-            require(bits(path) == expected, (tool, args, bits(path), expected))
-            if i == 0:
-                run(*tool, "--check", path, *args)
+            flags, flags1 = bits(path)
+            if pie and i == 0:
+                # They mean nothing in a program, and only the reference keeps them for GNU ld.
+                flags1 &= ~0x48 if flavor == "ld.bfd" else ~0
+            require((flags, flags1) == expected, (tool, args, bits(path), expected))
+            compare_file(ref, path, "--flavor", flavor, *args)
             if pie:
                 require(status(path.name) == 42, tool)
             else:
                 require("cannot be dlopen" in dlopen(path.name), tool)
-                run(ref, "--flavor", flavor, "--compare-publication", path, *args)
 
 
 def policies(ref, tool):
@@ -75,11 +78,12 @@ def policies(ref, tool):
             link(ref, "plain", *PIE, "main-bare.o", "lib-bare.o")
             for input_file in ["lib-bare.o", "ifunc.o"]:
                 plugin = ["-shared", "-soname", "plugin.so", input_file]
-                run(ref, "-o", "closed.so", "--host", "plain", "-z", "nodlopen", *plugin,
-                    failure="cannot be dlopen")
-                run(ref, "-o", "closed.so", "--host", "plain", *plugin, "ptr.o", name,
-                    failure="cannot be dlopen")
-                link(ref, "reused-"+input_file, "--host", app, *plugin, "ptr.o", name)
+                indirect = input_file == "ifunc.o"
+                opens(ref, "plain", ["-z", "nodlopen", *plugin], indirect=indirect, failure="cannot be dlopen")
+                plugin += ["ptr.o", name]
+                opens(ref, "plain", plugin, name, indirect=indirect, failure="cannot be dlopen")
+                link(ref, "reused-"+input_file, *plugin)
+                opens(ref, app, plugin, name, indirect=indirect)
             # Loading at startup is legal. A later dlopen reuses that mapping.
             ops = [["startup", app], ["load", name], ["close", name, "1"]]
             started, again, closed = simulate([*files, app], ops)
@@ -121,8 +125,8 @@ def changes(ref):
         data = bytearray(Path("new.so").read_bytes())
         data[dynamic(data)[tag]] ^= bit
         Path("changed").write_bytes(data)
-        run(ref, "--check", "changed", *args, *flags, failure="uncaught exception")
-        run(ref, "--compare-publication", "changed", *args, *flags, failure="uncaught exception")
+        compare_file(ref, "changed", *args, *flags, failure="link-reference: ")
+        compare_file(ref, "changed", *args, *flags, failure="different loader flags")
     simulate(["changed"], [], failure="unsupported dynamic tags")
 
 

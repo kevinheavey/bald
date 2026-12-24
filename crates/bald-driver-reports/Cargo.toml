@@ -16,6 +16,7 @@ bald-chroot.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-notes.workspace = true
 bald-input-load.workspace = true
+bald-lto-cache-dir.workspace = true
 bald-output-stage.workspace = true
 bald-special-output.workspace = true
 bald-error-core.workspace = true

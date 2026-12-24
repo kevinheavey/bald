@@ -324,10 +324,12 @@ where
         for section in &mut prepared.outsecs {
             let (set, clear) = match section.name.as_slice() {
                 b".text" => (0x60000020, if opts.writable_text { 0 } else { 0x80000000 }),
-                b".data" | b".CRT" => (0xc0000040, 0),
+                b".data" => (0xc0000040, 0),
                 b".bss" => (0xc0000080, 0),
                 b".tls" => (0xc0000040, 0),
-                b".rdata" | b".idata" | b".edata" | b".pdata" | b".xdata" | b".rsrc" => (0x40000040, 0x80000000),
+                b".rdata" | b".CRT" | b".idata" | b".edata" | b".pdata" | b".xdata" | b".rsrc" => {
+                    (0x40000040, 0x80000000)
+                }
                 b".reloc" => (0x42000040, 0x80000000),
                 b".arch" => (0x42400040, 0x80000000),
                 _ => (0, 0),
@@ -475,7 +477,20 @@ where
         &prepared,
         &symbols,
         &import_addresses,
-    )?;
+    )
+    .map_err(|error| {
+        if !opts.gnu_symbols {
+            return error;
+        }
+        bald_pe_unresolved::explain(
+            par,
+            objects,
+            &prepared,
+            (&symbols, &import_addresses),
+            (opts.mingw_symbols(), opts.error_limit),
+            error,
+        )
+    })?;
     let mut base_relocations = std::mem::take(&mut relocated.base_relocations);
     phase("pe-image-relocate");
     let i386 = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
@@ -535,11 +550,11 @@ where
     let export_directory = metadata::write_exports(
         &mut file,
         &prepared,
-        &symbols,
-        &import_addresses,
+        (&symbols, &import_addresses),
         opts.image.base,
         opts.gnu_ld.then_some(opts.timestamp),
         (opts.replan.as_deref(), &arm64ec.as_ref().map(|image| image.export_rvas(&prepared)).unwrap_or_default()),
+        opts.error_limit,
     )?;
     let base_file = opts.base_file.then(|| {
         let mut rvas: Vec<u64> = base_relocations.iter().map(|&(rva, _)| rva).collect();

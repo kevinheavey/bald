@@ -50,7 +50,7 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
-          packages: time python3-zstandard sccache
+          packages: time python3-zstandard sccache libgmp-dev zstd
       - name: Restore compiler cache
         id: compiler-cache
         uses: actions/cache/restore@v5
@@ -65,15 +65,17 @@ jobs:
           export SCCACHE_DIR="$RUNNER_TEMP/validator-stream-sccache"
           echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
           sccache --start-server
+      - uses: ./.github/actions/lean-checkers
+        with:
+          output: target/release
       - name: Build tools and exercise the stream with miniature inputs
         run: |
           RUSTC_WRAPPER=sccache cargo build --locked --release \
             -p bald-elf --bin bald-elf \
-            -p bald-validate --bin bald-validate \
             -p bald-validate-capture --example link_snapshot
           BALD_INTERNAL_TEST_GC_LINKER=target/release/bald-elf \
             BALD_INTERNAL_TEST_SNAPSHOT=target/release/examples/link_snapshot \
-            BALD_INTERNAL_TEST_VALIDATOR=target/release/bald-validate \
+            BALD_INTERNAL_TEST_VALIDATOR=target/release/LinkReferenceCaptureMain \
             python3 scripts/test_validator_corpus.py Corpus.test_selected_stream_checks_archive_and_files CompilerProbe.test_pinned_workload_gate
       - name: Stop compiler cache and report statistics
         id: compiler-stats
@@ -98,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           tools=(--linker target/release/bald-elf --snapshot target/release/examples/link_snapshot
-                 --validator target/release/bald-validate --timeout 1800 --runs 3
+                 --validator target/release/LinkReferenceCaptureMain --timeout 1800 --runs 3
                  --json "$RUNNER_TEMP/workload.json")
           if python3 -c 'import json, os, sys
           sys.exit(os.environ["WORKLOAD"] not in json.load(open("scripts/artifacts.json")).get("mold-readme-linux-x64", {}))'; then

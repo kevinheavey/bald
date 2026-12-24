@@ -26,16 +26,22 @@ theorem live (size deleted : Nat) :
     expr data_fn_geometry 6 "_21" [("_17",size),("_18",deleted)] =
       some (Rust.bytes size deleted) := by rfl
 
-theorem endOffset (start reserved : Nat) :
-    expr data_fn_place 14 "_33" [("_6",start),("_32",reserved)] =
-      some (Rust.advance start reserved) := by rfl
-
+/-- `assign` replaces each advance with the input's offset and returns the
+size of the output section (`OffsetAssign.assign_exact`). A new order stores
+both as they are. -/
 def offsets (t : Table) := writes t [
-  (9,"_14",.use (.copy "_16.0" .u64)),(9,"_15",.use (.copy "_16.1" .u64)),
-  (9,"_22",.use (.copy "_6" .u64)),(9,"_23",.use (.copy "_15" .u64)),
-  (10,"_6",.use (.move "_21" .u64)),(10,"_24",.use (.copy "_6" .u64)),
-  (14,"(*(*_3)[copy _25])[copy _29].offset",.use (.move "_24" .u64)),
-  (14,"_32",.use (.copy "_14" .u64)),(14,"_6",.use (.move "_33" .u64))]
+  (2,"_6",.call "core::iter::traits::iterator::Iterator::collect" [.move "_7" .other]),
+  (3,"_19",.other "&mut _6"),(3,"_18",.other "&mut (*_19)"),
+  (4,"_16",.other "&two-phase-mut (*_17) with_metadata(read _17.metadata)"),
+  (4,"_15",.call "bald_layout_bin_order::assign" [.move "_16" .other,.move "_20" .other]),
+  (7,"_13",.use (.copy "_24" .u64)),(7,"(*_4).size",.use (.move "_13" .u64)),
+  (9,"_29",.use (.move "_6" .other)),
+  (9,"_26",.call "core::iter::traits::iterator::Iterator::zip"
+    [.move "_27" .other,.move "_29" .other]),
+  (18,"_34",.use (.copy "(_31 as variant core::option::Option::Some)._0.0" .other)),
+  (18,"_35",.use (.copy "(_31 as variant core::option::Option::Some)._0.1.0" .u64)),
+  (18,"_36",.use (.copy "_35" .u64)),
+  (22,"(*(*_3)[copy _37])[copy _41].offset",.use (.move "_36" .u64))]
 
 /-- The live size is the advance without a slot name, and the closure's
 input with one. The alignment is returned unchanged. -/
@@ -103,29 +109,37 @@ def verify : IO Unit := do
   compareOrder
   decisions "serial binning" fn_bin 1 (fun b => [(1,Observe.bit (b 0))]) (· 0)
     [(2,"::bin_impl",true),(4,"::bin_impl",false)] {} [1]
-  -- The serial caller passes the old size, alignment and advance in order.
-  -- Only a successful step may publish the offset and new section size.
+  -- The serial caller stores an input with its alignment and advance. StoreInput.lean
+  -- proves what the store does. Only a successful one may publish the offset.
   decisions "contribution advance" fn_assign 2
-    (fun b => [(117,Observe.bit (b 0)),(119,Observe.bit (b 1))]) (fun b => b 0 && b 1)
-    [(120,"::incremental_slot(",true),(123,"_243 = copy _58",false)]
-    {entry := 117,stop := [124]} [117,119]
-  require fn_assign [(117,"(*(*_1)._10)"),(118,"::incremental_pad_eligible"),
-    (120,"_250 = copy _58"),(120,"::incremental_slot(move _250)"),
-    (124,"_257 = copy (*_212).size"),(124,"_258 = copy _59"),(124,"_259 = copy _243"),
-    (124,"::place(move _257, move _258, move _259)"),
-    (128,"_251 = copy _253.0"),(128,"_252 = copy _253.1"),
-    (130,"_266 = copy _251"),(130,"offset: move _266"),(130,"(*_4)[copy _267] = move _263"),
-    (130,"_268 = copy _252")]
-  sequences "checked contribution" fn_assign 1 (fun b => [(127,residual (b 0))])
+    (fun b => [(100,Observe.bit (b 0)),(102,Observe.bit (b 1))]) (fun b => b 0 && b 1)
+    [(103,"::incremental_slot(",true),(106,"_216 = copy _58",false)]
+    {entry := 100,stop := [107]} [100,102]
+  require fn_assign [(100,"(*(*_1)._10)"),(101,"::incremental_pad_eligible"),
+    (103,"_223 = copy _58"),(103,"::incremental_slot(move _223)"),
+    (107,"_228 = copy _59"),(107,"_229 = copy _216"),(107,"align: move _228, advance: move _229"),
+    (107,"_232 = &two-phase-mut (*_212)"),(107,"_233 = copy _224"),(108,"::store<"),
+    (110,"_230 = copy _238"),(111,"_248 = copy _230"),(111,"offset: move _248"),
+    (111,"(*_4)[copy _249] = move _245")]
+  sequences "checked contribution" fn_assign 1 (fun b => [(109,arm (b 0) "Err" "Ok")])
     (fun b => if b 0 then [0] else [0,1,2])
-    [(124,"::place(",0),(129,"::into<",1),(130,"(*_212).size = move _268",2)]
-    {entry := 124,stop := [131,138]} [127]
+    [(108,"::store<",0),(110,"::into<",1),(111,"(*_4)[copy _249] = move _245",2)]
+    {entry := 108,stop := [112,119]} [109]
+  -- SectionAppend.lean proves what append itself does to every section.
+  sequences "append" fn_append 1 (fun b => [(9,residual (b 0))]) (fun b => if b 0 then [0] else [0,1])
+    [(7,"::place(",0),(10,"(*_1).size = move _25",1)] {} [9]
   sequences "chunk lookup" fn_find 1 (fun b => [(1,arm (b 0) "Some" "*")])
-    (fun b => if b 0 then [0,2,3] else [0,7,8])
-    [(0,"::parts",0),(2,"::rank_key",2),(3,"::get",3),(7,"::iter",7),(8,"::position",8)] {} [1]
-  check "one packed section" fn_place [[8,9,14,15]]
-    [(8,"::input_geometry",8),(9,"::align_up_pow2",9),(14,".offset",14),(14,"panic.+",15)] []
-    {entry := 8,stop := [2]}
+    (fun b => if b 0 then [0,2,3] else [0,6,7])
+    [(0,"::parts",0),(2,"::rank_key",2),(3,"::get",3),(6,"::as_slice",6),(7,"::first_match",7)] {} [1]
+  sequences "first matching chunk" fn_firstMatch 0 (fun _ => []) (fun _ => [0,1])
+    [(0,"::iter",0),(1,"::position",1)]
+  sequences "all offsets" fn_assignAll 0 (fun _ => []) (fun _ => [0,1])
+    [(0,"bald_arithmetic::offsets::assign",0),(1,"::map_err",1)]
+  sequences "new order" fn_place 1 (fun b => [(6,residual (b 0))])
+    (fun b => if b 0 then [0] else [0,1,2])
+    [(4,"::assign<",0),(7,"(*_4).size = move _13",1),(9,"::zip",2)] {stop := [12]} [6]
+  check "one input of a new order" fn_place [[22]] [(4,"::assign<",4),(22,".offset",22)] []
+    {entry := 13,choices := [[(13,"Some")]],stop := [12]}
   check "section geometry" fn_geometry [[4,5,6,7]]
     [(4,"::section_geometry",4),(5,"::total",5),(6,"panic.-",6),(6,"::map_or",7)]
   check "reserved geometry" fn_reserved [[2]] [(2,"::slot_advance",2)]
@@ -136,10 +150,10 @@ def verify : IO Unit := do
     [(6,"_21",.binary (.add .panic) (.copy "_17" .u64) (.copy "_18" .u64)),
      (6,"_24",.use (.copy "_9" .u64)),(7,"_30",.use (.copy "_9" .u64))]
   rejectChanges data_fn_reserved reserved [(2,"_11",.use (.copy "(*_1._1)" .u64))]
-  rejectChanges data_fn_place (fun t =>
-    expr t 14 "_33" [("_6",16),("_32",8)] == some (Rust.advance 16 8) && offsets t)
-    [(14,"_33",.binary (.sub .panic) (.copy "_6" .u64) (.copy "_32" .u64)),
-     (14,"_32",.use (.copy "_15" .u64)),(9,"_23",.use (.copy "_14" .u64))]
+  rejectChanges data_fn_place offsets
+    [(7,"_13",.use (.int .u64 0)),(9,"_29",.use (.move "_5" .other)),
+     (18,"_35",.use (.copy "(_31 as variant core::option::Option::Some)._0.1.1" .u64)),
+     (22,"(*(*_3)[copy _37])[copy _41].offset",.use (.move "_35" .u64))]
   rejectChanges data_fn_checked growth
     [(2,"_8",.binary (.sub .panic) (.copy "_7" .u64) (.int .u64 31)),
      (4,"_15",.binary (.add .panic) (.copy "_10" .u64) (.int .u64 47))]

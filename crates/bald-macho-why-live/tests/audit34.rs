@@ -1,6 +1,15 @@
+use bald_macho_ids::AtomId;
+use bald_macho_input::MachoObject;
 use bald_macho_live_state::LiveSections;
-use bald_macho_why_live::report;
+use bald_ragged_table::RaggedTable;
+use std::io::Write;
 use std::process::Command;
+
+fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -> String {
+    let mut out = Vec::new();
+    bald_macho_why_live::report(objects, live, wanted, &mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
 
 /// LLD 23's Mach-O `-why_live` takes glob patterns
 /// (`config->whyLive` is a `SymbolPatterns`): `-dead_strip -why_live '_l*'`
@@ -34,4 +43,113 @@ fn why_live_values_are_glob_patterns() {
     assert!(text.contains("_leaf from") && text.contains("_lead from"), "{text}");
     assert!(!text.contains("_other"), "{text}");
     assert_eq!(report(&objects, &live, &["_other".to_string()]).lines().count(), 1);
+}
+
+/// The report was once built in memory: a glob that matches the functions of a
+/// large program made gigabytes of it.
+#[test]
+fn long_reports_are_written_as_they_are_made() {
+    #[derive(Default)]
+    struct Longest {
+        written: usize,
+        longest: usize,
+    }
+    impl Write for Longest {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.written += bytes.len();
+            self.longest = self.longest.max(bytes.len());
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    const SECTIONS: usize = 200;
+    if !Command::new("clang").arg("--version").output().is_ok_and(|out| out.status.success()) {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let source: String = (0..SECTIONS)
+        .map(|i| format!(".section __TEXT,__s{i}\n.globl _f{i}\n_l{i}: _f{i}: _g{i}: .long 0\n"))
+        .collect();
+    std::fs::write(temp.path().join("w.s"), source).unwrap();
+    let status = Command::new("clang")
+        .args(["-target", "arm64-apple-macos11", "-c", "w.s", "-o", "w.o"])
+        .current_dir(temp.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let bytes = std::fs::read(temp.path().join("w.o")).unwrap();
+    let objects = [bald_macho_input::parse_bytes("w.o".into(), &bytes).unwrap()];
+    let sections = objects[0].sections.len();
+    let atom = |section| AtomId::from_indices_unchecked(0, section);
+    // Each section was kept by the one before it.
+    let mut live = LiveSections::from_rows(&[vec![true; sections]]);
+    live.parents = Some(RaggedTable::from_fn([sections], |_, section| section.checked_sub(1).map(atom)));
+    let mut out = Longest::default();
+    bald_macho_why_live::report(&objects, &live, &["_*".to_string()], &mut out).unwrap();
+    assert!(out.written > 5 << 20 && out.longest < 64 << 10, "{} {}", out.written, out.longest);
+    // Every step but the first goes by the atom's first external name.
+    let text = report(&objects, &live, &["_l199".to_string()]);
+    let labels: Vec<_> = text.lines().map(|line| line.trim_start().split(' ').next().unwrap()).collect();
+    let expected: Vec<_> = (0..SECTIONS).rev().map(|i| format!("_{}{i}", if i == 199 { 'l' } else { 'f' })).collect();
+    assert!(labels.starts_with(&expected.iter().map(String::as_str).collect::<Vec<_>>()), "{labels:?}");
+    assert_eq!(text.lines().nth(3).map(|line| line.len() - line.trim_start().len()), Some(6));
+}
+
+/// An atom goes by its first external name, else by its first name.
+#[test]
+fn steps_name_atoms_by_their_first_external_symbol() {
+    if !Command::new("clang").arg("--version").output().is_ok_and(|out| out.status.success()) {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let section = |name: &str, body: &str| format!(".section __TEXT,{name},regular,pure_instructions\n{body}: ret\n");
+    std::fs::write(
+        temp.path().join("n.s"),
+        [
+            ".globl _shown, _later, _wanted\n",
+            &section("__a", "_local: _shown: _later"),
+            &section("__b", "_one: _two"),
+            &section("__c", "_wanted"),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let status = Command::new("clang")
+        .args(["-target", "arm64-apple-macos11", "-c", "n.s", "-o", "n.o"])
+        .current_dir(temp.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let bytes = std::fs::read(temp.path().join("n.o")).unwrap();
+    let objects = [bald_macho_input::parse_bytes("n.o".into(), &bytes).unwrap()];
+    let atom_of = |name: &[u8]| {
+        let index = objects[0].symbols.iter().position(|symbol| objects[0].sym_name(symbol) == name).unwrap();
+        bald_macho_ids::AtomId::from_indices_unchecked(0, objects[0].sym_sect[index].index())
+    };
+    let sections = objects[0].sections.len();
+    let mut live = LiveSections::from_rows(&[vec![true; sections]]);
+    let mut parents = vec![None; sections];
+    parents[atom_of(b"_wanted").section().index()] = Some(atom_of(b"_one"));
+    parents[atom_of(b"_one").section().index()] = Some(atom_of(b"_local"));
+    live.parents = Some(bald_ragged_table::RaggedTable::from_fn([sections], |_, atom| parents[atom]));
+    // Clang adds labels of its own, so search for each expected name.
+    let known = |atom: bald_macho_ids::AtomId| {
+        let named = |external: bool| {
+            (objects[0].symbols.iter().zip(&objects[0].sym_sect)).find_map(|(symbol, section)| {
+                let wanted = symbol.is_defined_sect() && *section == atom.section() && symbol.is_ext() == external;
+                wanted.then(|| String::from_utf8_lossy(objects[0].sym_name(symbol)))
+            })
+        };
+        named(true).or_else(|| named(false)).unwrap()
+    };
+    let (middle, root) = (known(atom_of(b"_one")), known(atom_of(b"_local")));
+    assert!(["_shown", "_later"].contains(&root.as_ref()), "{root}");
+    assert_eq!(
+        report(&objects, &live, &["_wanted".to_string()]),
+        format!("_wanted from n.o\n  {middle} from n.o\n    {root} from n.o\n")
+    );
 }

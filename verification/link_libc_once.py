@@ -10,8 +10,7 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_compare import evidence
-from link_libc import ARGS
-from link_reference_tools import compare_linked, refuse_linked, require, run
+from link_reference_tools import compare_file, compare_linked, hosted, refuse_linked, require, run
 
 
 HEADER = """
@@ -127,7 +126,7 @@ def inspect(ref, path, opts, kind):
             changed = bytearray(data)
             changed[start:start+2] = data[other:other+2]
             Path("bad").write_bytes(changed)
-            run(ref, "--check", "bad", *opts, failure="uncaught exception")
+            compare_file(ref, "bad", *opts, failure="link-reference: ")
 
 
 def main():
@@ -144,7 +143,7 @@ def main():
             Path("bin/ld").symlink_to(bald)
         for a, b, flag, kind in [("g++", args.clang, "-fplt", 7), (args.clang, "g++", "-fno-plt", 6)]:
             files = compile_pair(a, b, [flag])
-            opts = ["--gc-sections", *ARGS, *files]
+            opts = hosted("--gc-sections", *files)
             out = Path(f"once-{kind}")
             link(ref, out, opts)
             execute(out)

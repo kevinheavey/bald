@@ -7,7 +7,7 @@ use bald_test_support_pe::pe::P;
 
 #[test]
 fn lld_link_refuses_delay_loading_data_in_its_words() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\ndv DATA\nfn\n").unwrap();
     let lib = command_in("llvm-lib", t.dir.path()).args(["/def:k.def", "/machine:x64", "/out:k.lib"]).output();
     assert!(lib.unwrap().status.success());

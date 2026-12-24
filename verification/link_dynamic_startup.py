@@ -12,7 +12,7 @@ from link_dynamic_chain import PIE, check
 from link_dynamic_code import build
 from link_dynamic_objects import compile_c
 from link_dynamic_scope import execute
-from link_reference_tools import assemble, rela_entries, require, run
+from link_reference_tools import assemble, rela_entries, require, same_run
 
 
 START = """
@@ -92,20 +92,17 @@ def function(name, body):
 """
 
 
-def init(tool, ref):
-    # Lean synthesizes the entry and return around .init fragments.
-    body = "    call twice@PLT\n"
-    if tool != ref:
-        body = """
+def init():
+    return assemble("init", """
+.section .init,"ax",@progbits
 .globl _init
 .hidden _init
 _init:
     sub $8,%rsp
-""" + body + """
+    call twice@PLT
     add $8,%rsp
     ret
-"""
-    return assemble("init", '.section .init,"ax",@progbits\n'+body)
+""")
 
 
 def group(tool, ref, directory, cc, *, seed=SEED, early=EARLY, source=CLIENT, packed=False,
@@ -122,7 +119,7 @@ def group(tool, ref, directory, cc, *, seed=SEED, early=EARLY, source=CLIENT, pa
                     + "".join(function(*f) for f in functions))
     build(tool, ref, common, [*options, "-shared", "-soname", common.name, "--version-script=leaf.map", leaf])
     compile_c(cc, "client.o", source)
-    build(tool, ref, client, [*options, "-shared", "-soname", client.name, "client.o", init(tool, ref), common])
+    build(tool, ref, client, [*options, "-shared", "-soname", client.name, "client.o", init(), common])
     args = [*PIE, "start.o", client, common]
     build(tool, ref, directory/"app", args)
     if expected is not None:
@@ -232,11 +229,10 @@ def traces(ref, args):
     first, _ = group(ref, ref, Path("loop"), "gcc", early=loop)
     alt = Path("loop-alt")
     _, files = group("ld.lld", ref, alt, "gcc", early=loop, packed=True)
-    check(ref, first, alt, files, "instruction budget exhausted")
-    cmd = [ref, "--compare-exit", alt/"app", "42"]
-    for flags in (["--until-exit"], ["--max-steps", "3000"]):
-        run(*cmd, *flags, *first, "--against", *files)
-    run(*cmd, "--until-exit", *first, "--against", "unknown/leaf.so", "unknown/client.so",
+    same_run(ref, alt/"app", 42, first, files, "--max-steps=1024", failure="instruction budget exhausted")
+    for steps in ([], ["--max-steps=3000"]):
+        same_run(ref, alt/"app", 42, first, files, *steps)
+    same_run(ref, alt/"app", 42, first, ["unknown/leaf.so", "unknown/client.so"],
         failure="unsupported or incomplete execution")
 
 

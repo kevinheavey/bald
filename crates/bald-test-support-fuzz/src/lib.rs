@@ -1,5 +1,6 @@
 //! Local correctness campaigns for Bald. The examples are standalone drivers.
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use bald_test_support_fuzz_jobs::NothingChecked;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -338,6 +339,7 @@ fn jobs(label: &str, opts: &Options) -> Result<()> {
     if verdict.found > 0 {
         return Err(finding(format!("{label}: {} of {} jobs reported findings", verdict.found, opts.jobs)));
     }
+    ensure!(verdict.idle < opts.jobs, NothingChecked(format!("no {label} job could run a case")));
     ensure!(verdict.broken == 0, "{label}: {} of {} jobs failed", verdict.broken, opts.jobs);
     println!("{label}: {} jobs clean", opts.jobs);
     Ok(())
@@ -363,8 +365,8 @@ fn execute(
 ) -> Result<()> {
     let Options { targets, modes, budget, seed, bald, .. } = opts;
     if targets.is_empty() || modes.is_empty() {
-        println!("skipping {label}: missing compatible toolchain ({})", tools.join(", "));
-        return Ok(());
+        let reason = format!("{label} needs a compatible toolchain ({})", tools.join(", "));
+        return Err(NothingChecked(reason).into());
     }
     ensure!(bald.is_file(), "build the linker first ({} missing)", bald.display());
     let mut seeds = Rng::new(seed);
@@ -468,6 +470,7 @@ fn execute(
             workspace.display()
         )));
     }
+    ensure!(compared > 0, "{label}: all {index} cases were skipped, so nothing was compared");
     Ok(())
 }
 
@@ -476,6 +479,9 @@ fn launch(result: Result<()>) {
         if is_finding(&error) {
             eprintln!("FINDING {error:#}");
             std::process::exit(1);
+        }
+        if let Some(NothingChecked(reason)) = error.downcast_ref() {
+            bald_test_support_fuzz_jobs::nothing_checked(reason);
         }
         eprintln!("harness error: {error:#}");
         std::process::exit(2);

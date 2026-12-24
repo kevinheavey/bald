@@ -1,24 +1,16 @@
 //! GCC passes the plugin even when nothing uses LTO. Recognize only the
 //! standard driver prefix, before positional inputs. Never load a plugin.
-//! The caller must rule out plugin-claimable objects in the whole input set.
-use crate::{
-    Driver, Error,
-    Error::Unsupported,
-    Files, GccPlugin,
-    options::{self, Flags},
-};
+use crate::files::Files;
+use crate::options::{self, Flags};
+use crate::{Driver, Error, Error::Unsupported};
 use std::path::Path;
 
-pub(super) fn parse<'a>(
-    driver: Driver,
-    words: &'a [String],
-    files: &mut Files<'_>,
-) -> Result<(Flags<'a>, Option<GccPlugin>), Error> {
+pub(super) fn parse<'a>(driver: Driver, words: &'a [String], files: &mut Files<'_>) -> Result<Flags<'a>, Error> {
     let [flag, plugin, wrapper, resolution, rest @ ..] = words else {
-        return Ok((options::parse(driver, words)?, None));
+        return options::parse(driver, words);
     };
     if flag != "-plugin" || driver != Driver::Gnu {
-        return Ok((options::parse(driver, words)?, None));
+        return options::parse(driver, words);
     }
     let bad = || Unsupported("expected GCC's ordinary linker plugin options".into());
     let plugin = Path::new(plugin);
@@ -34,7 +26,7 @@ pub(super) fn parse<'a>(
     const PASS: &str = "-plugin-opt=-pass-through=";
     let n = rest.iter().take_while(|word| word.starts_with(PASS)).count();
     let flags = options::parse(driver, &rest[n..])?;
-    if flags.chroot.is_some() || flags.shared && flags.soname.is_none() {
+    if flags.chroot.is_some() {
         return Err(bad());
     }
     for arg in &rest[..n] {
@@ -52,9 +44,7 @@ pub(super) fn parse<'a>(
     }
     // Preserve the actual SDK files in a capture. The resolution path is
     // a temporary output name. It has no role in a native-only link.
-    let plugin = GccPlugin {
-        plugin: (plugin.to_owned(), files.require(plugin)?),
-        wrapper: (wrapper.to_owned(), files.require(wrapper)?),
-    };
-    Ok((flags, Some(plugin)))
+    files.require(plugin)?;
+    files.require(wrapper)?;
+    Ok(flags)
 }

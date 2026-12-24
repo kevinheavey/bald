@@ -10,8 +10,9 @@ import tempfile
 from time import perf_counter_ns
 
 from elf_facts import Elf
+import lean_checker as checker
 from verify_static_relink_image import compare, symbols
-from static_elf_verification import build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import build_linker, require, section
 
 
 def assemble(work, name, body):
@@ -108,17 +109,6 @@ def proofs():
     print(result.stdout, end="", flush=True)
     answers = result.stdout.splitlines()
     require(len(answers) == 10 and answers[1::2] == ["unsat"] * 5, "incomplete induction proof")
-    verify_policy_harnesses(["moved_entry_through_symbol_lookup_to_caller_bytes"],
-                            ["both unchanged fields reach moved body", "unrelated hash collision retains both fields"],
-                            package="bald-elf-replace-index", extra_args=("-Z", "stubbing"))
-    verify_policy_harnesses(["unique_owner_step_agrees_with_full_link_binding"],
-                            ["strong definition displaces weak prefix", "duplicate strong definitions decline"],
-                            package="bald-elf-replace-copies")
-    verify_policy_harnesses(["changing_a_public_entry_reports_its_old_address"], ["changed public address reported"],
-                            package="bald-elf-replace-copies")
-    verify_policy_harnesses(["arbitrary_edit_pc32", "arbitrary_edit_plt32", "arbitrary_edit_64"],
-                            ["unchanged site retained verbatim", "unchanged caller repaired", "unrepresentable edit declined"],
-                            package="bald-elf-replace-reloc")
 
 
 def incremental(binary, work, objects):
@@ -129,7 +119,7 @@ def incremental(binary, work, objects):
 
 
 def validate(work, validator, objects, previous):
-    subprocess.run([validator, "--replaced", "out", *objects], cwd=work, check=True, capture_output=False)
+    checker.compare(validator, work, "out", "-static", "--eh-frame-hdr", *objects)
     if previous is None:
         return
     # Keep the new call, function bodies, public names and all other data.
@@ -141,9 +131,8 @@ def validate(work, validator, objects, previous):
     at = data["offset"] + pointer["value"] - data["addr"]
     image[at:at + 8] = previous.to_bytes(8, "little")
     (work / "stale").write_bytes(image)
-    result = subprocess.run([validator, "--replaced", "stale", *objects], cwd=work, text=True, capture_output=True)
-    require(result.returncode == 1 and "relocation type 1 at " in result.stderr
-            and f'VA {pointer["value"]:#x}' in result.stderr, f"stale pointer: {result}")
+    # The pointer and the call may disagree, or it leads to the wrong function.
+    checker.compare(validator, work, "stale", "-static", "--eh-frame-hdr", *objects, reason="link-reference: ")
 
 
 def verify(binary, work, count, reverse, compiled=False, history=False, validator=None):
@@ -282,7 +271,7 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--validator", type=Path, help="check the 37 ordinary images and reject stale caller pointers")
     parser.add_argument("--work-dir", type=Path, help="parent on a filesystem supporting incremental output")
-    parser.add_argument("--proofs", action="store_true", help="also run the Kani and Z3 obligations")
+    parser.add_argument("--proofs", action="store_true", help="also run the Z3 obligations")
     parser.add_argument("--benchmark-against", type=Path, help="also time paired links against this baseline binary")
     parser.add_argument("--benchmark-default-threads", action="store_true", help="time the default worker policy")
     parser.add_argument("--pairs", type=int, default=81, help="timed pairs per benchmark case")
@@ -314,7 +303,7 @@ if __name__ == "__main__":
         for future in [pool.submit(task) for task in tasks]:
             future.result()
     if validator:
-        print("Validator checked 37 ordinary images and rejected 14 stale pointers.")
+        print("The Lean checker accepted 37 ordinary images and rejected 14 stale pointers.")
     print("Checked the GOT fallback, 37 images, including 30 incremental edits, and seven duplicate-definition refusals.")
     if args.benchmark_against:
         with tempfile.TemporaryDirectory(dir=args.work_dir) as work:

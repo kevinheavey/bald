@@ -182,10 +182,6 @@ impl ScratchDir {
         TestDir::with_tools(tools).map(|test| Self(test.dir))
     }
 
-    pub fn with_tools_quiet(tools: &[&str]) -> Option<Self> {
-        TestDir::with_tools_quiet(tools).map(|test| Self(test.dir))
-    }
-
     pub fn write(&self, name: &str, contents: impl AsRef<[u8]>) -> PathBuf {
         write_fixture(self.join(name), contents)
     }

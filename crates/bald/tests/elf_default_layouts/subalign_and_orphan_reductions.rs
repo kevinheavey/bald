@@ -30,7 +30,7 @@ fn section(image: &Path, name: &str) -> (u64, u64, u64) {
 
 #[test]
 fn lld_subalign_changes_selected_inputs_and_preserves_same_named_orphan_alignment() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let objects: Vec<_> = (0..2)
         .map(|i| {
             t.object(
@@ -64,7 +64,7 @@ fn lld_subalign_changes_selected_inputs_and_preserves_same_named_orphan_alignmen
 
 #[test]
 fn gnu_subalign_overrides_output_align_for_initialized_and_nobits_sections() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "data.s",
         ".section .prefix,\"a\",@progbits\n.byte 1\n\
@@ -102,7 +102,7 @@ fn gnu_subalign_overrides_output_align_for_initialized_and_nobits_sections() {
 /// keeps its ALIGN, so its eight-byte words stay aligned.
 #[test]
 fn gnu_subalign_without_inputs_keeps_output_align() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("table.s", ".section .prefix,\"a\",@progbits\n.byte 1\n.section .empty,\"a\",@progbits\n.p2align 4\n");
     for subalign in [1u64, 4, 32] {
@@ -130,7 +130,7 @@ fn gnu_subalign_without_inputs_keeps_output_align() {
 
 #[test]
 fn fixed_address_keeps_declared_start_alignment_separate_from_input_subalign() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("fixed.s", ".section .data.x,\"aw\",@progbits\n.p2align 6\n.globl datum\ndatum: .byte 1\n.data\n");
     for (header, cases) in [

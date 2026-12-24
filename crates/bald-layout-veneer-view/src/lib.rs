@@ -41,6 +41,7 @@ pub fn of<'view, 'link>(
             ),
             style: arm_thunk_style(layout),
         }),
+        arm_states: &layout.sections.arm_states,
         ppc32: (arch == Arch::Ppc32).then(|| Calls::of(resolution, layout)),
         shared_plt: bald_veneer_calls::SharedPlt::of(resolution, layout),
         weak_plt: bald_veneer_calls::WeakPlt::of(resolution, layout),
@@ -61,6 +62,7 @@ pub fn of<'view, 'link>(
                 }),
                 layout.target.arch == Arch::Ppc64V1,
             )
+            .with_tocs(layout.synthetic.ppc64_tocs.as_deref())
         }),
     }
 }

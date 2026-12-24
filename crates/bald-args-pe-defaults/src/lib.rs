@@ -2,9 +2,10 @@ use bald_args_state::IcfRequest;
 pub mod gnu;
 
 use bald_args_common::{IcfArg, InputKind};
-use bald_args_pe::coff_output_with_extension;
+use bald_args_pe::{PeArgs, coff_output_with_extension};
 use bald_args_state::ParseState;
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 
 /// For an lld-link-style link, before side-output paths are derived from the
 /// output's: without `/OUT`, the output is named after a `/DEF` file's
@@ -25,21 +26,26 @@ pub fn apply(state: &mut ParseState<'_>) {
             }
             .filter(|path| !state.pe.definitions.iter().any(|definition| definition == *path))
         }) {
-            let extension = if state.common.mode.shared() {
-                "dll"
-            } else if state.pe.driver {
-                "sys"
-            } else {
-                "exe"
-            };
-            state.common.args.output = first.file_name().map_or_else(
-                || format!(".{extension}").into(),
-                |name| coff_output_with_extension(Path::new(name), extension),
-            );
+            state.common.args.output =
+                image_name(first.file_name().unwrap_or_default(), state.common.mode.shared(), state.pe.driver);
         }
     }
-    if state.common.mode.shared() && !state.pe.lld_mingw && !state.pe.no_implib && state.pe.out_implib.is_none() {
-        state.pe.out_implib = Some(coff_output_with_extension(&state.common.args.output, "lib"));
+    default_import_library(&mut state.pe, state.common.mode.shared(), &state.common.args.output);
+}
+
+/// The image named after the file name of its first input, in the working directory.
+fn image_name(first: &OsStr, shared: bool, driver: bool) -> PathBuf {
+    let extension = match (shared, driver) {
+        (true, _) => "dll",
+        (false, true) => "sys",
+        (false, false) => "exe",
+    };
+    coff_output_with_extension(Path::new(first), extension)
+}
+
+fn default_import_library(pe: &mut PeArgs, shared: bool, image: &Path) {
+    if shared && !pe.lld_mingw && !pe.no_implib && pe.out_implib.is_none() {
+        pe.out_implib = Some(coff_output_with_extension(image, "lib"));
     }
 }
 

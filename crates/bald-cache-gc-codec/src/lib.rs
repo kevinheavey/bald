@@ -4,6 +4,31 @@ use bald_binary_read::read_u32_le as rd_u32;
 // Recompute older GC graphs while continuing to use their raw input tables.
 const REVISION: u32 = 7;
 
+/// Whether the words after the header may be read in place.
+fn aligned(blob: &[u8]) -> bool {
+    (blob.as_ptr() as usize).is_multiple_of(8)
+}
+
+/// Where `count` items of `width` bytes from `off` on end.
+fn after(off: usize, count: usize, width: usize) -> Option<usize> {
+    off.checked_add(count.checked_mul(width)?)
+}
+
+/// The next `count` items of `width` bytes, if the blob has them.
+fn table<'a>(blob: &'a [u8], off: &mut usize, count: usize, width: usize) -> Option<&'a [u8]> {
+    let end = after(*off, count, width)?;
+    let table = blob.get(*off..end)?;
+    *off = end;
+    Some(table)
+}
+
+fn put(buf: &mut [u8], off: &mut usize, bytes: &[u8]) -> Option<()> {
+    let end = off.checked_add(bytes.len())?;
+    buf.get_mut(*off..end)?.copy_from_slice(bytes);
+    *off = end;
+    Some(())
+}
+
 /// The gc precompute's per-file tables, all pure functions of the input
 /// file (edges are fi-free, FDEs a flat u32 stream). Cached as one blob
 /// per entry; served back as slices into the cache mmap.
@@ -24,7 +49,7 @@ impl<'link> GcPreParts<'link> {
     /// rank u32[nrefw+1], pinned u32*, fdes u32*, personality symbol indices u32*. The u64 array comes
     /// first so an 8-aligned blob keeps it aligned.
     pub fn decode(blob: &'link [u8], want_nsec: usize, want_nrefw: usize) -> Option<Self> {
-        if blob.len() < 24 || rd_u32(blob, 20)? != REVISION || !(blob.as_ptr() as usize).is_multiple_of(8) {
+        if blob.len() < 24 || rd_u32(blob, 20)? != REVISION || !aligned(blob) {
             return None;
         }
         let nsec = rd_u32(blob, 0)? as usize;
@@ -36,31 +61,23 @@ impl<'link> GcPreParts<'link> {
             return None;
         }
         let mut off = 24usize;
-        let mut take = |bytes: usize| -> Option<(usize, usize)> {
-            let r = (off, off.checked_add(bytes)?);
-            if r.1 > blob.len() {
-                return None;
-            }
-            off = r.1;
-            Some(r)
-        };
-        let rf = take(nrefw.checked_mul(8)?)?;
-        let e = take(nedges.checked_mul(4)?)?;
-        let o = take(nsec.checked_add(1)?.checked_mul(4)?)?;
-        let rk = take(nrefw.checked_add(1)?.checked_mul(4)?)?;
-        let pn = take(npinned.checked_mul(4)?)?;
-        let fd = take(nfdew.checked_mul(4)?)?;
+        let referenced = table(blob, &mut off, nrefw, 8)?;
+        let edges = table(blob, &mut off, nedges, 4)?;
+        let offsets = table(blob, &mut off, nsec.checked_add(1)?, 4)?;
+        let rank = table(blob, &mut off, nrefw.checked_add(1)?, 4)?;
+        let pinned = table(blob, &mut off, npinned, 4)?;
+        let fdes = table(blob, &mut off, nfdew, 4)?;
         let personalities = blob.get(off..)?;
         if !personalities.len().is_multiple_of(4) {
             return None;
         }
         Some(GcPreParts {
-            edges: bytemuck::cast_slice(&blob[e.0..e.1]),
-            referenced: bytemuck::cast_slice(&blob[rf.0..rf.1]),
-            offsets: bytemuck::cast_slice(&blob[o.0..o.1]),
-            rank: bytemuck::cast_slice(&blob[rk.0..rk.1]),
-            pinned: bytemuck::cast_slice(&blob[pn.0..pn.1]),
-            fdes: bytemuck::cast_slice(&blob[fd.0..fd.1]),
+            edges: bytemuck::cast_slice(edges),
+            referenced: bytemuck::cast_slice(referenced),
+            offsets: bytemuck::cast_slice(offsets),
+            rank: bytemuck::cast_slice(rank),
+            pinned: bytemuck::cast_slice(pinned),
+            fdes: bytemuck::cast_slice(fdes),
             personalities: bytemuck::cast_slice(personalities),
         })
     }
@@ -74,17 +91,13 @@ impl<'link> GcPreParts<'link> {
         if self.rank.len() != self.referenced.len().checked_add(1)? {
             return None;
         }
-        let encoded_len = [
-            self.referenced.len().checked_mul(8)?,
-            self.edges.len().checked_mul(4)?,
-            self.offsets.len().checked_mul(4)?,
-            self.rank.len().checked_mul(4)?,
-            self.pinned.len().checked_mul(4)?,
-            self.fdes.len().checked_mul(4)?,
-            self.personalities.len().checked_mul(4)?,
-        ]
-        .into_iter()
-        .try_fold(24usize, usize::checked_add)?;
+        let end = after(24, self.referenced.len(), 8)?;
+        let end = after(end, self.edges.len(), 4)?;
+        let end = after(end, self.offsets.len(), 4)?;
+        let end = after(end, self.rank.len(), 4)?;
+        let end = after(end, self.pinned.len(), 4)?;
+        let end = after(end, self.fdes.len(), 4)?;
+        let encoded_len = after(end, self.personalities.len(), 4)?;
         Some(GcPreEncodePlan {
             parts: self,
             section_count,
@@ -127,19 +140,13 @@ impl GcPreEncodePlan<'_> {
         buf.get_mut(16..20)?.copy_from_slice(&self.fde_word_count.to_le_bytes());
         buf.get_mut(20..24)?.copy_from_slice(&REVISION.to_le_bytes());
         let mut off = 24usize;
-        let mut put = |bytes: &[u8], buf: &mut [u8]| -> Option<()> {
-            let end = off.checked_add(bytes.len())?;
-            buf.get_mut(off..end)?.copy_from_slice(bytes);
-            off = end;
-            Some(())
-        };
-        put(bytemuck::cast_slice(self.parts.referenced), buf)?;
-        put(bytemuck::cast_slice(self.parts.edges), buf)?;
-        put(bytemuck::cast_slice(self.parts.offsets), buf)?;
-        put(bytemuck::cast_slice(self.parts.rank), buf)?;
-        put(bytemuck::cast_slice(self.parts.pinned), buf)?;
-        put(bytemuck::cast_slice(self.parts.fdes), buf)?;
-        put(bytemuck::cast_slice(self.parts.personalities), buf)?;
+        put(buf, &mut off, bytemuck::cast_slice(self.parts.referenced))?;
+        put(buf, &mut off, bytemuck::cast_slice(self.parts.edges))?;
+        put(buf, &mut off, bytemuck::cast_slice(self.parts.offsets))?;
+        put(buf, &mut off, bytemuck::cast_slice(self.parts.rank))?;
+        put(buf, &mut off, bytemuck::cast_slice(self.parts.pinned))?;
+        put(buf, &mut off, bytemuck::cast_slice(self.parts.fdes))?;
+        put(buf, &mut off, bytemuck::cast_slice(self.parts.personalities))?;
         (off == self.encoded_len).then_some(())
     }
 }

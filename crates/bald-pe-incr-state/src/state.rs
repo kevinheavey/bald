@@ -24,7 +24,7 @@ pub fn name_key(name: &[u8]) -> u128 {
     bald_pe_incr_ordered_state::symbol_key(name)
 }
 
-/// An archive member with export directives (`State::exporters`).
+/// An object loaded on demand that exports names (`State::exporters`).
 pub type Exporter = bald_pe_incr_state_codec::Exporter;
 
 /// What a patch worked out about an object (`Memo`).
@@ -55,10 +55,11 @@ pub struct State<'a> {
     pub tls_alignments: Vec<(u32, u16)>,
     pub dependent_load_flags: Option<std::num::NonZeroU16>,
     /// Sorted: every `/FAILIFMISMATCH` key and value the full link agreed on.
-    /// A patch admits only these; `None` (a state from before they were
-    /// recorded) admits none.
+    /// A patch admits only these; `None` (a state from before they were recorded), none.
     pub fail_if_mismatch: Option<Vec<(Vec<u8>, Vec<u8>)>>,
     pub new_names: bald_pe_incr_export_state::NewNames,
+    /// The image keeps its inputs' DWARF sections, though none may have had any.
+    pub keeps_dwarf: bool,
     /// Each object's `/EXPORT` directives, for patches to compare and to
     /// write the export table from.
     pub exports: Option<Box<bald_pe_incr_export_state::Exports>>,
@@ -168,8 +169,8 @@ pub struct State<'a> {
     /// and a `u32::MAX` entry for each name. A patch that changes these
     /// links in full.
     pub chain_names: Vec<(u128, u32, u8)>,
-    /// For each archive member with export directives: (object, the names
-    /// it defines, the other objects that refer to any of them). A patch
+    /// For each object loaded on demand that exports names: (object, the names it
+    /// defines, the other objects that refer to any but weakly). A patch
     /// after which none refers to them links in full, as a full link would
     /// no longer pull the member in, nor export what it exports. Exports
     /// make names roots, so `referencers` lacks these.
@@ -572,6 +573,7 @@ impl<'proof> State<'proof> {
         }
         put(out, self.dependent_load_flags.map_or(0, |flags| usize::from(flags.get()) + 1));
         self.new_names.encode(out);
+        put(out, usize::from(self.keeps_dwarf));
         bald_pe_incr_export_state::Exports::encode_option(self.exports.as_deref(), out);
         put(out, self.shadowed.len());
         self.shadowed.iter().for_each(|key| out.extend_from_slice(&key.to_le_bytes()));
@@ -794,6 +796,7 @@ impl<'proof> State<'proof> {
             flags => Some(std::num::NonZeroU16::new(u16::try_from(flags - 1).ok()?)?),
         };
         let new_names = bald_pe_incr_export_state::NewNames::decode(&mut c)?;
+        let keeps_dwarf = c.num()? != 0;
         let exports = bald_pe_incr_export_state::Exports::decode_option(&mut c)?.map(Box::new);
         let mut shadowed = Vec::new();
         for _ in 0..c.count::<16>()? {
@@ -949,6 +952,7 @@ impl<'proof> State<'proof> {
             dependent_load_flags,
             fail_if_mismatch,
             new_names,
+            keeps_dwarf,
             exports,
             shadowed,
             names,

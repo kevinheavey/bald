@@ -12,7 +12,7 @@ fn native_tools_available() -> bool {
     if ["cc", "ld"].into_iter().all(|tool| Command::new(tool).arg("--version").output().is_ok()) {
         return true;
     }
-    eprintln!("skipping native ELF fixture: requires cc and GNU ld");
+    eprintln!("skipping: native ELF fixture: requires cc and GNU ld");
     false
 }
 
@@ -169,6 +169,54 @@ fn layout_equivalence_checks_flags_headers_data_and_global_names() {
     }
     fs::write(&copy, renamed).unwrap();
     reports(&compare(&copy, &original, false, false), "global symbols missing");
+}
+
+#[test]
+#[ignore = "requires managed Python, cc, and GNU ld for native x86-64 ELF"]
+fn the_loader_view_sees_permissions_relro_and_relocated_words() {
+    if !native_tools_available() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let path = |name: &str| temp.path().join(name);
+    fs::write(
+        path("lib.s"),
+        ".text\n.globl f\nf: ret\n.section .data.rel.ro,\"aw\"\n.globl table\n.type table,@object\n\
+         .size table,16\ntable: .quad 0, datum\n.data\n.globl datum\ndatum: .long 123\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    )
+    .unwrap();
+    successful(Command::new("cc").arg("-c").arg(path("lib.s")).arg("-o").arg(path("lib.o")));
+    successful(Command::new("ld").args(["-shared", "-z", "relro"]).arg(path("lib.o")).arg("-o").arg(path("lib.so")));
+    let report = oracle(
+        r#"
+from pathlib import Path
+import struct
+from elf_facts import Elf
+from incremental_elf_oracle import loader_view
+image = Path(data).read_bytes()
+elf = Elf(image)
+def changed(at, fmt, value):
+    copy = bytearray(image)
+    struct.pack_into(fmt, copy, at, value)
+    return sorted(map(repr, loader_view(Elf(bytes(copy))) - loader_view(elf)))
+def header(wanted):
+    return elf.phoff + elf.phentsize * next(i for i, p in enumerate(elf.segments) if wanted(p))
+code = header(lambda p: p["type"] == 1 and p["flags"] == 5)
+relro = header(lambda p: p["type"] == 0x6474E552)
+rela = next(s for s in elf.sections if s["name"] == ".rela.dyn")["offset"]
+result = [changed(code + 4, "<I", 7), changed(rela + 16, "<q", 8), changed(rela, "<Q", elf.u("Q", rela)[0] - 8),
+          [("relro", "table") in loader_view(elf), changed(relro + 40, "<Q", 0)]]
+"#,
+        json!(path("lib.so")),
+    );
+    assert_eq!(report[0], json!(["('written', '.text', True)"]));
+    assert_eq!(report[1], json!(["('relocation', 'names', 1, 'datum', 8, 'table+0x8', 1)"]));
+    assert_eq!(report[2], json!(["('relocation', 'names', 1, 'datum', 0, 'table+0x0', 1)"]));
+    assert_eq!(
+        report[3],
+        json!([true, ["('left out of relro', '.data.rel.ro')", "('left out of relro', '.dynamic')"]])
+    );
 }
 
 #[test]

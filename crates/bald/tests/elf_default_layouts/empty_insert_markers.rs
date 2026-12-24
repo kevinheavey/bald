@@ -55,7 +55,7 @@ int main(void) {
         [("gcc", vec![]), ("aarch64-linux-gnu-gcc", vec!["qemu-aarch64-static", "-L", "/usr/aarch64-linux-gnu"])]
     {
         if !available(cc) || runner.first().is_some_and(|q| !available(q)) {
-            eprintln!("skipping {cc}: toolchain or qemu missing");
+            eprintln!("skipping: {cc}: toolchain or qemu missing");
             continue;
         }
         let dir = scratch_dir();

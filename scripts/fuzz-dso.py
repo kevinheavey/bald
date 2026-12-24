@@ -10,6 +10,7 @@ Usage:  uv run --script scripts/fuzz-dso.py [seconds] [random-seed] [--bald PATH
 import os, sys, random, struct, subprocess, tempfile, time, shutil
 
 from fuzz_support import bald_binary, check_seeds, finish_mutations, mutation_settings, run_mutation
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
@@ -108,9 +109,8 @@ def main():
     budget = mutation_settings(BALD, sys.argv)
     seeds, mo = build_corpus()
     if not seeds:
-        print("skipping: no corpus could be built")
         shutil.rmtree(WORK, ignore_errors=True)
-        return
+        nothing_checked("no corpus could be built")
     # check_seeds supplies the program, --no-fork and -o itself.
     per_seed = {name: [[a for a in command[2:] if a not in ("-o", "@OUT@")] for command in modes("@IN@", name, mo)]
                 for name in seeds}

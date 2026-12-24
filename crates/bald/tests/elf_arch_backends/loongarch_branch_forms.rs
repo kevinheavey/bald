@@ -29,7 +29,7 @@ impl Fixture {
         {
             Some(t)
         } else {
-            eprintln!("skip: clang LoongArch{bits} assembler unavailable");
+            eprintln!("skipping: clang LoongArch{bits} assembler unavailable");
             None
         }
     }
@@ -74,7 +74,7 @@ impl Fixture {
         {
             Some(root)
         } else {
-            eprintln!("skip: LoongArch64 loader/QEMU unavailable");
+            eprintln!("skipping: LoongArch64 loader/QEMU unavailable");
             None
         }
     }
@@ -327,7 +327,7 @@ fn instruction_patches_keep_absolute_relative_and_got_addresses_equal() {
     let Some(t) = Fixture::new(64) else { return };
     bald_test_support_host_tools::skip_unless!(
         Command::new("qemu-loongarch64-static").arg("--version").output().is_ok_and(|out| out.status.success()),
-        "skip: qemu-loongarch64-static unavailable"
+        "skipping: qemu-loongarch64-static unavailable"
     );
     let object = t.compile(
         "addresses",

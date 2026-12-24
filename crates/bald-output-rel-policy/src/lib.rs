@@ -73,13 +73,13 @@ pub fn validate(par: &Par, files: &[FileRef<'_>], bin: &Bin<'_>, deletions: &Del
 }
 
 /// Empty when no retain list was requested, so the ordinary path allocates nothing.
-pub fn retained_globals(
+pub fn retained_globals<'groups>(
     files: &[FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
     bin: &Bin<'_>,
     deletions: &Deletions,
     names: Option<&rustc_hash::FxHashSet<&[u8]>>,
-    groups: &[Vec<bald_input_types::SectionId>],
+    surviving_groups: impl Fn(usize) -> &'groups [bald_input_types::SectionId],
 ) -> Result<Vec<bool>> {
     let Some(names) = names else {
         return Ok(Vec::new());
@@ -89,7 +89,7 @@ pub fn retained_globals(
         keep[index] |= names.contains(global.name());
     }
     for (file, object) in files.iter().enumerate() {
-        for group in &groups[file] {
+        for group in surviving_groups(file) {
             let symbol = object.sections[group.index()].sh_info as usize;
             if let Some(global) =
                 symbol.checked_sub(object.first_global).and_then(|i| resolution.file_globals[file].get(i))

@@ -1,5 +1,5 @@
 import InputCacheCheck
-import Straight
+import LeFields
 
 /-! A cache names the revision of its ledger in 32 bytes: the number, then its complement. The field reads back as
 written, and one damaged byte is enough for a reader to reject it. -/
@@ -166,6 +166,51 @@ private theorem written (revision : Option Revision) : ∃ field, revision_bytes
     have n : (core.num.U128.to_le_bytes (~~~ v)).val.length = 16 := ln
     simp [Std.Array.to_slice,List.setSlice!,le,halfv]
 
+private theorem le_value (v : Std.U128) : Stub.unsigned (le v) = v.val := by
+  unfold le
+  rw [show (core.num.U128.to_le_bytes v).val = v.bv.toLEBytes.map (@UScalar.mk .U8) by simp [core.num.U128.to_le_bytes]]
+  exact LeFields.value (by decide) v.bv
+
+private theorem not_value (v : Std.U128) : (~~~ v).val = 2 ^ 128 - 1 - v.val := by
+  change (~~~ v.bv).toNat = _
+  rw [BitVec.toNat_not]; rfl
+
+private theorem unsigned_inj : ∀ {a b : List Std.U8}, a.length = b.length → Stub.unsigned a = Stub.unsigned b → a = b
+  | [], b, len, _ => (List.length_eq_zero_iff.mp len.symm).symm
+  | x :: a, [], len, _ => by simp at len
+  | x :: a, y :: b, len, same => by
+    have hx : x.val < 256 := x.bv.isLt
+    have hy : y.val < 256 := y.bv.isLt
+    simp only [Stub.unsigned] at same
+    have : x = y := UScalar.eq_of_val_eq (by omega)
+    rw [this,unsigned_inj (a := a) (b := b) (by simpa using len) (by omega)]
+
+/-- A field stores the number and its complement. -/
+theorem revision_written (revision : Option Revision) : ∃ field, revision_bytes revision = ok field ∧
+    Stub.unsigned (field.val.take 16) = (number revision).val ∧ Stub.unsigned (field.val.drop 16) = 2 ^ 128 - 1 - (number revision).val := by
+  obtain ⟨field,run,is⟩ := written revision
+  refine ⟨field,run,?_,?_⟩
+  · rw [is,List.take_left' (le_length _),le_value]
+  · rw [is,List.drop_left' (le_length _),le_value,not_value]
+
+/-- What the reader makes of any 32 bytes. -/
+theorem revision_exact (s : Slice Std.U8) (len : s.val.length = 32) : ∃ o, read_revision s = ok o ∧
+    if Stub.unsigned (s.val.drop 16) = 2 ^ 128 - 1 - Stub.unsigned (s.val.take 16) then
+      ∃ r, o = some r ∧ (number r).val = Stub.unsigned (s.val.take 16) else o = none := by
+  let a : Std.Array Std.U8 16#usize := .from (s.val.take 16) (by simp [len])
+  have av : a.val = s.val.take 16 := by simp [a]
+  have v : (core.num.U128.from_le_bytes a).val = Stub.unsigned (s.val.take 16) := by rw [← le_value,le_read,av]
+  refine ⟨_,read_halves s a (s.val.drop 16) (by rw [av,List.take_append_drop]),?_⟩
+  have means : le (~~~ core.num.U128.from_le_bytes a) = s.val.drop 16 ↔ Stub.unsigned (s.val.drop 16) = 2 ^ 128 - 1 - Stub.unsigned (s.val.take 16) := by
+    rw [← v,← not_value,← le_value]
+    exact ⟨fun h => by rw [h],fun h => (unsigned_inj (by rw [le_length]; simp [len]) h).symm⟩
+  by_cases h : le (~~~ core.num.U128.from_le_bytes a) = s.val.drop 16
+  · rw [ite_eq_left (means.mp h),ite_eq_left h]
+    refine ⟨_,rfl,?_⟩
+    rw [← v]
+    by_cases z : (core.num.U128.from_le_bytes a).val = 0 <;> simp [parse,number,z]
+  · rw [ite_eq_right (fun x => h (means.mpr x)),ite_eq_right h]
+
 /-- Every revision, and the absence of one, reads back from its field. -/
 theorem revision_reads_back (revision : Option Revision) :
     ∃ field, revision_bytes revision = ok field ∧ read_revision field.to_slice = ok (some revision) := by
@@ -205,6 +250,8 @@ theorem damaged_byte_is_rejected (revision : Option Revision) (field : Std.Array
     rw [lv] at h ⊢
     rw [h,List.getElem?_set_self (by omega)]
 
+#print axioms revision_written
+#print axioms revision_exact
 #print axioms revision_reads_back
 #print axioms damaged_byte_is_rejected
 end bald_input_cache_check

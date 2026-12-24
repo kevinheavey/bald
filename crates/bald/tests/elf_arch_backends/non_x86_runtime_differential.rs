@@ -24,7 +24,7 @@ fn symbol(image: &Path, name: &str) -> u64 {
 fn check_alignment_after_thunks(triple: &str, source: &str) {
     bald_test_support_host_tools::skip_unless!(
         available("llvm-mc") && available("llvm-nm"),
-        "skip: llvm-mc or llvm-nm unavailable"
+        "skipping: llvm-mc or llvm-nm unavailable"
     );
     let dir = tempfile::tempdir().unwrap();
     let obj = assemble(dir.path(), triple, "far", source);
@@ -70,7 +70,7 @@ fn arm_sections_after_veneers_keep_their_alignment() {
 /// `far` exits with r11, which `_start` set to 42 before the long call.
 #[test]
 fn ppc32_long_branch_thunks_preserve_r11() {
-    bald_test_support_host_tools::skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    bald_test_support_host_tools::skip_unless!(available("llvm-mc"), "skipping: llvm-mc unavailable");
     let dir = tempfile::tempdir().unwrap();
     let obj = assemble(
         dir.path(),

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-lto-settings.workspace = true
 bald-macho-names-ahead.workspace = true
 bald-macho-write-signed.workspace = true
 bald-macho-incremental-fits.workspace = true
@@ -55,6 +56,7 @@ bald-macho-atoms.workspace = true
 bald-macho-core.workspace = true
 bald-macho-link.workspace = true
 bald-macho-rel.workspace = true
+bald-output-claim.workspace = true
 bald-output-io.workspace = true
 bald-timing.workspace = true
 

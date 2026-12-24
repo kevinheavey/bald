@@ -20,6 +20,16 @@ impl Captures {
     }
 }
 
+/// Whether data lies right before the function at `offset`, which is read
+/// through the function's address: a retained thunk has none before it. No
+/// code runs on into a compiled function, so bytes that would are data.
+pub fn data_before(object: &CoffObject<'_>, section: usize, offset: usize) -> bool {
+    let code = object.section_data(&object.sections[section]).get(..offset).unwrap_or_default();
+    let arm64 = object.header.machine == IMAGE_FILE_MACHINE_ARM64;
+    let machine = if arm64 { bald_elf_types::EM_AARCH64 } else { bald_elf_types::EM_X86_64 };
+    bald_elf64_view::runs_on::surely(machine, code)
+}
+
 /// A section's implicit addresses. Compiled x86-64 code names only what
 /// its unrelocated RIP-relative `lea`s compute, so a moved entry keeps a
 /// thunk unless one names that entry itself. Scanning its bytes for the

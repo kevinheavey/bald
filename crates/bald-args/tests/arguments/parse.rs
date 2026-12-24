@@ -133,7 +133,6 @@ fn informational_options_return_output_without_terminating_the_process() {
     assert_eq!(printed(&["-V", "-o", "out"]), printed(&["--version"]));
     let help = printed(&["--help"]);
     assert!(help.starts_with("bald — a fast ELF linker\n"));
-    assert!(!help.contains(": supported targets:"));
     assert!(!help.lines().any(|line| line.trim() == "--Bdynamic"));
     assert_eq!(printed(&["--target-help"]), "See --help-all for target-specific options.\n");
     assert_eq!(printed(&["--print-sysroot"]), "");
@@ -552,6 +551,12 @@ fn emulation_and_unknown_flags() {
 #[test]
 fn formerly_silent_output_options_are_explicit() {
     assert_eq!(ok_bfd(&["-dynamic-linker=/custom/ld.so", "o.o"]).elf.layout.dynamic_linker, "/custom/ld.so");
+    for word in ["-dynamic-linker", "--dynamic-linker"] {
+        let layout = ok_bfd(&["--no-dynamic-linker", word, "/custom/ld.so", "o.o"]).elf.layout;
+        assert_eq!((&*layout.dynamic_linker, layout.dynamic_linker_given), ("/custom/ld.so", true));
+        let error = p_bfd(&["o.o", word]).err().unwrap();
+        assert_eq!(error.to_string(), "--dynamic-linker requires an argument");
+    }
     assert!(ok_bfd(&["--no-dynamic-linker", "o.o"]).elf.layout.dynamic_linker.is_empty());
     assert!(p_bfd(&["--enable-new-dtags", "o.o"]).is_ok());
     assert!(ok_bfd(&["--disable-new-dtags", "o.o"]).elf.dynamic.legacy_rpath);

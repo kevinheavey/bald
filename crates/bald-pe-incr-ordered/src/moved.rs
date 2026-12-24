@@ -8,32 +8,10 @@
 //! moved definition's users are.
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::{FIXED_RUN, Resolved};
-use bald_pe_incr_ordered_state::{CALLBACKS, Move, NewOffset, OldOffset, Row, TLS, group, namespace};
+use bald_pe_incr_ordered_state::{CALLBACKS, Move, NewOffset, OldOffset, Row, TLS, group, namespace, private_use_key};
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::{DIRECTORY_BASERELOC, Headers};
 use bald_relink_reason::Decline;
-
-/// The names the image defines in `ranges` (sorted, disjoint RVA ranges):
-/// the full link's and those patches added, with their place.
-fn names_in(par: &bald_par::Par, state: &State, ranges: &[(u64, u64)]) -> Vec<(u128, u64, u32)> {
-    use rayon::prelude::*;
-    if ranges.is_empty() {
-        return Vec::new();
-    }
-    let inside = |rva: u64| {
-        let at = ranges.partition_point(|range| range.0 <= rva);
-        at.checked_sub(1).is_some_and(|at| rva < ranges[at].1)
-    };
-    let found = |key: u128| match state.resolve_key(key) {
-        Some(Resolved::Defined { rva, out }) if inside(rva) => Some((key, rva, out)),
-        _ => None,
-    };
-    let mut names: Vec<_> = par.into_iter(0..state.names.len()).filter_map(|at| found(state.names.at(at).0)).collect();
-    names.extend(
-        state.added.to_vec().iter().filter(|b| state.names.search(b.key).is_err()).filter_map(|b| found(b.key)),
-    );
-    names
-}
 
 /// After projection: where each kept-out row went, and the records that
 /// say so. Names in a row move with it; its owner's slot (a placed
@@ -87,12 +65,29 @@ pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Decli
         return fallback(state, moved.ids().to_vec());
     }
     let ranges: Vec<(u64, u64)> = moving.iter().map(|&(start, end, _)| (start, end)).collect();
-    let names = names_in(par, state, &ranges);
+    let rva_of = |key: u128| match state.resolve_key(key) {
+        Some(Resolved::Defined { rva, .. }) => Some(rva),
+        _ => None,
+    };
+    // Each name in a row that moves, with the row's owner.
+    let mut names: Vec<(u128, u32)> = bald_pe_incr_live_users::defined_in(par, state, &ranges, rva_of)
+        .into_iter()
+        .map(|(key, rva)| (key, moving[moving.partition_point(|m| m.0 <= rva) - 1].2))
+        .collect();
     let mut users = Vec::new();
-    for &(key, rva, _) in &names {
-        let at = moving.partition_point(|m| m.0 <= rva) - 1;
+    for (old, _) in rows.iter().filter(|(old, new)| old.offset != new.offset) {
+        if old.definitions.iter().any(|&(key, _)| key == private_use_key(old.owner)) {
+            users.push(old.owner);
+        }
+        // An empty row, such as a table's end marker, covers no address.
+        if old.len == 0 {
+            let here = |&(key, value): &(u128, u32)| rva_of(key) == Some(base(old) + u64::from(value));
+            names.extend(old.definitions.iter().filter(|row| here(row)).map(|&(key, _)| (key, old.owner)));
+        }
+    }
+    for (key, owner) in names {
         // Its definer's own uses of it no record lists.
-        users.push(moving[at].2);
+        users.push(owner);
         let Some(found) = bald_pe_incr_live_users::users(state, key) else {
             return fallback(state, moved.ids().to_vec());
         };

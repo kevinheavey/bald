@@ -29,33 +29,238 @@ struct ModuleRecords {
     object: String,
     symbols: Vec<String>,
     contributions: Vec<String>,
+    /// Its line tables: each block's file, place and rows.
+    lines: Vec<String>,
+}
+
+/// A section contribution.
+pub(crate) struct Place {
+    /// The number of the output section, from 1.
+    pub(crate) section: u32,
+    pub(crate) start: u32,
+    pub(crate) size: u32,
+    pub(crate) crc: u32,
+    /// The output section's name.
+    output: String,
+    module: String,
+    code: bool,
+    /// The public names in it, with where.
+    publics: BTreeSet<String>,
+}
+
+impl Place {
+    pub(crate) fn module(&self) -> &str {
+        base(&self.module)
+    }
+
+    pub(crate) fn is_code(&self) -> bool {
+        self.code
+    }
+
+    pub(crate) fn is_linker_code(&self) -> bool {
+        self.code && self.module.starts_with("* ")
+    }
+
+    /// Whether the linker made it: for itself, or from resources or an import
+    /// library, which are compared by what the image says of them.
+    pub(crate) fn synthetic(&self) -> bool {
+        let import = self.module.starts_with("Import:") || self.module().to_lowercase().ends_with(".dll");
+        self.module.starts_with("* ") || self.module().ends_with("<resources>") || import
+    }
+
+    pub(crate) fn is_tls_directory(&self) -> bool {
+        self.publics.iter().any(|name| name.trim_start_matches('_') == "tls_used+0x0")
+    }
+
+    /// What it is, in words that hold for any layout.
+    pub(crate) fn name(&self) -> String {
+        if self.module.starts_with("* ") {
+            // Its size depends on the layout, and a patch may add a table where
+            // it has room.
+            return "the linker's own".into();
+        }
+        format!("{}'s {} ({} bytes, crc {}) {:?}", self.module(), self.output, self.size, self.crc, self.publics)
+    }
+}
+
+/// What a PDB says is where.
+#[derive(Default)]
+pub(crate) struct Places {
+    /// The section contributions, by section and start.
+    contributions: BTreeMap<(u32, u32), Place>,
+    /// The section and offset of each public name.
+    pub(crate) publics: BTreeMap<String, (u32, u32)>,
+}
+
+impl Places {
+    /// Read from a dump with `--modules`, `--section-contribs` and `--publics`.
+    fn parse(dump: &str) -> Places {
+        let mut places = Places::default();
+        let mut names: Vec<String> = Vec::new();
+        let mut public = String::new();
+        let mut last = None;
+        for (part, line) in parts(dump) {
+            if part == "modules" && line.starts_with("Mod ") {
+                names.push(quoted(line));
+            } else if part == "contributions" && line.starts_with("SC[") {
+                let field = |name: &str| line.split(name).nth(1).and_then(|s| s.split(',').next()).unwrap_or("");
+                let place = line.split(", ").nth(1).and_then(address);
+                let (Some((section, start)), Ok(size), Ok(module)) =
+                    (place, field("size = ").parse(), field("mod = ").parse::<usize>())
+                else {
+                    continue;
+                };
+                last = (size != 0).then_some((section, start));
+                if size != 0 {
+                    let place = Place {
+                        section,
+                        start,
+                        size,
+                        crc: field("data crc = ").parse().unwrap_or(0),
+                        output: line.split(']').next().unwrap_or("").to_owned() + "]",
+                        module: names.get(module).cloned().unwrap_or_default(),
+                        code: false,
+                        publics: BTreeSet::new(),
+                    };
+                    places.contributions.insert((section, start), place);
+                }
+            } else if part == "contributions"
+                && line.contains("IMAGE_SCN_CNT_CODE")
+                && let Some(place) = last.and_then(|at| places.contributions.get_mut(&at))
+            {
+                place.code = true;
+            }
+        }
+        for (part, line) in parts(dump) {
+            if part != "publics" {
+                continue;
+            }
+            if line.contains(" | S_PUB32 ") {
+                public = quoted(line);
+            } else if let Some((section, offset)) = line.split("addr = ").nth(1).and_then(address) {
+                places.publics.insert(public.clone(), (section, offset));
+                if let Some((_, place)) = places.contributions.range_mut(..=(section, offset)).next_back()
+                    && place.section == section
+                    && offset - place.start < place.size
+                {
+                    place.publics.insert(format!("{public}+{:#x}", offset - place.start));
+                }
+            }
+        }
+        places
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Place> {
+        self.contributions.values()
+    }
+
+    /// The contribution that holds `offset` of a section.
+    pub(crate) fn find(&self, section: u32, offset: u32) -> Option<&Place> {
+        let (_, place) = self.contributions.range(..=(section, offset)).next_back()?;
+        (place.section == section && offset - place.start < place.size).then_some(place)
+    }
+
+    /// What is at `offset` of a section: a contribution and where in it.
+    pub(crate) fn label(&self, section: u32, offset: u32) -> String {
+        match self.find(section, offset) {
+            Some(place) if place.module.starts_with("* ") => format!("<{}>", place.name()),
+            Some(place) => format!("<{} + {:#x}>", place.name(), offset - place.start),
+            None => "<no contribution>".into(),
+        }
+    }
+}
+
+/// The section and offset that `0001:0040` at the start of `text` says.
+fn address(text: &str) -> Option<(u32, u32)> {
+    let (section, rest) = text.split_once(':')?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    Some((section.parse().ok()?, rest[..digits].parse().ok()?))
+}
+
+/// A module's name without what tells it from others of the name.
+pub(crate) fn base(name: &str) -> &str {
+    name.trim_end_matches('+')
+}
+
+fn quoted(line: &str) -> String {
+    line.split('`').nth(1).unwrap_or("").to_owned()
+}
+
+/// The lines of a dump, each with the part it is in.
+fn parts(dump: &str) -> impl Iterator<Item = (&'static str, &str)> {
+    let mut part = "";
+    dump.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("====")).filter_map(move |line| {
+        let heading = match line {
+            "Modules" => "modules",
+            "Symbols" => "symbols",
+            "Section Contributions" => "contributions",
+            "Global Symbols" => "globals",
+            "Public Symbols" => "publics",
+            "Lines" => "lines",
+            "Inlinee Lines" => "inlinees",
+            _ => return Some((part, line)),
+        };
+        part = heading;
+        None
+    })
+}
+
+fn dump(pdb: &Path) -> Result<String, String> {
+    let arguments = ["dump", "--modules", "--symbols", "--section-contribs", "--globals", "--publics", "-l", "--il"];
+    checked(Command::new("llvm-pdbutil").args(arguments).arg(pdb), 120)
+}
+
+pub(crate) fn places(pdb: &Path) -> Result<Places, String> {
+    let arguments = ["dump", "--modules", "--section-contribs", "--publics"];
+    Ok(Places::parse(&checked(Command::new("llvm-pdbutil").args(arguments).arg(pdb), 120)?))
 }
 
 /// What `llvm-pdbutil dump` shows of a PDB's modules (by name), their
-/// symbols and contributions, its globals and its publics' names, with
-/// what differs between equivalent layouts masked: addresses, sizes of
-/// output sections, stream offsets and type indices. Globals that differ
-/// only in the index of an equal type are one.
+/// symbols, contributions and lines, its globals and its publics. Addresses are
+/// given by the contribution they are in, and type indices by their type, as
+/// both differ between equivalent layouts; sizes of output sections and stream
+/// offsets are masked. Globals that differ only in the index of an equal type
+/// are one.
 #[derive(Debug, Default)]
 pub(crate) struct PdbSummary {
     modules: BTreeMap<String, ModuleRecords>,
     globals: Vec<String>,
-    publics: BTreeSet<String>,
+    /// What each public name is and where.
+    publics: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Each type record of an `llvm-pdbutil dump --types`, by its index, with the
 /// types that it refers to written out: a patch appends records rather than
 /// share the ones that other modules use, so equal types differ in index.
 fn type_texts(dump: &str) -> BTreeMap<String, String> {
+    // A forward reference is shown with the definition that a reader finds for
+    // it, `(= 0x1008)`, which may come later and refer back to it: write that
+    // out with only the names of the definitions it needs in turn.
+    let names = dump.lines().filter_map(|line| line.trim().split_once(" | LF_"));
+    let names = names.map(|(index, rest)| (index.to_owned(), format!("LF_{rest}"))).collect();
+    texts_with(dump, &texts_with(dump, &names))
+}
+
+/// `type_texts`, where forward references have the `definitions`.
+fn texts_with(dump: &str, definitions: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let resolved =
+        |line: &str| match line.split_once("(= ").and_then(|(head, rest)| Some((head, rest.split_once(')')?))) {
+            Some((head, (index, tail))) if index.starts_with("0x") => {
+                // (Without an index, which would be taken for another's.)
+                let definition = definitions.get(index).map_or("nothing", String::as_str).replace("0x", "x");
+                format!("{head}(= {definition}){tail}")
+            }
+            _ => line.to_owned(),
+        };
     let mut texts: BTreeMap<String, String> = BTreeMap::new();
     let mut open: Option<(String, String)> = None;
     for line in dump.lines().map(str::trim) {
         if let Some((index, rest)) = line.split_once(" | LF_") {
             texts.extend(open.take());
-            open = Some((index.to_owned(), written_out(&format!("LF_{rest}"), &texts)));
+            open = Some((index.to_owned(), written_out(&resolved(&format!("LF_{rest}")), &texts)));
         } else if let Some((_, text)) = open.as_mut() {
             text.push_str(" | ");
-            text.push_str(&written_out(line, &texts));
+            text.push_str(&written_out(&resolved(line), &texts));
         }
     }
     texts.extend(open);
@@ -79,11 +284,10 @@ fn written_out(line: &str, texts: &BTreeMap<String, String>) -> String {
     out + rest
 }
 
-/// `line` with addresses (`0001:0040`), hexadecimal numbers (type indices)
-/// and the values of layout-dependent fields masked.
-fn mask(line: &str) -> String {
-    const FIELDS: &[&str] =
-        &["end = ", "parent = ", "next = ", "offset = ", "module = ", "length = ", "rva = ", "addr = ", "size = "];
+/// `line` with each address (`0001:0040`) replaced by what is there, and the
+/// values of layout-dependent fields masked.
+fn mask(line: &str, places: &Places) -> String {
+    const FIELDS: &[&str] = &["end = ", "parent = ", "next = ", "offset = ", "module = ", "length = ", "rva = "];
     let bytes = line.as_bytes();
     let mut out = String::new();
     let mut at = 0;
@@ -96,20 +300,20 @@ fn mask(line: &str) -> String {
         };
         if let Some(field) = FIELDS.iter().find(|f| rest.starts_with(**f))
             && rest[field.len()..].starts_with(|c: char| c.is_ascii_digit())
-            && !rest.starts_with("size = ")
         {
             out.push_str(field);
             out.push('_');
             at += digit_run(field.len());
-        } else if rest.starts_with("0x") {
-            out.push_str("0x_");
-            at += digit_run(2);
         } else if rest.len() >= 6
             && rest.as_bytes()[..4].iter().all(u8::is_ascii_digit)
             && rest.as_bytes()[4] == b':'
             && (at == 0 || !bytes[at - 1].is_ascii_alphanumeric())
         {
-            out.push_str("S:O");
+            match address(rest) {
+                Some((0, offset)) => out.push_str(&format!("absolute {offset}")),
+                Some((section, offset)) => out.push_str(&places.label(section, offset)),
+                None => out.push_str("S:O"),
+            }
             at += digit_run(0);
         } else {
             let c = rest.chars().next().unwrap();
@@ -120,64 +324,82 @@ fn mask(line: &str) -> String {
     out
 }
 
+/// One block of `dump -l`: `0001:00001000-00001010, line/addr entries = 3` and
+/// its rows, relative to where it starts.
+fn line_block(text: &str, places: &Places) -> Option<String> {
+    let (range, rows) = text.split_once(", line/addr entries = ")?;
+    let (section, range) = range.split_once(':')?;
+    let (start, end) = range.split_once('-')?;
+    let hex = |digits: &str| u32::from_str_radix(digits, 16).ok();
+    let (start, end) = (hex(start)?, hex(end)?);
+    let mut out = format!("{} for {:#x} bytes:", places.label(section.parse().ok()?, start), end.checked_sub(start)?);
+    for row in rows.split_once(' ').map_or("", |(_, rows)| rows).split('!').map(str::trim).filter(|r| !r.is_empty()) {
+        let (line, at) = row.rsplit_once(' ')?;
+        out.push_str(&format!(" {}@{:#x}", line.trim(), i64::from(hex(at)?) - i64::from(start)));
+    }
+    Some(out)
+}
+
 pub(crate) fn pdb_summary(pdb: &Path) -> Result<PdbSummary, String> {
-    let text = checked(
-        Command::new("llvm-pdbutil")
-            .args(["dump", "--modules", "--symbols", "--section-contribs", "--globals", "--publics"])
-            .arg(pdb),
-        120,
-    )?;
-    let types = type_texts(&checked(Command::new("llvm-pdbutil").args(["dump", "--types"]).arg(pdb), 120)?);
-    let quoted = |line: &str| line.split('`').nth(1).unwrap_or("").to_owned();
+    let part = |part: &str| checked(Command::new("llvm-pdbutil").args(["dump", part]).arg(pdb), 120);
+    summary(&dump(pdb)?, &part("--types")?, &part("--ids")?).map_err(|e| format!("{}: {e}", pdb.display()))
+}
+
+fn summary(text: &str, types: &str, ids: &str) -> Result<PdbSummary, String> {
+    let places = Places::parse(text);
+    let types = type_texts(types);
+    let ids = type_texts(ids);
+    // Items (functions, build information) are numbered apart from types,
+    // and refer to them.
+    let ids: BTreeMap<String, String> =
+        ids.into_iter().map(|(index, text)| (index, written_out(&text, &types))).collect();
+    let readable = |line: &str| {
+        let items = ["inlinee", "BuildId", "FuncId"].iter().any(|word| line.contains(word));
+        written_out(&mask(line, &places), if items { &ids } else { &types })
+    };
     let mut summary = PdbSummary::default();
     let mut names: Vec<String> = Vec::new();
-    let mut part = "";
     let mut current = String::new();
-    // The record being read: where it goes and its text. A global has no
-    // module: in its place is its text unmasked, its type written out.
-    let mut record: Option<(u8, String, String)> = None;
-    let mut seen = BTreeSet::new();
-    let mut flush = |summary: &mut PdbSummary, record: &mut Option<(u8, String, String)>| {
-        if let Some((kind, module, text)) = record.take() {
-            match kind {
-                0 => summary.modules.entry(module).or_default().symbols.push(text),
-                1 => summary.modules.entry(module).or_default().contributions.push(text),
-                _ if seen.insert(module) => summary.globals.push(text),
-                _ => {}
+    // The records of each module by their offset, which references give.
+    let mut offsets: BTreeMap<(usize, usize), String> = BTreeMap::new();
+    let mut references = Vec::new();
+    let mut module = 0;
+    // The record being read: its part, its module or, for a public, its
+    // name, and its text.
+    let mut record: Option<(&str, String, String)> = None;
+    // The file whose lines are being read.
+    let mut file = String::new();
+    let flush = |summary: &mut PdbSummary, record: &mut Option<(&str, String, String)>| -> Result<(), String> {
+        let Some((part, owner, text)) = record.take() else { return Ok(()) };
+        match part {
+            "symbols" => summary.modules.entry(owner).or_default().symbols.push(text),
+            "contributions" => summary.modules.entry(owner).or_default().contributions.push(text),
+            "lines" => {
+                let (file, block) = text.split_once('\n').unwrap_or_default();
+                let block = line_block(block, &places).ok_or_else(|| format!("unreadable lines {text}"))?;
+                summary.modules.entry(owner).or_default().lines.push(format!("{file} {block}"));
             }
+            "publics" => {
+                summary.publics.entry(owner).or_default().insert(text);
+            }
+            _ => summary.globals.push(text),
         }
+        Ok(())
     };
-    let module_of = |names: &[String], line: &str| -> String {
-        line.trim_start_matches("Mod ")
-            .split(' ')
-            .next()
-            .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| names.get(n).cloned())
-            .unwrap_or_default()
+    let module_of = |line: &str| -> usize {
+        line.trim_start_matches("Mod ").split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(usize::MAX)
     };
-    for line in text.lines() {
-        let t = line.trim();
-        if t.is_empty() || t.starts_with("====") {
-            continue;
+    for (part, t) in parts(text) {
+        if record.as_ref().is_some_and(|(open, _, _)| *open != part) {
+            flush(&mut summary, &mut record)?;
         }
-        if matches!(t, "Modules" | "Symbols" | "Section Contributions" | "Global Symbols" | "Public Symbols") {
-            flush(&mut summary, &mut record);
-            part = match t {
-                "Modules" => "modules",
-                "Symbols" => "symbols",
-                "Section Contributions" => "contributions",
-                "Global Symbols" => "globals",
-                _ => "publics",
-            };
-            continue;
-        }
-        let header = t.split_once(" | S_").map(|(_, rest)| format!("S_{rest}"));
-        let header = header.map(|h| match h.split_once(" [size = ") {
+        let header = t.split_once(" | S_").map(|(at, rest)| (at.trim().parse::<usize>().ok(), format!("S_{rest}")));
+        let header = header.map(|(at, h)| match h.split_once(" [size = ") {
             Some((kind, rest)) => {
                 let rest = rest.split_once("] ").map_or("", |(_, rest)| rest);
-                mask(&format!("{kind} {rest}"))
+                (at, readable(&format!("{kind} {rest}")))
             }
-            None => mask(&h),
+            None => (at, readable(&h)),
         });
         match part {
             "modules" if t.starts_with("Mod ") => {
@@ -193,60 +415,82 @@ pub(crate) fn pdb_summary(pdb: &Path) -> Result<PdbSummary, String> {
                     summary.modules.get_mut(name).unwrap().object = quoted(t);
                 }
             }
-            "symbols" if t.starts_with("Mod ") => {
-                flush(&mut summary, &mut record);
-                current = module_of(&names, t);
+            "symbols" | "lines" | "inlinees" if t.starts_with("Mod ") => {
+                flush(&mut summary, &mut record)?;
+                module = module_of(t);
+                current = names.get(module).cloned().unwrap_or_default();
             }
-            "symbols" if header.is_some() => {
-                flush(&mut summary, &mut record);
-                record = Some((0, current.clone(), header.unwrap()));
+            "symbols" | "globals" if header.is_some() => {
+                flush(&mut summary, &mut record)?;
+                let (at, header) = header.unwrap();
+                if part == "symbols" {
+                    offsets.insert((module, at.unwrap_or(usize::MAX)), header.clone());
+                }
+                record = Some((part, current.clone(), header));
             }
-            "symbols" if t.starts_with("Error loading") => {}
+            "symbols" | "lines" if t.starts_with("Error loading") => {}
             "contributions" if t.starts_with("SC[") => {
-                flush(&mut summary, &mut record);
-                let module = t
-                    .split("mod = ")
-                    .nth(1)
-                    .and_then(|m| m.split(',').next())
-                    .and_then(|m| m.parse::<usize>().ok())
-                    .and_then(|m| names.get(m).cloned())
-                    .unwrap_or_default();
-                let section = t.split(']').next().unwrap_or("");
+                flush(&mut summary, &mut record)?;
                 let field = |name: &str| {
                     let value = t.split(name).nth(1).and_then(|s| s.split(',').next());
                     value.unwrap_or("").to_owned()
                 };
+                let module = field("mod = ").parse::<usize>().ok().and_then(|m| names.get(m).cloned());
+                let section = t.split(']').next().unwrap_or("");
                 // Its size, then the CRC of its section's bytes, which a
                 // patch must give a re-placed object's contributions too.
                 let (size, crc) = (field("size = "), field("data crc = "));
-                record = Some((1, module, format!("{section}] {size} | crc {crc}")));
-            }
-            "globals" if header.is_some() => {
-                flush(&mut summary, &mut record);
-                let exact = t.split_once("] ").map_or("", |(_, name)| name);
-                record = Some((2, exact.to_owned(), header.unwrap()));
+                record = Some((part, module.unwrap_or_default(), format!("{section}] {size} | crc {crc}")));
             }
             "publics" if header.is_some() => {
-                summary.publics.insert(quoted(t));
+                flush(&mut summary, &mut record)?;
+                record = Some((part, quoted(t), String::new()));
             }
-            "symbols" | "contributions" | "globals" => {
-                if let Some((kind, exact, text)) = record.as_mut() {
-                    if *kind == 2 {
-                        exact.push_str(&written_out(t, &types));
-                    }
+            // A reference gives a record of a module by its offset.
+            "globals" if t.starts_with("module = ") => {
+                let field = |name: &str| t.split(name).nth(1).and_then(|s| s.split(',').next()?.parse::<usize>().ok());
+                let target = (field("module = ").unwrap_or(0).wrapping_sub(1), field("offset = ").unwrap_or(0));
+                if let Some((_, _, text)) = record.take() {
+                    references.push((text, target));
+                }
+            }
+            "lines" if t.contains(", line/addr entries = ") => {
+                flush(&mut summary, &mut record)?;
+                record = Some((part, current.clone(), format!("{file}\n{t} ")));
+            }
+            "lines" if t.contains(" (MD5: ") || t.contains(" (SHA") || t.contains(" (no checksum)") => {
+                flush(&mut summary, &mut record)?;
+                file = t.to_owned();
+            }
+            "lines" => match record.as_mut() {
+                Some((_, _, text)) => text.push_str(&format!("{t} ")),
+                None => return Err(format!("unknown line record {t}")),
+            },
+            "inlinees" if t.starts_with("0x") => {
+                summary.modules.entry(current.clone()).or_default().lines.push(written_out(t, &ids));
+            }
+            "symbols" | "contributions" | "globals" | "publics" => {
+                if let Some((_, _, text)) = record.as_mut() {
                     text.push_str(" | ");
-                    text.push_str(&mask(t));
+                    text.push_str(&readable(t));
                 }
             }
             _ => {}
         }
     }
-    flush(&mut summary, &mut record);
+    flush(&mut summary, &mut record)?;
+    for (text, (module, offset)) in references {
+        let target = offsets.get(&(module, offset)).map_or("no record", String::as_str);
+        let name = names.get(module).map_or("no module", |name| base(name));
+        summary.globals.push(format!("{text} -> {name}: {target}"));
+    }
     for module in summary.modules.values_mut() {
         module.symbols.sort();
         module.contributions.sort();
+        module.lines.sort();
     }
     summary.globals.sort();
+    summary.globals.dedup();
     Ok(summary)
 }
 
@@ -255,13 +499,16 @@ pub(crate) fn pdb_summary(pdb: &Path) -> Result<PdbSummary, String> {
 /// image: publics of definitions nothing uses, import
 /// thunks no code calls any more (and their DLLs' modules), the modules of
 /// objects that are gone (defining nothing, their contributions empty), and
-/// `S_COFFGROUP`s a patch's sections no longer need. The linker module's
+/// `S_COFFGROUP`s a patch's sections no longer need. Only a patched image has
+/// the jumps `S_TRAMPOLINE`s describe. The linker module's
 /// contributions describe each image's own layout: the live ones must name
 /// every output section the scratch ones do.
 pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<(), String> {
-    let missing: Vec<&String> = scratch.publics.difference(&live.publics).collect();
-    if !missing.is_empty() {
-        return Err(format!("publics missing: {missing:?}"));
+    for (name, want) in &scratch.publics {
+        let have = live.publics.get(name);
+        if have != Some(want) {
+            return Err(format!("the public {name} is {have:?}, not {want:?}"));
+        }
     }
     if live.globals != scratch.globals {
         let gone: Vec<_> = scratch.globals.iter().filter(|g| !live.globals.contains(g)).collect();
@@ -280,7 +527,9 @@ pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<()
             let kept = |m: &ModuleRecords| -> Vec<String> {
                 m.symbols
                     .iter()
-                    .filter(|s| !["S_ENVBLOCK", "S_COFFGROUP", "S_SECTION"].iter().any(|k| s.starts_with(k)))
+                    .filter(|s| {
+                        !["S_ENVBLOCK", "S_COFFGROUP", "S_SECTION", "S_TRAMPOLINE"].iter().any(|k| s.starts_with(k))
+                    })
                     .cloned()
                     .collect()
             };
@@ -297,7 +546,11 @@ pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<()
                             let tail = tail.trim_start_matches(|c: char| c.is_ascii_digit());
                             format!("{head}section # = _{tail}")
                         }
-                        None => s.clone(),
+                        // Where a group starts is the layout's own.
+                        None => match (s.split_once(", addr = "), s.split_once(" | characteristics")) {
+                            (Some((head, _)), Some((_, tail))) => format!("{head} | characteristics{tail}"),
+                            _ => s.clone(),
+                        },
                     })
                     .collect();
                 g.dedup();
@@ -331,7 +584,6 @@ pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<()
     // A patch adds a module for an object it re-places under a new path,
     // and the old path's may stay (`name+` for a second module of a name):
     // any live module of the name may be the one a fresh link writes.
-    let base = |name: &str| name.trim_end_matches('+').to_owned();
     let mut matched = BTreeSet::new();
     for (name, want) in &scratch.modules {
         let candidates: Vec<(&String, &ModuleRecords)> =
@@ -386,6 +638,43 @@ fn empty_pdb_contributions_do_not_mask_real_record_differences() {
     assert!(same_records(&nonempty, &summary(&["SC[.data] 4 | crc 2"])).is_err());
 }
 
+/// A dump of an object's function and its variable, each at an offset of its section.
+#[cfg(test)]
+fn dumped(places: [u32; 2], records: [u32; 2], lines: u32, public: u32) -> PdbSummary {
+    let [code, data] = places;
+    let [function, variable] = records;
+    let text = format!(
+        "Modules\n====\nMod 0000 | `u.obj`:\nObj: `u.obj`:\n\
+         Lines\n====\nMod 0000 | `u.obj`:\nu.c (MD5: 00)\n\
+         0001:{lines:08X}-{:08X}, line/addr entries = 2\n3 {lines:08X} !  4 {:08X} !\n\
+         Public Symbols\n====\n0 | S_PUB32 [size = 16] `f`\nflags = function, addr = 0001:{public:04}\n\
+         Symbols\n====\nMod 0000 | `u.obj`:\n\
+         4 | S_GPROC32 [size = 44] `f`\nparent = 0, end = 9, addr = 0001:{function:04}, code size = 16\n\
+         48 | S_LDATA32 [size = 16] `v`\ntype = 0x0075 (unsigned), addr = 0002:{variable:04}\n\
+         Section Contributions\n====\n\
+         SC[.text]  | mod = 0, 0001:{code:04}, size = 16, data crc = 7, reloc crc = 0\nIMAGE_SCN_CNT_CODE\n\
+         SC[.data]  | mod = 0, 0002:{data:04}, size = 4, data crc = 8, reloc crc = 0\n",
+        lines + 16,
+        lines + 8,
+    );
+    summary(&text, "", "").unwrap()
+}
+
+#[test]
+fn stale_addresses_differ_and_moved_ones_do_not() {
+    let scratch = dumped([64, 0], [64, 0], 64, 64);
+    same_records(&dumped([256, 32], [256, 32], 256, 256), &scratch).unwrap();
+    // What a patch that moved the function or the variable left as it was.
+    for (what, live) in [
+        ("a procedure", dumped([256, 32], [64, 32], 256, 256)),
+        ("a variable", dumped([256, 32], [256, 0], 256, 256)),
+        ("lines", dumped([256, 32], [256, 32], 64, 256)),
+        ("a public", dumped([256, 32], [256, 32], 256, 64)),
+    ] {
+        assert!(same_records(&live, &scratch).is_err(), "{what}");
+    }
+}
+
 #[test]
 fn equal_types_have_equal_texts() {
     let texts = type_texts(
@@ -399,4 +688,20 @@ fn equal_types_have_equal_texts() {
     let global = |index: &str| written_out(&format!("type = {index} (), addr = 0002:0384"), &texts);
     assert_eq!(global("0x1001"), global("0x1003"));
     assert_ne!(global("0x1001"), global("0x1004"));
+}
+
+#[test]
+fn a_forward_reference_is_told_by_its_definition() {
+    let texts = |found: &str, definition: &str, members: u32| {
+        let dump = format!(
+            "0x1000 | LF_STRUCTURE [size = 40] `s`\n  options: forward ref{found}, sizeof 0\n\
+             {definition} | LF_STRUCTURE [size = 40] `s`\n  # members = {members}, options: has unique name, sizeof 8\n"
+        );
+        type_texts(&dump)["0x1000"].clone()
+    };
+    let one = texts(" (= 0x1008)", "0x1008", 2);
+    assert_eq!(one, texts(" (= 0x1006)", "0x1006", 2));
+    assert_ne!(one, texts(" (= 0x1006)", "0x1006", 1));
+    assert_ne!(one, texts(" (= 0x1006)", "0x1008", 2));
+    assert_ne!(one, texts("", "0x1008", 2));
 }

@@ -12,7 +12,7 @@ from link_dynamic_chain import PIE
 from link_dynamic_scope import execute
 from link_dynamic_startup import START
 from link_dynamic_unique import cpp
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run, same_run
 
 
 LIBRARIES = ["extra.so", "bump.so", "state.so"]
@@ -94,8 +94,7 @@ def graph(ref, tool, flavor, gc, packed, value):
     def link(name, *args):
         cmd = [tool] if tool == flavor else [tool, "--flavor", flavor]
         run(*cmd, "-o", name, *args)
-        if tool == ref:
-            run(*cmd, "--check", name, *args)
+        compare_file(ref, name, "--flavor", flavor, *args)
 
     flags = ["--hash-style=both", "-z", "relro", "-z", "now" if packed else "lazy"]
     shared = ["-shared", "-rpath", "$ORIGIN", "-z", "origin", "-z", "nodelete", "-z", "nodlopen", *flags]
@@ -121,19 +120,17 @@ def compare(ref, bald, base):
         original.mkdir()
         with chdir(original):
             root = graph(ref, ref, flavor, gc, packed, 15)
-        args = [*root, *(original/lib for lib in LIBRARIES), "--against", *LIBRARIES]
+        args = [*root, *(original/lib for lib in LIBRARIES)]
         for label, tool in [("system", flavor), ("bald", bald)]:
             for value in ([15, 271] if gc and packed else [15]):
                 other = base/f"{label}{i}-{value}"
                 other.mkdir()
                 with chdir(other):
                     graph(ref, tool, flavor, gc, packed, value)
-                    cmd = [ref, "--flavor", flavor]
-                    run(*cmd, "--compare-publication", "app", *args)
                     # Both 15 + 27 and 271 + 27 have exit byte 42.
                     # The first observed data load distinguishes them.
                     fail = "event 2 (load values 15 and 271)" if value == 271 else None
-                    run(*cmd, "--compare-exit", "app", "42", *args, failure=fail)
+                    same_run(ref, "app", 42, [f"--flavor={flavor}", *args], LIBRARIES, failure=fail)
 
 
 def main():

@@ -5,34 +5,28 @@ use bald_elf_types::{
     R_X86_64_SIZE64, R_X86_64_TLSDESC_CALL, R_X86_64_TPOFF64,
 };
 
-/// x86-64 relocation widths for discarded fields and section bounds.
-static RELOC_WIDTH: [u8; 256] = {
-    let mut w = [4u8; 256];
-    w[R_X86_64_64 as usize] = 8;
-    w[R_X86_64_PC64 as usize] = 8;
-    w[R_X86_64_TPOFF64 as usize] = 8;
-    w[R_X86_64_DTPOFF64 as usize] = 8;
-    w[R_X86_64_SIZE64 as usize] = 8;
-    // The large code model's GOT-relative words.
-    w[R_X86_64_GOTOFF64 as usize] = 8;
-    w[R_X86_64_GOT64 as usize] = 8;
-    w[R_X86_64_GOTPCREL64 as usize] = 8;
-    w[R_X86_64_GOTPLT64 as usize] = 8;
-    w[R_X86_64_GOTPC64 as usize] = 8;
-    w[R_X86_64_PLTOFF64 as usize] = 8;
-    // The 2-byte `call *(%rax)` rewrite; a call at a section's very end
-    // must not be rejected by the 4-byte default.
-    w[R_X86_64_TLSDESC_CALL as usize] = 2;
-    w[R_X86_64_16 as usize] = 2;
-    w[R_X86_64_PC16 as usize] = 2;
-    w[R_X86_64_8 as usize] = 1;
-    w[R_X86_64_PC8 as usize] = 1;
-    w
-};
-
+/// The bytes an x86-64 relocation writes, for discarded fields and section bounds.
 #[inline]
 pub(crate) fn reloc_width(rtype: u32) -> usize {
-    if rtype < 256 { RELOC_WIDTH[rtype as usize] as usize } else { 4 }
+    match rtype {
+        R_X86_64_64
+        | R_X86_64_PC64
+        | R_X86_64_TPOFF64
+        | R_X86_64_DTPOFF64
+        | R_X86_64_SIZE64
+        // The large code model's GOT-relative words.
+        | R_X86_64_GOTOFF64
+        | R_X86_64_GOT64
+        | R_X86_64_GOTPCREL64
+        | R_X86_64_GOTPLT64
+        | R_X86_64_GOTPC64
+        | R_X86_64_PLTOFF64 => 8,
+        // The 2-byte `call *(%rax)` rewrite; a call at a section's very end
+        // must not be rejected by the 4-byte default.
+        R_X86_64_TLSDESC_CALL | R_X86_64_16 | R_X86_64_PC16 => 2,
+        R_X86_64_8 | R_X86_64_PC8 => 1,
+        _ => 4,
+    }
 }
 
 /// A PC32 field of an x86 call/jump instruction, whose target has a
@@ -77,7 +71,7 @@ pub struct I32Overflow;
 
 #[inline]
 pub fn check_i32(v: i64) -> std::result::Result<(), I32Overflow> {
-    bald_arithmetic::signed_word32(v).ok_or(I32Overflow).map(drop)
+    bald_arithmetic::signed_word32(v).map(|_| ()).ok_or(I32Overflow)
 }
 
 /// Check a 32-bit signed or unsigned field without truncating the value.

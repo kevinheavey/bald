@@ -15,6 +15,7 @@ bald-binary-read.workspace = true
 bald-test-support-verdict.workspace = true
 tempfile.workspace = true
 bald-test-support-base.workspace = true
+bald-test-support-incremental.workspace = true
 
 [lints]
 workspace = true

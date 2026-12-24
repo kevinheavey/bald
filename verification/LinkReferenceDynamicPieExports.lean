@@ -52,33 +52,4 @@ def demands (direct runtime : List InputFile) (scope : Scope := {}) :
 
 def requested (required : List Demand) (e : Export) := required.any (·.accepts e)
 
-def boundary (j : Job) :=
-  j.exports.length - (j.copies.length + (j.copies.flatMap CopySlot.aliases).length)
-
-/-- Calls to regular PIE definitions already bind locally. Keep the
-complete COPY suffix in place after the selected regular exports so
-that the primary rows still carry the right relocation indices. -/
-def select (j : Job) (publish : Bool) (required : List Demand) :=
-  if j.startup.isNone || publish then j else
-    let regular := j.exports.take (boundary j)
-    let kept := regular.filter (fun e => requested required e)
-    let rest := regular.filter (fun e => !requested required e)
-    {j with
-      exports := kept ++ j.exports.drop (boundary j)
-      privateNames := j.privateNames ++ rest.map (·.name)}
-
-/-- With no executable version script LLD publishes regular rows
-without a version. COPY storage still carries its Verneed index. -/
-def finish (j : Job) (lld : Bool) : Except String Job := do
-  if j.startup.isNone || !lld then return j
-  let regular := j.exports.take (boundary j)
-  Relr.Elf.need (decide (regular.map (·.name)).Nodup) "ambiguous unversioned executable export"
-  return {j with exports := regular.map (fun e => {e with version := none}) ++
-    j.exports.drop (boundary j)}
-
-def prepare (j : Job) (direct runtime : List InputFile) (publish : Bool)
-    (scope : Scope := {}) : Except String Job := do
-  if j.startup.isNone || publish then return ← finish j scope.lld
-  finish (select j publish (← demands direct runtime scope)) scope.lld
-
 end LinkReference.Dynamic.Pie

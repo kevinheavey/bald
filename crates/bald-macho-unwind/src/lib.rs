@@ -185,19 +185,24 @@ pub fn encoded_size(enc: u8) -> Option<usize> {
 
 /// Read a DWARF-encoded pointer at `at`, applying pc-relative adjustment.
 fn read_encoded(d: &[u8], at: usize, enc: u8, sec_addr: u64) -> Option<u64> {
-    let raw: i64 = match enc & 0x0f {
-        0x00 | 0x04 | 0x0c => bald_binary_read::read_i64_le(d, at)?,
-        0x03 => i64::from(bald_binary_read::read_u32_le(d, at)?),
-        0x0b => i64::from(bald_binary_read::read_i32_le(d, at)?),
-        0x02 => i64::from(bald_binary_read::read_u16_le(d, at)?),
-        0x0a => i64::from(bald_binary_read::read_i16_le(d, at)?),
-        _ => return None,
-    };
+    let raw = read_number(d, at, enc)?;
     match enc & 0x70 {
         // Absolute signed encodings retain their encoded two's-complement bit
         // pattern, matching the DWARF pointer representation.
-        0x00 => Some(u64::from_ne_bytes(raw.to_ne_bytes())),
-        0x10 => Some(sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)),
+        0x00 => Some(raw.cast_unsigned()),
+        0x10 => Some(sec_addr.wrapping_add(at as u64).wrapping_add_signed(raw)),
+        _ => None,
+    }
+}
+
+/// The number that a DWARF-encoded pointer at `at` stores.
+fn read_number(d: &[u8], at: usize, enc: u8) -> Option<i64> {
+    match enc & 0x0f {
+        0x00 | 0x04 | 0x0c => bald_binary_read::read_i64_le(d, at),
+        0x03 => Some(i64::from(bald_binary_read::read_u32_le(d, at)?)),
+        0x0b => Some(i64::from(bald_binary_read::read_i32_le(d, at)?)),
+        0x02 => Some(i64::from(bald_binary_read::read_u16_le(d, at)?)),
+        0x0a => Some(i64::from(bald_binary_read::read_i16_le(d, at)?)),
         _ => None,
     }
 }
@@ -364,6 +369,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(kani)]
-mod proofs;

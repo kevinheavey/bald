@@ -1,5 +1,6 @@
 pub mod discards;
 use bald_coff::CoffObject;
+use bald_coff_types::{IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE};
 use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::SectionState;
 use bald_pe_incr_state::state::{State, name_key};
@@ -33,6 +34,12 @@ pub fn selection(
     leader_keys: Option<&[u128]>,
 ) -> Result<Vec<Option<bool>>, bald_relink_reason::Decline> {
     let n = object.sections.len();
+    // An LLD link leaves out a section that is only a comment, with the
+    // symbols in it; the parser keeps it, for GNU links.
+    let comment = |c: u32| c & (IMAGE_SCN_LNK_INFO | IMAGE_SCN_LNK_REMOVE) == IMAGE_SCN_LNK_INFO;
+    if (0..n).any(|si| comment(object.sections[si].characteristics) && !object.is_droppable_section(si)) {
+        return Err(format!("{} has a section of comments", object.name).into());
+    }
     // A leader's name key, from `leader_keys` when the caller hashed them.
     let leader_key =
         |si: usize, key: &[u8]| leader_keys.and_then(|keys| keys.get(si).copied()).unwrap_or_else(|| name_key(key));

@@ -4,6 +4,7 @@ use std::process::Command;
 #[test]
 fn all_undefined_symbols_are_reported() {
     if Command::new("clang").arg("--version").output().is_err() {
+        eprintln!("skipping: clang is not available");
         return;
     }
     let dir = tempfile::tempdir().unwrap();

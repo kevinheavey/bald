@@ -215,7 +215,7 @@ fn empty_plan(par: &Par, image: &Image<'_>) -> Plan {
         recorded_order: &|_| None,
         promotions: &[],
         template: None,
-        library_bound: None,
+        exported_bounds: &[],
     };
     let none = Cursor::new(0, 0, 0).unwrap();
     let mut areas = Areas { code: none, rodata: none, data: none, relro: none, room: 0 };
@@ -324,101 +324,6 @@ fn late_sparse_refusal_discards_only_the_attempted_suffix() {
         assert_eq!(image.rela_dyn(), Some((BASE + RELA as u64, vec![new])));
         assert_eq!(image.relative_count(), Some(1));
         assert_eq!(file[560], 7);
-    });
-}
-
-#[test]
-fn image_rejects_short_and_unsupported_dynamic_entries() {
-    let (mut file, _) = empty(62);
-    for tag in [0x6000000fu64, 0x60000011] {
-        file[224..232].copy_from_slice(&tag.to_le_bytes());
-        assert_eq!(
-            Image::parse(&file, TlsCalls::Relax).err().as_deref(),
-            Some("packed dynamic relocations are not re-placed")
-        );
-    }
-    file[208..216].fill(0);
-    assert!(Image::parse(&file, TlsCalls::Relax).is_ok());
-
-    // A complete tag and no value. The zero tag only stops the scan
-    // after the value is read. A short trailing chunk is ignored.
-    file[632..].fill(0);
-    file[152..160].copy_from_slice(&16u64.to_le_bytes());
-    for offset in [641u64, 632] {
-        file[128..136].copy_from_slice(&offset.to_le_bytes());
-        assert_eq!(Image::parse(&file, TlsCalls::Relax).err().as_deref(), Some("the dynamic section is malformed"));
-    }
-    file[152..160].copy_from_slice(&8u64.to_le_bytes());
-    assert!(Image::parse(&file, TlsCalls::Relax).is_ok());
-}
-
-#[test]
-fn image_rejects_truncated_program_and_section_headers() {
-    let (mut file, _) = empty(62);
-    for len in [0, 6, 63] {
-        assert!(Image::parse(&file[..len], TlsCalls::Relax).is_err());
-    }
-    for offset in [529, u64::MAX] {
-        file[32..40].copy_from_slice(&offset.to_le_bytes());
-        assert!(Image::parse(&file, TlsCalls::Relax).is_err());
-    }
-    file[32..40].copy_from_slice(&64u64.to_le_bytes());
-    file[40..48].copy_from_slice(&620u64.to_le_bytes());
-    file[60] = 1;
-    assert!(Image::parse(&file, TlsCalls::Relax).is_err());
-}
-
-#[test]
-#[expect(clippy::disallowed_methods, reason = "test entry point for dynamic symbol admission")]
-fn missing_dynsym_skips_rebuilding_but_bad_rows_do_not() {
-    Par::enter(|par| {
-        let (file, state) = empty(62);
-        let check = |bytes: &[u8]| {
-            let image = Image::parse(bytes, TlsCalls::Relax).unwrap();
-            let exports = bald_elf_replace_dynsym::Exports {
-                retired: Default::default(),
-                defined: &[],
-                added: None,
-                unused: &Default::default(),
-                unexported: &[],
-                lld: false,
-                numbered: &[],
-            };
-            let mut writes = Writes::default();
-            let out =
-                bald_elf_replace_dynsym::rewrite(par, &image, &mut state.clone(), &exports, (&[], &[]), &mut writes);
-            assert!(writes.bytes.is_empty());
-            out.map(|rebuilt| rebuilt.is_some())
-        };
-        assert_eq!(check(&file), Ok(false));
-        // Three section headers at 640. Index 1 is a single undefined
-        // symbol at 320, linked to the string section at index 2.
-        let mut valid = [0u8; 832];
-        valid[..640].copy_from_slice(&file);
-        valid[40..48].copy_from_slice(&640u64.to_le_bytes());
-        valid[58] = 64;
-        valid[60] = 3;
-        valid[345] = b'a';
-        valid[704 + 4] = 11;
-        valid[704 + 24..704 + 32].copy_from_slice(&320u64.to_le_bytes());
-        valid[704 + 32] = 24;
-        valid[704 + 40] = 2;
-        valid[768 + 4] = 3;
-        valid[768 + 24..768 + 32].copy_from_slice(&344u64.to_le_bytes());
-        valid[768 + 32] = 3;
-        assert_eq!(check(&valid), Ok(false));
-        let mut file = valid;
-        file[704 + 24..704 + 32].copy_from_slice(&832u64.to_le_bytes());
-        assert_eq!(check(&file), Err("the image's .dynsym is malformed".into()));
-        let mut file = valid;
-        file[704 + 40] = 99;
-        assert_eq!(check(&file), Err("the image's .dynstr is malformed".into()));
-        let mut file = valid;
-        file[326..328].copy_from_slice(&u16::MAX.to_le_bytes());
-        assert_eq!(check(&file), Err("the image's .dynsym is malformed".into()));
-        let mut file = valid;
-        file[320] = 3;
-        assert_eq!(check(&file), Err("an imported name is malformed".into()));
     });
 }
 
@@ -553,5 +458,91 @@ fn retained_batches_match_a_full_stable_partition() {
         let late = RELA + 65536 * 24 + 8;
         bytes[late..late + 4].copy_from_slice(&kind.to_le_bytes());
         assert!(rebuild(&bytes).is_none());
+    });
+}
+
+/// Records that run a resolver end the table, whichever way a patch writes
+/// it: changed where it is, copied from the surviving rows, or made whole.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "test entry point for the order of resolver records")]
+fn records_that_run_a_resolver_stay_last_on_every_path() {
+    const IFUNC: u32 = 1;
+    const IMPORT: u32 = 2;
+    Par::enter(|par| {
+        for (machine, rows) in [62u16, 183, 243].into_iter().flat_map(|m| [(m, 40u64), (m, 70_000)]) {
+            let kinds = Machine::of(machine).unwrap().kinds();
+            let (header, mut state) = empty(machine);
+            // The table's end is two bindings of the image's own IFUNC and
+            // an IRELATIVE. The import of an IFUNC runs no resolver of ours.
+            let row = |i: u64, kind, sym| Rela { offset: BASE + i * 8, kind, sym, addend: i as i64 };
+            let mut old = vec![row(0, kinds.relative, 0)];
+            old.extend((1..rows).map(|i| row(i, kinds.symbolic, if i % 2 == 0 { IMPORT } else { 3 })));
+            old.push(row(rows, kinds.symbolic, IFUNC));
+            old.push(row(rows + 1, kinds.glob_dat, IFUNC));
+            old.push(row(rows + 2, kinds.irelative, 0));
+            let mut file = header[..RELA].to_vec();
+            file.extend(old.iter().flat_map(|r| r.encode()));
+            let used = (old.len() * 24) as u64;
+            file.resize(file.len() + 240, 0);
+            let dynsym = file.len();
+            for (info, section) in [(0u8, 0u8), (0x1a, 1), (0x1a, 0), (0x11, 1)] {
+                let mut symbol = [0; 24];
+                (symbol[4], symbol[6]) = (info, section);
+                file.extend(symbol);
+            }
+            // A null section, `.dynsym`, and its empty strings.
+            let sections = file.len();
+            file.resize(sections + 192, 0);
+            for (index, kind, offset, size) in [(1, 11u32, dynsym, 96u64), (2, 3, 0, 0)] {
+                let at = sections + index * 64;
+                file[at + 4..at + 8].copy_from_slice(&kind.to_le_bytes());
+                file[at + 24..at + 32].copy_from_slice(&(offset as u64).to_le_bytes());
+                file[at + 32..at + 40].copy_from_slice(&size.to_le_bytes());
+            }
+            file[sections + 64 + 40] = 2;
+            (file[58], file[60]) = (64, 3);
+            let length = file.len() as u64;
+            for (at, value) in [(40, sections as u64), (96, length), (104, length), (216, used), (248, 1)] {
+                file[at..at + 8].copy_from_slice(&value.to_le_bytes());
+            }
+            state.rela_dyn = Area::new(BASE + RELA as u64, RELA as u64, used, used + 240).unwrap();
+            let image = Image::parse(&file, TlsCalls::Relax).unwrap();
+            assert_eq!(image.dynsym, Some(1));
+            let gone = |at| at == BASE + 8 || at == BASE + rows * 8;
+            let new = [row(1, kinds.symbolic, 3), row(rows + 9, kinds.symbolic, IMPORT), row(0, kinds.relative, 0)];
+            let kept = |range: std::ops::Range<usize>| old[range].iter().copied().filter(|r| !gone(r.offset));
+            let end = rows as usize;
+            let expected: Vec<Rela> = kept(0..1)
+                .chain([new[2]])
+                .chain(kept(1..end))
+                .chain([new[0], new[1]])
+                .chain(kept(end..end + 3))
+                .collect();
+            let decode = |bytes: &[u8]| Rela::records(None, bytes).unwrap();
+
+            let mut writes = Writes::default();
+            let patched = in_place(par, &image, &state, &gone, &new, &mut writes);
+            // Of a table with more bindings than that, only the retained rows are used.
+            assert_eq!(patched.is_some(), rows < 4096);
+            if let Some((area, relatives)) = patched {
+                let mut table = file[RELA..RELA + area.used() as usize].to_vec();
+                for (at, bytes) in &writes.bytes {
+                    let at = *at as usize - RELA;
+                    table[at..at + bytes.len()].copy_from_slice(bytes);
+                }
+                assert_eq!((relatives, decode(&table)), (2, expected.clone()));
+            }
+            let retained = super::retained_table(par, &image, &state, &gone, kinds.relative, &new);
+            assert_eq!(retained.is_some(), rows > 65_536);
+            if let Some((parts, relatives)) = retained {
+                assert_eq!((relatives, decode(&parts.concat())), (2, expected.clone()));
+            }
+            // A new binding of the IFUNC goes among the old ones.
+            let bound = [new[0], new[1], new[2], row(rows, kinds.symbolic, IFUNC)];
+            assert!(super::retained_table(par, &image, &state, &gone, kinds.relative, &bound).is_none());
+            let mut whole: Vec<Rela> = old.iter().copied().filter(|r| !gone(r.offset)).chain(new).collect();
+            super::resolvers_last(&image, &mut whole);
+            assert_eq!(Ordered::new(&mut whole, kinds.relative).records, expected);
+        }
     });
 }

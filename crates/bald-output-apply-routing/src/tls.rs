@@ -8,6 +8,7 @@ use bald_elf_types::{
 };
 use bald_input_types::symbol_flags::{DISCARDED, TLS};
 use bald_output_apply_types::RelocationLayout;
+use bald_resolve_types::Definition;
 use std::num::NonZeroU32;
 /// No module contributes storage for an unresolved weak TLS symbol. Its
 /// DTP-relative value is zero even when another symbol creates a TLS segment.
@@ -21,15 +22,18 @@ pub fn weak_dtp_base(
 ) -> i64 {
     if sym >= obj.first_global {
         let global = resolution.file_globals[file.index()][sym - obj.first_global];
-        let definition = resolution.globals[global.index()].def;
-        if matches!(definition, bald_resolve_types::Definition::WeakUndef)
-            || matches!(definition, bald_resolve_types::Definition::Dynamic { source, weak: true, .. }
-                if source.dso().is_none())
-        {
+        if absent_weak(resolution.globals[global.index()].def) {
             return 0;
         }
     }
     base
+}
+#[inline]
+fn absent_weak(definition: Definition) -> bool {
+    if let Definition::Dynamic { source, weak, .. } = definition {
+        return weak && source.dso().is_none();
+    }
+    matches!(definition, Definition::WeakUndef)
 }
 /// Word/dword DTP-relative relocation types for a module's TLS offsets.
 #[inline]

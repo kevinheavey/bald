@@ -11,7 +11,7 @@ import tempfile
 from link_dynamic import damaged
 from link_dynamic_got import relocations
 from link_dynamic_objects import compile_c, link
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 # The private names deliberately collide between the two objects.
@@ -95,8 +95,8 @@ def library(ref, tools, cc):
                 relatives = [(p, v) for p, k, v in rows if k == 8]
                 require(len(relatives) == 4 and len(set(v for _, v in relatives)) == 4, rows)
                 first_rel = next(i for i, (_, k, _) in enumerate(rows) if k == 8)
-                damaged(ref, out, flags, ".rela.dyn", first_rel*24+16, "uncaught exception")
-                damaged(ref, out, flags, ".rodata", 1, "changed ELF field")
+                damaged(ref, out, flags, ".rela.dyn", first_rel*24+16, f"{first}.o:(")
+                damaged(ref, out, flags, ".rodata", 1, f"{first}.o:(.text.{first}_name): reference to `.L")
             else:
                 run(tool, "-o", out, *flags)
             for mode in [[], ["LD_BIND_NOW=1"], ["LD_BIND_NOT=1"]]:
@@ -118,7 +118,7 @@ def program(ref, tools, cc):
             link(ref, out, args)
             [(_, kind, _)] = relocations(out.read_bytes(), ".rela.dyn")
             require(kind == 8 and "JUMP_SLOT" not in run("readelf", "-Wr", out), out)
-            damaged(ref, out, args, ".text", 2, "changed ELF field")
+            damaged(ref, out, args, ".text", 2, "two addresses for arith.o:(.bss.total)")
         else:
             run(tool, "-o", out, *args)
         for env in [{}, {"LD_BIND_NOW": "1"}]:
@@ -133,12 +133,12 @@ def table(ref, tools):
         out = Path(name+".so").resolve()
         run(tool, "-o", out, *args)
         if tool == ref:
-            run(ref, "--check", out, *args)
-            damaged(ref, out, args, ".rodata", 4, "changed ELF field")
+            compare_file(ref, out, *args)
+            damaged(ref, out, args, ".rodata", 4, "two addresses for table.o:(.text)")
         check = "import ctypes as c, sys; lib=c.CDLL(sys.argv[1]); print(lib.choose(0),lib.choose(1))"
         require(run(sys.executable, "-c", check, out) == "17 42\n", out)
     bad = assemble("unbound", ".text\n.globl get, var\nget: lea var(%rip),%rax\nret\n.data\nvar: .long 1")
-    run(ref, "-o", "bad", *flags, bad, failure="expected PLT32")
+    run(ref, "-o", "bad", *flags, bad, failure="cannot refer to var, recompile with -fPIC")
     far = assemble("far", """
         .text
         .globl get
@@ -148,7 +148,7 @@ def table(ref, tools):
         .skip 2147483648
         far: .long 0
     """)
-    run(ref, "-o", "bad", *flags, far, failure="invalid local displacement")
+    run(ref, "-o", "bad", *flags, far, failure="against .bss is out of range")
     require(not Path("bad").exists(), "published an invalid direct reference")
 
 

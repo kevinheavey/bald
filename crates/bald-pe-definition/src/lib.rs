@@ -411,6 +411,13 @@ fn export_spec(source: &str, tokens: &[(usize, Token)], at: &mut usize, gnu: boo
             if !gnu {
                 bail!("{source}:{line}: unknown directive `,`");
             }
+            // GNU ld's grammar has one comma between attributes.
+            if matches!(token(*at + 1), Some(Token::Comma))
+                && let Some((_, attribute)) = tokens.get(*at + 2)
+                && ["DATA", "PRIVATE", "CONSTANT", "NONAME"].iter().any(|word| is_attribute(attribute, word, gnu))
+            {
+                bail!("{source}:{line}: unexpected `,` in export definition");
+            }
             attributed = true;
             *at += 1;
             continue;
@@ -647,9 +654,14 @@ pub fn parse_module_definition(source: &str, data: &[u8], gnu: bool) -> Result<M
             }
             if at < tokens.len() {
                 if !is_keyword(&tokens[at], "BASE") {
-                    return Err(bald_error::unsupported(format!(
-                        "{source}:{line_number}: unsupported module-name attribute"
-                    )));
+                    // The statement goes on over line ends.
+                    let line = block[at].0;
+                    if line != line_number
+                        && let Some((name, _)) = tokens[at].word()
+                    {
+                        bail!("{source}:{line}: unknown directive: {name}");
+                    }
+                    return Err(bald_error::unsupported(format!("{source}:{line}: unsupported module-name attribute")));
                 }
                 at += 1;
                 if !matches!(tokens.get(at), Some(Token::Equal)) {

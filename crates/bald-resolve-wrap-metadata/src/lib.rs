@@ -30,7 +30,9 @@ pub fn apply<'link>(
         }
     }
     let mut demands: Vec<(GlobalId, bool, usize)> = Vec::new();
-    let direct: Vec<GlobalId> = undefined.iter().flat_map(|found| found.direct.iter().copied()).collect();
+    let mut demanded = rustc_hash::FxHashMap::<GlobalId, usize>::default();
+    let direct: rustc_hash::FxHashSet<GlobalId> =
+        undefined.iter().flat_map(|found| found.direct.iter().copied()).collect();
     for (file_index, (file, found)) in files.iter().zip(&undefined).enumerate() {
         for &offset in &found.renamed {
             let symbol = &file.symbols[file.first_global + offset];
@@ -60,10 +62,11 @@ pub fn apply<'link>(
             } else {
                 original.rank > RANK_WEAK
             };
-            if let Some((_, binding, _)) = demands.iter_mut().find(|(id, _, _)| *id == target) {
-                *binding |= strong;
-            } else {
+            let at = *demanded.entry(target).or_insert(demands.len());
+            if at == demands.len() {
                 demands.push((target, strong, file_index));
+            } else {
+                demands[at].1 |= strong;
             }
         }
     }

@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn an_orphan_after_a_region_section_starts_no_load() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "t.s",
         ".globl _start\n.text\n_start: ret\n.section .text.hot,\"ax\"\nret\n.section .note.GNU-stack,\"\",@progbits\n",

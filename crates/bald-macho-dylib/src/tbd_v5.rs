@@ -2,28 +2,8 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 use crate::{Inlined, MachoDylib};
+use bald_macho_tbd_json_schema::values::{arch_matches, entries, strings};
 use bald_macho_tbd_json_schema::version;
-
-/// Is this a version 5 (JSON) stub? The version key may come anywhere:
-/// LLVM's writer sorts the keys, which puts it after the whole library.
-pub(crate) fn is_json_tbd(data: &[u8]) -> bool {
-    let data = data.trim_ascii_start();
-    data.starts_with(b"{") && memchr::memmem::find(data, b"\"tapi_tbd_version\"").is_some()
-}
-
-fn entries<'a>(library: &'a Value, key: &str) -> std::slice::Iter<'a, Value> {
-    library.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice).iter()
-}
-
-/// The strings of `value[key]`; non-strings are skipped.
-fn strings<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a str> {
-    entries(value, key).filter_map(Value::as_str)
-}
-
-/// Whether `targets` (`arm64-macos`, ...) name the link's architecture.
-fn arch_matches<'a>(arch: Option<&str>, mut targets: impl Iterator<Item = &'a str>) -> bool {
-    arch.is_none_or(|a| targets.any(|t| bald_macho_tbd_syntax::matches_target(a, t)))
-}
 
 pub(crate) fn parse<const EXPORTS: bool>(
     text: &str,
@@ -71,10 +51,12 @@ pub(crate) fn parse_value<const EXPORTS: bool, const JSON: bool>(
     let client_live = |entry: &Value| entry.get("targets").and_then(Value::as_array).is_none_or(|a| !a.is_empty());
     let mut child_edges = Vec::<String>::new();
     let mut child_ranges = Vec::<std::ops::Range<usize>>::new();
+    let app_extension_unsafe = |library: &Value| {
+        (entries(library, "flags").next())
+            .is_some_and(|entry| strings(entry, "attributes").any(|flag| flag == "not_app_extension_safe"))
+    };
     let mut dylib = MachoDylib {
-        app_extension_unsafe: entries(main, "flags")
-            .next()
-            .is_some_and(|entry| strings(entry, "attributes").any(|flag| flag == "not_app_extension_safe")),
+        app_extension_unsafe: app_extension_unsafe(main),
         install_name: bald_macho_tbd_json_schema::install_name(main)
             .context("invalid install_names/name section")?
             .to_owned(),
@@ -127,6 +109,7 @@ pub(crate) fn parse_value<const EXPORTS: bool, const JSON: bool>(
                 current_version,
                 reexported: false,
                 allowable_clients: entries(library, "allowable_clients").any(client_live),
+                app_extension_unsafe: app_extension_unsafe(library),
             });
         }
         if index == 0 && live {

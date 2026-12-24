@@ -30,6 +30,7 @@ bald-par.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-test-support-alloc.workspace = true
 bald-test-support-par.workspace = true
 
 [lints]

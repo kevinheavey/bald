@@ -1,4 +1,5 @@
-import LinkReferenceDynamicLibcProofs
+import LinkReferenceDynamicRelrProofs
+import LinkReferenceDynamicLibc
 
 /-! A compiler may place a zR FDE after a zPLR FDE and reuse the
 earlier ordinary CIE. Relocating the exception records as a group

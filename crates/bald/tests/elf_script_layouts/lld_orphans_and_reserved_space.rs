@@ -16,7 +16,7 @@ type Section = (String, String, u64, u64);
 
 /// The output's sections, in order.
 fn sections(script: &str) -> Option<Vec<Section>> {
-    let mut t = TestDir::x86_64_quiet()?;
+    let mut t = TestDir::x86_64()?;
     t.add_source("a.s", SOURCE);
     let script = t.write("s.ld", script);
     let (image, output) = t.link(&["-flavor", "ld.lld", "--defsym=__used=1", "-T", script.to_str().unwrap()]);
@@ -150,4 +150,49 @@ fn an_overlay_in_an_implicit_region_leaves_room_for_the_next_section() {
     let at = |name: &str| sections.iter().find(|section| section.0 == name).expect(name);
     assert_eq!(at(".one").2, at(".two").2, "{sections:x?}");
     assert!(at(".data").2 >= at(".two").2 + at(".two").3, "{sections:x?}");
+}
+
+/// `--unique` gives each orphan an output section of its own, so orphans of
+/// one name may differ in type and in SHF_TLS. A described section still
+/// combines its inputs, which must agree.
+#[test]
+fn unique_orphans_of_one_name_may_differ_in_type() {
+    use bald_test_support_host_tools::asm_links::AsmLinks;
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], false) else { return };
+    let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+    let first = t.obj(
+        "first",
+        &format!(".globl _start\n_start: ret\n.section .custom,\"a\",@0x6fff4c12\n.quad 1\n.section .mixed,\"aw\"\n.quad 2\n{stack}"),
+    );
+    let second = t.obj(
+        "second",
+        &format!(".section .custom,\"a\",@progbits\n.quad 3\n.section .mixed,\"awT\",@progbits\n.quad 4\n{stack}"),
+    );
+    t.write("described.ld", "SECTIONS { .custom : { *(.custom) } }");
+    let [_, [reference, bald]] = t.pairs();
+    for (args, accepted) in [
+        (&["--unique"][..], true),
+        (&[], false),
+        (&["--unique", "-T", "described.ld"], false),
+        (&["-r", "--unique"], true),
+    ] {
+        let sections = |linker: &std::path::Path| {
+            let linked = t.link(linker, &[args, &[&first, &second]].concat());
+            linked.status.success().then(|| {
+                let sections = t.readelf("-SW");
+                let mut sections: Vec<_> = (sections.lines())
+                    .filter_map(|line| {
+                        let fields: Vec<_> = line.split_once("] ")?.1.split_whitespace().collect();
+                        matches!(fields.first()?, &".custom" | &".mixed")
+                            .then(|| [fields[0], fields[1], fields[4], fields[6]].map(str::to_owned))
+                    })
+                    .collect();
+                sections.sort();
+                sections
+            })
+        };
+        let found = sections(&bald);
+        assert_eq!(found.as_ref().map(Vec::len), accepted.then_some(4), "{args:?}");
+        assert_eq!(found, sections(&reference), "{args:?}");
+    }
 }

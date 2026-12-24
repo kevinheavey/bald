@@ -51,20 +51,24 @@ impl OutputDigest {
         let mut bytes = [0u8; DIGEST_FIELD_LEN];
         if let Some(digest) = digest {
             bytes[0] = 1 + digest.build_id_at.is_some() as u8;
-            Le::put_at::<u64>(&mut bytes, 8, digest.build_id_at.unwrap_or(0));
+            Le::put_at::<u64>(bytes.as_mut_slice(), 8, digest.build_id_at.unwrap_or(0));
             bytes[16..36].copy_from_slice(&digest.bytes);
         }
         bytes
     }
 
+    /// Only what `encode` writes: a damaged kind must not turn a digest that
+    /// a proof needs into none.
     pub fn decode(field: &[u8; DIGEST_FIELD_LEN]) -> Option<Option<Self>> {
         let offset = rd_u64(field, 8)?;
         let bytes = field[16..36].try_into().ok()?;
-        Some(match field[0] {
+        let digest = match field[0] {
+            0 => None,
             1 => Some(Self::new(None, bytes)),
             2 => Some(Self::new(Some(offset), bytes)),
-            _ => None,
-        })
+            _ => return None,
+        };
+        (Self::encode(digest) == *field).then_some(digest)
     }
 }
 
@@ -126,8 +130,29 @@ impl CacheOutputIdentity {
         let mut bytes = [0u8; ENCODED_LEN];
         bytes[40..].copy_from_slice(&OutputDigest::encode(self.digest));
         for (i, value) in [self.size, self.mtime_ns, self.ctime_ns, self.inode, self.device].into_iter().enumerate() {
-            Le::put_at::<u64>(&mut bytes, i * 8, value);
+            Le::put_at::<u64>(bytes.as_mut_slice(), i * 8, value);
         }
         bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DIGEST_FIELD_LEN, OutputDigest};
+
+    #[test]
+    fn a_damaged_digest_is_another_digest_or_refused_but_never_none() {
+        let digests = [None, Some(0), Some(0x1234)].map(|at| OutputDigest::new(at, [0x5a; 20]));
+        for digest in digests.map(Some).into_iter().chain([None]) {
+            let field = OutputDigest::encode(digest);
+            assert_eq!(OutputDigest::decode(&field), Some(digest));
+            for bit in 0..DIGEST_FIELD_LEN * 8 {
+                let mut damaged = field;
+                damaged[bit / 8] ^= 1 << (bit % 8);
+                let read = OutputDigest::decode(&damaged);
+                assert_ne!(read, Some(digest), "bit {bit}");
+                assert_ne!(read, Some(None), "bit {bit}");
+            }
+        }
     }
 }

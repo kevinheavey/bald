@@ -19,6 +19,7 @@ bald-elf-error-policy.workspace = true
 rayon.workspace = true
 bald-elf-common-policy.workspace = true
 bald-elf-target-defaults.workspace = true
+bald-elf-eflags.workspace = true
 bald-layout-bin-names.workspace = true
 bald-elf-rpath.workspace = true
 bald-ppc64-calls.workspace = true

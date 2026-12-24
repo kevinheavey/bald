@@ -76,14 +76,15 @@ stages=("$@")
 
 # Cases whose inputs need clang 22 (LoongArch PCADD, authenticated pointers and
 # CFGuard feature symbols); clang 22 in turn lacks the clang 18
-# profiling runtime the rest assume.
+# profiling runtime the rest assume. Full test names: stage_llvm22 fails when
+# one of them names no test.
 llvm22_tests=(
   authenticated_pointer_addends_retain_their_literal
-  loongarch32_runtime_weak_tls_pcadd_pairs_reach_their_got_slots
-  loongarch_pcadd_checks_high_part_carry_before_truncation
-  x64_guard_entry_metadata
-  arm64_guard_entry_metadata
-  i386_guard_entry_metadata
+  weak_tls_instruction_forms::loongarch32_runtime_weak_tls_pairs_reach_their_got_slots
+  cross_target_arithmetic_and_binding::loongarch_pcadd_checks_high_part_carry_before_truncation
+  guard_stride::x64_guard_entry_metadata
+  guard_stride::arm64_guard_entry_metadata
+  guard_stride::i386_guard_entry_metadata
 )
 skip_llvm22=()
 for name in "${llvm22_tests[@]}"; do skip_llvm22+=(--skip "$name"); done
@@ -107,18 +108,24 @@ stage_suite() {
 # first on it: bald's build script reruns when PATH changes, and a rebuild
 # would be a second copy of every test binary.
 stage_llvm22() {
-  local bin=${BALD_TEST_LLVM22_BIN:?run provision-test-env.sh} failed=0 exe
-  local executables
-  executables=$("${cargo_test[@]}" --no-run --message-format=json |
-    python3 -c 'import json, sys
-for line in sys.stdin:
+  local bin=${BALD_TEST_LLVM22_BIN:?run provision-test-env.sh} failed=0 exe directory listed name
+  local messages=$out/llvm22-build.jsonl found=$out/llvm22-tests.txt
+  "${cargo_test[@]}" --no-run --message-format=json > "$messages" || return 1
+  : > "$found"
+  while IFS=$'\t' read -r exe directory; do
+    listed=$(cd "$directory" && "$exe" --list --format terse --exact "${llvm22_tests[@]}") || return 1
+    [ -n "$listed" ] || continue
+    echo "$listed" >> "$found"
+    # From the package directory, as cargo runs them.
+    (cd "$directory" && PATH="$bin:$PATH" "$exe" --exact "${llvm22_tests[@]}" --quiet) ||
+      { echo "FAILED: $exe"; failed=1; }
+  done < <(python3 -c 'import json, os, sys
+for line in open(sys.argv[1]):
     message = json.loads(line)
     if message.get("profile", {}).get("test") and message.get("executable"):
-        print(message["executable"])')
-  for exe in $executables; do
-    # From the package directory, as cargo runs them.
-    (cd "$root/crates/bald" && PATH="$bin:$PATH" "$exe" --exact "${llvm22_tests[@]}" --quiet) ||
-      { echo "FAILED: $exe"; failed=1; }
+        print(message["executable"], os.path.dirname(message["manifest_path"]), sep="\t")' "$messages")
+  for name in "${llvm22_tests[@]}"; do
+    grep -qxF "$name: test" "$found" || { echo "FAILED: no test is named $name"; failed=1; }
   done
   return $failed
 }
@@ -142,7 +149,7 @@ for line in open(sys.argv[1]):
             rejected += 1
             print(f"rejected: {rule} {name}: {message}")
 print(f"verify: {checked} outputs checked, {rejected} unexpected rejections")
-sys.exit(1 if rejected else 0)
+sys.exit(1 if rejected or not checked else 0)
 EOF
 }
 
@@ -168,7 +175,7 @@ for problem in problems:
     print("mismatch:", problem)
 print(f"relink: {replayed} links replayed; relinks by path {dict(paths)}; "
       f"{len(problems)} mismatches")
-sys.exit(1 if problems else 0)
+sys.exit(1 if problems or not replayed else 0)
 EOF
 }
 
@@ -283,6 +290,10 @@ fuzz_report() {
   local name=$1 log=$2 status=$3
   echo "== $name"
   cp "$log" "$out/$name.log"
+  if [ "$status" = 77 ]; then
+    echo "   NOTHING CHECKED: $(grep -m1 "^skipping: " "$log")"
+    return 1
+  fi
   if [ "$status" != 0 ]; then
     echo "   FAILED: see $out/$name.log"
     return 1

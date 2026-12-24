@@ -28,4 +28,22 @@ def PadCarry : Option Nat :=
   | .ok r => r.val[0]?.map (·.val)
   | _ => none
 
+/-- A relative pointer of eight zero bytes at offset 1 of a section at 5. -/
+def MAC6 : Option Nat :=
+  match (read_encoded (.from (List.replicate 9 0#u8) (by simp; scalar_tac)) 1#usize 16#u8 5#u64).match with
+  | .ok v => v.map (·.val)
+  | _ => none
+
+def FrameSize : Option Nat := match (encoded_size 11#u8).match with
+  | .ok v => v.map (·.val)
+  | _ => none
+
+def nowhere : core.ops.function.FnOnce Unit Unit (Option (Std.U64 × Std.U64)) := ⟨fun _ _ => ok none⟩
+
+/-- Whether a symbol in a section that was dropped has an offset. -/
+def X151 : Option Bool :=
+  match (symbol_offset nowhere ⟨0#u32,14#u8,1#u8,0#u16,0#u64⟩ (.from (List.replicate 8 0#u8) (by simp; scalar_tac)) 0#usize 0#u64 ()).match with
+  | .ok v => some v.isSome
+  | _ => none
+
 end UnwindPadCases

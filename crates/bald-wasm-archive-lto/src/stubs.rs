@@ -4,9 +4,24 @@ use bald_archive_providers::{IdMemberOrder, IdProviderQueue};
 use bald_wasm_names::names::Names;
 use hashbrown::{HashMap, HashSet};
 
+/// The stub symbols whose dependencies no use asked for yet, and the roots
+/// met so far with their count.
+pub struct Waiting {
+    stubs: HashSet<String>,
+    roots: HashSet<String>,
+    seen: usize,
+}
+
+impl Waiting {
+    pub fn new(stubs: &HashMap<String, Vec<String>>) -> Self {
+        let waiting = stubs.iter().filter(|(_, dependencies)| !dependencies.is_empty());
+        Self { stubs: waiting.map(|(name, _)| name.clone()).collect(), roots: HashSet::new(), seen: 0 }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn activate(
-    stubs: &mut HashMap<String, Vec<String>>,
+    (stubs, waiting): (&mut HashMap<String, Vec<String>>, &mut Waiting),
     wrapped: &[String],
     (weak, lto, shared): (&HashSet<usize>, &bald_wasm_lto::lto::Lto<'_>, &HashMap<String, usize>),
     (roots, requests): (&mut Vec<String>, &mut Vec<Request>),
@@ -16,42 +31,64 @@ pub fn activate(
     extraction: &IdMemberOrder,
     queue: &mut IdProviderQueue,
 ) {
-    // Empty stub tables cost no frontier scan. Each activated list is drained
-    // once, but retains its key to continue allowing that symbol's import.
-    while !stubs.is_empty() {
+    // This runs for each member extracted: with nothing left to activate it
+    // looks at no name. Each activated list is drained once, but retains its
+    // key to continue allowing that symbol's import.
+    if waiting.stubs.is_empty() {
+        return;
+    }
+    // As in wasm-ld, a stub's dependencies apply only to a symbol that
+    // stays undefined: one an archive member can still define is left
+    // to extraction.
+    let pending = |id: &usize| extraction.first_unselected_provider(id).is_none();
+    let lto_weak = lto.weak_references();
+    let undefined = |id: &usize, names: &Names<'_>| {
+        !native.is_defined(*id) && !lto.has_extraction_definition(*id) && !shared.contains_key(names.get(*id))
+    };
+    let mut used: Vec<usize> = if wrapped.is_empty() && waiting.stubs.len() < needed.len() {
+        let ids = waiting.stubs.iter().filter_map(|name| names.find(name));
+        ids.filter(|id| {
+            needed.contains(id) && pending(id) || (weak.contains(id) || lto_weak.contains(id)) && undefined(id, names)
+        })
+        .collect()
+    } else {
+        let weak = weak.iter().chain(lto_weak).filter(|id| undefined(id, names));
+        needed.iter().filter(|id| pending(id)).chain(weak).copied().collect()
+    };
+    let wrapped: HashSet<&str> = wrapped.iter().map(String::as_str).collect();
+    while !used.is_empty() {
         let mut dependencies = Vec::new();
-        // As in wasm-ld, a stub's dependencies apply only to a symbol that
-        // stays undefined: one an archive member can still define is left
-        // to extraction.
-        let pending = needed.iter().filter(|&&id| extraction.first_unselected_provider(&id).is_none());
-        let weak = weak.iter().chain(lto.weak_references()).filter(|&&id| {
-            !native.is_defined(id) && !lto.has_extraction_definition(id) && !shared.contains_key(names.get(id))
-        });
-        for &id in pending.chain(weak) {
+        // The sets above have no fixed order. Weak uses come last.
+        used.sort_by_cached_key(|id| (!needed.contains(id) || !pending(id), *id));
+        for id in used.drain(..) {
             let name = names.get(id);
-            let name = name
-                .strip_prefix("__real_")
-                .filter(|name| wrapped.iter().any(|wrapped| wrapped == name))
-                .unwrap_or(name);
-            if let Some(pending) = stubs.get_mut(name) {
+            let name = name.strip_prefix("__real_").filter(|name| wrapped.contains(name)).unwrap_or(name);
+            if waiting.stubs.remove(name)
+                && let Some(pending) = stubs.get_mut(name)
+            {
                 requests.extend(pending.iter().map(|dependency| (name.to_owned(), dependency.clone())));
                 dependencies.append(pending);
             }
         }
-        let mut changed = false;
-        for name in dependencies {
-            if !roots.contains(&name) {
-                roots.push(name.clone());
-            }
-            let id = names.intern(&name);
-            if !native.is_defined(id) && !lto.has_extraction_definition(id) && needed.insert(id) {
-                queue.push(extraction, id);
-                changed = true;
-            }
-        }
-        if !changed {
+        if dependencies.is_empty() {
             break;
         }
+        waiting.roots.extend(roots[waiting.seen..].iter().cloned());
+        for name in dependencies {
+            let id = names.intern(&name);
+            if !waiting.roots.contains(&name) {
+                waiting.roots.insert(name.clone());
+                roots.push(name);
+            }
+            // Only these can ask for more.
+            if !native.is_defined(id) && !lto.has_extraction_definition(id) && needed.insert(id) {
+                queue.push(extraction, id);
+                if pending(&id) {
+                    used.push(id);
+                }
+            }
+        }
+        waiting.seen = roots.len();
     }
 }
 
@@ -101,7 +138,11 @@ pub fn retire(
 }
 
 /// Stub spellings can name an explicit import field instead of its IR symbol.
-pub fn inherit(stubs: &mut HashMap<String, Vec<String>>, object: &bald_wasm_object::object::Object<'_>) {
+pub fn inherit(
+    stubs: &mut HashMap<String, Vec<String>>,
+    waiting: &mut Waiting,
+    object: &bald_wasm_object::object::Object<'_>,
+) {
     if stubs.is_empty() {
         return;
     }
@@ -109,6 +150,9 @@ pub fn inherit(stubs: &mut HashMap<String, Vec<String>>, object: &bald_wasm_obje
         if !stubs.contains_key(symbol.name)
             && let Some(dependencies) = stubs.get(object.imports[symbol.index as usize].name).cloned()
         {
+            if !dependencies.is_empty() {
+                waiting.stubs.insert(symbol.name.to_owned());
+            }
             stubs.insert(symbol.name.to_owned(), dependencies);
         }
     }

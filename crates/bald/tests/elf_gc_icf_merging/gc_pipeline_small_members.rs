@@ -8,7 +8,7 @@ use std::process::Command;
 
 #[test]
 fn small_member_edges_keep_file_ids_across_pipeline_and_cache_paths() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("entry.s", ".text\n.globl _start\n_start: call member_0\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n");
     let mut members = Vec::new();
     for i in 0..32 {

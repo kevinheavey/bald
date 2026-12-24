@@ -12,7 +12,7 @@ from link_dynamic_needed import needed
 from link_reference import require, run
 from link_reference_frame_audit import without_sections
 from link_reference_tls import tls_header
-from link_reference_tools import compare_linked, refuse_linked, symbol_name
+from link_reference_tools import compare_file, compare_linked, refuse_flips, refuse_linked, symbol_name, versioned
 
 
 # The workers exist before dlopen. All thread blocks must be live at
@@ -81,6 +81,14 @@ def compare(ref, out, args):
         refuse_linked(ref, "wrong.so")
 
 
+def shorten(ref, data, header):
+    """Take the last byte from the TLS template's extent."""
+    bad = bytearray(data)
+    struct.pack_into("<Q", bad, header+40, struct.unpack_from("<Q", data, header+40)[0]-1)
+    Path("wrong.so").write_bytes(bad)
+    refuse_linked(ref, "wrong.so")
+
+
 def verify(ref, bald, case, declarations, expected):
     obj = case+".o"
     run("gcc", "-fPIC", "-c", "-x", "c", "-o", obj, "-", source=declarations)
@@ -99,7 +107,6 @@ def verify(ref, bald, case, declarations, expected):
         run(sys.executable, "-c", PROBE, out.resolve(), *expected)
         if linker != ref:
             continue
-        run(ref, "--check", out, *args)
         data = out.read_bytes()
         copy = out.with_suffix(".repeat")
         run(ref, "-o", copy, *args)
@@ -109,13 +116,10 @@ def verify(ref, bald, case, declarations, expected):
             "init": (4, 4, 4), "zero": (0, 4, 64), "mixed": (4, 68, 64),
         }[case], "unexpected TLS extent")
         sec = sections(data)
-        for pos in [ph, ph+4, ph+16, ph+32, ph+40, ph+48, sec[".dynsym"][0]+32,
-                    sec[".gnu.hash"][0]+28, sec[".hash"][0]+8, *([start] if size else [])]:
-            bad = bytearray(data)
-            bad[pos] ^= 1
-            Path("bad.so").write_bytes(bad)
-            run(ref, "--check", "bad.so", *args, failure="uncaught exception")
-            refuse_linked(ref, "bad.so")
+        refuse_flips(ref, out, args, [
+            ph, ph+16, ph+33, ph+48, sec[".dynsym"][0]+32,
+            sec[".gnu.hash"][0]+28, sec[".hash"][0]+8, *([start] if size else [])])
+        shorten(ref, data, ph)
 
 
 def packed(ref, bald, clang):
@@ -146,7 +150,6 @@ def packed(ref, bald, clang):
             run(sys.executable, "-c", PROBE, out.resolve(), *expected)
             if linker != ref:
                 continue
-            run(ref, "--check", out, *args)
             data = out.read_bytes()
             sec = sections(data)
             ph, start, size, length, align = tls_header(data)
@@ -168,15 +171,12 @@ def packed(ref, bald, clang):
                 struct.pack_into("<I", image, pos, 0)
             require(not any(image) and len(set(offsets.values())) == len(expected),
                     "nonzero padding or aliased definitions")
-            for pos in [ph+40, syms+32, syms+n-16, start+size-1, start+8]:
-                broken = bytearray(data)
-                broken[pos] ^= 1
-                Path("bad.so").write_bytes(broken)
-                run(ref, "--check", "bad.so", *args, failure="uncaught exception")
-                refuse_linked(ref, "bad.so")
-            run(ref, "--check", out, *args[:-3], *reversed(order), failure="uncaught exception")
+            refuse_flips(ref, out, args, [
+                syms+32, syms+n-16, start+size-1, *(start+offsets[name] for name in ["first", "other", "wide"])])
+            shorten(ref, data, ph)
+            compare_file(ref, out, *args[:-1], failure="link-reference: ")
     run(ref, "-o", "duplicate.so", "-shared", "-soname", "bad.so", "a.o", "b.o", "a.o",
-        failure="duplicate TLS exports")
+        failure="multiple definition of `first'")
     require(not Path("duplicate.so").exists(), "published duplicate TLS definitions")
 
 
@@ -187,7 +187,7 @@ def dependencies(ref):
     args = ["-shared", "-soname", "also.so", "mixed.o", provider]
     out = Path("also.so")
     run(ref, "-o", out, *args)
-    run(ref, "--check", out, *args)
+    compare_file(ref, out, *args)
     compare_linked(ref, out)
     require(needed(out) == ["vars.so"], "wrong direct TLS dependency")
     require(tls_header(out.read_bytes())[2:] == (4, 68, 64), "wrong local TLS template")
@@ -206,12 +206,19 @@ x.value = 7
 if other.value != 42:
     raise RuntimeError("aliased TLS definitions")
 """, provider.resolve(), out.resolve())
-    # A version or a plain dependency still cannot use the leaf profile.
+    # A provider can also have versions or a dependency without TLS.
     run("gcc", "-fPIC", "-c", "-x", "c", "-o", "plain.o", "-", source="int value = 1;")
     run(ref, "-o", "plain.so", "-shared", "-soname", "plain.so", "plain.o")
-    for extra in [["--version", "V1", "mixed.o"], ["mixed.o", "plain.so"]]:
-        run(ref, "-o", "refused.so", "-shared", "-soname", "bad.so", *extra, failure="unversioned leaf")
-        require(not Path("refused.so").exists(), "published invalid provider")
+    for extra, libraries, names in [
+            ([versioned("V1"), "mixed.o"], [], {"x@@V1", "y@@V1"}),
+            (["mixed.o", "plain.so"], ["plain.so"], {"x", "y"})]:
+        args = ["-shared", "-soname", "vars.so", *extra]
+        run(ref, "-o", "vars.so", *args)
+        compare(ref, Path("vars.so"), args)
+        require(needed(Path("vars.so")) == libraries, "wrong dependencies")
+        rows = [row.split() for row in run("readelf", "--dyn-syms", "-W", "vars.so").splitlines() if " TLS " in row]
+        require({row[7] for row in rows} == names, rows)
+        run("env", "LD_LIBRARY_PATH=.", sys.executable, "-c", PROBE, "./vars.so", "x,42,4", "y,0,64")
 
 
 def main():

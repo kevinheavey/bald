@@ -9,7 +9,7 @@ from link_dynamic_code import API, build, execute
 from link_dynamic_objects import link
 from link_dynamic_versions import PROVIDER
 from link_libc import INTERP
-from link_reference_tools import assemble, run
+from link_reference_tools import assemble, same_run
 
 
 INTEGER = (PROVIDER.replace("lea (%rdi,%rdi),%eax", "mov %rdi,%rax; add %rdi,%rax")
@@ -41,7 +41,7 @@ DSO = ["-shared", "-soname", API, "--version-script=api.map"]
 
 
 def compare(ref, app, args, lib, *, n=42, failure=None):
-    run(ref, "--compare-exit", app, str(n), *args, "--against", lib, failure=failure)
+    same_run(ref, app, n, args, [lib], "--max-steps=1024", failure=failure)
 
 
 def rejected(ref, first, app, args, other):

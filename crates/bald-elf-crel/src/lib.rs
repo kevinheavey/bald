@@ -188,21 +188,10 @@ fn decode_records<'o, T>(
             return Err(Malformed::TruncatedRecord);
         };
         pos += 1;
-        let mut delta = u64::from(first & 0x7f) >> flags;
-        if first & 0x80 != 0 {
-            delta |= leb::<false>(bytes, &mut pos)?.wrapping_shl(7 - flags);
-        }
-        offset = offset.wrapping_add(delta);
-        if first & 1 != 0 {
-            symbol = symbol.wrapping_add(leb::<true>(bytes, &mut pos)? as u32);
-            max_symbol = max_symbol.max(symbol);
-        }
-        if first & 2 != 0 {
-            kind = kind.wrapping_add(leb::<true>(bytes, &mut pos)? as u32);
-        }
-        if addends && first & 4 != 0 {
-            addend = addend.wrapping_add(leb::<true>(bytes, &mut pos)?);
-        }
+        offset = offset.wrapping_add(advance(bytes, &mut pos, first, flags)?);
+        symbol = next_symbol(bytes, &mut pos, first, symbol, &mut max_symbol)?;
+        kind = changed(bytes, &mut pos, first & 2 != 0, u64::from(kind))? as u32;
+        addend = changed(bytes, &mut pos, addends && first & 4 != 0, addend)?;
         slot.write(convert(Rela {
             r_offset: offset.wrapping_shl(scale),
             r_info: (u64::from(symbol) << 32) | u64::from(kind),
@@ -215,6 +204,36 @@ fn decode_records<'o, T>(
     // SAFETY: the loop above wrote every slot or returned.
     let rows = unsafe { out.assume_init_ref() };
     Ok(InitializedRows { rows, maximum: max_symbol })
+}
+
+/// How far the offset moves. Its low bits share the record's first byte with the flags.
+#[inline(always)]
+fn advance(bytes: &[u8], pos: &mut usize, first: u8, flags: u32) -> Result<u64, Malformed> {
+    let low = u64::from(first & 0x7f) >> flags;
+    if first & 0x80 == 0 {
+        return Ok(low);
+    }
+    Ok(low | leb::<false>(bytes, pos)?.wrapping_shl(7 - flags))
+}
+
+/// The row's symbol. `highest` is the largest one so far.
+#[inline(always)]
+fn next_symbol(bytes: &[u8], pos: &mut usize, first: u8, symbol: u32, highest: &mut u32) -> Result<u32, Malformed> {
+    if first & 1 == 0 {
+        return Ok(symbol);
+    }
+    let symbol = symbol.wrapping_add(leb::<true>(bytes, pos)? as u32);
+    *highest = (*highest).max(symbol);
+    Ok(symbol)
+}
+
+/// A field's next value: the record holds a signed delta if the field changes.
+#[inline(always)]
+fn changed(bytes: &[u8], pos: &mut usize, changes: bool, value: u64) -> Result<u64, Malformed> {
+    if !changes {
+        return Ok(value);
+    }
+    Ok(value.wrapping_add(leb::<true>(bytes, pos)?))
 }
 
 /// Whether the table's records carry explicit addends (RELA rather than

@@ -105,14 +105,14 @@ def controls(c, tool, provider, pie, moved):
         struct.pack_into("<Q", data, pos+8, offset(file, b"other_item"))
         library.write_bytes(data)
         execute(exe, 72, [6])
-        bad(snap, data, "different public TLS definitions")
+        bad(snap, data, "two addresses for main.o:(.tdata)")
     library.write_bytes((provider / "warm").read_bytes())
     syms, rows = evidence(src)
     changed = bytearray(src)
     struct.pack_into("<I", changed, rows[b"item", 18][0]+12, syms[b"zeros"][0])
     exe.write_bytes(changed)
     execute(exe, 44, [6])
-    bad(pie, changed, "changed imported TLS caller or slot")
+    bad(pie, changed, "main.o:(.text.startup): ")
     print("Rejected two wrong TLS offsets and a redirected TPOFF64 request.")
 
 

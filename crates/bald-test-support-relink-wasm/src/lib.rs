@@ -80,6 +80,7 @@ const FLAGS: &[&str] = &[
     "--strip-debug",
     "--build-id=0x1234",
     "--no-merge-data-segments",
+    "--export-if-defined=fuzz_shown",
 ];
 
 /// Runs a module; see the script.
@@ -105,6 +106,12 @@ impl Wasm {
         let table = "new WebAssembly.Table({initial: 1n, element: 'anyfunc', address: 'i64'})";
         let node = available("node")
             && (!wide || Command::new("node").args(["-e", table]).output().is_ok_and(|o| o.status.success()));
+        let checkers = std::env::var_os("BALD_RELINK_FUZZ_LEAN").map(PathBuf::from);
+        // Such links often match a scratch link in behaviour only.
+        if variant.units && !node && checkers.is_none() {
+            eprintln!("skipping: no Node.js to run the modules, and no Lean checkers");
+            return None;
+        }
         Some(Wasm {
             linker,
             dialect: Dialect {
@@ -130,7 +137,7 @@ impl Wasm {
             },
             node,
             variant,
-            checkers: std::env::var_os("BALD_RELINK_FUZZ_LEAN").map(PathBuf::from),
+            checkers,
         })
     }
 
@@ -239,6 +246,10 @@ impl Format for Wasm {
         self.verify(live, spec)?;
         // A re-placed module must return what the scratch link's does.
         Ok(if bytes.is_ok() { Same::Bytes } else { Same::Behaviour })
+    }
+
+    fn unrun(&self) -> Option<&'static str> {
+        self.checkers.is_some().then_some("the Lean checkers compare the module with its inputs")
     }
 
     fn run(&self, out: &Path) -> Option<Result<String, String>> {

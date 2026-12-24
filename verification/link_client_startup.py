@@ -100,10 +100,10 @@ def history(p, tool):
     c = Clients(p)
     with chdir(p.root):
         expected, snapshots = exercise(c)
-    log = c.replay(tool, "--raw")
+    log = c.replay(tool)
     rows = [tuple(map(int, row.split()[1:])) for row in log.splitlines() if row.startswith("PIE ")]
     require(rows == expected, (rows, expected))
-    require("unsupported or incomplete execution" in log and "unresolved import" in log, log)
+    require("unsupported or incomplete execution" in log and "undefined reference to `seed'" in log, log)
     controls(c, tool, *snapshots)
 
     # With byte-aligned inputs Bald keeps explicit records. The Lean
@@ -112,6 +112,6 @@ def history(p, tool):
     with chdir(p.root):
         probe = c.step(replace(app(), options=PACKED), {0: (6, [])}, action="withhold")
     packing(probe, native=False)
-    run(tool, "--raw", source="\n".join(c.records)+"\n",
+    run(tool, source="\n".join(c.records)+"\n",
         failure="binding, hash, RELRO or RELR settings differ", timeout=180)
     print("Rejected a different packing of byte-aligned callback inputs.")

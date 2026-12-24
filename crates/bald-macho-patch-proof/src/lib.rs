@@ -333,8 +333,9 @@ fn patch_object<'input>(
             }
             let bytes = raw_bytes(object, section);
             let windows = windows(object, section);
+            let widest = windows.iter().map(|&(_, width)| width).max().unwrap_or(0);
             for atom in &recorded.atoms {
-                copy_atom(bytes, &windows, atom, pages)?;
+                copy_atom(bytes, (&windows, widest), atom, pages)?;
             }
         }
         recorded.update(now, windows_now);
@@ -342,11 +343,19 @@ fn patch_object<'input>(
     Ok(())
 }
 
+/// The windows that can reach into `start..end`: they are sorted, and none
+/// is wider than `widest`.
+fn near(windows: &[(u64, u64)], widest: u64, (start, end): (u64, u64)) -> &[(u64, u64)] {
+    let first = windows.partition_point(|&(offset, _)| offset + widest <= start);
+    let windows = &windows[first..];
+    &windows[..windows.partition_point(|&(offset, _)| offset < end)]
+}
+
 /// Copy an atom's bytes into place, leaving each window's output bytes:
 /// those hold what the linker made of the relocation, which is unchanged.
 fn copy_atom<'input>(
     bytes: &'input [u8],
-    windows: &[(u64, u64)],
+    (windows, widest): (&[(u64, u64)], u64),
     atom: &bald_macho_patch_snapshot::AtomRecord,
     pages: &mut Pages<'_, 'input>,
 ) -> Result<(), String> {
@@ -363,8 +372,8 @@ fn copy_atom<'input>(
         }
         Ok(())
     };
-    for &(offset, width) in windows {
-        if offset + width <= at || offset >= end {
+    for &(offset, width) in near(windows, widest, (atom.start, end)) {
+        if offset + width <= at {
             continue;
         }
         copy(at, offset.max(at), pages)?;

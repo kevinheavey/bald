@@ -81,6 +81,8 @@ impl GlobalState {
     /// an object declares it tentatively. A reference to it may have needed
     /// no member, whatever the order they were read in.
     pub const SUPPLIED: u16 = 256;
+    /// Some object declares it tentatively, which the encoder derives.
+    pub const TENTATIVE: u16 = 512;
 }
 
 /// A name bound to a dylib, with the image's slots for it. The state
@@ -143,6 +145,8 @@ pub struct ObjectState {
     /// whether its copy is hidden: which copy wins, and whether the name
     /// stays visible, depends on them all.
     pub weak_copies: Vec<(String, bool)>,
+    /// Those of its `refs` it declares tentatively, sorted.
+    pub tentative: Vec<String>,
 }
 
 /// A live atom: where it is, and how far it may grow there.
@@ -165,9 +169,12 @@ pub struct AtomState {
     pub shared: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCS6";
+const MAGIC: &[u8; 8] = b"BMOINCS7";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
+/// Marks a reference that is a tentative definition.
+const TENTATIVE_REF: u32 = 1 << 30;
+const REF_FLAGS: u32 = DEAD_REF | TENTATIVE_REF;
 /// The XXH3-128 of everything before it ends the file.
 const CHECKSUM: usize = 16;
 const HEADER: usize = 8 + 16 + 24 + 16 * (TABLES + 1);
@@ -237,6 +244,7 @@ impl IncrState {
         let mut users = vec![0u32; globals_sorted.len()];
         let mut live_users = vec![0u32; globals_sorted.len()];
         let mut defines: Vec<Vec<u32>> = vec![Vec::new(); self.objects.len()];
+        let mut tentative = rustc_hash::FxHashSet::<u32>::default();
         // How many objects hold a weak copy of each, and a visible one;
         // serialize their copies once, retaining just the per-object counts.
         let mut copies = vec![(0u32, 0u32); globals_sorted.len()];
@@ -249,6 +257,7 @@ impl IncrState {
                     live_users[index as usize] += u32::from(object.dead_refs.binary_search(name).is_err());
                 }
             }
+            tentative.extend(object.tentative.iter().filter_map(|name| index_of.get(name.as_str())));
             let start = weak_copies.len() / WEAK_COPY;
             for entry in (object.weak_copies.iter()).filter_map(|(name, hidden)| {
                 let index = *index_of.get(name.as_str())?;
@@ -268,7 +277,8 @@ impl IncrState {
             globals.extend_from_slice(&name(&global.name));
             globals.extend_from_slice(&global.addr.to_le_bytes());
             globals.extend_from_slice(&NonMaxU32::encode(global.definer).to_le_bytes());
-            globals.extend_from_slice(&u32::from(global.flags).to_le_bytes());
+            let declared = if tentative.contains(&(index as u32)) { GlobalState::TENTATIVE } else { 0 };
+            globals.extend_from_slice(&u32::from(global.flags & !GlobalState::TENTATIVE | declared).to_le_bytes());
             globals.extend_from_slice(&users[index].to_le_bytes());
             globals.extend_from_slice(&copies[index].0.to_le_bytes());
             globals.extend_from_slice(&copies[index].1.to_le_bytes());
@@ -336,7 +346,8 @@ impl IncrState {
             for name in &object.refs {
                 let Some(&index) = index_of.get(name.as_str()) else { continue };
                 let dead = if object.dead_refs.binary_search(name).is_ok() { DEAD_REF } else { 0 };
-                refs.extend_from_slice(&(index | dead).to_le_bytes());
+                let common = if object.tentative.binary_search(name).is_ok() { TENTATIVE_REF } else { 0 };
+                refs.extend_from_slice(&(index | dead | common).to_le_bytes());
             }
             objects.extend_from_slice(&((refs.len() / REF - start) as u32).to_le_bytes());
             objects.extend_from_slice(&((defs.len() / DEF) as u32).to_le_bytes());
@@ -650,7 +661,7 @@ impl<'a> StateView<'a> {
                 && within(self.object_run::<40>(object), count(9))
                 && within(self.object_run::<48>(object), self.selectors.len())
         }) && (0..count(5)).all(|atom| (u32_at(self.record::<5>(atom), 32) as usize) < count(0))
-            && (0..count(6)).all(|at| ((u32_at(self.record::<6>(at), 0) & !DEAD_REF) as usize) < count(1))
+            && (0..count(6)).all(|at| ((u32_at(self.record::<6>(at), 0) & !REF_FLAGS) as usize) < count(1))
             && (0..count(7)).all(|at| (u32_at(self.record::<7>(at), 0) as usize) < count(1))
             && (0..count(8)).all(|at| {
                 let entry = self.record::<8>(at);
@@ -771,7 +782,16 @@ impl<'a> StateView<'a> {
     /// The globals object `index` refers to, by index.
     pub fn refs(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let (start, count) = self.object_run::<16>(index);
-        (start..start + count).map(|at| (u32_at(self.record::<6>(at), 0) & !DEAD_REF) as usize)
+        (start..start + count).map(|at| (u32_at(self.record::<6>(at), 0) & !REF_FLAGS) as usize)
+    }
+
+    /// Those of [`Self::refs`] that object `index` declares tentatively.
+    pub fn tentative(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+        let (start, count) = self.object_run::<16>(index);
+        (start..start + count)
+            .map(|at| u32_at(self.record::<6>(at), 0))
+            .filter(|entry| entry & TENTATIVE_REF != 0)
+            .map(|entry| (entry & !REF_FLAGS) as usize)
     }
 
     /// The globals object `index` refers to from atoms the image kept.
@@ -780,7 +800,7 @@ impl<'a> StateView<'a> {
         (start..start + count)
             .map(|at| u32_at(self.record::<6>(at), 0))
             .filter(|entry| entry & DEAD_REF == 0)
-            .map(|entry| entry as usize)
+            .map(|entry| (entry & !REF_FLAGS) as usize)
     }
 
     /// The globals only stripped atoms of object `index` refer to.
@@ -789,7 +809,7 @@ impl<'a> StateView<'a> {
         (start..start + count)
             .map(|at| u32_at(self.record::<6>(at), 0))
             .filter(|entry| entry & DEAD_REF != 0)
-            .map(|entry| (entry & !DEAD_REF) as usize)
+            .map(|entry| (entry & !REF_FLAGS) as usize)
     }
 
     /// Import declarations: index, weak flag, and retained-reference flag.

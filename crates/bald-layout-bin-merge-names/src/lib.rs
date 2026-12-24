@@ -1,4 +1,6 @@
 //! Canonical output names of SHF_MERGE inputs, shared by the dedup routes.
+pub mod kept;
+
 use anyhow::Result;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -91,8 +93,8 @@ impl<'link> NameIndex<'link> {
 
 /// Every merge input's canonical output name, alignment and bytes, and per
 /// name its first-seen metadata, alignment, representative fragment count
-/// and whether any contributor is allocated. `frags_of(si)` counts the
-/// fragments a whole-section representative scanned.
+/// and whether any contributor is allocated. `fragments` counts those
+/// that each whole-section representative scanned.
 pub struct MergeNames<'link> {
     pub sec_align: Vec<u64>,
     pub merge_data: Vec<&'link [u8]>,
@@ -112,7 +114,7 @@ pub fn merge_names<'link>(
     merge_inputs: &[InputSectionId],
     naming: OrphanNaming,
     representatives: &[MergeInputId],
-    frags_of: &(dyn Fn(usize) -> usize + Sync),
+    fragments: &[usize],
 ) -> Result<MergeNames<'link>> {
     let nsec = merge_inputs.len();
     // Each section's header, name and bytes are cold: read them in parallel
@@ -185,7 +187,7 @@ pub fn merge_names<'link>(
                 name.align = name.align.max(align);
                 name.alloc |= shdr.sh_flags & SHF_ALLOC != 0;
                 if representatives[si].index() == si {
-                    name.frags += frags_of(si);
+                    name.frags += fragments[si];
                     name.bytes += shdr.sh_size;
                 }
                 aligns[k] = align;

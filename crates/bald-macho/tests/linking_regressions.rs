@@ -38,7 +38,7 @@ fn assert_string(image: &Path, address: u64) {
 
 #[test]
 fn local_constant_after_a_weak_definition_keeps_its_own_data() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let target = "arm64-apple-macos11";
     let winner = t.cc_for(
         target,
@@ -61,7 +61,7 @@ fn local_constant_after_a_weak_definition_keeps_its_own_data() {
 
 #[test]
 fn arm64e_final_images_advertise_the_versioned_userland_abi() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for("arm64e-apple-macos11", "pac.s", ".text\n.globl _main\n.p2align 2\n_main: ret\n");
     for flags in [&["-static", "-e", "_main"][..], &["-dylib"], &["-bundle"]] {
         let image = linked(&t, "pac", "arm64e", &[&object], flags);
@@ -77,7 +77,7 @@ fn prefix(t: &Md, arch: &str) -> PathBuf {
 
 #[test]
 fn x86_pointer_addends_keep_and_address_displaced_literals() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for("x86_64-apple-macos11", "pointer.s", ".text\n.globl _main\n_main: movq _ptr(%rip),%rax\nret\n.data\n.globl _ptr\n_ptr: .quad l_base+8\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
     for flags in [
         &["-dylib", "-dead_strip", "-no_fixup_chains"][..],
@@ -99,7 +99,7 @@ fn x86_pointer_addends_keep_and_address_displaced_literals() {
 
 #[test]
 fn x86_pc_relative_addends_follow_reordered_literal_atoms() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for("x86_64-apple-macos11", "address.s", ".text\n.globl _main\n_main: leaq l_base+8(%rip),%rax\nret\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
     let prefix = prefix(&t, "x86_64-apple-macos11");
     for (name, objects, flags) in [
@@ -117,7 +117,7 @@ fn x86_pc_relative_addends_follow_reordered_literal_atoms() {
 
 #[test]
 fn authenticated_pointer_addends_retain_their_literal() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for("arm64e-apple-macos11", "auth.s", ".text\n.globl _main\n_main: ret\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.data\n.globl _ptr\n_ptr: .quad (l_base+8)@AUTH(ia,0)\n.subsections_via_symbols\n");
     // Older cross assemblers accept @AUTH but emit an ordinary UNSIGNED
     // relocation. Encode the documented signing relocation explicitly so
@@ -142,7 +142,7 @@ fn authenticated_pointer_addends_retain_their_literal() {
 
 #[test]
 fn got_references_to_local_absolute_symbols_preserve_distinct_constant_addresses() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let objects: Vec<_> = [42, 77]
         .into_iter()
         .enumerate()
@@ -171,7 +171,7 @@ fn got_references_to_local_absolute_symbols_preserve_distinct_constant_addresses
 
 #[test]
 fn object_indirect_aliases_resolve_and_export_the_target() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let alias = t.cc("alias.s", ".globl _alias\n_alias = _target\n.private_extern _hidden\n_hidden = _target\n");
     let target = t.cc("target.s", ".text\n.globl _target\n_target: ret\n");
     let user = t.cc("user.s", ".text\n.globl _main\n_main: b _alias\n");
@@ -184,7 +184,7 @@ fn object_indirect_aliases_resolve_and_export_the_target() {
 
 #[test]
 fn archive_indirect_aliases_select_the_alias_and_target_members() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let alias = t.cc("alias.s", ".globl _alias\n_alias = _target\n");
     let target = t.cc("target.s", ".text\n.globl _target\n_target: ret\n");
     let user = t.cc("user.s", ".text\n.globl _main\n_main: b _alias\n");
@@ -195,7 +195,7 @@ fn archive_indirect_aliases_select_the_alias_and_target_members() {
 
 #[test]
 fn every_tls_descriptor_section_gets_template_relative_offsets() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("tls.s", ".text\n.globl _main\n_main: ret\n.section __DATA,__thread_data,thread_local_regular\n_value: .quad 42\n.section __DATA,__thread_vars,thread_local_variables\n.globl _a\n_a: .quad 0,0,_value\n.section __DATA,__other_vars,thread_local_variables\n.globl _b\n_b: .quad 0,0,_value\n");
     let image = linked(&t, "tls", "arm64", &[&object], &["-dylib", "-no_fixup_chains"]);
     assert_eq!(pointer(&image, "_a", 16), 0);
@@ -210,7 +210,7 @@ fn stub(install: &str, arch: &str, symbols: &str, dependencies: &str) -> String 
 
 #[test]
 fn unrelated_inlined_stub_documents_cannot_satisfy_imports() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("user.s", ".data\n.globl _ptr\n_ptr: .quad _unrelated\n");
     let library = t.path("lib.tbd");
     std::fs::write(
@@ -225,7 +225,7 @@ fn unrelated_inlined_stub_documents_cannot_satisfy_imports() {
 
 #[test]
 fn stub_architecture_is_checked_even_when_no_symbols_are_imported() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("main.s", ".text\n.globl _main\n_main: ret\n");
     let library = t.path("wrong.tbd");
     std::fs::write(&library, stub("/private/wrong.dylib", "x86_64", "_other", "")).unwrap();
@@ -235,7 +235,7 @@ fn stub_architecture_is_checked_even_when_no_symbols_are_imported() {
 
 #[test]
 fn direct_stub_exports_take_precedence_over_inlined_reexports() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("user.s", ".data\n.globl _ptr\n_ptr: .quad _foo\n");
     let root = t.path("root.tbd");
     let child = t.path("child.tbd");
@@ -259,7 +259,7 @@ fn direct_stub_exports_take_precedence_over_inlined_reexports() {
 
 #[test]
 fn cached_x86_liveness_follows_implicit_addend_edits() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     for (addend, expected) in [(4, b"XYZ\0"), (8, b"def\0")] {
         let object = t.cc_for("x86_64-apple-macos11", "edit.s", &format!(".text\n.globl _main\n_main: movq _ptr(%rip),%rax\nret\n.data\n.globl _ptr\n_ptr: .quad l_base+{addend}\n.cstring\nl_base: .asciz \"abc\"\n.asciz \"XYZ\"\n.asciz \"def\"\n.subsections_via_symbols\n"));
         for name in ["cached", "scratch"] {
@@ -277,7 +277,7 @@ fn cached_x86_liveness_follows_implicit_addend_edits() {
 
 #[test]
 fn an_indirect_target_without_an_undefined_nlist_is_a_stub_import() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     // An alias-only MH_OBJECT with LC_SYMTAB, and no separate N_UNDF target.
     let strings = b"\0_alias\0_target\0";
     let mut bytes: Vec<u8> = [0xfeedfacfu32, 0x0100000c, 0, 1, 1, 24, 0, 0, 2, 24, 56, 1, 72, strings.len() as u32]
@@ -299,7 +299,7 @@ fn an_indirect_target_without_an_undefined_nlist_is_a_stub_import() {
 
 #[test]
 fn dead_strip_follows_live_alias_chains_and_drops_unused_undefined_aliases() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         let body = t.cc_for(
             &format!("{arch}-apple-macos11"),
@@ -328,7 +328,7 @@ fn dead_strip_follows_live_alias_chains_and_drops_unused_undefined_aliases() {
             &["-dylib", "-dead_strip", "-exported_symbol", "_main", "-u", "_dead"],
         );
         assert!(!failure.status.success());
-        assert!(String::from_utf8_lossy(&failure.stderr).contains("undefined symbol _dead, referenced from -u"));
+        assert!(String::from_utf8_lossy(&failure.stderr).contains("undefined symbol: _dead\n>>> referenced by -u"));
         let (_, duplicate) = link(
             &t,
             "duplicate",
@@ -354,7 +354,7 @@ fn dead_strip_follows_live_alias_chains_and_drops_unused_undefined_aliases() {
 
 #[test]
 fn stripped_data_atoms_keep_their_alignment_modulus_across_edits() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         for byte in [4, 9] {
             let object = t.cc_for(&format!("{arch}-apple-macos11"), "modulus.s",
@@ -376,7 +376,7 @@ fn stripped_data_atoms_keep_their_alignment_modulus_across_edits() {
 
 #[test]
 fn default_string_folding_preserves_the_strongest_alignment() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         let target = format!("{arch}-apple-macos11");
         let low = t.cc_for(&target, "low.s", ".cstring\n.asciz \"pad\"\nLdup: .asciz \"same\"\n.data\n.globl _pa\n_pa: .quad Ldup\n.subsections_via_symbols\n");
@@ -391,7 +391,7 @@ fn default_string_folding_preserves_the_strongest_alignment() {
 
 #[test]
 fn icf_keeps_functions_with_unsupported_exception_tables_distinct() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let tables = [("table", "Llsda"), ("tail", "Ltail"), ("outside", "Llsda+64"), ("zero", "_bss"), ("absent", "0")];
     for (arch, length) in [("arm64", 8), ("x86_64", 2)] {
         let mut code = String::from(".subsections_via_symbols\n.text\n");
@@ -419,7 +419,7 @@ fn icf_keeps_functions_with_unsupported_exception_tables_distinct() {
 
 #[test]
 fn classic_fixups_distinguish_imports_local_pointers_and_tls_thunks() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc(
         "mixed.s",
         ".data
@@ -447,7 +447,7 @@ _descriptor: .quad __tlv_bootstrap,0,_value
 
 #[test]
 fn a_large_bss_only_requires_islands_for_distant_destinations() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let caller = t.cc("near.s", ".text\n.globl _main\n_main: bl _near\nret\n.zerofill __DATA,__bss,_gap,0xa000000\n");
     let near = t.cc("target.s", ".text\n.globl _near\n_near: ret\n");
     let far = t.cc("far.s", ".section __FAR,__far,regular,pure_instructions\n.globl _far\n_far: b _main\n");
@@ -474,7 +474,7 @@ fn a_large_bss_only_requires_islands_for_distant_destinations() {
 /// atoms, and again once islands are placed.
 #[test]
 fn islands_between_unwound_functions_keep_their_unwind_entries() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let calls: String = (0..6).map(|i| format!(".globl _near{i}\n_near{i}: ret\n")).collect();
     let near = t.cc(
         "near-unwind.s",
@@ -512,7 +512,7 @@ fn islands_between_unwound_functions_keep_their_unwind_entries() {
 
 #[test]
 fn relocation_errors_follow_input_order_across_workers() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let target = "arm64-apple-macos11";
     // The first job succeeds slowly. Workers can find errors in later
     // batches before the first worker reaches the second object.
@@ -535,6 +535,6 @@ fn relocation_errors_follow_input_order_across_workers() {
         );
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success());
-        assert!(stderr.contains("bad0.o: BRANCH26 out of range"), "{stderr}");
+        assert!(stderr.contains("BRANCH26 out of range; references "), "{stderr}");
     }
 }

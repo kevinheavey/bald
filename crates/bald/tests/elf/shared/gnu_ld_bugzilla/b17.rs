@@ -76,7 +76,7 @@ fn pr_16017_thumb_only_shared_library_gets_thumb_plt() {
 /// following code section is intact.
 #[test]
 fn pr_16127_noload_output_section_contents_not_written() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "a.s",
@@ -136,7 +136,7 @@ fn pr_16340_aarch64_initial_exec_tls_with_got_inside_output_section() {
 /// Checks both FDEs are kept, correct, and indexed by `.eh_frame_hdr`.
 #[test]
 fn pr_16345_eh_frame_with_unsorted_relocations() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "h.s",
@@ -175,7 +175,7 @@ fn pr_16345_eh_frame_with_unsorted_relocations() {
 /// Checks the link succeeds under `--no-undefined` and records the library.
 #[test]
 fn pr_16403_as_needed_group_library_needed_by_archive_member() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let real = gcc_pic(&t, "real.c", "void need_me(void) {}\n");
     linked(t.path("libreal.so"), &["-shared", "-soname", "libreal.so"], &[&real]);
     let member = gcc_pic(&t, "n.c", "void need_me(void);\nvoid helper(void) { need_me(); }\n");
@@ -402,7 +402,7 @@ fn pr_16715_arm_bsymbolic_function_pointer_equality_in_pie() {
 /// `-z execstack`).
 #[test]
 fn pr_16744_relocatable_binary_input_gets_gnu_stack_note() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("file.bin", "hello");
     let input = Path::new("file.bin");
     for (flag, exec) in [("noexecstack", false), ("execstack", true)] {
@@ -459,7 +459,7 @@ fn pr_16746_link_warning_only_for_references_surviving_lto() {
 /// defining or the warning object.
 #[test]
 fn pr_16756_link_warning_not_blamed_on_definition() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = "extern void foo (void);\nint main (void) { foo (); return 0; }\n";
     let main = gcc_with(&t, &["-O2", "-g"], "main.c", source);
     let foo = gcc_with(&t, &["-O2", "-g"], "foo.c", "void foo (void) { }\n");
@@ -485,7 +485,7 @@ fn pr_16756_link_warning_not_blamed_on_definition() {
 /// Checks the undefined `udf` is reported at t3.c, not t1.c.
 #[test]
 fn pr_16787_undefined_reference_after_ld_r_names_right_source() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let t1 = gcc_with(&t, &["-g"], "t1.c", "int foobar (void);\nvoid t1 (void) { foobar (); }\n");
     let t3 = gcc_with(&t, &["-g"], "t3.c", "void udf (void);\nvoid t3 (void) {\nudf (); }\n");
     let tt = gcc_with(&t, &["-g"], "tt.c", "void t1 (void);\nint main (void) { t1 (); return 0; }\n");

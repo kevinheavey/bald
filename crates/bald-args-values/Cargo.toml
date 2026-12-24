@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "32.0.0"
+version = "37.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -20,6 +20,8 @@ anyhow.workspace = true
 bald-args-diagnostics.workspace = true
 bald-args-elf.workspace = true
 bald-args-state.workspace = true
+bald-args-z-loader.workspace = true
+bald-args-z-switches.workspace = true
 bald-elf-types.workspace = true
 bald-layout-control.workspace = true
 twox-hash.workspace = true

@@ -39,9 +39,7 @@ pub fn plan<'a>(
     for (path, data) in inputs {
         let object = bald_wasm_parse::parse::parse_for_link(opts, path.clone(), data)
             .map_err(|_| format!("{path} does not parse"))?;
-        if object.data_passive.iter().any(|&p| p) || object.data.iter().any(|d| d.tls) {
-            return Err(format!("{path} has passive or thread-local data"));
-        }
+        bald_wasm_replace_check::placeable_data(&object, opts)?;
         let (code, data) = (object.code.len(), object.data.len());
         placings.push(Placing {
             object,
@@ -383,24 +381,20 @@ pub fn plan<'a>(
         bald_wasm_replace_names::names_of(&p.object, placed.chain(moved), opts.diagnostics.demangle, &mut names);
     }
     bald_wasm_replace_image::append::code(&image, bytes, &new_bodies, &mut writes, &mut placed_at)?;
-    let (size, names_end) =
-        bald_wasm_replace_names::rename(&image, bytes, image.body_count() as u64, &names, &mut writes)?;
-    // Each body's code offset, an outgrown one's where it went.
-    let code_payload = image.section::<10>().ok_or("no CODE")?.payload;
-    let offset = |body: u32| -> Option<u64> {
-        let body = outgrown.get(&body).copied().unwrap_or(body);
-        let at = placed_at.get(&body).copied().or_else(|| image.body(BodyIndex(body)).map(|b| b.0))?;
-        Some((at - code_payload) as u64)
+    // What the edit left without a use goes, with its name.
+    let bodies = placings.iter().flat_map(|p| p.bodies.iter().flatten().map(|b| b.index().0)).collect();
+    let offered = |name: &str| {
+        pull_from.unsearched().is_some() || pull_from.members(name).iter().any(|m| !replaced.contains(m.as_str()))
     };
+    let was = (state, &old.replaced);
+    let gone = bald_wasm_replace_retire::freed::blank(&image, was, (&bodies, &claimed), offered, &mut writes);
+    let (size, names_end) =
+        bald_wasm_replace_names::rename(&image, bytes, image.body_count() as u64, (&names, &gone), &mut writes)?;
+    // Each body's code offset, an outgrown one's where it went.
+    let offset = |body: u32| image.code_offset(&placed_at, BodyIndex(outgrown.get(&body).copied().unwrap_or(body)));
     let kept = state.objects.iter().filter(|o| !replaced.contains(o.name.as_str()));
-    bald_wasm_replace_old::features::check(opts, &state.objects, kept, placings.iter().map(|p| &p.object))?;
-    // Nor does it merge producers: they must be those the link had.
-    let kept = state.objects.iter().filter(|o| !replaced.contains(o.name.as_str())).map(|o| o.producers);
-    let new = placings.iter().map(|p| producers(&p.object));
-    let hashes = |all: &mut dyn Iterator<Item = u64>| all.filter(|&h| h != 0).collect::<HashSet<u64>>();
-    if hashes(&mut kept.chain(new)) != hashes(&mut state.objects.iter().map(|o| o.producers)) {
-        return Err("producers changed".into());
-    }
+    bald_wasm_replace_old::features::check(opts, &state.objects, kept.clone(), placings.iter().map(|p| &p.object))?;
+    bald_wasm_replace_old::features::same_producers(&state.objects, kept, placings.iter().map(|p| &p.object))?;
     let (size, metadata_shifts) = bald_wasm_replace_old::features::merge(
         &image,
         bytes,
@@ -419,6 +413,7 @@ pub fn plan<'a>(
     let size = bald_wasm_replace_image::append::sections(size, made, &mut writes)?;
     let functions: Vec<u32> = new_bodies.iter().map(|(_, _, ty)| *ty).collect();
     let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);
+    bald_wasm_replace_check::own_table(opts, image.limits.is_some() || resolver.new_table.is_empty())?;
     let code = |f: fn(&Object) -> bool| placings.iter().any(|p| p.want.0.contains(&true) && f(&p.object));
     let uses = (code(|o| o.code_ref_funcs), code(|o| !o.tables.is_empty()));
     bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, uses, &wrappers, &mut writes)?;

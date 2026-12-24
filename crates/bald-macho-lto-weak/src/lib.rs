@@ -129,3 +129,22 @@ pub fn select(
         private_defs.into_iter().filter(|(_, (_, hidden))| *hidden).map(|(name, _)| name.to_vec()).collect();
     Ok((visible, strong))
 }
+
+/// Make the definitions of -load_hidden members private to the image. The
+/// `visible` names [`select`] found count the copies LTO took out of the link,
+/// so do this here, where a visible weak copy still keeps the name visible.
+pub fn hide_archives(state: &mut LoadedState<'_>, visible: &NameSet) {
+    let archives = std::mem::take(&mut state.hidden_archives);
+    if archives.is_empty() {
+        return;
+    }
+    bald_macho_driver_ld64::hide_archives(&mut state.objects, &archives);
+    for object in &mut state.objects {
+        for index in 0..object.symbols.len() {
+            let symbol = object.symbols[index];
+            if symbol.is_ext() && symbol.is_weak_def() && visible.contains(object.sym_name(&symbol)) {
+                object.symbols[index].n_type &= !bald_macho_types::N_PEXT;
+            }
+        }
+    }
+}

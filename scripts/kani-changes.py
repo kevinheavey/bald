@@ -233,33 +233,17 @@ def batch_paths(root, base):
 
 
 def mutation_plan(cases, count):
-    # Charge exclusive replays for all workers when packing runners.
-    # With fewer than two independent shared groups the runner is serial.
-    serial, _ = REPLAY["parallel_batches"](list(cases.values()))
-    exclusive = {case.name for case in serial}
-    groups = mutation_groups(cases.values())
-
     def duration(batch):
         return sum(seconds for seconds, _ in mutation_groups(batch))
 
     def elapsed(shard):
         # Simulate each worker taking the next whole harness when free.
-        alone, groups = REPLAY["parallel_batches"]([cases[name] for name in shard])
-        longest, _ = balanced_shards([(duration(group), group) for group in groups], REPLAY["MAX_WORKERS"])
-        return duration(alone) + longest
+        batch = [cases[name] for name in shard]
+        groups = REPLAY["parallel_batches"](batch) or [batch]
+        return balanced_shards([(duration(group), group) for group in groups], REPLAY["MAX_WORKERS"])[0]
 
-    def pack(work):
-        _, shards = balanced_shards(work, count)
-        return max(map(elapsed, shards), default=0), shards
-
-    # Weighting can still leave one worker idle behind a long baseline.
-    # Keep the original packing if it finishes sooner.
-    original = pack(groups)
-    if not exclusive or len(exclusive) == len(cases) or count == 1:
-        return original
-    weighted = [(seconds * (REPLAY["MAX_WORKERS"] if names[0] in exclusive else 1), names)
-                for seconds, names in groups]
-    return min(original, pack(weighted), key=lambda plan: plan[0])
+    _, shards = balanced_shards(mutation_groups(cases.values()), count)
+    return max(map(elapsed, shards), default=0), shards
 
 
 def matrix(selection, cases):
@@ -306,7 +290,8 @@ def main():
     mode.add_argument("--all", action="store_true", help="select the whole repository without reading stdin")
     parser.add_argument("--proofs-only", action="store_true", help="omit mutation replays")
     args = parser.parse_args()
-    cases = REPLAY["catalog"](ROOT)
+    # Without replays, a stale catalog must not stop the proofs.
+    cases = {} if args.all and args.proofs_only else REPLAY["catalog"](ROOT)
     suites = crates_with_proofs()
     if args.since_green is not None:
         args.base = args.since_green

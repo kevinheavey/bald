@@ -36,6 +36,7 @@ pub struct ResolveInputs<'a, 'n> {
     pub names: &'a mut NameTable<'n>,
     pub object_names: &'a ObjectNames,
     pub demangle: bool,
+    pub error_limit: usize,
     /// Dead-strip liveness, which drops commons nothing live names.
     pub live: Option<&'a bald_macho_live_state::LiveSections>,
     pub track_resolved_imports: bool,
@@ -55,6 +56,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         names,
         object_names,
         demangle,
+        error_limit,
         live,
         track_resolved_imports,
         max_default_common_align,
@@ -62,7 +64,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
     // Weak imports read only the objects' references, so they are found
     // while definitions resolve.
     let (globals, ImportFacts { weak_imports, mut resolved_imports }) = par.join(
-        |par| defined_symbols(par, objects, object_names, demangle),
+        |par| defined_symbols(par, objects, object_names, demangle, error_limit),
         |par| {
             import_facts(
                 par,
@@ -154,6 +156,7 @@ fn defined_symbols(
     objects: &[MachoObject],
     object_names: &ObjectNames,
     demangle: bool,
+    error_limit: usize,
 ) -> Result<Definitions> {
     use rayon::prelude::*;
     // Filter in parallel but keep only symbol indices. Each object already
@@ -222,10 +225,13 @@ fn defined_symbols(
                     }
                 }
                 Entry::Occupied(_) => {
-                    return Err(bald_error::resolution(format!(
-                        "duplicate symbol: {}",
-                        diagnostic_symbol(object.sym_name(symbol), demangle)
-                    )));
+                    return Err(bald_macho_symbol_errors::duplicates(
+                        objects,
+                        object_names,
+                        &per_object,
+                        demangle,
+                        error_limit,
+                    ));
                 }
                 Entry::Vacant(entry) => {
                     if let Some(hidden) = weak {
@@ -464,7 +470,7 @@ fn strong_definitions_replace_weak_values_in_object_order() {
     }
     let names = inputs.finish();
     bald_test_support_par::par(|par| {
-        let defs = defined_symbols(par, &objects, &names, false).unwrap();
+        let defs = defined_symbols(par, &objects, &names, false, 20).unwrap();
         assert!(defs.weak_defs.is_empty());
         assert_eq!(defs.absolute, [b]);
         assert!(

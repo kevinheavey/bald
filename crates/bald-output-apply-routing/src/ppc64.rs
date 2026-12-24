@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_elf_abi::Rela;
 use bald_elf_ppc64::field::{patch, read32, write32};
+use bald_elf_ppc64::toc_switch::TocSwitch;
 use bald_elf_ppc64::{Abi, CROR_15, CROR_31, NOP};
 use bald_input_types::{ObjectFile, SymbolId};
 use bald_output_apply_types::{Job, RelocationLayout};
@@ -55,6 +56,13 @@ impl Call<'_, '_> {
         if !plan.restore_r2 {
             return Ok(());
         }
+        // GNU ld lets only the C library's start-up code leave out the `nop`
+        // when the callee needs another TOC.
+        let switches = plan.forced.and_then(TocSwitch::of).is_some_and(|call| call.from != call.to);
+        let recursive = || match switches {
+            true => s.obj.sym_name(&s.obj.symbols[sym.index()]) == b"__libc_start_main",
+            false => recursive(),
+        };
         restore_r2::<A>(dst, off, recursive, err)?;
         Ok(())
     }

@@ -1,10 +1,10 @@
-import GcState
+import GcClosure
 import Straight
 
 /-! The atomic bit set of GC. Every word is shared, so that a call sees of it
 only what it loads and what its read-modify-write finds: `Views` says which
 answers the memory may give. A load may miss other threads' marks. -/
-open Aeneas Aeneas.Std Result bald_gc_state
+open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_state
 open bald_input_types (InputSectionId)
 namespace LiveMark
 set_option linter.unusedSimpArgs false
@@ -87,7 +87,7 @@ private theorem located (live : Live) (s : InputSectionId) (h : Valid live s) :
     bald_input_types.FileId.index,bald_input_types.SectionId.get,bind_ok,next_ok,first,second,sub_ok,add_ok,add_wraps,lift,
     down,down_wraps,third,up,up_wraps,massert,count,inside,ite_true,down_is,add_is]
 
-private theorem bit_zero (w : Std.U64) (k : Nat) (h : k < 64) :
+theorem bit_zero (w : Std.U64) (k : Nat) (h : k < 64) :
     (w &&& ⟨1#64 <<< k⟩ = 0#u64) ↔ w.bv.getLsbD k = false := by
   have bits : (w &&& ⟨1#64 <<< k⟩ = 0#u64) ↔ w.bv &&& 1#64 <<< k = 0#64 :=
     (UScalar.eq_equiv_bv_eq _ _)

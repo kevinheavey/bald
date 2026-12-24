@@ -70,11 +70,6 @@ theorem Twin.functions {dst : Source} {others : List Source} [d : Caller dst oth
   obtain ⟨f,hf,_⟩ := (Dir.mapped mapped).2 _ _ row
   exact ⟨f,enters a.first row hf,enters a.second other hf⟩
 
-theorem sameFunction {j : Job} {b : ByteArray} {libs : List InputFile} (a : Agreement j b libs)
-    {i : Nat} {op : Operand} (row : (operands j)[i]? = some op) :
-    ∃ f, Enters a.left op f ∧ Enters a.right op f :=
-  Twin.functions ⟨a.values,a.lean,a.alternate⟩ row row
-
 /-- The call instruction must reach the provider's entire body for
 every history of lazy binding in the caller and in the provider. -/
 def Transfer (g : Loaded src files) (base : Nat) (op : c.Op) (f : Function) :=
@@ -109,14 +104,3 @@ theorem loadedBody (hit : Enters g op f) :
   · contradiction
 
 end LinkReference.Dynamic.Compare.Code
-
-namespace LinkReference.Dynamic.Compare
-open Relr.Dynamic
-
-theorem Independent.sameOrder {j : Job} {b libs} (a : Independent j b libs) :
-    a.left.order = a.right.order := by
-  have eq := congrArg (List.map Node.soname) a.graph
-  rw [← (Lazy.group_sound a.left).2.1,← (Lazy.group_sound a.right).2.1]
-  simpa only [List.map_map,Function.comp_def] using eq
-
-end LinkReference.Dynamic.Compare

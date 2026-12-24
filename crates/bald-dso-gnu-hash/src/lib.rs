@@ -57,14 +57,40 @@ impl<'a> GnuHash<'a> {
         })
     }
 
+    /// Whether some chain is so long that walking it for each name would be
+    /// slow: names that share a hash, or too few buckets. A map of every
+    /// definition answers the same without the walks. A chain of more
+    /// than 64 symbols has one at a multiple of 64 that does not end it.
+    pub fn crowded(&self) -> bool {
+        const LONG: usize = 64;
+        let open = |&&value: &&u32| value & 1 == 0;
+        (0..self.chains.len()).step_by(LONG).any(|at| {
+            let (before, after) = self.chains.split_at(at);
+            let after = after.iter().take_while(open).take(LONG).count();
+            after != 0 && after + before.iter().rev().take_while(open).take(LONG).count() >= LONG
+        })
+    }
+
     /// The first symbol index the table covers.
     fn symoffset(&self) -> usize {
         self.symoffset as usize
     }
 
     /// Indices of the symbols whose GNU hash is `hash`, ascending.
-    fn candidates(&self, hash: u32) -> impl Iterator<Item = usize> + 'a {
-        let hit = match self.bloom {
+    fn candidates(&self, hash: u32) -> Candidates<'a> {
+        let start = if self.may_have(hash) { self.buckets[(hash % self.buckets.len() as u32) as usize] } else { 0 };
+        Candidates {
+            chains: self.chains,
+            symoffset: self.symoffset as usize,
+            next: (start as usize >= self.symoffset as usize && start != 0).then_some(start as usize),
+            hash,
+        }
+    }
+
+    /// Whether the bloom filter has both bits of `hash`.
+    #[inline]
+    fn may_have(&self, hash: u32) -> bool {
+        match self.bloom {
             Bloom::Wide(bloom) => {
                 let word = bloom[(hash / 64) as usize % bloom.len()];
                 let mask = (1u64 << (hash % 64)) | (1u64 << ((hash >> self.shift) % 64));
@@ -75,20 +101,32 @@ impl<'a> GnuHash<'a> {
                 let mask = (1u32 << (hash % 32)) | (1u32 << ((hash >> self.shift) % 32));
                 word & mask == mask
             }
-        };
-        let start = if hit { self.buckets[(hash % self.buckets.len() as u32) as usize] } else { 0 };
-        let (chains, symoffset) = (self.chains, self.symoffset as usize);
-        let mut next = (start as usize >= symoffset && start != 0).then_some(start as usize);
-        std::iter::from_fn(move || {
-            loop {
-                let index = next?;
-                let value = *chains.get(index - symoffset)?;
-                next = (value & 1 == 0).then_some(index + 1);
-                if value | 1 == hash | 1 {
-                    return Some(index);
-                }
+        }
+    }
+}
+
+/// The rest of one bucket's chain, whose words hold hashes with the low bit
+/// replaced by an end mark.
+struct Candidates<'a> {
+    chains: &'a [u32],
+    symoffset: usize,
+    next: Option<usize>,
+    hash: u32,
+}
+
+impl Iterator for Candidates<'_> {
+    type Item = usize;
+
+    #[inline]
+    fn next(&mut self) -> Option<usize> {
+        while let Some(index) = self.next {
+            let value = *self.chains.get(index - self.symoffset)?;
+            self.next = (value & 1 == 0).then_some(index + 1);
+            if value | 1 == self.hash | 1 {
+                return Some(index);
             }
-        })
+        }
+        None
     }
 }
 
@@ -245,6 +283,24 @@ impl<'a> Lookup<'a> {
         true
     }
 
+    /// The first strong definition of `name` among `candidates` with a
+    /// default version, else the first weak one.
+    #[inline]
+    fn default_definition(&self, candidates: impl Iterator<Item = usize>, name: &[u8]) -> Option<usize> {
+        let mut weak = None;
+        for index in candidates {
+            if self.named(index, name).is_some_and(|raw| raw & VERSYM_HIDDEN == 0) {
+                if self.syms[index].binding() != STB_WEAK {
+                    return Some(index);
+                }
+                if weak.is_none() {
+                    weak = Some(index);
+                }
+            }
+        }
+        weak
+    }
+
     /// The symbol index `name` resolves to, as `SharedObject::defs` would;
     /// None as well without a covering table (see [`Lookup::hashed`]).
     pub fn find(&self, name: &[u8]) -> Option<usize> {
@@ -255,17 +311,8 @@ impl<'a> Lookup<'a> {
     /// that asks many libraries about one name.
     pub fn find_hashed(&self, name: &[u8], name_hash: u32) -> Option<usize> {
         let hash = self.hash?;
-        let mut weak = None;
-        for index in hash.candidates(name_hash) {
-            if self.named(index, name).is_some_and(|raw| raw & VERSYM_HIDDEN == 0) {
-                if self.syms[index].binding() != STB_WEAK {
-                    return Some(index);
-                }
-                weak.get_or_insert(index);
-            }
-        }
-        if weak.is_some() {
-            return weak;
+        if let Some(index) = self.default_definition(hash.candidates(name_hash), name) {
+            return Some(index);
         }
         let at = memchr::memchr(b'@', name)?;
         let (base, version) = (&name[..at], &name[at + 1..]);
@@ -314,21 +361,27 @@ mod tests {
     }
 
     #[test]
+    fn only_long_chains_are_crowded() {
+        let crowded = |chains: &[u32]| {
+            GnuHash { symoffset: 1, shift: 5, bloom: Bloom::Wide(&[0]), buckets: &[1], chains }.crowded()
+        };
+        assert!(!crowded(&[]));
+        for start in 0..130 {
+            for (length, long) in [(1, false), (63, false), (64, true), (65, true), (300, true)] {
+                // `length` symbols before the one that ends the chain.
+                let mut chains = vec![1; start];
+                chains.resize(start + length, 2);
+                assert_eq!(crowded(&chains), long, "{start} {length}");
+                chains.extend([3; 70]);
+                assert_eq!(crowded(&chains), long, "{start} {length}");
+            }
+        }
+    }
+
+    #[test]
     fn shifts_past_the_hash_width_are_refused() {
         let mut words = table(1, 4);
         words[3] = 40;
         assert!(GnuHash::parse(bytemuck::cast_slice(&words), 2, true).is_none());
-    }
-}
-
-#[cfg(kani)]
-mod proofs;
-
-// memchr's inlined CPU feature dispatch reaches CPUID even under a
-// function stub. Keep the same first-byte search without SIMD in Kani.
-#[cfg(kani)]
-mod memchr {
-    pub(super) fn memchr(needle: u8, bytes: &[u8]) -> Option<usize> {
-        bytes.iter().position(|&byte| byte == needle)
     }
 }

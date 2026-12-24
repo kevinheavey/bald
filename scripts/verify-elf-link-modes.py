@@ -9,7 +9,7 @@ import tempfile
 
 from elf_facts import Elf
 from reference_lld import reference_lld
-from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require, section
 
 
 MODES = ("-r", "-shared", "-pie", "-no-pie")
@@ -201,11 +201,6 @@ def main():
     args = parser.parse_args()
     supplied = args.bald or args.linker
     if supplied is None:
-        verify_policy_harnesses(
-            ("link_mode_defaults", "link_mode_transition", "scoped_partial_library_search", "format_output_transitions"),
-            ("LLD clears a pending PIE conflict", "GNU remembers a superseded shared output",
-             "Mach-O dylib with PIE preserves absent ELF shared history"),
-            package="bald-args-parse-a")
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

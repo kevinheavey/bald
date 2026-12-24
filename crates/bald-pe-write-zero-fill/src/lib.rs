@@ -37,19 +37,20 @@ pub fn zero_code_storage(
     for object in scanned {
         ranges.extend(object?);
     }
-    if let Some(out) = prepared.common_out
-        && prepared.outsecs[prepared.canonical(out).index()].has_raw
-    {
+    let main = prepared.common_out.into_iter().flat_map(|out| prepared.common_spans.iter().map(move |&at| (out, at)));
+    let elsewhere = prepared.script_commons.iter().filter_map(|c| c.elsewhere.map(|(out, off)| (out, (off, c.size))));
+    for (out, (offset, size)) in main.chain(elsewhere) {
+        if !prepared.outsecs[prepared.canonical(out).index()].has_raw {
+            continue;
+        }
         let start = prepared.outsecs[out.index()].file_off;
         let root = &prepared.outsecs[prepared.canonical(out).index()];
         let raw = bald_pe_write_plan::aligned_size(root.raw_size(), prepared.file_align)?
             .saturating_sub(start.saturating_sub(root.file_off));
-        for &(offset, size) in &prepared.common_spans {
-            ranges.push((
-                start.checked_add(offset.min(raw)).context("COMMON zero fill overflows")?,
-                size.min(raw.saturating_sub(offset)),
-            ));
-        }
+        ranges.push((
+            start.checked_add(offset.min(raw)).context("COMMON zero fill overflows")?,
+            size.min(raw.saturating_sub(offset)),
+        ));
     }
     for (offset, size) in ranges.into_iter().filter(|&(_, size)| size != 0) {
         let size = usize::try_from(size)?;

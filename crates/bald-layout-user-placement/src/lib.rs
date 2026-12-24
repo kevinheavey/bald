@@ -2,6 +2,7 @@ pub mod empty_data;
 pub mod order;
 
 use bald_address_domains::Lma;
+use bald_args_elf::Magic;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::{PF_R, PF_W, PF_X, SHF_ALLOC};
 use bald_layout_control::{LayoutControl, SeparateCode};
@@ -279,6 +280,26 @@ pub fn coalesce_text_prefix(
     segments[0].flags = flags;
     segments.truncate(1);
     true
+}
+
+/// An empty `.text` does not make the data it shares a LOAD with executable,
+/// as in GNU ld. LLD counts empty sections with --no-rosegment, and its -N
+/// makes any image writable and executable.
+pub fn withhold_execution(
+    segments: &mut [Segment],
+    (sections, order): (&[OutputSection], &[OutputSectionId]),
+    (scripted, lld, magic): (bool, bool, Magic),
+) {
+    if scripted || lld && magic != Magic::NMagic {
+        return;
+    }
+    for segment in segments.iter_mut().filter(|segment| segment.flags & PF_X != 0) {
+        let held = order[segment.first..=segment.last].iter().map(|&id| &sections[id]);
+        let flags = held.filter(|s| s.size != 0).fold(0, |flags, section| flags | section.perm_for(false));
+        if flags != 0 && flags & PF_X == 0 {
+            segment.flags = flags;
+        }
+    }
 }
 
 /// LLD puts its explicitly addressed sections first, after the headers at the

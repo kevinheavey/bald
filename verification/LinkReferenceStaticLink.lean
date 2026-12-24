@@ -272,9 +272,6 @@ structure Plan where
   stage : LinkFinish.Stage
   notes : Notes
 
-/-- Options that need a dynamic loader or belong to one provider ABI. -/
-private def dynamicOnly := ["--default-version","--host","--rust-std","--glibc","--runtime-library"]
-
 /-- The inputs after archive selection, with a name for each. -/
 private def selected (opt : LinkOptions) (known : LinkFinish.Inputs) (inputs : List Bundle) :
     ResultOf (List ByteArray × (ByteArray → String)) := do
@@ -293,7 +290,7 @@ private def fold (a : Command.Job) (all : Bool) (known : LinkFinish.Inputs) (inp
   return (known,files,report)
 
 def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
-  Disk.lift (job.refuse (dynamicOnly ++ Command.loaderSettings))
+  Disk.lift (job.refuse Command.loaderSettings)
   if let some d := job.loading.definitions.find? (·.target.isSome) then
     Disk.fail s!"--defsym {d.name} needs a number for {job.kind.describe}"
   let (src,source) ← job.read
@@ -383,7 +380,7 @@ unless it was named. `pick` can choose the members in place of the usual search.
 def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
     (pick : Option (LinkOptions → List (Sequence.Tree Sequence.Item) → ResultOf (List ByteArray)) := none) :
     m (List ByteArray × (ByteArray → String) × Notes) := do
-  Disk.lift (job.refuse (dynamicOnly ++ Command.loaderSettings))
+  Disk.lift (job.refuse Command.loaderSettings)
   let (src,source) ← job.read
   if source.isSome then Disk.fail "linker scripts are unsupported with -r"
   if job.kind != .executable then Disk.fail "-r and -static-pie may not be used together"
@@ -401,9 +398,17 @@ def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
   return (files,name,notes)
 
 /-- `-r` writes an object. -/
-private def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
+def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
   let (files,name,notes) ← job.members
   return (.object (← Disk.lift (LinkRelocatable.run job.finish name files)),notes)
+
+/-- The note for the build ID is still the last input. The claims about Bald tell it from the inputs of the command by this place. -/
+def Target.noted (o : LinkFinish.Options) : Target → ResultOf Unit
+  | .image (.regular r _) => match o.buildId with
+    | some id => Relr.Elf.need (r.options.script.isSome || (r.archives.isEmpty && r.regular.getLast?.any (LinkFinish.noteReads · id.size)))
+        "--build-id needs an input object"
+    | none => .ok ()
+  | _ => .ok ()
 
 /-- Stages 1 to 4 and the plan of the last one. -/
 def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Notes) := do
@@ -411,7 +416,9 @@ def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Note
     let (t,notes) ← join job
     return (t,{},notes)
   let p ← plan job
-  return (← Disk.lift p.target,p.stage,p.notes)
+  let t ← Disk.lift p.target
+  Disk.lift (t.noted job.finish)
+  return (t,p.stage,p.notes)
 
 /-- The complete output, written from nothing. -/
 def Target.fresh : Target → ResultOf ByteArray

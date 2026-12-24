@@ -2,27 +2,6 @@ use bald_coff::CoffObject;
 use bald_coff_types::SymbolId;
 use bald_coff_types::{IMAGE_REL_AMD64_SECREL, IMAGE_REL_AMD64_SECTION, IMAGE_SYM_ABSOLUTE};
 
-struct Jump {
-    entry: u64,
-    body: u64,
-}
-
-/// Encode a branch from the pinned entry to the relocated body.
-fn jump(arm64: bool, target: Jump) -> Result<Vec<u8>, String> {
-    let delta = target.body as i64 - target.entry as i64;
-    if arm64 {
-        if delta % 4 != 0 || !(-(1 << 27)..(1 << 27)).contains(&delta) {
-            return Err("a jump is out of range".into());
-        }
-        let imm = ((delta >> 2) as u32) & 0x03ff_ffff;
-        return Ok((0x1400_0000 | imm).to_le_bytes().to_vec());
-    }
-    let rel = i32::try_from(delta - 5).map_err(|_| "a jump is out of range")?;
-    let mut bytes = vec![0xe9];
-    bytes.extend_from_slice(&rel.to_le_bytes());
-    Ok(bytes)
-}
-
 /// Relocations to a section number or section offset: they need the
 /// target's output section.
 fn section_relative(arm64: bool, rtype: u16) -> bool {
@@ -36,8 +15,10 @@ fn section_relative(arm64: bool, rtype: u16) -> bool {
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::{FileBacked, Layout};
 use bald_pe_incr_state::state::State;
+use bald_pe_output_field::thunk;
+use bald_pe_reloc_field::RelocInput;
 use bald_pe_write_plan::NO_RVA;
-use bald_pe_write_reloc::{RelocInput, apply_reloc_with_weak};
+use bald_pe_write_reloc::apply_reloc_with_weak;
 
 /// What a re-placed object adds to the image's tables.
 #[derive(Default)]
@@ -127,6 +108,19 @@ fn resolve(
                 return Ok(Target::image(rva, Some(OutputSectionId::from_u32(out))));
             }
             Some(Resolved::Absolute(value)) => {
+                // GNU ld gives a missing name's null to weak references only
+                // (`weak_defaults` is empty for lld-link).
+                if value == 0
+                    && symbol.section_number == 0
+                    && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                    && state.weak_default(bald_pe_incr_state::state::name_key(name))
+                {
+                    return Err(format!(
+                        "{} refers to `{}`, which only a weak reference's default defines",
+                        object.name,
+                        String::from_utf8_lossy(name)
+                    ));
+                }
                 return Ok(Target::absolute_value(value));
             }
             Some(Resolved::Address(rva)) => {
@@ -134,7 +128,8 @@ fn resolve(
             }
             Some(Resolved::Gone) | None => {}
         }
-        if matches!(name, b"__ImageBase" | b"___ImageBase" | b"__image_base__") {
+        // Its aliases depend on the driver: the state has those in use.
+        if name == b"__ImageBase" {
             return Ok(Target::image(0, None));
         }
         match fallback.take() {
@@ -350,7 +345,7 @@ fn relocate(
             out.and_then(|out| state.outputs.get(out as usize)).map(|o| target.rva.wrapping_sub(o.rva));
         apply_reloc_with_weak(
             &mut bytes,
-            RelocInput {
+            &RelocInput {
                 target_absolute: target.absolute(),
                 machine: state.machine,
                 field: r.virtual_address as usize,
@@ -485,7 +480,8 @@ pub fn emit(
 pub fn jumps(state: &State, layout: &Layout, image: &mut bald_pe_incr_image::image::Image<'_>) -> Result<(), String> {
     for &(old, new) in &layout.thunks {
         let at = file_offset(state, old).ok_or("a jump's address is outside the image")?;
-        image.write(at, &jump(state.arm64(), Jump { entry: old, body: new })?)?;
+        let (bytes, len) = thunk::jump(state.arm64(), old, new).map_err(|_| "a jump is out of range")?;
+        image.write(at, &bytes[..len])?;
     }
     Ok(())
 }
@@ -575,13 +571,4 @@ fn named_target_cache_preserves_target_kinds() {
     assert!(!Target::image(12, None).absolute());
     assert_eq!(Target::image(12, Some(section)).out(), Some(section));
     assert_eq!(size_of::<Option<Target>>(), 16);
-}
-#[test]
-fn branch_from_entry_to_relocated_body_in_either_direction() {
-    let forward = Jump { entry: 0x100, body: 0x108 };
-    let backward = Jump { entry: 0x108, body: 0x100 };
-    assert_eq!(jump(false, forward).unwrap(), [0xe9, 3, 0, 0, 0]);
-    assert_eq!(jump(false, backward).unwrap(), [0xe9, 0xf3, 0xff, 0xff, 0xff]);
-    assert_eq!(jump(true, Jump { entry: 0x100, body: 0x108 }).unwrap(), 0x1400_0002u32.to_le_bytes());
-    assert_eq!(jump(true, Jump { entry: 0x108, body: 0x100 }).unwrap(), 0x17ff_fffeu32.to_le_bytes());
 }

@@ -1,10 +1,11 @@
-//! Captured Clang links with direct bitcode and optional IR archives. The native
-//! executable checker sees the generated objects at the same position.
-//! It must independently prove the archive, DSO and loader obligations.
-use crate::{Coverage, Mode, Producer, read_modules, resolution::Scope};
-use bald_validate::Error::{self, Unsupported};
+//! Captured Clang links with direct bitcode and optional IR archives. The
+//! native link has the generated objects at the same position. Compare it with
+//! the executable separately. This checks what the linker told the compiler.
+use crate::Error::{self, Unsupported};
+use crate::{Coverage, Mode, Producer, native, read_modules, resolution::Scope};
 use bald_validate_capture::{Record, Replay};
-use bald_validate_invocation::{Driver, Invocation, capture_with, select_dynamic};
+use bald_validate_invocation::{Driver, Input, Invocation, lookups};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io;
 use std::ops::Range;
@@ -74,9 +75,9 @@ fn profile(cmd: &Invocation) -> Result<Plan<'_>, Error> {
             return Err(bad());
         }
         let direct = read_modules(&plan.inputs(), mode)?;
-        let mut native = std::collections::BTreeSet::new();
+        let mut native = BTreeSet::new();
         for f in cmd.inputs.iter().filter(|f| regular(&f.bytes)) {
-            let obj = bald_validate_elf::parse(&f.bytes).map_err(|why| Unsupported(why.to_string()))?;
+            let obj = native::parse(&f.bytes)?;
             native.extend(obj.symbols.iter().filter_map(|s| (s.bind != 0).then_some(s.name)));
         }
         let selected = bald_validate_bitcode::archive::select(&archives, mode.stage(), &direct, &native)
@@ -95,6 +96,33 @@ fn profile(cmd: &Invocation) -> Result<Plan<'_>, Error> {
     }
     Ok(plan)
 }
+
+/// Options that change which definitions the compiler has to keep, or the kind of file.
+const OTHER: &[&str] = &[
+    "--incremental",
+    "--gc-sections",
+    "-no-pie",
+    "--no-pie",
+    "-nopie",
+    "--nopie",
+    "-shared",
+    "--shared",
+    "-r",
+    "--relocatable",
+    "-static",
+    "--static",
+    "--icf",
+    "--wrap",
+    "--defsym",
+    "-u",
+    "--undefined",
+    "--require-defined",
+    "-e",
+    "--entry",
+    "-T",
+    "--script",
+    "--version-script",
+];
 
 /// Use this same parser with Record::prepare_with and replay_with.
 /// No runtime or plugin code executes during discovery or replay.
@@ -124,17 +152,18 @@ pub fn discover(
         // rejects any switch where a preceding flag expects an operand.
         args[i] = "--no-fork".into();
     }
-    let mut cmd = capture_with(&record.cwd, &args, &mut *read).map_err(io::Error::other)?;
+    let mut cmd = lookups(&record.cwd, &args, &mut *read).map_err(io::Error::other)?;
+    // Without the value behind "=".
+    let has = |words: &[&str]| {
+        argv.iter().any(|a| a.to_str().is_some_and(|a| words.contains(&a.split_once('=').map_or(a, |(name, _)| name))))
+    };
     if !cpu
         || !save
         || plugin.is_some() != (cmd.driver == Driver::Gnu)
-        || !cmd.pie
-        || !cmd.no_incremental
-        || cmd.gc_sections
-        || cmd.shared
-        || cmd.icf.is_some()
-        || cmd.gcc_plugin.is_some()
-        || !cmd.uses_dsos()
+        || !has(&["-pie", "--pie"])
+        || !has(&["--no-incremental"])
+        || has(OTHER)
+        || !cmd.inputs.iter().any(|f| dynamic(&f.bytes))
     {
         return Err(bad());
     }
@@ -144,7 +173,6 @@ pub fn discover(
         }
     }
     cmd.argv.clone_from_slice(argv);
-    cmd.require_native = true;
     let Plan { mode, files, .. } = profile(&cmd).map_err(io::Error::other)?;
     let out = cmd.output.to_str().ok_or_else(bad)?;
     let mut extra = vec![PathBuf::from(format!("{out}.resolution.txt"))];
@@ -175,49 +203,60 @@ pub fn validate(saved: &Replay, extra: &[Vec<u8>]) -> Result<Coverage, Error> {
     let files = plan.inputs();
     let count = if mode == Mode::Full { 1 } else { files.len() };
     let thin = mode == Mode::Thin;
-    if !cmd.require_native || extra.len() != 1 + count + if thin { count } else { 0 } {
+    if extra.len() != 1 + count + if thin { count } else { 0 } {
         return Err(Unsupported("incomplete compiler output bundle".into()));
     }
     let modules = read_modules(&files, mode)?;
-    let native = cmd.inputs.iter().filter(|f| regular(&f.bytes)).map(|f| f.bytes.as_ref()).collect::<Vec<_>>();
-    let scope = Scope::new(&native, &modules, true)?;
+    let regulars = cmd.inputs.iter().filter(|f| regular(&f.bytes)).map(|f| f.bytes.as_ref()).collect::<Vec<_>>();
+    let scope = Scope::new(&regulars, &modules, true)?;
     let resolutions = scope.decisions(Producer::Bald, &files, &modules, &extra[0])?;
     let (objects, post) = extra[1..].split_at(count);
     let imports =
         if thin { Some(scope.imports(&modules, &post.iter().map(Vec::as_slice).collect::<Vec<_>>())?) } else { None };
-    scope.generated(mode, &modules, &objects.iter().map(Vec::as_slice).collect::<Vec<_>>())?;
+    let objects = objects.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    scope.generated(mode, &modules, &objects)?;
+    let others = cmd.inputs[..range.start].iter().chain(&cmd.inputs[range.end..]);
+    if let Some(name) = extracted(others, regulars.into_iter().chain(objects))? {
+        return Err(Unsupported(format!("LTO link with archive extraction for {name}")));
+    }
+    Ok(Coverage { modules: modules.len(), resolutions, prevailing: scope.prevailing(), imports, native_objects: count })
+}
 
-    let mut projected = cmd.clone();
-    projected.inputs.splice(
-        range.clone(),
-        objects.iter().map(|object| {
-            let mut input = cmd.inputs[range.start].clone();
-            input.bytes = object.as_slice().into();
-            input
-        }),
-    );
-    for script in &mut projected.scripts {
-        if script.inputs.start >= range.end {
-            script.inputs.start = script.inputs.start - range.len() + count;
-            script.inputs.end = script.inputs.end - range.len() + count;
+/// A name that may take a member from a native archive. The member could change a decision
+/// about the bitcode. Libraries count only if they come first, for either linker's order.
+fn extracted<'a>(
+    inputs: impl Iterator<Item = &'a Input>,
+    objects: impl Iterator<Item = &'a [u8]>,
+) -> Result<Option<String>, Error> {
+    let mut wanted = BTreeSet::new();
+    let mut defined = BTreeSet::new();
+    for object in objects {
+        for s in native::parse(object)?.symbols.iter().filter(|s| s.bind != 0) {
+            if s.section != 0 {
+                defined.insert(s.name);
+            } else if s.bind == 1 {
+                wanted.insert(s.name);
+            }
         }
     }
-    // Native archive extraction might change an IR decision. Exclude it and
-    // require every ordinary direct object in exact projected order.
-    let selected = select_dynamic(&projected).map_err(|e| Unsupported(format!("LTO archive selection: {e:?}")))?;
-    let direct = projected.inputs.iter().filter(|f| regular(&f.bytes)).map(|f| f.bytes.as_ref());
-    if !selected.objects.into_iter().eq(direct) {
-        return Err(Unsupported("LTO link with archive extraction".into()));
+    for input in inputs {
+        let bytes = input.bytes.as_ref();
+        if bytes.starts_with(b"!<") {
+            if input.state.whole_archive {
+                return Err(Unsupported("whole native archive in an LTO link".into()));
+            }
+            if let Some(name) = native::exports(bytes)?.iter().find(|n| wanted.contains(*n) && !defined.contains(*n)) {
+                return Ok(Some(String::from_utf8_lossy(name).into()));
+            }
+        } else if dynamic(bytes) {
+            defined.extend(native::parse(bytes)?.symbols.iter().filter(|s| s.section != 0).map(|s| s.name));
+        }
     }
-    let native = bald_validate::validate_invocation(&projected, &saved.image)?;
-    Ok(Coverage {
-        modules: modules.len(),
-        resolutions,
-        prevailing: scope.prevailing(),
-        imports,
-        native_objects: count,
-        native,
-    })
+    Ok(None)
+}
+
+fn dynamic(data: &[u8]) -> bool {
+    data.starts_with(b"\x7fELF") && data.get(16..18) == Some(&[3, 0])
 }
 
 fn regular(data: &[u8]) -> bool {

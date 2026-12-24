@@ -35,7 +35,9 @@ def fold (t : Table) := legacy t 4 ".init_array" ".ctors" "SHT_INIT_ARRAY" &&
     (13,"_40",.use (.copy "_12" .u32))]
 
 def verify : IO Unit := do
-  require fn_pack [(12,"::classify"),(17,"::find"),(19,"::find_default"),(50,"::merge_type")]
+  require fn_pack [(12,"::classify"),(28,"::place<")]
+  require fn_placeSection [(0,"::first_run"),(2,"::run_for"),(9,"::merge_type"),(10,"::reserve")]
+  require fn_firstRun [(0,"::find<"),(4,"::find_default")]
   sequences "fold legacy input" fn_classify 6
     (fun b => [(0,Observe.bit (b 0)),(1,Observe.bit (!b 1)),(3,Observe.bit (b 2)),
       (5,arm (b 3) "0i32" "*"),(8,arm (b 4) "0i32" "*"),(12,Observe.bit (b 5))])

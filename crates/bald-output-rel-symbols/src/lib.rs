@@ -13,6 +13,7 @@ use bald_elf_types::{
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, SectionId};
 use bald_layout_bin_types::Bin;
+use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placement};
 use bald_layout_script_state::ScriptSymbols;
 use bald_output_rel_metadata::symbol_bounds::{add_u64, push_name, symbol_index};
@@ -96,41 +97,102 @@ impl Symbols {
     }
 }
 
-/// A file's surviving COMDAT groups, and the signatures of its other ones.
-type Groups = (Vec<SectionId>, FxHashSet<usize>);
+/// A file's COMDAT groups in the output.
+#[derive(Default)]
+pub struct Groups {
+    pub surviving: Vec<SectionId>,
+    /// The other groups' signatures that name nothing else.
+    pub dead_signatures: FxHashSet<usize>,
+    /// The members of groups that a script dissolved. Their copies in other
+    /// objects still give way to the first, so their symbols become weak.
+    pub dissolved: FxHashSet<usize>,
+}
 
+/// Where a script puts a member of a group in one output section with anything
+/// else (LLD mode's `.text : { *(.text .text.*) }`), a later link that has that
+/// group already would discard the rest too. Such a group is dissolved.
 pub fn groups<'link>(
     par: &Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
-    placements: &[&'link mut [Placement]],
+    bin: &Bin<'link>,
     force_allocation: bool,
-) -> Vec<Result<Groups>> {
+) -> Result<Vec<Groups>> {
+    let placements = &bin.placements;
+    let shared = if force_allocation { Vec::new() } else { shared_outputs(storage, files, bin)? };
     let scan = |(object, placements): (&FileRef<'link>, &&mut [Placement])| {
-        let mut groups = Vec::new();
-        let mut dead = FxHashSet::default();
+        let mut groups = Groups::default();
         for (section_index, header) in object.sections.iter().enumerate() {
             if header.sh_type != SHT_GROUP {
-                continue;
-            }
-            if force_allocation {
-                dead.insert(header.sh_info as usize);
                 continue;
             }
             let group_index =
                 SectionId::try_from_usize(section_index).context("input COMDAT group section index exceeds u32")?;
             let content = object.group_content(storage, section_index)?;
+            let mut outputs =
+                content.members.iter().filter_map(|member| output_of(bin, placements.get(member.index())?));
+            if force_allocation || !shared.is_empty() && outputs.any(|output| shared[output.index()]) {
+                // A symbol that names more than the group stays.
+                let signature = header.sh_info as usize;
+                if (object.sym_real_section(signature))
+                    .is_none_or(|section| object.sections[section.index()].sh_type == SHT_GROUP)
+                {
+                    groups.dead_signatures.insert(signature);
+                }
+                if !force_allocation {
+                    groups.dissolved.extend(content.members.iter().map(|member| member.index()));
+                }
+                continue;
+            }
             if (content.members.iter())
                 .any(|&member| placements.get(member.index()).is_some_and(|placement| placement.out_sec != DROPPED))
             {
-                groups.push(group_index);
+                groups.surviving.push(group_index);
             } else {
-                dead.insert(header.sh_info as usize);
+                groups.dead_signatures.insert(header.sh_info as usize);
             }
         }
-        Ok((groups, dead))
+        Ok(groups)
     };
-    par.iter(files).zip(par.iter(placements)).with_max_len(8).map(scan).collect()
+    let found: Vec<Result<_>> = par.iter(files).zip(par.iter(placements)).with_max_len(8).map(scan).collect();
+    found.into_iter().collect()
+}
+
+/// The output section that holds an input section, also if its strings merged.
+fn output_of(bin: &Bin<'_>, placement: &Placement) -> Option<OutputSectionId> {
+    match placement.out_sec {
+        MERGE_SEC => Some(bin.merge[placement.merge_map().index()].outsec),
+        section => section.output_section(),
+    }
+}
+
+/// The output sections of a script's descriptions that hold more than the
+/// members of one group. Empty if no description took a group's member.
+fn shared_outputs<'link>(storage: &'link LinkStorage, files: &[FileRef<'link>], bin: &Bin<'link>) -> Result<Vec<bool>> {
+    let outputs = &bin.outsecs.secs;
+    if !outputs.iter().any(|output| output.flags & SHF_GROUP != 0 && output.script_index().is_some()) {
+        return Ok(Vec::new());
+    }
+    let mut owners = vec![None; outputs.len()];
+    let mut shared = vec![false; outputs.len()];
+    for (file, (object, placements)) in files.iter().zip(&bin.placements).enumerate() {
+        // The group each section is in, zero for none.
+        let mut group_of = vec![0; object.sections.len()];
+        for (group, header) in object.sections.iter().enumerate() {
+            if header.sh_type == SHT_GROUP {
+                for member in object.group_content(storage, group)?.members {
+                    group_of[member.index()] = group;
+                }
+            }
+        }
+        for (placement, group) in placements.iter().zip(group_of) {
+            let Some(output) = output_of(bin, placement).map(|output| output.index()) else { continue };
+            let owner = (group != 0).then_some((file, group));
+            shared[output] |= owner.is_none() || owners[output].is_some_and(|other| Some(other) != owner);
+            owners[output] = owner;
+        }
+    }
+    Ok(shared)
 }
 
 /// What both halves of the table read.
@@ -143,11 +205,12 @@ pub struct Inputs<'a, 'link> {
     pub deletions: &'a Deletions,
     /// Each output section's header index, zero for a hidden one.
     pub shndx_of: &'a [u32],
+    /// Each file's.
+    pub groups: &'a [Groups],
 }
 
-/// The files' surviving groups and dead signatures (`groups`), and the only
-/// names to keep, if there is such a list.
-type Wanted<'a> = (&'a [Vec<SectionId>], &'a [FxHashSet<usize>], Option<&'a FxHashSet<&'a [u8]>>);
+/// The only names to keep, if there is such a list.
+type Wanted<'a> = Option<&'a FxHashSet<&'a [u8]>>;
 
 /// Append the inputs' local symbols. Returns the output index of each file's
 /// locals, zero for those left out.
@@ -178,20 +241,20 @@ pub fn locals<'link, const LLD: bool>(
 
 /// One file's locals. Its map holds their indices here, plus one.
 fn file_locals<'link, const LLD: bool>(
-    Inputs { files, bin, options, deletions, shndx_of, .. }: Inputs<'_, 'link>,
-    (surviving_group, dead_signatures, retained_names): Wanted<'_>,
+    Inputs { files, bin, options, deletions, shndx_of, groups, .. }: Inputs<'_, 'link>,
+    retained_names: Wanted<'_>,
     survivors: &Survivors<'link>,
     fi: usize,
     mut counts: Option<&mut FxHashMap<&'link [u8], u32>>,
 ) -> Result<(Symbols, Vec<u32>)> {
     let placements = &bin.placements;
-    let (obj, surviving_group, dead_signatures) = (files[fi], &surviving_group[fi], &dead_signatures[fi]);
+    let (obj, Groups { surviving, dead_signatures, .. }) = (files[fi], &groups[fi]);
     let mut symbols = Symbols::default();
     let mut referenced = (options.discard_locals || options.discard_temps || options.retain.is_some())
         .then(|| bald_output_rel_metadata::referenced_locals(obj, placements[fi]))
         .transpose()?;
     if let Some(bits) = referenced.as_mut() {
-        for group in surviving_group {
+        for group in surviving {
             let signature = obj.sections[group.index()].sh_info as usize;
             if signature < obj.first_global {
                 bits[signature / 64] |= 1u64 << (signature % 64);
@@ -378,7 +441,7 @@ pub fn globals<const LLD: bool>(
     retained: &[bool],
     symbols: &mut Symbols,
 ) -> Result<Globals> {
-    let Inputs { files, resolution, bin, options, deletions, shndx_of } = inputs;
+    let Inputs { files, resolution, bin, options, deletions, shndx_of, groups } = inputs;
     let (placements, outsecs) = (&bin.placements, &bin.outsecs.secs);
     let tls_bytes = if bin.tls_common_sec.is_some() {
         bald_layout_common_storage::tls_bytes(&bin.common_offsets, resolution)
@@ -493,8 +556,12 @@ pub fn globals<const LLD: bool>(
                             let value = deletions.remap(id, sym.st_value.into());
                             (p.out_sec.output_index(), add_u64(p.offset, value.get(), "global symbol value")?)
                         };
+                        let mut info = g.defined_info(sym.st_info);
+                        if groups[r.file.index()].dissolved.contains(&input_section.index()) {
+                            info = STB_WEAK << 4 | info & 0xf;
+                        }
                         (
-                            g.defined_info(sym.st_info),
+                            info,
                             (sym.st_other & !0x3) | g.visibility(),
                             SecIdx::Real(
                                 *shndx_of

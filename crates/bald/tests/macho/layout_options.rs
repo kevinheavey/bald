@@ -5,8 +5,8 @@ use bald_test_support_macho::image::{
     LC_ID_DYLIB, Segment, dylib_commands, macho_sections, read_at_vmaddr, section, section_size, segments, symbol_table,
 };
 use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_tools, ld64, nm,
-    nm_has, objdump_d, sym_addr,
+    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_tools, ld64,
+    llvm_tool, nm, nm_has, objdump_d, sym_addr,
 };
 use std::{
     path::{Path, PathBuf},
@@ -310,6 +310,47 @@ fn dylib_versions_are_recorded_and_validated() {
         );
         assert!(!out.status.success(), "-current_version {bad} was accepted");
     }
+}
+
+/// Apple's ld checks the dylib versions of any output and records them only
+/// in a dylib. SQLite's configure tests for the options with an executable.
+#[test]
+fn dylib_versions_are_ignored_for_other_outputs() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let o = t.cc("v.c", "int main(void){ return 42; }\n");
+    let versions = ["-current_version", "9.6.0", "-compatibility_version", "9.0.0"];
+    check_exit(&t.link_to_ok("v.out", &[&o], &sdk.with(&versions)), 42);
+    t.link_to_ok("v.bundle", &[&o], &sdk.with(&[&["-bundle"][..], &versions].concat()));
+    let (_, out) = t.link_to("bad.out", &[&o], &sdk.with(&["-current_version", "bad"]));
+    assert!(!out.status.success(), "a malformed version was accepted");
+}
+
+/// With no `-platform_version`, the first object that names a platform gives
+/// it, with its minimum system and SDK (checked against ld-1267).
+#[test]
+fn the_first_object_gives_a_missing_platform() {
+    let Some((t, _)) = link_fixture() else { return };
+    let object =
+        |name: &str, minimum: &str, source: &str| t.cc_for(&format!("arm64-apple-macos{minimum}"), name, source);
+    let main = object("p13.c", "13.0", "int f(void); int main(void){ return f(); }\n");
+    let library = object("p14.c", "14.0", "int f(void){ return 42; }\n");
+    let link = |name: &str, inputs: [&Path; 2]| {
+        let exe = t.path(name);
+        let output = Command::new(bald_test_support_base::bald_executable())
+            .args(["-arch", "arm64", "-dynamic", "-bundle"])
+            .args(inputs)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert_success(&output, name);
+        let headers = llvm_tool("llvm-objdump").args(["-m", "--private-headers"]).arg(&exe).output().unwrap();
+        let headers = String::from_utf8(headers.stdout).unwrap();
+        let minimum = headers.lines().find_map(|line| line.trim().strip_prefix("minos "));
+        minimum.map(str::to_owned)
+    };
+    assert_eq!(link("first13", [&main, &library]), Some("13.0".into()));
+    assert_eq!(link("first14", [&library, &main]), Some("14.0".into()));
 }
 
 /// Mach-O flags beginning with `-m` are not ELF `-m<emulation>` flags, and
@@ -691,7 +732,8 @@ fn headerpad_max_install_names_leaves_room_to_rewrite_an_install_name() {
     assert!(id.contains(LONG), "the install name did not change:\n{id}");
 }
 
-/// `-headerpad <size>` is hexadecimal, as in ld64, and the default is 32.
+/// `-headerpad <size>` is hexadecimal, as in ld64. The default is 32 and 8 for
+/// each dependent dylib, and room for a signature that is yet to come.
 #[test]
 fn headerpad_size_is_hexadecimal() {
     let Some((t, sdk)) = Md::with_native_sdk() else { return };
@@ -713,7 +755,9 @@ fn headerpad_size_is_hexadecimal() {
     }
 
     let deflt = t.link_to_ok("hx_default.out", &[&o], &sdk.libs());
-    assert_eq!(pad_of(&deflt), 32, "the default headerpad does not match ld64's");
+    assert_eq!(pad_of(&deflt), 32 + 8, "the default headerpad");
+    let unsigned = t.link_to_ok("hx_unsigned.out", &[&o], &sdk.with(&["-no_adhoc_codesign"]));
+    assert_eq!(pad_of(&unsigned), 32 + 8 + 16, "the default headerpad of an unsigned image");
 
     let (_, out) = t.link_to("hx_bad.out", &[&o], &sdk.with(&["-headerpad", "zz"]));
     assert!(!out.status.success(), "-headerpad zz was accepted");

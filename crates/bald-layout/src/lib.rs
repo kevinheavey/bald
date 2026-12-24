@@ -66,13 +66,24 @@ pub fn compute<'link>(
     let malformed = ErrorKind::InvalidInput;
     let kept = KeptBin::default();
     let mut layout =
-        compute_impl(par, diagnostics, cache, inputs, resolution, pre, (None, &kept)).with_kind(malformed)?;
+        compute_impl(par, diagnostics, cache, inputs, resolution, pre, (None, None), &kept).with_kind(malformed)?;
     let mut far = rustc_hash::FxHashSet::default();
     while extend_far_targets(par, files, resolution, &layout, script, relax, &mut far).with_kind(malformed)? {
         drop(layout);
-        layout = compute_impl(par, diagnostics, cache, inputs, resolution, None, (Some(&far), &kept))
+        layout = compute_impl(par, diagnostics, cache, inputs, resolution, None, (Some(&far), None), &kept)
             .with_kind(malformed)?;
     }
+    if bald_ppc64_toc_plan::may_need(&layout)
+        && !inputs.options.image.control.no_multi_toc
+        && let Some(tocs) = plan_tocs(par, inputs, resolution, &layout).with_kind(malformed)?
+    {
+        drop(layout);
+        let tocs = std::sync::Arc::new(tocs);
+        layout = compute_impl(par, diagnostics, cache, inputs, resolution, None, (None, Some(&tocs)), &kept)
+            .with_kind(malformed)?;
+    }
+    // Only now: a layout that another replaced takes its warnings with it.
+    diagnostics.report(std::mem::take(&mut layout.warnings));
     if inputs.options.image.noinhibit_exec {
         bald_reloc_recovery::preflight::discarded(
             diagnostics,
@@ -110,6 +121,24 @@ pub fn compute<'link>(
     }
     Ok(layout)
 }
+/// The TOCs of a ppc64 link whose small-model code cannot reach all of
+/// `layout`'s one.
+#[cold]
+fn plan_tocs<'link>(
+    par: &bald_par::Par,
+    inputs: LayoutInputs<'_, '_, 'link>,
+    resolution: &Resolution<'link>,
+    layout: &Layout<'link>,
+) -> Result<Option<bald_ppc64_tocs::Plan>> {
+    let Some(calls) = bald_layout_veneer_view::of(layout, resolution).ppc64 else { return Ok(None) };
+    let scripted = inputs.options.script.sections.is_some();
+    bald_ppc64_toc_plan::plan(par, inputs.files, resolution, layout, calls, (inputs.folds, scripted))
+}
+/// What an earlier layout found that this one needs: the x86 GOT targets out
+/// of reach of relaxed loads, or the ppc64 TOCs.
+type Replan<'a> =
+    (Option<&'a rustc_hash::FxHashSet<bald_got_key::GotTarget>>, Option<&'a std::sync::Arc<bald_ppc64_tocs::Plan>>);
+#[expect(clippy::too_many_arguments, reason = "one layout's inputs and what an earlier one found")]
 fn compute_impl<'link>(
     par: &bald_par::Par,
     diagnostics: &Diagnostics,
@@ -117,7 +146,8 @@ fn compute_impl<'link>(
     inputs: LayoutInputs<'_, '_, 'link>,
     resolution: &mut Resolution<'link>,
     mut pre: Option<PreLayout<'link>>,
-    (far_got, kept_bin): (Option<&rustc_hash::FxHashSet<bald_got_key::GotTarget>>, &KeptBin<'link>),
+    (far_got, tocs): Replan<'_>,
+    kept_bin: &KeptBin<'link>,
 ) -> Result<Layout<'link>> {
     bald_script_type_choices::settle(
         inputs.options.script.sections,
@@ -133,6 +163,8 @@ fn compute_impl<'link>(
         |resolution| {
             let mut options = build_options(inputs.options);
             options.scan.x86_far_got = far_got;
+            options.scan.ppc64_tocs = tocs;
+            options.dynamic.scan.ppc64_tocs = tocs;
             let retry = bald_layout_build_options::retry::options(inputs.options);
             LayoutPlan { par, diagnostics, cache, inputs, kept_bin, options, retry }.compute(resolution, pre.take())
         },
@@ -781,6 +813,10 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
     ) -> Result<Layout<'link>> {
         let (par, diagnostics, cache, inputs) = (self.par, self.diagnostics, self.cache, &self.inputs);
         let Prepared { mut bin, mut shape, jump_sites } = prepared;
+        let tocs = self.options.scan.ppc64_tocs;
+        if let Some(tocs) = tocs {
+            bald_ppc64_toc_plan::open(tocs, &mut bin);
+        }
         if let Some(stubs) = stubs {
             if let Some(proof) = &mut shape.eh.header_proof {
                 proof.exact = true;
@@ -816,11 +852,12 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
         let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);
         let assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };
-        let mut layout = assign_addresses(
+        let held = diagnostics.held();
+        let assigned = assign_addresses(
             par,
             bald_layout_assign::AssignInputs {
                 storage: inputs.storage,
-                diagnostics,
+                diagnostics: &held,
                 objects: (inputs.files, inputs.dsos),
                 options: assign,
                 deletions,
@@ -830,9 +867,14 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             resolution,
             bin,
             shape,
-        )?;
+        );
+        let mut layout = assigned.inspect_err(|_| diagnostics.report_failure(&held))?;
+        layout.warnings = held.take_retained_diagnostics();
         layout.relocations.jump_sites = jump_sites;
         layout.symbols.lazy_locals = lazy_locals;
+        if let Some(tocs) = tocs {
+            bald_ppc64_toc_plan::resolve(tocs, inputs.storage, resolution, &mut layout)?;
+        }
         Ok(layout)
     }
 }

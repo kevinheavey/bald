@@ -6,13 +6,13 @@ from pathlib import Path
 import struct
 import tempfile
 
-from link_dynamic import damaged, frame_index, sections
+from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_cxx import SOURCE, execute
-from link_libc_throw import compare
+from link_libc_throw import changed_input, compare, unread_table
 from link_libc_types import exercise
-from link_reference_tools import require, run
+from link_libc_unwind_compare import directory
+from link_reference_tools import hosted, refuse_flips, require, run, symbols
 
 
 NESTED = """
@@ -53,15 +53,14 @@ def dormant(ref, bald):
         require(size > 12 and data[here:here+8] == prefix, "missing empty typed partition")
         files = ["entry.o", "split.o"]
         out = Path("split"+mode)
-        args = [*ARGS, *files]
+        args = hosted(*files)
         compare(ref, bald, out, args, files, [1, 42])
-        damaged(ref, out, args, ".gcc_except_table", 5, "uncaught exception")
+        image = out.read_bytes()
+        refuse_flips(ref, out, args, [image.index(prefix, sections(image)[".gcc_except_table"][0])+5])
         for off, v in [(2, 4), (4, 1), (5, 0), (6, 127), (8, 1)]:
             bad = bytearray(data)
             bad[here+off] = v
-            Path("bad.o").write_bytes(bad)
-            run(ref, "-o", "invalid", *ARGS, "entry.o", "bad.o", failure="uncaught exception")
-            require(not Path("invalid").exists(), "published broken dormant action")
+            unread_table(ref, bad, *hosted("entry.o", "bad.o"))
 
 
 def nested(ref, bald):
@@ -70,7 +69,7 @@ def nested(ref, bald):
         run("g++", mode, "-std=c++17", "-fPIE", "-fcf-protection=none",
             "-c", "-x", "c++", "-", "-o", obj, source=NESTED)
         out = Path("nested"+mode)
-        args = [*ARGS, obj]
+        args = hosted(obj)
         link(ref, out, args)
         exercise(out, True)
         require("__cxa_rethrow@CXXABI_1.3" in run("readelf", "-Wr", out), "missing rethrow")
@@ -90,15 +89,22 @@ def nested(ref, bald):
                                (pos-table+7, 1), (pos-table+9, 255)]:
                 bad = bytearray(data)
                 bad[table+off] = value
-                Path("wrong.o").write_bytes(bad)
-                run(ref, "-o", "bad", *ARGS, "wrong.o", failure="uncaught exception")
-                require(not Path("bad").exists(), "published invalid action graph")
-            damaged(ref, out, args, ".gcc_except_table", pos-table+6, "uncaught exception")
+                unread_table(ref, bad, *hosted("bad.o"))
+            image = out.read_bytes()
+            refuse_flips(ref, out, args, [image.index(pairs, sections(image)[".gcc_except_table"][0])+6])
 
 
-def scan(image, output):
+def frame(image, p, tag):
+    aug = 4 if tag == b"zPLR" else 0
+    require(image[p+16] == aug, ("bad augmentation", tag, p))
+    width, = struct.unpack_from("<I", image, p)
+    # The assembler and each linker align a frame with their own number of trailing DW_CFA_nop.
+    return tag, struct.unpack_from("<I", image, p+12)[0], image[p+17+aug:p+4+width].rstrip(b"\0")
+
+
+def scan(image):
     start, n = sections(image)[".eh_frame"]
-    end = start + n - (4 if output else 0)
+    end = start + n
     cies = {}
     records = []
     p = start
@@ -107,12 +113,7 @@ def scan(image, output):
         require(width >= 16 and p+4+width <= end, ("bad frame extent", width))
         if back:
             group = p+4-back
-            tag = cies[group]
-            aug = 4 if tag == b"zPLR" else 0
-            require(image[p+16] == aug, ("bad augmentation", tag, group))
-            code = image[p+17+aug:p+4+width]
-            size = struct.unpack_from("<I", image, p+12)[0]
-            records.append((p, group, (tag, size, code)))
+            records.append((p, group, frame(image, p, cies[group])))
         else:
             cies[p] = image[p+9:p+14].split(b"\0", 1)[0]
         p += 4+width
@@ -122,32 +123,36 @@ def scan(image, output):
 
 def inspect(ref, obj, out, args):
     original = obj.read_bytes()
-    cies, inputs = scan(original, False)
+    cies, inputs = scan(original)
     image = out.read_bytes()
-    frame_index(image, True)
-    _, records = scan(image, True)
-    require([r for _, _, r in records] == sorted((r for _, _, r in inputs),
-            key=lambda r: r[0] == b"zPLR"), "lost, reordered or changed CFA program")
+    # The startup files have frames too.
+    names = {name for name, (_, kind) in symbols(obj).items() if kind in "tTwW"}
+    own = {pc for name, (pc, _) in symbols(out).items() if name in names}
+    records = []
+    for pc, (_, p, cie) in directory(image)[2].items():
+        if pc in own:
+            records.append((p, frame(image, p, image[cie+9:cie+14].split(b"\0", 1)[0])))
+    require(sorted(r for _, r in records) == sorted(r for _, _, r in inputs), "lost or changed CFA program")
     sec = sections(image)
     table, width = sec[".gcc_except_table"]
     targets = []
-    for pos, _, (tag, _, _) in records:
+    for pos, (tag, _, _) in records:
         if tag == b"zPLR":
             field = pos+17
             targets.append(field+struct.unpack_from("<i", image, field)[0])
     require(len(targets) == len(set(targets)) and all(table <= p < table+width for p in targets),
             "wrong LSDA after regrouping")
-    for p, _, _ in records:
-        damaged(ref, out, args, ".eh_frame", p-sec[".eh_frame"][0]+4, "uncaught exception")
-    # A valid earlier CIE can still have the wrong augmentation.
+    refuse_flips(ref, out, args, [p+4 for p, _ in records])
+    # A valid earlier CIE can still have the wrong augmentation, and makes another frame.
     for p, group, _ in inputs:
         for other in cies:
             if group != other and other < p:
                 bad = bytearray(original)
                 struct.pack_into("<I", bad, p+4, p+4-other)
-                Path("wrong.o").write_bytes(bad)
-                run(ref, "-o", "bad", *ARGS, "wrong.o", failure="uncaught exception")
-                require(not Path("bad").exists(), "accepted wrong input CIE")
+                changed_input(ref, out, bad, *hosted("bad.o"))
+                if cies[other] == b"zPLR":
+                    # The header announces a pointer to an exception table, which this record does not have.
+                    unread_table(ref, bad, *hosted("bad.o"))
     return list(cies.values()), any(group < max(cies) < p for p, group, _ in inputs)
 
 
@@ -166,7 +171,7 @@ def check(ref, bald):
         obj = Path(f"mixed{i}.o")
         run("g++", *flags, *options, "-c", "-x", "c++", "-", "-o", obj, source=src)
         out = Path(f"mixed{i}")
-        args = [*ARGS, obj]
+        args = hosted(obj)
         link(ref, out, args)
         execute(out)
         order, crossed = inspect(ref, obj, out, args)

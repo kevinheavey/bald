@@ -7,22 +7,17 @@ impl SelectorRefs {
         let mut values: Vec<_> = values.collect();
         values.sort_unstable();
         values.dedup();
+        Self::from_increasing(&values)
+    }
+    fn from_increasing(values: &[u64]) -> Self {
         let mut bytes = Vec::new();
         let mut at = 0;
         while at < values.len() {
-            let start = values[at];
-            let stride = values.get(at + 1).and_then(|&next| u32::try_from(next - start).ok()).unwrap_or(0);
-            let mut count = 1;
-            while count < u32::MAX as usize
-                && at + count < values.len()
-                && values.get(at + count).copied() == start.checked_add(count as u64 * u64::from(stride))
-            {
-                count += 1;
-            }
-            bytes.extend_from_slice(&start.to_le_bytes());
-            bytes.extend_from_slice(&(count as u32).to_le_bytes());
+            let (count, stride) = first_run(&values[at..]);
+            bytes.extend_from_slice(&values[at].to_le_bytes());
+            bytes.extend_from_slice(&count.to_le_bytes());
             bytes.extend_from_slice(&stride.to_le_bytes());
-            at += count;
+            at += count as usize;
         }
         Self(bytes)
     }
@@ -54,12 +49,7 @@ pub struct Runs<'a>(&'a [[u8; WIDTH]]);
 impl<'a> Runs<'a> {
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
         let (rows, tail) = bytes.as_chunks::<WIDTH>();
-        (tail.is_empty()
-            && rows.iter().all(|row| {
-                let (start, count, stride) = run(row);
-                count != 0 && start.checked_add(u64::from(count - 1) * u64::from(stride)).is_some()
-            }))
-        .then_some(Self(rows))
+        (tail.is_empty() && rows.iter().all(is_complete)).then_some(Self(rows))
     }
     pub fn len(self) -> usize {
         self.0.len()
@@ -77,6 +67,26 @@ impl<'a> Runs<'a> {
         values(self.0)
     }
 }
+/// How many of the increasing `values` have one stride from the start, and that stride.
+fn first_run(values: &[u64]) -> (u32, u32) {
+    let start = values[0];
+    let stride = match values.get(1) {
+        Some(&next) => u32::try_from(next - start).unwrap_or(0),
+        None => 0,
+    };
+    let mut count = 1;
+    while count < u32::MAX
+        && (count as usize) < values.len()
+        && start.checked_add(u64::from(count) * u64::from(stride)) == Some(values[count as usize])
+    {
+        count += 1;
+    }
+    (count, stride)
+}
+fn is_complete(row: &[u8; WIDTH]) -> bool {
+    let (start, count, stride) = run(row);
+    count != 0 && start.checked_add(u64::from(count - 1) * u64::from(stride)).is_some()
+}
 fn run(row: &[u8; WIDTH]) -> (u64, u32, u32) {
     (
         u64::from_le_bytes(row[..8].try_into().unwrap()),
@@ -85,10 +95,30 @@ fn run(row: &[u8; WIDTH]) -> (u64, u32, u32) {
     )
 }
 fn values(rows: &[[u8; WIDTH]]) -> impl Iterator<Item = u64> + '_ {
-    rows.iter().flat_map(|row| {
-        let (start, count, stride) = run(row);
-        (0..count).map(move |index| start + u64::from(index) * u64::from(stride))
-    })
+    Values { rows, row: 0, index: 0 }
+}
+/// The addresses of the runs from value `index` of `rows[row]` on.
+struct Values<'a> {
+    rows: &'a [[u8; WIDTH]],
+    row: usize,
+    index: u32,
+}
+impl Iterator for Values<'_> {
+    type Item = u64;
+    #[inline]
+    fn next(&mut self) -> Option<u64> {
+        while self.row < self.rows.len() {
+            let (start, count, stride) = run(&self.rows[self.row]);
+            if self.index < count {
+                let value = start + u64::from(self.index) * u64::from(stride);
+                self.index += 1;
+                return Some(value);
+            }
+            self.row += 1;
+            self.index = 0;
+        }
+        None
+    }
 }
 
 #[test]

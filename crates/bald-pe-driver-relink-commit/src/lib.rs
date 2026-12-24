@@ -200,6 +200,14 @@ pub fn commit(
         // until the final identity below, no proof can reuse this cache for
         // a partly written image, PDB or patch state.
         let tx = tx.disown().ok_or_else(|| anyhow::anyhow!("the relink cache cannot be updated"))?;
+        // First, so that a failure leaves the image alone, and in the
+        // transaction, so that it fails the link: the image's new exports
+        // need the import library that lists them.
+        for (path, bytes) in &c.side_writes {
+            // A missing one was staged above with its old bytes.
+            request.output_transaction.discard(path)?;
+            bald_output_io::write_artifact(par, path, bytes, request.output_transaction)?;
+        }
         // Staged, so a patch interrupted outright leaves neither torn. The
         // copies `retain_outputs` kept are hard links of these on Windows.
         image.stage(request.output_transaction)?;
@@ -215,8 +223,8 @@ pub fn commit(
         };
         let mut published = staged.publish(par)?;
         let mut valid = true;
-        for (path, bytes) in &c.side_writes {
-            valid &= save_bytes(path, bytes).is_some() && published.rewrote(c.cache.read(), path);
+        for (path, _) in &c.side_writes {
+            valid &= published.rewrote(c.cache.read(), path);
         }
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();

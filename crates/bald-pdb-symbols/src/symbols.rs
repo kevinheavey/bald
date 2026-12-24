@@ -112,6 +112,9 @@ fn remap<'a>(bytes: &mut [u8], map: impl Into<ModuleTypes<'a>>, ids: &types::Rec
         | 0x113f..=0x1145
         | 0x114e
         | 0x1159 => {}
+        // S_GMANPROC and S_LMANPROC name a metadata token, not a type. They
+        // stay: an S_END closes the scope they open.
+        0x112a | 0x112b => ensure!(bytes.len() >= 42, "truncated managed procedure symbol"),
         // S_SEPCODE: a scope of separated code, its addresses relocated.
         0x1132 => ensure!(bytes.len() >= 32, "truncated separated-code symbol"),
         // A kind with type references this writer does not know (S_POGODATA,

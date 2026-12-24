@@ -1,5 +1,4 @@
 import LinkReferenceDynamicSelection
-import LinkReferenceDynamicTlsConsumer
 
 /-! Each retained DSO has a witness in the scope at its position.
 Only preceding retained providers can suppress that witness. -/
@@ -91,16 +90,6 @@ theorem indirect (pre : List Library) (d : Library)
   · rintro ⟨order,edges,p,hp,k,dem,hk,localMiss,miss⟩
     exact .inr ⟨k,hk,.inr ⟨order,edges,p,hp,dem⟩,localMiss,miss⟩
 
-theorem published {j : Job} {b : ByteArray} {x : Inputs} {ds : List Library}
-    (c : Certificate j b) (run : x.selection = some ds) (accepted : check x j.needed = .ok ()) :
-    c.obj.dir.needed = (selected ds).map Library.soname ∧
-    c.obj.dir.needed.Nodup ∧ c.obj.dir.needed.Sublist (ds.map Library.soname) := by
-  have eq : j.needed = (selected ds).map Library.soname := by
-    simpa [check,Relr.Elf.need,Matches,run] using accepted
-  have names : c.obj.dir.needed = j.needed := c.published.2.1
-  rw [names,eq]
-  exact ⟨rfl,unique ds,(ordered ds).map Library.soname⟩
-
 /-- Unversioned TLS keys come exactly from decoded definitions. -/
 theorem offeredTLS (m : Relr.Dynamic.Tls.Module) (k : Key) :
     k ∈ tlsKeys m ↔ k.2 = none ∧ ∃ s ∈ m.defs, s.name = k.1 := by
@@ -110,22 +99,5 @@ theorem offeredTLS (m : Relr.Dynamic.Tls.Module) (k : Key) :
     exact ⟨rfl,s,hs,rfl⟩
   rintro ⟨v,s,hs,name⟩
   exact ⟨s,hs,Prod.ext name v.symm⟩
-
-/-- A PIE adds its system ABI dependencies and a GD use adds the
-loader. Between them the consumer emits exactly the retained providers. -/
-theorem publishedTLS {y : TlsUse.Image} {b : ByteArray} {x : Inputs} {ds : List Library}
-    (c : TlsUse.Certificate y b) (run : x.selection = some ds)
-    (accepted : check x (y.direct) = .ok ()) :
-    let retained := (selected ds).map Library.soname
-    let abi := y.job.imports.filter fun i =>
-      i.kind != 6 && i != TlsUse.service && !i.provider.isEmpty && !retained.contains i.provider
-    c.obj.dir.needed = (abi.map Import.provider).eraseDups ++ retained ++
-      (if y.job.imports.contains TlsUse.service then [TlsUse.loader] else []) ∧
-    retained.Nodup ∧ retained.Sublist (ds.map Library.soname) := by
-  have eq : y.direct = (selected ds).map Library.soname := by
-    simpa [check,Relr.Elf.need,Matches,run] using accepted
-  obtain ⟨_,names,_,_,_,actual,_⟩ := c.published
-  refine ⟨?_,unique ds,(ordered ds).map Library.soname⟩
-  rw [names,actual,TlsUse.needed,eq]
 
 end LinkReference.Dynamic.Selection

@@ -3,9 +3,10 @@
 use crate::patched_exec_ranges;
 use bald_elf_types::Arch;
 use bald_input_cache_patch::PatchPlan;
-use bald_output_patch_validate::{ValidatedPatchOperation, validate_patch_plan};
-#[cfg(kani)]
-use bald_output_patch_validate::{ValidatedWindowPatch, proofs::data_fields};
+use bald_output_patch_validate::{
+    ValidatedCopy, ValidatedPatchOperation, ValidatedWindowPatch, ValidatedWrite, validate_patch_plan,
+};
+use bald_range_index::Matches;
 use std::ops::Range;
 
 pub struct Preview<'a> {
@@ -37,16 +38,7 @@ impl<'a> Preview<'a> {
     ) -> Self {
         let length = image.len();
         let index = (reads > 8).then(|| {
-            bald_range_index::Index::new(operations.iter().enumerate().filter_map(|(id, op)| {
-                let range = match op {
-                    ValidatedPatchOperation::FieldWrite(p) => p.output().as_range(),
-                    ValidatedPatchOperation::Window(p) => p.slot().as_range(),
-                    ValidatedPatchOperation::Gaps(p) => p.slot().as_range(),
-                    ValidatedPatchOperation::Resize(p) => p.slot().as_range(),
-                    ValidatedPatchOperation::CodeRewrites(_) => return None,
-                };
-                Some((range, id))
-            }))
+            bald_range_index::Index::new(operations.iter().enumerate().filter_map(|(id, op)| Some((written(op)?, id))))
         });
         Self { index, length, image, operations, arch, lld: plan.lld, executable }
     }
@@ -58,62 +50,43 @@ impl<'a> Preview<'a> {
             return None;
         }
         let mut bytes = vec![0; range.end.checked_sub(range.start)?];
-        if let Some(part) = overlap(&range, &(0..self.image.len())) {
-            bytes[..part.len()].copy_from_slice(&self.image[part]);
-        }
-        let ids = match &self.index {
-            Some(index) => bald_range_index::Matches::Selected(index.overlapping(range.clone()).into_iter()),
-            None => bald_range_index::Matches::All(0..self.operations.len()),
-        };
-        for id in ids {
-            match &self.operations[id] {
-                ValidatedPatchOperation::CodeRewrites(_) => {}
-                ValidatedPatchOperation::FieldWrite(write) => {
-                    overlay(&range, &mut bytes, write.output().as_range(), write.bytes());
-                }
-                ValidatedPatchOperation::Window(patch) => {
-                    // Limit gap planning to disjoint windows intersecting this read.
-                    let base = patch.output().as_range().start;
-                    let windows = patch.relative_windows();
-                    let windows = if windows.len() > 16 && range.len() < patch.output().len() {
-                        let first = windows.partition_point(|w| base + w.end <= range.start);
-                        let windows = windows.slice(first..windows.len());
-                        let last = windows.partition_point(|w| base + w.start < range.end);
-                        windows.slice(0..last)
-                    } else {
-                        windows
-                    };
-                    if windows.is_empty() {
-                        overlay(&range, &mut bytes, patch.output().as_range(), patch.input());
-                    } else {
-                        // Copy gaps, preserving window bytes from prior repairs and operations.
-                        let output = patch.output().as_range();
-                        let mut at = output.start;
-                        for window in windows.iter() {
-                            let end = base + window.start;
-                            overlay(&range, &mut bytes, at..end, &patch.input()[at - output.start..end - output.start]);
-                            at = base + window.end;
-                        }
-                        overlay(&range, &mut bytes, at..output.end, &patch.input()[at - output.start..]);
-                    }
-                    self.fill(&range, &mut bytes, patch.output().end()..patch.slot().end())?;
-                }
-                ValidatedPatchOperation::Gaps(patch) => {
-                    for copy in patch.copies() {
-                        overlay(&range, &mut bytes, copy.output().as_range(), copy.input());
-                    }
-                    self.fill(&range, &mut bytes, patch.output().end()..patch.slot().end())?;
-                }
-                ValidatedPatchOperation::Resize(patch) => {
-                    overlay(&range, &mut bytes, patch.output().as_range(), patch.input());
-                    self.fill(&range, &mut bytes, patch.output().end()..patch.slot().end())?;
-                    for write in patch.writes() {
-                        overlay(&range, &mut bytes, write.output().as_range(), write.bytes());
-                    }
-                }
-            }
+        overlay(&range, &mut bytes, 0..self.image.len(), self.image);
+        for id in self.selected(&range) {
+            self.replay(&range, &mut bytes, id)?;
         }
         Some(bytes)
+    }
+
+    /// What operation `id` does to the bytes that were read from `range`.
+    fn replay(&self, range: &Range<usize>, bytes: &mut [u8], id: usize) -> Option<()> {
+        match &self.operations[id] {
+            ValidatedPatchOperation::CodeRewrites(_) => {}
+            ValidatedPatchOperation::FieldWrite(write) => {
+                overlay(range, bytes, write.output().as_range(), write.bytes());
+            }
+            ValidatedPatchOperation::Window(patch) => {
+                gaps(range, bytes, patch, near(patch, range));
+                self.fill(range, bytes, patch.output().end()..patch.slot().end())?;
+            }
+            ValidatedPatchOperation::Gaps(patch) => {
+                copies(range, bytes, patch.copies());
+                self.fill(range, bytes, patch.output().end()..patch.slot().end())?;
+            }
+            ValidatedPatchOperation::Resize(patch) => {
+                overlay(range, bytes, patch.output().as_range(), patch.input());
+                self.fill(range, bytes, patch.output().end()..patch.slot().end())?;
+                writes(range, bytes, patch.writes());
+            }
+        }
+        Some(())
+    }
+
+    /// The operations that can change a byte of `range`, in the order they run.
+    fn selected(&self, range: &Range<usize>) -> Matches {
+        match &self.index {
+            Some(index) => Matches::Selected(index.overlapping(range.clone()).into_iter()),
+            None => Matches::All(0..self.operations.len()),
+        }
     }
 
     fn fill(&self, range: &Range<usize>, bytes: &mut [u8], whole: Range<usize>) -> Option<()> {
@@ -129,6 +102,57 @@ impl<'a> Preview<'a> {
         Some(())
     }
 }
+
+/// The range that `operation` can write.
+fn written(operation: &ValidatedPatchOperation<'_>) -> Option<Range<usize>> {
+    match operation {
+        ValidatedPatchOperation::FieldWrite(p) => Some(p.output().as_range()),
+        ValidatedPatchOperation::Window(p) => Some(p.slot().as_range()),
+        ValidatedPatchOperation::Gaps(p) => Some(p.slot().as_range()),
+        ValidatedPatchOperation::Resize(p) => Some(p.slot().as_range()),
+        ValidatedPatchOperation::CodeRewrites(_) => None,
+    }
+}
+
+/// The indices of the windows that intersect `range`, or of all windows if
+/// there are few. They limit the gap planning of a small read.
+fn near(patch: &ValidatedWindowPatch<'_>, range: &Range<usize>) -> Range<usize> {
+    let base = patch.output().as_range().start;
+    let windows = patch.relative_windows();
+    let count = windows.len();
+    if count <= 16 || range.end - range.start >= patch.output().len() {
+        return 0..count;
+    }
+    let first = windows.partition_point(|w| base + w.end <= range.start);
+    first..windows.partition_point(|w| base + w.start < range.end)
+}
+
+/// Copy what lies outside the windows with the given indices, preserving
+/// window bytes from prior repairs and operations.
+fn gaps(range: &Range<usize>, bytes: &mut [u8], patch: &ValidatedWindowPatch<'_>, near: Range<usize>) {
+    let (output, windows, input) = (patch.output().as_range(), patch.relative_windows(), patch.input());
+    let mut at = output.start;
+    for index in near {
+        let window = windows.get(index).unwrap();
+        let end = output.start + window.start;
+        overlay(range, bytes, at..end, &input[at - output.start..end - output.start]);
+        at = output.start + window.end;
+    }
+    overlay(range, bytes, at..output.end, &input[at - output.start..]);
+}
+
+fn copies(range: &Range<usize>, bytes: &mut [u8], copies: &[ValidatedCopy<'_>]) {
+    for copy in copies {
+        overlay(range, bytes, copy.output().as_range(), copy.input());
+    }
+}
+
+fn writes(range: &Range<usize>, bytes: &mut [u8], writes: &[ValidatedWrite]) {
+    for write in writes {
+        overlay(range, bytes, write.output().as_range(), write.bytes());
+    }
+}
+
 fn overlap(a: &Range<usize>, b: &Range<usize>) -> Option<Range<usize>> {
     let (start, end) = (a.start.max(b.start), a.end.min(b.end));
     (start < end).then_some(start..end)
@@ -183,48 +207,3 @@ fn padding(arch: Arch, lld: bool, bytes: &mut [u8], at: usize, whole: Range<usiz
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(kani)]
-impl<'a> Preview<'a> {
-    /// The native test also checks the fixed ELF header. Start here with
-    /// its x86-64 architecture and non-executable data section.
-    pub fn for_data_proof(image: &'a [u8], plan: &'a PatchPlan, reads: usize) -> anyhow::Result<Self> {
-        let fields = data_fields(plan, image.len())?;
-        Ok(Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], fields))
-    }
-
-    pub fn disjoint_for_proof(
-        image: &'a [u8],
-        plan: &'a PatchPlan,
-        reads: usize,
-        window: ValidatedWindowPatch<'a>,
-    ) -> Self {
-        let field = data_fields(plan, image.len()).unwrap().pop().unwrap();
-        assert!(window.output().end() <= image.len());
-        let operations = vec![ValidatedPatchOperation::Window(window), field];
-        Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], operations)
-    }
-
-    pub fn apply_disjoint_for_proof(&self, image: &mut [u8], indexed: bool) {
-        assert!(self.index.is_some() == indexed);
-        let [ValidatedPatchOperation::Window(window), ValidatedPatchOperation::FieldWrite(write)] =
-            self.operations.as_slice()
-        else {
-            panic!("expected window and field")
-        };
-        assert!(write.output().end() < window.output().as_range().start);
-        bald_output_patch_windows::copy_window(&mut image[window.output().as_range()], window);
-        crate::apply_validated_write(image, write);
-    }
-
-    /// Apply exactly the validated field operations inspected by this preview.
-    /// The native test checks the mapping, dispatch and output transaction.
-    pub fn apply_fields_for_proof(&self, image: &mut [u8], indexed: bool, changed: bool) {
-        assert!(self.index.is_some() == indexed);
-        assert!(self.operations.len() == usize::from(changed));
-        for operation in &self.operations {
-            let ValidatedPatchOperation::FieldWrite(write) = operation else { panic!("expected field") };
-            crate::apply_validated_write(image, write);
-        }
-    }
-}

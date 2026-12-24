@@ -83,6 +83,8 @@ fn imports_present(
     let mut next = Vec::new();
     let mut found = BTreeSet::new();
     let mut clears = Vec::new();
+    // The hint/name entries' names, by whether an import still uses them.
+    let mut names = BTreeMap::<u64, bool>::new();
     let mut live = None::<(u64, u64)>;
     // The IAT directory covers the link's own address tables, not those a
     // patch added in writable storage (see `imports`): it keeps within them.
@@ -119,6 +121,9 @@ fn imports_present(
                 if value == 0 {
                     break;
                 }
+            }
+            if value & ordinal_bit == 0 {
+                *names.entry(value + 2).or_default() |= retiring.is_none();
             }
             if let Some(spec) = retiring {
                 if word::<4>(row)? != 0 || word::<8>(row)? != 0 {
@@ -188,6 +193,11 @@ fn imports_present(
             let at = headers.file_offset(rva).ok_or("retired import cell has no file offset")?;
             image.fill(at as usize, width as usize, 0)?;
         }
+    }
+    for (rva, _) in names.into_iter().filter(|&(_, used)| !used) {
+        let len = string(image, headers, rva)?.len();
+        let at = headers.file_offset(rva).ok_or("a retired import name has no file offset")?;
+        image.fill(at as usize, len, 0)?;
     }
     image.write(out_file as usize, &next)?;
     let descriptor = if live.is_some() {

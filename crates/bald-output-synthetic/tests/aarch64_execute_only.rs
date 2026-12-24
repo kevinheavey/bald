@@ -28,6 +28,7 @@ fn view<'a>(sections: &'a [OutputSection], veneers: &'a [Veneer], arch: Arch, pi
         pic,
         aarch64_absolute: false,
         ppc64_toc: 0,
+        ppc64_tocs: &[],
         ppc64_save_restore: None,
         ppc64_power10_stubs: false,
         outsecs: sections,

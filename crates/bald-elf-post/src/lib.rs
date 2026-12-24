@@ -14,7 +14,6 @@ use bald_output_debug_split as debug_split;
 use bald_output_gdb_inputs::InputPubs;
 use bald_output_gdb_units::DebugSections;
 use bald_output_patch::RetainedBuildId;
-use bald_process_lifetime::LinkLifetime;
 use std::borrow::Cow;
 use std::io::{Seek, SeekFrom, Write};
 
@@ -282,22 +281,17 @@ fn add_gdb_index_in_place(
     // is written only past every section body it reads (see
     // `add_gdb_index_tail`). The linker owns the output, so no other writer can
     // concurrently resize it.
-    let reader = std::fs::File::open(output).ok();
-    let image = unsafe { memmap2::MmapOptions::new().map(reader.as_ref().unwrap_or(&file)) }
+    let mapping = unsafe { memmap2::MmapOptions::new().map(&file) }
         .map_err(|error| io_msg(error, format!("cannot map {} to build .gdb_index", output.display())))?;
-    // Unmapping a multi-gigabyte image takes tens of milliseconds. Only a
-    // descriptor open for writing keeps the output from executing, and a
-    // mapping holds the one it came from: this one can last until exit.
-    // Windows would refuse to replace a file that is still mapped.
-    let mapping = LinkLifetime::new(image, cfg!(unix) && reader.is_some() && storage.is_one_shot());
-    let image: &[u8] = mapping.value();
+    let image: &[u8] = &mapping;
     let format = Format::parse(image)?;
     let prepared = prepare_index_pages(&file, image, input_pubs)?;
     // Extend the prepared range as the builder learns how large the index
     // is, never past it: pages beyond the final size would be truncated.
     let prepared_limit = std::sync::atomic::AtomicUsize::new(prepared.as_ref().map_or(0, |prepared| prepared.3));
+    let range = prepared.as_ref().map(|(control, at, start, _, _)| (control.clone(), *at, *start));
     let size_hint = |index_bytes: usize| {
-        if let Some((control, at, start, _, _)) = &prepared {
+        if let Some((control, at, start)) = &range {
             let end = at.saturating_add(index_bytes as u64).saturating_sub(*start);
             let end = usize::try_from(end).unwrap_or(usize::MAX);
             let limit = prepared_limit.fetch_max(end, std::sync::atomic::Ordering::AcqRel);
@@ -377,7 +371,9 @@ fn add_gdb_index_in_place(
     // let it run beside the header updates and rehash, then wait for it
     // (a writable mapping keeps the output from executing).
     let unmapping = bald_output_unmap::discard_in_background(map);
-    drop(mapping);
+    // Nor may the image last until exit, read-only as its mapping is: a relink
+    // right after would be refused the output's lease.
+    let image_unmapping = bald_output_unmap::unmap_read_only_in_background(mapping);
     for (offset, bytes) in format.header_updates(tail.section_headers, tail.section_count, tail.section_names)? {
         file.seek(SeekFrom::Start(offset)).map_err(|error| io_lit(error, "cannot seek to an ELF header field"))?;
         file.write_all(&bytes)
@@ -396,6 +392,7 @@ fn add_gdb_index_in_place(
             .map_err(|error| io_msg(error, format!("cannot update the build ID in {}", output.display())))?;
     }
     unmapping.join();
+    image_unmapping.join();
     Ok(())
 }
 
@@ -453,13 +450,8 @@ fn prepare_index_pages(
 
 /// The preparation, the index tail's offset, the prepared range's start and
 /// its initial length.
-type IndexPages = (
-    std::sync::Arc<bald_output_populate::control::Control>,
-    u64,
-    u64,
-    usize,
-    std::thread::JoinHandle<(std::fs::File, memmap2::MmapMut)>,
-);
+type IndexPages =
+    (std::sync::Arc<bald_output_populate::control::Control>, u64, u64, usize, bald_output_populate::Preparing);
 
 /// The finished image, still mapped, and the debug file its end is in
 /// already (`bald_output_split_map::Request::open`).

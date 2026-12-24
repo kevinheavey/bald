@@ -7,7 +7,7 @@ from link_dynamic import damaged, sections
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_libc import INTERP
-from link_reference_tools import assemble, rela_entries, require, run, symbol_name
+from link_reference_tools import assemble, compare_file, rela_entries, require, run, symbol_name
 
 
 SOURCE = """
@@ -107,7 +107,7 @@ twin: .quad 7
                     app.unlink(missing_ok=True)
                     run(tool, *flags, "-o", app, *args)
                     if tool == ref:
-                        run(ref, *flags, "--check", app, *args)
+                        compare_file(ref, app, *flags, *args)
                     execute(app, 42 if shared else initial)
                     check_pair(app, shared)
 
@@ -124,18 +124,18 @@ def aliases(ref, bald):
     entry("got", store + "    mov twin@GOTPCREL(%rip),%rax\n    mov (%rax),%eax")
     entry("weak", "    movq $42,weak_name(%rip)\n    call read_count@PLT")
     entry("shadow-entry", "    movq $29,count(%rip)\n    call read_twin@PLT")
-    tools = [ref, "ld.lld"] + ([bald] if bald else [])
+    tools = [ref, "ld.bfd", "ld.lld"] + ([bald] if bald else [])
     for version in [False, True]:
         extra = ["--version-script=names.map"] if version else []
         Path("names.so").unlink(missing_ok=True)
         link(ref, "names.so", ["-shared", "-soname", "names.so", *extra, "names.o"])
         for tool in tools:
-            for mode in (["ld.lld"] if tool == "ld.lld" else ["ld.bfd", "ld.lld"]):
-                flags = [] if tool == "ld.lld" else ["--flavor", mode]
+            for mode in ([tool] if tool in ("ld.bfd", "ld.lld") else ["ld.bfd", "ld.lld"]):
+                flags = [] if tool == mode else ["--flavor", mode]
                 for case in ["through", "both", "got", "weak", "regular", "earlier"]:
                     shadow = case in ["regular", "earlier"]
-                    # LLD versions differ on a shadowed same-address name.
-                    if shadow and (version or tool == "ld.lld"):
+                    # GNU ld only joins the aliases of a strong name that the program uses, so the library reads its own data.
+                    if shadow and version or tool == "ld.bfd" and not shadow:
                         continue
                     obj = "shadow-entry.o" if shadow else case+".o"
                     overrides = {"regular": ["shadow.o"], "earlier": ["shadow.so"]}
@@ -144,15 +144,17 @@ def aliases(ref, bald):
                     app.unlink(missing_ok=True)
                     run(tool, *flags, "-o", app, *args)
                     if tool == ref:
-                        run(ref, *flags, "--check", app, *args)
-                    execute(app)
+                        compare_file(ref, app, *flags, *args)
+                    # LLD also publishes the copy by a name that an earlier library defines. Bald does not.
+                    taken = case == "earlier" and mode == "ld.lld" and tool != bald
+                    execute(app, 29 if taken else 42)
                     rows = inspect(app)
                     addr = rows[b"count"][0]
                     require(rows[b"weak_name"][:2] == (addr, 8), (tool, case, rows))
                     if case != "weak" or tool == ref:
                         require(rows[b"weak_name"][2] == 2, (tool, case, rows))
                     if shadow:
-                        require(rows.get(b"twin", (None,))[0] != addr, (tool, case, rows))
+                        require((rows.get(b"twin", (None,))[0] == addr) == taken, (tool, case, rows))
                         continue
                     require(rows[b"twin"][:3] == (addr, 8, 1), (tool, case, rows))
                     if version:
@@ -161,9 +163,9 @@ def aliases(ref, bald):
                     if tool == ref and case == "through" and mode == "ld.bfd":
                         i = rows[b"twin"][3]
                         for delta in [4, 8, 16]:
-                            damaged(ref, app, args, ".dynsym", i*24+delta, "uncaught exception")
+                            damaged(ref, app, args, ".dynsym", i*24+delta, "link-reference: ")
                         if version:
-                            damaged(ref, app, args, ".gnu.version", i*2, "uncaught exception")
+                            damaged(ref, app, args, ".gnu.version", i*2, "missing copy of `twin'")
 
     # A larger alias needs the whole source copied even when the only
     # direct use is of the first word. Keep the two st_size fields.
@@ -185,7 +187,10 @@ read_twin: mov twin@GOTPCREL(%rip),%rax
 """)
     link(ref, "sizes.so", ["-shared", "-soname", "sizes.so", "sizes.o"])
     app = Path("alias-sizes")
+    # LLD copies only the first word.
+    for tool in ["ld.bfd", ref] + ([bald] if bald else []):
+        run(tool, "-o", app, *PIE, "through.o", "sizes.so")
+        execute(app)
     link(ref, app, [*PIE, "through.o", "sizes.so"])
-    execute(app)
     rows = inspect(app)
     require(rows[b"count"][1] == 8 and rows[b"twin"][1] == 16, rows)

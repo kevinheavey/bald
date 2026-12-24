@@ -14,6 +14,7 @@ lto = []
 
 [dependencies]
 bald-env.workspace = true
+bald-default-cache.workspace = true
 anyhow.workspace = true
 tempfile.workspace = true
 bald-sha256.workspace = true

@@ -5,10 +5,11 @@
 //! - the default layout aligns a dlltool library's lookup table once, after
 //!   the null descriptor it adds;
 //! - SizeOfInitializedData counts only SEC_DATA output, which script data
-//!   statements alone (the ctor lists in `.rdata`) do not give.
+//!   statements alone (the ctor lists in `.rdata`) do not give;
+//! - a script's `.text` has room for the thunks of a DLL linked directly.
 
 use crate::lld_link_fixture::{Image, u32_at};
-use crate::support::gnu_pe_link;
+use crate::support::{exit_code, gnu_pe_link};
 use bald_test_support_drivers::command_in;
 use bald_test_support_pe::pe::P;
 
@@ -78,4 +79,36 @@ fn gnu_pe_default_layout_aligns_the_lookup_table_once() {
     assert_eq!(image.directory(12), (idata + 0x40, 0x18));
     // .data, .idata and .reloc; `.rdata`'s ctor lists are data statements.
     assert_eq!(size_of_initialized_data(&image), 0x600);
+}
+
+/// Bald makes the import thunks of a DLL given as an input. They follow a
+/// script's `.text` and must count in its size: past a page they ran over
+/// `.data`. The script skips the first `.rdata`, whose pseudo relocations
+/// then belong to the second.
+#[test]
+fn gnu_pe_script_text_holds_the_import_thunks() {
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-gcc"]) else { return };
+    const COUNT: usize = 700;
+    let each = |line: &dyn Fn(usize) -> String| (0..COUNT).map(line).collect::<String>();
+    let dll = each(&|i| format!("int f{i}(void) {{ return {i} & 1; }}\n"));
+    std::fs::write(t.path("dll.c"), dll).unwrap();
+    let calls = each(&|i| format!(" sum += f{i}();\n"));
+    let declarations = each(&|i| format!("int f{i}(void);\n"));
+    let user =
+        format!("{declarations}int kept = 5;\nint start(void) {{ int sum = 0;\n{calls} return sum / 10 + kept; }}\n");
+    std::fs::write(t.path("user.c"), user).unwrap();
+    for name in ["dll", "user"] {
+        run(&t, "x86_64-w64-mingw32-gcc", &["-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")]);
+    }
+    let rdata = |only: &str| {
+        format!("  .rdata BLOCK(__section_alignment__) : {only} {{ *(.rdata) *(.rdata_runtime_pseudo_reloc) }}\n")
+    };
+    let data = "  .data BLOCK(__section_alignment__) : { *(.data) }\n";
+    let script = SCRIPT.replace("  .rdata ", &format!("{data}{}  .rdata ", rdata("ONLY_IF_RW")));
+    std::fs::write(t.path("thunks.x"), script).unwrap();
+    gnu_pe_link(&t, &["-m", "i386pep", "-shared", "-e", "0", "dll.o", "-o", "dll.dll"]);
+    gnu_pe_link(&t, &["-m", "i386pep", "-e", "start", "-T", "thunks.x", "user.o", "dll.dll", "-o", "user.exe"]);
+    if let Some(code) = exit_code(&t.path("user.exe")) {
+        assert_eq!(code, 40);
+    }
 }

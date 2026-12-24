@@ -237,8 +237,11 @@ pub fn group_order(sc: &Sections, arch: Arch) -> anyhow::Result<std::borrow::Cow
 }
 /// Empty descriptions still mark positions within an INSERT group. Resolve
 /// them to a neighboring emitted description, or their group's own anchor.
+/// An anchor that the inserted group `own` describes itself stays: GNU ld
+/// means its default script's description.
 pub fn effective_anchor<'a>(
     sc: &'a Sections,
+    own: &Range<usize>,
     mut anchor: &'a [u8],
     mut after: bool,
     present: impl Fn(usize) -> bool,
@@ -252,9 +255,8 @@ pub fn effective_anchor<'a>(
         if present(ci) {
             break;
         }
-        let Some((insert, mut range)) = sc.insert_groups().find(|(_, range)| range.contains(&ci)) else {
-            break;
-        };
+        let group = sc.insert_groups().find(|(_, range)| range.contains(&ci));
+        let Some((insert, mut range)) = group.filter(|(_, range)| range != own) else { break };
         let preceding = range.clone().take_while(|&i| i < ci).filter(|&i| present(i)).last();
         let following = range.find(|&i| i > ci && present(i));
         if let Some(neighbor) = preceding.or(following) {
@@ -414,6 +416,14 @@ pub fn permits_absent(sc: &Sections, arch: Arch, anchor: &[u8]) -> bool {
         })
 }
 
+/// GNU's INSERT names a statement of the scripts or of the default script.
+pub fn require_statement(sc: &Sections, arch: Arch, anchor: &[u8]) -> anyhow::Result<()> {
+    if anchor.is_empty() || permits_absent(sc, arch, anchor) {
+        return Ok(());
+    }
+    anyhow::bail!("cannot INSERT: section {} not found for insert", String::from_utf8_lossy(anchor))
+}
+
 pub const DATA_START_ORDER: u16 = bald_gnu_default_order::DATA_START_ORDER;
 const DATA_ORDER: u16 = bald_gnu_default_order::DATA_ORDER + 1;
 const GOT_ORDER: u16 = bald_gnu_default_order::GOT_ORDER + 1;
@@ -486,42 +496,96 @@ pub fn inserted_position(
     command: usize,
     existing: impl Fn(&[u8]) -> Option<u16>,
 ) -> Option<(u16, bool)> {
-    let mut command = command;
+    let command = insert_end(sc, command)?;
+    let (insert, _) = sc.insert_groups().find(|(_, range)| range.contains(&command))?;
+    let name = insert.anchor_bytes();
+    if !sc.lld && name == b".got.plt" && !insert.after() {
+        return Some((GOT_ORDER, true));
+    }
+    if !sc.lld && name == b".tdata" && !insert.after() {
+        let preceding =
+            [b".eh_frame".as_slice(), b".sframe", b".gnu_extab", b".gcc_except_table", b".exception_ranges"]
+                .into_iter()
+                .filter_map(&existing)
+                .filter(|&rank| rank >= DATA_START_ORDER)
+                .max();
+        return Some((preceding.unwrap_or(DATA_START_ORDER - 1), true));
+    }
+    // GNU inserts BEFORE a statement after the previous one, ahead of
+    // the page alignment the default script puts before .init/.rodata.
+    if !sc.lld && matches!(name, b".init" | b".rodata") && !insert.after() {
+        return Some((default_order(name, 0, 0) - 1, true));
+    }
+    let order = if duplicate_unwind(name) && !insert.after() {
+        default_order(name, 0, 0)
+    } else {
+        existing(name).unwrap_or_else(|| target_order(arch, (!sc.lld).then_some(sc.z.now && !sc.z.norelro), name, 0, 0))
+    };
+    Some((order, insert.after()))
+}
+
+/// The command at the end of a chain of nested INSERT anchors, whose own
+/// anchor no other command describes. `None` if a command there has no group
+/// or the chain is longer than the number of groups.
+fn insert_end(sc: &Sections, mut command: usize) -> Option<usize> {
+    if sc.inserts.len() > 8 {
+        return sc.insert_ends.get_or_init(|| insert_ends(sc)).get(command).copied().flatten();
+    }
     for _ in sc.insert_groups() {
         let (insert, _) = sc.insert_groups().find(|(_, range)| range.contains(&command))?;
         let name = insert.anchor_bytes();
-        if let Some((other, _)) = sc.commands().iter().enumerate().find(|(index, entry)| {
+        let Some((other, _)) = sc.commands().iter().enumerate().find(|(index, entry)| {
             *index != command && matches!(entry, Command::Output(output) if output.name.as_bytes() == name)
-        }) {
-            command = other;
-        } else {
-            if !sc.lld && name == b".got.plt" && !insert.after() {
-                return Some((GOT_ORDER, true));
-            }
-            if !sc.lld && name == b".tdata" && !insert.after() {
-                let preceding =
-                    [b".eh_frame".as_slice(), b".sframe", b".gnu_extab", b".gcc_except_table", b".exception_ranges"]
-                        .into_iter()
-                        .filter_map(&existing)
-                        .filter(|&rank| rank >= DATA_START_ORDER)
-                        .max();
-                return Some((preceding.unwrap_or(DATA_START_ORDER - 1), true));
-            }
-            // GNU inserts BEFORE a statement after the previous one, ahead of
-            // the page alignment the default script puts before .init/.rodata.
-            if !sc.lld && matches!(name, b".init" | b".rodata") && !insert.after() {
-                return Some((default_order(name, 0, 0) - 1, true));
-            }
-            let order = if duplicate_unwind(name) && !insert.after() {
-                default_order(name, 0, 0)
-            } else {
-                existing(name)
-                    .unwrap_or_else(|| target_order(arch, (!sc.lld).then_some(sc.z.now && !sc.z.norelro), name, 0, 0))
-            };
-            return Some((order, insert.after()));
-        }
+        }) else {
+            return Some(command);
+        };
+        command = other;
     }
     None
+}
+
+/// `insert_end` of every command.
+fn insert_ends(sc: &Sections) -> Vec<Option<usize>> {
+    let mut outputs: rustc_hash::FxHashMap<&[u8], (usize, Option<usize>)> = Default::default();
+    for (index, output) in sc.commands().iter().enumerate().filter_map(|(index, c)| Some((index, c.output()?))) {
+        outputs
+            .entry(output.name.as_bytes())
+            .and_modify(|(_, second)| _ = second.get_or_insert(index))
+            .or_insert((index, None));
+    }
+    let mut anchors: Vec<Option<&[u8]>> = vec![None; sc.commands().len()];
+    for (insert, range) in sc.insert_groups() {
+        for anchor in &mut anchors[range] {
+            anchor.get_or_insert(insert.anchor_bytes());
+        }
+    }
+    let next = |command: usize| {
+        let &(first, second) = outputs.get(anchors[command]?)?;
+        if first == command { second } else { Some(first) }
+    };
+    // The end and the number of groups passed, once known.
+    let mut ends: Vec<Option<(Option<usize>, usize)>> = vec![None; anchors.len()];
+    let mut path = Vec::new();
+    for start in 0..ends.len() {
+        let mut command = start;
+        let (end, mut steps) = loop {
+            if let Some(known) = ends[command] {
+                break known;
+            }
+            // Until the path is unwound this marks a cycle.
+            ends[command] = Some((None, 0));
+            path.push(command);
+            match next(command) {
+                Some(other) => command = other,
+                None => break (anchors[command].map(|_| command), 0),
+            }
+        };
+        for passed in path.drain(..).rev() {
+            steps += 1;
+            ends[passed] = Some((end, steps));
+        }
+    }
+    ends.into_iter().map(|end| end.and_then(|(end, steps)| end.filter(|_| steps <= sc.inserts.len()))).collect()
 }
 
 /// Header used to locate an absent LLD synthetic in the ordinary section order.
@@ -590,4 +654,20 @@ pub fn output_position(
                 true,
             )
         })
+}
+
+/// The permissions that GNU ld gives an inserted section by its place in the default script.
+pub fn insert_perm(rank: u16, after: bool) -> bald_layout_merge_types::LoadPermissions {
+    if !after && rank == default_order(b".rodata", 0, 0) {
+        return bald_layout_merge_types::LoadPermissions::READ_EXECUTE;
+    }
+    if rank >= DATA_START_ORDER {
+        bald_layout_merge_types::LoadPermissions::READ_WRITE
+    } else if rank >= default_order(b".rodata", 0, 0) {
+        bald_layout_merge_types::LoadPermissions::READ
+    } else if rank >= default_order(b".init", 0, 0) {
+        bald_layout_merge_types::LoadPermissions::READ_EXECUTE
+    } else {
+        bald_layout_merge_types::LoadPermissions::READ
+    }
 }

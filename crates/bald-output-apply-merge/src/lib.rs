@@ -68,13 +68,18 @@ pub fn symbol_value<const MERGE_FIRST: bool>(
         (value, symbol_flags[sym_idx])
     };
     let Some(value) = value.get(flags) else {
-        return Err(bald_error::resolution(format!(
-            "{}: undefined symbol {} (reference survived TLS relaxation)",
-            obj.name,
-            String::from_utf8_lossy(obj.sym_name(&obj.symbols[sym_idx]))
-        )));
+        return Err(undefined(obj, symbol));
     };
     Ok((value, flags & bald_input_types::symbol_flags::MERGE != 0))
+}
+
+#[cold]
+fn undefined(obj: &ObjectFile<'_>, symbol: SymbolId) -> anyhow::Error {
+    bald_error::resolution(format!(
+        "{}: undefined symbol {} (reference survived TLS relaxation)",
+        obj.name,
+        String::from_utf8_lossy(obj.sym_name(&obj.symbols[symbol.index()]))
+    ))
 }
 
 /// Reusable stack space. Binding installs a fresh cache, even when two
@@ -178,12 +183,15 @@ struct Cache<'a, 'link, const PREPARED: bool> {
     prepared: Option<PreparedCache<'a>>,
 }
 
+/// Entries of the memo. A power of two.
+const SLOTS: usize = 32;
+
 /// Only jobs with repeated merge lookups install a memo. On a section
 /// change invalidate the keys, leaving the old values behind until reused.
 struct PreparedCache<'a> {
     lookup: PreparedFragments<'a>,
-    keys: [u64; 32],
-    values: [u64; 32],
+    keys: [u64; SLOTS],
+    values: [u64; SLOTS],
 }
 
 /// One-word cache tags whose empty sentinel can never be taken for a real
@@ -248,9 +256,9 @@ impl<'a, 'link, const PREPARED: bool> Cache<'a, 'link, PREPARED> {
     fn install(&mut self, lookup: PreparedFragments<'a>) {
         if let Some(cache) = &mut self.prepared {
             cache.lookup = lookup;
-            cache.keys = [0; 32];
+            cache.keys = [0; SLOTS];
         } else {
-            self.prepared = Some(PreparedCache { lookup, keys: [0; 32], values: [0; 32] });
+            self.prepared = Some(PreparedCache { lookup, keys: [0; SLOTS], values: [0; SLOTS] });
         }
     }
 
@@ -268,50 +276,84 @@ impl<'a, 'link, const PREPARED: bool> Cache<'a, 'link, PREPARED> {
         // output-section base instead of re-hashing `(file, shndx)` and
         // reloading the base address on every one. Cache the section symbol's
         // value with them: repeated references avoid the ELF symbol table.
-        if !self.last_sym.is(sym_idx) {
-            if sym_idx >= obj.first_global
-                && let Some(resolution) = layout.resolution
-            {
-                return global_section_value(layout, resolution, job, obj, sym_idx, addend);
-            }
-            let shndx = SectionId::from_u32(obj.sym_shndx(sym_idx));
-            if !self.last_shndx.is(shndx) {
-                let placement = &layout.placements[job.section.file().index()][shndx.index()];
-                let fm = &layout.merge[placement.merge_map().index()];
-                let base = layout.outsecs[fm.outsec].addr;
-                if PREPARED {
-                    self.install(fm.prepare_lookup());
-                } else {
-                    self.last_map = Some(fm);
-                }
-                self.last_base = base;
-                self.last_shndx.set(shndx);
-            }
+        if self.last_sym.is(sym_idx) {
+            return self.offset(obj, addend);
+        }
+        self.enter(job, obj, layout, sym_idx, addend)
+    }
+
+    /// Resolve a symbol that is not the last one, and remember it.
+    #[inline(never)]
+    fn enter(
+        &mut self,
+        job: &'a Job,
+        obj: &'a ObjectFile<'link>,
+        layout: &'a MergeLayout<'a, 'link>,
+        sym_idx: usize,
+        addend: i64,
+    ) -> Result<u64> {
+        if sym_idx >= obj.first_global
+            && let Some(resolution) = layout.resolution
+        {
+            return global_section_value(layout, resolution, job, obj, sym_idx, addend);
+        }
+        let shndx = SectionId::from_u32(obj.sym_shndx(sym_idx));
+        if self.last_shndx.is(shndx) {
             self.last_sym_value = obj.symbols[sym_idx].st_value;
             self.last_sym.set(sym_idx);
+            return self.offset(obj, addend);
         }
-        let input_offset = self.last_sym_value.wrapping_add(addend as u64);
-        let mapped = if PREPARED {
-            let prepared = self.prepared.as_mut().expect("missing prepared merge section");
-            let slot = input_offset as usize & (prepared.values.len() - 1);
-            let cache_key = input_offset.wrapping_add(1);
-            if cache_key != 0 && prepared.keys[slot] == cache_key {
-                prepared.values[slot]
-            } else {
-                let mapped =
-                    prepared.lookup.map_offset(input_offset).map_err(|e| anyhow::anyhow!("{}: {e}", obj.name))?;
-                prepared.values[slot] = mapped;
-                prepared.keys[slot] = cache_key;
-                mapped
-            }
-        } else {
-            self.last_map
-                .expect("missing merge section")
-                .map_offset(input_offset)
-                .map_err(|e| anyhow::anyhow!("{}: {e}", obj.name))?
-        };
-        Ok(self.last_base + mapped)
+        let placement = &layout.placements[job.section.file().index()][shndx.index()];
+        let fm = &layout.merge[placement.merge_map().index()];
+        self.last_base = layout.outsecs[fm.outsec.index()].addr;
+        self.last_shndx.set(shndx);
+        self.last_sym_value = obj.symbols[sym_idx].st_value;
+        self.last_sym.set(sym_idx);
+        if PREPARED {
+            self.install(fm.prepare_lookup());
+            return self.offset(obj, addend);
+        }
+        self.last_map = Some(fm);
+        self.offset(obj, addend)
     }
+
+    /// The output address of an addend to the last symbol.
+    #[inline(always)]
+    fn offset(&mut self, obj: &'a ObjectFile<'link>, addend: i64) -> Result<u64> {
+        let input_offset = self.last_sym_value.wrapping_add(addend as u64);
+        let base = self.last_base;
+        let mapped = if PREPARED {
+            let Some(prepared) = &mut self.prepared else { panic!("missing prepared merge section") };
+            prepared.offset(input_offset)
+        } else {
+            let Some(map) = self.last_map else { panic!("missing merge section") };
+            map.map_offset(input_offset)
+        };
+        match mapped {
+            Ok(mapped) => Ok(base + mapped),
+            Err(error) => Err(located(obj, error)),
+        }
+    }
+}
+
+impl PreparedCache<'_> {
+    #[inline(always)]
+    fn offset(&mut self, input_offset: u64) -> Result<u64> {
+        let slot = input_offset as usize & (SLOTS - 1);
+        let cache_key = input_offset.wrapping_add(1);
+        if cache_key != 0 && self.keys[slot] == cache_key {
+            return Ok(self.values[slot]);
+        }
+        let mapped = self.lookup.map_offset(input_offset)?;
+        self.values[slot] = mapped;
+        self.keys[slot] = cache_key;
+        Ok(mapped)
+    }
+}
+
+#[cold]
+fn located(obj: &ObjectFile<'_>, error: anyhow::Error) -> anyhow::Error {
+    anyhow::anyhow!("{}: {error}", obj.name)
 }
 
 /// Resolve global section identity through the selected definition before S+A mapping.

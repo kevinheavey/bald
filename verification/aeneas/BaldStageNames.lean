@@ -1,4 +1,5 @@
 import BaldStage
+import LinkReferenceTargets
 
 /-! Stages 79 to 82, 86 and 90: which objects, definitions and sections
 take part in a link. The reference has several names of its own to choose
@@ -56,12 +57,28 @@ inductive Offers (d : Demand) (own : List Nat → Prop) : LinkOptions → Prop
   | chosen {c j} : d.mode = .ordinary → Named.Resolves d.request c j → Offers d own (c.request d.request).options
   | supplied {opt} : Supplied d own opt → Offers d own opt
 
+/-- The section with this ID belongs to a group that lost, or it is an
+associated section (SHF_LINK_ORDER) of one that Bald drops. The reference
+has no list of the second kind. It refuses the link if live code needs one. -/
+inductive Lost (i : Input) (ps : List Part) : Nat → Prop
+  | group {id} : id ∈ discarded i → Lost i ps id
+  | follower {p id} : p ∈ ps → p.block.linkOrder = some id → Lost i ps id → Lost i ps p.block.id
+
+/-- The reference counts this definition, although the program cannot
+contain it: its section is lost, or the linker leaves it out (SHF_EXCLUDE). -/
+def Unplaced (i : Input) (ps : List Part) (t : Defn) : Prop :=
+  Lost i ps t.sectionId ∨
+    (t.sectionId % LinkIndex.stride < 2^32 ∧ t.sectionId ≠ 0 ∧ ∀ p ∈ ps, p.block.id ≠ t.sectionId)
+
 /-- The definition that Bald binds a name to is the winner of the reference. -/
 def SameDefinition (us : List (Parsed σ)) (m : Match) (i : Input) (ps : List Part) (n : List Nat) :
     bald_resolve_types.Definition → Prop
   | .Section s => ∃ t u x v k, oracle i (key n) = some t ∧ us[s.file.val]? = some u ∧
       u.file.symbols.val[s.sym.val]? = some x ∧ v.val = s.sym.val ∧ u.file.sym_shndx v = .ok k ∧
-      t.sectionId = m.section s.file.val (index x k.val) ∧ t.value = x.st_value.val ∧ t.size = x.st_size.val
+      t.value = x.st_value.val ∧
+      ((t.sectionId = m.section s.file.val (index x k.val) ∧ t.size = x.st_size.val) ∨
+        -- Bald accepts two absolute definitions with one value. The reference refuses them.
+        (index x k.val = inputAbs ∧ t.sectionId % LinkIndex.stride = inputAbs))
   | .Common size align => ∃ t, oracle i (key n) = some t ∧ t.value = 0 ∧ t.size = size.val ∧
       ∃ p ∈ ps, p.block.id = t.sectionId ∧ p.size = size.val ∧ p.zeroFill = true ∧
         max 1 p.alignment = max 1 align.val
@@ -91,10 +108,14 @@ once the linker's own names are fixed. -/
 structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ)
     (opt : LinkOptions) (i : Input) (ps : List Part) : Prop where
   names : ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 →
-    ∃ g, b.of us file sym = some g ∧ SameDefinition us m i ps s.name g.def
+    ∃ g, b.of us file sym = some g ∧ (SameDefinition us m i ps s.name g.def ∨
+      ∃ t, oracle i (key s.name) = some t ∧ Unplaced i ps t)
   undefined : Supplied d b.Own opt → ∀ g ∈ b.globals, (g.def = .WeakUndef ∨ g.def = .DeferredUndef) →
-    ∀ s, bald_resolve_types.Global.impl.name g = .ok s → oracle i (key (s.val.map (·.val))) = none
-  groups : ∀ file sec, file < us.length → (b.dropped file sec = true ↔ m.section file sec ∈ discarded i)
+    ∀ s, bald_resolve_types.Global.impl.name g = .ok s →
+      ∀ t, oracle i (key (s.val.map (·.val))) = some t → Unplaced i ps t
+  groups : ∀ file sec, file < us.length →
+    (m.section file sec ∈ discarded i → b.dropped file sec = true) ∧
+    (b.dropped file sec = true → Lost i ps (m.section file sec))
 
 /-! ## Stage 82: live sections -/
 
@@ -102,18 +123,20 @@ structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m :
 def alive (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : List Part :=
   keptBy (Broken.rooted gc opt i ps start) (winners i).find Part.block ps
 
-/-- Stage 82. Bald keeps every section that the reference keeps. A
-section that only Bald keeps cannot make the link fail. Unwind records
-follow their functions, so they are the business of stage 88. -/
-structure Live (d : Demand) (own : List Nat → Prop) (opt : LinkOptions) (m : Match) (live : Nat → Nat → Bool)
+/-- Stage 82. Bald keeps every section that the reference keeps, and the
+others that GNU ld keeps. Like GNU ld it drops a follower of a lost section.
+The reference refuses the link if it keeps one. Unwind records follow their functions, so they are
+the business of stage 88. -/
+structure Live (d : Demand) (us : List (Parsed σ)) (opt : LinkOptions) (m : Match) (live : Nat → Nat → Bool)
     (i : Input) (ps : List Part) : Prop where
   kept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
-    ∀ p ∈ alive d.request.gc opt i ps start, p.block.unwind = false →
+    ∀ p ∈ alive d.request.gc opt i ps start, p.block.unwind = false → ¬Lost i ps p.block.id →
       ∀ file sec, file < m.slots.length → p.block.id = m.section file sec → live file sec = true
-  harmless : Supplied d own opt → ∀ start, (winners i).find (key opt.start.bytes) = some start →
-    ∀ p ∈ ps, p ∉ alive d.request.gc opt i ps start → p.block.unwind = false →
-      ∀ file sec, file < m.slots.length → p.block.id = m.section file sec → live file sec = true →
-        ∀ a ∈ p.block.sites, ∀ k, a.key = some k → a.weakUndef = false → (oracle i k).isSome
+  extra : d.request.gc = true → ∀ start, (winners i).find (key opt.start.bytes) = some start →
+    ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms →
+      ∀ p ∈ ps, p.block.unwind = false → ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length →
+        p.block.id = m.section file sec → live file sec = true →
+          Spared.Keeps (d.request.regular ++ ms) i ps (alive d.request.gc opt i ps start) p.block.id
 
 /-! ## The selected program -/
 
@@ -134,6 +157,15 @@ inductive Selects (d : Demand) : Target → Prop
       Selects d ⟨x.job,some x,fun _ _ => True⟩
 
 def Target.tls (t : Target) : List Part := (t.runtime.map (·.tls)).getD []
+
+/-- The program with its thread-local parts, before a layout decides where they go. -/
+def Target.all (t : Target) : LinkObjects.Job :=
+  match t.runtime with
+  | none => t.job
+  | some x => {t.job with
+      parts := t.job.parts ++ x.tls
+      source := {t.job.source with blocks := (t.job.parts ++ x.tls).map Part.block, gc := false}}
+
 def Target.records (t : Target) : List Frames.Record := (t.runtime.map (·.records)).getD []
 
 /-- Stages 80 to 82 describe this program. -/
@@ -141,23 +173,20 @@ structure Knows (x : Settings) (d : Demand) (raw : List ByteArray) (us : List (P
     (b : Binding σ) (live : Nat → Nat → Bool) (t : Target) : Prop where
   selects : Selects d t
   world : ∃ opt i ps, Offers d b.Own opt ∧ Decoded d opt i ps ∧ t.job.source.input = i ∧
-    SameFiles x d raw m i ∧ Bound d raw us m b opt i ps ∧ Live d b.Own opt m live i ps ∧
+    SameFiles x d raw m i ∧ Bound d raw us m b opt i ps ∧ Live d us opt m live i ps ∧
     ∃ start, (winners i).find (key opt.start.bytes) = some start ∧ t.job.start = start ∧
       ∀ p ∈ t.job.parts ++ t.tls, p ∈ alive d.request.gc opt i ps start ∧ p.block.unwind = false
 
 /-! ## Stage 86: relocations -/
 
-/-- Any layout of these parts that puts nothing anywhere. It has the right
-IDs, which is all that decides whether each field has a target. -/
-def blank (j : LinkObjects.Job) (parts : List Part) : Layout :=
-  parts.map (fun p => ⟨p.block.id,0,0⟩) ++ j.absoluteBases
+export LinkReference.Targets (blank)
 
-/-- Stage 86. Each live field has a target in the program. Bald can still
-reserve entries of tables, such as the GOT. No field of the reference
-refers to those, so nothing is claimed about them. -/
+/-- Each live field has a target in the program, also in thread-local data. The
+reference checks this while it selects the program, so it holds for every
+target (`Selects.scanned`). -/
 structure Scanned (t : Target) : Prop where
   sound : LinkResolve.Sound t.job.source.input
-  covered : covers t.job.source (blank t.job (t.job.parts ++ t.tls)) (oracle t.job.source.input) = true
+  covered : covers t.all.source (blank t.job (t.job.parts ++ t.tls)) (oracle t.job.source.input) = true
   /-- Fields of thread-local data lie inside their parts. -/
   contained : ∀ x, t.runtime = some x → ∀ block, Contained (Tls.Audit.withParts x.job x.tls block)
 

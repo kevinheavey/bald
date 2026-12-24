@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-dso-first-definition.workspace = true
 bald-par.workspace = true
 bald-script-types.workspace = true
 bald-args-native.workspace = true
@@ -25,6 +26,7 @@ bald-llvm-deplibs.workspace = true
 bald-resolve-extract.workspace = true
 bald-input-libsearch.workspace = true
 bald-args-elf.workspace = true
+bald-args-output-mode.workspace = true
 bald-parallel-write.workspace = true
 bald-performance-policy.workspace = true
 bald-input-cache-state.workspace = true

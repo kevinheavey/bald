@@ -4,34 +4,16 @@
 use crate::symbols::Symbols;
 use bald_elf_types::{Arch, SHF_ALLOC};
 use bald_input_types::FileRef;
+use bald_source_lines::{LineTable, SECTIONS, SectionBases, SourceLine};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 
-/// Where a line-table row puts code: its file as each reference names it.
-#[derive(Clone)]
-pub struct SourceLine {
-    /// GNU's path: the file under its directory, under the compilation
-    /// directory when that is relative.
-    pub(crate) gnu: String,
-    /// The table's file name, as lld prints it first.
-    pub(crate) name: String,
-    /// The file under the directory the table itself names, if any (lld's
-    /// parenthesized path).
-    pub(crate) full: Option<String>,
-    pub(crate) line: u64,
-}
-
-type Rows = Arc<Vec<(u64, Option<SourceLine>)>>;
-
-/// An allocated section's addresses, after its index, in a relocated table.
-const SECTION_SHIFT: u32 = 40;
-
-/// Each file's rows, parsed once, keyed by section in their high bits, and
-/// its symbols by address.
+/// Each file's rows, parsed once, and its symbols by address.
 #[derive(Default)]
 pub struct LineCache {
-    rows: RefCell<rustc_hash::FxHashMap<usize, Rows>>,
+    rows: RefCell<rustc_hash::FxHashMap<usize, Option<LineTable>>>,
+    /// Each file's variables, read only for a reference in data.
+    variables: RefCell<rustc_hash::FxHashMap<usize, Option<LineTable>>>,
     symbols: RefCell<rustc_hash::FxHashMap<usize, Rc<Symbols>>>,
     /// Read legacy `.zdebug_*` tables too, as GNU ld does (ld.lld does not).
     zdebug: bool,
@@ -53,24 +35,24 @@ impl LineCache {
         files: &[FileRef<'_>],
         (file, section, offset): (usize, usize, u64),
     ) -> Option<SourceLine> {
-        let rows = self
-            .rows
-            .borrow_mut()
-            .entry(file)
-            .or_insert_with(|| Arc::new(rows(&files[file], self.zdebug).unwrap_or_default()))
-            .clone();
-        let key = ((section as u64 + 1) << SECTION_SHIFT) + offset;
-        let at = rows.partition_point(|&(address, _)| address <= key);
-        let (address, line) = rows.get(at.checked_sub(1)?)?;
-        // Only a row of the same section.
-        (address >> SECTION_SHIFT == section as u64 + 1).then(|| line.clone()).flatten()
+        let object = &files[file];
+        let mut rows = self.rows.borrow_mut();
+        let table = rows.entry(file).or_insert_with(|| read(object, self.zdebug, LineTable::read));
+        if let Some(line) = table.as_ref()?.find(section, offset) {
+            return Some(line.clone());
+        }
+        // An initializer has no row: its line is the variable's.
+        let variable = self.symbols(files, file).enclosing(section, offset)?;
+        let mut variables = self.variables.borrow_mut();
+        let table = variables.entry(file).or_insert_with(|| read(object, self.zdebug, LineTable::variables));
+        table.as_ref()?.declared_at(section, object.symbols[variable].st_value).cloned()
     }
 }
 
 /// `name`'s bytes with every relocation applied: a reference into an
-/// allocated section takes its index, plus one, in bits 40 and up and its
-/// offset below; one into a debug section its offset in that section.
-fn relocated(object: &FileRef<'_>, name: &[u8], zdebug: bool) -> Option<Vec<u8>> {
+/// allocated section takes its address in `bases` plus its offset; one into a
+/// debug section its offset in that section.
+fn relocated(object: &FileRef<'_>, name: &[u8], bases: &SectionBases, zdebug: bool) -> Option<Vec<u8>> {
     let legacy = |found: &[u8]| zdebug && found.strip_prefix(b".z").is_some_and(|rest| rest == &name[1..]);
     let index = (0..object.sections.len()).find(|&i| {
         let found = object.section_name(&object.sections[i]);
@@ -80,7 +62,13 @@ fn relocated(object: &FileRef<'_>, name: &[u8], zdebug: bool) -> Option<Vec<u8>>
     let arch = Arch::from_machine_class(object.e_machine, object.elf32)?;
     let Ok(relocations) = object.relas_for(index) else { return Some(bytes) };
     for relocation in relocations {
-        let Some(width) = bald_output_debug_relocs::absolute_width(arch, relocation.rtype()) else { continue };
+        let (width, operation) = match absolute_width(arch, relocation.rtype()) {
+            Some(width) => (width, Operation::Set),
+            None => match label_arithmetic(arch, relocation.rtype()) {
+                Some(found) => found,
+                None => continue,
+            },
+        };
         let at = usize::try_from(relocation.r_offset).ok()?;
         let field = bytes.get_mut(at..at + width)?;
         let read = |field: &[u8]| {
@@ -99,10 +87,15 @@ fn relocated(object: &FileRef<'_>, name: &[u8], zdebug: bool) -> Option<Vec<u8>>
         let value = object.symbols.get(symbol)?.st_value;
         let base = match object.sym_real_section(symbol) {
             Some(id) if object.sections[id.index()].sh_flags & SHF_ALLOC == 0 => value,
-            Some(id) => ((id.index() as u64 + 1) << SECTION_SHIFT) + value,
+            Some(id) => bases.base(id.index())?.wrapping_add(value),
             None => value,
         };
         let value = base.wrapping_add(addend);
+        let value = match operation {
+            Operation::Set => value,
+            Operation::Add => read(field).wrapping_add(value),
+            Operation::Subtract => read(field).wrapping_sub(value),
+        };
         for (index, byte) in field.iter_mut().enumerate() {
             let shift = if object.big_endian { 8 * (width - 1 - index) } else { 8 * index };
             *byte = (value >> shift) as u8;
@@ -111,75 +104,100 @@ fn relocated(object: &FileRef<'_>, name: &[u8], zdebug: bool) -> Option<Vec<u8>>
     Some(bytes)
 }
 
-fn rows(object: &FileRef<'_>, zdebug: bool) -> Option<Vec<(u64, Option<SourceLine>)>> {
-    let section = |name: &[u8]| relocated(object, name, zdebug).unwrap_or_default();
-    let names: [&[u8]; 6] =
-        [b".debug_info", b".debug_abbrev", b".debug_line", b".debug_str", b".debug_line_str", b".debug_str_offsets"];
-    let data: Vec<Vec<u8>> = names.iter().map(|name| section(name)).collect();
-    if data[2].is_empty() {
-        return None;
-    }
-    let endian = if object.big_endian { gimli::RunTimeEndian::Big } else { gimli::RunTimeEndian::Little };
-    let slice = |index: usize| gimli::EndianSlice::new(&data[index], endian);
-    let dwarf = gimli::Dwarf {
-        debug_info: slice(0).into(),
-        debug_abbrev: slice(1).into(),
-        debug_line: slice(2).into(),
-        debug_str: slice(3).into(),
-        debug_line_str: slice(4).into(),
-        debug_str_offsets: slice(5).into(),
-        ..Default::default()
-    };
-    let mut rows = Vec::new();
-    let mut units = dwarf.units();
-    while let Ok(Some(header)) = units.next() {
-        let Ok(unit) = dwarf.unit(header) else { continue };
-        let Some(program) = unit.line_program.clone() else { continue };
-        let comp_dir = unit.comp_dir.map(|dir| String::from_utf8_lossy(dir.slice()).into_owned());
-        let mut program_rows = program.rows();
-        while let Ok(Some((header, row))) = program_rows.next_row() {
-            let address = row.address();
-            if address >> SECTION_SHIFT == 0 {
-                continue;
-            }
-            if row.end_sequence() {
-                rows.push((address, None));
-                continue;
-            }
-            let line = row.line().map_or(0, std::num::NonZeroU64::get);
-            let entry = row.file(header).and_then(|file| {
-                let name = text(&dwarf, &unit, file.path_name())?;
-                let dir = file.directory(header).and_then(|dir| text(&dwarf, &unit, dir));
-                // lld names the directory only when the table lists one:
-                // DWARF 4's index 0 is the compilation directory it omits.
-                let listed = header.version() >= 5 || file.directory_index() != 0;
-                Some((name, dir, listed))
-            });
-            let Some((name, dir, listed)) = entry else {
-                rows.push((address, None));
-                continue;
-            };
-            let join = |dir: &str, name: &str| format!("{}/{name}", dir.trim_end_matches('/'));
-            let gnu = match dir.as_deref() {
-                _ if name.starts_with('/') => name.clone(),
-                Some(dir) if dir.starts_with('/') => join(dir, &name),
-                Some(dir) => comp_dir.as_deref().map_or_else(|| join(dir, &name), |comp| join(&join(comp, dir), &name)),
-                None => comp_dir.as_deref().map_or_else(|| name.clone(), |comp| join(comp, &name)),
-            };
-            let full = dir.filter(|_| listed && !name.starts_with('/')).map(|dir| join(&dir, &name));
-            rows.push((address, Some(SourceLine { gnu, name, full, line })));
-        }
-    }
-    rows.sort_by_key(|&(address, _)| address);
-    Some(rows)
+/// Read `object`'s debug sections with [`LineTable::read`] or
+/// [`LineTable::variables`].
+fn read(
+    object: &FileRef<'_>,
+    zdebug: bool,
+    parse: impl FnOnce(&[Vec<u8>; SECTIONS.len()], bool, SectionBases) -> LineTable,
+) -> Option<LineTable> {
+    let bases = SectionBases::new(
+        (object.sections.iter()).map(|section| if section.sh_flags & SHF_ALLOC == 0 { 0 } else { section.sh_size }),
+    );
+    let data = SECTIONS.map(|name| relocated(object, name, &bases, zdebug).unwrap_or_default());
+    (!data[2].is_empty()).then(|| parse(&data, object.big_endian, bases))
 }
 
-type Reader<'a> = gimli::EndianSlice<'a, gimli::RunTimeEndian>;
+/// What a relocation does with its symbol's value.
+enum Operation {
+    Set,
+    Add,
+    Subtract,
+}
 
-fn text<'a>(
-    dwarf: &gimli::Dwarf<Reader<'a>>,
-    unit: &gimli::Unit<Reader<'a>>,
-    value: gimli::AttributeValue<Reader<'a>>,
-) -> Option<String> {
-    dwarf.attr_string(unit, value).ok().map(|s| String::from_utf8_lossy(s.slice()).into_owned())
+/// The width of a relocation that adds a label to its field or subtracts one,
+/// as RISC-V and LoongArch write the lengths and advances of a line table
+/// whose code relaxation may shorten.
+fn label_arithmetic(arch: Arch, rtype: u32) -> Option<(usize, Operation)> {
+    use bald_elf_loongarch as loongarch;
+    use bald_elf_types as elf;
+    let (add, subtract) = if matches!(arch, Arch::LoongArch64 | Arch::LoongArch32) {
+        (
+            [loongarch::R_LARCH_ADD8, loongarch::R_LARCH_ADD16, loongarch::R_LARCH_ADD32, loongarch::R_LARCH_ADD64],
+            [loongarch::R_LARCH_SUB8, loongarch::R_LARCH_SUB16, loongarch::R_LARCH_SUB32, loongarch::R_LARCH_SUB64],
+        )
+    } else if arch.is_riscv() {
+        (
+            [elf::R_RISCV_ADD8, elf::R_RISCV_ADD16, elf::R_RISCV_ADD32, elf::R_RISCV_ADD64],
+            [elf::R_RISCV_SUB8, elf::R_RISCV_SUB16, elf::R_RISCV_SUB32, elf::R_RISCV_SUB64],
+        )
+    } else {
+        return None;
+    };
+    let width = |types: [u32; 4]| types.iter().position(|&known| known == rtype).map(|index| 1 << index);
+    match (width(add), width(subtract)) {
+        (Some(width), _) => Some((width, Operation::Add)),
+        (None, Some(width)) => Some((width, Operation::Subtract)),
+        (None, None) => None,
+    }
+}
+
+/// The width of an absolute data relocation `rtype` on `arch`, if it is one.
+pub fn absolute_width(arch: Arch, rtype: u32) -> Option<usize> {
+    use bald_elf_types::{
+        R_386_32, R_AARCH64_ABS32, R_AARCH64_ABS64, R_ARM_ABS32, R_RISCV_32, R_RISCV_64, R_X86_64_32, R_X86_64_32S,
+        R_X86_64_64,
+    };
+    let (word, dword) = match arch {
+        Arch::X86_64 | Arch::X32 => {
+            if rtype == R_X86_64_32S {
+                return Some(4);
+            }
+            (R_X86_64_32, R_X86_64_64)
+        }
+        Arch::X86 => (R_386_32, u32::MAX),
+        Arch::Amdgpu => (bald_elf_amdgpu::R_AMDGPU_ABS32, bald_elf_amdgpu::R_AMDGPU_ABS64),
+        Arch::Aarch64 | Arch::Aarch64Be => (R_AARCH64_ABS32, R_AARCH64_ABS64),
+        Arch::Arm | Arch::ArmBe => (R_ARM_ABS32, u32::MAX),
+        Arch::Riscv64 | Arch::Riscv64Be | Arch::Riscv32 | Arch::Riscv32Be => (R_RISCV_32, R_RISCV_64),
+        Arch::LoongArch64 | Arch::LoongArch32 => (bald_elf_loongarch::R_LARCH_32, bald_elf_loongarch::R_LARCH_64),
+        Arch::Ppc32 => {
+            if rtype == bald_elf_ppc32::R_PPC_UADDR32 {
+                return Some(4);
+            }
+            (bald_elf_ppc32::R_PPC_ADDR32, u32::MAX)
+        }
+        Arch::Ppc64 | Arch::Ppc64Be | Arch::Ppc64V1 => {
+            (bald_elf_ppc64::R_PPC64_ADDR32, bald_elf_ppc64_abi::R_PPC64_ADDR64)
+        }
+        Arch::Sparc64 => {
+            if rtype == bald_elf_sparc64::R_SPARC_UA32 {
+                return Some(4);
+            }
+            if rtype == bald_elf_sparc64::R_SPARC_UA64 {
+                return Some(8);
+            }
+            (bald_elf_sparc64::R_SPARC_32, bald_elf_sparc64::R_SPARC_64)
+        }
+        Arch::S390x => (bald_elf_s390x::R_390_32, bald_elf_types::R_390_64),
+        Arch::Sh4 | Arch::Sh4Be => (bald_elf_sh4::R_SH_DIR32, u32::MAX),
+        Arch::M68k => (bald_elf_m68k::R_68K_32, u32::MAX),
+    };
+    if rtype == word {
+        Some(4)
+    } else if rtype == dword {
+        Some(8)
+    } else {
+        None
+    }
 }

@@ -111,15 +111,22 @@ fn check_narrow_i386(rtype: u32, width: usize, addend: i64, name: &[u8]) -> Resu
 
 /// Re-encode an ARM field around its instruction bits. False when the
 /// field cannot hold `addend`, so the final link would read another one: a
-/// MOVT or branch rebased past its immediate's range. Data words, a MOVW and
-/// the Thumb-1 address bytes keep only low bits of the result, which the
+/// MOVT or branch rebased past its immediate's range, or a data byte or
+/// halfword rebased past the values its final link accepts. Data words, a MOVW
+/// and the Thumb-1 address bytes keep only low bits of the result, which the
 /// truncated addend still gives.
 fn rewrite_arm<const BE: bool>(field: &mut [u8], kind: bald_elf_arm::Field, rtype: u32, addend: i64) -> bool {
     use bald_elf_arm::{Field, R_ARM_MOVW_ABS_NC, R_ARM_MOVW_PREL_NC, R_ARM_THM_MOVW_ABS_NC, R_ARM_THM_MOVW_PREL_NC};
     let word = bald_elf_arm::load::<BE>(field, kind);
     let new = bald_elf_arm::encode::write(kind, word, addend as u32);
     bald_elf_arm::store::<BE>(field, kind, new);
-    matches!(kind, Field::Word | Field::Half | Field::Byte | Field::ThumbImm8)
+    if kind == Field::Byte {
+        return (-0x80..0x100).contains(&addend);
+    }
+    if kind == Field::Half {
+        return (-0x8000..0x1_0000).contains(&addend);
+    }
+    matches!(kind, Field::Word | Field::ThumbImm8)
         || matches!(rtype, R_ARM_MOVW_ABS_NC | R_ARM_MOVW_PREL_NC | R_ARM_THM_MOVW_ABS_NC | R_ARM_THM_MOVW_PREL_NC)
         || bald_elf_arm::rel_addend::<BE>(rtype, field, 0) == addend
 }
@@ -138,6 +145,16 @@ mod tests {
         assert!(!rewrite_arm::<false>(movt, field, bald_elf_arm::R_ARM_MOVT_ABS, 0x1_3888));
         assert!(rewrite_arm::<false>(movt, field, bald_elf_arm::R_ARM_MOVT_ABS, 0x7ff8));
         assert!(rewrite_arm::<false>(movt, field, bald_elf_arm::R_ARM_MOVT_ABS, -8));
+    }
+    #[test]
+    fn a_narrow_arm_data_addend_past_its_field_is_refused() {
+        use bald_elf_arm::{Field, R_ARM_ABS8, R_ARM_ABS16};
+        for (kind, rtype, min, max) in [(Field::Byte, R_ARM_ABS8, -128, 255), (Field::Half, R_ARM_ABS16, -32768, 65535)]
+        {
+            for (addend, kept) in [(min - 1, false), (min, true), (0, true), (max, true), (max + 1, false)] {
+                assert_eq!(rewrite_arm::<false>(&mut [0; 4], kind, rtype, addend), kept, "{rtype} {addend}");
+            }
+        }
     }
     #[test]
     fn narrow_i386_addends_obey_lld_signed_and_unsigned_boundaries() {

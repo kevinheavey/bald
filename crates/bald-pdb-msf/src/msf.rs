@@ -48,6 +48,9 @@ fn streams(file: &(impl Ranges + ?Sized)) -> Result<(BlockSize, Streams)> {
     ensure!(streams_count <= directory.len().saturating_sub(4) / 4, "truncated MSF stream sizes");
     let mut at = 4 + streams_count * 4;
     let mut streams = Vec::with_capacity(streams_count);
+    // A block belongs to one stream. A small file whose streams repeat blocks
+    // must not make readers allocate gigabytes for them.
+    let mut unclaimed = blocks;
     for i in 0..streams_count {
         let size = u32_at(&directory, 4 + i * 4)?;
         if size == u32::MAX {
@@ -56,6 +59,7 @@ fn streams(file: &(impl Ranges + ?Sized)) -> Result<(BlockSize, Streams)> {
         }
         let count = (size as usize).div_ceil(block_size);
         ensure!(count <= directory.len().saturating_sub(at) / 4, "truncated MSF stream block list");
+        unclaimed = unclaimed.checked_sub(count).context("MSF streams are larger than their file")?;
         let mut pages = Vec::with_capacity(count);
         for _ in 0..count {
             let block = u32_at(&directory, at)?;
@@ -547,6 +551,17 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Append a stream of `size` bytes from its `pages` in the file.
+fn gather(out: &mut Vec<u8>, bytes: &[u8], size: usize, pages: &[u32], BlockSize(block_size): BlockSize) {
+    let mut left = size;
+    for &page in pages {
+        let at = page as usize * block_size;
+        let length = left.min(block_size);
+        out.extend_from_slice(&bytes[at..at + length]);
+        left -= length;
+    }
+}
+
 const PARALLEL_BYTES: usize = 4 << 20;
 const GROUP_BYTES: usize = 128 << 10;
 impl<'a> Reader<'a> {
@@ -612,11 +627,7 @@ impl<'a> Reader<'a> {
             return Ok(Some(out));
         }
         let mut out = Vec::with_capacity(capacity);
-        for &page in pages {
-            let at = page as usize * self.block_size.0;
-            let length = (*size - out.len()).min(self.block_size.0);
-            out.extend_from_slice(&self.bytes[at..at + length]);
-        }
+        gather(&mut out, self.bytes, *size, pages, self.block_size);
         Ok(Some(out))
     }
 }

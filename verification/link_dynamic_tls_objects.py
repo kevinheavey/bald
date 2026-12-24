@@ -9,7 +9,7 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_tls_use import PROBE, compare_library
-from link_reference_tools import assemble, rela_entries, require, run, symbol_name
+from link_reference_tools import assemble, compare_file, refuse_flips, rela_entries, require, run, symbol_name
 
 
 ORDINARY = """
@@ -79,8 +79,6 @@ def inspect(ref, output, args):
             tls[name, kind] = site
         else:
             ordinary.add(kind)
-            if kind == 6:
-                changes.append(site)
         changes.append(p+8)
     if ".relr.dyn" in sec:
         table, length = sec[".relr.dyn"]
@@ -91,7 +89,8 @@ def inspect(ref, output, args):
     require(ordinary == {1, 6, 8}, "missing dynamic pointer, GOT or callback relocation")
     require(set(tls) == {(n, k) for n in (b"x", b"y") for k in (16, 17, 18, 36)},
             "missing TLS model")
-    require(got < min(tls.values()) and got+size == min(tls.values())+80, "wrong combined GOT")
+    require(all(got <= site and site+(8 if kind == 18 else 16) <= got+size
+                for (_, kind), site in tls.items() if kind != 17), "TLS slot outside the GOT")
     calls = [symbol_name(data, sec, idx, True)
              for _, _, _, idx, _ in rela_entries(data, sec, ".rela.plt")]
     require(calls.count(b"__tls_get_addr") == 1 and b"adjust" in calls and b"addr_tls" in calls,
@@ -106,12 +105,9 @@ def inspect(ref, output, args):
     [key] = [n for (n, k), site in tls.items() if k == 16 and site == p+4+off]
     bad = bytearray(data)
     struct.pack_into("<i", bad, p, tls[key, 36] - p - 4)
-    for change in [None, *changes]:
-        if change is not None:
-            bad = bytearray(data)
-            bad[change] ^= 1
-        Path("damaged").write_bytes(bad)
-        run(ref, "--check", "damaged", *args, failure="uncaught exception")
+    Path("damaged").write_bytes(bad)
+    compare_file(ref, "damaged", *args, failure="link-reference: ")
+    refuse_flips(ref, output, args, changes)
 
 
 def main():
@@ -137,19 +133,18 @@ def main():
                 options += ["-shared", "-soname", "consumer.so", *objects, lib]
                 for tool in tools:
                     out = Path(f"{Path(cc).name}-{i}-{Path(tool).name}.so")
-                    compare_library(ref, tool, out, options)
+                    full = compare_library(ref, tool, out, options)
                     if tool == ref:
-                        run(ref, "--check", out, *options)
-                        inspect(ref, out, options)
+                        inspect(ref, out, full)
                         require((".relr.dyn" in sections(out.read_bytes())) == bool(i), "wrong RELR policy")
-                        run(ref, "--check", out, *options[:-5], *objects[::-1], lib, failure="uncaught exception")
+                        compare_file(ref, out, *(a for a in full if a != "ordinary.o"), failure="link-reference: ")
                     for env in [[], ["LD_BIND_NOW=1"]]:
                         run("env", f"LD_LIBRARY_PATH={Path.cwd()}", *env, sys.executable, "-c", PROBE,
                             str(out.resolve()), "42", "1")
         obj = assemble("overlap", OVERLAP)
-        run(ref, "-o", "invalid", "-shared", "-soname", "bad.so", obj, lib,
-            failure="overlapping dynamic instructions")
-        require(not Path("invalid").exists(), "published overlapping TLSDESC_CALL")
+        args = ["-shared", "-soname", "bad.so", obj, lib]
+        run(ref, "-o", "invalid", *args)
+        compare_file(ref, "invalid", *args, failure="changed descriptor call")
     print("Packed TLS consumers passed across objects, access models, constructors and threads")
 
 

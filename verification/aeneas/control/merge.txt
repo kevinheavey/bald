@@ -11,13 +11,6 @@ elf-code-fill +nop2 {promoted_const#8}
 elf-code-fill +nop1 {promoted_const#9}
 elf-code-fill +nop10 {promoted_const}
 elf-code-fill +traps bald_elf_code_fill::traps
-layout-default-names +output bald_layout_default_names::OUTPUT
-layout-default-names +name bald_layout_default_names::output_name
-layout-default-names +splitOn output_name::{impl * for *::{closure}<*>}::call_mut
-layout-default-names splitOnOnce output_name::{impl * for *::{closure}<*>}::call_once
-layout-default-names +common bald_layout_default_names::output_name::{promoted_const#1}
-layout-default-names +group output_name::{promoted_const#2}
-layout-default-names +start bald_layout_default_names::output_name::{promoted_const}
 layout-default-names +prefixed bald_layout_default_names::section_prefix
 layout-default-names +dot section_prefix::{promoted_const}
 layout-default-names +special bald_layout_default_names::special_text_group
@@ -34,9 +27,12 @@ layout-bin-names +parts FoldedSection<*>}::parts
 layout-section-init +compat bald_layout_section_init::compatibility
 layout-section-init +compatible bald_layout_section_init::compatible
 layout-section-init +defaultStatement bald_layout_section_init::default_statement
+layout-bin-chunks +placeSection ChunkLookup<*>}::place
+layout-bin-chunks +firstRun ChunkLookup<*>}::first_run
 layout-bin-chunks +find ChunkLookup<*>}::find
-layout-bin-chunks found find::{impl * for *::{closure}<*>}::call_mut
-layout-bin-chunks foundOnce find::{impl * for *::{closure}<*>}::call_once
+layout-bin-chunks +firstMatch ChunkLookup<*>}::first_match
+layout-bin-chunks found first_match::{impl * for *::{closure}<*>}::call_mut
+layout-bin-chunks foundOnce first_match::{impl * for *::{closure}<*>}::call_once
 layout-bin-chunks +byName ChunkLookup<*>}::find_default
 layout-bin-chunks defaultFound find_default::{impl * for *::{closure}<*>}::call_mut
 layout-bin-chunks defaultOnce find_default::{impl * for *::{closure}<*>}::call_once
@@ -45,19 +41,13 @@ layout-bin-chunks firstChunk Chunk<*>}::first
 layout-bin-chunks chunkName Chunk<*>}::name
 layout-bin-chunks chunkType Chunk<*>}::sh_type
 layout-bin-classify +pack bald_layout_bin_classify::pack_section
-layout-bin-classify p1 pack_section::{impl * for *::{closure#1}<*>}::call
-layout-bin-classify p2 pack_section::{impl * for *::{closure#2}<*>}::call
-layout-bin-classify p3 pack_section::{impl * for *::{closure#3}<*>}::call
-layout-bin-classify p4 pack_section::{impl * for *::{closure#1}<*>}::call_mut
-layout-bin-classify p5 pack_section::{impl * for *::{closure#2}<*>}::call_mut
-layout-bin-classify p6 pack_section::{impl * for *::{closure#3}<*>}::call_mut
 layout-bin-classify p7 pack_section::{impl * for *::{closure}<*>}::call_once
 layout-bin-classify p8 pack_section::{impl * for *::{closure#1}<*>}::call_once
-layout-bin-classify p9 pack_section::{impl * for *::{closure#2}<*>}::call_once
-layout-bin-classify p10 pack_section::{impl * for *::{closure#3}<*>}::call_once
 layout-bin-serial bin bald_layout_bin_serial::bin
+layout-bin-serial +append bald_layout_bin_serial::append
 layout-bin-serial assign bin_impl::{impl * for *::{closure*}<*>}::call_mut @|= place.text_group
 layout-bin-order +place bald_layout_bin_order::lay_out
+layout-bin-order +assignAll bald_layout_bin_order::assign
 layout-bin-order +geometry bald_layout_bin_order::input_geometry
 layout-bin-order +reserved input_geometry::{impl * for *::{closure}<*>}::call_once
 layout-bin-order +advance bald_layout_bin_order::slot_advance
@@ -81,9 +71,5 @@ layout-script-input-order cmp30 compare_sections::{impl * for *::{closure}<*>}::
 layout-script-input-order cmp31 compare_sections::{promoted_const#1}
 layout-script-input-order cmp32 compare_sections::{promoted_const}
 layout-script-input-order +treeOrder bald_layout_script_input_order::tree_order
-layout-script-order +rank rank::section_rank
-layout-script-order +rankBase section_rank::{promoted_const}
 incremental-slots +checked bald_incremental_slots::checked_incremental_slot
 incremental-slots +reserve bald_incremental_slots::incremental_slot_of
-elf-types +shfWrite bald_elf_types::SHF_WRITE
-elf-types +shtNoBits bald_elf_types::SHT_NOBITS

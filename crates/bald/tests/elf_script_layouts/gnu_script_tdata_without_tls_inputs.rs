@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn a_data_only_tdata_description_makes_no_tls_header() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
     let script = t.write("t.ld",
         "SECTIONS {\n . = 0x400000 + SIZEOF_HEADERS;\n .text : { *(.text) }\n .tdata : { QUAD(7) }\n .data : { *(.data) }\n}\n",

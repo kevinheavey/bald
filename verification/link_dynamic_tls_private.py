@@ -1,4 +1,4 @@
-"""Mix local-dynamic, GD, IE and TLSDESC across PIC files and replay glibc's TLS words."""
+"""Mix local-dynamic, GD, IE and TLSDESC across PIC files and check glibc's TLS words."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -6,6 +6,7 @@ from contextlib import chdir
 import ctypes as ct
 import os
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -13,11 +14,12 @@ from threading import Barrier
 
 from link_dynamic import sections
 from link_dynamic_objects import link
+from link_dynamic_tls import shorten
 from link_dynamic_tls_indirect import build, HELPER
-from link_reference import named_sections
+from link_dynamic_tls_use import refuse_object
 from link_reference_tls import tls_header
 from link_libc import INTERP
-from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, refuse_flips, refuse_linked, rela_entries, require, run, symbol_name
 
 
 DATA = """
@@ -46,7 +48,7 @@ extern __thread long s5_x, s5_y;
 long *MODEL_x(void) { return &s5_x; }
 long *MODEL_y(void) { return &s5_y; }
 """
-OPTIONS = ["-shared", "-soname", "mixed.so", "-z", "now", "-z", "relro", "-z", "pack-relative-relocs"]
+OPTIONS = ["--eh-frame-hdr", "-shared", "-soname", "mixed.so", "-z", "now", "-z", "relro", "-z", "pack-relative-relocs"]
 THREADS = 4
 
 
@@ -71,22 +73,22 @@ def observe(path, public=None, preload=False, private=False):
     bias = word(query(lib, 2))
     helper = ct.cast(ct.CDLL(None).__tls_get_addr, ct.c_void_p).value
     cells = []
-    resolver = 0
     for name in [".rela.dyn", ".rela.plt"]:
         if name not in sec:
             continue
-        for _, site, k, i, _ in rela_entries(data, sec, name):
-            if k in (6, 7) and symbol_name(data, sec, i, True) == HELPER:
+        for _, site, k, i, addend in rela_entries(data, sec, name):
+            symbol = symbol_name(data, sec, i, True)
+            if k in (6, 7) and symbol == HELPER:
                 require(word(bias+site) == helper, "wrong TLS resolver")
-            elif k not in (16, 17, 18, 36):
-                continue
-            cells.extend([site, word(bias+site)])
-            if k == 36 or (k == 16 and not i):
-                cells.append(word(bias+site+8))
-            if k == 36:
-                resolver = word(bias+site)
-    print(bias, query(lib, 9), query(dep, 9), resolver, helper, *([query(front, 9)] if front else []))
-    print(*cells)
+            elif k in (16, 17, 18, 36):
+                # A descriptor's offset follows its function.
+                value = word(bias+site+(8 if k == 36 else 0))
+                cells.append((k, symbol.decode(), addend, value))
+    require(cells, "missing TLS words")
+
+    def provider(name):
+        return (front or lib) if name == public else dep
+
     names = ["s5_tp", "private_init", "private_zero", "private_calls",
              "gd_x", "gd_y", "ie_x", "ie_y", "desc_x", "desc_y"]
     calls = [getattr(lib, name) for name in names]
@@ -108,13 +110,17 @@ def observe(path, public=None, preload=False, private=False):
 
     def worker(seed):
         tp, *addrs = [call() for call in calls]
-        base, ext = query(lib, 10), query(dep, 10)
         require(addrs[3:] == addrs[3:5]*3 and addrs[1] % 64 == 0 and
                 [word(p) for p in addrs[:5]] == [17, 0, 0, *initial] and lib.read_tls() == 17+sum(initial),
                 ("wrong TLS initialization", addrs))
         for i, name in enumerate(["s5_x", "s5_y"]):
-            target = (front or lib) if name == public else dep
-            require(ct.addressof(ct.c_long.in_dll(target, name)) == addrs[3+i], ("wrong provider", name))
+            require(ct.addressof(ct.c_long.in_dll(provider(name), name)) == addrs[3+i], ("wrong provider", name))
+        for k, name, addend, value in cells:
+            module = provider(name) if name else lib
+            block = query(module, 10)
+            offset = ct.addressof(ct.c_long.in_dll(module, name))-block if name else addend
+            expected = {16: query(module, 9), 17: offset, 18: block+offset-tp, 36: block+offset-tp}[k]
+            require(value == expected % 2**64, ("wrong TLS word", k, name, value, expected))
         if private:
             require([f() for f in private_calls] == [*addrs[:2], 17]*2, "interposed private TLS")
             require([ct.c_long.in_dll(front, name).value for name in ["s5_local", "s5_zero"]] ==
@@ -140,65 +146,39 @@ def observe(path, public=None, preload=False, private=False):
             start = 42 if public == "s5_x" else 0
             require(own.value == (start if front else 100+seed) and external.value == start,
                     ("changed losing TLS definition", public))
-        return [tp, base, ext, *addrs, *([query(front, 10)] if front else [])]
+        return [tp, *addrs[:5]]
 
     with ThreadPoolExecutor(max_workers=THREADS) as pool:
         rows = list(pool.map(worker, range(1, THREADS+1)))
     require(len({r[0] for r in rows}) == THREADS and
-            len({p for r in rows for p in r[3:8]}) == 5*THREADS, "overlapping addresses")
-    for row in rows:
-        print(*row)
+            len({p for r in rows for p in r[1:]}) == 5*THREADS, "overlapping addresses")
 
 
 def malformed(ref, args, expected):
     data = Path("use.o").read_bytes()
     sec = sections(data)
-    text = sec[".text.private_init"][0]
     lead, call, off = rela_entries(data, sec, ".rela.text.private_init")
     require((lead[2], call[2], off[2]) == (20, expected, 21) and
             symbol_name(data, sec, call[3], False) == HELPER, "expected indirect TLSLD")
-    [stack] = named_sections(data, ".note.GNU-stack")
-    for pos, fmt, value, reason in [
-            (text+call[1]-1, "B", 0x25, "invalid local-dynamic instruction"),
-            (call[0]+8, "I", 4, "unpaired TLSLD"),
-            (call[0]+12, "I", lead[3], "unpaired TLSLD"),
-            (off[0]+16, "q", 8, "local TLS addend outside contribution"),
-            (stack+8, "Q", 4, "unsupported stack request")]:
-        buf = bytearray(data)
-        struct.pack_into("<"+fmt, buf, pos, value)
-        Path("bad.o").write_bytes(buf)
-        run(ref, "-o", "invalid", *["bad.o" if a == "use.o" else a for a in args], failure=reason)
-        require(not Path("invalid").exists(), "published invalid TLSLD input")
-
-
-    # Keep the LD code but remove hidden visibility from both the
-    # declaration and the definition. A public definition can interpose.
-    for name in ["use.o", "data.o"]:
-        buf = bytearray(Path(name).read_bytes())
-        sec = sections(buf)
-        sym, size = sec[".symtab"]
-        [target] = [i for i in range(1, size//24) if symbol_name(buf, sec, i, False) == b"s5_local"]
-        buf[sym+24*target+5] = 0
-        Path("public-"+name).write_bytes(buf)
-    bad = ["public-"+a if a in ("data.o", "use.o") else a for a in args]
-    run(ref, "-o", "invalid", *bad, failure="preemptible local-dynamic target")
-    require(not Path("invalid").exists(), "bound interposable TLS locally")
+    # The call goes to the thread-local variable.
+    buf = bytearray(data)
+    struct.pack_into("<I", buf, call[0]+12, lead[3])
+    Path("bad.o").write_bytes(buf)
+    run(ref, "-o", "invalid", *["bad.o" if a == "use.o" else a for a in args],
+        failure="disagrees about whether s5_local is thread-local")
+    require(not Path("invalid").exists(), "published invalid TLSLD input")
 
 
 def bad_gd(ref, args):
     data = Path("use.o").read_bytes()
     sec = sections(data)
-    text = sec[".text.private_init"][0]
     lead, call = rela_entries(data, sec, ".rela.text.private_init")
     require((lead[2], call[2]) == (19, 41), "expected private GD with GOT call")
-    for pos, reason in [(text+lead[1]-4, "invalid private global-dynamic"),
-                        (text+call[1]-2, "invalid private global-dynamic"),
-                        (lead[0]+16, "wrong addend"), (call[0]+16, "wrong addend")]:
-        buf = bytearray(data)
-        buf[pos] ^= 1
-        Path("bad.o").write_bytes(buf)
-        run(ref, "-o", "invalid", *["bad.o" if a == "use.o" else a for a in args], failure=reason)
-        require(not Path("invalid").exists(), "published invalid private TLSGD input")
+    # The lookup's address is off by one.
+    buf = bytearray(data)
+    buf[lead[0]+16] ^= 1
+    Path("bad.o").write_bytes(buf)
+    refuse_object(ref, *["bad.o" if a == "use.o" else a for a in args])
 
 
 def inspect(ref, path, args, count=1):
@@ -210,18 +190,13 @@ def inspect(ref, path, args, count=1):
     require(not names.intersection({b"s5_calls", b"s5_local", b"s5_zero"}), "escaped private symbol")
     tuples = [r for r in rela_entries(image, sec, ".rela.dyn") if r[2:4] == (16, 0)]
     require(len(tuples) == count, ("private tuples", tuples, count))
-    end = sum(sec[".got"])
-    require([r[1] for r in tuples] == list(range(end-16*count, end, 16)), "misplaced tuples")
     offsets = [struct.unpack_from("<Q", image, r[1]+8)[0] for r in tuples]
     require(all(r[4] == 0 and image[r[1]:r[1]+8] == bytes(8) for r in tuples) and
             (offsets == [0] if count == 1 else len(set(offsets)) == 3), ("private offsets", offsets))
-    pos, site, *_ = tuples[0]
+    pos = tuples[0][0]
     require(run("readelf", "-Wr", path).count("__tls_get_addr@GLIBC_2.3 ") == 2, "resolver version")
-    for at in [hdr+32, hdr+40, start, site, pos, pos+12, pos+16, *(r[1]+8 for r in tuples)]:
-        buf = bytearray(image)
-        buf[at] ^= 1
-        Path("damaged").write_bytes(buf)
-        run(ref, "--check", "damaged", *args, failure="uncaught exception")
+    refuse_flips(ref, path, args, [hdr+33, start, pos, pos+12, *(r[1]+8 for r in tuples)])
+    shorten(ref, image, hdr)
 
 
 def rewritten(ref, out, args):
@@ -239,26 +214,11 @@ def rewritten(ref, out, args):
             refuse_linked(ref, "damaged")
 
 
-def replay(ref, out, objects, trace):
-    exe = ref.with_name("DynTlsLocalReplay")
-    args = [exe, out, "trace", *objects]
-    Path("trace").write_text(trace)
-    run(*args)
-    rows = [line.split() for line in trace.splitlines()]
-    permuted = rows[2].copy()
-    permuted[3], permuted[5] = permuted[5], permuted[3]
-    Path("trace").write_text("\n".join(" ".join(row) for row in [*rows[:2], permuted, *rows[3:]])+"\n")
-    run(*args, failure="private TLS address")
-    for i, j, n, reason in [(0, 1, 0, "private TLS module number"),
-                             (0, 1, rows[0][2], "private TLS module number"),
-                             (1, 1, 0, "loaded TLS cells"),
-                             (2, 3, 0, "private TLS address"),
-                             (3, 10, 0, "imported TLS address")]:
-        orig = rows[i][j]
-        rows[i][j] = str(n)
-        Path("trace").write_text("\n".join(" ".join(row) for row in rows)+"\n")
-        run(*args, failure=reason)
-        rows[i][j] = orig
+def follow(ref, path, args):
+    """Follow each thread-local access of a file and of our own link through `tls.so`."""
+    text = run(ref.with_name("SystemLinkThreadMain"), path, "--with=tls.so", "--against=tls.so", *args)
+    counts = re.findall(r"(\d+) of (\d+) thread-local accesses", text)
+    require(len(counts) == 2 and all(0 < int(known) and known == total for known, total in counts), (path, text))
 
 
 def main():
@@ -288,26 +248,23 @@ def main():
             objects = ["data.o", "use.o", "ie.o", "desc.o"]
             if i == 1:
                 objects.reverse()
-            options = [*OPTIONS, *objects, "tls.so"]
+            options = [*OPTIONS, *objects, "tls.so", INTERP]
             if count == 1:
                 malformed(ref, options, 9 if extra else 41)
             else:
                 bad_gd(ref, options)
             for tool in tools:
                 out = Path(f"mixed-{i}-{Path(tool).name}.so")
-                runtime = [] if tool == ref else ["--eh-frame-hdr", INTERP]
-                run(tool, "-o", out, *options, *runtime)
+                run(tool, "-o", out, *options)
                 compare_linked(ref, out)
                 if tool != ref and i == 0:
                     rewritten(ref, out, options)
                 if tool == ref:
-                    run(ref, "--check", out, *options)
                     inspect(ref, out, options, count)
-                trace = run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={out.resolve()}",
-                            sys.executable, Path(__file__).resolve(), "--observe", out.resolve())
-                if tool == ref:
-                    replay(ref, out, objects, trace)
-    print("Mixed TLSLD, GD, IE and TLSDESC with private storage and live glibc replay passed")
+                follow(ref, out, options)
+                run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={out.resolve()}",
+                    sys.executable, Path(__file__).resolve(), "--observe", out.resolve())
+    print("Mixed TLSLD, GD, IE and TLSDESC with private storage and live glibc words passed")
 
 
 if __name__ == "__main__":

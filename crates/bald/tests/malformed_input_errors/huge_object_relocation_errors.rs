@@ -74,7 +74,7 @@ fn refusal_with(t: &TestDir, object: &[u8], threads: &str, extra: &[&str]) -> St
 
 #[test]
 fn first_broken_table_is_reported() {
-    let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(t) = TestDir::with_tools(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
     command_in("gcc", t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     let object = std::fs::read(t.path("big.o")).unwrap();
@@ -108,7 +108,7 @@ fn first_broken_table_is_reported() {
 /// the parse; it must still refuse them, the first in section order first.
 #[test]
 fn gc_links_refuse_broken_tables() {
-    let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(t) = TestDir::with_tools(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
     command_in("gcc", t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     let object = std::fs::read(t.path("big.o")).unwrap();

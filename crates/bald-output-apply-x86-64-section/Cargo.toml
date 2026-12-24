@@ -1,0 +1,36 @@
+[package]
+name = "bald-output-apply-x86-64-section"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-error-policy.workspace = true
+bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-types.workspace = true
+bald-output-apply-errors.workspace = true
+bald-output-apply-merge.workspace = true
+bald-output-apply-routing.workspace = true
+bald-output-apply-types.workspace = true
+bald-output-apply-util.workspace = true
+bald-output-apply-x86-64.workspace = true
+bald-output-apply-x86-64-errors.workspace = true
+bald-output-debug-relocs.workspace = true
+bald-par.workspace = true
+bald-reloc-records.workspace = true
+bald-reloc-recovery.workspace = true
+bald-resolve-types.workspace = true
+bald-undefined-references.workspace = true
+bald-veneer-routes.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true

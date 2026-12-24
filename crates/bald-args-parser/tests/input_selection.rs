@@ -1,3 +1,5 @@
+mod spellings;
+
 use bald_args_common::InputKind;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_parser::parse_options;
@@ -72,38 +74,11 @@ fn gnu_operand_ownership_and_scopes_reach_the_input_records() {
 #[test]
 fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
     use bald_driver_options::scan::Options;
-    use std::collections::BTreeSet;
-    // Include Bald's extra value-taking switches and LLD aliases accepted
-    // by this parser, as well as GNU ld's own inventory.
-    let mut spellings = BTreeSet::new();
-    for line in include_str!("../../bald-args-spelling/src/gnu-options.txt").lines().filter(|l| !l.starts_with('#')) {
-        let (name, _) = line.split_once(' ').unwrap();
-        for prefix in ["-", "--"] {
-            spellings.insert(format!("{prefix}{name}"));
-        }
-    }
-    for table in [
-        include_str!("../../bald-driver-options/src/native.txt"),
-        include_str!("../../bald-driver-options/src/elf.txt"),
-    ] {
-        for line in table.lines().filter(|l| !l.starts_with('#')) {
-            let (_, name) = line.split_once(' ').unwrap();
-            spellings.insert(name.to_owned());
-        }
-    }
-    for line in include_str!("../../bald-args-spelling/src/parsed-options.txt").lines().filter(|s| !s.starts_with('#'))
-    {
-        let (kind, name) = line.split_once(' ').unwrap();
-        spellings.insert(format!("-{name}"));
-        if kind == "long" {
-            spellings.insert(format!("--{name}"));
-        }
-    }
     let selected = ParserDriver::select(Some("ld.bfd".as_ref()), &[], false, None);
     let diagnostics = Diagnostics::default();
     diagnostics.silence();
     let mut disagreements = Vec::new();
-    for spelling in spellings {
+    for spelling in spellings::gnu() {
         // Numeric, file-like and switch-like operands cover different valid
         // option grammars. An error or information request yields no inputs.
         for value in ["7", "8", "full", "old;new", "probe.o", "-Bstatic"] {
@@ -139,4 +114,47 @@ fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
         }
     }
     assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
+}
+
+#[test]
+fn a_single_dash_names_a_file() {
+    for program in ["ld.bfd", "ld", "ld.lld", "ld64.lld", "lld-link", "bald"] {
+        let selected = ParserDriver::select(Some(program.as_ref()), &[], false, None);
+        let words = ["first.o", "-", "last.o"];
+        let parsed = parse_options(
+            &Diagnostics::default(),
+            (None, Default::default(), selected),
+            Default::default(),
+            None,
+            None,
+            None,
+            (&words, bald_args_parse_macho::dylib_versions::Target::Options, None),
+        );
+        let Ok(ControlFlow::Continue(state)) = parsed else { panic!("{program}") };
+        let files: Vec<_> = state.input.inputs.iter().filter_map(|input| input.kind.file_path()).collect();
+        assert_eq!(files, words, "{program}");
+    }
+}
+
+#[test]
+fn gnu_ld_reads_lldmingw_as_a_library() {
+    for (program, library) in [("ld.bfd", true), ("bald", false), ("lld-link", false)] {
+        let selected = ParserDriver::select(Some(program.as_ref()), &[], false, None);
+        let parsed = parse_options(
+            &Diagnostics::default(),
+            (None, Default::default(), selected),
+            Default::default(),
+            None,
+            None,
+            None,
+            (&["-lldmingw"], bald_args_parse_macho::dylib_versions::Target::Options, None),
+        );
+        let Ok(ControlFlow::Continue(state)) = parsed else { panic!("{program}") };
+        assert_eq!(state.pe.lld_mingw, !library, "{program}");
+        assert_eq!(
+            state.input.inputs.iter().any(|input| matches!(&input.kind, InputKind::Lib(name) if name == "ldmingw")),
+            library,
+            "{program}"
+        );
+    }
 }

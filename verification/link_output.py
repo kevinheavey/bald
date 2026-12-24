@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import zlib
 
-from link_reference_tools import require, run, static_producers
+from link_reference_tools import compare_file, require, run, static_link, static_producers
 
 
 MAIN = """
@@ -95,8 +95,12 @@ def objects(cc, *flags):
 
 def link(ref, out, *args):
     Path(out).unlink(missing_ok=True)
-    text = run(ref, "-o", out, *args)
-    run(ref, "--check", out, *args)
+    text = run(*static_link(ref), "-o", out, *args)
+    if "--build-id=0x01-02ab" in args:
+        # The stages that `LinkReferenceMain` checks only take an ID of whole words.
+        compare_file(ref, out, "-static", *args)
+    else:
+        run(ref, "--check", out, *args)
     return text
 
 
@@ -175,7 +179,7 @@ def compression(ref, producers):
                 run("objcopy", "--dump-section", f"{name}=a", "plain", "ignored")
                 run("objcopy", "--dump-section", f"{name}=b", "opened", "ignored")
                 require(Path("a").read_bytes() == Path("b").read_bytes(), name)
-    run(ref, "-o", "bad", "--compress-debug-sections=zstd", *inputs, failure="zstd")
+    run(*static_link(ref), "-o", "bad", "--compress-debug-sections=zstd", *inputs, failure="zstd")
     require(zlib.decompress(zlib.compress(b"x")) == b"x", "zlib")
 
 
@@ -186,11 +190,13 @@ def identity(ref, producers):
         flag = "--build-id" + style
         link(ref, "ident", flag, *inputs)
         execute("ident")
-        m = re.search(r"Build ID: ([0-9a-f]+)", run("readelf", "-nW", "ident"))
-        require((len(m[1])//2 if m else 0) == size, (style, m and m[1]))
+        # `readelf -n` cannot read a note with an odd size at the end of its section.
+        found = re.search(rb"\x04\0{3}(.)\0{3}\x03\0{3}GNU\0", Path("ident").read_bytes(), re.S)
+        m = found and Path("ident").read_bytes()[found.end():][:found[1][0]].hex()
+        require((len(m)//2 if m else 0) == size, (style, m))
         if m:
             require("NOTE" in run("readelf", "-lW", "ident"), "no note segment")
-        seen[style] = m and m[1]
+        seen[style] = m
         if style != "=uuid":
             first = Path("ident").read_bytes()
             link(ref, "ident", flag, *inputs)
@@ -251,7 +257,7 @@ def mapping(ref, producers):
         if kind in "TDB" and name != "tls":  # nm shows the offset in the TLS block
             require(addresses.get(name) == int(value, 16), (name, value, addresses))
     require("math.o" in text and ".text" in text, text)
-    require(run(ref, "-o", "again", "-M", *inputs).strip() == text.strip(), "different map on standard output")
+    require(run(*static_link(ref), "-o", "again", "-M", *inputs).strip() == text.strip(), "different map on standard output")
 
 
 def relocation_values(path):
@@ -288,7 +294,7 @@ def emitting(ref, producers):
             link(ref, "relocs", option, *inputs)
             execute("relocs")
             require(relocation_values("relocs") > 20, "too few relocations")
-    run(ref, "-o", "bad", "-q", "-s", *inputs, failure="may not be used together")
+    run(*static_link(ref), "-o", "bad", "-q", "-s", *inputs, failure="may not be used together")
 
 
 def main():

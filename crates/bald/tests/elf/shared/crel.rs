@@ -9,7 +9,7 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 }
 #[test]
 fn compact_relocations_match_rela_bytes_and_runtime() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let entry = t.compile(
         "entry.s",
         ".text\n.globl _start\n_start: movabs $wide,%rcx\nmov (%rcx),%rdx\n\
@@ -42,7 +42,7 @@ fn compact_relocations_match_rela_bytes_and_runtime() {
 /// particular omitting -4 on the PC-relative load reads the next word.
 #[test]
 fn implicit_crel_reads_the_target_before_applying_the_relocation() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.add_source(
         "implicit.s",
         ".text\n.globl _start,answer\n_start: mov answer(%rip),%edi\nmov $60,%eax\nsyscall\n\
@@ -129,7 +129,7 @@ fn implicit_crel_reads_the_target_before_applying_the_relocation() {
 
 #[test]
 fn deferred_debug_crel_is_not_an_empty_relocation_table() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let input = t.add_source(
         "deferred.s",
         ".text\n.globl _start\n_start: mov $42,%edi\nmov $60,%eax\nsyscall\n\
@@ -181,7 +181,7 @@ fn deferred_debug_crel_is_not_an_empty_relocation_table() {
 #[test]
 fn clang_crel_cpp_program_links_and_runs() {
     let Some(llvm) = bald_test_support_lto::newer::NewerLlvm::find() else { return };
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.path("crel.cc");
     std::fs::write(
         &source,

@@ -96,6 +96,9 @@ fn decode_relocations<R: relocations::Representation>(
         let section = *sections.get(target).context("invalid relocation section index")?;
         let custom = custom_by_section.get(target).copied().flatten();
         if section == 0 && custom.is_none() {
+            // "linking", "producers" and the like are rebuilt, not relocated:
+            // these relocations were meant for another section.
+            ensure!(s.u32()? == 0, "relocations against a metadata section");
             continue;
         }
         ensure!(matches!(section, 0 | 6 | 10 | 11), "invalid relocation target");

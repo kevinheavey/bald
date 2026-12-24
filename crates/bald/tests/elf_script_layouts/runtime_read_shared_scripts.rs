@@ -31,7 +31,7 @@ fn run(dir: &Path, exe: &str) -> (Option<i32>, String) {
 /// the program below prints `22`.
 #[test]
 fn a34_scriptrun2_01_lld_insert_subalign_section_matches_its_load_segment() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(
         dir.join("ins.ld"),
         "SECTIONS { .tb : SUBALIGN(64) { S_start = .; KEEP(*(.tb.*)) } } INSERT AFTER .text;\n",
@@ -77,7 +77,7 @@ fn builtin_script_with(args: &[&str], before: &str, insert: &str) -> Option<Stri
 /// prints `22`.
 #[test]
 fn a34_scriptrun2_02_lld_separate_code_segments_sharing_a_page_share_its_file_page() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["gcc", "ld"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["gcc", "ld"]) else { return };
     let Some(script) = builtin_script_with(&["-pie"], ".fini ", "  .tb : { S_start = .; KEEP(*(.tb.*)) }") else {
         return;
     };
@@ -98,7 +98,7 @@ fn a34_scriptrun2_02_lld_separate_code_segments_sharing_a_page_share_its_file_pa
 /// program prints `cba` (also with the full GNU built-in script).
 #[test]
 fn a34_scriptrun2_03_lld_ctors_in_init_array_keep_their_order() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(
         dir.join("ia.ld"),
         "SECTIONS { .init_array : { KEEP (*(SORT_BY_INIT_PRIORITY(.init_array.*))) KEEP (*(.init_array .ctors)) } } INSERT BEFORE .fini_array;\n",
@@ -158,7 +158,7 @@ fn relro_and_section(exe: &Path, name: &str) -> (Option<(u64, u64)>, Option<u64>
 /// stores into the table prints `122`.
 #[test]
 fn a34_scriptrun2_04_gnu_ppc64le_now_insert_before_data_stays_writable() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let src = write_fixture(
         dir.join("a.s"),
         "\t.abiversion 2\n\t.text\n\t.globl _start\n_start:\n\tlis 2, .TOC.@ha\n\taddi 2, 2, .TOC.@l\n\

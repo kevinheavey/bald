@@ -14,6 +14,7 @@ use bald_macho_types::{N_ABS, N_EXT, N_PEXT, N_SECT, N_TYPE, Nlist64};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
 
+pub mod islands;
 pub mod table;
 
 /// Where an old symbol lies against the changed objects' old atoms.
@@ -175,8 +176,8 @@ pub struct ChangedNames<'a> {
     pub defined: FxHashSet<&'a [u8]>,
     /// None of `defined` is a common: known without a lookup of each.
     plain: bool,
-    /// `-alias` pairs, (real name, alias).
-    aliases: &'a [(String, String)],
+    /// Each `-alias`'s real name.
+    aliases: FxHashMap<&'a str, &'a str>,
 }
 
 impl ChangedNames<'_> {
@@ -191,7 +192,7 @@ impl ChangedNames<'_> {
         let Ok(mut name) = std::str::from_utf8(name) else { return false };
         // An alias may name another.
         for _ in 0..self.aliases.len() {
-            let Some((real, _)) = self.aliases.iter().find(|(_, alias)| alias == name) else { break };
+            let Some(&real) = self.aliases.get(name) else { break };
             name = real;
         }
         state.global(name).is_some_and(|global| global.flags & GlobalState::COMMON != 0)
@@ -214,6 +215,7 @@ impl<'a> ChangedNames<'a> {
         let plain = !commons && aliases.is_empty();
         bald_macho_aliases::expand_names(&mut absolute, aliases);
         bald_macho_aliases::expand_names(&mut defined, aliases);
+        let aliases = aliases.iter().map(|(real, alias)| (alias.as_str(), real.as_str())).collect();
         Self { absolute, defined, plain, aliases }
     }
 }

@@ -4,7 +4,6 @@ use std::hash::Hasher;
 
 use anyhow::{Result, bail};
 use bald_par::{Par, ParIteratorExt};
-use hashbrown::HashTable;
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
 
@@ -18,11 +17,12 @@ use bald_input_types::{FileRef, InputSectionId, ObjectFile, SectionId};
 use bald_layout_bin_merge_core::sketch::ScanSketches;
 use bald_layout_bin_merge_core::{
     FragScan, FragStage, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, LargeScan, LongFrag, MergeInputId, ORDER_LONG,
-    SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanResult, ScanSec, ScannedSections, ScannedSectionsAny, merge_hash2,
-    order_entry, shard_of,
+    SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanResult, ScanSec, ScannedSections, ScannedSectionsAny, merge_hash,
+    merge_hash2, order_entry, shard_of,
 };
 #[cfg(target_pointer_width = "64")]
 use bald_layout_bin_merge_core::{HASH2_SEED1, HASH2_SEED2, fold_mul, hash2_block, hash2_finish, merge_hash_tail};
+use bald_layout_bin_merge_equal::{EqualSections, WholeKey, WholeTable, group_equal};
 use bald_layout_bin_merge_parts as parts;
 use bald_merge_eligibility::is_mergeable;
 
@@ -138,12 +138,14 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
     // touch on virgin pages would fault them in random order. Prefault the
     // allocation sequentially instead, without memsetting records that are
     // overwritten below.
-    let frags = storage.with_arena(|arena| arena.slice_sparse_prefault::<FragScan>(v.len()));
-    let order = storage.with_arena(|arena| arena.slice_zeroed::<u16>(v.len()));
+    let frags = storage.slice_sparse_prefault::<FragScan>(v.len());
+    let order = storage.slice_zeroed::<u16>(v.len());
     let mut long = Vec::new();
     let mut cursor = offsets;
     let mut in_off = 0u32;
-    for (entry, &FragStage { h, h2, len }) in order.iter_mut().zip(v) {
+    let mut staged = v.iter();
+    for entry in order.iter_mut() {
+        let Some(&FragStage { h, h2, len }) = staged.next() else { break };
         let sh = shard_of::<SHARDS>(h);
         *entry = order_entry(sh, len);
         frags[cursor[sh] as usize] = FragScan::new(h, h2, in_off, len);
@@ -153,8 +155,7 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
         }
         in_off += len;
     }
-    let (offsets, long) = storage.with_arena(|arena| (&*arena.boxed(offsets), &*arena.copy_slice(&long)));
-    ScanSec { frags, offsets, order, long }
+    ScanSec { frags, offsets: storage.boxed(offsets), order, long: storage.copy_slice(&long) }
 }
 
 /// Serve one merge section's scan from the warm-relink cache: walk the
@@ -374,12 +375,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
         }
     };
     if let Some(strings) = split_strings(obj, section)? {
-        let parts = parts::scan::<SHARDS>(par, strings.bytes(), |part| {
-            scan_strings(strings, part.range(), hash2, |h, h2, len| {
-                part.push(FragStage { h, h2, len });
-                estimate(h);
-            });
-        });
+        let parts = parts::scan::<SHARDS>(par, strings.bytes(), |part| scan_part(strings, part, hash2, &estimate));
         return Ok((parts::bucket::<SHARDS, OFFSETS>(par, storage, &parts), false, hash2));
     }
     // Sized generously at one slot per 32 bytes: this staging buffer dies
@@ -394,6 +390,25 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
     Ok((bucket_by_shard::<SHARDS, OFFSETS>(storage, &v, counts), false, hash2))
 }
 
+/// The strings that start in `part`'s range, which holds whole ones.
+#[inline(always)]
+fn scan_part<const SHARDS: usize>(
+    strings: MergeStringData<'_>,
+    mut part: parts::Part<SHARDS>,
+    hash2: bool,
+    estimate: &impl Fn(u64),
+) -> parts::Part<SHARDS> {
+    // `scan_strings`, whose callback Aeneas cannot give the part back.
+    let std::ops::Range { mut start, end } = part.range();
+    while start < end {
+        let (len, h, h2) = first_string(strings.suffix(start), hash2);
+        part.push(FragStage { h, h2, len: len as u32 });
+        estimate(h);
+        start += len;
+    }
+    part
+}
+
 /// The byte strings of a section large enough for several workers to scan.
 fn split_strings<'link>(obj: &ObjectFile<'link>, section: SectionId) -> Result<Option<MergeStringData<'link>>> {
     let shdr = &obj.sections[section.index()];
@@ -405,22 +420,23 @@ fn split_strings<'link>(obj: &ObjectFile<'link>, section: SectionId) -> Result<O
     Ok(MergeStringData::new(data).filter(|_| bytes && data.len() >= parts::SPLIT))
 }
 
+#[inline(always)]
+fn first_string(strings: MergeStringData<'_>, hash2: bool) -> (usize, u64, u64) {
+    if hash2 { scan_merge_string_hash::<true>(strings) } else { scan_merge_string_hash::<false>(strings) }
+}
+
 /// `emit` each string that starts in `range`, which holds whole strings.
 #[inline(always)]
 fn scan_strings(
     strings: MergeStringData<'_>,
     range: std::ops::Range<usize>,
     hash2: bool,
-    mut emit: impl FnMut(u64, u64, u32),
+    emit: &mut impl FnMut(u64, u64, u32),
 ) {
     let mut start = range.start;
     while start < range.end {
         // Every suffix retains the sentinel proven by `strings`.
-        let (len, h, h2) = if hash2 {
-            scan_merge_string_hash::<true>(strings.suffix(start))
-        } else {
-            scan_merge_string_hash::<false>(strings.suffix(start))
-        };
+        let (len, h, h2) = first_string(strings.suffix(start), hash2);
         emit(h, h2, len as u32);
         start += len;
     }
@@ -435,32 +451,41 @@ pub fn for_each_fragment(
     hash2: bool,
     mut emit: impl FnMut(u64, u64, u32),
 ) -> Result<()> {
-    let second = |b: &[u8]| if hash2 { merge_hash2(b) } else { 0 };
     let shdr = &obj.sections[section.index()];
     let data = obj.section_bytes(section.index())?;
     if data.len() > u32::MAX as usize {
         return Err(bald_error::unsupported(format!("{}: merge section is larger than 4 GiB", obj.name)));
     }
-    let hash = |b: &[u8]| {
-        let mut h = FxHasher::default();
-        h.write(b);
-        h.finish()
-    };
-    if shdr.sh_flags & SHF_STRINGS != 0 {
+    if !split(data, shdr.sh_flags & SHF_STRINGS != 0, shdr.sh_entsize as usize, hash2, &mut emit) {
+        bail!("{}: SHF_STRINGS merge section is not NUL-terminated", obj.name);
+    }
+    Ok(())
+}
+
+/// `emit` a fragment's two hashes and its length.
+#[inline(always)]
+fn emit_hashed(fragment: &[u8], hash2: bool, emit: &mut impl FnMut(u64, u64, u32)) {
+    let second = if hash2 { merge_hash2(fragment) } else { 0 };
+    emit(merge_hash(fragment), second, fragment.len() as u32);
+}
+
+/// `for_each_fragment` on a section's bytes. False if its last string has no
+/// terminator. It borrows `emit`, so that Aeneas gives back its state.
+#[inline]
+fn split(data: &[u8], strings: bool, unit: usize, hash2: bool, emit: &mut impl FnMut(u64, u64, u32)) -> bool {
+    if strings {
         let Some(strings) = MergeStringData::new(data) else {
-            bail!("{}: SHF_STRINGS merge section is not NUL-terminated", obj.name);
+            return false;
         };
-        debug_assert!(std::ptr::eq(strings.bytes(), data));
         // Tiny sections (every object's `.comment`) use a plain byte loop;
         // larger ones find each terminator while computing its FxHash.
-        let mut start = 0usize;
-        let unit = shdr.sh_entsize as usize;
         if unit > 1 {
-            wide_strings(data, unit, |fragment| emit(hash(fragment), second(fragment), fragment.len() as u32));
+            wide_strings(data, unit, hash2, emit);
         } else if data.len() < 128 {
+            let mut start = 0usize;
             for (pos, &b) in data.iter().enumerate() {
                 if b == 0 {
-                    emit(hash(&data[start..=pos]), second(&data[start..=pos]), (pos + 1 - start) as u32);
+                    emit_hashed(&data[start..pos + 1], hash2, emit);
                     start = pos + 1;
                 }
             }
@@ -468,13 +493,13 @@ pub fn for_each_fragment(
             scan_strings(strings, 0..data.len(), hash2, emit);
         }
     } else {
-        let entsize = (shdr.sh_entsize as usize).max(1);
+        let entsize = unit.max(1);
         for i in 0..data.len() / entsize {
             let pos = i * entsize;
-            emit(hash(&data[pos..pos + entsize]), second(&data[pos..pos + entsize]), entsize as u32);
+            emit_hashed(&data[pos..pos + entsize], hash2, emit);
         }
     }
-    Ok(())
+    true
 }
 
 /// Split each mergeable section into fragments (NUL-terminated strings or
@@ -492,35 +517,6 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     relocatable: bool,
     hash2: bool,
 ) -> Result<ScannedSections<'link, OFFSETS>> {
-    struct WholeKey<'link> {
-        h: u64,
-        name: &'link [u8],
-        strings: u64,
-        entsize: u64,
-        align: u64,
-        data: &'link [u8],
-    }
-    struct WholeEntry {
-        h: u64,
-        si: MergeInputId,
-        scan: UniqueScanId,
-    }
-    #[repr(transparent)]
-    #[derive(Clone, Copy)]
-    struct UniqueScanId(u32);
-    impl UniqueScanId {
-        #[inline(always)]
-        const fn from_usize_unchecked(index: usize) -> Self {
-            debug_assert!(index <= u32::MAX as usize);
-            Self(index as u32)
-        }
-
-        #[inline(always)]
-        const fn index(self) -> usize {
-            self.0 as usize
-        }
-    }
-
     // Most compiler-generated merge sections are exact whole-section
     // duplicates (`.comment` is the extreme case). When the entire candidate
     // corpus is small, hash it once and retain only the first exact occurrence
@@ -554,7 +550,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
         });
     }
 
-    let (representatives, scan_indices, unique) = {
+    let EqualSections { representatives, scans: scan_indices, unique } = {
         let keys: Vec<WholeKey<'link>> = par_collect_ok(
             par,
             par.iter(merge_inputs).map(|&section| -> Result<WholeKey<'link>> {
@@ -575,47 +571,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
                 })
             }),
         )?;
-        let mut whole: HashTable<WholeEntry> = HashTable::new();
-        let mut representatives = Vec::with_capacity(keys.len());
-        let mut scan_indices = Vec::with_capacity(keys.len());
-        let mut unique = Vec::new();
-        for (si, key) in MergeInputId::range(keys.len()).zip(&keys) {
-            // Serial and in order: fetch a coming section's bytes while this
-            // one is compared, so the cold loads overlap instead of queueing.
-            #[cfg(target_arch = "x86_64")]
-            if let Some(ahead) = keys.get(si.index() + 8) {
-                bald_parallel_write::prefetch_read(ahead.data);
-            }
-            let (rep, scan) = match whole.entry(
-                key.h,
-                |e| {
-                    let old = &keys[e.si.index()];
-                    old.h == key.h
-                        && old.strings == key.strings
-                        && old.entsize == key.entsize
-                        // A whole-section alias bypasses fragment dedup, so
-                        // its representative must carry the same alignment.
-                        // Otherwise a loose first cst16 can under-align a
-                        // stricter identical section before the fragment
-                        // compatibility check gets a chance to split it.
-                        && old.align == key.align
-                        && (std::ptr::eq(old.name, key.name) || old.name == key.name)
-                        && old.data == key.data
-                },
-                |e| e.h,
-            ) {
-                hashbrown::hash_table::Entry::Occupied(e) => (e.get().si, e.get().scan),
-                hashbrown::hash_table::Entry::Vacant(e) => {
-                    let scan = UniqueScanId::from_usize_unchecked(unique.len());
-                    e.insert(WholeEntry { h: key.h, si, scan });
-                    unique.push(si);
-                    (si, scan)
-                }
-            };
-            representatives.push(rep);
-            scan_indices.push(scan);
-        }
-        (representatives, scan_indices, unique)
+        group_equal(keys.len(), &mut WholeTable::new(&keys))
     };
     let unique_scans: Vec<ScanResult<'link, OFFSETS>> = par_collect_ok(
         par,
@@ -832,43 +788,50 @@ fn wide_zeros_16(data: &[u8; 16], unit: usize) -> u64 {
 
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-fn wide_blocks<const UNIT: usize>(data: &[u8], mut emit: impl FnMut(&[u8])) {
+fn wide_blocks<const UNIT: usize>(data: &[u8], hash2: bool, emit: &mut impl FnMut(u64, u64, u32)) {
     let mut start = 0;
     let mut at = 0;
     while at + 16 <= data.len() {
         let mut mask = wide_zeros_16(data[at..at + 16].try_into().unwrap(), UNIT);
         while mask != 0 {
             let end = at + mask.trailing_zeros() as usize + UNIT;
-            emit(&data[start..end]);
+            emit_hashed(&data[start..end], hash2, emit);
             start = end;
             mask &= mask - 1;
         }
         at += 16;
     }
     // A string can start in a full block and terminate in the scalar tail.
-    wide_scalar(data, UNIT, at, start, emit);
+    wide_scalar(data, UNIT, at, start, hash2, emit);
 }
 
 #[inline(always)]
-fn wide_strings(data: &[u8], unit: usize, emit: impl FnMut(&[u8])) {
+fn wide_strings(data: &[u8], unit: usize, hash2: bool, emit: &mut impl FnMut(u64, u64, u32)) {
     #[cfg(target_arch = "x86_64")]
     // Keep single-block sections on the short scalar path.
     if data.len() >= 32 {
         match unit {
-            2 => return wide_blocks::<2>(data, emit),
-            4 => return wide_blocks::<4>(data, emit),
+            2 => return wide_blocks::<2>(data, hash2, emit),
+            4 => return wide_blocks::<4>(data, hash2, emit),
             _ => {}
         }
     }
-    wide_scalar(data, unit, 0, 0, emit);
+    wide_scalar(data, unit, 0, 0, hash2, emit);
 }
 
 #[inline(always)]
-fn wide_scalar(data: &[u8], unit: usize, at: usize, mut start: usize, mut emit: impl FnMut(&[u8])) {
+fn wide_scalar(
+    data: &[u8],
+    unit: usize,
+    at: usize,
+    mut start: usize,
+    hash2: bool,
+    emit: &mut impl FnMut(u64, u64, u32),
+) {
     for (index, bytes) in data[at..].chunks_exact(unit).enumerate() {
         if bytes.iter().all(|&b| b == 0) {
             let end = at + (index + 1) * unit;
-            emit(&data[start..end]);
+            emit_hashed(&data[start..end], hash2, emit);
             start = end;
         }
     }
@@ -886,7 +849,7 @@ mod tests {
                 bytes[unit..2 * unit].fill(0);
                 bytes[len - len % unit..len].fill(0);
                 let mut got = Vec::new();
-                wide_strings(&bytes[..len], unit, |part| got.push(part.len()));
+                wide_strings(&bytes[..len], unit, false, &mut |_, _, part| got.push(part as usize));
                 assert_eq!(got, if len >= 2 * unit { vec![2 * unit] } else { vec![] });
             }
         }
@@ -906,9 +869,10 @@ mod tests {
                 let data = &bytes[1..];
                 let mut expected = data.chunks_exact(unit).enumerate().filter(|(_, c)| c.iter().all(|&b| b == 0));
                 let mut start = 0;
-                wide_strings(data, unit, |part| {
+                wide_strings(data, unit, true, &mut |h, h2, len| {
                     let end = (expected.next().unwrap().0 + 1) * unit;
-                    assert_eq!(part, &data[start..end]);
+                    let part = &data[start..end];
+                    assert_eq!((h, h2, len as usize), (merge_hash(part), merge_hash2(part), part.len()));
                     start = end;
                 });
                 assert!(expected.next().is_none());

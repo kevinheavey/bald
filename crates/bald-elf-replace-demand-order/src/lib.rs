@@ -14,6 +14,7 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_elf::{Elf, Section};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_kept_loaded::Edited;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_state::State;
 use bald_elf_types::{ET_REL, SHF_ALLOC, SHN_UNDEF, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY, STB_LOCAL};
@@ -71,16 +72,29 @@ pub fn unchanged(
     let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
     let mut dropped: FxHashSet<Key> = FxHashSet::default();
     let mut interleaved = FxHashMap::default();
-    let mut current: FxHashMap<&str, Vec<Key>> = FxHashMap::default();
+    let mut current: FxHashMap<&str, Edited> = FxHashMap::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         let now: Vec<Key> = bald_elf_replace_demand::requests(&c.object).map(&key).collect();
-        current.insert(c.key.as_str(), now.clone());
         let defined = 1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK;
         let placed = state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
+        let globals = c.object.symbols.iter().enumerate();
+        let globals = globals.filter(|(_, s)| s.binding() != STB_LOCAL && s.shndx != u32::from(SHN_UNDEF));
+        let edited = Edited {
+            asks: now.clone(),
+            defines: globals.map(|(i, _)| key(c.object.symbol_name(i))).collect(),
+            defined: placed.iter().flat_map(|object| &object.names).map(|name| key(&name.name)).collect(),
+        };
+        // A name it newly defines may answer what had another input loaded.
+        let recorded = entries.get(&c.key).filter(|_| placed.is_none());
+        let had = recorded.iter().flat_map(|entry| entry.meta()).filter(|m| m.flags & defined & !(1 << 19) != 0);
+        let spare = placed.iter().flat_map(|object| &object.spare).map(|name| key(name));
+        let had: FxHashSet<Key> = had.map(|m| (m.len, m.h, m.c)).chain(spare).collect();
+        dropped.extend(edited.defines.iter().filter(|name| !had.contains(name) && !edited.defined.contains(name)));
+        current.insert(c.key.as_str(), edited);
         let was: Vec<Key> = match (placed, entries.get(&c.key)) {
             (Some(object), _) => bald_elf_replace_demand::strong_requests(object).map(&key).collect(),
             (None, Some(entry)) => {
-                (entry.meta.iter()).filter(|m| m.flags & defined == 0).map(|m| (m.len, m.h, m.c)).collect()
+                (entry.meta().iter()).filter(|m| m.flags & defined == 0).map(|m| (m.len, m.h, m.c)).collect()
             }
             (None, None) => Vec::new(),
         };
@@ -112,12 +126,13 @@ pub fn unchanged(
     // followed through the selection the link made). One a name the edit
     // asks for no longer had loaded may not be loaded by a full link, and
     // a weak reference to what it defines would then find nothing.
-    // (Nor is one this patch lays out again or drops: a codegen unit rustc
-    // stopped making is no longer on the command line, yet was never asked for.)
+    // (A codegen unit rustc stopped making, whose bytes have no hash, is no
+    // longer on the command line, yet was never asked for.)
+    let gone: FxHashSet<&str> = changed.iter().filter(|c| c.hash == 0).map(|c| c.key.as_str()).collect();
     let asked_for = |path: &[u8]| {
         std::str::from_utf8(path).is_ok_and(|path| {
             let key = stable(path);
-            !path.ends_with(')') && !eager.contains_key(key.as_str()) && !wanted.contains(key.as_str())
+            !path.ends_with(')') && !eager.contains_key(key.as_str()) && !gone.contains(key.as_str())
         })
     };
     let patched = |k: &str| {
@@ -153,7 +168,7 @@ pub fn unchanged(
     }
     let ordered = ordered(image, |section| section.offset);
     let defines = |entry: &bald_input_cache_format::EntryView<'_>| {
-        entry.meta.iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
+        entry.meta().iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
     };
     // `--warn-backrefs` names the object whose reference extracts an input,
     // which can now be another, or one after the archive.
@@ -178,7 +193,7 @@ pub fn unchanged(
     // asks for what it defines.
     let named = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| eager.contains_key(stable(path).as_str()));
     let placed_in_order = |entry: &bald_input_cache_format::EntryView<'_>| {
-        bald_input_cache_fingerprint::decode_patch_blob(entry.patch).is_none_or(|blob| {
+        bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).is_none_or(|blob| {
             let within = |&(at, size): &(u64, u64)| {
                 ordered.iter().any(|&(start, length)| at < start + length && start < at + size.max(1))
             };
@@ -194,7 +209,7 @@ pub fn unchanged(
     if par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
         let asked: FxHashSet<Key> = requests.iter().flat_map(|(was, now)| was.iter().chain(now)).copied().collect();
         let defined = |entry: &bald_input_cache_format::EntryView<'_>| -> FxHashSet<Key> {
-            let keys = entry.meta.iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));
+            let keys = entry.meta().iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));
             keys.filter(|key| asked.contains(key)).collect()
         };
         let initializing: Vec<(&str, FxHashSet<Key>)> = (par.iter(&recorded))
@@ -304,7 +319,7 @@ fn asked_before(
         return false;
     };
     let defined: FxHashSet<Key> =
-        definer.meta.iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c)).collect();
+        definer.meta().iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c)).collect();
     let before = |path: &str| {
         let stable = stable(path);
         !path.ends_with(')')
@@ -312,7 +327,7 @@ fn asked_before(
             && !held.contains(stable.as_str())
     };
     let candidates =
-        recorded.iter().filter(|(_, entry)| entry.meta.iter().any(|m| defined.contains(&(m.len, m.h, m.c))));
+        recorded.iter().filter(|(_, entry)| entry.meta().iter().any(|m| defined.contains(&(m.len, m.h, m.c))));
     let mut paths = candidates.filter_map(|(name, _)| std::str::from_utf8(name).ok()).filter(|path| before(path));
     // Its symbols say which requests are not weak, which its record does not.
     // An input rustc renamed is where it is now.

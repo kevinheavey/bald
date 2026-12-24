@@ -33,7 +33,7 @@ pub fn index_section_links(
     relocations: &[OutputRelocationSection],
     ordered: &[LinkOrderTarget],
 ) -> Vec<SectionLinks> {
-    if relocations.is_empty() && ordered.is_empty() {
+    if relocations.len() + ordered.len() == 0 {
         return Vec::new();
     }
     let mut indices = vec![0u32; output_count];
@@ -54,7 +54,9 @@ pub fn index_section_links(
     for target in ordered {
         if let Some(link) = links.get_mut(target.section.index()) {
             // The first link-order record wins.
-            link.order_target.get_or_insert_with(|| index_of(target.target));
+            if link.order_target.is_none() {
+                link.order_target = Some(index_of(target.target));
+            }
         }
     }
     links

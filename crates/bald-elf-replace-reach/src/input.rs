@@ -74,7 +74,7 @@ pub fn edge<N: Copy>(
     symbols: &[bald_elf_replace_elf::Symbol],
     local: impl FnOnce(usize) -> Option<N>,
     global: impl FnOnce(usize) -> Option<N>,
-    ask: &mut dyn FnMut(N),
+    ask: &mut (impl FnMut(N) + ?Sized),
 ) -> Option<()> {
     use bald_elf_types::{R_X86_64_64, R_X86_64_PLT32};
     if !matches!(row.kind, R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_64) {

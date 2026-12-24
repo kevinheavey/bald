@@ -2,11 +2,15 @@ mod decoded;
 pub mod lazy;
 use anyhow::{Context, Result};
 use bald_elf_abi::{Rela, Shdr};
-use bald_elf_types::{SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB};
+use bald_elf_types::{
+    SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_NULL, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB,
+    SHT_SYMTAB_SHNDX,
+};
 use bald_error::implementation::message as msg;
 use bald_input_storage::LinkStorage;
 use bald_par::Par;
 use bald_reloc_records::Relocations;
+use bald_reloc_records::bounds::{Walked, check_allocated};
 use lazy::{LazyEncoding, LazyRelocations};
 use rayon::iter::IndexedParallelIterator;
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
@@ -107,6 +111,10 @@ impl<'link> TableBuilder<'link> {
         unsafe { written.assume_init_ref() }
     }
 }
+/// Whether a linker writes a section of this type itself, so that no relocation can apply to it.
+fn is_table(sh_type: u32) -> bool {
+    is_relocation_table(sh_type) || matches!(sh_type, SHT_NULL | SHT_SYMTAB | SHT_STRTAB | SHT_SYMTAB_SHNDX)
+}
 fn is_relocation_table(sh_type: u32) -> bool {
     matches!(sh_type, SHT_RELA | SHT_CREL | SHT_REL)
 }
@@ -118,7 +126,7 @@ pub fn parse<'link>(
     name: &str,
     data: &'link [u8],
     sections: &'link [Shdr],
-    (symbol_count, symbol_table): (usize, Option<&Shdr>),
+    (symbol_count, symbol_table): (usize, Option<usize>),
     relocation_tables: usize,
 ) -> Result<Parsed<'link>> {
     parse_impl::<false>(par, storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
@@ -130,7 +138,7 @@ pub fn parse_with_mode<'link>(
     name: &str,
     data: &'link [u8],
     sections: &'link [Shdr],
-    (symbol_count, symbol_table): (usize, Option<&Shdr>),
+    (symbol_count, symbol_table): (usize, Option<usize>),
     relocation_tables: usize,
     lld: bool,
 ) -> Result<Parsed<'link>> {
@@ -146,7 +154,7 @@ fn parse_impl<'link, const LLD: bool>(
     name: &str,
     data: &'link [u8],
     sections: &'link [Shdr],
-    (symbol_count, symbol_table): (usize, Option<&Shdr>),
+    (symbol_count, symbol_table): (usize, Option<usize>),
     relocation_tables: usize,
 ) -> Result<Parsed<'link>> {
     // Map each section to its RELA section so relocation application can
@@ -199,7 +207,7 @@ fn parse_impl<'link, const LLD: bool>(
             let target = shdr.sh_info as usize;
             let Some(target_header) = sections
                 .get(target)
-                .filter(|header| target != 0 && !std::ptr::eq(*header, shdr) && !is_relocation_table(header.sh_type))
+                .filter(|header| target != 0 && !std::ptr::eq(*header, shdr) && !is_table(header.sh_type))
             else {
                 return Err(msg(format!("{name}: relocation section names invalid target section {target}")));
             };
@@ -209,11 +217,10 @@ fn parse_impl<'link, const LLD: bool>(
                     "{name}: multiple relocation sections for target section {target} are not supported"
                 )));
             };
-            let linked = sections.get(shdr.sh_link as usize);
+            let link = shdr.sh_link as usize;
             if !(LLD && shdr.sh_type == SHT_RELA)
-                && !linked.is_some_and(|linked| {
-                    linked.sh_type == SHT_SYMTAB && symbol_table.is_some_and(|table| std::ptr::eq(linked, table))
-                })
+                && !(symbol_table == Some(link)
+                    && sections.get(link).is_some_and(|linked| linked.sh_type == SHT_SYMTAB))
             {
                 return Err(msg(format!("{name}: relocation section does not link to the object's symbol table")));
             }
@@ -345,7 +352,7 @@ fn parse_impl<'link, const LLD: bool>(
                     allocated_ordered = ordered;
                     check_allocated(name, nsyms, secrelas, symbols_checked, size, (symbol, offset))?;
                 } else {
-                    check_allocated(name, nsyms, secrelas, symbols_checked, size, Walked::scan(&secrelas, |_| {}).1)?;
+                    Walked::scan(&secrelas, |_| {}).check(name, nsyms, symbols_checked, size)?;
                 }
             }
             if graph_source {
@@ -358,7 +365,7 @@ fn parse_impl<'link, const LLD: bool>(
     let pass = if relocation_tables != 0 { header_pass() } else { Ok(()) };
     let total: usize = deferred.iter().map(|(table, _, _)| table.len()).sum();
     let check = |&(table, checked, size): &(Relocations<'link>, bool, u64)| {
-        check_allocated(name, nsyms, table, checked, size, Walked::scan(&table, |_| {}).1)
+        Walked::scan(&table, |_| {}).check(name, nsyms, checked, size)
     };
     let first_bad = if total >= 1 << 16 && rayon::current_num_threads() > 1 {
         par.iter(&deferred).with_min_len(64).position_first(|table| check(table).is_err())
@@ -374,60 +381,4 @@ fn parse_impl<'link, const LLD: bool>(
     let tables = tables.finish();
     let relas = RelaTables { slots, tables, deferred: deferred_any };
     Ok(Parsed { relas, alloc_rela_count, lazy, allocated_ordered })
-}
-
-/// The maxima and the original table used for an exact error on failure.
-pub struct Walked<'a>(&'a Relocations<'a>, (u32, u64));
-
-impl<'a> Walked<'a> {
-    #[inline]
-    pub fn scan(table: &'a Relocations<'a>, mut visit: impl FnMut(Rela)) -> Self {
-        let maxima = table
-            .iter()
-            .inspect(|&r| visit(r))
-            .fold((0, 0), |(symbol, offset), r| (r.sym().max(symbol), offset.max(r.r_offset)));
-        Self(table, maxima)
-    }
-
-    pub fn check_deferred(self, name: &str, nsyms: usize, size: u64) -> Result<()> {
-        check_allocated(name, u32::try_from(nsyms).unwrap_or(u32::MAX), *self.0, false, size, self.1)
-    }
-}
-
-/// Prove every deferred allocated table of an object, for readers that do
-/// not walk them (a GC precompute served from the relink cache).
-pub fn check_all_deferred(name: &str, nsyms: usize, sections: &[Shdr], relas: RelaTables<'_>) -> Result<()> {
-    if !relas.deferred {
-        return Ok(());
-    }
-    for (index, header) in sections.iter().enumerate() {
-        let table = *relas.get(index);
-        if header.sh_flags & SHF_ALLOC != 0 && !table.is_empty() {
-            Walked::scan(&table, |_| {}).check_deferred(name, nsyms, header.sh_size)?;
-        }
-    }
-    Ok(())
-}
-
-/// Prove an allocated target's offsets (and, unless already checked, its
-/// symbol indices) in range, so the scans and appliers can index unchecked.
-/// Only a failure searches for the culprit.
-fn check_allocated(
-    name: &str,
-    nsyms: u32,
-    table: Relocations<'_>,
-    symbols_checked: bool,
-    size: u64,
-    (max_symbol, max_offset): (u32, u64),
-) -> Result<()> {
-    if ((!symbols_checked && max_symbol >= nsyms) || max_offset > size)
-        && let Some(bad) = table.iter().find(|r| (!symbols_checked && r.sym() >= nsyms) || r.r_offset > size)
-    {
-        let offset = bad.r_offset;
-        if offset > size {
-            return Err(msg(format!("{name}: relocation offset {offset:#x} is outside its {size}-byte section")));
-        }
-        return Err(msg(format!("{name}: relocation references symbol {} but the table has {}", bad.sym(), nsyms)));
-    }
-    Ok(())
 }

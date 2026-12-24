@@ -5,7 +5,9 @@
 //! names and padding, holding target blocks and branches to them with inline
 //! addends. Markers make the image self-checking. A target block's words are
 //! `movz x17, #id` for the five addends -8..=8, and each branch follows a
-//! `movz x18, #id` naming the word it must reach.
+//! `movz x18, #id` naming the word it must reach. Each section starts with a
+//! `movz x16, #n` where it is 2^n-aligned, which a thunk before it must not
+//! change.
 //!
 //! `BALD_ARM64_BRANCH_SEEDS` (default 64) and `BALD_ARM64_BRANCH_FIRST_SEED`
 //! (default 0) select the seeds; a failure names its seed.
@@ -106,8 +108,8 @@ fn generate(seed: u64) -> (Vec<Vec<u8>>, usize) {
     for layout in &mut layouts {
         for _ in 0..rng.range(2, 6) {
             let name = NAMES[rng.range(0, NAMES.len() as u32) as usize];
-            // 4, 16 or 4096 byte aligned.
-            let align = [0x0030_0000, 0x0050_0000, 0x00d0_0000][rng.range(0, 3) as usize];
+            // 4, 16, 64 or 4096 byte aligned.
+            let align = [0x0030_0000, 0x0050_0000, 0x0070_0000, 0x00d0_0000][rng.range(0, 4) as usize];
             let mut items = Vec::new();
             let mut target = |items: &mut Vec<Item>| {
                 items.push(Item::Target(targets));
@@ -165,7 +167,7 @@ fn generate(seed: u64) -> (Vec<Vec<u8>>, usize) {
         }
         for (name, chars, items) in layout {
             let number = sections.len() as i16 + 1;
-            let mut body = Vec::new();
+            let mut body = movz(16, (chars >> 20 & 15) - 1).to_le_bytes().to_vec();
             let mut relocations = Vec::new();
             for item in items {
                 match *item {
@@ -202,12 +204,17 @@ fn generate(seed: u64) -> (Vec<Vec<u8>>, usize) {
 }
 
 /// Follow every marked branch in `image` and its thunk, if any; return how
-/// many there were and how many went through a thunk.
+/// many there were and how many went through a thunk. Every marked section
+/// start must be aligned.
 fn check(image: &[u8], seed: u64) -> (usize, usize) {
     let word = |at: usize| Le::get_at::<u32>(image, at);
     let (mut seen, mut thunked) = (0, 0);
     for site in (4..image.len() - 3).step_by(4) {
         let marker = word(site - 4);
+        if marker & 0xffff_fe1f == movz(16, 0) {
+            let align = 1usize << (marker >> 5 & 15);
+            assert!((site - 4).is_multiple_of(align), "seed {seed}: {align}-aligned section at {:#x}", site - 4);
+        }
         if marker & 0xffe0_001f != movz(18, 0) {
             continue;
         }
@@ -302,5 +309,27 @@ fn arm64_branches_across_incremental_tail_reserves_use_thunks() {
     for flags in [["/incremental:no"], ["/incremental"]] {
         let image = link(dir.path(), 0, std::slice::from_ref(&object), &flags);
         assert_eq!(check(&image, 0).0, 1, "{flags:?}");
+    }
+}
+
+/// A growth slot after the padding takes `T0` past the B.cond's 1 MiB reach,
+/// and `.text$h` is too large for a thunk past its end to be in reach either.
+#[test]
+fn arm64_short_branches_far_from_their_sections_end_reach_without_growth_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut near = RET.to_le_bytes().to_vec();
+    near.extend((0..SLOTS).flat_map(|slot| movz(17, slot).to_le_bytes()));
+    near.resize(near.len() + 576_416, 0);
+    let mut far = movz(18, SLOTS / 2).to_le_bytes().to_vec();
+    far.extend(Kind::BCond.encode(0, &mut Rng::new(0)).to_le_bytes());
+    far.resize(1 << 20, 0);
+    let object = coff_object(
+        &[section(".text$f", &near, TEXT, &[]), section(".text$h", &far, TEXT, &[(4, 1, BRANCH19)])],
+        &[sym("entry", 0, 1, EXTERNAL), sym("T0", 12, 1, EXTERNAL)],
+        ARM64,
+    );
+    for flags in [["/incremental:no"], ["/incremental"]] {
+        let image = link(dir.path(), 0, std::slice::from_ref(&object), &flags);
+        assert_eq!(check(&image, 0), (1, 0), "{flags:?}");
     }
 }

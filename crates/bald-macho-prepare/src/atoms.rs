@@ -1,9 +1,8 @@
 use bald_macho_atoms::{Folds, IcfMode};
 use bald_macho_ids::AtomId;
-use bald_macho_input::MachoObject;
+use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_symbol_pattern::bytes::BytePattern;
-use std::io::Write as _;
 pub struct Plan {
     pub folds: Folds,
     /// Where in its representative a folded atom is placed, if not at the start.
@@ -204,7 +203,9 @@ pub fn plan(
     if let Some(live) = &live
         && !opts.why_live.is_empty()
     {
-        let _ = write!(std::io::stderr(), "{}", bald_macho_why_live::report(objects, live, opts.why_live));
+        let mut out = std::io::BufWriter::new(std::io::stderr());
+        // What is still buffered is written when `out` goes out of scope.
+        let _ = bald_macho_why_live::report(objects, live, opts.why_live, &mut out);
     }
     let folds_code = opts.icf.folds_code() && !folds.is_empty();
     if live.is_some() || !weak_folds.is_empty() {
@@ -243,15 +244,12 @@ pub fn plan(
     let raised: Vec<(AtomId, AtomId)> = {
         use rayon::prelude::*;
         let objects: &[MachoObject] = objects;
-        let align = |atom: AtomId| objects[atom.object().index()].sections[atom.section().index()].align_pow2;
+        let section = |atom: AtomId| &objects[atom.object().index()].sections[atom.section().index()];
         (par.iter(&folds))
             .filter(|&(&atom, _)| live.as_ref().is_none_or(|live| live.get(atom) != Some(false)))
             .filter_map(|(&atom, &representative)| {
-                let align = align(atom);
-                (align > 0
-                    && align
-                        > objects[representative.object().index()].sections[representative.section().index()]
-                            .align_pow2)
+                let folded = section(atom);
+                (folded.align_pow2 > 0 && stricter_alignment(section(representative), folded).is_some())
                     .then_some((representative, atom))
             })
             .collect()
@@ -273,13 +271,32 @@ pub fn plan(
     Plan { folds, offsets, live }
 }
 
+/// The alignment and address modulus that `kept` needs to serve `folded` too,
+/// when its own do not do.
+fn stricter_alignment(kept: &MachoSection, folded: &MachoSection) -> Option<(u32, u64)> {
+    let raises = folded.align_pow2 > kept.align_pow2;
+    // Copies of one datum agree on its alignment; two functions need not.
+    if !raises && !folded.is_code() {
+        return None;
+    }
+    // What `alignment_padding` places an atom at.
+    let (from, to) = (kept.alignment_padding(0), folded.alignment_padding(0));
+    if (from ^ to) & ((1u64 << kept.align_pow2.min(folded.align_pow2)) - 1) == 0 {
+        return raises.then_some((folded.align_pow2, folded.alignment_offset));
+    }
+    // No address has both moduli: one is a multiple of the powers of two
+    // that both atoms' own offsets are multiples of, as in ld64.lld.
+    let own = |section: &MachoSection, modulus: u64| section.align_pow2.min(modulus.trailing_zeros());
+    let align = own(folded, to);
+    (align > own(kept, from)).then_some((align, 0))
+}
+
 /// The kept atom takes a folded one's stricter alignment, with the address
 /// modulus that alignment is relative to.
 fn raise(objects: &mut [MachoObject], kept: AtomId, folded: AtomId) {
-    let folded = &objects[folded.object().index()].sections[folded.section().index()];
-    let (align, modulus) = (folded.align_pow2, folded.alignment_offset);
-    let kept = &mut objects[kept.object().index()].sections[kept.section().index()];
-    if align > kept.align_pow2 {
+    let section = |atom: AtomId| &objects[atom.object().index()].sections[atom.section().index()];
+    if let Some((align, modulus)) = stricter_alignment(section(kept), section(folded)) {
+        let kept = &mut objects[kept.object().index()].sections[kept.section().index()];
         kept.align_pow2 = align;
         kept.alignment_offset = modulus;
     }

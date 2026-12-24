@@ -35,13 +35,14 @@ impl<'a> TemplateChecked<'a> {
     pub fn apply(
         &mut self,
         par: &bald_par::Par,
-        (image, required): (&Image<'_>, &FxHashSet<Vec<u8>>),
+        (image, required, elf): (&Image<'_>, &FxHashSet<Vec<u8>>, &bald_args_elf::ElfArgs),
         shelf: &'a Shelf<'_, '_, '_>,
         gc: &crate::gc::Collection<'a>,
         unused: &mut FxHashSet<Vec<u8>>,
         hidden: &bald_elf_replace_state::calls::Proof,
     ) -> Result<(), String> {
         self.0.iter().try_for_each(|c| hooks(c, required))?;
+        bald_elf_replace_imports::listed::kept(&self.0, elf)?;
         if let crate::gc::Collection::Direct(population) = gc {
             population.apply(par, image, shelf, &mut self.0, unused)?;
         }
@@ -50,6 +51,19 @@ impl<'a> TemplateChecked<'a> {
             input.old.gnu_calls.retain(|key| hidden.contains(key));
         }
         Ok(())
+    }
+
+    /// Tell whose copies of COMDAT groups the link keeps
+    /// ([`bald_elf_replace_winners::settle`]): whether objects were added.
+    #[inline]
+    pub fn settle(
+        &mut self,
+        par: &bald_par::Par,
+        image: &Image<'_>,
+        shelf: &'a Shelf<'_, '_, '_>,
+        collects: bool,
+    ) -> Result<bool, String> {
+        bald_elf_replace_winners::settle(par, image, shelf, &mut self.0, collects)
     }
 
     #[inline]

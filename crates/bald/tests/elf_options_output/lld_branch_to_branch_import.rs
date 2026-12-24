@@ -10,7 +10,7 @@ use std::process::Command;
 
 #[test]
 fn a_tail_jump_to_an_import_is_followed_through_its_plt() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.obj("lib.s", ".text\n.globl g\n.type g,@function\ng:\n  lea 41(%rdi), %eax\n  ret\n", &["-fPIC"]);
     let library = t.path("libg.so");
     bald_ld()

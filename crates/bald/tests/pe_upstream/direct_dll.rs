@@ -17,7 +17,7 @@ fn alias_file(source: &str, alias: &Path, dir: &Path) -> bool {
     {
         if let Err(error) = std::os::windows::fs::symlink_file(dir.join(source), alias) {
             if error.raw_os_error() == Some(1314) {
-                eprintln!("skipping {alias:?}: Windows requires symlink privilege");
+                eprintln!("skipping: {alias:?}: Windows requires symlink privilege");
                 return false;
             }
             panic!("create {alias:?}: {error}");
@@ -35,7 +35,7 @@ fn loader_check(image: &Path, dir: &Path, target: Target) {
     // Running PE32 under Wine requires a working WoW64 installation, which
     // the host's wine --version probe does not establish.
     if target.prefix == "_" && !cfg!(windows) {
-        eprintln!("skipping PE32 loader run on this host");
+        eprintln!("skipping: PE32 loader run on this host");
         return;
     }
     if let Some(mut command) = pe_command(image) {
@@ -43,7 +43,7 @@ fn loader_check(image: &Path, dir: &Path, target: Target) {
         assert!(!timed_out && result.status.success(), "{image:?}: {result:?}");
         assert!(result.stdout.is_empty(), "{image:?}: {result:?}");
     } else {
-        eprintln!("skipping loader run: no Windows runner");
+        eprintln!("skipping: loader run: no Windows runner");
     }
 }
 

@@ -123,7 +123,7 @@ Bald's different-layout comparison still uses recovered physical fields.
 Its `publication` proof derives agreement from the two independent audits.
 
 [Dynamic repair](link-dynamic.md#rebuild-from-a-previous-image) uses the
-same writer for shared libraries and executables. The result covers a
+same queue of stores for shared libraries and executables. The result covers a
 whole project over any finite edit history, with a separate previous
 file at each path and freshly resolved providers after every edit.
 [Dynamic histories](link-dynamic-history.md) check the Rust writes,

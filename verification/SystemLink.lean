@@ -6,8 +6,11 @@ import SystemLinkLazy
 
 /-! The whole link of already opened inputs. -/
 namespace SystemLink
+open Std
 
-private def edit (o : Options) (l : Linkage) (a : Atom) : Result Atom := do
+/-- Fit the instructions of a section to where its symbols are. Only its bytes
+and relocations change. -/
+def edit (o : Options) (l : Linkage) (a : Atom) : Result Atom := do
   let file := l.source.files[a.file]!
   let plan : Plan := {options := o, link := l, atoms := #[]}
   let target := fun i =>
@@ -20,31 +23,37 @@ private def edit (o : Options) (l : Linkage) (a : Atom) : Result Atom := do
       | some (_,s) => if s.kind == 2 then some (s.value%2 == 1) else none
       | none => none,entry⟩
     ({name := file.symbols[i]!.name, near, leaves := plan.dynamic k || Thunk.forgets file.symbols[i]!.other, arm} : Edit.Target)
-  let data ← (Edit.run o.machine o.alone (o.kind == .shared) o.kind.pic a.data target).mapError fun e => s!"{file.path}: {e}"
-  return {a with data}
+  let new ← (Edit.run o.machine o.alone (o.kind == .shared) o.kind.pic a.data target).mapError fun e => s!"{file.path}: {e}"
+  return {a with data := {a.data with data := new.data, relocs := new.relocs}}
 
 /-- Names that the command itself refers to. -/
 def roots (o : Options) : List String :=
   (if o.kind == .shared then o.entry.toList.filter fun _ => o.needsEntry else [o.entry.getD "_start"]) ++ o.undefined ++
     o.definitions.filterMap (·.target)
 
+/-- What the options ask of the choice of files. -/
+def request (o : Options) : Request := {
+  machine := o.machine, roots := roots o, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple}
+
 /-- Choose the files and definitions of the link, and the PROVIDE
 assignments of a script that it uses. -/
 def resolve (o : Options) (inputs : List Input) : Result (Resolved × Option Scripted.Source) :=
-  let q : Request := {
-    machine := o.machine, roots := roots o, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple}
-  if o.lazy then Lazy.run q inputs else Resolved.run q inputs
+  if o.lazy then Lazy.run (request o) inputs else Resolved.run (request o) inputs
+
+/-- The inputs of a link, with what the machine adds. -/
+def supplied (o : Options) (inputs : List Input) : List Input :=
+  if o.machine == .power then inputs ++ [PowerSave.library] else inputs
 
 def select (o : Options) (inputs : List Input) : Result Resolved := (·.1) <$> resolve o inputs
 
 /-- What a script does to sections before anything has an address. It can
 discard them, keep them from section collection or drop their contents. -/
-private structure Fate where
+structure Fate where
   options : Options
   link : Linkage
   table : Option Scripted.Table := none
 
-private def Fate.make (o : Options) (l : Linkage) : Fate := Id.run do
+def Fate.make (o : Options) (l : Linkage) : Fate := Id.run do
   let some s := o.script | return ⟨o,l,none⟩
   let mut r := l.source
   let table := Scripted.tableOf s r.files [propertyName,".note.gnu.build-id",".eh_frame_hdr"]
@@ -57,13 +66,13 @@ private def Fate.make (o : Options) (l : Linkage) : Fate := Id.run do
         out := out.insert c.index
     r := {r with dropped := r.dropped.set! f out}
   let forced := if gone propertyName then 0 else o.forced
-  if gone propertyName then r := {r with files := r.files.map fun f => {f with features := 0}}
+  if gone propertyName then r := {r with files := r.files.map fun f => {f with features := 0, markers := []}}
   let o := {o with forced, buildId := if gone ".note.gnu.build-id" then none else o.buildId, frameHeader := o.frameHeader && !gone ".eh_frame_hdr"}
   return ⟨o,{l with source := r},table⟩
 
 /-- Fit a section to its output. Old constructor tables turn around in an
 array, and NOLOAD memory has no contents. -/
-private def Fate.adapt (x : Fate) (a : Atom) : Result Atom := do
+def Fate.adapt (x : Fate) (a : Atom) : Result Atom := do
   let c := a.data
   let files := x.link.source.files
   let (output,storage) := match x.table with
@@ -78,26 +87,87 @@ private def Fate.adapt (x : Fate) (a : Atom) : Result Atom := do
   if backwards c && [".init_array",".fini_array"].contains output then return {a with data := reversed c x.options.machine.word}
   return a
 
-def prepare (o : Options) (inputs : List Input) : Result Image := do
-  let inputs := if o.machine == .power then inputs ++ [PowerSave.library] else inputs
-  let (r,script) ← resolve o inputs
-  let o := {o with script}
-  let r ← r.adjust o
-  if !o.loose.getD (o.kind == .shared) then r.complete o.ignored
+/-- Whether a script keeps the section. -/
+def Fate.keeps (x : Fate) (file : Nat) (c : Contribution) : Bool :=
+  x.table.any fun t =>
+    let (file,name) := Scripted.nameOf x.link.source.files file c
+    t.keeps file name
+
+/-- The names whose definitions stay, whatever refers to them: those of the
+command and the script, and what other modules can see. -/
+def Fate.kept (x : Fate) (index : HashMap String Nat) : List Key :=
+  let read := (x.options.script.map fun s => s.expressions.flatMap Scripted.references).getD []
+  (roots x.options ++ [x.options.init,x.options.fini] ++ read).filterMap (index[·]?) ++ exported x.options x.link
+
+/-- Checks of the chosen files that need no layout. -/
+def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do
+  if !o.loose.getD (o.kind == .shared) then r.complete o.lazy inputs o.ignored
+  if !o.lazy then r.consistent
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
-  let r ← r.localize o
-  let fate := Fate.make o (Thunk.add o (Linkage.make r))
-  let (o,l) := (fate.options,fate.link)
-  let read := (script.map fun s => s.expressions.flatMap Scripted.references).getD []
-  let index := fun (name : String) => r.index[name]?
-  let roots := (roots o ++ [o.init,o.fini] ++ read).filterMap index
-  let pinned := fun (file : Nat) (c : Contribution) => fate.table.any fun t =>
-    let (file,name) := Scripted.nameOf l.source.files file c
-    t.keeps file name
-  let atoms ← (← Live.select l o.gc o.lazy (roots ++ exported o l) pinned).mapM fate.adapt
-  let atoms ← atoms.mapM (edit o l)
-  let x ← Image.build (← Plan.scan o l atoms)
+
+/-- The files, names and options that the rest of the link works with. -/
+def settleNames (o : Options) (inputs : List Input) : Result (Fate × HashMap String Nat) := do
+  let (r,script) ← resolve o (supplied o inputs)
+  let o := {o with script}
+  let r ← r.adjust o
+  let _ ← closed o inputs r
+  let r ← (r.surround o.lazy inputs).localize o
+  return (Fate.make o (Thunk.add o (Linkage.make r)),r.index)
+
+/-- The sections of the output, ready to be placed. -/
+def gather (fate : Fate) (index : HashMap String Nat) : Result (List Atom) := do
+  let atoms ← Live.select fate.link fate.options.gc fate.options.lazy (fate.kept index) fate.keeps
+  (← atoms.toList.mapM fate.adapt).mapM (edit fate.options fate.link)
+
+/-- The library that a relocation needs: some object cannot do without the name. -/
+def Linkage.wants (l : Linkage) (file symbol : Nat) : Option Nat :=
+  l.source.globals[l.key file symbol]?.bind fun g =>
+    match g.owner with
+    | .shared n _ => if g.strong then some n else none
+    | _ => none
+
+/-- The libraries that these sections need. -/
+def Linkage.demands (l : Linkage) (atoms : List Atom) : List Nat :=
+  atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).filterMap (l.wants a.file)
+
+/-- Keep only some libraries. Nothing defines the names of the others, but they still count for exports. -/
+def Resolved.release (r : Resolved) (stays : Nat → Bool) : Resolved :=
+  {r with
+    libraries := (((List.range r.libraries.size).filter stays).map (r.libraries[·]!)).toArray
+    outside := r.outside ++ ((List.range r.libraries.size).filter (!stays ·)).map (r.libraries[·]!)
+    globals := r.globals.map fun g => match g.owner with
+      | .shared n s => {g with owner := if stays n then .shared ((List.range n).filter stays).length s else .undefined}
+      | _ => g}
+
+/-- With section collection, LLD keeps an --as-needed library only if a section that stays needs it. -/
+def Fate.release (x : Fate) (inputs : List Input) (atoms : List Atom) : Option Fate :=
+  if !(x.options.gc && x.options.lazy) then none else
+    let used := HashSet.ofList (x.link.demands atoms)
+    let given := inputs.flatMap Lazy.flatten
+    let stays := fun n => used.contains n || Lazy.firm given x.link.source.libraries[n]!
+    if (List.range x.link.source.libraries.size).all stays then none else
+      some {x with link := {x.link with source := x.link.source.release stays}}
+
+/-- The sections of the output, and the link without the libraries that only dead sections need. -/
+def trim (inputs : List Input) (fate : Fate) (index : HashMap String Nat) : Result (Fate × List Atom) := do
+  let atoms ← gather fate index
+  match fate.release inputs atoms with
+  | none => return (fate,atoms)
+  | some fate => return (fate,← gather fate index)
+
+/-- The loader only runs the .preinit_array of the program. LLD puts it in a library all the same. -/
+def early (fate : Fate) (atoms : List Atom) : Result Unit := do
+  if fate.options.kind == .shared && !fate.options.lazy then
+    if let some a := atoms.find? (·.data.kind == 16) then
+      throw s!"{fate.link.source.files[a.file]!.path}: {a.data.name} is not allowed in a shared library"
+
+def prepare (o : Options) (inputs : List Input) : Result Image := do
+  let (fate,index) ← settleNames o inputs
+  let (fate,atoms) ← trim inputs fate index
+  let _ ← early fate atoms
+  let p ← Plan.scan fate.options fate.link atoms.toArray
+  let x ← Image.build p
   if o.orphans == .refuse then
     if let some m := x.orphans[0]? then throw m
   return x

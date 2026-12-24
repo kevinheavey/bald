@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-unwind.workspace = true
 bald-layout-section-overlap.workspace = true
 bald-par.workspace = true
 bald-layout-options.workspace = true
@@ -34,6 +35,7 @@ bald-layout-builtin-segments.workspace = true
 bald-arm-exidx.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-segment-numbers.workspace = true
+bald-layout-note-groups.workspace = true
 bald-layout-segments.workspace = true
 bald-layout-control.workspace = true
 bald-layout-types.workspace = true

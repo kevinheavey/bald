@@ -38,9 +38,11 @@ pub struct Discovery {
     pub pers_idx: FxHashMap<SymbolKey, PersonalityId>,
     /// An upper bound on the `__unwind_info` entries.
     pub unwind: bald_macho_link_synthetics::UnwindCounts,
-    /// The first compact-unwind personality neither defined nor imported,
-    /// and the object naming it: the link must fail, as in ld64.
-    pub undefined_personality: Option<(NameId, ObjectId)>,
+    /// The compact-unwind personalities neither defined nor imported, and
+    /// the objects naming them: the link must fail, as in ld64.
+    pub undefined_personalities: Vec<(NameId, ObjectId)>,
+    /// Whether a live reference may be to a name nothing provides.
+    pub undefined: bool,
     pub tlvp: TlvpSlots,
 }
 
@@ -176,6 +178,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
             got_names.push(name);
         }
     };
+    let undefined = std::sync::atomic::AtomicBool::new(false);
     if has_dyld {
         // Import eligibility depends on the name, not on how often it is
         // referenced; each relocation still selects its own kind of
@@ -218,6 +221,10 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                         // rules out names the link defines.
                         let entry = known.entry(name).or_insert_with(|| {
                             let (importable, objc_stub) = eligibility(name);
+                            if !importable && !objc_stub && !globals.contains_key(&name) && !commons.contains_key(&name)
+                            {
+                                undefined.store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
                             (importable, objc_stub, 0)
                         });
                         let (importable, objc_stub, emitted) = *entry;
@@ -276,6 +283,13 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                 }
             }
         }
+    } else if par.iter(objects).enumerate().any(|(object, input)| {
+        (input.symbols.iter().enumerate()).any(|(symbol, entry)| {
+            entry.is_undef()
+                && !globals.contains_key(&object_names.get(InputSymbolId::from_indices_unchecked(object, symbol)))
+        })
+    }) {
+        undefined.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     // A GOT slot can also be wanted for a symbol DEFINED in this image.
     //
@@ -338,7 +352,9 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                     if !weak_defs.is_empty() && matches!(import_ref_kind(arch, r.r_type()), Some(ImportRef::Call)) {
                         let symbol_id = SymbolId::from_raw(r.symbolnum());
                         let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                        if weak_defs.contains(&name) {
+                        // A local symbol is its own object's, whatever a
+                        // global of the same name coalesces to.
+                        if obj.symbols[symbol_id.index()].is_ext() && weak_defs.contains(&name) {
                             events.push(SlotEvent::WeakCall(name));
                         }
                         continue;
@@ -385,7 +401,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                                 bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGE21
                                     | bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGEOFF12
                             )
-                    ) && !weak_defs.contains(&name)
+                    ) && !(sym.is_ext() && weak_defs.contains(&name))
                         && !sym.is_absolute()
                         && (sym.is_defined_sect() || !matches!(globals.get(&name), Some(Def::Absolute { .. })))
                     {
@@ -452,7 +468,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
     let mut pers_names: Vec<NameId> = Vec::new();
     let mut pers_idx: FxHashMap<SymbolKey, PersonalityId> = FxHashMap::default();
     let mut unwind = bald_macho_link_synthetics::UnwindCounts::default();
-    let mut undefined_personality = None;
+    let mut undefined_personalities = Vec::new();
     // Each object's live compact-unwind records, counted, and the
     // personalities they name, first uses in order, found in parallel; the
     // personalities are then merged in object order.
@@ -496,8 +512,8 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                     slot.insert(LocalGotSlotId::from_usize_unchecked(local_got.names().len()));
                     local_got.push(name, section_def(obj, object_id, symbol_id), owner);
                 }
-            } else if undefined_personality.is_none() {
-                undefined_personality = Some((name, object_id));
+            } else {
+                undefined_personalities.push((name, object_id));
             }
         }
     }
@@ -511,7 +527,8 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
         pers_names,
         pers_idx,
         unwind,
-        undefined_personality,
+        undefined_personalities,
+        undefined: undefined.into_inner(),
         tlvp,
     })
 }

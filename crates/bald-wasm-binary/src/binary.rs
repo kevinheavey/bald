@@ -255,9 +255,74 @@ pub fn section(out: &mut Vec<u8>, id: u8, bytes: &[u8]) {
     out.push(id);
     blob(out, bytes);
 }
+/// A custom section to write, in pieces that need no joining first: debug
+/// sections can be most of a module, and each whole copy counts.
+pub struct Custom<'a> {
+    pub name: &'a str,
+    pieces: Vec<std::borrow::Cow<'a, [u8]>>,
+    len: usize,
+}
+impl<'a> Custom<'a> {
+    pub fn named(name: &'a str) -> Self {
+        Self { name, pieces: Vec::new(), len: 0 }
+    }
+    /// Bytes so far, without the name.
+    pub fn size(&self) -> usize {
+        self.len
+    }
+    pub fn push(&mut self, piece: std::borrow::Cow<'a, [u8]>) {
+        self.len += piece.len();
+        self.pieces.push(piece);
+    }
+    pub fn replace(&mut self, bytes: &'a [u8]) {
+        self.pieces.clear();
+        self.len = 0;
+        self.push(bytes.into());
+    }
+    /// Write the section, freeing each piece once it is copied.
+    pub fn write(self, out: &mut Vec<u8>) {
+        out.push(0);
+        let label = uint_len(self.name.len().try_into().expect("wasm32 output length")) + self.name.len();
+        uint(out, (label + self.len).try_into().expect("wasm32 output length"));
+        name(out, self.name);
+        for piece in self.pieces {
+            out.extend_from_slice(&piece);
+        }
+    }
+    /// Grow `out` once for `sections`, and by no more than they need.
+    pub fn reserve<'b>(out: &mut Vec<u8>, sections: impl Iterator<Item = &'b Self>)
+    where
+        'a: 'b,
+    {
+        out.reserve_exact(sections.map(|s| s.len + s.name.len() + 11).sum());
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_pieces_write_one_section_without_spare_capacity() {
+        for size in [0, 1, 126, 127, 128, 1 << 20] {
+            let bytes = vec![7; size];
+            let mut custom = Custom::named(".debug_info");
+            custom.push(bytes.as_slice().into());
+            custom.push(vec![9; size].into());
+            assert_eq!(custom.size(), 2 * size);
+            let mut out = vec![1, 2, 3];
+            Custom::reserve(&mut out, [&custom].into_iter());
+            let reserved = out.capacity();
+            custom.write(&mut out);
+            assert_eq!(out.capacity(), reserved);
+            assert!(reserved <= out.len() + 16);
+            let mut payload = Vec::new();
+            name(&mut payload, ".debug_info");
+            payload.extend_from_slice(&bytes);
+            payload.extend(vec![9; size]);
+            let mut expected = vec![1, 2, 3];
+            section(&mut expected, 0, &payload);
+            assert!(out == expected);
+        }
+    }
     #[test]
     fn short_i32_matches_general_decoder_and_cursor() {
         for first in 0..=255u8 {

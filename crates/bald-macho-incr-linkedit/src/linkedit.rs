@@ -5,8 +5,9 @@ use bald_macho_incr_image::overlay::LinkeditOverlay;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_slots::{ImportSlots, NewSlots};
 use bald_macho_incr_state::StateView;
+use bald_macho_incr_symtab_stale::islands;
 use bald_macho_incr_symtab_stale::table::{self, Part, Symbols, Wanted};
-use bald_macho_types::{N_STAB, N_TYPE, N_WEAK_DEF, N_WEAK_REF, Nlist64};
+use bald_macho_types::{N_FUN, N_STAB, N_STSYM, N_TYPE, N_WEAK_DEF, N_WEAK_REF, Nlist64};
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -193,7 +194,16 @@ pub fn rebuild(
     let (mut owned_commons, mut group) = (Vec::new(), &[][..]);
     let mut old_groups: FxHashSet<&[u8]> = FxHashSet::default();
     let mut visits = doubtful(0..nlocal).into_iter();
-    let mut from = 0;
+    let mut from = islands::keep(
+        symbols,
+        nlocal,
+        &mut locals,
+        &changed_names.absolute,
+        |strx| table::string(old_table, strx).map(Cow::Borrowed),
+        |name, strx| {
+            offsets.entry(name).or_insert(strx);
+        },
+    )?;
     while from < nlocal {
         // A dropped group goes entry by entry.
         let index = if dropping { from } else { visits.find(|&at| at >= from).unwrap_or(nlocal) };
@@ -244,6 +254,22 @@ pub fn rebuild(
                 owned_commons.push(bald_macho_incr_symtab_stale::OwnedCommon { path: group.to_vec(), name });
             }
             offsets.entry(name.ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
+        }
+    }
+    // An object `-r` wrote brings the groups of the objects it holds, which
+    // its own path does not name: kept, they would stand beside its new ones
+    // and dsymutil would read the stale ones.
+    if !oso_paths.is_empty() && dropped.iter().any(|path| !old_groups.contains(&path[..])) {
+        let (defines, ranges) = (Wanted::new(changed_names.defined.iter().copied()), freed.ranges());
+        let forwarded = symbols.matching(par, 0..nlocal, |_, symbol| match symbol.n_type {
+            N_GSYM if symbol.n_sect == 0 => defines.find(old_table, symbol.n_strx).is_some(),
+            N_FUN | N_GSYM | N_STSYM => symbol.n_sect != 0 && ranges.contains(symbol.n_value),
+            _ => false,
+        });
+        if mini.objects.iter().any(|object| object.symbols.iter().any(Nlist64::is_stab))
+            || forwarded.into_iter().any(|index| locals.position(index).is_some())
+        {
+            return Err("a changed object forwarded the debug maps of others".into());
         }
     }
     let mut defined = Part::default();
@@ -357,10 +383,8 @@ pub fn rebuild(
     let retarget = |name: &[u8], symbol: &mut Nlist64| {
         if let Some(&at) = public.get(name) {
             symbol.n_value = at;
-            if let Some(section) =
-                image.sections.iter().find(|section| section.addr <= at && at < section.addr + section.size)
-            {
-                symbol.n_sect = section.number;
+            if let Some(section) = islands::section_at(image, at) {
+                symbol.n_sect = section;
             }
         }
     };
@@ -392,12 +416,7 @@ pub fn rebuild(
     let mut selectors = slots.iter().filter_map(NewSlots::objc);
     if let Some(first) = selectors.next() {
         // Incremental selector stubs all allocate from __TEXT,__text reserve.
-        let number = image
-            .sections
-            .iter()
-            .find(|section| first.stub >= section.addr && first.stub - section.addr < section.size)
-            .ok_or("new Objective-C stub has no section")?
-            .number;
+        let number = islands::section_at(image, first.stub).ok_or("new Objective-C stub has no section")?;
         for added in std::iter::once(first).chain(selectors) {
             new_locals.push(Nlist64 {
                 n_strx: intern(added.name.clone()),
@@ -499,6 +518,10 @@ pub fn rebuild(
             n_value: 0,
         });
     }
+    // Only a program with a debug map is stepped through.
+    let mapped = options.debug_map && !(oso_paths.is_empty() && new_maps.is_empty());
+    let jumps = mini.thunks.iter().filter(|_| mapped).map(|thunk| (mini.names.get(thunk.name), thunk.at));
+    let new_islands = islands::entries(jumps, image, &mut intern)?;
     // The later place first, so that the earlier one stays valid; at one
     // place the debug map goes first.
     let (maps_at, locals_at) = (maps_hole.place(&new_maps, locals.len()), locals_hole.place(&new_locals, locals.len()));
@@ -509,6 +532,7 @@ pub fn rebuild(
         locals.insert(maps_at, new_maps);
         locals.insert(locals_at, new_locals);
     }
+    locals.insert(0, new_islands);
     let defined_at = defined_hole.place(&new_defined, defined.len());
     defined.insert(defined_at, new_defined);
     let new_nlocal = locals.len() as u32;
@@ -538,6 +562,16 @@ pub fn rebuild(
                 overlay.write(24, &flags.to_le_bytes()).ok_or("the weak-binding header cannot be updated")?;
                 break;
             }
+        }
+    }
+    // Only a flat image's header tells whether it has undefined symbols, as
+    // `bald_macho_commands` writes it.
+    if image.dysymtab.nundef == 0 && !undefined.is_empty() && !image.static_image {
+        let flags = overlay.read(24, 4).ok_or("the Mach-O header cannot be read")?;
+        let flags = u32::from_le_bytes(flags.try_into().unwrap());
+        if flags & bald_macho_types::MH_TWOLEVEL == 0 {
+            let flags = flags & !bald_macho_types::MH_NOUNDEFS;
+            overlay.write(24, &flags.to_le_bytes()).ok_or("the header's flags cannot be updated")?;
         }
     }
     // The indirect table names undefined symbols by index, which moved.

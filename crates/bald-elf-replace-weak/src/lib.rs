@@ -6,30 +6,28 @@
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::Symbol;
 use bald_elf_replace_image::Image;
+use bald_elf_replace_object::Object;
 use bald_elf_types::{SHF_WRITE, SHN_UNDEF, STB_WEAK};
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Fail where a changed object named a variable the image holds a copy of
-/// and no longer reads it directly. A link copies a shared library's
-/// variable into the image only while some object reads it without the
-/// GOT: without its last such read a full link imports the variable
-/// instead, and what the object read before the cache does not say.
+/// and no longer reads it directly, and no unchanged object is known to
+/// (`others`). A link copies a shared library's variable into the image only
+/// while some object reads it without the GOT: without its last such read a
+/// full link imports the variable instead, and what the object read before
+/// the cache does not say.
 pub fn copies_still_read(
     par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'_>],
     named: &dyn Fn(&str, &[u8]) -> bool,
+    others: &dyn Fn(&[u8]) -> bool,
 ) -> Result<(), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
     for name in image.copied_names(par)? {
         for c in changed.iter().filter(|c| c.old.present.is_none() && named(&c.key, name)) {
-            let reads = (0..c.object.elf.sections.len()).any(|section| {
-                let writable = c.object.elf.sections[section].flags & SHF_WRITE != 0;
-                c.object.applied_relocations_of(par, section, image.tls_calls).iter().any(|rela| {
-                    c.object.symbol_name(rela.sym as usize) == name && machine.reads_directly(rela.kind, !writable)
-                })
-            });
+            let reads = directly(par, image, machine, &c.object, name, &|_| true) || others(name);
             if !reads {
                 let name = String::from_utf8_lossy(name);
                 return Err(format!("the last direct read of {name} may have gone, and its copy with it"));
@@ -37,6 +35,22 @@ pub fn copies_still_read(
         }
     }
     Ok(())
+}
+
+/// Whether a section of `object` that `kept` takes reads `name` directly.
+pub fn directly(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    machine: bald_elf_replace_arch::Machine,
+    object: &Object<'_>,
+    name: &[u8],
+    kept: &dyn Fn(usize) -> bool,
+) -> bool {
+    (0..object.elf.sections.len()).filter(|&section| kept(section)).any(|section| {
+        let writable = object.elf.sections[section].flags & SHF_WRITE != 0;
+        (object.applied_relocations_of(par, section, image.tls_calls).iter())
+            .any(|rela| object.symbol_name(rela.sym as usize) == name && machine.reads_directly(rela.kind, !writable))
+    })
 }
 
 /// Fail where a name the changed objects newly define is one the image
@@ -124,4 +138,47 @@ pub fn published(
         }
     }
     Ok(true)
+}
+
+/// Whether an unchanged object reads `name` directly, in a section the link
+/// kept: read one by one, in the link's order, up to the first that does.
+pub fn read_directly(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+    changed: &[Changed<'_>],
+    name: &[u8],
+) -> bool {
+    let Some(machine) = image.machine else { return false };
+    // One laid out again keeps the sections it had.
+    let again = |c: &Changed<'_>| {
+        let kept = |was: &FxHashMap<usize, u64>| {
+            directly(par, image, machine, &c.object, name, &|section| was.contains_key(&section))
+        };
+        c.old.was.as_ref().is_some_and(kept)
+    };
+    if changed.iter().any(again) {
+        return true;
+    }
+    let tables = shelf.holding(par, &std::iter::once(name.to_vec()).collect());
+    let users = tables.users(par, &std::iter::once(name.to_vec()).collect()).unwrap_or_default();
+    users.into_iter().any(|(recorded, data)| {
+        let key = bald_elf_replace_old::stable(&recorded);
+        if changed.iter().any(|c| c.key == key && c.old.present.is_none()) {
+            return false;
+        }
+        let kept: FxHashSet<usize> = match shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
+            Some(object) => match &object.present {
+                Some(present) => present.iter().map(|&(i, _)| i as usize).collect(),
+                None => object.placed.iter().map(|&(i, _)| i as usize).collect(),
+            },
+            None => {
+                let entry = shelf.loaded.index.get(recorded.as_bytes());
+                let blob = entry.and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch()));
+                blob.iter().flat_map(|blob| blob.jobs.keys()).map(|input| input.index()).collect()
+            }
+        };
+        Object::parse(par, data)
+            .is_ok_and(|object| directly(par, image, machine, &object, name, &|section| kept.contains(&section)))
+    })
 }

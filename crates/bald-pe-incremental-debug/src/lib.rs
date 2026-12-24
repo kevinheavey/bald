@@ -10,11 +10,12 @@ use bald_coff_types::{
 use bald_pdb_incremental::incremental;
 use bald_pe_comdat::Comdat;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
+use bald_pe_reloc_field::RelocInput;
 use bald_pe_relocation_routing::relocation_window;
 use bald_pe_resolve_target::{RelocTargetContext, resolve_target};
 use bald_pe_write_plan::{self as plan, Def, OutSec, Placement};
 use bald_pe_write_prepare::Prepared;
-use bald_pe_write_reloc::{RelocInput, apply_reloc_with_weak};
+use bald_pe_write_reloc::apply_reloc_with_weak;
 use bald_pe_write_types::OutputSectionId;
 use rustc_hash::{FxHashMap, FxHashSet};
 struct Reloc {
@@ -36,10 +37,7 @@ impl Place {
         if let Self::Section { offset, .. } = self { Some(offset) } else { None }
     }
     fn number(self) -> Option<u16> {
-        match self {
-            Self::Section { number, .. } | Self::NumberOnly(number) => Some(number),
-            Self::None => None,
-        }
+        if let Self::Section { number, .. } | Self::NumberOnly(number) = self { Some(number) } else { None }
     }
     fn read(kind: u16, absolute: bool, offset: usize, number: usize) -> Option<Self> {
         let section_number = matches!(kind, 10 | 13);
@@ -333,7 +331,7 @@ fn apply(o: &CoffObject<'_>, si: usize, c: &Context, previous: Option<&Bindings>
         };
         apply_reloc_with_weak(
             &mut bytes,
-            RelocInput {
+            &RelocInput {
                 machine: o.header.machine,
                 field: r.virtual_address as usize,
                 rtype: r.rtype,
@@ -411,17 +409,9 @@ pub fn record(
         c.publics = indices[oi].clone();
     }
     let targets = RelocTargetContext {
-        objects: &[],
-        absolutes: &symbols.absolutes,
-        unresolved: &symbols.unresolved,
-        definitions: &symbols.definitions,
-        alternate_names: &p.alternate_by_source,
-        coff_weak: &p.coff_weak_by_source,
         local_rvas: &symbols.local_rvas[oi],
         placements: &p.placements[oi],
-        import_slot_rvas: &imports.slots,
-        thunk_rvas: &imports.thunks,
-        x64_import_slots: imports.x64_slots(),
+        ..symbols.name_context(p, imports)
     };
     if has_pdb {
         bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs)?;
@@ -437,7 +427,10 @@ pub fn record(
             && !placement.folded
             && sh.size_of_raw_data != 0
             && sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
-            && [b".text".as_slice(), b".data", b".rdata", b".xdata", b".pdata"].iter().any(|prefix| is(name, prefix));
+            && [b".text".as_slice(), b".data", b".rdata", b".xdata", b".pdata"].iter().any(|prefix| is(name, prefix))
+            // Its size places the name that ends `.data` under ld.lld.
+            && (symbols.definitions.get(b"__data_end__".as_slice()))
+                .is_none_or(|end| end.rva != output.rva + placement.off + u64::from(sh.size_of_raw_data));
         // `.debug$H` holds the compiler's type-record hashes, which no link
         // output reads; it changes whenever `.debug$T` does.
         let debug = has_pdb && !sensitive && matches!(name, b".debug$S" | b".debug$T" | b".debug$P" | b".debug$H");
@@ -914,7 +907,7 @@ impl Change {
             },
         )
         .ok()?;
-        let mut input = modules.pop()?;
+        let mut input = modules.pop().filter(|module| module.warnings.is_empty())?; // Only a full link warns.
         let base = (!c.source_path.is_empty()).then_some(c.source_path.as_str());
         bald_pe_write_types::absolute_sources(&mut input, base);
         Some(incremental::Change {

@@ -1,6 +1,20 @@
-use bald_gc_unwind::{ArmedFdeGroup, Fde, expand_live_dependents};
+use bald_gc_unwind::{ArmedFdeGroup, Fde, Marks, expand_live_dependents};
 use bald_input_types::InputSectionId;
-use std::cell::Cell;
+
+/// The live sections of one file, which refer to nothing.
+struct Bits(u8);
+
+impl Marks for Bits {
+    fn live(&self, section: InputSectionId) -> bool {
+        self.0 & (1 << section.section().index()) != 0
+    }
+    fn mark(&mut self, _: InputSectionId, target: InputSectionId) -> bool {
+        let new = !self.live(target);
+        self.0 |= 1 << target.section().index();
+        new
+    }
+    fn expand(&mut self, _: InputSectionId, _: &mut Vec<InputSectionId>) {}
+}
 
 #[test]
 fn empty_edges_still_advance_a_reversed_conditional_chain() {
@@ -12,20 +26,11 @@ fn empty_edges_still_advance_a_reversed_conditional_chain() {
         ],
         lsdas: vec![section(2), section(1)],
     };
-    let bits = Cell::new(1u8);
+    let mut bits = Bits(1);
     for expected_change in [true, true, false] {
-        let (ordinary, changed) = expand_live_dependents(
-            &group,
-            |func| bits.get() & (1 << func.section().index()) != 0,
-            |_, target| {
-                let mask = 1 << target.section().index();
-                let previous = bits.replace(bits.get() | mask);
-                previous & mask == 0
-            },
-            |_, _| {},
-        );
+        let (ordinary, changed) = expand_live_dependents(&group, &mut bits);
         assert!(ordinary.is_empty());
         assert_eq!(changed, expected_change);
     }
-    assert_eq!(bits.get(), 0b111);
+    assert_eq!(bits.0, 0b111);
 }

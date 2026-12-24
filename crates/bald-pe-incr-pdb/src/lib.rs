@@ -20,6 +20,8 @@ pub struct PdbInput<'p> {
     pub page_size: Option<u32>,
     /// GNU ld's rule for public functions (`ModuleMetadata::code_publics`).
     pub code_publics: bool,
+    /// The PDB has `S_COFFGROUP`s, as lld-link's has outside its MinGW mode.
+    pub coff_groups: bool,
     /// The use-count tables (`bald_pdb_uses`) of the full link and patches.
     pub uses: Option<bald_pdb_uses::uses::UseTables<&'p [u8]>>,
     /// `/PDBSOURCEPATH`.
@@ -86,7 +88,14 @@ pub fn alias_edits(state: &State, objects: &[(usize, CoffObject<'_>)]) -> AliasE
     let mut added = Vec::new();
     for (_, object) in objects {
         for symbol in &object.symbols {
-            if symbol.section_number == 0 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
+            // An object's own weak external (clang's `??_E`) may be the
+            // alias's only user as well as its declaration.
+            if symbol.section_number == 0
+                && matches!(
+                    symbol.storage_class,
+                    bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
+                )
+            {
                 let name = object.symbol_name(symbol);
                 let key = name_key(name);
                 if aliases.remove(&key) {
@@ -280,6 +289,10 @@ pub fn update(
         .map_err(|e| format!("{}: {e:#}", object.name))?
         .pop()
         .ok_or("no PDB module was built")?;
+        // Only a full link prints what it warns about.
+        if let Some(warning) = input.warnings.first() {
+            return Err(format!("{}: {warning}", object.name));
+        }
         if !input.frame_data.is_empty() || !input.old_fpo.is_empty() {
             return Err(format!("{}: a patch does not add x86 frame data to the PDB", object.name));
         }
@@ -388,13 +401,20 @@ pub fn update(
         Some(base) => bald_pe_write_types::pdb_absolute_path(base, path),
         None => std::path::absolute(path).map_or_else(|_| path.to_owned(), |path| path.display().to_string()),
     };
-    let mut linker =
-        linker::edits(state, &numbers, objects, layouts, image, imported, &library, !pdb_input.code_publics);
-    linker::common(state, &numbers, bindings.common, &mut linker, !pdb_input.code_publics)?;
+    let mut linker = linker::edits(state, &numbers, objects, layouts, image, imported, &library, pdb_input.coff_groups);
+    linker::common(state, &numbers, bindings.common, &mut linker, pdb_input.coff_groups)?;
+    let patched = linker::Patched(image);
+    let patched = bald_pe_pdb_chunks::Image::parse(&patched);
+    let kept = |jump: &_| patched.as_ref().is_some_and(|image| linker::has_jump(state, image, jump));
+    let jumps = bald_pdb_incremental_jumps::Jumps {
+        new: patched.as_ref().map_or_else(Vec::new, |image| linker::jumps(state, layouts, image)),
+        kept: Some(&kept),
+    };
     phase("pe-replace-pdb-linker");
     let replacing = bald_pdb_incremental::incremental::Replacing {
         uses: pdb_input.uses,
         linker,
+        jumps,
         moved: pdata::moved_all(par, state, headers, image, &numbers),
         servers: pdb_input.servers.to_vec(),
     };

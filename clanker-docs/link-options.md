@@ -14,7 +14,7 @@ next argument. An unknown option is an error, and so is each one under
 
 Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-needed` `no-as-needed`
 `whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
-`non_shared` `L` `l` `library` `library-path` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
+`non_shared` `L` `l` `library` `library-path` `rpath-link` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
 `flavor`
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
@@ -95,7 +95,7 @@ How the linker runs: `threads` `no-threads` `thread-count` `thread-count-initial
 `keep-memory` `no-keep-memory` `reduce-memory-overheads` `max-cache-size` `mmap-output-file`
 `no-mmap-output-file` `posix-fallocate` `no-posix-fallocate` `preread-archive-symbols` `cache` `incremental`
 `no-incremental` `hash-size` `hash-bucket-empty-fraction` `build-id-chunk-size-for-treehash`
-`build-id-min-file-size-for-treehash` `O` `rpath-link`
+`build-id-min-file-size-for-treehash` `O`
 
 Order of code and data for speed: `sort-common` `sort_common` `text-reorder` `no-text-reorder`
 `symbol-ordering-file` `call-graph-ordering-file` `call-graph-profile-sort` `no-call-graph-profile-sort`
@@ -129,7 +129,8 @@ other output they are an error.
 
 ## Out of scope
 
-Each of these gives an error that names the option.
+Each of these gives an error that names the option. [The comparison](system-link.md#comparing-other-linkers) with another
+linker's file does accept `Tbss` `Tdata` `Ttext` `section-start` and `--compress-debug-sections=zstd`.
 
 Placement, which a linker script can control: `Tbss` `Tdata` `Ttext` `Tldata-segment` `Trodata-segment` `section-start`
 `dT` `default-script` `N` `omagic` `n` `nmagic` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
@@ -201,4 +202,4 @@ Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nos
 `start-stop-visibility` `common` `nocommon` `unique` `nounique` `unique-symbol` `x86-64-baseline` `x86-64-v2`
 `x86-64-v3` `x86-64-v4` `rewrite-endbr` `lam-u48` `lam-u57` `memory-seal` `rodynamic` `indirect-extern-access`
 `noindirect-extern-access` `execute-only` `force-bti` `pac-plt` `gcs`
-`gcs-report` `gcs-report-dynamic` `bti-report` `dead-reloc-in-nonalloc`
+`gcs-report` `gcs-report-dynamic` `bti-report` `dead-reloc-in-nonalloc` `memtag-mode`

@@ -3,28 +3,44 @@ import SystemLinkResolve
 /-! Options that change the outcome of symbol resolution. -/
 namespace SystemLink.Resolved
 
-/-- `--defsym` replaces any other definition. An alias becomes one more symbol
-of the object that defines its target, so it moves with it. -/
-def assign (r : Resolved) (d : Definition) : Result Resolved := do
-  let (r,k) := match r.index[d.name]? with
-    | some k => (r,k)
-    | none => ({r with globals := r.globals.push {name := d.name}, index := r.index.insert d.name r.globals.size},r.globals.size)
-  let (file,row) ← match d.target with
-    | none => pure (r.files.size,(⟨d.name,1,0,0,.absolute,(d.value%2^64).toNat,0,0⟩ : InputSymbol))
-    | some t =>
-      let owner := (r.index[t]?).bind fun i => match r.globals[i]!.owner with
-        | .regular f s => some (f,r.files[f]!.symbols[s]!)
-        | _ => none
-      let some (file,s) := owner | throw s!"--defsym {d.name}: no object defines {t}"
-      pure (file,{s with name := d.name, binding := 1, visibility := 0, value := ((s.value+d.value)%2^64).toNat})
-  let r := if file < r.files.size then r else
-    {r with files := r.files.push ⟨"--defsym",r.machine,0,#[default],#[default],[],[],3,false,.empty,#[]⟩
+/-- The number of a name, which may be new. -/
+def numbered (r : Resolved) (name : String) : Resolved × Nat :=
+  match r.index[name]? with
+  | some k => (r,k)
+  | none => ({r with globals := r.globals.push {name}, index := r.index.insert name r.globals.size},r.globals.size)
+
+/-- The symbol for a definition, and the object that gets it. A new file holds the constants. -/
+def meaning (r : Resolved) (d : Definition) : Result (Nat × InputSymbol) :=
+  match d.target with
+  | none => .ok (r.files.size,⟨d.name,1,0,0,.absolute,(d.value%2^64).toNat,0,0⟩)
+  | some t =>
+    let owner := (r.index[t]?).bind fun i => match r.globals[i]!.owner with
+      | .regular f s => some (f,r.files[f]!.symbols[s]!)
+      | _ => none
+    match owner with
+    | none => .error s!"--defsym {d.name}: no object defines {t}"
+    | some (file,s) => .ok (file,{s with name := d.name, binding := 1, visibility := 0, value := ((s.value+d.value)%2^64).toNat})
+
+/-- With a place for the symbol of a constant, which belongs to no object. -/
+def housed (r : Resolved) (file : Nat) : Resolved :=
+  if file < r.files.size then r else
+    {r with files := r.files.push ⟨"--defsym",r.machine,0,#[default],#[default],[],[],3,[],false,.empty,#[]⟩
             names := r.names.push #[none], dropped := r.dropped.push {}}
+
+/-- Make a new symbol of a file the definition of a name. -/
+def define (r : Resolved) (k file : Nat) (row : InputSymbol) : Resolved :=
   let n := r.files[file]!.symbols.size
-  return {r with
+  {r with
     files := r.files.modify file fun f => {f with symbols := f.symbols.push row}
     names := r.names.modify file (·.push (some k))
     globals := r.globals.modify k fun g => {g with owner := .regular file n, weak := false, regular := true}}
+
+/-- `--defsym` replaces any other definition. An alias becomes one more symbol
+of the object that defines its target, so it moves with it. -/
+def assign (r : Resolved) (d : Definition) : Result Resolved := do
+  let (r,k) := r.numbered d.name
+  let (file,row) ← r.meaning d
+  return (r.housed file).define k file row
 
 /-- Resolution with every option that concerns names. -/
 def adjust (o : Options) (r : Resolved) : Result Resolved := do

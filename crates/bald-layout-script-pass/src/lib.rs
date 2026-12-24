@@ -104,7 +104,7 @@ pub fn assign_refined(
             }
             relink_due = false;
             spills = spills.saturating_sub(1);
-            relinked = relink(par, (files, deletions), inputs.order, outsecs, plans, placements).or(relinked);
+            relinked = relink(par, (files, deletions), inputs.order, outsecs, plans, placements)?.or(relinked);
             for plan in plans.iter() {
                 outsecs[plan.out_sec].size = replay_script_section(plan, 0, &geometry.linker_made, placements, None)?
                     .size

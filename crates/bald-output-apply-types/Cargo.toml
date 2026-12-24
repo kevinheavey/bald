@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-arm-symbol-state.workspace = true
+bald-ppc64-tocs.workspace = true
 bald-iplt-table.workspace = true
 bald-par.workspace = true
 bald-aarch64-memtag.workspace = true

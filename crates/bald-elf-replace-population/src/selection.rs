@@ -203,12 +203,8 @@ pub fn read<'a>(
             direct,
             &mut selected,
             positional.then_some(&positions),
-            |i, ask| {
-                for name in &rows[i].demands {
-                    ask(*providers.get(name)?);
-                }
-                Some(())
-            },
+            |i| rows[i].demands.len(),
+            |i, k| providers.get(&rows[i].demands[k]).copied(),
         )?;
         if !resolved {
             return Some(Outcome::FullLink("a strong demand reaches an earlier unselected archive"));
@@ -328,7 +324,7 @@ pub fn read<'a>(
         }
     }
     // analyze preserves the order of the selected inputs.
-    let owners: Vec<_> = bald_elf_replace_reach::archive::SelectedOwner::positions(&selected).collect();
+    let owners = bald_elf_replace_reach::archive::SelectedOwner::positions(&selected);
     let definitions: FxHashMap<_, _> =
         providers.into_iter().filter_map(|(name, i)| owners[i].map(|owner| (name, owner))).collect();
     let winners: FxHashMap<_, _> = contested.into_iter().filter_map(|n| definitions.get(n).map(|&i| (n, i))).collect();
@@ -448,13 +444,7 @@ impl<'a> Selection<'a> {
                 }
                 MemberEdit::Add => (Old::default(), bald_input_fingerprint::probe_hash(bytes)),
             };
-            changed.push(Changed {
-                key: key.clone(),
-                rekey: None,
-                hash,
-                object: Object::parse_in(par, bytes, &shelf.copies)?,
-                old,
-            });
+            changed.push(Changed { key: key.clone(), hash, object: Object::parse_in(par, bytes, &shelf.copies)?, old });
         }
         self.population.apply(par, image, shelf, changed, &mut unused)?;
         self.transfer = None;

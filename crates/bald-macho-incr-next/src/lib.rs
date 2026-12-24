@@ -41,6 +41,7 @@ pub fn next_state(
                     weak_refs,
                     dead_refs,
                     weak_copies: mini_weak_copies(mini, mini_index),
+                    tentative: bald_macho_incr_refs::commons::declared(&mini.objects[mini_index]),
                 }
             }
             None if gone.contains(&index) => ObjectState {
@@ -52,6 +53,7 @@ pub fn next_state(
                 weak_refs: Vec::new(),
                 dead_refs: Vec::new(),
                 weak_copies: Vec::new(),
+                tentative: Vec::new(),
             },
             None => {
                 let name = state.object_name(index);
@@ -92,6 +94,7 @@ pub fn next_state(
                     weak_copies: (state.weak_copies(index))
                         .map(|(global, hidden)| (state.global_at(global).name.to_owned(), hidden))
                         .collect(),
+                    tentative: state.tentative(index).map(|global| state.global_at(global).name.to_owned()).collect(),
                 }
             }
         })
@@ -547,9 +550,6 @@ pub fn replace_placed_records(snapshot: &mut Snapshot, mini: &Mini) {
         };
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[test]
 fn unchanged_selectors_emit_no_edits() {

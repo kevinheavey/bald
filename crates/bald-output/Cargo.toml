@@ -56,12 +56,14 @@ bald-output-content-gate.workspace = true
 bald-output-dyn.workspace = true
 bald-output-io.workspace = true
 bald-output-patch.workspace = true
+bald-output-program-headers.workspace = true
 bald-output-build-id.workspace = true
 bald-output-notes.workspace = true
 bald-layout-unloaded.workspace = true
 bald-output-digest.workspace = true
 bald-output-prepare.workspace = true
 bald-output-oversized.workspace = true
+bald-output-section-headers.workspace = true
 bald-output-tail.workspace = true
 bald-parallel-write.workspace = true
 

@@ -8,6 +8,7 @@ use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
+use bald_pe_incr_symtab_owners::{Labels, old_owner, old_owners, starting_locals, starts};
 use bald_pe_incr_tables::headers::Headers;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -26,6 +27,8 @@ struct Row {
     class: u8,
     owner: Option<usize>,
     source: bool,
+    /// A local at the end of its owner's section, not inside it.
+    label: bool,
 }
 pub struct Overlay {
     rows: Vec<Row>,
@@ -76,7 +79,7 @@ pub fn prepare<'a>(
         }
         return Ok(Plan::Fixed { at, bytes });
     }
-    Ok(Plan::Rebuild(capture(state, headers, image)?))
+    Ok(Plan::Rebuild(capture(state, headers, objects, image)?))
 }
 
 fn geometry_fixed(
@@ -180,41 +183,18 @@ pub fn apply(
             }
             return Ok(());
         }
-        Plan::Fixed { .. } => capture(state, headers, image.base())?,
+        Plan::Fixed { .. } => capture(state, headers, objects, image.base())?,
     };
     rewrite(overlay, state, headers, objects, layouts, imported, image)
 }
 
-fn old_owners(state: &State) -> Vec<(u64, u64, usize)> {
-    let mut ranges = Vec::new();
-    for (owner, object) in state.objects.iter().enumerate() {
-        let mut add = |out: u32, off: u64, len: u64| {
-            // dlltool members can have section symbols even for empty
-            // contributions. They own just the start address.
-            let start = state.outputs[(out & !bald_pe_incr_model::FIXED_RUN) as usize].rva + off;
-            ranges.push((start, start + len.max(1), owner));
-        };
-        if let Some(detail) = &object.detail {
-            for s in &detail.sections {
-                add(s.out, s.off, s.capacity);
-            }
-        } else {
-            for &(out, off, len) in &object.ranges {
-                add(out, off, len);
-            }
-        }
-    }
-    ranges.sort_unstable();
-    ranges
-}
-fn old_owner(owners: &[(u64, u64, usize)], rva: u64) -> Option<usize> {
-    let last = owners.partition_point(|r| r.0 <= rva).checked_sub(1)?;
-    let first = owners[..last].partition_point(|r| r.0 < owners[last].0);
-    owners[first..=last].iter().filter(|r| rva < r.1).map(|r| (r.1 - r.0 == 1, r.2)).min().map(|r| r.1)
-}
-
 /// A zero-count overlay still owns the long section-name strings.
-fn capture(state: &State, headers: &Headers, image: &[u8]) -> Result<Option<Overlay>, String> {
+fn capture(
+    state: &State,
+    headers: &Headers,
+    objects: &[(usize, CoffObject<'_>)],
+    image: &[u8],
+) -> Result<Option<Overlay>, String> {
     let at = u32_at(image, headers.optional - 12).ok_or("unreadable COFF symbol pointer")? as usize;
     if at == 0 {
         return Ok((!state.symtab_policy.is_empty()).then(|| Overlay {
@@ -233,6 +213,8 @@ fn capture(state: &State, headers: &Headers, image: &[u8]) -> Result<Option<Over
     let metadata = bald_pe_incr_symbol_policy::decode(&state.symtab_policy)?;
     let linker_keys = &metadata.linker;
     let owners = old_owners(state);
+    let mut labels = Labels::new(state, &metadata.labels);
+    let mut starting = FxHashMap::default();
     let pins: FxHashMap<_, _> = state
         .objects
         .iter()
@@ -256,6 +238,7 @@ fn capture(state: &State, headers: &Headers, image: &[u8]) -> Result<Option<Over
             || matches!(state.resolve(&name), Some(Resolved::Defined { .. }))
                 && !linker_keys.contains(&name_key(&name))
             || pins.contains_key(&name_key(&name));
+        let mut label = false;
         let owner = if section > 0 && source {
             let header = headers.sections.get(section as usize - 1).ok_or("bad COFF symbol section")?;
             if row[16] == IMAGE_SYM_CLASS_EXTERNAL {
@@ -263,7 +246,18 @@ fn capture(state: &State, headers: &Headers, image: &[u8]) -> Result<Option<Over
                 // labels can share the next object's first byte.
                 pins.get(&name_key(&name)).copied()
             } else {
-                old_owner(&owners, u64::from(header.rva) + u64::from(value))
+                let rva = u64::from(header.rva) + u64::from(value);
+                let edge = labels.take(name_key(&name), rva);
+                label = edge.is_some();
+                edge.or_else(|| {
+                    let covering = old_owner(&owners, rva)?;
+                    let own = !starts(&owners, covering, rva)
+                        || objects.iter().find(|(i, _)| *i == covering).is_none_or(|(_, object)| {
+                            let names = starting.entry(covering).or_insert_with(|| starting_locals(object));
+                            names.contains(&name[..])
+                        });
+                    own.then_some(covering).or_else(|| labels.take_empty(name_key(&name))).or(Some(covering))
+                })
             }
         } else {
             None
@@ -271,7 +265,7 @@ fn capture(state: &State, headers: &Headers, image: &[u8]) -> Result<Option<Over
         if row[16] == IMAGE_SYM_CLASS_STATIC && owner.is_none() {
             return Err("COFF local symbol has no contribution owner".into());
         }
-        rows.push(Row { source, name, value, section, kind: Le::get_at::<u16>(row, 14), class: row[16], owner });
+        rows.push(Row { label, source, name, value, section, kind: Le::get_at::<u16>(row, 14), class: row[16], owner });
     }
     let mut long_names = Vec::new();
     for header in &headers.sections {
@@ -443,19 +437,21 @@ fn rewrite(
         })
         .collect();
     overlay.rows.retain(|row| {
-        if row.source && row.owner.is_none() && replaced.contains(&name_key(&row.name)) {
-            return false;
-        }
-        // The object that now defines a moved name lists it anew.
-        if row.source && row.class == IMAGE_SYM_CLASS_EXTERNAL && state.moved.contains_key(&name_key(&row.name)) {
+        // The object that now defines a replaced or moved name lists it anew.
+        let external = row.class == IMAGE_SYM_CLASS_EXTERNAL;
+        let anew = |key| row.owner.is_none() && replaced.contains(&key) || external && state.moved.contains_key(&key);
+        if row.source && anew(name_key(&row.name)) {
             return false;
         }
         let Some(layout) = row.owner.and_then(|i| changed.get(&i)) else {
             return true;
         };
+        if row.label {
+            return false;
+        }
         let rva = headers.sections.get(row.section as usize - 1).map(|s| u64::from(s.rva) + u64::from(row.value));
         // Shared COMDAT storage retained for untouched users remains live.
-        rva.is_some_and(|rva| !layout.old_ranges.iter().any(|&(a, b)| a <= rva && rva < b))
+        rva.is_some_and(|rva| !layout.held(rva, || external.then(|| state.resolve(&row.name))))
     });
     overlay.rows.retain_mut(|row| {
         if row.class != IMAGE_SYM_CLASS_EXTERNAL || row.owner.is_some() {
@@ -545,6 +541,7 @@ fn rewrite(
                 class,
                 owner: Some(*owner),
                 source: true,
+                label: false,
             });
             if class == IMAGE_SYM_CLASS_EXTERNAL {
                 listed.insert(name.to_vec());
@@ -608,6 +605,7 @@ fn rewrite(
                     class: IMAGE_SYM_CLASS_EXTERNAL,
                     owner: None,
                     source: false,
+                    label: false,
                 });
                 listed.insert(name.to_vec());
             }
@@ -636,6 +634,7 @@ fn rewrite(
                 class: IMAGE_SYM_CLASS_EXTERNAL,
                 owner: None,
                 source: false,
+                label: false,
             });
             listed.insert(name.clone());
         }
@@ -657,6 +656,7 @@ fn rewrite(
                         class: IMAGE_SYM_CLASS_EXTERNAL,
                         owner: None,
                         source: false,
+                        label: false,
                     });
                     listed.insert(name.to_vec());
                 }

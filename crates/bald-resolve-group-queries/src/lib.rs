@@ -10,7 +10,112 @@ use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 mod tests;
 
-pub type QueryNames<'link> = HashTable<(&'link [u8], u64)>;
+/// Distinct names, each with a number below [`QueryNames::len`]. Sharded by
+/// hash, so that a large batch is entered in parallel, and the only table of
+/// these names: finding the repeats, the closure's own lookups and the
+/// tracker's all use it.
+pub struct QueryNames<'link> {
+    shards: Vec<HashTable<Numbered<'link>>>,
+    /// Numbers before each shard's, once [`QueryNames::number`] ran.
+    bases: Vec<usize>,
+}
+/// A name, its hash and its place in its shard.
+type Numbered<'link> = (&'link [u8], u64, u32);
+
+impl Default for QueryNames<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<'link> QueryNames<'link> {
+    pub fn new() -> Self {
+        Self { shards: (0..SHARDS).map(|_| HashTable::new()).collect(), bases: Vec::new() }
+    }
+
+    fn enter(shard: &mut HashTable<Numbered<'link>>, name: &'link [u8], hash: u64) -> bool {
+        let at = shard.len() as u32;
+        match shard.entry(hash, |prior| prior.0 == name, |prior| prior.1) {
+            hashbrown::hash_table::Entry::Occupied(_) => false,
+            hashbrown::hash_table::Entry::Vacant(entry) => {
+                entry.insert((name, hash, at));
+                true
+            }
+        }
+    }
+
+    /// Whether the name is new.
+    pub fn insert(&mut self, name: &'link [u8], hash: u64) -> bool {
+        Self::enter(&mut self.shards[shard(hash)], name, hash)
+    }
+
+    /// Settle every name's number. No name may be added after.
+    pub fn number(mut self) -> Self {
+        let mut next = 0;
+        self.bases = (self.shards.iter())
+            .map(|shard| {
+                let base = next;
+                next += shard.len();
+                base
+            })
+            .collect();
+        self
+    }
+
+    pub fn len(&self) -> usize {
+        self.shards.iter().map(HashTable::len).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    pub fn find(&self, hash: u64, name: &[u8]) -> Option<usize> {
+        let shard = shard(hash);
+        let &(_, _, at) = self.shards[shard].find(hash, |prior| prior.0 == name)?;
+        Some(self.bases[shard] + at as usize)
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &'link [u8]> + '_ {
+        self.shards.iter().flatten().map(|name| name.0)
+    }
+
+    /// Enter a batch, and return its new names, in the order that entering
+    /// them one by one would.
+    fn enter_all(&mut self, par: &bald_par::Par, named: &[Vec<Named<'link>>]) -> Vec<Named<'link>> {
+        let chunk = named.len().div_ceil(rayon::current_num_threads() * 4).max(1);
+        let buckets: Vec<Vec<Vec<(u64, Named<'link>)>>> = par
+            .chunks(named, chunk)
+            .enumerate()
+            .map(|(index, files)| {
+                let mut buckets = vec![Vec::new(); SHARDS];
+                for (offset, names) in files.iter().enumerate() {
+                    let file = (index * chunk + offset) as u64;
+                    for (position, &name) in names.iter().enumerate() {
+                        buckets[shard(name.1)].push((file << 32 | position as u64, name));
+                    }
+                }
+                buckets
+            })
+            .collect();
+        let mut new: Vec<(u64, Named<'link>)> = (par.iter_mut(&mut self.shards).enumerate())
+            .flat_map_iter(|(index, shard)| {
+                let offered = buckets.iter().flat_map(|buckets| &buckets[index]);
+                offered.filter(|(_, name)| Self::enter(shard, name.0, name.1)).copied().collect::<Vec<_>>()
+            })
+            .collect();
+        par.sort_unstable_by_key(&mut new, |&(position, _)| position);
+        new.into_iter().map(|(_, name)| name).collect()
+    }
+}
+
+const SHARDS: usize = 64;
+fn shard(hash: u64) -> usize {
+    (hash >> 58) as usize % SHARDS
+}
+/// A name, its confirming hash and its lookup hash.
+type Named<'link> = (&'link [u8], u64, u64);
 
 pub fn collect<'link, T, R>(
     par: &bald_par::Par,
@@ -56,7 +161,6 @@ where
     }
     let mut queries = QueryNames::new();
     let mut wrapped = Vec::new();
-    let mut seen = Seen::default();
     if BATCH {
         while !pending.is_empty() {
             let mut lookups = Vec::new();
@@ -74,10 +178,13 @@ where
             } else {
                 batch.iter().map(named).collect()
             };
-            let firsts =
-                if parallel { seen.first_occurrences(par, named) } else { named.into_iter().flatten().collect() };
-            for (name, confirm, hash) in firsts {
-                insert(keys, rename, (&mut queries, &mut wrapped), (name, confirm, hash), |hash, confirm, len| {
+            let new = if parallel {
+                queries.enter_all(par, &named)
+            } else {
+                named.into_iter().flatten().filter(|name| queries.insert(name.0, name.1)).collect()
+            };
+            for (name, confirm, hash) in new {
+                follow(keys, rename, &mut wrapped, (name, confirm, hash), |hash, confirm, len| {
                     lookups.push((hash, confirm, len));
                 });
             }
@@ -117,9 +224,7 @@ fn finish<'link>(mut queries: QueryNames<'link>, wrapped: Vec<(&'link [u8], u64)
     // Keep traversal's visited names separate from renamed tracking names:
     // a renamed spelling may itself be wrapped by another input reference.
     for (name, confirm) in wrapped {
-        if queries.find(confirm, |&(prior, _)| prior == name).is_none() {
-            queries.insert_unique(confirm, (name, confirm), |&(_, hash)| hash);
-        }
+        queries.insert(name, confirm);
     }
     queries
 }
@@ -168,55 +273,6 @@ fn queue_archive(lazy: &LazyTable, queued: &mut [bool], pending: &mut Vec<usize>
         }
     }
 }
-type Named<'link> = (&'link [u8], u64, u64);
-const SEEN_SHARDS: usize = 64;
-/// Names every earlier batch offered, sharded by hash, so a large batch
-/// drops repeats in parallel and keeps only first occurrences.
-#[derive(Default)]
-struct Seen<'link> {
-    shards: Vec<HashTable<(&'link [u8], u64)>>,
-}
-impl<'link> Seen<'link> {
-    /// The names no earlier position offered, in batch order; the table
-    /// then receives exactly the names a serial walk would insert.
-    fn first_occurrences(&mut self, par: &bald_par::Par, named: Vec<Vec<Named<'link>>>) -> Vec<Named<'link>> {
-        if self.shards.is_empty() {
-            self.shards = (0..SEEN_SHARDS).map(|_| HashTable::new()).collect();
-        }
-        let shard = |confirm: u64| (confirm >> 58) as usize % SEEN_SHARDS;
-        let chunk = named.len().div_ceil(rayon::current_num_threads() * 4).max(1);
-        let buckets: Vec<Vec<Vec<(u64, Named<'link>)>>> = par
-            .chunks(&named, chunk)
-            .enumerate()
-            .map(|(index, files)| {
-                let mut buckets = vec![Vec::new(); SEEN_SHARDS];
-                for (offset, names) in files.iter().enumerate() {
-                    let file = (index * chunk + offset) as u64;
-                    for (position, &name) in names.iter().enumerate() {
-                        buckets[shard(name.1)].push((file << 32 | position as u64, name));
-                    }
-                }
-                buckets
-            })
-            .collect();
-        let mut firsts: Vec<(u64, Named<'link>)> = par
-            .iter_mut(&mut self.shards)
-            .enumerate()
-            .flat_map_iter(|(index, seen)| {
-                let mut firsts = Vec::new();
-                for (position, name) in buckets.iter().flat_map(|buckets| &buckets[index]) {
-                    if seen.find(name.1, |&(prior, _)| prior == name.0).is_none() {
-                        seen.insert_unique(name.1, (name.0, name.1), |&(_, hash)| hash);
-                        firsts.push((*position, *name));
-                    }
-                }
-                firsts
-            })
-            .collect();
-        par.sort_unstable_by_key(&mut firsts, |&(position, _)| position);
-        firsts.into_iter().map(|(_, name)| name).collect()
-    }
-}
 fn hashed<'link>(keys: &NameHashKeys, name: &'link [u8], meta: Option<&GsymMeta>) -> (&'link [u8], u64, u64) {
     let confirm = meta.map_or_else(|| name_confirm(keys, name), |meta| meta.c);
     (name, confirm, meta.map_or_else(|| name_bytes_hash(name), |meta| meta.h))
@@ -229,19 +285,21 @@ fn discover<'link, R: Fn(&[u8]) -> Option<&'link [u8]>>(
     wrapped: &mut Vec<(&'link [u8], u64)>,
     mut add: impl FnMut(u64, u64, usize),
 ) {
-    references(view, keys, |name, meta| insert(keys, rename, (queries, wrapped), hashed(keys, name, meta), &mut add));
+    references(view, keys, |name, meta| {
+        let named = hashed(keys, name, meta);
+        if queries.insert(named.0, named.1) {
+            follow(keys, rename, wrapped, named, &mut add);
+        }
+    });
 }
-fn insert<'link, R: Fn(&[u8]) -> Option<&'link [u8]>>(
+/// Look for the providers of a new name.
+fn follow<'link, R: Fn(&[u8]) -> Option<&'link [u8]>>(
     keys: &NameHashKeys,
     rename: &R,
-    (queries, wrapped): (&mut QueryNames<'link>, &mut Vec<(&'link [u8], u64)>),
+    wrapped: &mut Vec<(&'link [u8], u64)>,
     (name, confirm, hash): (&'link [u8], u64, u64),
     mut add: impl FnMut(u64, u64, usize),
 ) {
-    if queries.find(confirm, |&(prior, _)| prior == name).is_some() {
-        return;
-    }
-    queries.insert_unique(confirm, (name, confirm), |&(_, hash)| hash);
     // Both spellings are needed for conservative COMMON and --wrap closure.
     add(hash, confirm, name.len());
     if let Some(renamed) = rename(name) {

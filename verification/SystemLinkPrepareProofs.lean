@@ -1,0 +1,784 @@
+import SystemLink
+import SystemLinkLazyProofs
+import SystemLinkWinnerProofs
+import SystemLinkNoteProofs
+import SystemLinkLiveProofs
+
+/-! From a command line to the planned image: which files and libraries are in
+it, which definition each name has and which sections reach it. -/
+namespace SystemLink
+open Std
+open CoreLink (bind_ok)
+open Choosing (Pairs)
+
+/-- The libraries that stay in LLD's order with section collection: the command names them without
+--as-needed, or a section that stays needs one of their names. -/
+def Remains (inputs : List Input) (fate : Fate) (atoms : List Atom) (n : Nat) : Prop :=
+  n ∈ fate.link.demands atoms ∨ Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]! = true
+
+/-- What becomes of the libraries after section collection. In LLD's order, those that only dead sections need
+go away, and the sections that stay are chosen again. -/
+structure Trimmed (inputs : List Input) (fate last : Fate) (index : HashMap String Nat) (stays : Nat → Bool) : Prop where
+  options : last.options = fate.options
+  table : last.table = fate.table
+  source : last.link.source = fate.link.source.release stays ∨ last = fate ∧ ∀ n < fate.link.source.libraries.size, stays n = true
+  /-- The first choice of sections, which decides. -/
+  exact_ : ∃ first, gather fate index = .ok first ∧ ∀ n < fate.link.source.libraries.size,
+    stays n = true ↔ (fate.options.gc = true → fate.options.lazy = true → Remains inputs fate first n)
+
+theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap String Nat} {atoms : List Atom} (ok : trim inputs fate index = .ok (last,atoms)) :
+    gather last index = .ok atoms ∧ ∃ stays, Trimmed inputs fate last index stays := by
+  unfold trim at ok
+  obtain ⟨first,one,ok⟩ := bind_ok.mp ok
+  have rule : ∀ n, ((HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!) = true ↔
+      Remains inputs fate first n := fun n => by
+    simp [Remains,Bool.or_eq_true,HashSet.contains_ofList]
+  by_cases on : fate.options.gc = true ∧ fate.options.lazy = true
+  · have rel : fate.release inputs first = if (List.range fate.link.source.libraries.size).all (fun n =>
+        (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!) = true then none else
+        some {fate with link := {fate.link with source := fate.link.source.release fun n =>
+          (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!}} := by
+      unfold Fate.release
+      rw [ite_eq_right (by simp [on])]
+    rw [rel] at ok
+    split at ok
+    · rename_i none_
+      split at none_
+      · rename_i every
+        cases ok
+        refine ⟨one,_,rfl,rfl,.inr ⟨rfl,fun n lt => List.all_eq_true.mp every n (List.mem_range.mpr lt)⟩,_,one,fun n _ => (rule n).trans ?_⟩
+        exact ⟨fun h _ _ => h,fun h => h on.1 on.2⟩
+      · cases none_
+    · rename_i t some_
+      split at some_
+      · cases some_
+      · cases some_
+        obtain ⟨as,two,ok⟩ := bind_ok.mp ok
+        cases ok
+        exact ⟨two,_,rfl,rfl,.inl rfl,first,one,fun n _ => (rule n).trans ⟨fun h _ _ => h,fun h => h on.1 on.2⟩⟩
+  · have rel : fate.release inputs first = none := by
+      unfold Fate.release
+      rw [ite_eq_left (by rw [Bool.not_eq_true',Bool.and_eq_false_iff]; simp only [Bool.eq_false_iff]; exact Decidable.not_and_iff_not_or_not.mp on)]
+    rw [rel] at ok
+    cases ok
+    exact ⟨one,fun _ => true,rfl,rfl,.inr ⟨rfl,fun _ _ => rfl⟩,_,one,fun n _ => ⟨fun _ a b => absurd ⟨a,b⟩ on,fun _ => rfl⟩⟩
+
+namespace Trimmed
+variable {inputs : List Input} {fate last : Fate} {index : HashMap String Nat} {stays : Nat → Bool}
+
+/-- The libraries keep their order. -/
+theorem libraries (h : Trimmed inputs fate last index stays) :
+    last.link.source.libraries.toList = ((List.range fate.link.source.libraries.size).filter stays).map (fate.link.source.libraries[·]!) := by
+  rcases h.source with eq | ⟨rfl,all⟩
+  · rw [eq]; simp [Resolved.release]
+  · rw [List.filter_eq_self.mpr fun n hn => all n (List.mem_range.mp hn)]
+    apply List.ext_getElem?
+    intro i
+    by_cases lt : i < last.link.source.libraries.size
+    · simp [lt]
+    · simp [lt]
+
+theorem files (h : Trimmed inputs fate last index stays) : last.link.source.files = fate.link.source.files := by
+  rcases h.source with eq | ⟨rfl,_⟩
+  · rw [eq]; rfl
+  · rfl
+
+/-- A name keeps its definition unless a library had it. A library that goes away leaves the name undefined. -/
+theorem globals (h : Trimmed inputs fate last index stays) {k : Nat} {g : Global} (at_ : last.link.source.globals[k]? = some g) :
+    ∃ p, fate.link.source.globals[k]? = some p ∧ g = {p with owner := g.owner} ∧
+      (g.owner = p.owner ∨ ∃ n s, p.owner = .shared n s ∧
+        ((stays n = false ∧ g.owner = .undefined) ∨ (stays n = true ∧ g.owner = .shared ((List.range n).filter stays).length s))) := by
+  rcases h.source with eq | ⟨rfl,_⟩
+  · rw [eq] at at_
+    simp only [Resolved.release,Array.getElem?_map,Option.map_eq_some_iff] at at_
+    obtain ⟨p,hp,rfl⟩ := at_
+    refine ⟨p,hp,?_⟩
+    split
+    · rename_i n s own
+      refine ⟨rfl,.inr ⟨n,s,own,?_⟩⟩
+      cases on : stays n <;> simp
+    · exact ⟨rfl,.inl rfl⟩
+  · exact ⟨g,at_,rfl,.inl rfl⟩
+
+/-- A library that goes away still counts for exports. -/
+theorem outside (h : Trimmed inputs fate last index stays) (lib : SharedFile) :
+    lib ∈ last.link.source.libraries ∨ lib ∈ last.link.source.outside ↔ lib ∈ fate.link.source.libraries ∨ lib ∈ fate.link.source.outside := by
+  rcases h.source with eq | ⟨rfl,_⟩
+  · have all : lib ∈ fate.link.source.libraries ↔ ∃ n < fate.link.source.libraries.size, fate.link.source.libraries[n]! = lib := by
+      constructor
+      · intro mem
+        obtain ⟨n,lt,rfl⟩ := Array.mem_iff_getElem.mp mem
+        exact ⟨n,lt,by simp [lt]⟩
+      · rintro ⟨n,lt,rfl⟩
+        simp [lt]
+    rw [eq,all]
+    simp only [Resolved.release,List.mem_toArray,List.mem_append,List.mem_map,List.mem_filter,List.mem_range,Bool.not_eq_true']
+    constructor
+    · rintro (⟨n,⟨lt,_⟩,e⟩ | a | ⟨n,⟨lt,_⟩,e⟩)
+      · exact .inl ⟨n,lt,e⟩
+      · exact .inr a
+      · exact .inl ⟨n,lt,e⟩
+    · rintro (⟨n,lt,e⟩ | a)
+      · cases s : stays n with
+        | true => exact .inl ⟨n,⟨lt,s⟩,e⟩
+        | false => exact .inr (.inr ⟨n,⟨lt,s⟩,e⟩)
+      · exact .inr (.inl a)
+  · exact Iff.rfl
+
+end Trimmed
+
+/-- The steps of a successful link. -/
+theorem prepare_steps {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :
+    ∃ fate index last atoms stays, settleNames o inputs = .ok (fate,index) ∧ Trimmed inputs fate last index stays ∧ gather last index = .ok atoms ∧
+      x.plan.options = last.options ∧ x.plan.link = last.link ∧ x.plan.atoms = atoms.toArray := by
+  unfold prepare at ok
+  obtain ⟨⟨fate,index⟩,one,ok⟩ := bind_ok.mp ok
+  obtain ⟨⟨last,atoms⟩,two,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  obtain ⟨p,three,ok⟩ := bind_ok.mp ok
+  obtain ⟨y,four,ok⟩ := bind_ok.mp ok
+  have same : y = x := by
+    dsimp only at ok
+    split at ok
+    · split at ok
+      · cases ok
+      · cases ok; rfl
+    · cases ok; rfl
+  subst same
+  obtain ⟨a,b,c⟩ := Plan.scan_same three
+  rw [Image.build_plan four]
+  obtain ⟨final,stays,trimmed⟩ := trim_exact two
+  exact ⟨fate,index,last,atoms,stays,one,trimmed,final,a,b,c⟩
+
+/-! ## Sections -/
+
+/-- `b` is the section `a` with its bytes and relocations fitted to the output. -/
+structure Fitted (a b : Atom) : Prop where
+  file : b.file = a.file
+  index : b.data.index = a.data.index
+  name : b.data.name = a.data.name
+  flags : b.data.flags = a.data.flags
+  align : b.data.align = a.data.align
+  size : b.data.size = a.data.size
+  zero : a.data.zero = true → b.data.zero = true
+
+theorem edit_fitted {o : Options} {l : Linkage} {a b : Atom} (ok : edit o l a = .ok b) : Fitted a b := by
+  unfold edit at ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  cases ok
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,id⟩
+
+theorem adapt_fitted {x : Fate} {a b : Atom} (ok : x.adapt a = .ok b) : Fitted a b := by
+  unfold Fate.adapt at ok
+  extract_lets c files at ok
+  split at ok
+  split at ok
+  · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,fun _ => rfl⟩
+  · split at ok <;> cases ok <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,id⟩
+
+theorem Fitted.trans {a b c : Atom} (x : Fitted a b) (y : Fitted b c) : Fitted a c :=
+  ⟨y.file.trans x.file,y.index.trans x.index,y.name.trans x.name,y.flags.trans x.flags,y.align.trans x.align,y.size.trans x.size,y.zero ∘ x.zero⟩
+
+private theorem mapM_pairs {α β : Type} {f : α → Result β} {xs : List α} {ys : List β} {r : α → β → Prop} (each : ∀ x y, f x = .ok y → r x y) (ok : xs.mapM f = .ok ys) :
+    Pairs r xs ys := by
+  induction xs generalizing ys with
+  | nil => cases ok; exact .nil
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨y,one,ok⟩ := bind_ok.mp ok
+    obtain ⟨zs,more,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact .cons (each _ _ one) (ih more)
+
+private theorem _root_.SystemLink.Choosing.Pairs.all {as bs cs : List Atom} (h : Pairs Fitted as bs) (k : Pairs Fitted bs cs) : Pairs Fitted as cs := by
+  induction h generalizing cs with
+  | nil => cases k; exact .nil
+  | cons a _ ih => cases k with | cons b k => exact .cons (a.trans b) (ih k)
+
+/-- The chosen sections are those that collection keeps, in the same order, and nothing else from the inputs. -/
+theorem gather_sections {fate : Fate} {index : HashMap String Nat} {atoms : List Atom} (ok : gather fate index = .ok atoms) :
+    ∃ out, Pairs Fitted (out.map (·.2)) atoms ∧ Live.Selection fate.link
+      (fun f n => fate.options.gc = true → Live.Kept fate.link fate.options.lazy (fate.kept index) fate.keeps f n) out := by
+  unfold gather at ok
+  obtain ⟨as,sel,ok⟩ := bind_ok.mp ok
+  obtain ⟨bs,ad,ed⟩ := bind_ok.mp ok
+  obtain ⟨out,list,sound⟩ := Live.select_exact sel
+  have one : Pairs Fitted as.toList bs := mapM_pairs (fun _ _ => adapt_fitted) ad
+  have two : Pairs Fitted bs atoms := mapM_pairs (fun _ _ => edit_fitted) ed
+  exact ⟨out,by rw [← list]; exact one.all two,sound⟩
+
+/-- The image has a section for each one that collection keeps, in the same
+order, and nothing else from the inputs. -/
+theorem prepare_sections {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :
+    ∃ kept pinned out, Pairs Fitted (out.map (·.2)) x.plan.atoms.toList ∧
+      Live.Selection x.plan.link (fun f n => x.plan.options.gc = true → Live.Kept x.plan.link x.plan.options.lazy kept pinned f n) out ∧
+      ∀ k ∈ exported x.plan.options x.plan.link, k ∈ kept := by
+  obtain ⟨_,index,fate,atoms,_,_,_,two,a,b,c⟩ := prepare_steps ok
+  obtain ⟨out,pairs,sound⟩ := gather_sections two
+  refine ⟨fate.kept index,fate.keeps,out,by rw [c]; exact pairs,by rw [a,b]; exact sound,fun k hk => ?_⟩
+  rw [a,b] at hk
+  exact List.mem_append_right _ hk
+
+/-! ## Names -/
+
+/-- What the options and a script can do to a name after the files are chosen:
+give it a value of the layout, define it if it is one of `defs`, hide it, or do
+without a definition of one of those that `spare` allows. -/
+structure Changed (defs : List String) (spare : String → Prop) (g h : Global) : Prop where
+  name : h.name = g.name
+  owner : (h.owner = g.owner ∧ h.weak = g.weak) ∨ (∃ moves, h.owner = .layout moves) ∨ g.name ∈ defs
+  strong : h.strong = true → g.strong = true
+  lost : g.strong = true → h.strong = true ∨ spare g.name
+
+/-- The index finds rows with the name. -/
+def Resolved.Indexed (r : Resolved) : Prop :=
+  ∀ (n : String) (k : Nat), r.index[n]? = some k → ∃ g, r.globals[k]? = some g ∧ g.name = n
+
+structure Revised (defs : List String) (spare : String → Prop) (r t : Resolved) : Prop where
+  libraries : t.libraries = r.libraries
+  index : r.Indexed → t.Indexed
+  globals : ∀ (k : Nat) (h : Global), t.globals[k]? = some h →
+    (∃ g, r.globals[k]? = some g ∧ Changed defs spare g h) ∨ (h.name ∈ defs ∧ h.strong = false)
+
+theorem Changed.refl {defs : List String} {spare : String → Prop} (g : Global) : Changed defs spare g g :=
+  ⟨rfl,.inl ⟨rfl,rfl⟩,id,.inl⟩
+
+theorem Changed.trans {defs : List String} {spare : String → Prop} {a b c : Global} (x : Changed defs spare a b) (y : Changed defs spare b c) :
+    Changed defs spare a c := by
+  refine ⟨y.name.trans x.name,?_,x.strong ∘ y.strong,fun h => ?_⟩
+  · rcases y.owner with ⟨p,q⟩ | p | p
+    · rcases x.owner with ⟨u,v⟩ | ⟨m,u⟩ | u
+      · exact .inl ⟨p.trans u,q.trans v⟩
+      · exact .inr (.inl ⟨m,p.trans u⟩)
+      · exact .inr (.inr u)
+    · exact .inr (.inl p)
+    · exact .inr (.inr (x.name ▸ p))
+  · rcases x.lost h with h | h
+    · exact (y.lost h).imp id (x.name ▸ ·)
+    · exact .inr h
+
+theorem Revised.refl {defs : List String} {spare : String → Prop} (r : Resolved) : Revised defs spare r r :=
+  ⟨rfl,id,fun _ h e => .inl ⟨h,e,.refl h⟩⟩
+
+theorem Revised.trans {defs : List String} {spare : String → Prop} {a b c : Resolved} (x : Revised defs spare a b) (y : Revised defs spare b c) :
+    Revised defs spare a c := by
+  refine ⟨y.libraries.trans x.libraries,y.index ∘ x.index,fun k h e => ?_⟩
+  rcases y.globals k h e with ⟨g,eg,cg⟩ | new
+  · rcases x.globals k g eg with ⟨f,ef,cf⟩ | ⟨n,weak⟩
+    · exact .inl ⟨f,ef,cf.trans cg⟩
+    · exact .inr ⟨cg.name ▸ n,by
+        cases hs : h.strong with
+        | false => rfl
+        | true => rw [cg.strong hs] at weak; cases weak⟩
+  · exact .inr new
+
+namespace Resolved
+variable {defs : List String} {spare : String → Prop} {r t : Resolved}
+
+/-- A change to one row. -/
+theorem modify_revised (k : Nat) (f : Global → Global) (ok : ∀ g, r.globals[k]? = some g → Changed defs spare g (f g)) :
+    Revised defs spare r {r with globals := r.globals.modify k f} := by
+  refine ⟨rfl,fun exact_ n j hj => ?_,fun j h e => .inl ?_⟩
+  · obtain ⟨g,eg,name⟩ := exact_ n j hj
+    simp only [Array.getElem?_modify]
+    split
+    · rename_i eq; subst eq; exact ⟨_,by rw [eg]; rfl,(ok g eg).name.trans name⟩
+    · exact ⟨g,eg,name⟩
+  simp only [Array.getElem?_modify] at e
+  split at e
+  · rename_i eq; subst eq
+    obtain ⟨g,eg,rfl⟩ := Option.map_eq_some_iff.mp e
+    exact ⟨g,eg,ok g eg⟩
+  · exact ⟨h,e,.refl h⟩
+
+/-- A change to every row. -/
+theorem map_revised (f : Global → Global) (ok : ∀ g, Changed defs spare g (f g)) :
+    Revised defs spare r {r with globals := r.globals.map f} := by
+  refine ⟨rfl,fun exact_ n j hj => ?_,fun j h e => .inl ?_⟩
+  · obtain ⟨g,eg,name⟩ := exact_ n j hj
+    exact ⟨f g,by simp [eg],(ok g).name.trans name⟩
+  simp only [Array.getElem?_map] at e
+  obtain ⟨g,eg,rfl⟩ := Option.map_eq_some_iff.mp e
+  exact ⟨g,eg,ok g⟩
+
+theorem script_revised (r : Resolved) (s : Scripted.Source) (d : List String) : Revised defs spare r (r.script s d).1 := by
+  unfold script
+  simp only [Id.run_bind,Id.run_pure]
+  refine CoreLink.loop_run (P := fun _ (t : Resolved) => Revised defs spare r t) (.refl r) fun _ x _ t _ h => ?_
+  split
+  · exact ⟨_,rfl,h.trans (modify_revised _ _ fun g _ => ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩)⟩
+  · exact ⟨_,rfl,h⟩
+
+theorem reserve_changed (names : List String) (sections : HashSet String) (g : Global) : Changed defs spare g (reserve names sections g) := by
+  unfold reserve
+  dsimp only
+  split
+  · exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩
+  · exact .refl g
+
+theorem finish_revised (q : Request) (r : Resolved) : Revised defs spare r (q.finish r).1 := by
+  unfold Request.finish
+  dsimp only
+  cases q.source with
+  | none => exact map_revised _ fun g => reserve_changed _ _ g
+  | some s => exact (script_revised r s q.defined).trans (map_revised _ fun g => reserve_changed _ _ g)
+
+theorem numbered_revised {n : String} (listed : n ∈ defs) (exact_ : r.Indexed) :
+    Revised defs spare r (r.numbered n).1 ∧ ∃ g, (r.numbered n).1.globals[(r.numbered n).2]? = some g ∧ g.name = n := by
+  unfold numbered
+  split
+  · rename_i k h; exact ⟨.refl r,exact_ n k h⟩
+  · refine ⟨⟨rfl,fun _ m j hj => ?_,fun j h e => ?_⟩,{name := n},by simp,rfl⟩
+    · simp only [HashMap.getElem?_insert] at hj
+      split at hj
+      · rename_i e; cases hj; exact ⟨{name := n},by simp,by simpa using e⟩
+      · obtain ⟨g,eg,name⟩ := exact_ m j hj
+        have := (Array.getElem?_eq_some_iff.mp eg).1
+        exact ⟨g,by simp only [Array.getElem?_push]; rw [ite_eq_right (by omega)]; exact eg,name⟩
+    · simp only [Array.getElem?_push] at e
+      split at e
+      · cases e; exact .inr ⟨listed,rfl⟩
+      · exact .inl ⟨h,e,.refl h⟩
+
+theorem assign_revised {d : Definition} (listed : d.name ∈ defs) (exact_ : r.Indexed) (ok : r.assign d = .ok t) : Revised defs spare r t := by
+  obtain ⟨first,g,eg,name⟩ := numbered_revised (spare := spare) listed exact_
+  unfold assign at ok
+  dsimp only at ok
+  obtain ⟨⟨file,row⟩,_,ok⟩ := bind_ok.mp ok
+  dsimp only at ok
+  generalize r.numbered d.name = p at first eg ok
+  have change : ∀ (n : Nat) (u : Resolved), u.libraries = p.1.libraries → u.index = p.1.index →
+      u.globals = p.1.globals.modify p.2 (fun g => {g with owner := .regular file n, weak := false, regular := true}) → Revised defs spare p.1 u := by
+    intro n u a b c
+    have one := modify_revised (r := p.1) (defs := defs) (spare := spare) p.2
+      (fun g => {g with owner := .regular file n, weak := false, regular := true}) fun h eh => by
+        rw [eg] at eh; cases eh; exact ⟨rfl,.inr (.inr (name ▸ listed)),id,.inl⟩
+    refine ⟨a,fun e n k => ?_,fun k h e => ?_⟩
+    · rw [b,c]; exact one.index e n k
+    · rw [c] at e; exact one.globals k h e
+  cases ok
+  have same : (p.1.housed file).libraries = p.1.libraries ∧ (p.1.housed file).index = p.1.index ∧ (p.1.housed file).globals = p.1.globals := by
+    unfold housed; split <;> exact ⟨rfl,rfl,rfl⟩
+  exact first.trans (change ((p.1.housed file).files[file]!).symbols.size _ same.1 same.2.1 (by rw [← same.2.2]; rfl))
+
+theorem adjust_revised {o : Options} (listed : ∀ d ∈ o.definitions, d.name ∈ defs)
+    (spares : ∀ n, o.tolerant = true ∨ n ∈ o.ignored → spare n) (exact_ : r.Indexed) (ok : r.adjust o = .ok t) : Revised defs spare r t := by
+  unfold adjust at ok
+  obtain ⟨u,all,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  cases ok
+  have first : ∀ (ds : List Definition) (r : Resolved), r.Indexed → (∀ d ∈ ds, d.name ∈ defs) → ds.foldlM assign r = .ok u → Revised defs spare r u := by
+    intro ds
+    induction ds with
+    | nil => intro r _ _ ok; cases ok; exact .refl _
+    | cons d ds ih =>
+      intro r exact_ listed ok
+      rw [List.foldlM_cons] at ok
+      obtain ⟨v,one,ok⟩ := bind_ok.mp ok
+      have head := assign_revised (spare := spare) (listed d List.mem_cons_self) exact_ one
+      exact head.trans (ih v (head.index exact_) (fun e h => listed e (List.mem_cons_of_mem _ h)) ok)
+  refine (first _ r exact_ listed all).trans (map_revised _ fun g => ?_)
+  split
+  · rename_i c
+    simp only [Bool.and_eq_true,Bool.or_eq_true,List.contains_iff_mem] at c
+    exact ⟨rfl,.inl ⟨rfl,rfl⟩,(by simp),fun _ => .inr (spares _ c.2)⟩
+  · exact .refl g
+
+theorem localize_revised {o : Options} (ok : r.localize o = .ok t) : Revised defs spare r t := by
+  unfold localize at ok
+  dsimp only at ok
+  split at ok
+  · cases ok; exact .refl r
+  have last : ∀ (f : Global → Global), (∀ g, ∃ v, f g = {g with visibility := v}) → Revised defs spare r {r with globals := r.globals.map f} :=
+    fun f h => map_revised f fun g => by obtain ⟨v,e⟩ := h g; rw [e]; exact ⟨rfl,.inl ⟨rfl,rfl⟩,id,.inl⟩
+  have rows : ∀ g : Global, ∀ (a b : Bool) (v : Nat), ∃ w, (if a then g else if b then {g with visibility := v} else g) = {g with visibility := w} := by
+    intro g a b v
+    cases a <;> cases b <;> first | exact ⟨_,rfl⟩
+  split at ok
+  · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact last _ fun g => rows g _ _ _
+  · cases ok
+    exact last _ fun g => rows g _ _ _
+
+end Resolved
+
+/-! ## Storage for tentative definitions -/
+
+/-- The new file of `allocate`: a section and a symbol for each name `k` that
+only has tentative definitions. -/
+structure Stored (r t : Resolved) : Prop where
+  libraries : t.libraries = r.libraries
+  outside : t.outside = r.outside
+  files : ∀ f < r.files.size, t.files[f]? = r.files[f]?
+  size : t.globals.size = r.globals.size
+  data : ∀ x, t.files[r.files.size]? = some x → ∀ c ∈ x.sections, c.code = false
+  same : ∀ (k : Nat) (g : Global), r.globals[k]? = some g → (∀ n a, g.owner ≠ .common n a) → t.globals[k]? = some g
+  own : ∀ (k : Nat) (g : Global) (n a : Nat), r.globals[k]? = some g → g.owner = .common n a → ∃ i,
+    t.globals[k]? = some {g with owner := .regular r.files.size i} ∧
+    ((t.files[r.files.size]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
+    ∃ owner, (t.files[r.files.size]!).sections[i]? = some ⟨i,".bss",8,3,a,n,0,owner,.empty,#[]⟩
+
+namespace Linkage
+
+private structure Building (r : Resolved) (j : Nat) (ss : Array Contribution) (ys : Array InputSymbol) (gs : Array Global) : Prop where
+  sizes : ss.size = ys.size ∧ 1 ≤ ss.size ∧ gs.size = r.globals.size
+  data : ∀ c ∈ ss, c.code = false
+  rest : ∀ k, j ≤ k → gs[k]? = r.globals[k]?
+  same : ∀ (k : Nat) (g : Global), r.globals[k]? = some g → (∀ n a, g.owner ≠ .common n a) → gs[k]? = some g
+  own : ∀ (k : Nat) (g : Global) (n a : Nat), k < j → r.globals[k]? = some g → g.owner = .common n a → ∃ i, 1 ≤ i ∧
+    gs[k]? = some {g with owner := .regular r.files.size i} ∧ ys[i]? = some ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
+    ∃ owner, ss[i]? = some ⟨i,".bss",8,3,a,n,0,owner,.empty,#[]⟩
+
+theorem allocate_stored (r : Resolved) : Stored r (allocate r) := by
+  unfold allocate
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size,Id.run_bind,Nat.sub_zero,Nat.add_sub_cancel,Nat.div_one]
+  generalize hp : (forIn (m := Id) (List.range' 0 r.globals.size) _ _).run = p
+  have built : Building r r.globals.size p.1 p.2.1 p.2.2.2 := by
+    suffices h : Building r (List.range' 0 r.globals.size).length p.1 p.2.1 p.2.2.2 by simpa using h
+    rw [← hp]
+    apply CoreLink.loop_run (P := fun is (p : Array Contribution × Array InputSymbol × Array (Option Nat) × Array Global) =>
+        Building r is.length p.1 p.2.1 p.2.2.2)
+    · exact ⟨⟨rfl,by simp,rfl⟩,by simp [Contribution.code],fun _ _ => rfl,fun _ _ h _ => h,fun _ _ _ _ h => by simp at h⟩
+    intro before k after p split ⟨sizes,data,rest,same,own⟩
+    have here : k = before.length := by
+      have lt : before.length < r.globals.size := by
+        have := congrArg List.length split
+        simp only [List.length_range',List.length_append,List.length_cons] at this
+        omega
+      have at_ : (List.range' 0 r.globals.size)[before.length]? = some k := by simp [split]
+      rw [List.getElem?_range' lt] at at_
+      simp only [Option.some.injEq] at at_
+      omega
+    subst here
+    have inside : before.length < r.globals.size := by
+      have := congrArg List.length split
+      simp only [List.length_range',List.length_append,List.length_cons] at this
+      omega
+    have row : r.globals[before.length]? = some r.globals[before.length]! := by simp [getElem!_pos,inside]
+    cases ho : (r.globals[before.length]!).owner with
+    | common n a =>
+      refine ⟨_,rfl,?_⟩
+      rw [List.length_append,List.length_singleton]
+      refine ⟨⟨by simp [sizes.1],by simp,by simp [sizes.2.2]⟩,fun c hc => (Array.mem_push.mp hc).elim (data c) (fun e => by rw [e]; simp [Contribution.code]),fun k lt => ?_,fun k g hk no => ?_,fun k g n' a' lt hk eq => ?_⟩
+      · simp only [Array.getElem?_modify]
+        rw [ite_eq_right (by omega)]; exact rest k (by omega)
+      · simp only [Array.getElem?_modify]
+        rw [ite_eq_right (fun e => by subst e; rw [row] at hk; cases hk; exact no _ _ ho)]; exact same k g hk no
+      · by_cases last : k = before.length
+        · subst last
+          rw [row] at hk; cases hk
+          rw [ho] at eq; cases eq
+          refine ⟨p.1.size,sizes.2.1,?_,?_,r.files.findIdx (fun f => f.symbols.any fun s =>
+            s.location == .common && s.size == n && s.name == (r.globals[before.length]!).name),?_⟩
+          · simp only [Array.getElem?_modify,ite_true,rest _ (Nat.le_refl _)]
+            rw [row]; rfl
+          · simp only [sizes.1]; simp
+          · simp only [Array.getElem?_push,ite_true]
+        · obtain ⟨i,pos,x,y,w,z⟩ := own k g n' a' (by omega) hk eq
+          have l1 := (Array.getElem?_eq_some_iff.mp y).1
+          have l2 := (Array.getElem?_eq_some_iff.mp z).1
+          refine ⟨i,pos,?_,?_,w,?_⟩
+          · simp only [Array.getElem?_modify]; rw [ite_eq_right (by omega)]; exact x
+          · simp only [Array.getElem?_push]; rw [ite_eq_right (by omega)]; exact y
+          · simp only [Array.getElem?_push]; rw [ite_eq_right (by omega)]; exact z
+    | _ =>
+      refine ⟨p,rfl,?_⟩
+      rw [List.length_append,List.length_singleton]
+      refine ⟨sizes,data,fun k lt => rest k (by omega),same,fun k g n' a' lt hk eq => ?_⟩
+      by_cases last : k = before.length
+      · subst last; rw [row] at hk; cases hk; rw [ho] at eq; cases eq
+      · exact own k g n' a' (by omega) hk eq
+  clear hp
+  obtain ⟨sizes,data,_,same,own⟩ := built
+  have lt : ∀ {k : Nat} {g : Global}, r.globals[k]? = some g → k < r.globals.size := fun h => (Array.getElem?_eq_some_iff.mp h).1
+  split
+  · rename_i one
+    simp only [beq_iff_eq] at one
+    refine ⟨rfl,rfl,fun _ _ => rfl,rfl,fun x hx => by simp at hx,fun _ _ h _ => h,fun k g n a h eq => ?_⟩
+    obtain ⟨i,pos,_,_,w,z⟩ := own k g n a (lt h) h eq
+    have := (Array.getElem?_eq_some_iff.mp z).1
+    omega
+  · refine ⟨rfl,rfl,fun f h => ?_,sizes.2.2,fun x hx => by
+        change (r.files.push _)[r.files.size]? = some x at hx
+        rw [Array.getElem?_push,ite_eq_left rfl] at hx; cases hx; exact data,same,fun k g n a h eq => ?_⟩
+    · change (r.files.push _)[f]? = _
+      rw [Array.getElem?_push,ite_eq_right (by omega)]
+    · obtain ⟨i,_,x,y,w,z⟩ := own k g n a (lt h) h eq
+      refine ⟨i,x,?_,w,?_⟩
+      · change ((r.files.push _)[r.files.size]!).symbols[i]! = _
+        rw [getElem!_def] ; simp [y]
+      · change ((r.files.push _)[r.files.size]!).sections[i]? = _
+        simpa using z
+
+theorem make_source (r : Resolved) : (make r).source = allocate r := rfl
+
+end Linkage
+
+/-! ## The rest of the way -/
+
+/-- The names and libraries stay, and so does each file without code. -/
+structure Carried (r t : Resolved) : Prop where
+  libraries : t.libraries = r.libraries
+  outside : t.outside = r.outside
+  globals : t.globals = r.globals
+  files : ∀ (f : Nat) (x : ObjectFile), r.files[f]? = some x → (∀ c ∈ x.sections, c.code = false) →
+    ∃ y, t.files[f]? = some y ∧ y.sections = x.sections ∧ y.symbols = x.symbols
+
+theorem Carried.refl (r : Resolved) : Carried r r := ⟨rfl,rfl,rfl,fun _ x h _ => ⟨x,h,rfl,rfl⟩⟩
+
+theorem Carried.trans {a b c : Resolved} (x : Carried a b) (y : Carried b c) : Carried a c := by
+  refine ⟨y.libraries.trans x.libraries,y.outside.trans x.outside,y.globals.trans x.globals,fun f z h data => ?_⟩
+  obtain ⟨u,hu,s1,s2⟩ := x.files f z h data
+  obtain ⟨v,hv,t1,t2⟩ := y.files f u hu (by rw [s1]; exact data)
+  exact ⟨v,hv,t1.trans s1,t2.trans s2⟩
+
+namespace Thunk
+
+private theorem file_quiet (p : Plan) (near : Bool) (f : Nat) (data : ∀ c ∈ (p.link.source.files[f]!).sections, c.code = false) :
+    (file p near f).2 = 0 := by
+  unfold file
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size,Id.run_bind,Id.run_pure]
+  generalize hp : (forIn (m := Id) (List.range' 0 _) _ _).run = r
+  suffices h : r.2.2.1 = (p.link.source.files[f]!).symbols by simp [h]
+  rw [← hp]
+  apply CoreLink.loop_run (P := fun _ (r : Array Contribution × Array Contribution × Array InputSymbol × _) => r.2.2.1 = (p.link.source.files[f]!).symbols)
+  · rfl
+  · intro before i after r split h
+    have lt : i < (p.link.source.files[f]!).sections.size := by
+      have : i ∈ List.range' 0 (((p.link.source.files[f]!).sections.size-0+1-1)/1) := by rw [split]; simp
+      simpa using this
+    have quiet : ((p.link.source.files[f]!).sections[i]!).code = false := data _ (by rw [getElem!_pos _ i lt]; exact Array.getElem_mem lt)
+    exact ⟨r,by simp [quiet],h⟩
+
+/-- Extra code goes behind the code that needs it. -/
+theorem add_carried (o : Options) (l : Linkage) (free : ∀ (k : Nat) (g : Global), l.source.globals[k]? = some g → ∀ n a, g.owner ≠ .common n a) :
+    Carried l.source (add o l).source := by
+  have again : ∀ r : Resolved, r.globals = l.source.globals → Carried r (Linkage.make r).source := by
+    intro r eq
+    have h := Linkage.allocate_stored r
+    refine ⟨h.libraries,h.outside,?_,fun f x hx _ => ⟨x,?_,rfl,rfl⟩⟩
+    · apply Array.ext_getElem?
+      intro k
+      rw [Linkage.make_source]
+      cases hk : r.globals[k]? with
+      | some g => exact h.same k g hk (free k g (eq ▸ hk))
+      | none =>
+        have := Array.getElem?_eq_none_iff.mp hk
+        exact Array.getElem?_eq_none (by rw [h.size]; exact this)
+    · rw [Linkage.make_source,h.files f (Array.getElem?_eq_some_iff.mp hx).1]; exact hx
+  unfold add
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range']
+  split
+  · exact .refl _
+  split
+  · exact .refl _
+  have loop := CoreLink.loop_run (P := fun _ (r : Resolved) => Carried l.source r) (xs := List.range' 0 [0:l.source.files.size].size) (b := l.source)
+    (f := fun f r => if ((file {options := o, link := l, atoms := #[]} (compact o l.source) f).2 != 0) = true then
+        pure (ForInStep.yield {r with
+          files := r.files.set! f (file {options := o, link := l, atoms := #[]} (compact o l.source) f).1
+          names := r.names.modify f (· ++ Array.replicate (file {options := o, link := l, atoms := #[]} (compact o l.source) f).2 none)})
+      else pure (ForInStep.yield r)) (.refl _) (by
+    intro _ f _ r _ h
+    by_cases more : ((file {options := o, link := l, atoms := #[]} (compact o l.source) f).2 != 0) = true
+    · refine ⟨{r with
+          files := r.files.set! f (file {options := o, link := l, atoms := #[]} (compact o l.source) f).1
+          names := r.names.modify f (· ++ Array.replicate (file {options := o, link := l, atoms := #[]} (compact o l.source) f).2 none)},
+        by rw [ite_eq_left more]; rfl,h.libraries,h.outside,h.globals,fun g x hx data => ?_⟩
+      obtain ⟨y,hy,a,b⟩ := h.files g x hx data
+      by_cases same : f = g
+      · subst same
+        have quiet := file_quiet {options := o, link := l, atoms := #[]} (compact o l.source) f (by
+          rw [show l.source.files[f]! = x by simp [getElem!_def,hx]]; exact data)
+        rw [quiet] at more
+        simp at more
+      · exact ⟨y,by simp only [Array.set!_eq_setIfInBounds]; rw [Array.getElem?_setIfInBounds_ne same]; exact hy,a,b⟩
+    · exact ⟨r,by rw [ite_eq_right more]; rfl,h⟩)
+  exact loop.trans (again _ loop.globals)
+
+end Thunk
+
+theorem Fate.make_carried (o : Options) (l : Linkage) : Carried l.source (Fate.make o l).link.source := by
+  unfold Fate.make
+  cases o.script with
+  | none => exact .refl _
+  | some s =>
+    simp only [Std.Legacy.Range.forIn_eq_forIn_range',Id.run_bind]
+    generalize hr : (forIn (m := Id) (List.range' 0 _) l.source _).run = r
+    have h : Carried l.source r := by
+      rw [← hr]
+      apply CoreLink.loop_run (P := fun _ (r : Resolved) => Carried l.source r) (.refl _)
+      intro _ f _ r _ h
+      exact ⟨_,rfl,h.libraries,h.outside,h.globals,h.files⟩
+    split
+    · refine h.trans ⟨rfl,rfl,rfl,fun f x hx _ => ⟨{x with features := 0, markers := []},?_,rfl,rfl⟩⟩
+      simp [hx]
+    · exact h
+
+/-- Whether an option lets the link do without a definition of the name. -/
+def Options.spares (o : Options) (n : String) : Prop := o.tolerant = true ∨ n ∈ o.ignored
+
+/-- What the search says about a name, in the finished link. -/
+structure Settled (o : Options) (c : Choosing) (log : List Note) (t : Resolved) (g : Global) : Prop where
+  /-- Its owner is the one that won, with storage for a tentative definition,
+  unless the layout or an option gives it a value. -/
+  owner : ((g.owner,g.weak) = c.owner g.name ∧ ∀ n a, g.owner ≠ .common n a) ∨
+    (∃ n a f i, (c.owner g.name).1 = .common n a ∧ g.owner = .regular f i ∧
+      ((t.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
+      ∃ first, (t.files[f]!).sections[i]? = some ⟨i,".bss",8,3,a,n,0,first,.empty,#[]⟩) ∨
+    (∃ moves, g.owner = .layout moves) ∨ g.name ∈ o.definitions.map (·.name)
+  /-- It is needed only if an object or the command says so. -/
+  strong : g.strong = true → ∃ n ∈ log, n.name = g.name ∧ n.strong = true
+  /-- And if one says so, unless an option allows the name to be missing or defines it. -/
+  needed : (∃ n ∈ log, n.name = g.name ∧ n.strong = true) → g.strong = true ∨ o.spares g.name ∨ g.name ∈ o.definitions.map (·.name)
+
+theorem Request.collect_noted (q : Request) (c : Choosing) :
+    ∃ log, Resolved.Noted c (q.collect c) log ∧
+      ∀ n : Note, n.strong = true → (n ∈ log ↔ n ∈ Resolved.notes c q.wanted) := by
+  have fold : ∀ (ns : List String) (r : Resolved) (log : List Note), Resolved.Noted c r log →
+      ∃ log', Resolved.Noted c (ns.foldl (fun r n => (r.intern c n id).1) r) log' ∧ ∀ n : Note, n.strong = true → (n ∈ log' ↔ n ∈ log) := by
+    intro ns
+    induction ns with
+    | nil => intro r log h; exact ⟨log,h,fun _ _ => Iff.rfl⟩
+    | cons m ns ih =>
+      intro r log h
+      have same : (id : Global → Global) = Note.apply {name := m} := by
+        funext g
+        cases g
+        simp [Note.apply,strict]
+      have next := (Resolved.intern_noted h {name := m}).1
+      simp only [Resolved.note,← same] at next
+      obtain ⟨log',h',marks⟩ := ih _ _ next
+      refine ⟨log',h',fun n strong => (marks n strong).trans ?_⟩
+      rw [List.mem_append,List.mem_singleton]
+      exact ⟨fun a => a.elim id fun e => by rw [e] at strong; simp at strong,.inl⟩
+  obtain ⟨log,h,marks⟩ := fold q.assigned _ _ (Resolved.collect_noted c q.wanted).1
+  obtain ⟨log',h',more⟩ := fold (Resolved.longest _) _ _ h
+  exact ⟨log',h',fun n strong => (more n strong).trans (marks n strong)⟩
+
+/-- The inputs among which the search chose. In LLD's order, groups do not matter
+and only the --as-needed libraries that some object needs take part. -/
+def Searched (o : Options) (inputs files : List Input) : Prop :=
+  if o.lazy then files.Sublist (((supplied o inputs).flatMap Lazy.flatten).map fun | .shared lib _ => .shared lib false | x => x)
+  else files = supplied o inputs
+
+theorem resolve_chooses {o : Options} {inputs : List Input} {out : Resolved × Option Scripted.Source}
+    (ok : resolve o (supplied o inputs) = .ok out) :
+    ∃ files c es, Searched o inputs files ∧ (request o).Chooses files c es ∧ out = (request o).finish ((request o).collect c) := by
+  unfold resolve at ok
+  unfold Searched
+  split at ok
+  · rename_i l
+    obtain ⟨files,c,es,sub,h,eq⟩ := Lazy.run_chooses ok
+    exact ⟨files,c,es,by rw [ite_eq_left l]; exact sub,h,eq⟩
+  · rename_i l
+    obtain ⟨c,es,h,eq,_⟩ := Resolved.run_chooses ok
+    exact ⟨_,c,es,by rw [ite_eq_right l],h,eq⟩
+
+theorem Resolved.localize_same {r t : Resolved} {o : Options} (ok : r.localize o = .ok t) : t.files = r.files ∧ t.outside = r.outside := by
+  unfold localize at ok
+  dsimp only at ok
+  split at ok
+  · cases ok; exact ⟨rfl,rfl⟩
+  · split at ok
+    · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+      cases ok; exact ⟨rfl,rfl⟩
+    · cases ok; exact ⟨rfl,rfl⟩
+
+/-- The files, libraries and names of a finished link, in terms of the search
+in GNU ld's or LLD's order. -/
+theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {index : HashMap String Nat} (ok : settleNames o inputs = .ok (fate,index)) :
+    ∃ files c es log, Searched o inputs files ∧ (request o).Chooses files c es ∧
+      (fate.link.source.libraries = c.libraries ∧ ∃ r : Resolved, r.libraries = c.libraries ∧ fate.link.source.outside = r.around o.lazy inputs) ∧
+      (∀ n : Note, n.strong = true → (n ∈ log ↔ n ∈ Resolved.notes c (request o).wanted)) ∧
+      ∀ (k : Nat) (g : Global), fate.link.source.globals[k]? = some g → Settled o c log fate.link.source g := by
+  unfold settleNames at ok
+  obtain ⟨⟨r,script⟩,chosen,ok⟩ := bind_ok.mp ok
+  obtain ⟨files,c,es,searched,h,eq⟩ := resolve_chooses chosen
+  dsimp only at ok
+  obtain ⟨r1,one,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  obtain ⟨r2,two,ok⟩ := bind_ok.mp ok
+  cases ok
+  obtain ⟨log,noted,marks⟩ := (request o).collect_noted c
+  let defs := o.definitions.map (·.name)
+  have r0 : Revised defs o.spares ((request o).collect c) r := by
+    have := Resolved.finish_revised (defs := defs) (spare := o.spares) (request o) ((request o).collect c)
+    rwa [← eq] at this
+  have exact_ : ((request o).collect c).Indexed := fun n k hk => (noted.index n k).mp hk
+  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
+  have a2 : Revised defs o.spares r1 r2 := by
+    have := Resolved.localize_revised (defs := defs) (spare := o.spares) two
+    exact ⟨this.libraries,this.index,this.globals⟩
+  have all := (r0.trans a1).trans a2
+  have store := Linkage.allocate_stored r2
+  have free : ∀ (k : Nat) (g : Global), (Linkage.allocate r2).globals[k]? = some g → ∀ n a, g.owner ≠ .common n a := by
+    intro k g hk n a eq
+    have lt : k < r2.globals.size := by rw [← store.size]; exact (Array.getElem?_eq_some_iff.mp hk).1
+    have hr : r2.globals[k]? = some r2.globals[k] := by simp [lt]
+    by_cases com : ∃ n a, (r2.globals[k]).owner = .common n a
+    · obtain ⟨n',a',e⟩ := com
+      obtain ⟨i,x,_⟩ := store.own k _ n' a' hr e
+      rw [hk] at x; cases x; cases eq
+    · have := store.same k _ hr fun n a e => com ⟨n,a,e⟩
+      rw [hk] at this; cases this; exact com ⟨n,a,eq⟩
+  have carried := (Thunk.add_carried {o with script} (Linkage.make r2) free).trans (Fate.make_carried {o with script} _)
+  refine ⟨files,c,es,log,searched,h,?_,marks,fun k g hg => ?_⟩
+  · exact ⟨by rw [carried.libraries,Linkage.make_source,store.libraries,all.libraries,noted.same.2.2.1],r1,
+      by rw [(r0.trans a1).libraries,noted.same.2.2.1],
+      by rw [carried.outside,Linkage.make_source,store.outside,(Resolved.localize_same two).2]; rfl⟩
+  rw [carried.globals,Linkage.make_source] at hg
+  have lt : k < r2.globals.size := by rw [← store.size]; exact (Array.getElem?_eq_some_iff.mp hg).1
+  have hr : r2.globals[k]? = some r2.globals[k] := by simp [lt]
+  generalize r2.globals[k] = p at hr
+  -- What the row says before it gets storage.
+  have before : p.name = g.name ∧ p.strong = g.strong ∧ (((g.owner = p.owner ∧ g.weak = p.weak) ∧ ∀ n a, p.owner ≠ .common n a) ∨
+      ∃ n a f i, p.owner = .common n a ∧ g.owner = .regular f i ∧
+        (((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
+        ∃ first, (((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[f]!).sections[i]?) =
+          some ⟨i,".bss",8,3,a,n,0,first,.empty,#[]⟩) := by
+    by_cases com : ∃ n a, p.owner = .common n a
+    · obtain ⟨n,a,e⟩ := com
+      obtain ⟨i,x,y,first,z⟩ := store.own k p n a hr e
+      rw [hg] at x; cases x
+      refine ⟨rfl,rfl,.inr ⟨n,a,_,i,e,rfl,?_⟩⟩
+      have some_ : ∃ x, (Linkage.allocate r2).files[r2.files.size]? = some x := by
+        cases hx : (Linkage.allocate r2).files[r2.files.size]? with
+        | some x => exact ⟨x,rfl⟩
+        | none =>
+          rw [show (Linkage.allocate r2).files[r2.files.size]! = default by simp [getElem!_def,hx]] at z
+          exact absurd (Array.getElem?_eq_some_iff.mp z).1 (Nat.not_lt_zero _)
+      obtain ⟨x,hx⟩ := some_
+      rw [show (Linkage.allocate r2).files[r2.files.size]! = x by simp [getElem!_def,hx]] at y z
+      obtain ⟨w,hw,s1,s2⟩ := carried.files _ x hx (store.data x hx)
+      rw [show ((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[r2.files.size]!) = w by
+        simp [getElem!_def,hw],s1,s2]
+      exact ⟨y,first,z⟩
+    · have := store.same k p hr fun n a e => com ⟨n,a,e⟩
+      rw [hg] at this; cases this
+      exact ⟨rfl,rfl,.inl ⟨⟨rfl,rfl⟩,fun n a e => com ⟨n,a,e⟩⟩⟩
+  obtain ⟨name,strong,own⟩ := before
+  rcases all.globals k p hr with ⟨b,hb,ch⟩ | ⟨new,weak⟩
+  · obtain ⟨m1,m2,_,_⟩ := noted.marks hb
+    have bn : b.name = g.name := ch.name.symm.trans name
+    rw [bn] at m1 m2
+    refine ⟨?_,fun s => m2.mp (ch.strong (strong ▸ s)),fun s => ?_⟩
+    · rcases ch.owner with ⟨x,y⟩ | ⟨m,x⟩ | x
+      · rcases own with ⟨⟨eo,ew⟩,no⟩ | ⟨n,a,f,i,u,v,w⟩
+        · exact .inl ⟨by rw [eo,ew,x,y]; exact m1,fun n a e => no n a (eo ▸ e)⟩
+        · refine .inr (.inl ⟨n,a,f,i,?_,v,w⟩)
+          rw [← m1,← x]; exact u
+      · rcases own with ⟨⟨eo,_⟩,_⟩ | ⟨n,a,f,i,u,_⟩
+        · exact .inr (.inr (.inl ⟨m,eo.trans x⟩))
+        · rw [x] at u; cases u
+      · exact .inr (.inr (.inr (bn ▸ x)))
+    · rcases ch.lost (m2.mpr s) with t | t
+      · exact .inl (strong ▸ t)
+      · exact .inr (.inl (bn ▸ t))
+  · rw [name] at new
+    rw [strong] at weak
+    exact ⟨.inr (.inr (.inr new)),fun s => (by rw [weak] at s; cases s),fun _ => .inr (.inr new)⟩
+
+end SystemLink

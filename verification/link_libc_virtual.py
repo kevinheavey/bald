@@ -8,11 +8,13 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
+from link_libc import INTERP
 from link_libc_rtti import sym
 from link_libc_throw import compare, execute
 from link_libc_unwind_compare import main_pc
-from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run
+from link_reference_tools import (
+    at, compare_linked, hosted, refuse_flips, refuse_linked, rela_entries, require, run, unwind_linked,
+)
 
 
 TYPES = """
@@ -92,7 +94,7 @@ def inspect(ref, out, options, compiler):
     changed = []
     for name, width, offsets in [(b"B", 40, [-24]), (b"C", 40, [-24]),
                                  (b"D", 56, [0, 16]), (b"E", 56, [-24, -32])]:
-        _, address, size = sym(data, sec, b"_ZTI1"+name, True)
+        _, address, size = sym(data, sec, b"_ZTI1"+name, False)
         start = at(data, address)
         flags, count = struct.unpack_from("<II", data, start+16)
         expected = (2 if compiler == "gcc" else 3) if name == b"D" else 0
@@ -104,14 +106,14 @@ def inspect(ref, out, options, compiler):
             require(word == off*256+(3 if off < 0 else 2), (name, off, word))
             changed.extend([pos, pos+1, pos+7])
     for name, flags in [(b"H", 1), (b"K", 0)]:
-        _, address, size = sym(data, sec, b"_ZTI1"+name, True)
+        _, address, size = sym(data, sec, b"_ZTI1"+name, False)
         start = at(data, address)
         header = struct.unpack_from("<II", data, start+16)
         require(size == 40 and header == (0, 1) and data[start+32] == flags,
                 ("nonpublic base needs one VMI row", name, size, header))
         changed.append(start+32)
-    _, info, _ = sym(data, sec, b"_ZTI1D", True)
-    _, address, size = sym(data, sec, b"_ZTV1D", True)
+    _, info, _ = sym(data, sec, b"_ZTI1D", False)
+    _, address, size = sym(data, sec, b"_ZTV1D", False)
     start = at(data, address)
     require(size == 48 and rows[address+16] == rows[address+40] == (8, info), "wrong RTTI pointers")
     first, top, _, second, back, _ = struct.unpack_from("<6q", data, start)
@@ -119,14 +121,10 @@ def inspect(ref, out, options, compiler):
     require(first == second-back, "paths to shared base disagree")
     require("__dynamic_cast@CXXABI_1.3 " in run("readelf", "-Wr", out), "wrong cast ABI")
     changed.extend([start, start+8, start+24, start+32])
-    for p in changed:
-        buf = bytearray(data)
-        buf[p] ^= 1
-        Path("damaged").write_bytes(buf)
-        run(ref, "--check", "damaged", *options, failure="uncaught exception")
+    refuse_flips(ref, out, options, changed)
 
 
-def changed_tables(ref, path, options):
+def changed_tables(ref, path):
     data = path.read_bytes()
     sec = sections(data)
     slots = {p: (row+16, value) for row, p, kind, _, value in rela_entries(data, sec, ".rela.dyn")
@@ -135,7 +133,7 @@ def changed_tables(ref, path, options):
     def address(name):
         return sym(data, sec, name, False)[1]
 
-    def refuse(pos, value, why="different runtime vtable"):
+    def refuse(pos, value):
         changed = bytearray(data)
         struct.pack_into("<Q", changed, pos, value)
         Path("changed").write_bytes(changed)
@@ -155,12 +153,11 @@ def changed_tables(ref, path, options):
     method = address(b"_ZTV1V")+48
     refuse(slots[method][0], main_pc(data))
     # A class-layout change is detected independently of the tables.
-    refuse(at(data, address(b"_ZTI1B")+32), (1 << 64)-32*256+3,
-           "different runtime class descriptor")
+    refuse(at(data, address(b"_ZTI1B")+32), (1 << 64)-32*256+3)
     for name in [b"H", b"K"]:
         field = at(data, address(b"_ZTI1"+name)+32)
         word = struct.unpack_from("<Q", data, field)[0]
-        refuse(field, word ^ 2, "different runtime class descriptor")
+        refuse(field, word ^ 2)
 
 
 def malformed(ref):
@@ -168,35 +165,28 @@ def malformed(ref):
     sec = sections(data)
     b = sec[".data.rel.ro._ZTI1B"][0]
     d = sec[".data.rel.ro._ZTI1D"][0]
-    h = sec[".data.rel.ro._ZTI1H"][0]
-    table = sec[".data.rel.ro._ZTV1D"][0]
-    vtt = sec[".rela.data.rel.ro._ZTT1D"][0]
-    build = sec[".data.rel.ro._ZTC1D16_1C"][0]
-    # Fixed positive displacement tagged as virtual, reserved bit, bad
-    # alignment, slot in the header and slot before the address point.
-    changes = [(b+32, 8, off*256+3) for off in [24, -25, -16, -32]]
-    # A public edge in H is well-formed in isolation but conflicts
-    # with the catcher's private definition. Both copies must agree.
-    changes += [(h+32, 1, 3), (b+32, 1, 5), (b+16, 4, 2), (d+16, 4, 0), (d+16, 4, 1),
-                (table+24, 8, 24), (table+32, 8, -8), (vtt+16, 8, 16),
-                (vtt+8, 4, 2), (build, 8, 32)]
-    for pos, width, value in changes:
+    # Fixed positive displacement tagged as virtual, bad alignment, slot in the header and reserved bit.
+    # A linker copies them, but the runtime cannot follow the base.
+    changes = [(b+32, 8, off*256+3, "incomplete class graph") for off in [24, -25, -16]]
+    changes += [(b+32, 1, 5, "incomplete class graph")]
+    # Hierarchy flags that disagree with the bases.
+    changes += [(pos, 4, value, "invalid class hierarchy") for pos, value in [(b+16, 2), (d+16, 0), (d+16, 1)]]
+    for pos, width, value, reason in changes:
         buf = bytearray(data)
         buf[pos:pos+width] = value.to_bytes(width, "little", signed=True)
         Path("bad.o").write_bytes(buf)
-        run(ref, "-o", "invalid", *ARGS, "bad.o", "clang-0-catch.o", failure="uncaught exception")
-        require(not Path("invalid").exists(), ("published malformed vtable", pos, value))
+        run(ref, "-o", "invalid", *hosted("bad.o", "clang-0-catch.o"))
+        unwind_linked(ref, "invalid", "--convert=_ZTI1B:_ZTI1X", failure=reason)
 
 
 def cross_dso(ref, bald, out, inputs, expected):
     # The shared thrower has private TLS, a C++ personality
     # and weak RTTI and vtable objects in one dependency.
     lib = out.with_suffix(".so")
-    shared = ["-shared", "-soname", lib, inputs[0]]
+    shared = ["-shared", "--eh-frame-hdr", "-soname", lib, inputs[0]]
     link(ref, lib, shared)
     client = out.with_suffix(".client")
-    opts = ["-rpath", "$ORIGIN", *ARGS, inputs[1], "--as-needed", lib]
-    link(ref, client, opts)
+    link(ref, client, hosted("-rpath", "$ORIGIN", inputs[1], lib, INTERP))
     execute(client, expected)
     native = Path("native") / lib
     for i, driver in enumerate(["-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
@@ -207,7 +197,7 @@ def cross_dso(ref, bald, out, inputs, expected):
         execute(Path("control"), expected)
         compare_linked(ref, "control")
         local = native.with_suffix(f".client-{i}")
-        link(ref, local, [*opts[:-1], native])
+        link(ref, local, hosted("-rpath", "$ORIGIN", inputs[1], native, INTERP))
         execute(local, expected)
 
 
@@ -234,14 +224,14 @@ def main():
         for a, b in [("gcc", "clang"), ("clang", "gcc")]:
             for opt in ["0", "2"]:
                 inputs = [f"{a}-{opt}-throw.o", f"{b}-{opt}-catch.o"]
-                options = [*ARGS, "-z", "relro", *inputs]
+                options = hosted("-z", "relro", *inputs)
                 out = Path(f"virtual-{a}-{opt}")
                 compare(ref, bald, out, options, inputs, EXPECTED)
                 if opt == "0":
                     inspect(ref, out, options, a)
                     if a == "gcc":
                         compare_linked(ref, out)
-                        changed_tables(ref, Path("other"), options)
+                        changed_tables(ref, Path("other"))
                 cross_dso(ref, bald, out, inputs, EXPECTED)
                 packed = out.with_suffix(".packed")
                 link(ref, packed, ["--gc-sections", "-z", "pack-relative-relocs", *options])

@@ -401,6 +401,16 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             .resolve(r, || bald_wasm_resolution::link::resolve(&selection.objects, &selection.defs, r))
     };
     let mut promoted = vec![false; selection.objects.len()];
+    // The pending members, and those the walk since found a definition of.
+    let mut waiting = vec![false; if pending.is_empty() { 0 } else { selection.objects.len() }];
+    let mut reached = Vec::new();
+    for oi in pending {
+        let mut symbols = selection.objects[oi].symbols.iter().enumerate();
+        match symbols.any(|(si, s)| !s.undefined() && live_symbols.contains(&(oi, si))) {
+            true => reached.push(oi),
+            false => waiting[oi] = true,
+        }
+    }
     loop {
         while let Some(r) = queue.pop() {
             let r = resolve(r);
@@ -411,6 +421,10 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             let s = &o.symbols[r.1];
             if s.undefined() {
                 continue;
+            }
+            if waiting.get(r.0) == Some(&true) {
+                waiting[r.0] = false;
+                reached.push(r.0);
             }
             ensure!(!o.discarded(s), "reference to discarded COMDAT local symbol {}", s.name);
             if s.common() || s.absolute() {
@@ -453,18 +467,14 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             push_relocs(&mut queue, o, r.0, chunk);
         }
         // A deferred archive member with a live definition roots the rest.
-        let waiting = pending.len();
-        pending.retain(|&oi| {
-            let o = &selection.objects[oi];
-            let live = (o.symbols.iter().enumerate()).any(|(si, s)| !s.undefined() && live_symbols.contains(&(oi, si)));
-            if live {
-                promoted[oi] = true;
-                root_file(&mut queue, &mut live_data, o, oi, |name| selection.defs.get(name).copied());
-            }
-            !live
-        });
-        if pending.len() == waiting {
+        if reached.is_empty() {
             break;
+        }
+        reached.sort_unstable();
+        for oi in reached.drain(..) {
+            promoted[oi] = true;
+            let kept = |name: &str| selection.defs.get(name).copied();
+            root_file(&mut queue, &mut live_data, &selection.objects[oi], oi, kept);
         }
     }
     // As in wasm-ld, __start_SEC and __stop_SEC keep no segment alive: they

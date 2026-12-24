@@ -15,6 +15,10 @@ both.
 - A **discarded** copy's external definitions lost to the kept copy. A
   reference to the name, including a CodeView `S_GDATA32` record or a
   relocation in debug info, means the kept copy, wherever it is.
+- An external of an `IMAGE_SCN_LNK_REMOVE` section is undefined, in LLD and in
+  GNU ld, unless another object defines it. MinGW links skip a relocation to
+  one of its other symbols, or to any symbol of an `IMAGE_SCN_LNK_INFO`
+  section (`bald_pe_resolve_target::absent_symbol`).
 - A **collected** section's definitions were chosen. Nothing refers to them
   from live code, but they still count for resolution.
 

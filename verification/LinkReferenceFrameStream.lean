@@ -9,12 +9,12 @@ of its file-backed LOAD instead of including a terminator. -/
 namespace LinkReference.Frames.Stream
 open LinkObjects LinkObjects.Unwind LinkLayout Relr.Elf Relr.Mapping
 
-private def address (b : ByteArray) (pos base : Nat) : ResultOf Nat := do
+def address (b : ByteArray) (pos base : Nat) : ResultOf Nat := do
   let v := (base : Int) + Form.signed.extend (number b pos 4)
   need (0 ≤ v && v < 2^64) "unwind address overflow"
   return v.toNat
 
-private def readonly (b : ByteArray) (p n : Nat) : ResultOf Table := do
+def readonly (b : ByteArray) (p n : Nat) : ResultOf Table := do
   let some h := (loads b).find? (fun h => hit p h.segment)
     | throw "missing unwind load"
   let some off := mapRange (segments b) b.size p n | throw "unmapped unwind data"
@@ -29,7 +29,7 @@ structure Snapshot where
   tables : Tables
   regions : Option Regions
 
-private def walk (b : ByteArray) (base count : Nat) : ResultOf (List Unwind.Row × Table) := do
+def walk (b : ByteArray) (base count : Nat) : ResultOf (List Unwind.Row × Table) := do
   let t ← readonly b base 24
   need (t.offset+t.size ≤ b.size && Cfi.isCie b t.offset) "invalid initial unwind CIE"
   let mut off := 24

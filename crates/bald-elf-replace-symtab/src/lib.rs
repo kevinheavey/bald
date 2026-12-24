@@ -4,6 +4,7 @@
 //! replaced by their current ones, locals before globals.
 
 mod definition;
+mod jumps;
 mod locals;
 mod retained;
 
@@ -13,7 +14,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan, replaced};
 use bald_elf_replace_state::State;
-use bald_elf_types::{STB_LOCAL, STT_FILE, STT_SECTION, STT_TLS};
+use bald_elf_types::{STB_LOCAL, STT_FILE, STT_FUNC, STT_SECTION, STT_TLS};
 use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _};
 
 /// What a patch changes in how the image binds names beyond its objects'
@@ -106,6 +107,29 @@ fn rebind(
         changes = rest;
     }
     Ok(())
+}
+
+/// Drop the changed objects' names for constants merged with other
+/// objects': no range tells whose they are. Another object can name the same
+/// constant alike, so each name goes once for each object that had it.
+fn retire_merged(strings: &[u8], locals: &mut Vec<Symbol>, objects: &[(&Object<'_>, &Old)]) {
+    let mut merged: rustc_hash::FxHashMap<u64, Vec<&[u8]>> = rustc_hash::FxHashMap::default();
+    for (name, address) in objects.iter().flat_map(|(_, old)| &old.merged) {
+        merged.entry(*address).or_default().push(name);
+    }
+    if merged.is_empty() {
+        return;
+    }
+    locals.retain(|symbol| {
+        if !symbol.in_section() || matches!(symbol.kind(), STT_FILE | STT_SECTION | STT_TLS) {
+            return true;
+        }
+        let Some(names) = merged.get_mut(&symbol.value) else { return true };
+        let name = string(strings, symbol.name).unwrap_or_default();
+        let Some(at) = names.iter().position(|merged| *merged == name) else { return true };
+        names.swap_remove(at);
+        false
+    });
 }
 
 pub fn rewrite(
@@ -207,7 +231,8 @@ pub fn rewrite(
                     if symbol.binding() == STB_LOCAL {
                         // Full links localize hidden globals. Retire their old
                         // entries too, rather than append a second definition.
-                        locals.contains(name) || globals.contains(name)
+                        // So does a jump's, which this patch names anew.
+                        locals.contains(name) || globals.contains(name) || jumps::names(name)
                     } else {
                         globals.contains(name)
                     }
@@ -303,9 +328,10 @@ pub fn rewrite(
     let kept = |symbols: &[Symbol], global: bool| retained::retained(par, symbols, global, spare, &keep);
     let (were_local, were_global) = old.split_at(first_global.max(1).min(old.len()));
     let mut locals = kept(were_local.get(1..).unwrap_or_default(), false)?;
+    retire_merged(strings, &mut locals, objects);
     let mut globals = kept(were_global, true)?;
     rebind(strings, &mut locals, &mut globals, bindings.called)?;
-    let mut defined = Vec::new();
+    let (mut defined, mut jumps) = (Vec::new(), Vec::new());
     let thunk_size = definition::JumpSize::for_image(image);
     for (k, (object, _)) in objects.iter().enumerate() {
         let laid = &plan.objects[k];
@@ -352,7 +378,14 @@ pub fn rewrite(
                 continue;
             }
             let offset = output.name(name)?;
-            let (mut entry, exported) = definition.rows(offset, thunk_size, &section_of, tls_location)?;
+            let (mut entry, mut exported) = definition.rows(offset, thunk_size, &section_of, tls_location)?;
+            let jump = jumps::entry(&entry, &exported).filter(|_| !bindings.discard_locals);
+            let (body, were) = (entry, globals.len());
+            // What finds a moved function by its name may read its code: it
+            // gets the function, as every pointer does, not the jump.
+            if symbol.kind() == STT_FUNC {
+                (exported.value, exported.size, exported.shndx) = (entry.value, entry.size, entry.shndx);
+            }
             // A hidden global as the image's link writes one. A protected
             // one stays global, and exported where the link exports.
             let form = match () {
@@ -385,8 +418,11 @@ pub fn rewrite(
                 defined.push((name.to_vec(), exported));
                 globals.push(entry);
             }
+            let local = globals.len() == were;
+            jumps.extend(jump.map(|entry| jumps::Jump { entry, name, body, local }));
         }
     }
+    jumps::append(par, &jumps, (&mut locals, &globals), strings, &mut added)?;
     if bindings.hidden == Hidden::Local
         && let Some(rebound) = bindings.rebound
     {

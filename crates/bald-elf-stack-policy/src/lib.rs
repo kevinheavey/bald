@@ -94,25 +94,58 @@ fn contributes(file: FileRef<'_>) -> bool {
 /// `-z stack-size`'s value (0 when absent); `notes_only` (mold's
 /// `-z execstack-if-needed`) lets only an executable note decide.
 pub fn gnu<'link>(files: &[FileRef<'link>], machine: u16, stack_size: u64, notes_only: bool) -> GnuStack<'link> {
-    let implied = default_execstack(machine) && !notes_only;
-    let (mut note, mut missing) = (false, None);
-    for &file in files.iter().filter(|&&file| contributes(file)) {
-        // The parser's header walk recorded the note.
-        match file.section_features.stack_note() {
-            Some(true) => {
-                return GnuStack::Executable { missing: None };
-            }
-            Some(false) => note = true,
-            None if implied => missing = Some(file.name),
-            None => {}
+    match verdict(files.iter().map(|&file| note(file)), default_execstack(machine) && !notes_only, stack_size) {
+        Verdict::Absent => GnuStack::Absent,
+        Verdict::NonExecutable => GnuStack::NonExecutable,
+        Verdict::Executable { missing } => GnuStack::Executable { missing: missing.map(|index| files[index].name) },
+    }
+}
+
+/// What one file says about the stack.
+enum Note {
+    /// It does not take part.
+    Excluded,
+    Missing,
+    Plain,
+    Executable,
+}
+
+fn note(file: FileRef<'_>) -> Note {
+    if !contributes(file) {
+        return Note::Excluded;
+    }
+    // The parser's header walk recorded the note.
+    match file.section_features.stack_note() {
+        Some(true) => Note::Executable,
+        Some(false) => Note::Plain,
+        None => Note::Missing,
+    }
+}
+
+/// [`GnuStack`] with the position of the reported file.
+enum Verdict {
+    Absent,
+    NonExecutable,
+    Executable { missing: Option<usize> },
+}
+
+/// `implied` is whether a missing note asks for an executable stack.
+fn verdict(notes: impl Iterator<Item = Note>, implied: bool, stack_size: u64) -> Verdict {
+    let (mut plain, mut missing) = (false, None);
+    for (index, note) in notes.enumerate() {
+        match note {
+            Note::Executable => return Verdict::Executable { missing: None },
+            Note::Plain => plain = true,
+            Note::Missing if implied => missing = Some(index),
+            Note::Missing | Note::Excluded => {}
         }
     }
-    if !note && stack_size == 0 {
-        GnuStack::Absent
+    if !plain && stack_size == 0 {
+        Verdict::Absent
     } else if missing.is_some() {
-        GnuStack::Executable { missing }
+        Verdict::Executable { missing }
     } else {
-        GnuStack::NonExecutable
+        Verdict::NonExecutable
     }
 }
 

@@ -13,7 +13,7 @@ import struct
 import subprocess
 import tempfile
 
-from link_reference_tools import at, require, run, symbols
+from link_reference_tools import at, refuse_copies, require, run, symbols, verdicts
 from system_link import Bench
 
 MAIN = """
@@ -129,46 +129,69 @@ def redirect(data, spot, delta):
     struct.pack_into("<i", data, spot, old+delta)
 
 
-def damages(check, out, args, bad, shared):
+def jumps_to(data, body):
+    """The addresses of the jump instructions in the code of a file that lead to an address."""
+    start, count = struct.unpack_from("<Q", data, 32)[0], struct.unpack_from("<H", data, 56)[0]
+    for i in range(count):
+        kind, flags, off, addr, _, size = struct.unpack_from("<IIQQQQ", data, start+56*i)
+        p = off-1
+        while kind == 1 and flags & 1 and (p := data.find(b"\xe9", p+1, off+size-4)) >= 0:
+            here = addr+p-off
+            if here+5+struct.unpack_from("<i", data, p+1)[0] == body:
+                yield here
+
+
+def damages(check, out, args, shared):
     """Change what a caller of the old address of `grow` depends on."""
     good = out.read_bytes()
     names = symbols(str(out))
-    grow, other, table = names["grow"][0], names["other"][0], at(good, names["table"][0])
-    rows = [row.split() for row in run("readelf", "-W", "--dyn-syms", str(out)).splitlines()]
-    exported = [int(row[1], 16) for row in rows if len(row) == 8 and row[7] == "grow"]
-    moves = [int(row.split()[3], 16) for row in run("readelf", "-rW", str(out)).splitlines()
-             if row.startswith(f"{names['table'][0]:016x}") and "RELATIVE" in row]
-    # A program with a fixed address has it in the table itself.
-    old = (exported + moves + [struct.unpack_from("<Q", good, table)[0]])[0]
-    if old in (0, grow):
+    grow, other = names["grow"][0], names["other"][0]
+    # Nothing in the program itself ends in a jump to it.
+    left = list(jumps_to(good, grow))
+    if not left:
         return 0
+    old, = left
     jump = at(good, old)
-    if good[jump:jump+4] == bytes.fromhex("f30f1efa"):
-        jump += 4
-    require(good[jump] == 0xe9, (out, "no jump at the old address"))
+    if good[jump-4:jump] == bytes.fromhex("f30f1efa"):
+        old -= 4
+    if shared:
+        # Everyone finds the function by its export, so nothing uses the jump. The
+        # export may name it all the same, and then the jump has to be right.
+        rows = [row.split() for row in run("readelf", "-SW", str(out)).replace("[ ", "[").splitlines()]
+        start, size = next((int(row[4], 16), int(row[5], 16)) for row in rows if row[1:2] == [".dynsym"])
+        data = bytearray(good)
+        places = [p+8 for p in range(start, start+size, 24) if struct.unpack_from("<Q", data, p+8)[0] == grow]
+        require(len(places) == 1, (out, "no single export"))
+        struct.pack_into("<Q", data, places[0], old)
+        good = bytes(data)
+        out = out.with_name(out.name+"-jump")
+        out.write_bytes(good)
+        check(out, args)
+
+    copies = []
 
     def reject(change):
         data = bytearray(good)
         change(data)
-        bad.write_bytes(data)
-        check(bad, args, failure="link-reference: ")
+        copies.append(data)
     reject(lambda d: redirect(d, jump+1, other-grow))
     reject(lambda d: redirect(d, jump+1, 1))
     reject(lambda d: d.__setitem__(jump, 0xe8))
     if jump != at(good, old):
         reject(lambda d: d.__setitem__(jump-4, 0x90))
+    refuse_copies(check.tool, out, good, copies, args)
     # Pointers to one function have to agree. In a library the loader has the only one.
     if shared:
         return 1
+    copies = []
     p = -1
-    while (p := good.find(struct.pack("<Q", old), p+1)) >= 0:
+    while (p := good.find(struct.pack("<Q", grow), p+1)) >= 0:
         data = bytearray(good)
-        struct.pack_into("<Q", data, p, grow)
-        bad.write_bytes(data)
-        message = subprocess.run([check.tool, bad, *args], text=True, capture_output=True).stderr
-        if "two addresses for one function" in message:
-            return 1
-    raise AssertionError((out, "no pointer with the old address"))
+        struct.pack_into("<Q", data, p, old)
+        copies.append(data)
+    if any("two addresses for one function" in (text or "") for text in verdicts(check.tool, out, good, copies, args)):
+        return 1
+    raise AssertionError((out, "no pointer with the new address"))
 
 
 class Check:
@@ -208,7 +231,7 @@ def history(bench, check, where, name, compile_flags, driver, shared):
         kept.chmod(0o755)
         files.append(kept)
         objects.append(Path(edit).read_bytes())
-        damaged += damages(check, kept, args, where/"bad", shared)
+        damaged += damages(check, kept, args, shared)
     for i, data in enumerate(objects):
         Path(edit).write_bytes(data)
         for j in (i-1, i, i+1):

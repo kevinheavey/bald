@@ -657,3 +657,28 @@ fn a_thunk_jumps_straight_to_its_exported_function() {
     t.cc(&["-O2", "main.c", "libthunk.so", "-Wl,-rpath,.", "-o", "main"]);
     t.expect("main", "4 5\n");
 }
+
+/// glibc finds the function around a code address, for `dladdr` and
+/// `backtrace_symbols`, only through descriptors that lie above `.dynamic`.
+#[test]
+fn code_addresses_have_names_at_run_time() {
+    let Some(t) = setup() else {
+        return;
+    };
+    let library = "#define _GNU_SOURCE\n#include <dlfcn.h>\n\
+                   __attribute__((noinline)) const char *caller(void) {\n\
+                   Dl_info info = {0}; dladdr(__builtin_return_address(0), &info);\n\
+                   return info.dli_sname ? info.dli_sname : \"nothing\"; }\n\
+                   __attribute__((noinline)) const char *inside(void) { const char *name = caller(); return name + 0 * *name; }";
+    t.write("named.c", library);
+    t.cc(&["-O1", "-fPIC", "-shared", "named.c", "-o", "libnamed.so"]);
+    t.write(
+        "names.c",
+        "#include <stdio.h>\nconst char *caller(void), *inside(void);\n\
+         int main(void) { printf(\"%s %s\\n\", caller(), inside()); }",
+    );
+    for mode in ["-pie", "-no-pie"] {
+        t.cc(&["-O1", mode, "names.c", "libnamed.so", "-Wl,--export-dynamic", "-o", "names"]);
+        t.expect("names", "main inside\n");
+    }
+}

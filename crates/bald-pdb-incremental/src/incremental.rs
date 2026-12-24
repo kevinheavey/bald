@@ -1,6 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod reindex;
 use bald_error::implementation::integer_context as int_context;
+use bald_pdb_incremental_linker::modules as linker_modules;
 use bald_pdb_incremental_servers as servers;
 use reindex::Reindex;
 
@@ -53,6 +54,7 @@ pub struct Update {
 pub struct Replacing<'a> {
     pub uses: Option<bald_pdb_uses::uses::UseTables<&'a [u8]>>,
     pub linker: bald_pdb_incremental_linker::LinkerEdits,
+    pub jumps: bald_pdb_incremental_jumps::Jumps<'a>,
     /// Sections whose kept modules' contributions moved (the re-sorted
     /// exception table's, a reflowed CRT table's): each one's number, and
     /// (old offset, new offset) pairs sorted by old offset.
@@ -85,7 +87,7 @@ pub fn prepare_with_aliases(
     changes: &[Change<'_>],
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
     page_size: Option<u32>,
-    Replacing { uses, linker: edits, moved, servers: changed_servers }: Replacing<'_>,
+    Replacing { uses, linker: mut edits, jumps, moved, servers: changed_servers }: Replacing<'_>,
     aliases: Option<PublicAliases<'_>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update> {
@@ -371,7 +373,7 @@ pub fn prepare_with_aliases(
     let mut objects = bald_pdb_incremental_linker::object_modules(&dbi)?;
     let known = objects.len();
     let added: Vec<&Change<'_>> = changes.iter().filter(|c| c.module >= known).collect();
-    let thunks = bald_pdb_incremental_linker::modules::existing_thunks(par, &reader, &mut dbi, &edits, &mut streams)?;
+    let thunks = linker_modules::existing_thunks(par, &reader, &mut dbi, &edits, &mut streams)?;
     if replacing {
         let strings = changes.iter().flat_map(|c| {
             c.input.sources.iter().chain(c.input.symbol_names.iter().map(|(_, _, name)| name)).map(String::as_str)
@@ -609,6 +611,7 @@ pub fn prepare_with_aliases(
             .collect::<Result<Vec<_>>>()?;
         bald_pdb_incremental_edits::modules::replace_file_info(&mut dbi, &changed)?;
     }
+    bald_pdb_incremental_jumps::update(par, &reader, &mut dbi, &mut streams, (linker, &jumps), &mut edits)?;
     if changes.iter().any(|c| c.contributions.is_some()) || inserted || !edits.is_empty() || !moved.is_empty() {
         let mut replaced: Vec<(usize, Vec<bald_pdb_model::Contribution>)> = Vec::new();
         for c in changes {
@@ -618,10 +621,9 @@ pub fn prepare_with_aliases(
                 replaced.push((usize::from(module), list.collect()));
             }
         }
-        if linker && (inserted || !edits.removed.is_empty() || !edits.added.is_empty()) {
+        if linker && (inserted || edits.relists()) {
             let at = module_end + 4..contribution_end;
-            let list = bald_pdb_incremental_linker::modules::contributions(&dbi[at], old_linker, &edits, &dbi)?;
-            replaced.push((old_linker, list));
+            replaced.push((old_linker, linker_modules::contributions(&dbi[at], old_linker, &edits, &dbi)?));
         }
         let replaced: Vec<(usize, &[bald_pdb_model::Contribution])> =
             replaced.iter().map(|(m, list)| (*m, list.as_slice())).collect();
@@ -685,15 +687,7 @@ pub fn prepare_with_aliases(
                 new: 0,
             }))
             .collect();
-        bald_pdb_incremental_linker::modules::refresh(
-            par,
-            &reader,
-            &mut dbi,
-            &mut streams,
-            sections,
-            &sizes,
-            &edits.groups,
-        )?;
+        linker_modules::refresh(par, &reader, &mut dbi, &mut streams, sections, &sizes, &edits.groups)?;
         phase("pe-patch-sections");
     }
     streams.insert(3, dbi);

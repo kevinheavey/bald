@@ -12,7 +12,7 @@ from link_dynamic_code import API, build, execute
 from link_dynamic_exit import INTEGER, START, PIE, DSO, compare
 from link_dynamic_objects import link
 from link_dynamic_versions import LOOKUP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 STYLES = ["gnu", "sysv", "both"]
@@ -28,16 +28,14 @@ def inspect(path, style):
     return sec
 
 
-def damage(ref, path, args, style, sec):
+def damage(ref, path, args, sec):
     for label, offset in [(".gnu.hash", 28), (".hash", 8)]:
         if label not in sec:
             continue
         raw = bytearray(path.read_bytes())
         raw[sec[label][0]+offset] ^= 2
         Path("wrong.so").write_bytes(raw)
-        run(ref, "--check", "wrong.so", *args, failure="incomplete dynamic hash")
-    alternate = "sysv" if style == "gnu" else "gnu"
-    run(ref, "--check", path, *args, "--hash-style", alternate, failure="dynamic publication differs")
+        compare_file(ref, "wrong.so", *args, failure="invalid symbol hash table")
 
 
 def check_stripped(ref, path, start, obj, flags, tool):
@@ -48,23 +46,24 @@ def check_stripped(ref, path, start, obj, flags, tool):
     # Some producers leave the section header stride in place.
     if ".gnu.version" in sec:
         image[58] = 64
+    # Linkers need the section headers of a library, but a loader does not.
+    full = path.parent/"full.so"
+    path.rename(full)
     path.write_bytes(image)
     app = path.parent/"app"
-    args = [*PIE, start, path]
+    run(ref, "-o", app, *PIE, start, path, failure=f"{path}: ")
+    require(not app.exists(), "linked with a sectionless input")
+    args = [*PIE, start, full]
     link(ref, app, args)
     execute(app, False)
-    fixed = path.parent/"again"
-    run(ref, "--repair", app, "-o", fixed, *args)
-    require(fixed.read_bytes() == app.read_bytes(), "inconsistent replay for a sectionless input")
-    fixed.unlink()
+    tool = ref.with_name("SystemLinkRunMain")
+    run(tool, "both", app, f"--with={path}", *args)
 
     def reject(off, data, error):
         bad = bytearray(image)
         bad[off:off+len(data)] = data
         path.write_bytes(bad)
-        run(ref, "--check", app, *args, failure=error)
-        run(ref, "--repair", app, "-o", fixed, *args, failure=error)
-        require(not fixed.exists(), "published despite invalid symbol inventory")
+        run(tool, "both", app, f"--with={path}", *args, failure=error)
 
     p, n = sec[".dynamic"]
     tags = {struct.unpack_from("<Q", image, i)[0]: i+8 for i in range(p, p+n, 16)}
@@ -118,9 +117,9 @@ def test(ref, tools):
         d.mkdir()
         args = ["--hash-style="+style, *DSO, lib]
         link(ref, d/API, args)
-        run(ref, "--check", d/API, "--hash-style", "sysv", *args)
+        compare_file(ref, d/API, "--hash-style", "sysv", *args)
         sec = inspect(d/API, style)
-        damage(ref, d/API, args, style, sec)
+        damage(ref, d/API, args, sec)
         observe(d/API, LOOKUP, "14 7\n20 1\n14 7")
         other = STYLES[(i+1) % len(STYLES)]
         flags = ["--hash-style="+other, "-z", "relro", *PIE, start, d/API]
@@ -133,7 +132,7 @@ def test(ref, tools):
             alt = d/name
             alt.mkdir()
             build(tool, ref, alt/API, ["--hash-style="+other, *DSO, lib])
-            build(tool, ref, alt/"app", ["--hash-style="+style, *PIE, start, alt/API])
+            build(tool, ref, alt/"app", ["--hash-style="+style, "-z", "relro", *PIE, start, alt/API])
             inspect(alt/API, other)
             inspect(alt/"app", style)
             compare(ref, alt/"app", flags, alt/API)
@@ -143,7 +142,8 @@ def test(ref, tools):
     obj = assemble("private", ".data\n.globl a\n.hidden a\na: .quad 42")
     for style in STYLES:
         out = Path("empty-"+style+".so")
-        link(ref, out, ["-shared", "-soname", out, "--hash-style", style, obj])
+        # No export or root leads a comparison to the private data.
+        run(ref, "-o", out, "-shared", "-soname", out, "--hash-style", style, obj)
         sec = inspect(out, style)
         require(sec[".dynsym"][1] == 24, "expected one null symbol")
         observe(out, "print(hasattr(lib, 'a'))", "False")

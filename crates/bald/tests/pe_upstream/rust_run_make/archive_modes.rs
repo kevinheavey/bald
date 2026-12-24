@@ -8,7 +8,7 @@ use super::support::{Case, MSVC, windows_cases};
 #[test]
 fn native_link_modifier_bundle() {
     if !has("clang") || !has("llvm-ar") || !has("llvm-nm") {
-        eprintln!("requires clang, llvm-ar and llvm-nm");
+        eprintln!("skipping: requires clang, llvm-ar and llvm-nm");
         return;
     }
     for case in windows_cases() {
@@ -65,7 +65,7 @@ fn symbol_line(symbols: &str, kind: &str, name: &str) -> bool {
 #[test]
 fn rlib_format_packed_bundled_libs() {
     if !has("clang") || !has("llvm-ar") || !has("llvm-nm") {
-        eprintln!("requires clang, llvm-ar and llvm-nm");
+        eprintln!("skipping: requires clang, llvm-ar and llvm-nm");
         return;
     }
     for case in windows_cases() {
@@ -130,7 +130,7 @@ fn linkage_attr_on_static() {
     use super::support::{NO_CORE, has_target};
 
     if !has_target(MSVC) || !has("clang") || !has("llvm-ar") {
-        eprintln!("requires {MSVC}, clang and llvm-ar");
+        eprintln!("skipping: requires {MSVC}, clang and llvm-ar");
         return;
     }
     let case = Case::new(MSVC);

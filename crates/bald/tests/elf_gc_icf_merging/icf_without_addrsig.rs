@@ -6,7 +6,7 @@ use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn unnamed_sections_of_addrsig_less_objects_fold() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "v.s",
         ".globl _start\n_start: ret\n\

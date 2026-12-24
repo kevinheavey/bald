@@ -55,6 +55,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `LinkReferenceSystem`, `LinkReferenceScriptSource` | Read the settings ([option list](link-options.md)) and inputs of a job, including library scripts |
 | `LinkReferenceSystemScript`, `SystemLinkScriptRead` | Read placement scripts |
 | `SystemLinkInput` | Read objects, shared libraries and archives |
+| `LinkReferenceNeeded` | Find [libraries behind other libraries](#libraries-behind-others) |
 | `SystemLinkMachine`, `SystemLinkRules` | What the ABI of each machine fixes, and its relocations |
 | `SystemLinkTidy` | Finish what RISC-V and LoongArch assemblers leave open |
 | `SystemLinkResolve`, `SystemLinkAdjust` | Choose the definition of each name, in input order, then apply options such as `--defsym` |
@@ -69,9 +70,12 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
 | `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareScript`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
+| `SystemLinkCompareThread` | Follow each [thread-local access](link-tls.md#the-same-results-without-a-profile) of a compared file |
 | `SystemLinkComparePlain` | The same for [static files of other machines](#static-files-of-other-machines) |
 | `SystemLinkSight`, `SystemLinkUnwindInput`, `SystemLinkUnwindFile`, `SystemLinkClasses`, `SystemLinkUnwindBoth` | Find the [unwind information](#in-memory) of the inputs in both files |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
+| `SystemLinkCompareOrder` | Bald's order of archive members in LLD's mode |
+| `SystemLinkCompareStarts` | The addresses that `-Ttext` and `--section-start` give to sections |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
 ## What a successful link means
@@ -129,8 +133,11 @@ same byte. [The results](../verification/SystemLinkMemoryProofs.lean), after any
 
 - Sections that the program does not write have their input bytes outside relocated fields (`section_loaded`),
   and each relocated field in them its ABI value (`field_loaded`).
+- Zero-filled storage reads as zero (`zero_loaded`).
 - Pointers and GOT words hold the address of their symbol (`pointer_loaded`, `slot_loaded`), and thread-local GOT
   entries the module and offsets (`general_loaded`, `thread_loaded`).
+- On x86-64, each thread-local access in code computes the address of its variable in the block of the current
+  thread, by [every access model](link-tls.md#the-same-results-without-a-profile) (`access_reaches`).
 - On x86-64, running a PLT entry leads to the loader's choice of function once that is bound
   (`call_loaded`, `call_goes`). Before that, the slot has its first value (`pending_word`), and the entry leads to
   the loader's code with the module and the number of the function on the stack (`first_call`).
@@ -154,10 +161,61 @@ the reader of the search theorems. [It shows](../verification/SystemLinkNames.le
   `-Bsymbolic` has bound (`public_local`)
 - the version records are those of the version script (`versions`), and `name@` is hidden without a version (`hidden_global`).
 
+The same command checks what the [dynamic section](../verification/SystemLinkDirectory.lean) tells the loader:
+
+- which functions run at startup and exit, and in which order (`Directory.callbacks`). Each word of their arrays holds
+  the address of its function (`function_loaded`).
+- where the loader looks for libraries, with DT_RUNPATH or DT_RPATH (`directories`)
+- that each hash table finds the defined rows of a name and no others (`Directory.lookup`), and that the packed table
+  describes exactly the packed relocations (`packed`)
+- that a weak name reads as zero if no module defines it (`Names.weak_zero`)
+- the GNU properties of the file (`noted`), merged as GNU ld does: the largest stack request (`stack_request`), markers that one
+  file sets for all (`marker_kept`), and those that every file must have (`used_everywhere`, `feature_shared`). LLD and Bald keep only the last kind.
+
+**Two programs with the same libraries.** `SystemLinkRunMain both FILE --with=LIBRARY... ARGUMENT...` compares a program with our link of the same
+command. With `--libc`, libc stays outside of the model, so this also covers ordinary C programs. [Then](../verification/SystemLinkBoth.lean):
+
+- the loader finds the same library definition for each reference in both (`Both.same_lookup`)
+- both hold copies of the same variables, with the same bytes at the start (`Both.same_copy`)
+- both run the same functions at startup and exit, in the same order (`SameStart.same_functions`, `same_routines`)
+- with `--resolvers=LIMIT`, both run the same resolvers and get the same functions (`SameResolvers`). Each linker
+  sorts relocations in its own way, so the order can differ.
+
+**Two programs with libraries of their own.** `SystemLinkRunMain programs FILE --with=OURS... --against=THEIRS... ARGUMENT...` compares a program
+and all of its libraries with our link of the same command, where the other linker may have made its libraries too. A library that is not
+named belongs to the system. [Then](../verification/SystemLinkPrograms.lean) both load libraries of the same names in the same order, and:
+- each import of the program or of a library finds the same definition (`same_import`, `library_imports`);
+- imported and copied variables have the same contents, in each new thread too (`same_bytes`, `same_copy`, `same_thread`);
+- the libraries run the same functions at startup and exit, and their array words lead to them (`library_callbacks`, `library_routines`, `library_words`);
+- their GNU properties and thread-local variables of their own are the same (`library_properties`, `library_threads`).
+
+This does not compare the code of the libraries. Compare each of them with its own command for that.
+
+**Unwinding out of the PLT.** GNU ld and Bald describe their PLT to unwinders. LLD and our linker don't. `SystemLinkRunMain plt FILE ARGUMENT...` checks
+these records in another linker's file. [Then](../verification/SystemLinkPltFrames.lean) an unwinder that stops at any instruction of the PLT finds the
+caller, before and after the entry has pushed its number (`late_caller`, `first_caller`, `plain_caller`).
+
+**Libraries of thread-local variables.** `SystemLinkRunMain supply FILE ARGUMENT...` compares a shared object with our link of the same command. [If it
+passes](../verification/SystemLinkTlsProvider.lean), both have the same template, and each exported variable has the same offset, first bytes and storage
+of its own, without any program that uses it (`SameSupply.same_variable`).
+
+**Copied variables.** `SystemLinkRunMain copies --with=LIBRARY... ARGUMENT...` checks the variables of libraries that a program holds
+a copy of. [Each copy](../verification/SystemLinkCopy.lean) starts with the relocated bytes of the library (`Copied.loaded`), every module finds it under
+all names of the variable (`aliases`), and different variables do not overlap (`disjoint`).
+
 **Names left to the program.** A shared object can use names that no input defines. `SystemLinkRunMain opens --host=FILE ARGUMENT...`
 reads our output together with a program that opens it. [Each such name](../verification/SystemLinkHost.lean) is then found in the program or
 a library that it starts with, has the right type, and gives every reference its address (`Opened.binding`). Without `--host`,
-the names are plain requests without a version (`Opened.obligation`).
+the names are plain requests without a version (`Opened.obligation`). With `--indirect`, any of the files can
+have indirect functions (`OpenedIndirect.binding`).
+
+**Indirect functions.** `SystemLinkRunMain resolves LIMIT --with=LIBRARY... ARGUMENT...` reads our output with its libraries and
+[runs each resolver](../verification/LinkReferenceDynamicResolverExecution.lean) from the bytes of the files. [Then](../verification/SystemLinkResolver.lean):
+
+- the slot of each PLT entry holds what its resolver returned, in the state that the earlier ones left, and
+  later calls do not change it (`Ran.slot`). The same holds for functions of a library (`Ran.named`).
+- no resolver runs before the file's plain data has been relocated (`Ran.ordered`)
+- other modules find an indirect function with its resolver and size (`Ran.published`).
 
 **Programs that run the same way.** [`SystemLinkRunMain`](../verification/SystemLinkRunMain.lean) takes an exit
 status, the file of another linker, the libraries of both programs (`--with=` for ours) and the linker command:
@@ -182,6 +240,16 @@ rejects anything else. It takes the place of the code and the symbol that each c
 With `--leaf`, all calls must be to functions that call nothing. `SameCalls` then says that each call reaches
 a function of the same module, name, version and code.
 [The test](../verification/system_link_run.py) uses files from all four linkers.
+
+**Instructions that use the GOT.** `SystemLinkRunMain operands FILE ARGUMENT...` looks at each such instruction of the inputs in the file of
+another linker. [Either it is still there](../verification/SystemLinkOperands.lean) and takes the address that the loader finds for its symbol
+(`Kept.loaded`), or it is a `lea` with the same address (`Direct.loaded`). A conditional move keeps its condition (`Kept.moves`).
+A call, or a comparison with the address in the instruction, is counted but not followed.
+
+**First use of thread-local storage.** A thread's first access through a pair in the GOT or a descriptor
+[makes a block](../verification/SystemLinkTlsFirst.lean) with the bytes of the library's file (`first_dynamic`). If GNU ld lets old loaders fill in
+descriptors late, [its code](../verification/SystemLinkDescriptorStub.lean) passes them the second word of the GOT and changes no register
+(`DescriptorStub.enters`). `SystemLinkRunMain plt` checks this code together with the unwind records of the PLT.
 
 **Unwinding.** [`SystemLinkUnwindMain`](../verification/SystemLinkUnwindMain.lean) takes a file of another linker and
 the linker command, compares the file with the plan and then looks for the unwind information of the inputs, both there and
@@ -221,6 +289,99 @@ them by comparing programs with the other linkers:
 - which names a version script or dynamic list matches
 - what the program does with the machine code of PLT entries
 
+### Which inputs it has
+
+These results start at the command line and hold for every image that `prepare` returns.
+[`settleNames_exact`](../verification/SystemLinkPrepareProofs.lean) covers files and names,
+[`prepare_sections`](../verification/SystemLinkPrepareProofs.lean) sections, and
+[`SystemLinkChosenProofs`](../verification/SystemLinkChosenProofs.lean) what follows for the finished file.
+
+- **Files.** Each file of the link had a reason when it was read ([`Reason`](../verification/SystemLinkSelectProofs.lean)).
+  An archive member supplies a name that is still missing. A library has a new SONAME, and is either wanted in any case
+  or supplies a missing name. The search follows GNU ld's order (`Settles`) or
+  [LLD's](../verification/SystemLinkLazyProofs.lean) (`Rules`), and both leave no choice. When GNU ld's search leaves
+  a group, nothing in it is wanted any more.
+- **Archives.** Candidates are [the ELF members of the archive](../verification/SystemLinkArchiveProofs.lean), in its order.
+  Their bytes are those of the member, also in thin and nested archives.
+- **Libraries.** DT_NEEDED lists the chosen libraries in the order of the search, without repetition (`needed_chosen`).
+  Without groups this is [the order of the command line](../verification/SystemLinkLibraryProofs.lean). Bald's loop over the libraries
+  [keeps the same ones](../verification/SystemLinkRetentionProofs.lean) if it gets the same use bits.
+  In LLD's order, collecting sections also drops a library that the command names only with --as-needed, unless
+  [a section that stays needs one of its names](../verification/SystemLinkPrepareProofs.lean) (`Remains`).
+- **Definitions.** [The best definition owns a name](../verification/SystemLinkWinnerProofs.lean): first a script's, then a strong one, then
+  tentative storage, a weak one and a library's. Among equals the first file wins.
+- **Tentative definitions.** Their storage has the greatest size and alignment that any object asks for, and holds zeros at the
+  start (`common_loaded`).
+- **Sections.** Collection keeps [exactly the sections that are needed](../verification/SystemLinkLiveProofs.lean) (`Kept`), unchanged and in
+  input order. The unwind records of a function stay exactly if its code does, and
+  [keep their bytes and order](../verification/SystemLinkFrameProofs.lean).
+- **Weak imports.** An import is weak in the file exactly if no object needs it (`import_binding`). If the loader finds nothing for it,
+  its GOT entry is zero ([`Names.weak_zero`](../verification/SystemLinkDirectory.lean)).
+- **Exports.** The file defines its exports and copies of library data, and nothing else. A program publishes exactly
+  what an option asks for and the definitions whose names a library knows (`exported_program`).
+  [`program_around`](../verification/SystemLinkAroundProofs.lean) says [which libraries count](#libraries-behind-others).
+- **Open names of libraries.** Each strong name that a library leaves undefined has a definition, if its dependencies are at hand
+  ([`complete_exact`](../verification/SystemLinkBehindProofs.lean)).
+
+### Libraries behind others
+
+A program also loads the libraries that its libraries need. The two linkers treat them differently, and
+`--flavor` decides:
+
+- **GNU ld** follows DT_NEEDED to files that the command does not name, or that `--as-needed` drops. What it finds can define
+  names that other libraries leave open, and the program exports its own definitions of any name that they mention.
+  With `--allow-shlib-undefined` or for a shared object, it does not look for them.
+- **LLD** never looks for other files. But every library of the command counts for both purposes, even one that `--as-needed` drops.
+
+Neither linker adds such a library to DT_NEEDED or takes a definition from it for an object.
+
+[The search](../verification/LinkReferenceNeeded.lean) goes through the directories of `-rpath-link`, `-rpath` and the DT_RUNPATH or
+DT_RPATH of the library that needs the other one, then through the usual directories. `-L` does not count. A file that is no library for
+this machine is passed over. [`libraries_exact`](../verification/LinkReferenceNeededProofs.lean) proves that each library found
+is in the first usable file for its name, and that no file has the names that stay open.
+
+A name with a version only matches that version, for a library as for an object: if a library asks for `x@V`, the
+program's plain `x` neither satisfies it nor is exported for it. For GNU ld a definition `x@@V` answers to
+both `x` and `x@V`. For LLD, an archive lists it only as `x`, the program exports it only if a library knows `x`,
+and the export has no version unless a version script defines it.
+
+[The test](../verification/link_dynamic_behind.py) compares programs with those of GNU ld and LLD. It covers chains
+of libraries, search paths, and 360 combinations of a library that asks for a version and a program that defines the name.
+
+Differences from GNU ld:
+
+- It also reads `/etc/ld.so.conf`, LD_LIBRARY_PATH and LD_RUN_PATH.
+- If it does not find a library, it warns and then refuses the program if a name is still open. We don't check a library
+  with a missing dependency, as in LLD.
+- It avoids a library whose own dependencies have another version than those of the link, if there is another file.
+- To find `x@@V` in an archive, it looks for `x@V` first and stops if a library has that one. It then refuses the
+  program although the member defines `x`, and we link it.
+
+### Where each relocation comes from
+
+Nothing in the output is without a cause:
+
+- [Each GOT entry, PLT entry, copy and dynamic relocation](../verification/SystemLinkOrigin.lean) of a plan has a relocation of an input
+  section that asks for it (`Plan.Traced.cause`), or it is for an indirect function that the file exports. The loader finds no other relocation
+  in the finished file (`request_caused`). This holds for every machine.
+- For a dynamic x86-64 link without code folding, [that section is one of an input object](../verification/SystemLinkOriginFiles.lean), and the
+  relocation has only moved together with an unwind record or an old table of constructors.
+- [The object](../verification/LinkReferenceSystemOrigin.lean) is a file that the command read, or a member of an archive, and the relocation is
+  a row of a relocation table in its bytes (`uses_disk`).
+
+In the file of another linker, the loader also writes in an input section only where a relocation of that section is
+([`write_listed`](../verification/SystemLinkOriginBoth.lean)), and looks up only names that a relocation of the inputs asks for, with the same
+library and version (`OnlyAsked`).
+
+[`LinkReferenceSystemGraphMain`](../verification/LinkReferenceSystemGraphMain.lean) checks this for a program and all its libraries. It takes a
+JSON list of the recorded commands with the files that they read, providers first, and links each command itself with its own earlier outputs
+and once more with those of the other linker. Both lead to the same choice of libraries, the programs load alike, and no library may come
+from outside the list:
+
+```sh
+python3 verification/system_link_graph.py "$LEAN_PATH/LinkReferenceSystemGraphMain" --linker target/debug/bald-elf
+```
+
 ## Comparing other linkers
 
 `LinkReferenceCompare FILE ARGUMENT...` checks whether an x86-64 file from
@@ -229,6 +390,13 @@ first, then the linker arguments. It writes nothing. There are no profiles, so
 it takes the commands of `gcc` and `clang` unchanged. For a file from LLD, or from Bald in LLD's mode, put
 `--flavor=ld.lld` first if the link has archives or uses `--gc-sections`. LLD can choose other members, and another order.
 [Another checker](link-debug-check.md) compares debug information, symbols and the build ID.
+The exit status is 0 for a right file, 1 for a wrong one, and 2 without an answer, for example because of an option that
+we do not support. `scripts/build-link-checkers.sh DIRECTORY` builds this program and the one for [recorded links](link-capture.md).
+
+`LinkReferenceCompare --each FILE... -- ARGUMENT...` compares several files with one plan, and prints
+a line for each: `same` or `refused`, then the description or the error. Planning takes most of the
+time, so a test with many damaged copies of one file should use this, through `refuse_copies` or
+`verdicts` in [the helpers](../verification/link_reference_tools.py). They also give it the good file, which it must accept.
 
 [The comparison](../verification/SystemLinkCompare.lean) plans the link and
 reads the other file as the loader does. It works on files without section
@@ -245,11 +413,20 @@ With `--eh-frame-hdr`, each compared function must also have its frame record in
 search table. Its exception table and personality routine are references like any
 others. Records that a linker makes for its PLT must describe the code there.
 
+Constructors, and tables between `__start_` and `__stop_`, must have the order of our link. With `--flavor=ld.lld` they can also
+have [Bald's order of archive members](../verification/SystemLinkCompareOrder.lean), which [differs from LLD's](output-order-policy.md#requirements).
+A file must have one of the two throughout. The command compares with Bald's only after LLD's has failed, and then reports both errors.
+
+Our linker does not support `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`, but [the comparison](../verification/SystemLinkCompareStarts.lean) does.
+The section headers must give the section that address, and it must hold the input sections that were compared.
+Without section headers the answer is `unsupported`. If nothing defines the entry symbol, a file from GNU ld must start at its first code.
+
 A thread-local access is compared by the address that it computes. A linker can
 keep its instructions, load the offset from the GOT instead, or put the offset
 in the code. Only the replacements that the ABI and known linkers use are
 accepted, together with the call that belongs to them. Module numbers, offsets
-and descriptors that the loader stores must be for the same symbol.
+and descriptors that the loader stores must be for the same symbol. The output says how many accesses it followed to
+their entry or offset. The theorems about code cover only these.
 
 A PLT entry may use its own slot or a shared GOT word. If the slot is bound
 lazily, its first value must lead to the loader with that slot's relocation.
@@ -260,9 +437,16 @@ An exported indirect function may have the address of its PLT entry, or be left 
 from the start of the GOT, as the medium and large code models do, has to find that start first.
 A variable copied from a library needs a copy relocation of the library's size and version, and each name that the
 file exports for it must have the address of the copy. The libraries,
-name, search paths, interpreter, symbolic binding and processor features must agree.
-Each export must have its type, visibility, size and version, and the loader must find
-it in every hash table. Its size can also be that of a jump left by a [moved function](#moved-functions). `_init` and `_fini` must have the same pieces in the same order.
+name, search paths, interpreter, symbolic binding, time of binding, loader flags such as
+NODELETE, and processor features must agree.
+Each export must have its type, binding, visibility, size and version, and the loader must find
+it in every hash table. The program must export every name that the library has for a copied variable,
+or the library would keep using its own copy. Weak names can be missing, as GNU ld leaves out those that the program
+does not use. If the library uses such a name itself, the comparison misses that. Its size can also be that of a jump left by a [moved function](#moved-functions). `_init` and `_fini` must have the same pieces in the same order.
+
+What the program can write after startup must stay writable. If the command has `-z relro` and no script, or the
+file has any protection, the rest must become read-only: sections such as `.data.rel.ro`, the
+dynamic section, and GOT words other than those of lazy calls. With `-z norelro` nothing may.
 
 The loader may only write the relocated fields of a section, and no two sections
 may overlap. This matters for private storage, whose place is known only from
@@ -290,6 +474,8 @@ The theorems say what a successful comparison means:
   definition for one name, library and version.
 - `same_reference`: two files that both compare equal to one plan agree in each
   reference, including the module and offsets of thread-local ones.
+- `found_finds` and `equivalent`: each thread-local access computes the address of its variable, and two files that compare
+  equal to one plan use [the same variable](link-tls.md#the-same-results-without-a-profile).
 - `loaded_byte`: the other bytes of a section are the input bytes in memory
   too, whichever functions have been bound.
 - `sections_apart`: compared sections do not share memory, apart from folded ones.
@@ -301,15 +487,25 @@ The theorems say what a successful comparison means:
   frame record. The record has the input's bytes outside relocated fields, or
   the same instructions if GNU ld trimmed its padding.
 
+A missing optional function has to be a null pointer, also in a file that can be anywhere.
+
 An error that starts with `unsupported` means that the comparison has no rule for something, so
 the file can still be right. [Recorded links](link-capture.md) are compared in the same way.
 
 To compare a program together with its libraries, compare each file with its own
-command.
+command. Each then asks for and defines the same names and versions, so the loader makes the same choices in
+the whole group. [This test](../verification/link_dynamic_scope.py) does so for a library that two others use,
+and [this one](../verification/link_dynamic_mixed_publication.py) for copies and IFUNCs.
 
 Not compared:
 
-- Other sections that nothing leads to, and their frame records.
+- Which kinds of hash table there are, as long as each one is right.
+- Other sections that nothing leads to, and their frame records. Rust's `.rustc` is the exception, because the
+  compiler reads the metadata of a library there.
+- Which of two equal pieces of code a call leads to, unless something else shows where they are.
+- What says how a file was made: section headers and symbols, which [another checker](link-debug-check.md) reads, and
+  relaxation or protection that the options turn off.
+- Imports that no relocation asks for, such as `__tls_get_addr` after all its calls are relaxed.
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
 - GNU properties other than processor features. At most, a loader refuses a file because of them.
@@ -324,9 +520,8 @@ calls, code, slots, relocations, permissions, search paths, unwind tables,
 retained sections and thread-local requests, and
 expects each to be rejected.
 
-[Another test](../verification/system_link_compare_contract.py) covers what the Rust validator promises for
-[executables](../crates/bald-validate/README.md#hosted-executables) and
-[shared libraries](../crates/bald-validate/README.md#shared-library-providers): symbol versions, export lists,
+[Another test](../verification/system_link_compare_contract.py) covers what the [removed Rust validator](translation-validation.md) promised for
+executables and shared libraries: symbol versions, export lists,
 copy relocations, IFUNCs, `--wrap`, weak hooks, common symbols, `-Bsymbolic`, the medium and large code
 models, XRay, an object with 66,000 sections, and C++ and Rust libraries. It changes one bit at a time in the symbols, versions and
 relocations of these files, and expects each change that a loader can notice to be rejected.
@@ -347,7 +542,7 @@ plan of the link. On four cores of a cloud machine, one comparison took:
 | Ninja 1.12.1, C++ release | 9 thousand | 1 s | 80 MB |
 | ripgrep 14.1.1, release | 99 thousand | 3 s | 270 MB |
 | ripgrep 14.1.1, debug | 209 thousand | 7 s | 400 MB |
-| Bald, development build | 4.5 million | 140 to 220 s | 6 GB |
+| Bald, development build | 5.1 million | 270 s | 10 GB |
 
 ### Static files
 
@@ -375,7 +570,7 @@ the comparison does too.
 [The test](../verification/system_link_compare_static.py) links C and C++ programs with IFUNCs,
 constructors, thread-local storage and exceptions. It damages each of the tables above, and
 compares files with inputs that have lost a constructor or an IFUNC.
-[Another test](../verification/system_link_compare_damage.py) has the damaged files of the Rust validator, for
+[Another test](../verification/system_link_compare_damage.py) has the damaged files of the removed Rust validator, for
 glibc, musl, C++, exceptions, script searches and placement scripts. It also compares the static programs of `system_link.py`.
 
 The order of archive members decides the order of constructors, and LLD's differs from GNU ld's.
@@ -393,8 +588,8 @@ same distances. If functions have moved, code does not count. A name that is not
 ### Program headers
 
 The kernel and startup code read these. Each header must have one place in memory and in the file,
-and the stack may be executable only if ours is or an object asks for it. GNU ld leaves out `PT_GNU_STACK`
-if an object has no `.note.GNU-stack`. The whole pages in `PT_GNU_RELRO` must be
+and the stack must be executable if ours is, as GNU ld makes it for an object that asks. If an object has no
+`.note.GNU-stack`, GNU ld can also make it executable or leave out `PT_GNU_STACK`. The whole pages in `PT_GNU_RELRO` must be
 writable memory, without any section that has to stay writable.
 
 ### Leftovers
@@ -402,18 +597,20 @@ writable memory, without any section that has to stay writable.
 Nothing in the inputs leads to what an old link may have left in a file, so
 [these checks](../verification/SystemLinkCompareStale.lean) start from the file:
 
-- It may export only names that our link exports, and the untyped symbols and version names that GNU ld adds.
+- It may export only names and versions that our link exports, and the untyped symbols and version names that GNU ld adds.
   It may define only versions that the version script or an input has.
 - A name or version that it asks for must be one of ours, weak, or defined by a library of the
   command. An unused request for a library function does no harm while the library has it.
 - The loader calls the resolver of each IFUNC relocation, so each must be one of the inputs.
 - All of a section between `__start_` and `__stop_` symbols must be there, and nothing else.
-- Compared sections must be on the right side of `_etext`, `_edata`, `__bss_start` and `_end`.
+- Compared sections must be on the right side of `_etext`, `_edata`, `__bss_start` and `_end`. If the file only exports
+  these names, they must not cut through a variable.
+- GCC's startup files walk `.tm_clone_table`, `.ctors` and `.dtors`, so these have all pieces at the distances of our link.
 
 ### Moved functions
 
 When an incremental link gives a function a new place, it leaves a jump at the old
-address. Pointers and the dynamic symbol keep the old address, so that nothing else has to change.
+address for calls. Pointers, GOT slots and the dynamic symbol are changed to the new one.
 [The comparison](../verification/SystemLinkCompareMoved.lean) needs only the current
 inputs for this, not the earlier links:
 
@@ -444,9 +641,21 @@ compares each file with the current and neighboring versions of the inputs. It a
 jumps, changes one of two equal pointers, and compares files from all four linkers with inputs that have lost an
 export, a library function, a resolver or a table entry.
 
+### Random histories
+
 [`check-relinked-elf.py`](../scripts/check-relinked-elf.py) lets the relink fuzzer use the comparison
 for [long random histories](../scripts/README.md#relink-fuzzing). It also compares the file
 from before each edit. If that prints something else than the current one, it has to be rejected.
+
+`--shuffle-sections` leaves the order of the pieces of a table open. An older file with another
+order prints something else and can still be right, so nothing is demanded of it in such links.
+`-z start-stop-gc` with `--gc-sections` is not checked.
+
+On 2026-12-23, 1,084 histories of 40 edits each ran on static, PIE and shared programs in the modes of
+GNU ld and LLD, with and without `--incremental`, and on probed programs with it. All links were accepted,
+and 14,860 older files were rejected, each for a difference and none as unsupported. Two histories first failed because
+the script demanded a rejection with `--shuffle-sections`, and pass without that demand. No bug in Bald was found. Shorter
+runs before had found a false rejection of `switch` tables, which the test above now covers.
 
 ### Static files of other machines
 
@@ -620,6 +829,8 @@ if it has thread-local storage, an indirect function or a C library. Others keep
 
 [`Relr.Elf.Format`](../verification/ElfFormat.lean) says how wide words are and which byte comes
 first. Everything that reads or writes ELF takes it, and addresses count modulo 2^32 or 2^64.
+Compiled code parses a literal of 2^32 or more from its text at each use, so the readers of
+relocations and symbols take such numbers from constants.
 i386 and ARM keep addends in the relocated field (`Machine.inPlace`): the reader takes them
 out, so that the later stages see the same relocations as elsewhere. SH-4 does so for
 whole words, and adds the addend of the relocation.
@@ -691,8 +902,18 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   every module sees one address. GNU ld gives it two in a PIE.
 - For a name with a version, only the version script node of that version
   can make it local, as in GNU ld. LLD lets the version in the name win.
+- A program publishes a definition with a version if a library defines the name
+  at that version, as in GNU ld. A library's old version of a name does not stop an archive
+  from defining the plain name, although it does in GNU ld.
 - The [output stage](link-output.md) joins sections that are not loaded, for
   example `.comment`, probe notes and the `.rustc` metadata of a Rust `dylib`.
+- The request for a copied variable names its longest alias, as the loader copies no more than
+  that name covers. LLD can ask by a shorter one, which the comparison refuses. A name that an
+  earlier library also defines stays with that library, as in GNU ld.
+- `.preinit_array` is an error in a shared library, as in GNU ld, since nothing would run it.
+  `--flavor ld.lld` accepts it.
+- An archive member that initializes a tentative definition is loaded, as in GNU ld.
+  With `--flavor ld.lld` the tentative definition stays.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, as in GNU ld.
 - `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
@@ -711,7 +932,7 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   entry, which a PIE cannot store without a text relocation. This is an
   error. GNU ld warns and emits DT_TEXTREL.
 - An executable link checks a library's own undefined references when all
-  its dependencies are part of the link, as in LLD.
+  [its dependencies are at hand](#libraries-behind-others).
 - `.ctors` and `.dtors` become `.init_array` and `.fini_array`, as in GNU ld.
 - On x86-64, only a static PIE relaxes TLS and GOT accesses. Elsewhere that only costs speed.
 - An input section with the name of a linker-made one, such as `.got` or

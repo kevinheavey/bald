@@ -223,7 +223,7 @@ def verify (src : Runtime.ScriptFrames.Input) (b : ByteArray) (h : Tls.Audit.Tem
 
 /-- Read the opcode at the candidate address of each load. The second
 attempt checks every byte again. -/
-private def opcodes (v : View) (h : Tls.Audit.Template) (b : ByteArray) (relax stripped : Bool) :
+@[macro_inline] private def opcodes (v : View) (h : Tls.Audit.Template) (b : ByteArray) (relax stripped : Bool) :
     LinkPlan.Site → Option Nat :=
   let known := match locate v h b relax false stripped with
     | .ok l => l.map fun (x : Base) => (x.id,x.address)

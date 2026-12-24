@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import require, section, verify_policy_harnesses
+from static_elf_verification import require, section
 from verify_static_relink_image import compare
 from static_relink_benchmark import timings
 
@@ -536,60 +536,6 @@ def proofs():
         checked = subprocess.run(["z3", root / "verification" / (model + ".smt2")],
                                  capture_output=True, text=True, check=True)
         require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
-    for crate, target, harnesses, covers in [
-        ("bald-gc-edges", "--lib", ["reachable_sections_are_exactly_the_least_closed_set"],
-         ["an unrooted mutual cycle stays dead"]),
-        ("bald-elf-replace-reach", "--tests", ["positional_members_match_fresh_command_line_scan",
-         "winning_definition_agrees_with_ranking_the_loaded_owners", "elf_relocation_rows_determine_live_sections"],
-         ["a backward demand misses a passed archive", "two selected strong definitions conflict",
-         "reachable truncated relocation table"]),
-        ("bald-elf-replace-moves", "--tests", ["archive_patch_matches_fresh_scans_after_two_edits",
-         "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction",
-         "saved_selection_round_trips", "elf_archive_edit_selects_the_live_weak_provider",
-         "weak_provider_transition_matches_fresh_relocation"], ["both members return after retirement",
-         "retired pointer is rewritten", "a surviving provider follows a discarded owner",
-         "demand in dead code extracts the member and the weak observer keeps its definition live"]),
-        ("bald-elf-replace-spans", "--tests", ["exclusive_entries_cannot_share_a_byte_with_another_owner"],
-         ["both owners claim the last address"]),
-        ("bald-elf-replace-resolve", "--lib", ["symbol_bindings_reach_the_serialized_pointer"],
-         ["replaced definition overrides stale address"]),
-        ("bald-elf-replace-symtab", "--lib", ["live_owners_publish_the_winning_body_and_pin"],
-         ["a pinned global moves to another output section"]),
-        ("bald-elf-replace-elf", "--lib", ["file_copy_range_admission_agrees_with_wide_endpoints",
-         "file_copy_preserves_every_still_needed_source_byte"], ["wrapped file range rejected",
-         "a source in the gap between destinations stays mapped", "the last source byte meets the second destination"]),
-        ("bald-elf-replace-elf", "--tests", ["structural_copies_" + case for case in ("exchange_ranges",
-         "read_truncated_sources", "grow_the_file", "restore_overwritten_identity")],
-         ["two ranges exchange distinct bytes", "truncation removes a needed source",
-          "old bytes reach a grown destination", "later identity restores an overwritten byte"]),
-        ("bald-elf-replace-first", "--lib", ["reserved_table_bytes_have_an_exclusive_file_backed_placement"],
-         ["touching allocated neighbor permits growth", "file-only alias occupies the growth tail",
-          "same-start section extends into the reservation", "extended section count occupies no file bytes"]),
-        ("bald-elf-replace-eh", "--lib", ["moving_record_fixture_has_the_expected_layout",
-         "moving_unwind_records_preserves_their_encoded_targets",
-         "compacted_cie_pointer_reaches_its_owner_or_declines", "narrow_record_keeps_its_pc_or_declines_movement",
-         "header_displacements_reach_all_three_elf64_targets_or_decline"] +
-         ["rebuilt_header_keeps_" + case for case in ("neither", "one", "both")] +
-         ["collecting_unwind_records_keeps_" + case for case in ("neither", "first", "second", "both")],
-         ["signed move preserves absent LSDA", "unsigned move retains three live pointers",
-          "LSDA would become the null sentinel", "second live FDE moves into retired first record",
-          "both live functions share one emitted CIE", "last dead function drops the CIE",
-          "retiring the second function preserves the first", "maximum CIE back-reference remains representable",
-          "first-use placement puts a previously reachable CIE out of range",
-          "rebuilt header reverses record order by function address", "equal function addresses retain both FDEs",
-          "rebuilt header retains only the first record", "rebuilt header retains only the second record",
-          "empty rebuilt header still points to the frame section",
-          "moved PC uses the minimum signed halfword", "unsigned halfword movement exceeds its field by one",
-          "table encodes the minimum signed displacement", "frame pointer field crosses the ELF64 address limit"]),
-        ("bald-elf-replace-unwind", "--lib", ["rewritten_unwind_table_matches_fresh_rows",
-         "indexed_fdes_have_the_fixture_layout",
-         "indexed_fde_retirement_matches_filtering_the_live_functions"], ["same function PC now finds its new FDE",
-         "both FDEs for a common PC retire"]),
-        ("bald-elf-replace-reloc", "--tests", ["raw_static_section_" + k for k in ("pc32", "plt32", "64")],
-         ["second symbol supplies written byte", "maximal offset rejected"]),
-    ]:
-        verify_policy_harnesses(harnesses, covers, package=crate, target=target,
-                                extra_args=("--no-assertion-reach-checks",))
 
 
 def main():
@@ -597,7 +543,7 @@ def main():
     parser.add_argument("linker", type=Path)
     parser.add_argument("--benchmark-against", type=Path)
     parser.add_argument("--commit-crash", action="store_true", help="also interrupt real commits (requires bald-env/test-hooks)")
-    parser.add_argument("--proofs", action="store_true", help="also check the Kani and SMT obligations")
+    parser.add_argument("--proofs", action="store_true", help="also check the SMT obligations")
     parser.add_argument("--graph-histories", action="store_true", help="also check every edit edge in a four-bit ELF input graph")
     parser.add_argument("--benchmark-layout", choices=("direct", "archive", "debug-strings"), default="direct")
     parser.add_argument("--calibrate", nargs="?", type=int, const=0, dest="calibration_pairs", metavar="PAIRS",

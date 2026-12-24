@@ -25,6 +25,24 @@ FAMILIES = {
 RETIRED = {"PUB7"}  # PE graph cache removed in 99d9fe471e.
 
 
+def moved_lines(text):
+    """Point each link at the line that now holds its function or theorem, if just one does."""
+    def move(match):
+        name, relative, number = match.groups()
+        name = re.escape(name.rpartition("::")[2])
+        declared = re.compile(rf"theorem {name}\b" if relative.endswith(".lean") else rf".*\bfn\s+{name}\b")
+        try:
+            lines = (ROOT / relative).read_text().splitlines()
+        except OSError:
+            return match[0]
+        found = [index for index, line in enumerate(lines, 1) if declared.match(line)]
+        if int(number) in found or len(found) != 1:
+            return match[0]
+        return f"[{match[1]}](../{relative}#L{found[0]})"
+
+    return re.sub(r"\[([\w:-]+)\]\(\.\./((?:crates|verification)/[\w./-]+\.(?:rs|lean))#L(\d+)\)", move, text)
+
+
 def check_source(link, proof):
     match = LINK.fullmatch(link)
     if not match:
@@ -163,7 +181,8 @@ def audit():
                         check_source(link, True)
             rows[key] = (tier, state, target.split("]")[0][1:])
         except (ValueError, OSError) as error:
-            raise SystemExit(f"{DOC.name} line {number} — {error}") from error
+            hint = " (check-kani-roadmap.py --fix updates moved lines)" if "stale" in str(error) else ""
+            raise SystemExit(f"{DOC.name} line {number} — {error}{hint}") from error
     if missing := expected - rows.keys():
         raise SystemExit(f"missing IDs {sorted(missing)}")
     lean = {key for key, (_, state, _) in rows.items() if state == "Lean"}
@@ -180,7 +199,10 @@ def audit():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--open", action="store_true", help="list outstanding core properties")
+    parser.add_argument("--fix", action="store_true", help="first update the line numbers of moved functions")
     args = parser.parse_args()
+    if args.fix:
+        DOC.write_text(moved_lines(DOC.read_text()))
     rows = audit()
     # Reject stale edits and newly closed rows with no replay case. This
     # checks the catalog only, never launching a solver during the audit.

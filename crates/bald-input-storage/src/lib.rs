@@ -260,6 +260,53 @@ impl LinkStorage {
     }
 }
 
+/// One allocation each, as `with_arena` makes it. Aeneas cannot translate a
+/// closure over the arena, so code with a proof calls these.
+impl LinkStorage {
+    #[inline(always)]
+    pub fn slice<T: Copy>(&self, len: usize, fill: T) -> &mut [T] {
+        self.with_arena(|arena| arena.slice(len, fill))
+    }
+    #[inline(always)]
+    pub fn slice_zeroed<T: bytemuck::Zeroable>(&self, len: usize) -> &mut [T] {
+        self.with_arena(|arena| arena.slice_zeroed(len))
+    }
+    #[inline(always)]
+    pub fn slice_sparse_prefault<T: bytemuck::Zeroable>(&self, len: usize) -> &mut [T] {
+        self.with_arena(|arena| arena.slice_sparse_prefault(len))
+    }
+    #[inline(always)]
+    pub fn copy_slice<T: Copy>(&self, source: &[T]) -> &mut [T] {
+        self.with_arena(|arena| arena.copy_slice(source))
+    }
+    #[inline(always)]
+    pub fn aligned_copy(&self, data: &[u8]) -> &[u8] {
+        self.with_arena(|arena| arena.aligned_copy(data))
+    }
+    #[inline(always)]
+    pub fn boxed_no_drop<'link, T: Send + 'link>(&'link self, value: T) -> &'link mut T {
+        self.with_arena(|arena| arena.boxed_no_drop(value))
+    }
+    #[inline(always)]
+    pub fn boxed<T: Copy + Send + 'static>(&self, value: T) -> &T {
+        self.with_arena(|arena| &*arena.boxed(value))
+    }
+    /// The values that `make` returns for `0..count`, or its first error.
+    /// `make` can use the arena.
+    #[inline(always)]
+    pub fn try_fill<T: Copy, E>(&self, count: usize, mut make: impl FnMut(usize) -> Result<T, E>) -> Result<&[T], E> {
+        if count == 0 {
+            return Ok(&[]);
+        }
+        let slots = self.with_arena(|arena| arena.slice_uninit(count));
+        for (index, slot) in slots.iter_mut().enumerate() {
+            slot.write(make(index)?);
+        }
+        // SAFETY: the loop above wrote every slot or returned.
+        Ok(unsafe { slots.assume_init_ref() })
+    }
+}
+
 /// A whole thread-local allocation with temporary borrows until it is consumed.
 pub struct ArenaBuffer<'arena, 'link> {
     state: &'arena AlignArena,

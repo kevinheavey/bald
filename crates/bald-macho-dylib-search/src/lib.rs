@@ -212,6 +212,18 @@ pub fn binary_dependencies_with_minimum(
     platform: u32,
     flat: bool,
 ) -> anyhow::Result<(Vec<String>, Vec<String>, u32)> {
+    dependencies_with_minimum(data, name, cpu, subtype, platform, flat)
+        .map_err(|error| bald_macho_read::error_in(name, error))
+}
+
+fn dependencies_with_minimum(
+    data: &[u8],
+    name: &str,
+    cpu: i32,
+    subtype: Option<i32>,
+    platform: u32,
+    flat: bool,
+) -> anyhow::Result<(Vec<String>, Vec<String>, u32)> {
     use bald_macho_read::{command_iter, read_at};
     use bald_macho_types::{LC_BUILD_VERSION, LC_LOAD_DYLIB, MachHeader64};
     let data =
@@ -272,7 +284,8 @@ pub fn binary_dependencies_with_minimum(
     }
     anyhow::ensure!(
         !has_platform || compatible || platform == 0,
-        "{name}: dylib platform differs from target platform {platform}"
+        "{name} is not built for target platform {}",
+        bald_macho_read::platform_name(platform)
     );
     let mut children = Vec::new();
     if !flat && !compressed && header.flags & bald_macho_types::MH_NO_REEXPORTED_DYLIBS == 0 {

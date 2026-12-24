@@ -126,7 +126,8 @@ pub fn copy(
         let id = expected.and_then(|seal| seal.digest()).and_then(|id| Some((id.build_id_at()? as usize, id.bytes())));
         let same = id.and_then(|(at, id)| bald_build_id_ledger::same(&to.with_extension(""), len as usize, (at, &id)));
         let piece = bald_build_id_ledger::PIECE;
-        let mended = same.is_some_and(|same| bald_output_spare::mend(&source, &file, len, piece, &same).is_ok());
+        let mended =
+            same.is_some_and(|same| bald_output_spare::mend(&source, &file, (&extents, len), piece, &same).is_ok());
         let filled = (if mended { Ok(()) } else { bald_output_spare::fill(&source, &file, &extents, len) })
             .and_then(|()| verify(par, &source, &file, &before, expected, links, undisturbed()))
             .and_then(|()| file.set_permissions(before.permissions()))

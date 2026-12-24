@@ -26,7 +26,7 @@ fn bad_object(t: &mut TestDir, name: &str, section: &str) -> PathBuf {
 
 #[test]
 fn layout_validates_discarded_streams_and_reports_all_bad_inputs() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let entry = t.object("entry.s", ".text\n.global entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let info = bad_object(&mut t, "info.s", ".debug_info");
     let line = bad_object(&mut t, "line.s", ".debug_line");

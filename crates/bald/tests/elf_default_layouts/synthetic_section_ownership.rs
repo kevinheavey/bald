@@ -6,7 +6,7 @@ use std::process::Command;
 
 #[test]
 fn positional_synthetic_names_preserve_runtime_tables() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "x.c",
         "#include <stdio.h>\nlong tag __attribute__((section(\".tag\")))=7; int main(){printf(\"%ld\\n\",tag);}",
@@ -36,7 +36,7 @@ fn positional_synthetic_names_preserve_runtime_tables() {
 
 #[test]
 fn unclaimed_copy_storage_is_inside_script_bss() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let library = t.object("lib.s", ".data\n.globl copied\n.type copied,@object\n.size copied,4\ncopied: .long 7\n");
     let object = t.object(
         "use.s",
@@ -70,7 +70,7 @@ fn unclaimed_copy_storage_is_inside_script_bss() {
 
 #[test]
 fn insert_around_empty_lld_synthetic_sections() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("empty.s", ".text\n.globl _start\n_start: ret\n");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), t.path("ld.lld")).unwrap();
     for anchor in [".bss.rel.ro", ".gnu.version", ".gnu.version_r"] {

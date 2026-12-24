@@ -72,6 +72,43 @@ impl Order {
         self.object_end_ranks.get(object).copied().filter(|&rank| rank != usize::MAX)
     }
 }
+/// Which names each lazy member offered. A member offers its names one by one,
+/// and one that is already needed extracts it there: neither that name nor a
+/// later one ever becomes a LazySymbol (ObjFile::parseLazy).
+pub struct Offers<'x> {
+    offered: &'x [usize],
+    definitions: &'x [&'x [usize]],
+    /// Members extracted while they offered their names, with the name that
+    /// extracted them.
+    stopped: std::collections::HashMap<usize, usize>,
+}
+impl<'x> Offers<'x> {
+    /// `definitions` is [`Input::definitions`].
+    pub fn new(order: &'x Order, definitions: &'x [&'x [usize]]) -> Self {
+        let mut whole = std::collections::HashSet::new();
+        let mut stopped = std::collections::HashMap::new();
+        for &(member, trigger) in &order.extractions {
+            match trigger {
+                None => {
+                    whole.insert(member);
+                }
+                Some(trigger) if !whole.contains(&member) => {
+                    stopped.insert(member, trigger);
+                }
+                Some(_) => {}
+            }
+        }
+        Self { offered: &order.offered, definitions, stopped }
+    }
+    /// How many objects were listed when `member` offered `name`, if it did.
+    pub fn listed(&self, member: usize, name: usize) -> Option<usize> {
+        let listed = self.offered.get(member).copied().filter(|&listed| listed != usize::MAX)?;
+        let offered = self.stopped.get(&member).is_none_or(|trigger| {
+            self.definitions[member].iter().take_while(|&offered| offered != trigger).any(|&offered| offered == name)
+        });
+        offered.then_some(listed)
+    }
+}
 /// Where wasm-ld met a bitcode file: how many objects were listed, and the native object and
 /// symbol whose reference extracted it, if one did (the IR definitions follow that symbol).
 pub type BitcodeMet = (usize, Option<(usize, usize)>);

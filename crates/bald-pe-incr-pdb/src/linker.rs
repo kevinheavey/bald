@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 
 use bald_coff::CoffObject;
+use bald_pdb_incremental_jumps::Jump;
 use bald_pdb_incremental_linker::{LinkerEdits, NewThunk};
 use bald_pdb_model::ImportThunk;
 use bald_pe_incr_image::image::Image as Overlay;
@@ -15,7 +16,7 @@ use bald_pe_pdb_chunks::{Bytes, Chunk, Group, Image};
 use rustc_hash::FxHashSet;
 
 /// The patched image, as its pages read now.
-struct Patched<'i, 'a>(&'i Overlay<'a>);
+pub struct Patched<'i, 'a>(pub &'i Overlay<'a>);
 
 impl Bytes for Patched<'_, '_> {
     fn bytes(&self, at: usize, len: usize) -> Option<Cow<'_, [u8]>> {
@@ -117,6 +118,31 @@ pub fn edits(
         edits.groups = bald_pe_pdb_chunks::groups(sections.chain(tables).chain(pdata));
     }
     edits
+}
+
+/// The jumps the patch left where functions were, each with its section's
+/// characteristics.
+pub fn jumps(state: &State, layouts: &[Layout], image: &Image<'_>) -> Vec<(Jump, u32)> {
+    let size = state.jump_len() as u16;
+    let mut jumps: Vec<(Jump, u32)> = (layouts.iter().flat_map(|layout| &layout.thunks))
+        .filter_map(|&(from, to)| {
+            let (section, offset, characteristics) = image.place(from)?;
+            let (to_section, to_offset, _) = image.place(to)?;
+            Some((Jump { from: (section, offset), to: (to_section, to_offset), size }, characteristics))
+        })
+        .collect();
+    // One for each address: functions may share theirs.
+    jumps.sort_unstable_by_key(|(jump, _)| jump.from);
+    jumps.dedup_by_key(|(jump, _)| jump.from);
+    jumps
+}
+
+/// Whether the image has `jump`.
+pub fn has_jump(state: &State, image: &Image<'_>, jump: &Jump) -> bool {
+    let address = |(section, offset)| image.address(section, offset);
+    let (Some(from), Some(to)) = (address(jump.from), address(jump.to)) else { return false };
+    bald_pe_output_field::thunk::jump(state.arm64(), from, to)
+        .is_ok_and(|(bytes, len)| image.read(from, len).is_some_and(|now| *now == bytes[..len]))
 }
 
 /// COMMONs are synthetic contributions, so ordinary input layouts cannot

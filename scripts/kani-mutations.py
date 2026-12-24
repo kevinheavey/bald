@@ -21,8 +21,7 @@ from pathlib import Path
 from queue import SimpleQueue
 
 from kani_coverage import INCOMPLETE
-from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, MINISAT_CRATES, PE_PADDING_BOUNDS, ROOT,
-                  balanced_shards, installed_version, kani_environment, minisat_options, mutation_groups)
+from kani import KANI_VERSION, ROOT, balanced_shards, installed_version, kani_environment, mutation_groups
 
 MAX_WORKERS = 3
 
@@ -48,8 +47,9 @@ def catalog(root):
             claims[key] = dict(re.findall(r"\[(\w+)\]\(\.\./(crates/[^#]+)#L\d+\)", links))
             if status == "Sufficient":
                 required.add(key)
-    if not required:
-        raise ValueError("No sufficient properties found in roadmap")
+    # No property may need Kani, but the table must be there.
+    if not claims:
+        raise ValueError("No properties found in roadmap")
     cases = {}
 
     def add(name, location, proof, harness, before, after, assertion, covers=1):
@@ -99,8 +99,9 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 25:
-            raise ValueError("Incomplete composition catalog")
+        # Lean has taken over all of them so far.
+        if targets:
+            raise ValueError("Unexpected composition")
     return cases
 
 
@@ -156,32 +157,14 @@ def caught(case, status, log):
     return False
 
 
-def verify(root, env, command, case):
-    def run(args):
-        return subprocess.run(args, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-
-    crate = case.proof.parts[1]
+def verify(root, env, command):
     cmd = [*command, "--output-format", "terse", "--jobs", "1"]
-    if crate == "bald-pe-driver-lld-options":
-        cmd.extend(PE_PADDING_BOUNDS)
-    elif crate in MINISAT_CRATES:
-        cmd.extend(minisat_options(crate))
-    elif crate in ARRAY_CRATES:
-        cmd.extend(EXPLICIT_ARRAYS)
-    elif case.harness == "directory_recovers_each_byte":
-        cmd.append("--no-assertion-reach-checks")
-    return run(cmd)
+    return subprocess.run(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
 def replay(root, case, verified):
     crate = case.proof.parts[1]
-    # These proofs need integration tests or cfg(test) helpers.
-    test_crates = {
-        "bald-elf-replace-imports-kept",
-        "bald-output-patch", "bald-pdb-msf",
-    }
-    target = "--tests" if crate in test_crates else "--lib"
-    command = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--harness", case.harness]
+    command = ["cargo", "kani", "--lib", "-Z", "stubbing", "-p", crate, "--harness", case.harness]
     env = kani_environment()
     env.update(CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(root / "target"))
     path = root / case.source
@@ -200,7 +183,7 @@ def replay(root, case, verified):
             if changed:
                 path.write_text(original.replace(case.before, case.after))
             try:
-                result = verify(root, env, command, case)
+                result = verify(root, env, command)
             except OSError as error:
                 return f"could not run verifier: {error}"
         finally:
@@ -230,22 +213,15 @@ def replay_batch(root, cases):
 
 
 def parallel_batches(cases):
-    # Keep the largest solver jobs isolated.
-    exclusive = {
-        "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-args-parse-b", "bald-args-parse-pe",
-    }
-    shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
-    groups = sorted(mutation_groups(shared.values()), key=lambda group: group[0], reverse=True)
-    if len(groups) < 2:
-        return cases, []
-    serial = [case for case in cases if case.name not in shared]
-    return serial, [[shared[name] for name in names] for _, names in groups]
+    groups = sorted(mutation_groups(cases), key=lambda group: group[0], reverse=True)
+    named = {case.name: case for case in cases}
+    return [[named[name] for name in names] for _, names in groups] if len(groups) > 1 else []
 
 
 def replay_parallel(root, cases):
-    serial, groups = parallel_batches(cases)
+    groups = parallel_batches(cases)
     if not groups:
-        return replay_batch(root, serial)
+        return replay_batch(root, cases)
 
     # Start the longest groups first. Whichever worker finishes next takes
     # a whole harness, including every edit that reuses its clean baseline.
@@ -275,7 +251,6 @@ def replay_parallel(root, cases):
             results = {}
             for batch in pool.map(consume, roots):
                 results.update(batch)
-    results.update(replay_batch(root, serial))
     return results
 
 

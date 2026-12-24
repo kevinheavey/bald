@@ -1,7 +1,8 @@
 import CliPathRefines
 
 /-! The first decision on a decoded parser head, before validation.
-A word without an option prefix becomes an input unless skipped.
+A word without an option prefix, or a single dash, becomes an input
+unless skipped.
 A leading slash can start a switch only in the native and COFF grammars.
 Help and version can return before the path test. -/
 open Aeneas Aeneas.Std Result CliText CliSlot
@@ -13,7 +14,8 @@ set_option maxHeartbeats 3600000
 set_option maxRecDepth 4096
 
 def ordinary (pe : Bool) (xs : Key) : WordRole :=
-  if xs.head? = some 45#u8 ∨ pe ∧ xs.head? = some 47#u8 ∧ !nested xs then .Switch else .File
+  if xs = [45#u8] then .File
+  else if xs.head? = some 45#u8 ∨ pe ∧ xs.head? = some 47#u8 ∧ !nested xs then .Switch else .File
 
 def slashOptions : Driver → Bool
   | .Coff | .Native => true
@@ -39,18 +41,17 @@ theorem raw (w : Str) (pe : Bool) :
   cases h : Slice.val w with
   | nil => simp [core.str.Str.as_bytes, h, bytes, ordinary]
   | cons a xs =>
-    simp [core.str.Str.as_bytes, h, bytes, ordinary, Slice.index_usize, absolute]
-    split
-    · rfl
-    · change (if pe then (if nested (47#u8 :: xs) then ok WordRole.File else ok WordRole.Switch)
-        else ok WordRole.File) =
-        ok (if 47#u8 = 45#u8 ∨ pe ∧ 47#u8 = 47#u8 ∧ nested (47#u8 :: xs) = false
-          then WordRole.Switch else WordRole.File)
-      cases pe <;> cases nested (47#u8 :: xs) <;> rfl
-    · rename_i dash slash
-      have nd : a ≠ 45#u8 := dash
-      have ns : a ≠ 47#u8 := slash
-      simp [nd, ns]
+    have one : Slice.len w = 1#usize ↔ xs = [] := by
+      cases xs <;> simp [UScalar.eq_equiv, h]
+    by_cases dash : a = 45#u8
+    · subst a
+      cases xs <;> simp [core.str.Str.as_bytes, h, one, bytes, ordinary, Slice.index_usize] <;> rfl
+    · by_cases slash : a = 47#u8
+      · subst a
+        cases xs <;> cases pe <;> simp [core.str.Str.as_bytes, h, one, bytes, ordinary, Slice.index_usize, absolute] <;>
+          first | rfl | (cases nested _ <;> rfl)
+      · cases xs <;> simp [core.str.Str.as_bytes, h, one, bytes, ordinary, dash, slash, Slice.index_usize] <;>
+          (repeat' split) <;> first | rfl | exact absurd rfl dash | exact absurd rfl slash
 
 theorem classify (d : Driver) (w : Str) (skipEmpty coffOnly : Bool) :
     word_role d w skipEmpty coffOnly = ok (role d w skipEmpty coffOnly) := by

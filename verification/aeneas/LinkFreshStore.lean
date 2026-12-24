@@ -45,8 +45,8 @@ theorem check (x : Std.I64) (z : Int) (val : x.val = signed64 z) (signed : Bool)
   · simp [check_word32,check_i32,bald_arithmetic.signed_word32,
       core.convert.num.TryFromI32I64.try_from, LinkRepair.Mir.fitsSigned, ← val]
     split <;> simp [core.option.Option.map,core.option.Option.ok_or,
-      core.result.Result.map, P.Insts.CoreOpsFunctionFnOnceTupleTTuple.call_once,
-      core.mem.drop, bald_arithmetic.signed_word32.closure.Insts.CoreOpsFunctionFnOnceTupleI32U32.call_once]
+      check_i32.closure.Insts.CoreOpsFunctionFnOnceTupleU32Tuple.call_once,
+      bald_arithmetic.signed_word32.closure.Insts.CoreOpsFunctionFnOnceTupleI32U32.call_once]
 
 theorem relative (symbol : Std.U64) (a : Std.I64) (base off : Std.U64) :
     let z := (((symbol.val : Int) + a.val) % modulus - ((base.val : Int) + off.val) % modulus) % modulus
@@ -72,18 +72,12 @@ theorem relative (symbol : Std.U64) (a : Std.I64) (base off : Std.U64) :
   · have no : LinkRepair.Mir.fitsSigned z = false := by simp [LinkRepair.Mir.fitsSigned, ← val]; omega
     simp [no, core.option.Option.ok_or, core.option.Option.map]
 
-/-- Force the actual constant table and index at each relocation code. -/
+/-- The width of the field at each relocation code. -/
 theorem width (k : Kind) (ordinary : k ≠ .literal) :
     reloc_width (code k) ⦃ w => w.val = k.form.width ⦄ := by
-  have small : code k < 256#u32 := by cases k <;> decide
-  unfold reloc_width
-  rw [ite_eq_left small]
-  unfold RELOC_WIDTH
-  step*
-  all_goals try (simp [*]; decide +kernel)
-  cases k <;> try contradiction
-  all_goals simp [*, LinkRepair.Extracted.code,Kind.form,Form.width]
-  all_goals rw [← getElem!_pos]; decide +kernel
+  cases k <;> first
+    | contradiction
+    | exact (Std.WP.spec_ok _).mpr (by decide +kernel)
 
 private theorem guardWidth {w : Std.Usize} {r : Std.U32}
     (found : reloc_width r = ok w) (small : w.val ≤ 8)

@@ -264,17 +264,19 @@ impl<'a> TopParser for Parser<'a> {
         if self.st.include_depth >= 128 {
             return Err(format!("maximum include depth exceeded while reading {}", path.display()).into());
         }
+        if self.st.included >= 1 << 18 {
+            return Err(format!("too many INCLUDEd files while reading {}", path.display()).into());
+        }
+        self.st.included += 1;
         let text = load(path)?;
         let first = acc.script.inputs.len();
         self.st.include_depth += 1;
         let mut sub =
             Parser { src: &text, pos: 0, st: self.st, load: self.load, include_eof: false, output_address: false };
-        let result = parse(&mut sub, acc)
-            .and_then(|()| match sub.st.lex_error.take() {
-                Some(error) => Err(error),
-                None => Ok(()),
-            })
-            .map_err(|error| error.at_if_missing(sub.pos).context(format_args!("in {}", path.display())));
+        let result = parse(&mut sub, acc);
+        let result = sub.st.lex_error.take().map_or(result, Err).map_err(|error| {
+            error.in_text(&text, sub.pos).at_if_missing(sub.pos).context(format_args!("in {}", path.display()))
+        });
         let source = std::sync::Arc::<std::path::Path>::from(path);
         for input in &mut acc.script.inputs[first..] {
             if input.include.is_none() {
@@ -311,7 +313,7 @@ impl<'a> TopParser for Parser<'a> {
                 Some(_) => self.pos += 1,
             }
         }
-        Ok(self.src[start..self.pos - 1].to_vec())
+        Ok(self.on_its_lines(start..self.pos - 1))
     }
     fn file_group(&mut self, out: &mut Vec<ScriptInput>, as_needed: bool) -> Result<()> {
         self.expect("(")?;
@@ -975,7 +977,7 @@ fn parse_top_assignment(parser: &mut Parser<'_>, acc: &mut Acc, command_start: u
             acc.commands.push(Command::Assign(assignment));
             Ok(())
         }
-        None => Err(format!("unknown script command `{command}` {}", parser.here()).into()),
+        None => Err(parser.unknown_command(command, command_start)),
     }
 }
 fn memory_equals(parser: &mut Parser<'_>) -> Result<()> {

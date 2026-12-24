@@ -224,6 +224,12 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 name if name.starts_with(b".gnu.linkonce.") || name.contains(&b'$') && !name.starts_with(b".text$")
             ) {
                 (o.section_name_at(sidx), selection)
+            } else if bald_coff_types::section_family::is_dwarf(o.section_name_at(sidx)) {
+                // GNU `ld -r` merges `.debug_frame$f` fragments, which are
+                // COMDATs, with the rest of an object's `.debug_frame` and
+                // keeps the flag: the result belongs to that object alone.
+                info[sidx] = Some(Comdat::Unique);
+                continue;
             } else {
                 bail!("{}: COMDAT section {} has no external leader symbol", o.name, sidx + 1);
             };

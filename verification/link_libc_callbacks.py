@@ -10,10 +10,9 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name
 
 
 # Preinit runs before numbered constructors. The last destructor
@@ -32,7 +31,7 @@ int main(void) { return state+2; }
 """
 
 
-def corrupt(ref, data, options, packed):
+def corrupt(ref, data, packed):
     sec = sections(data)
     pos, size = sec[".dynamic"]
     tags = {struct.unpack_from("<Q", data, i)[0]: i for i in range(pos, pos+size, 16)}
@@ -112,8 +111,7 @@ int value(void) { return extra; }
         args = ["-rpath", "$ORIGIN", "-shared", "-soname", "callback.so", "callback.o", *libs]
         for i, tool in enumerate([ref, "ld.bfd"] + ([bald] if bald else [])):
             out = Path(f"{kind}-{i}.so").resolve()
-            frames = [] if tool == ref else ["--eh-frame-hdr"]
-            run(tool, "-o", out, *frames, *args)
+            run(tool, "-o", out, "--eh-frame-hdr", *args)
             data = out.read_bytes()
             sec = sections(data)
             ids, n = sec[".dynsym"]
@@ -161,16 +159,16 @@ def main():
                 for packed in [False, True]:
                     out = Path(f"{Path(cc).name}-{i}-{int(packed)}")
                     flags = ["-z", "pack-relative-relocs"] if packed else []
-                    options = ["--gc-sections", *flags, *ARGS, "callback.o"]
+                    options = hosted("--gc-sections", *flags, "callback.o")
                     if driver:
                         run("gcc", driver, "-pie", "-Wl,--gc-sections", *flags, "-o", out, "callback.o")
                     else:
                         link(ref, out, options)
                     execute(out, [42])
                     data = out.read_bytes()
-                    if driver and cc == "gcc":
+                    if cc == "gcc":
                         compare_linked(ref, out)
-                        corrupt(ref, data, options, packed)
+                        corrupt(ref, data, packed)
                     out.write_bytes(without_sections(data))
                     execute(out, [42])
                     compare_linked(ref, out)

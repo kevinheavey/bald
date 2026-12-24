@@ -60,18 +60,19 @@ fn patch_selection_distinguishes_unrestricted_from_empty_and_disabled() {
 pub fn write_exports(
     file: &mut [u8],
     prepared: &Prepared<'_>,
-    symbols: &Symbols<'_>,
-    imports: &ImportAddresses,
+    (symbols, imports): (&Symbols<'_>, &ImportAddresses),
     image_base: u64,
     export_timestamp: Option<u32>,
     // A relink's reuse, and an ARM64EC image's export thunks' RVAs.
     (reuse, thunks): (Option<&bald_relink_reuse::Session>, &FxHashMap<bstr::BString, u64>),
+    error_limit: (usize, bool),
 ) -> Result<[u64; 2]> {
     let (Some(section_index), Some(plan)) = (prepared.edata_idx, &prepared.edata_plan) else {
         return Ok(input_edata(prepared));
     };
     let context = symbols.name_context(prepared, imports);
     let mut rvas = FxHashMap::default();
+    let mut missing = Vec::new();
     for request in &prepared.export_requests {
         if request.is_forwarder() {
             continue;
@@ -97,18 +98,21 @@ pub fn write_exports(
             Ok(target) => {
                 rvas.insert(request.target_name().clone(), target.rva);
             }
-            Err(_) => bail!("{which} is undefined"),
+            Err(_) => missing.push(format!("{which} is undefined")),
         }
     }
     // An ARM64EC image's exported functions' entries are export thunks.
     rvas.extend(thunks.iter().map(|(key, &rva)| (key.clone(), rva)));
     for (name, target) in &prepared.dropped_exports {
         if resolve_name(target.as_slice(), &context, || None).is_err() {
-            bail!(
+            missing.push(format!(
                 "exported symbol `{name}` targets symbol `{target}` in an ignored duplicate \
                  export, which is undefined"
-            );
+            ));
         }
+    }
+    if !missing.is_empty() {
+        return Err(bald_pe_locations::failure(missing, error_limit));
     }
     let section = &prepared.outsecs[section_index.index()];
     let bytes = if let Some(session) = reuse {
@@ -501,9 +505,11 @@ pub fn pdb<'a>(
             image,
             inputs: &contributions,
             library: &library,
-            groups: !options.gnu_symbols,
+            groups: !options.mingw_symbols(),
         },
     );
+    let section_names: Vec<(u16, &[u8])> =
+        prepared.outsecs.iter().filter_map(|out| Some((out.number?.get(), out.name.as_slice()))).collect();
     phase("pe-pdb-synthetic");
     let size_hint = writer.as_ref().map(|writers| writers.size_hint);
     let type_imports = ltcg.imports(&pdb_objects)?;
@@ -526,6 +532,7 @@ pub fn pdb<'a>(
             exe,
             pdb,
             command,
+            sections: &section_names,
         }),
     };
     // Without a mapped-output writer, the PDB is built in memory.
@@ -679,6 +686,11 @@ fn import_publics(
             Some((name.to_vec(), section, offset, false))
         }));
     }
+    publics.extend(prepared.script_commons.iter().filter(|common| common.elsewhere.is_some()).filter_map(|common| {
+        let definition = symbols.definitions.get(common.name).filter(|definition| definition.source().is_none())?;
+        let (section, offset) = place(definition.rva)?;
+        Some((common.name.to_vec(), section, offset, false))
+    }));
     publics.extend(symbols.local_import_publics.iter().filter_map(|&name| {
         let definition = symbols.definitions.get(name)?;
         let (section, offset) = place(definition.rva)?;

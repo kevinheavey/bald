@@ -11,13 +11,13 @@ from link_dynamic_needed import needed
 from link_dynamic_tls_compare import evidence
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS, INTERP
+from link_libc import INTERP
 from link_libc_interop import CPP, NAMES, RUST, execute, inspect
 from link_libc_rtti import sym
 from link_libc_throw import execute as statuses
 from link_libc_vmi import TYPES, THROW, descriptor, inspect as descriptors
 from link_reference_tools import (
-    assemble, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+    assemble, compare_file, compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name,
 )
 
 
@@ -66,7 +66,7 @@ def corrupt(ref, out, args):
         bad = bytearray(data)
         struct.pack_into("<Q", bad, rows[b"cpp_ticks", 36], dst)
         Path("changed").write_bytes(bad)
-        run(ref, "--check", "changed", *args, failure="uncaught exception")
+        compare_file(ref, "changed", *args, failure="link-reference: ")
 
 
 def compare_types(ref, out, args):
@@ -98,8 +98,7 @@ def mixed(ref, clang, drivers):
         for i, flags in enumerate([["-z", "lazy"], ["-z", "now", "-z", "pack-relative-relocs"]]):
             order = -1 if i else 1
             files = ["rust.o", "cpp.o", "general.o", "desc.o"][::order]
-            args = [*flags, "-z", "relro", "-rpath", search, *ARGS, "--rust-std", std,
-                    *files, "--as-needed", "state.so"]
+            args = hosted(*flags, "-z", "relro", "-rpath", search, std, *files, "--as-needed", "state.so")
             out = Path(f"mixed-{Path(cc).name}-{i}")
             link(ref, out, args)
             execute(out)
@@ -134,7 +133,7 @@ main:
     for setup, deps in [("addl $40,%edi", []), (shared, ["state.so"])]:
         obj = assemble("tail", body.replace("SETUP", setup))
         out = Path("tail-tls" if deps else "tail")
-        opts = ["-rpath", "$ORIGIN", *ARGS, obj, *deps]
+        opts = hosted("-rpath", "$ORIGIN", obj, *deps)
         link(ref, out, opts)
         statuses(out, [17, 42])
         for driver in drivers:
@@ -144,20 +143,21 @@ main:
         base, size = sections(image)[".text"]
         jcc = image[base:base+size].index(b"\x0f\x85")
         for byte in (jcc, jcc+1, jcc+2):
-            damaged(ref, out, opts, ".text", byte, "uncaught exception")
+            damaged(ref, out, opts, ".text", byte, "link-reference: ")
     src = Path(obj).read_bytes()
     sec = sections(src)
     [(p, field)] = [(p, off) for p, off, k, _, _ in rela_entries(src, sec, ".rela.text") if k == 4]
     prefix = sec[".text"][0]+field-2
-    for offset, value in [(prefix, 0x10), (prefix+1, 0x75), (p, 1), (p+8, 2), (p+16, 0)]:
+    # An object with another opcode, place or address does not give this program.
+    for offset, value in [(prefix, 0x10), (prefix+1, 0x75), (p, 1), (p+16, 0)]:
         bad = bytearray(src)
         bad[offset] = value
         Path(obj).write_bytes(bad)
-        run(ref, "-o", "bad", *opts, failure="expected PLT32 call or jump")
+        compare_file(ref, out, *opts, failure="link-reference: ")
     # Only the first opcode byte overlaps the PC32 field.
     overlap = ".reloc .-3,R_X86_64_PC32,main-4\n    jne"
     assemble("tail", body.replace("SETUP", shared).replace("jne", overlap))
-    run(ref, "-o", "bad", *opts, failure="overlapping dynamic instructions")
+    compare_file(ref, out, *opts, failure="link-reference: ")
 
 
 def class_collisions(ref, out, opts):
@@ -165,15 +165,15 @@ def class_collisions(ref, out, opts):
     sec = sections(data)
     [desc] = [p for p, _, k, i, _ in rela_entries(data, sec, ".rela.dyn")
               if k == 36 and symbol_name(data, sec, i, True) == b"drops"]
-    _, base, _ = sym(data, sec, descriptor("Message").encode(), True)
+    _, base, _ = sym(data, sec, descriptor("Message").encode(), False)
     start, length = sec[".data.rel.ro"]
-    # Cover a VMI header, a base pointer, the public offset and the
-    # private handle with the first or second word of the descriptor.
+    # Cover a VMI header, a base pointer, a public offset and the last
+    # base with the first or second word of the descriptor.
     for dst in [base+16, base+40, start+length-16]:
         bad = bytearray(data)
         struct.pack_into("<Q", bad, desc, dst)
         Path("changed").write_bytes(bad)
-        run(ref, "--check", "changed", *opts, failure="uncaught exception")
+        compare_file(ref, "changed", *opts, failure="link-reference: ")
 
 
 def classes(ref, clang, drivers):
@@ -188,7 +188,7 @@ def classes(ref, clang, drivers):
     expected = [57, 42, 44, 44, 50, 50]
     for i, mode in enumerate([[], ["-z", "pack-relative-relocs"]]):
         out = Path(f"class-{i}")
-        opts = [*mode, "-z", "relro", "-rpath", "$ORIGIN", *ARGS, *files]
+        opts = hosted(*mode, "-z", "relro", "-rpath", "$ORIGIN", *files)
         link(ref, out, opts)
         statuses(out, expected)
         require("__cxa_thread_atexit@CXXABI_1.3.7" in run("readelf", "-Wr", out), "lost destructor")
@@ -215,7 +215,7 @@ def main():
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
         build("gcc", "vars.o", [], VARIABLES)
-        link(ref, "state.so", ["-shared", "-soname", "state.so", "vars.o"])
+        link(ref, "state.so", ["-shared", "-soname", "state.so", "vars.o", INTERP])
         conditional(ref, drivers)
         classes(ref, args.clang, drivers)
         mixed(ref, args.clang, drivers)

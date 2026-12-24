@@ -13,8 +13,6 @@ bald-output-unmap.workspace = true
 bald-output-strtab.workspace = true
 bald-execution.workspace = true
 bald-error.workspace = true
-bald-aarch64-pauth.workspace = true
-bald-android-relocs.workspace = true
 bald-output-tail-compare.workspace = true
 bald-elf-byteorder.workspace = true
 bald-layout-placement.workspace = true
@@ -28,7 +26,7 @@ bald-layout-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-output-digest.workspace = true
 bald-output-symbols64.workspace = true
-bald-output-section-links.workspace = true
+bald-output-section-headers.workspace = true
 
 [dev-dependencies]
 memmap2.workspace = true

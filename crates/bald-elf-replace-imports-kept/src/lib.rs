@@ -70,11 +70,11 @@ fn before(
         return Some(keys);
     }
     let entry = bald_elf_replace_old::recorded(par, shelf.loaded, &c.key)?;
-    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch).filter(|blob| blob.incremental)?;
+    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).filter(|blob| blob.incremental)?;
     for &section in blob.jobs.keys() {
         for record in blob.relocation_snapshot(section)?.bytes.as_chunks::<24>().0 {
             let symbol = u32::from_le_bytes([record[12], record[13], record[14], record[15]]) as usize;
-            let meta = symbol.checked_sub(entry.first_global as usize).and_then(|global| entry.meta.get(global));
+            let meta = symbol.checked_sub(entry.first_global as usize).and_then(|global| entry.meta().get(global));
             keys.extend(meta.map(|meta| (meta.len, meta.h, meta.c)));
         }
     }
@@ -119,20 +119,25 @@ pub struct Settled {
 /// Keep the same owner and live references on every matching placed record.
 pub fn record_uses(objects: &mut [Object], uses: Vec<(String, Vec<Vec<u8>>, u32)>) {
     for (key, names, owner) in uses {
-        let placed = objects.iter_mut().filter(|object| object.key == key);
-        placed.for_each(|object| (object.used, object.owner) = (names.clone(), owner));
+        for object in objects.iter_mut() {
+            if object.key == key {
+                object.used = names.clone();
+                object.owner = owner;
+            }
+        }
     }
 }
 
 // Re-placed objects lack an unbroken path through the original cache.
 // Their recorded uses count until they are themselves replaced.
-fn retained_uses<'a>(
-    records: impl Iterator<Item = &'a Object>,
-    changed: impl Fn(&str) -> bool,
-) -> impl Iterator<Item = &'a [u8]> {
-    records
-        .filter(move |object| object.present.is_none() && !changed(&object.key))
-        .flat_map(|object| object.used.iter().map(Vec::as_slice))
+fn retained_uses(records: &[Object], changed: impl Fn(&str) -> bool) -> Vec<&[Vec<u8>]> {
+    let mut uses = Vec::new();
+    for object in records {
+        if object.present.is_none() && !changed(&object.key) {
+            uses.push(&object.used[..]);
+        }
+    }
+    uses
 }
 
 struct Uses<C, R> {
@@ -285,8 +290,9 @@ pub fn settle(
     let noted = std::cell::RefCell::new(Vec::new());
     // What the sections a full link keeps of objects a patch laid out again, and this edit leaves, use:
     // their records say so where no chain does (a root's own object, laid out again, holds no chain).
-    let records_by_key = shelf.state.iter().flat_map(|state| &state.objects);
-    let laid_again: FxHashSet<&[u8]> = retained_uses(records_by_key, |key| keys.contains(key)).collect();
+    let placed = shelf.state.map_or(&[][..], |state| &state.objects);
+    let laid_again: FxHashSet<&[u8]> =
+        retained_uses(placed, |key| keys.contains(key)).into_iter().flatten().map(Vec::as_slice).collect();
     let uses = Uses { current: |name: &[u8]| used.contains(name), retained: |name: &[u8]| laid_again.contains(name) };
     // Recover chains broken by the edit from the new live references.
     let facts =
@@ -326,7 +332,7 @@ pub fn settle(
                     if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
                         continue;
                     }
-                    for meta in entry.meta.iter().filter(|meta| meta.flags & 1 << 20 == 0) {
+                    for meta in entry.meta().iter().filter(|meta| meta.flags & 1 << 20 == 0) {
                         naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
                     }
                 }
@@ -342,12 +348,14 @@ pub fn settle(
             load: |key: &str| bald_elf_replace_drops::Facts::of(par, shelf, key, image, &wanted),
         };
         rescue::walk(
-            (key, owner, section),
+            (key.as_str(), owner, section),
             &mut inputs,
-            |name| uses.holds(name),
-            |name| naming().get(&name_key(name)).map(Vec::as_slice).unwrap_or_default(),
-            recorded,
-            |owner, at| reach.holds(owner, at, &changed),
+            &rescue::Questions {
+                used: |name: &[u8]| uses.holds(name),
+                naming: |name: &[u8]| naming().get(&name_key(name)).map(Vec::as_slice).unwrap_or_default(),
+                recorded,
+                holds: |owner, at| reach.holds(owner, at, &changed),
+            },
             |owner, at| seen.insert((owner, at)),
         )
         .unwrap_or_else(|_| unknown())

@@ -1,0 +1,53 @@
+import ElfReplaceReach
+
+/-! A few owners in two archives, single relocation rows, and pairs of definitions. -/
+open Aeneas Aeneas.Std Result bald_elf_replace_reach
+namespace RelinkReachCases
+
+def push (s : List Std.Usize) (x : Std.Usize) : Result (List Std.Usize) := ok (x :: s)
+def pop : List Std.Usize → Result (Option Std.Usize × List Std.Usize)
+  | [] => ok (none,[])
+  | x :: xs => ok (some x,xs)
+def stack : bald_gc_edges.walk.Stack (List Std.Usize) Std.Usize := ⟨⟨ok []⟩,push,pop⟩
+
+/-- A callback that answers from a function. -/
+def answer {A B : Type} (f : A → B) : core.ops.function.Fn Unit A B where
+  FnMutInst := { FnOnceInst := ⟨fun _ a => ok (f a)⟩, call_mut := fun _ a => ok (f a,()) }
+  call _ a := ok (f a)
+
+/-- One reference per owner. Owner zero is an object at place zero and the other two are members. -/
+def scan (places : Option (Std.Usize × Std.Usize)) (asks : Std.Usize → Option Std.Usize) : List Nat :=
+  match (archive.select stack (answer fun _ => 1#usize) (answer fun p => asks p.1) 1#usize
+      (.from [false,false,false] (by simp; scalar_tac))
+      (places.map fun p => .from [0#usize,p.1,p.2] (by simp; scalar_tac)) () ()).match with
+  | .ok (o,s) => (match o with | none => 9 | some b => b.toNat) :: s.val.map Bool.toNat
+  | _ => []
+
+def chain (i : Std.Usize) : Option Std.Usize := if i.val = 0 then some 1#usize else some 2#usize
+/-- Member two is in an archive that the scan has passed when member one asks for it. -/
+def BackwardMember := scan (some (2#usize,1#usize)) chain
+def PassedMember := BackwardMember
+def SameArchive := scan (some (1#usize,1#usize)) chain
+def MissingProvider := scan none fun i => if i.val = 0 then some 2#usize else none
+
+/-- What a row asks for, with 7 for its global name and the section for a local one. -/
+def row (info : Std.U8) (kind : Std.U32) (global : Option Std.Usize) : Option (List Nat) :=
+  let symbol : bald_elf_replace_elf.Symbol := ⟨0#u32,info,0#u8,if info.val / 16 = 0 then 5#u32 else 0#u32,0#u64,0#u64⟩
+  let ask : core.ops.function.FnMut (List Nat) Std.Usize Unit := ⟨⟨fun _ _ => ok ()⟩,fun l n => ok ((),n.val :: l)⟩
+  match (input.edge core.marker.CopyUsize (T1 := Unit) (T2 := Unit) ⟨fun _ i => ok (some i)⟩ ⟨fun _ _ => ok global⟩ ask
+      ⟨0#u64,0#u32,kind,0#i64⟩ (.from [symbol] (by simp; scalar_tac)) () () []).match with
+  | .ok (some _,l) => some l
+  | _ => none
+
+def LocalRow := row 0#u8 2#u32 (some 7#usize)
+def WeakRow := row 0x20#u8 1#u32 none
+def StrongRow := row 0x10#u8 1#u32 none
+
+def owner (a b : archive.ordered.Binding) : Option Nat :=
+  match (archive.ordered.Definition.with ⟨1#usize,a⟩ ⟨2#usize,b⟩).match with
+  | .ok (some d) => some d.owner.val
+  | _ => none
+def WeakLater := owner .Strong .Weak
+def StrongTwice := owner .Strong .Strong
+
+end RelinkReachCases

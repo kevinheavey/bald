@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-undefined-references.workspace = true
 bald-resolve-name-keys.workspace = true
 bald-resolve-names.workspace = true
 bald-resolve-occ.workspace = true
@@ -31,6 +32,7 @@ bald-input-name.workspace = true
 bald-input-types.workspace = true
 bald-parallel-write.workspace = true
 bald-resolve-types.workspace = true
+bald-resolve-walk.workspace = true
 bald-name-routes.workspace = true
 bald-par.workspace = true
 

@@ -40,7 +40,7 @@ fn script(t: &TestDir, text: &str) -> String {
 /// undefined root, so it extracts no archive member and is not listed.
 #[test]
 fn gnu_fallback_start_entry_extracts_nothing() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("b.s", ".text\n.globl foo\nnop\nfoo: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let member = t.object("s.s", ".text\n.globl start\nstart: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     Command::new("ar").arg("rcs").arg(t.path("libs.a")).arg(&member).checked_output();
@@ -58,7 +58,7 @@ fn gnu_fallback_start_entry_extracts_nothing() {
 /// `-z noseparate-code` puts read-only data ahead of code.
 #[test]
 fn lld_insert_script_keeps_read_only_data_before_code() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", INPUT);
     let path = script(&t, "SECTIONS { .myo : { *(.orph1) } } INSERT AFTER .data;");
     let exe = t.link_ok(&["-flavor", "ld.lld", "-z", "noseparate-code", "-T", &path]);
@@ -72,7 +72,7 @@ fn lld_insert_script_keeps_read_only_data_before_code() {
 /// own that address as its LMA too, whatever the previous section loads at.
 #[test]
 fn gnu_section_start_orphan_loads_at_its_address_under_memory() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", INPUT);
     let path = script(&t, REGIONS);
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-T", &path, "--section-start=.orph1=0x30000"]);
@@ -88,7 +88,7 @@ fn gnu_section_start_orphan_loads_at_its_address_under_memory() {
 /// other (an orphan continues the previous one), and reports overflowing it.
 #[test]
 fn lld_section_start_outside_its_region_overflows() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", INPUT);
     let path = script(&t, REGIONS);
     let (_, output) = t.link(&["-flavor", "ld.lld", "-T", &path, "--section-start=.orph1=0x30000"]);

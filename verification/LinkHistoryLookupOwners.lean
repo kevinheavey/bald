@@ -3,7 +3,7 @@ import LinkHistoryLookupDirectory
 /-! A consumer using each SONAME once can apply the typed lookup
 result without checking the combined table for duplicate symbols. -/
 namespace LinkHistoryLookup
-open LinkDelta.Dynamic
+open LinkDelta.Planned
 open Relr.Dynamic
 open Relr.Dynamic.Runtime (Entry entries)
 open Relr.Dynamic.Mixed (Image)

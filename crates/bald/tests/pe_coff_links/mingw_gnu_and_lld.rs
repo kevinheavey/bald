@@ -157,3 +157,43 @@ fn mingw_links_do_not_warn_of_differing_section_attributes() {
         assert!(!text(&output).contains("different attributes"), "{name}: {}", text(&output));
     }
 }
+
+/// ld.lld's MinGW driver translates these options for lld-link, but goes on
+/// reading `-Map x` as ld does, not as `/map` and an input file.
+#[test]
+fn lld_mingw_options_after_a_translated_one_stay_gnu() {
+    let Some(t) = P::with_tools() else { return };
+    let object = t.cc_flags(
+        "x86_64-w64-windows-gnu",
+        "s.c",
+        "int start(void) { return 0; }\nvoid *__delayLoadHelper2(void) { return 0; }\n",
+        &["-O1"],
+    );
+    for first in ["--functionpadmin", "--undefined-glob=zz*", "--dependent-load-flag=0x800", "--delayload=x.dll"] {
+        let _ = std::fs::remove_file(t.path("s.map"));
+        let mut link = bald_command(&t, "ld.lld");
+        link.current_dir(t.dir.path()).args(["-m", "i386pep", first]).arg(&object);
+        link.args(["-Map", "s.map", "-entry", "start", "-subsystem", "windows", "-stack", "0x300000", "-o", "s.exe"]);
+        let output = link.output().unwrap();
+        assert!(output.status.success(), "{first}: {}", text(&output));
+        assert!(t.path("s.map").exists(), "{first}");
+    }
+}
+
+/// ld.lld's MinGW driver warns of these itself, and passes
+/// `--fatal-warnings` on to lld-link, which never sees them.
+#[test]
+fn lld_mingw_driver_warnings_are_never_fatal() {
+    let Some(t) = P::with_tools() else { return };
+    let object = t.assemble("d", "x86_64-w64-windows-gnu", ".text\n.globl start\nstart: ret\n");
+    for option in ["--build-id=sha1", "--guard-longjmp"] {
+        let output = bald_command(&t, "ld.lld")
+            .args(["-m", "i386pep", "-e", "start", "--fatal-warnings", option, "-o"])
+            .arg(t.path("d.exe"))
+            .arg(&object)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{option}: {}", text(&output));
+        assert!(text(&output).contains("warning: "), "{option}: {}", text(&output));
+    }
+}

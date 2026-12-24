@@ -468,7 +468,9 @@ as well as numeric diagnostics and information requests.
   still imports it from `env` or the GOT, or gives a function the address
   `__table_base` and a pointer to data `__memory_base`. It rejects code that takes the address of missing data
   through `R_WASM_MEMORY_ADDR_REL_SLEB`. For hidden references, Bald's address is
-  null. Other references to the same function find the import, as with wasm-ld.
+  null. Both reject a self-relative pointer in PIC data
+  (`R_WASM_MEMORY_ADDR_LOCREL_*`) to a missing or absolute symbol, whose
+  distance depends on `__memory_base`. Other references to the same function find the import, as with wasm-ld.
 - **Hidden weak definitions after a shared library.** When a library on the
   command line defines a name before a weak definition of it, wasm-ld 23
   keeps the library's, also over a hidden one (a C++ inline function or
@@ -593,6 +595,11 @@ as well as numeric diagnostics and information requests.
   `__init_tls_base`, the main thread's block; Bald also sets the main
   thread's GOT entries at startup and stores each thread's pointers in its
   own block.
+- **Main-thread pointers to imported symbols.** Without PIC, a thread-local
+  pointer can hold the address of a symbol that
+  `--unresolved-symbols=import-dynamic` imports from the GOT. wasm-ld 23 leaves
+  it null in the main thread, for which nothing calls `__wasm_init_tls`; Bald's
+  `__wasm_init_memory` stores it, with cooperative threading and shared memory.
 - **Cooperative threading in wasm64.** wasm-ld 23 gives `__wasm_set_tls_base`
   and `__wasm_get_tls_base` `i32` values in wasm64 output too, so it rejects
   objects that pass the TLS base as an `i64` pointer, and Clang 23's

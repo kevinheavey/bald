@@ -116,7 +116,7 @@ fn lld_link(t: &P, args: &[&str]) -> Output {
 
 #[test]
 fn lld_link_checks_load_config_fields_and_alignment() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     assemble(&t, "s", ".text\n.globl start\nstart: ret\n");
     assemble(&t, "good", GOOD);
     assemble(&t, "shifted", SHIFTED);
@@ -141,7 +141,7 @@ fn lld_link_checks_load_config_fields_and_alignment() {
 
 #[test]
 fn lld_link_wx_reports_warnings_as_errors_without_a_summary() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     assemble(&t, "s", ".text\n.globl start\nstart: ret\n");
     for args in [&["/align:0x1000", "/wx"][..], &["-foo", "/wx"][..]] {
         let output = lld_link(&t, args);

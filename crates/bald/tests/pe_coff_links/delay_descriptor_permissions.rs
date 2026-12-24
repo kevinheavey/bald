@@ -21,7 +21,7 @@ fn characteristics(image: &Path, rva: u32) -> u32 {
 
 #[test]
 fn read_only_didat_keeps_delay_handles_and_iat_in_writable_data() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (target, machine, width) in
         [("x86_64-windows-msvc", "x64", 8), ("i686-windows-msvc", "x86", 4), ("aarch64-windows-msvc", "arm64", 8)]
     {
@@ -96,7 +96,7 @@ int entry(void) { return answer(); }
 
 #[test]
 fn delay_handle_and_iat_permissions_follow_the_last_writable_contributor() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let cache = t.path("cache");
     for target in ["x86_64-windows-msvc", "i686-windows-msvc", "aarch64-windows-msvc"] {
         let payload = t.cc_target(target, "payload.c", "__declspec(dllexport) int answer(void){return 1;}");
@@ -161,7 +161,7 @@ fn delay_handle_and_iat_permissions_follow_the_last_writable_contributor() {
 /// has to stay writable; `/merge:.data=.rdata` keeps `.rdata` read-only.
 #[test]
 fn data_and_rdata_merged_into_a_new_section_stay_writable() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_target(
         "x86_64-windows-msvc",
         "entry.c",

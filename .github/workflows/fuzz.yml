@@ -77,8 +77,15 @@ jobs:
           fi
           echo "rustc=$(rustc +nightly -V | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Check the fuzz lockfile
+        id: lockfile
         # cargo fuzz has no --locked; a stale lockfile also breaks test-all.sh.
-        run: cargo +nightly metadata --manifest-path fuzz/Cargo.toml --locked --format-version 1 > /dev/null
+        # Update a stale one and fuzz anyway: the last step reports it.
+        run: |
+          metadata=(cargo +nightly metadata --manifest-path fuzz/Cargo.toml --format-version 1)
+          if ! "${metadata[@]}" --locked > /dev/null; then
+            "${metadata[@]}" > /dev/null
+            git diff --exit-code -- fuzz/Cargo.lock || echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore fuzz build
         id: build-cache
         uses: actions/cache/restore@v5
@@ -176,3 +183,8 @@ jobs:
             fuzz/logs
           if-no-files-found: ignore
           retention-days: 14
+      - name: Report a stale fuzz lockfile
+        if: always() && steps.lockfile.outputs.stale == 'true'
+        run: |
+          echo "::error file=fuzz/Cargo.lock::stale lockfile; scripts/check-lockfiles.py says how to update it"
+          exit 1

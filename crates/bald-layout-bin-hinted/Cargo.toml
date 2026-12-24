@@ -15,7 +15,6 @@ bald-section-hints.workspace = true
 
 [dev-dependencies]
 bald-elf-types.workspace = true
-bald-layout-section-init.workspace = true
 
 [lints]
 workspace = true

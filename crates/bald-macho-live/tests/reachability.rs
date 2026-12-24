@@ -190,3 +190,81 @@ fn wide_cycles_and_live_support_match_the_breadth_first_walk() {
         });
     }
 }
+
+/// A chain of support atoms joins one link per round. Without parents it is
+/// walked at once, and must reach what the rounds reach.
+#[test]
+fn chained_live_support_matches_the_rounds() {
+    use bald_macho_live::{compute_rooted, roots::Globals};
+    use bald_macho_types::{S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP};
+
+    let mut data = [0u8; 64];
+    Le::put_at::<u32>(&mut data, 0, MH_MAGIC_64);
+    Le::put_at(&mut data, 4, CPU_TYPE_ARM64);
+    Le::put_at::<u32>(&mut data, 12, MH_OBJECT);
+    Le::put_at(&mut data, 24, MH_SUBSECTIONS_VIA_SYMBOLS);
+    let strings = b"\0first\0second\0";
+    data[32..32 + strings.len()].copy_from_slice(strings);
+    let local = |index: usize| RelocationInfo { r_address: 0, r_info: index as u32 + 1 };
+    let named = |symbol: u32| RelocationInfo { r_address: 0, r_info: (1 << 27) | symbol };
+    let live = |links: usize, parents: bool| {
+        let mut object = parse_bytes("support.o".into(), &data).unwrap();
+        object.strtab_off = 32;
+        object.strtab_len = strings.len();
+        // Two names no object defines.
+        object.symbols =
+            [1, 7].map(|n_strx| Nlist64 { n_strx, n_type: N_EXT, n_sect: 0, n_desc: 0, n_value: 0 }).to_vec();
+        object.sym_sect = [0, 0].map(InputSectionId::from_usize_unchecked).to_vec();
+        let support = S_ATTR_LIVE_SUPPORT;
+        let mut sections = vec![(S_ATTR_NO_DEAD_STRIP, vec![])];
+        // The chain runs both against and along the section order; its end
+        // keeps an ordinary atom, which names `first`.
+        sections.extend((1..links).map(|index| (support, vec![local(index + 1), local(index - 1)])));
+        sections.push((support, vec![local(links - 1), local(links + 1)]));
+        sections.push((0, vec![named(0)]));
+        // Woken by name, in turn: the first by `first`, the second by `second`.
+        sections.push((support, vec![named(1)]));
+        sections.push((support, vec![named(0), named(1)]));
+        // Support atoms that only refer to each other stay dead.
+        sections.push((support, vec![local(links + 5)]));
+        sections.push((support, vec![local(links + 4)]));
+        object.sections = (sections.into_iter().enumerate())
+            .map(|(index, (flags, relocs))| MachoSection {
+                alignment_offset: 0,
+                input_section: InputSectionId::from_usize_unchecked(index),
+                segname: bald_macho_section_name::SectionName::literal("__DATA"),
+                sectname: bald_macho_section_name::SectionName::literal("__support"),
+                addr: 0,
+                size: 4,
+                offset: 0,
+                align_pow2: 2,
+                flags,
+                relocs,
+                extras: None,
+            })
+            .collect();
+        let objects = [object];
+        let (names, object_names) = index_names(&objects);
+        let live = bald_test_support_par::par(|par| {
+            compute_rooted(
+                par,
+                &objects,
+                &[],
+                Globals { all: false, exported: None, auto_hidden: false },
+                (&names, &object_names),
+                unwind_edges(par, &objects),
+                parents,
+                &[],
+            )
+        });
+        live.sections[0].to_vec()
+    };
+    for links in [1, 2, 3, 4, 5, 60, 100_000] {
+        let marks = live(links, false);
+        assert!(marks[..links + 4].iter().all(|&marked| marked), "{links}");
+        assert_eq!(marks[links + 4..], [false; 2]);
+        if links < 1000 {
+            assert_eq!(marks, live(links, true));
+        }
+    }
+}

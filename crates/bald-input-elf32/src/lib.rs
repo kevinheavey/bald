@@ -51,7 +51,15 @@ use bald_par::Par;
 pub fn needs_transcoding(data: &[u8]) -> bool {
     data.len() > 5
         && data[..4] == ELF_MAGIC
-        && (data[4] == ELFCLASS32 || data[5] == ELFDATA2MSB || bald_input_ppc64_opd::needs_toc_normalization(data))
+        && (data[4] == ELFCLASS32
+            || data[5] == ELFDATA2MSB
+            || names_ppc64(data) && bald_input_ppc64_opd::needs_toc_normalization(data))
+}
+
+/// Whether a little-endian file names PowerPC64 as its machine.
+#[inline]
+fn names_ppc64(data: &[u8]) -> bool {
+    data.len() >= 20 && u16::from_le_bytes([data[18], data[19]]) == bald_elf_types::EM_PPC64
 }
 
 /// Transcode a file `needs_transcoding` accepted into the little-endian
@@ -103,17 +111,21 @@ fn u32_at<const BE: bool>(d: &[u8], o: usize) -> Result<u32> {
 pub fn widen_symbols<const BE: bool>(raw: &[[u8; 16]], dst: &mut [[u8; 24]]) -> Result<()> {
     assert_eq!(raw.len(), dst.len());
     for (e, d) in raw.iter().zip(dst) {
-        let sym = Sym {
-            st_name: u32_at::<BE>(e, 0)?,
-            st_info: e[12],
-            st_other: e[13],
-            st_shndx: u16_at::<BE, 14>(e)?,
-            st_value: u32_at::<BE>(e, 4)? as u64,
-            st_size: u32_at::<BE>(e, 8)? as u64,
-        };
-        d.copy_from_slice(bytemuck::bytes_of(&sym));
+        d.copy_from_slice(bytemuck::bytes_of(&widened::<BE>(e)?));
     }
     Ok(())
+}
+
+#[inline(always)]
+fn widened<const BE: bool>(e: &[u8; 16]) -> Result<Sym> {
+    Ok(Sym {
+        st_name: u32_at::<BE>(e, 0)?,
+        st_info: e[12],
+        st_other: e[13],
+        st_shndx: u16_at::<BE, 14>(e)?,
+        st_value: u32_at::<BE>(e, 4)? as u64,
+        st_size: u32_at::<BE>(e, 8)? as u64,
+    })
 }
 
 /// An SHF_COMPRESSED section's content behind its Elf32_Chdr, inflated;

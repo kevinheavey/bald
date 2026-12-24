@@ -32,6 +32,11 @@ structure Row where
   defined : Bool
   deriving Inhabited, Repr
 
+/-- Whether a version in the name of a symbol counts. LLD leaves it out of a program
+whose version script does not define it. -/
+def versioned (p : Plan) (v : String) : Bool :=
+  !p.options.lazy || p.shared || v.isEmpty || p.options.versions.nodes.any (ofLetters ·.name == v)
+
 /-- The version that this output gives to a definition: the one in the
 symbol's own name, or else the choice of the version script. The spelling `name@` hides a
 definition without giving it a version, which is written as an empty name here. -/
@@ -40,8 +45,8 @@ def ownVersion (p : Plan) (k : Key) : Option (String × Bool) := do
     | some (_,s) => s.name
     | none => p.label k
   match name.splitOn "@" with
-  | [_,v] => return (v,true)
-  | [_,"",v] => return (v,false)
+  | [_,v] => if versioned p v then return (v,true) else none
+  | [_,"",v] => if versioned p v then return (v,false) else none
   | _ =>
     let rule ← p.options.versions.select (letters name) none
     if rule.version.isEmpty then none else return (ofLetters rule.version,false)
@@ -96,7 +101,8 @@ private def copyRows (p : Plan) (i : Nat) : List Row :=
       | some (Owner.regular ..) => false
       -- Another library's symbol of this name and version comes first.
       | some (Owner.shared l i) => l == c.library || r.libraries[l]!.symbols[i]!.version != s.version
-      | _ => true).map fun s =>
+      -- LLD does not look for one that the program does not mention.
+      | _ => p.options.lazy || !r.shadowed c.library s).map fun s =>
         ⟨s.name,s.binding,s.kind,s.visibility,s.size,.copy i,s.version.map (c.library,·),none,true⟩
 
 def gnuHash (name : String) : Nat := Relr.Dynamic.HashIndex.gnuHash (letters name)

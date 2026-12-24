@@ -291,6 +291,7 @@ pub struct RelocationLayout<'a, 'link> {
     pub placements: &'a [&'link mut [Placement]],
     /// Discarded debug COMDAT members and their kept twins.
     pub debug_twins: &'a DebugTwins<'link>,
+    pub arm_states: &'a bald_arm_symbol_state::MappedStates,
     pub merge: &'a [FragMap<'link>],
     pub values: &'a [&'link [SymbolValue]],
     pub symbol_flags: &'a [&'link [u8]],
@@ -300,6 +301,7 @@ pub struct RelocationLayout<'a, 'link> {
     pub got: &'a GotTable,
     pub got_addr: u64,
     pub ppc64_toc: u64,
+    pub ppc64_tocs: Option<&'a bald_ppc64_tocs::Tocs>,
     pub got_base: u64,
     pub got_addr_off_global: &'a [Option<bald_got_types::GotOffset>],
     pub tp_addr: u64,
@@ -392,6 +394,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             placements: &layout.sections.placements,
             icf_folded: &layout.sections.icf_folded,
             debug_twins: &layout.sections.debug_twins,
+            arm_states: &layout.sections.arm_states,
             merge: &layout.sections.merge,
             values: &layout.symbols.values,
             symbol_flags: &layout.symbols.symbol_flags,
@@ -400,6 +403,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             got: &layout.synthetic.got,
             got_addr: layout.synthetic.got_addr,
             ppc64_toc: layout.synthetic.ppc64_toc,
+            ppc64_tocs: layout.synthetic.ppc64_tocs.as_deref(),
             got_base: layout.synthetic.got_base,
             got_addr_off_global: &layout.synthetic.got_addr_off_global,
             tp_addr: layout.synthetic.tp_addr,
@@ -547,6 +551,26 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         }
     }
 
+    /// Whether this allocated 32-bit word holds zero for a symbolic record. A
+    /// word naming a copy, a canonical PLT entry or a protected export is
+    /// base-relative: RELR takes its addend from the word.
+    #[inline]
+    pub fn symbolic_rela_word32(
+        &self,
+        obj: &ObjectFile<'_>,
+        resolution: &Resolution<'_>,
+        job: &Job,
+        index: usize,
+    ) -> bool {
+        self.symbolic_rela_word(obj, resolution, job, index)
+            && !bald_reloc::base_relative_target_cached(
+                obj,
+                resolution,
+                self.global_flags,
+                InputSymbolId::new(job.section.file(), bald_input_types::SymbolId::from_usize_unchecked(index)),
+            )
+    }
+
     /// Whether this allocated word is filled by a symbolic dynamic relocation.
     #[inline]
     pub fn symbolic_rela_word(
@@ -583,16 +607,18 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         job: &Job,
         index: usize,
     ) -> bool {
-        self.unapplied.is_some_and(|places| places.apply_relative)
-            && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC != 0
-            && index
-                .checked_sub(obj.first_global)
-                .and_then(|local| resolution.file_globals[job.section.file().index()].get(local))
-                .is_some_and(|global| {
-                    self.global_flags[global.index()]
-                        & (bald_reloc_scan::GF_INTERPOSABLE | bald_reloc_scan::GF_BASE_REL)
-                        == bald_reloc_scan::GF_INTERPOSABLE
-                })
+        if !self.unapplied.is_some_and(|places| places.apply_relative)
+            || obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC == 0
+            || index < obj.first_global
+        {
+            return false;
+        }
+        let globals = &resolution.file_globals[job.section.file().index()];
+        let Some(global) = globals.get(index - obj.first_global) else {
+            return false;
+        };
+        self.global_flags[global.index()] & (bald_reloc_scan::GF_INTERPOSABLE | bald_reloc_scan::GF_BASE_REL)
+            == bald_reloc_scan::GF_INTERPOSABLE
     }
 
     /// A SIZE relocation's symbol size, unless a dynamic record supplies it
