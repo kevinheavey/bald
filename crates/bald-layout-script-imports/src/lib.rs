@@ -10,6 +10,7 @@
 
 use bald_elf_types::Arch;
 use bald_layout_merge_types::OutputSectionId;
+use bald_layout_script_bounds::Bound;
 use bald_layout_script_state::ObjSym;
 use bald_layout_types::DynInfo;
 use bald_resolve_types::{Definition, Resolution};
@@ -253,6 +254,21 @@ pub fn reads_headers(
     sc.default_precedes || sc.lld && sc.reads_headers_size()
 }
 
+/// The section at `_PROCEDURE_LINKAGE_TABLE_`. GNU ld drops a `.plt` without
+/// entries, whose address was that of what its script puts behind it: the
+/// code, or on SPARC the data. Without that either, it is where that would be.
+pub fn plt_base(arch: Arch, section: impl Fn(&[u8]) -> Option<OutputSectionId>) -> Result<OutputSectionId, PltEnd> {
+    let (behind, end) =
+        if arch == Arch::Sparc64 { (b".data".as_slice(), PltEnd::Data) } else { (b".text".as_slice(), PltEnd::Code) };
+    [b".plt", b".iplt".as_slice(), behind].into_iter().find_map(section).ok_or(end)
+}
+
+/// The end of the sections ahead of a missing `.plt`.
+pub enum PltEnd {
+    Code,
+    Data,
+}
+
 /// Backend symbols follow their storage while a script's addresses converge.
 /// `ppc32_base` is where `_GLOBAL_OFFSET_TABLE_` points into a PowerPC32 GOT.
 #[cold]
@@ -279,11 +295,17 @@ pub fn add_backend_symbols(
         }
         resolution.lookup(b".TOC.").map(|_| ObjSym::Toc(got, section(b".toc")))
     });
+    let plt = (dynamic.is_some() && !lld && arch.gnu_plt_symbol()).then(|| match plt_base(arch, section) {
+        Ok(section) => ObjSym::Output(section, 0),
+        Err(PltEnd::Code) => ObjSym::Bound(Bound::ExecEnd, false),
+        Err(PltEnd::Data) => ObjSym::Bound(Bound::FileBackedEnd, false),
+    });
     let dynamic = dynamic.map(|dynamic| dynamic.layout.dynamic_sec);
     for (name, symbol) in [
         (b"_GLOBAL_OFFSET_TABLE_".as_slice(), got_base.map(|section| ObjSym::Output(section, ppc32_base))),
         (b"_DYNAMIC".as_slice(), dynamic.map(|section| ObjSym::Output(section, 0))),
         (b".TOC.".as_slice(), toc),
+        (b"_PROCEDURE_LINKAGE_TABLE_".as_slice(), plt),
     ] {
         if let Some(symbol) = symbol
             && resolution.lookup(name).is_none_or(|global| matches!(global.def, Definition::LinkerDefined))

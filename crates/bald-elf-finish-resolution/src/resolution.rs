@@ -139,8 +139,10 @@ pub fn run<'link>(
             script_reads.extend_always([gc.entry]);
         }
     }
+    // GNU ld makes the symbol with the dynamic sections; a static link leaves it undefined.
     if !resolve.symbols.ld_lld
         && !resolve.relocatable
+        && synthetic.is_dynamic()
         && files.first().is_some_and(|f| {
             bald_elf_types::Arch::from_machine(f.e_machine).is_some_and(bald_elf_types::Arch::gnu_plt_symbol)
         })
