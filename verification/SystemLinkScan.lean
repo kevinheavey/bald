@@ -147,10 +147,12 @@ def kind (k : Key) : Nat :=
 def function (k : Key) : Bool := p.kind k == 2 || p.kind k == 10
 def weak (k : Key) : Bool := p.link.source.globals[k]!.weak
 
-/-- Named by an option as open to interposition. GNU ld also leaves thread-local names open if a list names others. -/
+/-- Named by an option as open to interposition. GNU ld also leaves thread-local names open if a list names others,
+and indirect functions with any option. LLD does not count these as functions. -/
 def open' (k : Key) : Bool :=
   p.options.exportData && isData p.options (p.kind k) || listed p.options (p.label k) ||
-    !p.options.lazy && p.kind k == 6 && (p.options.exportData || !p.options.patterns.isEmpty)
+    !p.options.lazy && p.kind k == 6 && (p.options.exportData || !p.options.patterns.isEmpty) ||
+    p.kind k == 10 && (!p.options.lazy || p.options.symbolic matches .functions | .nonWeakFunctions)
 
 /-- Whether the loader chooses the definition. This includes weak
 names which no input defines, unless there is no loader. -/

@@ -197,8 +197,8 @@ def local_checks(ref):
     for name, obj, options, public in [
         ("hidden", "local.o", [], False),
         ("got", "got.o", ["-z", "now"], False),
-        ("bound", "public.o", ["-Bsymbolic-functions"], True),
-        ("all", "public.o", ["-Bsymbolic"], True),
+        # GNU ld leaves an exported IFUNC to other modules even then.
+        ("all", "public.o", ["--flavor=ld.lld", "-Bsymbolic"], True),
     ]:
         out = Path(name+".so")
         args = [*options, "-z", "relro", "-z", "pack-relative-relocs", *DSO, obj]

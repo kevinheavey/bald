@@ -274,6 +274,29 @@ def binding(bench):
     bench.link("reference", Path("bad"), "gcc", "-pie", *own, "-Wl,--dynamic-list=names", failure="unsupported version script language")
 
 
+def resolvers(bench):
+    """GNU ld and Bald always leave an exported indirect function to other modules, and LLD unless an option binds all names."""
+    run("as", "-o", "resolver.o", source="""
+        .text
+        .type chosen,@gnu_indirect_function
+        .globl chosen,twice
+        chosen: lea own(%rip),%rax
+        own: ret
+        .type twice,@function
+        twice: call chosen@PLT
+        ret
+        .section .note.GNU-stack,"",@progbits
+        """)
+    Path("only").write_text("{ twice; };\n")
+    for option, bound in {"-Bsymbolic-functions": False, "-Bsymbolic": True, "--dynamic-list=only": True}.items():
+        # Bald takes LLD's mode by default.
+        modes = [(w, w in ("lld", "bald"), []) for w in bench.linkers]
+        for who, lld, mode in [*modes, ("reference", True, ["--flavor=ld.lld"]), ("bald", False, ["--flavor", "ld.bfd"])]:
+            run(bench.linkers[who], *mode, "-shared", option, "-o", "chosen.so", "resolver.o")
+            text = run("readelf", "-rW", "chosen.so")
+            require(("JUMP_SLO" in text) != (bound and lld), (option, who, mode, text))
+
+
 def unloaded(bench):
     """Hidden names, tool notes and metadata behind the loaded image."""
     where = Path("unloaded")
@@ -770,7 +793,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
