@@ -106,8 +106,8 @@ def compile_references(crates, out):
 
 
 def shard(crates, rows, index, parts):
-    """Part `index` of the crates. `parts` has the seconds of each part, from which later
-    catalogs of the same job continue."""
+    """The crates of part `index`, and `rows` without the edits that another part makes in them.
+    `parts` has the seconds of each part, from which later catalogs of the same job continue."""
     def size(path):
         return path.stat().st_size / 1_000_000
     # Fitted to a run of 135 crates. Edits read the modules of verification/, which CI keeps compiled.
@@ -119,8 +119,11 @@ def shard(crates, rows, index, parts):
     # A few have slow proofs, and an entry gives the time of all.
     edits |= {name: max(crate["seconds"] - proofs[name], 0) for name, crate in crates.items() if "seconds" in crate}
     linked = {used for crate in crates.values() for used in crate["uses"]}
+    # The largest would alone take longer than a part, so several parts share its edits.
+    pieces = {name: 1 + int(edits[name] // 1000) for name in crates}
 
-    def rank(name):
+    def rank(piece):
+        name = piece[0]
         uses = max((proofs[used] for used in crates[name]["uses"]), default=proofs[name] if name in linked else 0)
         return -uses, -proofs[name] - edits[name]
 
@@ -132,15 +135,19 @@ def shard(crates, rows, index, parts):
             return sum(proofs[used] for used in {name, *crates[name]["uses"]} - proved[i])
         # Crates that use the same large one come first, and stay together unless the parts
         # get very uneven. The others then even out the parts, largest first.
-        for name in sorted(crates, key=rank):
+        for name, piece in sorted(((name, i) for name in crates for i in range(pieces[name])), key=rank):
             i = min(range(len(parts)), key=lambda i: seconds[i] + together * needs(i, name))
-            seconds[i] += needs(i, name) + edits[name]
+            seconds[i] += needs(i, name) + edits[name] / pieces[name]
             proved[i] |= {name, *crates[name]["uses"]}
-            chosen[i].add(name)
+            chosen[i].add((name, piece))
         return seconds, chosen
     # How uneven they may get before that depends on the crates, so take the best split.
     parts[:], chosen = min(map(split, range(1, 9)), key=lambda found: (max(found[0]), sum(found[0])))
-    return chosen[index - 1]
+    mine = chosen[index - 1]
+    wanted = {name for name, _ in mine}
+    count = {name: iter(range(len(rows))) for name in wanted}
+    return wanted, [row for row in rows if row["crate"] not in wanted
+                    or (row["crate"], next(count[row["crate"]]) % pieces[row["crate"]]) in mine]
 
 
 def shard_number(text):
@@ -983,7 +990,9 @@ def main():
         return failed
 
     def run(home, out, crates, rows):
-        wanted = shard(crates, rows, args.shard[0], parts) if args.shard else set(args.crates or crates)
+        wanted = set(args.crates or crates)
+        if args.shard:
+            wanted, rows = shard(crates, rows, args.shard[0], parts)
         # The proofs of a wanted crate import those of the crates it uses.
         needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
         selected = {name: crate for name, crate in crates.items() if name in needed}
