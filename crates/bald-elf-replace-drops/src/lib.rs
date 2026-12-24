@@ -34,8 +34,7 @@ mod checked {
             used: impl Fn(&[u8]) -> bool,
             live: impl FnOnce() -> Result<bool, String>,
         ) -> Result<Option<Self>, String> {
-            if known(section) || siblings.iter().any(|n| used(n)) || !siblings.is_empty() && live()?
-            {
+            if known(section) || siblings.iter().any(|n| used(n)) || !siblings.is_empty() && live()? {
                 return Ok(None);
             }
             Ok(Some(Self(section)))
@@ -190,7 +189,8 @@ pub fn harmless(
                 (sections, &kept),
                 &|names, sections| {
                     let of = |i: usize| names.get(&i).into_iter().flatten();
-                    let live = |i: usize| known(path, i) || of(i).any(|n| laid_out_uses.contains(n.as_slice()) || rooted(n));
+                    let live =
+                        |i: usize| known(path, i) || of(i).any(|n| laid_out_uses.contains(n.as_slice()) || rooted(n));
                     let wanted: FxHashSet<Vec<u8>> = sections.iter().flat_map(|&i| of(i).cloned()).collect();
                     let used = match wanted.is_empty() {
                         true => FxHashSet::default(),
@@ -239,9 +239,8 @@ pub fn harmless(
             }
             going.borrow_mut().entry(path.to_owned()).or_default().extend(sections.iter().copied());
             let live = shelf.live_users(par, &uses, (skip, keys, &still)).ok_or_else(untold)?;
-            let unused = |used: &Vec<u8>| {
-                !(live.contains(used) || laid_out_uses.contains(used.as_slice()) || rooted(used))
-            };
+            let unused =
+                |used: &Vec<u8>| !(live.contains(used) || laid_out_uses.contains(used.as_slice()) || rooted(used));
             for used in uses.into_iter().filter(unused) {
                 if bound.contains(used.as_slice()) {
                     if removable(&used) {

@@ -204,8 +204,11 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         }
         let hashed: FxHashMap<u64, &'n [u8]> =
             names.iter().map(|name| (bald_input_name::name_confirm(self.keys, name), *name)).collect();
-        const OTHER: u32 =
-            GsymMeta::GROUPED_DEFINITION | GsymMeta::REPLACE_FULL_LINK | GsymMeta::PLUGIN_IR_DEFINITION | 1 << 19 | 1 << 20;
+        const OTHER: u32 = GsymMeta::GROUPED_DEFINITION
+            | GsymMeta::REPLACE_FULL_LINK
+            | GsymMeta::PLUGIN_IR_DEFINITION
+            | 1 << 19
+            | 1 << 20;
         let entries: Vec<_> = self.loaded.index.iter().collect();
         par.into_iter(entries).find_map_any(|(key, entry)| {
             let name = entry.meta().iter().filter(|m| m.flags & OTHER == 0).find_map(|m| hashed.get(&m.c))?;

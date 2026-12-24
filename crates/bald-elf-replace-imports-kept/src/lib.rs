@@ -159,6 +159,16 @@ impl<C: Fn(&[u8]) -> bool, R: Fn(&[u8]) -> bool> Uses<C, R> {
 
 mod rescue;
 
+/// Every name that `.dynsym` defines.
+fn export_names<'a>(image: &Image<'a>) -> FxHashSet<&'a [u8]> {
+    let Some(table) = image.dynsym else { return FxHashSet::default() };
+    let strings = image.elf.bytes(image.elf.sections[table].link as usize).unwrap_or_default();
+    let symbols = image.elf.bytes(table).unwrap_or_default().chunks_exact(bald_elf_replace_elf::SYMBOL_SIZE);
+    let symbols = symbols.filter_map(|entry| bald_elf_replace_elf::Symbol::read(entry, 0));
+    let defined = symbols.filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF));
+    defined.filter_map(|symbol| bald_elf_replace_elf::string(strings, symbol.name)).collect()
+}
+
 #[cfg(test)]
 mod history;
 
@@ -307,7 +317,7 @@ pub fn settle(
         let name = name.split(|&byte| byte == b'@').next().unwrap_or_default();
         matches!(name, b"_init" | b"_fini")
             || required.contains(name)
-            || exports.get_or_init(|| image.export_names()).contains(name)
+            || exports.get_or_init(|| export_names(image)).contains(name)
     };
     let uses = Uses {
         current: |name: &[u8]| used.contains(name) || rooted(name),

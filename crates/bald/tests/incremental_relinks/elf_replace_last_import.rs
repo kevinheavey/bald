@@ -223,7 +223,11 @@ fn a_weak_import_comes_with_the_function_that_uses_it() {
     };
     let hopes = "extern int offered(int) __attribute__((weak));\nint plain(int x) { return x; }\n\
         int hopes(int x) { return offered ? offered(x) : -1; }\n";
-    write("offers.c", "int offered(int x) { return x + 10; }\nint used(int x) { return x + 1; }\n", &["-O1", "-shared", "-fPIC", "-o", "liboffers.so"]);
+    write(
+        "offers.c",
+        "int offered(int x) { return x + 10; }\nint used(int x) { return x + 1; }\n",
+        &["-O1", "-shared", "-fPIC", "-o", "liboffers.so"],
+    );
     write("main.c", MAIN, &["-O1", "-c", "-fPIE", "-ffunction-sections"]);
     write("hopes.c", hopes, &["-O1", "-c", "-fPIE", "-ffunction-sections"]);
     let flags = ["-fPIE", "-pie", "-ffunction-sections", "-Wl,--gc-sections", "liboffers.so", "-Wl,-rpath,$ORIGIN"];

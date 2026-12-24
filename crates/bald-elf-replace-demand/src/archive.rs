@@ -427,8 +427,9 @@ fn first_unselected(
             let body = data.as_ptr() as usize + header + 60;
             let members = members.as_ref().ok_or("an archive is malformed")?;
             let member = members.iter().find(|(_, member)| member.as_ptr() as usize == body);
-            let taken =
-                |(member, _): &(&str, _)| selected.contains(&bald_elf_replace_old::stable(&format!("{path}({member})")));
+            let taken = |(member, _): &(&str, _)| {
+                selected.contains(&bald_elf_replace_old::stable(&format!("{path}({member})")))
+            };
             if !member.is_some_and(taken) {
                 return Ok(true);
             }

@@ -371,7 +371,8 @@ pub fn transitions<'s>(
     for c in changed.iter().filter(|c| c.old.present.is_some()) {
         for (i, symbol) in c.object.symbols.iter().enumerate() {
             let name = c.object.symbol_name(i);
-            if symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_LOCAL
+            if symbol.shndx == u32::from(SHN_UNDEF)
+                && symbol.binding() != STB_LOCAL
                 && (wanted.contains(name) || hoped.contains(name))
             {
                 undefined.insert(name.to_vec());

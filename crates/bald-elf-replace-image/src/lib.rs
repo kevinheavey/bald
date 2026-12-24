@@ -652,15 +652,6 @@ impl<'a> Image<'a> {
         par.iter(&symbols).filter_map(wanted).collect()
     }
 
-    /// Every name that `.dynsym` defines.
-    pub fn export_names(&self) -> FxHashSet<&'a [u8]> {
-        let Some(table) = self.dynsym else { return FxHashSet::default() };
-        let strings = self.elf.bytes(self.elf.sections[table].link as usize).unwrap_or_default();
-        let symbols = self.elf.bytes(table).unwrap_or_default().chunks_exact(bald_elf_replace_elf::SYMBOL_SIZE);
-        let defined = symbols.filter_map(|entry| Symbol::read(entry, 0)).filter(|s| s.shndx != u32::from(SHN_UNDEF));
-        defined.filter_map(|symbol| string(strings, symbol.name)).collect()
-    }
-
     /// The records of the `SHT_RELA` sections the dynamic loader reads that
     /// say something of a symbol, of a slot of the global offset table, or
     /// of anything but a plain address: a position-independent image has a
