@@ -1,4 +1,4 @@
-import ShardBases
+import ShardNames
 import MergeStageGrouped
 import MergeStageSections
 
@@ -10,9 +10,9 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open bald_layout_bin_merge_dedup (Bytes startOf fragment Rests Distinct Owned Book RowAt Hashes PairOf Batch shardOf Cut grouped_rests)
-open bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (FragStage)
-open bald_layout_merge_types (OutputSectionId)
+open _root_.bald_layout_bin_merge_dedup (Bytes startOf fragment Rests Distinct Owned Book RowAt Hashes PairOf Batch shardOf Cut grouped_rests)
+open _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (FragStage)
+open bald_layout_merge_types (OutputSectionId OutputSection)
 open LinkReference BaldStage
 
 /-- What `finish_merge_dedup` computes for the output names. Name `i` goes to the output section `osec[i]`. -/
@@ -28,6 +28,54 @@ structure Names (s : Sections) {shards : Std.Usize} {K : Type} (osec : List Outp
   /-- The size and the range that `place_name` returns are those of the layout. Later contents only make the section larger. -/
   output : ∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8
   range : ∀ i o, osec[i]? = some o → ∃ r ∈ s.pools o.val, r.1 ≤ first i ∧ size i ≤ r.1 + r.2
+
+/-- `names_ends` and `place_names_ends` give the layout of every name. What `Names` asks for besides is what the shards keep,
+and that the output section does not get smaller. -/
+theorem names_of_placed {s : Sections} {shards : Std.Usize} {K : Type} {kept : Nat → Nat → List (Owned K)}
+    {all : List bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.ShardDedup} {names : List (Option bald_layout_bin_merge_names.MergeNameId)}
+    {osec : List OutputSectionId} {old new : List OutputSection} {tables : List (Array Std.U64 shards)}
+    (apart : ∀ (i j : Nat) (a b : OutputSectionId), osec[i]? = some a → osec[j]? = some b → a.val = b.val → i = j)
+    (named : ∀ (i : Nat) (o : OutputSectionId), osec[i]? = some o → ∃ id : bald_layout_bin_merge_names.MergeNameId, id.val = i ∧ names[o.val]? = some (some id))
+    (inside : ∀ o ∈ osec, o.val < old.length)
+    (placed : ∀ (x : Nat) (id : bald_layout_bin_merge_names.MergeNameId) (sec : OutputSection), names[x]? = some (some id) → old[x]? = some sec →
+      PlacedName all id.val sec new[x]? tables[id.val]?)
+    (pow : ∀ d ∈ all, ∀ a ∈ d.aligns.val, ∃ k, a.val = 2^k)
+    (books : ∀ i < osec.length, ∀ regions : Array Region shards, OfShards all i regions → ∀ sh, Book (kept i sh) (at_ (·.1.val) regions.val sh)) :
+    ∃ (regions : Nat → Array Region shards) (bases : Nat → Array Std.U64 shards) (first size : Nat → Nat),
+      (∀ i o, osec[i]? = some o → ∃ before after, old[o.val]? = some before ∧ new[o.val]? = some after ∧ after.size.val = size i ∧
+        (first i = before.size.val ∨ first i = 0) ∧ OfShards all i (regions i) ∧ tables[i]? = some (bases i)) ∧
+      ((∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8) →
+        (∀ i o, osec[i]? = some o → ∃ r ∈ s.pools o.val, r.1 ≤ first i ∧ size i ≤ r.1 + r.2) → Names s osec kept regions bases first size) := by
+  classical
+  have each (i : Nat) : ∃ (regions : Array Region shards) (bases : Array Std.U64 shards) (first size : Nat), ∀ o, osec[i]? = some o →
+      ∃ before after, old[o.val]? = some before ∧ new[o.val]? = some after ∧ after.size.val = size ∧ (first = before.size.val ∨ first = 0) ∧
+        OfShards all i regions ∧ tables[i]? = some bases ∧ Laid regions.val first bases.val shards.val size := by
+    cases io : osec[i]? with
+    | none => exact ⟨Array.repeat shards (0#u64,0#u64),Array.repeat shards 0#u64,0,0,fun _ no => by cases no⟩
+    | some o =>
+      have lt := inside o (List.mem_of_getElem? io)
+      obtain ⟨id,eq,at_⟩ := named i o io
+      obtain ⟨regions,first,size,b,made,start,new_,b_,_,laid⟩ := placed o.val id _ at_ (List.getElem?_eq_getElem lt)
+      refine ⟨regions,b,first,size.val,fun o' same => ?_⟩
+      cases same
+      exact ⟨_,_,List.getElem?_eq_getElem lt,new_,rfl,start,eq ▸ made,eq ▸ b_,laid⟩
+  choose regions bases first size each using each
+  have at_ (i : Nat) (lt : i < osec.length) := each i _ (List.getElem?_eq_getElem lt)
+  refine ⟨regions,bases,first,size,fun i o io => ?_,fun output range => ⟨apart,fun i lt sh => ?_,fun i lt r mr => ?_,fun i lt => ?_,output,range⟩⟩
+  · obtain ⟨a,b,h1,h2,h3,h4,h5,h6,_⟩ := each i o io
+    exact ⟨a,b,h1,h2,h3,h4,h5,h6⟩
+  · obtain ⟨_,_,_,_,_,_,made,_⟩ := at_ i lt
+    exact books i lt _ made sh
+  · obtain ⟨_,_,_,_,_,_,made,_⟩ := at_ i lt
+    obtain ⟨sh,h⟩ := List.mem_iff_getElem?.mp mr
+    have small := (List.getElem?_eq_some_iff.mp h).1
+    rw [(regions i).property] at small
+    obtain ⟨d,sz,al,h1,_,h3,h4⟩ := made sh small
+    rw [h] at h4
+    cases h4
+    exact pow d (List.mem_of_getElem? h1) al (List.mem_of_getElem? h3)
+  · obtain ⟨_,_,_,_,_,_,_,_,laid⟩ := at_ i lt
+    exact laid
 
 /-- One row of a finished table: the fragment rests in its shard, and the row has the base of this shard in its name. -/
 def Rested {K : Type} (stands : K → Bytes → Prop) {shards : Std.Usize} (kept : Nat → List (Owned K)) (regions : Array Region shards)
@@ -149,6 +197,7 @@ theorem rests_of_names {s : Sections} {m : Match} {t : Target} {K : Type} {stand
   refine ⟨sh,place,by rw [same,row_]; omega,rests,even,⟨out,oo,Nat.le_trans upto fits,?_,shown,bits⟩,range,mr,Nat.le_trans lo from_,Nat.le_trans upto hi⟩
   exact power_divides pow wide le
 
+#print axioms names_of_placed
 #print axioms rested_of_section
 #print axioms rested_of_shelves
 #print axioms finished_of_rebase

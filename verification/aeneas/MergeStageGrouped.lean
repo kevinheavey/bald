@@ -10,10 +10,10 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open bald_layout_bin_merge_dedup (Bytes startOf fragment Rests Distinct Hashes PairOf Batch Stocked shardOfRec shardOf Book Cut grouped_rests)
-open bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (FragStage)
-open bald_layout_bin_merge_dedup.bald_layout_bin_merge_core.long_table (Table)
-open bald_layout_bin_merge_dedup.bald_layout_bin_merge_grouped (Rec Inputs Current)
+open _root_.bald_layout_bin_merge_dedup (Bytes startOf fragment Rests Distinct Hashes PairOf Batch Stocked shardOfRec shardOf Book Cut grouped_rests)
+open _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (FragStage)
+open _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core.long_table (Table)
+open _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_grouped (Rec Inputs Current)
 
 /-- The crates are translated one by one, so each entry of the catalog has a type of its own for a row. -/
 abbrev Row := bald_layout_bin_merge_dedup.bald_layout_merge_types.MergeFrag

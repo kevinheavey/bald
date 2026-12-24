@@ -444,6 +444,7 @@ OutputNamed	layout-bin-merge-finish	src/lib.rs	Some(MergeNameId::from_usize_unch
 TableBased	layout-bin-merge-finish	src/lib.rs	bases[shard] as u32)	bases[shard / 2] as u32)	some [30, 40]	some [30, 30]	ShardBases	bases_ends
 NamePlaced	layout-bin-merge-finish	src/lib.rs	lay_shards(0, regions)	lay_shards(ordinary, regions)	some (some ([0, 8], 11, true))	some none	ShardRegions	place_name_ends
 RegionsLaid	layout-bin-merge-finish	src/lib.rs	size = bases[shard] + length;	size += length;	some ([10, 0, 16, 19], 26)	some ([10, 0, 16, 18], 25)	ShardRegions	lay_shards_sound
+RegionsNamed	layout-bin-merge-finish	layout-bin-merge-dedup:src/lib.rs	(shards[sh].sizes[name], shards[sh].aligns[name])	(shards[0].sizes[name], shards[sh].aligns[name])	some [(7, 1), (9, 8)]	some [(7, 1), (7, 8)]	ShardNames	name_regions_ends
 EqualGroups	layout-bin-merge-equal	src/lib.rs	if representative.index() == index {	if representative.index() != index {	some ([0, 1, 0, 1], [0, 1, 0, 1], [0, 1])	some ([0, 1, 0, 1], [0, 0, 0, 0], [2, 3])	MergeEqual	group_equal_sound
 PartsCut	layout-bin-merge-dedup	layout-bin-merge-parts:src/lib.rs	|nul| start + part + nul + 1);	|nul| start + part + nul);	some [(0, 5), (5, 7)]	some [(0, 4), (4, 6), (6, 7)]	MergeParts	cut_sound
 PartsFilled	layout-bin-merge-dedup	layout-bin-merge-parts:src/lib.rs	filled[shard] = at + 1;	filled[shard] = at;	some [7, 0, 5, 10]	some [7, 5, 0, 10]	MergeFill	part_filled
@@ -468,7 +469,6 @@ MergeLooked	layout-bin-merge-dedup	merge-starts:src/lib.rs	if u64::from(next.in_
 MergeEnded	layout-bin-merge-dedup	merge-starts:src/lib.rs	out_off: out_off.wrapping_add(len) };	out_off };	some [some 202, some 206, some 101, some 3100, some 204, some 205, none]	some [some 202, some 206, some 101, some 3100, some 204, some 203, none]	MergeStarts	build_sound
 MergeMoved	layout-bin-merge-dedup	src/lib.rs	& !DEDUP_OWNED) + bases[fragment.shard]));	& !DEDUP_OWNED) + bases[0]));	some [some 202, some 206, some 101, some 3100, some 204, some 205, none]	some [some 102, some 106, some 101, some 3100, some 104, some 105, none]	MergeStarts	ordered_starts_sound
 MergeKept	layout-bin-merge-dedup	src/lib.rs	first[class] = Some(id);	first[class] = None;	some [0, 1, 0, 1]	some [0, 1, 2, 3]	MergeClasses	first_kept_sound
-RegionsNamed	layout-bin-merge-dedup	src/lib.rs	(shards[sh].sizes[name], shards[sh].aligns[name])	(shards[0].sizes[name], shards[sh].aligns[name])	some [(7, 1), (9, 8)]	some [(7, 1), (7, 8)]	MergeRegions	name_regions_ends
 ShardsCounted	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	gaps < 1 << 62	gaps < 1 << 63	some (true, false)	some (true, true)	MergeLimits	countable_sound
 MergeNumbered	layout-bin-merge-dedup	src/lib.rs	table_of[representative.index()]	FragTableId(representative.index() as u32)	some ([0, 0, 1, 1], 2)	some ([0, 0, 1, 2], 2)	MergeClasses	number_tables_sound
 MergeShards	layout-bin-merge-dedup	layout-bin-merge-shard:src/lib.rs	let start = inputs.starts[table] + offset;	let start = offset;	some ([(0, 1), (0, 4)], [4], [4])	some ([(0, 1), (0, 1)], [4], [4])	MergeShard	merge_shard_sound

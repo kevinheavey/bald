@@ -32,4 +32,12 @@ def TableBased : Option (List Nat) :=
 
 def OutputNamed := TableBased
 
+/-- The regions of the second name in two shards. -/
+def RegionsNamed : Option (List (Nat × Nat)) :=
+  let vec (a b : Std.U64) : alloc.vec.Vec Std.U64 := .from [a,b] (by simp; scalar_tac)
+  match (bald_layout_bin_merge_dedup.name_regions 2#usize (.from [⟨vec 5#u64 7#u64,vec 2#u64 1#u64,none⟩,⟨vec 6#u64 9#u64,vec 4#u64 8#u64,none⟩]
+    (by simp; scalar_tac)) 1#usize).match with
+  | .ok r => some (r.val.map fun p => (p.1.val,p.2.val))
+  | _ => none
+
 end ShardRegionsCases
