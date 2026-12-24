@@ -1687,7 +1687,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
