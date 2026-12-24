@@ -32,7 +32,8 @@ finds what depends on the system: signatures, locks on running files, compilers,
 - An incremental Mach-O image with a constructor or a C++ static initializer kept no
   state for patches that move code, because its `__init_offsets` did not allow for them.
 - A Mach-O patch took `___dso_handle`, which every object with a static destructor names,
-  for a definition that had gone.
+  for a definition that had gone, and `__StaticInit`, where clang puts C++ initializers,
+  for a new section, though a full link adds it to `__text`.
 - A PE patch refused any replaced Rust codegen unit with a thread-local, for lack of a
   reserve that `.tls` never has.
 - A null link on Windows failed if the program was running: it opened it for writing to

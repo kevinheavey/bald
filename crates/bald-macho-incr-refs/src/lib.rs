@@ -3,6 +3,7 @@
 
 pub mod commons;
 pub mod recorded;
+pub mod sections;
 pub mod slots;
 
 #[cfg(test)]

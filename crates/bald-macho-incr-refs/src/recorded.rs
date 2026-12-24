@@ -17,9 +17,10 @@ pub fn recorded(global: Global<'_>) -> Recorded<'_> {
 }
 
 /// `___dso_handle`, which each object that registers a destructor uses, or
-/// the image's `__mh_*_header`, unless an object defines it.
+/// the image's `__mh_*_header`, unless an object defines it. A dylib's is at
+/// address 0, as is the record of a definition that LTO alone saw.
 fn names_header(global: &Global<'_>) -> bool {
     global.definer.is_none()
-        && global.addr != 0
+        && global.flags & GlobalState::LTO == 0
         && (global.name == "___dso_handle" || global.name.starts_with("__mh_") && global.name.ends_with("_header"))
 }

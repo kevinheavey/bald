@@ -13249,8 +13249,6 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-names",
  "bald-macho-reloc-target",
- "bald-macho-section-name",
- "bald-macho-section-renames",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
@@ -13322,6 +13320,8 @@ dependencies = [
  "bald-macho-patch-snapshot",
  "bald-macho-read",
  "bald-macho-reloc-target",
+ "bald-macho-section-name",
+ "bald-macho-section-renames",
  "bald-macho-types",
  "rustc-hash",
 ]
