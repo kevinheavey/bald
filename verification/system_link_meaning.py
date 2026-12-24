@@ -19,7 +19,26 @@ from link_reference_tools import driver_arguments, require
 
 MODES = {"dynamic": ["-no-pie"], "pie": ["-pie"], "static": ["-static"], "static-pie": ["-static-pie"], "shared": ["-shared"]}
 REFUSED = "all refuse"
+# GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
+FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("aimed-static-pie", "gnu"): "differs: sections"}
 FREE = "static int work(int n) { return n+4; }\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(work(3))); __builtin_unreachable(); }\n"
+
+
+# Each reference here could lead to another place with the same contents. `aimed` changes them so.
+AIMED = """
+#include <stdio.h>
+#include <string.h>
+int target = 5; int *cell = &target;
+extern const char other[]; __asm__(".pushsection .rodata\\n.globl other\\nother: .string \\"the same text\\"\\n.popsection");
+__attribute__((noinline)) const char *first(void) { return "the same text"; }
+__attribute__((noinline)) const char *second(void) { return "the same text"; }
+static int one(void) { return 1; } static int (*pick(void))(void) { return one; }
+int chosen(void) __attribute__((ifunc("pick")));
+int (*known)(void) = chosen;
+__attribute__((noinline)) int (*look(void))(void) { return chosen; }
+__attribute__((noinline, naked)) int missing(void) { __asm__("cmpq $0, target@GOTPCREL(%rip)\\nsete %al\\nmovzbl %al, %eax\\nret"); }
+int main(void) { cell = 0; return first() == second() && known == look() && known() == 1 && !missing() && strlen(other) == 13 ? 0 : 1; }
+"""
 
 
 def cases():
@@ -32,17 +51,19 @@ def cases():
         yield f"gc-{mode}", {"main.c": system_link.SORT, "work.c": system_link.WORK}, ["-O2", "-ffunction-sections", "-fdata-sections", *pic], \
             [*link, "-Wl,--gc-sections", "-lm", "-pthread"]
         yield f"free-{mode}", {"free.c": FREE}, pic, [*link, "-nostdlib"]
+        if mode != "shared":
+            yield f"aimed-{mode}", {"aimed.c": AIMED}, ["-O1", "-fcf-protection=none"], link
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
 
 
-def damages(data):
+def damages(data, program):
     """Copies of a file with one part changed, by the name of the part."""
     u = struct.unpack_from
     out = {}
 
-    def change(name, form, at, new):
+    def change(name, form, at, *new):
         bad = bytearray(data)
-        struct.pack_into(form, bad, at, new)
+        struct.pack_into(form, bad, at, *new)
         out[name] = bytes(bad)
 
     entry, phoff = u("<QQ", data, 24)
@@ -69,6 +90,23 @@ def damages(data):
             change("interpreter", "B", h[3]+1, data[h[3]+1] ^ 1)
         if h[1] == 7 and h[7] > 8:
             change("thread-local size", "<Q", h[0]+40, h[7]-8)
+    # Which segments are there and where, as the kernel and the C library use them.
+    spare = next((h for h in heads if h[1] in (4, 0x6474e553)), None)
+    thread = next((h for h in heads if h[1] == 7), None)
+    if spare and thread:
+        change("second thread-local template", "<IIQQQQQQ", spare[0], *thread[1:7], thread[7]+128, thread[8])
+    for h in heads:
+        if h[1] == 0x6474e551:
+            change("stack header", "<I", h[0], 0)
+    if program:
+        size = 56*len(heads)
+        bad = bytearray(data)+data[phoff:phoff+size]
+        struct.pack_into("<Q", bad, 32, len(data))
+        out["program headers outside of memory"] = bytes(bad)
+    for a, b in zip(loads, loads[1:]):
+        if b[4] % 4096 and a[4]+a[7] <= b[4]//4096*4096:
+            change("two segments in a page", "<Q", a[0]+40, b[4]-a[4])
+            break
     tags = {}
     for h in heads:
         if h[1] == 2:
@@ -112,6 +150,52 @@ def damages(data):
     return out
 
 
+def aimed(data):
+    """Copies in which one reference leads to another place with the same contents."""
+    u = struct.unpack_from
+    out = {}
+    heads = [u("<IIQQQQQQ", data, u("<Q", data, 32)[0]+56*i) for i in range(u("<H", data, 56)[0])]
+    near = lambda a: next(a-h[3]+h[2] for h in heads if h[0] == 1 and h[3] <= a < h[3]+h[5])
+    table = [u("<IIQQQQIIQQ", data, u("<Q", data, 40)[0]+64*i) for i in range(u("<H", data, 60)[0])]
+    rows = next(s for s in table if s[1] == 2)
+    names = table[rows[6]][4]
+    at = {}
+    for i in range(rows[5]//24):
+        name, _, _, _, value, size = u("<IBBHQQ", data, rows[4]+24*i)
+        at[data[names+name:data.index(b"\0", names+name)].decode()] = (value, size)
+
+    # The startup code of a static program goes through a list of records, and registers the unwind records up to a zero.
+    end = at.get("__rela_iplt_end", (0, 0))[0]
+    code = next(h for h in heads if h[0] == 1 and h[1] & 1)
+    if end and data[near(end-1)+1:near(end-1)+25] == bytes(24):
+        word = struct.pack("<I", end)
+        place = data.find(word, code[2], code[2]+code[5])
+        if place >= 0 and data.find(word, place+1, code[2]+code[5]) < 0:
+            out["an empty record for the startup code"] = data[:place]+struct.pack("<I", end+24)+data[place+4:]
+    if not any(h[0] == 3 for h in heads) and u("<H", data, 16)[0] == 2:
+        text = next((s for s in table if data[table[u("<H", data, 62)[0]][4]+s[0]:].startswith(b".eh_frame\0")), None)
+        stop = text and text[4]
+        while text and stop+4 <= text[4]+text[5] and any(data[stop:stop+4]):
+            stop += 4+u("<I", data, stop)[0]
+        if text and stop+4 <= text[4]+text[5]:
+            out["no end of the unwind records"] = data[:stop]+b"\xf0\xff\xff\x0f"+data[stop+4:]
+
+    def turn(what, function, opcode, length, to):
+        """The instruction with this start in a function gets another address."""
+        value, size = at[function]
+        place = data.find(opcode, near(value), near(value)+size)
+        if place < 0:
+            return
+        there = value+place-near(value)
+        bad = bytearray(data)
+        struct.pack_into("<i", bad, place+len(opcode), to-(there+length))
+        out[what] = bytes(bad)
+
+    turn("another copy of a string", "second", b"\x48\x8d\x05", 7, at["other"][0])
+    turn("a variable as a word of the GOT", "missing", b"\x48\x83\x3d", 8, at["cell"][0])
+    return out
+
+
 def link(job):
     root, linkers, checker, compiler, (name, sources, flags, extra) = job
     folder = root/f"{Path(compiler).name}-{name}"
@@ -136,27 +220,35 @@ def link(job):
                 out.append((name, compiler, label, "refused by the linker: "+p.stderr.strip().splitlines()[0][:150]))
             else:
                 files.append(folder/label)
-        broken = {}
-        for f in files:
-            for part, data in damages(f.read_bytes()).items():
-                path = folder/f"damaged {part} {f.name}"
-                path.write_bytes(data)
-                broken[path.name] = path
         flavor = ["--flavor=ld.lld"] if lld else []
-        p = subprocess.run([checker, *files, *broken.values(), "own", "--", *flavor, *args], cwd=folder, text=True, capture_output=True)
+
+        def check(*paths):
+            return subprocess.run([checker, *paths, "--", *flavor, *args], cwd=folder, text=True, capture_output=True)
+        # The statement itself has to refuse a damaged copy, at the places of the good file.
+        for f in files:
+            broken = []
+            for part, data in {**damages(f.read_bytes(), MODES.get(name.split("-", 1)[-1], ["-shared"]) != ["-shared"]), **(aimed(f.read_bytes()) if name.startswith("aimed") else {})}.items():
+                broken.append(folder/f"damaged {part} {f.name}")
+                broken[-1].write_bytes(data)
+            p = check("--copies", f, *broken)
+            rows = p.stdout.splitlines()
+            if len(rows) != len(broken):
+                out.append((name, compiler, "checker", (p.stderr or p.stdout).strip()[:300]))
+            for row in rows:
+                if os.environ.get("SHOW"):
+                    print(name, compiler, row.split("/")[-1])
+                if row.startswith("means"):
+                    out.append((name, compiler, "checker", "accepts "+row.split("/damaged ")[-1]))
+        p = check(*files, "own")
         rows = p.stdout.splitlines()
         if not files and not any(row.startswith("means") for row in rows):
             out = [row for row in out if (row[2].startswith("lld")) != lld]
             out.append((name, compiler, "lld" if lld else "gnu", REFUSED))
             continue
-        if len(rows) != len(files)+len(broken)+1:
+        if len(rows) != len(files)+1:
             out.append((name, compiler, "checker", (p.stderr or p.stdout).strip()[:300]))
         for row in rows:
             verdict, rest = row.split(" ", 1)
-            if "/damaged " in rest:
-                if verdict == "means":
-                    out.append((name, compiler, "checker", "accepts "+rest.split("/damaged ")[-1]))
-                continue
             label = Path(rest.split(":")[0]).name+("-lld" if lld and rest.startswith("own") else "")
             out.append((name, compiler, label, "" if verdict == "means" else f"{verdict}: {rest.split(': ', 1)[-1]}"))
     return out
@@ -179,8 +271,9 @@ def main():
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             for rows in pool.map(link, jobs):
                 for name, compiler, label, problem in rows:
-                    print(f"{name:18} {compiler:6} {label:9} {problem or 'means'}", flush=True)
-                    bad += bool(problem) and problem != REFUSED
+                    known = FAULTS.get((name, label))
+                    print(f"{name:18} {compiler:6} {label:9} {problem or 'means'}{' as known' if known else ''}", flush=True)
+                    bad += problem != known if known else bool(problem) and problem != REFUSED
     require(not bad, f"{bad} problems")
 
 
