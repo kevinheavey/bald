@@ -18,3 +18,26 @@ pub fn mark_roots<R: Roots>(sections: &[InputSectionId], worklist: &mut Vec<Inpu
         }
     }
 }
+
+/// What the names in a link's options stand for.
+pub trait Named {
+    /// The section that defines the symbol of this name.
+    fn defined(&self, name: &[u8]) -> Option<InputSectionId>;
+    /// What a `__start_` or `__stop_` marker of this name selects.
+    fn selected(&self, name: &[u8]) -> &[InputSectionId];
+}
+
+/// Add the sections that these names keep, whatever refers to them.
+pub fn named_roots<N: Named>(names: &[&[u8]], named: &N, roots: &mut Vec<InputSectionId>) {
+    for name in names {
+        named_root(name, named, roots);
+    }
+}
+
+fn named_root<N: Named>(name: &[u8], named: &N, roots: &mut Vec<InputSectionId>) {
+    if let Some(section) = named.defined(name) {
+        roots.push(section);
+    }
+    // A marker named so (`--defsym a=__start_foo`) keeps its sections.
+    roots.extend_from_slice(named.selected(name));
+}

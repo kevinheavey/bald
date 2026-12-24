@@ -89,6 +89,23 @@ where
     out
 }
 
+/// The conditional edges of the `__start_`/`__stop_` markers: from each
+/// section that refers to one to those that it selects. A referrer comes with
+/// the place of these in `targets`. All that share it name one range.
+pub fn marker_group(targets: &[Vec<InputSectionId>], referrers: &[(InputSectionId, u32)]) -> ArmedFdeGroup {
+    let mut group = ArmedFdeGroup { fdes: Vec::with_capacity(referrers.len()), lsdas: Vec::new() };
+    let mut starts = Vec::with_capacity(targets.len());
+    for selected in targets {
+        starts.push(group.lsdas.len() as u32);
+        group.lsdas.extend_from_slice(selected);
+    }
+    for &(func, name) in referrers {
+        let name = name as usize;
+        group.fdes.push(Fde { func, lsda_start: starts[name], lsda_len: targets[name].len() as u32 });
+    }
+    group
+}
+
 /// SHF_LINK_ORDER sections (`__patchable_function_entries`, 32-bit ARM's
 /// `.ARM.exidx`) hang off the section they describe the way an LSDA hangs
 /// off an FDE: a live section keeps its dependents (and what they refer

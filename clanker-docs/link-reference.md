@@ -360,6 +360,7 @@ functions of Bald have a theorem, for any input:
 | `terminator_edges` | [terminator_exact](../verification/aeneas/FrameEdges.lean) | A zero terminator pins its section if a relocation in it has an edge, and gives those edges |
 | `scan_section` | [section_exact](../verification/aeneas/ScanSection.lean) | The whole scan of a section adds what the parts above say, from the section's own table and data, and nothing else. `.eh_frame` gets its relocations in the order of their offsets. Each global that an edge names is noted as referenced, so it has a slot. The lookups of table and data and the sort are assumptions, in `Under`. Which personalities LLD mode keeps is left open |
 | `scan_sections` | [sections_exact](../verification/aeneas/FileScan.lean) | The scan of a file's sections gives each section a row with its edges and adds the rest to tables of the file, for a sink that keeps what it is told (`Files`) |
+| `scan_chunk` | [chunk_exact](../verification/aeneas/ChunkTables.lean), [sections_sim](../verification/aeneas/SinkSimulation.lean) | The chunk of a parallel scan holds what `sections_exact` says of its sections. Two sinks that stay related under every call stay related under the scan |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -378,14 +379,15 @@ functions of Bald have a theorem, for any input:
 | `Threads::follow_groups`, `drain_pre` | [groups_went, drain_went](../verification/aeneas/GroupThreads.lean) | A model of the threads, not the shipped code: in any interleaving they give what `Together` assumes, also if a load misses new marks |
 | `Activation` | [answers_live, answers_mark, answers_expand](../verification/aeneas/SharedMarks.lean) | The atomic marks answer as the fixpoint's theorems assume, in a memory that holds exactly the marks so far |
 | `gc_early`, `gc_drain` and `gc_finish` | [marking_exact](../verification/aeneas/MarkOrder.lean) | Their parts in order, written out by hand in `marking`: the marks at the end are the least set that holds the early and the late roots, is closed under the edges, and holds what kept metadata names |
+| `named_roots` | [names_exact](../verification/aeneas/NamedRoots.lean) | The names of the entry, of `-u` and of `DT_INIT` and `DT_FINI` add the section that defines each and what a marker of this name selects, and nothing else. That `NamedSections` looks these up is by reading |
+| `marker_group` | [marker_exact, armed_exact](../verification/aeneas/MarkerGroup.lean) | A section keeps another one for a marker exactly if it refers to the marker and the marker selects the other. With the groups of the unwind records this meets what the fixpoint assumes (`Armed`) |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That `Writers` and `Chunk` in `bald-gc-pre` and `bald-gc-section-scan` keep what they are told, that `file_pre` hands them all
-  sections in order, and that `replay` joins the chunks of a parallel scan. Aeneas rejects a bounds check on a slice behind a `&mut` field in
-  `Writers`. `assemble` and `prepare_gc` hand on the tables of each file.
-* `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
+* That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. Aeneas rejects a bounds check on a slice behind a `&mut` field.
+  Also that `file_pre` hands it all sections in order, that `replay` joins the chunks of a parallel scan, and that `assemble` and
+  `prepare_gc` hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
 * That `follow_groups` and `drain_pre` start threads that take the steps of these models, that an atomic operation keeps the
   mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them, so they are
   [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
