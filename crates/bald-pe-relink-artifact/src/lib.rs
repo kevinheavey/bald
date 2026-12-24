@@ -392,7 +392,6 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
     // input notes the manifest is made of.
     context.defer_before_cache(move |par, context| {
         let record = || -> Option<()> {
-            let manifest = bald_relink_artifact::record_manifest(par, context);
             let proof = output_proof(&paths)?;
             if !paths.iter().map(|path| written(path)).eq(before) {
                 return None;
@@ -401,13 +400,18 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
                 cache_path
                     .as_deref()
                     .and_then(|base| capture(&paths, base, &maps, &optional))
+                    // Without side outputs to restore, a payload tells a later
+                    // link nothing, and sealing it hashes every input and the image.
+                    .filter(|m| !m.is_empty())
                     .and_then(|m| encode(&m, args))
             });
             if output_proof(&paths)? != proof {
                 return None;
             }
             save_bytes(&path, &proof)?;
-            if let (Some(cache), Some(manifest), Some(payload)) = (cache_path, manifest, payload) {
+            if let (Some(cache), Some(payload)) = (cache_path, payload)
+                && let Some(manifest) = bald_relink_artifact::record_manifest(par, context)
+            {
                 let _ = bald_relink_artifact::save_payload(par, &cache, &output, &payload, manifest);
             }
             Some(())
