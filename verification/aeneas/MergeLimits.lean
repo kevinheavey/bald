@@ -170,10 +170,37 @@ theorem grouped_counted (inputs : bald_layout_bin_merge_grouped.Inputs) (rs : Li
       omega
   omega
 
+/-- `dedup_in_batches` calls `countable` for all its batches together. So `place_groups_ends` applies to each, for the records
+of all batches up to it. -/
+theorem batches_counted {fragments bytes most : Nat} (all : Bounded fragments bytes most)
+    (rs : List (bald_layout_bin_merge_grouped.Inputs × bald_layout_bin_merge_grouped.Rec)) (some_ : rs.length ≤ fragments)
+    (inside : (rs.map (·.2.len.val)).sum ≤ bytes) (even : ∀ r ∈ rs, ∀ al ∈ r.1.align.val, al.val ≤ most) :
+    6 * rs.length + 16 < Std.Usize.max ∧ (rs.map fun r => cost r.1 r.2).sum < 2^63 := by
+  have top : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
+  have both : (rs.map fun r => cost r.1 r.2).sum ≤ (rs.map (·.2.len.val)).sum + rs.length * most := by
+    clear some_ inside
+    induction rs with
+    | nil => simp
+    | cons r rs ih =>
+      have rest := ih fun r mr => even r (List.mem_cons_of_mem _ mr)
+      have one : cost r.1 r.2 ≤ r.2.len.val + most := by
+        unfold cost
+        cases h : r.1.align.val[r.2.input.val]? with
+        | none => simp
+        | some al => have := even r (List.mem_cons_self ..) al (List.mem_of_getElem? h); simpa using this
+      simp only [List.map_cons,List.sum_cons,List.length_cons,Nat.succ_mul]
+      omega
+  have := Nat.mul_le_mul_right most some_
+  have := all.few
+  have := all.gaps
+  have := all.bytes
+  omega
+
 #print axioms countable_sound
 #print axioms ends_counted
 #print axioms new_open
 #print axioms hashed_ends_counted
 #print axioms exact_ends_counted
 #print axioms grouped_counted
+#print axioms batches_counted
 end bald_layout_bin_merge_dedup

@@ -2362,6 +2362,7 @@ functions of nine crates together, since one table passes through all of them.
   [MergeGrouped](../verification/aeneas/MergeGrouped.lean): the route for giant links, which sorts and places the records of many
   sections at once (`bald-layout-bin-merge-grouped`). Each fragment has a row of its own, and it
   rests in its shard as on the other route. The table compares whole second hashes here, so its keys differ (`PairOf`).
+  A linker script's block takes several batches, whose tables carry over. `Stocked` says what a shard has after any number of them.
   [MergeRecorded](../verification/aeneas/MergeRecorded.lean): the scan gives each fragment one record, with its section, number and start.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.

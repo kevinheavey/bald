@@ -131,13 +131,13 @@ structure RowFor (inputs : Inputs) (starts : List Std.Usize) (final : List bald_
 def At (inputs : Inputs) (r : Rec) (n al : Nat) : Prop :=
   (∃ x, inputs.name.val[r.input.val]? = some x ∧ x.val = n) ∧ ∃ y, inputs.align.val[r.input.val]? = some y ∧ y.val = al
 
-/-- What a shard knows after it has placed some records, while `left` more bytes may come. -/
+/-- What a shard knows after it has placed some records, while `left` more bytes may come. It had the entries `old` before the first. -/
 structure Shelf (inputs : Inputs) (starts : List Std.Usize) (final : List bald_layout_merge_types.MergeFrag) (sh B : Nat) (done_ : Rec → Prop) (left : Nat)
-    (tables : List Table) (sizes aligns : List Std.U64) (current : Current) : Prop where
+    (old : Nat → List (Owned Hashes)) (tables : List Table) (sizes aligns : List Std.U64) (current : Current) : Prop where
   names : tables.length = sizes.length
   spent : ∀ (n : Nat) (sz : Std.U64), sizes[n]? = some sz → sz.val + left ≤ B
   kept : ∃ kept : Nat → List (Owned Hashes), ∀ (n : Nat) (sz : Std.U64) (t : Table), sizes[n]? = some sz → tables[n]? = some t → sz.val ≤ 2^32 →
-    Book (kept n) sz.val ∧ Among (Known (kept n)) t.slots ∧
+    old n <:+ kept n ∧ Book (kept n) sz.val ∧ Among (Known (kept n)) t.slots ∧
       ∀ r al, done_ r → At inputs r n al → ∃ out, Has (kept n) r al out ∧ RowFor inputs starts final sh r out
   aligned : ∀ (n : Nat) (a : Std.U64), aligns[n]? = some a → (∃ k, a.val = 2^k) ∧ ∀ r al, done_ r → At inputs r n al → al ≤ a.val
   current : current.input.val = 2^32 - 1 ∨ ((∃ x, inputs.name.val[current.input.val]? = some x ∧ x.val = current.name.val) ∧
@@ -160,14 +160,35 @@ theorem slice_mut {T : Type} {v : Slice T} {i : Std.Usize} :
 /-- The most bytes that a record can take. -/
 def cost (inputs : Inputs) (r : Rec) : Nat := r.len.val + ((inputs.align.val[r.input.val]?.map (·.val)).getD 0)
 
+/-- No entry gets smaller. -/
+def Grown (before after : List Std.U64) : Prop := ∀ (n : Nat) (b : Std.U64), after[n]? = some b → ∃ a, before[n]? = some a ∧ a.val ≤ b.val
+
+theorem Grown.same (l : List Std.U64) : Grown l l := fun n b here => ⟨b,here,le_refl _⟩
+
+theorem Grown.trans {x y z : List Std.U64} (one : Grown x y) (two : Grown y z) : Grown x z := fun n c here => by
+  obtain ⟨b,hb,le⟩ := two n c here
+  obtain ⟨a,ha,le'⟩ := one n b hb
+  exact ⟨a,ha,le'.trans le⟩
+
+/-- What a shard has from the batches before: the entries `old`. A new shard has none (`held_new`). -/
+structure Held (old : Nat → List (Owned Hashes)) (tables : List Table) (sizes aligns : List Std.U64) : Prop where
+  names : tables.length = sizes.length
+  kept : ∀ (n : Nat) (sz : Std.U64) (t : Table), sizes[n]? = some sz → tables[n]? = some t → sz.val ≤ 2^32 →
+    Book (old n) sz.val ∧ Among (Known (old n)) t.slots
+  even : ∀ a ∈ aligns, ∃ k, a.val = 2^k
+
+theorem held_new {tables : List Table} {sizes aligns : List Std.U64} (names : tables.length = sizes.length) (fresh_ : ∀ sz ∈ sizes, sz.val = 0)
+    (ones : ∀ a ∈ aligns, a.val = 1) (empty : ∀ t ∈ tables, Among (fun _ => False) t.slots) : Held (fun _ => []) tables sizes aligns :=
+  ⟨names,fun _ _ t _ ht _ => ⟨trivial,(empty t (List.mem_of_getElem? ht)).imp fun s no => no.elim⟩,fun a m => ⟨0,by rw [ones a m]; rfl⟩⟩
+
 theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (run : Slice Rec) (sh : Std.Usize) (small_ : sh.val < 256)
     (starts : Slice Std.Usize) (inputs : Inputs) (frags : R) (final : List bald_layout_merge_types.MergeFrag) (stores : Stores rows frags final)
     (B : Nat) (bounded : B < 2^63) (later : Nat) (done_ : Rec → Prop) (good : ∀ r ∈ run.val, Placeable inputs starts.val r) (tables : Slice Table)
-    (sizes aligns : Slice Std.U64) (current : Current) (sink : S)
-    (shelf : Shelf inputs starts.val final sh.val B done_ ((run.val.map (cost inputs)).sum + later) tables.val sizes.val aligns.val current) :
+    (sizes aligns : Slice Std.U64) (current : Current) (sink : S) (old_ : Nat → List (Owned Hashes))
+    (shelf : Shelf inputs starts.val final sh.val B done_ ((run.val.map (cost inputs)).sum + later) old_ tables.val sizes.val aligns.val current) :
     Gives (place_run rows sinks run sh starts inputs tables sizes aligns current frags sink) fun x =>
-      Shelf inputs starts.val final sh.val B (fun r => done_ r ∨ r ∈ run.val) later x.2.1.val x.2.2.1.val x.2.2.2.1.val x.1 ∧
-        ∀ (n : Nat) (a b : Std.U64), sizes.val[n]? = some a → x.2.2.1.val[n]? = some b → a.val ≤ b.val := by
+      Shelf inputs starts.val final sh.val B (fun r => done_ r ∨ r ∈ run.val) later old_ x.2.1.val x.2.2.1.val x.2.2.2.1.val x.1 ∧
+        Grown sizes.val x.2.2.1.val ∧ Grown aligns.val x.2.2.2.1.val := by
   unfold place_run
   refine Gives.step fun a first => Gives.step fun it second => ?_
   have first := start_slice run a first
@@ -175,12 +196,12 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
   unfold place_run_loop
   refine Gives.loops (fun x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Rec) × Slice Table × Slice Std.U64 × Slice Std.U64 × Current × S =>
     ∃ k, x.1.iter = ⟨run,k⟩ ∧ k ≤ run.val.length ∧
-      Shelf inputs starts.val final sh.val B (fun r => done_ r ∨ r ∈ run.val.take k) (((run.val.drop k).map (cost inputs)).sum + later) x.2.1.val x.2.2.1.val
+      Shelf inputs starts.val final sh.val B (fun r => done_ r ∨ r ∈ run.val.take k) (((run.val.drop k).map (cost inputs)).sum + later) old_ x.2.1.val x.2.2.1.val
         x.2.2.2.1.val x.2.2.2.2.1 ∧
-      ∀ (n : Nat) (a b : Std.U64), sizes.val[n]? = some a → x.2.2.1.val[n]? = some b → a.val ≤ b.val) ?_
-    ⟨0,by rw [second,first],Nat.zero_le _,by simpa using shelf,fun n a b one two => by rw [one] at two; cases two; exact le_refl _⟩
-  rintro ⟨it,tables,sizes1,aligns,current,sink⟩ ⟨k,place,within,shelf,grown⟩
-  dsimp only at place shelf grown
+      Grown sizes.val x.2.2.1.val ∧ Grown aligns.val x.2.2.2.1.val) ?_
+    ⟨0,by rw [second,first],Nat.zero_le _,by simpa using shelf,Grown.same _,Grown.same _⟩
+  rintro ⟨it,tables,sizes1,aligns1,current,sink⟩ ⟨k,place,within,shelf,grown,risen⟩
+  dsimp only at place shelf grown risen
   dsimp only [uncurry]
   unfold place_run_loop.body
   refine Gives.step fun x next => ?_
@@ -194,7 +215,7 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
   | none =>
     have := (stop rfl).1
     rw [List.take_of_length_le this,List.drop_of_length_le this] at shelf
-    refine Gives.ret ⟨?_,grown⟩
+    refine Gives.ret ⟨?_,grown,risen⟩
     simpa using shelf
   | some p =>
     obtain ⟨index,r⟩ := p
@@ -215,9 +236,9 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
     have price : cost inputs r = r.len.val + aw.val := by unfold cost; rw [ha]; rfl
     -- The section of the record, whether it is the one before or not.
     refine Gives.step fun x entered => ?_
-    obtain ⟨aligns1,input1,name1,align1,sink1⟩ := x
+    obtain ⟨aligns2,input1,name1,align1,sink1⟩ := x
     have entered : input1 = r.input ∧ name1.val = n ∧ align1 = aw ∧
-        ∀ (m : Nat) (b : Std.U64), aligns1.val[m]? = some b → ∃ a, aligns.val[m]? = some a ∧ a.val ≤ b.val ∧ (∃ k, b.val = 2^k) ∧
+        ∀ (m : Nat) (b : Std.U64), aligns2.val[m]? = some b → ∃ a, aligns1.val[m]? = some a ∧ a.val ≤ b.val ∧ (∃ k, b.val = 2^k) ∧
           (m = n → al ≤ b.val) := by
       split at entered
       · obtain ⟨i3,one,entered⟩ := bound entered
@@ -302,7 +323,7 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
       rw [hn] at hx; cases hx
       rw [ha] at hy; cases hy
       exact ⟨by omega,by omega⟩
-    refine ⟨k+1,forward,lt,⟨?_,fun m sz hm => ?_,?_,fun m a hm => ?_,.inr ⟨⟨nm,hn,by rw [vn]; exact named.symm⟩,ha,fun a h => ?_⟩⟩,fun m a b one two => ?_⟩
+    refine ⟨k+1,forward,lt,⟨?_,fun m sz hm => ?_,?_,fun m a hm => ?_,.inr ⟨⟨nm,hn,by rw [vn]; exact named.symm⟩,ha,fun a h => ?_⟩⟩,fun m b two => ?_,fun m b two => ?_⟩
     · dsimp only
       rw [backs,backs',List.length_set,List.length_set]
       exact shelf.names
@@ -331,12 +352,12 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
           cases hm
           exact absurd small fits
         · rw [ite_eq_right eq] at hm ht'
-          obtain ⟨b,a,rest⟩ := holds m sz t' hm ht' small
-          refine ⟨b,a,fun q aq hq where_ => ?_⟩
+          obtain ⟨ex,b,a,rest⟩ := holds m sz t' hm ht' small
+          refine ⟨ex,b,a,fun q aq hq where_ => ?_⟩
           rcases (taken q).mp hq with old | rfl
           · exact rest q aq old where_
           · exact absurd (lone where_).1.symm eq
-      obtain ⟨b0,a0,rest0⟩ := holds n top t hs ht (by omega)
+      obtain ⟨ex0,b0,a0,rest0⟩ := holds n top t hs ht (by omega)
       obtain ⟨after,more,b1,a1,has⟩ := book (kept n) b0 a0 fits
       refine ⟨fun m => if m = n then after else kept m,fun m sz t' hm ht' small => ?_⟩
       dsimp only at hm ht'
@@ -350,7 +371,7 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
         cases ht'
         dsimp only
         rw [ite_eq_left rfl]
-        refine ⟨b1,a1,fun q aq hq where_ => ?_⟩
+        refine ⟨ex0.trans more,b1,a1,fun q aq hq where_ => ?_⟩
         rcases (taken q).mp hq with old | rfl
         · obtain ⟨o,h,row⟩ := rest0 q aq old where_
           exact ⟨o,h.later more,row⟩
@@ -358,8 +379,8 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
       · rw [ite_eq_right eq] at hm ht'
         dsimp only
         rw [ite_eq_right (Ne.symm eq)]
-        obtain ⟨b,a,rest⟩ := holds m sz t' hm ht' small
-        refine ⟨b,a,fun q aq hq where_ => ?_⟩
+        obtain ⟨ex,b,a,rest⟩ := holds m sz t' hm ht' small
+        refine ⟨ex,b,a,fun q aq hq where_ => ?_⟩
         rcases (taken q).mp hq with old | rfl
         · exact rest q aq old where_
         · exact absurd (lone where_).1.symm eq
@@ -380,37 +401,43 @@ theorem place_run_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_me
       · subst eq
         rw [ite_eq_left rfl,ite_eq_left (List.getElem?_eq_some_iff.mp hs).1] at two
         cases two
-        exact (grown n a top one hs).trans up
+        obtain ⟨a,one,le⟩ := grown n top hs
+        exact ⟨a,one,le.trans up⟩
       · rw [ite_eq_right eq] at two
-        exact grown m a b one two
+        exact grown m b two
+    · obtain ⟨a0,h0,le,_⟩ := aligns_ m b two
+      obtain ⟨a,one,le'⟩ := risen m a0 h0
+      exact ⟨a,one,le'.trans le⟩
 
 /-- One shard's part of the grouped route: after all groups, each of its records has its row, and an entry with its
-hashes and length at that place. `sizes` starts at zero for a new shard. -/
+hashes and length at that place. The entries that the shard had before are still there. -/
 theorem place_groups_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (groups : Slice Group) (records : List (List Rec))
     (sorted : List.Forall₂ Sorted records groups.val) (sh : Std.Usize) (small_ : sh.val < 32) (starts : Slice Std.Usize) (inputs : Inputs) (frags : R)
     (final : List bald_layout_merge_types.MergeFrag) (stores : Stores rows frags final) (good : ∀ r ∈ records.flatten, Placeable inputs starts.val r)
-    (tables : Slice Table) (sizes aligns : Slice Std.U64) (sink : S) (names : tables.val.length = sizes.val.length)
-    (fresh_ : ∀ sz ∈ sizes.val, sz.val = 0) (ones : ∀ a ∈ aligns.val, a.val = 1) (empty : ∀ t ∈ tables.val, Among (fun _ => False) t.slots)
+    (tables : Slice Table) (sizes aligns : Slice Std.U64) (sink : S) (old_ : Nat → List (Owned Hashes))
+    (held : Held old_ tables.val sizes.val aligns.val) (B : Nat) (bounded : B < 2^63)
     (runs : List (Slice Rec)) (parts : List.Forall₂ (fun g run => Group.shard g sh = ok run) groups.val runs)
-    (bounded : ((runs.flatMap (·.val)).map (cost inputs)).sum < 2^63) :
+    (spent : ∀ sz ∈ sizes.val, sz.val + ((runs.flatMap (·.val)).map (cost inputs)).sum ≤ B) :
     Gives (place_groups rows sinks groups sh starts inputs tables sizes aligns frags sink) fun x =>
-      ∃ current, Shelf inputs starts.val final sh.val ((runs.flatMap (·.val)).map (cost inputs)).sum (fun r => r ∈ records.flatten ∧ shardOfRec r = sh.val) 0
-        x.1.val x.2.1.val x.2.2.1.val current := by
+      (∃ current, Shelf inputs starts.val final sh.val B (fun r => r ∈ records.flatten ∧ shardOfRec r = sh.val) 0
+        old_ x.1.val x.2.1.val x.2.2.1.val current) ∧ Grown sizes.val x.2.1.val ∧ Grown aligns.val x.2.2.1.val := by
   unfold place_groups
   refine Gives.step fun it start => ?_
   obtain rfl := into_slice groups it start
   unfold place_groups_loop
   have lens := parts.length_eq
   refine Gives.loops (fun x : core.slice.iter.Iter Group × Slice Table × Slice Std.U64 × Slice Std.U64 × S × Current => ∃ k, x.1 = ⟨groups,k⟩ ∧
-    k ≤ groups.val.length ∧ Shelf inputs starts.val final sh.val ((runs.flatMap (·.val)).map (cost inputs)).sum
+    k ≤ groups.val.length ∧ Shelf inputs starts.val final sh.val B
       (fun r => r ∈ (records.take k).flatten ∧ shardOfRec r = sh.val) (((runs.drop k).flatMap (·.val)).map (cost inputs)).sum
-        x.2.1.val x.2.2.1.val x.2.2.2.1.val x.2.2.2.2.2) ?_ ⟨0,rfl,Nat.zero_le _,⟨names,fun n sz at_ => ?_,⟨fun _ => [],fun n sz t _ ht _ => ?_⟩,
-          fun n a at_ => ⟨⟨0,by rw [ones a (List.mem_of_getElem? at_)]; rfl⟩,fun r al h => by simp at h⟩,.inl rfl⟩⟩
+        old_ x.2.1.val x.2.2.1.val x.2.2.2.1.val x.2.2.2.2.2 ∧ Grown sizes.val x.2.2.1.val ∧ Grown aligns.val x.2.2.2.1.val) ?_
+    ⟨0,rfl,Nat.zero_le _,⟨held.names,fun n sz at_ => ?_,⟨old_,fun n sz t hs ht le => ?_⟩,
+      fun n a at_ => ⟨held.even a (List.mem_of_getElem? at_),fun r al h => by simp at h⟩,.inl rfl⟩,Grown.same _,Grown.same _⟩
   rotate_left
-  · rw [fresh_ sz (List.mem_of_getElem? at_)]; simp
-  · exact ⟨trivial,(empty t (List.mem_of_getElem? ht)).imp fun s no => no.elim,fun r al h => by simp at h⟩
-  rintro ⟨it,tables,sizes,aligns,sink,current⟩ ⟨k,rfl,within,shelf⟩
-  dsimp only at shelf
+  · simpa using spent sz (List.mem_of_getElem? at_)
+  · obtain ⟨book,among⟩ := held.kept n sz t hs ht le
+    exact ⟨List.suffix_refl _,book,among,fun r al h => by simp at h⟩
+  rintro ⟨it,tables1,sizes1,aligns1,sink,current⟩ ⟨k,rfl,within,shelf,grown,risen⟩
+  dsimp only at shelf grown risen
   dsimp only [uncurry]
   unfold place_groups_loop.body
   refine Gives.step fun x next => ?_
@@ -421,7 +448,7 @@ theorem place_groups_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin
     have := (stop rfl).1
     dsimp only at this
     rw [List.take_of_length_le (by rw [sorted.length_eq]; exact this),List.drop_of_length_le (by omega)] at shelf
-    refine Gives.ret ⟨current,?_⟩
+    refine Gives.ret ⟨⟨current,?_⟩,grown,risen⟩
     simpa using shelf
   | some g =>
     obtain ⟨at_,fwd⟩ := go g rfl
@@ -445,10 +472,11 @@ theorem place_groups_sound {R S : Type} (rows : Rows R) (sinks : bald_layout_bin
       rw [List.drop_eq_getElem_cons l,e]; rfl
     rw [here,List.map_append,List.sum_append] at shelf
     refine Gives.step fun x placed => ?_
-    have next_ := (place_run_sound rows sinks run sh (by omega) starts inputs frags final stores _ bounded _ _ (fun r mr =>
-      good r (List.mem_flatten.mpr ⟨rs,List.mem_of_getElem? hrs,((members r).mp mr).1⟩)) tables sizes aligns current sink shelf x placed).1
-    obtain ⟨current1,tables1,sizes1,aligns1,sink1⟩ := x
-    refine Gives.ret ⟨k+1,by cases rest; simp_all,lt,?_⟩
+    obtain ⟨next_,more,higher⟩ := place_run_sound rows sinks run sh (by omega) starts inputs frags final stores _ bounded _ _ (fun r mr =>
+      good r (List.mem_flatten.mpr ⟨rs,List.mem_of_getElem? hrs,((members r).mp mr).1⟩)) tables1 sizes1 aligns1 current sink old_ shelf x placed
+    obtain ⟨current1,tables2,sizes2,aligns2,sink1⟩ := x
+    dsimp only at more higher
+    refine Gives.ret ⟨k+1,by cases rest; simp_all,lt,?_,grown.trans more,risen.trans higher⟩
     dsimp only at next_ ⊢
     have same : (fun r => (r ∈ (records.take k).flatten ∧ shardOfRec r = sh.val) ∨ r ∈ run.val) =
         fun r => r ∈ (records.take (k+1)).flatten ∧ shardOfRec r = sh.val := by

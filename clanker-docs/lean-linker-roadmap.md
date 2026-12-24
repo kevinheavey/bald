@@ -982,8 +982,8 @@ These are proved about the functions. Bald never removes single fragments.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. Both are proved, but `Computed` still
   has to be derived from them. For the grouped route `grouped_pool` does most of this. What is left is that `scan_reusing`, `dedup` and
   `finish_merge_dedup` pass the results on as that theorem expects.
-- For the blocks of a linker script, `dedup_in_batches` runs the grouped route in batches of about 128 MiB, and its tables and ends carry
-  over from one batch to the next. `place_groups_sound` and `place_groups_ends` start with empty ones, so extend them to later batches (84b).
+- For the blocks of a linker script, `dedup_in_batches` runs the grouped route in batches of about 128 MiB. `Stocked.next` and `grouped_computed`
+  cover any number of them. What is left is to match them to the stage: `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself (84b).
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks. Derive the `Steps` of `merge_shard_ends` from the theorems about the
   two loops (84a). In the model a slot already holds the word that will be stored in it, and `hashed_ends_counted` and `exact_ends_counted` say that
   fitting words exist for one call. So first show that one list of words fits the calls of all sections and shards.
