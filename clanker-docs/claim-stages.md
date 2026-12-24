@@ -24,6 +24,8 @@ five functions: `select`, `scan`, `place`, `write` and `finish`. The claims comp
 - A claim starts from `Ready`: what the earlier stages have established. No stage needs to know how another one is proved.
 - `Owes` says that a stage delivers its conditions about each file that `write` returns. 124, 126 and 127 each write a zone of their own, so their
   statements should be about every file with their bytes in it. `write` then only has to put the zones together.
+- Some statements have parameters such as `Before`, for what earlier stages establish. A proof from a condition that no link meets says nothing, so whoever fills one in should show that it
+  holds for one real link. The same goes for "this function returns for all arguments", which is false for Rust code that indexes or counts.
 - `Refuses` is about the whole link. Bald refuses a use of `__tls_get_addr` that nothing defines only when it writes the section.
 - `Meanings.on` limits the links, for example to those without two names of the same hash.
 
