@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-pub mod imports;
 pub mod order;
 mod recompile;
 pub mod shared;
@@ -223,7 +222,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
                 .flat_map(|(_, o)| o.symbols.iter().filter(|s| !s.local()).map(|s| s.name.to_owned())),
         )
         .collect();
-    imports::defined_before_constraints(objects, active, lto, input_order);
+    bald_wasm_replay_variants::imports::defined_before_constraints(objects, active, lto, input_order);
     timer.phase("wasm-lto-prepare");
     let mut parse_rank = vec![usize::MAX; objects.len() + lto.input_count()];
     for (rank, &file) in file_parse.iter().enumerate() {

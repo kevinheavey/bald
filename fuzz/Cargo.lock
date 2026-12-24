@@ -6210,6 +6210,7 @@ dependencies = [
  "bald-wasm-names",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-replay-variants",
  "bald-wasm-reports",
  "bald-wasm-resolution",
  "bald-wasm-select",
