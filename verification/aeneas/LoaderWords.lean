@@ -142,24 +142,22 @@ theorem symbolic (obj : bald_input_types.ObjectFile) (preemptible : bald_layout_
     refine Iff.trans ⟨fun e => ?_,fun e => UScalar.eq_of_val_eq ?_⟩ (Bool.eq_iff_iff.1 (all f.bv))
     · exact decide_eq_true (congrArg UScalar.bv e)
     · exact congrArg BitVec.toNat (of_decide_eq_true e)
+  have own : Every (exported_ifunc obj f) fun b => b = true ↔ has f 16#u8 ∧ has f 1#u8 := by
+    unfold exported_ifunc
+    simp only [interposable,relaxable,ifunc,bind_ok,lift,machine,x86,ite_false]
+    refine Every.either (fun x => ?_) fun x => Every.value ?_
+    · have := two.1 x
+      split <;> exact Every.known rfl (Every.value (by simp [this]))
+    · have := mt two.2 x
+      simp only [Bool.false_eq_true,false_iff]; exact this
   unfold named_word
-  simp only [interposable,relaxable,dynamic,ifunc,bind_ok,uncurry,lift,machine,x86,ite_false]
-  refine Every.either (fun x => Every.value (by simp [(flag _ _).1 x])) fun x => ?_
-  refine Every.step fun own ho => ?_
-  have own_ : own = true ↔ has f 16#u8 ∧ has f 1#u8 := by
-    split at ho
-    · rename_i x
-      have := two.1 x
-      split at ho <;> (simp only [bind_ok,Bool.false_eq_true,not_false_eq_true,decide_true,ok.injEq] at ho; subst ho; simp [this])
-    · rename_i x
-      have := mt two.2 x
-      rw [ok.injEq] at ho; subst ho; simp only [Bool.false_eq_true,false_iff]; exact this
-  refine Every.either (fun y => Every.value ?_) fun y => fun b hb => ?_
-  · simp [own_.1 y]
-  · have x := mt (flag _ _).2 x
-    have y := mt own_.2 y
-    rw [hb,ok.injEq]
-    tauto
+  simp only [dynamic,bind_ok,uncurry,lift]
+  refine Every.either (fun x => Every.value (by simp [(flag _ _).1 x])) fun x => Every.step fun b hb => Every.either (fun y => Every.value (by subst y; simp [hb])) fun y => ?_
+  refine own.imp fun r h => ?_
+  have x := mt (flag _ _).2 x
+  simp only [Bool.not_eq_true] at y
+  subst y
+  rw [h,hb]; simp [x]
 
 /-- The word gets the answer of a resolver of this image. -/
 theorem irelative (obj : bald_input_types.ObjectFile) (f : Std.U8) (iplt : Option bald_iplt_table.IpltTable) (g : GlobalId) (x86 : obj.e_machine ≠ 21#u16) :
@@ -234,7 +232,7 @@ theorem weak_word (obj : bald_input_types.ObjectFile) (r : bald_resolve_types.Re
 
 /-- What the flags of a global say when the tables of slots are done. `placed`: a name of a library has a copy or a PLT entry as its address in this file.
 A canonical IFUNC, whose address is its stub, is an ordinary function from then on. -/
-structure Settled (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : FlagPolicy) (g : GlobalId) (d : bald_resolve_types.Global) (preempt : Bool)
+structure Settled (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : WeakPolicy) (g : GlobalId) (d : bald_resolve_types.Global) (preempt : Bool)
     (canonical placed : Prop) (f : Std.U8) : Prop where
   library : has f 8#u8 ↔ Library d
   moves : has f 4#u8 ↔ Moves files r g d ∨ placed
@@ -242,7 +240,7 @@ structure Settled (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_
   loader : has f 1#u8 ↔ Library d ∨ preempt = true ∨ Open policy d preempt
 
 /-- A 64-bit address in a file that can move gets a record of the loader exactly if the loader chooses the definition, or the address moves. -/
-theorem filled [ForeignCalls σ] {files : Slice bald_input_types.ObjectFile} {r : bald_resolve_types.Resolution} {policy : FlagPolicy} {g : GlobalId} {d : bald_resolve_types.Global} {preempt : Bool}
+theorem filled [ForeignCalls σ] {files : Slice bald_input_types.ObjectFile} {r : bald_resolve_types.Resolution} {policy : WeakPolicy} {g : GlobalId} {d : bald_resolve_types.Global} {preempt : Bool}
     {preemptible : bald_layout_types.GlobalSet} {iplt : Option bald_iplt_table.IpltTable} {placed : Prop} {f : Std.U8} {obj : bald_input_types.ObjectFile} {at_ : Std.Usize} {addend : Std.I64}
     (set : Settled files r policy g d preempt (canonical_ifunc iplt (GotTarget.Global g) = ok true) placed f) (kept : placed → Library d) (def_ : r.globals.val[g.val]? = some d)
     (exports : bald_layout_types.GlobalSet.contains preemptible g = ok preempt) (stubs : ∃ b, canonical_ifunc iplt (GotTarget.Global g) = ok b)
