@@ -10,8 +10,8 @@ variable {σ : Type} [Foreign σ]
 
 private theorem machine : bald_elf_types.EM_PPC64 = 21#u16 := by unfold bald_elf_types.EM_PPC64; rfl
 
-/-- The word of a constant that a script or an option gives, which `--defsym` did not tie to a section. -/
-def Fixed (r : bald_resolve_types.Resolution) (g : GlobalId) : Prop := g ∈ r.absolute_assigned.val ∧ g ∉ r.rebased_assigned.val
+/-- The word of a constant that a script or an option gives. -/
+def Fixed (r : bald_resolve_types.Resolution) (g : GlobalId) : Prop := g ∈ r.absolute_assigned.val
 
 private theorem flag (f b : Std.U8) : (f &&& b != 0#u8) = true ↔ has f b := bne_iff_ne
 private theorem noflag (f b : Std.U8) : f &&& b = 0#u8 ↔ ¬has f b := by unfold has; exact not_not.symm
@@ -23,21 +23,15 @@ private theorem both (f : Std.U8) : f &&& (16#u8 ||| 4#u8) = 16#u8 ||| 4#u8 ↔ 
   · exact congrArg BitVec.toNat (of_decide_eq_true e)
 
 theorem fixed_word_exact (r : bald_resolve_types.Resolution) (g : GlobalId)
-    (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val) (rebased : r.rebased_assigned.val.Pairwise fun a b => a.val < b.val) :
+    (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val) :
     Every (fixed_word r g) fun b => b = true ↔ Fixed r g := by
   have here := assigned_ r g assigned
   unfold fixed_word
-  refine Every.step fun e he => Every.either (fun x => Every.value ?_) fun _ => Every.step fun i hi => Every.step fun q hq => Every.either (fun x => ?_) fun x => Every.value ?_
+  refine Every.step fun e he => Every.either (fun x => Every.value ?_) fun _ => Every.step fun i hi => fun q hq => ?_
   · have none_ : r.absolute_assigned.val = [] := by simpa [alloc.vec.Vec.is_empty,x] using he
     simp [Fixed,none_]
   · rw [hi,bind_ok,hq,ok.injEq] at here
-    refine Every.step fun s hs => ?_
-    rw [(member g _ rebased hs).2]
-    exact Every.value (by simp [Fixed,of_decide_eq_true (here ▸ x)])
-  · rw [hi,bind_ok,hq,ok.injEq] at here
-    simp only [Fixed]
-    have : g ∉ r.absolute_assigned.val := fun y => x (by rw [here]; exact decide_eq_true y)
-    simp [this]
+    rw [here,decide_eq_true_iff]; rfl
 
 section
 variable [ForeignCalls σ]
@@ -52,10 +46,10 @@ theorem address_site (others : bald_reloc_scan.loader_type_word .X86_64 1#u32 = 
 /-- The loader adds the load address to a word that names global `g`. -/
 theorem relative (r : bald_resolve_types.Resolution) (f : Std.U8) (iplt : Option bald_iplt_table.IpltTable) (g : GlobalId) (addend : Std.I64) (answer : Bool) (answer_ : answer = decide (addend = 0#i64))
     (others : bald_reloc_scan.loader_type_word .X86_64 1#u32 = ok false)
-    (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val) (rebased : r.rebased_assigned.val.Pairwise fun a b => a.val < b.val) :
+    (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val) :
     Every (relative_global_word r (f,iplt) g (.X86_64,1#u32) (addend,answer)) fun b =>
       b = true ↔ has f 4#u8 ∧ (¬has f 1#u8 ∨ has f 8#u8) ∧ ¬Fixed r g ∧ ¬(has f 16#u8 ∧ ¬has f 1#u8 ∧ addend = 0#i64) := by
-  have fix := fixed_word_exact r g assigned rebased
+  have fix := fixed_word_exact r g assigned
   have takes : takes_answer .X86_64 iplt g (addend,answer) = ok (decide (addend = 0#i64)) := by
     subst answer_
     unfold takes_answer
@@ -253,14 +247,14 @@ theorem filled [ForeignCalls σ] {files : Slice bald_input_types.ObjectFile} {r 
     (set : Settled files r policy g d preempt (canonical_ifunc iplt (GotTarget.Global g) = ok true) placed f) (kept : placed → Library d) (def_ : r.globals.val[g.val]? = some d)
     (exports : bald_layout_types.GlobalSet.contains preemptible g = ok preempt) (stubs : ∃ b, canonical_ifunc iplt (GotTarget.Global g) = ok b)
     (x86 : obj.e_machine ≠ 21#u16) (others : bald_reloc_scan.loader_type_word .X86_64 1#u32 = ok false)
-    (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val) (rebased : r.rebased_assigned.val.Pairwise fun a b => a.val < b.val)
+    (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val)
     {moving named weak : Bool} {own : Option GotTarget}
     (h1 : relative_global_word r (f,iplt) g (.X86_64,1#u32) (addend,decide (addend = 0#i64)) = ok moving) (h2 : named_word obj (preemptible,f) g = ok named)
     (h3 : undefined_weak_word obj r at_ f g = ok weak) (h4 : irelative_global obj (f,iplt) g = ok own) :
     (moving = true ∨ named = true ∨ weak = true ∨ own = some (GotTarget.Global g)) ↔
       Library d ∨ preempt = true ∨ Open policy d preempt ∧ (has f 128#u8 ∨ Writable obj at_) ∨ Moves files r g d ∧
         (¬Fixed r g ∨ Own files r g d preempt ∧ canonical_ifunc iplt (GotTarget.Global g) = ok false) := by
-  have a := relative r f iplt g addend _ rfl others assigned rebased moving h1
+  have a := relative r f iplt g addend _ rfl others assigned moving h1
   have b := symbolic obj preemptible f g x86 named h2
   have c := weak_word obj r at_ f g def_ weak h3
   have e := (irelative obj f iplt g x86 own h4).2
