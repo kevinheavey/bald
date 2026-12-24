@@ -6,7 +6,7 @@ use bald_input_materialize::materialize_raw;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{LazySym, LtoUnit, RawInput};
 use bald_lto_abi::IrFacts;
-use bald_resolve_extract::select_live_pipelined;
+use bald_resolve_extract::select_live_pipelined_globs;
 use bald_resolve_extract_types::{LtoObjects, Roots};
 
 #[test]
@@ -79,7 +79,7 @@ fn relocated_ir_shared_history_still_obeys_archive_order_and_surviving_codegen_d
                     ..Default::default()
                 };
                 let selected = bald_test_support_par::par(|par| {
-                    select_live_pipelined(par, &storage, &native, roots, None, None, None)
+                    select_live_pipelined_globs(par, &storage, &native, roots, None, None, None, None)
                 })
                 .unwrap();
                 assert_eq!(

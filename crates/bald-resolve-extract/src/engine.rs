@@ -26,7 +26,6 @@ use bald_resolve_extract_worklist::{
 use bald_resolve_lazy_table::{LazyTable, build_lazy_table_query_for_driver};
 use bald_wrap_rename::build_wrap_rename;
 use std::sync::atomic::AtomicBool;
-#[expect(clippy::too_many_arguments)]
 /// The selection, and the --as-needed libraries it does not need though the
 /// archives answered references of theirs.
 pub(super) fn select<'link, T: ExtractionInput<'link>>(
