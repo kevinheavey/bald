@@ -32,7 +32,8 @@ fn tls_relocation_in_non_alloc_section_is_malformed_input() {
             let stderr = String::from_utf8_lossy(&out.stderr);
             assert!(!out.status.success(), "{rtype} {personality}");
             assert!(
-                stderr.contains("invalid-input") && stderr.contains(&format!("{object}: relocation {rtype}")),
+                stderr.contains("invalid-input")
+                    && stderr.contains(&format!("{object}:(.debug_info+0x0): relocation {rtype}")),
                 "{stderr}"
             );
         }
