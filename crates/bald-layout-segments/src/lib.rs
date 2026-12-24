@@ -1,3 +1,4 @@
+pub mod headers;
 use anyhow::Result;
 use bald_address_domains::{FileOffset, Lma};
 use bald_arithmetic::align_up_pow2 as align_up;
@@ -846,13 +847,6 @@ pub fn has_property_header(outsecs: &[OutputSection], order: &[OutputSectionId],
         && order
             .iter()
             .any(|&id| outsecs[id].name.as_ref() == b".note.gnu.property" && outsecs[id].flags & SHF_ALLOC != 0)
-}
-
-pub fn has_phdr_header(interp: bool, lld: bool, magic: bald_args_elf::Magic, headerless: bool) -> bool {
-    if lld && (headerless || magic == bald_args_elf::Magic::NMagic) {
-        return false;
-    }
-    interp || (lld && magic == bald_args_elf::Magic::Normal && !headerless)
 }
 
 /// LLD spans file bytes preceding the template's last member, excluding

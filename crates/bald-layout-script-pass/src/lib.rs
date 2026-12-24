@@ -8,7 +8,7 @@ use bald_layout_script_empty::EmptySections;
 use bald_layout_script_imports::linker_bounds;
 use bald_layout_script_order::Plan;
 use bald_layout_script_phdr::{DeclaredPhdrInputs, apply_at_padding, declared_phdrs, phdr_count};
-use bald_layout_script_phdr_members::reserve::Reserve;
+use bald_layout_script_phdr_members::reserve::{HeaderRoom, Made};
 use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_replay::validation::{self, backend};
 use bald_layout_script_state::{
@@ -271,9 +271,9 @@ fn assign(
     let fixed_extras = extras
         .checked_sub(planned_attributes + u64::from(relro_phdr))
         .context("attribute program-header count exceeds planned extras")?;
-    let mut extras = extras;
-    let mut declared = (!sc.phdrs().is_empty()).then(|| phdr_count(sc, outsecs, order, arch));
-    let mut nseg = order.iter().filter(|section| outsecs[**section].flags & SHF_ALLOC != 0).count().clamp(1, 8) as u64;
+    let declared = (!sc.phdrs().is_empty()).then(|| phdr_count(sc, outsecs, order, arch));
+    let nseg = order.iter().filter(|section| outsecs[**section].flags & SHF_ALLOC != 0).count().clamp(1, 8) as u64;
+    let mut room = HeaderRoom::new(lld, declared, nseg, extras);
     let mut prev: FxHashMap<Vec<u8>, SectionSnapshot> = FxHashMap::default();
     let mut last: Option<SettledState> = None;
     let unclosed = sc.leaves_data_segment_open().then_some(bald_script_relro_types::RelroAdjustment::Unclosed);
@@ -281,33 +281,27 @@ fn assign(
     let mut relro_adjuster = relro::Adjuster::default();
     let mut common_block = None;
     let mut merge_bases = Vec::new();
-    let (mut load_reserve, mut extra_reserve) = (Reserve::default(), Reserve::default());
-    let mut dropped_header_load = 0;
-    // lld sizes the header table from the LOADs it predicts; when script
-    // addresses split more LOADs, it must still hold every header.
-    let mut header_floor = 0;
     let empty_retention = bald_script_empty_policy::Retention::with_provided(sc, provided);
     for round in 0..32 {
         refresh_objsyms(&mut objsyms, placements);
         bald_layout_script_state::refresh_merged_symbols(&mut objsyms, &merge_bases);
         bald_layout_script_state::refresh_common_symbols(&mut objsyms, common_block);
         let objsyms_view = &objsyms;
-        let phnum = declared.unwrap_or(nseg + extras);
-        let header_count =
-            if lld && declared.is_none() && !headerless && segments.paging == bald_layout_placement::Paging::Demand {
-                extras
-                    + bald_layout_script_segments::lld::header_loads_prepared(
-                        outsecs,
-                        order,
-                        segments,
-                        sc,
-                        &empty_retention,
-                        if last.is_none() { &initial_nonempty } else { &[] },
-                    )
-            } else {
-                phnum + dropped_header_load
-            }
-            .max(header_floor);
+        let declared = room.declared;
+        let predicted =
+            (lld && declared.is_none() && !headerless && segments.paging == bald_layout_placement::Paging::Demand)
+                .then(|| {
+                    room.extras
+                        + bald_layout_script_segments::lld::header_loads_prepared(
+                            outsecs,
+                            order,
+                            segments,
+                            sc,
+                            &empty_retention,
+                            if last.is_none() { &initial_nonempty } else { &[] },
+                        )
+                });
+        let header_count = room.table(predicted);
         let headers_size = ehdr_size(arch) + header_count * phdr_size(arch);
         if let Some((diagnostics, mut options)) = default_snapshot
             && default_headers != headers_size
@@ -322,7 +316,7 @@ fn assign(
             placements,
             &PassInputs {
                 plan_indices: Default::default(),
-                reserved_loads: nseg,
+                reserved_loads: room.loads,
                 empty_retention: empty_retention.for_pass(),
                 layout: ScriptLayoutInputs {
                     sections: sc,
@@ -383,7 +377,7 @@ fn assign(
         let segment_count = pass.segments.len();
         // LLD makes (and later drops) a PT_PHDR and header LOAD only for
         // demand-paged output: not under -N/-n.
-        let next_dropped_header_load = 2 * u64::from(
+        let dropped = 2 * u64::from(
             lld && !headerless
                 && segments.paging == bald_layout_placement::Paging::Demand
                 && declared.is_none()
@@ -391,18 +385,17 @@ fn assign(
         );
         let live_relro = live_relro(&pass, outsecs, order, inputs.lld, declared.is_some());
         let has_relro = relro_phdr && live_relro.is_some();
-        let actual_extras = fixed_extras + attribute_phdrs(outsecs, arch) + u64::from(has_relro);
+        let made = Made {
+            loads: segment_count as u64,
+            extras: fixed_extras + attribute_phdrs(outsecs, arch) + u64::from(has_relro),
+            declared: declared.map(|_| phdr_count(sc, outsecs, order, arch)),
+            dropped,
+        };
         let sections: Vec<(u64, u64)> = outsecs.iter().map(|section| (section.addr, section.lma.get())).collect();
         let next_relro =
             if lld || unclosed.is_some() { unclosed } else { relro_adjuster.next(pass.relro, outsecs, order) };
-        let next_declared = declared.map(|_| phdr_count(sc, outsecs, order, arch));
-        let real_headers = segment_count as u64 + actual_extras;
-        let short_table = lld && declared.is_none() && header_count < real_headers.min(phnum);
-        let settled = !short_table
-            && next_dropped_header_load == dropped_header_load
-            && next_declared == declared
+        let settled = room.settled(header_count, &made)
             && next_relro == prev_relro_len
-            && extra_reserve.covers(extras, actual_extras)
             && last.as_ref().is_some_and(|previous| {
                 previous.segment_count == segment_count
                     && previous.sections == sections
@@ -410,8 +403,7 @@ fn assign(
                     && previous.symbol_sections == pass.symbol_sections
                     && previous.common_block == common_block
                     && (previous.counters == pass.replayed.counters || round == 31)
-            })
-            && (declared.is_some() || load_reserve.covers(nseg, segment_count as u64));
+            });
         if settled {
             bald_layout_script_replay::refuse_moved_back(pass.replayed.moved_back, outsecs)?;
             let mut overlap = None;
@@ -493,7 +485,7 @@ fn assign(
                 plan: Plan {
                     segments: pass.segments,
                     // No more headers than the table the layout made room for.
-                    phnum: phdrs.as_ref().map_or(phnum.min(header_count), |headers| headers.len() as u64),
+                    phnum: phdrs.as_ref().map_or(room.rows(header_count), |headers| headers.len() as u64),
                     headers_size,
                     file_off: pass.file_offset,
                     image_end: pass.image_end,
@@ -510,13 +502,7 @@ fn assign(
                 link_order_targets: None,
             });
         }
-        if short_table {
-            header_floor = real_headers.min(phnum);
-        }
-        dropped_header_load = next_dropped_header_load;
-        declared = next_declared;
-        extras = extra_reserve.next(extras, actual_extras);
-        nseg = load_reserve.next(nseg, segment_count as u64);
+        room.advance(header_count, &made);
         prev_relro_len = next_relro;
         let grown = std::mem::replace(&mut prev, bald_layout_script_empty::snapshots(outsecs));
         if !lld && !sc.regions().is_empty() {

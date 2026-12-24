@@ -20,8 +20,9 @@ use bald_layout_script_order::fed_sections;
 use bald_layout_script_pass as script;
 use bald_layout_script_state::ObjSym;
 use bald_layout_script_types::{EhFrames, OutSecs};
+use bald_layout_segments::headers::{ExtraHeaders, has_interp_header, has_phdr_header};
 use bald_layout_segments::{
-    build_load_segments, has_phdr_header, has_property_header, has_tls_sections_in, validate_elf_program_header_count,
+    build_load_segments, has_property_header, has_tls_sections_in, validate_elf_program_header_count,
 };
 use bald_layout_types::{SectionLayout, SyntheticLayout};
 use bald_layout_user_placement as user_placement;
@@ -369,27 +370,30 @@ pub fn prepare<'link>(
         &script_plans,
         dyn_info.as_ref().and_then(|d| d.layout.interp_phdr),
     )
-    .filter(|_| !opts.lld || !(opts.image.headerless || opts.image.magic == bald_args_elf::Magic::NMagic));
+    .filter(|_| has_interp_header(opts.lld, opts.image.magic, opts.image.headerless));
     let phdr = has_phdr_header(interp_phdr.is_some(), opts.lld, opts.image.magic, opts.image.headerless);
     let attribute_phdrs = script::attribute_phdrs(&outsecs, arch);
-    let fixed_extra_phdrs = mbind_phdrs
-        + opts.image.gnu_stack.is_some() as u64
-        + opts.image.s390_pgste as u64
-        + opts.image.openbsd_nobtcfi as u64
-        + opts.image.openbsd_wxneeded as u64
-        + attribute_phdrs
-        + has_tls as u64
-        + eh_hdr_sec.is_some() as u64
-        + note_groups.len() as u64
-        + has_property_header(&outsecs, &order, metadata.gnu_property.is_some()) as u64
-        + metadata.sframe.is_some() as u64
-        + relro_phdr as u64
-        + (arch.is_arm() && bald_arm_exidx::segment(&outsecs).is_some()) as u64
-        + dyn_info.as_ref().is_some_and(|d| outsecs[d.layout.dynamic_sec].size > 0) as u64
-        + interp_phdr.is_some() as u64
-        + phdr as u64;
-    let mut extra_phdrs =
-        opts.image.spare_program_headers.checked_add(fixed_extra_phdrs).context("program-header count overflows")?;
+    let mut extra_phdrs = ExtraHeaders {
+        mbind: mbind_phdrs,
+        attributes: attribute_phdrs,
+        notes: note_groups.len() as u64,
+        spare: opts.image.spare_program_headers,
+        stack: opts.image.gnu_stack.is_some(),
+        s390_pgste: opts.image.s390_pgste,
+        openbsd_nobtcfi: opts.image.openbsd_nobtcfi,
+        openbsd_wxneeded: opts.image.openbsd_wxneeded,
+        tls: has_tls,
+        eh_frame: eh_hdr_sec.is_some(),
+        property: has_property_header(&outsecs, &order, metadata.gnu_property.is_some()),
+        sframe: metadata.sframe.is_some(),
+        relro: relro_phdr,
+        exidx: arch.is_arm() && bald_arm_exidx::segment(&outsecs).is_some(),
+        dynamic: dyn_info.as_ref().is_some_and(|d| outsecs[d.layout.dynamic_sec].size > 0),
+        interp: interp_phdr.is_some(),
+        phdr,
+    }
+    .count()
+    .context("program-header count overflows")?;
     validate_elf_program_header_count(extra_phdrs)?;
     let mut script_objsyms =
         bald_script_object_values::object_symbols(opts.script, resolution, files, &placements, &merge, &script_merge);
