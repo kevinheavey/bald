@@ -514,6 +514,7 @@ fn make_escape_into(out: &mut Vec<u8>, path: &[u8], place: MakeToken) {
     }
 }
 pub mod protection;
+pub mod unparsed;
 
 /// A bound ELF LLD driver and the automatic ELF fallback can report every input
 /// error in link order. Other drivers keep the first failure from format detection.

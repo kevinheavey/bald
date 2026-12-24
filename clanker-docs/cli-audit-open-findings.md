@@ -77,8 +77,6 @@ not only a fix.
 
 - A failed ELF link with errors in different stages can write a dependency
   rule where the reference writes none, or the reverse.
-- ld.lld `--reproduce` writes nothing when a later option or script is
-  invalid, which is when a reproducer is wanted. Needs a restructure.
 
 ## Diagnostics: wording, order and completeness
 

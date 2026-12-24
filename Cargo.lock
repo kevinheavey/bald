@@ -2039,6 +2039,7 @@ dependencies = [
  "bald-args-spelling",
  "bald-args-types",
  "bald-chroot",
+ "bald-driver-options",
  "bald-env",
  "bald-error",
  "bald-error-core",

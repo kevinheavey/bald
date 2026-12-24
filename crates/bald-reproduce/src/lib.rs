@@ -115,6 +115,44 @@ fn stored_search_path(value: &str, base: &Base<'_>) -> String {
         .join(separator)
 }
 
+/// What a command line that did not parse says of its reproduction.
+#[derive(Default)]
+pub struct Unparsed<'a> {
+    pub archive: Option<&'a str>,
+    pub output: Option<&'a str>,
+    /// Existing files its words and option values name, but for reports.
+    pub files: Vec<PathBuf>,
+}
+
+/// Read an ELF command line only as far as a reproduction needs: which words
+/// are values, and which of those are files.
+pub fn unparsed<'a>(argv: &[&'a str], driver: bald_driver_options::Driver) -> Unparsed<'a> {
+    let mut found = Unparsed::default();
+    for group in (ResponseSyntax::Linker { driver, coff_output: false }).groups(argv) {
+        let (head, values) = match &group {
+            Group::Words { head, values } => (Some(*head), *values),
+            Group::LiteralTail(files) => (None, *files),
+        };
+        let (flag, joined) = match head {
+            Some(head) if head.starts_with('-') => match head.split_once('=') {
+                Some((flag, value)) => (flag, Some(value)),
+                // `-Tlayout.ld`; `-Ttext` names no file.
+                None => (head, head.strip_prefix("-T").filter(|script| !script.is_empty())),
+            },
+            Some(file) => ("", Some(file)),
+            None => ("", None),
+        };
+        let value = joined.or(values.first().copied());
+        match flag {
+            "--reproduce" | "-reproduce" => found.archive = value,
+            "-o" | "--output" => found.output = value,
+            flag if names_a_report(flag) => {}
+            _ => found.files.extend(joined.iter().chain(values).map(PathBuf::from).filter(|path| path.is_file())),
+        }
+    }
+    found
+}
+
 /// Write a tar holding the input files, response file, and replay command.
 /// An ELF response file starts with `--chroot .` as in ld.lld 23, so absolute
 /// paths read at run time (a GROUP in libc.so) find their copies. Output and
