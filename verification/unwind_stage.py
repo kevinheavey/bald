@@ -39,7 +39,7 @@ def main():
                     totals.update({f"{label} records": int(match[1]), f"{label} changes": int(match[2])})
                 if sizes := re.search(r"; sizes (\w+)", rest):
                     totals[f"{label} sizes {sizes[1]}"] += 1
-                    if label == "bald" and sizes[1] != "fit":
+                    if label == "bald" and sizes[1] != "fit" and "other sections stay" not in rest:
                         print(name, row, *(command if name.startswith("random") else []))
                         bad += 1
                 if assumed := re.search(r"; assumed (\w+) (\d+)", rest):

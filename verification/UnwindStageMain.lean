@@ -47,6 +47,7 @@ def measured (c : Case) : SystemLink.Result (List Nat × List Nat × List Nat) :
   let header := fun (r : Nat) => r+4-((c.number (r+4) 4).getD 0)
   let length := fun (r : Nat) => 4+((c.number r 4).getD 0)
   let (made,inputs) := all.partition fun r => i.rows.any fun s => s.name.toList.take 4 == ".plt".toUTF8.toList && s.addr ≤ r.code && r.code < s.addr+s.size
+  if c.options.gc && inputs.length != ds.length then .error "other sections stay than those of the Lean linker"
   let used := inputs.map (header ·.record)
   let extra := ((made.map (header ·.record)).eraseDups.filter (!used.contains ·)).map length
   let (bytes,rows) := room c.program ds
@@ -106,12 +107,86 @@ def assumed (c : Case) (ds : List Described) (l : Listing) : Nat × List String 
     | _ => bad := s!"what follows the records of file {c.program.atoms[i]!.file}" :: bad
   return (seen,bad)
 
+/-- The search for places finds only what the program can reach. The linkers keep the order of the inputs, so the records of the other functions follow from their
+number, and each names its code. The references of code and records lead further. `strange` lists sections that are not there after all. -/
+def extended (c : Case) : Case × List String := Id.run do
+  let some (ds,rows) := (do
+    let ds ← (described c.program fun _ => true).toOption
+    let i ← (LinkFinish.Image.read c.bytes).toOption
+    let s ← i.rows.find? (·.name == ".eh_frame".toUTF8)
+    let all := (← (Frames.index c.bytes (← c.near s.addr s.size) s.addr s.size).toOption).toList
+    let rows := all.filter fun r => !i.rows.any fun s => s.name.toList.take 4 == ".plt".toUTF8.toList && s.addr ≤ r.code && r.code < s.addr+s.size
+    guard (ds.length == rows.length)
+    -- A member of an archive can come earlier or later, so take the known places first.
+    let known := ds.filterMap fun d => (Listing.codeOf c d).bind fun code => (rows.find? (·.code == code)).map (d,·)
+    let taken : HashSet Nat := .ofList (known.map (·.2.code))
+    let rest := (ds.filter fun d => (Listing.codeOf c d).isNone).zip (rows.filter fun r => !taken.contains r.code)
+    let all := known ++ rest
+    return (all.map (·.1),all.map (·.2)) : Option (List Described × List Frames.Row)) | return (c,[])
+  let atoms : HashMap Section Nat := c.program.atoms.zipIdx.foldl (fun m (a,i) => m.insert (a.file,a.data.index) i) {}
+  let mut w := c.places
+  for (d,r) in ds.zip rows do
+    if !w.base.contains d.code && d.offset ≤ r.code then w := {w with base := w.base.insert d.code (r.code-d.offset.toNat)}
+  -- Their references and those of the records lead to more sections.
+  let leads := fun (file site : Nat) (d : Contribution) (r : Reloc) => (do
+    let k := c.link.key file r.symbol
+    let .inside f m off := c.place k | none
+    let next ← atoms[(f,m)]?
+    if !Case.whole (c.data next) || c.indirect k then none
+    let near := fun (width : Nat) => (c.displacement site width).map fun d => (site : Int)+d-r.addend
+    let word := fun (a : Nat) => match c.view.word c.bytes a with
+      | some (.fixed n) | some (.moved n) => some (n : Int)
+      | _ => none
+    let start ← match r.code with
+      | 2 | 4 => near 4
+      | 24 => near 8
+      | 1 => (word site).map (·-r.addend)
+      | 9 | 41 | 42 =>
+        -- Another instruction no longer uses the word of the GOT.
+        if !d.code || c.has (site-2) ((List.range 2).map fun n => Elf.bytes d.data (r.offset-2+n)) then (near 4).bind fun a => word a.toNat
+        else if c.has (site-2) [0xc7] || c.has (site-2) [0x81] then (c.number site 4).map fun n => (n : Int) else near 4
+      | _ => none
+    if off ≤ start then return ((f,m),next,(start-off).toNat) else none : Option (Section × Nat × Nat))
+  let mut work := (List.range c.program.atoms.size).toArray
+  for (d,r) in ds.zip rows do
+    let a := c.program.atoms[d.atom]!
+    let header := r.record+4-((c.number (r.record+4) 4).getD 0)
+    for (start,x) in d.record.relocs.toList.map (((r.record : Int)-d.record.start),·) ++ d.header.relocs.toList.map (((header : Int)-d.header.start),·) do
+      if let some (s,_,base) := leads a.file (start+x.offset).toNat a.data x then
+        if !w.base.contains s then w := {w with base := w.base.insert s base}
+  let mut n := 0
+  let mut done_ : HashSet Nat := {}
+  while n < work.size do
+    let i := work[n]!
+    n := n+1
+    let a := c.program.atoms[i]!
+    let some base := w.base[(a.file,a.data.index)]? | continue
+    if done_.contains i || !Case.whole (c.data i) then continue
+    done_ := done_.insert i
+    for r in (c.data i).relocs do
+      if let some (s,next,base) := leads a.file (base+r.offset) (c.data i) r then
+        if !w.base.contains s then
+          w := {w with base := w.base.insert s base}
+          work := work.push next
+  let e : Case := {c with places := w}
+  let e : Case := {c with places := {w with spot := spots e}}
+  let mut strange := []
+  for i in [:c.program.atoms.size] do
+    let a := c.program.atoms[i]!
+    if let some base := w.base[(a.file,a.data.index)]? then
+      -- Without the place of all that it refers to, the section can't be compared.
+      let known := (c.data i).relocs.all fun r => match c.place (c.link.key a.file r.symbol) with
+        | .inside f m _ => w.base.contains (f,m) || !Case.whole c.link.source.files[f]!.sections[m]!
+        | _ => true
+      if known && !c.places.base.contains (a.file,a.data.index) && Case.whole (c.data i) && !e.holds i base then strange := s!"{a.data.name} at {base}" :: strange
+  return (e,strange)
+
 private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) : SystemLink.Result (Nat × Nat × List String × String) := do
   let a ← Compare.run (Compare.unloaded x b) b ⟨none,false⟩
   let w := found a p
   let f ← File.open b w.startup
-  let c : Case := ⟨p,w,f⟩
-  let ds ← described p w.base.contains
+  let (c,strange) := extended ⟨p,w,f⟩
+  let ds ← described p c.places.base.contains
   if !separate ds then .error "two records for the same code"
   let l := Listing.ofFile c ds
   if !ds.isEmpty && !c.options.frameHeader && l.all (· == 0) then .error "no list of the records"
@@ -120,11 +195,11 @@ private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) : Syste
     | .error e => s!"sizes unknown {e}"
   let (seen,bad) := assumed c ds l
   let sizes := s!"{sizes}; assumed {if bad.isEmpty then "holds" else "fails"} {seen} {bad}"
-  match failed c l ds with
+  match failed c l ds ++ strange with
   | [] =>
     let bad := if c.options.frameHeader || c.options.static then damages c l ds else []
     let missed := bad.filter fun (_,b) => match File.open b w.startup with
-      | .ok f => (failed ⟨p,w,f⟩ l ds).isEmpty
+      | .ok f => (failed {c with file := f} l ds).isEmpty
       | .error _ => false
     return (ds.length,bad.length,missed.map fun x => s!"missed another {x.1}",sizes)
   | reasons => return (ds.length,0,reasons,sizes)
