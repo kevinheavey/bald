@@ -449,7 +449,9 @@ These functions of Bald have a theorem, for any input:
   `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
   joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
   * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`), and a symbol leads
-    where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. The rings are done, if each file has the one that `group_ring`
+    where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. For the last one, [Twins.found and
+    Twins.leads](../verification/aeneas/GcObject.lean) show it if both translations hold the same parsed files (`Twin`) and if the table of targets
+    has the section of each global's definition (`Goes`, from `targets_exact`). The rings are done, if each file has the one that `group_ring`
     gives and the parsed groups are those of the file: [Ringed.rings and Ringed.sibling](../verification/aeneas/GcRings.lean).
   * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
     one that `link_order_group` gives for each file, then the one of the markers. [Referrers.referred](../verification/aeneas/GcMarkers.lean)
