@@ -408,7 +408,7 @@ These functions of Bald have a theorem, for any input:
 | `arm_records` | [records_armed, keeps_exact](../verification/aeneas/ArmedRecords.lean), [arm_exact](../verification/aeneas/RecordTarget.lean) | The section of a function keeps the sections of the symbols that its unwind record names, and nothing else does. The records lie inside the group, as the fixpoint needs. The cast of words to symbols is assumed to keep them |
 | `record_groups` | [cut_exact](../verification/aeneas/RecordGroups.lean), [read_back](../verification/aeneas/RecordWords.lean) | The groups that `assemble` cuts hold all records of a file. Read back, the words that the scan notes for `.eh_frame` give for each FDE its function, its other symbols and those of its CIE |
 | `record_target` | [leads_exact](../verification/aeneas/RecordTarget.lean) | A local symbol of a record leads to the section that defines it, and a global one to what its slot in the table of targets holds |
-| `marked_ranks`, `referring_sections` | [marked_exact, referring_exact](../verification/aeneas/MarkerRefs.lean) | For each edge to a marker such as `__start_x`, the search reports the section that has the edge and the number of the marker's name. This assumes that the markers are sorted, without duplicates |
+| `marked_ranks`, `referring_sections` | [marked_exact, referring_exact](../verification/aeneas/MarkerRefs.lean) | For each edge to a marker such as `__start_x`, the search reports the section that has the edge and the number of the marker's name. This assumes that the markers are sorted, without duplicates. [uses_exact](../verification/aeneas/MarkerUses.lean): so it finds each section of a file with a relocation for a symbol that stands for a marker, and no other |
 | `marker_section`, for each global in `defined_markers` | [marker_exact](../verification/aeneas/DefinedMarker.lean) | A global is a marker for a section name exactly if the link defined it itself, its name is `__start_` or `__stop_` with that name, and no `--defsym` gives its value. Under `--start-stop` a marker for sections with another spelling is no root |
 | `Selection` | [chosen](../verification/aeneas/SelectedSections.lean) | A marker selects the loaded sections of a file with its name, without those with `SHF_LINK_ORDER` if asked. This assumes that the file's tables of name lengths and classes are right |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
@@ -452,8 +452,9 @@ These functions of Bald have a theorem, for any input:
     where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. The rings are done, if each file has the one that `group_ring`
     gives and the parsed groups are those of the file: [Ringed.rings and Ringed.sibling](../verification/aeneas/GcRings.lean).
   * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
-    one that `link_order_group` gives for each file, then the one of the markers. Missing is `Referred`: which sections refer to `__start_x`
-    (`marked_exact`, `referring_exact`) and what it selects (`chosen`).
+    one that `link_order_group` gives for each file, then the one of the markers. [Referrers.referred](../verification/aeneas/GcMarkers.lean)
+    says which sections refer to `__start_x`, if the list holds what `referring_sections` finds in each file. What `__start_x` selects is an
+    assumption there, which `chosen` gives for a file.
   * The roots of a program: the scan lists each pinned section and `Pins::is_root` asks what its theorem assumes (`Pinned`), and a name of the
     command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives

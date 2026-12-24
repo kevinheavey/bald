@@ -269,7 +269,8 @@ theorem Orders.edge {groups : List ArmedFdeGroup} (h : Orders τ raw groups) (fe
 structure Referred (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (names : List (List Nat)) (targets : List (List GcSection))
     (referrers : List (GcSection × Nat)) : Prop where
   uses : ∀ file old f q s sym y g x stop, Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList →
-    q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → sym ∈ Edited.symbolsOf old q → sym ≠ 0 → f.symbols[sym]? = some y →
+    q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false →
+    (∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w) → sym ∈ Edited.symbolsOf old q → sym ≠ 0 → f.symbols[sym]? = some y →
     y.binding ≠ 0 → Edited.base y.name = Edited.base (SectionBounds.spelling x stop) → b.of us file sym = some g → Open g.def →
     sectionIdentifier x = true → (∃ n old' f' s', Shows raw n old' f' s' x ∧ b.dropped n.1 n.2 ≠ true) →
       ∃ (a : GcSection) (k : Nat), spot a = (file,s.index) ∧ names[k]? = some x ∧ (a,k) ∈ referrers
@@ -313,8 +314,8 @@ theorem waits_exact {frames orders : List ArmedFdeGroup} {marker : Option ArmedF
   · intro file old f s holds ms flag some_
     obtain ⟨a,t,one,two,kept⟩ := order.ordered few holds ms flag some_
     exact ⟨a,t,one,two,split.mpr (.inl kept)⟩
-  · intro file old f q s sym y g x stop n old' f' s' holds mq rel ms info on plain mem some_ row global spelled bound open_ word shows safe
-    obtain ⟨a,k,is,named_,ref⟩ := refers.uses file old f q s sym y g x stop holds mq rel ms info on plain mem some_ row global spelled bound open_ word
+  · intro file old f q s sym y g x stop n old' f' s' holds mq rel ms info on plain bare mem some_ row global spelled bound open_ word shows safe
+    obtain ⟨a,k,is,named_,ref⟩ := refers.uses file old f q s sym y g x stop holds mq rel ms info on plain bare mem some_ row global spelled bound open_ word
       ⟨n,old',f',s',shows,safe⟩
     obtain ⟨T,at_,all⟩ := refers.picks k x named_
     obtain ⟨t,mt,there⟩ := all n old' f' s' shows safe

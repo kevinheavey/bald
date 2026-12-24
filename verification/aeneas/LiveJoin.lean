@@ -137,7 +137,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
         first real here
     · rcases stems with rfl | ⟨i₀,ps₀,first,stems⟩
       · cases me
-      exact h.bounded (worlds _ _ _ .plain first) starts mq mp plain whole chosen (stems e me) use inside real here
+      exact h.bounded (worlds _ _ _ .plain first) starts mq mp plain whole chosen (stems e me) use inside bare real here
   · intro start found ms' members' p mp code n real here marked
     exact h.extra (firm opt i ps offer decoded) (fun n root => words ▸ tables.origin n root) tables.edge members' _ mp real here marked
   · obtain ⟨_,_,_,_,_,_,_,_,_,seat⟩ := h.seat members made mp real here

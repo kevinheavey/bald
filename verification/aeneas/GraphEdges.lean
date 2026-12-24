@@ -61,15 +61,14 @@ def rowOf (rows : List (Set Nat)) (f : Findings) (si : Nat) : Set Nat := ((rows 
 def Word (file : bald_input_types.FileId) (goes : Nat → Option bald_input_types.InputSectionId) (n : Nat) (t : bald_input_types.InputSectionId) : Prop :=
   if 2^31 ≤ n then goes (n - 2^31) = some t else t.file = file ∧ t.section.val = n
 
-/-- The drain follows exactly the edges that the scan noted for the section. -/
-theorem edges_lead {graph : GcGraphView} {s : bald_input_types.InputSectionId} {obj : bald_input_types.ObjectFile (σ := σ)} {words : List Std.U64}
+/-- The scan's words of a section and its edges in the graph: only the words of global symbols changed, to their slots. -/
+theorem edges_renumbered {graph : GcGraphView} {s : bald_input_types.InputSectionId} {obj : bald_input_types.ObjectFile (σ := σ)} {words : List Std.U64}
     {c : bald_gc_section_scan.Chunk} {g : bald_gc_edges.GcFileEdges} {targets : Slice GcTarget}
     {goes : Nat → Option bald_input_types.InputSectionId} {rows : List (Set Nat)} {f : Findings}
-    (file : graph.files.val[s.file.val]? = some g) (table : graph.targets.val[s.file.val]? = some targets)
-    (made : Prepared obj words c g targets goes rows f) (inside : s.section.val < obj.sections.val.length)
-    (known : ∀ n ∈ rowOf rows f s.section.val, 2^31 ≤ n → obj.first_global.val ≤ n - 2^31 ∧ SymbolEdge.target obj (n - 2^31) = some n)
-    (t : bald_input_types.InputSectionId) :
-    t ∈ (edgesOf graph s).filterMap (goal s.file (targetsOf graph s)) ↔ ∃ n ∈ rowOf rows f s.section.val, Word s.file goes n t := by
+    (file : graph.files.val[s.file.val]? = some g) (made : Prepared obj words c g targets goes rows f) (inside : s.section.val < obj.sections.val.length)
+    (known : ∀ n ∈ rowOf rows f s.section.val, 2^31 ≤ n → obj.first_global.val ≤ n - 2^31 ∧ SymbolEdge.target obj (n - 2^31) = some n) :
+    ∃ es, rowOf rows f s.section.val = members (es.map Edge.raw) ∧ List.Forall₂ (Renumbered words) es (edgesOf graph s) ∧
+      ∀ n ∈ es.map Edge.raw, 2^31 ≤ n → n - 2^31 ∈ f.seen := by
   obtain ⟨cs,flat,cut,count,starts⟩ := made.holds.cuts
   dsimp only at flat cut count starts
   have total : cs.length = obj.sections.val.length + 1 := by
@@ -118,22 +117,34 @@ theorem edges_lead {graph : GcGraphView} {s : bald_input_types.InputSectionId} {
       (c.edges.val.slice (cs.take (s.section.val+1)).flatten.length (cs.take (s.section.val+2)).flatten.length) (edgesOf graph s) := by
     rw [new]
     exact List.forall₂_take _ (List.forall₂_drop _ made.edges)
-  have where_ : targetsOf graph s = targets := by unfold targetsOf; rw [table]; rfl
-  rw [where_,members_]
   rw [members_] at known
   have seen (n : Nat) (mem : n ∈ row) (high : 2^31 ≤ n) : n - 2^31 ∈ f.seen := by
     have edges_ : members row ∈ rows ++ [f.edges] := by
       rw [cut]; exact List.mem_map_of_mem (List.mem_of_getElem? at_)
     obtain ⟨low,is⟩ := known n mem high
     exact made.covered _ edges_ (n - 2^31) n low is mem
+  exact ⟨_,members_.trans (by rw [old]),both,by rw [old]; exact seen⟩
+
+/-- The drain follows exactly the edges that the scan noted for the section. -/
+theorem edges_lead {graph : GcGraphView} {s : bald_input_types.InputSectionId} {obj : bald_input_types.ObjectFile (σ := σ)} {words : List Std.U64}
+    {c : bald_gc_section_scan.Chunk} {g : bald_gc_edges.GcFileEdges} {targets : Slice GcTarget}
+    {goes : Nat → Option bald_input_types.InputSectionId} {rows : List (Set Nat)} {f : Findings}
+    (file : graph.files.val[s.file.val]? = some g) (table : graph.targets.val[s.file.val]? = some targets)
+    (made : Prepared obj words c g targets goes rows f) (inside : s.section.val < obj.sections.val.length)
+    (known : ∀ n ∈ rowOf rows f s.section.val, 2^31 ≤ n → obj.first_global.val ≤ n - 2^31 ∧ SymbolEdge.target obj (n - 2^31) = some n)
+    (t : bald_input_types.InputSectionId) :
+    t ∈ (edgesOf graph s).filterMap (goal s.file (targetsOf graph s)) ↔ ∃ n ∈ rowOf rows f s.section.val, Word s.file goes n t := by
+  obtain ⟨es,members_,both,seen⟩ := edges_renumbered file made inside known
+  have where_ : targetsOf graph s = targets := by unfold targetsOf; rw [table]; rfl
   -- One edge, before and after.
-  have one (e e' : bald_gc_edges.GcEdge) (same : Renumbered words e e') (mem : Edge.raw e ∈ row) :
+  rw [where_,members_]
+  have one (e e' : bald_gc_edges.GcEdge) (same : Renumbered words e e') (mem : 2^31 ≤ Edge.raw e → Edge.raw e - 2^31 ∈ f.seen) :
       goal s.file targets e' = some t ↔ Word s.file goes (Edge.raw e) t := by
     unfold Renumbered at same
     unfold Word goal Edge.global
     split at same
     · rename_i high
-      obtain ⟨_,w,at_,is⟩ := made.slots _ (seen _ mem high)
+      obtain ⟨_,w,at_,is⟩ := made.slots _ (mem high)
       rw [ite_eq_left (by omega : 2^31 ≤ Edge.raw e'),ite_eq_left high]
       simp only [show Edge.raw e' - 2^31 = before words (Edge.raw e - 2^31) by omega,at_,Option.bind_some,is]
     · rename_i low
@@ -148,19 +159,16 @@ theorem edges_lead {graph : GcGraphView} {s : bald_input_types.InputSectionId} {
         subst one
         congr 1
         exact (UScalar.eq_of_val_eq two).symm
-  clear new at_
-  rw [show (∃ n ∈ members row, Word s.file goes n t) ↔ ∃ n ∈ row, Word s.file goes n t from Iff.rfl]
-  have sub : ∀ e ∈ c.edges.val.slice (cs.take (s.section.val+1)).flatten.length (cs.take (s.section.val+2)).flatten.length, Edge.raw e ∈ row := by
-    intro e mem; rw [← old]; exact List.mem_map_of_mem mem
-  rw [← old]
-  generalize c.edges.val.slice _ _ = es at both sub
+  have all : ∀ e ∈ es, 2^31 ≤ Edge.raw e → Edge.raw e - 2^31 ∈ f.seen := fun e mem high => seen _ (List.mem_map_of_mem mem) high
+  clear members_ seen
+  rw [show (∃ n ∈ members (es.map Edge.raw), Word s.file goes n t) ↔ ∃ n ∈ es.map Edge.raw, Word s.file goes n t from Iff.rfl]
   generalize edgesOf graph s = es' at both
   induction both with
   | nil => simp
   | cons same _ ih =>
     rw [List.filterMap_cons]
-    have head := one _ _ same (sub _ List.mem_cons_self)
-    have tail := ih fun e mem => sub e (List.mem_cons_of_mem _ mem)
+    have head := one _ _ same (all _ List.mem_cons_self)
+    have tail := ih fun e mem => all e (List.mem_cons_of_mem _ mem)
     simp only [List.map_cons,List.mem_cons,exists_eq_or_imp]
     refine Iff.trans ?_ (or_congr head tail)
     cases goal s.file targets _ <;> simp [eq_comm]
@@ -263,6 +271,7 @@ theorem ordinary_row {obj : bald_input_types.ObjectFile (σ := σ)} {stop : Nat}
       exact ⟨table,rs,loaded,decoded,by simp [ScanRows.wanted]⟩
   · rw [ite_eq_right fun h => read h.1,other fun h => read (same.mpr h)]
 
+#print axioms edges_renumbered
 #print axioms edges_lead
 #print axioms ordinary_row
 end GraphEdges

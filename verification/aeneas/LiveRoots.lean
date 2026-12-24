@@ -32,7 +32,8 @@ structure Starts (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
   pinned : ∀ n old f s called, Shows raw n old f s called → b.dropped n.1 n.2 ≠ true →
     (s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags = 2 ∨ (LinkArrays.family called).isSome ∨ startup called s.flags = true) → n ∈ roots
   marked : ∀ file old f q s sym y g x stop n old' f' s', Holds raw file old f → q ∈ f.sections.toList → q.relocations = true →
-    s ∈ f.sections.toList → q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → sym ∈ Edited.symbolsOf old q → sym ≠ 0 →
+    s ∈ f.sections.toList → q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false →
+    (∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w) → sym ∈ Edited.symbolsOf old q → sym ≠ 0 →
     f.symbols[sym]? = some y → y.binding ≠ 0 → Edited.base y.name = Edited.base (SectionBounds.spelling x stop) →
     b.of us file sym = some g → Open g.def → sectionIdentifier x = true → Shows raw n old' f' s' x → b.dropped n.1 n.2 ≠ true →
       edges (file,s.index) n
@@ -158,7 +159,9 @@ theorem Linking.bounded (h : Linking x d raw us m b opt i ps) (h₀ : Linking x 
     {roots : Set Place} {edges : Place → Place → Prop} (starts : Starts raw us b words roots edges) {gc : Bool} {start : Defn}
     {q p : Part} (mq : q ∈ ps) (mp : p ∈ ps) (plain : q.block.unwind = false) (whole : ¬Lost i ps p.block.id)
     (chosen : belongs (Broken.rooted gc opt i ps start) q.block = true) {e : SectionBounds.Edge} (stem : Stem e i₀ ps₀)
-    (use : e.use q.block = true) (inside : p.block.id ∈ e.ids) {n : Place} (real : Real us n) (here : p.block.id = m.section n.1 n.2) :
+    (use : e.use q.block = true) (inside : p.block.id ∈ e.ids)
+    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
+    {n : Place} (real : Real us n) (here : p.block.id = m.section n.1 n.2) :
     n ∈ roots ∨ ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n := by
   obtain ⟨ms,xs,members,made⟩ := h.decoded.read
   obtain ⟨ms₀,xs₀,members₀,made₀⟩ := h₀.decoded.read
@@ -238,7 +241,8 @@ theorem Linking.bounded (h : Linking x d raw us m b opt i ps) (h₀ : Linking x 
     · rw [none_] at win; cases win
   obtain ⟨stop,spells⟩ := stem.spelled
   have := starts.marked a.1 old f r s num z g₀ p.name stop n oldp fp sp seat.copy.holds mr' rel seat.old info
-    (by rw [(seat.shows).2.1]; exact seat.from_.loaded) (seat.unread plain) mn left row global
+    (by rw [(seat.shows).2.1]; exact seat.from_.loaded) (seat.unread plain)
+    (bare _ _ _ _ seat.copy.holds seat.old seat.kept (by rw [(seat.shows).2.1]; exact seat.from_.loaded)) mn left row global
     (by rw [← seat.copy.moved.names rfl num z y ⟨row,global⟩ at₁,← spelled,spells,title]) bound open_ word showsp safe
   rw [show s.index = a.2 from seat.index] at this
   exact .single this
