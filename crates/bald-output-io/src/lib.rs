@@ -3,7 +3,6 @@ use bald_error::implementation::{io_context as io_lit, io_context_message as io_
 use bald_output_io_files as files;
 use bald_output_stage::staging::Staging;
 use bald_par::Par;
-#[cfg(any(windows, target_os = "linux"))]
 use std::fs::OpenOptions;
 use std::io::Write;
 #[cfg(unix)]
