@@ -1055,6 +1055,61 @@ fn scripts_read_object_symbols_with_extended_section_indices() {
     }
 }
 
+/// GNU ld's `-r` types an output section that only assigns symbols by its
+/// name. As plain writable data a `.tbss` split the thread-local storage of
+/// the final link: Bald refused it, and GNU ld could write a broken program.
+#[test]
+fn partial_scripts_type_symbol_only_sections_by_their_names() {
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
+    let data = t.object("data.s", ".data\n.long 1\n");
+    let bald = bald_bfd_executable();
+    let shell = |t: &TestDir, linker: &Path, name: &str, body: &str| {
+        let script = t.write("shell.ld", format!("SECTIONS {{ {name} : {{ {body} }} }}\n"));
+        let output = t.path("shell.o");
+        run_script(Command::new(linker).arg("-r"), &script, &[&data], &output);
+        output
+    };
+    for name in [
+        ".tbss",
+        ".tbss.x",
+        ".tdata",
+        ".data.x",
+        ".bss.x",
+        ".noinit",
+        ".lbss",
+        ".ldata",
+        ".init_array",
+        ".init_array.5",
+        ".text.x",
+        ".rodata",
+        ".foo",
+        ".note.x",
+    ] {
+        for body in ["mark = .;", ". += 4;"] {
+            let [expected, observed] = [Path::new(&ld), bald.as_path()].map(|linker| {
+                let table = readelf_ok(&["-SW"], &shell(&t, linker, name, body));
+                let line = table.lines().find_map(|line| line.split_once(&format!("] {name} "))).unwrap().1;
+                let words: Vec<_> = line.split_whitespace().map(str::to_owned).collect();
+                (words[0].clone(), words[5].clone())
+            });
+            assert_eq!(expected, observed, "{name} {{ {body} }}");
+        }
+    }
+    let user = t.object(
+        "user.s",
+        ".section .tdata,\"awT\"\n.globl set\nset: .long 7\n.section .tbss,\"awT\",@nobits\n.globl zero\nzero: .skip 80\n\
+         .text\n.globl _start\n_start: mov $60,%eax\nmov $42,%edi\nsyscall\n",
+    );
+    for linker in [PathBuf::from(ld), bald.clone()] {
+        for (name, body) in [(".tbss", "mark = .;"), (".tbss.x", ". += 8;"), (".tdata", ". += 8;")] {
+            let partial = shell(&t, &bald, name, body);
+            let executable = t.path("tls.out");
+            Command::new(&linker).arg("-o").arg(&executable).args([&partial, &user]).checked_output();
+            assert_eq!(Command::new(&executable).status().unwrap().code(), Some(42), "{name} {{ {body} }}");
+        }
+    }
+}
+
 fn check_common_script(script: &str, reads_common: bool, partial: bool) {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let target = if reads_common { "result" } else { "datum" };
