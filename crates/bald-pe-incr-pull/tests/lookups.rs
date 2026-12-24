@@ -37,6 +37,7 @@ fn state(objects: Vec<ObjectState>, archives: Vec<String>, names: Vec<(u128, Res
         indexes: Vec::new(),
         updated_indexes: Vec::new(),
         importable: Default::default(),
+        collected: None,
         objects,
         guard: None,
         ordered: None,

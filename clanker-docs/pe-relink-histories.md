@@ -104,7 +104,7 @@ Each patch below was wrong, and its test failed before the fix.
 | Under lld-link, a common variable kept the value of an archive member that nothing asks for any more | Full link | `dropped_uses` |
 | A switch table that assembly keeps in a code section pointed into the place its cases had left | Followed | `displaced_entries` |
 
-These always link in full, so no patch of them can be wrong: `/opt:ref`, `/opt:icf`, `/order`,
+These always link in full, so no patch of them can be wrong: `/opt:ref` without `noicf`, `/opt:icf`, `/order`,
 `/brepro`, `/release`, ARM64EC, ARM64X and images with DWARF.
 
 Two differences are left alone, since neither changes what the image does:
@@ -131,11 +131,11 @@ relinked for MSVC and MinGW. These edits link in full, and should until what the
 | Changes an object with GCC's inline or template data | GCC marks its COMDATs as selected by size or contents, and the state has no contents to compare. |
 | Adds a Cargo dependency | The command line names another library, which may define anything. |
 
-Release builds, `/opt:ref` and `--gc-sections` leave no room for patches, or little. That is their purpose.
+Release builds, `/opt:ref` (but for `/opt:ref,noicf`) and `--gc-sections` leave no room for patches, or little. That is their purpose.
 
-A Rust program for Windows built on another system links in full after every edit,
-because rustc deletes the image before each link. The proof of the side outputs needs the image's file identity, and only a hard
-link kept beside the cache preserves that. Bald keeps one on Windows only (`bald-pe-driver-relink-commit`).
+Until 2026-12-24 a Rust program for Windows built on another system linked in full after every edit, as Cargo deletes
+the image before each link and Bald kept a copy on Windows only. It now keeps one everywhere
+(see [Rust debug builds](native-relinks.md#rust-debug-builds)).
 
 ## MinGW's constructor lists
 

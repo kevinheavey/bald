@@ -135,7 +135,7 @@ pub fn replace(
         fixed_guid: c.request.build_id().fixed_guid().is_some(),
         servers: &[],
     });
-    let gc = c.request.gnu_gc();
+    let gc = c.request.gc_sections;
     let narrow = bald_pe_incr_narrow::patch(
         par,
         &state,
@@ -155,7 +155,7 @@ pub fn replace(
             c.saves.push((path, snapshot));
         }
         Ok(patched)
-    } else if gc {
+    } else if c.request.gnu_gc() {
         Err(LIVE_SET.into())
     } else {
         let paths = std::cell::OnceCell::new();
@@ -184,6 +184,7 @@ pub fn replace(
         let mut source = bald_pe_incr::replay::Output::new(&output, c.cache.read());
         source.file = Some(&output_file);
         source.append_import_dlls = !c.request.lld();
+        source.gnu_ld = !c.request.lld();
         source.weak_duplicate_diagnostics = c.request.diagnose_duplicate_weak();
         source.added_units =
             Some(c.extra_inputs.iter().map(|n| bald_input_name::stable_input_name(&n.path).into_owned()).collect());

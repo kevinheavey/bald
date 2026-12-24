@@ -363,7 +363,7 @@ pub fn restore_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &s
         return false;
     }
     let kept = bald_input_cache_io::side_file(cache, suffix);
-    std::fs::symlink_metadata(output).is_err() && intact(&kept) && clone(par, &kept, output)
+    std::fs::symlink_metadata(output).is_err() && intact(&kept) && put_back(par, &kept, output)
 }
 
 #[cfg(all(test, unix))]

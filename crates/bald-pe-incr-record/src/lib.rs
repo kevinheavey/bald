@@ -497,6 +497,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         modules: inputs.objects.len(),
         spare_used: 0,
         stand_ins: Vec::new(),
+        collected: inputs.options.gc_sections.then(|| bald_pe_incr_live::record::collected(par, inputs)),
         moved: Default::default(),
         vacated: Vec::new(),
         rest_at: 0,

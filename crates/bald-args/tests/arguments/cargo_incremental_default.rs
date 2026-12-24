@@ -53,15 +53,25 @@ fn cargo_sets_the_binary_name_only_for_binaries_and_examples() {
     assert_eq!(CargoTarget::classify(None, true), CargoTarget::Binary);
 }
 
+/// rustc's debug links pass `/DEBUG /OPT:REF,NOICF`: by the flags alone, no
+/// Cargo variable needed, they take the layout and still drop unused code.
 #[test]
-fn pe_layout_uses_the_cargo_target_passed_to_the_parser() {
-    let dev = &["/debug", "/opt:ref,noicf", "main.obj"];
-    assert!(incremental("lld-link", dev, CargoTarget::Binary));
-    assert!(!incremental("lld-link", dev, CargoTarget::TestOrScript));
-    assert!(!incremental("lld-link", dev, CargoTarget::Other));
-    let explicit = [dev.as_slice(), &["/incremental:no"]].concat();
-    assert!(!incremental("lld-link", &explicit, CargoTarget::Binary));
-    assert!(!incremental("lld-link", &["/debug", "/opt:ref,icf", "main.obj"], CargoTarget::Binary));
+fn pe_debug_links_that_refuse_folding_keep_the_layout_beside_ref() {
+    for program in ["lld-link", "link"] {
+        for target in [CargoTarget::Binary, CargoTarget::TestOrScript, CargoTarget::Other] {
+            let on = |flags: &[&str]| incremental(program, &[flags, &["main.obj"]].concat(), target);
+            assert!(on(&["/debug", "/opt:ref,noicf"]));
+            assert!(on(&["/opt:noicf", "/debug", "/opt:ref"]));
+            assert!(on(&["/debug", "/opt:ref,noicf", "/incremental"]));
+            assert!(on(&["/debug"]));
+            assert!(!on(&["/opt:ref,noicf"]));
+            assert!(!on(&["/debug", "/opt:ref"]));
+            assert!(!on(&["/debug", "/opt:ref,icf"]));
+            assert!(!on(&["/debug", "/opt:icf"]));
+            assert!(!on(&["/debug", "/opt:ref,noicf", "/incremental:no"]));
+            assert!(!on(&["/debug", "/opt:ref,noicf", "/profile"]));
+        }
+    }
 }
 
 #[test]

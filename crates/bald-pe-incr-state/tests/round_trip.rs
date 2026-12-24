@@ -126,6 +126,7 @@ fn fixture() -> State<'static> {
         rest_at: 0,
         rest_capacity: 0,
         stand_ins: vec![(7, 1)],
+        collected: None,
         kept_aliases: vec![(1, 9)],
         weak_defaults: vec![3],
         missing_entry: Some(11),

@@ -18791,6 +18791,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-output-retain",
+ "bald-output-side",
  "bald-par",
  "bald-pe-driver-relink-commit",
  "bald-pe-driver-replace",
@@ -18842,6 +18843,7 @@ dependencies = [
  "bald-pe-relink-warnings",
  "bald-pe-warning",
  "bald-relink-reason",
+ "bald-relink-strategy",
  "bald-timing",
 ]
 
@@ -19572,6 +19574,7 @@ dependencies = [
  "bald-pe-incr-export-patch",
  "bald-pe-incr-guard",
  "bald-pe-incr-image",
+ "bald-pe-incr-live",
  "bald-pe-incr-live-users",
  "bald-pe-incr-metadata",
  "bald-pe-incr-model",
@@ -19635,6 +19638,7 @@ name = "bald-pe-incr-adopt"
 version = "1.0.0"
 dependencies = [
  "bald-coff",
+ "bald-coff-types",
  "bald-pe-incr-model",
  "bald-pe-incr-pull",
  "bald-pe-incr-state",
@@ -19718,6 +19722,13 @@ dependencies = [
  "bald-pe-incr-state",
  "bald-rayon",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-incr-collected"
+version = "1.0.0"
+dependencies = [
+ "bald-cache-codec",
 ]
 
 [[package]]
@@ -19928,6 +19939,25 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-pe-incr-live"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-coff-directive-option",
+ "bald-coff-types",
+ "bald-par",
+ "bald-pe-comdat",
+ "bald-pe-gnu-reach",
+ "bald-pe-incr-collected",
+ "bald-pe-incr-live-users",
+ "bald-pe-incr-model",
+ "bald-pe-incr-record-types",
+ "bald-pe-incr-state",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -20356,6 +20386,7 @@ dependencies = [
  "bald-pe-incr-dependencies",
  "bald-pe-incr-export-state",
  "bald-pe-incr-image",
+ "bald-pe-incr-live",
  "bald-pe-incr-model",
  "bald-pe-incr-names",
  "bald-pe-incr-ordered-record",
@@ -20618,6 +20649,7 @@ dependencies = [
  "bald-input-cache-format",
  "bald-par",
  "bald-pe-guid",
+ "bald-pe-incr-collected",
  "bald-pe-incr-container",
  "bald-pe-incr-dependencies",
  "bald-pe-incr-export-state",

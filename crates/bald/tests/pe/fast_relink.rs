@@ -279,45 +279,91 @@ fn an_output_with_another_hard_link_links_in_full() {
     assert_exit(&t, 7);
 }
 
-/// A Cargo binary's dev-profile link as rustc writes it (`/DEBUG` with
-/// `/OPT:REF,NOICF`, no `/INCREMENTAL`) takes the incremental layout and
-/// patches an edit; the same command line outside Cargo links in full, as
-/// `link.exe` does with an explicit REF.
+/// rustc's debug links (`/DEBUG` with `/OPT:REF,NOICF`, no `/INCREMENTAL`):
+/// the first leaves no room for patches, the second does, and then edits
+/// patch, though Cargo deletes the image and the PDB before each link.
+/// Unused code stays out throughout, until something calls it.
 #[test]
-fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
+fn a_debug_link_without_unused_code_patches_from_its_second_link_on() {
     let Some(t) = P::with_tools() else { return };
-    let link = |object: &Path, cargo: bool| {
+    fs::create_dir_all(t.path("rustcAbC123")).unwrap();
+    let object = |name: &str, source: &str| {
+        let compiled = t.cc_flags(X64, "part.c", source, &["-ffunction-sections", "-g", "-gcodeview"]);
+        let object = t.path(&format!("rustcAbC123/{name}.o"));
+        fs::copy(compiled, &object).unwrap();
+        object
+    };
+    let entry = |body: &str| object("entry", &format!("int used(void);int unused(void);int entry(void){{{body}}}"));
+    let library = |more: &str| {
+        object(
+            "library",
+            &format!(
+                "int deep(void){{return 100;}}int used(void){{return 40;}}int unused(void){{return deep()+3;}}{more}"
+            ),
+        )
+    };
+    let link = |objects: &[&PathBuf], optimize: &str| {
         let mut command = Command::new(bald_executable());
         command
             .arg("--no-fork")
-            .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug", "/opt:ref,noicf", "--stats"])
+            .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug", optimize, "--stats"])
             .path_arg("/out", &t.path("app.exe"))
             .path_arg("/pdb", &t.path("app.pdb"))
-            .arg(object)
+            .args(objects)
             .env_remove("BALD_CACHE")
-            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
-            .env_remove("CARGO_BIN_NAME")
-            .env_remove("CARGO_CRATE_NAME");
-        if cargo {
-            command.env("CARGO_BIN_NAME", "app").env("CARGO_CRATE_NAME", "app");
-        }
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL");
         run_link(&mut command)
     };
-    for (cargo, value) in [(false, 7), (true, 9)] {
-        let _ = fs::remove_dir_all(t.cache_dir("app.exe"));
-        let _ = fs::remove_file(t.path("app.exe"));
-        let first = t.cc("entry.c", "int entry(void){return 42;}");
-        assert!(!null(&link(&first, cargo)));
-        assert_eq!(null(&link(&first, cargo)), cargo);
-        let edited = t.cc("entry.c", &format!("int entry(void){{return {value};}}"));
-        let relinked = link(&edited, cargo);
-        if cargo {
-            assert_patched(&relinked, "a Cargo binary's dev link");
-        } else {
-            assert_full(&relinked, "an explicit /OPT:REF outside Cargo");
-        }
-        assert_exit(&t, value);
+    let delete = || ["app.exe", "app.pdb"].map(|name| fs::remove_file(t.path(name)).unwrap());
+    let holds = |name: &str| {
+        let output = Command::new("llvm-pdbutil").args(["dump", "--publics"]).arg(t.path("app.pdb")).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).contains(&format!("`{name}`"))
+    };
+    let rustc = "/opt:ref,noicf";
+    let library_object = library("");
+    let first = entry("return used()+2;");
+    let objects = [&first, &library_object];
+    assert!(stderr(&link(&objects, rustc)).contains("cache preparation deferred (first link)"));
+    let plain = fs::metadata(t.path("app.exe")).unwrap().len();
+    assert!(!holds("unused") && !holds("deep"));
+    delete();
+    assert_full(&link(&objects, rustc), "the second link");
+    assert!(plain < fs::metadata(t.path("app.exe")).unwrap().len(), "the first link left room for patches");
+    assert!(!holds("unused") && !holds("deep"));
+    assert_exit(&t, 42);
+    let edits: [(&str, &str, i32, bool); 6] = [
+        ("return used()+3;", "", 43, false),
+        ("return used()+unused();", "", 143, true),
+        ("return used()+unused()+1;", "int unasked(void){return deep();}", 144, true),
+        ("return used()+4;", "int unasked(void){return deep()+unused();}", 44, false),
+        // clang inlines both calls.
+        ("int unasked(void);return used()+unasked();", "int unasked(void){return deep()+unused();}", 243, false),
+        ("return used()-1;", "", 39, false),
+    ];
+    for (body, more, code, reached) in edits {
+        entry(body);
+        library(more);
+        delete();
+        assert_patched(&link(&objects, rustc), body);
+        assert_exit(&t, code);
+        // What only an earlier contents reached may stay, in objects the
+        // patch did not lay out again.
+        assert!(!reached || holds("unused"), "{body}");
+        assert_eq!(holds("unasked"), body.contains("unasked"), "{body}");
     }
+    // A link that changes nothing leaves the next one as much to patch.
+    delete();
+    assert!(stderr(&link(&objects, rustc)).contains("null-link"));
+    entry("return used()-2;");
+    delete();
+    assert_patched(&link(&objects, rustc), "after a null link");
+    assert_exit(&t, 38);
+    // An explicit /OPT:REF alone still asks for the plain layout.
+    entry("return used()+4;");
+    assert_full(&link(&objects, "/opt:ref"), "/opt:ref without noicf");
+    entry("return used()+5;");
+    assert_full(&link(&objects, "/opt:ref"), "/opt:ref without noicf");
+    assert_exit(&t, 45);
 }
 
 /// rustc's output, which cargo hard-links after each build (its uplift),
