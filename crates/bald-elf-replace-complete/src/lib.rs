@@ -155,7 +155,9 @@ pub fn complete<'a>(
                     pulled.push(heir.index);
                 }
             } else if placed(&changed[heir.index]) {
-                changed[heir.index].old.takes.insert(heir.signature);
+                let heir_of = &mut changed[heir.index];
+                heir_of.old.takes.insert(heir.signature);
+                only_missing(&heir_of.object, &heir_of.old)?;
             }
         }
         for name in moved.iter().filter(|name| fresh.contains(*name) && !inherited.contains(name.as_slice())) {
@@ -263,11 +265,26 @@ pub fn complete<'a>(
                 None => Old::default(),
             };
             old.takes = takes;
+            only_missing(&object, &old)?;
             if held.selected {
                 bald_elf_replace_old::note_zeroed(par, loaded, &held.key, &mut old);
             }
             changed.push(Changed { key, hash: bald_input_fingerprint::probe_hash(held.data), object, old });
         }
+    }
+}
+/// Fail where the image has a group that `old.takes` would add. Its definitions
+/// lost to one outside any group, and stay where they are: a patch adds
+/// sections to an unchanged object, and gives no name to those it has.
+fn only_missing(object: &Object<'_>, old: &Old) -> Result<(), String> {
+    let Some(placed) = old.present.as_ref().or(old.was.as_ref()).filter(|_| !old.takes.is_empty()) else {
+        return Ok(());
+    };
+    let there = (object.groups.iter())
+        .find(|group| old.takes.contains(group.signature) && group.members.iter().any(|i| placed.contains_key(i)));
+    match there {
+        Some(group) => Err(format!("{} goes, and an unchanged definition would replace it", lossy(group.signature))),
+        None => Ok(()),
     }
 }
 /// What [`transitions`] finds.
