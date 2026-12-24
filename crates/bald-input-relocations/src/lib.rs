@@ -444,18 +444,23 @@ fn keep_lazy<'link>(
 /// Check the tables that the pass left for later: the first error in the order of the headers.
 #[inline(always)]
 fn check_deferred(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_>, bool, u64)]) -> Result<()> {
-    let total: usize = tables.iter().map(|(table, _, _)| table.len()).sum();
-    let check = |&(table, checked, size): &(Relocations<'_>, bool, u64)| {
-        Walked::scan(&table, |_| {}).check(name, symbols, checked, size)
-    };
-    let first_bad = if total >= 1 << 16 && rayon::current_num_threads() > 1 {
-        par.iter(tables).with_min_len(64).position_first(|table| check(table).is_err())
-    } else {
-        tables.iter().position(|table| check(table).is_err())
-    };
-    match first_bad {
-        Some(index) => check(&tables[index]),
+    match first_bad(par, name, symbols, tables) {
+        Some(index) => check_one(name, symbols, &tables[index]),
         None => Ok(()),
+    }
+}
+#[inline(always)]
+fn check_one(name: &str, symbols: u32, &(table, checked, size): &(Relocations<'_>, bool, u64)) -> Result<()> {
+    Walked::scan(&table, |_| {}).check(name, symbols, checked, size)
+}
+/// The first table with a bad row.
+#[inline(always)]
+fn first_bad(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_>, bool, u64)]) -> Option<usize> {
+    let total: usize = tables.iter().map(|(table, _, _)| table.len()).sum();
+    if total >= 1 << 16 && rayon::current_num_threads() > 1 {
+        par.iter(tables).with_min_len(64).position_first(|table| check_one(name, symbols, table).is_err())
+    } else {
+        tables.iter().position(|table| check_one(name, symbols, table).is_err())
     }
 }
 fn parse_impl<'link, const LLD: bool>(

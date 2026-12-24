@@ -3,7 +3,7 @@ import CrelRows
 /-! The twelve-byte form of a relocation. It keeps every field, and Bald uses
 the full form for a table with a row that does not fit. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
-namespace bald_elf_crel
+namespace bald_input_parse.bald_elf_crel
 open bald_reloc_records (CompactRela)
 
 theorem bits : (bald_reloc_records.KIND_BITS).val = 12 := by simp [bald_reloc_records.KIND_BITS]
@@ -166,25 +166,21 @@ theorem expands (c : CompactRela) : ∃ x, CompactRela.decode c = ok x := by
   exact ⟨_,rfl⟩
 
 open core.mem.maybe_uninit in
-/-- The same as `decode_into_ok` for compact rows, if every row fits. -/
-theorem compact_ok {b : Slice Std.U8} {buffer out m} (h : try_decode_compact_into b buffer = ok (.Ok (some m),out)) :
-    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ (∀ r ∈ t.rows, r.symbol ≤ m.val) ∧
-      ∃ cs : List CompactRela, out.val = cs.map some ∧
-        List.Forall₂ (fun c r => ∃ x, CompactRela.decode c = ok x ∧ Same x r) cs t.rows := by
-  unfold try_decode_compact_into at h
-  peel h with r head
-  onward h with table
+/-- If every row fits the short form, the reference decodes the table to the rows that Bald stores. -/
+theorem compact_ok {b : Slice Std.U8} {c : CrelTable} {buffer ir out} (head : CrelTable.impl.header b = ok (.Ok c))
+    (h : CrelTable.compact c buffer = ok (.Ok (.Complete ir),out)) :
+    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ t.hasAddends = LinkCrel.explicit c.header.val ∧ Highest t.rows ir.maximum.val ∧
+      List.Forall₂ (fun c r => ∃ x, CompactRela.decode c = ok x ∧ Same x r) ir.rows.val t.rows := by
   obtain ⟨own,small,head⟩ := table_ok head
+  unfold CrelTable.compact at h
   peel h with r full
   obtain ⟨r,out1⟩ := r
   onward h with v
-  peel h with o top
+  peel h with cd top
   cases same h
   cases v with
   | none => cases same top
-  | some ir =>
-    peel top with m' made
-    cases same made
+  | some ir' =>
     cases same top
     unfold CrelTable.fill_compact at full
     peel full with count counted
@@ -210,9 +206,9 @@ theorem compact_ok {b : Slice Std.U8} {buffer out m} (h : try_decode_compact_int
     | Ok rows =>
       cases same full
       rw [own] at run
-      obtain ⟨t,ref,bound,ts,slots,made,_⟩ := records_ok keeps trivial count_ head run
-      exact ⟨t,ref,bound,ts,slots,made⟩
+      obtain ⟨t,ref,explicit_,bound,ts,slots,made,read⟩ := records_ok keeps trivial count_ head run
+      exact ⟨t,ref,explicit_,bound,by rw [all_read slots read]; exact made⟩
 
 #print axioms compact_ok
 
-end bald_elf_crel
+end bald_input_parse.bald_elf_crel
