@@ -29,6 +29,7 @@ theorem separate_same (one : SameFiles x d raw m i) (two : SameFiles x d raw m j
     (h : Separate gc files i) : Separate gc files j where
   access a b ha hb := h.access a b (contributes_same two one ha) (contributes_same two one hb)
   threads a b ha hb := h.threads a b (contributes_same two one ha) (contributes_same two one hb)
+  commons a ha := h.commons a (contributes_same two one ha)
   spare a b ha hb := h.spare a b (contributes_same two one ha) (contributes_same two one hb)
   routines a ha := h.routines a (contributes_same two one ha)
   traces a ha := h.traces a (contributes_same two one ha)
@@ -101,7 +102,7 @@ private theorem part_named {idx b mode f md s p} (known : Targets.Static mode) (
 
 /-- **A selected part is a section of a selected file, or a COMMON symbol.** -/
 theorem Decoded.known (decoded : Decoded d opt i ps) {gc : Bool} {start : Defn} {p : Part} (mp : p ∈ alive gc opt i ps start) :
-    (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1) ∨
+    (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1 ∧ p.name ∈ [".bss",".lbss"].map LinkReserved.ascii) ∨
       ((p.note = true → LinkNote.family p.name = true) ∧ p.flags &&& 0x80000000 = 0) ∧ ∀ files, Contents d files → ∃ x, Contributes files i x ∧ Describes x p := by
   obtain ⟨ms,a,members,read⟩ := decoded.read
   obtain ⟨units,loaded,more⟩ := bind_read read
@@ -158,7 +159,8 @@ theorem Decoded.known (decoded : Decoded d opt i ps) {gc : Bool} {start : Defn} 
     · rw [Nat.mul_comm 64]; exact spelt
   · left
     obtain ⟨c,_,rfl⟩ := List.mem_map.mp common
-    have all : ∀ l : Bool, (if l then 0x10000003 else 3) &&& 5 = 1 ∧ Named.usual ((if l then ".lbss" else ".bss").toList.map Char.toNat) = 1 := by decide +kernel
+    have all : ∀ l : Bool, (if l then 0x10000003 else 3) &&& 5 = 1 ∧ Named.usual ((if l then ".lbss" else ".bss").toList.map Char.toNat) = 1 ∧
+        (if l then ".lbss" else ".bss").toList.map Char.toNat ∈ [".bss",".lbss"].map LinkReserved.ascii := by decide +kernel
     exact all c.large
 end BaldStage
 
@@ -224,11 +226,11 @@ variable {σ : Type} [bald_output_apply_types.Foreign σ] {d : BaldStage.Demand}
 
 /-- What is known of an input that the reference selects. -/
 def Known (files : List ByteArray) (i : LinkResolve.Input) (p : Part) : Prop :=
-  (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1) ∨
+  (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1 ∧ p.name ∈ [".bss",".lbss"].map LinkReserved.ascii) ∨
     ((p.note = true → LinkNote.family p.name = true) ∧ p.flags &&& 0x80000000 = 0) ∧ ∃ x, Contributes files i x ∧ Describes x p
 
 theorem Known.fair (sep : Separate gc files i) {p : Part} : Known files i p → Fair p
-  | .inl h => fair_common h
+  | .inl h => fair_common ⟨h.1,h.2.1⟩
   | .inr ⟨_,_,hx,like⟩ => fair_of_separate sep hx like
 
 theorem Kept.named (D : Kept d sizes s m b t out last all meant mine tail) {a : Place} (ma : a ∈ all) (la : Loaded a) {q : Part}
@@ -261,7 +263,7 @@ theorem Kept.spare (D : Kept d sizes s m b t out last all meant mine tail) (sep 
     · exact .inl (like.size.trans h)
     · rw [← on,h] at yes; simp at yes
     · exact .inr h
-  rcases parts p mp with ⟨flags,usual⟩ | ⟨_,y,hy,like'⟩
+  rcases parts p mp with ⟨flags,usual,_⟩ | ⟨_,y,hy,like'⟩
   · rcases low with rfl | rfl
     · exact .inr (by rw [usual]; decide)
     · refine absurd ⟨?_,by rw [Nat.testBit_or,yes]; rfl⟩ (fair_of_separate sep hx like)
@@ -336,6 +338,29 @@ theorem Kept.usual (D : Kept d sizes s m b t out last all meant mine tail) (sep 
   rw [part_access]
   exact same_access ((added q mq near 0 (.inl rfl)).trans (none_ 0 (.inl rfl)).symm) ((added q mq near 2 (.inr rfl)).trans (none_ 2 (.inr rfl)).symm)
 
+/-- **Thread-local data has output sections of its own.** -/
+theorem Kept.alone (D : Kept d sizes s m b t out last all meant mine tail) (sep : Separate gc files i)
+    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ Describes x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
+    (kinds : (∀ p ∈ t.tls, isTls p.flags = true) ∧ (t.tls ≠ [] → ∀ p ∈ t.job.parts, isTls p.flags = false))
+    {a : Place} (ma : a ∈ all) (la : Loaded a) (mt : meant a ∈ t.tls) : ∀ p ∈ t.job.parts, out p.block.id ≠ out (meant a).block.id := by
+  intro p mp near
+  obtain ⟨x,hx,like⟩ := stored a ma la
+  rcases parts p mp with ⟨_,_,common⟩ | ⟨_,y,hy,like'⟩
+  · have same : ∀ n ∈ [".bss",".lbss"].map LinkReserved.ascii, Named.outputName n = n := by decide +kernel
+    have none_ := sep.commons x hx (by unfold Contribution.output; rw [like.called,← D.named ma la mp near,same _ common]; exact common)
+    have yes := kinds.1 _ mt
+    unfold isTls at yes
+    rw [like.flags] at none_
+    rw [none_] at yes
+    cases yes
+  · have same := sep.threads x y hx hy (by unfold Contribution.output; rw [like.called,like'.called,D.named ma la mp near])
+    have yes := kinds.1 _ mt
+    have no := kinds.2 (List.ne_nil_of_mem mt) _ mp
+    unfold isTls at yes no
+    rw [like.flags,like'.flags] at same
+    rw [same,no] at yes
+    cases yes
+
 /-- `.init` and `.fini` hold only sections of that name. -/
 theorem routine_name {n l : List Nat} (h : Named.outputName l = n) (mn : n ∈ [".init",".fini"].map LinkReserved.ascii) : l = n := by
   unfold Named.outputName at h
@@ -367,7 +392,7 @@ theorem Kept.routine (D : Kept d sizes s m b t out last all meant mine tail) (se
       q.note = false ∧ q.zeroFill = false ∧ q.flags &&& 0x81000000 = 0 := by
     obtain ⟨a,ma,rfl⟩ := held q mq yes
     obtain ⟨there,loaded,_⟩ := D.members _ a ma
-    rcases parts _ mq with ⟨_,usual⟩ | ⟨⟨noted,kept⟩,x,hx,like⟩
+    rcases parts _ mq with ⟨_,usual,_⟩ | ⟨⟨noted,kept⟩,x,hx,like⟩
     · rw [is] at usual
       have none_ : ∀ n ∈ [".init",".fini"].map LinkReserved.ascii, Named.usual n ≠ 1 := by decide +kernel
       exact absurd usual (none_ n mn)
@@ -413,6 +438,7 @@ theorem Kept.routine (D : Kept d sizes s m b t out last all meant mine tail) (se
         omega
       · rw [piece] at h; cases h
 
+#print axioms Kept.alone
 #print axioms Kept.routine
 #print axioms BaldStage.Decoded.known
 #print axioms BaldStage.Understood.separate
