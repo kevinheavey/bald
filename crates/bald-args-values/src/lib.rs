@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{DebugCompress, HashStyle, OrphanHandling, Unresolved};
 use bald_args_state::ElfLayoutState;
@@ -613,7 +613,8 @@ pub fn parse_section_start(spec: &str, lld: bool) -> Result<(String, u64)> {
     let Some((name, addr)) = spec.split_once('=').filter(|(_, addr)| !addr.is_empty()) else {
         return Err(msg(format!("--section-start expects NAME=ADDRESS, got `{spec}`")));
     };
-    Ok((name.to_string(), parse_section_address(addr, lld)?))
+    let address = parse_section_address(addr, lld);
+    Ok((name.to_string(), address.map_err(|error| error.given_by(format!("--section-start={spec}")))?))
 }
 /// Whether a minus sign comes first, and what follows either sign.
 fn signed(text: &str) -> (bool, &str) {
@@ -641,7 +642,7 @@ pub fn parse_section_address(text: &str, lld: bool) -> Result<u64, InvalidSectio
             Err(_) => {}
         }
     }
-    Err(InvalidSectionAddress(text.into()))
+    Err(InvalidSectionAddress::new(text))
 }
 pub fn parse_u64(val: &str) -> Result<u64, std::num::ParseIntError> {
     if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X")) {
@@ -707,7 +708,8 @@ fn parse_defsym_for(s: &str, lld: bool, diagnostics: Option<&Diagnostics>) -> Re
             return Ok((name.to_owned(), defsym_rhs(val, lld)));
         }
     }
-    let (name, val, op) = bald_args_defsym_lex::parse(text, lld, diagnostics)?;
+    let (name, val, op) =
+        bald_args_defsym_lex::parse(text, lld, diagnostics).with_context(|| format!("--defsym {s}"))?;
     let val = val.trim_ascii();
     if val.is_empty() {
         return Err(msg(format!("--defsym expects name=value, got `{s}`")));

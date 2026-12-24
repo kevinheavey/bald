@@ -24,6 +24,7 @@ bald-args-elf.workspace = true
 bald-args-script.workspace = true
 bald-args-diagnostics.workspace = true
 anyhow.workspace = true
+memchr.workspace = true
 bald-error.workspace = true
 bald-elf-estimate.workspace = true
 bald-env.workspace = true

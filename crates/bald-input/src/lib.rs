@@ -832,7 +832,8 @@ fn expand_input_script<'link>(
             &nested,
             depth + 1,
             cursor,
-        )?;
+        )
+        .map_err(|e| bald_input_script::missing(e, context.input.lld(), path.as_path(), entry.include.as_deref()))?;
         nested_scripts |= matches!(group, RawGroup::Script(..));
         if base_context.input.lld()
             && let RawGroup::Script(_, _, child_scripts, _) = &group

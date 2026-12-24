@@ -208,3 +208,60 @@ fn recovered_relocations_name_their_places() {
         assert!(stderr.contains("\n>>> referenced by far.c:3"), "{flavor}: {stderr}");
     }
 }
+
+#[test]
+fn a_cut_off_archive_member_is_named() {
+    let Some(t) = TestDir::x86_64() else { return };
+    compile(&t, "cc", "start", "void _start(void) {}\n", &[]);
+    compile(&t, "cc", "a_member_with_a_long_name", "int f(void) { return 1; }\n", &[]);
+    for (archive, member) in [("short.a", "start.o"), ("long.a", "a_member_with_a_long_name.o")] {
+        command_in("ar", t.dir.path()).args(["rcs", archive, member]).checked_as("archive");
+        let bytes = std::fs::read(t.path(archive)).unwrap();
+        std::fs::write(t.path(archive), &bytes[..bytes.len() - 100]).unwrap();
+        for flavor in ["ld.lld", "ld.bfd"] {
+            let stderr = refused(&t, flavor, &["start.o", archive]);
+            assert!(stderr.contains(&format!("{archive}({member}): member data")), "{flavor}: {stderr}");
+        }
+    }
+}
+
+/// An error in a script that only the layout finds, and a file that it asks for.
+#[test]
+fn late_script_errors_name_the_script() {
+    let Some(t) = TestDir::x86_64() else { return };
+    compile(&t, "cc", "start", "void _start(void) {}\n", &[]);
+    t.write("symbol.t", "/* y = gone; */\nx = 1;\ny = gone + 1;\n");
+    t.write("section.t", "SECTIONS {\n  .text : { *(.text) y = gone; } }\n");
+    t.write("input.t", "INPUT(gone.o)\n");
+    for flavor in ["ld.lld", "ld.bfd"] {
+        for (args, place) in [
+            (&["start.o", "-T", "symbol.t"][..], "symbol.t:3: "),
+            (&["start.o", "symbol.t"][..], "symbol.t:3: "),
+            (&["start.o", "-T", "section.t"][..], "section.t:2: "),
+        ] {
+            let stderr = refused(&t, flavor, args);
+            assert!(stderr.contains(place) && stderr.contains("`gone`"), "{flavor} {args:?}: {stderr}");
+        }
+    }
+    for args in [&["start.o", "input.t"][..], &["start.o", "-T", "input.t"][..]] {
+        let stderr = refused(&t, "ld.lld", args);
+        assert!(stderr.contains("input.t: cannot open gone.o"), "{args:?}: {stderr}");
+    }
+}
+
+#[test]
+fn invalid_option_values_name_their_option() {
+    let Some(t) = TestDir::x86_64() else { return };
+    compile(&t, "cc", "start", "void _start(void) {}\n", &[]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        for (args, option) in [
+            (&["--defsym", "foo"][..], "--defsym foo: "),
+            (&["-Ttext=zz"][..], "-Ttext=zz: "),
+            (&["-Tdata", "zz"][..], "-Tdata zz: "),
+            (&["--section-start=.t=zz"][..], "--section-start=.t=zz: "),
+        ] {
+            let stderr = refused(&t, flavor, &[&["start.o"], args].concat());
+            assert!(stderr.contains(option), "{flavor} {args:?}: {stderr}");
+        }
+    }
+}

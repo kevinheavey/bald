@@ -409,7 +409,8 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
         pos = if thin {
             align2(body_start).ok_or_else(|| msg(format!("{archive_name}: member offset overflow")))?
         } else {
-            next_inline_member(data, body_start, size, archive_name)?
+            next_inline_member(data, body_start, size, archive_name)
+                .map_err(|error| cut_off_member(error, archive_name, (&data[pos..], long_names)))?
         };
     }
 
@@ -573,6 +574,17 @@ fn nested_member<'link>(
 
 fn member_body<'link>(data: &'link [u8], start: usize, size: usize, archive_name: &str) -> Result<&'link [u8]> {
     bald_ar::member_body(data, start, size).ok_or_else(|| msg(format!("{archive_name}: member data out of bounds")))
+}
+
+/// `error` about the member whose header `data` starts with, naming it.
+#[cold]
+fn cut_off_member(error: anyhow::Error, archive_name: &str, (data, long_names): (&[u8], &[u8])) -> anyhow::Error {
+    let bsd = data.strip_prefix(b"#1/").and_then(|rest| data.get(60..)?.get(..dec_field(&rest[..13])?));
+    let name = bsd.or_else(|| bald_ar::gnu_member_name(&data[..16], long_names)).unwrap_or_default();
+    let name = name.split(|&byte| byte == 0).next().unwrap_or_default();
+    let text = error.to_string();
+    let Some(rest) = text.strip_prefix(archive_name).filter(|_| !name.is_empty()) else { return error };
+    msg(format!("{archive_name}({}){rest}", String::from_utf8_lossy(name)))
 }
 
 fn next_inline_member(data: &[u8], body_start: usize, size: usize, archive_name: &str) -> Result<usize> {

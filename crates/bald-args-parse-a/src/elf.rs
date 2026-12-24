@@ -126,7 +126,9 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
                 None => next(s)?,
             };
             let lld = state.common.mode.lld();
-            state.elf_layout.set_short_section_start(section, parse_section_address(value, lld), lld)?;
+            let given = || if joined.is_some() { s.to_owned() } else { format!("{s} {value}") };
+            let address = parse_section_address(value, lld).map_err(|error| error.given_by(given()));
+            state.elf_layout.set_short_section_start(section, address, lld)?;
         }
         s if s.starts_with("--spare-dynamic-tags=") => {
             let value = &s["--spare-dynamic-tags=".len()..];

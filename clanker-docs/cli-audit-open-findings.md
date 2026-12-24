@@ -117,7 +117,6 @@ not only a fix.
   dylib is not.
 - lld-link `/time`, `/summary`, `/verbose`, ld.lld `--verbose` and some
   `--help`/`--version` combinations differ in wording or stream.
-- ld.lld's `--symbol-ordering-file` warning lacks the file name.
 - BTI and GCS report messages are worded differently from LLD.
 - GNU `-V` lists no emulations, `-t` does not list implicit scripts such as
   `libc.so`, and `--print-sysroot` ignores a later `--sysroot`.

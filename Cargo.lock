@@ -2693,6 +2693,7 @@ dependencies = [
  "bald-relink-artifact",
  "bald-section-hints",
  "bald-timing",
+ "memchr",
 ]
 
 [[package]]
