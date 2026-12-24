@@ -1094,10 +1094,10 @@ modules = { MergeEqual = ["same_sound", "group_equal_sound"] }
 
 [layout-bin-merge-finish]
 uses = ["layout-bin-merge-dedup"]
-roots = ["crate::lay_shards", "crate::rebase"]
+roots = ["crate::lay_shards", "crate::place_name", "crate::rebase"]
 include = ["bald_arithmetic::_"]
 cases = "ShardRegionsCases"
-modules = { Straight = [], ShardRegions = ["lay_shards_sound", "laid_apart", "rebase_ends"], MergeStageGrouped = ["grouped_pool", "grouped_computed"], MergeStageSections = ["pool_room", "section_computed"] }
+modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends", "laid_apart", "rebase_ends"], MergeStageGrouped = ["grouped_pool", "grouped_computed"], MergeStageSections = ["pool_room", "section_computed"] }
 
 [resolve-load-order]
 roots = ["crate::ranks"]

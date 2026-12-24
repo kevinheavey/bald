@@ -143,6 +143,36 @@ theorem lay_shards_sound {shards : Std.Usize} (first : Std.U64) (regions : Array
           dsimp only at pq
           omega
 
+/-- A name's shards behind the other contents of their output section, or before them if the section would pass 4 GiB. -/
+theorem place_name_ends {shards : Std.Usize} (ordinary : Std.U64) (regions : Array Region shards)
+    (pow : ∀ r ∈ regions.val, ∃ k, max r.2.val 1 = 2^k) (room : ordinary.val + need regions.val 0 < 2^63) :
+    Ends (place_name ordinary regions) fun o => ∀ bases size behind, o = some (bases,size,behind) →
+      size.val < 2^32 ∧ Laid regions.val (if behind then 0 else ordinary.val) bases.val shards.val size.val := by
+  have top : (UScalar.cast .U64 core.num.U32.MAX : Std.U64).val = 2^32 - 1 := by decide
+  have zero : (0#u64 : Std.U64).val = 0 := rfl
+  unfold place_name
+  refine Ends.step (lay_shards_sound ordinary regions pow room) fun x laid => ?_
+  obtain ⟨bases1,size1⟩ := x
+  simp only [lift,bind_ok,uncurry]
+  split
+  · rename_i small
+    rw [UScalar.le_equiv,top] at small
+    refine Ends.ret fun bases size behind eq => ?_
+    cases eq
+    exact ⟨by omega,laid⟩
+  split
+  · exact Ends.ret fun _ _ _ eq => by cases eq
+  refine Ends.step (lay_shards_sound 0#u64 regions pow (by omega)) fun x laid => ?_
+  obtain ⟨bases2,size2⟩ := x
+  dsimp only [uncurry] at laid ⊢
+  split
+  · rename_i small
+    rw [UScalar.le_equiv,top] at small
+    refine Ends.ret fun bases size behind eq => ?_
+    cases eq
+    exact ⟨by omega,laid⟩
+  · exact Ends.ret fun _ _ _ eq => by cases eq
+
 def at_ {α : Type} (value : α → Nat) (l : List α) (s : Nat) : Nat := (l[s]?.map value).getD 0
 
 /-- So two rows of different shards do not overlap (`rows_apart`). -/
@@ -182,5 +212,6 @@ theorem rebase_ends {shards : Std.Usize} (row : bald_layout_merge_types.MergeFra
 
 #print axioms rebase_ends
 #print axioms lay_shards_sound
+#print axioms place_name_ends
 #print axioms laid_apart
 end bald_layout_bin_merge_finish

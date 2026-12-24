@@ -393,6 +393,7 @@ ScanPrefix	reloc-scan-x86-64	reloc-scan:src/lib.rs	(x32 || off >= 4 && sec[off -
 ScanCut	reloc-scan-x86-64	reloc-scan:src/lib.rs	if sec[off + 4] == 0xe8 && off + 9 <= sec.len()	if sec[off + 4] == 0xe8 && off + 8 <= sec.len()	some false	some true	ScanLocal	tlsld_exact
 ScanAdd	reloc-scan-x86-64	x86-got-relax:src/lib.rs	p2 & 0xf3 != 0x10	p2 & 0xe3 != 0x00	[some true, some false]	[some true, some true]	ScanEvex	evex_exact
 RowRebased	layout-bin-merge-finish	src/lib.rs	row.out_off += bases[usize::from(row.shard)];	row.out_off += bases[0];	some 207	some 107	ShardRegions	rebase_ends
+NamePlaced	layout-bin-merge-finish	src/lib.rs	lay_shards(0, regions)	lay_shards(ordinary, regions)	some (some ([0, 8], 11, true))	some none	ShardRegions	place_name_ends
 RegionsLaid	layout-bin-merge-finish	src/lib.rs	size = bases[shard] + length;	size += length;	some ([10, 0, 16, 19], 26)	some ([10, 0, 16, 18], 25)	ShardRegions	lay_shards_sound
 EqualGroups	layout-bin-merge-equal	src/lib.rs	if representative.index() == index {	if representative.index() != index {	some ([0, 1, 0, 1], [0, 1, 0, 1], [0, 1])	some ([0, 1, 0, 1], [0, 0, 0, 0], [2, 3])	MergeEqual	group_equal_sound
 PartsCut	layout-bin-merge-dedup	layout-bin-merge-parts:src/lib.rs	|nul| start + part + nul + 1);	|nul| start + part + nul);	some [(0, 5), (5, 7)]	some [(0, 4), (4, 6), (6, 7)]	MergeParts	cut_sound

@@ -9,6 +9,12 @@ def RegionsLaid : Option (List Nat × Nat) :=
   | .ok (bases,stop) => some (bases.val.map fun x : Std.U64 => x.val,stop.val)
   | _ => none
 
+/-- Two shards in a section with 4 GiB of other contents. -/
+def NamePlaced : Option (Option (List Nat × Nat × Bool)) :=
+  match (place_name 4294967296#u64 (Array.make 2#usize [(5#u64,1#u64),(3#u64,8#u64)])).match with
+  | .ok r => some (r.map fun p : Array Std.U64 2#usize × Std.U64 × Bool => (p.1.val.map fun x : Std.U64 => x.val,p.2.1.val,p.2.2))
+  | _ => none
+
 /-- A row of the second shard. -/
 def RowRebased : Option Nat :=
   match (rebase ⟨0#u32,7#u32,3#u32,true,1#u8⟩ (Array.make 2#usize [100#u32,200#u32])).match with

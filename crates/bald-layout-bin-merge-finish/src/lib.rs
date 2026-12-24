@@ -43,6 +43,22 @@ fn lay_shards<const SHARDS: usize>(mut size: u64, regions: [(u64, u64); SHARDS])
     (bases, size)
 }
 
+/// The place of a name's shards in an output section with `ordinary` bytes of
+/// other contents, the size with them, and whether the others go behind them.
+/// `None` past 4 GiB. Fragment offsets have 32 bits, but others may have any size.
+#[inline]
+fn place_name<const SHARDS: usize>(ordinary: u64, regions: [(u64, u64); SHARDS]) -> Option<([u64; SHARDS], u64, bool)> {
+    let (bases, size) = lay_shards(ordinary, regions);
+    if size <= u32::MAX as u64 {
+        return Some((bases, size, false));
+    }
+    if ordinary == 0 {
+        return None;
+    }
+    let (bases, size) = lay_shards(0, regions);
+    if size <= u32::MAX as u64 { Some((bases, size, true)) } else { None }
+}
+
 /// Move a shard's fragment to the place of the shard.
 #[inline(always)]
 fn rebase<const SHARDS: usize>(row: &mut MergeFrag, bases: &[u32; SHARDS]) {
@@ -167,18 +183,16 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         let regions = std::array::from_fn(|sh| (shards[sh].sizes[name.index()], shards[sh].aligns[name.index()]));
         let osec = &mut outsecs.secs[osec_i];
         let ordinary = osec.size;
-        (shard_base[name.index()], osec.size) = lay_shards(ordinary, regions);
-        if osec.size > u32::MAX as u64 && ordinary != 0 {
-            // Fragment offsets have 32 bits: the other contents, which may
-            // have any size, go behind the merged ones.
-            (shard_base[name.index()], osec.size) = lay_shards(0, regions);
-            behind.push((OutputSectionId::from_usize_unchecked(osec_i), ordinary, osec.align));
-        }
-        if osec.size > u32::MAX as u64 {
+        let Some((bases, size, others_behind)) = place_name(ordinary, regions) else {
             return Err(bald_error::unsupported(format!(
                 "merged output section {} is larger than 4 GiB",
-                String::from_utf8_lossy(&outsecs.secs[osec_i].name)
+                String::from_utf8_lossy(&osec.name)
             )));
+        };
+        shard_base[name.index()] = bases;
+        osec.size = size;
+        if others_behind {
+            behind.push((OutputSectionId::from_usize_unchecked(osec_i), ordinary, osec.align));
         }
     }
 
@@ -260,12 +274,22 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
 
 #[cfg(test)]
 mod tests {
-    use super::lay_shards;
+    use super::{lay_shards, place_name};
 
     #[test]
     fn regions_follow_each_other_and_empty_ones_take_no_room() {
         let regions = [(5, 1), (0, 64), (3, 8), (7, 0)];
         assert_eq!(lay_shards(10, regions), ([10, 0, 16, 19], 26));
         assert_eq!(lay_shards(10, [(0, 16); 3]), ([0; 3], 10));
+    }
+
+    #[test]
+    fn other_contents_go_behind_shards_that_would_pass_4_gib() {
+        let four_gib = 1 << 32;
+        assert_eq!(place_name(10, [(5, 1), (3, 8)]), Some(([10, 16], 19, false)));
+        assert_eq!(place_name(four_gib, [(5, 1), (3, 8)]), Some(([0, 8], 11, true)));
+        assert_eq!(place_name(four_gib - 1, [(0, 1)]), Some(([0], four_gib - 1, false)));
+        assert_eq!(place_name(0, [(four_gib, 1)]), None);
+        assert_eq!(place_name(7, [(four_gib, 1)]), None);
     }
 }
