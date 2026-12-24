@@ -163,4 +163,12 @@ def final (word : Slice Std.U8) (r : Std.U32) : Option Nat :=
 def ForeignToc := final (Array.make 4#usize [46#u8,116#u8,111#u8,99#u8]).to_slice 34#u32
 def EagerSlots := final (Array.make 5#usize [46#u8,105#u8,103#u8,111#u8,116#u8]).to_slice 37#u32
 
+/-- An empty `.bss` comes before the one that GNU ld pads. -/
+def PadEmpty : Option (Option Nat) :=
+  let bss (size : Std.U64) : bald_layout_merge_types.OutputSection := { «section» 3#u64 size 8#u64 true with
+    «name» := (Array.make 4#usize [46#u8,98#u8,115#u8,115#u8]).to_slice }
+  match (plain.padded_bss (.from [text,bss 0#u64,bss 20#u64] (by scalar_tac)) 8#u64).match with
+  | .ok r => some (r.map (·.val))
+  | _ => none
+
 end SectionStepCases
