@@ -715,7 +715,7 @@ fn sysroot_expands_marked_library_paths_independent_of_option_order() {
         vec![
             PathBuf::from("/sdk/usr/lib"),
             PathBuf::from("/sdk/lib64"),
-            PathBuf::from("/sdk/opt/lib"),
+            PathBuf::from("${SYSROOT}/opt/lib"),
             PathBuf::from("/not/sysrooted"),
         ]
     );

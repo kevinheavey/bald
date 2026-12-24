@@ -76,7 +76,7 @@ pub fn native_path(bytes: &[u8]) -> Result<PathBuf, String> {
 /// Splitting at ASCII syntax preserves the host's path encoding.
 pub fn sysroot_rest(input: &Path) -> Option<Cow<'_, Path>> {
     let bytes = input.as_os_str().as_encoded_bytes();
-    let prefix = ["=", "${SYSROOT}", "$SYSROOT"].into_iter().find(|prefix| bytes.starts_with(prefix.as_bytes()))?;
+    let prefix = ["=", "$SYSROOT"].into_iter().find(|prefix| bytes.starts_with(prefix.as_bytes()))?;
     #[cfg(unix)]
     return Some(Cow::Borrowed(Path::new(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&bytes[prefix.len()..]))));
     #[cfg(windows)]
@@ -129,6 +129,17 @@ pub fn gnu_script_parent(script: &Path) -> Cow<'_, Path> {
     if parent.as_os_str().is_empty() { Cow::Borrowed(Path::new(".")) } else { parent }
 }
 
+/// `path` below `root`, spelled as the reference linkers do: they put the bytes together, so `root/` and `/a.o`
+/// give `root//a.o`, and `root` and `a.o` give `roota.o`. The root `/` adds nothing.
+pub fn below_sysroot(root: &Path, path: &Path) -> PathBuf {
+    if root.as_os_str() == "/" {
+        return path.to_path_buf();
+    }
+    let mut joined = root.as_os_str().to_os_string();
+    joined.push(path);
+    joined.into()
+}
+
 /// Preserve the sysroot's logical namespace until the filesystem open. Absolute
 /// names in a script physically inside that root inherit it, including symlinks.
 pub fn sysroot_input_path(
@@ -141,14 +152,13 @@ pub fn sysroot_input_path(
     if let Some(rest) = sysroot_rest(input) {
         // Without a sysroot (or with `/`, which GNU ld trims to none) the
         // marker is dropped: `=a.o` is `a.o`, `=/usr/lib/a.o` is `/usr/lib/a.o`.
-        let Some(root) = root.filter(|root| *root != Path::new("/")) else { return rest.to_path_buf() };
-        return root.join(rest.strip_prefix("/").unwrap_or(&rest));
+        return root.map_or_else(|| rest.to_path_buf(), |root| below_sysroot(root, &rest));
     }
     if input.is_absolute()
         && let Some(root) = root
         && *inside.get_or_init(|| script_is_in_sysroot(root, chroot, script, lld))
     {
-        return root.join(input.strip_prefix("/").unwrap_or(input));
+        return below_sysroot(root, input);
     }
     input.to_path_buf()
 }

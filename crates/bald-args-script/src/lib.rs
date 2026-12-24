@@ -878,7 +878,7 @@ fn set_address_overrides(
 pub fn expand_sysroot_inputs(inputs: &mut [Input<'_>], sysroot: Option<&Path>) {
     for input in inputs {
         if let InputKind::File(path) = &mut input.kind
-            && (path.starts_with('=') || path.starts_with("$SYSROOT") || path.starts_with("${SYSROOT}"))
+            && (path.starts_with('=') || path.starts_with("$SYSROOT"))
         {
             let value = bald_args_values::expand_sysroot_path(Path::new(path.as_ref()), sysroot);
             *path = value.to_string_lossy().into_owned().into();

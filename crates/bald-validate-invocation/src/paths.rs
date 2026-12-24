@@ -46,7 +46,7 @@ impl Paths<'_> {
     pub fn expand(self, word: &str, directory: bool) -> PathBuf {
         let root = self.sysroot.unwrap_or("");
         if self.gnu {
-            for marker in ["=", "$SYSROOT", "${SYSROOT}"] {
+            for marker in ["=", "$SYSROOT"] {
                 if let Some(tail) = word.strip_prefix(marker) {
                     let root = if root == "/" { "" } else { root };
                     return PathBuf::from(format!("{root}{tail}"));

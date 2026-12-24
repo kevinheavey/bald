@@ -183,7 +183,7 @@ fn driver_controls_sysroot_markers_and_relative_suffixes() {
         let link = lookups(cwd, &argv, |_| Ok(vec![])).unwrap();
         assert_eq!(link.driver, driver);
         let expected = if driver == Driver::Gnu {
-            ["/sdkdir", "/sdk/usr/lib", "/sdk/lib", "/sdk/lib64", "/abs"]
+            ["/sdkdir", "/sdk/usr/lib", "/sdk/lib", "/work/${SYSROOT}/lib64", "/abs"]
         } else {
             ["/sdk/dir", "/sdk/usr/lib", "/work/$SYSROOT/lib", "/work/${SYSROOT}/lib64", "/abs"]
         };

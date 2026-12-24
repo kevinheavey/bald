@@ -37,7 +37,7 @@ fn unpaired_surrogates_survive() {
     let script = path("", &name);
     let parent = bald_script_text::script_parent(Path::new(&script));
     assert_eq!(parent.as_os_str().encode_wide().collect::<Vec<_>>(), name[..2]);
-    for prefix in ["=", "$SYSROOT", "${SYSROOT}"] {
+    for prefix in ["=", "$SYSROOT"] {
         let input = path(prefix, &name);
         let rest = bald_script_text::sysroot_rest(Path::new(&input)).unwrap();
         assert_eq!(rest.as_os_str().encode_wide().collect::<Vec<_>>(), name);
@@ -49,7 +49,7 @@ fn unpaired_surrogates_survive() {
 fn native_path_bytes_and_punctuation_survive() {
     let script = Path::new(OsStr::from_bytes(b"/\xff/./dir/file.ld"));
     assert_eq!(bald_script_text::script_parent(script).as_os_str().as_bytes(), b"/\xff/./dir");
-    for prefix in ["=", "$SYSROOT", "${SYSROOT}"] {
+    for prefix in ["=", "$SYSROOT"] {
         let bytes = [prefix.as_bytes(), b"//\xfe/file"].concat();
         let tail = bald_script_text::sysroot_rest(Path::new(OsStr::from_bytes(&bytes))).unwrap();
         assert_eq!(tail.as_os_str().as_bytes(), b"//\xfe/file");

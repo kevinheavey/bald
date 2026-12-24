@@ -781,7 +781,8 @@ fn expand_input_script<'link>(
                 Some(script) => script.resolve(&entry.path),
                 None => main_script.resolve(&entry.path),
             };
-            let (resolved, searched) = if direct.is_absolute() {
+            // A rooted name is not searched for either, also if `--sysroot` is relative.
+            let (resolved, searched) = if direct.is_absolute() || entry.path.is_absolute() {
                 (probe(context.input, direct).unwrap_or_else(|path| path), false)
             } else {
                 let parent = if let Some(script) = included {
