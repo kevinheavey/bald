@@ -363,9 +363,9 @@ functions of Bald have a theorem, for any input:
 
 What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-catalog). The rest of `ParseClaim`:
 
-* `relocations` is open. `parse_impl` in `bald-input-relocations` has a form that Aeneas translates at `lean-fixes` commit
-  `d4d10135`, but not at the pin, which refuses closures that return borrows. The arena fills the table of tables
-  (`LinkStorage::try_fill`), and `lazy_tables` finds the tables again that a consumer decodes later. What each table holds is proved for CREL
+* `relocations` is open. Aeneas rejects `parse_impl` in `bald-input-relocations`: it stores borrows in growing
+  buffers. A form without them (a17b79cc15) translates at `lean-fixes` commit `d4d10135`, but
+  took 0.10% to 0.69% more instructions, so the fork has to learn this one instead. What each table holds is proved for CREL
   ([rows](../verification/aeneas/CrelRows.lean) and [compact rows](../verification/aeneas/CrelCompact.lean)).
   RELA rows are a cast, like the symbol table. A CREL table without addends still needs `decoded::addends`
   against `implicitWord`.
