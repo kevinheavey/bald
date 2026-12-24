@@ -128,6 +128,28 @@ impl DirectiveOption {
     }
 }
 
+/// The name and alignment of an `/ALIGNCOMM` value. LLD reads the base-two
+/// logarithm as a C int in any of LLVM's radixes and shifts an int by it, as
+/// x86 does: one that leaves no positive alignment has no effect.
+pub fn common_alignment(value: &[u8]) -> Option<(&[u8], u64)> {
+    let comma = value.iter().rposition(|&byte| byte == b',')?;
+    let name = &value[..comma];
+    let name = name.strip_prefix(b"\"").and_then(|name| name.strip_suffix(b"\"")).unwrap_or(name);
+    let log2 = bald_args_spelling::numbers::llvm_signed::<0>(std::str::from_utf8(&value[comma + 1..]).ok()?)?;
+    let align = 1i32.wrapping_shl(i32::try_from(log2).ok()? as u32).max(1) as u64;
+    (!name.is_empty()).then_some((name, align))
+}
+
+/// Whether GNU ld, which skips a directive it cannot parse, takes this
+/// `-aligncomm` value.
+pub fn gnu_common_alignment(value: &[u8]) -> bool {
+    value.iter().rposition(|&byte| byte == b',').is_some_and(|comma| {
+        let log2 = std::str::from_utf8(value[comma + 1..].trim_ascii()).unwrap_or_default();
+        let (number, rest) = bald_args_spelling::numbers::strtoul(log2);
+        !value[..comma].trim_ascii().is_empty() && number.is_some() && rest.is_empty()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::DirectiveOption;
@@ -139,5 +161,26 @@ mod tests {
         assert_eq!(mask, DirectiveOption::ExcludeSymbols.mask() | DirectiveOption::DefaultLib.mask() | 1 << 31);
         assert_eq!(mask & DirectiveOption::Include.mask(), 0);
         assert_eq!(DirectiveOption::mask_of([]), 0);
+    }
+
+    #[test]
+    fn common_alignments_read_the_logarithm_as_llvm_does() {
+        for (value, align) in
+            [("5", 32), ("0X5", 32), ("0b11", 8), ("0o5", 32), ("05", 32), ("0", 1), ("40", 256), ("-1", 1)]
+        {
+            assert_eq!(
+                super::common_alignment(format!("\"x\",{value}").as_bytes()),
+                Some((&b"x"[..], align)),
+                "{value}"
+            );
+        }
+        for value in ["", "x", "x,", ",5", "x,y", "x,08", "x,+5", "x, 5", "x,99999999999"] {
+            assert_eq!(super::common_alignment(value.as_bytes()), None, "{value}");
+        }
+        assert!(
+            super::gnu_common_alignment(b"x, 5")
+                && !super::gnu_common_alignment(b"x")
+                && !super::gnu_common_alignment(b"x,y")
+        );
     }
 }

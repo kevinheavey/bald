@@ -399,7 +399,11 @@ pub fn common_alignments<'a>(objects: &'a [CoffObject<'a>]) -> Result<FxHashMap<
     let mut alignments = FxHashMap::default();
     for object in objects {
         for value in object.directive_values(bald_coff_directive_option::DirectiveOption::AlignComm) {
-            let parsed = common_alignment(value);
+            let parsed = bald_coff_directive_option::common_alignment(value);
+            // GNU ld warned of what it cannot parse; lld-link refused it.
+            if parsed.is_none() && !bald_coff_directive_option::gnu_common_alignment(value) {
+                continue;
+            }
             let Some((name, align)) = parsed else {
                 bail!("{}: invalid /ALIGNCOMM value `{}`", object.name, String::from_utf8_lossy(value));
             };
@@ -424,16 +428,6 @@ fn output_section<'a, const HAS_RAW: bool>(
     sections.outsecs.push(OutSec::unplaced(name, data | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE, align, 0, HAS_RAW));
     sections.out_index.insert(name, index);
     index
-}
-
-/// The same exact directive policy is used by scoped incremental proofs.
-pub fn common_alignment(value: &[u8]) -> Option<(&[u8], u64)> {
-    value.iter().rposition(|&byte| byte == b',').and_then(|comma| {
-        let name = &value[..comma];
-        let name = name.strip_prefix(b"\"").and_then(|name| name.strip_suffix(b"\"")).unwrap_or(name);
-        let log2: u32 = std::str::from_utf8(&value[comma + 1..]).ok()?.parse().ok()?;
-        (!name.is_empty() && log2 < 32).then(|| (name, 1u64 << log2))
-    })
 }
 
 /// A loaded import member defines both X and its __imp_X address slot.

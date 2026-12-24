@@ -97,7 +97,7 @@ fn drectve_options_with_a_missing_or_superfluous_value_are_errors() {
 #[test]
 fn drectve_common_alignments_are_checked_without_commons() {
     let Some(t) = P::with_tools() else { return };
-    for (index, value) in ["", "x", "x,", "x,y"].into_iter().enumerate() {
+    for (index, value) in ["", "x", "x,", "x,y", "x,08", "x,+5", ",5"].into_iter().enumerate() {
         let object = format!("{index}.obj");
         msvc(&t, &object, &directives(&format!("/aligncomm:{value}")));
         for command in both(&t, Flavor::LldLink) {
@@ -105,6 +105,23 @@ fn drectve_common_alignments_are_checked_without_commons() {
             assert!(!result.status.success(), "{value}");
             assert!(text.contains(&format!("/aligncomm: invalid argument: {value}")), "{value}: {text}");
         }
+    }
+    // LLVM's radixes and a negative or large logarithm link, with a common or not.
+    for (index, value) in ["0X5", "0b11", "0o5", "-1", "40"].into_iter().enumerate() {
+        for common in ["", ".comm here,4,2\n"] {
+            let object = format!("radix{index}.obj");
+            msvc(&t, &object, &(directives(&format!("/aligncomm:here,{value}")) + common));
+            for command in both(&t, Flavor::LldLink) {
+                let (result, text) = output(&t, command, &[&MSVC[..], &[&object]].concat());
+                assert!(result.status.success(), "{value}: {text}");
+            }
+        }
+    }
+    // GNU ld warns of one it cannot parse, and links the common.
+    mingw(&t, "unparsed.o", &(directives("-aligncomm:here") + ".comm here,4,2\n"));
+    for command in both_gnu(&t) {
+        let (result, text) = output(&t, command, &[&MINGW[..], &["unparsed.o"]].concat());
+        assert!(result.status.success() && text.contains("unrecognized"), "{text}");
     }
     let source = directives("-aligncomm:\"here\",4 -aligncomm:\"gone\",4") + ".comm here,4,2\n";
     msvc(&t, "gone.obj", &source);

@@ -1248,6 +1248,9 @@ dependencies = [
 [[package]]
 name = "bald-coff-directive-option"
 version = "2.0.0"
+dependencies = [
+ "bald-args-spelling",
+]
 
 [[package]]
 name = "bald-coff-directive-sources"

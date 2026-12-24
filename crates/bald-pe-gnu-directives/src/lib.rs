@@ -69,11 +69,7 @@ fn accepted(object: &str, key: &[u8], value: &[u8]) -> bool {
         }
         b"stack" => parses(b"STACKSIZE "),
         b"heap" => parses(b"HEAPSIZE "),
-        b"aligncomm" => value.iter().rposition(|&byte| byte == b',').is_some_and(|comma| {
-            let log2 = std::str::from_utf8(value[comma + 1..].trim_ascii()).unwrap_or_default();
-            let (number, rest) = bald_args_spelling::numbers::strtoul(log2);
-            !value[..comma].trim_ascii().is_empty() && number.is_some() && rest.is_empty()
-        }),
+        b"aligncomm" => bald_coff_directive_option::gnu_common_alignment(value),
         b"exclude-symbols" => {
             !value.is_empty()
                 && !value.starts_with(b",")
