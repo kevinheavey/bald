@@ -4070,6 +4070,7 @@ dependencies = [
  "bald-elf-replace-tls",
  "bald-elf-replace-weak",
  "bald-elf-replace-winners",
+ "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-input-fingerprint",
  "bald-input-name",

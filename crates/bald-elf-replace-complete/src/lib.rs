@@ -577,6 +577,9 @@ pub fn transitions<'s>(
         }
         let named: FxHashSet<&[u8]> = par.iter(&symbols).filter_map(has).collect();
         unbound.retain(|name| !named.contains(name));
+        if let Some(name) = unbound.iter().filter(|name| bald_elf_reserved_symbols::may_define(name)).min() {
+            return Err(format!("the link may define {}, and a weak reference to it is new", lossy(name)));
+        }
         if !unbound.is_empty() && bald_elf_replace_weak::published(par, image, table, &symbols, changed, &unbound)? {
             let weak = |name: &[u8]| NewImport {
                 name: name.to_vec(),
