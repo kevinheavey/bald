@@ -17,6 +17,12 @@ fn gnu_dropped_as_needed_undefined_lists_every_symbol() {
         "lib",
         ".globl lx, z\n.type lx,@function\n.type z,@function\nlx: ret\nz: ret\n.section .note.GNU-stack,\"\",@progbits\n",
     );
+    // Repeated references interleave, also with those of a second object.
+    assemble(
+        "a",
+        ".globl _start\n_start:\n.rept 4\ncall z@PLT\ncall lx@PLT\n.endr\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    assemble("b", ".globl f\nf:\n.rept 4\ncall lx@PLT\n.endr\n.section .note.GNU-stack,\"\",@progbits\n");
     assemble("m", ".globl _start\n_start: call lx@PLT\ncall z@PLT\n.section .note.GNU-stack,\"\",@progbits\n");
     let link = |args: &[&str]| {
         uncached_in(bald_bfd_executable(), &dir).args(["-flavor", "ld.bfd"]).args(args).output().unwrap()
@@ -29,4 +35,9 @@ fn gnu_dropped_as_needed_undefined_lists_every_symbol() {
     let out = link(&["--as-needed", "./lib.so", "m.o", "--warn-unresolved-symbols", "-o", "out"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("`lx'") && stderr.contains("`z'"), "{stderr}");
+    let out = link(&["--as-needed", "./lib.so", "a.o", "b.o", "-o", "out"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let names: Vec<_> = stderr.split('`').skip(1).filter_map(|rest| rest.split('\'').next()).collect();
+    assert_eq!(names, ["_start", "z", "lx", "z", "lx", "z", "lx", "z", "lx", "f", "lx", "lx"], "{stderr}");
+    assert!(stderr.contains("more undefined references to `lx' follow"), "{stderr}");
 }

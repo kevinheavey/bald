@@ -219,3 +219,36 @@ pub fn references(
     }
     Ok(sites)
 }
+
+/// Where allocated sections refer to undefined symbols with one of the
+/// `names`: `(file, section, offset)` of the first `limit` places of each.
+#[cold]
+pub fn named(files: &[FileRef<'_>], names: &[&[u8]], limit: usize) -> Vec<Vec<(usize, usize, u64)>> {
+    let places: FxHashMap<&[u8], usize> = names.iter().enumerate().map(|(at, &name)| (name, at)).collect();
+    let mut sites = vec![Vec::new(); names.len()];
+    for (index, file) in files.iter().enumerate() {
+        // By symbol index, in order.
+        let wanted: Vec<(usize, usize)> = (file.symbols.iter().enumerate().skip(file.first_global))
+            .filter(|(_, symbol)| symbol.is_undef())
+            .filter_map(|(at, symbol)| Some((at, *places.get(file.sym_name(symbol))?)))
+            .collect();
+        if wanted.is_empty() {
+            continue;
+        }
+        for (section, header) in file.sections.iter().enumerate() {
+            if header.sh_flags & bald_elf_types::SHF_ALLOC == 0 {
+                continue;
+            }
+            let Ok(relas) = file.relas_for(section) else { continue };
+            for rela in relas {
+                if let Ok(at) = wanted.binary_search_by_key(&(rela.sym() as usize), |&(at, _)| at) {
+                    let sites = &mut sites[wanted[at].1];
+                    if sites.len() < limit {
+                        sites.push((index, section, rela.r_offset));
+                    }
+                }
+            }
+        }
+    }
+    sites
+}
