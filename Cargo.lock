@@ -421,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-diagnostics"
-version = "7.1.0"
+version = "7.2.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -1935,7 +1935,7 @@ dependencies = [
 
 [[package]]
 name = "bald-driver-options"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "bald-args-spelling",
  "bald-driver-option-bounds",
@@ -8289,7 +8289,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-core"
-version = "19.0.0"
+version = "19.1.0"
 dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
@@ -11297,7 +11297,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-policy"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "anyhow",
  "bald-lto-request",
@@ -12758,7 +12758,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-gone"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-macho-incr-state",
  "rustc-hash",
@@ -13120,7 +13120,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-state"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -20246,7 +20246,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-locations"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",

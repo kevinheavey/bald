@@ -67,7 +67,7 @@ bald-args-build-id = { path = "crates/bald-args-build-id", version = "25.1.0" }
 bald-args-common = { path = "crates/bald-args-common", version = "3.0.0" }
 bald-args-defsym-lex = { path = "crates/bald-args-defsym-lex", version = "13.0.0" }
 bald-args-defsym-order = { path = "crates/bald-args-defsym-order", version = "35.0.0" }
-bald-args-diagnostics = { path = "crates/bald-args-diagnostics", version = "7.1.0" }
+bald-args-diagnostics = { path = "crates/bald-args-diagnostics", version = "7.2.0" }
 bald-args-output-mode = { path = "crates/bald-args-output-mode", version = "24.0.0" }
 bald-args-elf = { path = "crates/bald-args-elf", version = "25.0.0" }
 bald-args-elf-formats = { path = "crates/bald-args-elf-formats", version = "2.0.0" }
@@ -188,7 +188,7 @@ bald-ctf-write = { path = "crates/bald-ctf-write", version = "1.0.0" }
 bald-debug-compress = { path = "crates/bald-debug-compress", version = "12.0.0" }
 bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.0.0" }
 bald-demangle = { path = "crates/bald-demangle", version = "1.0.0" }
-bald-driver-options = { path = "crates/bald-driver-options", version = "5.1.0" }
+bald-driver-options = { path = "crates/bald-driver-options", version = "5.2.0" }
 bald-driver-option-bounds = { path = "crates/bald-driver-option-bounds", version = "2.0.0" }
 bald-driver-options-trie = { path = "crates/bald-driver-options-trie", version = "2.0.0" }
 bald-driver-reports = { path = "crates/bald-driver-reports", version = "8.0.0" }
@@ -578,7 +578,7 @@ bald-layout-bin-constructors = { path = "crates/bald-layout-bin-constructors", v
 bald-layout-bin-core = { path = "crates/bald-layout-bin-core", version = "2.0.0" }
 bald-layout-bin-hinted = { path = "crates/bald-layout-bin-hinted", version = "8.0.0" }
 bald-layout-bin-hosted = { path = "crates/bald-layout-bin-hosted", version = "2.0.0" }
-bald-layout-bin-merge-core = { path = "crates/bald-layout-bin-merge-core", version = "19.0.0" }
+bald-layout-bin-merge-core = { path = "crates/bald-layout-bin-merge-core", version = "19.1.0" }
 bald-layout-bin-merge-dedup = { path = "crates/bald-layout-bin-merge-dedup", version = "2.0.0" }
 bald-layout-bin-merge-equal = { path = "crates/bald-layout-bin-merge-equal", version = "2.0.0" }
 bald-layout-bin-merge-finish = { path = "crates/bald-layout-bin-merge-finish", version = "2.0.0" }
@@ -728,7 +728,7 @@ bald-llvm-lto-bridge = { path = "crates/bald-llvm-lto-bridge", version = "10.1.0
 bald-llvm-lto-capi = { path = "crates/bald-llvm-lto-capi", version = "8.0.0" }
 bald-llvm-lto-core = { path = "crates/bald-llvm-lto-core", version = "8.0.0" }
 bald-llvm-lto-output = { path = "crates/bald-llvm-lto-output", version = "5.1.0" }
-bald-llvm-lto-policy = { path = "crates/bald-llvm-lto-policy", version = "7.0.0" }
+bald-llvm-lto-policy = { path = "crates/bald-llvm-lto-policy", version = "7.1.0" }
 bald-llvm-lto-types = { path = "crates/bald-llvm-lto-types", version = "4.0.0" }
 bald-llvm-string-set = { path = "crates/bald-llvm-string-set", version = "1.0.0" }
 bald-llvm-wasm-metadata = { path = "crates/bald-llvm-wasm-metadata", version = "8.0.0" }
@@ -842,8 +842,8 @@ bald-macho-incr-sign = { path = "crates/bald-macho-incr-sign", version = "2.0.0"
 bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "2.0.0" }
 bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.1.0" }
 bald-macho-incr-stale = { path = "crates/bald-macho-incr-stale", version = "7.0.0" }
-bald-macho-incr-gone = { path = "crates/bald-macho-incr-gone", version = "6.0.0" }
-bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "13.0.0" }
+bald-macho-incr-gone = { path = "crates/bald-macho-incr-gone", version = "7.0.0" }
+bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "14.0.0" }
 bald-macho-incr-weak-stubs = { path = "crates/bald-macho-incr-weak-stubs", version = "4.0.0" }
 bald-macho-incr-tables = { path = "crates/bald-macho-incr-tables", version = "2.0.0" }
 bald-macho-incr-thunks = { path = "crates/bald-macho-incr-thunks", version = "3.0.0" }
@@ -1541,7 +1541,7 @@ bald-resolve-extract-onepass = { path = "crates/bald-resolve-extract-onepass", v
 bald-resolve-extract-pipeline = { path = "crates/bald-resolve-extract-pipeline", version = "3.0.0" }
 bald-elf-gc-report = { path = "crates/bald-elf-gc-report", version = "26.0.0" }
 bald-library-script = { path = "crates/bald-library-script", version = "1.0.0" }
-bald-pe-locations = { path = "crates/bald-pe-locations", version = "1.0.0" }
+bald-pe-locations = { path = "crates/bald-pe-locations", version = "2.0.0" }
 bald-version-codes = { path = "crates/bald-version-codes", version = "20.0.0" }
 bald-version-script-quoted = { path = "crates/bald-version-script-quoted", version = "2.0.0" }
 bald-version-script-scope = { path = "crates/bald-version-script-scope", version = "1.0.0" }
