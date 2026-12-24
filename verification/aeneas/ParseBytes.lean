@@ -228,7 +228,7 @@ theorem u32_ok {N : Std.Usize} {d p} {r : bald_binary_read.FixedRecord N} (at_ :
   obtain ⟨le,eq⟩ := four_ok at_ four
   rw [LinkFields.number_unsigned _ _ _ (by have := at_.1; omega),Stub.word32,eq]
 
-private theorem eight_ok {N : Std.Usize} {d p} {r : bald_binary_read.FixedRecord N} (at_ : At d p r) {k a}
+theorem eight_ok {N : Std.Usize} {d p} {r : bald_binary_read.FixedRecord N} (at_ : At d p r) {k a}
     (h : bald_binary_read.FixedRecord.array8 k r = ok a) : k.val+8 ≤ N.val ∧ a.val = field d.val (p+k.val) 8 := by
   unfold bald_binary_read.FixedRecord.array8 at h
   obtain ⟨a0,h0,h⟩ := bind_ok.mp h
