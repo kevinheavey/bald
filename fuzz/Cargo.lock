@@ -1615,7 +1615,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-archive-units"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-par",
@@ -2392,7 +2392,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-io"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-cache-output-identity",
@@ -2434,7 +2434,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-merge-scan"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-input-cache-format",
 ]
@@ -3203,7 +3203,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-window-proof"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -3213,7 +3213,7 @@ dependencies = [
 
 [[package]]
 name = "bald-iplt-table"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-got-key",
  "bald-id",
