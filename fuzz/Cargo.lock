@@ -4535,7 +4535,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-parallel"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

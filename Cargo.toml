@@ -845,7 +845,7 @@ bald-macho-incr-objc = { path = "crates/bald-macho-incr-objc", version = "2.0.0"
 bald-macho-incr-place = { path = "crates/bald-macho-incr-place", version = "3.0.0" }
 bald-macho-incr-lto-roots = { path = "crates/bald-macho-incr-lto-roots", version = "3.0.0" }
 bald-macho-incr-pull = { path = "crates/bald-macho-incr-pull", version = "5.0.0" }
-bald-macho-incr-record = { path = "crates/bald-macho-incr-record", version = "2.0.0" }
+bald-macho-incr-record = { path = "crates/bald-macho-incr-record", version = "3.0.0" }
 bald-macho-incr-refs = { path = "crates/bald-macho-incr-refs", version = "5.0.0" }
 bald-macho-incr-sign = { path = "crates/bald-macho-incr-sign", version = "2.0.0" }
 bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "2.0.0" }
@@ -1081,7 +1081,7 @@ bald-pdb-symbols = { path = "crates/bald-pdb-symbols", version = "9.0.0" }
 bald-pdb-type-giant = { path = "crates/bald-pdb-type-giant", version = "3.0.0" }
 bald-pdb-type-index = { path = "crates/bald-pdb-type-index", version = "7.0.0" }
 bald-pdb-type-merge = { path = "crates/bald-pdb-type-merge", version = "8.0.0" }
-bald-pdb-type-parallel = { path = "crates/bald-pdb-type-parallel", version = "7.0.0" }
+bald-pdb-type-parallel = { path = "crates/bald-pdb-type-parallel", version = "8.0.0" }
 bald-pdb-type-server = { path = "crates/bald-pdb-type-server", version = "7.0.0" }
 bald-pdb-uses = { path = "crates/bald-pdb-uses", version = "7.0.0" }
 bald-pe-auto-export = { path = "crates/bald-pe-auto-export", version = "10.0.0" }
