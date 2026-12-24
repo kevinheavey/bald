@@ -250,6 +250,36 @@ def pending (bad live : List Nat) (o : UnitFile) (s : Section) :=
       let y := node o.id a.idx
       allocated o a && a.kind != 7 && (live.contains y || !eligible o a) && !bad.contains y)
 
+/-- What GNU ld drops with `lost`: ordinary metadata that is not kept and
+refers to dropped metadata, directly or through other metadata. `es` holds
+the references of ordinary metadata that was not lost before the GC. -/
+def chained (es : List (Nat × Nat)) (live alloc lost : List Nat) : List Nat :=
+  mark ⟨lost,es.filterMap fun (x,y) =>
+    if live.contains x || alloc.contains y then none else some (y,x)⟩
+
+theorem chained_root {es : List (Nat × Nat)} {live alloc lost : List Nat} {x : Nat}
+    (h : x ∈ lost) : x ∈ chained es live alloc lost :=
+  ((fixed _).2 x).mpr (.root h)
+
+/-- Unkept metadata does not outlive metadata that it refers to. -/
+theorem chained_step {es : List (Nat × Nat)} {live alloc lost : List Nat} {x y : Nat}
+    (e : (x,y) ∈ es) (unkept : x ∉ live) (plain : y ∉ alloc)
+    (gone : y ∈ chained es live alloc lost) : x ∈ chained es live alloc lost := by
+  refine ((fixed _).2 x).mpr (.edge (((fixed _).2 y).mp gone) ?_)
+  exact List.mem_filterMap.mpr ⟨(x,y),e,by simp [unkept,plain]⟩
+
+/-- Nothing kept is dropped by its references alone. -/
+theorem chained_kept {es : List (Nat × Nat)} {live alloc lost : List Nat} {x : Nat}
+    (h : x ∈ chained es live alloc lost) (kept : x ∈ live) : x ∈ lost := by
+  have h := ((fixed _).2 x).mp h
+  cases h with
+  | root h => exact h
+  | edge _ e =>
+    obtain ⟨⟨a,b⟩,_,h⟩ := List.mem_filterMap.mp e
+    simp only [Option.ite_none_left_eq_some,Option.some.injEq,Prod.mk.injEq] at h
+    obtain ⟨no,rfl,rfl⟩ := h
+    simp [kept] at no
+
 structure Derived where
   graph : Graph
   losses : List Nat
@@ -268,7 +298,7 @@ def derive (os : List UnitFile) (cfg : Config) : Derived :=
   let special := pending bad live
   let lost := bad ++ dropOrdinary ++ entries os fun o s => special o s && !debugName s.name
   let waiting := entries os fun o s => special o s && debugName s.name && !bad.contains (node o.id s.idx)
-  if waiting.isEmpty then ⟨kept,lost⟩ else
+  if waiting.isEmpty then ⟨kept,chained es live alloc lost⟩ else
   let starts := entries os fun o s =>
     let id := node o.id s.idx
     metadata o s && debugName s.name && !waiting.contains id && !lost.contains id &&
@@ -276,7 +306,8 @@ def derive (os : List UnitFile) (cfg : Config) : Derived :=
   let deps := (metaEdges os ds lost true).filter (fun e => !alloc.contains e.2)
   let reached := mark ⟨starts,deps⟩
   let discovered := reached.filter (!starts.contains ·)
-  ⟨⟨kept.roots ++ discovered,kept.edges⟩,lost ++ waiting.filter (!reached.contains ·)⟩
+  ⟨⟨kept.roots ++ discovered,kept.edges⟩,
+    chained es live alloc (lost ++ waiting.filter (!reached.contains ·))⟩
 
 theorem debugLoss (starts waiting : List Nat) (es : List (Nat × Nat)) (x : Nat) :
     x ∈ waiting.filter (!(mark ⟨starts,es⟩).contains ·) ↔
@@ -333,7 +364,7 @@ theorem noResurrection {os : List UnitFile} {p : Config} {before : List Nat}
     split
     · exact loss
     dsimp only
-    split <;> simp [loss]
+    split <;> exact chained_root (by simp [loss])
   exact ((verified ok).2.2.2.2.2.1 x).mpr (.root (List.mem_append_left _ keeps))
 
 end Relr.Dynamic.Gc.Roots
