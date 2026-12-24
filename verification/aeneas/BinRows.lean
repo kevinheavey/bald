@@ -1,4 +1,5 @@
 import StoreGnu
+import OrphanNames
 import LinkReferenceNamed
 
 /-! The output sections of a GNU-mode link in the terms of the reference. `StoreGnu.gnu_laid` says that two
@@ -16,10 +17,9 @@ namespace BinRows
 
 def bytes (n : Slice Std.U8) : List Nat := n.val.map (·.val)
 
-/-- The binner stores this part, whose section is loaded. `output_name` gives the name (`OutputNames.output_name_exact`), and
-the header the rest. -/
+/-- The binner stores this part, whose section is loaded. The output section comes from the name, and the rest from the header. -/
 structure Means (x : Item) (p : Part) : Prop where
-  called : bytes x.called = Named.outputName p.name
+  called : OrphanNames.Titled x.called p.name
   look : x.look = x.flags
   flags : x.flags.val = p.flags
   /-- Allocated, and not for memory that the program binds itself. -/
@@ -28,6 +28,8 @@ structure Means (x : Item) (p : Part) : Prop where
   note : x.kind.val = 7 ↔ p.note = true
   align : x.align.val = max 1 p.alignment
   room : x.room.val = p.size
+
+theorem Means.title {x : Item} {p : Part} (h : Means x p) : bytes x.called = Named.outputName p.name := h.called.exact
 
 theorem bytes_inj {a b : Slice Std.U8} (h : bytes a = bytes b) : a = b := by
   have same : a.val = b.val := List.map_injective_iff.mpr (fun x y e => UScalar.eq_of_val_eq e) h
@@ -40,7 +42,7 @@ theorem listed_statements : statements = Named.listed.map word := by decide +ker
 /-- Bald and the reference agree on the sections that GNU ld's script writes. -/
 theorem statement_mixed {x : Item} {p : Part} (h : Means x p) : statement x.called = Named.mixed p.name := by
   unfold statement Named.mixed
-  rw [listed_statements,← h.called,Bool.eq_iff_iff]
+  rw [listed_statements,← h.title,Bool.eq_iff_iff]
   simp only [decide_eq_true_eq,List.mem_map,List.any_eq_true,beq_iff_eq]
   constructor
   · rintro ⟨n,mn,eq⟩
@@ -74,7 +76,7 @@ theorem same_bits {x y : Item} {p q : Part} (hx : Means x p) (hy : Means y q) :
 /-- **Two inputs have one key exactly if GNU ld puts them together.** -/
 theorem key_together {x y : Item} {p q : Part} (hx : Means x p) (hy : Means y q) : gnu.key x = gnu.key y ↔ Named.together p q = true := by
   have spelt : x.called = y.called ↔ Named.outputName q.name = Named.outputName p.name := by
-    rw [← hx.called,← hy.called]
+    rw [← hx.title,← hy.title]
     exact ⟨fun h => by rw [h],fun h => (bytes_inj h).symm⟩
   show OutputLookup.key true x.called _ = OutputLookup.key true y.called _ ↔ _
   unfold OutputLookup.key Named.together
@@ -131,7 +133,7 @@ theorem zeros (laid : Laid gnu last all) {a : Place} (means : ∀ m ∈ all, m.2
     have meet := (meets laid ha mm (means a ha rfl) (means m mm (beq_iff_eq.mp same))).mp (beq_iff_eq.mp same).symm
     unfold Named.together at meet
     simp only [Bool.and_eq_true,beq_iff_eq,show Named.mixed (meant a).name = false by simpa using plain,Bool.false_or] at meet
-    have called : m.1.called = a.1.called := bytes_inj (by rw [(means m mm (beq_iff_eq.mp same)).called,(means a ha rfl).called,meet.1])
+    have called : m.1.called = a.1.called := bytes_inj (by rw [(means m mm (beq_iff_eq.mp same)).title,(means a ha rfl).title,meet.1])
     show typed m.1.called m.1.kind = _
     rw [called,typed_plain st]
     exact UScalar.eq_of_val_eq ((means m mm (beq_iff_eq.mp same)).zero.mpr (meet.2.1.2.trans zero))
