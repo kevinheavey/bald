@@ -303,8 +303,11 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         && script.is_none_or(|s| s.insert().is_some())
         && !image.iter().any(|s| !s.is_nobits() && s.flags & SHF_WRITE != 0)
     {
-        let cursor = empty_data_cursor.bounds(file_backed_end, file.map_or(0, |s| s.perm_for(false)), 1).0;
-        zeros.map_or(cursor, |zeros| zeros.addr.min(cursor))
+        let flags = file.map_or(0, |s| s.perm_for(false));
+        zeros.map_or_else(
+            || empty_data_cursor.empty(file_backed_end, flags),
+            |zeros| zeros.addr.min(empty_data_cursor.bounds(file_backed_end, flags, 1).0),
+        )
     } else {
         file_backed_end
     };
@@ -355,7 +358,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
             if !real_bss && !data_cursor_placed && !bss_placed {
                 // RELRO sections already begin the data segment.
                 let begun = relro_range.1 > file_backed_end;
-                let end = if begun { address } else { empty_data_cursor.bounds(address, flags, 1).0 };
+                let end = if begun { address } else { empty_data_cursor.empty(address, flags) };
                 (end, end)
             } else {
                 empty_data_cursor.bounds(address, flags, bss.map_or(1, |s| s.align))
